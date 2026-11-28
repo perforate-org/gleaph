@@ -113,7 +113,7 @@ use std::cell::RefCell;
 use candid::Principal;
 use concorde_index::{
     CorruptPostings, FreqVarintReader, LOGICAL_BLOCK_SIZE, Posting, PostingReader, QueryList,
-    TfParts, docid_block, encode_freq_varint, topk_disjunctive,
+    TfParts, append_freq_varint, docid_block, encode_freq_varint, topk_disjunctive,
 };
 use ic_stable_linear_hash_map::StableLinearHashMap;
 use ic_stable_memory_backend::DefaultMemoryImpl;
@@ -1450,25 +1450,17 @@ where
     /// table. O(list length) per append — acceptable at v0 scale; incremental appends land
     /// with the multi-segment slices.
     fn append_posting(&mut self, term_id: u32, docid: u32, tf: u32) {
-        let mut docs: Vec<u32> = Vec::new();
-        let mut tfs: Vec<u32> = Vec::new();
-        if let Some(blob) = self.postings_blob(term_id) {
-            for posting in stored_postings(&blob) {
-                docs.push(posting.docid());
-                tfs.push(u32::from(posting.tf()));
-            }
-        }
-        debug_assert!(
-            docs.last().is_none_or(|&last| last < docid),
-            "docids must arrive strictly increasing per term"
-        );
-        docs.push(docid);
-        tfs.push(tf.min(u32::from(u8::MAX)));
-        let encoded = encode_stored(&docs, &tfs);
+        // Docids arrive strictly increasing per term, so the posting extends the stored list in
+        // place of re-encoding it: the codec rewrites the header and trailer around the payload.
+        let tf = tf.min(u32::from(u8::MAX));
+        let encoded = match self.postings_blob(term_id) {
+            Some(blob) => append_freq_varint(&blob, docid, tf)
+                .expect("stored posting lists decode and docids arrive increasing per term"),
+            None => encode_stored(&[docid], &[tf]),
+        };
         let old = Self::blob_at(&self.postings, term_id);
         let fresh = self.arena.write_over(old, &encoded);
         Self::set_blob(&mut self.postings, term_id, fresh);
-        let tf = *tfs.last().expect("just pushed");
         self.raise_block_max(term_id, docid, tf);
     }
 
