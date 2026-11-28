@@ -1,8 +1,13 @@
-//! A stable-memory manager with an independent bucket size for each virtual memory.
+//! A stable-memory manager whose virtual memories grow in doubling extents.
 //!
 //! The public [`VirtualMemory`] implements the `ic_stable_structures::Memory` trait directly, so
 //! it can be passed to stable structures without introducing an application-specific memory API.
-//! The first version uses append-only extents: once allocated, an extent is never reclaimed.
+//!
+//! Each memory's extents double from one page up to its policy, its largest extent, then stay
+//! there: 1, 2, 4 … `policy`, `policy` … pages. A memory that is never grown takes nothing, one
+//! that holds a few cells takes a page, and one that grows large spends few of the shared
+//! extents. Policies are powers of two, so locating an offset's extent is a bit scan or a
+//! shift. Extents are append-only: once allocated, an extent is never reclaimed.
 
 use ic_stable_structures::{Memory, memory_manager::MemoryId};
 use std::{
@@ -26,8 +31,56 @@ const MEMORY_SIZES_OFFSET: usize = 10;
 const MEMORY_POLICIES_OFFSET: usize = MEMORY_SIZES_OFFSET + MAX_MEMORY_IDS * 8;
 const EXTENT_RESERVE_THRESHOLD: usize = 256;
 
-/// The default bucket size used when a caller does not provide a policy.
+/// The default largest extent, in pages, when a caller does not provide a policy.
 pub const DEFAULT_BUCKET_SIZE_IN_PAGES: u16 = 128;
+
+/// A memory's first extent: a quarter of its largest, at least one page.
+fn first_pages(cap: u64) -> u64 {
+    (cap >> 2).max(1)
+}
+
+/// Pages in extent `k` of a memory whose largest extent is `cap` pages: doubling from
+/// [`first_pages`] up to `cap`.
+fn extent_pages(cap: u64, k: u64) -> u64 {
+    let first = first_pages(cap);
+    let doubling = u64::from((cap / first).trailing_zeros());
+    if k < doubling { first << k } else { cap }
+}
+
+/// Extents a memory of `pages` pages takes when its largest extent is `cap` pages.
+fn extents_for(cap: u64, pages: u64) -> u64 {
+    let first = first_pages(cap);
+    let doubling = u64::from((cap / first).trailing_zeros());
+    if pages < cap - first + 1 {
+        // The first `n` extents hold `first × (2^n - 1)` pages.
+        u64::from(u64::BITS - pages.div_ceil(first).leading_zeros())
+    } else {
+        doubling + (pages - (cap - first)).div_ceil(cap)
+    }
+}
+
+/// The extent holding virtual byte `offset`: its index, its first virtual byte and its length.
+fn locate(cap: u64, offset: u64) -> (usize, u64, u64) {
+    let first = first_pages(cap);
+    let first_shift = first.trailing_zeros();
+    let doubling = u64::from((cap / first).trailing_zeros());
+    let page = offset / WASM_PAGE_SIZE;
+    let (k, start_page, pages) = if page < cap - first {
+        let k = u64::from(u64::BITS - 1 - ((page >> first_shift) + 1).leading_zeros());
+        (k, ((1 << k) - 1) << first_shift, first << k)
+    } else {
+        let j = (page - (cap - first)) >> cap.trailing_zeros();
+        (doubling + j, cap - first + j * cap, cap)
+    };
+    (k as usize, start_page * WASM_PAGE_SIZE, pages * WASM_PAGE_SIZE)
+}
+
+fn assert_policy(bucket_size_in_pages: u16) {
+    assert!(
+        bucket_size_in_pages.is_power_of_two(),
+        "the largest extent must be a power of two pages"
+    );
+}
 
 /// A manager that presents multiple independently growing memories over one stable memory.
 pub struct MemoryManager<M: Memory> {
@@ -40,7 +93,7 @@ impl<M: Memory> MemoryManager<M> {
     }
 
     pub fn init_with_default_bucket_size(memory: M, bucket_size_in_pages: u16) -> Self {
-        assert!(bucket_size_in_pages > 0, "bucket size must be positive");
+        assert_policy(bucket_size_in_pages);
         let inner = if memory.size() == 0 {
             assert_ne!(
                 memory.grow(DATA_OFFSET_PAGES),
@@ -91,7 +144,7 @@ impl<M: Memory> MemoryManager<M> {
         id: MemoryId,
         bucket_size_in_pages: u16,
     ) -> VirtualMemory<M> {
-        assert!(bucket_size_in_pages > 0, "bucket size must be positive");
+        assert_policy(bucket_size_in_pages);
         let mut inner = self.inner.borrow_mut();
         if inner.ensure_policy(id, bucket_size_in_pages) {
             inner.save_policy(index(id));
@@ -100,7 +153,7 @@ impl<M: Memory> MemoryManager<M> {
         VirtualMemory {
             memory_index: index(id),
             memory_manager: Rc::clone(&self.inner),
-            cache: BucketCache::new(bucket_size_in_pages as u64 * WASM_PAGE_SIZE),
+            cache: BucketCache::new(),
         }
     }
 
@@ -253,7 +306,8 @@ impl<M: Memory> Inner<M> {
             );
             let bucket = policies[owner_index];
             assert_ne!(bucket, 0, "extent owner has no bucket policy");
-            let size_in_bytes = bucket as u64 * WASM_PAGE_SIZE;
+            let ordinal = extents_by_memory[owner_index].len() as u64;
+            let size_in_bytes = extent_pages(u64::from(bucket), ordinal) * WASM_PAGE_SIZE;
             extents_by_memory[owner_index].push(Extent { address });
             address = address
                 .checked_add(size_in_bytes)
@@ -276,6 +330,7 @@ impl<M: Memory> Inner<M> {
         let i = index(id);
         let slot = &mut self.policies[i];
         if *slot == 0 {
+            assert_policy(bucket_size);
             *slot = bucket_size;
             write_u16(
                 &mut self.header,
@@ -305,16 +360,17 @@ impl<M: Memory> Inner<M> {
         };
         let bucket_pages = self.policies[i] as u64;
         assert_ne!(bucket_pages, 0, "memory policy was not registered");
-        let old_extents = old_size.div_ceil(bucket_pages);
-        let new_extents = new_size.div_ceil(bucket_pages);
+        let old_extents = extents_for(bucket_pages, old_size);
+        let new_extents = extents_for(bucket_pages, new_size);
         let additional = new_extents - old_extents;
         let total_extents = self.allocated_extents as u64 + additional;
         if total_extents > MAX_EXTENTS {
             return -1;
         }
-        let added_bytes = additional
-            .checked_mul(bucket_pages)
-            .and_then(|p| p.checked_mul(WASM_PAGE_SIZE));
+        let added_bytes = (old_extents..new_extents)
+            .map(|k| extent_pages(bucket_pages, k))
+            .sum::<u64>()
+            .checked_mul(WASM_PAGE_SIZE);
         let end = self.next_address;
         let required_pages = match end
             .checked_add(added_bytes.unwrap_or(u64::MAX))
@@ -329,17 +385,17 @@ impl<M: Memory> Inner<M> {
             return -1;
         }
         let mut address = end;
-        let additional = additional as usize;
-        if additional > 0 {
-            self.owner_buffer.resize(additional, i as u8);
+        let added = additional as usize;
+        if added > 0 {
+            self.owner_buffer.resize(added, i as u8);
             self.owner_buffer.fill(i as u8);
             self.memory.write(
                 EXTENT_OWNER_OFFSET + self.allocated_extents as u64,
                 &self.owner_buffer,
             );
         }
-        for _ in 0..additional {
-            let size_in_bytes = bucket_pages * WASM_PAGE_SIZE;
+        for k in old_extents..new_extents {
+            let size_in_bytes = extent_pages(bucket_pages, k) * WASM_PAGE_SIZE;
             let extent = Extent { address };
             self.extents_by_memory[i].push(extent);
             self.allocated_extents += 1;
@@ -448,17 +504,17 @@ impl<M: Memory> Inner<M> {
         if count == 0 {
             return;
         }
-        let bucket = cache.bucket_size_in_bytes;
+        let cap = u64::from(self.policies[memory_index]);
         let extents = &self.extents_by_memory[memory_index];
         let mut virtual_offset = offset;
         let mut copied = 0;
         while copied < count {
-            let extent_index = (virtual_offset / bucket) as usize;
+            let (extent_index, start, extent_len) = locate(cap, virtual_offset);
             let extent = &extents[extent_index];
-            let within = virtual_offset % bucket;
-            let length = (bucket - within).min((count - copied) as u64) as usize;
+            let within = virtual_offset - start;
+            let length = (extent_len - within).min((count - copied) as u64) as usize;
             let real_address = extent.address + within;
-            cache.store(virtual_offset - within, bucket, extent.address);
+            cache.store(start, extent_len, extent.address);
             f(real_address, length, copied);
             copied += length;
             virtual_offset += length as u64;
@@ -471,15 +527,13 @@ struct BucketCache {
     start: Cell<u64>,
     length: Cell<u64>,
     real: Cell<u64>,
-    bucket_size_in_bytes: u64,
 }
 impl BucketCache {
-    fn new(bucket_size_in_bytes: u64) -> Self {
+    fn new() -> Self {
         Self {
             start: Cell::new(0),
             length: Cell::new(0),
             real: Cell::new(0),
-            bucket_size_in_bytes,
         }
     }
     #[inline]
@@ -677,5 +731,96 @@ mod tests {
         assert_eq!(virtual_memory.grow(1), 0);
         assert_eq!(virtual_memory.size(), 1);
         assert_eq!(memory.size(), 3);
+    }
+
+    #[test]
+    fn extent_sizes_cover_every_page_exactly() {
+        for cap in [1u64, 2, 4, 8, 16, 128, 1024] {
+            let capacity = |n: u64| (0..n).map(|k| extent_pages(cap, k)).sum::<u64>();
+            for pages in 0..3000u64 {
+                let n = extents_for(cap, pages);
+                assert!(capacity(n) >= pages, "cap {cap}: {pages} pages fit {n} extents");
+                assert!(n == 0 || capacity(n - 1) < pages, "cap {cap}: {n} extents is the fewest");
+            }
+            // Every page lands in the extent its cumulative sizes give.
+            let mut start = 0u64;
+            for k in 0..40u64 {
+                let len = extent_pages(cap, k);
+                for page in [start, start + len - 1] {
+                    let at = page * WASM_PAGE_SIZE + 17;
+                    let (index, first, bytes) = locate(cap, at);
+                    assert_eq!(
+                        (index as u64, first, bytes),
+                        (k, start * WASM_PAGE_SIZE, len * WASM_PAGE_SIZE),
+                        "cap {cap} page {page}"
+                    );
+                }
+                start += len;
+            }
+        }
+    }
+
+    #[test]
+    fn small_memories_take_small_extents_and_large_ones_few() {
+        let memory = DefaultMemoryImpl::default();
+        let manager = MemoryManager::init_with_default_bucket_size(memory.clone(), 128);
+        let cells: Vec<_> = (0..10).map(|id| manager.get(MemoryId::new(id))).collect();
+        for cell in &cells {
+            assert_eq!(cell.grow(1), 0);
+        }
+        // Ten one-page memories take a first extent each: 32 pages under a 128-page cap.
+        assert_eq!(memory.size(), DATA_OFFSET_PAGES + 10 * 32);
+        let big = manager.get(MemoryId::new(20));
+        assert_eq!(big.grow(1000), 0);
+        let inner = manager.inner.borrow();
+        // 32 + 64 = 96 pages in two extents, then 128-page extents: 10 in all.
+        assert_eq!(inner.extents_by_memory[20].len(), 10);
+        assert_eq!(inner.allocated_extents, 10 + 10);
+    }
+
+    #[test]
+    fn interleaved_growth_reads_back_across_a_reopen() {
+        let memory = DefaultMemoryImpl::default();
+        let policies = [(MemoryId::new(1), 1), (MemoryId::new(2), 4), (MemoryId::new(3), 64)];
+        let manager = MemoryManager::init_with_policies(memory.clone(), 8, &policies);
+        let ids = [0u8, 1, 2, 3];
+        let memories: Vec<_> = ids.iter().map(|&id| manager.get(MemoryId::new(id))).collect();
+        let mut model: Vec<Vec<u8>> = vec![Vec::new(); ids.len()];
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        for _ in 0..400 {
+            let which = (next() % ids.len() as u64) as usize;
+            let (vm, bytes) = (&memories[which], &mut model[which]);
+            if next() % 3 == 0 {
+                let pages = next() % 5 + 1;
+                assert_eq!(vm.grow(pages), (bytes.len() as u64 / WASM_PAGE_SIZE) as i64);
+                bytes.resize(bytes.len() + (pages * WASM_PAGE_SIZE) as usize, 0);
+            } else if !bytes.is_empty() {
+                // A write that may straddle extents.
+                let len = (next() % 200_000) as usize % bytes.len() + 1;
+                let at = (next() as usize) % (bytes.len() - len + 1);
+                let fill = next() as u8;
+                vm.write(at as u64, &vec![fill; len]);
+                bytes[at..at + len].fill(fill);
+            }
+        }
+        let check = |memories: &[VirtualMemory<DefaultMemoryImpl>]| {
+            for (vm, bytes) in memories.iter().zip(&model) {
+                let mut read = vec![0u8; bytes.len()];
+                vm.read(0, &mut read);
+                assert!(read == *bytes, "memory contents differ from the model");
+            }
+        };
+        check(&memories);
+        drop(memories);
+        drop(manager);
+        let reopened = MemoryManager::init_with_policies(memory, 8, &policies);
+        let memories: Vec<_> = ids.iter().map(|&id| reopened.get(MemoryId::new(id))).collect();
+        check(&memories);
     }
 }

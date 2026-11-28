@@ -81,7 +81,7 @@ benches:
   bench_index_posting_batch_256_max_values:
     total:
       calls: 1
-      instructions: 490518157
+      instructions: 490517477
       heap_increase: 2
       stable_memory_increase: 0
     scopes: {}
@@ -193,25 +193,25 @@ benches:
   bench_lookup_range_intersection_page_adversarial_span:
     total:
       calls: 1
-      instructions: 194828
+      instructions: 195376
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_intersection_page_adversarial_span:
         calls: 1
-        instructions: 193845
+        instructions: 194393
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_range_intersection_page_full_range_eight_sieves:
     total:
       calls: 1
-      instructions: 49389115
+      instructions: 49413451
       heap_increase: 1
       stable_memory_increase: 0
     scopes:
       lookup_range_intersection_page_full_range_eight_sieves:
         calls: 1
-        instructions: 49388142
+        instructions: 49412478
         heap_increase: 1
         stable_memory_increase: 0
   bench_lookup_range_intersection_page_full_range_four_sieves:
@@ -241,13 +241,13 @@ benches:
   bench_lookup_range_intersection_page_scattered_survivor_four_sieves:
     total:
       calls: 1
-      instructions: 1097843
+      instructions: 1101055
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_intersection_page_scattered_survivor_four_sieves:
         calls: 1
-        instructions: 1096870
+        instructions: 1100082
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_range_intersection_page_sparse_survivor:

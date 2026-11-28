@@ -26,256 +26,256 @@ benches:
   bench_code_tier_off_d1536_k100_epsinf:
     total:
       calls: 1
-      instructions: 47893513
+      instructions: 47894729
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_code_tier_off_d1536_k100_epsinf:
         calls: 1
-        instructions: 47892583
+        instructions: 47893799
         heap_increase: 0
         stable_memory_increase: 0
   bench_code_tier_off_d1536_k10_epsinf:
     total:
       calls: 1
-      instructions: 44299005
+      instructions: 44299968
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_code_tier_off_d1536_k10_epsinf:
         calls: 1
-        instructions: 44298075
+        instructions: 44299038
         heap_increase: 0
         stable_memory_increase: 0
   bench_code_tier_on_d1536_k100_epsinf:
     total:
       calls: 1
-      instructions: 34580854
+      instructions: 34615780
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_code_tier_on_d1536_k100_epsinf:
         calls: 1
-        instructions: 34579924
+        instructions: 34614850
         heap_increase: 0
         stable_memory_increase: 0
   bench_code_tier_on_d1536_k10_epsinf:
     total:
       calls: 1
-      instructions: 25979440
+      instructions: 26011321
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_code_tier_on_d1536_k10_epsinf:
         calls: 1
-        instructions: 25978510
+        instructions: 26010391
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d128_c1024_k10:
     total:
       calls: 1
-      instructions: 6332284
+      instructions: 6425855
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d128_c1024_k10:
         calls: 1
-        instructions: 6331093
+        instructions: 6424664
         heap_increase: 0
         stable_memory_increase: 0
       filtered_resolve:
         calls: 1
-        instructions: 5699952
+        instructions: 5793523
         heap_increase: 0
         stable_memory_increase: 0
       filtered_score:
         calls: 1
-        instructions: 1504392
+        instructions: 1504553
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d128_c1024_k100:
     total:
       calls: 1
-      instructions: 6656505
+      instructions: 6750076
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d128_c1024_k100:
         calls: 1
-        instructions: 6655314
+        instructions: 6748885
         heap_increase: 0
         stable_memory_increase: 0
       filtered_resolve:
         calls: 1
-        instructions: 6023851
+        instructions: 6117422
         heap_increase: 0
         stable_memory_increase: 0
       filtered_score:
         calls: 1
-        instructions: 1782783
+        instructions: 1782944
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d128_c128_k10:
     total:
       calls: 1
-      instructions: 937664
+      instructions: 947289
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d128_c128_k10:
         calls: 1
-        instructions: 936475
+        instructions: 946100
         heap_increase: 0
         stable_memory_increase: 0
       filtered_resolve:
         calls: 1
-        instructions: 844301
+        instructions: 853926
         heap_increase: 0
         stable_memory_increase: 0
       filtered_score:
         calls: 1
-        instructions: 333118
+        instructions: 333279
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d128_c128_k100:
     total:
       calls: 1
-      instructions: 1178373
+      instructions: 1187998
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d128_c128_k100:
         calls: 1
-        instructions: 1177182
+        instructions: 1186807
         heap_increase: 0
         stable_memory_increase: 0
       filtered_resolve:
         calls: 1
-        instructions: 1084690
+        instructions: 1094315
         heap_increase: 0
         stable_memory_increase: 0
       filtered_score:
         calls: 1
-        instructions: 527829
+        instructions: 527990
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d128_c4096_k10:
     total:
       calls: 1
-      instructions: 8762921
+      instructions: 8763259
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d128_c4096_k10:
         calls: 1
-        instructions: 8761988
+        instructions: 8762326
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d128_c4096_k100:
     total:
       calls: 1
-      instructions: 9085686
+      instructions: 9086024
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d128_c4096_k100:
         calls: 1
-        instructions: 9084753
+        instructions: 9085091
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d384_c1024_k10:
     total:
       calls: 1
-      instructions: 7568812
+      instructions: 7662383
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d384_c1024_k10:
         calls: 1
-        instructions: 7567621
+        instructions: 7661192
         heap_increase: 0
         stable_memory_increase: 0
       filtered_resolve:
         calls: 1
-        instructions: 6927405
+        instructions: 7020976
         heap_increase: 0
         stable_memory_increase: 0
       filtered_score:
         calls: 1
-        instructions: 2732388
+        instructions: 2732549
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d384_c128_k10:
     total:
       calls: 1
-      instructions: 1149690
+      instructions: 1159315
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d384_c128_k10:
         calls: 1
-        instructions: 1148499
+        instructions: 1158124
         heap_increase: 0
         stable_memory_increase: 0
       filtered_resolve:
         calls: 1
-        instructions: 1046953
+        instructions: 1056578
         heap_increase: 0
         stable_memory_increase: 0
       filtered_score:
         calls: 1
-        instructions: 535770
+        instructions: 535931
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d384_c4096_k10:
     total:
       calls: 1
-      instructions: 13198204
+      instructions: 13198730
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d384_c4096_k10:
         calls: 1
-        instructions: 13197271
+        instructions: 13197797
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d768_c1024_k10:
     total:
       calls: 1
-      instructions: 9446306
+      instructions: 9539893
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d768_c1024_k10:
         calls: 1
-        instructions: 9445115
+        instructions: 9538702
         heap_increase: 0
         stable_memory_increase: 0
       filtered_resolve:
         calls: 1
-        instructions: 8790126
+        instructions: 8883713
         heap_increase: 0
         stable_memory_increase: 0
       filtered_score:
         calls: 1
-        instructions: 4595009
+        instructions: 4595186
         heap_increase: 0
         stable_memory_increase: 0
   bench_filtered_search_d768_c128_k10:
     total:
       calls: 1
-      instructions: 1474580
+      instructions: 1484044
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d768_c128_k10:
         calls: 1
-        instructions: 1473389
+        instructions: 1482853
         heap_increase: 0
         stable_memory_increase: 0
       filtered_resolve:
         calls: 1
-        instructions: 1356887
+        instructions: 1366351
         heap_increase: 0
         stable_memory_increase: 0
       filtered_score:
@@ -286,517 +286,517 @@ benches:
   bench_filtered_search_d768_c4096_k10:
     total:
       calls: 1
-      instructions: 19904906
+      instructions: 19905145
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_filtered_search_d768_c4096_k10:
         calls: 1
-        instructions: 19903973
+        instructions: 19904212
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_cache_cold_d128_nlist64_eps1:
     total:
       calls: 1
-      instructions: 2328509
+      instructions: 2328670
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_cache_cold_d128_nlist64_eps1:
         calls: 1
-        instructions: 2327579
+        instructions: 2327740
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_cache_cold_d768_nlist64_eps1:
     total:
       calls: 1
-      instructions: 3479712
+      instructions: 3479951
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_cache_cold_d768_nlist64_eps1:
         calls: 1
-        instructions: 3478782
+        instructions: 3479021
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_cache_warm_d128_nlist64_eps1:
     total:
       calls: 1
-      instructions: 425166
+      instructions: 425327
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_cache_warm_d128_nlist64_eps1:
         calls: 1
-        instructions: 424103
+        instructions: 424264
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_cache_warm_d768_nlist64_eps1:
     total:
       calls: 1
-      instructions: 1036301
+      instructions: 1036540
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_cache_warm_d768_nlist64_eps1:
         calls: 1
-        instructions: 1035371
+        instructions: 1035610
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_cosine_d1536_nlist64_eps0:
     total:
       calls: 1
-      instructions: 4460767
+      instructions: 4532115
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_cosine_d1536_nlist64_eps0:
         calls: 1
-        instructions: 4459837
+        instructions: 4531185
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_cosine_d1536_nlist64_eps05:
     total:
       calls: 1
-      instructions: 61657037
+      instructions: 61747307
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_cosine_d1536_nlist64_eps05:
         calls: 1
-        instructions: 61656107
+        instructions: 61746377
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_cosine_d1536_nlist64_epsinf:
     total:
       calls: 1
-      instructions: 61653929
+      instructions: 61744199
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_cosine_d1536_nlist64_epsinf:
         calls: 1
-        instructions: 61652999
+        instructions: 61743269
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d128_nlist16_eps0:
     total:
       calls: 1
-      instructions: 1378716
+      instructions: 1379054
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d128_nlist16_eps0:
         calls: 1
-        instructions: 1377786
+        instructions: 1378124
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d128_nlist16_eps05:
     total:
       calls: 1
-      instructions: 2039128
+      instructions: 2039804
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d128_nlist16_eps05:
         calls: 1
-        instructions: 2038198
+        instructions: 2038874
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d128_nlist16_eps1:
     total:
       calls: 1
-      instructions: 2039128
+      instructions: 2039804
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d128_nlist16_eps1:
         calls: 1
-        instructions: 2038198
+        instructions: 2038874
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d128_nlist16_epsinf:
     total:
       calls: 1
-      instructions: 7585128
+      instructions: 7590536
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d128_nlist16_epsinf:
         calls: 1
-        instructions: 7584198
+        instructions: 7589606
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d128_nlist64_eps0:
     total:
       calls: 1
-      instructions: 2319650
+      instructions: 2319811
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d128_nlist64_eps0:
         calls: 1
-        instructions: 2318720
+        instructions: 2318881
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d128_nlist64_eps05:
     total:
       calls: 1
-      instructions: 2506844
+      instructions: 2507005
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d128_nlist64_eps05:
         calls: 1
-        instructions: 2505914
+        instructions: 2506075
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d128_nlist64_eps1:
     total:
       calls: 1
-      instructions: 2506844
+      instructions: 2507005
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d128_nlist64_eps1:
         calls: 1
-        instructions: 2505914
+        instructions: 2506075
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_bf16_nlist64_eps0:
     total:
       calls: 1
-      instructions: 9112573
+      instructions: 9112805
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_bf16_nlist64_eps0:
         calls: 1
-        instructions: 9111643
+        instructions: 9111875
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_bf16_nlist64_epsinf:
     total:
       calls: 1
-      instructions: 36170771
+      instructions: 36189625
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_bf16_nlist64_epsinf:
         calls: 1
-        instructions: 36169841
+        instructions: 36188695
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_binary_nlist64_eps0:
     total:
       calls: 1
-      instructions: 5674602
+      instructions: 5674763
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_binary_nlist64_eps0:
         calls: 1
-        instructions: 5673672
+        instructions: 5673833
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_binary_nlist64_epsinf:
     total:
       calls: 1
-      instructions: 6028655
+      instructions: 6028816
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_binary_nlist64_epsinf:
         calls: 1
-        instructions: 6027725
+        instructions: 6027886
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_f16_nlist64_eps0:
     total:
       calls: 1
-      instructions: 12402557
+      instructions: 12402789
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_f16_nlist64_eps0:
         calls: 1
-        instructions: 12401627
+        instructions: 12401859
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_f16_nlist64_epsinf:
     total:
       calls: 1
-      instructions: 42385299
+      instructions: 42404153
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_f16_nlist64_epsinf:
         calls: 1
-        instructions: 42384369
+        instructions: 42403223
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_i8_nlist64_eps0:
     total:
       calls: 1
-      instructions: 4558241
+      instructions: 4558876
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_i8_nlist64_eps0:
         calls: 1
-        instructions: 4557311
+        instructions: 4557946
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_i8_nlist64_epsinf:
     total:
       calls: 1
-      instructions: 19320936
+      instructions: 19343056
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_i8_nlist64_epsinf:
         calls: 1
-        instructions: 19320006
+        instructions: 19342126
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist16_eps0:
     total:
       calls: 1
-      instructions: 7838994
+      instructions: 7834538
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist16_eps0:
         calls: 1
-        instructions: 7838064
+        instructions: 7833608
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist16_eps05:
     total:
       calls: 1
-      instructions: 13224666
+      instructions: 13220921
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist16_eps05:
         calls: 1
-        instructions: 13223736
+        instructions: 13219991
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist16_eps1:
     total:
       calls: 1
-      instructions: 13224666
+      instructions: 13220921
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist16_eps1:
         calls: 1
-        instructions: 13223736
+        instructions: 13219991
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist16_epsinf:
     total:
       calls: 1
-      instructions: 44617350
+      instructions: 44623559
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist16_epsinf:
         calls: 1
-        instructions: 44616420
+        instructions: 44622629
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist256_eps0:
     total:
       calls: 1
-      instructions: 17208062
+      instructions: 17627696
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist256_eps0:
         calls: 1
-        instructions: 17207132
+        instructions: 17626766
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist256_eps05:
     total:
       calls: 1
-      instructions: 17584389
+      instructions: 18004092
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist256_eps05:
         calls: 1
-        instructions: 17583459
+        instructions: 18003162
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist256_eps1:
     total:
       calls: 1
-      instructions: 17584389
+      instructions: 18004092
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist256_eps1:
         calls: 1
-        instructions: 17583459
+        instructions: 18003162
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist64_eps0:
     total:
       calls: 1
-      instructions: 5402828
+      instructions: 5474786
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist64_eps0:
         calls: 1
-        instructions: 5401898
+        instructions: 5473856
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist64_eps05:
     total:
       calls: 1
-      instructions: 6801029
+      instructions: 6873401
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist64_eps05:
         calls: 1
-        instructions: 6800099
+        instructions: 6872471
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist64_eps1:
     total:
       calls: 1
-      instructions: 6801029
+      instructions: 6873401
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist64_eps1:
         calls: 1
-        instructions: 6800099
+        instructions: 6872471
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_nlist64_epsinf:
     total:
       calls: 1
-      instructions: 42765226
+      instructions: 42857602
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_nlist64_epsinf:
         calls: 1
-        instructions: 42764296
+        instructions: 42856672
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_u8_nlist64_eps0:
     total:
       calls: 1
-      instructions: 4632097
+      instructions: 4632732
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_u8_nlist64_eps0:
         calls: 1
-        instructions: 4631167
+        instructions: 4631802
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d1536_u8_nlist64_epsinf:
     total:
       calls: 1
-      instructions: 19508840
+      instructions: 19530960
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d1536_u8_nlist64_epsinf:
         calls: 1
-        instructions: 19507910
+        instructions: 19530030
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d384_nlist16_eps0:
     total:
       calls: 1
-      instructions: 2558807
+      instructions: 2559333
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d384_nlist16_eps0:
         calls: 1
-        instructions: 2557877
+        instructions: 2558403
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d384_nlist16_eps05:
     total:
       calls: 1
-      instructions: 4058020
+      instructions: 4059072
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d384_nlist16_eps05:
         calls: 1
-        instructions: 4057090
+        instructions: 4058142
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d384_nlist64_eps1:
     total:
       calls: 1
-      instructions: 3401761
+      instructions: 3402437
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d384_nlist64_eps1:
         calls: 1
-        instructions: 3400831
+        instructions: 3401507
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d768_nlist16_eps0:
     total:
       calls: 1
-      instructions: 4289933
+      instructions: 4290223
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d768_nlist16_eps0:
         calls: 1
-        instructions: 4289003
+        instructions: 4289293
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d768_nlist16_eps05:
     total:
       calls: 1
-      instructions: 7063094
+      instructions: 7063674
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d768_nlist16_eps05:
         calls: 1
-        instructions: 7062164
+        instructions: 7062744
         heap_increase: 0
         stable_memory_increase: 0
   bench_ivf_d768_nlist64_eps1:
     total:
       calls: 1
-      instructions: 4656039
+      instructions: 4656568
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_ivf_d768_nlist64_eps1:
         calls: 1
-        instructions: 4655109
+        instructions: 4655638
         heap_increase: 0
         stable_memory_increase: 0
   bench_maintenance_step_awaiting_publish_d128_nlist16:
     total:
       calls: 1
-      instructions: 22229
+      instructions: 22353
       heap_increase: 0
       stable_memory_increase: 1
     scopes:
       bench_maintenance_step_awaiting_publish_d128_nlist16:
         calls: 1
-        instructions: 20880
+        instructions: 21004
         heap_increase: 0
         stable_memory_increase: 1
       rebuild_state_decode:
@@ -812,23 +812,23 @@ benches:
   bench_maintenance_step_rebuild_d128_nlist16:
     total:
       calls: 1
-      instructions: 39703122
+      instructions: 39702606
       heap_increase: 0
       stable_memory_increase: 1
     scopes:
       bench_maintenance_step_rebuild_d128_nlist16:
         calls: 1
-        instructions: 39701633
+        instructions: 39701117
         heap_increase: 0
         stable_memory_increase: 1
       rebuild_building:
         calls: 1
-        instructions: 39667011
+        instructions: 39666371
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_append:
         calls: 1
-        instructions: 32605905
+        instructions: 32605265
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_read:
@@ -869,13 +869,13 @@ benches:
   bench_maintenance_step_scan_d128:
     total:
       calls: 1
-      instructions: 377072
+      instructions: 377202
       heap_increase: 0
       stable_memory_increase: 1
     scopes:
       bench_maintenance_step_scan_d128:
         calls: 1
-        instructions: 375718
+        instructions: 375848
         heap_increase: 0
         stable_memory_increase: 1
       rebuild_state_decode:
@@ -915,23 +915,23 @@ benches:
   bench_rebuild_building_step_d128_nlist16:
     total:
       calls: 1
-      instructions: 39510613
+      instructions: 39509973
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_rebuild_building_step_d128_nlist16:
         calls: 1
-        instructions: 39509282
+        instructions: 39508642
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building:
         calls: 1
-        instructions: 39490305
+        instructions: 39489665
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_append:
         calls: 1
-        instructions: 32440469
+        instructions: 32439829
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_read:
@@ -966,31 +966,31 @@ benches:
         stable_memory_increase: 0
       sync_subject_insert:
         calls: 1024
-        instructions: 14969454
+        instructions: 14969436
         heap_increase: 0
         stable_memory_increase: 0
   bench_rebuild_full_clustered_d128_nlist16:
     total:
       calls: 1
-      instructions: 112558691
+      instructions: 112560343
       heap_increase: 9
-      stable_memory_increase: 128
+      stable_memory_increase: 240
     scopes:
       bench_rebuild_full_clustered_d128_nlist16:
         calls: 1
-        instructions: 112557285
+        instructions: 112558937
         heap_increase: 9
-        stable_memory_increase: 128
+        stable_memory_increase: 240
       rebuild_building:
         calls: 2
-        instructions: 40581393
+        instructions: 40581674
         heap_increase: 0
-        stable_memory_increase: 0
+        stable_memory_increase: 64
       rebuild_building_append:
         calls: 2
-        instructions: 32428557
+        instructions: 32428838
         heap_increase: 0
-        stable_memory_increase: 0
+        stable_memory_increase: 64
       rebuild_building_read:
         calls: 2
         instructions: 5555119
@@ -1013,12 +1013,12 @@ benches:
         stable_memory_increase: 0
       rebuild_sampling:
         calls: 1
-        instructions: 27170999
+        instructions: 27171165
         heap_increase: 9
         stable_memory_increase: 0
       rebuild_sampling_dedup:
         calls: 1
-        instructions: 7325498
+        instructions: 7325552
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_sampling_read:
@@ -1043,7 +1043,7 @@ benches:
         stable_memory_increase: 0
       rebuild_training:
         calls: 2
-        instructions: 44396382
+        instructions: 44397074
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1064,23 +1064,23 @@ benches:
   bench_rebuild_full_clustered_d384_nlist16:
     total:
       calls: 1
-      instructions: 214062628
+      instructions: 214069714
       heap_increase: 25
-      stable_memory_increase: 128
+      stable_memory_increase: 176
     scopes:
       bench_rebuild_full_clustered_d384_nlist16:
         calls: 1
-        instructions: 214061222
+        instructions: 214068308
         heap_increase: 25
-        stable_memory_increase: 128
+        stable_memory_increase: 176
       rebuild_building:
         calls: 2
-        instructions: 60381584
+        instructions: 60386219
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_append:
         calls: 2
-        instructions: 49558474
+        instructions: 49563109
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_read:
@@ -1105,12 +1105,12 @@ benches:
         stable_memory_increase: 0
       rebuild_sampling:
         calls: 1
-        instructions: 39757323
+        instructions: 39757971
         heap_increase: 25
         stable_memory_increase: 0
       rebuild_sampling_dedup:
         calls: 1
-        instructions: 15049483
+        instructions: 15049537
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_sampling_read:
@@ -1135,7 +1135,7 @@ benches:
         stable_memory_increase: 0
       rebuild_training:
         calls: 2
-        instructions: 113480628
+        instructions: 113481918
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1156,33 +1156,33 @@ benches:
   bench_rebuild_full_clustered_d768_nlist64:
     total:
       calls: 1
-      instructions: 523483473
+      instructions: 523508569
       heap_increase: 27
-      stable_memory_increase: 256
+      stable_memory_increase: 304
     scopes:
       bench_rebuild_full_clustered_d768_nlist64:
         calls: 1
-        instructions: 523482070
+        instructions: 523507166
         heap_increase: 27
-        stable_memory_increase: 256
+        stable_memory_increase: 304
       rebuild_building:
         calls: 2
-        instructions: 112888240
+        instructions: 112910683
         heap_increase: 0
         stable_memory_increase: 128
       rebuild_building_append:
         calls: 2
-        instructions: 95342252
+        instructions: 95364357
         heap_increase: 0
         stable_memory_increase: 128
       rebuild_building_read:
         calls: 2
-        instructions: 12683622
+        instructions: 12683960
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_scan:
         calls: 2
-        instructions: 14877869
+        instructions: 14878207
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_persist_state:
@@ -1197,22 +1197,22 @@ benches:
         stable_memory_increase: 0
       rebuild_sampling:
         calls: 1
-        instructions: 90908658
+        instructions: 90909644
         heap_increase: 27
         stable_memory_increase: 0
       rebuild_sampling_dedup:
         calls: 1
-        instructions: 62037034
+        instructions: 62037088
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_sampling_read:
         calls: 1
-        instructions: 9582325
+        instructions: 9582663
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_sampling_scan:
         calls: 1
-        instructions: 24619980
+        instructions: 24620318
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_state_decode:
@@ -1227,7 +1227,7 @@ benches:
         stable_memory_increase: 0
       rebuild_training:
         calls: 2
-        instructions: 318134569
+        instructions: 318135723
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1248,23 +1248,23 @@ benches:
   bench_rebuild_full_d128_nlist16:
     total:
       calls: 1
-      instructions: 180823224
+      instructions: 180826313
       heap_increase: 18
-      stable_memory_increase: 128
+      stable_memory_increase: 176
     scopes:
       bench_rebuild_full_d128_nlist16:
         calls: 1
-        instructions: 180821818
+        instructions: 180824907
         heap_increase: 18
-        stable_memory_increase: 128
+        stable_memory_increase: 176
       rebuild_building:
         calls: 2
-        instructions: 39979578
+        instructions: 39978938
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_append:
         calls: 2
-        instructions: 32648540
+        instructions: 32647900
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_read:
@@ -1289,12 +1289,12 @@ benches:
         stable_memory_increase: 0
       rebuild_sampling:
         calls: 1
-        instructions: 25999336
+        instructions: 25999502
         heap_increase: 9
         stable_memory_increase: 0
       rebuild_sampling_dedup:
         calls: 1
-        instructions: 7317206
+        instructions: 7317260
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_sampling_read:
@@ -1319,7 +1319,7 @@ benches:
         stable_memory_increase: 0
       rebuild_training:
         calls: 8
-        instructions: 114318677
+        instructions: 114321727
         heap_increase: 9
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1340,25 +1340,25 @@ benches:
   bench_rebuild_full_d384_nlist16:
     total:
       calls: 1
-      instructions: 387745794
+      instructions: 387756521
       heap_increase: 39
-      stable_memory_increase: 128
+      stable_memory_increase: 240
     scopes:
       bench_rebuild_full_d384_nlist16:
         calls: 1
-        instructions: 387744388
+        instructions: 387755115
         heap_increase: 39
-        stable_memory_increase: 128
+        stable_memory_increase: 240
       rebuild_building:
         calls: 2
-        instructions: 59808301
+        instructions: 59812425
         heap_increase: 0
-        stable_memory_increase: 0
+        stable_memory_increase: 64
       rebuild_building_append:
         calls: 2
-        instructions: 49506765
+        instructions: 49510889
         heap_increase: 0
-        stable_memory_increase: 0
+        stable_memory_increase: 64
       rebuild_building_read:
         calls: 2
         instructions: 7633155
@@ -1381,12 +1381,12 @@ benches:
         stable_memory_increase: 0
       rebuild_sampling:
         calls: 1
-        instructions: 38138056
+        instructions: 38138704
         heap_increase: 39
         stable_memory_increase: 0
       rebuild_sampling_dedup:
         calls: 1
-        instructions: 15056293
+        instructions: 15056347
         heap_increase: 2
         stable_memory_increase: 0
       rebuild_sampling_read:
@@ -1411,7 +1411,7 @@ benches:
         stable_memory_increase: 0
       rebuild_training:
         calls: 8
-        instructions: 289253812
+        instructions: 289259254
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1432,33 +1432,33 @@ benches:
   bench_rebuild_full_d768_nlist64:
     total:
       calls: 1
-      instructions: 1115682142
+      instructions: 1115712161
       heap_increase: 87
-      stable_memory_increase: 128
+      stable_memory_increase: 304
     scopes:
       bench_rebuild_full_d768_nlist64:
         calls: 1
-        instructions: 1115680739
+        instructions: 1115710681
         heap_increase: 87
-        stable_memory_increase: 128
+        stable_memory_increase: 304
       rebuild_building:
         calls: 2
-        instructions: 111044534
+        instructions: 111067000
         heap_increase: 0
-        stable_memory_increase: 0
+        stable_memory_increase: 128
       rebuild_building_append:
         calls: 2
-        instructions: 94751005
+        instructions: 94773133
         heap_increase: 0
-        stable_memory_increase: 0
+        stable_memory_increase: 128
       rebuild_building_read:
         calls: 2
-        instructions: 11558980
+        instructions: 11559318
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_scan:
         calls: 2
-        instructions: 13836343
+        instructions: 13836681
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_persist_state:
@@ -1473,22 +1473,22 @@ benches:
         stable_memory_increase: 0
       rebuild_sampling:
         calls: 1
-        instructions: 57603876
+        instructions: 57605007
         heap_increase: 87
         stable_memory_increase: 0
       rebuild_sampling_dedup:
         calls: 1
-        instructions: 26650185
+        instructions: 26650239
         heap_increase: 2
         stable_memory_increase: 0
       rebuild_sampling_read:
         calls: 1
-        instructions: 8629075
+        instructions: 8629413
         heap_increase: 36
         stable_memory_increase: 0
       rebuild_sampling_scan:
         calls: 1
-        instructions: 23372177
+        instructions: 23372515
         heap_increase: 36
         stable_memory_increase: 0
       rebuild_state_decode:
@@ -1503,7 +1503,7 @@ benches:
         stable_memory_increase: 0
       rebuild_training:
         calls: 7
-        instructions: 945462943
+        instructions: 945468528
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1524,78 +1524,78 @@ benches:
   bench_rebuild_full_flat_d768_i8_nlist256:
     total:
       calls: 1
-      instructions: 3054924644
+      instructions: 3054883129
       heap_increase: 59
-      stable_memory_increase: 384
+      stable_memory_increase: 496
     scopes:
       bench_rebuild_full_flat_d768_i8_nlist256:
         calls: 1
-        instructions: 3054923181
+        instructions: 3054881663
         heap_increase: 59
-        stable_memory_increase: 384
+        stable_memory_increase: 496
       rebuild_building:
         calls: 2
-        instructions: 222068240
+        instructions: 222176822
         heap_increase: 0
-        stable_memory_increase: 256
+        stable_memory_increase: 320
       rebuild_building_append:
         calls: 2
-        instructions: 202539306
+        instructions: 202587491
         heap_increase: 0
-        stable_memory_increase: 256
+        stable_memory_increase: 320
       rebuild_building_read:
         calls: 2
-        instructions: 5748316
+        instructions: 5748324
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_building_scan:
         calls: 2
-        instructions: 8030978
+        instructions: 8031213
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_persist_state:
         calls: 11
-        instructions: 64447
+        instructions: 64328
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_read_state:
         calls: 11
-        instructions: 101640
+        instructions: 101451
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_sampling:
         calls: 1
-        instructions: 29349679
+        instructions: 29198573
         heap_increase: 15
         stable_memory_increase: 0
       rebuild_sampling_dedup:
         calls: 1
-        instructions: 9246663
+        instructions: 9246945
         heap_increase: 2
         stable_memory_increase: 0
       rebuild_sampling_read:
         calls: 1
-        instructions: 3543720
+        instructions: 3543145
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_sampling_scan:
         calls: 1
-        instructions: 17815662
+        instructions: 17664162
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_state_decode:
         calls: 13
-        instructions: 10745
+        instructions: 10800
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_state_get:
         calls: 13
-        instructions: 29814
+        instructions: 29548
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training:
         calls: 8
-        instructions: 2784645979
+        instructions: 2784647744
         heap_increase: 44
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1610,31 +1610,31 @@ benches:
         stable_memory_increase: 0
       sync_subject_insert:
         calls: 1024
-        instructions: 15153064
+        instructions: 15153248
         heap_increase: 0
         stable_memory_increase: 0
   bench_rebuild_full_twolevel_d768_i8_c16_f16:
     total:
       calls: 1
-      instructions: 1326900571
+      instructions: 1327153166
       heap_increase: 48
-      stable_memory_increase: 0
+      stable_memory_increase: 64
     scopes:
       bench_rebuild_full_twolevel_d768_i8_c16_f16:
         calls: 1
-        instructions: 1326899152
+        instructions: 1327151744
         heap_increase: 48
-        stable_memory_increase: 0
+        stable_memory_increase: 64
       rebuild_building:
         calls: 2
-        instructions: 294382393
+        instructions: 294395116
         heap_increase: 0
-        stable_memory_increase: 0
+        stable_memory_increase: 64
       rebuild_building_append:
         calls: 2
-        instructions: 285748898
+        instructions: 285761983
         heap_increase: 0
-        stable_memory_increase: 0
+        stable_memory_increase: 64
       rebuild_building_read:
         calls: 2
         instructions: 5659795
@@ -1642,27 +1642,27 @@ benches:
         stable_memory_increase: 0
       rebuild_building_scan:
         calls: 2
-        instructions: 7904544
+        instructions: 7904550
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_persist_state:
         calls: 68
-        instructions: 387902
+        instructions: 385277
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_read_state:
         calls: 68
-        instructions: 643357
+        instructions: 642136
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_sampling:
         calls: 1
-        instructions: 29349679
+        instructions: 29349845
         heap_increase: 15
         stable_memory_increase: 0
       rebuild_sampling_dedup:
         calls: 1
-        instructions: 9246663
+        instructions: 9246717
         heap_increase: 2
         stable_memory_increase: 0
       rebuild_sampling_read:
@@ -1677,17 +1677,17 @@ benches:
         stable_memory_increase: 0
       rebuild_state_decode:
         calls: 69
-        instructions: 54832
+        instructions: 54828
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_state_get:
         calls: 69
-        instructions: 169502
+        instructions: 168144
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training:
         calls: 65
-        instructions: 991451693
+        instructions: 991693733
         heap_increase: 33
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1702,31 +1702,31 @@ benches:
         stable_memory_increase: 0
       sync_subject_insert:
         calls: 1024
-        instructions: 15408783
+        instructions: 15412898
         heap_increase: 0
         stable_memory_increase: 0
   bench_rebuild_full_twolevel_d768_i8_c16_f16_tieron:
     total:
       calls: 1
-      instructions: 1680340089
+      instructions: 1680535068
       heap_increase: 48
-      stable_memory_increase: 0
+      stable_memory_increase: 64
     scopes:
       bench_rebuild_full_twolevel_d768_i8_c16_f16_tieron:
         calls: 1
-        instructions: 1680338413
+        instructions: 1680533314
         heap_increase: 48
-        stable_memory_increase: 0
+        stable_memory_increase: 64
       rebuild_building:
         calls: 2
-        instructions: 645189407
+        instructions: 645196438
         heap_increase: 0
-        stable_memory_increase: 0
+        stable_memory_increase: 64
       rebuild_building_append:
         calls: 2
-        instructions: 636555980
+        instructions: 636560318
         heap_increase: 0
-        stable_memory_increase: 0
+        stable_memory_increase: 64
       rebuild_building_read:
         calls: 2
         instructions: 5659795
@@ -1734,27 +1734,27 @@ benches:
         stable_memory_increase: 0
       rebuild_building_scan:
         calls: 2
-        instructions: 7904544
+        instructions: 7904596
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_persist_state:
         calls: 68
-        instructions: 387819
+        instructions: 384896
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_read_state:
         calls: 68
-        instructions: 643357
+        instructions: 641981
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_sampling:
         calls: 1
-        instructions: 29349679
+        instructions: 29349845
         heap_increase: 15
         stable_memory_increase: 0
       rebuild_sampling_dedup:
         calls: 1
-        instructions: 9246663
+        instructions: 9246717
         heap_increase: 2
         stable_memory_increase: 0
       rebuild_sampling_read:
@@ -1769,17 +1769,17 @@ benches:
         stable_memory_increase: 0
       rebuild_state_decode:
         calls: 69
-        instructions: 54832
+        instructions: 54828
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_state_get:
         calls: 69
-        instructions: 169502
+        instructions: 167966
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training:
         calls: 65
-        instructions: 991451693
+        instructions: 991693733
         heap_increase: 33
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1794,19 +1794,19 @@ benches:
         stable_memory_increase: 0
       sync_subject_insert:
         calls: 1024
-        instructions: 15133400
+        instructions: 15151168
         heap_increase: 0
         stable_memory_increase: 0
   bench_rebuild_training_step_d128_nlist16:
     total:
       calls: 1
-      instructions: 31475139
+      instructions: 31475567
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_rebuild_training_step_d128_nlist16:
         calls: 1
-        instructions: 31473848
+        instructions: 31474276
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_persist_state:
@@ -1831,7 +1831,7 @@ benches:
         stable_memory_increase: 0
       rebuild_training:
         calls: 1
-        instructions: 31456378
+        instructions: 31456806
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1847,13 +1847,13 @@ benches:
   bench_rebuild_training_step_d384_nlist16:
     total:
       calls: 1
-      instructions: 81316221
+      instructions: 81316948
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_rebuild_training_step_d384_nlist16:
         calls: 1
-        instructions: 81314930
+        instructions: 81315657
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_persist_state:
@@ -1878,7 +1878,7 @@ benches:
         stable_memory_increase: 0
       rebuild_training:
         calls: 1
-        instructions: 81297583
+        instructions: 81298310
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1894,13 +1894,13 @@ benches:
   bench_rebuild_training_step_d768_nlist64:
     total:
       calls: 1
-      instructions: 446737157
+      instructions: 446737825
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_rebuild_training_step_d768_nlist64:
         calls: 1
-        instructions: 446735866
+        instructions: 446736534
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_persist_state:
@@ -1925,7 +1925,7 @@ benches:
         stable_memory_increase: 0
       rebuild_training:
         calls: 1
-        instructions: 446718575
+        instructions: 446719243
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_training_assign:
@@ -1973,43 +1973,43 @@ benches:
   bench_router_frontier_gc_budget:
     total:
       calls: 1
-      instructions: 2077824485
+      instructions: 2077835600
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_router_frontier_gc_budget:
         calls: 1
-        instructions: 2077823542
+        instructions: 2077834657
         heap_increase: 0
         stable_memory_increase: 0
   bench_slab_compact_drained_d128_nlist16:
     total:
       calls: 1
-      instructions: 3309068
+      instructions: 3309538
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_slab_compact_drained_d128_nlist16:
         calls: 1
-        instructions: 3308097
+        instructions: 3308567
         heap_increase: 0
         stable_memory_increase: 0
   bench_subject_map_get_d128:
     total:
       calls: 1
-      instructions: 21894264
+      instructions: 22266420
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_subject_map_get_d128:
         calls: 1
-        instructions: 21893241
+        instructions: 22265397
         heap_increase: 0
         stable_memory_increase: 0
   bench_upsert_dualwrite_d128_nlist16:
     total:
       calls: 1
-      instructions: 462903
+      instructions: 462863
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
@@ -2035,7 +2035,7 @@ benches:
         stable_memory_increase: 0
       append_reserve_page:
         calls: 1
-        instructions: 148731
+        instructions: 148691
         heap_increase: 0
         stable_memory_increase: 0
       append_row_write:
@@ -2050,7 +2050,7 @@ benches:
         stable_memory_increase: 0
       bench_upsert_dualwrite_d128_nlist16:
         calls: 1
-        instructions: 461140
+        instructions: 461100
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_state_decode:
@@ -2070,7 +2070,7 @@ benches:
         stable_memory_increase: 0
       sync_append_row:
         calls: 2
-        instructions: 226900
+        instructions: 226860
         heap_increase: 0
         stable_memory_increase: 0
       sync_caller_check:
@@ -2090,7 +2090,7 @@ benches:
         stable_memory_increase: 0
       sync_insert_new:
         calls: 1
-        instructions: 423097
+        instructions: 423057
         heap_increase: 0
         stable_memory_increase: 0
       sync_rebuild_mode:
@@ -2305,7 +2305,7 @@ benches:
   bench_upsert_tier_on_d128:
     total:
       calls: 1
-      instructions: 332482
+      instructions: 332643
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
@@ -2336,12 +2336,12 @@ benches:
         stable_memory_increase: 0
       append_run_write:
         calls: 1
-        instructions: 536
+        instructions: 697
         heap_increase: 0
         stable_memory_increase: 0
       bench_upsert_tier_on_d128:
         calls: 1
-        instructions: 330790
+        instructions: 330951
         heap_increase: 0
         stable_memory_increase: 0
       rebuild_state_decode:
@@ -2361,7 +2361,7 @@ benches:
         stable_memory_increase: 0
       sync_append_row:
         calls: 1
-        instructions: 88114
+        instructions: 88275
         heap_increase: 0
         stable_memory_increase: 0
       sync_caller_check:
@@ -2381,7 +2381,7 @@ benches:
         stable_memory_increase: 0
       sync_insert_new:
         calls: 1
-        instructions: 299284
+        instructions: 299445
         heap_increase: 0
         stable_memory_increase: 0
       sync_rebuild_mode:
@@ -2402,199 +2402,199 @@ benches:
   bench_vector_search_cosine_d128_k10:
     total:
       calls: 1
-      instructions: 6732225
+      instructions: 6732563
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_cosine_d128_k10:
         calls: 1
-        instructions: 6731292
+        instructions: 6731630
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_cosine_d128_k100:
     total:
       calls: 1
-      instructions: 6773549
+      instructions: 6773887
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_cosine_d128_k100:
         calls: 1
-        instructions: 6772616
+        instructions: 6772954
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_cosine_d1536_k10:
     total:
       calls: 1
-      instructions: 47249254
+      instructions: 47250988
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_cosine_d1536_k10:
         calls: 1
-        instructions: 47248321
+        instructions: 47250055
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_cosine_d1536_k100:
     total:
       calls: 1
-      instructions: 47280407
+      instructions: 47282170
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_cosine_d1536_k100:
         calls: 1
-        instructions: 47279474
+        instructions: 47281237
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_cosine_i8_d1536_k10:
     total:
       calls: 1
-      instructions: 21967751
+      instructions: 21967720
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_cosine_i8_d1536_k10:
         calls: 1
-        instructions: 21966821
+        instructions: 21966790
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_cosine_i8_d1536_k100:
     total:
       calls: 1
-      instructions: 22179056
+      instructions: 22179025
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_cosine_i8_d1536_k100:
         calls: 1
-        instructions: 22177967
+        instructions: 22177936
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_d128_k10:
     total:
       calls: 1
-      instructions: 5449925
+      instructions: 5450263
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_d128_k10:
         calls: 1
-        instructions: 5448992
+        instructions: 5449330
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_d128_k100:
     total:
       calls: 1
-      instructions: 5569164
+      instructions: 5569502
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_d128_k100:
         calls: 1
-        instructions: 5568231
+        instructions: 5568569
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_d1536_k10:
     total:
       calls: 1
-      instructions: 34234962
+      instructions: 34236323
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_d1536_k10:
         calls: 1
-        instructions: 34234029
+        instructions: 34235390
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_d1536_k100:
     total:
       calls: 1
-      instructions: 37511829
+      instructions: 37513391
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_d1536_k100:
         calls: 1
-        instructions: 37510896
+        instructions: 37512458
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_d384_k10:
     total:
       calls: 1
-      instructions: 10365503
+      instructions: 10366029
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_d384_k10:
         calls: 1
-        instructions: 10364570
+        instructions: 10365096
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_d384_k100:
     total:
       calls: 1
-      instructions: 11130732
+      instructions: 11131258
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_d384_k100:
         calls: 1
-        instructions: 11129799
+        instructions: 11130325
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_d768_k10:
     total:
       calls: 1
-      instructions: 17952208
+      instructions: 17952447
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_d768_k10:
         calls: 1
-        instructions: 17951275
+        instructions: 17951514
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_d768_k100:
     total:
       calls: 1
-      instructions: 19548246
+      instructions: 19548485
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_d768_k100:
         calls: 1
-        instructions: 19547313
+        instructions: 19547552
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_i8_d1536_k10:
     total:
       calls: 1
-      instructions: 11976343
+      instructions: 11976312
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_i8_d1536_k10:
         calls: 1
-        instructions: 11975413
+        instructions: 11975382
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_search_i8_d1536_k100:
     total:
       calls: 1
-      instructions: 13639860
+      instructions: 13639829
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bench_vector_search_i8_d1536_k100:
         calls: 1
-        instructions: 13638771
+        instructions: 13638740
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_sync_batch_outcome_256:
     total:
       calls: 1
-      instructions: 37623486
+      instructions: 37643970
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
@@ -2610,7 +2610,7 @@ benches:
         stable_memory_increase: 0
       sync_def_create:
         calls: 1
-        instructions: 50890
+        instructions: 50840
         heap_increase: 0
         stable_memory_increase: 0
       sync_def_get:
@@ -2620,23 +2620,23 @@ benches:
         stable_memory_increase: 0
       sync_prepare:
         calls: 256
-        instructions: 157560
+        instructions: 157413
         heap_increase: 0
         stable_memory_increase: 0
       sync_rebuild_mode:
         calls: 256
-        instructions: 821980
+        instructions: 821783
         heap_increase: 0
         stable_memory_increase: 0
       sync_subject_insert:
         calls: 256
-        instructions: 4544399
+        instructions: 4517382
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_sync_batch_outcome_256_768_dims:
     total:
       calls: 1
-      instructions: 44109743
+      instructions: 44011315
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
@@ -2652,7 +2652,7 @@ benches:
         stable_memory_increase: 0
       sync_def_create:
         calls: 1
-        instructions: 51558
+        instructions: 52329
         heap_increase: 0
         stable_memory_increase: 0
       sync_def_get:
@@ -2662,23 +2662,23 @@ benches:
         stable_memory_increase: 0
       sync_prepare:
         calls: 256
-        instructions: 964774
+        instructions: 964371
         heap_increase: 0
         stable_memory_increase: 0
       sync_rebuild_mode:
         calls: 256
-        instructions: 822936
+        instructions: 824773
         heap_increase: 0
         stable_memory_increase: 0
       sync_subject_insert:
         calls: 256
-        instructions: 4574404
+        instructions: 4597307
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_sync_batch_outcome_256_768_dims_mixed:
     total:
       calls: 1
-      instructions: 51446704
+      instructions: 51275660
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
@@ -2704,18 +2704,18 @@ benches:
         stable_memory_increase: 0
       sync_rebuild_mode:
         calls: 256
-        instructions: 824966
+        instructions: 825008
         heap_increase: 0
         stable_memory_increase: 0
       sync_subject_insert:
         calls: 256
-        instructions: 4736073
+        instructions: 4721216
         heap_increase: 0
         stable_memory_increase: 0
   bench_vector_sync_batch_outcome_encode:
     total:
       calls: 1
-      instructions: 217084
+      instructions: 216696
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
