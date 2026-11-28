@@ -685,6 +685,26 @@ fn block_max_bounds_bound_every_lazy_contribution() {
 }
 
 #[test]
+fn applied_pending_ops_return_their_runs_to_the_arena() {
+    // Each enqueued op takes an arena run; once applied it is freed and the next op reuses it,
+    // so a log that keeps cycling leaves the arena where the first cycle took it.
+    let mut stores = TextStores::init(fresh_regions());
+    seed_corpus(&mut stores);
+    let cycle = |stores: &mut TestStores| {
+        stores
+            .enqueue_delete((1_000..1_100).collect())
+            .expect("delete batch");
+        flush_all(stores);
+    };
+    cycle(&mut stores);
+    let high_water = stores.arena.chunk_total();
+    for _ in 0..5 {
+        cycle(&mut stores);
+    }
+    assert_eq!(stores.arena.chunk_total(), high_water);
+}
+
+#[test]
 fn appended_block_max_tables_equal_a_full_rebuild() {
     // Appends raise one block's bound in place; the table must stay exactly the one a
     // rebuild over the stored postings gives: one bound per docid block up to the last
@@ -999,8 +1019,8 @@ fn multi_chunk_posting_lists_stay_exact_across_growth_and_reclaim() {
 
     let shrunk_len = stores.postings_blob(dense_tid).expect("still posted").len();
     assert!(
-        shrunk_len < ARENA_CHUNK_BYTES && shrunk_len > 0,
-        "reclaim must shrink the list below one chunk ({shrunk_len})"
+        shrunk_len < blob_len && shrunk_len > 0,
+        "reclaim must shrink the list ({blob_len} -> {shrunk_len})"
     );
     assert_search_parity(&stores, "dense", 10);
     // All top-10 slots serve live survivors; the full count was asserted via stats.

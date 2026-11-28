@@ -79,9 +79,10 @@
 //! - **Tombstone reclaim clears bits only at merge-pass completion.** Stale bits over
 //!   already-reclaimed postings are inert until the pass ends; this keeps mid-pass reads
 //!   sound without per-doc reference counting.
-//! - **Arena runs orphaned on size-class changes are inert.** Same-chunk-count blob
-//!   rewrites happen in place ([`arena::BlobArena::write_over`]); growth/shrink relocates
-//!   the run and leaves the old chunks as inert bytes until a compaction slice lands.
+//! - **Arena runs are reused, not compacted.** A blob keeps its power-of-two run while it
+//!   fits ([`arena::BlobArena::write_over`]); a run left by a blob that outgrew it, an applied
+//!   pending op, or a term merge removed joins its class's free list for the next blob of
+//!   that class. The arena never shrinks: its high-water mark stays allocated.
 //!   Linear-hash-map split debt is serviced with bounded budgets at the end of every
 //!   `flush_step` ([ADR 0067](../../design/adr/0067-stable-linear-hash-map-production-contract.md)).
 //!
@@ -794,6 +795,8 @@ where
     }
 
     fn clear_term_entry(&mut self, term_id: u32) {
+        let entry = self.term_entry(term_id);
+        self.arena.free(entry.str_ref);
         self.set_term_entry(
             term_id,
             TermEntry {
@@ -823,8 +826,14 @@ where
         }
     }
 
-    fn detach_blob(refs: &mut StableVec<arena::BlobRefSlot, M>, index: u32) {
+    /// Drops term `index`'s blob in `refs`, returning its run to the arena.
+    fn detach_blob(
+        arena: &mut BlobArena<M>,
+        refs: &mut StableVec<arena::BlobRefSlot, M>,
+        index: u32,
+    ) {
         if u64::from(index) < refs.len() {
+            arena.free(Self::blob_at(refs, index));
             refs.set(u64::from(index), &arena::BlobRefSlot::from(BlobRef::EMPTY));
         }
     }
@@ -1346,7 +1355,10 @@ where
             let Some(locator) = self.pending.pop_front() else {
                 break;
             };
-            let bytes = self.arena.read(locator.into());
+            let locator: BlobRef = locator.into();
+            let bytes = self.arena.read(locator);
+            // Applied ops are gone from the log: their run goes back to the arena.
+            self.arena.free(locator);
             match gleaph_graph_kernel::stable_record::decode::<PendingOp>(&bytes, "PendingOp") {
                 PendingOp::Upsert { key, units } => self.apply_upsert(key, &units, &mut terms),
                 PendingOp::Delete { key } => self.apply_delete(key),
@@ -1805,8 +1817,8 @@ where
             {
                 let remaining_df = self.live_posting_len(term_id);
                 if remaining_df == 0 {
-                    Self::detach_blob(&mut self.postings, term_id);
-                    Self::detach_blob(&mut self.block_max, term_id);
+                    Self::detach_blob(&mut self.arena, &mut self.postings, term_id);
+                    Self::detach_blob(&mut self.arena, &mut self.block_max, term_id);
                     let digests = dict_digests(&unit);
                     self.dict_remove_digests(&unit, &digests);
                 } else {
@@ -1852,8 +1864,8 @@ where
             return Some(0);
         }
         if docs.is_empty() {
-            Self::detach_blob(&mut self.postings, term_id);
-            Self::detach_blob(&mut self.block_max, term_id);
+            Self::detach_blob(&mut self.arena, &mut self.postings, term_id);
+            Self::detach_blob(&mut self.arena, &mut self.block_max, term_id);
         } else {
             let encoded = encode_stored(&docs, &tfs);
             let old = Self::blob_at(&self.postings, term_id);
