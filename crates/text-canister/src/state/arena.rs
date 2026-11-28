@@ -207,6 +207,28 @@ impl<M: Memory + Clone> BlobArena<M> {
         out
     }
 
+    /// Reads `buf.len()` bytes of the blob `r` from byte `at`. Panics past the blob's end.
+    pub(crate) fn read_at(&self, r: BlobRef, at: usize, buf: &mut [u8]) {
+        assert!(
+            at + buf.len() <= r.byte_len as usize,
+            "read past the blob's end"
+        );
+        self.check_extent(r);
+        self.memory
+            .read(Self::chunk_offset(r.chunk_start) + at as u64, buf);
+    }
+
+    /// Overwrites the blob `r`'s bytes from `at` with `bytes`, in place. Panics past its end.
+    pub(crate) fn write_at(&mut self, r: BlobRef, at: usize, bytes: &[u8]) {
+        assert!(
+            at + bytes.len() <= r.byte_len as usize,
+            "write past the blob's end"
+        );
+        self.check_extent(r);
+        self.memory
+            .write(Self::chunk_offset(r.chunk_start) + at as u64, bytes);
+    }
+
     /// Whether `r` holds exactly `bytes`, reading only when the lengths agree.
     pub(crate) fn matches(&self, r: BlobRef, bytes: &[u8]) -> bool {
         if r.byte_len as usize != bytes.len() {
@@ -275,6 +297,17 @@ mod tests {
         assert!(!a.matches(first, b"leaf"));
         assert!(!a.matches(first, b"leads"));
         assert!(a.matches(r, &rewritten));
+        // A span inside a multi-chunk blob reads and rewrites in place.
+        let mut span = [0u8; 8];
+        a.read_at(r, ARENA_CHUNK_BYTES - 4, &mut span);
+        assert_eq!(
+            span[..],
+            rewritten[ARENA_CHUNK_BYTES - 4..ARENA_CHUNK_BYTES + 4]
+        );
+        a.write_at(r, ARENA_CHUNK_BYTES - 4, &[7; 8]);
+        let mut expected = rewritten.clone();
+        expected[ARENA_CHUNK_BYTES - 4..ARENA_CHUNK_BYTES + 4].fill(7);
+        assert_eq!(a.read(r), expected);
     }
 
     #[test]

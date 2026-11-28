@@ -703,24 +703,44 @@ where
         term: &str,
         digests: &[u128; DICT_PROBES],
     ) -> Option<(u32, TermEntry)> {
+        self.dict_probe(term, digests).ok()
+    }
+
+    /// [`Self::dict_lookup_digests`], answering a miss with the first probe digest no term
+    /// occupies (`None` when every probe collides), so interning places the term without
+    /// probing again.
+    fn dict_probe(
+        &self,
+        term: &str,
+        digests: &[u128; DICT_PROBES],
+    ) -> Result<(u32, TermEntry), Option<u128>> {
+        let mut free = None;
         for &digest in digests {
-            if let Some(term_id) = self.dict_get(digest) {
-                let entry = self.term_entry(term_id);
-                if self.arena.matches(entry.str_ref, term.as_bytes()) {
-                    return Some((term_id, entry));
+            match self.dict_get(digest) {
+                Some(term_id) => {
+                    let entry = self.term_entry(term_id);
+                    if self.arena.matches(entry.str_ref, term.as_bytes()) {
+                        return Ok((term_id, entry));
+                    }
+                }
+                None => {
+                    free = free.or(Some(digest));
                 }
             }
         }
-        None
+        Err(free)
     }
 
     /// Returns the verified term id for `unit`, interning it (fresh dense id + canonical
     /// string in the arena + probe placement) when absent. Fails closed when every probe
     /// digest is occupied by another term (see module docs).
     fn dict_intern_digests(&mut self, unit: &str, digests: &[u128; DICT_PROBES]) -> u32 {
-        if let Some((term_id, _)) = self.dict_lookup_digests(unit, digests) {
-            return term_id;
-        }
+        let free = match self.dict_probe(unit, digests) {
+            Ok((term_id, _)) => return term_id,
+            Err(free) => free.unwrap_or_else(|| {
+                panic!("dictionary probe space exhausted for {unit:?}: both digests collide")
+            }),
+        };
         let mut meta = self.meta.get().clone();
         let term_id = meta.next_term_id;
         meta.next_term_id = term_id.checked_add(1).expect("term id space exhausted");
@@ -730,17 +750,12 @@ where
         self.term_entries
             .push(&TermEntrySlot::from(TermEntry { str_ref, df: 0 }));
 
-        for &digest in digests {
-            if self.dict_get(digest).is_none() {
-                let previous = self
-                    .dict
-                    .insert(digest, term_id)
-                    .expect("dictionary map writable");
-                assert!(previous.is_none(), "probe digest was just verified absent");
-                return term_id;
-            }
-        }
-        panic!("dictionary probe space exhausted for {unit:?}: both digests collide");
+        let previous = self
+            .dict
+            .insert(free, term_id)
+            .expect("dictionary map writable");
+        assert!(previous.is_none(), "probe digest was just verified absent");
+        term_id
     }
 
     /// Removes a term's entry and probe keys once its df reaches zero.
@@ -1460,7 +1475,9 @@ where
         };
         let old = Self::blob_at(&self.postings, term_id);
         let fresh = self.arena.write_over(old, &encoded);
-        Self::set_blob(&mut self.postings, term_id, fresh);
+        if fresh != old {
+            Self::set_blob(&mut self.postings, term_id, fresh);
+        }
         self.raise_block_max(term_id, docid, tf);
     }
 
@@ -1493,15 +1510,25 @@ where
     /// becomes the larger of the two. One block rewritten, not every posting rescanned.
     fn raise_block_max(&mut self, term_id: u32, docid: u32, tf: u32) {
         let old = Self::blob_at(&self.block_max, term_id);
-        let mut bytes = self.arena.read(old);
         let at = docid_block(docid) * 4;
-        if bytes.len() < at + 4 {
-            bytes.resize(at + 4, 0);
+        if at + 4 <= old.byte_len as usize {
+            // The block is in the table already: most appends land in the last block with a
+            // tf it covers, so read its one bound and write only when it rises.
+            let mut bound = [0u8; 4];
+            self.arena.read_at(old, at, &mut bound);
+            if u32::from_le_bytes(bound) < tf {
+                self.arena.write_at(old, at, &tf.to_le_bytes());
+            }
+            return;
         }
+        let mut bytes = self.arena.read(old);
+        bytes.resize(at + 4, 0);
         let slot: &mut [u8; 4] = (&mut bytes[at..at + 4]).try_into().expect("four bytes");
-        *slot = u32::from_le_bytes(*slot).max(tf).to_le_bytes();
+        *slot = tf.to_le_bytes();
         let fresh = self.arena.write_over(old, &bytes);
-        Self::set_blob(&mut self.block_max, term_id, fresh);
+        if fresh != old {
+            Self::set_blob(&mut self.block_max, term_id, fresh);
+        }
     }
 
     fn load_bounds(&self, term_id: u32) -> Vec<u32> {
