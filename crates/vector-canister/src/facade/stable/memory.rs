@@ -13,7 +13,8 @@ use candid::{CandidType, Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::ShardId;
 use ic_stable_memory_backend::{DefaultMemoryImpl, default_memory_impl};
-use ic_stable_structures::memory_manager::{MemoryId, MemoryManager, VirtualMemory};
+use ic_stable_structures::memory_manager::MemoryId;
+use ic_stable_variable_memory_manager::{MemoryManager, VirtualMemory};
 use ic_stable_structures::{BTreeMap, Cell};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -26,6 +27,29 @@ use crate::records::{
 use ic_stable_linear_hash_map::StableLinearHashMap;
 
 pub(crate) type Memory = VirtualMemory<DefaultMemoryImpl>;
+
+/// Bucket size for regions [`VECTOR_BUCKET_POLICIES`] does not list: cells, cursors and the
+/// shard catalogs, a few hundred bytes each. A fixed 128-page bucket per region took 8 MiB
+/// apiece before any vector was stored.
+const VECTOR_DEFAULT_BUCKET_PAGES: u16 = 1;
+
+/// Larger buckets for regions that grow with the rows, sized so their extents stay few: the
+/// manager never reclaims an extent and caps them at 65,536 overall. Persisted by the manager;
+/// must not change on reopen.
+pub(crate) const VECTOR_BUCKET_POLICIES: &[(MemoryId, u16)] = &[
+    // Every stored row's vector bytes, run table and metadata.
+    (VECTOR_ROW_SLAB, 128),
+    // Rebuild sampling rows and the training work area.
+    (VECTOR_REBUILD_POOL, 64),
+    // Grow with the subject and centroid counts.
+    (VECTOR_SUBJECT_TO_ID, 16),
+    (IVF_CENTROIDS, 16),
+    (VECTOR_DELETED_SUBJECTS, 8),
+    // Per definition or partition.
+    (VECTOR_INDEX_DEFS, 4),
+    (IVF_CENTROID_META, 4),
+    (VECTOR_PARTITION_HEADS, 4),
+];
 
 const VECTOR_INDEX_ROUTER: MemoryId = MemoryId::new(0);
 const VECTOR_INDEX_SHARD_CANISTER_BY_SHARD: MemoryId = MemoryId::new(1);
@@ -209,7 +233,11 @@ pub(crate) enum ShardCanisterCatalogInsertError {
 
 thread_local! {
     pub(crate) static MEMORY_MANAGER: RefCell<MemoryManager<DefaultMemoryImpl>> =
-        RefCell::new(MemoryManager::init(default_memory_impl()));
+        RefCell::new(MemoryManager::init_with_policies(
+            default_memory_impl(),
+            VECTOR_DEFAULT_BUCKET_PAGES,
+            VECTOR_BUCKET_POLICIES,
+        ));
 }
 
 pub(crate) fn init_router() -> StableRouterCell {

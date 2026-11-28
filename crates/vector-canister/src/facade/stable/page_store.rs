@@ -3441,14 +3441,20 @@ mod tests {
         VectorEncoding, VectorIndexKind, VectorMetric, VectorSubject,
     };
     use ic_stable_structures::DefaultMemoryImpl;
-    use ic_stable_structures::memory_manager::{MemoryId, MemoryManager};
+    use ic_stable_structures::memory_manager::MemoryId;
+    use ic_stable_variable_memory_manager::MemoryManager;
 
     const SLAB_ID: MemoryId = MemoryId::new(13);
 
     type TestMm = MemoryManager<DefaultMemoryImpl>;
 
+    /// An isolated manager with the production bucket policies.
     fn fresh_mm() -> TestMm {
-        MemoryManager::init(DefaultMemoryImpl::default())
+        MemoryManager::init_with_policies(
+            DefaultMemoryImpl::default(),
+            1,
+            crate::facade::stable::memory::VECTOR_BUCKET_POLICIES,
+        )
     }
 
     /// Opens an isolated slab whose single index resolves to `d` (the geometry cross-check source).

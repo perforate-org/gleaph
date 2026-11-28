@@ -122,7 +122,8 @@ mod tests {
     use ic_stable_linear_hash_map::{InitError, ResetError};
     use ic_stable_memory_backend::default_memory_impl;
     use ic_stable_structures::Memory as _;
-    use ic_stable_structures::memory_manager::{MemoryId, MemoryManager};
+    use ic_stable_structures::memory_manager::MemoryId;
+    use ic_stable_variable_memory_manager::MemoryManager;
 
     const CONTROL_MUTATION_EPOCH_OFFSET: u64 = 128 + 16;
     const CONTROL_INCARNATION_OFFSET: u64 = 128 + 24;

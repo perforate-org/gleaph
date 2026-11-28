@@ -25,6 +25,7 @@ ic-cdk-timers.workspace = true
 ic-stable-linear-hash-map.workspace = true
 ic-stable-memory-backend.workspace = true
 ic-stable-structures.workspace = true
+ic-stable-variable-memory-manager.workspace = true
 concorde-index.workspace = true
 ic-stable-text-postings = { path = "../ic-stable-text-postings" }
 ic-stable-vec-deque.workspace = true

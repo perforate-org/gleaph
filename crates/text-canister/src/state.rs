@@ -118,10 +118,11 @@ use concorde_index::{
 };
 use ic_stable_linear_hash_map::StableLinearHashMap;
 use ic_stable_memory_backend::DefaultMemoryImpl;
-use ic_stable_structures::memory_manager::{MemoryId, MemoryManager, VirtualMemory};
+use ic_stable_structures::memory_manager::MemoryId;
 use ic_stable_structures::storable::{Bound as SBound, Storable};
 use ic_stable_structures::vec::Vec as StableVec;
 use ic_stable_structures::{BTreeMap, Cell};
+use ic_stable_variable_memory_manager::{MemoryManager, VirtualMemory};
 use ic_stable_vec_deque::VecDeque as StableVecDeque;
 use serde::{Deserialize, Serialize};
 use std::io::Read as _;
@@ -202,8 +203,38 @@ const TOMBSTONE_CONTAINER_BYTES: usize = TOMBSTONE_CONTAINER_BITS / 8;
 
 thread_local! {
     static MEMORY_MANAGER: RefCell<MemoryManager<DefaultMemoryImpl>> =
-        RefCell::new(MemoryManager::init(DefaultMemoryImpl::default()));
+        RefCell::new(MemoryManager::init_with_policies(
+            DefaultMemoryImpl::default(),
+            TEXT_DEFAULT_BUCKET_PAGES,
+            TEXT_BUCKET_POLICIES,
+        ));
 }
+
+/// Bucket size for regions [`TEXT_BUCKET_POLICIES`] does not list: the cells and cursors, a
+/// few hundred bytes each. A fixed 128-page bucket per region took 8 MiB apiece, 128 MiB for a
+/// canister holding nothing.
+const TEXT_DEFAULT_BUCKET_PAGES: u16 = 1;
+
+/// Larger buckets for regions that grow with the corpus, sized so their extents stay few: the
+/// manager never reclaims an extent and caps them at 65,536 overall. Persisted by the manager;
+/// must not change on reopen.
+const TEXT_BUCKET_POLICIES: &[(MemoryId, u16)] = &[
+    // Every term string, posting list, block-max table and pending op.
+    (TEXT_BLOB_ARENA, 64),
+    // The MeCab-format dictionary container: tens of MiB once uploaded, a few dozen extents.
+    (TEXT_DICT_BLOB, 16),
+    // Grow with the term and document counts.
+    (TEXT_ACTIVE_TERM_DICT, 16),
+    (TEXT_DOC_KEY_BY_DOCID, 16),
+    (TEXT_DOCID_BY_KEY, 16),
+    // Sixteen bytes per term or pending op.
+    (TEXT_ACTIVE_POSTINGS, 4),
+    (TEXT_ACTIVE_BLOCK_MAX, 4),
+    (TEXT_TERM_ENTRIES, 4),
+    (TEXT_PENDING_OPS, 4),
+    // One 8 KiB bitset per 64 Ki docids.
+    (TEXT_TOMBSTONES, 4),
+];
 
 const TEXT_META: MemoryId = MemoryId::new(0);
 const TEXT_SEGMENT_REGISTRY: MemoryId = MemoryId::new(1);
