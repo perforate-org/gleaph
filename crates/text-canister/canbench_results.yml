@@ -16,18 +16,18 @@ benches:
   bench_ingest_256_docs:
     total:
       calls: 1
-      instructions: 165941368
+      instructions: 161269179
       heap_increase: 0
       stable_memory_increase: 2
     scopes:
       enqueue:
         calls: 1
-        instructions: 59212520
+        instructions: 58974401
         heap_increase: 0
         stable_memory_increase: 0
       flush:
         calls: 1
-        instructions: 106726974
+        instructions: 102292904
         heap_increase: 0
         stable_memory_increase: 2
   bench_query_term_candidates_capped:

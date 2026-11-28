@@ -522,31 +522,37 @@ impl<M: Memory> Inner<M> {
     }
 }
 
+/// The extents a virtual memory touched last: two, most recent first, so a structure that
+/// alternates between two extents (a B-tree's nodes and its values, a hash map's buckets) keeps
+/// hitting while its memory spans several.
 #[derive(Clone)]
 struct BucketCache {
-    start: Cell<u64>,
-    length: Cell<u64>,
-    real: Cell<u64>,
+    entries: [Cell<(u64, u64, u64)>; 2],
 }
 impl BucketCache {
     fn new() -> Self {
         Self {
-            start: Cell::new(0),
-            length: Cell::new(0),
-            real: Cell::new(0),
+            entries: [Cell::new((0, 0, 0)), Cell::new((0, 0, 0))],
         }
     }
     #[inline]
     fn get(&self, start: u64, length: u64) -> Option<u64> {
-        (start >= self.start.get()
-            && start.checked_add(length)? <= self.start.get() + self.length.get())
-        .then(|| self.real.get() + start - self.start.get())
+        let end = start.checked_add(length)?;
+        for entry in &self.entries {
+            let (first, len, real) = entry.get();
+            if start >= first && end <= first + len {
+                return Some(real + start - first);
+            }
+        }
+        None
     }
     #[inline]
     fn store(&self, start: u64, length: u64, real: u64) {
-        self.start.set(start);
-        self.length.set(length);
-        self.real.set(real);
+        let [recent, older] = &self.entries;
+        if recent.get().0 != start || recent.get().1 != length {
+            older.set(recent.get());
+            recent.set((start, length, real));
+        }
     }
 }
 
