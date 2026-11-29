@@ -82,6 +82,8 @@ impl BucketedKey for VertexPropertyKey {
         }
     }
 
+    const DENSE: bool = true;
+
     fn encode(self, out: &mut [u8]) -> usize {
         out[..4].copy_from_slice(&self.vertex_id.to_be_bytes());
         out[4..8].copy_from_slice(&self.property_id.raw().to_be_bytes());
@@ -368,7 +370,7 @@ impl<M: Memory> VertexPropertyStore<M> {
 
     /// Whether the store is deep enough for a sweep to beat a lookup a vertex at all.
     pub(crate) fn deep_enough_to_sweep(&self) -> bool {
-        self.properties.tree_len() >= SWEEP_MIN_ENTRIES
+        self.properties.entry_count() >= SWEEP_MIN_ENTRIES
     }
 
     /// Returns up to `max_entries` properties after `after` in stable key order.
