@@ -1,37 +1,10 @@
-use super::vertex_properties::{
-    PreparedPropertyChange, PropertyKey, StoredPropertyValue, VertexPropertyStoreError,
-};
+use super::property_buckets::{BUCKET_BITS, BucketedKey, PropertyBuckets, Visit};
+use super::vertex_properties::{PreparedPropertyChange, VertexPropertyStoreError};
 use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::PropertyId;
 use gleaph_graph_kernel::entry::VertexId;
-use ic_stable_structures::{Memory, StableBTreeMap, Storable, storable::Bound};
+use ic_stable_structures::{Memory, Storable, storable::Bound};
 use std::{borrow::Cow, ops::Bound as RangeBound};
-
-fn edge_property_key_range(
-    owner_vertex_id: VertexId,
-    label_id: u16,
-    slot_index: u32,
-) -> (RangeBound<EdgePropertyKey>, RangeBound<EdgePropertyKey>) {
-    let owner_vertex_id = u32::from_le_bytes(owner_vertex_id.to_le_bytes());
-    let start = EdgePropertyKey {
-        owner_vertex_id,
-        label_id,
-        slot_index,
-        property_id: PropertyId::from_raw(0),
-    };
-    let upper = slot_index.checked_add(1).map(|next_slot| {
-        RangeBound::Excluded(EdgePropertyKey {
-            owner_vertex_id,
-            label_id,
-            slot_index: next_slot,
-            property_id: PropertyId::from_raw(0),
-        })
-    });
-    match upper {
-        Some(upper) => (RangeBound::Included(start), upper),
-        None => (RangeBound::Included(start), RangeBound::Unbounded),
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EdgePropertyKey {
@@ -69,12 +42,6 @@ impl EdgePropertyKey {
     }
 
     pub fn property_id(self) -> PropertyId {
-        self.property_id
-    }
-}
-
-impl PropertyKey for EdgePropertyKey {
-    fn property_id(&self) -> PropertyId {
         self.property_id
     }
 }
@@ -120,14 +87,53 @@ impl Storable for EdgePropertyKey {
     }
 }
 
+impl BucketedKey for EdgePropertyKey {
+    /// The owner, the label and the slot's high bits.
+    fn bucket(self, out: &mut [u8]) -> usize {
+        out[..4].copy_from_slice(&self.owner_vertex_id.to_be_bytes());
+        out[4..6].copy_from_slice(&self.label_id.to_be_bytes());
+        out[6..10].copy_from_slice(&(self.slot_index >> BUCKET_BITS).to_be_bytes());
+        10
+    }
+
+    fn offset(self) -> u8 {
+        (self.slot_index & ((1 << BUCKET_BITS) - 1)) as u8
+    }
+
+    fn property_id(self) -> PropertyId {
+        self.property_id
+    }
+
+    fn from_bucket(bucket: &[u8], offset: u8, property_id: PropertyId) -> Self {
+        let field = |range: std::ops::Range<usize>| -> [u8; 4] {
+            bucket[range].try_into().expect("edge property bucket id")
+        };
+        Self {
+            owner_vertex_id: u32::from_be_bytes(field(0..4)),
+            label_id: u16::from_be_bytes(bucket[4..6].try_into().expect("edge property bucket id")),
+            slot_index: (u32::from_be_bytes(field(6..10)) << BUCKET_BITS) | u32::from(offset),
+            property_id,
+        }
+    }
+
+    fn encode(self, out: &mut [u8]) -> usize {
+        out[..4].copy_from_slice(&self.owner_vertex_id.to_be_bytes());
+        out[4..6].copy_from_slice(&self.label_id.to_be_bytes());
+        out[6..10].copy_from_slice(&self.slot_index.to_be_bytes());
+        out[10..14].copy_from_slice(&self.property_id.raw().to_be_bytes());
+        14
+    }
+}
+
 pub struct EdgePropertyStore<M: Memory> {
-    properties: StableBTreeMap<EdgePropertyKey, StoredPropertyValue, M>,
+    properties: PropertyBuckets<EdgePropertyKey, M>,
 }
 
 impl<M: Memory> EdgePropertyStore<M> {
-    pub fn init(memory: M) -> Self {
+    /// Opens the store over its tree's memory and its bodies' arena memory.
+    pub fn init(memory: M, bodies: M) -> Self {
         Self {
-            properties: StableBTreeMap::init(memory),
+            properties: PropertyBuckets::init(memory, bodies),
         }
     }
 
@@ -142,9 +148,7 @@ impl<M: Memory> EdgePropertyStore<M> {
     /// Writes one property whose id and value the caller has already validated, and returns
     /// the value it replaced.
     pub(crate) fn insert_validated(&mut self, key: EdgePropertyKey, value: Value) -> Option<Value> {
-        self.properties
-            .insert(key, StoredPropertyValue::V1(value))
-            .map(StoredPropertyValue::into_value)
+        self.properties.insert(key, value)
     }
 
     /// Removes one property by its exact key and returns the removed value.
@@ -152,9 +156,7 @@ impl<M: Memory> EdgePropertyStore<M> {
         if key.property_id.raw() == 0 {
             return None;
         }
-        self.properties
-            .remove(&key)
-            .map(StoredPropertyValue::into_value)
+        self.properties.remove(key)
     }
 
     pub fn get(
@@ -167,14 +169,12 @@ impl<M: Memory> EdgePropertyStore<M> {
         if property_id.raw() == 0 {
             return None;
         }
-        self.properties
-            .get(&EdgePropertyKey::new(
-                owner_vertex_id,
-                label_id,
-                slot_index,
-                property_id,
-            ))
-            .map(StoredPropertyValue::into_value)
+        self.properties.get(EdgePropertyKey::new(
+            owner_vertex_id,
+            label_id,
+            slot_index,
+            property_id,
+        ))
     }
 
     pub fn set(
@@ -189,13 +189,10 @@ impl<M: Memory> EdgePropertyStore<M> {
             .map_err(VertexPropertyStoreError::ReservedPropertyId)?;
         crate::property::ensure_persistable(&value)
             .map_err(VertexPropertyStoreError::InvalidValue)?;
-        Ok(self
-            .properties
-            .insert(
-                EdgePropertyKey::new(owner_vertex_id, label_id, slot_index, property_id),
-                StoredPropertyValue::V1(value),
-            )
-            .map(StoredPropertyValue::into_value))
+        Ok(self.properties.insert(
+            EdgePropertyKey::new(owner_vertex_id, label_id, slot_index, property_id),
+            value,
+        ))
     }
 
     pub fn remove(
@@ -208,14 +205,12 @@ impl<M: Memory> EdgePropertyStore<M> {
         if property_id.raw() == 0 {
             return None;
         }
-        self.properties
-            .remove(&EdgePropertyKey::new(
-                owner_vertex_id,
-                label_id,
-                slot_index,
-                property_id,
-            ))
-            .map(StoredPropertyValue::into_value)
+        self.properties.remove(EdgePropertyKey::new(
+            owner_vertex_id,
+            label_id,
+            slot_index,
+            property_id,
+        ))
     }
 
     pub fn properties_for_edge(
@@ -236,10 +231,11 @@ impl<M: Memory> EdgePropertyStore<M> {
     where
         F: FnMut(EdgePropertyKey, &Value),
     {
-        for entry in self.properties.iter() {
-            let StoredPropertyValue::V1(value) = entry.value();
-            f(*entry.key(), &value);
-        }
+        self.properties.walk(
+            RangeBound::Unbounded,
+            |_| Visit::Take,
+            |key, value| f(key, &value),
+        );
     }
 
     /// Returns up to `max_entries` edge properties after `after` in stable key order.
@@ -249,14 +245,20 @@ impl<M: Memory> EdgePropertyStore<M> {
         max_entries: u32,
     ) -> Vec<(EdgePropertyKey, Value)> {
         let max = usize::try_from(max_entries).unwrap_or(usize::MAX);
-        let range = after
-            .map(|key| (std::ops::Bound::Excluded(key), std::ops::Bound::Unbounded))
-            .unwrap_or((std::ops::Bound::Unbounded, std::ops::Bound::Unbounded));
-        self.properties
-            .range(range)
-            .take(max)
-            .map(|entry| (*entry.key(), entry.value().into_value()))
-            .collect()
+        let mut out = Vec::new();
+        let mut taken = 0usize;
+        self.properties.walk(
+            after.map_or(RangeBound::Unbounded, RangeBound::Excluded),
+            |_| {
+                if taken == max {
+                    return Visit::Stop;
+                }
+                taken += 1;
+                Visit::Take
+            },
+            |key, value| out.push((key, value)),
+        );
+        out
     }
 
     pub(crate) fn for_each_property_for_edge<F>(
@@ -264,21 +266,19 @@ impl<M: Memory> EdgePropertyStore<M> {
         owner_vertex_id: VertexId,
         label_id: u16,
         slot_index: u32,
-        mut f: F,
+        f: F,
     ) where
         F: FnMut(PropertyId, Value),
     {
-        let range = edge_property_key_range(owner_vertex_id, label_id, slot_index);
-        let owner = owner_vertex_id;
-        for entry in self.properties.range(range).take_while(|entry| {
-            let key = entry.key();
-            key.owner_vertex_id() == owner
-                && key.label_id() == label_id
-                && key.slot_index() == slot_index
-        }) {
-            let (key, value) = entry.into_pair();
-            f(key.property_id(), value.into_value());
-        }
+        self.properties.for_each_in_scope(
+            EdgePropertyKey::new(
+                owner_vertex_id,
+                label_id,
+                slot_index,
+                PropertyId::from_raw(0),
+            ),
+            f,
+        );
     }
 
     /// Removes every property entry for one logical edge and returns the removed count.
@@ -288,24 +288,12 @@ impl<M: Memory> EdgePropertyStore<M> {
         label_id: u16,
         slot_index: u32,
     ) -> u32 {
-        let range = edge_property_key_range(owner_vertex_id, label_id, slot_index);
-        let owner = owner_vertex_id;
-        let mut removed = 0u32;
-
-        loop {
-            let Some(entry) = self.properties.range(range).next() else {
-                return removed;
-            };
-            let key = *entry.key();
-            if key.owner_vertex_id() != owner
-                || key.label_id() != label_id
-                || key.slot_index() != slot_index
-            {
-                return removed;
-            }
-            self.properties.remove(&key);
-            removed = removed.saturating_add(1);
-        }
+        self.properties.remove_scope(EdgePropertyKey::new(
+            owner_vertex_id,
+            label_id,
+            slot_index,
+            PropertyId::from_raw(0),
+        ))
     }
 
     pub fn move_all_for_edge(
@@ -335,8 +323,9 @@ impl<M: Memory> EdgePropertyStore<M> {
         Ok(properties)
     }
 
-    pub fn into_memory(self) -> M {
-        self.properties.into_memory()
+    /// The tree's memory and the bodies' arena memory.
+    pub fn into_memories(self) -> (M, M) {
+        self.properties.into_memories()
     }
 }
 
@@ -346,7 +335,7 @@ mod tests {
     use ic_stable_structures::VectorMemory;
 
     fn store() -> EdgePropertyStore<VectorMemory> {
-        EdgePropertyStore::init(VectorMemory::default())
+        EdgePropertyStore::init(VectorMemory::default(), VectorMemory::default())
     }
 
     #[test]
@@ -470,9 +459,9 @@ mod tests {
         let weight = PropertyId::from_raw(1);
 
         store.set(owner, 0, edge, weight, Value::Int64(10)).unwrap();
-        let memory = store.into_memory();
+        let (memory, bodies) = store.into_memories();
 
-        let reopened = EdgePropertyStore::init(memory);
+        let reopened = EdgePropertyStore::init(memory, bodies);
 
         assert_eq!(reopened.get(owner, 0, edge, weight), Some(Value::Int64(10)));
     }
@@ -480,19 +469,21 @@ mod tests {
     #[test]
     fn prepared_property_edge_change_preserves_parallel_slot_on_cancel_and_remove() {
         let memory = VectorMemory::default();
-        let mut store = EdgePropertyStore::init(memory.clone());
+        let bodies = VectorMemory::default();
+        let mut store = EdgePropertyStore::init(memory.clone(), bodies.clone());
+        let snapshot = || (memory.borrow().clone(), bodies.borrow().clone());
         let owner = VertexId::from(7);
         let property = PropertyId::from_raw(1);
         let key = EdgePropertyKey::new(owner, 3, 0, property);
         let old = Value::Text("edge body".repeat(1024));
         store.set(owner, 3, 0, property, old.clone()).unwrap();
         store.set(owner, 3, 1, property, Value::Int64(99)).unwrap();
-        let before = memory.borrow().clone();
+        let before = snapshot();
         let prepared = store.prepare_change(key, Some(&Value::Null)).unwrap();
         assert_eq!(prepared.previous(), Some(&old));
-        assert_eq!(*memory.borrow(), before);
+        assert_eq!(snapshot(), before);
         drop(prepared);
-        assert_eq!(*memory.borrow(), before);
+        assert_eq!(snapshot(), before);
         assert_eq!(store.get(owner, 3, 0, property), Some(old.clone()));
         assert_eq!(
             store
@@ -506,9 +497,9 @@ mod tests {
             store.prepare_change(key, None).unwrap().commit(),
             Some(Value::Null)
         );
-        let before = memory.borrow().clone();
+        let before = snapshot();
         assert_eq!(store.prepare_change(key, None).unwrap().commit(), None);
-        assert_eq!(*memory.borrow(), before);
+        assert_eq!(snapshot(), before);
         assert_eq!(store.get(owner, 3, 1, property), Some(Value::Int64(99)));
         let reserved = EdgePropertyKey::new(owner, 3, 0, PropertyId::default());
         assert!(matches!(
@@ -516,7 +507,7 @@ mod tests {
             Err(VertexPropertyStoreError::ReservedPropertyId(id)) if id.raw() == 0
         ));
         assert_eq!(store.prepare_change(reserved, None).unwrap().commit(), None);
-        assert_eq!(*memory.borrow(), before);
+        assert_eq!(snapshot(), before);
     }
 
     #[test]

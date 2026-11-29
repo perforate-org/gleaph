@@ -1,0 +1,713 @@
+//! Properties packed sixteen scopes to a stable B-tree entry.
+//!
+//! A property per B-tree entry cost about 210 bytes of stable memory for 15-25 bytes of key and
+//! value: each entry carries a fixed node-slot overhead and nodes stay about half full. Here the
+//! properties of sixteen consecutive scopes (vertices, or slots of one owner and label) share one
+//! entry, a *bucket*, keyed by the scope's id with its low four bits dropped. A bucket holds its
+//! properties ordered by scope and property id, so walking buckets in key order yields every
+//! property in the plain store's key order.
+//!
+//! The tree holds only each bucket's [`Slot`] in a [`PropertyArena`]: a B-tree saves a node by
+//! rewriting every value in it, so bodies in the tree made changing one property rewrite up to
+//! eleven buckets. Measured on 20,000 vertices of one, three or six small properties, a property
+//! costs 39, 24 or 23 bytes over both memories.
+//!
+//! A value whose encoding passes [`INLINE_MAX`] bytes is kept out of line, in a slot of its own
+//! found under its full property key, so changing a property never rewrites another one's large
+//! body. Bucket keys start with [`BUCKET_TAG`] and out-of-line keys with [`LARGE_TAG`], so the
+//! buckets come first and a walk over them ends where the out-of-line values start.
+//!
+//! Bucket bytes: [`BUCKET_LAYOUT_V1`], then per property its scope's offset in the bucket (one
+//! byte), its property id and a header (varints), the header being `length << 1` followed by that
+//! many bytes of the value's binary encoding, or `1` for a value kept out of line.
+
+use super::property_arena::{PropertyArena, Slot};
+use super::vertex_properties::StoredPropertyValue;
+use gleaph_gql::Value;
+use gleaph_gql_ic::IcExtensionBinaryDecode;
+use gleaph_graph_kernel::entry::PropertyId;
+use ic_stable_structures::{Memory, StableBTreeMap, Storable};
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::fmt::Debug;
+use std::ops::{Bound, Range};
+use std::rc::Rc;
+
+/// Scope id bits a bucket covers.
+pub(crate) const BUCKET_BITS: u32 = 4;
+
+/// Encoded value bytes kept in a bucket; longer values are kept out of line.
+const INLINE_MAX: usize = 64;
+
+const BUCKET_LAYOUT_V1: u8 = 1;
+const BUCKET_TAG: u8 = 0;
+const LARGE_TAG: u8 = 1;
+
+/// A property key split into its bucket, its scope's offset in the bucket and its property id.
+pub(crate) trait BucketedKey: Copy + Ord + Debug {
+    /// Writes the bucket id to `out`, big-endian so its bytes order as the buckets do, and
+    /// returns its length.
+    fn bucket(self, out: &mut [u8]) -> usize;
+    /// The scope's offset in its bucket: the low [`BUCKET_BITS`] of its id.
+    fn offset(self) -> u8;
+    fn property_id(self) -> PropertyId;
+    fn from_bucket(bucket: &[u8], offset: u8, property_id: PropertyId) -> Self;
+    /// Writes the full key to `out`, big-endian, and returns its length.
+    fn encode(self, out: &mut [u8]) -> usize;
+}
+
+/// Longest tree key: a tag and an edge property key.
+const TREE_KEY_MAX: usize = 15;
+
+/// A tree key: a tag, then a bucket id or a full property key. Kept inline rather than in a `Vec`,
+/// since a node load decodes every key it holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct TreeKey {
+    len: u8,
+    bytes: [u8; TREE_KEY_MAX],
+}
+
+impl TreeKey {
+    fn new(tag: u8, payload: &[u8]) -> Self {
+        let mut bytes = [0; TREE_KEY_MAX];
+        bytes[0] = tag;
+        bytes[1..=payload.len()].copy_from_slice(payload);
+        Self {
+            len: (payload.len() + 1) as u8,
+            bytes,
+        }
+    }
+
+    fn as_slice(&self) -> &[u8] {
+        &self.bytes[..usize::from(self.len)]
+    }
+
+    /// The bucket id or property key after the tag.
+    fn payload(&self) -> &[u8] {
+        &self.as_slice()[1..]
+    }
+}
+
+impl PartialOrd for TreeKey {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for TreeKey {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.as_slice().cmp(other.as_slice())
+    }
+}
+
+impl Storable for TreeKey {
+    const BOUND: ic_stable_structures::storable::Bound =
+        ic_stable_structures::storable::Bound::Bounded {
+            max_size: TREE_KEY_MAX as u32,
+            is_fixed_size: false,
+        };
+
+    fn to_bytes(&self) -> Cow<'_, [u8]> {
+        Cow::Borrowed(self.as_slice())
+    }
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.as_slice().to_vec()
+    }
+
+    fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
+        let bytes = bytes.as_ref();
+        assert!(
+            !bytes.is_empty() && bytes.len() <= TREE_KEY_MAX,
+            "property tree key length"
+        );
+        let mut out = [0; TREE_KEY_MAX];
+        out[..bytes.len()].copy_from_slice(bytes);
+        Self {
+            len: bytes.len() as u8,
+            bytes: out,
+        }
+    }
+}
+
+fn bucket_key<K: BucketedKey>(key: K) -> TreeKey {
+    let mut payload = [0; TREE_KEY_MAX - 1];
+    let len = key.bucket(&mut payload);
+    TreeKey::new(BUCKET_TAG, &payload[..len])
+}
+
+fn large_key<K: BucketedKey>(key: K) -> TreeKey {
+    let mut payload = [0; TREE_KEY_MAX - 1];
+    let len = key.encode(&mut payload);
+    TreeKey::new(LARGE_TAG, &payload[..len])
+}
+
+fn write_varint(out: &mut Vec<u8>, mut value: u64) {
+    while value >= 0x80 {
+        out.push((value as u8) | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
+fn read_varint(bytes: &[u8], at: &mut usize) -> u64 {
+    let mut value = 0u64;
+    for shift in (0..64).step_by(7) {
+        let byte = bytes[*at];
+        *at += 1;
+        value |= u64::from(byte & 0x7F) << shift;
+        if byte & 0x80 == 0 {
+            return value;
+        }
+    }
+    panic!("property bucket: corrupt varint");
+}
+
+/// One property of a bucket: where its inline value lies in the bucket's bytes, or `None` when it
+/// is kept out of line.
+#[derive(Clone, Debug)]
+struct Entry {
+    offset: u8,
+    property_id: u32,
+    inline: Option<Range<usize>>,
+}
+
+impl Entry {
+    fn order(&self) -> (u8, u32) {
+        (self.offset, self.property_id)
+    }
+}
+
+/// The properties of a bucket's bytes, in order.
+fn entries(bytes: &[u8]) -> Entries<'_> {
+    assert_eq!(
+        bytes.first(),
+        Some(&BUCKET_LAYOUT_V1),
+        "unknown property bucket layout"
+    );
+    Entries { bytes, at: 1 }
+}
+
+struct Entries<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Iterator for Entries<'_> {
+    type Item = Entry;
+
+    fn next(&mut self) -> Option<Entry> {
+        let bytes = self.bytes;
+        if self.at >= bytes.len() {
+            return None;
+        }
+        let offset = bytes[self.at];
+        self.at += 1;
+        let property_id = read_varint(bytes, &mut self.at) as u32;
+        let header = read_varint(bytes, &mut self.at);
+        let inline = (header & 1 == 0).then(|| {
+            let start = self.at;
+            self.at += (header >> 1) as usize;
+            start..self.at
+        });
+        Some(Entry {
+            offset,
+            property_id,
+            inline,
+        })
+    }
+}
+
+/// A property's value as a bucket keeps it.
+enum Body<'a> {
+    Inline(&'a [u8]),
+    Large,
+}
+
+fn push_entry(out: &mut Vec<u8>, offset: u8, property_id: u32, body: Body<'_>) {
+    out.push(offset);
+    write_varint(out, u64::from(property_id));
+    match body {
+        Body::Inline(bytes) => {
+            write_varint(out, (bytes.len() as u64) << 1);
+            out.extend_from_slice(bytes);
+        }
+        Body::Large => write_varint(out, 1),
+    }
+}
+
+fn decode_inline(bytes: &[u8]) -> Value {
+    Value::from_binary_bytes_with_extensions(bytes, &IcExtensionBinaryDecode::INSTANCE)
+        .expect("property bucket: value decode")
+}
+
+fn decode_large(bytes: Vec<u8>) -> Value {
+    StoredPropertyValue::from_bytes(Cow::Owned(bytes)).into_value()
+}
+
+/// What a walk does with a key it reaches.
+pub(crate) enum Visit {
+    /// Read the value and go on.
+    Take,
+    /// Go on without reading the value.
+    Skip,
+    /// End the walk.
+    Stop,
+}
+
+/// A bucket as read: its slot and bytes.
+type Loaded = (Slot, Rc<Vec<u8>>);
+
+pub(crate) struct PropertyBuckets<K: BucketedKey, M: Memory> {
+    /// Each bucket's and out-of-line value's slot in [`Self::arena`].
+    tree: StableBTreeMap<TreeKey, Slot, M>,
+    arena: PropertyArena<M>,
+    /// The bucket last read or written (`None`: absent). Every change goes through this store, so
+    /// it stays the tree's: a change prepared by a read, or the next property of the same vertex,
+    /// finds its bucket without another descent.
+    last: RefCell<Option<(TreeKey, Option<Loaded>)>>,
+    key: std::marker::PhantomData<K>,
+}
+
+impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
+    pub(crate) fn init(tree_memory: M, arena_memory: M) -> Self {
+        Self {
+            tree: StableBTreeMap::init(tree_memory),
+            arena: PropertyArena::init(arena_memory),
+            last: RefCell::new(None),
+            key: std::marker::PhantomData,
+        }
+    }
+
+    /// The tree's memory and the arena's.
+    pub(crate) fn into_memories(self) -> (M, M) {
+        (self.tree.into_memory(), self.arena.into_memory())
+    }
+
+    /// The bucket at `bucket`, from [`Self::last`] when it is that one.
+    fn load(&self, bucket: &TreeKey) -> Option<Loaded> {
+        if self.tree.is_empty() {
+            return None;
+        }
+        if let Some((last, loaded)) = &*self.last.borrow()
+            && last == bucket
+        {
+            return loaded.clone();
+        }
+        let loaded = self
+            .tree
+            .get(bucket)
+            .map(|slot| (slot, Rc::new(self.arena.read(slot))));
+        *self.last.borrow_mut() = Some((*bucket, loaded.clone()));
+        loaded
+    }
+
+    /// Writes `bytes` as the bucket at `bucket`, in its slot `old` when they still fit it.
+    fn store(&mut self, bucket: TreeKey, old: Option<Slot>, bytes: Vec<u8>) {
+        let slot = match old {
+            Some(old) => self.arena.replace(old, &bytes),
+            None => self.arena.put(&bytes),
+        };
+        if Some(slot) != old {
+            self.tree.insert(bucket, slot);
+        }
+        *self.last.get_mut() = Some((bucket, Some((slot, Rc::new(bytes)))));
+    }
+
+    fn drop_bucket(&mut self, bucket: TreeKey, slot: Slot) {
+        self.tree.remove(&bucket);
+        self.arena.free(slot);
+        *self.last.get_mut() = Some((bucket, None));
+    }
+
+    fn large_get(&self, key: K) -> Value {
+        let slot = self
+            .tree
+            .get(&large_key(key))
+            .expect("property bucket: out-of-line value missing");
+        decode_large(self.arena.read(slot))
+    }
+
+    /// Keeps `bytes` out of line as `key`'s value; the bytes it replaced, if any.
+    fn large_put(&mut self, key: K, bytes: &[u8]) -> Option<Vec<u8>> {
+        let tree_key = large_key(key);
+        match self.tree.get(&tree_key) {
+            Some(slot) => {
+                let old = self.arena.read(slot);
+                let moved = self.arena.replace(slot, bytes);
+                if moved != slot {
+                    self.tree.insert(tree_key, moved);
+                }
+                Some(old)
+            }
+            None => {
+                let slot = self.arena.put(bytes);
+                self.tree.insert(tree_key, slot);
+                None
+            }
+        }
+    }
+
+    fn large_remove(&mut self, key: K) -> Vec<u8> {
+        let slot = self
+            .tree
+            .remove(&large_key(key))
+            .expect("property bucket: out-of-line value missing");
+        let bytes = self.arena.read(slot);
+        self.arena.free(slot);
+        bytes
+    }
+
+    /// Entries of the tree: buckets and out-of-line values.
+    pub(crate) fn tree_len(&self) -> u64 {
+        self.tree.len()
+    }
+
+    fn value_of(&self, key: K, bytes: &[u8], entry: &Entry) -> Value {
+        match &entry.inline {
+            Some(range) => decode_inline(&bytes[range.clone()]),
+            None => self.large_get(key),
+        }
+    }
+
+    pub(crate) fn get(&self, key: K) -> Option<Value> {
+        let (_, bytes) = self.load(&bucket_key(key))?;
+        let wanted = (key.offset(), key.property_id().raw());
+        let entry = entries(&bytes)
+            .take_while(|e| e.order() <= wanted)
+            .find(|e| e.order() == wanted)?;
+        Some(self.value_of(key, &bytes, &entry))
+    }
+
+    /// Writes `value` (already validated) under `key` and returns the value it replaced.
+    pub(crate) fn insert(&mut self, key: K, value: Value) -> Option<Value> {
+        let encoded = value
+            .to_binary_bytes()
+            .expect("validated property value encodes");
+        let large = encoded.len() > INLINE_MAX;
+        let wanted = (key.offset(), key.property_id().raw());
+        let bucket = bucket_key(key);
+        let loaded = self.load(&bucket);
+        let old_slot = loaded.as_ref().map(|(slot, _)| *slot);
+        let old_bytes = loaded.map(|(_, bytes)| bytes);
+        let mut out = Vec::with_capacity(
+            old_bytes.as_ref().map_or(1, |bytes| bytes.len()) + encoded.len().min(INLINE_MAX) + 12,
+        );
+        out.push(BUCKET_LAYOUT_V1);
+        let mut previous = None;
+        let mut placed = false;
+        let new_body = |out: &mut Vec<u8>| {
+            let body = if large {
+                Body::Large
+            } else {
+                Body::Inline(&encoded)
+            };
+            push_entry(out, wanted.0, wanted.1, body);
+        };
+        if let Some(bytes) = &old_bytes {
+            for entry in entries(bytes) {
+                let order = entry.order();
+                if !placed && order >= wanted {
+                    new_body(&mut out);
+                    placed = true;
+                    if order == wanted {
+                        previous = Some(entry);
+                        continue;
+                    }
+                }
+                let body = match &entry.inline {
+                    Some(range) => Body::Inline(&bytes[range.clone()]),
+                    None => Body::Large,
+                };
+                push_entry(&mut out, entry.offset, entry.property_id, body);
+            }
+        }
+        if !placed {
+            new_body(&mut out);
+        }
+        // The previous value, read where it was before it is overwritten.
+        let previous = match previous {
+            Some(Entry {
+                inline: Some(range),
+                ..
+            }) => Some(decode_inline(
+                &old_bytes.as_ref().expect("entry's bucket")[range],
+            )),
+            Some(Entry { inline: None, .. }) if large => None,
+            Some(Entry { inline: None, .. }) => Some(decode_large(self.large_remove(key))),
+            None => None,
+        };
+        let replaced_large = if large {
+            self.large_put(key, &StoredPropertyValue::V1(value).into_bytes())
+                .map(decode_large)
+        } else {
+            None
+        };
+        self.store(bucket, old_slot, out);
+        previous.or(replaced_large)
+    }
+
+    /// Removes `key`'s property and returns its value; writes nothing when it is absent.
+    pub(crate) fn remove(&mut self, key: K) -> Option<Value> {
+        let bucket = bucket_key(key);
+        let (slot, bytes) = self.load(&bucket)?;
+        let wanted = (key.offset(), key.property_id().raw());
+        let all: Vec<Entry> = entries(&bytes).collect();
+        let at = all.iter().position(|e| e.order() == wanted)?;
+        let removed = match &all[at].inline {
+            Some(range) => decode_inline(&bytes[range.clone()]),
+            None => decode_large(self.large_remove(key)),
+        };
+        self.rewrite_without(&bucket, slot, &bytes, &all, |i, _| i == at);
+        Some(removed)
+    }
+
+    /// Rewrites the bucket at `bucket` without the entries `drop` names, or removes it when none
+    /// remain.
+    fn rewrite_without(
+        &mut self,
+        bucket: &TreeKey,
+        slot: Slot,
+        bytes: &[u8],
+        all: &[Entry],
+        drop: impl Fn(usize, &Entry) -> bool,
+    ) {
+        let mut out = Vec::with_capacity(bytes.len());
+        out.push(BUCKET_LAYOUT_V1);
+        for (i, entry) in all.iter().enumerate() {
+            if drop(i, entry) {
+                continue;
+            }
+            let body = match &entry.inline {
+                Some(range) => Body::Inline(&bytes[range.clone()]),
+                None => Body::Large,
+            };
+            push_entry(&mut out, entry.offset, entry.property_id, body);
+        }
+        if out.len() == 1 {
+            self.drop_bucket(*bucket, slot);
+        } else {
+            self.store(*bucket, Some(slot), out);
+        }
+    }
+
+    /// Calls `f` with each property of `scope`'s scope (any property id), in property order.
+    pub(crate) fn for_each_in_scope(&self, scope: K, mut f: impl FnMut(PropertyId, Value)) {
+        let Some((_, bytes)) = self.load(&bucket_key(scope)) else {
+            return;
+        };
+        let offset = scope.offset();
+        for entry in entries(&bytes)
+            .skip_while(|entry| entry.offset < offset)
+            .take_while(|entry| entry.offset == offset)
+        {
+            let property_id = PropertyId::from_raw(entry.property_id);
+            let key = K::from_bucket(bucket_key(scope).payload(), offset, property_id);
+            f(property_id, self.value_of(key, &bytes, &entry));
+        }
+    }
+
+    /// Removes every property of `scope`'s scope and returns how many there were.
+    pub(crate) fn remove_scope(&mut self, scope: K) -> u32 {
+        let bucket = bucket_key(scope);
+        let Some((slot, bytes)) = self.load(&bucket) else {
+            return 0;
+        };
+        let offset = scope.offset();
+        let all: Vec<Entry> = entries(&bytes).collect();
+        let mut removed = 0u32;
+        for entry in all.iter().filter(|entry| entry.offset == offset) {
+            removed += 1;
+            if entry.inline.is_none() {
+                let key = K::from_bucket(
+                    bucket.payload(),
+                    offset,
+                    PropertyId::from_raw(entry.property_id),
+                );
+                self.large_remove(key);
+            }
+        }
+        if removed > 0 {
+            self.rewrite_without(&bucket, slot, &bytes, &all, |_, entry| {
+                entry.offset == offset
+            });
+        }
+        removed
+    }
+
+    /// Walks the properties from `from` in key order, asking `select` of each key whether to read
+    /// its value for `take`, skip it, or stop.
+    pub(crate) fn walk(
+        &self,
+        from: Bound<K>,
+        mut select: impl FnMut(K) -> Visit,
+        mut take: impl FnMut(K, Value),
+    ) {
+        let start = match from {
+            Bound::Included(key) | Bound::Excluded(key) => bucket_key(key),
+            Bound::Unbounded => TreeKey::new(BUCKET_TAG, &[]),
+        };
+        let end = TreeKey::new(LARGE_TAG, &[]);
+        for entry in self
+            .tree
+            .range((Bound::Included(start), Bound::Excluded(end)))
+        {
+            let (bucket, slot) = entry.into_pair();
+            let bytes = self.arena.read(slot);
+            for item in entries(&bytes) {
+                let key = K::from_bucket(
+                    bucket.payload(),
+                    item.offset,
+                    PropertyId::from_raw(item.property_id),
+                );
+                let after_start = match from {
+                    Bound::Included(lower) => key >= lower,
+                    Bound::Excluded(lower) => key > lower,
+                    Bound::Unbounded => true,
+                };
+                if !after_start {
+                    continue;
+                }
+                match select(key) {
+                    Visit::Take => take(key, self.value_of(key, &bytes, &item)),
+                    Visit::Skip => {}
+                    Visit::Stop => return,
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::facade::stable::edge_properties::EdgePropertyKey;
+    use crate::facade::stable::vertex_properties::VertexPropertyKey;
+    use gleaph_graph_kernel::entry::VertexId;
+    use ic_stable_structures::VectorMemory;
+    use std::collections::BTreeMap;
+
+    fn value(seed: u64) -> Value {
+        match seed % 4 {
+            0 => Value::Int64(seed as i64),
+            1 => Value::Text(format!("v{seed}")),
+            2 => Value::Text("long ".repeat(20 + (seed % 7) as usize)),
+            _ => Value::Null,
+        }
+    }
+
+    /// Drives buckets and a reference map through the same operations.
+    fn buckets_answer_like_a_map<K: BucketedKey>(random_key: fn(&mut dyn FnMut() -> u64) -> K) {
+        let mut buckets =
+            PropertyBuckets::<K, _>::init(VectorMemory::default(), VectorMemory::default());
+        let mut model: BTreeMap<K, Value> = BTreeMap::new();
+        let mut x = 0x2545_F491_4F6C_DD1Du64;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        for step in 0..20_000 {
+            let key = random_key(&mut next);
+            match next() % 10 {
+                0..=5 => {
+                    let v = value(next());
+                    assert_eq!(
+                        buckets.insert(key, v.clone()),
+                        model.insert(key, v),
+                        "insert at {step}"
+                    );
+                }
+                6..=7 => assert_eq!(buckets.remove(key), model.remove(&key), "remove at {step}"),
+                8 => assert_eq!(buckets.get(key), model.get(&key).cloned(), "get at {step}"),
+                _ => {
+                    let removed = buckets.remove_scope(key);
+                    let doomed: Vec<K> = model
+                        .keys()
+                        .copied()
+                        .filter(|k| bucket_key(*k) == bucket_key(key) && k.offset() == key.offset())
+                        .collect();
+                    for k in &doomed {
+                        model.remove(k);
+                    }
+                    assert_eq!(removed as usize, doomed.len(), "remove_scope at {step}");
+                }
+            }
+            if step % 500 == 0 {
+                let scope = random_key(&mut next);
+                let mut got = Vec::new();
+                buckets.for_each_in_scope(scope, |pid, v| got.push((pid, v)));
+                let want: Vec<_> = model
+                    .iter()
+                    .filter(|(k, _)| {
+                        bucket_key(**k) == bucket_key(scope) && k.offset() == scope.offset()
+                    })
+                    .map(|(k, v)| (k.property_id(), v.clone()))
+                    .collect();
+                assert_eq!(got, want, "scope at {step}");
+                let from = random_key(&mut next);
+                for bound in [
+                    Bound::Included(from),
+                    Bound::Excluded(from),
+                    Bound::Unbounded,
+                ] {
+                    let mut got = Vec::new();
+                    buckets.walk(
+                        bound,
+                        |k| {
+                            if k.offset() % 3 == 0 {
+                                Visit::Skip
+                            } else {
+                                Visit::Take
+                            }
+                        },
+                        |k, v| got.push((k, v)),
+                    );
+                    let want: Vec<_> = model
+                        .range((bound, Bound::Unbounded))
+                        .filter(|(k, _)| k.offset() % 3 != 0)
+                        .map(|(k, v)| (*k, v.clone()))
+                        .collect();
+                    assert_eq!(got, want, "walk at {step}");
+                }
+            }
+        }
+        // Every out-of-line value belongs to a bucket entry, and nothing else is left over.
+        let large = model
+            .values()
+            .filter(|v| v.to_binary_bytes().unwrap().len() > INLINE_MAX)
+            .count() as u64;
+        let mut buckets_seen = std::collections::BTreeSet::new();
+        for k in model.keys() {
+            buckets_seen.insert(bucket_key(*k));
+        }
+        assert_eq!(buckets.tree_len(), buckets_seen.len() as u64 + large);
+    }
+
+    #[test]
+    fn vertex_buckets_answer_like_a_map() {
+        buckets_answer_like_a_map(|next| {
+            VertexPropertyKey::new(
+                VertexId::from((next() % 300) as u32),
+                PropertyId::from_raw(1 + (next() % 4) as u32),
+            )
+        });
+    }
+
+    #[test]
+    fn edge_buckets_answer_like_a_map() {
+        buckets_answer_like_a_map(|next| {
+            EdgePropertyKey::new(
+                VertexId::from((next() % 20) as u32),
+                (next() % 3) as u16,
+                if next() % 16 == 0 {
+                    u32::MAX - (next() % 3) as u32
+                } else {
+                    (next() % 40) as u32
+                },
+                PropertyId::from_raw(1 + (next() % 4) as u32),
+            )
+        });
+    }
+}

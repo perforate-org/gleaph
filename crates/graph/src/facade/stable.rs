@@ -35,6 +35,8 @@ pub(crate) mod index_pending_floor;
 pub(crate) mod label_stats_delta;
 pub(crate) mod local_unique;
 pub(crate) mod metadata;
+pub(crate) mod property_arena;
+pub(crate) mod property_buckets;
 pub(crate) mod property_catalog;
 pub(crate) mod repair_journal;
 pub(crate) mod unique_effect_outbox;

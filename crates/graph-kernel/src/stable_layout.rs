@@ -317,7 +317,7 @@ const fn region(
     }
 }
 
-/// Graph canister — facade (33–52) + topology store (56–57, 61–63), 64 regions with reserved
+/// Graph canister — facade (33–52) + topology store (56–57, 61–63) + property bodies (64–65), 66 regions with reserved
 /// holes (0–32, 35, 44–45, 47–50, 53–55, 58–60). Baseline: ADR 0007 §2 / ADR 0008 / ADR 0136.
 pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
     canister: "graph",
@@ -627,7 +627,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             33,
             StableMemoryClass::Canonical,
             "properties",
-            "Vertex property values keyed by PropertyId",
+            "Slots of vertex property buckets (sixteen vertices each) and out-of-line values",
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
@@ -636,7 +636,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             34,
             StableMemoryClass::Canonical,
             "properties",
-            "Edge property values keyed by canonical edge identity",
+            "Slots of edge property buckets (sixteen slots of an owner and label) and out-of-line values",
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
@@ -918,6 +918,24 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             "Work list: vertices to detach and buckets to compact (ADR 0136 Decision 6)",
             RebuildPath::None,
             ProductionCompat::Rebuildable,
+        ),
+        region(
+            "VERTEX_PROPERTY_BODIES",
+            64,
+            StableMemoryClass::Canonical,
+            "properties",
+            "Vertex property bucket and out-of-line value bodies in power-of-two slots",
+            RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
+        ),
+        region(
+            "EDGE_PROPERTY_BODIES",
+            65,
+            StableMemoryClass::Canonical,
+            "properties",
+            "Edge property bucket and out-of-line value bodies in power-of-two slots",
+            RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
         ),
     ],
 };
@@ -2157,8 +2175,8 @@ mod tests {
     #[test]
     fn graph_layout_registry_matches_baseline() {
         assert_layout(&GRAPH_STABLE_LAYOUT);
-        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 64);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(63));
+        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 66);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(65));
         assert_eq!(GRAPH_STABLE_LAYOUT.regions[0].symbol, "RESERVED_0");
         assert_eq!(GRAPH_STABLE_LAYOUT.regions[32].symbol, "RESERVED_32");
         assert_eq!(GRAPH_STABLE_LAYOUT.regions[55].symbol, "RESERVED_55");

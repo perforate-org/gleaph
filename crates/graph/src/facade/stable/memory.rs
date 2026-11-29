@@ -80,6 +80,10 @@ const TOPOLOGY_MEMORIES: [MemoryId; 4] = [
 // --- Topology maintenance work list (ADR 0136, Decision 6) (1 memory) ---
 const TOPOLOGY_WORK_LIST: MemoryId = MemoryId::new(63);
 
+// --- Property bucket bodies: the slots `VERTEX_PROPERTIES` / `EDGE_PROPERTIES` point into (2) ---
+const VERTEX_PROPERTY_BODIES: MemoryId = MemoryId::new(64);
+const EDGE_PROPERTY_BODIES: MemoryId = MemoryId::new(65);
+
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
 /// Default policy for regions not listed in `GRAPH_MEMORY_MANAGER_POLICIES`.
@@ -131,6 +135,8 @@ const GRAPH_MEMORY_MANAGER_POLICIES: &[(MemoryId, u16)] = &[
     // Value-bearing facade stores.
     (VERTEX_PROPERTIES, 64),
     (EDGE_PROPERTIES, 64),
+    (VERTEX_PROPERTY_BODIES, 64),
+    (EDGE_PROPERTY_BODIES, 64),
     // Bounded append/repair domains.
     (LABEL_STATS_DELTA_LOG, 8),
     (GRAPH_MUTATION_JOURNAL, 8),
@@ -245,6 +251,8 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("topology_node_labels", 61, TOPOLOGY_NODE_LABELS),
         ("topology_proxies", 62, TOPOLOGY_PROXIES),
         ("topology_work_list", 63, TOPOLOGY_WORK_LIST),
+        ("vertex_property_bodies", 64, VERTEX_PROPERTY_BODIES),
+        ("edge_property_bodies", 65, EDGE_PROPERTY_BODIES),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -286,11 +294,17 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
 }
 
 pub(crate) fn init_vertex_property_store() -> StableVertexPropertyStore {
-    VertexPropertyStore::init(MEMORY_MANAGER.with(|m| m.borrow().get(VERTEX_PROPERTIES)))
+    MEMORY_MANAGER.with(|m| {
+        let m = m.borrow();
+        VertexPropertyStore::init(m.get(VERTEX_PROPERTIES), m.get(VERTEX_PROPERTY_BODIES))
+    })
 }
 
 pub(crate) fn init_edge_property_store() -> StableEdgePropertyStore {
-    EdgePropertyStore::init(MEMORY_MANAGER.with(|m| m.borrow().get(EDGE_PROPERTIES)))
+    MEMORY_MANAGER.with(|m| {
+        let m = m.borrow();
+        EdgePropertyStore::init(m.get(EDGE_PROPERTIES), m.get(EDGE_PROPERTY_BODIES))
+    })
 }
 
 pub(crate) fn init_metadata() -> StableMetadata {
@@ -582,13 +596,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 18);
+        assert_eq!(stats.regions.len(), 20);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((63, "topology_work_list"))
+            Some((65, "edge_property_bodies"))
         );
     }
 }

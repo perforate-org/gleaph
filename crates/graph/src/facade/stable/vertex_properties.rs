@@ -1,8 +1,9 @@
+use super::property_buckets::{BUCKET_BITS, BucketedKey, PropertyBuckets, Visit};
 use gleaph_gql::{Value, ValueBinaryError};
 use gleaph_gql_ic::IcExtensionBinaryDecode;
 use gleaph_graph_kernel::entry::PropertyId;
 use gleaph_graph_kernel::entry::VertexId;
-use ic_stable_structures::{Memory, StableBTreeMap, Storable, storable::Bound};
+use ic_stable_structures::{Memory, Storable, storable::Bound};
 use std::{borrow::Cow, fmt, ops::Bound as RangeBound};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -59,13 +60,42 @@ impl Storable for VertexPropertyKey {
     }
 }
 
+impl BucketedKey for VertexPropertyKey {
+    fn bucket(self, out: &mut [u8]) -> usize {
+        out[..4].copy_from_slice(&(self.vertex_id >> BUCKET_BITS).to_be_bytes());
+        4
+    }
+
+    fn offset(self) -> u8 {
+        (self.vertex_id & ((1 << BUCKET_BITS) - 1)) as u8
+    }
+
+    fn property_id(self) -> PropertyId {
+        self.property_id
+    }
+
+    fn from_bucket(bucket: &[u8], offset: u8, property_id: PropertyId) -> Self {
+        let bucket = u32::from_be_bytes(bucket.try_into().expect("vertex property bucket id"));
+        Self {
+            vertex_id: (bucket << BUCKET_BITS) | u32::from(offset),
+            property_id,
+        }
+    }
+
+    fn encode(self, out: &mut [u8]) -> usize {
+        out[..4].copy_from_slice(&self.vertex_id.to_be_bytes());
+        out[4..8].copy_from_slice(&self.property_id.raw().to_be_bytes());
+        8
+    }
+}
+
 /// How many vertex ids' span a sweep of [`VertexPropertyStore::sweep_properties_of`] may cover
 /// per vertex asked for; sparser ids are read vertex by vertex.
 const SWEEP_SPAN_PER_VERTEX: u64 = 4;
 
-/// Entries below which the store is too shallow for a sweep to beat a lookup a vertex: three
-/// levels of a B-tree of eleven entries a node.
-const SWEEP_MIN_ENTRIES: u64 = 1024;
+/// Tree entries below which the store is too shallow for a sweep to beat a lookup a vertex: two
+/// levels of a B-tree of eleven entries a node, each entry a bucket of sixteen vertices.
+const SWEEP_MIN_ENTRIES: u64 = 64;
 
 /// Wire-layout version of the [`StoredPropertyValue`] envelope (regions 33/34).
 /// Writers prepend this byte; readers reject every other first byte so future
@@ -132,33 +162,22 @@ pub(crate) fn validate_property_assignment(
     crate::property::ensure_persistable(value).map_err(VertexPropertyStoreError::InvalidValue)
 }
 
-/// The property identity used for validation comes from the exact storage key.
-pub(crate) trait PropertyKey: Storable + Ord + Clone {
-    fn property_id(&self) -> PropertyId;
-}
-
-impl PropertyKey for VertexPropertyKey {
-    fn property_id(&self) -> PropertyId {
-        self.property_id
-    }
-}
-
 /// Exclusive single-property preparation for the existing B-tree stores.
 ///
 /// Acquires the previous value and checks assignment validity without effects. The caller may
 /// perform pure index planning, then publish its durable intent and consume `commit` synchronously.
 /// Dropping this value cancels without writes. This is not a B-tree search cursor or resource bound:
 /// insert/remove still perform their own search and decode their returned old value internally.
-pub(crate) struct PreparedPropertyChange<'a, K: PropertyKey, M: Memory> {
-    properties: &'a mut StableBTreeMap<K, StoredPropertyValue, M>,
+pub(crate) struct PreparedPropertyChange<'a, K: BucketedKey, M: Memory> {
+    properties: &'a mut PropertyBuckets<K, M>,
     key: K,
     previous: Option<Value>,
     new: Option<&'a Value>,
 }
 
-impl<'a, K: PropertyKey, M: Memory> PreparedPropertyChange<'a, K, M> {
+impl<'a, K: BucketedKey, M: Memory> PreparedPropertyChange<'a, K, M> {
     pub(super) fn new(
-        properties: &'a mut StableBTreeMap<K, StoredPropertyValue, M>,
+        properties: &'a mut PropertyBuckets<K, M>,
         key: K,
         new: Option<&'a Value>,
     ) -> Result<Self, VertexPropertyStoreError> {
@@ -166,7 +185,7 @@ impl<'a, K: PropertyKey, M: Memory> PreparedPropertyChange<'a, K, M> {
             validate_property_assignment(key.property_id(), value)?;
         }
         let previous = if crate::property::ensure_property_id(key.property_id()).is_ok() {
-            properties.get(&key).map(StoredPropertyValue::into_value)
+            properties.get(key)
         } else {
             None
         };
@@ -186,17 +205,16 @@ impl<'a, K: PropertyKey, M: Memory> PreparedPropertyChange<'a, K, M> {
     /// allocation/codec/storage failures trap; native panic does not roll stable writes back.
     pub(crate) fn commit(self) -> Option<Value> {
         if let Some(value) = self.new {
-            self.properties
-                .insert(self.key, StoredPropertyValue::V1(value.clone()));
+            self.properties.insert(self.key, value.clone());
         } else if self.previous.is_some() {
-            self.properties.remove(&self.key);
+            self.properties.remove(self.key);
         }
         self.previous
     }
 }
 
 pub struct VertexPropertyStore<M: Memory> {
-    properties: StableBTreeMap<VertexPropertyKey, StoredPropertyValue, M>,
+    properties: PropertyBuckets<VertexPropertyKey, M>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -223,9 +241,10 @@ impl From<ValueBinaryError> for VertexPropertyStoreError {
 }
 
 impl<M: Memory> VertexPropertyStore<M> {
-    pub fn init(memory: M) -> Self {
+    /// Opens the store over its tree's memory and its bodies' arena memory.
+    pub fn init(memory: M, bodies: M) -> Self {
         Self {
-            properties: StableBTreeMap::init(memory),
+            properties: PropertyBuckets::init(memory, bodies),
         }
     }
 
@@ -244,9 +263,7 @@ impl<M: Memory> VertexPropertyStore<M> {
         key: VertexPropertyKey,
         value: Value,
     ) -> Option<Value> {
-        self.properties
-            .insert(key, StoredPropertyValue::V1(value))
-            .map(StoredPropertyValue::into_value)
+        self.properties.insert(key, value)
     }
 
     /// Removes one property by its exact key and returns the removed value.
@@ -254,9 +271,7 @@ impl<M: Memory> VertexPropertyStore<M> {
         if key.property_id.raw() == 0 {
             return None;
         }
-        self.properties
-            .remove(&key)
-            .map(StoredPropertyValue::into_value)
+        self.properties.remove(key)
     }
 
     pub fn get(&self, vertex_id: VertexId, property_id: PropertyId) -> Option<Value> {
@@ -264,8 +279,7 @@ impl<M: Memory> VertexPropertyStore<M> {
             return None;
         }
         self.properties
-            .get(&VertexPropertyKey::new(vertex_id, property_id))
-            .map(StoredPropertyValue::into_value)
+            .get(VertexPropertyKey::new(vertex_id, property_id))
     }
 
     pub fn set(
@@ -280,11 +294,7 @@ impl<M: Memory> VertexPropertyStore<M> {
             .map_err(VertexPropertyStoreError::InvalidValue)?;
         Ok(self
             .properties
-            .insert(
-                VertexPropertyKey::new(vertex_id, property_id),
-                StoredPropertyValue::V1(value),
-            )
-            .map(StoredPropertyValue::into_value))
+            .insert(VertexPropertyKey::new(vertex_id, property_id), value))
     }
 
     pub fn remove(&mut self, vertex_id: VertexId, property_id: PropertyId) -> Option<Value> {
@@ -292,8 +302,7 @@ impl<M: Memory> VertexPropertyStore<M> {
             return None;
         }
         self.properties
-            .remove(&VertexPropertyKey::new(vertex_id, property_id))
-            .map(StoredPropertyValue::into_value)
+            .remove(VertexPropertyKey::new(vertex_id, property_id))
     }
 
     pub fn properties_for(&self, vertex_id: VertexId) -> Vec<(PropertyId, Value)> {
@@ -304,41 +313,20 @@ impl<M: Memory> VertexPropertyStore<M> {
 
     /// Visits `(property_id, value)` pairs for `vertex_id` in key order without building an
     /// intermediate [`Vec`].
-    pub(crate) fn for_each_property_for<F>(&self, vertex_id: VertexId, mut f: F)
+    pub(crate) fn for_each_property_for<F>(&self, vertex_id: VertexId, f: F)
     where
         F: FnMut(PropertyId, Value),
     {
-        let vertex_id_raw = u32::from_le_bytes(vertex_id.to_le_bytes());
-        let start = VertexPropertyKey {
-            vertex_id: vertex_id_raw,
-            property_id: PropertyId::from_raw(0),
-        };
-        let upper = vertex_id_raw.checked_add(1).map(|next_vertex_id| {
-            RangeBound::Excluded(VertexPropertyKey {
-                vertex_id: next_vertex_id,
-                property_id: PropertyId::from_raw(0),
-            })
-        });
-        let range = match upper {
-            Some(upper) => (RangeBound::Included(start), upper),
-            None => (RangeBound::Included(start), RangeBound::Unbounded),
-        };
-        let vid = VertexId::from(vertex_id_raw);
-        for entry in self
-            .properties
-            .range(range)
-            .take_while(|entry| entry.key().vertex_id() == vid)
-        {
-            let (key, value) = entry.into_pair();
-            f(key.property_id(), value.into_value());
-        }
+        self.properties.for_each_in_scope(
+            VertexPropertyKey::new(vertex_id, PropertyId::from_raw(0)),
+            f,
+        );
     }
 
     /// Calls `f` with each property of each of `vertex_ids` (ascending and distinct), in key
     /// order, as [`Self::for_each_property_for`] would vertex by vertex, in one sweep of their
     /// span; `false`, having read nothing, when they are too sparse in it for a sweep to pay.
-    /// Each lookup of its own descends the tree again, about 25K instructions a vertex
-    /// (`node_scan_common_label_10k`).
+    /// Each lookup of its own descends the tree again.
     pub(crate) fn sweep_properties_of<F>(&self, vertex_ids: &[VertexId], mut f: F) -> bool
     where
         F: FnMut(VertexId, PropertyId, Value),
@@ -349,31 +337,23 @@ impl<M: Memory> VertexPropertyStore<M> {
         if !self.sweep_pays(first, last, vertex_ids.len()) {
             return false;
         }
-        let (first_raw, last_raw) = (u32::from(first), u32::from(last));
-        let start = VertexPropertyKey {
-            vertex_id: first_raw,
-            property_id: PropertyId::from_raw(0),
-        };
-        let range = match last_raw.checked_add(1) {
-            Some(next) => (
-                RangeBound::Included(start),
-                RangeBound::Excluded(VertexPropertyKey {
-                    vertex_id: next,
-                    property_id: PropertyId::from_raw(0),
-                }),
-            ),
-            None => (RangeBound::Included(start), RangeBound::Unbounded),
-        };
         let mut wanted = vertex_ids.iter().copied().peekable();
-        for entry in self.properties.range(range) {
-            let vertex_id = entry.key().vertex_id();
-            while wanted.next_if(|&id| id < vertex_id).is_some() {}
-            if wanted.peek() != Some(&vertex_id) {
-                continue;
-            }
-            let (key, value) = entry.into_pair();
-            f(vertex_id, key.property_id(), value.into_value());
-        }
+        self.properties.walk(
+            RangeBound::Included(VertexPropertyKey::new(first, PropertyId::from_raw(0))),
+            |key| {
+                let vertex_id = key.vertex_id();
+                if vertex_id > last {
+                    return Visit::Stop;
+                }
+                while wanted.next_if(|&id| id < vertex_id).is_some() {}
+                if wanted.peek() == Some(&vertex_id) {
+                    Visit::Take
+                } else {
+                    Visit::Skip
+                }
+            },
+            |key, value| f(key.vertex_id(), key.property_id, value),
+        );
         true
     }
 
@@ -388,7 +368,7 @@ impl<M: Memory> VertexPropertyStore<M> {
 
     /// Whether the store is deep enough for a sweep to beat a lookup a vertex at all.
     pub(crate) fn deep_enough_to_sweep(&self) -> bool {
-        self.properties.len() >= SWEEP_MIN_ENTRIES
+        self.properties.tree_len() >= SWEEP_MIN_ENTRIES
     }
 
     /// Returns up to `max_entries` properties after `after` in stable key order.
@@ -398,18 +378,25 @@ impl<M: Memory> VertexPropertyStore<M> {
         max_entries: u32,
     ) -> Vec<(VertexPropertyKey, Value)> {
         let max = usize::try_from(max_entries).unwrap_or(usize::MAX);
-        let range = after
-            .map(|key| (RangeBound::Excluded(key), RangeBound::Unbounded))
-            .unwrap_or((RangeBound::Unbounded, RangeBound::Unbounded));
-        self.properties
-            .range(range)
-            .take(max)
-            .map(|entry| (*entry.key(), entry.value().into_value()))
-            .collect()
+        let mut out = Vec::new();
+        let mut taken = 0usize;
+        self.properties.walk(
+            after.map_or(RangeBound::Unbounded, RangeBound::Excluded),
+            |_| {
+                if taken == max {
+                    return Visit::Stop;
+                }
+                taken += 1;
+                Visit::Take
+            },
+            |key, value| out.push((key, value)),
+        );
+        out
     }
 
-    pub fn into_memory(self) -> M {
-        self.properties.into_memory()
+    /// The tree's memory and the bodies' arena memory.
+    pub fn into_memories(self) -> (M, M) {
+        self.properties.into_memories()
     }
 }
 
@@ -421,7 +408,7 @@ mod tests {
     use ic_stable_structures::VectorMemory;
 
     fn store() -> VertexPropertyStore<VectorMemory> {
-        VertexPropertyStore::init(VectorMemory::default())
+        VertexPropertyStore::init(VectorMemory::default(), VectorMemory::default())
     }
 
     fn roundtrip_stored_value(value: Value) {
@@ -568,9 +555,9 @@ mod tests {
         let name = PropertyId::from_raw(1);
 
         store.set(vid, name, Value::Text("Alice".into())).unwrap();
-        let memory = store.into_memory();
+        let (memory, bodies) = store.into_memories();
 
-        let reopened = VertexPropertyStore::init(memory);
+        let reopened = VertexPropertyStore::init(memory, bodies);
 
         assert_eq!(reopened.get(vid, name), Some(Value::Text("Alice".into())));
     }
@@ -584,8 +571,8 @@ mod tests {
         let value: Value = PrincipalValue(p).into();
 
         store.set(vid, prop, value.clone()).unwrap();
-        let memory = store.into_memory();
-        let reopened = VertexPropertyStore::init(memory);
+        let (memory, bodies) = store.into_memories();
+        let reopened = VertexPropertyStore::init(memory, bodies);
 
         assert_eq!(reopened.get(vid, prop), Some(value));
     }
@@ -593,7 +580,9 @@ mod tests {
     #[test]
     fn prepared_property_vertex_change_cancels_and_uses_latest_previous() {
         let memory = VectorMemory::default();
-        let mut store = VertexPropertyStore::init(memory.clone());
+        let bodies = VectorMemory::default();
+        let mut store = VertexPropertyStore::init(memory.clone(), bodies.clone());
+        let snapshot = || (memory.borrow().clone(), bodies.borrow().clone());
         let vertex = VertexId::from(7);
         let property = PropertyId::from_raw(1);
         let key = VertexPropertyKey::new(vertex, property);
@@ -607,34 +596,30 @@ mod tests {
             None,
             None,
         ] {
-            let before = memory.borrow().clone();
+            let before = snapshot();
             let prepared = store.prepare_change(key, next.as_ref()).unwrap();
             assert_eq!(prepared.previous(), previous.as_ref());
-            assert_eq!(
-                *memory.borrow(),
-                before,
-                "preparation must not write or grow"
-            );
+            assert_eq!(snapshot(), before, "preparation must not write or grow");
             drop(prepared);
-            assert_eq!(*memory.borrow(), before, "cancellation is not rollback");
+            assert_eq!(snapshot(), before, "cancellation is not rollback");
             assert_eq!(store.get(vertex, property), previous);
             let prepared = store.prepare_change(key, next.as_ref()).unwrap();
             assert_eq!(prepared.commit(), previous);
             if previous.is_none() && next.is_none() {
-                assert_eq!(*memory.borrow(), before, "absent REMOVE is write-free");
+                assert_eq!(snapshot(), before, "absent REMOVE is write-free");
             }
             assert_eq!(store.get(vertex, property), next);
             assert_eq!(store.get(guard, property), Some(Value::Int64(99)));
             previous = next;
         }
-        let before = memory.borrow().clone();
+        let before = snapshot();
         let reserved = VertexPropertyKey::new(vertex, PropertyId::default());
         assert!(matches!(
             store.prepare_change(reserved, Some(&Value::Null)),
             Err(VertexPropertyStoreError::ReservedPropertyId(id)) if id.raw() == 0
         ));
         assert_eq!(store.prepare_change(reserved, None).unwrap().commit(), None);
-        assert_eq!(*memory.borrow(), before);
+        assert_eq!(snapshot(), before);
     }
 
     #[test]

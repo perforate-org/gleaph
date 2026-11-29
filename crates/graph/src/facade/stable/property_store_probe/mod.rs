@@ -106,7 +106,7 @@ trait FixtureKey: Storable + Ord + Copy + Debug {
     fn property(self) -> PropertyId;
     fn scope(self) -> Self;
     fn same_move_scope(self, other: Self) -> bool;
-    fn direct_open(memory: BodyMemory) -> Self::Direct;
+    fn direct_open(memory: BodyMemory, bodies: BodyMemory) -> Self::Direct;
     fn direct_get(store: &Self::Direct, key: Self) -> Option<Value>;
     fn direct_set(store: &mut Self::Direct, key: Self, value: Value) -> Result<Option<Value>>;
     fn direct_remove(store: &mut Self::Direct, key: Self) -> Option<Value>;
@@ -131,8 +131,8 @@ impl FixtureKey for VertexPropertyKey {
     fn same_move_scope(self, other: Self) -> bool {
         self.property_id() == other.property_id()
     }
-    fn direct_open(memory: BodyMemory) -> Self::Direct {
-        VertexPropertyStore::init(memory)
+    fn direct_open(memory: BodyMemory, bodies: BodyMemory) -> Self::Direct {
+        VertexPropertyStore::init(memory, bodies)
     }
     fn direct_get(s: &Self::Direct, k: Self) -> Option<Value> {
         s.get(k.vertex_id(), k.property_id())
@@ -190,8 +190,8 @@ impl FixtureKey for EdgePropertyKey {
             && self.owner_vertex_id() == other.owner_vertex_id()
             && self.label_id() == other.label_id()
     }
-    fn direct_open(memory: BodyMemory) -> Self::Direct {
-        EdgePropertyStore::init(memory)
+    fn direct_open(memory: BodyMemory, bodies: BodyMemory) -> Self::Direct {
+        EdgePropertyStore::init(memory, bodies)
     }
     fn direct_get(s: &Self::Direct, k: Self) -> Option<Value> {
         s.get(
@@ -898,17 +898,19 @@ impl<K: FixtureKey, L: BodyLane<K>> ProbeStore<K> for Candidate<K, L> {
 }
 struct Direct<K: FixtureKey> {
     store: K::Direct,
-    memories: [BodyMemory; 1],
+    memories: [BodyMemory; 2],
 }
 impl<K: FixtureKey> ProbeStore<K> for Direct<K> {
     const KIND: Kind = Kind::Direct;
     fn new() -> Self {
-        let memory = new_memories(1).pop().unwrap();
-        let store = K::direct_open(memory.clone());
-        println!("PROPERTY_OPEN,{},0,0,new,1,0", K::BOUND.max_size());
+        let mut memories = new_memories(2);
+        let bodies = memories.pop().unwrap();
+        let memory = memories.pop().unwrap();
+        let store = K::direct_open(memory.clone(), bodies.clone());
+        println!("PROPERTY_OPEN,{},0,0,new,2,0", K::BOUND.max_size());
         Self {
             store,
-            memories: [memory],
+            memories: [memory, bodies],
         }
     }
     fn get(&self, k: K) -> Result<Option<Value>> {
@@ -949,8 +951,8 @@ impl<K: FixtureKey> ProbeStore<K> for Direct<K> {
             .collect()
     }
     fn reopen(self) -> Self {
-        let store = K::direct_open(self.memories[0].clone());
-        println!("PROPERTY_OPEN,{},0,0,load,1,0", K::BOUND.max_size());
+        let store = K::direct_open(self.memories[0].clone(), self.memories[1].clone());
+        println!("PROPERTY_OPEN,{},0,0,load,2,0", K::BOUND.max_size());
         Self { store, ..self }
     }
     fn audit(&self, expected: &BTreeMap<K, Vec<u8>>) -> BodyStats {
@@ -1133,7 +1135,8 @@ mod native {
                     .collect::<Result<Vec<_>>>()
             });
             let got = sample.result.as_ref().unwrap();
-            if small_only {
+            // The direct store keeps every body in its second memory, small or not.
+            if small_only && S::KIND != Kind::Direct {
                 for io in &sample.io[1..] {
                     assert_eq!(
                         *io,
