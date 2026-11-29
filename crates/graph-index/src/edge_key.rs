@@ -60,8 +60,13 @@ impl Storable for EdgePostingKey {
 }
 
 impl EdgePostingKey {
+    /// Length of [`Self::encode`]'s output.
+    pub fn encoded_len(&self) -> usize {
+        1 + 8 + 4 + 4 + self.value.len() + 2 + 4 + 4 + 4
+    }
+
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(1 + 8 + 4 + 4 + self.value.len() + 2 + 4 + 4 + 4);
+        let mut out = Vec::with_capacity(self.encoded_len());
         out.push(EDGE_POSTING_KEY_MAGIC);
         out.extend_from_slice(&self.physical_index_id.to_le_bytes());
         out.extend_from_slice(&self.property_id.to_le_bytes());

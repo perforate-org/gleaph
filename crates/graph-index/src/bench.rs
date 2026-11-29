@@ -1560,3 +1560,55 @@ fn bench_posting_range_and_purge_with_physical_prefix() -> canbench_rs::BenchRes
         }
     })
 }
+
+// --- edge postings ---
+
+fn edge_posting(
+    value: &[u8],
+    label_id: u16,
+    owner_vertex_id: u32,
+) -> crate::edge_key::EdgePostingKey {
+    crate::edge_key::EdgePostingKey {
+        physical_index_id: BENCH_PHYSICAL_INDEX_ID,
+        property_id: 7,
+        value: value.to_vec(),
+        label_id,
+        shard_id: ShardId::new(0),
+        owner_vertex_id,
+        slot_index: 0,
+    }
+}
+
+/// 4096 edges of one value inserted in owner order: the insert path and, in its stable memory
+/// increase, the footprint of one value's postings.
+#[bench(raw)]
+fn bench_edge_posting_insert_4096() -> canbench_rs::BenchResult {
+    let (store, _router, owner) = setup_index_store();
+    canbench_rs::bench_fn(|| {
+        for owner_vertex_id in 0..4096u32 {
+            store
+                .edge_posting_insert(owner, edge_posting(b"edge", 3, owner_vertex_id))
+                .expect("insert edge posting");
+        }
+    })
+}
+
+/// Equality lookup of one label's 2048 edges under a value two labels share.
+#[bench(raw)]
+fn bench_edge_lookup_equal_labeled_2048() -> canbench_rs::BenchResult {
+    let (store, _router, owner) = setup_index_store();
+    for owner_vertex_id in 0..2048u32 {
+        for label_id in [3, 5] {
+            store
+                .edge_posting_insert(owner, edge_posting(b"edge", label_id, owner_vertex_id))
+                .expect("seed edge posting");
+        }
+    }
+    canbench_rs::bench_fn(|| {
+        let hits = store
+            .lookup_edge_equal(BENCH_PHYSICAL_INDEX_ID, 7, black_box(b"edge"), Some(3))
+            .expect("edge lookup");
+        assert_eq!(hits.len(), 2048);
+        black_box(hits)
+    })
+}

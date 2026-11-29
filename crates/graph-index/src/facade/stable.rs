@@ -7,7 +7,6 @@ pub(crate) mod layout;
 pub(crate) mod memory;
 pub(crate) mod posting_lists;
 
-use crate::key::PostingKey;
 use ic_stable_structures::{BTreeSet, Memory, Storable};
 use std::ops::Bound;
 
@@ -70,24 +69,21 @@ impl<K: Storable + Ord + Clone, M: Memory> OrderedKeySet<K> for BTreeSet<K, M> {
     }
 }
 
-impl<M: Memory> OrderedKeySet<PostingKey> for posting_lists::PostingLists<M> {
-    fn range_keys(
-        &self,
-        range: (Bound<PostingKey>, Bound<PostingKey>),
-    ) -> impl Iterator<Item = PostingKey> + '_ {
+impl<K: posting_lists::ListKey, M: Memory> OrderedKeySet<K> for posting_lists::PostingLists<K, M> {
+    fn range_keys(&self, range: (Bound<K>, Bound<K>)) -> impl Iterator<Item = K> + '_ {
         self.range(range)
     }
 
-    fn remove_key(&mut self, key: &PostingKey) -> bool {
+    fn remove_key(&mut self, key: &K) -> bool {
         self.remove(key)
     }
 
     fn sweep(
         &mut self,
-        range: (Bound<PostingKey>, Bound<PostingKey>),
+        range: (Bound<K>, Bound<K>),
         budget: u32,
-        matches: impl Fn(&PostingKey) -> bool,
-    ) -> Sweep<PostingKey> {
+        matches: impl Fn(&K) -> bool,
+    ) -> Sweep<K> {
         self.sweep(range, budget, matches)
     }
 }
