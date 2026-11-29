@@ -66,6 +66,8 @@ impl BucketedKey for VertexPropertyKey {
         4
     }
 
+    const BUCKET_LEN: usize = 4;
+
     fn offset(self) -> u8 {
         (self.vertex_id & ((1 << BUCKET_BITS) - 1)) as u8
     }
@@ -81,8 +83,6 @@ impl BucketedKey for VertexPropertyKey {
             property_id,
         }
     }
-
-    const DENSE: bool = true;
 
     fn encode(self, out: &mut [u8]) -> usize {
         out[..4].copy_from_slice(&self.vertex_id.to_be_bytes());

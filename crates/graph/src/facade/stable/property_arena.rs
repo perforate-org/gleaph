@@ -12,7 +12,8 @@
 //! touch.
 //!
 //! Layout: [`MAGIC`], the bump offset (`u64`), the head of each class's free list (`u64`, `0` for
-//! none), the table's entry count (`u64`), its top level ([`TOP`] entries of `u64`), then from
+//! none), the table's entry count (`u64`), its top level ([`TOP`] entries of `u64`) over
+//! [`PAGE_LEVELS`] levels of pages, then from
 //! [`DATA_START`] the slots and table pages. A slot holds its body's length (`u32`) and the body; a
 //! free slot holds the next free slot of its class. A table entry is a page's offset, or at the
 //! bottom a slot's offset shifted left eight bits over its class, `0` for none.
@@ -21,7 +22,7 @@ use ic_stable_structures::storable::Bound;
 use ic_stable_structures::{Memory, Storable};
 use std::borrow::Cow;
 
-const MAGIC: &[u8; 8] = b"GPROPAR2";
+const MAGIC: &[u8; 8] = b"GPROPAR3";
 const MIN_CLASS: u8 = 5;
 const MAX_CLASS: u8 = 24;
 const CLASSES: usize = (MAX_CLASS - MIN_CLASS + 1) as usize;
@@ -29,8 +30,11 @@ const BUMP_AT: u64 = 8;
 const HEADS_AT: u64 = 16;
 const COUNT_AT: u64 = HEADS_AT + 8 * CLASSES as u64;
 const TOP_AT: u64 = 256;
-/// Entries of the table's top level; bucket ids are below `TOP << (2 * PAGE_BITS)`.
-const TOP: u64 = 1024;
+/// Id bits the table's top level takes; the page levels below it take the rest of a `u32`.
+const TOP_BITS: u32 = 5;
+const TOP: u64 = 1 << TOP_BITS;
+/// Page levels below the top.
+const PAGE_LEVELS: u32 = 3;
 /// Entry bits of a lower table page: 512 entries of eight bytes.
 const PAGE_BITS: u32 = 9;
 const PAGE_ENTRIES: u64 = 1 << PAGE_BITS;
@@ -80,11 +84,13 @@ fn class_for(len: usize) -> u8 {
 
 pub(crate) struct PropertyArena<M: Memory> {
     memory: M,
+    /// The table's entry count, kept here as well as at `COUNT_AT` so asking it reads no memory.
+    count: u64,
 }
 
 impl<M: Memory> PropertyArena<M> {
     pub(crate) fn init(memory: M) -> Self {
-        let arena = Self { memory };
+        let mut arena = Self { memory, count: 0 };
         if arena.memory.size() == 0 {
             arena.grow_to(DATA_START);
             arena.memory.write(0, MAGIC);
@@ -93,6 +99,7 @@ impl<M: Memory> PropertyArena<M> {
             let mut magic = [0; 8];
             arena.memory.read(0, &mut magic);
             assert_eq!(&magic, MAGIC, "property arena: unknown layout");
+            arena.count = arena.read_u64(COUNT_AT);
         }
         arena
     }
@@ -186,66 +193,57 @@ impl<M: Memory> PropertyArena<M> {
         at
     }
 
-    /// Where `id`'s entry lives at each level: the top entry, the middle page index, the bottom.
-    fn table_path(id: u32) -> (u64, u64, u64) {
-        let id = u64::from(id);
-        let top = id >> (2 * PAGE_BITS);
-        assert!(top < TOP, "property table: bucket id {id} out of range");
-        (
-            TOP_AT + 8 * top,
-            (id >> PAGE_BITS) & (PAGE_ENTRIES - 1),
-            id & (PAGE_ENTRIES - 1),
-        )
+    /// `id`'s index at page level `level` (`0` the top level's pages, `PAGE_LEVELS - 1` the
+    /// bottom).
+    fn page_index(id: u64, level: u32) -> u64 {
+        (id >> (PAGE_BITS * (PAGE_LEVELS - 1 - level))) & (PAGE_ENTRIES - 1)
     }
 
-    /// The slot of bucket `id`, if it has one.
+    fn top_at(id: u64) -> u64 {
+        TOP_AT + 8 * (id >> (PAGE_BITS * PAGE_LEVELS))
+    }
+
+    /// The slot of entry `id`, if it has one.
     pub(crate) fn table_get(&self, id: u32) -> Option<Slot> {
-        let (top_at, middle, bottom) = Self::table_path(id);
-        let middle_page = self.read_u64(top_at);
-        if middle_page == 0 {
-            return None;
+        let id = u64::from(id);
+        let mut entry = self.read_u64(Self::top_at(id));
+        for level in 0..PAGE_LEVELS {
+            if entry == 0 {
+                return None;
+            }
+            entry = self.read_u64(entry + 8 * Self::page_index(id, level));
         }
-        let bottom_page = self.read_u64(middle_page + 8 * middle);
-        if bottom_page == 0 {
-            return None;
-        }
-        decode_entry(self.read_u64(bottom_page + 8 * bottom))
+        decode_entry(entry)
     }
 
-    /// Sets bucket `id`'s slot, or clears it.
+    /// Sets entry `id`'s slot, or clears it.
     pub(crate) fn table_set(&mut self, id: u32, slot: Option<Slot>) {
-        let (top_at, middle, bottom) = Self::table_path(id);
-        let mut middle_page = self.read_u64(top_at);
-        if middle_page == 0 {
-            if slot.is_none() {
-                return;
+        let id = u64::from(id);
+        let mut at = Self::top_at(id);
+        for level in 0..PAGE_LEVELS {
+            let mut page = self.read_u64(at);
+            if page == 0 {
+                if slot.is_none() {
+                    return;
+                }
+                page = self.take_page();
+                self.write_u64(at, page);
             }
-            middle_page = self.take_page();
-            self.write_u64(top_at, middle_page);
+            at = page + 8 * Self::page_index(id, level);
         }
-        let middle_at = middle_page + 8 * middle;
-        let mut bottom_page = self.read_u64(middle_at);
-        if bottom_page == 0 {
-            if slot.is_none() {
-                return;
-            }
-            bottom_page = self.take_page();
-            self.write_u64(middle_at, bottom_page);
-        }
-        let entry_at = bottom_page + 8 * bottom;
-        let had = self.read_u64(entry_at) != 0;
-        self.write_u64(entry_at, slot.map_or(0, encode_entry));
-        let count = self.read_u64(COUNT_AT);
+        let had = self.read_u64(at) != 0;
+        self.write_u64(at, slot.map_or(0, encode_entry));
         match (had, slot.is_some()) {
-            (false, true) => self.write_u64(COUNT_AT, count + 1),
-            (true, false) => self.write_u64(COUNT_AT, count - 1),
-            _ => {}
+            (false, true) => self.count += 1,
+            (true, false) => self.count -= 1,
+            _ => return,
         }
+        self.write_u64(COUNT_AT, self.count);
     }
 
-    /// Buckets the table holds.
+    /// Entries the table holds.
     pub(crate) fn table_len(&self) -> u64 {
-        self.read_u64(COUNT_AT)
+        self.count
     }
 
     /// The table entries from `at`, `count` of them, in one read.
@@ -260,42 +258,65 @@ impl<M: Memory> PropertyArena<M> {
             .collect()
     }
 
-    /// Calls `f` with each bucket at or after `from` that has a slot, in id order, until it
+    /// Calls `f` with each entry at or after `from` that has a slot, in id order, until it
     /// returns `true`. Each table page, the top level included, is read once.
     pub(crate) fn table_walk(&self, from: u32, mut f: impl FnMut(u32, Slot) -> bool) {
         let from = u64::from(from);
-        let first_top = from >> (2 * PAGE_BITS);
-        for (top, middle_page) in (first_top..)
-            .zip(self.read_entries(TOP_AT + 8 * first_top, TOP - first_top))
-            .filter(|&(_, page)| page != 0)
-        {
-            let top_base = top << (2 * PAGE_BITS);
-            let first_middle = if top == first_top {
-                (from >> PAGE_BITS) & (PAGE_ENTRIES - 1)
-            } else {
-                0
-            };
-            for (middle, bottom_page) in (first_middle..)
-                .zip(self.read_entries(middle_page + 8 * first_middle, PAGE_ENTRIES - first_middle))
-                .filter(|&(_, page)| page != 0)
+        let first = from >> (PAGE_BITS * PAGE_LEVELS);
+        let tops = self.read_entries(TOP_AT + 8 * first, TOP - first);
+        for (top, page) in (first..).zip(tops) {
+            if page != 0 && self.walk_page(page, 0, top << (PAGE_BITS * PAGE_LEVELS), from, &mut f)
             {
-                let middle_base = top_base | (middle << PAGE_BITS);
-                let first_bottom = if middle_base == from & !(PAGE_ENTRIES - 1) {
-                    from & (PAGE_ENTRIES - 1)
-                } else {
-                    0
-                };
-                for (bottom, entry) in (first_bottom..).zip(
-                    self.read_entries(bottom_page + 8 * first_bottom, PAGE_ENTRIES - first_bottom),
-                ) {
-                    if let Some(slot) = decode_entry(entry)
-                        && f((middle_base | bottom) as u32, slot)
-                    {
-                        return;
-                    }
-                }
+                return;
             }
         }
+    }
+
+    /// [`Self::table_walk`] over the page at `page` of level `level`, whose first id is `base`;
+    /// `true` once `f` has.
+    fn walk_page(
+        &self,
+        page: u64,
+        level: u32,
+        base: u64,
+        from: u64,
+        f: &mut impl FnMut(u32, Slot) -> bool,
+    ) -> bool {
+        let span = PAGE_BITS * (PAGE_LEVELS - 1 - level);
+        // Only the page holding `from` starts past its first entry.
+        let first = if from >> (span + PAGE_BITS) == base >> (span + PAGE_BITS) {
+            Self::page_index(from, level)
+        } else {
+            0
+        };
+        let entries = self.read_entries(page + 8 * first, PAGE_ENTRIES - first);
+        for (index, entry) in (first..).zip(entries) {
+            if entry == 0 {
+                continue;
+            }
+            let id = base | (index << span);
+            let stop = if level + 1 == PAGE_LEVELS {
+                f(id as u32, decode_entry(entry).expect("non-zero entry"))
+            } else {
+                self.walk_page(entry, level + 1, id, from, f)
+            };
+            if stop {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+impl Slot {
+    /// The slot as one table entry word, never `0`.
+    pub(crate) fn to_word(self) -> u64 {
+        encode_entry(self)
+    }
+
+    /// The slot a table entry word names, if it names one.
+    pub(crate) fn from_word(word: u64) -> Option<Self> {
+        decode_entry(word)
     }
 }
 
@@ -344,16 +365,7 @@ mod tests {
     #[test]
     fn the_table_finds_set_slots_and_walks_them_in_order() {
         let mut arena = PropertyArena::init(VectorMemory::default());
-        let ids = [
-            0u32,
-            1,
-            511,
-            512,
-            70_000,
-            (1 << 18) - 1,
-            1 << 18,
-            ((TOP as u32) << 18) - 1,
-        ];
+        let ids = [0u32, 1, 511, 512, 70_000, (1 << 18) - 1, 1 << 18, u32::MAX];
         let mut model = std::collections::BTreeMap::new();
         for (n, &id) in ids.iter().enumerate() {
             let slot = arena.put(&vec![n as u8; n + 1]);
@@ -361,6 +373,28 @@ mod tests {
             model.insert(id, slot);
         }
         assert_eq!(arena.table_len(), model.len() as u64);
+        for from in [
+            0,
+            1,
+            2,
+            511,
+            512,
+            513,
+            70_000,
+            70_001,
+            1 << 18,
+            1 << 27,
+            u32::MAX - 1,
+            u32::MAX,
+        ] {
+            let mut walked = Vec::new();
+            arena.table_walk(from, |id, slot| {
+                walked.push((id, slot));
+                false
+            });
+            let want: Vec<_> = model.range(from..).map(|(&id, &slot)| (id, slot)).collect();
+            assert_eq!(walked, want, "walk from {from}");
+        }
         for (&id, &slot) in &model {
             assert_eq!(arena.table_get(id), Some(slot));
         }

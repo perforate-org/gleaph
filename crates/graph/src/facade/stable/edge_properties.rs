@@ -96,6 +96,8 @@ impl BucketedKey for EdgePropertyKey {
         10
     }
 
+    const BUCKET_LEN: usize = 10;
+
     fn offset(self) -> u8 {
         (self.slot_index & ((1 << BUCKET_BITS) - 1)) as u8
     }
@@ -115,6 +117,8 @@ impl BucketedKey for EdgePropertyKey {
             property_id,
         }
     }
+
+    const OWNED: bool = true;
 
     fn encode(self, out: &mut [u8]) -> usize {
         out[..4].copy_from_slice(&self.owner_vertex_id.to_be_bytes());
