@@ -26,6 +26,6 @@ jobs:
   freshness:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check Lean fixture source anchors
         run: python3 scripts/check-lean-sources.py

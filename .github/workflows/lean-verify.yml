@@ -27,9 +27,9 @@ jobs:
           - crate: ic-stable-vec-deque
             module: Svd
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Cache elan toolchain and lake artifacts
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.elan

@@ -19,7 +19,7 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3, 4, 5]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The workspace depends on the private perforate-org/glev repository through Cargo's
       # git source. GITHUB_TOKEN is scoped to this repository, so use the existing release PAT.
@@ -61,7 +61,7 @@ jobs:
 
       - name: Upload logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pocket-ic-logs-${{ matrix.shard }}
           path: target/audit/ci-pocket-ic/shard-${{ matrix.shard }}/
