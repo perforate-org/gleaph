@@ -2,63 +2,63 @@ benches:
   bench_edge_lookup_equal_labeled_2048:
     total:
       calls: 1
-      instructions: 1948650
+      instructions: 1963733
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_edge_posting_insert_4096:
     total:
       calls: 1
-      instructions: 511079931
+      instructions: 377396793
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_filter_hits_by_equal_page:
     total:
       calls: 1
-      instructions: 883781
+      instructions: 868414
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       filter_hits_by_equal_page:
         calls: 1
-        instructions: 882811
+        instructions: 867444
         heap_increase: 0
         stable_memory_increase: 0
   bench_index_build_bounded_cleanup:
     total:
       calls: 1
-      instructions: 79075927
+      instructions: 69174584
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       index_build_bounded_cleanup:
         calls: 1
-        instructions: 79074984
+        instructions: 69173641
         heap_increase: 0
         stable_memory_increase: 0
   bench_index_build_dml_exact_replay:
     total:
       calls: 1
-      instructions: 998789
+      instructions: 998105
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       index_build_dml_exact_replay:
         calls: 1
-        instructions: 997734
+        instructions: 997082
         heap_increase: 0
         stable_memory_increase: 0
   bench_index_build_dml_first_application:
     total:
       calls: 1
-      instructions: 2021286
+      instructions: 2020962
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       index_build_dml_first_application:
         calls: 1
-        instructions: 2020317
+        instructions: 2019717
         heap_increase: 0
         stable_memory_increase: 0
   bench_index_build_seed_page_all_touched:
@@ -76,26 +76,26 @@ benches:
   bench_index_build_seed_page_no_touched:
     total:
       calls: 1
-      instructions: 11832750
+      instructions: 11741425
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       index_build_seed_page_no_touched:
         calls: 1
-        instructions: 11831823
+        instructions: 11740495
         heap_increase: 0
         stable_memory_increase: 0
   bench_index_posting_batch_256:
     total:
       calls: 1
-      instructions: 6432600
+      instructions: 5859152
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_index_posting_batch_256_max_values:
     total:
       calls: 1
-      instructions: 142551840
+      instructions: 141532653
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
@@ -116,85 +116,85 @@ benches:
   bench_layout_index_posting_insert_64:
     total:
       calls: 1
-      instructions: 994431
+      instructions: 972121
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       layout_index_posting_insert:
         calls: 1
-        instructions: 993407
+        instructions: 971097
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_equal_page_walk_arm:
     total:
       calls: 1
-      instructions: 829976
+      instructions: 823571
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_equal_page_walk_arm:
         calls: 1
-        instructions: 828993
+        instructions: 822588
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_intersection_page_eight_arms:
     total:
       calls: 1
-      instructions: 7198906
+      instructions: 7039343
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_intersection_page_eight_arms:
         calls: 1
-        instructions: 7197923
+        instructions: 7038360
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_intersection_page_eight_arms_scattered:
     total:
       calls: 1
-      instructions: 223183468
+      instructions: 203996897
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_intersection_page_eight_arms_scattered:
         calls: 1
-        instructions: 223182405
+        instructions: 203995829
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_intersection_page_four_arms:
     total:
       calls: 1
-      instructions: 3514757
+      instructions: 3458997
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_intersection_page_four_arms:
         calls: 1
-        instructions: 3513774
+        instructions: 3458014
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_intersection_page_two_arms:
     total:
       calls: 1
-      instructions: 1724901
+      instructions: 1686100
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_intersection_page_two_arms:
         calls: 1
-        instructions: 1723918
+        instructions: 1685117
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_intersection_two_arms:
     total:
       calls: 1
-      instructions: 3206570
+      instructions: 3162655
       heap_increase: 1
       stable_memory_increase: 0
     scopes:
       lookup_intersection_two_arms:
         calls: 1
-        instructions: 3205585
+        instructions: 3161670
         heap_increase: 1
         stable_memory_increase: 0
   bench_lookup_page_encode:
@@ -207,162 +207,162 @@ benches:
   bench_lookup_range_intersection_page_adversarial_span:
     total:
       calls: 1
-      instructions: 206338
+      instructions: 185885
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_intersection_page_adversarial_span:
         calls: 1
-        instructions: 205355
+        instructions: 184902
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_range_intersection_page_full_range_eight_sieves:
     total:
       calls: 1
-      instructions: 25578758
+      instructions: 25039230
       heap_increase: 1
       stable_memory_increase: 0
     scopes:
       lookup_range_intersection_page_full_range_eight_sieves:
         calls: 1
-        instructions: 25577785
+        instructions: 25038257
         heap_increase: 1
         stable_memory_increase: 0
   bench_lookup_range_intersection_page_full_range_four_sieves:
     total:
       calls: 1
-      instructions: 21941527
+      instructions: 21432491
       heap_increase: 1
       stable_memory_increase: 0
     scopes:
       lookup_range_intersection_page_full_range_four_sieves:
         calls: 1
-        instructions: 21940554
+        instructions: 21431518
         heap_increase: 1
         stable_memory_increase: 0
   bench_lookup_range_intersection_page_full_range_one_sieve:
     total:
       calls: 1
-      instructions: 19225758
+      instructions: 18773268
       heap_increase: 1
       stable_memory_increase: 0
     scopes:
       lookup_range_intersection_page_full_range_one_sieve:
         calls: 1
-        instructions: 19224785
+        instructions: 18772295
         heap_increase: 1
         stable_memory_increase: 0
   bench_lookup_range_intersection_page_scattered_survivor_four_sieves:
     total:
       calls: 1
-      instructions: 1254693
+      instructions: 1127460
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_intersection_page_scattered_survivor_four_sieves:
         calls: 1
-        instructions: 1253625
+        instructions: 1126392
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_range_intersection_page_sparse_survivor:
     total:
       calls: 1
-      instructions: 137677
+      instructions: 129864
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_intersection_page_sparse_survivor:
         calls: 1
-        instructions: 136704
+        instructions: 128801
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_range_page_between_first_page:
     total:
       calls: 1
-      instructions: 4572761
+      instructions: 4459058
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_page_between_first_page:
         calls: 1
-        instructions: 4571778
+        instructions: 4458075
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_range_page_between_numeric_domain_boundary:
     total:
       calls: 1
-      instructions: 18030516
+      instructions: 17648165
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_page_between_numeric_domain_boundary:
         calls: 1
-        instructions: 18029533
+        instructions: 17647182
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_range_page_between_resumed_page:
     total:
       calls: 1
-      instructions: 4563776
+      instructions: 4481777
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_page_between_resumed_page:
         calls: 1
-        instructions: 4562803
+        instructions: 4480804
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_range_page_between_sparse_range:
     total:
       calls: 1
-      instructions: 64534
+      instructions: 61716
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_page_between_sparse_range:
         calls: 1
-        instructions: 63551
+        instructions: 60733
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_range_page_text_domain_full_first_page:
     total:
       calls: 1
-      instructions: 4516664
+      instructions: 4408311
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_page_text_domain_full_first_page:
         calls: 1
-        instructions: 4515691
+        instructions: 4407338
         heap_increase: 0
         stable_memory_increase: 0
   bench_lookup_range_page_text_prefix_selective_first_page:
     total:
       calls: 1
-      instructions: 56833
+      instructions: 56904
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       lookup_range_page_text_prefix_selective_first_page:
         calls: 1
-        instructions: 55850
+        instructions: 55921
         heap_increase: 0
         stable_memory_increase: 0
   bench_posting_range_and_purge_with_physical_prefix:
     total:
       calls: 1
-      instructions: 358861059
+      instructions: 315775081
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       posting_purge_with_physical_prefix:
         calls: 1
-        instructions: 354275356
+        instructions: 311304306
         heap_increase: 0
         stable_memory_increase: 0
       posting_range_with_physical_prefix:
         calls: 1
-        instructions: 4583467
+        instructions: 4468629
         heap_increase: 0
         stable_memory_increase: 0
 version: 0.7.0

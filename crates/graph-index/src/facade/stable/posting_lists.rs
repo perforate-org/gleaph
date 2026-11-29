@@ -19,11 +19,13 @@ use super::Sweep;
 use crate::edge_key::EdgePostingKey;
 use crate::key::PostingKey;
 use gleaph_graph_kernel::federation::ShardId;
+use gleaph_graph_kernel::index::PhysicalIndexId;
 use ic_stable_structures::storable::Bound as StorableBound;
 use ic_stable_structures::{BTreeMap, Memory, Storable};
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::fmt::Debug;
+use std::marker::PhantomData;
 use std::ops::{Bound, RangeBounds, Sub, SubAssign};
 
 /// Members a chunk holds before it splits in two.
@@ -40,11 +42,56 @@ pub(crate) trait ListKey: Clone + Ord + Debug {
 
     fn encode(&self) -> Vec<u8>;
     fn decode(bytes: &[u8]) -> Option<Self>;
-    fn encoded_len(&self) -> usize;
     fn member(&self) -> Self::Member;
     /// Makes this the key of `member` in its list.
     fn set_member(&mut self, member: Self::Member);
     fn same_list(&self, other: &Self) -> bool;
+
+    /// Widths of the little-endian fields the key encodes after its value, in key order.
+    const SUFFIX: &'static [usize];
+    /// Bytes those fields take.
+    const SUFFIX_LEN: usize;
+    /// Bytes of them that name the list rather than the member.
+    const LIST_SUFFIX: usize;
+    /// The member the fields after [`Self::LIST_SUFFIX`] encode.
+    fn member_of(fields: &[u8]) -> Self::Member;
+
+    /// The key of an encoding's leading bytes up to its value (`head`), its value, and the fields
+    /// after it.
+    fn from_parts(head: &[u8], value: Vec<u8>, fields: &[u8]) -> Self;
+}
+
+/// Where an encoded key's value ends: both keys encode a magic byte, the physical index id
+/// (`u64`), the property id and the value length (`u32`), then the value.
+fn value_end(bytes: &[u8]) -> usize {
+    17 + u32::from_le_bytes(bytes[13..17].try_into().expect("posting key: value length")) as usize
+}
+
+fn le(bytes: &[u8]) -> u64 {
+    let mut word = [0; 8];
+    word[..bytes.len()].copy_from_slice(bytes);
+    u64::from_le_bytes(word)
+}
+
+/// Orders two encoded keys as [`ListKey`]'s `Ord` orders them, reading their fields in place.
+fn cmp_encoded<K: ListKey>(a: &[u8], b: &[u8]) -> Ordering {
+    let (a_end, b_end) = (value_end(a), value_end(b));
+    le(&a[1..9])
+        .cmp(&le(&b[1..9]))
+        .then_with(|| le(&a[9..13]).cmp(&le(&b[9..13])))
+        .then_with(|| a[17..a_end].cmp(&b[17..b_end]))
+        .then_with(|| {
+            let (mut a_at, mut b_at) = (a_end, b_end);
+            for &width in K::SUFFIX {
+                let order = le(&a[a_at..a_at + width]).cmp(&le(&b[b_at..b_at + width]));
+                if order.is_ne() {
+                    return order;
+                }
+                a_at += width;
+                b_at += width;
+            }
+            Ordering::Equal
+        })
 }
 
 /// A list member: an unsigned integer whose gaps pack as varints.
@@ -134,10 +181,6 @@ impl ListKey for PostingKey {
         PostingKey::decode(bytes)
     }
 
-    fn encoded_len(&self) -> usize {
-        PostingKey::encoded_len(self)
-    }
-
     fn member(&self) -> u64 {
         (u64::from(self.shard_id.raw()) << 32) | u64::from(self.vertex_id)
     }
@@ -152,6 +195,25 @@ impl ListKey for PostingKey {
             && self.property_id == other.property_id
             && self.value == other.value
     }
+
+    const SUFFIX: &'static [usize] = &[4, 4];
+    const SUFFIX_LEN: usize = 8;
+    const LIST_SUFFIX: usize = 0;
+
+    fn member_of(fields: &[u8]) -> u64 {
+        (le(&fields[..4]) << 32) | le(&fields[4..8])
+    }
+
+    fn from_parts(head: &[u8], value: Vec<u8>, fields: &[u8]) -> Self {
+        Self {
+            physical_index_id: PhysicalIndexId::new(le(&head[1..9]))
+                .expect("posting key: physical index id"),
+            property_id: le(&head[9..13]) as u32,
+            value,
+            shard_id: ShardId::new(le(&fields[..4]) as u32),
+            vertex_id: le(&fields[4..8]) as u32,
+        }
+    }
 }
 
 impl ListKey for EdgePostingKey {
@@ -163,10 +225,6 @@ impl ListKey for EdgePostingKey {
 
     fn decode(bytes: &[u8]) -> Option<Self> {
         EdgePostingKey::decode(bytes)
-    }
-
-    fn encoded_len(&self) -> usize {
-        EdgePostingKey::encoded_len(self)
     }
 
     fn member(&self) -> u128 {
@@ -187,20 +245,46 @@ impl ListKey for EdgePostingKey {
             && self.value == other.value
             && self.label_id == other.label_id
     }
+
+    const SUFFIX: &'static [usize] = &[2, 4, 4, 4];
+    const SUFFIX_LEN: usize = 14;
+    const LIST_SUFFIX: usize = 2;
+
+    fn member_of(fields: &[u8]) -> u128 {
+        (u128::from(le(&fields[..4])) << 64)
+            | (u128::from(le(&fields[4..8])) << 32)
+            | u128::from(le(&fields[8..12]))
+    }
+
+    fn from_parts(head: &[u8], value: Vec<u8>, fields: &[u8]) -> Self {
+        Self {
+            physical_index_id: PhysicalIndexId::new(le(&head[1..9]))
+                .expect("edge posting key: physical index id"),
+            property_id: le(&head[9..13]) as u32,
+            value,
+            label_id: le(&fields[..2]) as u16,
+            shard_id: ShardId::new(le(&fields[2..6]) as u32),
+            owner_vertex_id: le(&fields[6..10]) as u32,
+            slot_index: le(&fields[10..14]) as u32,
+        }
+    }
 }
 
-/// One chunk: its last posting and the members before it, kept as their encoded gaps walking back
-/// from the last. A B-tree search decodes every key it compares, and comparing needs only the
-/// last posting, so the members decode only when a chunk's contents are read.
+/// One chunk, as the bytes it is stored as: its last posting's encoded key, then the members
+/// before it as their encoded gaps walking back from the last. A B-tree search decodes every key it
+/// compares and saves every key of a node it changes, so a chunk is kept as those bytes: loading it
+/// is one copy, saving it none, and comparing reads the last posting's fields where they lie.
 #[derive(Clone, Debug)]
 pub(crate) struct Chunk<K> {
-    tail: K,
-    gaps: Vec<u8>,
+    bytes: Vec<u8>,
+    /// Bytes of the last posting's key.
+    tail_len: usize,
+    list: PhantomData<K>,
 }
 
 impl<K: ListKey> PartialEq for Chunk<K> {
     fn eq(&self, other: &Self) -> bool {
-        self.tail == other.tail
+        self.tail_bytes() == other.tail_bytes()
     }
 }
 
@@ -215,7 +299,7 @@ impl<K: ListKey> PartialOrd for Chunk<K> {
 /// By the last posting alone: a chunk is found by it, whatever members precede it.
 impl<K: ListKey> Ord for Chunk<K> {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.tail.cmp(&other.tail)
+        cmp_encoded::<K>(&self.bytes, &other.bytes)
     }
 }
 
@@ -223,46 +307,86 @@ impl<K: ListKey> Storable for Chunk<K> {
     const BOUND: StorableBound = StorableBound::Unbounded;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
-        Cow::Owned(self.encode())
+        Cow::Borrowed(&self.bytes)
     }
 
     fn into_bytes(self) -> Vec<u8> {
-        self.encode()
+        self.bytes
     }
 
     fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
-        let bytes = bytes.as_ref();
-        let tail = K::decode(bytes).expect("posting chunk: tail decode");
-        let gaps = bytes[tail.encoded_len()..].to_vec();
-        Self { tail, gaps }
+        Self::from_vec(bytes.into_owned())
     }
 }
 
 impl<K: ListKey> Chunk<K> {
-    /// The chunk a lookup for `key` compares against.
-    fn probe(key: K) -> Self {
+    fn from_vec(bytes: Vec<u8>) -> Self {
+        let tail_len = value_end(&bytes) + K::SUFFIX_LEN;
+        assert!(tail_len <= bytes.len(), "posting chunk: truncated key");
         Self {
-            tail: key,
-            gaps: Vec::new(),
+            bytes,
+            tail_len,
+            list: PhantomData,
         }
     }
 
-    fn encode(&self) -> Vec<u8> {
-        let mut out = self.tail.encode();
-        out.extend_from_slice(&self.gaps);
-        out
+    /// The chunk a lookup for `key` compares against.
+    fn probe(key: &K) -> Self {
+        Self::from_vec(key.encode())
+    }
+
+    fn tail_bytes(&self) -> &[u8] {
+        &self.bytes[..self.tail_len]
+    }
+
+    /// This chunk's last posting alone: what removing the chunk finds it by.
+    fn tail_only(mut self) -> Self {
+        self.bytes.truncate(self.tail_len);
+        self
+    }
+
+    fn tail(&self) -> K {
+        K::decode(self.tail_bytes()).expect("posting chunk: tail decode")
+    }
+
+    /// The last posting, its value taking this chunk's buffer rather than a new one.
+    fn into_tail(self) -> K {
+        let end = value_end(&self.bytes);
+        let mut head = [0; 17];
+        head.copy_from_slice(&self.bytes[..17]);
+        let mut fields = [0; 16];
+        fields[..K::SUFFIX_LEN].copy_from_slice(&self.bytes[end..end + K::SUFFIX_LEN]);
+        let mut value = self.bytes;
+        value.truncate(end);
+        value.drain(..17);
+        K::from_parts(&head, value, &fields[..K::SUFFIX_LEN])
+    }
+
+    fn gaps(&self) -> &[u8] {
+        &self.bytes[self.tail_len..]
+    }
+
+    fn tail_member(&self) -> K::Member {
+        K::member_of(&self.bytes[self.tail_len - K::SUFFIX_LEN + K::LIST_SUFFIX..self.tail_len])
+    }
+
+    /// Whether `other` ends a chunk of this chunk's list: their keys agree up to the member.
+    fn same_list(&self, other: &Self) -> bool {
+        let end = self.tail_len - K::SUFFIX_LEN + K::LIST_SUFFIX;
+        let other_end = other.tail_len - K::SUFFIX_LEN + K::LIST_SUFFIX;
+        self.bytes[..end] == other.bytes[..other_end]
     }
 
     /// Members before the last: [`Member::VARINTS_PER_GAP`] varints each, every varint ending in a
     /// byte below `0x80`.
     fn before_count(&self) -> usize {
-        self.gaps.iter().filter(|&&byte| byte < 0x80).count() / K::Member::VARINTS_PER_GAP
+        self.gaps().iter().filter(|&&byte| byte < 0x80).count() / K::Member::VARINTS_PER_GAP
     }
 
     /// The members walking back from the last, last first.
     fn walk_back(&self) -> impl Iterator<Item = K::Member> + '_ {
-        let mut gaps = &self.gaps[..];
-        let mut at = self.tail.member();
+        let mut gaps = self.gaps();
+        let mut at = self.tail_member();
         std::iter::once(at).chain(std::iter::from_fn(move || {
             if gaps.is_empty() {
                 return None;
@@ -290,15 +414,33 @@ impl<K: ListKey> Chunk<K> {
     /// The chunk of `members` (ascending, non-empty) in `like`'s list.
     fn of(like: &K, members: &[K::Member]) -> Self {
         let (&last, before) = members.split_last().expect("a chunk holds a member");
-        let mut gaps = Vec::with_capacity(before.len() * 2);
+        let mut bytes = posting(like, last).encode();
+        let tail_len = bytes.len();
+        bytes.reserve(before.len() * 2);
         let mut at = last;
         for &earlier in before.iter().rev() {
-            (at - earlier).write_gap(&mut gaps);
+            (at - earlier).write_gap(&mut bytes);
             at = earlier;
         }
         Self {
-            tail: posting(like, last),
-            gaps,
+            bytes,
+            tail_len,
+            list: PhantomData,
+        }
+    }
+
+    /// This chunk with `key`, which follows its last posting in its list, appended: the new last
+    /// posting's gap goes in front of the others, which stay as they are.
+    fn appended(&self, key: &K) -> Self {
+        let mut bytes = key.encode();
+        let tail_len = bytes.len();
+        bytes.reserve(self.gaps().len() + 10);
+        (key.member() - self.tail_member()).write_gap(&mut bytes);
+        bytes.extend_from_slice(self.gaps());
+        Self {
+            bytes,
+            tail_len,
+            list: PhantomData,
         }
     }
 }
@@ -315,7 +457,7 @@ fn posting<K: ListKey>(like: &K, member: K::Member) -> K {
 fn chunk_lower<K: ListKey>(lower: &Bound<K>) -> Bound<Chunk<K>> {
     match lower {
         Bound::Unbounded => Bound::Unbounded,
-        Bound::Included(key) | Bound::Excluded(key) => Bound::Included(Chunk::probe(key.clone())),
+        Bound::Included(key) | Bound::Excluded(key) => Bound::Included(Chunk::probe(key)),
     }
 }
 
@@ -377,14 +519,14 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
 
     /// The first chunk ending at or after `key`, when it is of `key`'s list: the chunk `key`
     /// belongs in, if any of its list does.
-    fn chunk_of(&self, key: &K) -> Option<Chunk<K>> {
+    fn chunk_of(&self, probe: &Chunk<K>) -> Option<Chunk<K>> {
         let chunk = self
             .chunks
-            .range((Bound::Included(Chunk::probe(key.clone())), Bound::Unbounded))
+            .range((Bound::Included(probe.clone()), Bound::Unbounded))
             .next()?
             .into_pair()
             .0;
-        chunk.tail.same_list(key).then_some(chunk)
+        chunk.same_list(probe).then_some(chunk)
     }
 
     /// Replaces `old` with the chunk of `members`: none when empty, two halves past the limit.
@@ -394,23 +536,25 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
         if members.is_empty() {
             return;
         }
+        let like = old.tail();
         if members.len() <= CHUNK_MEMBERS {
-            self.chunks.insert(Chunk::of(&old.tail, members), ());
+            self.chunks.insert(Chunk::of(&like, members), ());
         } else {
             let (low, high) = members.split_at(members.len() / 2);
-            self.chunks.insert(Chunk::of(&old.tail, low), ());
-            self.chunks.insert(Chunk::of(&old.tail, high), ());
+            self.chunks.insert(Chunk::of(&like, low), ());
+            self.chunks.insert(Chunk::of(&like, high), ());
         }
     }
 
     /// Adds `key`; `false` when it was already present.
     pub(crate) fn insert(&mut self, key: K) -> bool {
         let added = key.member();
+        let probe = Chunk::probe(&key);
         let last = match self.open.take() {
             // Still its list's last chunk: `key` follows every posting of the list.
-            Some(open) if open.tail.same_list(&key) && key > open.tail => Some(open),
+            Some(open) if open.same_list(&probe) && probe > open => Some(open),
             _ => {
-                if let Some(chunk) = self.chunk_of(&key) {
+                if let Some(chunk) = self.chunk_of(&probe) {
                     let mut members = chunk.members();
                     let Err(at) = members.binary_search(&added) else {
                         return false;
@@ -421,24 +565,21 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
                 }
                 // `key` follows every posting of its list.
                 self.chunks
-                    .range(..Chunk::probe(key.clone()))
+                    .range(..probe.clone())
                     .next_back()
                     .map(|entry| entry.into_pair().0)
-                    .filter(|last| last.tail.same_list(&key))
+                    .filter(|last| last.same_list(&probe))
             }
         };
         // Append to the list's last chunk while it has room, so a list built in ascending order
-        // packs. The gaps walk back from the tail, so the new tail's gap goes in front and the
-        // rest stay as they are.
+        // packs.
         let ended = match last.filter(|last| last.before_count() + 1 < CHUNK_MEMBERS) {
             Some(last) => {
-                let mut gaps = Vec::with_capacity(last.gaps.len() + 10);
-                (added - last.tail.member()).write_gap(&mut gaps);
-                gaps.extend_from_slice(&last.gaps);
+                let ended = last.appended(&key);
                 self.chunks.remove(&last);
-                Chunk { tail: key, gaps }
+                ended
             }
-            None => Chunk::probe(key),
+            None => probe,
         };
         self.chunks.insert(ended.clone(), ());
         self.open = Some(ended);
@@ -447,7 +588,7 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
 
     /// Removes `key`; `false` when it was absent.
     pub(crate) fn remove(&mut self, key: &K) -> bool {
-        let Some(chunk) = self.chunk_of(key) else {
+        let Some(chunk) = self.chunk_of(&Chunk::probe(key)) else {
             return false;
         };
         let mut members = chunk.members();
@@ -484,9 +625,10 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
             for entry in self.chunks.range((chunk_lower(&lower), Bound::Unbounded)) {
                 let chunk = entry.into_pair().0;
                 let members = chunk.members();
+                let tail = chunk.tail();
                 let (start, end, past_upper) = cut(
                     &members,
-                    &chunk.tail,
+                    &tail,
                     &std::mem::replace(&mut lower, Bound::Unbounded),
                     &upper,
                 );
@@ -496,7 +638,7 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
                     break;
                 }
                 let stop = start + (end - start).min(left);
-                let mut probe = chunk.tail.clone();
+                let mut probe = tail;
                 let mut kept = Vec::with_capacity(members.len());
                 kept.extend_from_slice(&members[..start]);
                 for &at in &members[start..stop] {
@@ -513,7 +655,7 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
                 }
                 if kept.is_empty() {
                     // Removed whole: found by its tail alone.
-                    changed.push((Chunk::probe(chunk.tail), kept));
+                    changed.push((chunk.tail_only(), kept));
                 } else if kept.len() != members.len() {
                     changed.push((chunk, kept));
                 }
@@ -547,7 +689,7 @@ impl<K: ListKey, M: Memory> PostingLists<K, M> {
     }
 
     pub(crate) fn contains(&self, key: &K) -> bool {
-        self.chunk_of(key)
+        self.chunk_of(&Chunk::probe(key))
             .is_some_and(|chunk| chunk.holds(key.member()))
     }
 
@@ -607,9 +749,9 @@ impl<K: ListKey, M: Memory> Iterator for ListRange<'_, K, M> {
                 return None;
             }
             let chunk = self.chunks.next()?.into_pair().0;
-            if chunk.gaps.is_empty() {
-                // One posting: the chunk's own key, yielded as it is.
-                let posting = chunk.tail;
+            if chunk.gaps().is_empty() {
+                // One posting: the chunk's own key.
+                let posting = chunk.into_tail();
                 let past_lower = match std::mem::replace(&mut self.lower, Bound::Unbounded) {
                     Bound::Included(bound) => posting >= bound,
                     Bound::Excluded(bound) => posting > bound,
@@ -630,14 +772,15 @@ impl<K: ListKey, M: Memory> Iterator for ListRange<'_, K, M> {
                 continue;
             }
             let members = chunk.members();
+            let tail = chunk.into_tail();
             let (start, end, past_upper) = cut(
                 &members,
-                &chunk.tail,
+                &tail,
                 &std::mem::replace(&mut self.lower, Bound::Unbounded),
                 &self.upper,
             );
             self.done = past_upper;
-            self.current = Some((chunk.tail, members, start, end));
+            self.current = Some((tail, members, start, end));
         }
     }
 }
@@ -751,14 +894,43 @@ mod tests {
             assert!(chunk.before_count() < CHUNK_MEMBERS);
             let members = chunk.members();
             assert!(members.windows(2).all(|pair| pair[0] < pair[1]));
-            let first = posting(&chunk.tail, members[0]);
+            let first = posting(&chunk.tail(), members[0]);
             if let Some(previous) = previous {
                 assert!(previous < first);
             }
-            previous = Some(chunk.tail);
+            previous = Some(chunk.tail());
         }
         lists.clear();
         assert_eq!(lists.range(..).count(), 0);
+    }
+
+    /// Chunks order by their encoded last postings as the keys themselves order.
+    fn encoded_order_matches<K: ListKey>(random_key: fn(&mut dyn FnMut() -> u64) -> K) {
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        for _ in 0..20_000 {
+            let (a, b) = (random_key(&mut next), random_key(&mut next));
+            let (chunk_a, chunk_b) = (Chunk::probe(&a), Chunk::probe(&b));
+            assert_eq!(chunk_a.cmp(&chunk_b), a.cmp(&b), "{a:?} vs {b:?}");
+            assert_eq!(
+                chunk_a.same_list(&chunk_b),
+                a.same_list(&b),
+                "{a:?} vs {b:?}"
+            );
+            assert_eq!(chunk_a.tail_member(), a.member());
+            assert_eq!(chunk_a.into_tail(), a);
+        }
+    }
+
+    #[test]
+    fn encoded_order_matches_key_order() {
+        encoded_order_matches(vertex_key);
+        encoded_order_matches(edge_key);
     }
 
     #[test]
@@ -780,9 +952,9 @@ mod tests {
             shard_id: ShardId::new(7),
             vertex_id: 0xFFFF_FFFF,
         };
-        let single = Chunk::probe(tail.clone());
+        let single = Chunk::probe(&tail);
         assert_eq!(
-            single.encode(),
+            single.bytes,
             tail.encode(),
             "a one-member chunk is the plain key"
         );
@@ -795,7 +967,7 @@ mod tests {
         ];
         let chunk = Chunk::of(&tail, &members);
         let decoded = Chunk::<PostingKey>::from_bytes(chunk.to_bytes());
-        assert_eq!(decoded.tail, tail);
+        assert_eq!(decoded.tail(), tail);
         assert_eq!(decoded.members(), members);
         assert!(members.iter().all(|&m| decoded.holds(m)));
         assert!(!decoded.holds(1) && !decoded.holds((2 << 32) | 11));
@@ -842,8 +1014,8 @@ mod tests {
         let members = [0, 1, 1 << 32, (5 << 64) | (9 << 32) | 2, tail.member()];
         let chunk = Chunk::of(&tail, &members);
         let decoded = Chunk::<EdgePostingKey>::from_bytes(chunk.to_bytes());
-        assert_eq!(decoded.tail, tail);
+        assert_eq!(decoded.tail(), tail);
         assert_eq!(decoded.members(), members);
-        assert_eq!(Chunk::probe(tail.clone()).encode(), tail.encode());
+        assert_eq!(Chunk::probe(&tail).bytes, tail.encode());
     }
 }
