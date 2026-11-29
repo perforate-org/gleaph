@@ -106,7 +106,7 @@ mod valued {
         le(&a[1..9])
             .cmp(&le(&b[1..9]))
             .then_with(|| le(&a[9..13]).cmp(&le(&b[9..13])))
-            .then_with(|| a[HEAD..a_end].cmp(&b[HEAD..b_end]))
+            .then_with(|| super::bytes_cmp(&a[HEAD..a_end], &b[HEAD..b_end]))
             .then_with(|| {
                 let (mut a_at, mut b_at) = (a_end, b_end);
                 for &width in fields {
@@ -280,7 +280,7 @@ impl ListKey for PostingKey {
     fn same_list(&self, other: &Self) -> bool {
         self.physical_index_id == other.physical_index_id
             && self.property_id == other.property_id
-            && self.value == other.value
+            && bytes_eq(&self.value, &other.value)
     }
 
     #[inline(always)]
@@ -349,7 +349,7 @@ impl ListKey for EdgePostingKey {
     fn same_list(&self, other: &Self) -> bool {
         self.physical_index_id == other.physical_index_id
             && self.property_id == other.property_id
-            && self.value == other.value
+            && bytes_eq(&self.value, &other.value)
             && self.label_id == other.label_id
     }
 
@@ -479,7 +479,7 @@ pub(crate) struct Chunk<K> {
 
 impl<K: ListKey> PartialEq for Chunk<K> {
     fn eq(&self, other: &Self) -> bool {
-        self.tail_bytes() == other.tail_bytes()
+        bytes_eq(self.tail_bytes(), other.tail_bytes())
     }
 }
 
@@ -544,8 +544,51 @@ impl<K: ListKey> Run<K> {
 
 /// Whether two encoded keys are of one list.
 fn same_list_encoded<K: ListKey>(a: &[u8], b: &[u8]) -> bool {
-    a[..K::list_len(a)] == b[..K::list_len(b)]
+    bytes_eq(&a[..K::list_len(a)], &b[..K::list_len(b)])
 }
+
+/// `a` and `b` ordered as byte strings, eight bytes at a time where they can be: the target's
+/// `memcmp` takes one byte at a time, and a list of a value of kilobytes compares every key it
+/// meets through all of them.
+#[inline(always)]
+fn bytes_cmp(a: &[u8], b: &[u8]) -> Ordering {
+    if a.len().min(b.len()) < WORDWISE_MIN {
+        a.cmp(b)
+    } else {
+        bytes_cmp_long(a, b)
+    }
+}
+
+/// [`bytes_cmp`] past [`WORDWISE_MIN`] bytes, kept out of line so the short comparisons it
+/// sits among compile as they did.
+#[inline(never)]
+fn bytes_cmp_long(a: &[u8], b: &[u8]) -> Ordering {
+    let len = a.len().min(b.len());
+    let mut at = 0;
+    while at + 8 <= len {
+        let word = |bytes: &[u8]| u64::from_be_bytes(bytes[at..at + 8].try_into().expect("word"));
+        let (x, y) = (word(a), word(b));
+        if x != y {
+            return x.cmp(&y);
+        }
+        at += 8;
+    }
+    a[at..].cmp(&b[at..])
+}
+
+/// Whether `a` and `b` are the same bytes, compared as [`bytes_cmp`] does.
+#[inline(always)]
+fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() < WORDWISE_MIN {
+        a == b
+    } else {
+        a.len() == b.len() && bytes_cmp_long(a, b) == Ordering::Equal
+    }
+}
+
+/// Bytes from which comparing words beats the target's byte-wise `memcmp`; shorter strings keep
+/// it, the words' loop costing them more than it saves.
+const WORDWISE_MIN: usize = 32;
 
 fn postings_of<K: ListKey>(runs: &[Run<K>]) -> usize {
     runs.iter().map(|run| run.members.len()).sum()
@@ -864,8 +907,10 @@ impl<K: ListKey> Chunk<K> {
         bytes.reserve(self.bytes.len() - self.tail_len + 16);
         write_u64(&mut bytes, count as u64 + 1);
         if K::list_len(self.tail_bytes()) == K::list_len(&bytes[..tail_len])
-            && self.bytes[..K::list_len(self.tail_bytes())]
-                == bytes[..K::list_len(self.tail_bytes())]
+            && bytes_eq(
+                &self.bytes[..K::list_len(self.tail_bytes())],
+                &bytes[..K::list_len(self.tail_bytes())],
+            )
         {
             (key.member() - K::member_encoded(self.tail_bytes())).write_gap(&mut bytes);
         } else {
@@ -881,9 +926,28 @@ impl<K: ListKey> Chunk<K> {
     }
 }
 
+/// Bytes `a` and `b` start with in common, eight at a time where they can be.
+fn shared_prefix(a: &[u8], b: &[u8]) -> usize {
+    let len = a.len().min(b.len());
+    let mut at = 0;
+    while at + 8 <= len {
+        let word = |bytes: &[u8]| u64::from_le_bytes(bytes[at..at + 8].try_into().expect("word"));
+        let diff = word(a) ^ word(b);
+        if diff != 0 {
+            return at + (diff.trailing_zeros() / 8) as usize;
+        }
+        at += 8;
+    }
+    at + a[at..len]
+        .iter()
+        .zip(&b[at..len])
+        .take_while(|(x, y)| x == y)
+        .count()
+}
+
 /// The entry of the posting `before`, walking back from the one `after` it of another list.
 fn push_front_coded(out: &mut Vec<u8>, after: &[u8], before: &[u8]) {
-    let shared = after.iter().zip(before).take_while(|(a, b)| a == b).count();
+    let shared = shared_prefix(after, before);
     write_u128(out, ((shared as u128) << 1) | 1);
     write_u64(out, (before.len() - shared) as u64);
     out.extend_from_slice(&before[shared..]);
@@ -1399,6 +1463,52 @@ impl<K: ListKey, M: Memory> Iterator for ListRange<'_, K, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bytes_cmp_matches_slice_order() {
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        for _ in 0..4_000 {
+            let len = (next() % 40) as usize;
+            let a: Vec<u8> = (0..len).map(|_| (next() % 3) as u8).collect();
+            let mut b = a.clone();
+            b.truncate((next() % 41) as usize);
+            if !b.is_empty() && next() % 2 == 0 {
+                let at = (next() as usize) % b.len();
+                b[at] = (next() % 256) as u8;
+            }
+            assert_eq!(bytes_cmp(&a, &b), a.cmp(&b), "{a:?} {b:?}");
+            assert_eq!(bytes_eq(&a, &b), a == b);
+        }
+    }
+
+    #[test]
+    fn shared_prefix_matches_a_byte_walk() {
+        let mut x = 0x2545_f491_4f6c_dd1du64;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        for _ in 0..2_000 {
+            let len = (next() % 40) as usize;
+            let a: Vec<u8> = (0..len).map(|_| (next() % 3) as u8).collect();
+            let mut b = a.clone();
+            b.truncate((next() % 41) as usize);
+            if !b.is_empty() && next() % 2 == 0 {
+                let at = (next() as usize) % b.len();
+                b[at] ^= 1 << (next() % 8);
+            }
+            let walked = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+            assert_eq!(shared_prefix(&a, &b), walked, "{a:?} {b:?}");
+        }
+    }
     use crate::facade::stable::OrderedKeySet;
     use gleaph_graph_kernel::index::PhysicalIndexId;
     use ic_stable_structures::{BTreeSet, VectorMemory};
