@@ -116,6 +116,7 @@ fn init(args: RouterInitArgs) {
     let runtime_config = crate::facade::stable::router_config::RouterRuntimeConfig {
         provision_canister: args.provision_canister,
         inference_canister: None,
+        hash_map_seed_secret: None,
     };
     crate::facade::stable::router_config::set(&runtime_config);
     crate::facade::stable::router_config::save(&runtime_config);
@@ -137,11 +138,11 @@ fn post_upgrade(args: Option<RouterUpgradeArgs>) {
             Ok(p) => p,
             Err(e) => ic_cdk::trap(format!("post_upgrade: {e}")),
         };
-    // Provision override args change only the Provision binding; the inference binding is
-    // preserved from the durable record.
+    // Provision override args change only the Provision binding; the inference binding and the
+    // hash-map seed secret are preserved from the durable record.
     let runtime_config = crate::facade::stable::router_config::RouterRuntimeConfig {
         provision_canister,
-        inference_canister: durable.inference_canister,
+        ..durable
     };
     crate::facade::stable::router_config::set(&runtime_config);
 
@@ -188,7 +189,7 @@ pub(crate) fn resolve_provision_canister_for_upgrade(
             crate::facade::stable::router_config::save(
                 &crate::facade::stable::router_config::RouterRuntimeConfig {
                     provision_canister: Some(p),
-                    inference_canister: durable.inference_canister,
+                    ..durable.clone()
                 },
             );
             Ok(Some(p))
@@ -275,6 +276,7 @@ mod provision_config_upgrade_tests {
         let canonical_config = RouterRuntimeConfig {
             provision_canister: Some(canonical),
             inference_canister: None,
+            hash_map_seed_secret: None,
         };
         save(&canonical_config);
         let durable = load();
@@ -297,6 +299,7 @@ mod provision_config_upgrade_tests {
         save(&RouterRuntimeConfig {
             provision_canister: Some(canonical),
             inference_canister: None,
+            hash_map_seed_secret: None,
         });
 
         let durable = load();
@@ -307,6 +310,7 @@ mod provision_config_upgrade_tests {
             RouterRuntimeConfig {
                 provision_canister: Some(replacement),
                 inference_canister: None,
+                hash_map_seed_secret: None,
             }
         );
     }
@@ -319,6 +323,7 @@ mod provision_config_upgrade_tests {
         save(&RouterRuntimeConfig {
             provision_canister: Some(canonical),
             inference_canister: Some(inference),
+            hash_map_seed_secret: None,
         });
 
         let durable = load();
@@ -329,8 +334,27 @@ mod provision_config_upgrade_tests {
             RouterRuntimeConfig {
                 provision_canister: Some(replacement),
                 inference_canister: Some(inference),
+                hash_map_seed_secret: None,
             },
             "a Provision override must not drop the inference binding"
+        );
+    }
+
+    #[test]
+    fn test_post_upgrade_override_preserves_hash_map_seed_secret() {
+        let replacement = Principal::self_authenticating([7; 32]);
+        save(&RouterRuntimeConfig {
+            provision_canister: Some(canonical_principal()),
+            inference_canister: None,
+            hash_map_seed_secret: Some([3; 32]),
+        });
+
+        let durable = load();
+        resolve_provision_canister_for_upgrade(Some(replacement), &durable).unwrap();
+        assert_eq!(
+            load().hash_map_seed_secret,
+            Some([3; 32]),
+            "a Provision override must keep the seed secret, or replays derive other install args"
         );
     }
 
@@ -340,6 +364,7 @@ mod provision_config_upgrade_tests {
         save(&RouterRuntimeConfig {
             provision_canister: Some(canonical),
             inference_canister: None,
+            hash_map_seed_secret: None,
         });
 
         let result = resolve_provision_canister_for_upgrade(None, &load()).unwrap();

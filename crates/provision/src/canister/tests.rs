@@ -2663,6 +2663,7 @@ fn text_install_args_with_kinds(analyzer_id: Option<u32>, kinds: Vec<DictKind>) 
         analyzer_id,
         dict_relay_caller: Some(pid(200)),
         kinds,
+        hash_map_seed: None,
     })
     .expect("encode TextCanisterInitArgs")
 }

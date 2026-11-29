@@ -1746,14 +1746,15 @@ fn derive_element_id_encoding_key(
     ElementIdEncodingKey(key)
 }
 
+/// Fresh entropy: `raw_rand` on the IC, the fixed host fixture off it.
 #[cfg(target_family = "wasm")]
-async fn graph_registration_random_entropy() -> Result<Vec<u8>, RouterError> {
+pub(crate) async fn graph_registration_random_entropy() -> Result<Vec<u8>, RouterError> {
     ic_cdk_management_canister::raw_rand()
         .await
         .map_err(|err| RouterError::Internal(format!("raw_rand failed: {err:?}")))
 }
 
 #[cfg(not(target_family = "wasm"))]
-async fn graph_registration_random_entropy() -> Result<Vec<u8>, RouterError> {
+pub(crate) async fn graph_registration_random_entropy() -> Result<Vec<u8>, RouterError> {
     Ok(HOST_GRAPH_REGISTRATION_ENTROPY.to_vec())
 }

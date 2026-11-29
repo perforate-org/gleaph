@@ -19,6 +19,10 @@ pub(crate) struct RouterRuntimeConfig {
     pub provision_canister: Option<Principal>,
     /// Inference canister serving model routing for enabled graphs. One per Router deployment.
     pub inference_canister: Option<Principal>,
+    /// Secret the seeds of provisioned canisters' stable hash maps derive from, drawn from
+    /// `raw_rand` at the first provisioning and kept, so a replayed request derives the same
+    /// install args.
+    pub hash_map_seed_secret: Option<[u8; 32]>,
 }
 
 impl Storable for RouterRuntimeConfig {
@@ -82,6 +86,20 @@ pub(crate) fn update(change: impl FnOnce(&mut RouterRuntimeConfig)) {
     change(&mut config);
     save(&config);
     set(&config);
+}
+
+/// Keeps `candidate` as the hash-map seed secret unless one is kept already, returning the kept
+/// one. Only that field of the durable record and the heap mirror changes.
+pub(crate) fn keep_hash_map_seed_secret(candidate: [u8; 32]) -> [u8; 32] {
+    let mut durable = load();
+    let kept = *durable.hash_map_seed_secret.get_or_insert(candidate);
+    save(&durable);
+    ROUTER_RUNTIME_CONFIG_HEAP.with_borrow_mut(|cell| {
+        if let Some(config) = cell {
+            config.hash_map_seed_secret = Some(kept);
+        }
+    });
+    kept
 }
 
 pub(crate) fn save(config: &RouterRuntimeConfig) {

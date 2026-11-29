@@ -145,6 +145,32 @@ fn seed_corpus(stores: &mut TestStores) {
 }
 
 #[test]
+fn install_seed_reaches_both_hash_maps_and_survives_reopen() {
+    let regions = fresh_regions();
+    let clone_regions = || {
+        let mut fresh = fresh_regions();
+        fresh.dict = regions.dict.clone();
+        fresh.docid_by_key = regions.docid_by_key.clone();
+        fresh
+    };
+    let mut stores = TextStores::init_with_seed(clone_regions(), None, Vec::new(), Some(0x5eed));
+    stores
+        .enqueue_ingest(vec![doc(7, "alpha beta")])
+        .expect("ingest");
+    flush_all(&mut stores);
+    assert_eq!(stores.dict.hash_seed(), Ok(0x5eed));
+    assert_eq!(stores.docid_by_key.hash_seed(), Ok(0x5eed));
+    drop(stores);
+    // A reopen keeps each map's persisted seed whatever the open passes.
+    let dict = StableLinearHashMap::<u128, u32, _>::init(regions.dict.clone()).expect("dict");
+    let docs =
+        StableLinearHashMap::<u64, u32, _>::init(regions.docid_by_key.clone()).expect("docs");
+    assert_eq!(dict.hash_seed(), Ok(0x5eed));
+    assert_eq!(docs.hash_seed(), Ok(0x5eed));
+    assert!(docs.get(&7).expect("read").is_some());
+}
+
+#[test]
 fn search_survives_whole_total_skip_when_heap_fills_below_block_max() {
     // Regression (plan 0294 slice 10): with UNSCALED block-max bounds, a heap filled by
     // ten score-2 hits made required=3 exceed total_bound=max-tf=2, and the whole-total

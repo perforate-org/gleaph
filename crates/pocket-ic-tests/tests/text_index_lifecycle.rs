@@ -84,6 +84,7 @@ fn install_text_canister(pic: &PocketIc, controller: Option<Principal>) -> Princ
             analyzer_id: Some(text_canister::ANALYZER_UNICODE_BIGRAM),
             dict_relay_caller: None,
             kinds: Vec::new(),
+            hash_map_seed: None,
         })
         .expect("encode text init"),
         None,

@@ -85,6 +85,11 @@ pub struct TextCanisterInitArgs {
     /// Dictionary kinds selected via `WITH DICTIONARY` (plan 0343), in admission canonical
     /// order. Empty means no dictionary (the default).
     pub kinds: Vec<DictKind>,
+    /// Hash seed of the text canister's stable hash maps (the term dictionary and the doc-key
+    /// map), persisted at their fresh create. The Router derives it from its secret, so keys
+    /// cannot be crafted to collide into one bucket and fill the maps' stash. `None` (bare
+    /// installs) keeps the maps' public default seed.
+    pub hash_map_seed: Option<u64>,
 }
 
 #[cfg(test)]
@@ -106,9 +111,11 @@ mod tests {
                     analyzer_id: Some(2),
                     dict_relay_caller,
                     kinds: kinds.clone(),
+                    hash_map_seed: Some(0x5eed),
                 };
                 let bytes = encode_args((args.clone(),)).unwrap();
                 let decoded: (TextCanisterInitArgs,) = decode_args(&bytes).unwrap();
+                assert_eq!(decoded.0.hash_map_seed, args.hash_map_seed);
                 assert_eq!(decoded.0.controller, args.controller);
                 assert_eq!(decoded.0.analyzer_id, args.analyzer_id);
                 assert_eq!(decoded.0.dict_relay_caller, args.dict_relay_caller);

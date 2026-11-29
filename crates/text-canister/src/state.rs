@@ -604,6 +604,18 @@ where
         init_analyzer: Option<u32>,
         init_kinds: Vec<DictKind>,
     ) -> Self {
+        Self::init_with_seed(memories, init_analyzer, init_kinds, None)
+    }
+
+    /// [`init_with_analyzer`](Self::init_with_analyzer) creating fresh hash maps with the
+    /// install-arg `hash_map_seed`; `None` keeps the maps' default seed. A reopen keeps the seed
+    /// each map persisted at its create.
+    pub fn init_with_seed(
+        memories: TextMemories<M>,
+        init_analyzer: Option<u32>,
+        init_kinds: Vec<DictKind>,
+        hash_map_seed: Option<u64>,
+    ) -> Self {
         let mut kinds = init_kinds;
         kinds.sort();
         kinds.dedup();
@@ -674,12 +686,12 @@ where
         let mut stores = Self {
             meta,
             segments: BTreeMap::init(memories.segments),
-            dict: StableLinearHashMap::init(memories.dict).expect("bind dictionary map"),
+            dict: open_hash_map(memories.dict, hash_map_seed).expect("bind dictionary map"),
             term_entries: StableVec::init(memories.term_entries),
             postings: StableVec::init(memories.postings),
             block_max: StableVec::init(memories.block_max),
             key_by_docid: StableVec::init(memories.key_by_docid),
-            docid_by_key: StableLinearHashMap::init(memories.docid_by_key)
+            docid_by_key: open_hash_map(memories.docid_by_key, hash_map_seed)
                 .expect("bind doc key map"),
             tombstones: StableVec::init(memories.tombstones),
             stats: Cell::init(memories.stats, TextStats::default()),
@@ -2395,6 +2407,31 @@ thread_local! {
     /// `INIT_ANALYZER` (plan 0343): `None` = no install args captured (reopen);
     /// `Some([])` = no dictionary.
     static INIT_KINDS: RefCell<Option<Vec<DictKind>>> = const { RefCell::new(None) };
+    /// Install-arg hash-map seed for the first open; reopens leave it `None` (each map's
+    /// persisted header holds its seed).
+    static INIT_HASH_MAP_SEED: RefCell<Option<u64>> = const { RefCell::new(None) };
+}
+
+/// Opens a stable hash map, creating a fresh one with `seed` when given.
+fn open_hash_map<K, V, M>(
+    memory: M,
+    seed: Option<u64>,
+) -> Result<StableLinearHashMap<K, V, M>, ic_stable_linear_hash_map::InitError>
+where
+    K: ic_stable_linear_hash_map::StableHashKey,
+    V: ic_stable_linear_hash_map::StableMapValue,
+    M: ic_stable_structures::Memory,
+{
+    match seed {
+        Some(seed) => StableLinearHashMap::init_with_hash_seed(memory, seed),
+        None => StableLinearHashMap::init(memory),
+    }
+}
+
+/// Records the install-arg hash-map seed for the first open (the init handler must call it
+/// before any `with_stores`).
+pub(crate) fn set_init_hash_map_seed(seed: Option<u64>) {
+    INIT_HASH_MAP_SEED.with(|slot| *slot.borrow_mut() = seed);
 }
 
 /// Records the install-arg analyzer id for the first open (the init handler must call
@@ -2415,10 +2452,16 @@ pub(crate) fn set_init_kinds(kinds: Option<Vec<DictKind>>) {
 pub(crate) fn with_stores<R>(f: impl FnOnce(&mut TextStores<Memory>) -> R) -> R {
     let init_analyzer = INIT_ANALYZER.with(|slot| *slot.borrow());
     let init_kinds = INIT_KINDS.with(|slot| slot.borrow().clone().unwrap_or_default());
+    let init_hash_map_seed = INIT_HASH_MAP_SEED.with(|slot| *slot.borrow());
     STORES.with(|slot| {
         let mut slot = slot.borrow_mut();
         let stores = slot.get_or_insert_with(|| {
-            TextStores::init_with_analyzer(TextMemories::production(), init_analyzer, init_kinds)
+            TextStores::init_with_seed(
+                TextMemories::production(),
+                init_analyzer,
+                init_kinds,
+                init_hash_map_seed,
+            )
         });
         f(stores)
     })

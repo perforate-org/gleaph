@@ -247,8 +247,13 @@ where
     );
     let request_key = ProvisioningRequestKey::new(&request_id, deployment_id);
     let store = RouterProvisioningRequestStore::new();
-    let install_args =
-        build_install_args_with_router(args, router_principal, Some(provision_canister));
+    let seed_secret = hash_map_seed_secret().await?;
+    let install_args = build_install_args_with_router(
+        args,
+        router_principal,
+        Some(provision_canister),
+        &seed_secret,
+    );
     let graph_name_for_request = args.graph_name.clone();
     let requested_resources_for_request = args.requested_resources.clone();
     let request = gleaph_graph_kernel::provisioning::wire::ProvisionRequest {
@@ -635,16 +640,61 @@ async fn reconcile_provisioned_graph(
     Ok(())
 }
 
+/// The Router's secret for hash-map seeds, drawn from `raw_rand` at its first use and kept.
+async fn hash_map_seed_secret() -> Result<[u8; 32], RouterError> {
+    if let Some(secret) = crate::facade::stable::router_config::load().hash_map_seed_secret {
+        return Ok(secret);
+    }
+    let entropy = crate::facade::store::graph_registration_random_entropy().await?;
+    let candidate = {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(HASH_MAP_SEED_SECRET_DOMAIN);
+        hasher.update(&entropy);
+        hasher.finalize().into()
+    };
+    // A provisioning that awaited alongside may have kept its secret first: that one stays.
+    Ok(crate::facade::stable::router_config::keep_hash_map_seed_secret(candidate))
+}
+
+const HASH_MAP_SEED_SECRET_DOMAIN: &[u8] = b"gleaph:hash-map-seed-secret:v1";
+const HASH_MAP_SEED_DOMAIN: &[u8] = b"gleaph:hash-map-seed:v1";
+
+/// A hash-map seed for `map` of `resource` in the request `request_id`: unpredictable without the
+/// Router's secret, and the same for every replay of the request.
+fn hash_map_seed(
+    secret: &[u8; 32],
+    request_id: &[u8; 32],
+    resource: LogicalResource,
+    map: &[u8],
+) -> u64 {
+    use ic_stable_structures::Storable;
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(HASH_MAP_SEED_DOMAIN);
+    hasher.update(secret);
+    hasher.update(request_id);
+    hasher.update(resource.to_bytes());
+    hasher.update(map);
+    let digest = hasher.finalize();
+    u64::from_le_bytes(digest[..8].try_into().expect("digest prefix"))
+}
+
 fn build_install_args_with_router(
     args: &types::ProvisionGraphArgs,
     router_principal: Principal,
     dict_relay_caller: Option<Principal>,
+    seed_secret: &[u8; 32],
 ) -> Vec<Vec<u8>> {
     use candid::Encode;
     use gleaph_graph_kernel::provisioning::init_args::{
-        DEFAULT_DEFINITION_MAP_SEED, DEFAULT_SUBJECT_MAP_SEED, GraphInitArgs, IndexInitArgs,
-        TextCanisterInitArgs, VectorCanisterInitArgs,
+        GraphInitArgs, IndexInitArgs, TextCanisterInitArgs, VectorCanisterInitArgs,
     };
+    let request_id = gleaph_graph_kernel::provisioning::wire::provisioning_request_id(
+        &args.graph_name,
+        &args.requested_resources,
+    );
+    let seed = |resource, map: &[u8]| hash_map_seed(seed_secret, &request_id, resource, map);
     args.requested_resources
         .iter()
         .map(|resource| match resource.logical_resource {
@@ -670,8 +720,8 @@ fn build_install_args_with_router(
             LogicalResource::VectorIndex(_) => {
                 let init = VectorCanisterInitArgs {
                     router_canister: router_principal,
-                    definition_map_seed: DEFAULT_DEFINITION_MAP_SEED,
-                    subject_map_seed: DEFAULT_SUBJECT_MAP_SEED,
+                    definition_map_seed: seed(resource.logical_resource, b"definitions"),
+                    subject_map_seed: seed(resource.logical_resource, b"subjects"),
                 };
                 Encode!(&init).expect("encode VectorCanisterInitArgs")
             }
@@ -696,6 +746,7 @@ fn build_install_args_with_router(
                     // name per the landed kernel `init_args.rs`). Empty means no
                     // dictionary (the default): the relay streams zero calls.
                     kinds: args.text_kinds.clone(),
+                    hash_map_seed: Some(seed(resource.logical_resource, b"text")),
                 };
                 Encode!(&init).expect("encode TextCanisterInitArgs")
             }
@@ -707,6 +758,9 @@ fn build_install_args_with_router(
         })
         .collect()
 }
+
+#[cfg(test)]
+const TEST_SEED_SECRET: [u8; 32] = [0x5e; 32];
 
 #[cfg(test)]
 mod tests {
@@ -833,7 +887,7 @@ mod tests {
             reserved_graph_id: None,
             graph_name: args.graph_name.clone(),
             requested_resources: args.requested_resources.clone(),
-            install_args: build_install_args_with_router(args, caller, None),
+            install_args: build_install_args_with_router(args, caller, None, &TEST_SEED_SECRET),
             authorized_caller: args.authorized_caller,
             release_id: args.release_id.clone(),
             controller_mode: gleaph_graph_kernel::provisioning::ControllerMode::SelfCustody,
@@ -851,6 +905,66 @@ mod tests {
     }
 
     #[test]
+    fn install_args_derive_hash_map_seeds_from_the_secret_and_request() {
+        use candid::Decode;
+        use gleaph_graph_kernel::federation::TextIndexId;
+        use gleaph_graph_kernel::provisioning::init_args::{
+            DEFAULT_DEFINITION_MAP_SEED, DEFAULT_SUBJECT_MAP_SEED, TextCanisterInitArgs,
+            VectorCanisterInitArgs,
+        };
+
+        let router = Principal::from_slice(&[0x41; 29]);
+        let args = graph_args(
+            "dep-1",
+            "tenant.main",
+            vec![
+                ProvisionableResource {
+                    logical_resource: LogicalResource::TextIndex(TextIndexId::new(0)),
+                },
+                ProvisionableResource {
+                    logical_resource: LogicalResource::VectorIndex(
+                        gleaph_graph_kernel::federation::VectorIndexId::new(0),
+                    ),
+                },
+            ],
+        );
+        let seeds = |secret: &[u8; 32], args: &crate::types::ProvisionGraphArgs| {
+            let install = build_install_args_with_router(args, router, None, secret);
+            let text = Decode!(install[0].as_slice(), TextCanisterInitArgs).expect("text args");
+            let vector =
+                Decode!(install[1].as_slice(), VectorCanisterInitArgs).expect("vector args");
+            (
+                text.hash_map_seed.expect("text seed"),
+                vector.definition_map_seed,
+                vector.subject_map_seed,
+            )
+        };
+        let first = seeds(&TEST_SEED_SECRET, &args);
+        // A replay derives the same install args, so the request keeps its identity.
+        assert_eq!(seeds(&TEST_SEED_SECRET, &args), first);
+        // Every map gets its own seed, none the public default.
+        assert!(first.0 != first.1 && first.1 != first.2 && first.0 != first.2);
+        assert!(first.1 != DEFAULT_DEFINITION_MAP_SEED && first.2 != DEFAULT_SUBJECT_MAP_SEED);
+        // Another secret or another request derives other seeds.
+        let other_secret = seeds(&[0x11; 32], &args);
+        assert!(other_secret.0 != first.0 && other_secret.1 != first.1);
+        let mut renamed = args.clone();
+        renamed.graph_name = "tenant.other".to_owned();
+        assert_ne!(seeds(&TEST_SEED_SECRET, &renamed).0, first.0);
+    }
+
+    #[test]
+    fn hash_map_seed_secret_is_drawn_once_and_kept() {
+        let first = futures::executor::block_on(hash_map_seed_secret()).expect("secret");
+        assert_eq!(
+            crate::facade::stable::router_config::load().hash_map_seed_secret,
+            Some(first)
+        );
+        let again = futures::executor::block_on(hash_map_seed_secret()).expect("secret");
+        assert_eq!(again, first);
+    }
+
+    #[test]
     fn text_index_install_args_carry_dict_relay_caller() {
         use candid::Decode;
         use gleaph_graph_kernel::federation::TextIndexId;
@@ -865,7 +979,8 @@ mod tests {
                 logical_resource: LogicalResource::TextIndex(TextIndexId::new(0)),
             }],
         );
-        let install_args = build_install_args_with_router(&args, router, Some(provision));
+        let install_args =
+            build_install_args_with_router(&args, router, Some(provision), &TEST_SEED_SECRET);
         assert_eq!(install_args.len(), 1);
         let init: TextCanisterInitArgs = Decode!(install_args[0].as_slice(), TextCanisterInitArgs)
             .expect("decode TextCanisterInitArgs");
@@ -899,7 +1014,8 @@ mod tests {
             text_kinds: vec![DictKind::Japanese],
             ..base
         };
-        let install_args = build_install_args_with_router(&args, router, Some(provision));
+        let install_args =
+            build_install_args_with_router(&args, router, Some(provision), &TEST_SEED_SECRET);
         assert_eq!(install_args.len(), 1);
         let init: TextCanisterInitArgs = Decode!(install_args[0].as_slice(), TextCanisterInitArgs)
             .expect("decode TextCanisterInitArgs");
@@ -922,6 +1038,7 @@ mod tests {
                 &crate::facade::stable::router_config::RouterRuntimeConfig {
                     provision_canister: Some(Principal::from_slice(&[0x32; 29])),
                     inference_canister: None,
+                    hash_map_seed_secret: None,
                 },
             );
             let graph_zero = ProvisionableResource {
@@ -1342,6 +1459,7 @@ mod tests {
                 &crate::facade::stable::router_config::RouterRuntimeConfig {
                     provision_canister: Some(provision_target),
                     inference_canister: None,
+                    hash_map_seed_secret: None,
                 },
             );
             let args = graph_args(
@@ -1700,7 +1818,7 @@ mod tests {
                 reserved_graph_id: None,
                 graph_name: args.graph_name.clone(),
                 requested_resources: args.requested_resources.clone(),
-                install_args: build_install_args_with_router(&args, admin, None),
+                install_args: build_install_args_with_router(&args, admin, None, &TEST_SEED_SECRET),
                 authorized_caller: args.authorized_caller,
                 release_id: args.release_id.clone(),
                 controller_mode: gleaph_graph_kernel::provisioning::ControllerMode::SelfCustody,
@@ -1836,6 +1954,7 @@ mod tests {
                 &crate::facade::stable::router_config::RouterRuntimeConfig {
                     provision_canister: Some(provision_target),
                     inference_canister: None,
+                    hash_map_seed_secret: None,
                 },
             );
             RouterProvisioningRequestStore::new()
@@ -2095,6 +2214,7 @@ mod tests {
                 &crate::facade::stable::router_config::RouterRuntimeConfig {
                     provision_canister: Some(provision_target),
                     inference_canister: None,
+                    hash_map_seed_secret: None,
                 },
             );
             let resource =
