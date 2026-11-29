@@ -10,9 +10,12 @@
 //! The tree holds only each bucket's [`Slot`] in a [`PropertyArena`]: a B-tree saves a node by
 //! rewriting every value in it, so bodies in the tree made changing one property rewrite up to
 //! eleven buckets. Nor do the buckets need the tree: the arena's table finds a vertex bucket by its
-//! dense id, or an edge bucket in its owner's directory ([`BucketedKey::OWNED`]), which cut a
-//! single-vertex read by half. The tree keeps only the out-of-line values. Measured on 20,000 vertices of one, three or six small properties, a property
-//! costs 39, 24 or 23 bytes over both memories.
+//! dense id, which cut a single-vertex read by half, or an edge bucket through its owner's record
+//! ([`BucketedKey::OWNED`]). An owner of one bucket keeps it in the record, after [`DIRECT_TAG`]
+//! and the rest of its id; an owner of more keeps a directory of them there, after
+//! [`DIRECTORY_TAG`]: a directory slot cost an owner of few edges more than their properties. The
+//! tree keeps only the out-of-line values. Measured on one small property an edge, an edge costs
+//! 40, 19, 17 or 15 bytes when its owner has 1, 3, 10 or 100.
 //!
 //! A value whose encoding passes [`INLINE_MAX`] bytes is kept out of line, in a slot of its own
 //! found under its full property key, so changing a property never rewrites another one's large
@@ -264,8 +267,26 @@ pub(crate) enum Visit {
     Stop,
 }
 
-/// A bucket as read: its slot and bytes.
+/// A body as read: its slot and bytes.
 type Loaded = (Slot, Rc<Vec<u8>>);
+
+/// Where a bucket's bytes live.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Place {
+    /// In a slot of their own.
+    Own(Slot),
+    /// In their owner's record, after its tag and the bucket id's rest: an owner of one bucket.
+    Direct(Slot),
+}
+
+/// A bucket as read: where it lives and its bytes.
+type Bucket = (Place, Rc<Vec<u8>>);
+
+/// An owner record's first byte when it holds its one bucket: the rest of the bucket id, then the
+/// bucket's bytes.
+const DIRECT_TAG: u8 = 0x81;
+/// An owner record's first byte when it is a directory of two or more buckets.
+const DIRECTORY_TAG: u8 = 0x80;
 
 pub(crate) struct PropertyBuckets<K: BucketedKey, M: Memory> {
     /// Each bucket's and out-of-line value's slot in [`Self::arena`].
@@ -274,8 +295,8 @@ pub(crate) struct PropertyBuckets<K: BucketedKey, M: Memory> {
     /// The bucket last read or written (`None`: absent). Every change goes through this store, so
     /// it stays the tree's: a change prepared by a read, or the next property of the same vertex,
     /// finds its bucket without another descent.
-    last: RefCell<Option<(TreeKey, Option<Loaded>)>>,
-    /// The owner directory last read or written, for [`BucketedKey::OWNED`] keys.
+    last: RefCell<Option<(TreeKey, Option<Bucket>)>>,
+    /// The owner record last read or written, for [`BucketedKey::OWNED`] keys.
     directory: RefCell<Option<(u32, Option<Loaded>)>>,
     key: std::marker::PhantomData<K>,
 }
@@ -344,7 +365,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         self.arena.table_len() == 0
     }
 
-    /// `owner`'s directory, from [`Self::directory`] when it is that one.
+    /// `owner`'s record, from [`Self::directory`] when it is that one.
     fn load_directory(&self, owner: u32) -> Option<Loaded> {
         if let Some((last, loaded)) = &*self.directory.borrow()
             && *last == owner
@@ -359,27 +380,78 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         loaded
     }
 
-    fn bucket_slot(&self, bucket: &TreeKey) -> Option<Slot> {
-        if !K::OWNED {
-            return self.arena.table_get(Self::dense_id(bucket));
-        }
-        let (owner, rest) = Self::owner_and_rest(bucket);
-        let (_, directory) = self.load_directory(owner)?;
-        let at = directory_find(&directory, rest).ok()?;
-        Some(directory_slot(&directory, at, rest.len()))
+    /// Writes `record` as `owner`'s, in its slot `old` when it still fits, or removes the record.
+    fn write_record(
+        &mut self,
+        owner: u32,
+        old: Option<Slot>,
+        record: Option<Vec<u8>>,
+    ) -> Option<Slot> {
+        let kept = match (old, record) {
+            (Some(old), None) => {
+                self.arena.free(old);
+                self.arena.table_set(owner, None);
+                None
+            }
+            (None, None) => None,
+            (old, Some(record)) => {
+                let moved = match old {
+                    Some(old) => self.arena.replace(old, &record),
+                    None => self.arena.put(&record),
+                };
+                if Some(moved) != old {
+                    self.arena.table_set(owner, Some(moved));
+                }
+                Some((moved, Rc::new(record)))
+            }
+        };
+        let slot = kept.as_ref().map(|(slot, _)| *slot);
+        *self.directory.get_mut() = Some((owner, kept));
+        slot
     }
 
-    /// Points `bucket` at `slot`, or at nothing.
-    fn set_bucket_slot(&mut self, bucket: &TreeKey, slot: Option<Slot>) {
+    /// A direct record of the bucket whose id's rest is `rest`.
+    fn direct_record(rest: &[u8], bytes: &[u8]) -> Vec<u8> {
+        let mut record = Vec::with_capacity(1 + rest.len() + bytes.len());
+        record.push(DIRECT_TAG);
+        record.extend_from_slice(rest);
+        record.extend_from_slice(bytes);
+        record
+    }
+
+    /// The bucket at `bucket`, read from the arena.
+    fn read_bucket(&self, bucket: &TreeKey) -> Option<Bucket> {
         if !K::OWNED {
-            self.arena.table_set(Self::dense_id(bucket), slot);
-            return;
+            let slot = self.arena.table_get(Self::dense_id(bucket))?;
+            return Some((Place::Own(slot), Rc::new(self.arena.read(slot))));
         }
         let (owner, rest) = Self::owner_and_rest(bucket);
-        let loaded = self.load_directory(owner);
-        let mut directory = loaded
-            .as_ref()
-            .map_or_else(Vec::new, |(_, bytes)| bytes.as_ref().clone());
+        let (record_slot, record) = self.load_directory(owner)?;
+        match record[0] {
+            DIRECT_TAG => (record[1..=rest.len()] == *rest).then(|| {
+                (
+                    Place::Direct(record_slot),
+                    Rc::new(record[1 + rest.len()..].to_vec()),
+                )
+            }),
+            DIRECTORY_TAG => {
+                let directory = &record[1..];
+                let at = directory_find(directory, rest).ok()?;
+                let slot = directory_slot(directory, at, rest.len());
+                Some((Place::Own(slot), Rc::new(self.arena.read(slot))))
+            }
+            tag => panic!("property buckets: unknown owner record {tag:#x}"),
+        }
+    }
+
+    /// Points `owner`'s directory entry for `rest` at `slot`, or drops it. An owner left with one
+    /// bucket keeps it in its record.
+    fn set_directory_entry(&mut self, owner: u32, rest: &[u8], slot: Option<Slot>) {
+        let (record_slot, record) = self
+            .load_directory(owner)
+            .expect("an owned bucket in a slot has a directory");
+        debug_assert_eq!(record[0], DIRECTORY_TAG);
+        let mut directory = record[1..].to_vec();
         let width = rest.len() + WORD;
         match (directory_find(&directory, rest), slot) {
             (Ok(at), Some(slot)) => directory[at * width + rest.len()..(at + 1) * width]
@@ -394,28 +466,33 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             }
             (Err(_), None) => return,
         }
-        let old = loaded.map(|(slot, _)| slot);
-        let kept = if directory.is_empty() {
-            if let Some(old) = old {
-                self.arena.free(old);
-                self.arena.table_set(owner, None);
-            }
-            None
+        let record = if directory.len() == width {
+            // One bucket left: it moves into the record, and its own slot goes.
+            let only = directory_slot(&directory, 0, rest.len());
+            let bytes = self.arena.read(only);
+            self.arena.free(only);
+            self.forget_owner(owner);
+            Self::direct_record(&directory[..rest.len()], &bytes)
         } else {
-            let moved = match old {
-                Some(old) => self.arena.replace(old, &directory),
-                None => self.arena.put(&directory),
-            };
-            if Some(moved) != old {
-                self.arena.table_set(owner, Some(moved));
-            }
-            Some((moved, Rc::new(directory)))
+            let mut record = Vec::with_capacity(1 + directory.len());
+            record.push(DIRECTORY_TAG);
+            record.extend_from_slice(&directory);
+            record
         };
-        *self.directory.get_mut() = Some((owner, kept));
+        self.write_record(owner, Some(record_slot), Some(record));
+    }
+
+    /// Clears [`Self::last`] when it holds a bucket of `owner`, whose place is about to change.
+    fn forget_owner(&mut self, owner: u32) {
+        if let Some((last, _)) = self.last.get_mut()
+            && Self::owner_and_rest(last).0 == owner
+        {
+            *self.last.get_mut() = None;
+        }
     }
 
     /// The bucket at `bucket`, from [`Self::last`] when it is that one.
-    fn load(&self, bucket: &TreeKey) -> Option<Loaded> {
+    fn load(&self, bucket: &TreeKey) -> Option<Bucket> {
         if let Some((last, loaded)) = &*self.last.borrow()
             && last == bucket
         {
@@ -424,28 +501,95 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         if self.no_buckets() {
             return None;
         }
-        let loaded = self
-            .bucket_slot(bucket)
-            .map(|slot| (slot, Rc::new(self.arena.read(slot))));
+        let loaded = self.read_bucket(bucket);
         *self.last.borrow_mut() = Some((*bucket, loaded.clone()));
         loaded
     }
 
-    /// Writes `bytes` as the bucket at `bucket`, in its slot `old` when they still fit it.
-    fn store(&mut self, bucket: TreeKey, old: Option<Slot>, bytes: Vec<u8>) {
-        let slot = match old {
-            Some(old) => self.arena.replace(old, &bytes),
-            None => self.arena.put(&bytes),
+    /// Writes `bytes` as the bucket at `bucket`, where it lives (`old`) when they still fit.
+    fn store(&mut self, bucket: TreeKey, old: Option<Place>, bytes: Vec<u8>) {
+        let place = match old {
+            Some(Place::Own(old)) => {
+                let slot = self.arena.replace(old, &bytes);
+                if slot != old {
+                    if K::OWNED {
+                        let (owner, rest) = Self::owner_and_rest(&bucket);
+                        let rest = rest.to_vec();
+                        self.set_directory_entry(owner, &rest, Some(slot));
+                    } else {
+                        self.arena.table_set(Self::dense_id(&bucket), Some(slot));
+                    }
+                }
+                Place::Own(slot)
+            }
+            Some(Place::Direct(record_slot)) => {
+                let (owner, rest) = Self::owner_and_rest(&bucket);
+                let record = Self::direct_record(rest, &bytes);
+                let slot = self.write_record(owner, Some(record_slot), Some(record));
+                Place::Direct(slot.expect("a written record"))
+            }
+            None if !K::OWNED => {
+                let slot = self.arena.put(&bytes);
+                self.arena.table_set(Self::dense_id(&bucket), Some(slot));
+                Place::Own(slot)
+            }
+            None => self.add_owned_bucket(&bucket, &bytes),
         };
-        if Some(slot) != old {
-            self.set_bucket_slot(&bucket, Some(slot));
-        }
-        *self.last.get_mut() = Some((bucket, Some((slot, Rc::new(bytes)))));
+        *self.last.get_mut() = Some((bucket, Some((place, Rc::new(bytes)))));
     }
 
-    fn drop_bucket(&mut self, bucket: TreeKey, slot: Slot) {
-        self.set_bucket_slot(&bucket, None);
-        self.arena.free(slot);
+    /// Adds the owned bucket `bucket` holding `bytes`: in its owner's record when it is the owner's
+    /// first, else in a slot of its own the owner's directory names.
+    fn add_owned_bucket(&mut self, bucket: &TreeKey, bytes: &[u8]) -> Place {
+        let (owner, rest) = Self::owner_and_rest(bucket);
+        let rest = rest.to_vec();
+        let Some((record_slot, record)) = self.load_directory(owner) else {
+            let slot = self.write_record(owner, None, Some(Self::direct_record(&rest, bytes)));
+            return Place::Direct(slot.expect("a written record"));
+        };
+        let slot = self.arena.put(bytes);
+        if record[0] == DIRECTORY_TAG {
+            self.set_directory_entry(owner, &rest, Some(slot));
+            return Place::Own(slot);
+        }
+        // The owner's one bucket moves out of its record, which becomes a directory of both.
+        let other_rest = record[1..=rest.len()].to_vec();
+        let other = self.arena.put(&record[1 + rest.len()..]);
+        self.forget_owner(owner);
+        let entry = |rest: &[u8], slot: Slot| {
+            let mut entry = rest.to_vec();
+            entry.extend_from_slice(&slot.to_word().to_le_bytes());
+            entry
+        };
+        let (first, second) = if other_rest < rest {
+            (entry(&other_rest, other), entry(&rest, slot))
+        } else {
+            (entry(&rest, slot), entry(&other_rest, other))
+        };
+        let mut directory = vec![DIRECTORY_TAG];
+        directory.extend_from_slice(&first);
+        directory.extend_from_slice(&second);
+        self.write_record(owner, Some(record_slot), Some(directory));
+        Place::Own(slot)
+    }
+
+    fn drop_bucket(&mut self, bucket: TreeKey, place: Place) {
+        match place {
+            Place::Own(slot) => {
+                if K::OWNED {
+                    let (owner, rest) = Self::owner_and_rest(&bucket);
+                    let rest = rest.to_vec();
+                    self.set_directory_entry(owner, &rest, None);
+                } else {
+                    self.arena.table_set(Self::dense_id(&bucket), None);
+                }
+                self.arena.free(slot);
+            }
+            Place::Direct(record_slot) => {
+                let (owner, _) = Self::owner_and_rest(&bucket);
+                self.write_record(owner, Some(record_slot), None);
+            }
+        }
         *self.last.get_mut() = Some((bucket, None));
     }
 
@@ -493,7 +637,12 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             let mut buckets = 0;
             let rest_len = K::BUCKET_LEN - 4;
             self.arena.table_walk(0, |_, slot| {
-                buckets += (self.arena.read(slot).len() / (rest_len + WORD)) as u64;
+                let record = self.arena.read(slot);
+                buckets += if record[0] == DIRECT_TAG {
+                    1
+                } else {
+                    ((record.len() - 1) / (rest_len + WORD)) as u64
+                };
                 false
             });
             buckets
@@ -528,7 +677,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         let wanted = (key.offset(), key.property_id().raw());
         let bucket = bucket_key(key);
         let loaded = self.load(&bucket);
-        let old_slot = loaded.as_ref().map(|(slot, _)| *slot);
+        let old_place = loaded.as_ref().map(|(place, _)| *place);
         let old_bytes = loaded.map(|(_, bytes)| bytes);
         let mut out = Vec::with_capacity(
             old_bytes.as_ref().map_or(1, |bytes| bytes.len()) + encoded.len().min(INLINE_MAX) + 12,
@@ -583,14 +732,14 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         } else {
             None
         };
-        self.store(bucket, old_slot, out);
+        self.store(bucket, old_place, out);
         previous.or(replaced_large)
     }
 
     /// Removes `key`'s property and returns its value; writes nothing when it is absent.
     pub(crate) fn remove(&mut self, key: K) -> Option<Value> {
         let bucket = bucket_key(key);
-        let (slot, bytes) = self.load(&bucket)?;
+        let (place, bytes) = self.load(&bucket)?;
         let wanted = (key.offset(), key.property_id().raw());
         let all: Vec<Entry> = entries(&bytes).collect();
         let at = all.iter().position(|e| e.order() == wanted)?;
@@ -598,7 +747,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             Some(range) => decode_inline(&bytes[range.clone()]),
             None => decode_large(self.large_remove(key)),
         };
-        self.rewrite_without(&bucket, slot, &bytes, &all, |i, _| i == at);
+        self.rewrite_without(&bucket, place, &bytes, &all, |i, _| i == at);
         Some(removed)
     }
 
@@ -607,7 +756,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
     fn rewrite_without(
         &mut self,
         bucket: &TreeKey,
-        slot: Slot,
+        place: Place,
         bytes: &[u8],
         all: &[Entry],
         drop: impl Fn(usize, &Entry) -> bool,
@@ -625,9 +774,9 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             push_entry(&mut out, entry.offset, entry.property_id, body);
         }
         if out.len() == 1 {
-            self.drop_bucket(*bucket, slot);
+            self.drop_bucket(*bucket, place);
         } else {
-            self.store(*bucket, Some(slot), out);
+            self.store(*bucket, Some(place), out);
         }
     }
 
@@ -650,7 +799,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
     /// Removes every property of `scope`'s scope and returns how many there were.
     pub(crate) fn remove_scope(&mut self, scope: K) -> u32 {
         let bucket = bucket_key(scope);
-        let Some((slot, bytes)) = self.load(&bucket) else {
+        let Some((place, bytes)) = self.load(&bucket) else {
             return 0;
         };
         let offset = scope.offset();
@@ -668,7 +817,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             }
         }
         if removed > 0 {
-            self.rewrite_without(&bucket, slot, &bytes, &all, |_, entry| {
+            self.rewrite_without(&bucket, place, &bytes, &all, |_, entry| {
                 entry.offset == offset
             });
         }
@@ -688,9 +837,8 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             Bound::Unbounded => TreeKey::new(BUCKET_TAG, &[]),
         };
         // Visits one bucket's properties; `true` once the walk is to stop.
-        let mut visit = |bucket: &[u8], slot: Slot| -> bool {
-            let bytes = self.arena.read(slot);
-            for item in entries(&bytes) {
+        let mut visit = |bucket: &[u8], bytes: &[u8]| -> bool {
+            for item in entries(bytes) {
                 let key =
                     K::from_bucket(bucket, item.offset, PropertyId::from_raw(item.property_id));
                 let after_start = match from {
@@ -702,7 +850,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
                     continue;
                 }
                 match select(key) {
-                    Visit::Take => take(key, self.value_of(key, &bytes, &item)),
+                    Visit::Take => take(key, self.value_of(key, bytes, &item)),
                     Visit::Skip => {}
                     Visit::Stop => return true,
                 }
@@ -715,8 +863,9 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             } else {
                 Self::dense_id(&start)
             };
-            self.arena
-                .table_walk(id, |found, slot| visit(&found.to_be_bytes(), slot));
+            self.arena.table_walk(id, |found, slot| {
+                visit(&found.to_be_bytes(), &self.arena.read(slot))
+            });
             return;
         }
         let (first_owner, first_rest) = if start.payload().is_empty() {
@@ -725,26 +874,35 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             Self::owner_and_rest(&start)
         };
         let first_rest = first_rest.to_vec();
-        self.arena
-            .table_walk(first_owner, |owner, directory_slot_at| {
-                let directory = self.arena.read(directory_slot_at);
-                let rest_len = K::BUCKET_LEN - 4;
-                let width = rest_len + WORD;
-                let from = if owner == first_owner && !first_rest.is_empty() {
-                    directory_find(&directory, &first_rest).unwrap_or_else(|at| at)
-                } else {
-                    0
-                };
-                let mut bucket = owner.to_be_bytes().to_vec();
-                for at in from..directory.len() / width {
-                    bucket.truncate(4);
-                    bucket.extend_from_slice(&directory[at * width..at * width + rest_len]);
-                    if visit(&bucket, directory_slot(&directory, at, rest_len)) {
-                        return true;
-                    }
+        self.arena.table_walk(first_owner, |owner, record_slot| {
+            let record = self.arena.read(record_slot);
+            let rest_len = K::BUCKET_LEN - 4;
+            let mut bucket = owner.to_be_bytes().to_vec();
+            if record[0] == DIRECT_TAG {
+                let rest = &record[1..=rest_len];
+                if owner == first_owner && rest < first_rest.as_slice() {
+                    return false;
                 }
-                false
-            });
+                bucket.extend_from_slice(rest);
+                return visit(&bucket, &record[1 + rest_len..]);
+            }
+            let directory = &record[1..];
+            let width = rest_len + WORD;
+            let from = if owner == first_owner && !first_rest.is_empty() {
+                directory_find(directory, &first_rest).unwrap_or_else(|at| at)
+            } else {
+                0
+            };
+            for at in from..directory.len() / width {
+                bucket.truncate(4);
+                bucket.extend_from_slice(&directory[at * width..at * width + rest_len]);
+                let bytes = self.arena.read(directory_slot(directory, at, rest_len));
+                if visit(&bucket, &bytes) {
+                    return true;
+                }
+            }
+            false
+        });
     }
 }
 

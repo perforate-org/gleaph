@@ -2,8 +2,8 @@
 //!
 //! A stable B-tree saves a node by loading and rewriting every value in it, so a bucket body kept
 //! as a B-tree value made changing one property rewrite up to eleven buckets. Here each body lives
-//! in a slot of a power-of-two size class, and the B-tree holds only its [`Slot`]: a body that
-//! keeps its class is rewritten in place and the B-tree is left alone.
+//! in a slot of a size class, four to a doubling ([`SUB_BITS`]), and the B-tree holds only its
+//! [`Slot`]: a body that keeps its class is rewritten in place and the B-tree is left alone.
 //!
 //! A store whose bucket ids are dense, as vertex ids are, finds its buckets' slots in a radix
 //! table here rather than in a B-tree: three reads of eight bytes instead of a descent, which cost
@@ -22,14 +22,21 @@ use ic_stable_structures::storable::Bound;
 use ic_stable_structures::{Memory, Storable};
 use std::borrow::Cow;
 
-const MAGIC: &[u8; 8] = b"GPROPAR3";
-const MIN_CLASS: u8 = 5;
-const MAX_CLASS: u8 = 24;
-const CLASSES: usize = (MAX_CLASS - MIN_CLASS + 1) as usize;
+const MAGIC: &[u8; 8] = b"GPROPAR4";
+/// Size classes per doubling, as a shift: a slot is at most a quarter larger than its body needs
+/// past the smallest class, where doubling classes left up to half of a slot empty and a few bytes
+/// more than a power of two took the next one.
+const SUB_BITS: u32 = 2;
+const SUBS: u64 = 1 << SUB_BITS;
+/// The smallest slot, 32 bytes, is `SUBS << MIN_SHIFT`.
+const MIN_SHIFT: u32 = 5 - SUB_BITS;
+/// The largest slot, 16 MiB.
+const MAX_SLOT_SHIFT: u32 = 24;
+const CLASSES: usize = ((MAX_SLOT_SHIFT - 5) as usize) * SUBS as usize + 1;
 const BUMP_AT: u64 = 8;
 const HEADS_AT: u64 = 16;
 const COUNT_AT: u64 = HEADS_AT + 8 * CLASSES as u64;
-const TOP_AT: u64 = 256;
+const TOP_AT: u64 = COUNT_AT + 8;
 /// Id bits the table's top level takes; the page levels below it take the rest of a `u32`.
 const TOP_BITS: u32 = 5;
 const TOP: u64 = 1 << TOP_BITS;
@@ -74,12 +81,30 @@ impl Storable for Slot {
     }
 }
 
+/// Bytes of a class's slots: [`SUBS`] steps per doubling from 32.
+fn class_bytes(class: u8) -> u64 {
+    let class = u64::from(class);
+    (SUBS + (class & (SUBS - 1))) << ((class >> SUB_BITS) as u32 + MIN_SHIFT)
+}
+
 /// The class whose slots fit a body of `len` bytes and its length prefix.
 fn class_for(len: usize) -> u8 {
-    let need = (len + 4).max(1 << MIN_CLASS);
-    let class = need.next_power_of_two().trailing_zeros() as u8;
-    assert!(class <= MAX_CLASS, "property body of {len} bytes too large");
-    class
+    let need = (len as u64 + 4).max(SUBS << MIN_SHIFT);
+    // `need - 1` lies in `[2^top, 2^(top + 1))`; its top `SUB_BITS + 1` bits, rounded up, are the
+    // class's mantissa in `(SUBS, 2 * SUBS]`.
+    let top = 63 - (need - 1).leading_zeros();
+    let shift = top - SUB_BITS;
+    let mantissa = ((need - 1) >> shift) + 1;
+    let class = if mantissa == 2 * SUBS {
+        u64::from(shift + 1 - MIN_SHIFT) << SUB_BITS
+    } else {
+        (u64::from(shift - MIN_SHIFT) << SUB_BITS) | (mantissa - SUBS)
+    };
+    assert!(
+        (class as usize) < CLASSES,
+        "property body of {len} bytes too large"
+    );
+    class as u8
 }
 
 pub(crate) struct PropertyArena<M: Memory> {
@@ -130,7 +155,7 @@ impl<M: Memory> PropertyArena<M> {
     }
 
     fn head_at(class: u8) -> u64 {
-        HEADS_AT + 8 * u64::from(class - MIN_CLASS)
+        HEADS_AT + 8 * u64::from(class)
     }
 
     pub(crate) fn read(&self, slot: Slot) -> Vec<u8> {
@@ -158,7 +183,7 @@ impl<M: Memory> PropertyArena<M> {
             head
         } else {
             let at = self.read_u64(BUMP_AT);
-            let end = at + (1 << class);
+            let end = at + class_bytes(class);
             self.grow_to(end);
             self.write_u64(BUMP_AT, end);
             at
@@ -435,10 +460,23 @@ mod tests {
 
     #[test]
     fn classes_fit_bodies_with_their_length() {
-        assert_eq!(class_for(0), MIN_CLASS);
-        assert_eq!(class_for(28), 5);
-        assert_eq!(class_for(29), 6);
-        assert_eq!(class_for(60), 6);
-        assert_eq!(class_for(61), 7);
+        assert_eq!(class_bytes(0), 32);
+        assert_eq!(class_bytes(CLASSES as u8 - 1), 1 << MAX_SLOT_SHIFT);
+        assert_eq!(class_for(0), 0);
+        assert_eq!(class_for(28), 0);
+        assert_eq!(class_for(29), 1);
+        // Each body takes the smallest class that fits it and its length.
+        for len in 0..70_000usize {
+            let class = class_for(len);
+            assert!(class_bytes(class) >= len as u64 + 4, "{len} fits");
+            assert!(
+                class == 0 || class_bytes(class - 1) < len as u64 + 4,
+                "{len} smallest"
+            );
+        }
+        for class in 1..CLASSES as u8 {
+            assert!(class_bytes(class) > class_bytes(class - 1));
+            assert!(class_bytes(class) * 4 <= class_bytes(class - 1) * 5);
+        }
     }
 }
