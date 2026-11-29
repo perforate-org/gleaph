@@ -99,6 +99,97 @@ impl GraphStore {
         Ok(())
     }
 
+    /// Writes several properties of one vertex as writing each in turn would, in one rewrite of
+    /// its bucket when none of them derives index or text state. A value failing validation ends
+    /// the run there, after the ones before it are written.
+    pub(crate) fn set_vertex_properties_with_mutation_id(
+        &self,
+        vertex_id: VertexId,
+        values: Vec<(PropertyId, Value)>,
+        mutation_id: MutationId,
+    ) -> Result<(), GraphStoreError> {
+        if values.len() < 2
+            || values
+                .iter()
+                .any(|(property_id, _)| vertex_property_may_be_derived(*property_id))
+        {
+            for (property_id, value) in values {
+                self.commit_vertex_property_write(
+                    vertex_id,
+                    property_id,
+                    value,
+                    true,
+                    mutation_id,
+                )?;
+            }
+            return Ok(());
+        }
+        let invalid = values.iter().position(|(property_id, value)| {
+            validate_property_assignment(*property_id, value).is_err()
+        });
+        let valid = &values[..invalid.unwrap_or(values.len())];
+        let assignments: Vec<(VertexId, PropertyId, Value)> = valid
+            .iter()
+            .map(|(property_id, value)| (vertex_id, *property_id, value.clone()))
+            .collect();
+        VERTEX_PROPERTIES
+            .with_borrow_mut(|store| store.set_all(&assignments))
+            .map_err(GraphStoreError::PropertyValue)?;
+        if let Some(at) = invalid {
+            let (property_id, value) = &values[at];
+            validate_property_assignment(*property_id, value)
+                .map_err(GraphStoreError::PropertyValue)?;
+        }
+        Ok(())
+    }
+
+    /// Writes several sidecar properties of one edge as writing each in turn would, in one
+    /// rewrite of its bucket when none of them is indexed. A value failing validation ends the
+    /// run there, after the ones before it are written.
+    pub(crate) fn set_edge_properties_with_mutation_id(
+        &self,
+        occurrence: CanonicalEdgeOccurrence,
+        values: Vec<(PropertyId, Value)>,
+        mutation_id: MutationId,
+    ) -> Result<(), GraphStoreError> {
+        let handle = self.canonical_edge_handle_from_occurrence(occurrence)?;
+        if values.len() < 2
+            || values.iter().any(|(property_id, _)| {
+                !edge_index_memberships(handle.label_id.raw(), *property_id).is_empty()
+            })
+        {
+            for (property_id, value) in values {
+                self.commit_edge_property_write_at_canonical(
+                    handle,
+                    property_id,
+                    value,
+                    mutation_id,
+                )?;
+            }
+            return Ok(());
+        }
+        let invalid = values.iter().position(|(property_id, value)| {
+            validate_property_assignment(*property_id, value).is_err()
+        });
+        let valid = &values[..invalid.unwrap_or(values.len())];
+        EDGE_PROPERTIES
+            .with_borrow_mut(|store| {
+                store.set_all(
+                    handle.owner_vertex_id,
+                    handle.label_id.raw(),
+                    handle.slot_index.raw(),
+                    valid,
+                )
+            })
+            .map_err(GraphStoreError::PropertyValue)?;
+        if let Some(at) = invalid {
+            let (property_id, value) = &values[at];
+            validate_property_assignment(*property_id, value)
+                .map_err(GraphStoreError::PropertyValue)?;
+        }
+        Ok(())
+    }
+
     /// Write a vertex property and enqueue federated index maintenance when enabled.
     pub(super) fn commit_vertex_property_write(
         &self,

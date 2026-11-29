@@ -2304,6 +2304,57 @@ fn insert_edge_mutation_plan() -> PhysicalPlan {
     ])
 }
 
+/// `SET e.p = constant` for four sidecar properties of a fresh edge, 32 times: one rewrite of
+/// the edge's bucket for the run, where one property at a time rewrote and moved it four times.
+#[bench(raw)]
+fn bench_graph_set_edge_4_properties_32() -> canbench_rs::BenchResult {
+    use crate::plan::mutation::PlanMutationExecutor;
+    use gleaph_gql_planner::plan::SetPlanItem;
+    let store = GraphStore::new();
+    let set = |name: &str, value: i64| SetPlanItem::Property {
+        variable: "e".into(),
+        property: name.into(),
+        value: Expr::new(ExprKind::Literal(Value::Int64(value))),
+    };
+    let plan = plan(vec![
+        PlanOp::InsertVertex {
+            variable: Some("a".into()),
+            labels: vec![],
+            properties: vec![],
+        },
+        PlanOp::InsertVertex {
+            variable: Some("b".into()),
+            labels: vec![],
+            properties: vec![],
+        },
+        PlanOp::InsertEdge {
+            variable: Some("e".into()),
+            src: "a".into(),
+            dst: "b".into(),
+            direction: EdgeDirection::PointingRight,
+            labels: vec!["BenchSetEdge".into()],
+            properties: vec![],
+        },
+        PlanOp::SetProperties {
+            items: vec![
+                set("set_w", 1),
+                set("set_x", 2),
+                set("set_y", 3),
+                set("set_z", 4),
+            ],
+        },
+    ]);
+    canbench_rs::bench_fn(|| {
+        for _ in 0..32 {
+            black_box(
+                store
+                    .execute_plan_mutations(black_box(&plan), GqlExecutionContext::default())
+                    .expect("SET four edge properties"),
+            );
+        }
+    })
+}
+
 /// Exact-target scalar SET, including plan decode and completed journal, excluding Router/index
 /// RPCs and fixture construction. Decoys detect accidental dependence on label population size.
 fn bench_exact_vertex_set(decoy_count: usize) -> canbench_rs::BenchResult {

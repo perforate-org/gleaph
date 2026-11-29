@@ -271,8 +271,30 @@ pub(crate) async fn apply_mutation_ops_async(
                 .await?
             }
             PlanOp::SetProperties { items } => {
-                for item in items {
-                    execute_set_item(store, item, &execution, &evaluator, bindings, mutation_id)?;
+                let mut at = 0;
+                while at < items.len() {
+                    let end = set_property_run_end(items, at, &execution, bindings);
+                    if end > at + 1 {
+                        execute_set_property_run(
+                            store,
+                            &items[at..end],
+                            &execution,
+                            &evaluator,
+                            bindings,
+                            mutation_id,
+                        )?;
+                        at = end;
+                    } else {
+                        execute_set_item(
+                            store,
+                            &items[at],
+                            &execution,
+                            &evaluator,
+                            bindings,
+                            mutation_id,
+                        )?;
+                        at += 1;
+                    }
                 }
             }
             PlanOp::RemoveProperties { items } => {
@@ -446,6 +468,101 @@ pub async fn execute_mutation_tail_async(
     }
     finish_hot_forward_vertices(&mut bindings);
     Ok(bindings)
+}
+
+/// The end of the run of `SET v.p = value` items from `at` that write one element's stored
+/// properties with values referencing no variable: such a run reads nothing it writes, so it can
+/// be written in one rewrite of the element's bucket. A run of one is no run.
+fn set_property_run_end(
+    items: &[SetPlanItem],
+    at: usize,
+    execution: &GqlExecutionContext,
+    bindings: &PlanMutationBindings,
+) -> usize {
+    let batchable = |item: &SetPlanItem, target: &str| -> bool {
+        let SetPlanItem::Property {
+            variable,
+            property,
+            value,
+        } = item
+        else {
+            return false;
+        };
+        if variable.as_ref() != target
+            || !gleaph_gql_planner::collect_expr_variables(value).is_empty()
+        {
+            return false;
+        }
+        if bindings.vertices.contains_key(variable.as_ref()) {
+            return true;
+        }
+        let Some(edge) = bindings.edges.get(variable.as_ref()) else {
+            return false;
+        };
+        resolve_property_id(execution, top_level_property(property.as_ref())).is_ok_and(
+            |property_id| {
+                !is_inline_edge_property(execution, *edge, property_id)
+                    && reject_struct_inline_mutation(execution, *edge).is_ok()
+            },
+        )
+    };
+    let SetPlanItem::Property { variable, .. } = &items[at] else {
+        return at + 1;
+    };
+    let target = variable.as_ref();
+    items[at..]
+        .iter()
+        .position(|item| !batchable(item, target))
+        .map_or(items.len(), |len| at + len)
+        .max(at + 1)
+}
+
+/// Writes a run [`set_property_run_end`] found: evaluates each value in turn, then writes them
+/// together. A value failing to evaluate ends the run there, after the ones before it are
+/// written, as writing each in turn would.
+fn execute_set_property_run(
+    store: &GraphStore,
+    run: &[SetPlanItem],
+    execution: &GqlExecutionContext,
+    evaluator: &impl MutationPropertyExprEvaluation,
+    bindings: &mut PlanMutationBindings,
+    mutation_id: MutationId,
+) -> Result<(), PlanMutationError> {
+    let mut values = Vec::with_capacity(run.len());
+    let mut failed = None;
+    let mut variable_name = "";
+    for item in run {
+        let SetPlanItem::Property {
+            variable,
+            property,
+            value,
+        } = item
+        else {
+            unreachable!("a property run holds property items");
+        };
+        variable_name = variable.as_ref();
+        let evaluated = evaluator.eval(property.as_ref(), value).and_then(|value| {
+            resolve_property_id(execution, top_level_property(property.as_ref()))
+                .map(|property_id| (property_id, value))
+        });
+        match evaluated {
+            Ok(pair) => values.push(pair),
+            Err(error) => {
+                failed = Some(error);
+                break;
+            }
+        }
+    }
+    if let Some(vertex_id) = bindings.vertices.get(variable_name) {
+        store.set_vertex_properties_with_mutation_id(*vertex_id, values, mutation_id)?;
+    } else if let Some(edge) = bindings.edges.get(variable_name) {
+        store.set_edge_properties_with_mutation_id(
+            edge.occurrence(EdgeOrientation::Forward),
+            values,
+            mutation_id,
+        )?;
+    }
+    failed.map_or(Ok(()), Err)
 }
 
 fn execute_set_item(
@@ -1946,6 +2063,82 @@ mod tests {
                 .edge_property(edge.occurrence(EdgeOrientation::Forward), stale)
                 .unwrap(),
             None
+        );
+    }
+
+    #[test]
+    fn set_runs_write_each_property_with_the_last_value_winning() {
+        let store = GraphStore::new();
+        let plan = PhysicalPlan::from_ops(vec![
+            PlanOp::InsertVertex {
+                variable: Some("v".into()),
+                labels: vec![],
+                properties: vec![],
+            },
+            PlanOp::InsertVertex {
+                variable: Some("w".into()),
+                labels: vec![],
+                properties: vec![],
+            },
+            PlanOp::InsertEdge {
+                variable: Some("e".into()),
+                src: "v".into(),
+                dst: "w".into(),
+                direction: EdgeDirection::PointingRight,
+                labels: vec![],
+                properties: vec![],
+            },
+            PlanOp::SetProperties {
+                items: vec![
+                    SetPlanItem::Property {
+                        variable: "v".into(),
+                        property: "run_a".into(),
+                        value: Expr::new(ExprKind::Literal(Value::Int64(1))),
+                    },
+                    SetPlanItem::Property {
+                        variable: "v".into(),
+                        property: "run_b".into(),
+                        value: Expr::new(ExprKind::Literal(Value::Text("two".into()))),
+                    },
+                    SetPlanItem::Property {
+                        variable: "v".into(),
+                        property: "run_a".into(),
+                        value: Expr::new(ExprKind::Literal(Value::Int64(3))),
+                    },
+                    SetPlanItem::Property {
+                        variable: "e".into(),
+                        property: "run_a".into(),
+                        value: Expr::new(ExprKind::Literal(Value::Int64(4))),
+                    },
+                    SetPlanItem::Property {
+                        variable: "e".into(),
+                        property: "run_b".into(),
+                        value: Expr::new(ExprKind::Literal(Value::Int64(5))),
+                    },
+                ],
+            },
+        ]);
+        let bindings = store
+            .execute_plan_mutations(&plan, GqlExecutionContext::default())
+            .expect("execute set runs");
+        let id = |name| crate::test_labels::property_id_for_name(name);
+        let vertex = bindings.vertices["v"];
+        assert_eq!(
+            store.vertex_property(vertex, id("run_a")),
+            Some(Value::Int64(3))
+        );
+        assert_eq!(
+            store.vertex_property(vertex, id("run_b")),
+            Some(Value::Text("two".into()))
+        );
+        let edge = bindings.edges["e"].occurrence(EdgeOrientation::Forward);
+        assert_eq!(
+            store.edge_property(edge, id("run_a")).unwrap(),
+            Some(Value::Int64(4))
+        );
+        assert_eq!(
+            store.edge_property(edge, id("run_b")).unwrap(),
+            Some(Value::Int64(5))
         );
     }
 
