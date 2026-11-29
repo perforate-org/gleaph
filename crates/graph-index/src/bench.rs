@@ -1612,3 +1612,62 @@ fn bench_edge_lookup_equal_labeled_2048() -> canbench_rs::BenchResult {
         black_box(hits)
     })
 }
+
+// --- label postings ---
+
+/// 4096 vertices given one label in vertex order.
+#[bench(raw)]
+fn bench_label_posting_insert_4096() -> canbench_rs::BenchResult {
+    let (store, _router, owner) = setup_index_store();
+    canbench_rs::bench_fn(|| {
+        for vertex_id in 0..4096u32 {
+            store
+                .label_posting_insert(owner, ShardId::new(0), 7, vertex_id)
+                .expect("insert label posting");
+        }
+    })
+}
+
+/// Seeds labels 7 and 8 over vertices `0..4096`, label 7 on every vertex and 8 on every other.
+fn setup_label_store() -> IndexStore {
+    let (store, _router, owner) = setup_index_store();
+    for vertex_id in 0..4096u32 {
+        store
+            .label_posting_insert(owner, ShardId::new(0), 7, vertex_id)
+            .expect("seed label 7");
+        if vertex_id % 2 == 0 {
+            store
+                .label_posting_insert(owner, ShardId::new(0), 8, vertex_id)
+                .expect("seed label 8");
+        }
+    }
+    store
+}
+
+/// Every vertex of one label.
+#[bench(raw)]
+fn bench_lookup_label_4096() -> canbench_rs::BenchResult {
+    let store = setup_label_store();
+    canbench_rs::bench_fn(|| {
+        let hits = store.lookup_label(black_box(7));
+        assert_eq!(hits.len(), 4096);
+        black_box(hits)
+    })
+}
+
+/// A label check of 4096 hits, half of which hold the label: one membership test per hit.
+#[bench(raw)]
+fn bench_filter_hits_by_label_4096() -> canbench_rs::BenchResult {
+    let store = setup_label_store();
+    let hits: Vec<PostingHit> = (0..4096u32)
+        .map(|vertex_id| PostingHit {
+            shard_id: ShardId::new(0),
+            vertex_id,
+        })
+        .collect();
+    canbench_rs::bench_fn(|| {
+        let survivors = store.filter_hits_by_label(black_box(8), &hits);
+        assert_eq!(survivors.len(), 2048);
+        black_box(survivors)
+    })
+}

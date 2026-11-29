@@ -45,7 +45,8 @@ pub(crate) type StableIndexShardCanisterByShardMap = BTreeMap<ShardId, Principal
 pub(crate) type StableIndexShardByCanisterMap = BTreeMap<Principal, ShardId, Memory>;
 pub(crate) type StableIndexVertexPostingSet =
     super::posting_lists::PostingLists<PostingKey, Memory>;
-pub(crate) type StableIndexVertexLabelPostingSet = BTreeSet<LabelPostingKey, Memory>;
+pub(crate) type StableIndexVertexLabelPostingSet =
+    super::posting_lists::PostingLists<LabelPostingKey, Memory>;
 pub(crate) type StableIndexEdgePostingSet =
     super::posting_lists::PostingLists<EdgePostingKey, Memory>;
 pub(crate) type StableIndexBuildStateMap = BTreeMap<PhysicalIndexId, IndexBuildState, Memory>;
@@ -233,7 +234,9 @@ pub(crate) fn init_index_vertex_postings() -> StableIndexVertexPostingSet {
 }
 
 pub(crate) fn init_index_vertex_label_postings() -> StableIndexVertexLabelPostingSet {
-    BTreeSet::init(MEMORY_MANAGER.with(|m| m.borrow().get(INDEX_VERTEX_LABEL_POSTINGS)))
+    super::posting_lists::PostingLists::init(
+        MEMORY_MANAGER.with(|m| m.borrow().get(INDEX_VERTEX_LABEL_POSTINGS)),
+    )
 }
 
 pub(crate) fn init_index_edge_postings() -> StableIndexEdgePostingSet {

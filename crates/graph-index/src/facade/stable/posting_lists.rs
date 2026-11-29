@@ -18,6 +18,7 @@
 use super::Sweep;
 use crate::edge_key::EdgePostingKey;
 use crate::key::PostingKey;
+use crate::label_key::LabelPostingKey;
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::index::PhysicalIndexId;
 use ic_stable_structures::storable::Bound as StorableBound;
@@ -47,51 +48,74 @@ pub(crate) trait ListKey: Clone + Ord + Debug {
     fn set_member(&mut self, member: Self::Member);
     fn same_list(&self, other: &Self) -> bool;
 
-    /// Widths of the little-endian fields the key encodes after its value, in key order.
-    const SUFFIX: &'static [usize];
-    /// Bytes those fields take.
-    const SUFFIX_LEN: usize;
-    /// Bytes of them that name the list rather than the member.
-    const LIST_SUFFIX: usize;
-    /// The member the fields after [`Self::LIST_SUFFIX`] encode.
-    fn member_of(fields: &[u8]) -> Self::Member;
-
-    /// The key of an encoding's leading bytes up to its value (`head`), its value, and the fields
-    /// after it.
-    fn from_parts(head: &[u8], value: Vec<u8>, fields: &[u8]) -> Self;
+    /// Bytes of the encoded key at the front of `bytes`.
+    fn tail_len(bytes: &[u8]) -> usize;
+    /// Orders two encoded keys as `Ord` orders the keys, reading their fields in place.
+    fn cmp_encoded(a: &[u8], b: &[u8]) -> Ordering;
+    /// Bytes at the front of an encoded key that name its list.
+    fn list_len(key: &[u8]) -> usize;
+    /// The member an encoded key names.
+    fn member_encoded(key: &[u8]) -> Self::Member;
+    /// The key at the front of `bytes`, reusing their buffer where it can.
+    fn decode_owned(bytes: Vec<u8>) -> Self;
 }
 
-/// Where an encoded key's value ends: both keys encode a magic byte, the physical index id
-/// (`u64`), the property id and the value length (`u32`), then the value.
-fn value_end(bytes: &[u8]) -> usize {
-    17 + u32::from_le_bytes(bytes[13..17].try_into().expect("posting key: value length")) as usize
-}
-
+#[inline(always)]
 fn le(bytes: &[u8]) -> u64 {
     let mut word = [0; 8];
     word[..bytes.len()].copy_from_slice(bytes);
     u64::from_le_bytes(word)
 }
 
-/// Orders two encoded keys as [`ListKey`]'s `Ord` orders them, reading their fields in place.
-fn cmp_encoded<K: ListKey>(a: &[u8], b: &[u8]) -> Ordering {
-    let (a_end, b_end) = (value_end(a), value_end(b));
-    le(&a[1..9])
-        .cmp(&le(&b[1..9]))
-        .then_with(|| le(&a[9..13]).cmp(&le(&b[9..13])))
-        .then_with(|| a[17..a_end].cmp(&b[17..b_end]))
-        .then_with(|| {
-            let (mut a_at, mut b_at) = (a_end, b_end);
-            for &width in K::SUFFIX {
-                let order = le(&a[a_at..a_at + width]).cmp(&le(&b[b_at..b_at + width]));
-                if order.is_ne() {
-                    return order;
+/// The byte layout both value-bearing keys share: a magic byte, the physical index id (`u64`), the
+/// property id and the value length (`u32`), the value, then fixed little-endian fields.
+mod valued {
+    use super::le;
+    use std::cmp::Ordering;
+
+    pub(super) const HEAD: usize = 17;
+
+    #[inline(always)]
+    pub(super) fn value_end(bytes: &[u8]) -> usize {
+        HEAD + u32::from_le_bytes(bytes[13..17].try_into().expect("posting key: value length"))
+            as usize
+    }
+
+    /// `fields` are the widths of the fixed fields after the value, in key order.
+    #[inline(always)]
+    pub(super) fn cmp(a: &[u8], b: &[u8], fields: &[usize]) -> Ordering {
+        let (a_end, b_end) = (value_end(a), value_end(b));
+        le(&a[1..9])
+            .cmp(&le(&b[1..9]))
+            .then_with(|| le(&a[9..13]).cmp(&le(&b[9..13])))
+            .then_with(|| a[HEAD..a_end].cmp(&b[HEAD..b_end]))
+            .then_with(|| {
+                let (mut a_at, mut b_at) = (a_end, b_end);
+                for &width in fields {
+                    let order = le(&a[a_at..a_at + width]).cmp(&le(&b[b_at..b_at + width]));
+                    if order.is_ne() {
+                        return order;
+                    }
+                    a_at += width;
+                    b_at += width;
                 }
-                a_at += width;
-                b_at += width;
-            }
-            Ordering::Equal
-        })
+                Ordering::Equal
+            })
+    }
+
+    /// The head and the fields after the value, copied out, and the value in `bytes`' buffer.
+    pub(super) fn take_value<const FIELDS: usize>(
+        mut bytes: Vec<u8>,
+    ) -> ([u8; HEAD], Vec<u8>, [u8; FIELDS]) {
+        let end = value_end(&bytes);
+        let mut head = [0; HEAD];
+        head.copy_from_slice(&bytes[..HEAD]);
+        let mut fields = [0; FIELDS];
+        fields.copy_from_slice(&bytes[end..end + FIELDS]);
+        bytes.truncate(end);
+        bytes.drain(..HEAD);
+        (head, bytes, fields)
+    }
 }
 
 /// A list member: an unsigned integer whose gaps pack as varints.
@@ -196,15 +220,29 @@ impl ListKey for PostingKey {
             && self.value == other.value
     }
 
-    const SUFFIX: &'static [usize] = &[4, 4];
-    const SUFFIX_LEN: usize = 8;
-    const LIST_SUFFIX: usize = 0;
+    #[inline(always)]
+    fn tail_len(bytes: &[u8]) -> usize {
+        valued::value_end(bytes) + 8
+    }
 
-    fn member_of(fields: &[u8]) -> u64 {
+    #[inline(always)]
+    fn cmp_encoded(a: &[u8], b: &[u8]) -> Ordering {
+        valued::cmp(a, b, &[4, 4])
+    }
+
+    #[inline(always)]
+    fn list_len(key: &[u8]) -> usize {
+        key.len() - 8
+    }
+
+    #[inline(always)]
+    fn member_encoded(key: &[u8]) -> u64 {
+        let fields = &key[key.len() - 8..];
         (le(&fields[..4]) << 32) | le(&fields[4..8])
     }
 
-    fn from_parts(head: &[u8], value: Vec<u8>, fields: &[u8]) -> Self {
+    fn decode_owned(bytes: Vec<u8>) -> Self {
+        let (head, value, fields) = valued::take_value::<8>(bytes);
         Self {
             physical_index_id: PhysicalIndexId::new(le(&head[1..9]))
                 .expect("posting key: physical index id"),
@@ -246,17 +284,32 @@ impl ListKey for EdgePostingKey {
             && self.label_id == other.label_id
     }
 
-    const SUFFIX: &'static [usize] = &[2, 4, 4, 4];
-    const SUFFIX_LEN: usize = 14;
-    const LIST_SUFFIX: usize = 2;
+    #[inline(always)]
+    fn tail_len(bytes: &[u8]) -> usize {
+        valued::value_end(bytes) + 14
+    }
 
-    fn member_of(fields: &[u8]) -> u128 {
+    #[inline(always)]
+    fn cmp_encoded(a: &[u8], b: &[u8]) -> Ordering {
+        valued::cmp(a, b, &[2, 4, 4, 4])
+    }
+
+    /// Through the label, which names the list as the value does.
+    #[inline(always)]
+    fn list_len(key: &[u8]) -> usize {
+        key.len() - 12
+    }
+
+    #[inline(always)]
+    fn member_encoded(key: &[u8]) -> u128 {
+        let fields = &key[key.len() - 12..];
         (u128::from(le(&fields[..4])) << 64)
             | (u128::from(le(&fields[4..8])) << 32)
             | u128::from(le(&fields[8..12]))
     }
 
-    fn from_parts(head: &[u8], value: Vec<u8>, fields: &[u8]) -> Self {
+    fn decode_owned(bytes: Vec<u8>) -> Self {
+        let (head, value, fields) = valued::take_value::<14>(bytes);
         Self {
             physical_index_id: PhysicalIndexId::new(le(&head[1..9]))
                 .expect("edge posting key: physical index id"),
@@ -267,6 +320,60 @@ impl ListKey for EdgePostingKey {
             owner_vertex_id: le(&fields[6..10]) as u32,
             slot_index: le(&fields[10..14]) as u32,
         }
+    }
+}
+
+/// A label posting lists under its label: a magic byte, then the label, shard and vertex ids
+/// (`u32` each).
+impl ListKey for LabelPostingKey {
+    type Member = u64;
+
+    fn encode(&self) -> Vec<u8> {
+        LabelPostingKey::encode(self)
+    }
+
+    fn decode(bytes: &[u8]) -> Option<Self> {
+        LabelPostingKey::decode(bytes)
+    }
+
+    fn member(&self) -> u64 {
+        (u64::from(self.shard_id.raw()) << 32) | u64::from(self.vertex_id)
+    }
+
+    fn set_member(&mut self, member: u64) {
+        self.shard_id = ShardId::new((member >> 32) as u32);
+        self.vertex_id = member as u32;
+    }
+
+    fn same_list(&self, other: &Self) -> bool {
+        self.vertex_label_id == other.vertex_label_id
+    }
+
+    #[inline(always)]
+    fn tail_len(_bytes: &[u8]) -> usize {
+        13
+    }
+
+    #[inline(always)]
+    fn cmp_encoded(a: &[u8], b: &[u8]) -> Ordering {
+        le(&a[1..5])
+            .cmp(&le(&b[1..5]))
+            .then_with(|| le(&a[5..9]).cmp(&le(&b[5..9])))
+            .then_with(|| le(&a[9..13]).cmp(&le(&b[9..13])))
+    }
+
+    #[inline(always)]
+    fn list_len(_key: &[u8]) -> usize {
+        5
+    }
+
+    #[inline(always)]
+    fn member_encoded(key: &[u8]) -> u64 {
+        (le(&key[5..9]) << 32) | le(&key[9..13])
+    }
+
+    fn decode_owned(bytes: Vec<u8>) -> Self {
+        LabelPostingKey::decode(&bytes).expect("label posting key decode")
     }
 }
 
@@ -298,8 +405,9 @@ impl<K: ListKey> PartialOrd for Chunk<K> {
 
 /// By the last posting alone: a chunk is found by it, whatever members precede it.
 impl<K: ListKey> Ord for Chunk<K> {
+    #[inline(always)]
     fn cmp(&self, other: &Self) -> Ordering {
-        cmp_encoded::<K>(&self.bytes, &other.bytes)
+        K::cmp_encoded(&self.bytes, &other.bytes)
     }
 }
 
@@ -321,7 +429,7 @@ impl<K: ListKey> Storable for Chunk<K> {
 
 impl<K: ListKey> Chunk<K> {
     fn from_vec(bytes: Vec<u8>) -> Self {
-        let tail_len = value_end(&bytes) + K::SUFFIX_LEN;
+        let tail_len = K::tail_len(&bytes);
         assert!(tail_len <= bytes.len(), "posting chunk: truncated key");
         Self {
             bytes,
@@ -349,17 +457,9 @@ impl<K: ListKey> Chunk<K> {
         K::decode(self.tail_bytes()).expect("posting chunk: tail decode")
     }
 
-    /// The last posting, its value taking this chunk's buffer rather than a new one.
+    /// The last posting, decoded from this chunk's own buffer.
     fn into_tail(self) -> K {
-        let end = value_end(&self.bytes);
-        let mut head = [0; 17];
-        head.copy_from_slice(&self.bytes[..17]);
-        let mut fields = [0; 16];
-        fields[..K::SUFFIX_LEN].copy_from_slice(&self.bytes[end..end + K::SUFFIX_LEN]);
-        let mut value = self.bytes;
-        value.truncate(end);
-        value.drain(..17);
-        K::from_parts(&head, value, &fields[..K::SUFFIX_LEN])
+        K::decode_owned(self.bytes)
     }
 
     fn gaps(&self) -> &[u8] {
@@ -367,13 +467,13 @@ impl<K: ListKey> Chunk<K> {
     }
 
     fn tail_member(&self) -> K::Member {
-        K::member_of(&self.bytes[self.tail_len - K::SUFFIX_LEN + K::LIST_SUFFIX..self.tail_len])
+        K::member_encoded(self.tail_bytes())
     }
 
     /// Whether `other` ends a chunk of this chunk's list: their keys agree up to the member.
     fn same_list(&self, other: &Self) -> bool {
-        let end = self.tail_len - K::SUFFIX_LEN + K::LIST_SUFFIX;
-        let other_end = other.tail_len - K::SUFFIX_LEN + K::LIST_SUFFIX;
+        let end = K::list_len(self.tail_bytes());
+        let other_end = K::list_len(other.tail_bytes());
         self.bytes[..end] == other.bytes[..other_end]
     }
 
@@ -821,6 +921,15 @@ mod tests {
         }
     }
 
+    fn label_key(next: &mut dyn FnMut() -> u64) -> LabelPostingKey {
+        LabelPostingKey {
+            // Labels either side of a byte boundary, so a little-endian byte order would show.
+            vertex_label_id: [1, 2, 255, 256, 257][(next() % 5) as usize],
+            shard_id: ShardId::new((next() % 3) as u32),
+            vertex_id: (next() % 600) as u32,
+        }
+    }
+
     /// Drives the lists and a reference `BTreeSet` through the same operations.
     fn lists_answer_like_a_set<K: ListKey + Storable>(
         random_key: fn(&mut dyn FnMut() -> u64) -> K,
@@ -931,11 +1040,17 @@ mod tests {
     fn encoded_order_matches_key_order() {
         encoded_order_matches(vertex_key);
         encoded_order_matches(edge_key);
+        encoded_order_matches(label_key);
     }
 
     #[test]
     fn vertex_lists_answer_like_a_set_of_posting_keys() {
         lists_answer_like_a_set(vertex_key, |key| key.vertex_id % 2 == 1);
+    }
+
+    #[test]
+    fn label_lists_answer_like_a_set_of_posting_keys() {
+        lists_answer_like_a_set(label_key, |key| key.vertex_id % 2 == 1);
     }
 
     #[test]
