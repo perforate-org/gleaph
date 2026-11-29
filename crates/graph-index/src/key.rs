@@ -71,6 +71,11 @@ impl PostingKey {
         out
     }
 
+    /// Bytes [`Self::encode`] writes.
+    pub fn encoded_len(&self) -> usize {
+        1 + 8 + 4 + 4 + self.value.len() + 4 + 4
+    }
+
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.first().copied()? != POSTING_KEY_MAGIC {
             return None;

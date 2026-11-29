@@ -9,6 +9,7 @@
 
 use super::IndexStore;
 use crate::edge_key::EdgePostingKey;
+use crate::facade::stable::OrderedKeySet;
 use crate::key::PostingKey;
 use crate::posting_range::property_end_exclusive;
 use crate::state::IndexError;
@@ -17,7 +18,7 @@ use gleaph_graph_kernel::federation::{
     IndexPostingPurgeCursor, IndexPostingPurgeStepResult, IndexPurgeKind,
 };
 use gleaph_graph_kernel::index::PhysicalIndexId;
-use ic_stable_structures::{BTreeSet, Memory, Storable};
+use ic_stable_structures::Storable;
 use std::ops::Bound;
 
 use crate::facade::stable::{INDEX_EDGE_POSTINGS, INDEX_VERTEX_POSTINGS};
@@ -37,9 +38,8 @@ struct PurgeStep {
 
 /// Scans the `[range_lower, range_upper)` slice of `set` (resuming after
 /// `resume_key`) up to `budget` keys, removing those for which `matches` holds.
-/// Collects matches before removing so the scan does not mutate mid-iteration.
-fn purge_range_step<K, M>(
-    set: &mut BTreeSet<K, M>,
+fn purge_range_step<K>(
+    set: &mut impl OrderedKeySet<K>,
     range_lower: K,
     range_upper: Bound<K>,
     resume_key: Option<K>,
@@ -48,43 +48,20 @@ fn purge_range_step<K, M>(
 ) -> PurgeStep
 where
     K: Storable + Ord + Clone,
-    M: Memory,
 {
     let lower = match resume_key {
         Some(key) => Bound::Excluded(key),
         None => Bound::Included(range_lower),
     };
-
-    let mut examined = 0u32;
-    let mut to_remove: Vec<K> = Vec::new();
-    let mut last_key: Option<K> = None;
-    let mut exhausted = true;
-    {
-        for key in set.range((lower, range_upper)) {
-            if examined >= budget {
-                exhausted = false;
-                break;
-            }
-            examined += 1;
-            if matches(&key) {
-                to_remove.push(key.clone());
-            }
-            last_key = Some(key);
-        }
-    }
-    let removed = u32::try_from(to_remove.len()).unwrap_or(u32::MAX);
-    for key in &to_remove {
-        set.remove(key);
-    }
-    let resume_key = if exhausted {
-        None
-    } else {
-        last_key.map(Storable::into_bytes)
-    };
+    let sweep = set.sweep((lower, range_upper), budget, matches);
     PurgeStep {
-        examined,
-        removed,
-        resume_key,
+        examined: sweep.examined,
+        removed: sweep.removed,
+        resume_key: if sweep.exhausted {
+            None
+        } else {
+            sweep.last.map(Storable::into_bytes)
+        },
     }
 }
 

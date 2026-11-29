@@ -1,5 +1,6 @@
 //! Bounded, resumable cleanup for one aborted ADR 0059 physical namespace.
 
+use crate::facade::stable::OrderedKeySet;
 use std::borrow::Cow;
 use std::ops::Bound;
 
@@ -7,7 +8,7 @@ use candid::Principal;
 use gleaph_graph_kernel::index::{
     IndexBuildCleanupStatus, IndexBuildControlRequest, PhysicalIndexId,
 };
-use ic_stable_structures::{BTreeSet, Memory, Storable};
+use ic_stable_structures::Storable;
 
 use super::IndexStore;
 use super::build_state::ensure_control;
@@ -59,15 +60,14 @@ impl PhysicalNamespaceKey for IndexBuildTouchedKey {
     }
 }
 
-fn purge_namespace_step<K, M>(
-    set: &mut BTreeSet<K, M>,
+fn purge_namespace_step<K>(
+    set: &mut impl OrderedKeySet<K>,
     physical_index_id: PhysicalIndexId,
     resume_key: &[u8],
     budget: u32,
 ) -> Option<Vec<u8>>
 where
     K: PhysicalNamespaceKey,
-    M: Memory,
 {
     let lower = if resume_key.is_empty() {
         Bound::Included(K::namespace_lower(physical_index_id))
@@ -79,25 +79,14 @@ where
         .map_or(Bound::Unbounded, |next| {
             Bound::Excluded(K::namespace_lower(next))
         });
-    let mut to_remove = Vec::new();
-    let mut last = None;
-    let mut exhausted = true;
-    for key in set.range((lower, upper)) {
-        if to_remove.len() >= budget as usize {
-            exhausted = false;
-            break;
-        }
+    let sweep = set.sweep((lower, upper), budget, |key| {
         debug_assert_eq!(key.physical_index_id(), physical_index_id);
-        last = Some(key.clone());
-        to_remove.push(key);
-    }
-    for key in &to_remove {
-        set.remove(key);
-    }
-    if exhausted {
+        true
+    });
+    if sweep.exhausted {
         None
     } else {
-        last.map(Storable::into_bytes)
+        sweep.last.map(Storable::into_bytes)
     }
 }
 

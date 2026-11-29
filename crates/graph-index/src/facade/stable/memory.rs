@@ -19,7 +19,6 @@ use std::cell::RefCell;
 use crate::build_key::IndexBuildTouchedKey;
 use crate::edge_key::EdgePostingKey;
 use crate::facade::stable::build_state::IndexBuildState;
-use crate::key::PostingKey;
 use crate::label_key::LabelPostingKey;
 use gleaph_graph_kernel::index::PhysicalIndexId;
 
@@ -43,7 +42,7 @@ pub(crate) type StableIndexRouterCell = Cell<Principal, Memory>;
 pub(crate) type StableIndexOwnershipConfigCell = Cell<IndexOwnershipConfig, Memory>;
 pub(crate) type StableIndexShardCanisterByShardMap = BTreeMap<ShardId, Principal, Memory>;
 pub(crate) type StableIndexShardByCanisterMap = BTreeMap<Principal, ShardId, Memory>;
-pub(crate) type StableIndexVertexPostingSet = BTreeSet<PostingKey, Memory>;
+pub(crate) type StableIndexVertexPostingSet = super::posting_lists::PostingLists<Memory>;
 pub(crate) type StableIndexVertexLabelPostingSet = BTreeSet<LabelPostingKey, Memory>;
 pub(crate) type StableIndexEdgePostingSet = BTreeSet<EdgePostingKey, Memory>;
 pub(crate) type StableIndexBuildStateMap = BTreeMap<PhysicalIndexId, IndexBuildState, Memory>;
@@ -225,7 +224,9 @@ pub(crate) fn init_index_ownership_config() -> StableIndexOwnershipConfigCell {
 }
 
 pub(crate) fn init_index_vertex_postings() -> StableIndexVertexPostingSet {
-    BTreeSet::init(MEMORY_MANAGER.with(|m| m.borrow().get(INDEX_VERTEX_POSTINGS)))
+    super::posting_lists::PostingLists::init(
+        MEMORY_MANAGER.with(|m| m.borrow().get(INDEX_VERTEX_POSTINGS)),
+    )
 }
 
 pub(crate) fn init_index_vertex_label_postings() -> StableIndexVertexLabelPostingSet {

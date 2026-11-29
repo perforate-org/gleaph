@@ -2,6 +2,7 @@
 
 use super::IndexStore;
 use crate::edge_key::EdgePostingKey;
+use crate::facade::stable::OrderedKeySet;
 use crate::init::IndexInitArgs;
 use crate::key::PostingKey;
 use crate::label_key::LabelPostingKey;
@@ -11,7 +12,7 @@ use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{
     ShardDetachCursor, ShardDetachPhase, ShardDetachStepResult, ShardId,
 };
-use ic_stable_structures::{BTreeSet, Memory, Storable};
+use ic_stable_structures::Storable;
 use std::borrow::Cow;
 use std::ops::Bound;
 
@@ -62,49 +63,29 @@ struct PhaseStep {
 }
 
 /// Scans up to `budget` keys of `set` (resuming after `resume_key`), removing
-/// those owned by `shard_id`. Collects matches before removing so the scan does
-/// not mutate the set mid-iteration.
-fn purge_postings_step<K: ShardScopedPostingKey, M: Memory>(
-    set: &mut BTreeSet<K, M>,
+/// those owned by `shard_id`.
+fn purge_postings_step<K: ShardScopedPostingKey>(
+    set: &mut impl OrderedKeySet<K>,
     shard_id: ShardId,
     resume_key: &[u8],
     budget: u32,
 ) -> PhaseStep {
-    let mut examined = 0u32;
-    let mut to_remove: Vec<K> = Vec::new();
-    let mut last_key: Option<K> = None;
-    let mut exhausted = true;
-    {
-        let lower = if resume_key.is_empty() {
-            Bound::Unbounded
-        } else {
-            Bound::Excluded(K::from_bytes(Cow::Borrowed(resume_key)))
-        };
-        for key in set.range((lower, Bound::Unbounded)) {
-            if examined >= budget {
-                exhausted = false;
-                break;
-            }
-            examined += 1;
-            if key.key_shard_id() == shard_id {
-                to_remove.push(key.clone());
-            }
-            last_key = Some(key);
-        }
-    }
-    let removed = u32::try_from(to_remove.len()).unwrap_or(u32::MAX);
-    for key in &to_remove {
-        set.remove(key);
-    }
-    let resume_key = if exhausted {
-        None
+    let lower = if resume_key.is_empty() {
+        Bound::Unbounded
     } else {
-        last_key.map(Storable::into_bytes)
+        Bound::Excluded(K::from_bytes(Cow::Borrowed(resume_key)))
     };
+    let sweep = set.sweep((lower, Bound::Unbounded), budget, |key| {
+        key.key_shard_id() == shard_id
+    });
     PhaseStep {
-        examined,
-        removed,
-        resume_key,
+        examined: sweep.examined,
+        removed: sweep.removed,
+        resume_key: if sweep.exhausted {
+            None
+        } else {
+            sweep.last.map(Storable::into_bytes)
+        },
     }
 }
 
