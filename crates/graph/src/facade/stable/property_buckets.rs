@@ -23,8 +23,10 @@
 //! buckets come first and a walk over them ends where the out-of-line values start.
 //!
 //! Bucket bytes: [`BUCKET_LAYOUT_V1`], then per property its scope's offset in the bucket (one
-//! byte), its property id and a header (varints), the header being `length << 1` followed by that
-//! many bytes of the value's binary encoding, or `1` for a value kept out of line.
+//! byte), its property id and a header (varints). The header is `length << 1` followed by that
+//! many bytes of the value's binary encoding, `1` for a value kept out of line, or for a small
+//! integer `kind << 2 | 3` followed by the integer as a varint, zigzagged when signed
+//! ([`compact`]): the binary encoding keeps an `Int64` in nine bytes, a year in two here.
 
 use super::property_arena::{PropertyArena, Slot};
 use super::vertex_properties::StoredPropertyValue;
@@ -181,6 +183,8 @@ fn read_varint(bytes: &[u8], at: &mut usize) -> u64 {
 struct Entry {
     offset: u8,
     property_id: u32,
+    /// How the value is kept: see the module's bucket bytes.
+    header: u64,
     inline: Option<Range<usize>>,
 }
 
@@ -217,14 +221,21 @@ impl Iterator for Entries<'_> {
         self.at += 1;
         let property_id = read_varint(bytes, &mut self.at) as u32;
         let header = read_varint(bytes, &mut self.at);
-        let inline = (header & 1 == 0).then(|| {
+        let inline = if header & 1 == 0 {
             let start = self.at;
             self.at += (header >> 1) as usize;
-            start..self.at
-        });
+            Some(start..self.at)
+        } else if header == LARGE_HEADER {
+            None
+        } else {
+            let start = self.at;
+            read_varint(bytes, &mut self.at);
+            Some(start..self.at)
+        };
         Some(Entry {
             offset,
             property_id,
+            header,
             inline,
         })
     }
@@ -232,23 +243,91 @@ impl Iterator for Entries<'_> {
 
 /// A property's value as a bucket keeps it.
 enum Body<'a> {
-    Inline(&'a [u8]),
+    /// A header other than [`LARGE_HEADER`] and the bytes it heads.
+    Inline(u64, &'a [u8]),
     Large,
 }
+
+/// The header of a value kept out of line.
+const LARGE_HEADER: u64 = 1;
 
 fn push_entry(out: &mut Vec<u8>, offset: u8, property_id: u32, body: Body<'_>) {
     out.push(offset);
     write_varint(out, u64::from(property_id));
     match body {
-        Body::Inline(bytes) => {
-            write_varint(out, (bytes.len() as u64) << 1);
+        Body::Inline(header, bytes) => {
+            write_varint(out, header);
             out.extend_from_slice(bytes);
         }
-        Body::Large => write_varint(out, 1),
+        Body::Large => write_varint(out, LARGE_HEADER),
     }
 }
 
-fn decode_inline(bytes: &[u8]) -> Value {
+/// Small integers kept as varints rather than in their binary encoding, by kind.
+mod compact {
+    use super::Value;
+
+    const INT8: u64 = 0;
+    const INT16: u64 = 1;
+    const INT32: u64 = 2;
+    const INT64: u64 = 3;
+    const UINT8: u64 = 4;
+    const UINT16: u64 = 5;
+    const UINT32: u64 = 6;
+    const UINT64: u64 = 7;
+    const DATE: u64 = 8;
+
+    fn zigzag(value: i64) -> u64 {
+        ((value << 1) ^ (value >> 63)) as u64
+    }
+
+    fn unzigzag(raw: u64) -> i64 {
+        ((raw >> 1) as i64) ^ -((raw & 1) as i64)
+    }
+
+    /// `value`'s header and varint, when it is an integer kind kept compactly.
+    pub(super) fn encode(value: &Value) -> Option<(u64, Vec<u8>)> {
+        let (kind, raw) = match *value {
+            Value::Int8(v) => (INT8, zigzag(v.into())),
+            Value::Int16(v) => (INT16, zigzag(v.into())),
+            Value::Int32(v) => (INT32, zigzag(v.into())),
+            Value::Int64(v) => (INT64, zigzag(v)),
+            Value::Uint8(v) => (UINT8, v.into()),
+            Value::Uint16(v) => (UINT16, v.into()),
+            Value::Uint32(v) => (UINT32, v.into()),
+            Value::Uint64(v) => (UINT64, v),
+            Value::Date(v) => (DATE, zigzag(v.into())),
+            _ => return None,
+        };
+        let mut bytes = Vec::with_capacity(10);
+        super::write_varint(&mut bytes, raw);
+        Some(((kind << 2) | 3, bytes))
+    }
+
+    /// The integer a compact `header` heads, its varint being `bytes`.
+    pub(super) fn decode(header: u64, bytes: &[u8]) -> Value {
+        let raw = super::read_varint(bytes, &mut 0);
+        let narrow = "property bucket: compact integer fits its kind";
+        match header >> 2 {
+            INT8 => Value::Int8(i8::try_from(unzigzag(raw)).expect(narrow)),
+            INT16 => Value::Int16(i16::try_from(unzigzag(raw)).expect(narrow)),
+            INT32 => Value::Int32(i32::try_from(unzigzag(raw)).expect(narrow)),
+            INT64 => Value::Int64(unzigzag(raw)),
+            UINT8 => Value::Uint8(u8::try_from(raw).expect(narrow)),
+            UINT16 => Value::Uint16(u16::try_from(raw).expect(narrow)),
+            UINT32 => Value::Uint32(u32::try_from(raw).expect(narrow)),
+            UINT64 => Value::Uint64(raw),
+            DATE => Value::Date(i32::try_from(unzigzag(raw)).expect(narrow)),
+            kind => panic!("property bucket: unknown compact kind {kind}"),
+        }
+    }
+}
+
+/// The value an inline `header` heads, its bytes being `bytes`.
+fn decode_inline(header: u64, bytes: &[u8]) -> Value {
+    if header & 1 == 1 {
+        return compact::decode(header, bytes);
+    }
     Value::from_binary_bytes_with_extensions(bytes, &IcExtensionBinaryDecode::INSTANCE)
         .expect("property bucket: value decode")
 }
@@ -654,7 +733,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
 
     fn value_of(&self, key: K, bytes: &[u8], entry: &Entry) -> Value {
         match &entry.inline {
-            Some(range) => decode_inline(&bytes[range.clone()]),
+            Some(range) => decode_inline(entry.header, &bytes[range.clone()]),
             None => self.large_get(key),
         }
     }
@@ -670,9 +749,12 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
 
     /// Writes `value` (already validated) under `key` and returns the value it replaced.
     pub(crate) fn insert(&mut self, key: K, value: Value) -> Option<Value> {
-        let encoded = value
-            .to_binary_bytes()
-            .expect("validated property value encodes");
+        let (header, encoded) = compact::encode(&value).unwrap_or_else(|| {
+            let encoded = value
+                .to_binary_bytes()
+                .expect("validated property value encodes");
+            ((encoded.len() as u64) << 1, encoded)
+        });
         let large = encoded.len() > INLINE_MAX;
         let wanted = (key.offset(), key.property_id().raw());
         let bucket = bucket_key(key);
@@ -689,7 +771,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             let body = if large {
                 Body::Large
             } else {
-                Body::Inline(&encoded)
+                Body::Inline(header, &encoded)
             };
             push_entry(out, wanted.0, wanted.1, body);
         };
@@ -705,7 +787,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
                     }
                 }
                 let body = match &entry.inline {
-                    Some(range) => Body::Inline(&bytes[range.clone()]),
+                    Some(range) => Body::Inline(entry.header, &bytes[range.clone()]),
                     None => Body::Large,
                 };
                 push_entry(&mut out, entry.offset, entry.property_id, body);
@@ -717,9 +799,11 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         // The previous value, read where it was before it is overwritten.
         let previous = match previous {
             Some(Entry {
+                header,
                 inline: Some(range),
                 ..
             }) => Some(decode_inline(
+                header,
                 &old_bytes.as_ref().expect("entry's bucket")[range],
             )),
             Some(Entry { inline: None, .. }) if large => None,
@@ -744,7 +828,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         let all: Vec<Entry> = entries(&bytes).collect();
         let at = all.iter().position(|e| e.order() == wanted)?;
         let removed = match &all[at].inline {
-            Some(range) => decode_inline(&bytes[range.clone()]),
+            Some(range) => decode_inline(all[at].header, &bytes[range.clone()]),
             None => decode_large(self.large_remove(key)),
         };
         self.rewrite_without(&bucket, place, &bytes, &all, |i, _| i == at);
@@ -768,7 +852,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
                 continue;
             }
             let body = match &entry.inline {
-                Some(range) => Body::Inline(&bytes[range.clone()]),
+                Some(range) => Body::Inline(entry.header, &bytes[range.clone()]),
                 None => Body::Large,
             };
             push_entry(&mut out, entry.offset, entry.property_id, body);
@@ -1021,6 +1105,47 @@ mod tests {
                 PropertyId::from_raw(1 + (next() % 4) as u32),
             )
         });
+    }
+
+    #[test]
+    fn compact_integers_keep_their_kind_and_extremes() {
+        let values = [
+            Value::Int8(i8::MIN),
+            Value::Int8(i8::MAX),
+            Value::Int16(i16::MIN),
+            Value::Int32(-1),
+            Value::Int32(i32::MAX),
+            Value::Int64(0),
+            Value::Int64(2_024),
+            Value::Int64(i64::MIN),
+            Value::Int64(i64::MAX),
+            Value::Uint8(u8::MAX),
+            Value::Uint16(u16::MAX),
+            Value::Uint32(u32::MAX),
+            Value::Uint64(u64::MAX),
+            Value::Date(-719_528),
+            Value::Date(i32::MAX),
+        ];
+        let (tree, arena) = (VectorMemory::default(), VectorMemory::default());
+        let mut buckets =
+            PropertyBuckets::<VertexPropertyKey, _>::init(tree.clone(), arena.clone());
+        let key = |i: usize| {
+            VertexPropertyKey::new(
+                VertexId::from(i as u32 / 3),
+                PropertyId::from_raw(1 + i as u32 % 3),
+            )
+        };
+        for (i, value) in values.iter().enumerate() {
+            assert_eq!(buckets.insert(key(i), value.clone()), None);
+        }
+        let reopened = PropertyBuckets::<VertexPropertyKey, _>::init(tree, arena);
+        for (i, value) in values.iter().enumerate() {
+            assert_eq!(reopened.get(key(i)).as_ref(), Some(value), "value {i}");
+        }
+        // A small Int64 takes a header and two bytes, not its nine-byte binary encoding.
+        let (header, bytes) = compact::encode(&Value::Int64(2_024)).expect("compact");
+        assert_eq!((header & 3, bytes.len()), (3, 2));
+        assert!(compact::encode(&Value::Text("2024".into())).is_none());
     }
 
     #[test]
