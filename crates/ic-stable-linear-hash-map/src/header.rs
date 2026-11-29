@@ -4,7 +4,12 @@ use std::fmt;
 pub const HEADER_SIZE: u64 = 128;
 pub const CONTROL_BYTES: u64 = 64;
 pub(crate) const CONTROL_OFFSET: u64 = HEADER_SIZE;
-pub(crate) const BUCKETS_OFFSET: u64 = HEADER_SIZE + CONTROL_BYTES;
+/// The stash follows the control region: an occupancy word, then [`STASH_SLOTS`] keys, then as
+/// many values. The buckets follow it.
+pub(crate) const STASH_OFFSET: u64 = HEADER_SIZE + CONTROL_BYTES;
+/// Entries the stash holds at most: inserts whose two candidate buckets are both full, so an
+/// insert never splits more than once.
+pub const STASH_SLOTS: u32 = 32;
 pub const MAGIC: [u8; 3] = *b"LHM";
 pub const LAYOUT_VERSION: u8 = 1;
 
@@ -37,6 +42,7 @@ pub struct Header {
     pub(crate) control_offset: u64,
     pub(crate) control_bytes: u64,
     pub(crate) buckets_offset: u64,
+    pub(crate) stash_value_offset: u64,
     pub(crate) value_slab_offset: u64,
     pub(crate) bucket_page_stride: u64,
     pub(crate) bucket_block_stride: u64,
@@ -50,6 +56,8 @@ pub struct ControlRegion {
     pub incarnation: u64,
     pub split_debt: u64,
     pub overflow_entries: u64,
+    /// Entries in the stash, counted in `len`.
+    pub stash_len: u64,
     pub(crate) level: u8,
     pub(crate) split_cursor: u64,
     pub(crate) hash_seed: u64,
@@ -133,6 +141,8 @@ pub(crate) fn read<M: Memory>(memory: &M) -> Result<Header, InitError> {
     let bucket_block_stride = bucket_page_stride
         .checked_mul(u64::from(PAGES_PER_BUCKET))
         .ok_or(InitError::InvalidLayout)?;
+    let (stash_value_offset, buckets_offset) =
+        stash_layout(key_size, value_size).ok_or(InitError::InvalidLayout)?;
     Ok(Header {
         key_size,
         value_size,
@@ -143,11 +153,20 @@ pub(crate) fn read<M: Memory>(memory: &M) -> Result<Header, InitError> {
         bucket_size: PRIMARY_SLOTS,
         control_offset: CONTROL_OFFSET,
         control_bytes: CONTROL_BYTES,
-        buckets_offset: BUCKETS_OFFSET,
+        buckets_offset,
+        stash_value_offset,
         value_slab_offset,
         bucket_page_stride,
         bucket_block_stride,
     })
+}
+
+/// The stash's values' offset from its start, and where the buckets start, for entries of
+/// `key_size` and `value_size` bytes.
+pub(crate) fn stash_layout(key_size: u32, value_size: u32) -> Option<(u64, u64)> {
+    let values = 8u64.checked_add(u64::from(STASH_SLOTS).checked_mul(u64::from(key_size))?)?;
+    let end = values.checked_add(u64::from(STASH_SLOTS).checked_mul(u64::from(value_size))?)?;
+    Some((values, STASH_OFFSET.checked_add(end)?))
 }
 
 pub(crate) fn write<M: Memory>(memory: &M, header: Header) {

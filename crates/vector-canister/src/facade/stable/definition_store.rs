@@ -126,7 +126,7 @@ mod tests {
     use ic_stable_variable_memory_manager::MemoryManager;
 
     const CONTROL_MUTATION_EPOCH_OFFSET: u64 = 128 + 16;
-    const CONTROL_INCARNATION_OFFSET: u64 = 128 + 24;
+    const CONTROL_INCARNATION_OFFSET: u64 = 128 + 32;
 
     fn test_memory() -> memory::Memory {
         MemoryManager::init(default_memory_impl()).get(MemoryId::new(4))

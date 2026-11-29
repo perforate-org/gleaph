@@ -5,9 +5,12 @@ use ic_stable_structures::Memory;
 const LEN_OFFSET: u64 = 0;
 const PHYSICAL_BUCKETS_OFFSET: u64 = 8;
 const MUTATION_EPOCH_OFFSET: u64 = 16;
-const INCARNATION_OFFSET: u64 = 24;
-const SPLIT_DEBT_OFFSET: u64 = 32;
-const OVERFLOW_ENTRIES_OFFSET: u64 = 40;
+// After the epoch, so a lookup reads the geometry, the epoch and the stash in one read.
+const STASH_LEN_OFFSET: u64 = 24;
+const INCARNATION_OFFSET: u64 = 32;
+const SPLIT_DEBT_OFFSET: u64 = 40;
+const OVERFLOW_ENTRIES_OFFSET: u64 = 48;
+const CONTROL_END: usize = 56;
 
 pub(crate) const INITIAL_MUTATION_EPOCH: u64 = 0;
 pub(crate) const INITIAL_INCARNATION: u64 = 1;
@@ -17,6 +20,7 @@ pub(crate) struct HotControl {
     pub(crate) level: u8,
     pub(crate) split_cursor: u64,
     pub(crate) hash_seed: u64,
+    pub(crate) stash_len: u64,
 }
 
 pub(crate) fn read<M: Memory>(memory: &M, offset: u64, hash_seed: u64) -> ControlRegion {
@@ -32,7 +36,7 @@ pub(crate) fn read_for_open<M: Memory>(
 ) -> Result<ControlRegion, ()> {
     let mut bytes = [0; CONTROL_BYTES as usize];
     memory.read(offset, &mut bytes);
-    if bytes[48..].iter().any(|byte| *byte != 0) {
+    if bytes[CONTROL_END..].iter().any(|byte| *byte != 0) {
         return Err(());
     }
     Ok(decode(&bytes, hash_seed))
@@ -66,6 +70,7 @@ fn decode(bytes: &[u8; CONTROL_BYTES as usize], hash_seed: u64) -> ControlRegion
         incarnation: u64_at(bytes, INCARNATION_OFFSET),
         split_debt: u64_at(bytes, SPLIT_DEBT_OFFSET),
         overflow_entries: u64_at(bytes, OVERFLOW_ENTRIES_OFFSET),
+        stash_len: u64_at(bytes, STASH_LEN_OFFSET),
         level,
         split_cursor,
         hash_seed,
@@ -98,10 +103,11 @@ pub(crate) fn read_hot_with_epoch<M: Memory>(
     offset: u64,
     hash_seed: u64,
 ) -> (HotControl, u64) {
-    let mut bytes = [0; 16];
+    let mut bytes = [0; 24];
     memory.read(offset + PHYSICAL_BUCKETS_OFFSET, &mut bytes);
     let physical_buckets = u64::from_le_bytes(bytes[..8].try_into().expect("fixed control field"));
-    let epoch = u64::from_le_bytes(bytes[8..].try_into().expect("fixed control field"));
+    let epoch = u64::from_le_bytes(bytes[8..16].try_into().expect("fixed control field"));
+    let stash_len = u64::from_le_bytes(bytes[16..].try_into().expect("fixed control field"));
     // Open-time control validation makes `physical_buckets == 0` unreachable
     // here; `derive_geometry` still fails closed on it instead of trapping.
     let (level, split_cursor) = derive_geometry(physical_buckets);
@@ -110,6 +116,7 @@ pub(crate) fn read_hot_with_epoch<M: Memory>(
             level,
             split_cursor,
             hash_seed,
+            stash_len,
         },
         epoch,
     )
@@ -128,6 +135,8 @@ pub(crate) fn write<M: Memory>(memory: &M, offset: u64, control: ControlRegion) 
         .copy_from_slice(&control.split_debt.to_le_bytes());
     bytes[OVERFLOW_ENTRIES_OFFSET as usize..OVERFLOW_ENTRIES_OFFSET as usize + 8]
         .copy_from_slice(&control.overflow_entries.to_le_bytes());
+    bytes[STASH_LEN_OFFSET as usize..STASH_LEN_OFFSET as usize + 8]
+        .copy_from_slice(&control.stash_len.to_le_bytes());
     memory.write(offset, &bytes);
 }
 
@@ -142,6 +151,7 @@ pub(crate) fn publish_split<M: Memory>(
     len: u64,
     split_debt: u64,
     overflow_entries: u64,
+    stash_len: u64,
 ) {
     let mut prefix = [0; 16];
     prefix[..8].copy_from_slice(&len.to_le_bytes());
@@ -151,6 +161,7 @@ pub(crate) fn publish_split<M: Memory>(
     suffix[..8].copy_from_slice(&split_debt.to_le_bytes());
     suffix[8..].copy_from_slice(&overflow_entries.to_le_bytes());
     memory.write(offset + SPLIT_DEBT_OFFSET, &suffix);
+    write_u64(memory, offset + STASH_LEN_OFFSET, stash_len);
 }
 
 #[cfg(test)]
