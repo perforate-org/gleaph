@@ -72,7 +72,11 @@ fn locate(cap: u64, offset: u64) -> (usize, u64, u64) {
         let j = (page - (cap - first)) >> cap.trailing_zeros();
         (doubling + j, cap - first + j * cap, cap)
     };
-    (k as usize, start_page * WASM_PAGE_SIZE, pages * WASM_PAGE_SIZE)
+    (
+        k as usize,
+        start_page * WASM_PAGE_SIZE,
+        pages * WASM_PAGE_SIZE,
+    )
 }
 
 fn assert_policy(bucket_size_in_pages: u16) {
@@ -745,8 +749,14 @@ mod tests {
             let capacity = |n: u64| (0..n).map(|k| extent_pages(cap, k)).sum::<u64>();
             for pages in 0..3000u64 {
                 let n = extents_for(cap, pages);
-                assert!(capacity(n) >= pages, "cap {cap}: {pages} pages fit {n} extents");
-                assert!(n == 0 || capacity(n - 1) < pages, "cap {cap}: {n} extents is the fewest");
+                assert!(
+                    capacity(n) >= pages,
+                    "cap {cap}: {pages} pages fit {n} extents"
+                );
+                assert!(
+                    n == 0 || capacity(n - 1) < pages,
+                    "cap {cap}: {n} extents is the fewest"
+                );
             }
             // Every page lands in the extent its cumulative sizes give.
             let mut start = 0u64;
@@ -787,10 +797,17 @@ mod tests {
     #[test]
     fn interleaved_growth_reads_back_across_a_reopen() {
         let memory = DefaultMemoryImpl::default();
-        let policies = [(MemoryId::new(1), 1), (MemoryId::new(2), 4), (MemoryId::new(3), 64)];
+        let policies = [
+            (MemoryId::new(1), 1),
+            (MemoryId::new(2), 4),
+            (MemoryId::new(3), 64),
+        ];
         let manager = MemoryManager::init_with_policies(memory.clone(), 8, &policies);
         let ids = [0u8, 1, 2, 3];
-        let memories: Vec<_> = ids.iter().map(|&id| manager.get(MemoryId::new(id))).collect();
+        let memories: Vec<_> = ids
+            .iter()
+            .map(|&id| manager.get(MemoryId::new(id)))
+            .collect();
         let mut model: Vec<Vec<u8>> = vec![Vec::new(); ids.len()];
         let mut x = 0x9E37_79B9_7F4A_7C15u64;
         let mut next = || {
@@ -826,7 +843,10 @@ mod tests {
         drop(memories);
         drop(manager);
         let reopened = MemoryManager::init_with_policies(memory, 8, &policies);
-        let memories: Vec<_> = ids.iter().map(|&id| reopened.get(MemoryId::new(id))).collect();
+        let memories: Vec<_> = ids
+            .iter()
+            .map(|&id| reopened.get(MemoryId::new(id)))
+            .collect();
         check(&memories);
     }
 }

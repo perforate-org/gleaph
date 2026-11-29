@@ -503,8 +503,8 @@ impl<M: Memory> Iterator for ListRange<'_, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_graph_kernel::index::PhysicalIndexId;
     use crate::facade::stable::OrderedKeySet;
+    use gleaph_graph_kernel::index::PhysicalIndexId;
     use ic_stable_structures::{BTreeSet, VectorMemory};
 
     fn key(index: u64, value: &[u8], shard: u32, vertex: u32) -> PostingKey {
