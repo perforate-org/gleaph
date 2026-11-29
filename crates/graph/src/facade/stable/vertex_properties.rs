@@ -299,6 +299,30 @@ impl<M: Memory> VertexPropertyStore<M> {
             .insert(VertexPropertyKey::new(vertex_id, property_id), value))
     }
 
+    /// Writes `assignments`, one bucket rewrite for each run of them sharing a bucket, and
+    /// returns the values they replaced, in order.
+    pub fn set_all(
+        &mut self,
+        assignments: &[(VertexId, PropertyId, Value)],
+    ) -> Result<Vec<Option<Value>>, VertexPropertyStoreError> {
+        for (_, property_id, value) in assignments {
+            crate::property::ensure_property_id(*property_id)
+                .map_err(VertexPropertyStoreError::ReservedPropertyId)?;
+            crate::property::ensure_persistable(value)
+                .map_err(VertexPropertyStoreError::InvalidValue)?;
+        }
+        let keyed: Vec<(VertexPropertyKey, Value)> = assignments
+            .iter()
+            .map(|(vertex_id, property_id, value)| {
+                (
+                    VertexPropertyKey::new(*vertex_id, *property_id),
+                    value.clone(),
+                )
+            })
+            .collect();
+        Ok(self.properties.insert_all(&keyed))
+    }
+
     pub fn remove(&mut self, vertex_id: VertexId, property_id: PropertyId) -> Option<Value> {
         if property_id.raw() == 0 {
             return None;

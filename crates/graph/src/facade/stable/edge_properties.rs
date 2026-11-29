@@ -155,6 +155,33 @@ impl<M: Memory> EdgePropertyStore<M> {
         self.properties.insert(key, value)
     }
 
+    /// Writes one edge's properties in one rewrite of its bucket, and returns the values they
+    /// replaced, in order.
+    pub fn set_all(
+        &mut self,
+        owner_vertex_id: VertexId,
+        label_id: u16,
+        slot_index: u32,
+        values: &[(PropertyId, Value)],
+    ) -> Result<Vec<Option<Value>>, VertexPropertyStoreError> {
+        for (property_id, value) in values {
+            crate::property::ensure_property_id(*property_id)
+                .map_err(VertexPropertyStoreError::ReservedPropertyId)?;
+            crate::property::ensure_persistable(value)
+                .map_err(VertexPropertyStoreError::InvalidValue)?;
+        }
+        let keyed: Vec<(EdgePropertyKey, Value)> = values
+            .iter()
+            .map(|(property_id, value)| {
+                (
+                    EdgePropertyKey::new(owner_vertex_id, label_id, slot_index, *property_id),
+                    value.clone(),
+                )
+            })
+            .collect();
+        Ok(self.properties.insert_all(&keyed))
+    }
+
     /// Removes one property by its exact key and returns the removed value.
     pub(crate) fn remove_key(&mut self, key: EdgePropertyKey) -> Option<Value> {
         if key.property_id.raw() == 0 {

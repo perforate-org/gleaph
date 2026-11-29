@@ -14,8 +14,8 @@
 //! ([`BucketedKey::OWNED`]). An owner of one bucket keeps it in the record, after [`DIRECT_TAG`]
 //! and the rest of its id; an owner of more keeps a directory of them there, after
 //! [`DIRECTORY_TAG`]: a directory slot cost an owner of few edges more than their properties. The
-//! tree keeps only the out-of-line values. Measured on one small property an edge, an edge costs
-//! 40, 19, 17 or 15 bytes when its owner has 1, 3, 10 or 100.
+//! tree keeps only the out-of-line values. Measured on one small integer property an edge, an
+//! edge costs 28, 16, 12 or 7 bytes when its owner has 1, 2, 3 or 10.
 //!
 //! A value whose encoding passes [`INLINE_MAX`] bytes is kept out of line, in a slot of its own
 //! found under its full property key, so changing a property never rewrites another one's large
@@ -820,6 +820,121 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         previous.or(replaced_large)
     }
 
+    /// Writes `values` (already validated), one rewrite for each run of them sharing a bucket,
+    /// and returns the values they replaced, in order. Written one at a time, a set of properties
+    /// rewrote its bucket, and moved it to a larger slot, once a property.
+    pub(crate) fn insert_all(&mut self, values: &[(K, Value)]) -> Vec<Option<Value>> {
+        let mut replaced = Vec::with_capacity(values.len());
+        for run in values.chunk_by(|a, b| bucket_key(a.0) == bucket_key(b.0)) {
+            replaced.extend(self.insert_run(run));
+        }
+        replaced
+    }
+
+    /// [`Self::insert_all`] for one run of `values` in one bucket.
+    fn insert_run(&mut self, values: &[(K, Value)]) -> Vec<Option<Value>> {
+        let order = |key: K| (key.offset(), key.property_id().raw());
+        let distinct = values.len() > 1 && {
+            let mut orders: Vec<(u8, u32)> = values.iter().map(|(key, _)| order(*key)).collect();
+            orders.sort_unstable();
+            orders.windows(2).all(|pair| pair[0] != pair[1])
+        };
+        if !distinct {
+            // One property, or one written twice whose later value must win: one at a time.
+            return values
+                .iter()
+                .map(|(key, value)| self.insert(*key, value.clone()))
+                .collect();
+        }
+        let bucket = bucket_key(values[0].0);
+        // The new properties in bucket order, each with its place in `values`.
+        let mut news: Vec<((u8, u32), u64, Vec<u8>, usize)> = values
+            .iter()
+            .enumerate()
+            .map(|(at, (key, value))| {
+                let (header, encoded) = compact::encode(value).unwrap_or_else(|| {
+                    let encoded = value
+                        .to_binary_bytes()
+                        .expect("validated property value encodes");
+                    ((encoded.len() as u64) << 1, encoded)
+                });
+                (order(*key), header, encoded, at)
+            })
+            .collect();
+        news.sort_unstable_by_key(|new| new.0);
+        let loaded = self.load(&bucket);
+        let old_place = loaded.as_ref().map(|(place, _)| *place);
+        let old_bytes = loaded.map(|(_, bytes)| bytes);
+        let extra: usize = news
+            .iter()
+            .map(|new| new.2.len().min(INLINE_MAX) + 12)
+            .sum();
+        let mut out = Vec::with_capacity(old_bytes.as_ref().map_or(1, |bytes| bytes.len()) + extra);
+        out.push(BUCKET_LAYOUT_V1);
+        let mut previous: Vec<Option<Entry>> = vec![None; values.len()];
+        let push_new = |out: &mut Vec<u8>, new: &((u8, u32), u64, Vec<u8>, usize)| {
+            let body = if new.2.len() > INLINE_MAX {
+                Body::Large
+            } else {
+                Body::Inline(new.1, &new.2)
+            };
+            push_entry(out, new.0.0, new.0.1, body);
+        };
+        let mut next = 0;
+        if let Some(bytes) = &old_bytes {
+            for entry in entries(bytes) {
+                while next < news.len() && news[next].0 < entry.order() {
+                    push_new(&mut out, &news[next]);
+                    next += 1;
+                }
+                if next < news.len() && news[next].0 == entry.order() {
+                    push_new(&mut out, &news[next]);
+                    previous[news[next].3] = Some(entry);
+                    next += 1;
+                    continue;
+                }
+                let body = match &entry.inline {
+                    Some(range) => Body::Inline(entry.header, &bytes[range.clone()]),
+                    None => Body::Large,
+                };
+                push_entry(&mut out, entry.offset, entry.property_id, body);
+            }
+        }
+        for new in &news[next..] {
+            push_new(&mut out, new);
+        }
+        let mut large = vec![false; values.len()];
+        for new in &news {
+            large[new.3] = new.2.len() > INLINE_MAX;
+        }
+        let mut replaced = Vec::with_capacity(values.len());
+        for (at, (key, value)) in values.iter().enumerate() {
+            // The previous value, read where it was before it is overwritten.
+            let before = match previous[at].take() {
+                Some(Entry {
+                    header,
+                    inline: Some(range),
+                    ..
+                }) => Some(decode_inline(
+                    header,
+                    &old_bytes.as_ref().expect("entry's bucket")[range],
+                )),
+                Some(Entry { inline: None, .. }) if large[at] => None,
+                Some(Entry { inline: None, .. }) => Some(decode_large(self.large_remove(*key))),
+                None => None,
+            };
+            let replaced_large = if large[at] {
+                self.large_put(*key, &StoredPropertyValue::V1(value.clone()).into_bytes())
+                    .map(decode_large)
+            } else {
+                None
+            };
+            replaced.push(before.or(replaced_large));
+        }
+        self.store(bucket, old_place, out);
+        replaced
+    }
+
     /// Removes `key`'s property and returns its value; writes nothing when it is absent.
     pub(crate) fn remove(&mut self, key: K) -> Option<Value> {
         let bucket = bucket_key(key);
@@ -1105,6 +1220,76 @@ mod tests {
                 PropertyId::from_raw(1 + (next() % 4) as u32),
             )
         });
+    }
+
+    #[test]
+    fn a_scope_written_at_once_matches_one_property_at_a_time() {
+        let mut x = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        let mut at_once = PropertyBuckets::<EdgePropertyKey, _>::init(
+            VectorMemory::default(),
+            VectorMemory::default(),
+        );
+        let mut one_by_one = PropertyBuckets::<EdgePropertyKey, _>::init(
+            VectorMemory::default(),
+            VectorMemory::default(),
+        );
+        for round in 0..600u64 {
+            let scope = EdgePropertyKey::new(
+                VertexId::from((next() % 5) as u32),
+                (next() % 2) as u16,
+                (next() % 40) as u32,
+                PropertyId::from_raw(1),
+            );
+            let count = (next() % 6) as usize;
+            // Edges of one owner and label: neighbouring slots share a bucket, far ones do not.
+            let keyed: Vec<(EdgePropertyKey, Value)> = (0..count)
+                .map(|_| {
+                    let slot = scope.slot_index() + [0, 1, 2, 20][(next() % 4) as usize];
+                    (
+                        EdgePropertyKey::new(
+                            scope.owner_vertex_id(),
+                            scope.label_id(),
+                            slot,
+                            PropertyId::from_raw(1 + (next() % 6) as u32),
+                        ),
+                        value(next()),
+                    )
+                })
+                .collect();
+            let expected: Vec<Option<Value>> = keyed
+                .iter()
+                .map(|(key, value)| one_by_one.insert(*key, value.clone()))
+                .collect();
+            assert_eq!(at_once.insert_all(&keyed), expected, "round {round}");
+            if round % 7 == 0 {
+                let key = EdgePropertyKey::new(
+                    scope.owner_vertex_id(),
+                    scope.label_id(),
+                    scope.slot_index(),
+                    PropertyId::from_raw(1 + (next() % 6) as u32),
+                );
+                assert_eq!(at_once.remove(key), one_by_one.remove(key));
+            }
+        }
+        let mut walked = (Vec::new(), Vec::new());
+        at_once.walk(
+            Bound::Unbounded,
+            |_| Visit::Take,
+            |k, v| walked.0.push((k, v)),
+        );
+        one_by_one.walk(
+            Bound::Unbounded,
+            |_| Visit::Take,
+            |k, v| walked.1.push((k, v)),
+        );
+        assert_eq!(walked.0, walked.1);
+        assert_eq!(at_once.entry_count(), one_by_one.entry_count());
     }
 
     #[test]

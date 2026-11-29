@@ -28,11 +28,13 @@ const MAGIC: &[u8; 8] = b"GPROPAR4";
 /// more than a power of two took the next one.
 const SUB_BITS: u32 = 2;
 const SUBS: u64 = 1 << SUB_BITS;
-/// The smallest slot, 32 bytes, is `SUBS << MIN_SHIFT`.
-const MIN_SHIFT: u32 = 5 - SUB_BITS;
+/// The smallest slot, 16 bytes, is `SUBS << MIN_SHIFT`: an owner record holding one edge's small
+/// property, or a vertex bucket of one small property, fits one.
+const MIN_SLOT_SHIFT: u32 = 4;
+const MIN_SHIFT: u32 = MIN_SLOT_SHIFT - SUB_BITS;
 /// The largest slot, 16 MiB.
 const MAX_SLOT_SHIFT: u32 = 24;
-const CLASSES: usize = ((MAX_SLOT_SHIFT - 5) as usize) * SUBS as usize + 1;
+const CLASSES: usize = ((MAX_SLOT_SHIFT - MIN_SLOT_SHIFT) as usize) * SUBS as usize + 1;
 const BUMP_AT: u64 = 8;
 const HEADS_AT: u64 = 16;
 const COUNT_AT: u64 = HEADS_AT + 8 * CLASSES as u64;
@@ -81,7 +83,7 @@ impl Storable for Slot {
     }
 }
 
-/// Bytes of a class's slots: [`SUBS`] steps per doubling from 32.
+/// Bytes of a class's slots: [`SUBS`] steps per doubling from 16.
 fn class_bytes(class: u8) -> u64 {
     let class = u64::from(class);
     (SUBS + (class & (SUBS - 1))) << ((class >> SUB_BITS) as u32 + MIN_SHIFT)
@@ -460,11 +462,11 @@ mod tests {
 
     #[test]
     fn classes_fit_bodies_with_their_length() {
-        assert_eq!(class_bytes(0), 32);
+        assert_eq!(class_bytes(0), 16);
         assert_eq!(class_bytes(CLASSES as u8 - 1), 1 << MAX_SLOT_SHIFT);
         assert_eq!(class_for(0), 0);
-        assert_eq!(class_for(28), 0);
-        assert_eq!(class_for(29), 1);
+        assert_eq!(class_for(12), 0);
+        assert_eq!(class_for(13), 1);
         // Each body takes the smallest class that fits it and its length.
         for len in 0..70_000usize {
             let class = class_for(len);

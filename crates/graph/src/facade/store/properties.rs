@@ -76,17 +76,9 @@ impl GraphStore {
         for (subject, planned) in pending_commit {
             commit_property_index_ops(mutation_id, subject, planned);
         }
+        // Each run of assignments sharing a bucket goes into it in one rewrite.
         VERTEX_PROPERTIES
-            .with_borrow_mut(|store| {
-                assignments
-                    .iter()
-                    .map(|(vertex_id, property_id, value)| {
-                        store
-                            .set(*vertex_id, *property_id, value.clone())
-                            .map(|_| ())
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-            })
+            .with_borrow_mut(|store| store.set_all(assignments).map(|_| ()))
             .expect("bulk vertex property assignments were pre-validated and must be writable");
         let changes = assignments
             .iter()
@@ -284,23 +276,16 @@ impl GraphStore {
         properties: &[(PropertyId, Value)],
     ) {
         let previous = EDGE_PROPERTIES.with_borrow_mut(|store| {
-            properties
-                .iter()
-                .map(|(property_id, value)| {
-                    let previous = store
-                        .set(
-                            handle.owner_vertex_id,
-                            handle.label_id.raw(),
-                            handle.slot_index.raw(),
-                            *property_id,
-                            value.clone(),
-                        )
-                        .expect("validated batch sidecar must be writable");
-                    (*property_id, previous)
-                })
-                .collect::<Vec<_>>()
+            store
+                .set_all(
+                    handle.owner_vertex_id,
+                    handle.label_id.raw(),
+                    handle.slot_index.raw(),
+                    properties,
+                )
+                .expect("validated batch sidecar must be writable")
         });
-        for ((property_id, value), (_, previous)) in properties.iter().zip(previous) {
+        for ((property_id, value), previous) in properties.iter().zip(previous) {
             dispatch_property_index_ops(PropertyValueChange::edge(
                 handle.owner_vertex_id,
                 handle.label_id.raw(),
