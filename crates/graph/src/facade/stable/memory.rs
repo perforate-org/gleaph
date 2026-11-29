@@ -86,7 +86,9 @@ const EDGE_PROPERTY_BODIES: MemoryId = MemoryId::new(65);
 
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
-/// Default policy for regions not listed in `GRAPH_MEMORY_MANAGER_POLICIES`.
+/// First extent, in pages, of every graph region. A page each: the variable manager doubles a
+/// region's extents every eight, so a region that grows large takes few extents and keeps its
+/// slack under a fifth of what it holds, while one holding a few cells takes a page.
 #[cfg(all(
     any(feature = "canbench_uniform_4", feature = "canbench_standard_manager"),
     not(any(
@@ -112,48 +114,7 @@ const GRAPH_MEMORY_MANAGER_DEFAULT_BUCKET_SIZE_PAGES: u16 = 32;
     feature = "canbench_uniform_32",
     feature = "canbench_standard_manager",
 )))]
-const GRAPH_MEMORY_MANAGER_DEFAULT_BUCKET_SIZE_PAGES: u16 = 4;
-
-/// Larger policies are reserved for regions whose rows or payloads grow materially.
-/// The policy is persisted by the custom manager and must not change on reopen.
-#[cfg(not(any(
-    feature = "canbench_uniform_4",
-    feature = "canbench_uniform_8",
-    feature = "canbench_uniform_16",
-    feature = "canbench_uniform_32",
-)))]
-const GRAPH_MEMORY_MANAGER_POLICIES: &[(MemoryId, u16)] = &[
-    // Topology store: the pages hold every edge, value, target index and label bucket list
-    // with their page directory, and grow with the edge and bucket counts; node records and
-    // label cells (8 and 6 bytes per vertex) with the vertex count. Proxies stay empty until
-    // sharding.
-    (TOPOLOGY_NODES, 16),
-    (TOPOLOGY_PAGES, 128),
-    (TOPOLOGY_NODE_LABELS, 16),
-    (TOPOLOGY_PROXIES, 1),
-    (TOPOLOGY_WORK_LIST, 8),
-    // Value-bearing facade stores.
-    (VERTEX_PROPERTIES, 64),
-    (EDGE_PROPERTIES, 64),
-    (VERTEX_PROPERTY_BODIES, 64),
-    (EDGE_PROPERTY_BODIES, 64),
-    // Bounded append/repair domains.
-    (LABEL_STATS_DELTA_LOG, 8),
-    (GRAPH_MUTATION_JOURNAL, 8),
-    (INDEX_REPAIR_JOURNAL, 16),
-    (UNIQUE_EFFECT_OUTBOX, 16),
-    (GRAPH_LOCAL_UNIQUE_VALUES, 64),
-    (DERIVED_INDEX_OUTBOX, 16),
-    (CANONICAL_EXPORT_SCOPES, 8),
-    (INDEX_PENDING_FLOOR, 8),
-];
-#[cfg(any(
-    feature = "canbench_uniform_4",
-    feature = "canbench_uniform_8",
-    feature = "canbench_uniform_16",
-    feature = "canbench_uniform_32",
-))]
-const GRAPH_MEMORY_MANAGER_POLICIES: &[(MemoryId, u16)] = &[];
+const GRAPH_MEMORY_MANAGER_DEFAULT_BUCKET_SIZE_PAGES: u16 = 1;
 
 pub(crate) type Memory = VirtualMemory<DefaultMemoryImpl>;
 
@@ -188,10 +149,9 @@ fn init_memory_manager() -> MemoryManager<DefaultMemoryImpl> {
 
 #[cfg(not(feature = "canbench_standard_manager"))]
 fn init_memory_manager() -> MemoryManager<DefaultMemoryImpl> {
-    MemoryManager::init_with_policies(
+    MemoryManager::init_with_default_first_extent(
         default_memory_impl(),
         GRAPH_MEMORY_MANAGER_DEFAULT_BUCKET_SIZE_PAGES,
-        GRAPH_MEMORY_MANAGER_POLICIES,
     )
 }
 
@@ -211,16 +171,10 @@ pub(crate) fn work_list_memory() -> Memory {
     MEMORY_MANAGER.with(|m| m.borrow().get(TOPOLOGY_WORK_LIST))
 }
 
-fn graph_bucket_size(id: MemoryId) -> u16 {
-    GRAPH_MEMORY_MANAGER_POLICIES
-        .iter()
-        .find_map(|(policy_id, bucket_pages)| (*policy_id == id).then_some(*bucket_pages))
-        .unwrap_or(GRAPH_MEMORY_MANAGER_DEFAULT_BUCKET_SIZE_PAGES)
-}
-
-/// Reports the logical size of every graph-owned virtual stable-memory region.
+/// Reports the logical size of every graph-owned virtual stable-memory region and the pages its
+/// extents take, `bucket_pages` being the region's first extent.
 ///
-/// `VirtualMemory::size()` excludes the memory manager's bucket rounding. The
+/// `VirtualMemory::size()` excludes the pages past a region's end in its last extent. The
 /// canister's total physical stable-memory usage remains observable through the
 /// management API / `icp canister status`.
 pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::StableMemoryStats {
@@ -259,10 +213,9 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         .iter()
         .map(|(name, memory_id, id)| {
             let logical_pages = MEMORY_MANAGER.with(|manager| manager.borrow().get(*id).size());
-            let bucket_pages = graph_bucket_size(*id);
-            let allocated_pages = logical_pages
-                .div_ceil(u64::from(bucket_pages))
-                .saturating_mul(u64::from(bucket_pages));
+            let bucket_pages = GRAPH_MEMORY_MANAGER_DEFAULT_BUCKET_SIZE_PAGES;
+            let allocated_pages =
+                ic_stable_variable_memory_manager::allocated_pages(bucket_pages, logical_pages);
             gleaph_graph_kernel::stable_memory::StableMemoryRegionStats {
                 name: (*name).to_string(),
                 memory_id: *memory_id,
@@ -539,34 +492,8 @@ mod tests {
                 .map(|region| region.logical_pages)
                 .sum::<u64>()
         );
-        assert_eq!(stats.bucket_pages, 4);
-        assert_eq!(
-            stats
-                .regions
-                .iter()
-                .find(|r| r.memory_id == 57)
-                .unwrap()
-                .bucket_pages,
-            128
-        );
-        assert_eq!(
-            stats
-                .regions
-                .iter()
-                .find(|r| r.memory_id == 33)
-                .unwrap()
-                .bucket_pages,
-            64
-        );
-        assert_eq!(
-            stats
-                .regions
-                .iter()
-                .find(|r| r.memory_id == 56)
-                .unwrap()
-                .bucket_pages,
-            16
-        );
+        assert_eq!(stats.bucket_pages, 1);
+        assert!(stats.regions.iter().all(|region| region.bucket_pages == 1));
         assert_eq!(
             stats.estimated_allocated_pages,
             2 + stats

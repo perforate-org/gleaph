@@ -28,27 +28,22 @@ use ic_stable_linear_hash_map::StableLinearHashMap;
 
 pub(crate) type Memory = VirtualMemory<DefaultMemoryImpl>;
 
-/// Bucket size for regions [`VECTOR_BUCKET_POLICIES`] does not list: cells, cursors and the
-/// shard catalogs, a few hundred bytes each. A fixed 128-page bucket per region took 8 MiB
-/// apiece before any vector was stored.
+/// First extent, in pages, of regions [`VECTOR_BUCKET_POLICIES`] does not list: cells, cursors,
+/// the shard catalogs and the per-definition tables, a few hundred bytes each.
 const VECTOR_DEFAULT_BUCKET_PAGES: u16 = 1;
 
-/// Larger buckets for regions that grow with the rows, sized so their extents stay few: the
-/// manager never reclaims an extent and caps them at 65,536 overall. Persisted by the manager;
-/// must not change on reopen.
+/// Larger first extents for regions that grow with the rows: a search touches rows across the
+/// slab, and extents of a page or two there cost lookups up to 5.9 % in translation misses.
+/// Persisted by the manager; must not change on reopen.
 pub(crate) const VECTOR_BUCKET_POLICIES: &[(MemoryId, u16)] = &[
     // Every stored row's vector bytes, run table and metadata.
-    (VECTOR_ROW_SLAB, 128),
+    (VECTOR_ROW_SLAB, 32),
     // Rebuild sampling rows and the training work area.
-    (VECTOR_REBUILD_POOL, 64),
+    (VECTOR_REBUILD_POOL, 16),
     // Grow with the subject and centroid counts.
-    (VECTOR_SUBJECT_TO_ID, 16),
-    (IVF_CENTROIDS, 16),
-    (VECTOR_DELETED_SUBJECTS, 8),
-    // Per definition or partition.
-    (VECTOR_INDEX_DEFS, 4),
-    (IVF_CENTROID_META, 4),
-    (VECTOR_PARTITION_HEADS, 4),
+    (VECTOR_SUBJECT_TO_ID, 4),
+    (IVF_CENTROIDS, 4),
+    (VECTOR_DELETED_SUBJECTS, 2),
 ];
 
 const VECTOR_INDEX_ROUTER: MemoryId = MemoryId::new(0);

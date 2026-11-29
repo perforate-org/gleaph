@@ -35,9 +35,9 @@ const INDEX_EDGE_POSTINGS: MemoryId = MemoryId::new(6);
 const INDEX_BUILD_STATES: MemoryId = MemoryId::new(7);
 const INDEX_BUILD_TOUCHED_SUBJECTS: MemoryId = MemoryId::new(8);
 
-const INDEX_METADATA_BUCKET_PAGES: u16 = 4;
-const INDEX_LABEL_POSTINGS_BUCKET_PAGES: u16 = 32;
-const INDEX_PROPERTY_POSTINGS_BUCKET_PAGES: u16 = 128;
+/// First extent, in pages, of every index region: a shard's index takes a page per region it
+/// writes, and its extents grow with what it holds.
+const INDEX_FIRST_EXTENT_PAGES: u16 = 1;
 
 pub(crate) type StableIndexRouterCell = Cell<Principal, Memory>;
 pub(crate) type StableIndexOwnershipConfigCell = Cell<IndexOwnershipConfig, Memory>;
@@ -183,29 +183,9 @@ pub(crate) enum ShardCanisterCatalogInsertError {
 
 thread_local! {
     pub(crate) static MEMORY_MANAGER: RefCell<VariableMemoryManager<DefaultMemoryImpl>> =
-        RefCell::new(VariableMemoryManager::init_with_policies(
+        RefCell::new(VariableMemoryManager::init_with_default_first_extent(
             default_memory_impl(),
-            INDEX_METADATA_BUCKET_PAGES,
-            &[
-                (INDEX_ROUTER, INDEX_METADATA_BUCKET_PAGES),
-                (
-                    INDEX_SHARD_CANISTER_BY_SHARD,
-                    INDEX_METADATA_BUCKET_PAGES,
-                ),
-                (INDEX_SHARD_BY_CANISTER, INDEX_METADATA_BUCKET_PAGES),
-                (INDEX_OWNERSHIP_CONFIG, INDEX_METADATA_BUCKET_PAGES),
-                (INDEX_VERTEX_POSTINGS, INDEX_PROPERTY_POSTINGS_BUCKET_PAGES),
-                (
-                    INDEX_VERTEX_LABEL_POSTINGS,
-                    INDEX_LABEL_POSTINGS_BUCKET_PAGES,
-                ),
-                (INDEX_EDGE_POSTINGS, INDEX_PROPERTY_POSTINGS_BUCKET_PAGES),
-                (INDEX_BUILD_STATES, INDEX_METADATA_BUCKET_PAGES),
-                (
-                    INDEX_BUILD_TOUCHED_SUBJECTS,
-                    INDEX_PROPERTY_POSTINGS_BUCKET_PAGES,
-                ),
-            ],
+            INDEX_FIRST_EXTENT_PAGES,
         ));
 }
 

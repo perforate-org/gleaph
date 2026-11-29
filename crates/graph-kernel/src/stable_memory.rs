@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 /// Logical size of one named virtual stable-memory region owned by a canister.
 ///
-/// This excludes `MemoryManager` bucket rounding and is therefore not the
-/// canister's physical stable-memory allocation.
+/// `logical_pages` excludes the pages past the region's end in its last extent, which
+/// `allocated_pages` counts; `bucket_pages` is the region's allocation policy.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct StableMemoryRegionStats {
     pub name: String,

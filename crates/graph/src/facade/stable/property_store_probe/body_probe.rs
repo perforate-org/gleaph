@@ -24,7 +24,9 @@ pub(crate) mod probe {
         let raw = ic_stable_structures::Ic0StableMemory;
         assert_eq!(raw.size(), 0, "one fresh manager per benchmark");
         let manager =
-            ic_stable_variable_memory_manager::MemoryManager::init_with_default_bucket_size(raw, 4);
+            ic_stable_variable_memory_manager::MemoryManager::init_with_default_first_extent(
+                raw, 4,
+            );
         ic_cdk::println!("BODY_MANAGER,base_pages={},bucket_pages=4", raw.size());
         manager
     }

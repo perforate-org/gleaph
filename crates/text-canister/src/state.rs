@@ -210,30 +210,22 @@ thread_local! {
         ));
 }
 
-/// Bucket size for regions [`TEXT_BUCKET_POLICIES`] does not list: the cells and cursors, a
-/// few hundred bytes each. A fixed 128-page bucket per region took 8 MiB apiece, 128 MiB for a
-/// canister holding nothing.
+/// First extent, in pages, of regions [`TEXT_BUCKET_POLICIES`] does not list: the cells and
+/// cursors, a few hundred bytes each, and the tables of sixteen bytes per term, pending op or
+/// 64 Ki docids.
 const TEXT_DEFAULT_BUCKET_PAGES: u16 = 1;
 
-/// Larger buckets for regions that grow with the corpus, sized so their extents stay few: the
-/// manager never reclaims an extent and caps them at 65,536 overall. Persisted by the manager;
-/// must not change on reopen.
+/// Larger first extents for regions that grow with the corpus, which ingest reads across.
+/// Persisted by the manager; must not change on reopen.
 const TEXT_BUCKET_POLICIES: &[(MemoryId, u16)] = &[
     // Every term string, posting list, block-max table and pending op.
-    (TEXT_BLOB_ARENA, 64),
-    // The MeCab-format dictionary container: tens of MiB once uploaded, a few dozen extents.
-    (TEXT_DICT_BLOB, 16),
+    (TEXT_BLOB_ARENA, 16),
+    // The MeCab-format dictionary container: tens of MiB once uploaded.
+    (TEXT_DICT_BLOB, 4),
     // Grow with the term and document counts.
-    (TEXT_ACTIVE_TERM_DICT, 16),
-    (TEXT_DOC_KEY_BY_DOCID, 16),
-    (TEXT_DOCID_BY_KEY, 16),
-    // Sixteen bytes per term or pending op.
-    (TEXT_ACTIVE_POSTINGS, 4),
-    (TEXT_ACTIVE_BLOCK_MAX, 4),
-    (TEXT_TERM_ENTRIES, 4),
-    (TEXT_PENDING_OPS, 4),
-    // One 8 KiB bitset per 64 Ki docids.
-    (TEXT_TOMBSTONES, 4),
+    (TEXT_ACTIVE_TERM_DICT, 4),
+    (TEXT_DOC_KEY_BY_DOCID, 4),
+    (TEXT_DOCID_BY_KEY, 4),
 ];
 
 const TEXT_META: MemoryId = MemoryId::new(0);
