@@ -44,7 +44,8 @@ jobs:
         run: bash scripts/setup-verus-stack.sh
       - name: Plain host tests
         if: steps.access.outputs.available == 'true'
-        run: cargo test --manifest-path crates/verus-stable64/Cargo.toml \
+        run: |
+          cargo test --manifest-path crates/verus-stable64/Cargo.toml \
             -p verus-stable64 -p verus-stable64-memory
       - name: Verify the leaf
         if: steps.access.outputs.available == 'true'
@@ -68,5 +69,6 @@ jobs:
           echo "POCKET_IC_BIN=/tmp/pocket-ic" >> "$GITHUB_ENV"
       - name: PocketIC upgrade fixture
         if: steps.access.outputs.available == 'true'
-        run: cargo test --manifest-path crates/verus-stable64/Cargo.toml \
+        run: |
+          cargo test --manifest-path crates/verus-stable64/Cargo.toml \
             -p verus-stable64-pocketic-tests
