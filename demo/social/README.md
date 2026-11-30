@@ -84,7 +84,7 @@ pnpm build:config                    # 1. regenerate seeds/ and generated source
 pnpm generate:avatars                # 1b. (re)fetch scaled avatars from DiceBear if missing
                                      #     (the 140 default avatars are committed, so this is a no-op)
 gleaph migration apply               # 2. schema: graph type, typed graph, indexes
-gleaph load seeds/vertices.jsonl seeds/edges.jsonl   # 3. seed data (gleaph.toml pins graph/key/state)
+gleaph load seeds/vertices.jsonl seeds/edges.jsonl   # 3. seed data (gleaph.toml pins graph/state file)
 gleaph prepared apply                # 4. register the six scenario queries
 pnpm generate:client                 # 5. regenerate the typed client from the Router manifest
 icp deploy                           # 6. deploy the frontend asset canister (this icp.yaml)

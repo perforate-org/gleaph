@@ -88,7 +88,7 @@ pub fn generate_javascript(manifest: &PreparedManifest) -> Result<String, Manife
             impl_args.push("params = {}".to_string());
         }
         if operation.kind == OperationKind::Update {
-            impl_args.push("clientMutationKey".to_string());
+            impl_args.push("request".to_string());
         }
         if !operation.allowed_sorts.is_empty() {
             impl_args.push("sort".to_string());
@@ -111,7 +111,7 @@ pub fn generate_javascript(manifest: &PreparedManifest) -> Result<String, Manife
         }
         let call_args = if operation.kind == OperationKind::Update {
             format!(
-                "{}, encodedParams, clientMutationKey{}",
+                "{}, encodedParams, request{}",
                 json_string(&operation_ir.wire_name),
                 if operation.allowed_sorts.is_empty() {
                     ""

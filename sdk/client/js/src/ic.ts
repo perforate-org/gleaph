@@ -3,9 +3,13 @@ import { IDL } from "@icp-sdk/core/candid";
 import { Principal } from "@icp-sdk/core/principal";
 import {
   createGleaphClientFromTransport,
+  type AtomicInsertOutcome,
   type GleaphClient,
   type GleaphTransport,
+  type SessionMutation,
 } from "./client.ts";
+import type { AtomicInsertReceiptV1, AtomicInsertRequest } from "./atomic.ts";
+import type { MutationRequest, MutationRequestId } from "./session.ts";
 import { GleaphCanisterError } from "./errors.ts";
 import { GqlQueryRows, graphIdlFactory } from "./idl.ts";
 import { normalizeManifest, type RawPreparedManifest } from "./manifest.ts";
@@ -22,15 +26,16 @@ import type {
   AskParameter,
   AskParameterValue,
   AskStatus,
-  GqlMutationResult,
   GqlQueryResult,
   Interpretation,
   InterpretationStatus,
+  MutationStatus,
   PreparedManifest,
   ReadMode,
 } from "./types.ts";
 import type {
   BulkLoadCommand,
+  BulkLoadJobId,
   BulkLoadResponse,
   BulkLoadStatusPage,
   BulkLoadStatusRequest,
@@ -50,10 +55,22 @@ interface GleaphActorMethods {
     params: Uint8Array,
     read_mode: ReadMode,
   ): Promise<Result<GqlQueryWireResult>>;
+  open_mutation_session(): Promise<Result<bigint>>;
+  mutation_status(
+    graph_name: [] | [string],
+    session: bigint,
+    seq: bigint,
+  ): Promise<Result<RawMutationStatus>>;
+  atomic_insert(request: AtomicInsertRequest): Promise<Result<RawAtomicInsertResponse>>;
+  atomic_insert_status(
+    graph_name: [] | [string],
+    session: bigint,
+    seq: bigint,
+  ): Promise<Result<RawAtomicInsertResponse>>;
   gql_mutate(
     query: string,
     params: Uint8Array,
-    client_mutation_key: string,
+    request: MutationRequest,
   ): Promise<Result<GqlQueryWireResult>>;
   prepare(
     name: string,
@@ -70,12 +87,12 @@ interface GleaphActorMethods {
   prepared_mutate(
     name: string,
     params: Uint8Array,
-    client_mutation_key: string,
+    request: MutationRequest,
   ): Promise<Result<GqlQueryWireResult>>;
   bulk_load(command: BulkLoadCommand): Promise<Result<BulkLoadResponse>>;
   bulk_load_status(
-    graphName: string | null,
-    clientBulkKey: string,
+    graphName: [] | [string],
+    job: BulkLoadJobId,
     receiptCursor: [] | [number],
     maxReceipts: number,
   ): Promise<Result<BulkLoadStatusPage>>;
@@ -83,6 +100,33 @@ interface GleaphActorMethods {
 }
 
 type WireVariant = Record<string, null>;
+
+type RawMutationStatus = {
+  phase: WireVariant;
+  last_error: [] | [string];
+  next_action: string;
+};
+
+type RawAtomicInsertResponse = {
+  status: RawMutationStatus;
+  receipt: [] | [AtomicInsertReceiptV1];
+};
+
+function toMutationStatus(raw: RawMutationStatus): MutationStatus {
+  return {
+    phase: wireVariantName(raw.phase) as MutationStatus["phase"],
+    last_error: raw.last_error[0] ?? null,
+    next_action: raw.next_action,
+  };
+}
+
+function toAtomicInsertOutcome(raw: RawAtomicInsertResponse): AtomicInsertOutcome {
+  return { status: toMutationStatus(raw.status), receipt: raw.receipt[0] ?? null };
+}
+
+function graphOption(graphName: string | null | undefined): [] | [string] {
+  return graphName === null || graphName === undefined ? [] : [graphName];
+}
 
 type RawInterpretation = {
   status: WireVariant;
@@ -279,14 +323,42 @@ class IcGleaphTransport implements GleaphTransport {
     );
   }
 
-  async gqlMutate(request: ApiMutationRequest): Promise<GqlQueryResult> {
+  async openMutationSession(): Promise<bigint> {
+    return unwrapResult<bigint>(await this.actor.open_mutation_session());
+  }
+
+  async mutationStatus(
+    graphName: string | null,
+    request: MutationRequestId,
+  ): Promise<MutationStatus> {
+    return toMutationStatus(
+      unwrapResult<RawMutationStatus>(
+        await this.actor.mutation_status(graphOption(graphName), request.session, request.seq),
+      ),
+    );
+  }
+
+  async atomicInsert(request: AtomicInsertRequest): Promise<AtomicInsertOutcome> {
+    return toAtomicInsertOutcome(
+      unwrapResult<RawAtomicInsertResponse>(await this.actor.atomic_insert(request)),
+    );
+  }
+
+  async atomicInsertStatus(
+    graphName: string | null,
+    request: MutationRequestId,
+  ): Promise<AtomicInsertOutcome> {
+    return toAtomicInsertOutcome(
+      unwrapResult<RawAtomicInsertResponse>(
+        await this.actor.atomic_insert_status(graphOption(graphName), request.session, request.seq),
+      ),
+    );
+  }
+
+  async gqlMutate(request: SessionMutation<ApiMutationRequest>): Promise<GqlQueryResult> {
     return toGqlQueryResult(
       unwrapResult<GqlQueryWireResult>(
-        await this.actor.gql_mutate(
-          request.query,
-          encodeParams(request.params),
-          request.client_mutation_key,
-        ),
+        await this.actor.gql_mutate(request.query, encodeParams(request.params), request.request),
       ),
     );
   }
@@ -319,13 +391,15 @@ class IcGleaphTransport implements GleaphTransport {
     );
   }
 
-  async preparedMutate(request: ApiPreparedMutationRequest): Promise<GqlMutationResult> {
+  async preparedMutate(
+    request: SessionMutation<ApiPreparedMutationRequest>,
+  ): Promise<GqlQueryResult> {
     return toGqlQueryResult(
       unwrapResult<GqlQueryWireResult>(
         await this.actor.prepared_mutate(
           request.name,
           encodeParams(request.params),
-          request.client_mutation_key,
+          request.request,
         ),
       ),
     );
@@ -338,8 +412,8 @@ class IcGleaphTransport implements GleaphTransport {
   async bulkLoadStatus(request: BulkLoadStatusRequest): Promise<BulkLoadStatusPage> {
     return unwrapResult<BulkLoadStatusPage>(
       await this.actor.bulk_load_status(
-        request.logical_graph_name,
-        request.client_bulk_key,
+        graphOption(request.graph_name),
+        { session: request.job.session, seq: request.job.seq },
         request.receipt_cursor === undefined ? [] : [request.receipt_cursor],
         request.max_receipts,
       ),

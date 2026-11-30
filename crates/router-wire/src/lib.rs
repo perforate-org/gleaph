@@ -30,12 +30,12 @@ pub use types::GqlInt256;
 pub use types::GqlUint256;
 pub use types::{
     AtomicInsertPropertyV1, AtomicInsertReceiptV1, AtomicInsertVertexV1, BulkLoadChunkReceiptV1,
-    BulkLoadChunkV1, BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1,
+    BulkLoadChunkV1, BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1, BulkLoadJobId,
     BulkLoadPropertyEndpointV1, BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage,
     BulkLoadUpdateV1, EdgePathElementId, FromGqlRow, GqlQueryResult, GqlRecord, GqlRow, GqlValue,
     GqlWireDecodeError, GqlWireRow, GqlWireRows, GqlWireValue, GqlZonedTime,
-    MutationLifecyclePhase, MutationToken, MutationTokenShard, PathElement, PrincipalValue,
-    ReadMode, RouterError, VectorActivationBlockReason, VertexPathElementId,
+    MutationLifecyclePhase, MutationRequest, MutationToken, MutationTokenShard, PathElement,
+    PrincipalValue, ReadMode, RouterError, VectorActivationBlockReason, VertexPathElementId,
     gql_principal_from_value, gql_record_to_json_map, gql_value_to_json, gql_wire_value_to_json,
     take_gql_row_field,
 };

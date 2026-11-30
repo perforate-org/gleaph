@@ -1794,6 +1794,233 @@ pub fn ensure_edge_label(
     }
 }
 
+/// The mutation request `name` stands for when `caller` sends it to `env`'s router.
+///
+/// The router numbers idempotent mutations in per-caller sessions (RIFL style); tests name
+/// requests instead. The first name a caller uses opens its session (`open_mutation_session`),
+/// and each distinct name takes the session's next sequence number, so reusing a name retries
+/// the same request. Sessions are remembered per PocketIC instance, router and caller.
+pub fn mutation_request_as(
+    env: &FederationEnv,
+    caller: Principal,
+    name: &str,
+) -> gleaph_graph_kernel::federation::MutationRequest {
+    mutation_request_on(&env.pic, env.router, caller, name)
+}
+
+/// [`mutation_request_as`] against any `router` installed on `pic`.
+pub fn mutation_request_on(
+    pic: &PocketIc,
+    router: Principal,
+    caller: Principal,
+    name: &str,
+) -> gleaph_graph_kernel::federation::MutationRequest {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    /// The router's session lease (`MUTATION_SESSION_LEASE_NS`): a new name after this long
+    /// without use goes to a fresh session, as a real client would open one.
+    const LEASE_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
+    thread_local! {
+        /// (instance, router, caller) → (session, PocketIC time of its last use).
+        static SESSIONS: RefCell<HashMap<(String, Principal, Principal), (u64, u64)>> =
+            RefCell::new(HashMap::new());
+        /// (instance, router, caller, name) → the request the name stands for.
+        static NAMED: RefCell<HashMap<(String, Principal, Principal, String), (u64, u64)>> =
+            RefCell::new(HashMap::new());
+        static NEXT_SEQ: RefCell<HashMap<u64, u64>> = RefCell::new(HashMap::new());
+    }
+    let instance = format!("{:?}", pic.instance_id());
+    let now = pic.get_time().as_nanos_since_unix_epoch();
+    let scope = (instance.clone(), router, caller);
+    let named = NAMED.with_borrow(|named| {
+        named
+            .get(&(instance.clone(), router, caller, name.to_owned()))
+            .copied()
+    });
+    let (session, seq) = match named {
+        Some(request) => request,
+        None => {
+            let held = SESSIONS
+                .with_borrow(|sessions| sessions.get(&scope).copied())
+                .filter(|(_, last_use)| now.saturating_sub(*last_use) < LEASE_NS)
+                .map(|(id, _)| id);
+            let session = held.unwrap_or_else(|| {
+                let bytes = pic
+                    .update_call(
+                        router,
+                        caller,
+                        "open_mutation_session",
+                        Encode!().expect("encode open_mutation_session"),
+                    )
+                    .unwrap_or_else(|e| panic!("open_mutation_session on router: {e:?}"));
+                Decode!(&bytes, Result<u64, RouterError>)
+                    .expect("decode open_mutation_session")
+                    .unwrap_or_else(|err| panic!("open_mutation_session rejected: {err:?}"))
+            });
+            let seq = NEXT_SEQ.with_borrow_mut(|next| {
+                let slot = next.entry(session).or_insert(0);
+                *slot += 1;
+                *slot - 1
+            });
+            NAMED.with_borrow_mut(|named| {
+                named.insert(
+                    (instance.clone(), router, caller, name.to_owned()),
+                    (session, seq),
+                )
+            });
+            SESSIONS.with_borrow_mut(|sessions| sessions.insert(scope.clone(), (session, now)));
+            (session, seq)
+        }
+    };
+    SESSIONS.with_borrow_mut(|sessions| {
+        let entry = sessions.entry(scope).or_insert((session, now));
+        if entry.0 == session {
+            entry.1 = now;
+        }
+    });
+    gleaph_graph_kernel::federation::MutationRequest {
+        session,
+        seq,
+        ack_below: 0,
+    }
+}
+
+/// [`mutation_request_as`] for the bootstrap admin.
+pub fn mutation_request(
+    env: &FederationEnv,
+    name: &str,
+) -> gleaph_graph_kernel::federation::MutationRequest {
+    mutation_request_as(env, env.admin, name)
+}
+
+/// Session id that marks a [`named_request`] or [`named_job`] not yet bound to a real session:
+/// the router's counter never issues it.
+const NAMED_SESSION: u64 = u64::MAX;
+
+thread_local! {
+    static REQUEST_NAMES: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A request named `name`, to build an atomic-insert or bulk-load command before the session is
+/// known; the helpers that send it ([`atomic_insert_as_admin`], [`bulk_load_as_admin`], ...)
+/// bind it to the sender's session with [`resolve_named_request`].
+pub fn named_request(name: &str) -> gleaph_graph_kernel::federation::MutationRequest {
+    let seq = REQUEST_NAMES.with_borrow_mut(|names| {
+        names
+            .iter()
+            .position(|known| known == name)
+            .unwrap_or_else(|| {
+                names.push(name.to_owned());
+                names.len() - 1
+            }) as u64
+    });
+    gleaph_graph_kernel::federation::MutationRequest {
+        session: NAMED_SESSION,
+        seq,
+        ack_below: 0,
+    }
+}
+
+/// The bulk-load job started as [`named_request`] `name`, bound on sending like it.
+pub fn named_job(name: &str) -> gleaph_router::types::BulkLoadJobId {
+    let request = named_request(name);
+    gleaph_router::types::BulkLoadJobId {
+        session: request.session,
+        seq: request.seq,
+    }
+}
+
+/// `request` bound to `caller`'s session on `env` when it is a [`named_request`]; any other
+/// request as it is.
+pub fn resolve_named_request(
+    env: &FederationEnv,
+    caller: Principal,
+    request: gleaph_graph_kernel::federation::MutationRequest,
+) -> gleaph_graph_kernel::federation::MutationRequest {
+    if request.session != NAMED_SESSION {
+        return request;
+    }
+    let name = REQUEST_NAMES.with_borrow(|names| names[request.seq as usize].clone());
+    mutation_request_as(env, caller, &name)
+}
+
+/// `job` bound to `caller`'s session on `env` when it is a [`named_job`].
+pub fn resolve_named_job(
+    env: &FederationEnv,
+    caller: Principal,
+    job: gleaph_router::types::BulkLoadJobId,
+) -> gleaph_router::types::BulkLoadJobId {
+    let request = resolve_named_request(
+        env,
+        caller,
+        gleaph_graph_kernel::federation::MutationRequest {
+            session: job.session,
+            seq: job.seq,
+            ack_below: 0,
+        },
+    );
+    gleaph_router::types::BulkLoadJobId {
+        session: request.session,
+        seq: request.seq,
+    }
+}
+
+/// `command` with its named request or job bound to `caller`'s session on `env`.
+pub fn resolve_named_bulk_command(
+    env: &FederationEnv,
+    caller: Principal,
+    command: BulkLoadCommand,
+) -> BulkLoadCommand {
+    match command {
+        BulkLoadCommand::Start {
+            graph_name,
+            request,
+        } => BulkLoadCommand::Start {
+            graph_name,
+            request: resolve_named_request(env, caller, request),
+        },
+        BulkLoadCommand::Append {
+            graph_name,
+            job,
+            chunk_index,
+            chunk,
+        } => BulkLoadCommand::Append {
+            graph_name,
+            job: resolve_named_job(env, caller, job),
+            chunk_index,
+            chunk,
+        },
+        BulkLoadCommand::Finalize { graph_name, job } => BulkLoadCommand::Finalize {
+            graph_name,
+            job: resolve_named_job(env, caller, job),
+        },
+        BulkLoadCommand::Abort { graph_name, job } => BulkLoadCommand::Abort {
+            graph_name,
+            job: resolve_named_job(env, caller, job),
+        },
+    }
+}
+
+/// `request` with its named mutation request bound to `caller`'s session on `env`.
+pub fn resolve_named_atomic_insert(
+    env: &FederationEnv,
+    caller: Principal,
+    request: AtomicInsertRequest,
+) -> AtomicInsertRequest {
+    let AtomicInsertRequest::V1(mut request) = request;
+    request.mutation_request = resolve_named_request(env, caller, request.mutation_request);
+    AtomicInsertRequest::V1(request)
+}
+
+/// The bulk-load job the admin started as request `name` ([`mutation_request`]).
+pub fn bulk_job(env: &FederationEnv, name: &str) -> gleaph_router::types::BulkLoadJobId {
+    let request = mutation_request(env, name);
+    gleaph_router::types::BulkLoadJobId {
+        session: request.session,
+        seq: request.seq,
+    }
+}
+
 /// Gleaph extension DDL on the router update path (`gql_mutate`).
 pub fn gql_mutate_as_admin(env: &FederationEnv, query: &str, client_mutation_key: &str) -> u64 {
     gql_mutate_result_as_admin(env, query, client_mutation_key).row_count
@@ -1817,7 +2044,8 @@ pub fn gql_mutate_result_as_admin(
             env.router,
             env.admin,
             "gql_mutate",
-            Encode!(&query, &params, &mutation_key).expect("encode gql_mutate"),
+            Encode!(&query, &params, &mutation_request(env, client_mutation_key))
+                .expect("encode gql_mutate"),
         )
         .unwrap_or_else(|e| panic!("gql_mutate on router: {e:?}"));
     match Decode!(&bytes, Result<GqlQueryResult, RouterError>) {
@@ -2397,8 +2625,12 @@ fn authorization_statement(
             env.router,
             caller,
             "gql_mutate",
-            Encode!(&statement, &Vec::<u8>::new(), &mutation_key.to_string())
-                .expect("encode gql_mutate"),
+            Encode!(
+                &statement,
+                &Vec::<u8>::new(),
+                &mutation_request_as(env, caller, mutation_key)
+            )
+            .expect("encode gql_mutate"),
         )
         .unwrap_or_else(|e| panic!("gql_mutate on router ({statement}): {e:?}"));
     match Decode!(&bytes, Result<GqlQueryResult, RouterError>) {
@@ -2553,14 +2785,42 @@ pub fn mutation_status_as_admin(
     let graph_name = Some(logical_graph_name.to_owned());
     let bytes = env
         .pic
+        .query_call(env.router, env.admin, "mutation_status", {
+            let request = mutation_request(env, client_mutation_key);
+            Encode!(&graph_name, &request.session, &request.seq).expect("encode mutation_status")
+        })
+        .unwrap_or_else(|e| panic!("mutation_status on router: {e:?}"));
+    Decode!(&bytes, Result<MutationStatus, RouterError>).expect("decode mutation_status")
+}
+
+/// Test-only (`pocket-ic-e2e`): the status of bulk-load update row `(chunk, ordinal)` of the
+/// admin's job started as request `client_bulk_key`.
+pub fn bulk_load_row_status_as_admin(
+    env: &FederationEnv,
+    logical_graph_name: &str,
+    client_bulk_key: &str,
+    chunk: u32,
+    ordinal: u32,
+) -> Result<gleaph_router::types::MutationStatus, gleaph_graph_kernel::federation::RouterError> {
+    use gleaph_graph_kernel::federation::RouterError;
+    use gleaph_router::types::MutationStatus;
+
+    let bytes = env
+        .pic
         .query_call(
             env.router,
             env.admin,
-            "mutation_status",
-            Encode!(&graph_name, &client_mutation_key.to_string()).expect("encode mutation_status"),
+            "test_bulk_load_row_status",
+            Encode!(
+                &logical_graph_name.to_string(),
+                &bulk_job(env, client_bulk_key),
+                &chunk,
+                &ordinal
+            )
+            .expect("encode test_bulk_load_row_status"),
         )
-        .unwrap_or_else(|e| panic!("mutation_status on router: {e:?}"));
-    Decode!(&bytes, Result<MutationStatus, RouterError>).expect("decode mutation_status")
+        .unwrap_or_else(|e| panic!("test_bulk_load_row_status on router: {e:?}"));
+    Decode!(&bytes, Result<MutationStatus, RouterError>).expect("decode test_bulk_load_row_status")
 }
 
 /// Router `atomic_insert_status` as the bootstrap admin. Returns the durable receipt, including
@@ -2575,13 +2835,11 @@ pub fn atomic_insert_status_as_admin(
     let graph_name = Some(logical_graph_name.to_owned());
     let bytes = env
         .pic
-        .query_call(
-            env.router,
-            env.admin,
-            "atomic_insert_status",
-            Encode!(&graph_name, &client_mutation_key.to_string())
-                .expect("encode atomic_insert_status"),
-        )
+        .query_call(env.router, env.admin, "atomic_insert_status", {
+            let request = mutation_request(env, client_mutation_key);
+            Encode!(&graph_name, &request.session, &request.seq)
+                .expect("encode atomic_insert_status")
+        })
         .unwrap_or_else(|e| panic!("atomic_insert_status on router: {e:?}"));
     Decode!(&bytes, Result<AtomicInsertResponse, RouterError>).expect("decode atomic_insert_status")
 }
@@ -2597,7 +2855,8 @@ pub fn atomic_insert_as_admin(
             env.router,
             env.admin,
             "atomic_insert",
-            Encode!(&request).expect("encode atomic_insert"),
+            Encode!(&resolve_named_atomic_insert(env, env.admin, request))
+                .expect("encode atomic_insert"),
         )
         .unwrap_or_else(|e| panic!("atomic_insert on router: {e:?}"));
     Decode!(
@@ -2644,7 +2903,8 @@ pub fn bulk_load_as_admin(
             env.router,
             env.admin,
             "bulk_load",
-            Encode!(&command).expect("encode bulk_load"),
+            Encode!(&resolve_named_bulk_command(env, env.admin, command))
+                .expect("encode bulk_load"),
         )
         .unwrap_or_else(|e| panic!("bulk_load on router: {e:?}"));
     Decode!(&bytes, Result<BulkLoadResponse, RouterError>).expect("decode bulk_load")
@@ -2656,7 +2916,7 @@ pub fn bulk_load_as_admin_expect_trap(env: &FederationEnv, command: BulkLoadComm
         env.router,
         env.admin,
         "bulk_load",
-        Encode!(&command).expect("encode bulk_load"),
+        Encode!(&resolve_named_bulk_command(env, env.admin, command)).expect("encode bulk_load"),
     );
     assert!(result.is_err(), "bulk_load should trap, got {result:?}");
 }
@@ -2677,7 +2937,7 @@ pub fn bulk_load_start_probe_as_admin(
             "test_bulk_load_start_probe",
             Encode!(
                 &logical_graph_name.to_string(),
-                &client_bulk_key.to_string()
+                &bulk_job(env, client_bulk_key)
             )
             .expect("encode test_bulk_load_start_probe"),
         )
@@ -2703,7 +2963,7 @@ pub fn seed_bulk_load_gc_fixture_as_admin(
             "test_seed_bulk_load_gc_fixture",
             Encode!(
                 &logical_graph_name.to_string(),
-                &client_bulk_key.to_string()
+                &bulk_job(env, client_bulk_key)
             )
             .expect("encode test_seed_bulk_load_gc_fixture"),
         )
@@ -2729,7 +2989,7 @@ pub fn bulk_load_gc_step_as_admin(
             "test_bulk_load_gc_step",
             Encode!(
                 &logical_graph_name.to_string(),
-                &client_bulk_key.to_string()
+                &bulk_job(env, client_bulk_key)
             )
             .expect("encode test_bulk_load_gc_step"),
         )
@@ -2755,7 +3015,7 @@ pub fn bulk_load_gc_probe_as_admin(
             "test_bulk_load_gc_probe",
             Encode!(
                 &logical_graph_name.to_string(),
-                &client_bulk_key.to_string()
+                &bulk_job(env, client_bulk_key)
             )
             .expect("encode test_bulk_load_gc_probe"),
         )
@@ -2768,11 +3028,29 @@ pub fn bulk_load_gc_probe_as_admin(
     .unwrap_or_else(|error| panic!("test_bulk_load_gc_probe rejected: {error:?}"))
 }
 
-/// Read one bounded durable Router bulk-load status page as the bootstrap admin.
+/// Read one bounded durable Router bulk-load status page of the admin's job started as request
+/// `client_bulk_key` ([`bulk_job`]).
 pub fn bulk_load_status_as_admin(
     env: &FederationEnv,
     logical_graph_name: &str,
     client_bulk_key: &str,
+    receipt_cursor: Option<u32>,
+    max_receipts: u32,
+) -> Result<BulkLoadStatusPage, gleaph_graph_kernel::federation::RouterError> {
+    bulk_load_job_status_as_admin(
+        env,
+        logical_graph_name,
+        bulk_job(env, client_bulk_key),
+        receipt_cursor,
+        max_receipts,
+    )
+}
+
+/// Read one bounded durable Router bulk-load status page of `job` as the bootstrap admin.
+pub fn bulk_load_job_status_as_admin(
+    env: &FederationEnv,
+    logical_graph_name: &str,
+    job: gleaph_router::types::BulkLoadJobId,
     receipt_cursor: Option<u32>,
     max_receipts: u32,
 ) -> Result<BulkLoadStatusPage, gleaph_graph_kernel::federation::RouterError> {
@@ -2785,13 +3063,8 @@ pub fn bulk_load_status_as_admin(
             env.router,
             env.admin,
             "bulk_load_status",
-            Encode!(
-                &graph_name,
-                &client_bulk_key.to_string(),
-                &receipt_cursor,
-                &max_receipts
-            )
-            .expect("encode bulk_load_status"),
+            Encode!(&graph_name, &job, &receipt_cursor, &max_receipts)
+                .expect("encode bulk_load_status"),
         )
         .unwrap_or_else(|e| panic!("bulk_load_status on router: {e:?}"));
     Decode!(&bytes, Result<BulkLoadStatusPage, RouterError>).expect("decode bulk_load_status")
@@ -2815,13 +3088,17 @@ pub fn test_inject_projection_pending_saga(
             env.router,
             env.admin,
             "test_inject_projection_pending_saga",
-            Encode!(
-                &logical_graph_name.to_string(),
-                &client_mutation_key.to_string(),
-                &mutation_id,
-                &row_count
-            )
-            .expect("encode test_inject_projection_pending_saga"),
+            {
+                let request = mutation_request(env, client_mutation_key);
+                Encode!(
+                    &logical_graph_name.to_string(),
+                    &request.session,
+                    &request.seq,
+                    &mutation_id,
+                    &row_count
+                )
+                .expect("encode test_inject_projection_pending_saga")
+            },
         )
         .unwrap_or_else(|e| panic!("test_inject_projection_pending_saga on router: {e:?}"));
     match Decode!(&bytes, Result<(), RouterError>) {
@@ -2924,8 +3201,8 @@ pub fn run_router_recovery_after_reservation_ttl(env: &FederationEnv) {
 }
 
 /// Advance simulated time past **both** retention windows the ADR 0030 outbox-vs-eviction test must
-/// surpass: the router client-mutation-key TTL (`CLIENT_MUTATION_KEY_TTL_NS`, 7 days, ADR 0025) and
-/// the longer graph mutation-journal retention (9 days, ADR 0027). Advancing past the larger (9-day)
+/// surpass: the router mutation session lease (`MUTATION_SESSION_LEASE_NS`, 1 day) and the
+/// longer graph mutation-journal retention (9 days, ADR 0027). Advancing past the larger (9-day)
 /// window means a subsequent router key sweep **and** a graph journal eviction both treat every
 /// record as age-expired, so the test can prove a reservation-pinned router record and a pinned
 /// `Acquire` outbox effect both survive while the graph journal entry is evicted. Ticks once;
@@ -2933,7 +3210,7 @@ pub fn run_router_recovery_after_reservation_ttl(env: &FederationEnv) {
 pub fn advance_past_journal_eviction(env: &FederationEnv) {
     use std::time::Duration;
 
-    // 9-day graph journal retention (ADR 0027) + 1h margin — also past the 7-day router key TTL.
+    // 9-day graph journal retention (ADR 0027) + 1h margin — also past the 1-day session lease.
     env.pic
         .advance_time(Duration::from_secs(9 * 24 * 60 * 60 + 60 * 60));
     env.pic.tick();
@@ -3490,7 +3767,8 @@ pub fn gql_mutate_as_admin_expect_err(
             env.router,
             env.admin,
             "gql_mutate",
-            Encode!(&query, &params, &mutation_key).expect("encode gql_mutate"),
+            Encode!(&query, &params, &mutation_request(env, client_mutation_key))
+                .expect("encode gql_mutate"),
         )
         .unwrap_or_else(|e| panic!("gql_mutate on router: {e:?}"));
     match Decode!(&bytes, Result<GqlQueryResult, RouterError>) {
@@ -3536,7 +3814,7 @@ pub fn gql_mutate_as_admin_expect_trap(
         Encode!(
             &query.to_string(),
             &Vec::<u8>::new(),
-            &client_mutation_key.to_string()
+            &mutation_request(env, client_mutation_key)
         )
         .expect("encode gql_mutate"),
     );
@@ -3568,7 +3846,12 @@ pub fn gql_mutate_pair_concurrent_as_admin(
     >,
 ) {
     let encode = |query: &str, key: &str| {
-        Encode!(&query.to_string(), &Vec::<u8>::new(), &key.to_string()).expect("encode gql_mutate")
+        Encode!(
+            &query.to_string(),
+            &Vec::<u8>::new(),
+            &mutation_request(env, key)
+        )
+        .expect("encode gql_mutate")
     };
     let msg_a = env
         .pic

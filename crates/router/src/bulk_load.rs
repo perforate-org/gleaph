@@ -7,7 +7,6 @@
 use crate::facade::store::bulk_load::BulkChildRef;
 use std::collections::{BTreeMap, BTreeSet};
 
-use candid::Principal;
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId, ShardId};
 use gleaph_graph_kernel::plan_exec::{
@@ -43,7 +42,7 @@ use crate::state::RouterError;
 use crate::types::{
     AtomicInsertEndpointV1, AtomicInsertOperationV1, AtomicInsertReceiptV1, AtomicInsertRequest,
     AtomicInsertRequestV1, BulkLoadChunkReceiptV1, BulkLoadChunkV1, BulkLoadCommand,
-    BulkLoadEndpointV1, BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage,
+    BulkLoadEndpointV1, BulkLoadJobId, BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage,
     BulkLoadUpdateV1,
 };
 use gleaph_gql::{Value, value_to_index_key_bytes};
@@ -58,7 +57,7 @@ fn bulk_parent(record: &RouterMutationRecord) -> Result<&BulkLoadCoordinatorV1, 
         RouterMutationRequestIdentityV1::BulkLoadJob
     ) {
         return Err(RouterError::Conflict(
-            "client_bulk_key belongs to a different mutation family".into(),
+            "bulk-load job belongs to a different mutation family".into(),
         ));
     }
     match record.payload() {
@@ -74,14 +73,12 @@ fn bulk_parent(record: &RouterMutationRecord) -> Result<&BulkLoadCoordinatorV1, 
 
 fn bulk_record(
     store: &RouterStore,
-    caller: Principal,
-    graph_id: GraphId,
-    client_key: &str,
+    client_key: ClientMutationKey,
 ) -> Result<RouterMutationRecord, RouterError> {
-    let key = ClientMutationKey::new(caller, graph_id, client_key.to_owned());
+    let key = client_key;
     let record = store
         .router_mutation_record(&key)
-        .ok_or_else(|| RouterError::NotFound(client_key.to_owned()))?;
+        .ok_or_else(|| RouterError::NotFound(format!("bulk-load job {client_key:?}")))?;
     bulk_parent(&record)?;
     Ok(record)
 }
@@ -98,10 +95,6 @@ fn public_state(coordinator: &BulkLoadCoordinatorV1) -> BulkLoadPublicStateV1 {
             reason: reason.clone(),
         },
     }
-}
-
-fn terminal_expiry(terminal_at_ns: Option<u64>) -> Option<u64> {
-    terminal_at_ns.map(|at| at.saturating_add(crate::facade::store::CLIENT_MUTATION_KEY_TTL_NS))
 }
 
 fn target_from_latest_shard(
@@ -122,11 +115,10 @@ fn target_from_latest_shard(
 
 fn start_target_for_key(
     store: &RouterStore,
-    caller: Principal,
     graph_id: GraphId,
-    client_bulk_key: &str,
+    client_bulk_key: ClientMutationKey,
 ) -> Result<BulkLoadTargetV1, RouterError> {
-    let key = ClientMutationKey::new(caller, graph_id, client_bulk_key.to_owned());
+    let key = client_bulk_key;
     match store.router_mutation_record(&key) {
         Some(record) => Ok(bulk_parent(&record)?.target.clone()),
         None => target_from_latest_shard(store, graph_id),
@@ -135,7 +127,7 @@ fn start_target_for_key(
 
 fn atomic_request_from_chunk(
     graph_name: Option<String>,
-    client_bulk_key: &str,
+    client_bulk_key: ClientMutationKey,
     chunk: &BulkLoadChunkV1,
 ) -> Result<AtomicInsertRequest, RouterError> {
     let operations = match chunk {
@@ -169,7 +161,11 @@ fn atomic_request_from_chunk(
         }
     };
     Ok(AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        client_mutation_key: client_bulk_key.to_owned(),
+        mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+            session: client_bulk_key.session,
+            seq: client_bulk_key.seq,
+            ack_below: 0,
+        },
         graph_name,
         operations,
     }))
@@ -491,11 +487,9 @@ enum UpdateRowOutcome {
 /// receipt proves application with count 1 or a write-free outcome with count 0.
 async fn classify_update_row(
     store: &RouterStore,
-    caller: Principal,
-    graph_id: GraphId,
-    row_key: &str,
+    row_key: ClientMutationKey,
 ) -> Result<UpdateRowOutcome, RouterError> {
-    let key = ClientMutationKey::new(caller, graph_id, row_key.to_owned());
+    let key = row_key;
     let Some(record) = store.router_mutation_record(&key) else {
         return Ok(UpdateRowOutcome::NotWritten);
     };
@@ -634,9 +628,7 @@ fn settle_outcomes(
 /// Classify rows `from..row_count` from the durable owners and fold them into a settlement.
 async fn settle_update_rows(
     store: &RouterStore,
-    caller: Principal,
-    graph_id: GraphId,
-    client_bulk_key: &str,
+    client_bulk_key: ClientMutationKey,
     chunk_index: u32,
     from: usize,
     row_count: usize,
@@ -644,15 +636,19 @@ async fn settle_update_rows(
     let mut outcomes = Vec::with_capacity(row_count.saturating_sub(from));
     for ordinal in from..row_count {
         let row_key = update_row_key(client_bulk_key, chunk_index, ordinal);
-        outcomes.push(classify_update_row(store, caller, graph_id, &row_key).await?);
+        outcomes.push(classify_update_row(store, row_key).await?);
     }
     Ok(settle_outcomes(from, outcomes))
 }
 
 /// Durable per-row journal key for one authored row of one bulk-load update chunk. Shared by
 /// dispatch and by journal classification so the two can never disagree.
-fn update_row_key(client_bulk_key: &str, chunk_index: u32, ordinal: usize) -> String {
-    format!("{client_bulk_key}:{chunk_index}:u{ordinal}")
+fn update_row_key(
+    client_bulk_key: ClientMutationKey,
+    chunk_index: u32,
+    ordinal: usize,
+) -> ClientMutationKey {
+    client_bulk_key.bulk_row(chunk_index, ordinal as u32)
 }
 
 /// Execute every resolved update row through the durable per-row GQL mutation journal and
@@ -667,7 +663,7 @@ fn update_row_key(client_bulk_key: &str, chunk_index: u32, ordinal: usize) -> St
 /// job's resolved `graph_id` rather than the caller's HOME/session graph.
 async fn append_bulk_load_updates(
     graph_name: Option<String>,
-    client_bulk_key: String,
+    job: BulkLoadJobId,
     chunk_index: u32,
     chunk_fingerprint: [u8; 32],
     items: Vec<BulkLoadUpdateV1>,
@@ -676,12 +672,14 @@ async fn append_bulk_load_updates(
     let store = RouterStore::new();
     let graph_id =
         crate::graph_context::resolve_graph_id_or_default(&store, caller, graph_name.as_deref())?;
-    let record = bulk_record(&store, caller, graph_id, &client_bulk_key)?;
+    let client_bulk_key =
+        store.renew_mutation_session_for(caller, graph_id, job.session, job.seq, time())?;
+    let record = bulk_record(&store, client_bulk_key)?;
     let parent_mutation_id = record.as_v1().mutation_id;
     let coordinator = bulk_parent(&record)?.clone();
     if coordinator.receipt_gc_cursor.is_some() {
         return Err(RouterError::Conflict(
-            "client_bulk_key expired while bulk-load receipt GC is active".into(),
+            "bulk-load job released while bulk-load receipt GC is active".into(),
         ));
     }
     let encoding_key = store.graph_element_id_encoding_key(graph_id)?;
@@ -717,9 +715,7 @@ async fn append_bulk_load_updates(
         .unwrap_or(0) as usize;
     let settlement = settle_update_rows(
         &store,
-        caller,
-        graph_id,
-        &client_bulk_key,
+        client_bulk_key,
         chunk_index,
         recorded_prefix,
         items.len(),
@@ -734,9 +730,7 @@ async fn append_bulk_load_updates(
     if committed_prefix > recorded_prefix {
         store.record_bulk_load_update_progress(
             BulkChildRef {
-                caller,
-                graph_id,
-                client_key: &client_bulk_key,
+                client_key: client_bulk_key,
                 parent_mutation_id,
                 chunk_index,
                 chunk_fingerprint,
@@ -780,15 +774,13 @@ async fn append_bulk_load_updates(
     if crate::test_fault::take_bulk_update_abort_before_admission() {
         // Targets were resolved/restored; inject the competing transition before re-admission
         // of the stale child snapshot. Use the real Abort path and its journal checks.
-        abort_bulk_load(graph_name.clone(), client_bulk_key.clone()).await?;
+        abort_bulk_load(graph_name.clone(), job).await?;
     }
     let identities =
         identities.unwrap_or_else(|| resolved.iter().map(|row| row.vertex_id.clone()).collect());
     let admission = store.admit_bulk_load_update_child(
         BulkChildRef {
-            caller,
-            graph_id,
-            client_key: &client_bulk_key,
+            client_key: client_bulk_key,
             parent_mutation_id,
             chunk_index,
             chunk_fingerprint,
@@ -818,9 +810,7 @@ async fn append_bulk_load_updates(
     for row in resolved.iter() {
         let row_ordinal = row.ordinal;
         match store.bulk_load_update_dispatch_gate(
-            caller,
-            graph_id,
-            &client_bulk_key,
+            client_bulk_key,
             parent_mutation_id,
             chunk_index,
         )? {
@@ -879,12 +869,7 @@ async fn append_bulk_load_updates(
         statement.push_str(&format!(" RETURN v.{}", quote_gql_name(&row.property_name)));
         let params = gleaph_gql_ic::encode_gql_params_blob(fields)
             .map_err(|error| invalid(format!("bulk-load update params encode failed: {error}")))?;
-        let row_key = update_row_key(&client_bulk_key, chunk_index, row_ordinal);
-        if row_key.len() > 256 {
-            return Err(invalid(
-                "bulk-load update row mutation key exceeds 256 bytes; use a shorter client_bulk_key",
-            ));
-        }
+        let row_key = update_row_key(client_bulk_key, chunk_index, row_ordinal);
         let target = gleaph_graph_kernel::federation::decode_global_vertex_id(
             &encoding_key,
             gleaph_graph_kernel::federation::EncodedVertexId(
@@ -914,9 +899,7 @@ async fn append_bulk_load_updates(
         }
         store.record_bulk_load_update_progress(
             BulkChildRef {
-                caller,
-                graph_id,
-                client_key: &client_bulk_key,
+                client_key: client_bulk_key,
                 parent_mutation_id,
                 chunk_index,
                 chunk_fingerprint,
@@ -932,9 +915,7 @@ async fn append_bulk_load_updates(
         .map_err(|_| RouterError::Internal("bulk-load update row count exceeds u64".into()))?;
     store.complete_bulk_load_update_child(
         BulkChildRef {
-            caller,
-            graph_id,
-            client_key: &client_bulk_key,
+            client_key: client_bulk_key,
             parent_mutation_id,
             chunk_index,
             chunk_fingerprint,
@@ -983,7 +964,7 @@ fn build_graph_request(
     store: &RouterStore,
     graph_id: GraphId,
     graph_name: Option<String>,
-    client_bulk_key: &str,
+    client_bulk_key: ClientMutationKey,
     target: &BulkLoadTargetV1,
     chunk: &BulkLoadChunkV1,
     encoding_key: &ElementIdEncodingKey,
@@ -1269,18 +1250,17 @@ async fn retire_graph_child(
 
 async fn drive_bulk_child(
     store: &RouterStore,
-    child_ref: BulkChildRef<'_>,
+    child_ref: BulkChildRef,
     target: &BulkLoadTargetV1,
     encoding_key: &ElementIdEncodingKey,
 ) -> Result<crate::types::AtomicInsertReceiptV1, RouterError> {
     let BulkChildRef {
-        caller,
-        graph_id,
         client_key: client_bulk_key,
         parent_mutation_id,
         chunk_index,
         chunk_fingerprint,
     } = child_ref;
+    let graph_id = client_bulk_key.graph_id;
     loop {
         let child = store
             .bulk_load_chunk_receipt(parent_mutation_id, chunk_index)
@@ -1319,8 +1299,6 @@ async fn drive_bulk_child(
                 let public_receipt = public_receipt(target.shard_id, &graph_receipt, encoding_key)?;
                 store.record_bulk_load_canonical_committed(
                     BulkChildRef {
-                        caller,
-                        graph_id,
                         client_key: client_bulk_key,
                         parent_mutation_id,
                         chunk_index,
@@ -1336,8 +1314,6 @@ async fn drive_bulk_child(
                     RouterError::Internal("bulk-load child lacks its Graph receipt".into())
                 })?;
                 store.record_bulk_load_projection_pending(
-                    caller,
-                    graph_id,
                     client_bulk_key,
                     parent_mutation_id,
                     chunk_index,
@@ -1352,8 +1328,6 @@ async fn drive_bulk_child(
                 )
                 .await?;
                 store.record_bulk_load_retirement_pending(
-                    caller,
-                    graph_id,
                     client_bulk_key,
                     parent_mutation_id,
                     chunk_index,
@@ -1379,8 +1353,6 @@ async fn drive_bulk_child(
                 .await?;
                 store.complete_bulk_load_child(
                     BulkChildRef {
-                        caller,
-                        graph_id,
                         client_key: client_bulk_key,
                         parent_mutation_id,
                         chunk_index,
@@ -1400,14 +1372,15 @@ async fn drive_bulk_child(
 
 fn start_bulk_load(
     graph_name: Option<String>,
-    client_bulk_key: String,
+    request: gleaph_graph_kernel::federation::MutationRequest,
 ) -> Result<BulkLoadResponse, RouterError> {
     let caller = msg_caller();
     let store = RouterStore::new();
     let graph_id =
         crate::graph_context::resolve_graph_id_or_default(&store, caller, graph_name.as_deref())?;
-    let target = start_target_for_key(&store, caller, graph_id, &client_bulk_key)?;
-    match store.start_bulk_load_job(caller, graph_id, &client_bulk_key, target, time())? {
+    let client_bulk_key = store.admit_mutation_request(caller, graph_id, request)?;
+    let target = start_target_for_key(&store, graph_id, client_bulk_key)?;
+    match store.start_bulk_load_job(client_bulk_key, target, time())? {
         BulkLoadStartAdmission::Created { .. } => Ok(BulkLoadResponse::Started {
             next_chunk_index: 0,
         }),
@@ -1422,7 +1395,7 @@ fn start_bulk_load(
 
 async fn append_bulk_load(
     graph_name: Option<String>,
-    client_bulk_key: String,
+    job: BulkLoadJobId,
     chunk_index: u32,
     chunk: BulkLoadChunkV1,
 ) -> Result<BulkLoadResponse, RouterError> {
@@ -1431,14 +1404,8 @@ async fn append_bulk_load(
             BulkLoadChunkEnvelopeV1::from_chunk(&BulkLoadChunkV1::Updates(items.clone()))
                 .fingerprint()
                 .map_err(invalid)?;
-        return append_bulk_load_updates(
-            graph_name,
-            client_bulk_key,
-            chunk_index,
-            chunk_fingerprint,
-            items,
-        )
-        .await;
+        return append_bulk_load_updates(graph_name, job, chunk_index, chunk_fingerprint, items)
+            .await;
     }
     let chunk_envelope = BulkLoadChunkEnvelopeV1::from_chunk(&chunk);
     let chunk_fingerprint = chunk_envelope.fingerprint().map_err(invalid)?;
@@ -1446,12 +1413,14 @@ async fn append_bulk_load(
     let store = RouterStore::new();
     let graph_id =
         crate::graph_context::resolve_graph_id_or_default(&store, caller, graph_name.as_deref())?;
-    let record = bulk_record(&store, caller, graph_id, &client_bulk_key)?;
+    let client_bulk_key =
+        store.renew_mutation_session_for(caller, graph_id, job.session, job.seq, time())?;
+    let record = bulk_record(&store, client_bulk_key)?;
     let parent_mutation_id = record.as_v1().mutation_id;
     let coordinator = bulk_parent(&record)?.clone();
     if coordinator.receipt_gc_cursor.is_some() {
         return Err(RouterError::Conflict(
-            "client_bulk_key expired while bulk-load receipt GC is active".into(),
+            "bulk-load job released while bulk-load receipt GC is active".into(),
         ));
     }
     let encoding_key = store.graph_element_id_encoding_key(graph_id)?;
@@ -1465,9 +1434,7 @@ async fn append_bulk_load(
         let receipt = drive_bulk_child(
             &store,
             BulkChildRef {
-                caller,
-                graph_id,
-                client_key: &client_bulk_key,
+                client_key: client_bulk_key,
                 parent_mutation_id,
                 chunk_index,
                 chunk_fingerprint,
@@ -1500,7 +1467,7 @@ async fn append_bulk_load(
         &store,
         graph_id,
         graph_name,
-        &client_bulk_key,
+        client_bulk_key,
         &coordinator.target,
         &resolved_chunk,
         &encoding_key,
@@ -1519,9 +1486,7 @@ async fn append_bulk_load(
     };
     store.admit_bulk_load_child(
         BulkChildRef {
-            caller,
-            graph_id,
-            client_key: &client_bulk_key,
+            client_key: client_bulk_key,
             parent_mutation_id,
             chunk_index,
             chunk_fingerprint,
@@ -1531,9 +1496,7 @@ async fn append_bulk_load(
     let receipt = drive_bulk_child(
         &store,
         BulkChildRef {
-            caller,
-            graph_id,
-            client_key: &client_bulk_key,
+            client_key: client_bulk_key,
             parent_mutation_id,
             chunk_index,
             chunk_fingerprint,
@@ -1559,17 +1522,19 @@ fn committed_offset(receipt: &crate::types::AtomicInsertReceiptV1) -> Result<u32
 
 fn finalize_bulk_load(
     graph_name: Option<String>,
-    client_bulk_key: String,
+    job: BulkLoadJobId,
 ) -> Result<BulkLoadResponse, RouterError> {
     let caller = msg_caller();
     let store = RouterStore::new();
     let graph_id =
         crate::graph_context::resolve_graph_id_or_default(&store, caller, graph_name.as_deref())?;
-    let coordinator = store.begin_bulk_load_finalize(caller, graph_id, &client_bulk_key)?;
+    let client_bulk_key =
+        store.renew_mutation_session_for(caller, graph_id, job.session, job.seq, time())?;
+    let coordinator = store.begin_bulk_load_finalize(client_bulk_key)?;
     let coordinator = if matches!(coordinator.lifecycle, BulkLoadLifecycleV1::Completed) {
         coordinator
     } else {
-        store.finalize_bulk_load_step(caller, graph_id, &client_bulk_key, time())?
+        store.finalize_bulk_load_step(client_bulk_key, time())?
     };
     Ok(BulkLoadResponse::FinalizeAccepted {
         state: public_state(&coordinator),
@@ -1578,15 +1543,17 @@ fn finalize_bulk_load(
 
 async fn abort_bulk_load(
     graph_name: Option<String>,
-    client_bulk_key: String,
+    job: BulkLoadJobId,
 ) -> Result<BulkLoadResponse, RouterError> {
     let caller = msg_caller();
     let store = RouterStore::new();
     let graph_id =
         crate::graph_context::resolve_graph_id_or_default(&store, caller, graph_name.as_deref())?;
-    let coordinator = store.begin_bulk_load_abort(caller, graph_id, &client_bulk_key, time())?;
+    let client_bulk_key =
+        store.renew_mutation_session_for(caller, graph_id, job.session, job.seq, time())?;
+    let coordinator = store.begin_bulk_load_abort(client_bulk_key, time())?;
     if let BulkLoadLifecycleV1::AbortPending { active_chunk } = coordinator.lifecycle {
-        let record = bulk_record(&store, caller, graph_id, &client_bulk_key)?;
+        let record = bulk_record(&store, client_bulk_key)?;
         let parent_mutation_id = record.as_v1().mutation_id;
         let child = store
             .bulk_load_chunk_receipt(parent_mutation_id, active_chunk)
@@ -1613,9 +1580,7 @@ async fn abort_bulk_load(
                 // prefix forward rather than be abandoned.
                 let settlement = settle_update_rows(
                     &store,
-                    caller,
-                    graph_id,
-                    &client_bulk_key,
+                    client_bulk_key,
                     active_chunk,
                     child.updated_row_count.unwrap_or(0) as usize,
                     row_count,
@@ -1625,9 +1590,7 @@ async fn abort_bulk_load(
                 if settled > child.updated_row_count.unwrap_or(0) as usize {
                     store.record_bulk_load_update_progress(
                         BulkChildRef {
-                            caller,
-                            graph_id,
-                            client_key: &client_bulk_key,
+                            client_key: client_bulk_key,
                             parent_mutation_id,
                             chunk_index: active_chunk,
                             chunk_fingerprint: child.chunk_fingerprint,
@@ -1637,9 +1600,7 @@ async fn abort_bulk_load(
                 }
                 store.complete_bulk_load_update_child(
                     BulkChildRef {
-                        caller,
-                        graph_id,
-                        client_key: &client_bulk_key,
+                        client_key: client_bulk_key,
                         parent_mutation_id,
                         chunk_index: active_chunk,
                         chunk_fingerprint: child.chunk_fingerprint,
@@ -1650,9 +1611,7 @@ async fn abort_bulk_load(
             } else {
                 store.complete_bulk_load_update_child(
                     BulkChildRef {
-                        caller,
-                        graph_id,
-                        client_key: &client_bulk_key,
+                        client_key: client_bulk_key,
                         parent_mutation_id,
                         chunk_index: active_chunk,
                         chunk_fingerprint: child.chunk_fingerprint,
@@ -1665,9 +1624,7 @@ async fn abort_bulk_load(
             drive_bulk_child(
                 &store,
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: &client_bulk_key,
+                    client_key: client_bulk_key,
                     parent_mutation_id,
                     chunk_index: active_chunk,
                     chunk_fingerprint: child.chunk_fingerprint,
@@ -1678,7 +1635,7 @@ async fn abort_bulk_load(
             .await?;
         }
     }
-    let record = bulk_record(&store, caller, graph_id, &client_bulk_key)?;
+    let record = bulk_record(&store, client_bulk_key)?;
     let coordinator = bulk_parent(&record)?;
     Ok(BulkLoadResponse::AbortAccepted {
         state: public_state(coordinator),
@@ -1693,44 +1650,40 @@ pub(crate) async fn bulk_load_public(
     match command {
         BulkLoadCommand::Start {
             graph_name,
-            client_bulk_key,
-        } => start_bulk_load(graph_name, client_bulk_key),
+            request,
+        } => start_bulk_load(graph_name, request),
         BulkLoadCommand::Append {
             graph_name,
-            client_bulk_key,
+            job,
             chunk_index,
             chunk,
-        } => append_bulk_load(graph_name, client_bulk_key, chunk_index, chunk).await,
-        BulkLoadCommand::Finalize {
-            graph_name,
-            client_bulk_key,
-        } => finalize_bulk_load(graph_name, client_bulk_key),
-        BulkLoadCommand::Abort {
-            graph_name,
-            client_bulk_key,
-        } => abort_bulk_load(graph_name, client_bulk_key).await,
+        } => append_bulk_load(graph_name, job, chunk_index, chunk).await,
+        BulkLoadCommand::Finalize { graph_name, job } => finalize_bulk_load(graph_name, job),
+        BulkLoadCommand::Abort { graph_name, job } => abort_bulk_load(graph_name, job).await,
     }
 }
 
 /// Public status query used by `api::client::bulk_load_status`.
 pub(crate) fn bulk_load_status_public(
     graph_name: Option<String>,
-    client_bulk_key: String,
+    job: BulkLoadJobId,
     receipt_cursor: Option<u32>,
     max_receipts: u32,
 ) -> Result<BulkLoadStatusPage, RouterError> {
     crate::types::validate_max_receipts(max_receipts).map_err(invalid)?;
-    BulkLoadCommand::Start {
-        graph_name: graph_name.clone(),
-        client_bulk_key: client_bulk_key.clone(),
+    if let Some(name) = &graph_name
+        && (name.is_empty() || name.len() > 256)
+    {
+        return Err(invalid(
+            "graph_name must be 1..=256 UTF-8 bytes when present",
+        ));
     }
-    .validate()
-    .map_err(invalid)?;
     let caller = msg_caller();
     let store = RouterStore::new();
     let graph_id =
         crate::graph_context::resolve_graph_id_or_default(&store, caller, graph_name.as_deref())?;
-    let record = bulk_record(&store, caller, graph_id, &client_bulk_key)?;
+    let client_bulk_key = store.mutation_key_for_read(caller, graph_id, job.session, job.seq)?;
+    let record = bulk_record(&store, client_bulk_key)?;
     let coordinator = bulk_parent(&record)?;
     let cursor = receipt_cursor.unwrap_or(0);
     // Completed rows are compacted by `complete_bulk_load_child`, so status pagination decodes
@@ -1783,7 +1736,11 @@ pub(crate) fn bulk_load_status_public(
         committed_chunk_count: coordinator.committed_chunk_count,
         completed_chunk_count: coordinator.completed_chunk_count,
         terminal_at_ns: record.as_v1().terminal_at_ns,
-        expires_at_ns: terminal_expiry(record.as_v1().terminal_at_ns),
+        expires_at_ns: record
+            .as_v1()
+            .terminal_at_ns
+            .and_then(|_| store.mutation_session(job.session))
+            .map(|session| session.lease_until_ns),
         receipts,
         next_receipt_cursor,
     })
@@ -1802,30 +1759,28 @@ mod tests {
     fn update_row_classifier_uses_the_owners_not_the_error() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([71; 32]);
+        let caller = candid::Principal::self_authenticating([71; 32]);
         let graph_id = GraphId::from_raw(1);
-        let key = "row-journal";
+        let key = crate::facade::store::test_mutation_key(caller, graph_id, "row-journal");
 
         // No router record at all: the row cannot have been dispatched, because the reservation
         // is persisted before the first dispatch await.
         assert_eq!(
-            futures::executor::block_on(classify_update_row(&store, caller, graph_id, key))
-                .expect("classify"),
+            futures::executor::block_on(classify_update_row(&store, key)).expect("classify"),
             UpdateRowOutcome::NotWritten
         );
 
         // The owner's own routing release (ADR 0029 Phase 4) leaves an empty envelope and no
         // completed rows, which is the documented "no canonical write committed" state.
-        let client_key = ClientMutationKey::new(caller, graph_id, key.to_owned());
+        let client_key = key;
         let reservation = store
-            .reserve_mutation_id_for_client_key(caller, graph_id, key, [7u8; 32])
+            .reserve_mutation_id_for_client_key(key, [7u8; 32])
             .expect("reserve");
         store
             .abandon_router_mutation_routing_reservation(&client_key, reservation.mutation_id)
             .expect("release routing");
         assert_eq!(
-            futures::executor::block_on(classify_update_row(&store, caller, graph_id, key))
-                .expect("classify"),
+            futures::executor::block_on(classify_update_row(&store, key)).expect("classify"),
             UpdateRowOutcome::NotWritten,
             "a released routing reservation proves no canonical write"
         );
@@ -1848,17 +1803,16 @@ mod tests {
             )
             .expect("record completion");
         assert_eq!(
-            futures::executor::block_on(classify_update_row(&store, caller, graph_id, key))
-                .expect("classify"),
+            futures::executor::block_on(classify_update_row(&store, key)).expect("classify"),
             UpdateRowOutcome::Committed,
             "a completed row is write-durable"
         );
 
         // Completed is not synonymous with an applied exact target: a durable zero-effect
         // result is write-free, including after the shard envelope has been compacted.
-        let zero = ClientMutationKey::new(caller, graph_id, "row-zero".into());
+        let zero = crate::facade::store::test_mutation_key(caller, graph_id, "row-zero");
         let zero_id = store
-            .reserve_mutation_id_for_client_key(caller, graph_id, "row-zero", [8u8; 32])
+            .reserve_mutation_id_for_client_key(zero, [8u8; 32])
             .unwrap()
             .mutation_id;
         store
@@ -1878,8 +1832,7 @@ mod tests {
             MutationLifecyclePhase::Completed
         );
         assert_eq!(
-            futures::executor::block_on(classify_update_row(&store, caller, graph_id, "row-zero"))
-                .unwrap(),
+            futures::executor::block_on(classify_update_row(&store, zero)).unwrap(),
             UpdateRowOutcome::NotWritten
         );
         assert_eq!(
@@ -1894,46 +1847,36 @@ mod tests {
         // must therefore refuse to terminalize on it (asserted by the settlement owner).
         // A dispatched row is keyed by its authored ordinal, so the classifier and the lane must
         // agree on the derived key.
-        let pending_key = update_row_key("row-journal-pending", 0, 0);
+        let pending_job =
+            crate::facade::store::test_mutation_key(caller, graph_id, "row-journal-pending");
+        let pending_key = update_row_key(pending_job, 0, 0);
         let pending = store
-            .reserve_mutation_id_for_client_key(caller, graph_id, &pending_key, [9u8; 32])
+            .reserve_mutation_id_for_client_key(pending_key, [9u8; 32])
             .expect("reserve pending");
         store
             .record_router_mutation_shards(
-                &ClientMutationKey::new(caller, graph_id, pending_key.clone()),
+                &pending_key,
                 pending.mutation_id,
                 gleaph_graph_kernel::plan_exec::ResolvedLabelTable::default(),
                 gleaph_graph_kernel::plan_exec::ResolvedPropertyTable::default(),
                 vec![
                     crate::facade::stable::label_stats::RouterMutationShardV1::new(
                         ShardId::new(0),
-                        Principal::from_slice(&[0xCD; 29]),
+                        candid::Principal::from_slice(&[0xCD; 29]),
                         None,
                     ),
                 ],
             )
             .expect("persist envelope");
         assert_eq!(
-            futures::executor::block_on(classify_update_row(
-                &store,
-                caller,
-                graph_id,
-                &pending_key
-            ))
-            .expect("classify"),
+            futures::executor::block_on(classify_update_row(&store, pending_key))
+                .expect("classify"),
             UpdateRowOutcome::Unknown,
             "an unreadable journal must stay unknown, never write-free"
         );
-        let settlement = futures::executor::block_on(settle_update_rows(
-            &store,
-            caller,
-            graph_id,
-            "row-journal-pending",
-            0,
-            0,
-            1,
-        ))
-        .expect("settle");
+        let settlement =
+            futures::executor::block_on(settle_update_rows(&store, pending_job, 0, 0, 1))
+                .expect("settle");
         assert_eq!(settlement.unreadable, vec![0]);
         assert_eq!(settlement.committed, 0);
         assert!(settlement.unresolved.is_empty());
@@ -2087,22 +2030,21 @@ mod tests {
     fn start_rejects_wrong_mutation_family_before_shard_routing() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([41; 32]);
+        let caller = candid::Principal::self_authenticating([41; 32]);
         let graph_id = GraphId::from_raw(1);
+        let key = crate::facade::store::test_mutation_key(caller, graph_id, "wrong-family");
         store
             .reserve_mutation_id_for_client_key_at(
-                caller,
-                graph_id,
-                "wrong-family",
+                key,
                 crate::facade::stable::label_stats::test_fingerprint(b"scalar-request"),
                 1,
             )
             .expect("seed scalar mutation record");
 
         assert_eq!(
-            start_target_for_key(&store, caller, graph_id, "wrong-family"),
+            start_target_for_key(&store, graph_id, key),
             Err(RouterError::Conflict(
-                "client_bulk_key belongs to a different mutation family".into()
+                "bulk-load job belongs to a different mutation family".into()
             )),
             "wrong-family lookup must win even when the graph has no shard to route to"
         );

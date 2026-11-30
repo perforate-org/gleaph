@@ -22,7 +22,7 @@ use gleaph_router::types::{
 
 fn ordered_vertex_request(key: &str) -> AtomicInsertRequest {
     AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        client_mutation_key: key.into(),
+        mutation_request: gleaph_pocket_ic_tests::named_request(&key),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![
             AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
@@ -44,7 +44,7 @@ fn ordered_request(env: &FederationEnv) -> AtomicInsertRequest {
     let source = encode_global_vertex_id(&key, source);
     let target = encode_global_vertex_id(&key, target);
     AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        client_mutation_key: "adr0049-public-replay".into(),
+        mutation_request: gleaph_pocket_ic_tests::named_request("adr0049-public-replay"),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {
             source: AtomicInsertEndpointV1::Existing(source.0.to_vec()),
@@ -61,7 +61,7 @@ fn ordered_mixed_request(env: &FederationEnv, key: &str) -> AtomicInsertRequest 
     let target = e2e_insert_vertex(env, env.graph_source).global_vertex_id;
     let encoding_key = ElementIdEncodingKey(federation_graph_element_id_encoding_key_bytes(env));
     AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        client_mutation_key: key.into(),
+        mutation_request: gleaph_pocket_ic_tests::named_request(&key),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![
             AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
@@ -84,7 +84,7 @@ fn ordered_mixed_request(env: &FederationEnv, key: &str) -> AtomicInsertRequest 
 
 fn ordered_edge_request(key: &str, source: Vec<u8>, target: Vec<u8>) -> AtomicInsertRequest {
     AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        client_mutation_key: key.into(),
+        mutation_request: gleaph_pocket_ic_tests::named_request(&key),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {
             source: AtomicInsertEndpointV1::Existing(source),
@@ -397,7 +397,9 @@ fn atomic_insert_mixed_allocated_id_is_immediately_usable_by_edge_insert() {
     let encoding_key = ElementIdEncodingKey(federation_graph_element_id_encoding_key_bytes(&env));
     let target_encoded = encode_global_vertex_id(&encoding_key, target).0.to_vec();
     let mixed = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        client_mutation_key: "adr0049-public-mixed-immediate-edge".into(),
+        mutation_request: gleaph_pocket_ic_tests::named_request(
+            "adr0049-public-mixed-immediate-edge",
+        ),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![
             AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
@@ -456,7 +458,7 @@ fn atomic_insert_rejects_missing_catalog_name_before_reservation() {
     let target = e2e_insert_vertex(&env, env.graph_source).global_vertex_id;
     let key = ElementIdEncodingKey(federation_graph_element_id_encoding_key_bytes(&env));
     let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        client_mutation_key: "adr0049-missing-label".into(),
+        mutation_request: gleaph_pocket_ic_tests::named_request("adr0049-missing-label"),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {
             source: AtomicInsertEndpointV1::Existing(
@@ -489,7 +491,7 @@ fn atomic_insert_persists_property_and_inline_values() {
     let target = e2e_insert_vertex(&env, env.graph_source).global_vertex_id;
     let key = ElementIdEncodingKey(federation_graph_element_id_encoding_key_bytes(&env));
     let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        client_mutation_key: "adr0049-property-inline".into(),
+        mutation_request: gleaph_pocket_ic_tests::named_request("adr0049-property-inline"),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {
             source: AtomicInsertEndpointV1::Existing(
@@ -550,7 +552,7 @@ fn atomic_insert_preserves_mixed_shapes_and_parallel_properties() {
             .expect("encode score property"),
     };
     let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        client_mutation_key: "adr0049-mixed-shapes".into(),
+        mutation_request: gleaph_pocket_ic_tests::named_request("adr0049-mixed-shapes"),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![
             AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {

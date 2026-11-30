@@ -64,9 +64,9 @@ const client = {
         throw new Error(`unexpected prepared call ${name}`);
     }
   },
-  async preparedMutate(name, params, clientMutationKey) {
-    calls.push({ name, params, clientMutationKey });
-    return { row_count: 1n };
+  async preparedMutate(name, params, request) {
+    calls.push({ name, params, request });
+    return { row_count: 1n, request };
   },
 };
 
@@ -107,8 +107,9 @@ assert.ok(profile.owner instanceof Principal);
 assert.equal(profile.owner.toText(), "aaaaa-aa");
 assert.deepEqual(profile.tags, ["alpha", "beta"]);
 
-// Idempotent mutation: the explicit client mutation key reaches the transport and exotic params
-// are encoded into their wire bytes.
+// Idempotent mutation: an explicit session request (a retry) reaches the client unchanged and
+// exotic params are encoded into their wire bytes.
+const retried = { session: 7n, seq: 3n, ack_below: 3n };
 const created = await prepared.createUser(
   {
     user_id: 43n,
@@ -117,11 +118,11 @@ const created = await prepared.createUser(
     signup_fee: new GqlDecimal("12.50"),
     score: GqlFloat128.fromString("1.5"),
   },
-  "create-user-ada-1",
+  retried,
 );
 const mutation = calls[2];
 assert.equal(mutation.name, "create-user");
-assert.equal(mutation.clientMutationKey, "create-user-ada-1");
+assert.deepEqual(mutation.request, retried);
 assert.equal(mutation.params.user_id.Uint64, 43n);
 assert.deepEqual(mutation.params.user_name, { Text: "ada" });
 assert.deepEqual(mutation.params.joined_on, toApiValue(joinedOn, "Date"));

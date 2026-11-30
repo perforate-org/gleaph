@@ -1013,7 +1013,7 @@ pub static ROUTER_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             7,
             StableMemoryClass::Canonical,
             "idempotency",
-            "Client mutation key → router mutation record",
+            "(session, sequence number, bulk row, graph) → router mutation record, kept while unacknowledged, its session's lease lasts, or an obligation pins it",
             RebuildPath::None,
             ProductionCompat::Unaudited,
         ),
@@ -1465,6 +1465,42 @@ pub static ROUTER_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             "StableBTreeMap<GrantKey, GrantRow> data-plane authorization rows; the hand-written row codec keeps tags 2/3 current and rejects superseded tags 0/1 on decode",
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
+        ),
+        region(
+            "ROUTER_TEXT_INDEXES",
+            56,
+            StableMemoryClass::Catalog,
+            "text index catalog",
+            "(graph_id, text_index_id) → TextIndexDefRecord in its V1 envelope",
+            RebuildPath::None,
+            ProductionCompat::Unaudited,
+        ),
+        region(
+            "ROUTER_NEXT_TEXT_INDEX_ID",
+            57,
+            StableMemoryClass::Canonical,
+            "text index catalog",
+            "Next never-issued opaque text-index id; zero is invalid",
+            RebuildPath::None,
+            ProductionCompat::Unaudited,
+        ),
+        region(
+            "ROUTER_TEXT_BACKFILL_BUILDS",
+            58,
+            StableMemoryClass::Maintenance,
+            "text index backfill",
+            "(graph_id, text_index_id) → TextBackfillBuildRecord: the migration-driven TEXT backfill build identity and lifecycle (ADR 0059)",
+            RebuildPath::None,
+            ProductionCompat::Unaudited,
+        ),
+        region(
+            "ROUTER_MUTATION_SESSIONS",
+            59,
+            StableMemoryClass::Canonical,
+            "idempotency",
+            "Session id → MutationSession: owner, lease end and acknowledgement mark; the client mutation journal keeps a request's record only while its session has not acknowledged it and its lease lasts",
+            RebuildPath::None,
+            ProductionCompat::Unaudited,
         ),
     ],
 };
@@ -2312,8 +2348,8 @@ mod tests {
     #[test]
     fn router_layout_registry_matches_baseline() {
         assert_layout(&ROUTER_STABLE_LAYOUT);
-        assert_eq!(ROUTER_STABLE_LAYOUT.region_count(), 56);
-        assert_eq!(ROUTER_STABLE_LAYOUT.max_memory_id(), Some(55));
+        assert_eq!(ROUTER_STABLE_LAYOUT.region_count(), 60);
+        assert_eq!(ROUTER_STABLE_LAYOUT.max_memory_id(), Some(59));
         assert_eq!(
             ROUTER_STABLE_LAYOUT.regions[20].symbol,
             "ROUTER_NEXT_PHYSICAL_INDEX_ID"

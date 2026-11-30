@@ -63,9 +63,10 @@ for (const vector of fixture.invalid_sdk_values) {
   if (!rejected) throw new Error(`${vector.name}: invalid SDK value was accepted`);
 }
 
+const REQUEST = { session: 1n, seq: 0n, ack_below: 0n };
 const atomicInsertRequest = makeAtomicInsertRequest({
-  client_mutation_key: "sdk-conformance",
-  logical_graph_name: "tenant.main",
+  request: REQUEST,
+  graph_name: "tenant.main",
   operations: [
     {
       vertex: {
@@ -92,6 +93,13 @@ const atomicInsertRequest = makeAtomicInsertRequest({
   ],
 });
 const [vertexOperation, edgeOperation] = atomicInsertRequest.V1.operations;
+if (
+  atomicInsertRequest.V1.mutation_request.session !== 1n ||
+  atomicInsertRequest.V1.mutation_request.seq !== 0n ||
+  atomicInsertRequest.V1.graph_name[0] !== "tenant.main"
+) {
+  throw new Error("atomic insert request does not carry its session request and graph");
+}
 if (
   !vertexOperation ||
   !("Vertex" in vertexOperation) ||
@@ -125,8 +133,8 @@ function assertBuilderRejects(input, name) {
 
 assertBuilderRejects(
   {
-    client_mutation_key: "invalid-endpoint",
-    logical_graph_name: "tenant.main",
+    request: REQUEST,
+    graph_name: "tenant.main",
     operations: [
       {
         edge: {
@@ -141,24 +149,24 @@ assertBuilderRejects(
 );
 assertBuilderRejects(
   {
-    client_mutation_key: "",
-    logical_graph_name: "tenant.main",
+    request: { session: 1n, seq: 3n, ack_below: 4n },
+    graph_name: "tenant.main",
     operations: [{ vertex: {} }],
   },
-  "empty client key",
+  "acknowledgement past the request",
 );
 assertBuilderRejects(
   {
-    client_mutation_key: "empty-graph",
-    logical_graph_name: "",
+    request: REQUEST,
+    graph_name: "",
     operations: [{ vertex: {} }],
   },
   "empty graph name",
 );
 assertBuilderRejects(
   {
-    client_mutation_key: "empty-edge-label",
-    logical_graph_name: "tenant.main",
+    request: REQUEST,
+    graph_name: "tenant.main",
     operations: [
       {
         edge: {
@@ -174,8 +182,8 @@ assertBuilderRejects(
 );
 assertBuilderRejects(
   {
-    client_mutation_key: "unknown-vertex",
-    logical_graph_name: "tenant.main",
+    request: REQUEST,
+    graph_name: "tenant.main",
     operations: [
       {
         edge: {
@@ -190,8 +198,8 @@ assertBuilderRejects(
 );
 assertBuilderRejects(
   {
-    client_mutation_key: "invalid-existing-endpoint",
-    logical_graph_name: "tenant.main",
+    request: REQUEST,
+    graph_name: "tenant.main",
     operations: [
       { vertex: {} },
       {
@@ -207,8 +215,8 @@ assertBuilderRejects(
 );
 assertBuilderRejects(
   {
-    client_mutation_key: "invalid-label",
-    logical_graph_name: "tenant.main",
+    request: REQUEST,
+    graph_name: "tenant.main",
     operations: [
       { vertex: {} },
       {
@@ -225,16 +233,16 @@ assertBuilderRejects(
 );
 assertBuilderRejects(
   {
-    client_mutation_key: "invalid-label",
-    logical_graph_name: "tenant.main",
+    request: REQUEST,
+    graph_name: "tenant.main",
     operations: [{ vertex: { vertex_labels: [""] } }],
   },
   "empty vertex label",
 );
 assertBuilderRejects(
   {
-    client_mutation_key: "invalid-property",
-    logical_graph_name: "tenant.main",
+    request: REQUEST,
+    graph_name: "tenant.main",
     operations: [{ vertex: { initial_properties: { "": { Text: "invalid" } } } }],
   },
   "empty property name",

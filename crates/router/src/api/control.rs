@@ -1235,7 +1235,8 @@ async fn admin_graph_batch_instr_log(
 #[update]
 fn test_inject_projection_pending_saga(
     logical_graph_name: String,
-    client_mutation_key: String,
+    session: u64,
+    seq: u64,
     mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
     row_count: u64,
 ) -> Result<(), RouterError> {
@@ -1243,7 +1244,7 @@ fn test_inject_projection_pending_saga(
     let store = RouterStore::new();
     let graph_id = store.resolve_graph_id_authorized(&logical_graph_name, caller)?;
     let shards = store.list_live_shards_for_graph_id(graph_id)?;
-    let key = ClientMutationKey::new(caller, graph_id, client_mutation_key);
+    let key = ClientMutationKey::request(graph_id, session, seq);
     store.test_insert_projection_pending_record(&key, mutation_id, row_count, &shards)?;
     crate::recovery::arm_if_needed();
     Ok(())
@@ -1303,14 +1304,14 @@ fn test_vector_ingest_probe() -> Result<
 #[query]
 fn test_bulk_load_start_probe(
     logical_graph_name: String,
-    client_bulk_key: String,
+    job: types::BulkLoadJobId,
 ) -> Result<(u64, Option<u64>, bool), RouterError> {
     let caller = msg_caller();
     auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_FEDERATION)?;
     let store = RouterStore::new();
     let graph_id = store.resolve_graph_id_authorized(&logical_graph_name, caller)?;
     let counter = crate::facade::stable::ROUTER_MUTATION_COUNTER.with_borrow(|value| *value.get());
-    let key = ClientMutationKey::new(caller, graph_id, client_bulk_key);
+    let key = ClientMutationKey::request(graph_id, job.session, job.seq);
     let record = store.router_mutation_record(&key);
     let mutation_id = record.as_ref().map(|value| value.as_v1().mutation_id.raw());
     let is_bulk_load = record.as_ref().is_some_and(|value| {
@@ -1329,13 +1330,14 @@ fn test_bulk_load_start_probe(
 #[update]
 fn test_seed_bulk_load_gc_fixture(
     logical_graph_name: String,
-    client_bulk_key: String,
+    job: types::BulkLoadJobId,
 ) -> Result<(), RouterError> {
     let caller = msg_caller();
     auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_FEDERATION)?;
     let store = RouterStore::new();
     let graph_id = store.resolve_graph_id_authorized(&logical_graph_name, caller)?;
-    store.test_expand_completed_bulk_load_receipts(caller, graph_id, &client_bulk_key)?;
+    let key = store.mutation_key_for_read(caller, graph_id, job.session, job.seq)?;
+    store.test_expand_completed_bulk_load_receipts(key)?;
     crate::recovery::test_pause_for_exact_bulk_gc();
     Ok(())
 }
@@ -1345,15 +1347,15 @@ fn test_seed_bulk_load_gc_fixture(
 #[update]
 fn test_bulk_load_gc_step(
     logical_graph_name: String,
-    client_bulk_key: String,
+    job: types::BulkLoadJobId,
 ) -> Result<(u32, u32, bool), RouterError> {
     let caller = msg_caller();
     auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_FEDERATION)?;
     crate::recovery::test_pause_for_exact_bulk_gc();
     let store = RouterStore::new();
     let graph_id = store.resolve_graph_id_authorized(&logical_graph_name, caller)?;
-    let step =
-        store.bulk_load_receipt_gc_step(caller, graph_id, &client_bulk_key, ic_cdk::api::time())?;
+    let key = store.mutation_key_for_read(caller, graph_id, job.session, job.seq)?;
+    let step = store.bulk_load_receipt_gc_step(key, ic_cdk::api::time())?;
     Ok((step.scanned, step.removed, step.done))
 }
 
@@ -1363,13 +1365,43 @@ fn test_bulk_load_gc_step(
 #[query]
 fn test_bulk_load_gc_probe(
     logical_graph_name: String,
-    client_bulk_key: String,
+    job: types::BulkLoadJobId,
 ) -> Result<(bool, Option<u32>, u32, Option<String>), RouterError> {
     let caller = msg_caller();
     auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_FEDERATION)?;
     let store = RouterStore::new();
     let graph_id = store.resolve_graph_id_authorized(&logical_graph_name, caller)?;
-    store.test_bulk_load_gc_probe(caller, graph_id, &client_bulk_key)
+    let key = store.mutation_key_for_read(caller, graph_id, job.session, job.seq)?;
+    store.test_bulk_load_gc_probe(key)
+}
+
+/// Test-only (`pocket-ic-e2e`): the status of a bulk-load update row, `(chunk, ordinal)` under
+/// `job` (admin). Row records are keyed under their job's request, which the public
+/// `mutation_status` does not address.
+#[cfg(feature = "pocket-ic-e2e")]
+#[query]
+fn test_bulk_load_row_status(
+    logical_graph_name: String,
+    job: types::BulkLoadJobId,
+    chunk: u32,
+    ordinal: u32,
+) -> Result<types::MutationStatus, RouterError> {
+    let caller = msg_caller();
+    auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_FEDERATION)?;
+    let store = RouterStore::new();
+    let graph_id = store.resolve_graph_id_authorized(&logical_graph_name, caller)?;
+    let key = store
+        .mutation_key_for_read(caller, graph_id, job.session, job.seq)?
+        .bulk_row(chunk, ordinal);
+    let record = store
+        .router_mutation_record(&key)
+        .ok_or_else(|| RouterError::NotFound(format!("bulk-load row {key:?}")))?;
+    let in_doubt =
+        crate::facade::store::InDoubtView::new(&store, crate::facade::store::ic_time_ns());
+    Ok(types::MutationStatus::from_record_with_in_doubt(
+        &record,
+        in_doubt.classify(&record),
+    ))
 }
 
 /// Test-only (`pocket-ic-e2e`): force a `Reserved` reservation into `Reclaiming` (admin), so the

@@ -32,7 +32,7 @@ use crate::facade::stable::vector_maintenance_policy::VectorMaintenancePolicyRec
 pub use gleaph_bulk_load_api::{
     AtomicInsertEdgeV1, AtomicInsertEndpointV1, AtomicInsertOperationV1, AtomicInsertPropertyV1,
     AtomicInsertReceiptV1, AtomicInsertVertexV1, BulkLoadChunkReceiptV1, BulkLoadChunkV1,
-    BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1, BulkLoadPropertyEndpointV1,
+    BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1, BulkLoadJobId, BulkLoadPropertyEndpointV1,
     BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage, BulkLoadUpdateV1,
     MAX_ATOMIC_INSERT_OPERATIONS, MAX_BULK_LOAD_RECEIPTS_PER_PAGE,
 };
@@ -349,8 +349,9 @@ pub enum AtomicInsertRequest {
 
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AtomicInsertRequestV1 {
-    /// Stable idempotency key supplied by the caller; retries must reuse it with identical data.
-    pub client_mutation_key: String,
+    /// The request's place in the caller's mutation session; retries reuse it with identical
+    /// data.
+    pub mutation_request: gleaph_graph_kernel::federation::MutationRequest,
     /// Optional logical graph name; `None` resolves the caller's default (HOME) graph.
     pub graph_name: Option<String>,
     pub operations: Vec<AtomicInsertOperationV1>,
@@ -375,9 +376,6 @@ impl AtomicInsertRequest {
 
     fn validate_with_operation_cap(&self, cap: Option<usize>) -> Result<(), String> {
         let Self::V1(request) = self;
-        if request.client_mutation_key.is_empty() || request.client_mutation_key.len() > 256 {
-            return Err("atomic insert client mutation key must be 1..=256 bytes".into());
-        }
         if let Some(name) = &request.graph_name
             && name.is_empty()
         {
@@ -460,7 +458,7 @@ impl AtomicInsertRequest {
     fn classify(self) -> Result<ClassifiedAtomicInsertRequest, String> {
         let Self::V1(request) = self;
         let AtomicInsertRequestV1 {
-            client_mutation_key,
+            mutation_request,
             graph_name,
             operations,
         } = request;
@@ -483,7 +481,7 @@ impl AtomicInsertRequest {
                     .collect::<Result<Vec<_>, String>>()?;
                 ClassifiedAtomicInsertRequest::Vertex(OrderedVertexBatchRequest::V1(
                     OrderedVertexBatchRequestV1 {
-                        client_mutation_key,
+                        mutation_request,
                         graph_name,
                         items,
                     },
@@ -518,7 +516,7 @@ impl AtomicInsertRequest {
                     .collect::<Result<Vec<_>, String>>()?;
                 ClassifiedAtomicInsertRequest::Edge(OrderedEdgeBatchRequest::V1(
                     OrderedEdgeBatchRequestV1 {
-                        client_mutation_key,
+                        mutation_request,
                         graph_name,
                         items,
                     },
@@ -526,7 +524,7 @@ impl AtomicInsertRequest {
             }
             (true, true) => ClassifiedAtomicInsertRequest::Mixed(OrderedMixedBatchRequest::V1(
                 OrderedMixedBatchRequestV1 {
-                    client_mutation_key,
+                    mutation_request,
                     graph_name,
                     operations,
                 },
@@ -621,7 +619,7 @@ pub(crate) enum OrderedEdgeBatchRequest {
 
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct OrderedEdgeBatchRequestV1 {
-    pub client_mutation_key: String,
+    pub mutation_request: gleaph_graph_kernel::federation::MutationRequest,
     pub graph_name: Option<String>,
     pub items: Vec<OrderedEdgeInsertRequestItemV1>,
 }
@@ -641,12 +639,6 @@ pub(crate) struct OrderedEdgeInsertRequestItemV1 {
 impl OrderedEdgeBatchRequest {
     pub(crate) fn validate(&self) -> Result<(), String> {
         let OrderedEdgeBatchRequest::V1(request) = self;
-        if request.client_mutation_key.is_empty() {
-            return Err("ordered edge batch client mutation key must not be empty".into());
-        }
-        if request.client_mutation_key.len() > 256 {
-            return Err("ordered edge batch client mutation key exceeds 256 bytes".into());
-        }
         if let Some(name) = &request.graph_name
             && name.is_empty()
         {
@@ -845,7 +837,7 @@ pub(crate) enum OrderedVertexBatchRequest {
 
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct OrderedVertexBatchRequestV1 {
-    pub client_mutation_key: String,
+    pub mutation_request: gleaph_graph_kernel::federation::MutationRequest,
     pub graph_name: Option<String>,
     pub items: Vec<AtomicInsertVertexV1>,
 }
@@ -853,9 +845,6 @@ pub(crate) struct OrderedVertexBatchRequestV1 {
 impl OrderedVertexBatchRequest {
     pub(crate) fn validate(&self) -> Result<(), String> {
         let Self::V1(request) = self;
-        if request.client_mutation_key.is_empty() || request.client_mutation_key.len() > 256 {
-            return Err("ordered vertex batch client mutation key must be 1..=256 bytes".into());
-        }
         if let Some(name) = &request.graph_name
             && name.is_empty()
         {
@@ -984,7 +973,7 @@ pub(crate) enum OrderedMixedBatchRequest {
 
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct OrderedMixedBatchRequestV1 {
-    pub client_mutation_key: String,
+    pub mutation_request: gleaph_graph_kernel::federation::MutationRequest,
     pub graph_name: Option<String>,
     pub operations: Vec<AtomicInsertOperationV1>,
 }
@@ -992,9 +981,6 @@ pub(crate) struct OrderedMixedBatchRequestV1 {
 impl OrderedMixedBatchRequest {
     pub(crate) fn validate(&self) -> Result<(), String> {
         let Self::V1(request) = self;
-        if request.client_mutation_key.is_empty() || request.client_mutation_key.len() > 256 {
-            return Err("ordered mixed batch client mutation key must be 1..=256 bytes".into());
-        }
         if let Some(name) = &request.graph_name
             && name.is_empty()
         {
@@ -1356,7 +1342,7 @@ impl MutationStatus {
     fn next_action_for_phase(phase: MutationLifecyclePhase) -> &'static str {
         match phase {
             MutationLifecyclePhase::Completed => "none",
-            MutationLifecyclePhase::Failed => "resubmit with a new client_mutation_key",
+            MutationLifecyclePhase::Failed => "resubmit as a new request (a new seq)",
             MutationLifecyclePhase::Routing => {
                 "routing in progress; retry the idempotent mutation if it does not settle"
             }
@@ -1597,7 +1583,7 @@ pub struct AdminListInDoubtArgs {
 /// One mutation whose canonical outcome the Router cannot establish.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct InDoubtMutationV1 {
-    pub client_mutation_key: String,
+    pub key: ClientMutationKey,
     /// How long it has gone without progress, in nanoseconds.
     pub idle_ns: u64,
 }
@@ -2454,7 +2440,11 @@ mod tests {
             initial_properties: Vec::new(),
         };
         let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "bulk-key".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 1,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: (0..MAX_ATOMIC_INSERT_OPERATIONS + 1)
                 .map(|_| AtomicInsertOperationV1::Vertex(vertex()))
@@ -2472,7 +2462,11 @@ mod tests {
         assert!(request.validate().is_err());
         // An empty bulk chunk is still rejected.
         let empty = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "bulk-key".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 2,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: Vec::new(),
         });
@@ -2624,7 +2618,11 @@ mod tests {
     #[test]
     fn atomic_insert_request_round_trips_fingerprints_without_client_key_and_classifies_edge() {
         let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "ordered-1".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 3,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {
                 source: AtomicInsertEndpointV1::Existing(vec![1; 8]),
@@ -2648,7 +2646,7 @@ mod tests {
         assert_eq!(decoded, request);
         let mut retry = request.clone();
         let AtomicInsertRequest::V1(ref mut retry_request) = retry;
-        retry_request.client_mutation_key = "different-retry-key".into();
+        retry_request.mutation_request.seq += 1;
         assert_eq!(retry.public_fingerprint().unwrap(), fingerprint);
         let (classified, classified_fingerprint) = request.into_classified().unwrap();
         assert_eq!(classified_fingerprint, fingerprint);
@@ -2658,7 +2656,11 @@ mod tests {
     #[test]
     fn atomic_insert_request_classifies_vertex_only_operations() {
         let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "vertex-1".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 4,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
                 vertex_labels: vec!["Person".into(), "User".into()],
@@ -2678,7 +2680,11 @@ mod tests {
     #[test]
     fn atomic_insert_request_classifies_mixed_operations_and_validates_vertex_ordinals() {
         let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "mixed-1".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 5,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![
                 AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
@@ -2710,7 +2716,11 @@ mod tests {
             GlobalVertexId::new(ShardId::new(4), 11.into()),
         );
         let request = OrderedMixedBatchRequest::V1(OrderedMixedBatchRequestV1 {
-            client_mutation_key: "mixed-placement".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 6,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![
                 AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
@@ -2745,7 +2755,11 @@ mod tests {
             GlobalVertexId::new(ShardId::new(5), 12.into()),
         );
         let request = OrderedMixedBatchRequest::V1(OrderedMixedBatchRequestV1 {
-            client_mutation_key: "mixed-placement-conflict".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 7,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![
                 AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
@@ -2768,7 +2782,11 @@ mod tests {
     #[test]
     fn ordered_mixed_request_converts_to_graph_operation_phases() {
         let request = OrderedMixedBatchRequest::V1(OrderedMixedBatchRequestV1 {
-            client_mutation_key: "mixed-convert".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 8,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![
                 AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
@@ -2817,7 +2835,11 @@ mod tests {
     #[test]
     fn atomic_insert_request_rejects_unknown_vertex_ordinal() {
         let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "mixed-2".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 9,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {
                 source: AtomicInsertEndpointV1::NewVertexOrdinal(0),
@@ -2834,7 +2856,11 @@ mod tests {
     #[test]
     fn atomic_insert_fingerprint_canonicalizes_property_order_only() {
         let mut request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "ordered-property-order".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 10,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {
                 source: AtomicInsertEndpointV1::Existing(vec![1; 8]),
@@ -2877,7 +2903,11 @@ mod tests {
     #[test]
     fn atomic_insert_request_rejects_empty_property_name() {
         let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "ordered-2".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 11,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {
                 source: AtomicInsertEndpointV1::Existing(vec![1; 8]),
@@ -2901,21 +2931,33 @@ mod tests {
             initial_properties: Vec::new(),
         });
         let empty = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "empty".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 12,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: Vec::new(),
         });
         assert!(empty.validate().is_err());
 
         let oversized = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "oversized".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 13,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![operation; MAX_ATOMIC_INSERT_OPERATIONS + 1],
         });
         assert!(oversized.validate().is_err());
 
         let duplicate = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: "duplicate-property".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 14,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             operations: vec![AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
                 vertex_labels: Vec::new(),
@@ -2944,7 +2986,11 @@ mod tests {
         let source = encode_global_vertex_id(&key, GlobalVertexId::new(ShardId::new(3), 11.into()));
         let target = encode_global_vertex_id(&key, GlobalVertexId::new(ShardId::new(3), 12.into()));
         let request = OrderedEdgeBatchRequest::V1(OrderedEdgeBatchRequestV1 {
-            client_mutation_key: "ordered-3".into(),
+            mutation_request: gleaph_graph_kernel::federation::MutationRequest {
+                session: 1,
+                seq: 15,
+                ack_below: 0,
+            },
             graph_name: Some("tenant.main".into()),
             items: vec![OrderedEdgeInsertRequestItemV1 {
                 source: source.0.to_vec(),

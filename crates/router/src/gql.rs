@@ -95,12 +95,12 @@ struct PrepareInstrLogger {
 
 #[cfg(feature = "batch-instr-log")]
 impl PrepareInstrLogger {
-    fn new(key: Option<&str>) -> Self {
+    fn new(key: Option<MutationKeyInput>) -> Self {
         let now = crate::current_instruction_counter();
         Self {
             start: now,
             last: now,
-            key: key.unwrap_or("-").to_string(),
+            key: key.map_or_else(|| "-".to_string(), |key| format!("{key:?}")),
             checkpoints: Vec::new(),
         }
     }
@@ -136,7 +136,7 @@ struct PrepareInstrLogger;
 #[cfg(not(feature = "batch-instr-log"))]
 impl PrepareInstrLogger {
     #[inline]
-    fn new(_key: Option<&str>) -> Self {
+    fn new(_key: Option<MutationKeyInput>) -> Self {
         Self
     }
     #[inline]
@@ -186,8 +186,22 @@ use crate::rbac::{authorize_adhoc_gql, authorize_index_ddl};
 use crate::seed::{IndexAnchor, SeedAnchorSet, SeedProbe};
 use crate::state::RouterError;
 
-fn mutation_key_for(caller: Principal, graph_id: GraphId, client_key: &str) -> ClientMutationKey {
-    ClientMutationKey::new(caller, graph_id, client_key.to_owned())
+/// Where an idempotent mutation's journal key comes from: a client request, admitted against
+/// its session once the graph is resolved, or a bulk-load update row's key under its job.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MutationKeyInput {
+    Request(gleaph_graph_kernel::federation::MutationRequest),
+    Row(ClientMutationKey),
+}
+
+/// The journal key `input` names on `graph_id`.
+fn mutation_key_for(graph_id: GraphId, input: MutationKeyInput) -> ClientMutationKey {
+    match input {
+        MutationKeyInput::Request(request) => {
+            ClientMutationKey::request(graph_id, request.session, request.seq)
+        }
+        MutationKeyInput::Row(key) => key,
+    }
 }
 
 /// Plan specialization for ADR 0089 §1: rewrite an unconstrained or positive
@@ -1647,9 +1661,9 @@ pub async fn gql_query(
 pub async fn gql_execute_idempotent(
     query: String,
     params: Vec<u8>,
-    client_mutation_key: String,
+    request: gleaph_graph_kernel::federation::MutationRequest,
 ) -> Result<GqlQueryResult, RouterError> {
-    gql_execute_idempotent_with_batch(query, params, client_mutation_key).await
+    gql_execute_idempotent_with_batch(query, params, request).await
 }
 
 /// Classify and execute one public Router atomic insert through the existing durable ordered paths.
@@ -2316,7 +2330,7 @@ async fn respond_from_existing_ordered_atomic_insert(
 ) -> Result<crate::types::AtomicInsertResponse, RouterError> {
     if !family.accepts(record.payload()) {
         return Err(RouterError::Conflict(
-            "client_mutation_key belongs to a different mutation kind".into(),
+            "mutation request belongs to a different mutation kind".into(),
         ));
     }
     if family.is_canonical_pending(record.payload()) {
@@ -2352,7 +2366,7 @@ async fn execute_ordered_edge_batch_classified(
         crate::types::OrderedEdgeBatchRequest::V1(request) => request.items.len() as u32,
     };
     let client_key = match &request {
-        crate::types::OrderedEdgeBatchRequest::V1(request) => request.client_mutation_key.clone(),
+        crate::types::OrderedEdgeBatchRequest::V1(request) => request.mutation_request,
     };
     let logical_graph_name = match &request {
         crate::types::OrderedEdgeBatchRequest::V1(request) => request.graph_name.clone(),
@@ -2363,17 +2377,13 @@ async fn execute_ordered_edge_batch_classified(
         caller,
         logical_graph_name.as_deref(),
     )?;
-    let mutation_key = mutation_key_for(caller, graph_id, &client_key);
+    let mutation_key = store.admit_mutation_request(caller, graph_id, client_key)?;
     if let Some(record) = store
         .router_mutation_record(&mutation_key)
         .filter(is_ordered_atomic_insert_record)
     {
-        let reservation = store.reserve_mutation_id_for_client_key(
-            caller,
-            graph_id,
-            &client_key,
-            public_fingerprint,
-        )?;
+        let reservation =
+            store.reserve_mutation_id_for_client_key(mutation_key, public_fingerprint)?;
         debug_assert!(!reservation.routing_owner);
         return respond_from_existing_ordered_atomic_insert(
             &store,
@@ -2433,12 +2443,7 @@ async fn execute_ordered_edge_batch_classified(
         )
         .map_err(RouterError::InvalidArgument)?;
 
-    let reservation = store.reserve_mutation_id_for_client_key(
-        caller,
-        graph_id,
-        &client_key,
-        public_fingerprint,
-    )?;
+    let reservation = store.reserve_mutation_id_for_client_key(mutation_key, public_fingerprint)?;
     if !reservation.routing_owner {
         let record = store.router_mutation_record(&mutation_key).ok_or_else(|| {
             RouterError::Internal("ordered edge mutation reservation disappeared".into())
@@ -2608,7 +2613,7 @@ async fn execute_ordered_vertex_batch_classified(
     let caller = ordered_insert_caller();
     let (client_key, graph_name, label_names, property_names) = match &request {
         crate::types::OrderedVertexBatchRequest::V1(request) => (
-            request.client_mutation_key.clone(),
+            request.mutation_request,
             request.graph_name.clone(),
             request
                 .items
@@ -2632,17 +2637,13 @@ async fn execute_ordered_vertex_batch_classified(
     let store = RouterStore::new();
     let graph_id =
         crate::graph_context::resolve_graph_id_or_default(&store, caller, graph_name.as_deref())?;
-    let mutation_key = mutation_key_for(caller, graph_id, &client_key);
+    let mutation_key = store.admit_mutation_request(caller, graph_id, client_key)?;
     if let Some(record) = store
         .router_mutation_record(&mutation_key)
         .filter(is_ordered_atomic_insert_record)
     {
-        let reservation = store.reserve_mutation_id_for_client_key(
-            caller,
-            graph_id,
-            &client_key,
-            public_fingerprint,
-        )?;
+        let reservation =
+            store.reserve_mutation_id_for_client_key(mutation_key, public_fingerprint)?;
         debug_assert!(!reservation.routing_owner);
         return respond_from_existing_ordered_atomic_insert(
             &store,
@@ -2676,12 +2677,7 @@ async fn execute_ordered_vertex_batch_classified(
         )
         .map_err(RouterError::InvalidArgument)?;
 
-    let reservation = store.reserve_mutation_id_for_client_key(
-        caller,
-        graph_id,
-        &client_key,
-        public_fingerprint,
-    )?;
+    let reservation = store.reserve_mutation_id_for_client_key(mutation_key, public_fingerprint)?;
     if !reservation.routing_owner {
         let record = store.router_mutation_record(&mutation_key).ok_or_else(|| {
             RouterError::Internal("ordered vertex mutation reservation disappeared".into())
@@ -2868,7 +2864,7 @@ async fn execute_ordered_mixed_batch_classified(
                 .count() as u32;
             let public_operation_count = request.operations.len() as u32;
             (
-                request.client_mutation_key.clone(),
+                request.mutation_request,
                 request.graph_name.clone(),
                 public_operation_count,
                 public_vertex_count,
@@ -2915,17 +2911,13 @@ async fn execute_ordered_mixed_batch_classified(
     let store = RouterStore::new();
     let graph_id =
         crate::graph_context::resolve_graph_id_or_default(&store, caller, graph_name.as_deref())?;
-    let mutation_key = mutation_key_for(caller, graph_id, &client_key);
+    let mutation_key = store.admit_mutation_request(caller, graph_id, client_key)?;
     if let Some(record) = store
         .router_mutation_record(&mutation_key)
         .filter(is_ordered_atomic_insert_record)
     {
-        let reservation = store.reserve_mutation_id_for_client_key(
-            caller,
-            graph_id,
-            &client_key,
-            public_fingerprint,
-        )?;
+        let reservation =
+            store.reserve_mutation_id_for_client_key(mutation_key, public_fingerprint)?;
         debug_assert!(!reservation.routing_owner);
         return respond_from_existing_ordered_atomic_insert(
             &store,
@@ -2973,12 +2965,7 @@ async fn execute_ordered_mixed_batch_classified(
             &graph_request,
         )
         .map_err(RouterError::InvalidArgument)?;
-    let reservation = store.reserve_mutation_id_for_client_key(
-        caller,
-        graph_id,
-        &client_key,
-        public_fingerprint,
-    )?;
+    let reservation = store.reserve_mutation_id_for_client_key(mutation_key, public_fingerprint)?;
     if !reservation.routing_owner {
         let record = store.router_mutation_record(&mutation_key).ok_or_else(|| {
             RouterError::Internal("ordered mixed mutation reservation disappeared".into())
@@ -3139,7 +3126,7 @@ async fn execute_ordered_mixed_batch_classified(
 pub(crate) async fn gql_execute_idempotent_on_vertex(
     query: String,
     params: Vec<u8>,
-    client_mutation_key: String,
+    row_key: ClientMutationKey,
     graph_id: GraphId,
     vertex_id: GlobalVertexId,
     bulk_load_chunk: BulkLoadChunkReceiptKey,
@@ -3149,7 +3136,7 @@ pub(crate) async fn gql_execute_idempotent_on_vertex(
         params: &params,
         mode: GqlExecutionMode::Update,
         entrypoint: "gql_mutate",
-        client_mutation_key: Some(&client_mutation_key),
+        client_mutation_key: Some(MutationKeyInput::Row(row_key)),
         read_mode: ReadMode::Eventual,
         preflight: None,
         bound_vertex: Some((graph_id, vertex_id, bulk_load_chunk)),
@@ -3162,9 +3149,9 @@ pub(crate) async fn gql_execute_idempotent_on_vertex(
 pub(crate) async fn gql_execute_idempotent_with_batch(
     query: String,
     params: Vec<u8>,
-    client_mutation_key: String,
+    request: gleaph_graph_kernel::federation::MutationRequest,
 ) -> Result<GqlQueryResult, RouterError> {
-    gql_execute_idempotent_with_batch_outcome(query, params, client_mutation_key, None)
+    gql_execute_idempotent_with_batch_outcome(query, params, request, None)
         .await?
         .ok_or_else(|| RouterError::InvalidArgument(BATCH_DEFERRED_ERROR.to_string()))
 }
@@ -3172,7 +3159,7 @@ pub(crate) async fn gql_execute_idempotent_with_batch(
 pub(crate) async fn gql_execute_idempotent_with_batch_outcome(
     query: String,
     params: Vec<u8>,
-    client_mutation_key: String,
+    request: gleaph_graph_kernel::federation::MutationRequest,
     preflight: Option<&PreflightContext>,
 ) -> Result<Option<GqlQueryResult>, RouterError> {
     let result = run_gql(GqlCall {
@@ -3180,7 +3167,7 @@ pub(crate) async fn gql_execute_idempotent_with_batch_outcome(
         params: &params,
         mode: GqlExecutionMode::Update,
         entrypoint: "gql_mutate",
-        client_mutation_key: Some(&client_mutation_key),
+        client_mutation_key: Some(MutationKeyInput::Request(request)),
         read_mode: ReadMode::Eventual,
         preflight,
         bound_vertex: None,
@@ -3302,7 +3289,7 @@ struct GqlCall<'a> {
     params: &'a [u8],
     mode: GqlExecutionMode,
     entrypoint: &'a str,
-    client_mutation_key: Option<&'a str>,
+    client_mutation_key: Option<MutationKeyInput>,
     read_mode: ReadMode,
     preflight: Option<&'a PreflightContext>,
     bound_vertex: Option<(GraphId, GlobalVertexId, BulkLoadChunkReceiptKey)>,
@@ -4103,7 +4090,7 @@ struct UseGraphExecution<'a> {
     pmap: &'a BTreeMap<String, gleaph_gql::Value>,
     params: &'a [u8],
     mode: GqlExecutionMode,
-    client_mutation_key: Option<&'a str>,
+    client_mutation_key: Option<MutationKeyInput>,
 }
 
 async fn dispatch_multi_graph_use_segments(
@@ -4281,7 +4268,7 @@ pub(crate) struct DispatchRequest<'a> {
     pub(crate) pmap: &'a BTreeMap<String, gleaph_gql::Value>,
     pub(crate) params: &'a [u8],
     pub(crate) mode: GqlExecutionMode,
-    pub(crate) client_mutation_key: Option<&'a str>,
+    pub(crate) client_mutation_key: Option<MutationKeyInput>,
     pub(crate) stats: &'a RouterGraphStats,
     pub(crate) preflight: Option<&'a PreflightContext>,
 }
@@ -4346,14 +4333,13 @@ async fn dispatch_plan_blob_with_search_and_batch(
 pub(crate) fn attach_mutation_phase(
     result: GqlQueryResult,
     store: &RouterStore,
-    caller: Principal,
     graph_id: GraphId,
-    client_mutation_key: Option<&str>,
+    client_mutation_key: Option<MutationKeyInput>,
 ) -> GqlQueryResult {
     let Some(key) = client_mutation_key else {
         return result;
     };
-    match store.router_mutation_record(&mutation_key_for(caller, graph_id, key)) {
+    match store.router_mutation_record(&mutation_key_for(graph_id, key)) {
         Some(record) => result.with_phase(record.lifecycle_phase()),
         None => result,
     }
@@ -4515,7 +4501,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         } else {
             let key = client_mutation_key.ok_or_else(|| {
                 RouterError::InvalidArgument(
-                    "DML execution requires client_mutation_key; use the idempotent update entrypoint"
+                    "DML execution requires a mutation request; use the idempotent update entrypoint"
                         .into(),
                 )
             })?;
@@ -4525,13 +4511,17 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                 mode,
                 bound_vertex.map(|(target, _)| target),
             );
+            let journal_key = match key {
+                MutationKeyInput::Request(request) => {
+                    store.admit_mutation_request(caller, graph_id, request)?
+                }
+                MutationKeyInput::Row(key) => key,
+            };
             Some(match bound_vertex {
                 Some((_, chunk)) => {
-                    store.reserve_bulk_load_update_row(caller, graph_id, key, fingerprint, chunk)?
+                    store.reserve_bulk_load_update_row(journal_key, fingerprint, chunk)?
                 }
-                None => {
-                    store.reserve_mutation_id_for_client_key(caller, graph_id, key, fingerprint)?
-                }
+                None => store.reserve_mutation_id_for_client_key(journal_key, fingerprint)?,
             })
         }
     } else {
@@ -4539,14 +4529,13 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     };
     _instr_logger.mark("reserve");
     let mutation_id = mutation_reservation.map(|reservation| reservation.mutation_id);
-    let mutation_key = client_mutation_key.map(|key| mutation_key_for(caller, graph_id, key));
+    let mutation_key = client_mutation_key.map(|key| mutation_key_for(graph_id, key));
 
     if has_dml && let Some(key) = mutation_key.as_ref() {
         if let Some(row_count) = store.router_mutation_completed_row_count(key) {
             return Ok(PrepareOutcome::Early(attach_mutation_phase(
                 GqlQueryResult::row_count_only(row_count),
                 store,
-                caller,
                 graph_id,
                 client_mutation_key,
             )));
@@ -4587,7 +4576,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             return Ok(PrepareOutcome::Early(attach_mutation_phase(
                 GqlQueryResult::row_count_only(row_count),
                 store,
-                caller,
                 graph_id,
                 client_mutation_key,
             )));
@@ -4619,7 +4607,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                     Err(err) => {
                         release_routing_if_owner(
                             store,
-                            caller,
                             graph_id,
                             client_mutation_key,
                             mutation_reservation,
@@ -4652,7 +4639,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                     Err(err) => {
                         release_routing_if_owner(
                             store,
-                            caller,
                             graph_id,
                             client_mutation_key,
                             mutation_reservation,
@@ -4670,13 +4656,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     // refusal records no envelope and reserves nothing.
     _instr_logger.mark("props");
     if let Err(err) = store.reject_unsupported_constrained_writes(graph_id, plans) {
-        release_routing_if_owner(
-            store,
-            caller,
-            graph_id,
-            client_mutation_key,
-            mutation_reservation,
-        )?;
+        release_routing_if_owner(store, graph_id, client_mutation_key, mutation_reservation)?;
         return Err(err);
     }
 
@@ -4692,13 +4672,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     ) {
         Ok(claims) => claims,
         Err(err) => {
-            release_routing_if_owner(
-                store,
-                caller,
-                graph_id,
-                client_mutation_key,
-                mutation_reservation,
-            )?;
+            release_routing_if_owner(store, graph_id, client_mutation_key, mutation_reservation)?;
             return Err(err);
         }
     };
@@ -4732,7 +4706,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         return Ok(PrepareOutcome::Early(attach_mutation_phase(
             GqlQueryResult::row_count_only(row_count),
             store,
-            caller,
             graph_id,
             client_mutation_key,
         )));
@@ -4759,7 +4732,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             Err(error) => {
                 release_routing_if_owner(
                     store,
-                    caller,
                     graph_id,
                     client_mutation_key,
                     mutation_reservation,
@@ -4773,7 +4745,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             Err(err) => {
                 release_routing_if_owner(
                     store,
-                    caller,
                     graph_id,
                     client_mutation_key,
                     mutation_reservation,
@@ -4804,7 +4775,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                     Err(err) => {
                         release_routing_if_owner(
                             store,
-                            caller,
                             graph_id,
                             client_mutation_key,
                             mutation_reservation,
@@ -4825,7 +4795,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                     return Ok(PrepareOutcome::Early(attach_mutation_phase(
                         GqlQueryResult::row_count_only(0),
                         store,
-                        caller,
                         graph_id,
                         client_mutation_key,
                     )));
@@ -4836,7 +4805,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                     Err(err) => {
                         release_routing_if_owner(
                             store,
-                            caller,
                             graph_id,
                             client_mutation_key,
                             mutation_reservation,
@@ -4850,7 +4818,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                 Err(err) => {
                     release_routing_if_owner(
                         store,
-                        caller,
                         graph_id,
                         client_mutation_key,
                         mutation_reservation,
@@ -4863,7 +4830,6 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                 Err(err) => {
                     release_routing_if_owner(
                         store,
-                        caller,
                         graph_id,
                         client_mutation_key,
                         mutation_reservation,
@@ -4881,13 +4847,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     // vertex with the same value. Refuse *before* recording the shard envelope — a rejection after
     // the envelope record would strand a non-terminal saga that the recovery scan keeps revisiting.
     if (!unique_claims.is_empty() || !local_claims.is_empty()) && dispatches.len() != 1 {
-        release_routing_if_owner(
-            store,
-            caller,
-            graph_id,
-            client_mutation_key,
-            mutation_reservation,
-        )?;
+        release_routing_if_owner(store, graph_id, client_mutation_key, mutation_reservation)?;
         return Err(RouterError::NotImplemented(
             "INSERT under a uniqueness constraint must route to a single shard \
              (ADR 0030 slice 5a)"
@@ -4904,13 +4864,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     // admit a duplicate. (The unit-2 registration guard makes this unreachable in normal operation;
     // this is the defensive backstop.)
     if !local_claims.is_empty() && !local_claims_enforceable(&shards, &local_claims) {
-        release_routing_if_owner(
-            store,
-            caller,
-            graph_id,
-            client_mutation_key,
-            mutation_reservation,
-        )?;
+        release_routing_if_owner(store, graph_id, client_mutation_key, mutation_reservation)?;
         return Err(RouterError::Conflict(
             "shard-local global unique constraint can no longer be enforced: the graph's live \
              shard no longer matches the constraint's recorded owning shard; refusing \
@@ -5044,21 +4998,14 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         && let Some(mutation_id) = mutation_id
         && let Some(key) = client_mutation_key
         && let Err(err) = store.try_reserve_unique(
-            caller,
             graph_id,
             mutation_id,
-            key,
+            mutation_key_for(graph_id, key),
             &unique_claims,
             &dispatches,
         )
     {
-        release_routing_if_owner(
-            store,
-            caller,
-            graph_id,
-            client_mutation_key,
-            mutation_reservation,
-        )?;
+        release_routing_if_owner(store, graph_id, client_mutation_key, mutation_reservation)?;
         return Err(err);
     }
 
@@ -5107,18 +5054,14 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         && let Some(key) = client_mutation_key
         && (!unique_claims.is_empty() || !constrained_properties.is_empty())
     {
-        let client_key = crate::facade::stable::label_stats::ClientMutationKey::new(
-            caller,
-            graph_id,
-            key.to_string(),
-        );
+        let client_key = mutation_key_for(graph_id, key);
         for dispatch in &dispatches {
             store.register_pending_unique_effect(
                 graph_id,
                 mutation_id,
                 dispatch.shard_id,
                 dispatch.graph_canister,
-                client_key.clone(),
+                client_key,
             );
         }
     }
@@ -5276,10 +5219,10 @@ async fn execute_prepared_mutation(
     store: &RouterStore,
     caller: Principal,
     graph_id: GraphId,
-    client_mutation_key: Option<&str>,
+    client_mutation_key: Option<MutationKeyInput>,
     preflight: Option<&PreflightContext>,
 ) -> Result<GqlQueryResult, RouterError> {
-    let mutation_key = client_mutation_key.map(|key| mutation_key_for(caller, graph_id, key));
+    let mutation_key = client_mutation_key.map(|key| mutation_key_for(graph_id, key));
     let mode = prepared.mode;
     let has_dml = prepared.has_dml;
     let mutation_id = prepared.mutation_id;
@@ -5355,7 +5298,6 @@ async fn execute_prepared_mutation(
         return Ok(attach_mutation_phase(
             GqlQueryResult::row_count_only(count),
             store,
-            caller,
             graph_id,
             client_mutation_key,
         ));
@@ -5599,7 +5541,6 @@ async fn execute_prepared_mutation(
             attach_mutation_phase(
                 GqlQueryResult::row_count_only(row_count),
                 store,
-                caller,
                 graph_id,
                 client_mutation_key,
             ),
@@ -5620,7 +5561,6 @@ async fn execute_prepared_mutation(
         attach_mutation_phase(
             GqlQueryResult::from_merged(&merged),
             store,
-            caller,
             graph_id,
             client_mutation_key,
         ),
@@ -5775,16 +5715,15 @@ pub(crate) fn attach_mutation_token(
 
 fn release_routing_if_owner(
     store: &RouterStore,
-    caller: Principal,
     graph_id: GraphId,
-    client_mutation_key: Option<&str>,
+    client_mutation_key: Option<MutationKeyInput>,
     mutation_reservation: Option<crate::facade::store::ClientMutationReservation>,
 ) -> Result<(), RouterError> {
     if let (Some(key), Some(reservation)) = (client_mutation_key, mutation_reservation)
         && reservation.routing_owner
     {
         store.abandon_router_mutation_routing_reservation(
-            &mutation_key_for(caller, graph_id, key),
+            &mutation_key_for(graph_id, key),
             reservation.mutation_id,
         )?;
     }
@@ -6700,7 +6639,6 @@ pub(crate) async fn recover_mutation_record(
 mod tests {
     use super::{
         CanonicalPendingReconciliationTrigger, DispatchRequest, PreflightContext, PrepareOptions,
-        mutation_key_for,
     };
     use std::cell::{Cell, RefCell};
     use std::collections::{BTreeMap, HashMap};
@@ -7235,12 +7173,14 @@ mod tests {
         Vec<super::ShardDispatch>,
     ) {
         let store = store_with_shards();
-        let key = mutation_key_for(ordered_test_caller(), tenant_main_graph_id(), "scalar-send");
+        let key = crate::facade::store::test_mutation_key(
+            ordered_test_caller(),
+            tenant_main_graph_id(),
+            "scalar-send",
+        );
         let id = store
             .reserve_mutation_id_for_client_key(
-                key.caller,
-                key.graph_id,
-                &key.client_key,
+                key,
                 crate::facade::stable::label_stats::test_fingerprint(&[1]),
             )
             .unwrap()
@@ -7447,16 +7387,14 @@ mod tests {
         for operations in [1, 2] {
             for wrong_target in [false, true] {
                 let store = store_with_one_shard();
-                let key = mutation_key_for(
+                let key = crate::facade::store::test_mutation_key(
                     ordered_test_caller(),
                     tenant_main_graph_id(),
                     "scalar-send-target",
                 );
                 let id = store
                     .reserve_mutation_id_for_client_key(
-                        key.caller,
-                        key.graph_id,
-                        &key.client_key,
+                        key,
                         crate::facade::stable::label_stats::test_fingerprint(&[1]),
                     )
                     .unwrap()
@@ -7949,9 +7887,9 @@ mod tests {
     ) -> (ClientMutationKey, MutationId) {
         let caller = ordered_test_caller();
         let graph_id = tenant_main_graph_id();
-        let key = ClientMutationKey::new(caller, graph_id, client_key.to_owned());
+        let key = crate::facade::store::test_mutation_key(caller, graph_id, client_key);
         let reservation = store
-            .reserve_mutation_id_for_client_key(caller, graph_id, client_key, public_fingerprint)
+            .reserve_mutation_id_for_client_key(key, public_fingerprint)
             .expect("edge mutation reservation");
         store
             .transition_to_ordered_edge_batch(
@@ -7977,9 +7915,9 @@ mod tests {
     ) -> (ClientMutationKey, MutationId) {
         let caller = ordered_test_caller();
         let graph_id = tenant_main_graph_id();
-        let key = ClientMutationKey::new(caller, graph_id, client_key.to_owned());
+        let key = crate::facade::store::test_mutation_key(caller, graph_id, client_key);
         let reservation = store
-            .reserve_mutation_id_for_client_key(caller, graph_id, client_key, public_fingerprint)
+            .reserve_mutation_id_for_client_key(key, public_fingerprint)
             .expect("vertex mutation reservation");
         store
             .transition_to_ordered_vertex_batch(
@@ -8005,9 +7943,9 @@ mod tests {
     ) -> (ClientMutationKey, MutationId) {
         let caller = ordered_test_caller();
         let graph_id = tenant_main_graph_id();
-        let key = ClientMutationKey::new(caller, graph_id, client_key.to_owned());
+        let key = crate::facade::store::test_mutation_key(caller, graph_id, client_key);
         let reservation = store
-            .reserve_mutation_id_for_client_key(caller, graph_id, client_key, public_fingerprint)
+            .reserve_mutation_id_for_client_key(key, public_fingerprint)
             .expect("mixed mutation reservation");
         store
             .transition_to_ordered_mixed_batch(
@@ -8106,7 +8044,11 @@ mod tests {
             ],
         };
         AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-            client_mutation_key: client_key.to_owned(),
+            mutation_request: crate::facade::store::test_mutation_request(
+                ordered_test_caller(),
+                tenant_main_graph_id(),
+                client_key,
+            ),
             graph_name: Some("tenant.main".into()),
             operations,
         })
@@ -8385,8 +8327,11 @@ mod tests {
                     )
                 }
             };
-            let mutation_key =
-                mutation_key_for(ordered_test_caller(), tenant_main_graph_id(), &client_key);
+            let mutation_key = crate::facade::store::test_mutation_key(
+                ordered_test_caller(),
+                tenant_main_graph_id(),
+                &client_key,
+            );
 
             let error = futures::executor::block_on(super::atomic_insert_public(request))
                 .expect_err("fresh admission must reject before reservation");
@@ -10137,7 +10082,13 @@ mod tests {
                 pmap: &BTreeMap::new(),
                 params: &[],
                 mode: GqlExecutionMode::Update,
-                client_mutation_key: Some(client_key),
+                client_mutation_key: Some(super::MutationKeyInput::Request(
+                    crate::facade::store::test_mutation_request(
+                        Principal::anonymous(),
+                        graph_id,
+                        client_key,
+                    ),
+                )),
                 stats: &tenant_main_stats(),
                 preflight: None,
             },
@@ -10154,7 +10105,7 @@ mod tests {
     #[test]
     fn scalar_preparation_callbacks_reject_reused_key_after_index_pause() {
         use super::{PrepareOutcome, prepare_mutation_for_batch};
-        use crate::facade::store::CLIENT_MUTATION_KEY_TTL_NS;
+        use crate::facade::store::MUTATION_SESSION_LEASE_NS;
         use crate::graph_client::{start_plan_call_probe, take_plan_calls};
         use ic_stable_structures::Storable;
 
@@ -10176,7 +10127,11 @@ mod tests {
                 crate::facade::stable::ROUTER_MUTATION_BY_CLIENT_KEY
                     .with_borrow_mut(|map| map.clear_new());
                 let graph_id = tenant_main_graph_id();
-                let key = mutation_key_for(Principal::anonymous(), graph_id, "paused-preparation");
+                let key = crate::facade::store::test_mutation_key(
+                    Principal::anonymous(),
+                    graph_id,
+                    "paused-preparation",
+                );
                 let plan = seeded_dml_plan();
                 let plan_blob = seeded_dml_bundle(&plan);
                 let pmap = BTreeMap::new();
@@ -10191,14 +10146,14 @@ mod tests {
                         pmap: &pmap,
                         params: &[],
                         mode: GqlExecutionMode::Update,
-                        client_mutation_key: Some(&key.client_key),
+                        client_mutation_key: Some(super::MutationKeyInput::Row(key)),
                         stats: &stats,
                         preflight: None,
                     },
                     &store,
                     store.list_live_shards_for_graph_id(graph_id).unwrap(),
                     &fake,
-                    key.caller,
+                    Principal::anonymous(),
                     None,
                     PrepareOptions {
                         persist_dispatch_envelope: true,
@@ -10228,7 +10183,10 @@ mod tests {
                             0,
                         )
                         .unwrap();
-                    let now = CLIENT_MUTATION_KEY_TTL_NS + 1;
+                    // Past the session's lease, the completed record is released and swept; the
+                    // store then reserves the key afresh (admission, which would refuse this
+                    // retry, is not part of this store-level race).
+                    let now = MUTATION_SESSION_LEASE_NS + 1;
                     let sweep = store
                         .admin_sweep_expired_client_mutation_keys_at(
                             Principal::from_slice(&[1; 29]),
@@ -10241,9 +10199,7 @@ mod tests {
                     assert!(store.router_mutation_record(&key).is_none());
                     let fresh = store
                         .reserve_mutation_id_for_client_key_at(
-                            key.caller,
-                            graph_id,
-                            &key.client_key,
+                            key,
                             original
                                 .as_v1()
                                 .request_identity
@@ -10324,9 +10280,7 @@ mod tests {
                         assert!(after.shards().unwrap_or_default().is_empty());
                         let retry = store
                             .reserve_mutation_id_for_client_key(
-                                key.caller,
-                                graph_id,
-                                &key.client_key,
+                                key,
                                 original
                                     .as_v1()
                                     .request_identity
@@ -10366,14 +10320,14 @@ mod tests {
         );
         assert_eq!(fake_index.calls(), 1);
 
-        let record = store
-            .router_mutation_record(&mutation_key_for(
-                Principal::anonymous(),
-                tenant_main_graph_id(),
-                "client-key-1",
-            ))
-            .expect("mutation record");
-        assert_eq!(record.as_v1().mutation_id, 1);
+        let key = crate::facade::store::test_mutation_key(
+            Principal::anonymous(),
+            tenant_main_graph_id(),
+            "client-key-1",
+        );
+        let record = store.router_mutation_record(&key).expect("mutation record");
+        // The session took the counter value before it; the first mutation takes the next.
+        assert_eq!(record.as_v1().mutation_id, key.session + 1);
         assert_eq!(
             record.as_v1().request_identity.request_fingerprint(),
             request_fingerprint(&plan_blob, &[], GqlExecutionMode::Update, None)
@@ -10384,9 +10338,7 @@ mod tests {
 
         let retry = store
             .reserve_mutation_id_for_client_key(
-                Principal::anonymous(),
-                tenant_main_graph_id(),
-                "client-key-1",
+                key,
                 request_fingerprint(&plan_blob, &[], GqlExecutionMode::Update, None),
             )
             .expect("retry reservation");
@@ -10394,13 +10346,11 @@ mod tests {
         assert!(retry.routing_owner);
         assert_eq!(
             store.reserve_mutation_id_for_client_key(
-                Principal::anonymous(),
-                tenant_main_graph_id(),
-                "client-key-1",
+                key,
                 crate::facade::stable::label_stats::test_fingerprint(b"different request"),
             ),
             Err(RouterError::Conflict(
-                "client_mutation_key was already used for a different request".into()
+                "mutation request was already used for a different request".into()
             ))
         );
     }
@@ -10445,7 +10395,7 @@ mod tests {
         assert_eq!(fake_index.calls(), 1);
 
         let record = store
-            .router_mutation_record(&mutation_key_for(
+            .router_mutation_record(&crate::facade::store::test_mutation_key(
                 Principal::anonymous(),
                 tenant_main_graph_id(),
                 "client-key-1",
@@ -10488,14 +10438,14 @@ mod tests {
         assert!(matches!(err, RouterError::InvalidArgument(_)));
         assert_eq!(fake_index.calls(), 1);
 
-        let record = store
-            .router_mutation_record(&mutation_key_for(
-                Principal::anonymous(),
-                tenant_main_graph_id(),
-                "client-key-1",
-            ))
-            .expect("mutation record");
-        assert_eq!(record.as_v1().mutation_id, 1);
+        let key = crate::facade::store::test_mutation_key(
+            Principal::anonymous(),
+            tenant_main_graph_id(),
+            "client-key-1",
+        );
+        let record = store.router_mutation_record(&key).expect("mutation record");
+        // The session took the counter value before it; the first mutation takes the next.
+        assert_eq!(record.as_v1().mutation_id, key.session + 1);
         assert!(!record.as_v1().routing_in_progress);
         assert!(record.as_v1().completed_row_count.is_none());
         assert_eq!(record.shards().unwrap_or_default().len(), 1);
@@ -11099,6 +11049,7 @@ mod tests {
         let graph_id = tenant_main_graph_id();
         let caller = Principal::anonymous();
         let key = "ck-multishard";
+        let mutation_key = crate::facade::store::test_mutation_key(caller, graph_id, key);
 
         store
             .create_unique_constraint(graph_id, "user_email", false, "User", "email")
@@ -11123,7 +11074,7 @@ mod tests {
 
         // Seed a 2-shard saga envelope under this key so dispatch resolves to two dispatches.
         let reservation: ClientMutationReservation = store
-            .reserve_mutation_id_for_client_key(caller, graph_id, key, fingerprint)
+            .reserve_mutation_id_for_client_key(mutation_key, fingerprint)
             .expect("reserve mutation id");
         assert!(reservation.routing_owner);
         let resolved_labels = ResolvedLabelTable {
@@ -11141,7 +11092,7 @@ mod tests {
         };
         store
             .record_router_mutation_shards(
-                &mutation_key_for(caller, graph_id, key),
+                &mutation_key,
                 reservation.mutation_id,
                 resolved_labels,
                 resolved_properties,
@@ -11235,11 +11186,7 @@ mod tests {
         }
 
         fn seed_key() -> ClientMutationKey {
-            ClientMutationKey::new(
-                Principal::anonymous(),
-                GraphId::from_raw(0),
-                "confirm-orch".into(),
-            )
+            ClientMutationKey::request(GraphId::from_raw(0), 1, 0)
         }
 
         fn proof(claim_id: ClaimId, acquire: Option<UniqueAcquireEvidence>) -> UniqueAcquireProof {

@@ -139,7 +139,7 @@ impl<'a> InDoubtView<'a> {
         let record = self
             .store
             .router_mutation_record(key)
-            .ok_or_else(|| RouterError::NotFound("client_mutation_key is not known".into()))?;
+            .ok_or_else(|| RouterError::NotFound("mutation request is not known".into()))?;
         // Resolving a mutation that already settled would rewrite a durable outcome; a mutation that is still converging
         // is the driver's job, and aborting it would risk the late-commit race this view exists to avoid.
         match self.classify(&record) {

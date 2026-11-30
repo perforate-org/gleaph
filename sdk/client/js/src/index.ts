@@ -32,6 +32,7 @@ export type {
   GqlMutationResult,
   GqlZonedTime,
   MutationLifecyclePhase,
+  MutationStatus,
   MutationToken,
   MutationTokenShard,
   PreparedManifest,
@@ -50,7 +51,20 @@ export type {
   ReadMode,
   Temporal,
 } from "./types.ts";
-export type { GleaphClient, GleaphTransport } from "./client.ts";
+export type {
+  AtomicInsertInput,
+  AtomicInsertOutcome,
+  GleaphClient,
+  GleaphTransport,
+  SessionMutation,
+  StartedBulkLoad,
+} from "./client.ts";
+export {
+  GleaphMutationOutcomeUnknownError,
+  MutationSessionTracker,
+  formatMutationRequest,
+} from "./session.ts";
+export type { MutationRequest, MutationRequestId } from "./session.ts";
 export type { GleaphTransportOptions } from "./ic.ts";
 export {
   makeBulkLoadAbortCommand,
@@ -67,6 +81,7 @@ export type {
   BulkLoadCommand,
   BulkLoadCommandInput,
   BulkLoadEdge,
+  BulkLoadJobId,
   BulkLoadPublicState,
   BulkLoadResponse,
   BulkLoadStatusPage,
@@ -98,9 +113,11 @@ export type {
   AtomicInsertOperation,
   AtomicInsertOperationInput,
   AtomicInsertProperty,
+  AtomicInsertReceiptV1,
   AtomicInsertRequest,
   AtomicInsertRequestInput,
   AtomicInsertRequestV1,
+  AtomicInsertResponse,
   AtomicInsertVertex,
   AtomicInsertVertexInput,
   CandidOption,

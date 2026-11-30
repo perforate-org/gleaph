@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use clap::Args;
-use gleaph_graph_kernel::federation::RouterError;
+use gleaph_graph_kernel::federation::{MutationRequest, RouterError};
 use gleaph_graph_kernel::plan_exec::{GqlQueryResult, ReadMode};
 
 use crate::prepared;
@@ -47,10 +47,10 @@ pub struct GqlArgs {
     /// Execute as an idempotent GQL update (`gql_mutate`) instead of a query.
     #[arg(long)]
     pub update: bool,
-    /// Client mutation key for `--update`; defaults to a fresh key per invocation. Pass the same
-    /// key to retry the same logical mutation.
-    #[arg(long, value_name = "KEY", requires = "update")]
-    pub mutation_key: Option<String>,
+    /// Retry the `--update` request `SESSION:SEQ` that an earlier invocation printed, instead of
+    /// sending a new one: the Router replays its outcome rather than running it again.
+    #[arg(long, value_name = "SESSION:SEQ", requires = "update")]
+    pub retry: Option<String>,
     /// Print the raw result payload as JSON instead of a table.
     #[arg(long)]
     pub json: bool,
@@ -104,13 +104,10 @@ pub fn execute_update(
     transport: &RemoteTransport,
     query: &str,
     params_blob: Vec<u8>,
-    mutation_key: &str,
+    request: MutationRequest,
 ) -> Result<GqlQueryResult, String> {
     match transport
-        .update_args::<GqlQueryResult, RouterError>(
-            "gql_mutate",
-            (query, params_blob, mutation_key),
-        )
+        .update_args::<GqlQueryResult, RouterError>("gql_mutate", (query, params_blob, request))
         .map_err(|error| format!("update gql_mutate: {error}"))?
     {
         Ok(result) => Ok(result),
@@ -118,13 +115,27 @@ pub fn execute_update(
     }
 }
 
-/// A fresh client mutation key for an ad-hoc `--update` invocation.
-pub fn fresh_mutation_key() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or(0);
-    format!("cli-gql-{nanos}")
+/// The `--update` request to send: the `--retry` one, or this invocation's next.
+pub fn update_request(
+    transport: &RemoteTransport,
+    retry: Option<&str>,
+) -> Result<MutationRequest, String> {
+    let Some(retry) = retry else {
+        return transport.next_mutation_request();
+    };
+    let (session, seq) = retry
+        .split_once(':')
+        .ok_or_else(|| format!("--retry expects SESSION:SEQ, got {retry:?}"))?;
+    let parse = |part: &str| {
+        part.parse::<u64>()
+            .map_err(|error| format!("--retry {retry:?}: {error}"))
+    };
+    let seq = parse(seq)?;
+    Ok(MutationRequest {
+        session: parse(session)?,
+        seq,
+        ack_below: 0,
+    })
 }
 
 #[cfg(test)]
@@ -142,7 +153,7 @@ mod tests {
             identity: None,
             fetch_root_key: false,
             update: false,
-            mutation_key: None,
+            retry: None,
             json: false,
         }
     }

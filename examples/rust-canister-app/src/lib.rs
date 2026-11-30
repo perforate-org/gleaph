@@ -54,26 +54,49 @@ async fn user_names_by_prefix(prefix: String) -> Result<Vec<String>, CallError> 
     Ok(rows.into_iter().map(|row| row.user_name).collect())
 }
 
+/// How often [`create_user_and_read`] resends a mutation whose outcome was lost.
+const MUTATION_ATTEMPTS: usize = 3;
+
 /// Idempotent mutation plus read-your-writes: create a person, then read it back through the
-/// returned token with `ReadMode::AtLeast`. Reuse `client_mutation_key` only for retries of the
-/// same mutation.
+/// returned token with `ReadMode::AtLeast`.
+///
+/// The mutation runs as one request of this canister's Router mutation session. When a call's
+/// outcome is lost (a reject or an undecodable reply), it is resent under the same request, so the
+/// Router replays the first outcome instead of creating the person twice.
 #[update]
 async fn create_user_and_read(
     user_id: u64,
     user_name: String,
-    client_mutation_key: String,
 ) -> Result<GqlQueryResult, CallError> {
     let client = GleaphClient::new(router_id());
-    let write = client
-        .gql_mutate(
-            gql!(
-                "CREATE (n:Person {user_id: $user_id, name: $user_name}) RETURN n.user_id AS user_id",
-                user_id = user_id,
-                user_name = user_name,
-            ),
-            client_mutation_key,
-        )
-        .await?;
+    let request = client.mutation_request().await?;
+    let mut attempt = 0;
+    let write = loop {
+        attempt += 1;
+        let outcome = client
+            .gql_mutate(
+                gql!(
+                    "CREATE (n:Person {user_id: $user_id, name: $user_name}) RETURN n.user_id AS user_id",
+                    user_id = user_id,
+                    user_name = user_name.clone(),
+                ),
+                request,
+            )
+            .await;
+        match outcome {
+            Err(CallError::Reject { .. } | CallError::Decode { .. })
+                if attempt < MUTATION_ATTEMPTS =>
+            {
+                continue;
+            }
+            Err(error @ (CallError::Reject { .. } | CallError::Decode { .. })) => {
+                // Give up retrying; the request no longer holds the acknowledgement mark back.
+                client.release_mutation_request(request);
+                return Err(error);
+            }
+            other => break other?,
+        }
+    };
     let token: MutationToken = write.token.ok_or_else(|| CallError::Decode {
         message: "mutation did not return a read-your-writes token".into(),
     })?;

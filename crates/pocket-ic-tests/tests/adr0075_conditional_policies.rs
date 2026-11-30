@@ -92,8 +92,16 @@ fn seed_post(env: &FederationEnv, owner: Principal, vis: &str, tag: &str) {
             env.router,
             env.admin,
             "gql_mutate",
-            Encode!(&query.to_string(), &params, &format!("adr0075-post-{tag}"))
-                .expect("encode gql_mutate"),
+            Encode!(
+                &query.to_string(),
+                &params,
+                &gleaph_pocket_ic_tests::mutation_request_as(
+                    &env,
+                    env.admin,
+                    &format!("adr0075-post-{tag}")
+                )
+            )
+            .expect("encode gql_mutate"),
         )
         .expect("gql_mutate call");
     Decode!(&bytes, Result<GqlQueryResult, RouterError>)
@@ -136,7 +144,11 @@ fn seed_social_graph(env: &FederationEnv) {
                 Encode!(
                     &query.to_string(),
                     &params,
-                    &format!("adr0075-edge-{user}-{tag}")
+                    &gleaph_pocket_ic_tests::mutation_request_as(
+                        &env,
+                        env.admin,
+                        &format!("adr0075-edge-{user}-{tag}")
+                    )
                 )
                 .expect("encode gql_mutate"),
             )
@@ -209,8 +221,12 @@ fn authorization_verdict(
             env.router,
             caller,
             "gql_mutate",
-            Encode!(&statement, &Vec::<u8>::new(), &mutation_key.to_string())
-                .expect("encode gql_mutate"),
+            Encode!(
+                &statement,
+                &Vec::<u8>::new(),
+                &gleaph_pocket_ic_tests::mutation_request_as(&env, caller, &mutation_key)
+            )
+            .expect("encode gql_mutate"),
         )
         .expect("gql_mutate call");
     match Decode!(&bytes, Result<GqlQueryResult, RouterError>) {

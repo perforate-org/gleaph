@@ -439,11 +439,7 @@ mod tests {
     }
 
     fn ck() -> ClientMutationKey {
-        ClientMutationKey::new(
-            Principal::anonymous(),
-            GraphId::from_raw(1),
-            "ck".to_string(),
-        )
+        ClientMutationKey::request(GraphId::from_raw(1), 1, 0)
     }
 
     #[test]
@@ -501,8 +497,7 @@ mod tests {
         register(g(25), 1.into(), ShardId::new(0), c, ck());
         // Same (graph, mutation, shard) + canister but a different owning record would let recovery
         // resolve the wrong terminal proof — fail-closed.
-        let other =
-            ClientMutationKey::new(Principal::anonymous(), GraphId::from_raw(2), "x".into());
+        let other = ClientMutationKey::request(GraphId::from_raw(2), 1, 1);
         register(g(25), 1.into(), ShardId::new(0), c, other);
     }
 

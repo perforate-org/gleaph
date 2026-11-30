@@ -20,7 +20,6 @@ prepared = "prepared"
 
 [load]
 graph = "social"
-key = "social-demo-initial-load-v1"
 state_file = ".load-state.json"
 
 [codegen]

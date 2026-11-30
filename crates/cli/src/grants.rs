@@ -167,19 +167,17 @@ pub fn apply(
         RemoteTransport::connect(canister, network, identity, fetch_root_key, project_root)
             .map_err(GrantsError::Remote)?;
     for policy in &policies {
-        // Same control path and idempotency-key convention as `prepared publish`
-        // (gleaph-authorization:<deterministic suffix>); the key derives from the policy
-        // content so an unchanged re-apply replays the same (caller, graph, key) scope
-        // while a changed file is a new mutation.
-        let mutation_key = format!("gleaph-authorization:grants:{}", policy.program);
+        // Same control path as `prepared publish`: each policy is a request of this
+        // invocation's mutation session. Grants are declarative, so re-applying an unchanged
+        // policy in a later invocation converges to the same state.
+        let request = remote
+            .next_mutation_request()
+            .map_err(GrantsError::Remote)?;
         let decoded: Result<
             gleaph_graph_kernel::plan_exec::GqlQueryResult,
             gleaph_graph_kernel::federation::RouterError,
         > = remote
-            .update_args(
-                "gql_mutate",
-                (&policy.program, &Vec::<u8>::new(), &mutation_key),
-            )
+            .update_args("gql_mutate", (&policy.program, &Vec::<u8>::new(), &request))
             .map_err(GrantsError::Remote)?;
         match decoded {
             Ok(_) => println!("applied {}", policy.display),

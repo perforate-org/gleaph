@@ -398,6 +398,11 @@ fn bench_claims(count: u32) -> Vec<UniqueClaimDispatch> {
         .collect()
 }
 
+/// The journal key the unique-reservation benchmarks reserve under.
+fn bench_unique_key(graph: GraphId) -> crate::facade::stable::label_stats::ClientMutationKey {
+    crate::facade::stable::label_stats::ClientMutationKey::request(graph, 1, 0)
+}
+
 fn bench_dispatch() -> Vec<ShardDispatch> {
     vec![ShardDispatch {
         shard_id: ShardId::new(0),
@@ -413,10 +418,9 @@ fn seed_reserved(store: &RouterStore, graph: GraphId, mutation_id: u64, count: u
     let claims = bench_claims(count);
     store
         .try_reserve_unique(
-            bench_caller(),
             graph,
             MutationId::new(mutation_id),
-            "bench-key",
+            bench_unique_key(graph),
             &claims,
             &bench_dispatch(),
         )
@@ -437,10 +441,9 @@ fn bench_try_reserve(
         let _scope = canbench_rs::bench_scope(scope);
         store
             .try_reserve_unique(
-                black_box(bench_caller()),
                 black_box(graph),
                 black_box(MutationId::new(mutation_id)),
-                black_box("bench-key"),
+                black_box(bench_unique_key(graph)),
                 black_box(&claims),
                 black_box(&dispatch),
             )
@@ -457,15 +460,12 @@ fn bench_router_client_key_reserve_1024() -> canbench_rs::BenchResult {
     let graph = GraphId::from_raw(940_001);
     let fingerprint = [7u8; 32];
     let now = 1_000_000_000;
-    for i in 0..1024 {
+    let session = crate::facade::store::test_mutation_key(bench_caller(), graph, "bench").session;
+    let key =
+        |seq| crate::facade::stable::label_stats::ClientMutationKey::request(graph, session, seq);
+    for seq in 0..1024 {
         store
-            .reserve_mutation_id_for_client_key_at(
-                bench_caller(),
-                graph,
-                &format!("bench-client-key-{i:06}"),
-                fingerprint.clone(),
-                now,
-            )
+            .reserve_mutation_id_for_client_key_at(key(seq), fingerprint, now)
             .expect("seed client key");
     }
     canbench_rs::bench_fn(|| {
@@ -474,10 +474,8 @@ fn bench_router_client_key_reserve_1024() -> canbench_rs::BenchResult {
             black_box(
                 store
                     .reserve_mutation_id_for_client_key_at(
-                        black_box(bench_caller()),
-                        black_box(graph),
-                        black_box("bench-client-key-new"),
-                        black_box(fingerprint.clone()),
+                        black_box(key(1024)),
+                        black_box(fingerprint),
                         now,
                     )
                     .expect("first reserve"),
@@ -487,10 +485,8 @@ fn bench_router_client_key_reserve_1024() -> canbench_rs::BenchResult {
         black_box(
             store
                 .reserve_mutation_id_for_client_key_at(
-                    black_box(bench_caller()),
-                    black_box(graph),
-                    black_box("bench-client-key-000512"),
-                    black_box(fingerprint.clone()),
+                    black_box(key(512)),
+                    black_box(fingerprint),
                     now,
                 )
                 // A held key still in progress answers `Conflict`, having read its record.
@@ -782,7 +778,9 @@ use ic_stable_structures::Storable;
 
 const BULK_BENCH_GRAPH_ID: GraphId = GraphId::from_raw(989_001);
 const BULK_BENCH_PARENT_ID: u64 = 9_890_001;
-const BULK_BENCH_CLIENT_KEY: &str = "bench-bulk-load";
+/// The bulk-load benchmarks' job session. No session row is opened: a key whose session is
+/// missing reads as released, which is the state the GC benchmarks measure.
+const BULK_BENCH_SESSION: u64 = 1;
 
 fn bulk_bench_target() -> BulkLoadTargetV1 {
     BulkLoadTargetV1 {
@@ -902,11 +900,7 @@ fn bulk_bench_receipt_row(
 }
 
 fn bulk_bench_key() -> ClientMutationKey {
-    ClientMutationKey::new(
-        Principal::anonymous(),
-        BULK_BENCH_GRAPH_ID,
-        BULK_BENCH_CLIENT_KEY.to_owned(),
-    )
+    ClientMutationKey::request(BULK_BENCH_GRAPH_ID, BULK_BENCH_SESSION, 0)
 }
 
 fn reset_bulk_bench_maps() {
@@ -973,7 +967,7 @@ fn bench_scalar_dispatch_gate() -> canbench_rs::BenchResult {
             None,
         ));
     let saved = record.to_bytes().into_owned();
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key.clone(), record));
+    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, record));
     let mut outcome = None;
     let measurement = canbench_rs::bench_fn(|| {
         outcome = Some(black_box(store.scalar_dispatch_gate(
@@ -1029,7 +1023,7 @@ fn bench_scalar_preparation_envelope() -> canbench_rs::BenchResult {
             shards,
         )
     };
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key.clone(), record.clone()));
+    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, record.clone()));
     publish(shards.clone()).unwrap();
     assert_eq!(
         store
@@ -1039,7 +1033,7 @@ fn bench_scalar_preparation_envelope() -> canbench_rs::BenchResult {
             .as_ref(),
         expected_bytes
     );
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key.clone(), record));
+    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, record));
     let mut outcome = None;
     let measurement = canbench_rs::bench_fn(|| {
         outcome = Some(black_box(publish(black_box(shards))));
@@ -1076,9 +1070,7 @@ fn bench_bulk_load_receipt_insert_max_operations() -> canbench_rs::BenchResult {
         MAX_ATOMIC_INSERT_OPERATIONS,
         BulkLoadChunkProgressV1::CanonicalPending,
     );
-    let graph = BULK_BENCH_GRAPH_ID;
-    let caller = Principal::anonymous();
-    let client_key = BULK_BENCH_CLIENT_KEY;
+    let client_key = bulk_bench_key();
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope("bulk_load_receipt_insert_max_operations");
         let encoded = row.to_bytes();
@@ -1086,8 +1078,6 @@ fn bench_bulk_load_receipt_insert_max_operations() -> canbench_rs::BenchResult {
         let child_id = crate::facade::store::RouterStore::new()
             .admit_bulk_load_child(
                 BulkChildRef {
-                    caller: black_box(caller),
-                    graph_id: black_box(graph),
                     client_key: black_box(client_key),
                     parent_mutation_id: black_box(MutationId::new(BULK_BENCH_PARENT_ID)),
                     chunk_index: black_box(0),
@@ -1098,6 +1088,15 @@ fn bench_bulk_load_receipt_insert_max_operations() -> canbench_rs::BenchResult {
             .expect("bulk-load benchmark child admission");
         black_box(child_id);
     })
+}
+
+/// Row `ordinal` of the job's chunk 0 below 64, and an ordinary request of the job's session at 64.
+fn bulk_bench_gc_row_key(ordinal: u64) -> ClientMutationKey {
+    if ordinal < 64 {
+        bulk_bench_key().bulk_row(0, ordinal as u32)
+    } else {
+        ClientMutationKey::request(BULK_BENCH_GRAPH_ID, BULK_BENCH_SESSION, 1)
+    }
 }
 
 /// Bounded ordinary mutation GC over a pending chunk's 64 completed row outcomes. Includes
@@ -1112,9 +1111,7 @@ fn bench_bulk_load_update_row_gc_64_rows() -> canbench_rs::BenchResult {
     store
         .admit_bulk_load_update_child(
             BulkChildRef {
-                caller: Principal::anonymous(),
-                graph_id: BULK_BENCH_GRAPH_ID,
-                client_key: BULK_BENCH_CLIENT_KEY,
+                client_key: bulk_bench_key(),
                 parent_mutation_id: MutationId::new(BULK_BENCH_PARENT_ID),
                 chunk_index: 0,
                 chunk_fingerprint: [1; 32],
@@ -1136,11 +1133,7 @@ fn bench_bulk_load_update_row_gc_64_rows() -> canbench_rs::BenchResult {
                 )),
             };
         }
-        let key = ClientMutationKey::new(
-            Principal::anonymous(),
-            BULK_BENCH_GRAPH_ID,
-            format!("gc-row-{ordinal}"),
-        );
+        let key = bulk_bench_gc_row_key(ordinal);
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, row));
     }
     let sweep = || {
@@ -1148,7 +1141,7 @@ fn bench_bulk_load_update_row_gc_64_rows() -> canbench_rs::BenchResult {
         // plus every row while keeping the production scan budget unchanged.
         for _ in 0..34 {
             black_box(store.gc_expired_client_mutation_keys(
-                crate::facade::store::CLIENT_MUTATION_KEY_TTL_NS * 2,
+                crate::facade::store::MUTATION_SESSION_LEASE_NS + 1,
             ));
         }
     };
@@ -1160,11 +1153,7 @@ fn bench_bulk_load_update_row_gc_64_rows() -> canbench_rs::BenchResult {
             "parent and owned rows survive, ordinary expired row does not"
         );
         for ordinal in 0..64 {
-            let key = ClientMutationKey::new(
-                Principal::anonymous(),
-                BULK_BENCH_GRAPH_ID,
-                format!("gc-row-{ordinal}"),
-            );
+            let key = bulk_bench_gc_row_key(ordinal);
             assert_eq!(
                 map.get(&key).unwrap().as_v1().completed_row_count,
                 Some(ordinal % 2)
@@ -1187,9 +1176,7 @@ fn bench_bulk_load_update_readmission_64_rows() -> canbench_rs::BenchResult {
     let admit = |ids| {
         store.admit_bulk_load_update_child(
             BulkChildRef {
-                caller: Principal::anonymous(),
-                graph_id: BULK_BENCH_GRAPH_ID,
-                client_key: BULK_BENCH_CLIENT_KEY,
+                client_key: bulk_bench_key(),
                 parent_mutation_id: MutationId::new(BULK_BENCH_PARENT_ID),
                 chunk_index: 0,
                 chunk_fingerprint: [1; 32],
@@ -1220,16 +1207,13 @@ fn bench_bulk_load_update_progress_64_rows() -> canbench_rs::BenchResult {
     use gleaph_graph_kernel::federation::ENCODED_VERTEX_ID_BYTES;
     const ROWS: u64 = 64;
     let store = crate::facade::store::RouterStore::new();
-    let caller = Principal::anonymous();
     let setup = || {
         seed_bulk_bench_parent(BulkLoadLifecycleV1::Open, 0);
         ROUTER_MUTATION_COUNTER.with_borrow_mut(|counter| counter.set(BULK_BENCH_PARENT_ID));
         store
             .admit_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id: BULK_BENCH_GRAPH_ID,
-                    client_key: BULK_BENCH_CLIENT_KEY,
+                    client_key: bulk_bench_key(),
                     parent_mutation_id: MutationId::new(BULK_BENCH_PARENT_ID),
                     chunk_index: 0,
                     chunk_fingerprint: [1; 32],
@@ -1241,9 +1225,7 @@ fn bench_bulk_load_update_progress_64_rows() -> canbench_rs::BenchResult {
     let advance = |count| {
         let gate = store
             .bulk_load_update_dispatch_gate(
-                caller,
-                BULK_BENCH_GRAPH_ID,
-                BULK_BENCH_CLIENT_KEY,
+                bulk_bench_key(),
                 MutationId::new(BULK_BENCH_PARENT_ID),
                 0,
             )
@@ -1251,9 +1233,7 @@ fn bench_bulk_load_update_progress_64_rows() -> canbench_rs::BenchResult {
         store
             .record_bulk_load_update_progress(
                 BulkChildRef {
-                    caller,
-                    graph_id: BULK_BENCH_GRAPH_ID,
-                    client_key: BULK_BENCH_CLIENT_KEY,
+                    client_key: bulk_bench_key(),
                     parent_mutation_id: MutationId::new(BULK_BENCH_PARENT_ID),
                     chunk_index: 0,
                     chunk_fingerprint: [1; 32],
@@ -1305,12 +1285,7 @@ fn bench_bulk_load_finalize_scan_max_rows() -> canbench_rs::BenchResult {
         let _scope = canbench_rs::bench_scope("bulk_load_finalize_scan_max_rows");
         for _ in 0..page_count {
             let coordinator = store
-                .finalize_bulk_load_step(
-                    black_box(Principal::anonymous()),
-                    black_box(BULK_BENCH_GRAPH_ID),
-                    black_box(BULK_BENCH_CLIENT_KEY),
-                    black_box(0),
-                )
+                .finalize_bulk_load_step(black_box(bulk_bench_key()), black_box(0))
                 .expect("bulk-load finalize scan");
             black_box(coordinator);
         }
@@ -1328,10 +1303,8 @@ fn bench_bulk_load_receipt_gc_max_delete() -> canbench_rs::BenchResult {
         for _ in 0..=page_count {
             let result: BulkLoadGcStepResult = store
                 .bulk_load_receipt_gc_step(
-                    black_box(Principal::anonymous()),
-                    black_box(BULK_BENCH_GRAPH_ID),
-                    black_box(BULK_BENCH_CLIENT_KEY),
-                    black_box(crate::facade::store::CLIENT_MUTATION_KEY_TTL_NS + 1),
+                    black_box(bulk_bench_key()),
+                    black_box(crate::facade::store::MUTATION_SESSION_LEASE_NS + 1),
                 )
                 .expect("bulk-load receipt GC step");
             black_box(result);

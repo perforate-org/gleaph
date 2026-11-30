@@ -70,6 +70,9 @@ pub struct RemoteTransport {
     /// effective canister id for `provisional_create_canister_with_cycles` so its response
     /// certification passes. `None` on mainnet or when the endpoint is unavailable.
     default_effective_canister_id: Option<candid::Principal>,
+    /// This invocation's Router mutation session and its next sequence number, opened on the
+    /// first idempotent mutation.
+    mutation_session: std::cell::Cell<Option<(u64, u64)>>,
 }
 
 impl RemoteTransport {
@@ -182,6 +185,38 @@ impl RemoteTransport {
             runtime,
             mainnet,
             default_effective_canister_id,
+            mutation_session: std::cell::Cell::new(None),
+        })
+    }
+
+    /// The next idempotent mutation request of this invocation: a Router mutation session is
+    /// opened on first use, and requests take its sequence numbers in order. The CLI sends one
+    /// at a time and has every earlier outcome when it sends the next, so each request
+    /// acknowledges all before it.
+    pub fn next_mutation_request(
+        &self,
+    ) -> Result<gleaph_graph_kernel::federation::MutationRequest, String> {
+        let (session, seq) = match self.mutation_session.get() {
+            Some(held) => held,
+            None => {
+                let session = match self
+                    .update_args::<u64, gleaph_graph_kernel::federation::RouterError>(
+                        "open_mutation_session",
+                        (),
+                    )? {
+                    Ok(session) => session,
+                    Err(error) => {
+                        return Err(format!("Router rejected open_mutation_session: {error:?}"));
+                    }
+                };
+                (session, 0)
+            }
+        };
+        self.mutation_session.set(Some((session, seq + 1)));
+        Ok(gleaph_graph_kernel::federation::MutationRequest {
+            session,
+            seq,
+            ack_below: seq,
         })
     }
 

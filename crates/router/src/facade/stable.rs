@@ -59,6 +59,9 @@ thread_local! {
     pub(crate) static ROUTER_MUTATION_BY_CLIENT_KEY: RefCell<memory::StableMutationByClientKey> =
         RefCell::new(memory::init_mutation_by_client_key());
 
+    pub(crate) static ROUTER_MUTATION_SESSIONS: RefCell<memory::StableMutationSessions> =
+        RefCell::new(memory::init_mutation_sessions());
+
     pub(crate) static ROUTER_PREPARED_PLANS: RefCell<memory::StablePreparedPlanMap> =
         RefCell::new(memory::init_prepared_plans());
 

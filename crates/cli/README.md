@@ -79,17 +79,27 @@ in the grants directory (default `grants/`; `--dir` or `gleaph.toml`
 `[dirs] grants` override; `--file` for a single policy), in sorted filename
 order. Each file must be authorization-only — `GRANT`/`REVOKE` statements; a
 file mixing `MATCH`/`INSERT` with grants is rejected before any remote call —
-and is applied idempotently: the mutation key derives from the file content, so
-an unchanged re-apply replays the same scope. All files are validated before
+and each file is one request of the invocation's Router mutation session.
+Grants are declarative, so re-applying an unchanged policy converges to the
+same state. All files are validated before
 any wire call, so a failing policy never applies partially.
+
+`gleaph gql` runs one GQL statement (`--query` or `--file`, with `--param` /
+`--param-bytes` bindings) through Router `gql_query`; `--update` sends it as an
+idempotent `gql_mutate` instead. Each `--update` invocation opens a Router
+mutation session, sends the statement as its request 0, and prints
+`mutation request SESSION:SEQ` on stderr. If the outcome was lost (a timeout or
+a dropped connection), re-run with `--retry SESSION:SEQ`: the Router replays
+the recorded outcome instead of running the statement again.
 
 `gleaph embed ingest` pushes deterministic vertex embeddings into a registered
 vector index for a completed bulk load. It re-reads the load's vertices NDJSON
 in the original row order, reconstructs the `source_id → vertex id` mapping
 from the job's chunk receipts (the ground truth after budget-fitted commits),
 and pages the ingestion through Router. `--vertices` and `--embeddings` are
-required; `--key` selects the completed bulk-load job and `--graph` names the
-logical graph holding the index.
+required; `--job SESSION:SEQ` (printed by `gleaph load`, or read from the
+load's `--state-file`) selects the completed bulk-load job and `--graph` names
+the logical graph holding the index.
 
 `gleaph vector activate` / `deactivate` flips the Router's fleet-level vector
 dispatch flag (default enabled; gated on the `MANAGE_FEDERATION`

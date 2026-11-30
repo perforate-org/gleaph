@@ -660,7 +660,11 @@ fn deny_by_default_adversarial_walks() {
             Encode!(
                 &"EXPLAIN AUTHORIZATION FOR PREPARED QUERY feed".to_string(),
                 &Vec::<u8>::new(),
-                &"adr0084-mutate-misuse".to_string()
+                &gleaph_pocket_ic_tests::mutation_request_as(
+                    &env,
+                    collaborator(),
+                    "adr0084-mutate-misuse"
+                )
             )
             .expect("encode gql_mutate"),
         )

@@ -159,6 +159,11 @@ const ROUTER_NEXT_TEXT_INDEX_ID: MemoryId = MemoryId::new(57);
 /// is the record's `TextBackfillBuildStableRecord::V1` envelope (fresh-state installs only).
 const ROUTER_TEXT_BACKFILL_BUILDS: MemoryId = MemoryId::new(58);
 
+// --- idempotency: client mutation sessions ---
+/// `session id → MutationSession`: owner, lease end and acknowledgement mark of each live
+/// client mutation session; the client mutation journal (MemoryId 7) keys requests by session.
+const ROUTER_MUTATION_SESSIONS: MemoryId = MemoryId::new(59);
+
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GraphShardList {
     pub shard_ids: Vec<ShardId>,
@@ -340,6 +345,7 @@ pub(crate) type StableMutationByClientKey = BTreeMap<
     super::label_stats::RouterMutationRecord,
     Memory,
 >;
+pub(crate) type StableMutationSessions = BTreeMap<u64, super::label_stats::MutationSession, Memory>;
 pub(crate) type StablePreparedPlanMap = BTreeMap<
     super::prepared_catalog::PreparedPlanKey,
     super::prepared_catalog::PreparedPlanRecord,
@@ -497,6 +503,7 @@ const ROUTER_MEMORY_MANAGER_POLICIES: &[(MemoryId, u16)] = &[
     (ROUTER_TEXT_INDEXES, 2),
     (ROUTER_NEXT_TEXT_INDEX_ID, 1),
     (ROUTER_TEXT_BACKFILL_BUILDS, 2),
+    (ROUTER_MUTATION_SESSIONS, 1),
 ];
 
 thread_local! {
@@ -548,6 +555,10 @@ pub(crate) fn init_mutation_counter() -> StableMutationCounter {
 
 pub(crate) fn init_mutation_by_client_key() -> StableMutationByClientKey {
     BTreeMap::init(MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_MUTATION_BY_CLIENT_KEY)))
+}
+
+pub(crate) fn init_mutation_sessions() -> StableMutationSessions {
+    BTreeMap::init(MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_MUTATION_SESSIONS)))
 }
 
 pub(crate) fn init_prepared_plans() -> StablePreparedPlanMap {
@@ -797,17 +808,17 @@ mod tests {
 
     #[test]
     fn initial_memory_policy_covers_each_router_region_once() {
-        assert_eq!(ROUTER_MEMORY_MANAGER_POLICIES.len(), 59);
+        assert_eq!(ROUTER_MEMORY_MANAGER_POLICIES.len(), 60);
         let ids: HashSet<u8> = ROUTER_MEMORY_MANAGER_POLICIES
             .iter()
             .map(|(id, _)| {
-                (0..=58)
+                (0..=59)
                     .find(|candidate| *id == MemoryId::new(*candidate))
                     .expect("policy id is in the Router layout")
             })
             .collect();
-        assert_eq!(ids.len(), 59);
-        for id in 0..=58 {
+        assert_eq!(ids.len(), 60);
+        for id in 0..=59 {
             assert!(ids.contains(&id));
         }
     }

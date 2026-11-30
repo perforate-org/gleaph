@@ -27,8 +27,6 @@ use gleaph_graph_kernel::plan_exec::{
     UniqueClaimDispatch,
 };
 
-use candid::Principal;
-
 use crate::facade::stable::constraint_catalog::{
     UniqueEnforcementStrategy, active_constrained_properties_for_graph, bump_drop_scan_generation,
     constrained_properties_for_graph_with_strategy, find_active_unique_constraint,
@@ -329,10 +327,9 @@ impl RouterStore {
     /// count, or vice versa.
     pub(crate) fn try_reserve_unique(
         &self,
-        caller: Principal,
         graph_id: GraphId,
         mutation_id: MutationId,
-        client_key: &str,
+        key: ClientMutationKey,
         claims: &[UniqueClaimDispatch],
         dispatches: &[ShardDispatch],
     ) -> Result<(), RouterError> {
@@ -363,7 +360,6 @@ impl RouterStore {
             &proof_scope,
             ic_time_ns(),
         )?;
-        let key = ClientMutationKey::new(caller, graph_id, client_key.to_owned());
         self.apply_reservation_slots(mutation_id, &key, fresh);
         Ok(())
     }

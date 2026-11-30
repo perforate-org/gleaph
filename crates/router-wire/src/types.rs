@@ -603,7 +603,7 @@ pub enum RouterError {
 // had already drifted (missing the update chunk and its response fields).
 pub use gleaph_bulk_load_api::{
     AtomicInsertPropertyV1, AtomicInsertReceiptV1, AtomicInsertVertexV1, BulkLoadChunkReceiptV1,
-    BulkLoadChunkV1, BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1,
+    BulkLoadChunkV1, BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1, BulkLoadJobId,
     BulkLoadPropertyEndpointV1, BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage,
-    BulkLoadUpdateV1, MAX_BULK_LOAD_RECEIPTS_PER_PAGE,
+    BulkLoadUpdateV1, MAX_BULK_LOAD_RECEIPTS_PER_PAGE, MutationRequest,
 };

@@ -24,13 +24,13 @@
 
 use candid::Principal;
 use gleaph_graph_kernel::federation::{ClaimId, EffectId, UniqueAcquireEvidence};
+use gleaph_graph_kernel::plan_exec::MutationId;
 
 use crate::facade::stable::reservation_catalog::{
     ProofShard, ReclaimCandidate, ReclaimTicket, ReservationState, UniqueReservationKey,
 };
 use crate::facade::store::RouterStore;
 use crate::graph_client::{ack_unique_effects, read_unique_effect_proof};
-use gleaph_graph_kernel::plan_exec::MutationId;
 
 /// What a `proof_scope` read concluded for one claim (ADR 0030 slice 6). The cancel authority is the
 /// conjunction of [`ProofVerdict::AllAbsent`] **and** an irreversibly terminally-failed mutation;
@@ -336,7 +336,7 @@ mod tests {
     }
 
     fn client_key(g: GraphId, mid: u64) -> ClientMutationKey {
-        ClientMutationKey::new(Principal::anonymous(), g, format!("ck-{mid}"))
+        ClientMutationKey::request(g, 1, mid)
     }
 
     fn insert_envelope_record(key: &ClientMutationKey, mid: u64, completed_shard: bool) {

@@ -756,14 +756,14 @@ pub async fn prepared_query(
 pub async fn prepared_mutate(
     name: String,
     params: Vec<u8>,
-    client_mutation_key: String,
+    request: gleaph_graph_kernel::federation::MutationRequest,
 ) -> Result<GqlQueryResult, RouterError> {
     let result = prepared_run(PreparedRun {
         name: &name,
         params: &params,
         mode: GqlExecutionMode::Update,
         entrypoint: "prepared_mutate",
-        client_mutation_key: Some(&client_mutation_key),
+        client_mutation_key: Some(crate::gql::MutationKeyInput::Request(request)),
         sort: None,
         read_mode: ReadMode::Eventual,
     })
@@ -784,7 +784,7 @@ struct PreparedRun<'a> {
     params: &'a [u8],
     mode: GqlExecutionMode,
     entrypoint: &'a str,
-    client_mutation_key: Option<&'a str>,
+    client_mutation_key: Option<crate::gql::MutationKeyInput>,
     sort: Option<&'a [PreparedSortSpec]>,
     read_mode: ReadMode,
 }

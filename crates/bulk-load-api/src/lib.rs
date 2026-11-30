@@ -104,26 +104,37 @@ pub struct AtomicInsertPropertyV1 {
     pub value: Vec<u8>,
 }
 
+pub use gleaph_graph_kernel::federation::MutationRequest;
+
+/// A durable bulk-load job: the mutation request that started it, `seq` of the caller's
+/// mutation `session`. Append, Finalize and Abort name the job by it and renew the session;
+/// none of them takes a sequence number of its own.
+#[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BulkLoadJobId {
+    pub session: u64,
+    pub seq: u64,
+}
+
 /// Public durable bulk-load command family (ADR 0057).
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum BulkLoadCommand {
     Start {
         graph_name: Option<String>,
-        client_bulk_key: String,
+        request: MutationRequest,
     },
     Append {
         graph_name: Option<String>,
-        client_bulk_key: String,
+        job: BulkLoadJobId,
         chunk_index: u32,
         chunk: BulkLoadChunkV1,
     },
     Finalize {
         graph_name: Option<String>,
-        client_bulk_key: String,
+        job: BulkLoadJobId,
     },
     Abort {
         graph_name: Option<String>,
-        client_bulk_key: String,
+        job: BulkLoadJobId,
     },
 }
 
@@ -260,32 +271,16 @@ pub struct BulkLoadStatusPage {
 impl BulkLoadCommand {
     /// Validate the public command before graph resolution, stable lookup, or dispatch.
     pub fn validate(&self) -> Result<(), String> {
-        let (graph_name, key) = match self {
-            Self::Start {
-                graph_name,
-                client_bulk_key,
-            }
-            | Self::Finalize {
-                graph_name,
-                client_bulk_key,
-            }
-            | Self::Abort {
-                graph_name,
-                client_bulk_key,
-            }
-            | Self::Append {
-                graph_name,
-                client_bulk_key,
-                ..
-            } => (graph_name, client_bulk_key),
+        let graph_name = match self {
+            Self::Start { graph_name, .. }
+            | Self::Finalize { graph_name, .. }
+            | Self::Abort { graph_name, .. }
+            | Self::Append { graph_name, .. } => graph_name,
         };
         if let Some(name) = graph_name
             && (name.is_empty() || name.len() > 256)
         {
             return Err("graph_name must be 1..=256 UTF-8 bytes when present".into());
-        }
-        if key.is_empty() || key.len() > 256 {
-            return Err("client_bulk_key must be 1..=256 UTF-8 bytes".into());
         }
         if let Self::Append { chunk, .. } = self {
             chunk.validate()?;
@@ -574,7 +569,7 @@ mod tests {
     fn bulk_load_command_round_trips_candid() {
         let command = BulkLoadCommand::Append {
             graph_name: Some("tenant.main".into()),
-            client_bulk_key: "k".into(),
+            job: BulkLoadJobId { session: 1, seq: 0 },
             chunk_index: 3,
             chunk: BulkLoadChunkV1::Vertices(vec![AtomicInsertVertexV1 {
                 vertex_labels: vec!["Person".into()],

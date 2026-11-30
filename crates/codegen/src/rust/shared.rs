@@ -193,6 +193,7 @@ pub struct Prepared;
 pub trait PreparedExt {{
 "#,
     ));
+    let request_line = format!(",\n        request: {rt}::MutationRequest,");
     let trait_methods = ir
         .operations
         .iter()
@@ -203,7 +204,7 @@ pub trait PreparedExt {{
             let row = &operation_ir.row_type_name;
             let key_line = match operation.kind {
                 OperationKind::Query => ",",
-                OperationKind::Update => ",\n        client_mutation_key: impl Into<String>,",
+                OperationKind::Update => request_line.as_str(),
             };
             format!(
                 "    /// Execute the prepared operation {}.\n    fn {method}(\n        &self,\n        params: {params}{key_line}\n    ) -> impl Future<Output = Result<PreparedResponse<{row}>, {rt}::CallError>> + Send;",
@@ -223,7 +224,7 @@ pub trait PreparedExt {{
         let row = &operation_ir.row_type_name;
         let key_line = match operation.kind {
             OperationKind::Query => ",",
-            OperationKind::Update => ",\n        client_mutation_key: impl Into<String>,",
+            OperationKind::Update => request_line.as_str(),
         };
         let call_args = match operation.kind {
             OperationKind::Query => format!(
@@ -231,10 +232,7 @@ pub trait PreparedExt {{
                 name = operation.name
             ),
             OperationKind::Update => {
-                format!(
-                    "{name:?}, params, client_mutation_key",
-                    name = operation.name
-                )
+                format!("{name:?}, params, request", name = operation.name)
             }
         };
         let router_method = match operation.kind {

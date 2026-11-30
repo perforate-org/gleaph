@@ -12,24 +12,21 @@
     reason = "public bulk-load workflow is wired by the Router API slice"
 )]
 
-use super::idempotency::client_mutation_key;
-use super::{CLIENT_MUTATION_KEY_TTL_NS, RouterStore, validate_client_mutation_key};
+use super::RouterStore;
 use crate::facade::stable::bulk_load::{
     BULK_LOAD_FINALIZE_SCAN_ROWS_PER_STEP, BULK_LOAD_RECEIPT_GC_ROWS_PER_STEP,
     BulkLoadChunkProgressV1, BulkLoadChunkReceiptKey, BulkLoadChunkReceiptRecordV1,
     BulkLoadGraphReceiptV1, StableBulkLoadChunkReceiptMap,
 };
 use crate::facade::stable::label_stats::{
-    BulkLoadCoordinatorV1, BulkLoadLifecycleV1, BulkLoadTargetV1, RouterMutationPayloadV1,
-    RouterMutationRecord, RouterMutationRequestIdentityV1,
+    BulkLoadCoordinatorV1, BulkLoadLifecycleV1, BulkLoadTargetV1, ClientMutationKey,
+    RouterMutationPayloadV1, RouterMutationRecord, RouterMutationRequestIdentityV1,
 };
 use crate::facade::stable::{
     ROUTER_BULK_LOAD_CHUNK_RECEIPTS, ROUTER_MUTATION_BY_CLIENT_KEY, ROUTER_MUTATION_COUNTER,
 };
 use crate::state::RouterError;
 use crate::types::AtomicInsertReceiptV1;
-use candid::Principal;
-use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::plan_exec::MutationId;
 use ic_stable_structures::Storable;
 #[cfg(test)]
@@ -83,12 +80,9 @@ pub(crate) struct BulkLoadGcStepResult {
     pub done: bool,
 }
 
-fn expired_terminal(record: &RouterMutationRecord, now: u64) -> bool {
-    record.is_terminal()
-        && record
-            .as_v1()
-            .terminal_at_ns
-            .is_some_and(|at| now.saturating_sub(at) > CLIENT_MUTATION_KEY_TTL_NS)
+/// Whether the job's terminal parent is past retention: its session acknowledged it or ended.
+fn expired_terminal(key: &ClientMutationKey, record: &RouterMutationRecord, now: u64) -> bool {
+    record.is_terminal() && super::sessions::mutation_record_released(key, now)
 }
 
 fn bulk_parent(record: &RouterMutationRecord) -> Result<&BulkLoadCoordinatorV1, RouterError> {
@@ -116,7 +110,7 @@ fn bulk_parent(record: &RouterMutationRecord) -> Result<&BulkLoadCoordinatorV1, 
             panic!("bulk-load identity has a non-bulk payload")
         }
         _ => Err(RouterError::Conflict(
-            "client_mutation_key belongs to a different mutation family".into(),
+            "mutation request belongs to a different mutation family".into(),
         )),
     }
 }
@@ -138,7 +132,7 @@ fn bulk_parent_mut(
         }
         _ if identity_is_bulk => panic!("bulk-load identity has a non-bulk payload"),
         _ => Err(RouterError::Conflict(
-            "client_mutation_key belongs to a different mutation family".into(),
+            "mutation request belongs to a different mutation family".into(),
         )),
     }
 }
@@ -203,10 +197,8 @@ fn has_job_receipt_at_or_after(
 /// A call site could pair a fingerprint with the wrong chunk index, or a client key with the wrong parent, and the store would accept
 /// the write against a child that was never admitted.
 #[derive(Clone, Copy)]
-pub(crate) struct BulkChildRef<'a> {
-    pub(crate) caller: Principal,
-    pub(crate) graph_id: GraphId,
-    pub(crate) client_key: &'a str,
+pub(crate) struct BulkChildRef {
+    pub(crate) client_key: ClientMutationKey,
     pub(crate) parent_mutation_id: MutationId,
     pub(crate) chunk_index: u32,
     pub(crate) chunk_fingerprint: [u8; 32],
@@ -220,16 +212,14 @@ impl RouterStore {
     #[cfg(feature = "pocket-ic-e2e")]
     pub(crate) fn test_expand_completed_bulk_load_receipts(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        client_key: ClientMutationKey,
     ) -> Result<(), RouterError> {
         const TEST_RECEIPT_COUNT: u32 = 65;
 
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
         let mut record = ROUTER_MUTATION_BY_CLIENT_KEY
             .with_borrow(|map| map.get(&key))
-            .ok_or_else(|| RouterError::NotFound(client_key.to_owned()))?;
+            .ok_or_else(|| RouterError::NotFound(format!("bulk-load job {client_key:?}")))?;
         let job_id = record.as_v1().mutation_id;
         let mut coordinator = bulk_parent(&record)?.clone();
         if coordinator.lifecycle != BulkLoadLifecycleV1::Completed
@@ -302,11 +292,9 @@ impl RouterStore {
     #[cfg(feature = "pocket-ic-e2e")]
     pub(crate) fn test_bulk_load_gc_probe(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        client_key: ClientMutationKey,
     ) -> Result<(bool, Option<u32>, u32, Option<String>), RouterError> {
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
         let Some(record) = ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|map| map.get(&key)) else {
             return Ok((false, None, 0, None));
         };
@@ -332,20 +320,17 @@ impl RouterStore {
     /// neither counter nor placement is touched.
     pub(crate) fn start_bulk_load_job(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        client_key: ClientMutationKey,
         target: BulkLoadTargetV1,
         now: u64,
     ) -> Result<BulkLoadStartAdmission, RouterError> {
-        validate_client_mutation_key(client_key)?;
         target.validate()?;
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
         if let Some(record) = ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|map| map.get(&key)) {
             let coordinator = bulk_parent(&record)?;
             if coordinator.receipt_gc_cursor.is_some() {
                 return Err(RouterError::Conflict(
-                    "client_mutation_key expired while bulk-load receipt GC is active".into(),
+                    "bulk-load job released while bulk-load receipt GC is active".into(),
                 ));
             }
             return Ok(BulkLoadStartAdmission::Replay {
@@ -429,22 +414,20 @@ impl RouterStore {
     /// no-await stable boundary, allocating a distinct child id from the existing Router counter.
     pub(crate) fn admit_bulk_load_child(
         &self,
-        child_ref: BulkChildRef<'_>,
+        child_ref: BulkChildRef,
         mut child: BulkLoadChunkReceiptRecordV1,
     ) -> Result<MutationId, RouterError> {
         let BulkChildRef {
-            caller,
-            graph_id,
             client_key,
             parent_mutation_id,
             chunk_index,
             chunk_fingerprint,
         } = child_ref;
-        validate_client_mutation_key(client_key)?;
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
+        let graph_id = key.graph_id;
         let mut parent = ROUTER_MUTATION_BY_CLIENT_KEY
             .with_borrow(|map| map.get(&key))
-            .ok_or_else(|| RouterError::NotFound(client_key.to_owned()))?;
+            .ok_or_else(|| RouterError::NotFound(format!("bulk-load job {client_key:?}")))?;
         if parent.as_v1().mutation_id != parent_mutation_id {
             return Err(RouterError::Conflict(
                 "bulk-load parent mutation id mismatch".into(),
@@ -453,7 +436,7 @@ impl RouterStore {
         let mut coordinator = bulk_parent(&parent)?.clone();
         if coordinator.receipt_gc_cursor.is_some() {
             return Err(RouterError::Conflict(
-                "client_mutation_key expired while bulk-load receipt GC is active".into(),
+                "bulk-load job released while bulk-load receipt GC is active".into(),
             ));
         }
         let existing_key = receipt_key(parent_mutation_id, chunk_index);
@@ -552,22 +535,19 @@ impl RouterStore {
     /// have won admission while this caller was resolving mutable match keys.
     pub(crate) fn admit_bulk_load_update_child(
         &self,
-        child_ref: BulkChildRef<'_>,
+        child_ref: BulkChildRef,
         resolved_update_vertex_ids: Option<Vec<Vec<u8>>>,
     ) -> Result<BulkLoadUpdateAdmission, RouterError> {
         let BulkChildRef {
-            caller,
-            graph_id,
             client_key,
             parent_mutation_id,
             chunk_index,
             chunk_fingerprint,
         } = child_ref;
-        validate_client_mutation_key(client_key)?;
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
         let mut parent = ROUTER_MUTATION_BY_CLIENT_KEY
             .with_borrow(|map| map.get(&key))
-            .ok_or_else(|| RouterError::NotFound(client_key.to_owned()))?;
+            .ok_or_else(|| RouterError::NotFound(format!("bulk-load job {client_key:?}")))?;
         if parent.as_v1().mutation_id != parent_mutation_id {
             return Err(RouterError::Conflict(
                 "bulk-load parent mutation id mismatch".into(),
@@ -576,7 +556,7 @@ impl RouterStore {
         let mut coordinator = bulk_parent(&parent)?.clone();
         if coordinator.receipt_gc_cursor.is_some() {
             return Err(RouterError::Conflict(
-                "client_mutation_key expired while bulk-load receipt GC is active".into(),
+                "bulk-load job released while bulk-load receipt GC is active".into(),
             ));
         }
         let existing_key = receipt_key(parent_mutation_id, chunk_index);
@@ -681,13 +661,11 @@ impl RouterStore {
     /// already dispatched may still be settled, but no never-dispatched row may start.
     pub(crate) fn bulk_load_update_dispatch_gate(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        client_key: ClientMutationKey,
         parent_mutation_id: MutationId,
         chunk_index: u32,
     ) -> Result<BulkLoadUpdateDispatchGate, RouterError> {
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
         let gate = ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|map| {
             let Some(record) = map.get(&key) else {
                 return BulkLoadUpdateDispatchGate::Closed;
@@ -719,20 +697,16 @@ impl RouterStore {
     /// suffix. The authored payload itself is not stored here.
     pub(crate) fn record_bulk_load_update_progress(
         &self,
-        child_ref: BulkChildRef<'_>,
+        child_ref: BulkChildRef,
         updated_row_count: u64,
     ) -> Result<(), RouterError> {
         let BulkChildRef {
-            caller,
-            graph_id,
             client_key,
             parent_mutation_id,
             chunk_index,
             chunk_fingerprint,
         } = child_ref;
         self.with_bulk_child_transition(BulkChildRef {
-                                               caller,
-                                               graph_id,
                                                client_key,
                                                parent_mutation_id,
                                                chunk_index,
@@ -784,13 +758,11 @@ impl RouterStore {
     /// together, preserving the finalize aggregate invariant.
     pub(crate) fn complete_bulk_load_update_child(
         &self,
-        child_ref: BulkChildRef<'_>,
+        child_ref: BulkChildRef,
         updated_row_count: u64,
         now: u64,
     ) -> Result<(), RouterError> {
         let BulkChildRef {
-            caller,
-            graph_id,
             client_key,
             parent_mutation_id,
             chunk_index,
@@ -798,8 +770,6 @@ impl RouterStore {
         } = child_ref;
         self.with_bulk_child_transition(
             BulkChildRef {
-                caller,
-                graph_id,
                 client_key,
                 parent_mutation_id,
                 chunk_index,
@@ -880,7 +850,7 @@ impl RouterStore {
 
     fn with_bulk_child_transition<F>(
         &self,
-        child_ref: BulkChildRef<'_>,
+        child_ref: BulkChildRef,
         terminal_at_ns: Option<u64>,
         transition: F,
     ) -> Result<(), RouterError>
@@ -891,17 +861,15 @@ impl RouterStore {
         ) -> Result<(), RouterError>,
     {
         let BulkChildRef {
-            caller,
-            graph_id,
             client_key,
             parent_mutation_id,
             chunk_index,
             chunk_fingerprint,
         } = child_ref;
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
         let mut parent = ROUTER_MUTATION_BY_CLIENT_KEY
             .with_borrow(|map| map.get(&key))
-            .ok_or_else(|| RouterError::NotFound(client_key.to_owned()))?;
+            .ok_or_else(|| RouterError::NotFound(format!("bulk-load job {client_key:?}")))?;
         if parent.as_v1().mutation_id != parent_mutation_id {
             return Err(RouterError::Conflict(
                 "bulk-load parent mutation id mismatch".into(),
@@ -940,13 +908,11 @@ impl RouterStore {
 
     pub(crate) fn record_bulk_load_canonical_committed(
         &self,
-        child_ref: BulkChildRef<'_>,
+        child_ref: BulkChildRef,
         graph_receipt: BulkLoadGraphReceiptV1,
         public_receipt: AtomicInsertReceiptV1,
     ) -> Result<(), RouterError> {
         let BulkChildRef {
-            caller,
-            graph_id,
             client_key,
             parent_mutation_id,
             chunk_index,
@@ -958,8 +924,6 @@ impl RouterStore {
             .map_err(RouterError::InvalidArgument)?;
         self.with_bulk_child_transition(
             BulkChildRef {
-                caller,
-                graph_id,
                 client_key,
                 parent_mutation_id,
                 chunk_index,
@@ -1014,17 +978,13 @@ impl RouterStore {
 
     pub(crate) fn record_bulk_load_projection_pending(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        client_key: ClientMutationKey,
         parent_mutation_id: MutationId,
         chunk_index: u32,
         chunk_fingerprint: [u8; 32],
     ) -> Result<(), RouterError> {
         self.with_bulk_child_transition(
             BulkChildRef {
-                caller,
-                graph_id,
                 client_key,
                 parent_mutation_id,
                 chunk_index,
@@ -1053,17 +1013,13 @@ impl RouterStore {
 
     pub(crate) fn record_bulk_load_retirement_pending(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        client_key: ClientMutationKey,
         parent_mutation_id: MutationId,
         chunk_index: u32,
         chunk_fingerprint: [u8; 32],
     ) -> Result<(), RouterError> {
         self.with_bulk_child_transition(
             BulkChildRef {
-                caller,
-                graph_id,
                 client_key,
                 parent_mutation_id,
                 chunk_index,
@@ -1093,12 +1049,10 @@ impl RouterStore {
     /// terminal Aborted only in this transition, after exact child quiescence is proven.
     pub(crate) fn complete_bulk_load_child(
         &self,
-        child_ref: BulkChildRef<'_>,
+        child_ref: BulkChildRef,
         now: u64,
     ) -> Result<(), RouterError> {
         let BulkChildRef {
-            caller,
-            graph_id,
             client_key,
             parent_mutation_id,
             chunk_index,
@@ -1106,8 +1060,6 @@ impl RouterStore {
         } = child_ref;
         self.with_bulk_child_transition(
             BulkChildRef {
-                caller,
-                graph_id,
                 client_key,
                 parent_mutation_id,
                 chunk_index,
@@ -1178,18 +1130,16 @@ impl RouterStore {
 
     pub(crate) fn begin_bulk_load_finalize(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        client_key: ClientMutationKey,
     ) -> Result<BulkLoadCoordinatorV1, RouterError> {
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
         let mut record = ROUTER_MUTATION_BY_CLIENT_KEY
             .with_borrow(|map| map.get(&key))
-            .ok_or_else(|| RouterError::NotFound(client_key.to_owned()))?;
+            .ok_or_else(|| RouterError::NotFound(format!("bulk-load job {client_key:?}")))?;
         let mut coordinator = bulk_parent(&record)?.clone();
         if coordinator.receipt_gc_cursor.is_some() {
             return Err(RouterError::Conflict(
-                "client_mutation_key expired while bulk-load receipt GC is active".into(),
+                "bulk-load job released while bulk-load receipt GC is active".into(),
             ));
         }
         match coordinator.lifecycle {
@@ -1233,19 +1183,17 @@ impl RouterStore {
 
     pub(crate) fn begin_bulk_load_abort(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        client_key: ClientMutationKey,
         now: u64,
     ) -> Result<BulkLoadCoordinatorV1, RouterError> {
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
         let mut record = ROUTER_MUTATION_BY_CLIENT_KEY
             .with_borrow(|map| map.get(&key))
-            .ok_or_else(|| RouterError::NotFound(client_key.to_owned()))?;
+            .ok_or_else(|| RouterError::NotFound(format!("bulk-load job {client_key:?}")))?;
         let mut coordinator = bulk_parent(&record)?.clone();
         if coordinator.receipt_gc_cursor.is_some() {
             return Err(RouterError::Conflict(
-                "client_mutation_key expired while bulk-load receipt GC is active".into(),
+                "bulk-load job released while bulk-load receipt GC is active".into(),
             ));
         }
         match coordinator.lifecycle {
@@ -1287,15 +1235,13 @@ impl RouterStore {
 
     pub(crate) fn finalize_bulk_load_step(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        client_key: ClientMutationKey,
         now: u64,
     ) -> Result<BulkLoadCoordinatorV1, RouterError> {
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
         let mut record = ROUTER_MUTATION_BY_CLIENT_KEY
             .with_borrow(|map| map.get(&key))
-            .ok_or_else(|| RouterError::NotFound(client_key.to_owned()))?;
+            .ok_or_else(|| RouterError::NotFound(format!("bulk-load job {client_key:?}")))?;
         let mut coordinator = bulk_parent(&record)?.clone();
         let (stage, cursor) = match coordinator.lifecycle {
             BulkLoadLifecycleV1::FinalizePending { stage, cursor } => (stage, cursor),
@@ -1362,12 +1308,10 @@ impl RouterStore {
 
     pub(crate) fn bulk_load_receipt_gc_step(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        client_key: ClientMutationKey,
         now: u64,
     ) -> Result<BulkLoadGcStepResult, RouterError> {
-        let key = client_mutation_key(caller, graph_id, client_key);
+        let key = client_key;
         let Some(mut record) = ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|map| map.get(&key))
         else {
             return Ok(BulkLoadGcStepResult {
@@ -1378,7 +1322,7 @@ impl RouterStore {
         };
         let job_id = record.as_v1().mutation_id;
         let mut coordinator = bulk_parent(&record)?.clone();
-        if !expired_terminal(&record, now) {
+        if !expired_terminal(&key, &record, now) {
             return Ok(BulkLoadGcStepResult {
                 scanned: 0,
                 removed: 0,
@@ -1479,6 +1423,15 @@ mod tests {
         OrderedVertexBatchGraphRequestV1, ResolvedLabelTable, ResolvedPropertyTable,
     };
 
+    /// The journal key of bulk-load job (or request) `name` in the test caller's session.
+    fn job_key(name: &str) -> ClientMutationKey {
+        crate::facade::store::test_mutation_key(
+            Principal::self_authenticating([60; 32]),
+            GraphId::from_raw(1),
+            name,
+        )
+    }
+
     fn fixture_target() -> BulkLoadTargetV1 {
         BulkLoadTargetV1 {
             shard_id: ShardId::new(0),
@@ -1548,10 +1501,8 @@ mod tests {
     fn update_admission_grants_permission_only_while_the_job_accepts_this_chunk() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([61; 32]);
-        let graph_id = GraphId::from_raw(1);
         let parent_id = match store
-            .start_bulk_load_job(caller, graph_id, "gate-job", fixture_target(), 1)
+            .start_bulk_load_job(job_key("gate-job"), fixture_target(), 1)
             .expect("start update job")
         {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
@@ -1561,9 +1512,7 @@ mod tests {
         let admit = || {
             store.admit_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "gate-job",
+                    client_key: job_key("gate-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -1573,7 +1522,7 @@ mod tests {
         };
         let gate = || {
             store
-                .bulk_load_update_dispatch_gate(caller, graph_id, "gate-job", parent_id, 0)
+                .bulk_load_update_dispatch_gate(job_key("gate-job"), parent_id, 0)
                 .expect("read dispatch gate")
         };
 
@@ -1587,7 +1536,7 @@ mod tests {
         // While aborting, a retry may only settle already-dispatched rows: the store grants the
         // attempt, and the per-row gate is what refuses to start a never-dispatched row.
         store
-            .begin_bulk_load_abort(caller, graph_id, "gate-job", 4)
+            .begin_bulk_load_abort(job_key("gate-job"), 4)
             .expect("abort with a pending child");
         assert_eq!(gate(), BulkLoadUpdateDispatchGate::SettleOnly);
         assert_eq!(
@@ -1598,9 +1547,7 @@ mod tests {
         assert!(matches!(
             store.admit_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "gate-job",
+                    client_key: job_key("gate-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: [99u8; 32],
@@ -1615,9 +1562,7 @@ mod tests {
         store
             .complete_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "gate-job",
+                    client_key: job_key("gate-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -1638,12 +1583,10 @@ mod tests {
     fn bulk_load_update_admission_rejects_concurrent_suffix_retargeting() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([62; 32]);
-        let graph_id = GraphId::from_raw(1);
-        let client_key = "target-race";
-        let parent_key = client_mutation_key(caller, graph_id, client_key);
+        let client_key = job_key("target-race");
+        let parent_key = client_key;
         let parent_id = match store
-            .start_bulk_load_job(caller, graph_id, client_key, fixture_target(), 1)
+            .start_bulk_load_job(client_key, fixture_target(), 1)
             .unwrap()
         {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
@@ -1653,8 +1596,6 @@ mod tests {
         let admit = |ids| {
             store.admit_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -1675,13 +1616,11 @@ mod tests {
         // Model the winning prefix at this store boundary. Only row zero has a reservation;
         // no target-bound row fingerprint exists to protect row one from the contender.
         store
-            .reserve_mutation_id_for_client_key(caller, graph_id, "target-race:0:u0", [4; 32])
+            .reserve_mutation_id_for_client_key(parent_key.bulk_row(0, 0), [4; 32])
             .unwrap();
         store
             .record_bulk_load_update_progress(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -1690,16 +1629,14 @@ mod tests {
                 1,
             )
             .unwrap();
-        let prefix_key = client_mutation_key(caller, graph_id, "target-race:0:u0");
-        let suffix_key = client_mutation_key(caller, graph_id, "target-race:0:u1");
+        let prefix_key = parent_key.bulk_row(0, 0);
+        let suffix_key = parent_key.bulk_row(0, 1);
         assert!(store.router_mutation_record(&prefix_key).is_some());
         assert!(store.router_mutation_record(&suffix_key).is_none());
 
         for aborting in [false, true] {
             if aborting {
-                store
-                    .begin_bulk_load_abort(caller, graph_id, client_key, 4)
-                    .unwrap();
+                store.begin_bulk_load_abort(client_key, 4).unwrap();
             }
             let parent_before = store.router_mutation_record(&parent_key);
             let child_before = store.bulk_load_chunk_receipt(parent_id, 0);
@@ -1737,7 +1674,7 @@ mod tests {
                 Ok(BulkLoadUpdateAdmission::Granted)
             );
             assert_eq!(
-                store.bulk_load_update_dispatch_gate(caller, graph_id, client_key, parent_id, 0),
+                store.bulk_load_update_dispatch_gate(client_key, parent_id, 0),
                 Ok(if aborting {
                     BulkLoadUpdateDispatchGate::SettleOnly
                 } else {
@@ -1748,8 +1685,6 @@ mod tests {
         store
             .complete_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -1769,7 +1704,7 @@ mod tests {
         );
         assert_eq!(admit(None), Ok(BulkLoadUpdateAdmission::AlreadyCompleted));
         assert_eq!(
-            store.bulk_load_update_dispatch_gate(caller, graph_id, client_key, parent_id, 0),
+            store.bulk_load_update_dispatch_gate(client_key, parent_id, 0),
             Ok(BulkLoadUpdateDispatchGate::Closed)
         );
         assert!(store.router_mutation_record(&suffix_key).is_none());
@@ -1781,12 +1716,8 @@ mod tests {
         store.init_from_args(&test_init_args());
         let admin = Principal::self_authenticating([63; 32]);
         crate::facade::auth::grant_admins(&[admin]);
-        let graph = GraphId::from_raw(1);
-        let job = "row-retention";
-        let parent = match store
-            .start_bulk_load_job(admin, graph, job, fixture_target(), 0)
-            .unwrap()
-        {
+        let job = job_key("row-retention");
+        let parent = match store.start_bulk_load_job(job, fixture_target(), 0).unwrap() {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
             _ => panic!("new job"),
         };
@@ -1794,8 +1725,6 @@ mod tests {
         store
             .admit_bulk_load_update_child(
                 BulkChildRef {
-                    caller: admin,
-                    graph_id: graph,
                     client_key: job,
                     parent_mutation_id: parent,
                     chunk_index: 0,
@@ -1804,10 +1733,11 @@ mod tests {
                 Some(vec![vec![1; 8], vec![2; 8]]),
             )
             .unwrap();
-        let now = CLIENT_MUTATION_KEY_TTL_NS * 2;
+        // Past the lease of the test session: every record of it is released.
+        let now = crate::facade::store::MUTATION_SESSION_LEASE_NS + 1;
         let mut rows = Vec::new();
         for (ordinal, count) in [(0, 1), (1, 0)] {
-            let key = client_mutation_key(admin, graph, &format!("{job}:0:u{ordinal}"));
+            let key = job.bulk_row(0, ordinal as u32);
             let mut record = RouterMutationRecord::new(
                 MutationId::new(100) + ordinal,
                 0,
@@ -1829,15 +1759,12 @@ mod tests {
                 record.as_v1().request_identity.bulk_load_chunk(),
                 Some(chunk)
             );
-            ROUTER_MUTATION_BY_CLIENT_KEY
-                .with_borrow_mut(|map| map.insert(key.clone(), record.clone()));
+            ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, record.clone()));
             rows.push((key, record));
         }
         store
             .record_bulk_load_update_progress(
                 BulkChildRef {
-                    caller: admin,
-                    graph_id: graph,
                     client_key: job,
                     parent_mutation_id: parent,
                     chunk_index: 0,
@@ -1846,7 +1773,7 @@ mod tests {
                 1,
             )
             .unwrap();
-        let ordinary_key = client_mutation_key(admin, graph, "ordinary-expired");
+        let ordinary_key = job_key("ordinary-expired");
         let mut ordinary = RouterMutationRecord::new(
             200.into(),
             0,
@@ -1857,11 +1784,10 @@ mod tests {
         // Discharged obligation: this fixture measures the GC of a completed ordinary record, not the retirement pin.
         ordinary.mark_scalar_retirement_acked();
         ordinary.mark_terminal_at_ns(0);
-        ROUTER_MUTATION_BY_CLIENT_KEY
-            .with_borrow_mut(|map| map.insert(ordinary_key.clone(), ordinary));
+        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(ordinary_key, ordinary));
         for aborting in [false, true] {
             if aborting {
-                store.begin_bulk_load_abort(admin, graph, job, now).unwrap();
+                store.begin_bulk_load_abort(job, now).unwrap();
             }
             store
                 .admin_sweep_expired_client_mutation_keys_at(admin, None, 1000, now)
@@ -1877,22 +1803,14 @@ mod tests {
                     "pending bulk work must retain its exact zero/positive receipt beyond row TTL"
                 );
                 let reservation = store
-                    .reserve_plan_mutation_at(
-                        admin,
-                        graph,
-                        &key.client_key,
-                        expected.as_v1().request_identity.clone(),
-                        now,
-                    )
+                    .reserve_plan_mutation_at(*key, expected.as_v1().request_identity.clone(), now)
                     .expect("pending bulk rows remain replayable beyond ordinary TTL");
                 assert_eq!(reservation.mutation_id, expected.as_v1().mutation_id);
                 assert!(!reservation.routing_owner);
                 for owner in [None, Some(BulkLoadChunkReceiptKey::new(parent, 99))] {
                     assert_eq!(
                         store.reserve_plan_mutation_at(
-                            admin,
-                            graph,
-                            &key.client_key,
+                            *key,
                             RouterMutationRequestIdentityV1::PlanExecution {
                                 request_fingerprint: expected
                                     .as_v1()
@@ -1905,7 +1823,7 @@ mod tests {
                             now,
                         ),
                         Err(RouterError::Conflict(
-                            "client_mutation_key was already used for a different request".into()
+                            "mutation request was already used for a different request".into()
                         ))
                     );
                 }
@@ -1915,8 +1833,6 @@ mod tests {
         store
             .complete_bulk_load_update_child(
                 BulkChildRef {
-                    caller: admin,
-                    graph_id: graph,
                     client_key: job,
                     parent_mutation_id: parent,
                     chunk_index: 0,
@@ -1926,26 +1842,20 @@ mod tests {
                 now,
             )
             .unwrap();
+        // The completed chunk no longer pins its rows. Until the sweep below removes them, a
+        // retry that reaches the store replays the stored outcome and dispatches nothing; it is
+        // admission (past the session's lease) that refuses a new request under the job's session.
         for (key, expected) in &rows {
-            assert_eq!(
-                store.reserve_plan_mutation_at(
-                    admin,
-                    graph,
-                    &key.client_key,
-                    expected.as_v1().request_identity.clone(),
-                    now
-                ),
-                Err(RouterError::InvalidArgument(
-                    "client_mutation_key expired; use a new key for a new mutation".into()
-                ))
-            );
+            let replay = store
+                .reserve_plan_mutation_at(*key, expected.as_v1().request_identity.clone(), now)
+                .expect("a completed row replays until it is swept");
+            assert_eq!(replay.mutation_id, expected.as_v1().mutation_id);
+            assert!(!replay.routing_owner);
         }
         let counter = ROUTER_MUTATION_COUNTER.with_borrow(|value| *value.get());
         assert_eq!(
             store.reserve_bulk_load_update_row(
-                admin,
-                graph,
-                "new-after-completion",
+                job.bulk_row(0, 2),
                 crate::facade::stable::label_stats::test_fingerprint(&[9]),
                 chunk
             ),
@@ -1957,11 +1867,7 @@ mod tests {
             ROUTER_MUTATION_COUNTER.with_borrow(|value| *value.get()),
             counter
         );
-        assert!(
-            store
-                .router_mutation_record(&client_mutation_key(admin, graph, "new-after-completion"))
-                .is_none()
-        );
+        assert!(store.router_mutation_record(&job.bulk_row(0, 2)).is_none());
         // The child rows owe their Graph a retirement (ADR 0027 amendment); discharge it here so the sweep below
         // measures eviction rather than the pin.
         for (key, _) in &rows {
@@ -1974,12 +1880,6 @@ mod tests {
                 .mark_scalar_retirement_acked(key, mutation_id)
                 .expect("discharge the retirement obligation");
         }
-        store
-            .admin_sweep_expired_client_mutation_keys_at(admin, None, 1000, now)
-            .unwrap();
-        for (key, _) in rows {
-            assert!(store.router_mutation_record(&key).is_none());
-        }
         assert!(
             store
                 .bulk_load_chunk_receipt(parent, 0)
@@ -1987,16 +1887,22 @@ mod tests {
                 .progress
                 .is_completed()
         );
+        store
+            .admin_sweep_expired_client_mutation_keys_at(admin, None, 1000, now)
+            .unwrap();
+        for (key, _) in rows {
+            assert!(store.router_mutation_record(&key).is_none());
+        }
+        // The job itself terminalized (Aborted) past its session's lease, so it is released too:
+        // its receipt range goes through the bounded receipt GC rather than staying behind.
     }
 
     #[test]
     fn bulk_load_update_progress_is_monotonic_bounded_and_terminal_safe() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([51; 32]);
-        let graph_id = GraphId::from_raw(1);
         let parent_id = match store
-            .start_bulk_load_job(caller, graph_id, "progress-job", fixture_target(), 1)
+            .start_bulk_load_job(job_key("progress-job"), fixture_target(), 1)
             .expect("start update job")
         {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
@@ -2006,9 +1912,7 @@ mod tests {
         let progress = |count: u64| {
             store.record_bulk_load_update_progress(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "progress-job",
+                    client_key: job_key("progress-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2039,9 +1943,7 @@ mod tests {
         store
             .admit_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "progress-job",
+                    client_key: job_key("progress-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2076,9 +1978,7 @@ mod tests {
         store
             .complete_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "progress-job",
+                    client_key: job_key("progress-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2105,10 +2005,8 @@ mod tests {
     fn bulk_load_update_abort_pending_terminalizes_only_after_the_chunk_completes() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([41; 32]);
-        let graph_id = GraphId::from_raw(1);
         let admission = store
-            .start_bulk_load_job(caller, graph_id, "prefix-job", fixture_target(), 1)
+            .start_bulk_load_job(job_key("prefix-job"), fixture_target(), 1)
             .expect("start update job");
         let parent_id = match admission {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
@@ -2118,9 +2016,7 @@ mod tests {
         store
             .admit_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "prefix-job",
+                    client_key: job_key("prefix-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2132,9 +2028,7 @@ mod tests {
         store
             .record_bulk_load_update_progress(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "prefix-job",
+                    client_key: job_key("prefix-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2156,11 +2050,11 @@ mod tests {
         // claiming the recorded prefix: a row of the still-running append can commit after the
         // abort ingress, which would leave a write on a terminal job that no receipt counts.
         assert!(matches!(
-            store.begin_bulk_load_finalize(caller, graph_id, "prefix-job"),
+            store.begin_bulk_load_finalize(job_key("prefix-job")),
             Err(RouterError::Busy { .. })
         ));
         let aborting = store
-            .begin_bulk_load_abort(caller, graph_id, "prefix-job", 4)
+            .begin_bulk_load_abort(job_key("prefix-job"), 4)
             .expect("abort with a committed-prefix child");
         assert!(matches!(
             aborting.lifecycle,
@@ -2178,9 +2072,7 @@ mod tests {
         store
             .record_bulk_load_update_progress(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "prefix-job",
+                    client_key: job_key("prefix-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2200,9 +2092,7 @@ mod tests {
         store
             .complete_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "prefix-job",
+                    client_key: job_key("prefix-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2212,11 +2102,7 @@ mod tests {
             )
             .expect("complete the chunk that the pending abort was waiting for");
         let closed = store
-            .router_mutation_record(&crate::facade::store::idempotency::client_mutation_key(
-                caller,
-                graph_id,
-                "prefix-job",
-            ))
+            .router_mutation_record(&job_key("prefix-job"))
             .expect("parent after prefix abort");
         let coordinator = bulk_parent(&closed).expect("coordinator");
         assert!(
@@ -2238,10 +2124,8 @@ mod tests {
     fn bulk_load_update_child_admit_complete_and_replay() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([31; 32]);
-        let graph_id = GraphId::from_raw(1);
         let admission = store
-            .start_bulk_load_job(caller, graph_id, "update-job", fixture_target(), 1)
+            .start_bulk_load_job(job_key("update-job"), fixture_target(), 1)
             .expect("start update job");
         let parent_id = match admission {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
@@ -2251,9 +2135,7 @@ mod tests {
         store
             .admit_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "update-job",
+                    client_key: job_key("update-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2265,9 +2147,7 @@ mod tests {
         store
             .admit_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "update-job",
+                    client_key: job_key("update-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2282,9 +2162,7 @@ mod tests {
         // A different fingerprint on the same chunk is a conflict, never a second row.
         let conflict = store.admit_bulk_load_update_child(
             BulkChildRef {
-                caller,
-                graph_id,
-                client_key: "update-job",
+                client_key: job_key("update-job"),
                 parent_mutation_id: parent_id,
                 chunk_index: 0,
                 chunk_fingerprint: [10u8; 32],
@@ -2300,9 +2178,7 @@ mod tests {
         store
             .complete_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "update-job",
+                    client_key: job_key("update-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2324,9 +2200,7 @@ mod tests {
         store
             .complete_bulk_load_update_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: "update-job",
+                    client_key: job_key("update-job"),
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
                     chunk_fingerprint: fingerprint,
@@ -2336,11 +2210,7 @@ mod tests {
             )
             .expect("replayed complete");
         let parent = store
-            .router_mutation_record(&crate::facade::store::idempotency::client_mutation_key(
-                caller,
-                graph_id,
-                "update-job",
-            ))
+            .router_mutation_record(&job_key("update-job"))
             .expect("parent record");
         let coordinator = match parent.payload() {
             RouterMutationPayloadV1::BulkLoadCoordinator(coordinator) => coordinator.clone(),
@@ -2355,10 +2225,9 @@ mod tests {
     fn bulk_load_start_exact_retry_does_not_allocate_or_repin() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([21; 32]);
         let target = fixture_target();
         let first = store
-            .start_bulk_load_job(caller, GraphId::from_raw(1), "job", target.clone(), 1)
+            .start_bulk_load_job(job_key("job"), target.clone(), 1)
             .unwrap();
         let mutation_id = match first {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
@@ -2366,9 +2235,7 @@ mod tests {
         };
         let second = store
             .start_bulk_load_job(
-                caller,
-                GraphId::from_raw(1),
-                "job",
+                job_key("job"),
                 BulkLoadTargetV1 {
                     shard_id: ShardId::new(9),
                     graph_canister: Principal::self_authenticating([22; 32]),
@@ -2387,7 +2254,7 @@ mod tests {
         assert_eq!(coordinator.target, target);
         assert_eq!(
             store
-                .router_mutation_record(&client_mutation_key(caller, GraphId::from_raw(1), "job",))
+                .router_mutation_record(&job_key("job"))
                 .unwrap()
                 .as_v1()
                 .mutation_id,
@@ -2399,11 +2266,11 @@ mod tests {
     fn bulk_load_start_preflight_failure_leaves_counter_and_map_unchanged() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([25; 32]);
+        // The test session takes a counter value when it opens, before the Start under test.
+        let key = job_key("invalid");
+        let counter_before = ROUTER_MUTATION_COUNTER.with_borrow(|counter| *counter.get());
         let error = store.start_bulk_load_job(
-            caller,
-            GraphId::from_raw(1),
-            "invalid",
+            key,
             BulkLoadTargetV1 {
                 shard_id: ShardId::new(0),
                 graph_canister: Principal::anonymous(),
@@ -2411,17 +2278,9 @@ mod tests {
             1,
         );
         assert!(matches!(error, Err(RouterError::InvalidArgument(_))));
-        assert!(
-            store
-                .router_mutation_record(&client_mutation_key(
-                    caller,
-                    GraphId::from_raw(1),
-                    "invalid",
-                ))
-                .is_none()
-        );
+        assert!(store.router_mutation_record(&key).is_none());
         let next_id = ROUTER_MUTATION_COUNTER.with_borrow(|counter| *counter.get());
-        assert_eq!(next_id, 0);
+        assert_eq!(next_id, counter_before);
     }
 
     #[cfg(feature = "pocket-ic-e2e")]
@@ -2431,18 +2290,10 @@ mod tests {
 
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([26; 32]);
-        let graph_id = GraphId::from_raw(1);
 
         crate::test_fault::arm(crate::test_fault::InjectedFault::TrapAfterBulkStartCounter);
         let counter_trap = catch_unwind(AssertUnwindSafe(|| {
-            let _ = store.start_bulk_load_job(
-                caller,
-                graph_id,
-                "counter-boundary",
-                fixture_target(),
-                1,
-            );
+            let _ = store.start_bulk_load_job(job_key("counter-boundary"), fixture_target(), 1);
         }));
         crate::test_fault::arm(crate::test_fault::InjectedFault::None);
         assert!(counter_trap.is_err());
@@ -2453,15 +2304,14 @@ mod tests {
         );
         assert!(
             store
-                .router_mutation_record(&client_mutation_key(caller, graph_id, "counter-boundary",))
+                .router_mutation_record(&job_key("counter-boundary"))
                 .is_none()
         );
 
         store.init_from_args(&test_init_args());
         crate::test_fault::arm(crate::test_fault::InjectedFault::TrapAfterBulkStartParent);
         let parent_trap = catch_unwind(AssertUnwindSafe(|| {
-            let _ =
-                store.start_bulk_load_job(caller, graph_id, "parent-boundary", fixture_target(), 1);
+            let _ = store.start_bulk_load_job(job_key("parent-boundary"), fixture_target(), 1);
         }));
         crate::test_fault::arm(crate::test_fault::InjectedFault::None);
         assert!(parent_trap.is_err());
@@ -2471,7 +2321,7 @@ mod tests {
         );
         assert!(
             store
-                .router_mutation_record(&client_mutation_key(caller, graph_id, "parent-boundary",))
+                .router_mutation_record(&job_key("parent-boundary"))
                 .is_some(),
             "host tests expose the exact post-parent trap boundary; PocketIC proves rollback"
         );
@@ -2481,13 +2331,9 @@ mod tests {
     fn bulk_load_child_lifecycle_preserves_prefix_and_finalize_requires_completion() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([31; 32]);
-        let graph_id = GraphId::from_raw(1);
-        let key = "job";
+        let key = job_key("job");
         let target = fixture_target();
-        let start = store
-            .start_bulk_load_job(caller, graph_id, key, target, 1)
-            .unwrap();
+        let start = store.start_bulk_load_job(key, target, 1).unwrap();
         let parent_id = match start {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
             _ => panic!("expected creation"),
@@ -2497,8 +2343,6 @@ mod tests {
         let child_id = store
             .admit_bulk_load_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key: key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -2515,8 +2359,6 @@ mod tests {
         let replay_child_id = store
             .admit_bulk_load_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key: key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -2529,8 +2371,6 @@ mod tests {
         assert!(matches!(
             store.admit_bulk_load_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key: key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -2543,8 +2383,6 @@ mod tests {
         store
             .record_bulk_load_canonical_committed(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key: key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -2555,30 +2393,14 @@ mod tests {
             )
             .unwrap();
         store
-            .record_bulk_load_projection_pending(
-                caller,
-                graph_id,
-                key,
-                parent_id,
-                0,
-                chunk_fingerprint,
-            )
+            .record_bulk_load_projection_pending(key, parent_id, 0, chunk_fingerprint)
             .unwrap();
         store
-            .record_bulk_load_retirement_pending(
-                caller,
-                graph_id,
-                key,
-                parent_id,
-                0,
-                chunk_fingerprint,
-            )
+            .record_bulk_load_retirement_pending(key, parent_id, 0, chunk_fingerprint)
             .unwrap();
         store
             .complete_bulk_load_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key: key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -2587,16 +2409,12 @@ mod tests {
                 5,
             )
             .unwrap();
-        let coordinator = store
-            .begin_bulk_load_finalize(caller, graph_id, key)
-            .unwrap();
+        let coordinator = store.begin_bulk_load_finalize(key).unwrap();
         assert!(matches!(
             coordinator.lifecycle,
             BulkLoadLifecycleV1::FinalizePending { .. }
         ));
-        let completed = store
-            .finalize_bulk_load_step(caller, graph_id, key, 6)
-            .unwrap();
+        let completed = store.finalize_bulk_load_step(key, 6).unwrap();
         assert_eq!(completed.lifecycle, BulkLoadLifecycleV1::Completed);
         assert_eq!(
             store
@@ -2625,12 +2443,8 @@ mod tests {
     fn bulk_load_receipt_gc_deletes_bound_and_parent_last() {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
-        let caller = Principal::self_authenticating([51; 32]);
-        let graph_id = GraphId::from_raw(1);
-        let key = "gc-job";
-        let start = store
-            .start_bulk_load_job(caller, graph_id, key, fixture_target(), 1)
-            .unwrap();
+        let key = job_key("gc-job");
+        let start = store.start_bulk_load_job(key, fixture_target(), 1).unwrap();
         let parent_id = match start {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
             _ => panic!("expected creation"),
@@ -2640,8 +2454,6 @@ mod tests {
         store
             .admit_bulk_load_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key: key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -2653,8 +2465,6 @@ mod tests {
         store
             .record_bulk_load_canonical_committed(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key: key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -2665,30 +2475,14 @@ mod tests {
             )
             .unwrap();
         store
-            .record_bulk_load_projection_pending(
-                caller,
-                graph_id,
-                key,
-                parent_id,
-                0,
-                chunk_fingerprint,
-            )
+            .record_bulk_load_projection_pending(key, parent_id, 0, chunk_fingerprint)
             .unwrap();
         store
-            .record_bulk_load_retirement_pending(
-                caller,
-                graph_id,
-                key,
-                parent_id,
-                0,
-                chunk_fingerprint,
-            )
+            .record_bulk_load_retirement_pending(key, parent_id, 0, chunk_fingerprint)
             .unwrap();
         store
             .complete_bulk_load_child(
                 BulkChildRef {
-                    caller,
-                    graph_id,
                     client_key: key,
                     parent_mutation_id: parent_id,
                     chunk_index: 0,
@@ -2697,51 +2491,42 @@ mod tests {
                 5,
             )
             .unwrap();
-        store
-            .begin_bulk_load_finalize(caller, graph_id, key)
-            .unwrap();
-        store
-            .finalize_bulk_load_step(caller, graph_id, key, 6)
-            .unwrap();
-        let after_retention = 6 + CLIENT_MUTATION_KEY_TTL_NS + 1;
+        store.begin_bulk_load_finalize(key).unwrap();
+        store.finalize_bulk_load_step(key, 6).unwrap();
+        // Past the lease of the job's session: the completed job is released.
+        let after_retention = crate::facade::store::MUTATION_SESSION_LEASE_NS + 1;
         let first = store
-            .bulk_load_receipt_gc_step(caller, graph_id, key, after_retention)
+            .bulk_load_receipt_gc_step(key, after_retention)
             .unwrap();
         assert_eq!(first.removed, 1);
         assert!(!first.done);
         assert!(store.bulk_load_chunk_receipt(parent_id, 0).is_none());
         assert!(matches!(
-            store.start_bulk_load_job(caller, graph_id, key, fixture_target(), after_retention),
-            Err(RouterError::Conflict(message)) if message.contains("expired")
+            store.start_bulk_load_job(key, fixture_target(), after_retention),
+            Err(RouterError::Conflict(message)) if message.contains("released")
         ));
         let (late_child, _, _) = fixture_child();
         assert!(matches!(
             store.admit_bulk_load_child(BulkChildRef {
-                                               caller,
-                                               graph_id,
                                                client_key: key,
                                                parent_mutation_id: parent_id,
                                                chunk_index: 1,
                                                chunk_fingerprint: late_child.chunk_fingerprint,
                                            }, late_child),
-            Err(RouterError::Conflict(message)) if message.contains("expired")
+            Err(RouterError::Conflict(message)) if message.contains("released")
         ));
         assert!(matches!(
-            store.begin_bulk_load_finalize(caller, graph_id, key),
-            Err(RouterError::Conflict(message)) if message.contains("expired")
+            store.begin_bulk_load_finalize(key),
+            Err(RouterError::Conflict(message)) if message.contains("released")
         ));
         assert!(matches!(
-            store.begin_bulk_load_abort(caller, graph_id, key, after_retention),
-            Err(RouterError::Conflict(message)) if message.contains("expired")
+            store.begin_bulk_load_abort(key, after_retention),
+            Err(RouterError::Conflict(message)) if message.contains("released")
         ));
         let second = store
-            .bulk_load_receipt_gc_step(caller, graph_id, key, after_retention)
+            .bulk_load_receipt_gc_step(key, after_retention)
             .unwrap();
         assert!(second.done);
-        assert!(
-            store
-                .router_mutation_record(&client_mutation_key(caller, graph_id, key))
-                .is_none()
-        );
+        assert!(store.router_mutation_record(&key).is_none());
     }
 }

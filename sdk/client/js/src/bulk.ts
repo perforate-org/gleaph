@@ -1,8 +1,9 @@
 import type { AtomicInsertProperty, AtomicInsertVertex } from "./atomic.ts";
+import type { MutationRequest, MutationRequestId } from "./session.ts";
 
 const ENCODED_VERTEX_ID_BYTES = 8;
 const MAX_ATOMIC_INSERT_OPERATIONS = 1024;
-const MAX_CLIENT_KEY_BYTES = 256;
+const MAX_GRAPH_NAME_BYTES = 256;
 const MAX_BULK_LOAD_RECEIPTS_PER_PAGE = 64;
 const MAX_INLINE_PROPERTY_BYTES = 0xffff;
 const utf8 = new TextEncoder();
@@ -18,18 +19,26 @@ export type BulkLoadEdge = {
 
 export type BulkLoadChunk = { Vertices: AtomicInsertVertex[] } | { Edges: BulkLoadEdge[] };
 
+/**
+ * A durable bulk-load job: the mutation request that started it (`seq` of the caller's
+ * mutation `session`). Append, Finalize and Abort name the job and renew the session; none of
+ * them takes a sequence number of its own, and they keep working after the Start request is
+ * acknowledged.
+ */
+export type BulkLoadJobId = MutationRequestId;
+
 export type BulkLoadCommand =
-  | { Start: { graph_name: string | null; client_bulk_key: string } }
+  | { Start: { graph_name: [] | [string]; request: MutationRequest } }
   | {
       Append: {
-        graph_name: string | null;
-        client_bulk_key: string;
+        graph_name: [] | [string];
+        job: BulkLoadJobId;
         chunk_index: number;
         chunk: BulkLoadChunk;
       };
     }
-  | { Finalize: { graph_name: string | null; client_bulk_key: string } }
-  | { Abort: { graph_name: string | null; client_bulk_key: string } };
+  | { Finalize: { graph_name: [] | [string]; job: BulkLoadJobId } }
+  | { Abort: { graph_name: [] | [string]; job: BulkLoadJobId } };
 
 export type AtomicInsertReceipt = {
   logical_operation_count: bigint;
@@ -76,21 +85,25 @@ export type BulkLoadStatusPage = {
 };
 
 export type BulkLoadStatusRequest = {
-  logical_graph_name: string;
-  client_bulk_key: string;
+  /** Logical graph; omitted for the caller's default (HOME) graph. */
+  graph_name?: string;
+  job: BulkLoadJobId;
   receipt_cursor?: number;
   max_receipts: number;
 };
 
-function validateIdentity(logicalGraphName: string, clientBulkKey: string): void {
-  const graphBytes = utf8.encode(logicalGraphName).byteLength;
-  const keyBytes = utf8.encode(clientBulkKey).byteLength;
-  if (graphBytes === 0 || graphBytes > MAX_CLIENT_KEY_BYTES) {
-    throw new Error("logical_graph_name must be 1..=256 UTF-8 bytes");
+function graphOption(graphName: string | undefined): [] | [string] {
+  if (graphName === undefined) return [];
+  const graphBytes = utf8.encode(graphName).byteLength;
+  if (graphBytes === 0 || graphBytes > MAX_GRAPH_NAME_BYTES) {
+    throw new Error("graph_name must be 1..=256 UTF-8 bytes when present");
   }
-  if (keyBytes === 0 || keyBytes > MAX_CLIENT_KEY_BYTES) {
-    throw new Error("client_bulk_key must be 1..=256 UTF-8 bytes");
-  }
+  return [graphName];
+}
+
+function jobId(job: BulkLoadJobId): BulkLoadJobId {
+  if (job.session < 0n || job.seq < 0n) throw new Error("job session and seq must be nat64");
+  return { session: job.session, seq: job.seq };
 }
 
 function validateChunk(chunk: BulkLoadChunk): void {
@@ -141,34 +154,38 @@ function validateChunk(chunk: BulkLoadChunk): void {
   }
 }
 
+/**
+ * Start a job under `request` (from `client.mutationRequest()`); the job is then
+ * `{ session: request.session, seq: request.seq }`. `client.bulkLoad` stamps the request's
+ * acknowledgement mark when it sends it.
+ */
 export function makeBulkLoadStartCommand(input: {
-  logical_graph_name: string;
-  client_bulk_key: string;
+  graph_name?: string;
+  request: MutationRequest;
 }): BulkLoadCommand {
-  validateIdentity(input.logical_graph_name, input.client_bulk_key);
   return {
     Start: {
-      graph_name: input.logical_graph_name,
-      client_bulk_key: input.client_bulk_key,
+      graph_name: graphOption(input.graph_name),
+      request: { ...input.request },
     },
   };
 }
 
 export function makeBulkLoadAppendCommand(input: {
-  logical_graph_name: string;
-  client_bulk_key: string;
+  graph_name?: string;
+  job: BulkLoadJobId;
   chunk_index: number;
   chunk: BulkLoadChunk;
 }): BulkLoadCommand {
-  validateIdentity(input.logical_graph_name, input.client_bulk_key);
+  const graph_name = graphOption(input.graph_name);
   if (!Number.isInteger(input.chunk_index) || input.chunk_index < 0) {
     throw new Error("chunk_index must be a non-negative integer");
   }
   validateChunk(input.chunk);
   return {
     Append: {
-      graph_name: input.logical_graph_name,
-      client_bulk_key: input.client_bulk_key,
+      graph_name,
+      job: jobId(input.job),
       chunk_index: input.chunk_index,
       chunk: input.chunk,
     },
@@ -176,29 +193,17 @@ export function makeBulkLoadAppendCommand(input: {
 }
 
 export function makeBulkLoadFinalizeCommand(input: {
-  logical_graph_name: string;
-  client_bulk_key: string;
+  graph_name?: string;
+  job: BulkLoadJobId;
 }): BulkLoadCommand {
-  validateIdentity(input.logical_graph_name, input.client_bulk_key);
-  return {
-    Finalize: {
-      graph_name: input.logical_graph_name,
-      client_bulk_key: input.client_bulk_key,
-    },
-  };
+  return { Finalize: { graph_name: graphOption(input.graph_name), job: jobId(input.job) } };
 }
 
 export function makeBulkLoadAbortCommand(input: {
-  logical_graph_name: string;
-  client_bulk_key: string;
+  graph_name?: string;
+  job: BulkLoadJobId;
 }): BulkLoadCommand {
-  validateIdentity(input.logical_graph_name, input.client_bulk_key);
-  return {
-    Abort: {
-      graph_name: input.logical_graph_name,
-      client_bulk_key: input.client_bulk_key,
-    },
-  };
+  return { Abort: { graph_name: graphOption(input.graph_name), job: jobId(input.job) } };
 }
 
 export type BulkLoadCommandInput =
@@ -221,7 +226,8 @@ export function makeBulkLoadCommand(input: BulkLoadCommandInput): BulkLoadComman
 }
 
 export function makeBulkLoadStatusRequest(input: BulkLoadStatusRequest): BulkLoadStatusRequest {
-  validateIdentity(input.logical_graph_name, input.client_bulk_key);
+  graphOption(input.graph_name);
+  jobId(input.job);
   if (
     !Number.isInteger(input.max_receipts) ||
     input.max_receipts < 1 ||

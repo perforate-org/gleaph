@@ -59,7 +59,16 @@ fn scenario_unauthorized_ddl_is_forbidden_before_creation(env: &FederationEnv) {
             env.router,
             Principal::anonymous(),
             "gql_mutate",
-            Encode!(&query.to_string(), &params, &mutation_key).expect("encode gql_mutate"),
+            Encode!(
+                &query.to_string(),
+                &params,
+                &gleaph_pocket_ic_tests::mutation_request_as(
+                    &env,
+                    Principal::anonymous(),
+                    &mutation_key
+                )
+            )
+            .expect("encode gql_mutate"),
         )
         .expect("router update call");
     let result =

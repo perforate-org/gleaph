@@ -290,16 +290,51 @@ const BulkLoadChunkV1 = IDL.Variant({
   Edges: IDL.Vec(BulkLoadEdgeV1),
 });
 
+const MutationRequest = IDL.Record({
+  session: IDL.Nat64,
+  seq: IDL.Nat64,
+  ack_below: IDL.Nat64,
+});
+
+const BulkLoadJobId = IDL.Record({ session: IDL.Nat64, seq: IDL.Nat64 });
+
 const BulkLoadCommand = IDL.Variant({
-  Start: IDL.Record({ logical_graph_name: IDL.Text, client_bulk_key: IDL.Text }),
+  Start: IDL.Record({ graph_name: IDL.Opt(IDL.Text), request: MutationRequest }),
   Append: IDL.Record({
-    logical_graph_name: IDL.Text,
-    client_bulk_key: IDL.Text,
+    graph_name: IDL.Opt(IDL.Text),
+    job: BulkLoadJobId,
     chunk_index: IDL.Nat32,
     chunk: BulkLoadChunkV1,
   }),
-  Finalize: IDL.Record({ logical_graph_name: IDL.Text, client_bulk_key: IDL.Text }),
-  Abort: IDL.Record({ logical_graph_name: IDL.Text, client_bulk_key: IDL.Text }),
+  Finalize: IDL.Record({ graph_name: IDL.Opt(IDL.Text), job: BulkLoadJobId }),
+  Abort: IDL.Record({ graph_name: IDL.Opt(IDL.Text), job: BulkLoadJobId }),
+});
+
+const AtomicInsertEndpointV1 = IDL.Variant({
+  Existing: IDL.Vec(IDL.Nat8),
+  NewVertexOrdinal: IDL.Nat32,
+});
+
+const AtomicInsertEdgeV1 = IDL.Record({
+  source: AtomicInsertEndpointV1,
+  target: AtomicInsertEndpointV1,
+  directed: IDL.Bool,
+  edge_label_name: IDL.Opt(IDL.Text),
+  inline_property: IDL.Opt(IDL.Vec(IDL.Nat8)),
+  initial_edge_properties: IDL.Vec(AtomicInsertPropertyV1),
+});
+
+const AtomicInsertOperationV1 = IDL.Variant({
+  Vertex: AtomicInsertVertexV1,
+  Edge: AtomicInsertEdgeV1,
+});
+
+const AtomicInsertRequest = IDL.Variant({
+  V1: IDL.Record({
+    mutation_request: MutationRequest,
+    graph_name: IDL.Opt(IDL.Text),
+    operations: IDL.Vec(AtomicInsertOperationV1),
+  }),
 });
 
 const AtomicInsertReceiptV1 = IDL.Record({
@@ -307,6 +342,19 @@ const AtomicInsertReceiptV1 = IDL.Record({
   logical_vertex_count: IDL.Nat64,
   logical_edge_count: IDL.Nat64,
   allocated_vertex_ids: IDL.Vec(IDL.Vec(IDL.Nat8)),
+});
+
+// The Router's status records carry more fields (mutation id, target shard); Candid record
+// subtyping lets the SDK decode just the ones it exposes.
+const MutationStatus = IDL.Record({
+  phase: MutationLifecyclePhase,
+  last_error: IDL.Opt(IDL.Text),
+  next_action: IDL.Text,
+});
+
+const AtomicInsertResponse = IDL.Record({
+  status: MutationStatus,
+  receipt: IDL.Opt(AtomicInsertReceiptV1),
 });
 
 const BulkLoadPublicStateV1 = IDL.Variant({
@@ -464,8 +512,28 @@ export const graphIdlFactory = ({ IDL: LocalIDL }: { IDL: typeof IDL }) =>
       [LocalIDL.Variant({ Ok: Answer, Err: RouterError })],
       ["composite_query"],
     ),
+    open_mutation_session: LocalIDL.Func(
+      [],
+      [LocalIDL.Variant({ Ok: LocalIDL.Nat64, Err: RouterError })],
+      [],
+    ),
+    mutation_status: LocalIDL.Func(
+      [LocalIDL.Opt(LocalIDL.Text), LocalIDL.Nat64, LocalIDL.Nat64],
+      [LocalIDL.Variant({ Ok: MutationStatus, Err: RouterError })],
+      ["query"],
+    ),
+    atomic_insert: LocalIDL.Func(
+      [AtomicInsertRequest],
+      [LocalIDL.Variant({ Ok: AtomicInsertResponse, Err: RouterError })],
+      [],
+    ),
+    atomic_insert_status: LocalIDL.Func(
+      [LocalIDL.Opt(LocalIDL.Text), LocalIDL.Nat64, LocalIDL.Nat64],
+      [LocalIDL.Variant({ Ok: AtomicInsertResponse, Err: RouterError })],
+      ["query"],
+    ),
     gql_mutate: LocalIDL.Func(
-      [LocalIDL.Text, LocalIDL.Vec(LocalIDL.Nat8), LocalIDL.Text],
+      [LocalIDL.Text, LocalIDL.Vec(LocalIDL.Nat8), MutationRequest],
       [LocalIDL.Variant({ Ok: GqlQueryResult, Err: RouterError })],
       [],
     ),
@@ -490,7 +558,7 @@ export const graphIdlFactory = ({ IDL: LocalIDL }: { IDL: typeof IDL }) =>
       ["composite_query"],
     ),
     prepared_mutate: LocalIDL.Func(
-      [LocalIDL.Text, LocalIDL.Vec(LocalIDL.Nat8), LocalIDL.Text],
+      [LocalIDL.Text, LocalIDL.Vec(LocalIDL.Nat8), MutationRequest],
       [LocalIDL.Variant({ Ok: GqlQueryResult, Err: RouterError })],
       [],
     ),
@@ -500,7 +568,7 @@ export const graphIdlFactory = ({ IDL: LocalIDL }: { IDL: typeof IDL }) =>
       [],
     ),
     bulk_load_status: LocalIDL.Func(
-      [LocalIDL.Text, LocalIDL.Text, LocalIDL.Opt(LocalIDL.Nat32), LocalIDL.Nat32],
+      [LocalIDL.Opt(LocalIDL.Text), BulkLoadJobId, LocalIDL.Opt(LocalIDL.Nat32), LocalIDL.Nat32],
       [LocalIDL.Variant({ Ok: BulkLoadStatusPage, Err: RouterError })],
       ["query"],
     ),

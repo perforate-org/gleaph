@@ -18,7 +18,8 @@ client fit together.
    The generated code declares `*Params` / `*Row` interfaces backed by the SDK's real value
    types (`bigint`, `GqlDecimal`, `GqlFloat16`, `GqlFloat128`, `Temporal.*`, `GqlZonedTime`,
    `PrincipalLike`). Query operations wrap `preparedQuery`; update operations wrap
-   `preparedMutate` and take an explicit `clientMutationKey`.
+   `preparedMutate` and take an optional `request` (a `MutationRequest` of the client's Router
+   mutation session): omit it for a new mutation, pass the earlier one to retry.
 
 3. **Use the client**: one generated factory call constructs the client with the typed
    operations and the full dynamic GQL surface on the same value:
@@ -42,7 +43,7 @@ client fit together.
 | -------------- | ------------------------------------------------------------------------------------- |
 | `find-users`   | Prepared read with a caller-selected sort key; `Date` and `Float16` row decoding      |
 | `user-account` | Exotic scalar decoding: `Int256`, `Decimal`, `Float128`, temporal, `Principal`, lists |
-| `create-user`  | Idempotent mutation passing a `clientMutationKey` and exotic parameter encoding       |
+| `create-user`  | Idempotent mutation (retried under its session request) and exotic parameter encoding |
 | `main.ts`      | Browser entrypoint: `@icp-sdk/auth` sign-in, then typed prepared operations           |
 | `main.ts`      | Dynamic GQL via `client.gqlQuery(...)` for ad-hoc reads                               |
 | `main.ts`      | Dynamic mutation via `client.gqlMutate(...)` for ad-hoc writes                        |

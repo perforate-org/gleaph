@@ -525,11 +525,13 @@ fn dispatch(
             )
             .map_err(CliError::Message)?;
             let result = if args.update {
-                let key = args
-                    .mutation_key
-                    .clone()
-                    .unwrap_or_else(gql::fresh_mutation_key);
-                gql::execute_update(&transport, &query, params_blob, &key)
+                let request = gql::update_request(&transport, args.retry.as_deref())
+                    .map_err(CliError::Message)?;
+                eprintln!(
+                    "mutation request {}:{} (retry with --retry {}:{})",
+                    request.session, request.seq, request.session, request.seq
+                );
+                gql::execute_update(&transport, &query, params_blob, request)
                     .map_err(CliError::Message)?
             } else {
                 gql::execute(&transport, &query, params_blob).map_err(CliError::Message)?
@@ -595,11 +597,14 @@ fn dispatch(
             let project_root = loaded.and_then(|l| l.path.parent()).map(Path::to_path_buf);
             let outcome = load::execute(&args, project_root.as_deref())?;
             match outcome {
-                load::LoadOutcome::Loaded { key } => {
-                    println!("bulk load completed (job key: {key})")
+                load::LoadOutcome::Loaded { job } => {
+                    println!("bulk load completed (job: {})", load::format_job(job))
                 }
-                load::LoadOutcome::Skipped { key } => {
-                    println!("bulk load already completed; skipped (job key: {key})")
+                load::LoadOutcome::Skipped { job } => {
+                    println!(
+                        "bulk load already completed; skipped (job: {})",
+                        load::format_job(job)
+                    )
                 }
             }
             Ok(())
@@ -1299,11 +1304,6 @@ fn resolve_load(
             .and_then(|config| config.load_config())
             .and_then(|load| load.graph.clone());
     }
-    if args.key.is_none() {
-        args.key = config
-            .and_then(|config| config.load_config())
-            .and_then(|load| load.key.clone());
-    }
     if args.state_file.is_none() {
         let config_state = config
             .and_then(|config| config.load_config())
@@ -1339,11 +1339,6 @@ fn resolve_embed(
         args.graph = config
             .and_then(|config| config.load_config())
             .and_then(|load| load.graph.clone());
-    }
-    if args.key.is_none() {
-        args.key = config
-            .and_then(|config| config.load_config())
-            .and_then(|load| load.key.clone());
     }
     if args.state_file.is_none() {
         let config_state = config
@@ -1945,7 +1940,7 @@ mod tests {
         let config_path = root.join("gleaph.toml");
         fs::write(
             &config_path,
-            "[deployment.local]\ncanister = \"aaaaa-aa\"\n[load]\ngraph = \"my_graph\"\nkey = \"my-key\"\nstate_file = \".load-state.json\"\n",
+            "[deployment.local]\ncanister = \"aaaaa-aa\"\n[load]\ngraph = \"my_graph\"\nstate_file = \".load-state.json\"\n",
         )
         .expect("config write");
         let args = resolve_load(
@@ -1953,7 +1948,7 @@ mod tests {
                 artifacts: vec![PathBuf::from("seed.json")],
                 canister: None,
                 graph: None,
-                key: None,
+                job: None,
                 network: None,
                 identity: None,
                 fetch_root_key: None,
@@ -1975,7 +1970,6 @@ mod tests {
         assert_eq!(args.canister.as_deref(), Some("aaaaa-aa"));
         assert_eq!(args.network.as_deref(), Some("local"));
         assert_eq!(args.graph.as_deref(), Some("my_graph"));
-        assert_eq!(args.key.as_deref(), Some("my-key"), "[load] key must apply");
         assert_eq!(
             args.state_file.as_deref(),
             Some(root.join(".load-state.json").as_path()),

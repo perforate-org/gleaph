@@ -24,7 +24,10 @@ JS/TS-facing client runtime with typed DTOs for the graph canister API, helpers 
 
 Package name remains `@gleaph/sdk` for now. The Router L1 operation surface is represented by the
 breaking `gql_query`, `gql_mutate`, `prepared_query`, `prepared_mutate`, and atomic-insert
-contracts; superseded operation names are not retained as aliases.
+contracts; superseded operation names are not retained as aliases. Idempotent mutations run as
+requests of a Router mutation session that the client opens lazily (`open_mutation_session`);
+each result carries the `(session, seq)` request it ran under, and passing that request back
+retries it.
 
 ## Embeddings are optional
 
@@ -59,8 +62,8 @@ Rust canister SDK seeded with helpers used by application canisters that delegat
 - `call_gql_query::<R>(canister_id, query, params, read_mode)` — bounded-wait inter-canister call to the Router's dynamic `gql_query` endpoint with explicit read consistency.
 - encode_prepared_query_args(name, params, read_mode) - Candid-encode the `(String, Vec<u8>, Option<Vec<PreparedSortSpec>>, ReadMode)` tuple used by Router `prepared_query`.
 - call_prepared_query::<R>(canister_id, name, params, read_mode) - bounded-wait inter-canister call to `prepared_query` with structured reject/decode errors.
-- call_prepared_mutate::<R>(canister_id, name, params, client_mutation_key) - bounded-wait inter-canister call to the idempotent `prepared_mutate` update.
 - `GleaphClient` — canister-id-bound wrapper for dynamic GQL and prepared operations.
+- Idempotent mutations (`gql_mutate`, `prepared_mutate`, bulk-load `Start`) take a `MutationRequest` from `GleaphClient::mutation_request()`: one request of the canister's Router mutation session (RIFL-style; the Router keys sessions by caller, so all end users of the canister share it). The session id, sequence allocator, and outstanding requests live in the canister heap per Router canister id; retry a call whose outcome was lost by passing the same request again. Across an upgrade either persist `mutation_session()` and restore it with `resume_mutation_session()`, or let the first mutation open a fresh session (unfinished requests of the old one can still be retried under their old `(session, seq)`).
 
 Admin/management operations are not included; they belong in `sdk/admin/rust` when that slice lands.
 

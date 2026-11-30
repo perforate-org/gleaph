@@ -116,17 +116,42 @@ let result = client
     .gql_query(gql!("MATCH (n:Person {id: $id}) RETURN n.name", { id: "alice" }))
     .await?;
 
-// Idempotent mutation; reuse `client_mutation_key` only when retrying the same mutation.
+// Idempotent mutation: one request of the client's Router mutation session.
+let request = client.mutation_request().await?;
 let mutated = client
     .gql_mutate(
         gql!("MATCH (n:Person {id: $id}) SET n.name = $name", {
             id: "alice",
             name: "alicia",
         }),
-        "rename-alice-1",
+        request,
     )
     .await?;
 ```
+
+## Idempotent mutations and retries
+
+`gql_mutate`, `prepared_mutate`, and bulk-load `Start` run under a `MutationRequest { session,
+seq, ack_below }` of the client's Router mutation session (RIFL-style exactly-once calls).
+`client.mutation_request()` opens the session on first use (`open_mutation_session`) and hands
+out sequence numbers in order; clones of a client share the session, and requests may be in
+flight concurrently.
+
+- **Retry** a call whose outcome was lost (`CallError::Reject` or `CallError::Decode`, or
+  `RouterError::Busy`) by passing the same `request` again: the Router replays the recorded
+  outcome instead of running the mutation twice. `client.mutation_status(graph, request)` reports
+  its lifecycle phase.
+- The client settles a request when its outcome arrives and sends with every request
+  `ack_below`, the lowest sequence number still awaiting its outcome, so the Router drops the
+  completion records below it. An unsettled request holds that mark back (the Router admits
+  requests within 4096 past it): `client.release_mutation_request(request)` one you will not
+  retry.
+- A session lives 24 hours past its last request; after that new requests under it are refused
+  with `Conflict`. `client.reset_mutation_session()` makes the next request open a new one.
+- A bulk-load job is its Start request: `BulkLoadCommand::Start { graph_name, request }` starts
+  `BulkLoadJobId { session: request.session, seq: request.seq }`, which `Append`, `Finalize`,
+  `Abort`, and `bulk_load_status` name. They keep working after the Start request is
+  acknowledged.
 
 For read-your-writes, pass the token from a mutation to `gql_query_with_mode`:
 

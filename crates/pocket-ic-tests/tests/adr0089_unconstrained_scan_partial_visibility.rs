@@ -44,8 +44,12 @@ fn mutate_as_admin(env: &FederationEnv, query: &str, key: &str) -> GqlQueryResul
             env.router,
             env.admin,
             "gql_mutate",
-            Encode!(&query.to_string(), &Vec::<u8>::new(), &key.to_string())
-                .expect("encode gql_mutate"),
+            Encode!(
+                &query.to_string(),
+                &Vec::<u8>::new(),
+                &gleaph_pocket_ic_tests::mutation_request_as(&env, env.admin, &key)
+            )
+            .expect("encode gql_mutate"),
         )
         .expect("gql_mutate call");
     match Decode!(&bytes, Result<GqlQueryResult, RouterError>) {

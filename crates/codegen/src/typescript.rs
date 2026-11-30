@@ -51,6 +51,7 @@ fn generate_typescript_ir(ir: &CodegenIr) -> Result<String, ManifestError> {
     ];
     if has_updates {
         type_imports.push("GqlMutationResult".to_string());
+        type_imports.push("MutationRequest".to_string());
     }
     if has_queries {
         type_imports.push("GqlQueryResult".to_string());
@@ -165,7 +166,7 @@ fn generate_typescript_ir(ir: &CodegenIr) -> Result<String, ManifestError> {
             signature_args.push(format!("params?: {params}"));
         }
         if operation.kind == OperationKind::Update {
-            signature_args.push("clientMutationKey: string".to_string());
+            signature_args.push("request?: MutationRequest".to_string());
         }
         if !operation.allowed_sorts.is_empty() {
             signature_args.push("sort?: PreparedSortSpec[]".to_string());
@@ -205,7 +206,7 @@ fn generate_typescript_ir(ir: &CodegenIr) -> Result<String, ManifestError> {
             impl_args.push(format!("params: {params_type} = {{}}"));
         }
         if operation.kind == OperationKind::Update {
-            impl_args.push("clientMutationKey: string".to_string());
+            impl_args.push("request?: MutationRequest".to_string());
         }
         if !operation.allowed_sorts.is_empty() {
             impl_args.push("sort?: PreparedSortSpec[]".to_string());
@@ -223,7 +224,7 @@ fn generate_typescript_ir(ir: &CodegenIr) -> Result<String, ManifestError> {
         append_encoded_params(&mut out, operation, "    ");
         let call_args = if operation.kind == OperationKind::Update {
             format!(
-                "{}, encodedParams, clientMutationKey{}",
+                "{}, encodedParams, request{}",
                 json_string(&operation_ir.wire_name),
                 if operation.allowed_sorts.is_empty() {
                     ""

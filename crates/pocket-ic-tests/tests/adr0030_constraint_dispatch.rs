@@ -237,7 +237,12 @@ fn gql_mutate_expect_err_as(
             env.router,
             caller,
             "gql_mutate",
-            Encode!(&query, &params, &mutation_key).expect("encode gql_mutate"),
+            Encode!(
+                &query,
+                &params,
+                &gleaph_pocket_ic_tests::mutation_request_as(&env, caller, &mutation_key)
+            )
+            .expect("encode gql_mutate"),
         )
         .unwrap_or_else(|e| panic!("gql_mutate on router: {e:?}"));
     match Decode!(&bytes, Result<GqlQueryResult, RouterError>) {

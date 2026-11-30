@@ -5,7 +5,12 @@
 
 import { Temporal } from "@js-temporal/polyfill";
 import { AuthClient } from "@icp-sdk/auth/client";
-import { GqlDecimal, GqlFloat128 } from "@gleaph/sdk";
+import {
+  GleaphMutationOutcomeUnknownError,
+  GqlDecimal,
+  GqlFloat128,
+  formatMutationRequest,
+} from "@gleaph/sdk";
 import { createPreparedGleaphClient } from "../generated.ts";
 
 // `AuthClient` persists a delegation in IndexedDB; the caller principal seen by the Router is
@@ -57,27 +62,32 @@ const dynamic = await client.gqlQuery({
   params: { user_id: { Uint64: 42n } },
 });
 
-// Idempotent mutation. Reuse `clientMutationKey` only when retrying the same mutation; a new
-// mutation needs a fresh key.
-const created = await client.createUser(
-  {
-    user_id: 43n,
-    user_name: "ada",
-    joined_on: new Temporal.PlainDate(2024, 1, 15),
-    signup_fee: new GqlDecimal("12.50"),
-    score: GqlFloat128.fromString("1.5"),
-  },
-  "create-user-ada-1",
-);
+// Idempotent mutation. The client runs it as the next request of its Router mutation session
+// and returns that request; if the outcome is lost the call throws
+// `GleaphMutationOutcomeUnknownError`, and passing its `request` back retries without running
+// the mutation twice.
+const newUser = {
+  user_id: 43n,
+  user_name: "ada",
+  joined_on: new Temporal.PlainDate(2024, 1, 15),
+  signup_fee: new GqlDecimal("12.50"),
+  score: GqlFloat128.fromString("1.5"),
+};
+let created;
+try {
+  created = await client.createUser(newUser);
+} catch (error) {
+  if (!(error instanceof GleaphMutationOutcomeUnknownError)) throw error;
+  created = await client.createUser(newUser, error.request);
+}
 
-// Dynamic mutation for ad-hoc writes that are not prepared. Like prepared mutations, reuse
-// `client_mutation_key` only when retrying the same mutation.
+// Dynamic mutation for ad-hoc writes that are not prepared; it runs under the same session.
 const dynamicCreated = await client.gqlMutate({
   query: "MATCH (n:Person {user_id: $user_id}) SET n.name = $name",
   params: {
     user_id: { Uint64: 43n },
     name: "grace",
   },
-  client_mutation_key: "rename-user-43-1",
 });
+console.log(`renamed under request ${formatMutationRequest(dynamicCreated.request)}`);
 console.log(created.row_count, dynamic.rows.length, dynamicCreated.row_count);

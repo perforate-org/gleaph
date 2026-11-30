@@ -81,15 +81,53 @@ const result = await client.gqlQuery(
   makeQueryRequest("MATCH (n:Person {id: $id}) RETURN n.name", { id: "alice" }),
 );
 
-// Idempotent dynamic mutation; reuse the key only when retrying the same mutation.
+// Idempotent dynamic mutation. The client runs it as the next request of its Router mutation
+// session and returns the request it used.
 const mutated = await client.gqlMutate(
-  makeMutationRequest(
-    "MATCH (n:Person {id: $id}) SET n.name = $name",
-    { id: "alice", name: "alicia" },
-    "rename-alice-1",
-  ),
+  makeMutationRequest("MATCH (n:Person {id: $id}) SET n.name = $name", {
+    id: "alice",
+    name: "alicia",
+  }),
 );
+console.log(mutated.request); // { session, seq, ack_below }
 ```
+
+## Idempotent mutations and retries
+
+`gqlMutate`, `preparedMutate`, `atomicInsert`, and `startBulkLoad` run as requests of a Router
+mutation session (RIFL-style exactly-once calls). The client opens the session lazily
+(`open_mutation_session`), numbers its requests from 0, and sends with each request
+`ack_below`: the lowest sequence number whose outcome it has not received yet, so the Router can
+drop every completion record below it. Requests may be in flight concurrently.
+
+Each mutation result carries the `request` it ran under. When the outcome is lost (timeout,
+network failure, undecodable reply) the call throws `GleaphMutationOutcomeUnknownError`, whose
+`request` you pass back to retry; the Router replays the recorded outcome instead of running the
+mutation twice. You can also inspect it first:
+
+```ts
+import { GleaphMutationOutcomeUnknownError, makeMutationRequest } from "@gleaph/sdk";
+
+const mutation = makeMutationRequest("INSERT (:Person {id: $id})", { id: "bob" });
+try {
+  await client.gqlMutate(mutation);
+} catch (error) {
+  if (!(error instanceof GleaphMutationOutcomeUnknownError)) throw error;
+  console.log(await client.mutationStatus(null, error.request));
+  await client.gqlMutate({ ...mutation, request: error.request }); // retry: replayed, not re-run
+}
+```
+
+- `client.mutationRequest()` allocates a request up front (for example to persist it before
+  sending); pass it as `request`.
+- A request whose outcome never arrives holds the session's acknowledgement mark back, and the
+  Router accepts requests only within 4096 past that mark: call
+  `client.releaseMutationRequest(request)` for one you will not retry.
+- A session lives 24 hours past its last request. After that new requests under it are refused
+  with `Conflict`; call `client.resetMutationSession()` and the next mutation opens a new one.
+- Bulk loads: `const { job } = await client.startBulkLoad("my_graph")` starts a job identified
+  by the Start request's `(session, seq)`; Append/Finalize/Abort commands and `bulkLoadStatus`
+  name that `job` and keep working after the Start request is acknowledged.
 
 Generated prepared-operation bindings (from `gleaph-codegen`) wrap `preparedQuery`/`preparedMutate`
 and expose typed `*Params` / `*Row` shapes backed by the value types above.

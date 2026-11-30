@@ -102,17 +102,23 @@ gleaph load [OPTIONS] [ARTIFACT]...
 | `ARTIFACT`                | One YAML/JSON file, or two NDJSON files (vertices, then edges)                             |
 | `--canister <PRINCIPAL>`  | Router canister principal (required)                                                       |
 | `--graph <NAME>`          | Logical graph; omitted → the caller's default (HOME) graph                                 |
-| `-k, --key <KEY>`         | Durable bulk-load job key; default `initial-load-v1`                                       |
+| `--job <SESSION:SEQ>`     | Existing job to resume or skip; default: the `--state-file` record, else a new job         |
 | `-n, --network <NETWORK>` | Network name (`ic`/`local`) or endpoint URL; default `ic`                                  |
 | `--identity <PATH>`       | PEM file containing a Secp256k1 identity                                                   |
 | `--fetch-root-key`        | Fetch the network root key before a custom endpoint                                        |
 | `--format <FORMAT>`       | `yaml` / `json` / `jsonl`; inferred from the file extension when omitted                   |
 | `--vertices <FILE>`       | NDJSON vertices file only (mutually exclusive with positional ARTIFACT)                    |
 | `--edges <FILE>`          | NDJSON edges file only; requires property-based endpoints                                  |
-| `--fresh`                 | Start a new job under a derived key `{key}.{nonce}` instead of resuming                    |
-| `--state-file <PATH>`     | Record the effective key and artifact digest; skip-on-Completed requires a matching digest |
+| `--fresh`                 | Start a new job even when `--state-file` records one (conflicts with `--job`)              |
+| `--state-file <PATH>`     | Record the job and artifact digest; skip-on-Completed requires a matching digest           |
 
-`--key` and `--graph` are limited to 1..=256 UTF-8 bytes.
+`--graph` is limited to 1..=256 UTF-8 bytes.
+
+A job is identified by the Router mutation request that started it: request
+`SEQ` of the caller's mutation session `SESSION` (opened by the CLI on first
+use). Every run prints the job as `SESSION:SEQ`; pass it back with `--job` to
+resume or inspect it, or keep it in `--state-file` (recorded as
+`{ "job": { "session", "seq" }, "artifact_sha256", "graph" }`).
 
 ## Lifecycle and durability
 
@@ -121,12 +127,14 @@ gleaph load [OPTIONS] [ARTIFACT]...
 1. **Validate** the whole artifact before any remote call; NDJSON files are
    validated by a streaming pre-scan. A validation failure exits 2 without
    changing any remote state.
-2. **Skip or resume**: if a job already exists under the effective key, a
+2. **Skip or resume**: for a job named by `--job` or the state file, a
    `Completed` job is skipped (exit 0) — with `--state-file`, only when the
    artifact digest matches; a `Failed` or `Aborted` job is an operator error.
    Otherwise the driver resumes from the `bulk_load_status` receipt
-   boundaries.
-3. **Start** the job, then append **vertex chunks** (in artifact order,
+   boundaries. A named job the Router does not hold yet (a run stopped before
+   its `Start` landed) is started under its recorded request; if the Router
+   refuses that (the session's lease ran out), start over with `--fresh`.
+3. **Start** a new job (its job id is recorded in the state file first), then append **vertex chunks** (in artifact order,
    collecting the allocated vertex ids), then **edge chunks** (endpoints
    resolved against those ids).
 4. **Finalize** and poll until `Completed`.
@@ -141,8 +149,11 @@ a row count and percentage (`loading vertices … 12,345 / 17,240 (72%)`). On a
 terminal the line is rewritten in place; when the output is captured, a line is
 printed only when the percentage advances.
 
-Because durable bulk-load keys are single-use after a terminal state,
-re-loading after a terminal job requires a new `--key` or `--fresh`.
+A job is single-use after a terminal state: re-loading after a terminal job
+requires a new job (`--fresh`, or omit `--job` and `--state-file`). Append,
+Finalize and status keep working on a job after its Start request is
+acknowledged; a terminal job's status stays readable until its session's lease
+(24 h past the session's last request) ends.
 
 ## Streaming reads
 
@@ -178,7 +189,10 @@ Load a large NDJSON pair into a named graph with a resume identity:
 ```sh
 gleaph load --vertices vertices.jsonl --edges edges.jsonl \
   --canister rrkah-fqaaa-aaaaa-aaaaq-cai \
-  --graph my_graph --key initial-v2 --state-file .load-state.json
+  --graph my_graph --state-file .load-state.json
+# interrupted? re-run the same command to resume, or name the printed job:
+gleaph load --vertices vertices.jsonl --edges edges.jsonl \
+  --canister rrkah-fqaaa-aaaaa-aaaaq-cai --graph my_graph --job 42:0
 ```
 
 Add edges only, referencing existing vertices by their `email` property

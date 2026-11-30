@@ -19,14 +19,14 @@ use std::fs;
 use std::io::{BufRead, BufReader, IsTerminal};
 use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use candid::Encode;
 use clap::Args;
 use gleaph_bulk_load_api::{
     AtomicInsertPropertyV1, AtomicInsertVertexV1, BulkLoadChunkReceiptV1, BulkLoadChunkV1,
-    BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1, BulkLoadPropertyEndpointV1,
-    BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage, BulkLoadUpdateV1,
+    BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1, BulkLoadJobId, BulkLoadPropertyEndpointV1,
+    BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage, BulkLoadUpdateV1, MutationRequest,
 };
 use gleaph_gql::value::Value;
 use gleaph_gql::value_to_index_key_bytes;
@@ -49,7 +49,6 @@ const INITIAL_CHUNK_ROWS: usize = 4096;
 /// NDJSON streaming: raw-line bytes bound for one candidate chunk window. Keeps peak memory
 /// independent of property-value size when individual rows are large.
 const MAX_ACCUMULATED_RAW_BYTES: usize = 4 * 1024 * 1024;
-pub(crate) const DEFAULT_BULK_KEY: &str = "initial-load-v1";
 const STATUS_PAGE_SIZE: u32 = 64;
 const MAX_FINALIZE_POLL_ATTEMPTS: usize = 120;
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -81,10 +80,11 @@ pub struct LoadArgs {
     /// Logical graph name; omitted for the caller's default (HOME) graph.
     #[arg(long, value_name = "NAME")]
     pub graph: Option<String>,
-    /// Durable bulk-load job key. Terminal jobs are single-use: a completed/failed/aborted key
-    /// cannot be reused, so re-loading after a terminal state requires a new key or `--fresh`.
-    #[arg(short = 'k', long, value_name = "KEY")]
-    pub key: Option<String>,
+    /// Existing durable bulk-load job to resume or inspect, as `SESSION:SEQ` (the Router mutation
+    /// request that started it, printed by every load). Without it a load resumes the job the
+    /// `--state-file` names, or starts a new one.
+    #[arg(long, value_name = "SESSION:SEQ", value_parser = parse_job)]
+    pub job: Option<BulkLoadJobId>,
     /// Network name (ic/local) or an HTTP(S) endpoint URL.
     #[arg(short = 'n', long, value_name = "NETWORK")]
     pub network: Option<String>,
@@ -114,13 +114,13 @@ pub struct LoadArgs {
     /// `--updates` only; the match property needs a converged property index).
     #[arg(long, value_enum, default_value_t = LoadMode::Insert)]
     pub mode: LoadMode,
-    /// Start a new job under a derived key instead of resuming or skipping; the effective key is
-    /// printed and recorded in `--state-file` when given.
-    #[arg(long)]
+    /// Start a new job even when `--state-file` names one; the new job is printed and recorded
+    /// in `--state-file` when given.
+    #[arg(long, conflicts_with = "job")]
     pub fresh: bool,
-    /// State file recording the effective job key and the loaded artifact digest. When present,
-    /// the recorded key is reused (resume/skip identity) and skip-on-Completed requires the
-    /// digest to match.
+    /// State file recording the job and the loaded artifact digest. When present, the recorded
+    /// job is resumed or, once Completed, skipped; skip-on-Completed requires the digest to
+    /// match.
     #[arg(long, value_name = "PATH")]
     pub state_file: Option<PathBuf>,
 }
@@ -152,8 +152,28 @@ impl LoadError {
 /// Terminal result of one load invocation.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LoadOutcome {
-    Loaded { key: String },
-    Skipped { key: String },
+    Loaded { job: BulkLoadJobId },
+    Skipped { job: BulkLoadJobId },
+}
+
+/// A job as the CLI prints and accepts it: `SESSION:SEQ`.
+pub fn format_job(job: BulkLoadJobId) -> String {
+    format!("{}:{}", job.session, job.seq)
+}
+
+/// Parse `--job SESSION:SEQ`.
+pub fn parse_job(text: &str) -> Result<BulkLoadJobId, String> {
+    let (session, seq) = text
+        .split_once(':')
+        .ok_or_else(|| format!("job {text:?} must be SESSION:SEQ"))?;
+    let number = |part: &str| {
+        part.parse::<u64>()
+            .map_err(|_| format!("job {text:?} must be SESSION:SEQ with decimal numbers"))
+    };
+    Ok(BulkLoadJobId {
+        session: number(session)?,
+        seq: number(seq)?,
+    })
 }
 
 // ──── artifact model ────
@@ -783,12 +803,8 @@ fn collect_property_names(vertices: &[VertexRow], edges: &[EdgeRow]) -> BTreeSet
 
 /// Read, validate, and digest one artifact without any remote call. NDJSON is stream-validated
 /// (rows are not materialized); the YAML/JSON single file is bounded by `MAX_SINGLE_FILE_BYTES`.
-fn prepare_artifact(
-    input: &ArtifactInput,
-    graph: Option<&str>,
-    key: &str,
-) -> Result<PreparedLoad, LoadError> {
-    validate_load_options(graph, key)?;
+fn prepare_artifact(input: &ArtifactInput, graph: Option<&str>) -> Result<PreparedLoad, LoadError> {
+    validate_load_options(graph)?;
     match input {
         ArtifactInput::SingleFile { path, format } => {
             let (artifact, digest) = read_single_file(path, *format)?;
@@ -857,16 +873,13 @@ fn prepare_artifact(
 
 // ──── validation ────
 
-fn validate_load_options(graph: Option<&str>, key: &str) -> Result<(), LoadError> {
+fn validate_load_options(graph: Option<&str>) -> Result<(), LoadError> {
     if let Some(name) = graph
         && (name.is_empty() || name.len() > 256)
     {
         return Err(LoadError::Usage(
             "--graph must be 1..=256 UTF-8 bytes".into(),
         ));
-    }
-    if key.is_empty() || key.len() > 256 {
-        return Err(LoadError::Usage("--key must be 1..=256 UTF-8 bytes".into()));
     }
     Ok(())
 }
@@ -1059,8 +1072,24 @@ fn hex_digest(bytes: &[u8]) -> String {
 struct LoadState {
     format_version: u32,
     artifact_sha256: String,
-    bulk_key: String,
+    job: StateJob,
     graph: Option<String>,
+}
+
+/// The state file's job record (`BulkLoadJobId` carries no `Serialize`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct StateJob {
+    session: u64,
+    seq: u64,
+}
+
+impl From<StateJob> for BulkLoadJobId {
+    fn from(job: StateJob) -> Self {
+        Self {
+            session: job.session,
+            seq: job.seq,
+        }
+    }
 }
 
 fn read_state_file(path: &Path) -> Result<Option<LoadState>, LoadError> {
@@ -1089,13 +1118,16 @@ fn read_state_file(path: &Path) -> Result<Option<LoadState>, LoadError> {
 fn write_state_file(
     path: &Path,
     digest: &str,
-    key: &str,
+    job: BulkLoadJobId,
     graph: Option<&str>,
 ) -> Result<(), LoadError> {
     let state = LoadState {
         format_version: FORMAT_VERSION,
         artifact_sha256: digest.to_owned(),
-        bulk_key: key.to_owned(),
+        job: StateJob {
+            session: job.session,
+            seq: job.seq,
+        },
         graph: graph.map(str::to_owned),
     };
     let bytes = serde_json::to_vec_pretty(&state)
@@ -1108,11 +1140,11 @@ fn write_state_file(
 
 /// Durable bulk-load boundary owned by the CLI. The fake in tests implements the same contract.
 trait BulkLoadTransport {
-    /// One `bulk_load_status` page. `Err(NotFound)` means no job exists under the key.
+    /// One `bulk_load_status` page. `Err(NotFound)` means no such job (or session) is held.
     fn status(
         &mut self,
         graph: Option<&str>,
-        key: &str,
+        job: BulkLoadJobId,
         cursor: Option<u32>,
         max_receipts: u32,
     ) -> Result<Result<BulkLoadStatusPage, RouterError>, String>;
@@ -1123,6 +1155,10 @@ trait BulkLoadTransport {
         &mut self,
         command: BulkLoadCommand,
     ) -> Result<Result<BulkLoadResponse, RouterError>, String>;
+
+    /// The next mutation request of this invocation's Router session; a new job is the Start
+    /// request's `(session, seq)`.
+    fn next_mutation_request(&mut self) -> Result<MutationRequest, String>;
 
     /// Intern the data-driven property vocabulary before the first chunk. `bulk_load` admission
     /// resolves every property name against the Router catalog and rejects missing properties,
@@ -1157,18 +1193,13 @@ impl BulkLoadTransport for RemoteBulkLoadTransport {
     fn status(
         &mut self,
         graph: Option<&str>,
-        key: &str,
+        job: BulkLoadJobId,
         cursor: Option<u32>,
         max_receipts: u32,
     ) -> Result<Result<BulkLoadStatusPage, RouterError>, String> {
         self.remote.query_args::<BulkLoadStatusPage, RouterError>(
             "bulk_load_status",
-            (
-                &graph.map(str::to_owned),
-                &key.to_owned(),
-                &cursor,
-                &max_receipts,
-            ),
+            (&graph.map(str::to_owned), &job, &cursor, &max_receipts),
         )
     }
 
@@ -1178,6 +1209,10 @@ impl BulkLoadTransport for RemoteBulkLoadTransport {
     ) -> Result<Result<BulkLoadResponse, RouterError>, String> {
         self.remote
             .update::<BulkLoadResponse, RouterError>("bulk_load", &command)
+    }
+
+    fn next_mutation_request(&mut self) -> Result<MutationRequest, String> {
+        self.remote.next_mutation_request()
     }
 
     fn ensure_properties(
@@ -1207,13 +1242,13 @@ struct Resume {
 fn status_paged(
     transport: &mut impl BulkLoadTransport,
     graph: Option<&str>,
-    key: &str,
+    job: BulkLoadJobId,
 ) -> Result<Option<(BulkLoadStatusPage, Vec<BulkLoadChunkReceiptV1>)>, LoadError> {
     let mut receipts = Vec::new();
     let mut cursor = None;
     let page = loop {
         let result = transport
-            .status(graph, key, cursor, STATUS_PAGE_SIZE)
+            .status(graph, job, cursor, STATUS_PAGE_SIZE)
             .map_err(LoadError::Remote)?;
         let next = match result {
             Ok(page) => page,
@@ -1275,48 +1310,76 @@ fn send_command(
     }
 }
 
+/// Drive one load. `job` names an existing job to resume or skip; `None` starts a new one under
+/// the transport's next mutation request.
 fn run_load_with_mode(
     transport: &mut impl BulkLoadTransport,
     prepared: &PreparedLoad,
     graph: Option<&str>,
-    key: &str,
+    job: Option<BulkLoadJobId>,
     state_file: Option<&Path>,
     mode: LoadMode,
 ) -> Result<LoadOutcome, LoadError> {
     let digest = prepared.digest();
-    if let Some((page, _)) = status_paged(transport, graph, key)? {
-        match &page.state {
-            BulkLoadPublicStateV1::Completed => {
-                if let Some(path) = state_file
-                    && let Some(state) = read_state_file(path)?
-                    && state.artifact_sha256 != digest
-                {
-                    return Err(LoadError::Operator(format!(
-                        "artifact digest changed since the completed load under --key {key}; use a new --key or --fresh"
-                    )));
-                }
-                return Ok(LoadOutcome::Skipped {
-                    key: key.to_owned(),
-                });
-            }
-            BulkLoadPublicStateV1::Failed { reason } => {
-                return Err(LoadError::Operator(format!(
-                    "bulk-load job under --key {key} failed: {reason}; use a new --key"
-                )));
-            }
-            BulkLoadPublicStateV1::Aborted => {
-                return Err(LoadError::Operator(format!(
-                    "bulk-load job under --key {key} was aborted; use a new --key"
-                )));
-            }
-            _ => {}
+    let retrying_start = job.is_some();
+    // The Start request to send: a new job's fresh request, or a retry of an existing job's
+    // Start the Router never recorded (an earlier run stopped between writing the state file and
+    // Start). An existing job the Router holds needs no Start.
+    let (job, start) = match job {
+        None => {
+            let request = transport
+                .next_mutation_request()
+                .map_err(LoadError::Remote)?;
+            let job = BulkLoadJobId {
+                session: request.session,
+                seq: request.seq,
+            };
+            (job, Some(request))
         }
-    }
+        Some(job) => match status_paged(transport, graph, job)? {
+            None => (
+                job,
+                Some(MutationRequest {
+                    session: job.session,
+                    seq: job.seq,
+                    ack_below: job.seq,
+                }),
+            ),
+            Some((page, _)) => {
+                let shown = format_job(job);
+                match &page.state {
+                    BulkLoadPublicStateV1::Completed => {
+                        if let Some(path) = state_file
+                            && let Some(state) = read_state_file(path)?
+                            && BulkLoadJobId::from(state.job) == job
+                            && state.artifact_sha256 != digest
+                        {
+                            return Err(LoadError::Operator(format!(
+                                "artifact digest changed since the completed load of job {shown}; use --fresh"
+                            )));
+                        }
+                        return Ok(LoadOutcome::Skipped { job });
+                    }
+                    BulkLoadPublicStateV1::Failed { reason } => {
+                        return Err(LoadError::Operator(format!(
+                            "bulk-load job {shown} failed: {reason}; start a new job with --fresh"
+                        )));
+                    }
+                    BulkLoadPublicStateV1::Aborted => {
+                        return Err(LoadError::Operator(format!(
+                            "bulk-load job {shown} was aborted; start a new job with --fresh"
+                        )));
+                    }
+                    _ => (job, None),
+                }
+            }
+        },
+    };
 
-    // Record the effective key and digest before any chunk commits so an interrupted load keeps
-    // its resume identity (the state file is the skip/resume pointer on later runs).
+    // Record the job and digest before any chunk commits so an interrupted load keeps its
+    // resume identity (the state file is the skip/resume pointer on later runs).
     if let Some(path) = state_file {
-        write_state_file(path, digest, key, graph)?;
+        write_state_file(path, digest, job, graph)?;
     }
 
     // The artifact's data-driven properties are interned in one batch call before the first chunk
@@ -1352,23 +1415,34 @@ fn run_load_with_mode(
         }
     }
 
-    let started = send_command(
-        transport,
-        BulkLoadCommand::Start {
-            graph_name: graph.map(str::to_owned),
-            client_bulk_key: key.to_owned(),
-        },
-    )?;
-    match started {
-        BulkLoadResponse::Started { .. } => {}
-        other => {
-            return Err(LoadError::Remote(format!(
-                "unexpected Start response: {other:?}"
-            )));
+    if let Some(request) = start {
+        let started = send_command(
+            transport,
+            BulkLoadCommand::Start {
+                graph_name: graph.map(str::to_owned),
+                request,
+            },
+        )
+        .map_err(|error| match error {
+            // A retried Start under a session whose lease ran out, or past its acknowledgement,
+            // is refused for good: only a new job can proceed.
+            LoadError::Remote(message) if retrying_start => LoadError::Operator(format!(
+                "{message}; the Router no longer accepts job {}, start a new job with --fresh",
+                format_job(job)
+            )),
+            other => other,
+        })?;
+        match started {
+            BulkLoadResponse::Started { .. } => {}
+            other => {
+                return Err(LoadError::Remote(format!(
+                    "unexpected Start response: {other:?}"
+                )));
+            }
         }
     }
 
-    let (page, receipts) = status_paged(transport, graph, key)?
+    let (page, receipts) = status_paged(transport, graph, job)?
         .ok_or_else(|| LoadError::Remote("bulk-load job disappeared after Start".into()))?;
     let Resume {
         committed_vertices,
@@ -1389,7 +1463,7 @@ fn run_load_with_mode(
             &mut update_stream,
             transport,
             graph,
-            key,
+            job,
             committed_updates,
             &mut chunk_index,
             &mut update_phase,
@@ -1409,7 +1483,7 @@ fn run_load_with_mode(
             &mut vertex_stream,
             transport,
             graph,
-            key,
+            job,
             CommittedVertices {
                 rows: committed_vertices,
                 ids: encoded_ids,
@@ -1429,7 +1503,7 @@ fn run_load_with_mode(
             &mut edge_stream,
             transport,
             graph,
-            key,
+            job,
             committed_edges,
             &mut chunk_index,
             &id_by_source,
@@ -1442,7 +1516,7 @@ fn run_load_with_mode(
         transport,
         BulkLoadCommand::Finalize {
             graph_name: graph.map(str::to_owned),
-            client_bulk_key: key.to_owned(),
+            job,
         },
     )?;
     match finalized {
@@ -1455,16 +1529,14 @@ fn run_load_with_mode(
     }
 
     for _ in 0..MAX_FINALIZE_POLL_ATTEMPTS {
-        let (page, _) = status_paged(transport, graph, key)?
+        let (page, _) = status_paged(transport, graph, job)?
             .ok_or_else(|| LoadError::Remote("bulk-load job disappeared during finalize".into()))?;
         match page.state {
             BulkLoadPublicStateV1::Completed => {
                 if let Some(path) = state_file {
-                    write_state_file(path, digest, key, graph)?;
+                    write_state_file(path, digest, job, graph)?;
                 }
-                return Ok(LoadOutcome::Loaded {
-                    key: key.to_owned(),
-                });
+                return Ok(LoadOutcome::Loaded { job });
             }
             BulkLoadPublicStateV1::Failed { reason } => {
                 return Err(LoadError::Operator(format!("bulk load failed: {reason}")));
@@ -1476,7 +1548,8 @@ fn run_load_with_mode(
         }
     }
     Err(LoadError::Operator(format!(
-        "bulk load finalize did not complete after {MAX_FINALIZE_POLL_ATTEMPTS} polls; re-run the command to resume"
+        "bulk load finalize did not complete after {MAX_FINALIZE_POLL_ATTEMPTS} polls; re-run with --job {} to resume",
+        format_job(job)
     )))
 }
 
@@ -1574,7 +1647,7 @@ fn run_vertex_phase(
     source: &mut RowStream<'_, VertexRow>,
     transport: &mut impl BulkLoadTransport,
     graph: Option<&str>,
-    key: &str,
+    job: BulkLoadJobId,
     committed: CommittedVertices,
     chunk_index: &mut u32,
     id_by_source: &mut HashMap<String, Vec<u8>>,
@@ -1611,14 +1684,14 @@ fn run_vertex_phase(
         }
         let candidate_count = fit_candidate(buffer.len(), hint, |count| {
             let chunk = vertex_chunk(&buffer[..count])?;
-            encode_append_command(graph, key, *chunk_index, chunk)
+            encode_append_command(graph, job, *chunk_index, chunk)
         })?;
         let chunk = vertex_chunk(&buffer[..candidate_count])?;
         let response = send_command(
             transport,
             BulkLoadCommand::Append {
                 graph_name: graph.map(str::to_owned),
-                client_bulk_key: key.to_owned(),
+                job,
                 chunk_index: *chunk_index,
                 chunk,
             },
@@ -1666,7 +1739,7 @@ fn run_edge_phase(
     source: &mut RowStream<'_, EdgeRow>,
     transport: &mut impl BulkLoadTransport,
     graph: Option<&str>,
-    key: &str,
+    job: BulkLoadJobId,
     committed_rows: usize,
     chunk_index: &mut u32,
     id_by_source: &HashMap<String, Vec<u8>>,
@@ -1692,14 +1765,14 @@ fn run_edge_phase(
         }
         let candidate_count = fit_candidate(buffer.len(), hint, |count| {
             let chunk = edge_chunk(&buffer[..count], id_by_source)?;
-            encode_append_command(graph, key, *chunk_index, chunk)
+            encode_append_command(graph, job, *chunk_index, chunk)
         })?;
         let chunk = edge_chunk(&buffer[..candidate_count], id_by_source)?;
         let response = send_command(
             transport,
             BulkLoadCommand::Append {
                 graph_name: graph.map(str::to_owned),
-                client_bulk_key: key.to_owned(),
+                job,
                 chunk_index: *chunk_index,
                 chunk,
             },
@@ -1744,7 +1817,7 @@ fn run_update_phase(
     source: &mut RowStream<'_, UpdateRow>,
     transport: &mut impl BulkLoadTransport,
     graph: Option<&str>,
-    key: &str,
+    job: BulkLoadJobId,
     committed_rows: usize,
     chunk_index: &mut u32,
     progress: &mut PhaseProgress,
@@ -1768,14 +1841,14 @@ fn run_update_phase(
         }
         let candidate_count = fit_candidate(buffer.len(), None, |count| {
             let chunk = update_chunk(&buffer[..count])?;
-            encode_append_command(graph, key, *chunk_index, chunk)
+            encode_append_command(graph, job, *chunk_index, chunk)
         })?;
         let chunk = update_chunk(&buffer[..candidate_count])?;
         let response = send_command(
             transport,
             BulkLoadCommand::Append {
                 graph_name: graph.map(str::to_owned),
-                client_bulk_key: key.to_owned(),
+                job,
                 chunk_index: *chunk_index,
                 chunk,
             },
@@ -1819,13 +1892,13 @@ fn fit_candidate(
 
 fn encode_append_command(
     graph: Option<&str>,
-    key: &str,
+    job: BulkLoadJobId,
     chunk_index: u32,
     chunk: BulkLoadChunkV1,
 ) -> Result<usize, LoadError> {
     let command = BulkLoadCommand::Append {
         graph_name: graph.map(str::to_owned),
-        client_bulk_key: key.to_owned(),
+        job,
         chunk_index,
         chunk,
     };
@@ -1940,27 +2013,16 @@ fn resolve_edge_endpoint(
 
 // ──── entry point ────
 
-/// The base job key: the explicit `--key` (or `[load] key`) or the built-in default.
-fn base_key(args: &LoadArgs) -> &str {
-    args.key.as_deref().unwrap_or(DEFAULT_BULK_KEY)
-}
-
-/// Resolve the effective job key: the state-file record (resume/skip identity), a fresh derived
-/// key under `--fresh`, or the base `--key`.
-fn effective_key(args: &LoadArgs) -> Result<String, LoadError> {
-    if args.fresh {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("system clock must be after the Unix epoch")
-            .as_nanos();
-        return Ok(format!("{}.{nonce}", base_key(args)));
+/// The job to resume or skip: `--job`, else the state file's record unless `--fresh`; `None`
+/// starts a new job.
+fn requested_job(args: &LoadArgs) -> Result<Option<BulkLoadJobId>, LoadError> {
+    if args.job.is_some() || args.fresh {
+        return Ok(args.job);
     }
-    if let Some(path) = &args.state_file
-        && let Some(state) = read_state_file(path)?
-    {
-        return Ok(state.bulk_key);
+    match &args.state_file {
+        Some(path) => Ok(read_state_file(path)?.map(|state| state.job.into())),
+        None => Ok(None),
     }
-    Ok(base_key(args).to_owned())
 }
 
 /// Validate and run one `gleaph load` invocation. `project_root` (the `gleaph.toml` directory)
@@ -1971,8 +2033,8 @@ pub fn execute(args: &LoadArgs, project_root: Option<&Path>) -> Result<LoadOutco
         .as_deref()
         .ok_or_else(|| LoadError::Usage("--canister is required".into()))?;
     let input = resolve_input(args)?;
-    let prepared = prepare_artifact(&input, args.graph.as_deref(), base_key(args))?;
-    let key = effective_key(args)?;
+    let prepared = prepare_artifact(&input, args.graph.as_deref())?;
+    let job = requested_job(args)?;
     let mut transport = RemoteBulkLoadTransport::connect(
         canister,
         args.network
@@ -1986,7 +2048,7 @@ pub fn execute(args: &LoadArgs, project_root: Option<&Path>) -> Result<LoadOutco
         &mut transport,
         &prepared,
         args.graph.as_deref(),
-        &key,
+        job,
         args.state_file.as_deref(),
         args.mode,
     )?;
@@ -2000,6 +2062,9 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+    /// The job every fake transport starts: request 0 of session 7.
+    const JOB: BulkLoadJobId = BulkLoadJobId { session: 7, seq: 0 };
 
     fn temp_path(tag: &str) -> PathBuf {
         let nonce = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
@@ -2018,7 +2083,7 @@ mod tests {
             artifacts: artifacts.iter().map(PathBuf::from).collect(),
             canister: Some("aaaaa-aa".into()),
             graph: None,
-            key: Some("test-key".into()),
+            job: None,
             network: Some("local".into()),
             identity: None,
             fetch_root_key: Some(false),
@@ -2179,23 +2244,43 @@ mod tests {
     }
 
     #[test]
-    fn fresh_key_is_derived_and_state_file_reuses_the_recorded_key() {
-        let mut args = load_args(&[]);
-        args.fresh = true;
-        args.key = Some("base".into());
-        let fresh = effective_key(&args).expect("fresh key");
-        assert!(fresh.starts_with("base."), "fresh key must derive: {fresh}");
+    fn job_flag_round_trips_and_rejects_malformed_values() {
+        let job = parse_job("12:34").expect("valid job");
+        assert_eq!(
+            job,
+            BulkLoadJobId {
+                session: 12,
+                seq: 34
+            }
+        );
+        assert_eq!(format_job(job), "12:34");
+        for bad in ["12", "12:", ":3", "a:1", "1:2:3", "-1:0"] {
+            assert!(parse_job(bad).is_err(), "{bad} must be rejected");
+        }
+    }
 
+    #[test]
+    fn requested_job_prefers_the_flag_then_the_state_file_unless_fresh() {
         let state = temp_path("state.json");
         write_temp(
             &state,
-            r#"{"format_version": 1, "artifact_sha256": "abc", "bulk_key": "recorded-key", "graph": null}"#,
+            r#"{"format_version": 1, "artifact_sha256": "abc", "job": {"session": 3, "seq": 9}, "graph": null}"#,
         );
+        let recorded = BulkLoadJobId { session: 3, seq: 9 };
+
         let mut args = load_args(&[]);
+        assert_eq!(requested_job(&args).expect("no job"), None);
         args.state_file = Some(state.clone());
-        args.key = Some("base".into());
-        let reused = effective_key(&args).expect("recorded key");
-        assert_eq!(reused, "recorded-key");
+        assert_eq!(requested_job(&args).expect("recorded"), Some(recorded));
+        args.fresh = true;
+        assert_eq!(
+            requested_job(&args).expect("fresh"),
+            None,
+            "--fresh starts a new job"
+        );
+        args.fresh = false;
+        args.job = Some(JOB);
+        assert_eq!(requested_job(&args).expect("flag"), Some(JOB), "--job wins");
         fs::remove_file(state).expect("cleanup");
     }
 
@@ -2206,7 +2291,7 @@ mod tests {
         let mut args = load_args(&[]);
         args.vertices = Some(path.clone());
         let input = resolve_input(&args).expect("resolve");
-        let prepared = prepare_artifact(&input, None, "k").expect("prepare");
+        let prepared = prepare_artifact(&input, None).expect("prepare");
         assert_eq!(prepared.vertex_count(), 1);
         let PreparedLoad::Njson { edges: None, .. } = &prepared else {
             panic!("vertices-only must prepare an NDJSON load without edges");
@@ -2257,11 +2342,15 @@ mod tests {
             fn status(
                 &mut self,
                 _graph: Option<&str>,
-                _key: &str,
+                _job: BulkLoadJobId,
                 _cursor: Option<u32>,
                 _max_receipts: u32,
             ) -> Result<Result<BulkLoadStatusPage, RouterError>, String> {
                 unreachable!("status is not called")
+            }
+
+            fn next_mutation_request(&mut self) -> Result<MutationRequest, String> {
+                unreachable!("next_mutation_request is not called")
             }
 
             fn command(
@@ -2285,7 +2374,7 @@ mod tests {
             &mut RejectingTransport,
             BulkLoadCommand::Append {
                 graph_name: None,
-                client_bulk_key: "k".into(),
+                job: JOB,
                 chunk_index: 0,
                 chunk: BulkLoadChunkV1::Vertices(Vec::new()),
             },
@@ -2306,7 +2395,7 @@ mod tests {
         let mut args = load_args(&[]);
         args.edges = Some(path.clone());
         let input = resolve_input(&args).expect("resolve");
-        let error = prepare_artifact(&input, None, "k")
+        let error = prepare_artifact(&input, None)
             .expect_err("edges-only source_id endpoint must be rejected");
         assert!(error.to_string().contains("has no vertices"), "{error}");
         fs::remove_file(path).expect("cleanup");
@@ -2319,7 +2408,7 @@ mod tests {
         let mut args = load_args(&[]);
         args.edges = Some(path.clone());
         let input = resolve_input(&args).expect("resolve");
-        prepare_artifact(&input, None, "k").expect("edges-only property endpoints must validate");
+        prepare_artifact(&input, None).expect("edges-only property endpoints must validate");
         fs::remove_file(path).expect("cleanup");
     }
 
@@ -2404,10 +2493,10 @@ mod tests {
         budget: usize,
         /// `(graph, names)` recorded by every `ensure_properties` call, in call order.
         interned: Vec<(String, Vec<String>)>,
-        /// Every dispatched Append command as `(encoded byte width, graph name, client key)`, in
-        /// dispatch order. Graph and key are recorded from the received command, so a payload
+        /// Every dispatched Append command as `(encoded byte width, graph name, job)`, in
+        /// dispatch order. Graph and job are recorded from the received command, so a payload
         /// assertion cannot measure a re-encoded envelope that dropped them.
-        appends: Vec<(usize, Option<String>, String)>,
+        appends: Vec<(usize, Option<String>, BulkLoadJobId)>,
         /// One-shot injected row failure: `(completed update chunks, rows to apply)` — the
         /// update chunk that follows exactly that many completed chunks applies that many rows,
         /// keeps its child pending, and returns an error, mirroring a Router row failure after a
@@ -2419,12 +2508,12 @@ mod tests {
         fn status(
             &mut self,
             _graph: Option<&str>,
-            key: &str,
+            job: BulkLoadJobId,
             cursor: Option<u32>,
             max_receipts: u32,
         ) -> Result<Result<BulkLoadStatusPage, RouterError>, String> {
-            let Some(job) = &mut self.job else {
-                return Ok(Err(RouterError::NotFound(key.into())));
+            let (Some(job), JOB) = (&mut self.job, job) else {
+                return Ok(Err(RouterError::NotFound("mutation request".into())));
             };
             if job.state == BulkLoadPublicStateV1::FinalizePending {
                 job.state = BulkLoadPublicStateV1::Completed;
@@ -2456,11 +2545,9 @@ mod tests {
             command: BulkLoadCommand,
         ) -> Result<Result<BulkLoadResponse, RouterError>, String> {
             // S3: record the exact wire width of the command that was actually sent, before any
-            // destructuring, so the graph name and client key are part of the measurement.
+            // destructuring, so the graph name and job are part of the measurement.
             if let BulkLoadCommand::Append {
-                graph_name,
-                client_bulk_key,
-                ..
+                graph_name, job, ..
             } = &command
             {
                 self.appends.push((
@@ -2468,11 +2555,14 @@ mod tests {
                         .expect("encode dispatched Append command")
                         .len(),
                     graph_name.clone(),
-                    client_bulk_key.clone(),
+                    *job,
                 ));
             }
             match command {
-                BulkLoadCommand::Start { .. } => match &self.job {
+                BulkLoadCommand::Start { request, .. } => match &self.job {
+                    _ if (request.session, request.seq) != (JOB.session, JOB.seq) => Ok(Err(
+                        RouterError::Conflict("unknown mutation session".into()),
+                    )),
                     Some(job) => Ok(Ok(BulkLoadResponse::Started {
                         next_chunk_index: job.next_chunk_index,
                     })),
@@ -2635,6 +2725,14 @@ mod tests {
             }
         }
 
+        fn next_mutation_request(&mut self) -> Result<MutationRequest, String> {
+            Ok(MutationRequest {
+                session: JOB.session,
+                seq: JOB.seq,
+                ack_below: JOB.seq,
+            })
+        }
+
         fn ensure_properties(
             &mut self,
             graph: &str,
@@ -2674,10 +2772,16 @@ mod tests {
             appends: Vec::new(),
             update_fail_at: None,
         };
-        let outcome =
-            run_load_with_mode(&mut transport, &prepared, None, "k", None, LoadMode::Insert)
-                .expect("load should complete");
-        assert_eq!(outcome, LoadOutcome::Loaded { key: "k".into() });
+        let outcome = run_load_with_mode(
+            &mut transport,
+            &prepared,
+            None,
+            None,
+            None,
+            LoadMode::Insert,
+        )
+        .expect("load should complete");
+        assert_eq!(outcome, LoadOutcome::Loaded { job: JOB });
         let job = transport.job.expect("job exists");
         let vertex_chunks = job
             .receipts
@@ -2692,6 +2796,64 @@ mod tests {
             .count();
         assert_eq!(edge_chunks, 1);
         assert!(matches!(job.state, BulkLoadPublicStateV1::Completed));
+    }
+
+    #[test]
+    fn loader_records_a_new_job_in_the_state_file() {
+        let prepared = prepared_single(sample_artifact(2, 1));
+        let state = temp_path("new-job-state.json");
+        let mut transport = FakeBulkLoadTransport {
+            job: None,
+            budget: usize::MAX,
+            interned: Vec::new(),
+            appends: Vec::new(),
+            update_fail_at: None,
+        };
+        let outcome = run_load_with_mode(
+            &mut transport,
+            &prepared,
+            None,
+            None,
+            Some(&state),
+            LoadMode::Insert,
+        )
+        .expect("load should complete");
+        assert_eq!(outcome, LoadOutcome::Loaded { job: JOB });
+        let recorded = read_state_file(&state)
+            .expect("read")
+            .expect("state written");
+        assert_eq!(BulkLoadJobId::from(recorded.job), JOB);
+        assert_eq!(recorded.artifact_sha256, "digest");
+        fs::remove_file(state).expect("cleanup");
+    }
+
+    #[test]
+    fn loader_refuses_a_job_the_router_no_longer_accepts() {
+        // The Router holds no job 99:4 and refuses to start it (its session is gone): the
+        // retried Start fails as an operator action pointing at --fresh.
+        let prepared = prepared_single(sample_artifact(1, 0));
+        let mut transport = FakeBulkLoadTransport {
+            job: None,
+            budget: usize::MAX,
+            interned: Vec::new(),
+            appends: Vec::new(),
+            update_fail_at: None,
+        };
+        let error = run_load_with_mode(
+            &mut transport,
+            &prepared,
+            None,
+            Some(BulkLoadJobId {
+                session: 99,
+                seq: 4,
+            }),
+            None,
+            LoadMode::Insert,
+        )
+        .expect_err("a refused Start retry must fail");
+        assert_eq!(error.exit_code(), 1);
+        assert!(error.to_string().contains("--fresh"), "{error}");
+        assert!(transport.job.is_none());
     }
 
     #[test]
@@ -2717,7 +2879,7 @@ mod tests {
             &mut transport,
             &prepared,
             Some("social"),
-            "k",
+            Some(JOB),
             None,
             LoadMode::Insert,
         )
@@ -2752,9 +2914,15 @@ mod tests {
             appends: Vec::new(),
             update_fail_at: None,
         };
-        let error =
-            run_load_with_mode(&mut transport, &prepared, None, "k", None, LoadMode::Insert)
-                .expect_err("interning requires a graph name");
+        let error = run_load_with_mode(
+            &mut transport,
+            &prepared,
+            None,
+            Some(JOB),
+            None,
+            LoadMode::Insert,
+        )
+        .expect_err("interning requires a graph name");
         assert!(error.to_string().contains("no graph name"));
         assert!(transport.interned.is_empty());
         assert!(
@@ -2801,10 +2969,16 @@ mod tests {
             appends: Vec::new(),
             update_fail_at: None,
         };
-        let outcome =
-            run_load_with_mode(&mut transport, &prepared, None, "k", None, LoadMode::Insert)
-                .expect("resume should complete");
-        assert_eq!(outcome, LoadOutcome::Loaded { key: "k".into() });
+        let outcome = run_load_with_mode(
+            &mut transport,
+            &prepared,
+            None,
+            Some(JOB),
+            None,
+            LoadMode::Insert,
+        )
+        .expect("resume should complete");
+        assert_eq!(outcome, LoadOutcome::Loaded { job: JOB });
         let job = transport.job.expect("job exists");
         // The vertex phase resumes at 4 committed vertices: one more vertex chunk.
         let vertex_chunks = job
@@ -2870,12 +3044,12 @@ mod tests {
             &mut transport,
             &prepared,
             Some("social"),
-            "k",
+            Some(JOB),
             None,
             LoadMode::Update,
         )
         .expect("resume should complete");
-        assert_eq!(outcome, LoadOutcome::Loaded { key: "k".into() });
+        assert_eq!(outcome, LoadOutcome::Loaded { job: JOB });
         let job = transport.job.expect("job exists");
         assert_eq!(
             job.receipts.len(),
@@ -2888,11 +3062,11 @@ mod tests {
     }
 
     /// S3: the payload assertion must measure the command that was actually sent. A non-empty
-    /// graph name and a long legal client key are both part of the Append envelope, so a
+    /// graph name and the job are both part of the Append envelope, so a
     /// measurement that replaces them with blanks understates the real payload. This test also
     /// pins the split/no-gap/no-duplicate contract for a mixed row stream.
     #[test]
-    fn update_phase_payload_measurement_includes_graph_and_client_key() {
+    fn update_phase_payload_measurement_includes_graph_and_job() {
         let updates = temp_path("graph-key-payload-updates.jsonl");
         // A mix of wide and narrow rows, so chunk formation must split at a real payload
         // boundary rather than at a fixed row count.
@@ -2921,9 +3095,6 @@ mod tests {
             update_count: 10,
             property_names: BTreeSet::from(["nick".to_owned()]),
         };
-        // A long but legal client key (256 bytes is the limit) so the envelope overhead is
-        // non-trivial and a blank-key measurement cannot accidentally look correct.
-        let key = "k".repeat(200);
         let graph = "a.reasonably.long.logical.graph.name";
         let mut transport = FakeBulkLoadTransport {
             job: None,
@@ -2936,12 +3107,12 @@ mod tests {
             &mut transport,
             &prepared,
             Some(graph),
-            &key,
+            Some(JOB),
             None,
             LoadMode::Update,
         )
         .expect("the mixed update stream must load");
-        assert_eq!(outcome, LoadOutcome::Loaded { key: key.clone() });
+        assert_eq!(outcome, LoadOutcome::Loaded { job: JOB });
         let job = transport.job.expect("job exists");
         assert!(
             job.receipts.len() > 1,
@@ -2975,7 +3146,7 @@ mod tests {
         );
         let envelope_floor = candid::Encode!(&BulkLoadCommand::Append {
             graph_name: Some(graph.to_owned()),
-            client_bulk_key: key.clone(),
+            job: JOB,
             chunk_index: 0,
             chunk: BulkLoadChunkV1::Updates(Vec::new()),
         })
@@ -2983,7 +3154,7 @@ mod tests {
         .len();
         let blank_floor = candid::Encode!(&BulkLoadCommand::Append {
             graph_name: None,
-            client_bulk_key: String::new(),
+            job: JOB,
             chunk_index: 0,
             chunk: BulkLoadChunkV1::Updates(Vec::new()),
         })
@@ -2991,11 +3162,11 @@ mod tests {
         .len();
         assert!(
             envelope_floor > blank_floor,
-            "the fixture must exercise a non-empty graph/key envelope"
+            "the fixture must exercise a non-empty graph envelope"
         );
-        for (bytes, measured_graph, measured_key) in &transport.appends {
+        for (bytes, measured_graph, measured_job) in &transport.appends {
             // The discriminator: the measurement must describe the envelope actually sent. An
-            // implementation that re-encodes with a blank graph/key records `None`/`""` and
+            // implementation that re-encodes with a blank graph records `None` and
             // fails here no matter how large the chunk is.
             assert_eq!(
                 measured_graph.as_deref(),
@@ -3003,8 +3174,8 @@ mod tests {
                 "the measured Append envelope dropped or changed the graph name"
             );
             assert_eq!(
-                measured_key, &key,
-                "the measured Append envelope dropped or changed the client key"
+                *measured_job, JOB,
+                "the measured Append envelope dropped or changed the job"
             );
             assert!(
                 *bytes <= gleaph_message_sizing::MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES,
@@ -3012,7 +3183,7 @@ mod tests {
             );
             assert!(
                 *bytes >= envelope_floor,
-                "Append payload {bytes} is below the real graph/key envelope floor {envelope_floor}"
+                "Append payload {bytes} is below the real graph/job envelope floor {envelope_floor}"
             );
         }
         fs::remove_file(updates).expect("cleanup");
@@ -3054,12 +3225,12 @@ mod tests {
             &mut transport,
             &prepared,
             Some("social"),
-            "k",
+            Some(JOB),
             None,
             LoadMode::Update,
         )
         .expect("large update rows must load");
-        assert_eq!(outcome, LoadOutcome::Loaded { key: "k".into() });
+        assert_eq!(outcome, LoadOutcome::Loaded { job: JOB });
         let job = transport.job.expect("job exists");
         assert!(
             job.receipts.len() > 1,
@@ -3168,7 +3339,7 @@ mod tests {
             &mut transport,
             &prepared,
             Some("social"),
-            "k",
+            Some(JOB),
             None,
             LoadMode::Update,
         );
@@ -3202,7 +3373,7 @@ mod tests {
             "the completed chunk's rows precede the pending chunk's own applied prefix"
         );
 
-        // Restart: same artifact and key must resume the exact pending chunk.
+        // Restart: same artifact and job must resume the exact pending chunk.
         let mut resumed = FakeBulkLoadTransport {
             update_fail_at: None,
             ..transport
@@ -3211,7 +3382,7 @@ mod tests {
             &mut resumed,
             &prepared,
             Some("social"),
-            "k",
+            Some(JOB),
             None,
             LoadMode::Update,
         );
@@ -3287,18 +3458,18 @@ mod tests {
         let state = temp_path("state.json");
         write_temp(
             &state,
-            r#"{"format_version": 1, "artifact_sha256": "digest", "bulk_key": "k", "graph": null}"#,
+            r#"{"format_version": 1, "artifact_sha256": "digest", "job": {"session": 7, "seq": 0}, "graph": null}"#,
         );
         let outcome = run_load_with_mode(
             &mut transport,
             &prepared,
             None,
-            "k",
+            Some(JOB),
             Some(&state),
             LoadMode::Insert,
         )
         .expect("matching completed job must skip");
-        assert_eq!(outcome, LoadOutcome::Skipped { key: "k".into() });
+        assert_eq!(outcome, LoadOutcome::Skipped { job: JOB });
         fs::remove_file(state).expect("cleanup");
     }
 
@@ -3341,13 +3512,13 @@ mod tests {
         let state = temp_path("state.json");
         write_temp(
             &state,
-            r#"{"format_version": 1, "artifact_sha256": "old-digest", "bulk_key": "k", "graph": null}"#,
+            r#"{"format_version": 1, "artifact_sha256": "old-digest", "job": {"session": 7, "seq": 0}, "graph": null}"#,
         );
         let error = run_load_with_mode(
             &mut transport,
             &prepared,
             None,
-            "k",
+            Some(JOB),
             Some(&state),
             LoadMode::Insert,
         )
@@ -3431,7 +3602,7 @@ mod tests {
             artifacts: vec![PathBuf::from("u.jsonl")],
             canister: None,
             graph: None,
-            key: None,
+            job: None,
             network: None,
             identity: None,
             fetch_root_key: None,
@@ -3482,12 +3653,12 @@ mod tests {
             &mut transport,
             &prepared,
             Some("social"),
-            "k",
+            Some(JOB),
             None,
             LoadMode::Update,
         )
         .expect("update load should complete");
-        assert_eq!(outcome, LoadOutcome::Loaded { key: "k".into() });
+        assert_eq!(outcome, LoadOutcome::Loaded { job: JOB });
         let job = transport.job.as_ref().expect("job exists");
         let updated: u64 = job.receipts.iter().map(|row| row.updated_row_count).sum();
         assert_eq!(updated, 3, "all three update rows must commit");
@@ -3498,12 +3669,12 @@ mod tests {
             &mut transport,
             &prepared,
             Some("social"),
-            "k",
+            Some(JOB),
             None,
             LoadMode::Update,
         )
         .expect("resume should complete");
-        assert_eq!(outcome, LoadOutcome::Skipped { key: "k".into() });
+        assert_eq!(outcome, LoadOutcome::Skipped { job: JOB });
         let job = transport.job.as_ref().expect("job exists");
         assert_eq!(job.receipts.len(), 1, "resumed run dispatches no new chunk");
         fs::remove_file(updates).expect("cleanup");
@@ -3528,10 +3699,16 @@ mod tests {
             appends: Vec::new(),
             update_fail_at: None,
         };
-        let error =
-            run_load_with_mode(&mut transport, &prepared, None, "k", None, LoadMode::Insert)
-                .expect_err("terminal failed job must be reported");
-        assert!(error.to_string().contains("use a new --key"));
+        let error = run_load_with_mode(
+            &mut transport,
+            &prepared,
+            None,
+            Some(JOB),
+            None,
+            LoadMode::Insert,
+        )
+        .expect_err("terminal failed job must be reported");
+        assert!(error.to_string().contains("--fresh"));
         assert_eq!(error.exit_code(), 1);
     }
 
@@ -3565,7 +3742,6 @@ mod tests {
                 edges: edges.clone(),
             },
             None,
-            "k",
         )
         .expect("prepare streaming artifact");
         let mut transport = FakeBulkLoadTransport {
@@ -3575,10 +3751,16 @@ mod tests {
             appends: Vec::new(),
             update_fail_at: None,
         };
-        let outcome =
-            run_load_with_mode(&mut transport, &prepared, None, "k", None, LoadMode::Insert)
-                .expect("streaming load should complete");
-        assert_eq!(outcome, LoadOutcome::Loaded { key: "k".into() });
+        let outcome = run_load_with_mode(
+            &mut transport,
+            &prepared,
+            None,
+            Some(JOB),
+            None,
+            LoadMode::Insert,
+        )
+        .expect("streaming load should complete");
+        assert_eq!(outcome, LoadOutcome::Loaded { job: JOB });
         let job = transport.job.expect("job exists");
         let vertex_chunks = job
             .receipts
@@ -3606,7 +3788,6 @@ mod tests {
                 edges: edges.clone(),
             },
             None,
-            "k",
         )
         .expect("prepare streaming artifact");
         let mut transport = FakeBulkLoadTransport {
@@ -3644,10 +3825,16 @@ mod tests {
             appends: Vec::new(),
             update_fail_at: None,
         };
-        let outcome =
-            run_load_with_mode(&mut transport, &prepared, None, "k", None, LoadMode::Insert)
-                .expect("streaming resume should complete");
-        assert_eq!(outcome, LoadOutcome::Loaded { key: "k".into() });
+        let outcome = run_load_with_mode(
+            &mut transport,
+            &prepared,
+            None,
+            Some(JOB),
+            None,
+            LoadMode::Insert,
+        )
+        .expect("streaming resume should complete");
+        assert_eq!(outcome, LoadOutcome::Loaded { job: JOB });
         let job = transport.job.expect("job exists");
         let vertex_chunks = job
             .receipts

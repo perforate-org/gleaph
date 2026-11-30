@@ -431,11 +431,11 @@ mod tests {
         let mut value = manifest();
         value.operations[0].kind = OperationKind::Update;
         let output = generate_rust_canister(&value).unwrap();
-        assert!(output.contains("client_mutation_key: impl Into<String>"));
-        assert!(output.contains(".prepared_mutate(\"find-users\""));
+        assert!(!output.contains("client_mutation_key"));
+        assert!(output.contains(".prepared_mutate(\"find-users\", params, request)"));
         assert!(
             output.contains(
-                "params: FindUsersParams,\n        client_mutation_key: impl Into<String>,"
+                "params: FindUsersParams,\n        request: gleaph_cdk::MutationRequest,"
             )
         );
     }

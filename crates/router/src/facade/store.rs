@@ -21,6 +21,11 @@ mod label_stats_projection;
 pub(crate) mod provisioning;
 mod registry;
 mod registry_invariants;
+mod sessions;
+#[cfg(any(test, feature = "canbench"))]
+pub(crate) use sessions::test_mutation_key;
+#[cfg(test)]
+pub(crate) use sessions::test_mutation_request;
 mod schema_migration;
 pub(crate) use registry::{any_home_graph_exists, graph_registration_random_entropy};
 pub(crate) use schema_migration::real_index_migration_driver;
@@ -46,8 +51,13 @@ use gleaph_graph_kernel::plan_exec::MutationId;
 
 /// Maximum UTF-8 byte length for graph and catalog metadata names.
 pub(crate) const MAX_METADATA_NAME_BYTES: usize = 256;
-const MAX_CLIENT_MUTATION_KEY_BYTES: usize = 256;
-pub(crate) const CLIENT_MUTATION_KEY_TTL_NS: u64 = 7 * 24 * 60 * 60 * 1_000_000_000;
+/// How long a client mutation session lives without a request. Each request renews it; past
+/// it, the session's unpinned completion records go and a request under it is refused, never
+/// run again. A day covers a client's retries, as ICRC-1's deduplication window does.
+pub(crate) const MUTATION_SESSION_LEASE_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
+/// Requests a session may have past its acknowledgement mark: bounds the completion records one
+/// session holds.
+pub(crate) const MUTATION_SESSION_WINDOW: u64 = 4096;
 /// How long a routing reservation (`routing_in_progress`) is honored before a retry may
 /// reclaim it (ADR 0029 Phase 4). The routing phase only issues read-only index lookups
 /// before persisting the dispatch envelope, so an owner that has not released the lease
@@ -81,6 +91,7 @@ impl RouterStore {
         });
         ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(|m| m.clear_new());
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.clear_new());
+        super::stable::ROUTER_MUTATION_SESSIONS.with_borrow_mut(|m| m.clear_new());
         ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|m| m.clear_new());
         ROUTER_SCHEMA_MIGRATIONS.with_borrow_mut(|m| m.clear_new());
         ROUTER_GRAPH_CATALOG.with_borrow_mut(|c| c.clear_new());
@@ -112,20 +123,6 @@ pub(crate) fn validate_metadata_name(name: &str) -> Result<(), RouterError> {
     if name.len() > MAX_METADATA_NAME_BYTES {
         return Err(RouterError::InvalidArgument(format!(
             "name exceeds {MAX_METADATA_NAME_BYTES} UTF-8 bytes"
-        )));
-    }
-    Ok(())
-}
-
-pub(super) fn validate_client_mutation_key(key: &str) -> Result<(), RouterError> {
-    if key.is_empty() {
-        return Err(RouterError::InvalidArgument(
-            "client_mutation_key must not be empty".into(),
-        ));
-    }
-    if key.len() > MAX_CLIENT_MUTATION_KEY_BYTES {
-        return Err(RouterError::InvalidArgument(format!(
-            "client_mutation_key exceeds {MAX_CLIENT_MUTATION_KEY_BYTES} UTF-8 bytes"
         )));
     }
     Ok(())

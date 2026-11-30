@@ -162,15 +162,15 @@ impl EmbedIngestTransport for AdminDirectTransport<'_> {
     fn status(
         &mut self,
         graph: Option<&str>,
-        key: &str,
+        job: gleaph_router::types::BulkLoadJobId,
         cursor: Option<u32>,
         max_receipts: u32,
     ) -> Result<Result<BulkLoadStatusPage, RouterError>, String> {
         assert_eq!(graph, Some(GRAPH_NAME), "the flow targets the demo graph");
-        Ok(bulk_load_status_as_admin(
+        Ok(gleaph_pocket_ic_tests::bulk_load_job_status_as_admin(
             self.0,
             graph.expect("graph"),
-            key,
+            job,
             cursor,
             max_receipts,
         ))
@@ -361,7 +361,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         &env,
         BulkLoadCommand::Start {
             graph_name: Some(GRAPH_NAME.into()),
-            client_bulk_key: BULK_KEY.into(),
+            request: gleaph_pocket_ic_tests::named_request(&BULK_KEY),
         },
     )
     .expect("start");
@@ -369,7 +369,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         &env,
         BulkLoadCommand::Append {
             graph_name: Some(GRAPH_NAME.into()),
-            client_bulk_key: BULK_KEY.into(),
+            job: gleaph_pocket_ic_tests::named_job(&BULK_KEY),
             chunk_index: 0,
             chunk: seed_vertices(),
         },
@@ -391,7 +391,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         &env,
         BulkLoadCommand::Append {
             graph_name: Some(GRAPH_NAME.into()),
-            client_bulk_key: BULK_KEY.into(),
+            job: gleaph_pocket_ic_tests::named_job(&BULK_KEY),
             chunk_index: 1,
             chunk: seed_edges(edge_ids),
         },
@@ -401,7 +401,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         &env,
         BulkLoadCommand::Finalize {
             graph_name: Some(GRAPH_NAME.into()),
-            client_bulk_key: BULK_KEY.into(),
+            job: gleaph_pocket_ic_tests::named_job(&BULK_KEY),
         },
     )
     .expect("finalize");
@@ -420,7 +420,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
     let plan = IngestPlan {
         graph_name: GRAPH_NAME,
         embedding_name: EMBEDDING_NAME,
-        key: BULK_KEY,
+        job: gleaph_pocket_ic_tests::bulk_job(&env, BULK_KEY),
         vertices_path: &temp.join("vertices.jsonl"),
         embeddings_path: &temp.join("embeddings.jsonl"),
     };

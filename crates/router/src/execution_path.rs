@@ -6,10 +6,10 @@ use gleaph_graph_kernel::plan_exec::GqlExecutionMode;
 use crate::state::RouterError;
 
 pub(crate) const REMEDY_WRITE_ON_QUERY: &str =
-    "use gql_mutate (update call with client_mutation_key)";
+    "use gql_mutate (update call with a mutation request)";
 const REMEDY_READ_ON_UPDATE: &str = "use gql_query (composite query call)";
 const REMEDY_PREPARED_WRITE_ON_QUERY: &str =
-    "use prepared_mutate (update call with client_mutation_key)";
+    "use prepared_mutate (update call with a mutation request)";
 const REMEDY_PREPARED_READ_ON_UPDATE: &str = "use prepared_query (composite query call)";
 
 /// Returns whether the program requires the update (write) canister path.

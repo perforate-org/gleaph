@@ -13,7 +13,6 @@ prepared = "prepared"
 
 [load]
 graph = "movies"
-key = "movie-demo-initial-load-v2"
 state_file = ".load-state.json"
 
 [codegen]

@@ -1,7 +1,7 @@
 //! Router-owned label stats aggregates and client mutation records (ADR 0015).
 
 use crate::state::RouterError;
-use candid::{CandidType, Decode, Encode, Principal};
+use candid::{CandidType, Encode, Principal};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::plan_exec::{
@@ -169,26 +169,144 @@ impl Storable for GraphLabelShardKey {
     }
 }
 
-#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// Identity of one mutation request in the client mutation journal: the client session that
+/// sent it ([`MutationSession`]), its sequence number in that session, for a durable bulk load's
+/// update row the row's chunk and ordinal under the job's request, and the graph it mutates.
+///
+/// A session's id is never reused and its sequence numbers only go forward past its
+/// acknowledgement mark, so a key names one request for good: a retry under it replays, and a
+/// request past its session's acknowledgement or lease is refused rather than run twice. Keys
+/// order by session first, so one session's records lie together.
+#[derive(
+    CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash,
+)]
 pub struct ClientMutationKey {
-    pub caller: Principal,
+    pub session: u64,
+    pub seq: u64,
+    /// `(chunk, ordinal)` of a bulk-load update row under the job's request; `None` for the
+    /// request itself.
+    pub row: Option<(u32, u32)>,
     pub graph_id: GraphId,
-    pub client_key: String,
 }
 
 impl ClientMutationKey {
-    pub fn new(caller: Principal, graph_id: GraphId, client_key: String) -> Self {
+    /// The key of request `seq` of `session` on `graph_id`.
+    pub const fn request(graph_id: GraphId, session: u64, seq: u64) -> Self {
         Self {
-            caller,
+            session,
+            seq,
+            row: None,
             graph_id,
-            client_key,
+        }
+    }
+
+    /// The key of a bulk-load update row under this request.
+    pub const fn bulk_row(self, chunk: u32, ordinal: u32) -> Self {
+        Self {
+            row: Some((chunk, ordinal)),
+            ..self
         }
     }
 }
 
-// Compared on every lookup of the client mutation journal, which decodes it: stored as
-// bincode, not Candid.
-gleaph_graph_kernel::bincode_storable!(ClientMutationKey, "ClientMutationKey");
+/// Bytes of an encoded [`ClientMutationKey`]: session, sequence number, a row flag and the
+/// row's chunk and ordinal (zero for none), then the graph, big-endian so bytes order as keys
+/// do.
+const CLIENT_MUTATION_KEY_BYTES: usize = 8 + 8 + 1 + 4 + 4 + 4;
+
+impl Storable for ClientMutationKey {
+    const BOUND: Bound = Bound::Bounded {
+        max_size: CLIENT_MUTATION_KEY_BYTES as u32,
+        is_fixed_size: true,
+    };
+
+    fn to_bytes(&self) -> Cow<'_, [u8]> {
+        Cow::Owned(self.into_bytes())
+    }
+
+    fn into_bytes(self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(CLIENT_MUTATION_KEY_BYTES);
+        out.extend_from_slice(&self.session.to_be_bytes());
+        out.extend_from_slice(&self.seq.to_be_bytes());
+        let (flag, (chunk, ordinal)) = match self.row {
+            Some(row) => (1u8, row),
+            None => (0, (0, 0)),
+        };
+        out.push(flag);
+        out.extend_from_slice(&chunk.to_be_bytes());
+        out.extend_from_slice(&ordinal.to_be_bytes());
+        out.extend_from_slice(&self.graph_id.raw().to_be_bytes());
+        out
+    }
+
+    fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
+        let bytes = bytes.as_ref();
+        assert_eq!(
+            bytes.len(),
+            CLIENT_MUTATION_KEY_BYTES,
+            "ClientMutationKey width"
+        );
+        let u32_at = |at: usize| u32::from_be_bytes(bytes[at..at + 4].try_into().expect("u32"));
+        let u64_at = |at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().expect("u64"));
+        Self {
+            session: u64_at(0),
+            seq: u64_at(8),
+            row: match bytes[16] {
+                0 => None,
+                1 => Some((u32_at(17), u32_at(21))),
+                flag => panic!("ClientMutationKey row flag {flag}"),
+            },
+            graph_id: GraphId::from_raw(u32_at(25)),
+        }
+    }
+}
+
+/// A client's mutation session (MemoryId 59): who owns it, until when it lives without use, and
+/// the sequence number below which the client has acknowledged every outcome, so the router
+/// keeps no completion record for those. A session spans graphs: a request's graph is resolved
+/// from the request and kept in its key.
+#[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MutationSession {
+    pub caller: Principal,
+    pub lease_until_ns: u64,
+    pub ack_below: u64,
+}
+
+/// Bytes of an encoded [`MutationSession`]: the caller's length and up to 29 bytes, the lease end
+/// and the acknowledgement mark.
+const MUTATION_SESSION_BYTES: usize = 1 + 29 + 8 + 8;
+
+impl Storable for MutationSession {
+    const BOUND: Bound = Bound::Bounded {
+        max_size: MUTATION_SESSION_BYTES as u32,
+        is_fixed_size: true,
+    };
+
+    fn to_bytes(&self) -> Cow<'_, [u8]> {
+        Cow::Owned(self.into_bytes())
+    }
+
+    fn into_bytes(self) -> Vec<u8> {
+        let caller = self.caller.as_slice();
+        let mut out = vec![0; MUTATION_SESSION_BYTES];
+        out[0] = caller.len() as u8;
+        out[1..1 + caller.len()].copy_from_slice(caller);
+        out[30..38].copy_from_slice(&self.lease_until_ns.to_le_bytes());
+        out[38..46].copy_from_slice(&self.ack_below.to_le_bytes());
+        out
+    }
+
+    fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
+        let bytes = bytes.as_ref();
+        assert_eq!(bytes.len(), MUTATION_SESSION_BYTES, "MutationSession width");
+        let caller_len = usize::from(bytes[0]);
+        Self {
+            caller: Principal::from_slice(&bytes[1..1 + caller_len]),
+            lease_until_ns: u64::from_le_bytes(bytes[30..38].try_into().expect("lease")),
+            ack_below: u64::from_le_bytes(bytes[38..46].try_into().expect("ack")),
+        }
+    }
+}
 
 /// Reverse index row `mutation_id → (ClientMutationKey, nonterminal reservation count)` (ADR 0030
 /// slice 6). It exists **iff** `nonterminal > 0`: created when a mutation's first unique reservation
@@ -202,19 +320,35 @@ pub struct MutationReservationIndexEntry {
     pub nonterminal: u32,
 }
 
+/// An index row's bytes: the client key's, then the count (`u32`, little-endian).
 impl Storable for MutationReservationIndexEntry {
-    const BOUND: Bound = Bound::Unbounded;
+    const BOUND: Bound = Bound::Bounded {
+        max_size: CLIENT_MUTATION_KEY_BYTES as u32 + 4,
+        is_fixed_size: true,
+    };
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
-        Cow::Owned(Encode!(self).expect("encode MutationReservationIndexEntry"))
+        Cow::Owned(self.clone().into_bytes())
     }
 
     fn into_bytes(self) -> Vec<u8> {
-        Encode!(&self).expect("encode MutationReservationIndexEntry")
+        let mut out = self.client_key.into_bytes();
+        out.extend_from_slice(&self.nonterminal.to_le_bytes());
+        out
     }
 
     fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
-        Decode!(bytes.as_ref(), Self).expect("decode MutationReservationIndexEntry")
+        let bytes = bytes.as_ref();
+        assert_eq!(
+            bytes.len(),
+            CLIENT_MUTATION_KEY_BYTES + 4,
+            "MutationReservationIndexEntry width"
+        );
+        let (key, count) = bytes.split_at(CLIENT_MUTATION_KEY_BYTES);
+        Self {
+            client_key: ClientMutationKey::from_bytes(Cow::Borrowed(key)),
+            nonterminal: u32::from_le_bytes(count.try_into().expect("nonterminal count")),
+        }
     }
 }
 
@@ -983,13 +1117,13 @@ impl RouterMutationRecord {
     pub fn ensure_gql_mutation_family(&self) -> Result<(), RouterError> {
         match self.mutation_family()? {
             RouterMutationFamilyV1::BulkLoadJob => Err(RouterError::Conflict(
-                "client_mutation_key belongs to a different mutation family".into(),
+                "mutation request belongs to a different mutation family".into(),
             )),
             RouterMutationFamilyV1::PlanExecution => Ok(()),
             RouterMutationFamilyV1::OrderedEdgeBatch
             | RouterMutationFamilyV1::OrderedVertexBatch
             | RouterMutationFamilyV1::OrderedMixedBatch => Err(RouterError::Conflict(
-                "client_mutation_key belongs to a different mutation family".into(),
+                "mutation request belongs to a different mutation family".into(),
             )),
         }
     }
@@ -998,10 +1132,10 @@ impl RouterMutationRecord {
     pub fn ensure_atomic_insert_family(&self) -> Result<(), RouterError> {
         match self.mutation_family()? {
             RouterMutationFamilyV1::BulkLoadJob => Err(RouterError::Conflict(
-                "client_mutation_key belongs to a different mutation family".into(),
+                "mutation request belongs to a different mutation family".into(),
             )),
             RouterMutationFamilyV1::PlanExecution => Err(RouterError::Conflict(
-                "client_mutation_key belongs to a different mutation family".into(),
+                "mutation request belongs to a different mutation family".into(),
             )),
             RouterMutationFamilyV1::OrderedEdgeBatch
             | RouterMutationFamilyV1::OrderedVertexBatch
@@ -1017,7 +1151,7 @@ impl RouterMutationRecord {
             | RouterMutationFamilyV1::OrderedEdgeBatch
             | RouterMutationFamilyV1::OrderedVertexBatch
             | RouterMutationFamilyV1::OrderedMixedBatch => Err(RouterError::Conflict(
-                "client_mutation_key belongs to a different mutation family".into(),
+                "mutation request belongs to a different mutation family".into(),
             )),
         }
     }
@@ -1452,7 +1586,7 @@ mod tests {
         assert_eq!(
             record.ensure_atomic_insert_family(),
             Err(RouterError::Conflict(
-                "client_mutation_key belongs to a different mutation family".into()
+                "mutation request belongs to a different mutation family".into()
             ))
         );
 
@@ -1475,7 +1609,7 @@ mod tests {
         assert_eq!(
             record.ensure_gql_mutation_family(),
             Err(RouterError::Conflict(
-                "client_mutation_key belongs to a different mutation family".into()
+                "mutation request belongs to a different mutation family".into()
             ))
         );
 

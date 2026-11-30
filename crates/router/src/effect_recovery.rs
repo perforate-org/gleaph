@@ -453,7 +453,7 @@ mod tests {
         let store = RouterStore::new();
         let g = graph(6);
         let mid = MutationId::new(9_500_006);
-        let key = ClientMutationKey::new(Principal::anonymous(), g, "k6".to_string());
+        let key = ClientMutationKey::request(g, 1, 6);
         insert_record(&key, mid.raw(), false);
         let row = pending_row(g, mid.raw(), &key);
 
@@ -472,7 +472,7 @@ mod tests {
         let store = RouterStore::new();
         let g = graph(7);
         let mid = MutationId::new(9_500_007);
-        let key = ClientMutationKey::new(Principal::anonymous(), g, "k7".to_string());
+        let key = ClientMutationKey::request(g, 1, 7);
         // No record inserted.
         let row = pending_row(g, mid.raw(), &key);
 
@@ -486,7 +486,7 @@ mod tests {
         let store = RouterStore::new();
         let g = graph(8);
         let mid = MutationId::new(9_500_008);
-        let key = ClientMutationKey::new(Principal::anonymous(), g, "k8".to_string());
+        let key = ClientMutationKey::request(g, 1, 8);
         insert_record(&key, mid.raw(), true);
         unique_effect_pending::register(
             g,
@@ -513,7 +513,7 @@ mod tests {
         let store = RouterStore::new();
         let g = graph(9);
         let mid = MutationId::new(9_500_009);
-        let key = ClientMutationKey::new(Principal::anonymous(), g, "k9".to_string());
+        let key = ClientMutationKey::request(g, 1, 9);
         // The record under this client key is a *different*, terminal mutation (a same-key retry
         // recycled it). It must not prove the pending mutation `mid` terminal.
         insert_record(&key, mid.raw() + 1, true);

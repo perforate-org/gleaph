@@ -210,8 +210,12 @@ fn gql_mutate_as(env: &Env, caller: Principal, query: &str) -> Result<GqlQueryRe
             env.router,
             caller,
             "gql_mutate",
-            Encode!(&query.to_owned(), &Vec::<u8>::new(), &"adr0070".to_owned())
-                .expect("encode gql_mutate"),
+            Encode!(
+                &query.to_owned(),
+                &Vec::<u8>::new(),
+                &gleaph_pocket_ic_tests::mutation_request_on(&env.pic, env.router, caller, query)
+            )
+            .expect("encode gql_mutate"),
         )
         .unwrap_or_else(|e| panic!("gql_mutate on router: {e:?}"));
     Decode!(&bytes, Result<GqlQueryResult, RouterError>).expect("decode gql_mutate")

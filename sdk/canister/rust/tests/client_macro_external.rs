@@ -21,17 +21,32 @@ fn client_methods_are_awaitable_from_an_external_crate() {
     fn assert_future<T>(_: &impl core::future::Future<Output = Result<T, CallError>>) {}
 
     let client = GleaphClient::new(Principal::anonymous());
+    let request = gleaph_cdk::MutationRequest {
+        session: 1,
+        seq: 0,
+        ack_below: 0,
+    };
+    fn assert_send<T: Send>(_: &T) {}
+    assert_send(&client.mutation_request());
+    assert_send(&client.prepared_mutate("increment", vec![1, 2, 3], request));
+    assert_send(&client.prepared_query("find-users", vec![1, 2, 3], None, ReadMode::Eventual));
+    assert_future(&client.mutation_request());
+    assert_future(&client.mutation_status(None, request));
     assert_future(&client.gql_query("RETURN 1"));
     assert_future(&client.gql_query(gql!("RETURN $x", x = 1i64)));
     assert_future(&client.gql_query_with_mode(gql!("RETURN $x", x = 1i64), ReadMode::Eventual));
-    assert_future(&client.gql_mutate(gql!("CREATE (n:Person {id: $id})", id = 1i64), "request-1"));
+    assert_future(&client.gql_mutate(gql!("CREATE (n:Person {id: $id})", id = 1i64), request));
     assert_future(&client.prepared_query("find-users", vec![1, 2, 3], None, ReadMode::Eventual));
-    assert_future(&client.prepared_mutate("increment", vec![1, 2, 3], "request-1"));
+    assert_future(&client.prepared_mutate("increment", vec![1, 2, 3], request));
     assert_future(&client.bulk_load(gleaph_cdk::BulkLoadCommand::Start {
         graph_name: None,
-        client_bulk_key: "bulk-1".into(),
+        request,
     }));
-    assert_future(&client.bulk_load_status(None, "bulk-1", None, 16));
+    let job = gleaph_cdk::BulkLoadJobId {
+        session: request.session,
+        seq: request.seq,
+    };
+    assert_future(&client.bulk_load_status(None, job, None, 16));
     assert_future(&client.prepare(vec![gleaph_cdk::PreparedRegistration {
         name: "find-users".into(),
         query: "MATCH (n) RETURN n".into(),
@@ -39,6 +54,32 @@ fn client_methods_are_awaitable_from_an_external_crate() {
     }]));
     assert_future(&client.drop_prepared("find-users"));
     assert_future(&client.list_prepared(None));
+}
+
+#[test]
+fn mutation_session_state_survives_a_round_trip_for_upgrades() {
+    // A canister persists its session bookkeeping across an upgrade as Candid.
+    let state = gleaph_cdk::MutationSessionState::resume(5, 12, [3, 9]);
+    let bytes = candid::encode_one(&state).unwrap();
+    let restored: gleaph_cdk::MutationSessionState = candid::decode_one(&bytes).unwrap();
+    assert_eq!(restored, state);
+    assert_eq!(restored.outstanding().collect::<Vec<_>>(), vec![3, 9]);
+
+    // The heap state is per Router canister id and survives a resume.
+    let client = GleaphClient::new(Principal::anonymous());
+    client.resume_mutation_session(state.clone());
+    assert_eq!(client.mutation_session(), state);
+    client.release_mutation_request(gleaph_cdk::MutationRequest {
+        session: 5,
+        seq: 3,
+        ack_below: 3,
+    });
+    assert_eq!(
+        client.mutation_session().outstanding().collect::<Vec<_>>(),
+        vec![9]
+    );
+    client.reset_mutation_session();
+    assert_eq!(client.mutation_session().session(), None);
 }
 
 #[test]

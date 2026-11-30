@@ -35,14 +35,14 @@ fn vertices(labels: &[&str], count: usize) -> BulkLoadChunkV1 {
 fn start(graph: &str, key: &str) -> BulkLoadCommand {
     BulkLoadCommand::Start {
         graph_name: Some(graph.to_owned()),
-        client_bulk_key: key.to_owned(),
+        request: gleaph_pocket_ic_tests::named_request(&key),
     }
 }
 
 fn append(graph: &str, key: &str, chunk_index: u32, chunk: BulkLoadChunkV1) -> BulkLoadCommand {
     BulkLoadCommand::Append {
         graph_name: Some(graph.to_owned()),
-        client_bulk_key: key.to_owned(),
+        job: gleaph_pocket_ic_tests::named_job(&key),
         chunk_index,
         chunk,
     }
@@ -51,14 +51,14 @@ fn append(graph: &str, key: &str, chunk_index: u32, chunk: BulkLoadChunkV1) -> B
 fn finalize(graph: &str, key: &str) -> BulkLoadCommand {
     BulkLoadCommand::Finalize {
         graph_name: Some(graph.to_owned()),
-        client_bulk_key: key.to_owned(),
+        job: gleaph_pocket_ic_tests::named_job(&key),
     }
 }
 
 fn abort(graph: &str, key: &str) -> BulkLoadCommand {
     BulkLoadCommand::Abort {
         graph_name: Some(graph.to_owned()),
-        client_bulk_key: key.to_owned(),
+        job: gleaph_pocket_ic_tests::named_job(&key),
     }
 }
 
@@ -71,7 +71,10 @@ fn submit_bulk_load(
             env.router,
             env.admin,
             "bulk_load",
-            Encode!(&command).expect("encode submitted bulk_load"),
+            Encode!(&gleaph_pocket_ic_tests::resolve_named_bulk_command(
+                env, env.admin, command
+            ))
+            .expect("encode submitted bulk_load"),
         )
         .unwrap_or_else(|error| panic!("submit bulk_load: {error:?}"))
 }
@@ -110,10 +113,19 @@ fn bulk_load_lifecycle_replay_preserves_prefix_and_pages_receipts() {
     let chunk0 = vertices(&["Person"], 2);
     let chunk1 = vertices(&["Person"], 1);
 
-    let invalid_key = "";
+    // A Start whose acknowledgement passes its own seq is malformed.
+    let invalid_key = "adr0057-invalid-start";
     let before_invalid = bulk_load_start_probe_as_admin(&env, GRAPH_NAME, invalid_key);
+    let mut invalid = gleaph_pocket_ic_tests::mutation_request(&env, invalid_key);
+    invalid.ack_below = invalid.seq + 1;
     assert!(matches!(
-        bulk_load_as_admin(&env, start(GRAPH_NAME, invalid_key)),
+        bulk_load_as_admin(
+            &env,
+            BulkLoadCommand::Start {
+                graph_name: Some(GRAPH_NAME.to_owned()),
+                request: invalid,
+            }
+        ),
         Err(RouterError::InvalidArgument(_))
     ));
     assert_eq!(
@@ -342,19 +354,16 @@ fn bulk_load_abort_drives_active_child_and_rejects_finalize_while_busy() {
     assert_eq!(terminal.completed_chunk_count, 1);
     assert!(terminal.terminal_at_ns.is_some());
 
-    // The exact accepted chunk remains replayable, while a different payload cannot dispatch.
-    let replay = bulk_load_as_admin(&env, append(GRAPH_NAME, key, 0, chunk))
-        .expect("exact append replay after Abort");
+    // The job is finished and its session's lease ran out during the week above: a retry can no
+    // longer be told apart from a new request, so it is refused rather than replayed or run.
     assert!(matches!(
-        replay,
-        BulkLoadResponse::Appended { chunk_index: 0, .. }
+        bulk_load_as_admin(&env, append(GRAPH_NAME, key, 0, chunk)),
+        Err(RouterError::Conflict(_))
     ));
-    assert_eq!(
+    assert!(matches!(
         bulk_load_as_admin(&env, abort(GRAPH_NAME, key)),
-        Ok(BulkLoadResponse::AbortAccepted {
-            state: BulkLoadPublicStateV1::Aborted,
-        })
-    );
+        Err(RouterError::Conflict(_))
+    ));
 }
 
 #[test]
@@ -422,14 +431,14 @@ fn bulk_load_status_and_receipts_survive_router_graph_index_upgrade() {
     assert_eq!(seeded.receipts.len(), 64);
     assert_eq!(seeded.next_receipt_cursor, Some(64));
 
-    // Seven-day expiry is strict. Advance to the exact durable expiration timestamp rather than
-    // assuming setup ingresses did not move PocketIC time by a few nanoseconds.
+    // Expiry (the end of the job's session lease) is strict. Advance to the exact durable
+    // expiration timestamp rather than assuming setup ingresses did not move PocketIC time.
     let expires_at_ns = seeded.expires_at_ns.expect("terminal expiration anchor");
     let now_ns = env.pic.get_time().as_nanos_since_unix_epoch();
     env.pic
         .advance_time(Duration::from_nanos(expires_at_ns - now_ns));
     let at_boundary = bulk_load_status_as_admin(&env, GRAPH_NAME, key, None, 1)
-        .expect("terminal job must remain available at the exact seven-day boundary");
+        .expect("terminal job must remain available at the exact lease boundary");
     assert_state(&at_boundary, BulkLoadPublicStateV1::Completed);
     assert_eq!(at_boundary.next_chunk_index, 65);
 
@@ -508,7 +517,7 @@ fn bulk_load_status_and_receipts_survive_router_graph_index_upgrade() {
     );
     assert!(matches!(
         bulk_load_status_as_admin(&env, GRAPH_NAME, key, None, 1),
-        Err(RouterError::NotFound(found)) if found == key
+        Err(RouterError::NotFound(_))
     ));
 }
 
@@ -1251,8 +1260,9 @@ fn bulk_load_update_deterministic_row_failure_converges_to_a_terminal_abort() {
                 .to_owned()
         )
     );
-    let row_status = mutation_status_as_admin(&env, GRAPH_NAME, &format!("{key}:0:u1"))
-        .expect("rejected row retains its released routing reservation");
+    let row_status =
+        gleaph_pocket_ic_tests::bulk_load_row_status_as_admin(&env, GRAPH_NAME, key, 0, 1)
+            .expect("rejected row retains its released routing reservation");
     assert_eq!(
         row_status.phase,
         gleaph_graph_kernel::plan_exec::MutationLifecyclePhase::Failed
@@ -1390,8 +1400,9 @@ fn bulk_load_update_resumes_a_row_whose_canonical_write_lost_its_prefix_record()
     arm_router_fault(&env, 11);
     bulk_load_as_admin_expect_trap(&env, append(GRAPH_NAME, key, 0, chunk.clone()));
     arm_router_fault(&env, 0);
-    let row_status = mutation_status_as_admin(&env, GRAPH_NAME, &format!("{key}:0:u0"))
-        .expect("pre-dispatch row journal survives the callback trap");
+    let row_status =
+        gleaph_pocket_ic_tests::bulk_load_row_status_as_admin(&env, GRAPH_NAME, key, 0, 0)
+            .expect("pre-dispatch row journal survives the callback trap");
     let (journal,): (Option<gleaph_graph_kernel::plan_exec::GraphMutationJournalEntryWire>,) =
         pocket_ic::update_candid_as(
             &env.pic,
@@ -1491,8 +1502,9 @@ fn a_lost_prefix_record_still_settles_once_after_the_retention_window() {
     arm_router_fault(&env, 11);
     bulk_load_as_admin_expect_trap(&env, append(GRAPH_NAME, key, 0, chunk.clone()));
     arm_router_fault(&env, 0);
-    let row_status = mutation_status_as_admin(&env, GRAPH_NAME, &format!("{key}:0:u0"))
-        .expect("pre-dispatch row journal survives the callback trap");
+    let row_status =
+        gleaph_pocket_ic_tests::bulk_load_row_status_as_admin(&env, GRAPH_NAME, key, 0, 0)
+            .expect("pre-dispatch row journal survives the callback trap");
     assert_eq!(
         maybe_prop_of(&env, "alice", "nick"),
         Some("ally".to_owned()),
@@ -1763,8 +1775,9 @@ fn bulk_load_update_abort_does_not_claim_a_partially_applied_chunk() {
                 );
             }
         }
-        let row = mutation_status_as_admin(&env, GRAPH_NAME, &format!("{key}:0:u1"))
-            .expect("row journal");
+        let row =
+            gleaph_pocket_ic_tests::bulk_load_row_status_as_admin(&env, GRAPH_NAME, key, 0, 1)
+                .expect("row journal");
         let (journal,): (Option<gleaph_graph_kernel::plan_exec::GraphMutationJournalEntryWire>,) =
             pocket_ic::update_candid_as(
                 &env.pic,
@@ -2005,7 +2018,15 @@ fn assert_bulk_update_policy_and_expired_row_replay(env: &FederationEnv) {
     let submit = |command| {
         let bytes = env
             .pic
-            .update_call(env.router, caller, "bulk_load", Encode!(&command).unwrap())
+            .update_call(
+                env.router,
+                caller,
+                "bulk_load",
+                Encode!(&gleaph_pocket_ic_tests::resolve_named_bulk_command(
+                    env, caller, command
+                ))
+                .unwrap(),
+            )
             .unwrap();
         Decode!(&bytes, Result<BulkLoadResponse, RouterError>).unwrap()
     };
@@ -2035,34 +2056,13 @@ fn assert_bulk_update_policy_and_expired_row_replay(env: &FederationEnv) {
     ));
     assert_eq!(submit(append(GRAPH_NAME, blocked, 0, chunk.clone())), zero);
     assert_eq!(maybe_prop_of(env, "policy-blocked", "nick"), None);
-    let row_key = format!("{blocked}:0:u0");
-    let status = || {
-        let bytes = env
-            .pic
-            .query_call(
-                env.router,
-                caller,
-                "mutation_status",
-                Encode!(&Some(GRAPH_NAME.to_owned()), &row_key).unwrap(),
-            )
-            .unwrap();
-        Decode!(&bytes, Result<gleaph_router::types::MutationStatus, RouterError>)
-            .unwrap()
-            .unwrap()
-    };
-    let before = status();
-    assert_eq!(
-        before.phase,
-        gleaph_graph_kernel::plan_exec::MutationLifecyclePhase::Completed
-    );
+    // The row's journal record is keyed under the job's request (session, seq, row), which the
+    // public status surface does not address; the fixed-ID replay below proves it was retained.
     env.pic.advance_time(Duration::from_secs(8 * 24 * 60 * 60));
     assert!(
         sweep_mutation_keys(env, 1000) > 0,
         "expired ordinary records must actually be swept"
     );
-    let retained = status();
-    assert_eq!(retained.mutation_id, before.mutation_id);
-    assert_eq!(retained.phase, before.phase);
     // Change eligibility without changing the grant or authored row payload. Fixed-ID replay
     // must return the saved zero, not select the other allowed vertex or apply a fresh write.
     gql_mutate_as_admin(
@@ -2071,7 +2071,6 @@ fn assert_bulk_update_policy_and_expired_row_replay(env: &FederationEnv) {
         "policy-row-make-eligible",
     );
     assert_eq!(submit(append(GRAPH_NAME, blocked, 0, chunk.clone())), zero);
-    assert_eq!(status().mutation_id, before.mutation_id);
     let query = gql_query_as_admin(
         env,
         "MATCH (p:Person) WHERE p.name = 'policy-allowed' RETURN p.nick AS nick",
@@ -2097,14 +2096,12 @@ fn assert_bulk_update_policy_and_expired_row_replay(env: &FederationEnv) {
             state: BulkLoadPublicStateV1::Aborted
         })
     );
-    assert_eq!(
+    // The job is finished and its session's lease ran out during the eight days above: a retry
+    // can no longer be told apart from a new request, so it is refused rather than replayed.
+    assert!(matches!(
         submit(append(GRAPH_NAME, blocked, 0, chunk)),
-        Ok(BulkLoadResponse::Updated {
-            chunk_index: 0,
-            next_offset: 0,
-            updated_row_count: 0
-        })
-    );
+        Err(RouterError::Conflict(_))
+    ));
 }
 
 /// REMOVE contract for `--mode update` rows: a row clears listed vertex properties through the

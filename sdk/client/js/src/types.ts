@@ -1,3 +1,4 @@
+import type { MutationRequest } from "./session.ts";
 import type { Principal } from "@icp-sdk/core/principal";
 
 /** TC39 Temporal types used by generated bindings and SDK conversions. */
@@ -98,7 +99,9 @@ export interface ApiQueryRequest {
 export interface ApiMutationRequest {
   query: string;
   params: Record<string, unknown | ApiValue>;
-  client_mutation_key: string;
+  /** The session request to send under. Omit it for a new mutation (the client allocates the
+   * next request of its session); pass the earlier one to retry. */
+  request?: MutationRequest;
 }
 
 export interface ApiPrepareRequest {
@@ -114,7 +117,9 @@ export interface ApiPreparedQueryRequest {
 }
 
 export interface ApiPreparedMutationRequest extends ApiPreparedQueryRequest {
-  client_mutation_key: string;
+  /** The session request to send under. Omit it for a new mutation; pass the earlier one to
+   * retry. */
+  request?: MutationRequest;
 }
 
 export interface PreparedOptions {
@@ -213,9 +218,19 @@ export interface GqlQueryResult<Row = Record<string, ApiValue>> {
   token: MutationToken | null;
 }
 
-/** Result returned by Router update calls that expose only the affected row count. */
+/** Result returned by Router update calls that expose only the affected row count, with the
+ * session request it ran under. */
 export interface GqlMutationResult {
   row_count: bigint;
+  request: MutationRequest;
+}
+
+/** Pull-based status of one mutation request (`mutation_status`). */
+export interface MutationStatus {
+  phase: MutationLifecyclePhase;
+  last_error: string | null;
+  /** `none` when terminal or converging on its own, else the step the caller should take. */
+  next_action: string;
 }
 
 export type MutationLifecyclePhase =

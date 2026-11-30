@@ -94,8 +94,12 @@ fn mutate_with_params(env: &FederationEnv, query: &str, fields: Vec<(&str, Value
             env.router,
             env.admin,
             "gql_mutate",
-            Encode!(&query.to_string(), &params_blob(fields), &key.to_string())
-                .expect("encode gql_mutate"),
+            Encode!(
+                &query.to_string(),
+                &params_blob(fields),
+                &gleaph_pocket_ic_tests::mutation_request_as(&env, env.admin, &key)
+            )
+            .expect("encode gql_mutate"),
         )
         .expect("gql_mutate call");
     Decode!(&bytes, Result<GqlQueryResult, RouterError>)
@@ -112,8 +116,12 @@ fn mutate_verdict(env: &FederationEnv, query: &str, key: &str) -> Result<(), Rou
             env.router,
             env.admin,
             "gql_mutate",
-            Encode!(&query.to_string(), &Vec::<u8>::new(), &key.to_string())
-                .expect("encode gql_mutate"),
+            Encode!(
+                &query.to_string(),
+                &Vec::<u8>::new(),
+                &gleaph_pocket_ic_tests::mutation_request_as(&env, env.admin, &key)
+            )
+            .expect("encode gql_mutate"),
         )
         .expect("gql_mutate call");
     match Decode!(&bytes, Result<GqlQueryResult, RouterError>) {

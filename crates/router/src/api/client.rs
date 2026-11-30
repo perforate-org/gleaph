@@ -6,7 +6,6 @@
 
 use ic_cdk_macros::{query, update};
 
-use crate::facade::stable::label_stats::ClientMutationKey;
 use crate::gql;
 use crate::prepared;
 use crate::state::RouterError;
@@ -24,7 +23,16 @@ async fn gql_query(
     gql::gql_query(query, params, read_mode).await
 }
 
-/// Idempotent GQL update. Reuse `client_mutation_key` only for retries of the same mutation.
+/// Opens a mutation session for the caller and returns its id. The caller numbers its
+/// idempotent mutations in it, on any graph
+/// ([`MutationRequest`](gleaph_graph_kernel::federation::MutationRequest)); a session lives a
+/// day past its last request.
+#[update]
+fn open_mutation_session() -> Result<u64, RouterError> {
+    crate::facade::store::RouterStore::new().open_mutation_session(ic_cdk::api::msg_caller())
+}
+
+/// Idempotent GQL update. Retry under the same `request` only with the same mutation.
 ///
 /// Returns the richer [`GqlQueryResult`](gleaph_graph_kernel::plan_exec::GqlQueryResult) so
 /// clients can read the ADR 0029 federated mutation lifecycle `phase`, distinguishing a
@@ -33,38 +41,41 @@ async fn gql_query(
 async fn gql_mutate(
     query: String,
     params: Vec<u8>,
-    client_mutation_key: String,
+    request: gleaph_graph_kernel::federation::MutationRequest,
 ) -> Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, RouterError> {
-    gql::gql_execute_idempotent(query, params, client_mutation_key).await
+    gql::gql_execute_idempotent(query, params, request).await
 }
 
-/// ADR 0029 Phase 4: pull-based status of a GQL/prepared mutation for the calling principal.
+/// ADR 0029 Phase 4: pull-based status of request `seq` of the caller's mutation `session`.
 #[query]
 fn mutation_status(
     graph_name: Option<String>,
-    client_mutation_key: String,
+    session: u64,
+    seq: u64,
 ) -> Result<types::MutationStatus, RouterError> {
     let caller = ic_cdk::api::msg_caller();
     let store = crate::facade::store::RouterStore::new();
-    mutation_status_for(&store, caller, graph_name.as_deref(), &client_mutation_key)
+    mutation_status_for(&store, caller, graph_name.as_deref(), session, seq)
 }
 
 /// Return the exact durable receipt for an ordered atomic insert.
 #[query]
 fn atomic_insert_status(
     graph_name: Option<String>,
-    client_mutation_key: String,
+    session: u64,
+    seq: u64,
 ) -> Result<types::AtomicInsertResponse, RouterError> {
     let caller = ic_cdk::api::msg_caller();
     let store = crate::facade::store::RouterStore::new();
-    atomic_insert_status_for(&store, caller, graph_name.as_deref(), &client_mutation_key)
+    atomic_insert_status_for(&store, caller, graph_name.as_deref(), session, seq)
 }
 
 fn mutation_status_record(
     store: &crate::facade::store::RouterStore,
     caller: candid::Principal,
     graph_name: Option<&str>,
-    client_mutation_key: &str,
+    session: u64,
+    seq: u64,
 ) -> Result<
     (
         gleaph_graph_kernel::entry::GraphId,
@@ -73,10 +84,10 @@ fn mutation_status_record(
     RouterError,
 > {
     let graph_id = crate::graph_context::resolve_graph_id_or_default(store, caller, graph_name)?;
-    let key = ClientMutationKey::new(caller, graph_id, client_mutation_key.to_owned());
+    let key = store.mutation_key_for_read(caller, graph_id, session, seq)?;
     let record = store
         .router_mutation_record(&key)
-        .ok_or_else(|| RouterError::NotFound(client_mutation_key.to_owned()))?;
+        .ok_or_else(|| RouterError::NotFound(format!("mutation request {session}:{seq}")))?;
     Ok((graph_id, record))
 }
 
@@ -84,9 +95,10 @@ fn mutation_status_for(
     store: &crate::facade::store::RouterStore,
     caller: candid::Principal,
     graph_name: Option<&str>,
-    client_mutation_key: &str,
+    session: u64,
+    seq: u64,
 ) -> Result<types::MutationStatus, RouterError> {
-    let (_, record) = mutation_status_record(store, caller, graph_name, client_mutation_key)?;
+    let (_, record) = mutation_status_record(store, caller, graph_name, session, seq)?;
     record.ensure_gql_mutation_family()?;
     // One owner for "can this mutation's outcome be established": the status reports whatever the in-doubt view
     // concludes instead of deriving a second opinion from the lifecycle phase (ADR 0100).
@@ -102,10 +114,10 @@ fn atomic_insert_status_for(
     store: &crate::facade::store::RouterStore,
     caller: candid::Principal,
     graph_name: Option<&str>,
-    client_mutation_key: &str,
+    session: u64,
+    seq: u64,
 ) -> Result<types::AtomicInsertResponse, RouterError> {
-    let (graph_id, record) =
-        mutation_status_record(store, caller, graph_name, client_mutation_key)?;
+    let (graph_id, record) = mutation_status_record(store, caller, graph_name, session, seq)?;
     record.ensure_atomic_insert_family()?;
     let encoding_key = store.graph_element_id_encoding_key(graph_id)?;
     Ok(types::AtomicInsertResponse::from_record_with_encoding_key(
@@ -134,16 +146,11 @@ async fn bulk_load(
 #[query]
 fn bulk_load_status(
     graph_name: Option<String>,
-    client_bulk_key: String,
+    job: types::BulkLoadJobId,
     receipt_cursor: Option<u32>,
     max_receipts: u32,
 ) -> Result<types::BulkLoadStatusPage, RouterError> {
-    crate::bulk_load::bulk_load_status_public(
-        graph_name,
-        client_bulk_key,
-        receipt_cursor,
-        max_receipts,
-    )
+    crate::bulk_load::bulk_load_status_public(graph_name, job, receipt_cursor, max_receipts)
 }
 
 #[update]
@@ -191,9 +198,9 @@ async fn prepared_query(
 async fn prepared_mutate(
     name: String,
     params: Vec<u8>,
-    client_mutation_key: String,
+    request: gleaph_graph_kernel::federation::MutationRequest,
 ) -> Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, RouterError> {
-    prepared::prepared_mutate(name, params, client_mutation_key).await
+    prepared::prepared_mutate(name, params, request).await
 }
 
 /// Read-only exact `ivf_flat` vector search: composite query that resolves the named vector index
@@ -275,6 +282,7 @@ mod tests {
     use crate::state::RouterError;
     use crate::types::{AdminAttachVectorIndexShardArgs, AtomicInsertReceiptV1, ShardId};
     use candid::Principal;
+    use gleaph_graph_kernel::federation::MutationRequest;
     use gleaph_graph_kernel::plan_exec::{
         GraphOrderedEdgeBatchReceiptV1, MutationLifecyclePhase, MutationTokenShard,
     };
@@ -300,26 +308,75 @@ mod tests {
         (store, caller)
     }
 
-    fn insert_status_record(caller: Principal, client_key: &str, record: RouterMutationRecord) {
+    fn status_request(caller: Principal, name: &str) -> MutationRequest {
         let graph_id = lookup_graph_id("tenant.main").expect("graph id");
+        crate::facade::store::test_mutation_request(caller, graph_id, name)
+    }
+
+    fn insert_status_record(caller: Principal, name: &str, record: RouterMutationRecord) {
+        let graph_id = lookup_graph_id("tenant.main").expect("graph id");
+        let request = status_request(caller, name);
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|records| {
             records.insert(
-                ClientMutationKey::new(caller, graph_id, client_key.into()),
+                ClientMutationKey::request(graph_id, request.session, request.seq),
                 record,
             );
         });
     }
 
+    fn mutation_status(
+        store: &RouterStore,
+        caller: Principal,
+        name: &str,
+    ) -> Result<crate::types::MutationStatus, RouterError> {
+        let request = status_request(caller, name);
+        super::mutation_status_for(
+            store,
+            caller,
+            Some("tenant.main"),
+            request.session,
+            request.seq,
+        )
+    }
+
+    fn atomic_insert_status(
+        store: &RouterStore,
+        caller: Principal,
+        name: &str,
+    ) -> Result<crate::types::AtomicInsertResponse, RouterError> {
+        let request = status_request(caller, name);
+        super::atomic_insert_status_for(
+            store,
+            caller,
+            Some("tenant.main"),
+            request.session,
+            request.seq,
+        )
+    }
+
     #[test]
     fn status_endpoints_return_exact_not_found_for_missing_key() {
         let (store, caller) = setup_status_graph();
+        let missing = status_request(caller, "missing");
+        let not_found = Err(RouterError::NotFound(format!(
+            "mutation request {}:{}",
+            missing.session, missing.seq
+        )));
+        assert_eq!(mutation_status(&store, caller, "missing"), not_found);
         assert_eq!(
-            super::mutation_status_for(&store, caller, Some("tenant.main"), "missing"),
-            Err(RouterError::NotFound("missing".into()))
+            atomic_insert_status(&store, caller, "missing").map(|_| ()),
+            not_found.map(|_: crate::types::MutationStatus| ())
         );
+        // An unknown session reads as not found too.
         assert_eq!(
-            super::atomic_insert_status_for(&store, caller, Some("tenant.main"), "missing"),
-            Err(RouterError::NotFound("missing".into()))
+            super::mutation_status_for(
+                &store,
+                caller,
+                Some("tenant.main"),
+                missing.session + 1_000,
+                0
+            ),
+            Err(RouterError::NotFound("mutation session".into()))
         );
     }
 
@@ -334,15 +391,15 @@ mod tests {
         );
         insert_status_record(caller, "gql", gql_record);
         assert_eq!(
-            super::mutation_status_for(&store, caller, Some("tenant.main"), "gql")
+            mutation_status(&store, caller, "gql")
                 .expect("GQL status")
                 .mutation_id,
             1
         );
         assert_eq!(
-            super::atomic_insert_status_for(&store, caller, Some("tenant.main"), "gql"),
+            atomic_insert_status(&store, caller, "gql"),
             Err(RouterError::Conflict(
-                "client_mutation_key belongs to a different mutation family".into()
+                "mutation request belongs to a different mutation family".into()
             ))
         );
 
@@ -370,9 +427,8 @@ mod tests {
         };
         insert_status_record(caller, "atomic", atomic_record);
 
-        let recovered =
-            super::atomic_insert_status_for(&store, caller, Some("tenant.main"), "atomic")
-                .expect("recover atomic receipt after response loss");
+        let recovered = atomic_insert_status(&store, caller, "atomic")
+            .expect("recover atomic receipt after response loss");
         assert_eq!(recovered.status.phase, MutationLifecyclePhase::Completed);
         assert_eq!(
             recovered.receipt,
@@ -384,9 +440,9 @@ mod tests {
             })
         );
         assert_eq!(
-            super::mutation_status_for(&store, caller, Some("tenant.main"), "atomic"),
+            mutation_status(&store, caller, "atomic"),
             Err(RouterError::Conflict(
-                "client_mutation_key belongs to a different mutation family".into()
+                "mutation request belongs to a different mutation family".into()
             ))
         );
     }
@@ -403,12 +459,9 @@ mod tests {
         let expected = Err(RouterError::Conflict(
             "mutation record request identity and payload families disagree".into(),
         ));
+        assert_eq!(mutation_status(&store, caller, "corrupt"), expected);
         assert_eq!(
-            super::mutation_status_for(&store, caller, Some("tenant.main"), "corrupt"),
-            expected
-        );
-        assert_eq!(
-            super::atomic_insert_status_for(&store, caller, Some("tenant.main"), "corrupt"),
+            atomic_insert_status(&store, caller, "corrupt"),
             Err(RouterError::Conflict(
                 "mutation record request identity and payload families disagree".into()
             ))

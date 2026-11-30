@@ -22,6 +22,7 @@ import type {
   PreparedSortSpec,
 } from "./types.ts";
 import { GqlFloat128, GqlFloat256 } from "./float-values.ts";
+import type { MutationRequest } from "./session.ts";
 
 const API_VALUE_TAGS = new Set([
   "Null",
@@ -826,16 +827,16 @@ export function makeQueryRequest(
   };
 }
 
+/** Build a dynamic mutation. Omit `request` for a new mutation; pass the earlier request to
+ * retry it. */
 export function makeMutationRequest(
   query: string,
-  params: Record<string, unknown | ApiValue> | undefined,
-  clientMutationKey: string,
+  params?: Record<string, unknown | ApiValue>,
+  request?: MutationRequest,
 ): ApiMutationRequest {
-  return {
-    query,
-    params: toApiParams(params),
-    client_mutation_key: clientMutationKey,
-  };
+  const built: ApiMutationRequest = { query, params: toApiParams(params) };
+  if (request !== undefined) built.request = request;
+  return built;
 }
 
 export function makePrepareRequest(
@@ -868,12 +869,15 @@ export function makePreparedQueryRequest(
   return request;
 }
 
+/** Build a prepared mutation. Omit `request` for a new mutation; pass the earlier request to
+ * retry it. */
 export function makePreparedMutationRequest(
   name: string,
-  params: Record<string, unknown | ApiValue> | undefined,
-  clientMutationKey: string,
+  params?: Record<string, unknown | ApiValue>,
+  request?: MutationRequest,
   sort?: PreparedSortSpec[],
 ): ApiPreparedMutationRequest {
-  const request = makePreparedQueryRequest(name, params, sort);
-  return { ...request, client_mutation_key: clientMutationKey };
+  const built: ApiPreparedMutationRequest = makePreparedQueryRequest(name, params, sort);
+  if (request !== undefined) built.request = request;
+  return built;
 }

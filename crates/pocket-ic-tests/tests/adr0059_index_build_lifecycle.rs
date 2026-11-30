@@ -350,7 +350,7 @@ fn seed_undirected_link_edge(
     let high = e2e_insert_vertex_with_label(env, shard, city);
     let encoding_key = ElementIdEncodingKey(federation_graph_element_id_encoding_key_bytes(env));
     let request = AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        client_mutation_key: mutation_key.to_owned(),
+        mutation_request: gleaph_pocket_ic_tests::named_request(&mutation_key),
         graph_name: Some(GRAPH_NAME.to_owned()),
         operations: vec![AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {
             source: AtomicInsertEndpointV1::Existing(

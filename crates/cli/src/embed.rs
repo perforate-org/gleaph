@@ -16,7 +16,9 @@ use std::time::Duration;
 
 use candid::{CandidType, Encode};
 use clap::Args;
-use gleaph_bulk_load_api::{BulkLoadChunkReceiptV1, BulkLoadPublicStateV1, BulkLoadStatusPage};
+use gleaph_bulk_load_api::{
+    BulkLoadChunkReceiptV1, BulkLoadJobId, BulkLoadPublicStateV1, BulkLoadStatusPage,
+};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::vector_index::{
     VertexEmbeddingIngestionResult, VertexEmbeddingProjectionOutcome,
@@ -49,9 +51,10 @@ pub struct EmbedIngestArgs {
     /// Registered embedding (property) name; defaults to `embedding` (the DDL-interned name).
     #[arg(long, value_name = "NAME", default_value = "embedding")]
     pub embedding_name: String,
-    /// Durable bulk-load job key whose receipts define the id mapping.
-    #[arg(short = 'k', long, value_name = "KEY")]
-    pub key: Option<String>,
+    /// Completed durable bulk-load job, as `SESSION:SEQ` (printed by `gleaph load`), whose
+    /// receipts define the id mapping. Defaults to the job the `--state-file` records.
+    #[arg(long, value_name = "SESSION:SEQ", value_parser = crate::load::parse_job)]
+    pub job: Option<BulkLoadJobId>,
     /// Network name (ic/local) or an HTTP(S) endpoint URL.
     #[arg(short = 'n', long, value_name = "NETWORK")]
     pub network: Option<String>,
@@ -61,7 +64,7 @@ pub struct EmbedIngestArgs {
     /// Fetch the network root key before querying a custom endpoint.
     #[arg(long, action = clap::ArgAction::SetTrue)]
     pub fetch_root_key: Option<bool>,
-    /// Load state file recording the effective job key (`[load] state_file`).
+    /// Load state file recording the job (`[load] state_file`).
     #[arg(long, value_name = "PATH")]
     pub state_file: Option<PathBuf>,
 }
@@ -124,7 +127,7 @@ pub trait EmbedIngestTransport {
     fn status(
         &mut self,
         graph: Option<&str>,
-        key: &str,
+        job: BulkLoadJobId,
         cursor: Option<u32>,
         max_receipts: u32,
     ) -> Result<Result<BulkLoadStatusPage, RouterError>, String>;
@@ -158,19 +161,14 @@ impl EmbedIngestTransport for RouterEmbedTransport {
     fn status(
         &mut self,
         graph: Option<&str>,
-        key: &str,
+        job: BulkLoadJobId,
         cursor: Option<u32>,
         max_receipts: u32,
     ) -> Result<Result<BulkLoadStatusPage, RouterError>, String> {
         // Multi-argument method: a tuple passed as one value would encode as a single record.
         self.remote.query_args(
             "bulk_load_status",
-            (
-                &graph.map(str::to_owned),
-                &key.to_owned(),
-                &cursor,
-                &max_receipts,
-            ),
+            (&graph.map(str::to_owned), &job, &cursor, &max_receipts),
         )
     }
 
@@ -555,23 +553,24 @@ fn ingest_resolved<T: EmbedIngestTransport>(
 
 // ──── entry point ────
 
-/// Page the full receipt list of the job under `key`, requiring a terminal Completed state.
+/// Page the full receipt list of `job`, requiring a terminal Completed state.
 fn completed_receipts<T: EmbedIngestTransport>(
     transport: &mut T,
     graph: Option<&str>,
-    key: &str,
+    job: BulkLoadJobId,
 ) -> Result<Vec<BulkLoadChunkReceiptV1>, EmbedError> {
+    let shown = crate::load::format_job(job);
     let mut receipts = Vec::new();
     let mut cursor: Option<u32> = None;
     let page: BulkLoadStatusPage = loop {
         let result = transport
-            .status(graph, key, cursor, STATUS_PAGE_SIZE)
+            .status(graph, job, cursor, STATUS_PAGE_SIZE)
             .map_err(EmbedError::Remote)?;
         let next = match result {
             Ok(page) => page,
             Err(RouterError::NotFound(_)) => {
                 return Err(EmbedError::Operator(format!(
-                    "no bulk-load job exists under --key {key}; run `gleaph load` first"
+                    "no bulk-load job {shown} is held; run `gleaph load` first"
                 )));
             }
             Err(error) => {
@@ -589,13 +588,13 @@ fn completed_receipts<T: EmbedIngestTransport>(
     match page.state {
         BulkLoadPublicStateV1::Completed => Ok(receipts),
         BulkLoadPublicStateV1::Failed { reason } => Err(EmbedError::Operator(format!(
-            "bulk-load job under --key {key} failed: {reason}"
+            "bulk-load job {shown} failed: {reason}"
         ))),
         BulkLoadPublicStateV1::Aborted => Err(EmbedError::Operator(format!(
-            "bulk-load job under --key {key} was aborted"
+            "bulk-load job {shown} was aborted"
         ))),
         other => Err(EmbedError::Operator(format!(
-            "bulk-load job under --key {key} is still {other:?}; embeddings require a Completed job"
+            "bulk-load job {shown} is still {other:?}; embeddings require a Completed job"
         ))),
     }
 }
@@ -604,7 +603,7 @@ fn completed_receipts<T: EmbedIngestTransport>(
 pub struct IngestPlan<'a> {
     pub graph_name: &'a str,
     pub embedding_name: &'a str,
-    pub key: &'a str,
+    pub job: BulkLoadJobId,
     pub vertices_path: &'a Path,
     pub embeddings_path: &'a Path,
 }
@@ -619,7 +618,7 @@ pub fn run_with_transport<T: EmbedIngestTransport>(
     // Everything below happens only after full validation and digestion of both inputs.
     let (embeddings, _digest) = scan_embeddings(plan.embeddings_path)?;
     let vertex_source_ids = read_vertex_source_ids(plan.vertices_path)?;
-    let receipts = completed_receipts(transport, Some(plan.graph_name), plan.key)?;
+    let receipts = completed_receipts(transport, Some(plan.graph_name), plan.job)?;
     let resolved = resolve_embedding_ids(&vertex_source_ids, &receipts, &embeddings)?;
     let tty = std::io::stdout().is_terminal();
     let mut progress = ProgressLine::new(tty);
@@ -654,7 +653,7 @@ pub fn execute(
             "--graph is required: the vector index resolves through the logical graph name".into(),
         )
     })?;
-    let key = effective_key(args)?;
+    let job = requested_job(args)?;
 
     let mut transport = RouterEmbedTransport::connect(
         canister,
@@ -669,43 +668,44 @@ pub fn execute(
     let plan = IngestPlan {
         graph_name,
         embedding_name: &args.embedding_name,
-        key: &key,
+        job,
         vertices_path: &args.vertices,
         embeddings_path: &args.embeddings,
     };
     run_with_transport(&plan, &mut transport)
 }
 
-/// The base job key: the explicit `--key` or the built-in default shared with `load`.
-fn base_key(args: &EmbedIngestArgs) -> &str {
-    args.key.as_deref().unwrap_or(crate::load::DEFAULT_BULK_KEY)
-}
-
-/// Resolve the effective job key: the state-file record when present (the same resume/skip
-/// pointer `load` writes), else the explicit `--key`, else the default.
-fn effective_key(args: &EmbedIngestArgs) -> Result<String, EmbedError> {
-    if let Some(path) = &args.state_file {
-        let bytes = match fs::read(path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(base_key(args).to_owned());
-            }
-            Err(error) => {
-                return Err(EmbedError::Usage(format!(
-                    "state file {path:?} is unreadable: {error}"
-                )));
-            }
-        };
-        #[derive(Deserialize)]
-        struct StateKeyOnly {
-            bulk_key: String,
-        }
-        let state: StateKeyOnly = serde_json::from_slice(&bytes).map_err(|error| {
-            EmbedError::Usage(format!("state file {path:?} is invalid: {error}"))
-        })?;
-        return Ok(state.bulk_key);
+/// The job to ingest against: `--job`, else the one the load state file records.
+fn requested_job(args: &EmbedIngestArgs) -> Result<BulkLoadJobId, EmbedError> {
+    if let Some(job) = args.job {
+        return Ok(job);
     }
-    Ok(base_key(args).to_owned())
+    let missing = || {
+        EmbedError::Usage(
+            "name the completed bulk-load job with --job SESSION:SEQ (printed by `gleaph load`) \
+             or point --state-file at the load's state file"
+                .into(),
+        )
+    };
+    let Some(path) = &args.state_file else {
+        return Err(missing());
+    };
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Err(missing()),
+        Err(error) => {
+            return Err(EmbedError::Usage(format!(
+                "state file {path:?} is unreadable: {error}"
+            )));
+        }
+    };
+    #[derive(Deserialize)]
+    struct StateJobOnly {
+        job: BulkLoadJobId,
+    }
+    let state: StateJobOnly = serde_json::from_slice(&bytes)
+        .map_err(|error| EmbedError::Usage(format!("state file {path:?} is invalid: {error}")))?;
+    Ok(state.job)
 }
 
 #[cfg(test)]
@@ -950,12 +950,14 @@ mod tests {
         fn status(
             &mut self,
             graph: Option<&str>,
-            key: &str,
+            job: BulkLoadJobId,
             cursor: Option<u32>,
             max_receipts: u32,
         ) -> Result<Result<BulkLoadStatusPage, RouterError>, String> {
-            self.status_calls
-                .push(format!("status:{graph:?}:{key}:{cursor:?}:{max_receipts}"));
+            self.status_calls.push(format!(
+                "status:{graph:?}:{}:{cursor:?}:{max_receipts}",
+                crate::load::format_job(job)
+            ));
             Ok(self.status_pages.pop_front().expect("queue a status page"))
         }
 
@@ -988,8 +990,12 @@ mod tests {
             status_calls: Vec::new(),
             ingested_batches: Vec::new(),
         };
-        let error = completed_receipts(&mut transport, Some("knowledge"), "job-key")
-            .expect_err("a running job must not admit ingestion");
+        let error = completed_receipts(
+            &mut transport,
+            Some("knowledge"),
+            BulkLoadJobId { session: 1, seq: 0 },
+        )
+        .expect_err("a running job must not admit ingestion");
         assert!(
             error.to_string().contains("still FinalizePending"),
             "unexpected error: {error}"

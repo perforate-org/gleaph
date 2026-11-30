@@ -289,7 +289,7 @@ impl RouterProvisioningRequestStore {
         let envelope = Decode!(&record.resolved_request_bytes, ProvisionRequest)
             .expect("stored Map 45 envelope must decode");
 
-        let deployment_id = request_key.deployment_id.clone();
+        let deployment_id = request_key.deployment_id;
         let graph_key =
             ProvisioningByGraphKey::new(deployment_id, &envelope.graph_name, &record.request_id);
 

@@ -7,10 +7,8 @@ use super::super::stable::label_stats::{
 use super::super::stable::{
     ROUTER_MUTATION_BY_CLIENT_KEY, ROUTER_MUTATION_COUNTER, ROUTER_MUTATION_RESERVATION_INDEX,
 };
-use super::{
-    CLIENT_MUTATION_KEY_TTL_NS, ClientMutationReservation, ROUTING_LEASE_TTL_NS, RouterStore,
-    ic_time_ns, validate_client_mutation_key,
-};
+use super::sessions::mutation_record_released;
+use super::{ClientMutationReservation, ROUTING_LEASE_TTL_NS, RouterStore, ic_time_ns};
 use crate::facade::auth;
 use crate::state::RouterError;
 use crate::types::{AdminSweepMutationKeysStepResult, ShardId};
@@ -201,18 +199,6 @@ fn pending_effect_pinned_raw(graph_id: GraphId, mutation_id: MutationId) -> bool
     crate::facade::stable::unique_effect_pending::pending_effect_pinned(graph_id, mutation_id)
 }
 
-/// Ordered public batches retain their client key for as long as the durable Router replay target
-/// is non-terminal. Their Graph journal can outlive the ordinary seven-day client-key window, and
-/// an exact retry remains the only safe way to resolve a lost canonical/retirement callback.
-fn ordered_replay_target_active(record: &RouterMutationRecord) -> bool {
-    matches!(
-        record.payload(),
-        RouterMutationPayloadV1::OrderedEdgeBatch(_)
-            | RouterMutationPayloadV1::OrderedVertexBatch(_)
-            | RouterMutationPayloadV1::OrderedMixedBatch(_)
-    ) && !record.is_terminal()
-}
-
 /// A pending update chunk still needs every row outcome, including completed zero-effect rows.
 /// The persisted request identity is the link; no key parsing or scan over unrelated jobs.
 fn bulk_load_update_replay_required(identity: &RouterMutationRequestIdentityV1) -> bool {
@@ -225,10 +211,10 @@ fn bulk_load_update_replay_required(identity: &RouterMutationRequestIdentityV1) 
     })
 }
 
-/// Scan up to `budget` records starting strictly after `start_after`, removing those
-/// past [`CLIENT_MUTATION_KEY_TTL_NS`] that are not actively routing. Returns
-/// `(scanned, removed, last_examined_key)`. Terminal records use their durable
-/// `terminal_at_ns` anchor; non-terminal records are never age-evictable.
+/// Scan up to `budget` records starting strictly after `start_after`, removing the terminal
+/// ones their session released (acknowledged, or the session gone or past its lease) that no
+/// obligation pins. Returns `(scanned, removed, last_examined_key)`. Non-terminal records are
+/// never evicted.
 fn evict_expired_client_mutation_keys(
     start_after: Option<&ClientMutationKey>,
     budget: usize,
@@ -243,11 +229,11 @@ fn evict_expired_client_mutation_keys(
     let mut expired: Vec<(ClientMutationKey, MutationId)> = Vec::new();
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| {
         let lower = match start_after {
-            Some(key) => Bound::Excluded(key.clone()),
+            Some(key) => Bound::Excluded(*key),
             None => Bound::Unbounded,
         };
         for entry in m.range((lower, Bound::Unbounded)).take(budget) {
-            let key = entry.key().clone();
+            let key = *entry.key();
             let record = entry.value();
             scanned += 1;
             // ADR 0029 Phase 4: only *terminal* sagas are TTL-evictable. A non-terminal
@@ -261,10 +247,7 @@ fn evict_expired_client_mutation_keys(
             // It also stays pinned while any pending unique-effect discovery row remains, since
             // Driver 2 reads this record's completion state before removing the row (the only pin a
             // Release/orphan mutation has, as it owns no reservation).
-            let expired_terminal = record.is_terminal()
-                && record.as_v1().terminal_at_ns.is_some_and(|terminal_at| {
-                    now.saturating_sub(terminal_at) > CLIENT_MUTATION_KEY_TTL_NS
-                });
+            let expired_terminal = record.is_terminal() && mutation_record_released(&key, now);
             // A scalar record still owes the Graph a retirement (ADR 0027 amendment): its journal evidence is `Active`
             // and unreclaimable, so evicting the record first would leave nobody able to retire it. Same shape as the
             // reservation/effect pins below - an outstanding obligation outlives the retention window.
@@ -282,13 +265,13 @@ fn evict_expired_client_mutation_keys(
                 // bounded GC step.  Do not remove the client binding here: the GC step advances
                 // the durable receipt cursor and removes the parent only after the child range is
                 // empty.
-                expired_bulk_loads.push(key.clone());
+                expired_bulk_loads.push(key);
             } else if expired_terminal
                 && !bulk_load_update_replay_required(&record.as_v1().request_identity)
                 && !reservation_slot_pinned_raw(record.as_v1().mutation_id)
                 && !pending_effect_pinned_raw(key.graph_id, record.as_v1().mutation_id)
             {
-                expired.push((key.clone(), record.as_v1().mutation_id));
+                expired.push((key, record.as_v1().mutation_id));
             }
             last_key = Some(key);
         }
@@ -359,32 +342,20 @@ impl RouterStore {
 
     pub fn reserve_mutation_id_for_client_key(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        key: ClientMutationKey,
         request_fingerprint: [u8; 32],
     ) -> Result<ClientMutationReservation, RouterError> {
-        self.reserve_mutation_id_for_client_key_at(
-            caller,
-            graph_id,
-            client_key,
-            request_fingerprint,
-            ic_time_ns(),
-        )
+        self.reserve_mutation_id_for_client_key_at(key, request_fingerprint, ic_time_ns())
     }
 
     pub(crate) fn reserve_mutation_id_for_client_key_at(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        key: ClientMutationKey,
         request_fingerprint: [u8; 32],
         now: u64,
     ) -> Result<ClientMutationReservation, RouterError> {
         self.reserve_plan_mutation_at(
-            caller,
-            graph_id,
-            client_key,
+            key,
             RouterMutationRequestIdentityV1::PlanExecution {
                 request_fingerprint,
                 bulk_load_chunk: None,
@@ -395,16 +366,12 @@ impl RouterStore {
 
     pub(crate) fn reserve_bulk_load_update_row(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        key: ClientMutationKey,
         request_fingerprint: [u8; 32],
         chunk: crate::facade::stable::bulk_load::BulkLoadChunkReceiptKey,
     ) -> Result<ClientMutationReservation, RouterError> {
         self.reserve_plan_mutation_at(
-            caller,
-            graph_id,
-            client_key,
+            key,
             RouterMutationRequestIdentityV1::PlanExecution {
                 request_fingerprint,
                 bulk_load_chunk: Some(chunk),
@@ -413,11 +380,11 @@ impl RouterStore {
         )
     }
 
+    /// Reserves the mutation of `key`, a key [`RouterStore::admit_mutation_request`] admitted
+    /// (or a bulk-load row under one): a new record, or a replay of the one there.
     pub(super) fn reserve_plan_mutation_at(
         &self,
-        caller: Principal,
-        graph_id: GraphId,
-        client_key: &str,
+        key: ClientMutationKey,
         identity: RouterMutationRequestIdentityV1,
         now: u64,
     ) -> Result<ClientMutationReservation, RouterError> {
@@ -429,26 +396,13 @@ impl RouterStore {
                 "scalar reservation requires plan execution identity".into(),
             ));
         }
-        validate_client_mutation_key(client_key)?;
-        let key = client_mutation_key(caller, graph_id, client_key);
         if let Some(mut record) = ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| m.get(&key)) {
-            if record.is_terminal()
-                && record.as_v1().terminal_at_ns.is_some_and(|terminal_at| {
-                    now.saturating_sub(terminal_at) > CLIENT_MUTATION_KEY_TTL_NS
-                })
-                && !ordered_replay_target_active(&record)
-                && !bulk_load_update_replay_required(&record.as_v1().request_identity)
-            {
-                return Err(RouterError::InvalidArgument(
-                    "client_mutation_key expired; use a new key for a new mutation".into(),
-                ));
-            }
             if record.as_v1().request_identity.request_fingerprint()
                 != identity.request_fingerprint()
                 || record.as_v1().request_identity.bulk_load_chunk() != identity.bulk_load_chunk()
             {
                 return Err(RouterError::Conflict(
-                    "client_mutation_key was already used for a different request".into(),
+                    "mutation request was already used for a different request".into(),
                 ));
             }
             // ADR 0030 slice 6: a terminally-failed mutation is irreversible — never re-dispatch it
@@ -486,7 +440,7 @@ impl RouterStore {
                     .is_some_and(|started| now.saturating_sub(started) <= ROUTING_LEASE_TTL_NS);
                 if lease_live {
                     return Err(RouterError::Conflict(
-                        "client_mutation_key is already in progress; retry later".into(),
+                        "mutation request is already in progress; retry later".into(),
                     ));
                 }
                 record.as_v1_mut().routing_lease_ns = Some(now);
@@ -542,10 +496,11 @@ impl RouterStore {
     /// call and wrapping at the end. Driven by [`reserve_mutation_id_for_client_key_at`]
     /// (the sole growth source), so the journal converges to its TTL working set.
     pub(crate) fn gc_expired_client_mutation_keys(&self, now: u64) -> bool {
-        let start = MUTATION_GC_CURSOR.with_borrow(|cursor| cursor.clone());
+        let start = MUTATION_GC_CURSOR.with_borrow(|cursor| *cursor);
         let (scanned, _removed, last_key, expired_bulk_loads) =
             evict_expired_client_mutation_keys(start.as_ref(), MUTATION_GC_BUDGET as usize, now);
         let bulk_gc_pending = self.drive_expired_bulk_load_gc(&expired_bulk_loads, now);
+        self.gc_expired_mutation_sessions(now);
         // A bulk parent with receipts remaining must be revisited on the next write.  Resetting
         // the ordinary journal cursor prevents a short final page from skipping that parent until
         // a later round-robin lap.
@@ -564,7 +519,7 @@ impl RouterStore {
     fn drive_expired_bulk_load_gc(&self, keys: &[ClientMutationKey], now: u64) -> bool {
         let mut pending = false;
         for key in keys {
-            match self.bulk_load_receipt_gc_step(key.caller, key.graph_id, &key.client_key, now) {
+            match self.bulk_load_receipt_gc_step(*key, now) {
                 Ok(step) => pending |= !step.done,
                 Err(RouterError::Busy { .. }) => pending = true,
                 Err(error) => panic!("bulk-load receipt GC failed: {error}"),
@@ -573,16 +528,13 @@ impl RouterStore {
         pending
     }
 
-    /// Remove expired client-mutation idempotency records in a bounded, paginated
-    /// pass. The journal (`ROUTER_MUTATION_BY_CLIENT_KEY`) is keyed by
-    /// `(caller, graph_id, client_key)` with no time ordering, so eviction scans a
-    /// budgeted slice of the keyspace per call; the operator drives it to
-    /// completion by feeding `next_cursor` back as `start_after` (the router has no
-    /// timer — maintenance is operator-driven, like backfill / projection).
+    /// Remove released client-mutation records in a bounded, paginated pass. The journal
+    /// (`ROUTER_MUTATION_BY_CLIENT_KEY`) is keyed by `(session, seq, row, graph)`, so eviction
+    /// scans a budgeted slice of the keyspace per call; the operator drives it to completion by
+    /// feeding `next_cursor` back as `start_after`.
     ///
-    /// Only records past [`CLIENT_MUTATION_KEY_TTL_NS`] that are **not**
-    /// `routing_in_progress` are removed, so an in-flight reservation is never
-    /// yanked. Records within the TTL window are retained for idempotent replay.
+    /// Only terminal records whose session acknowledged them or ended are removed, and none an
+    /// obligation pins; anything a client may still retry stays for idempotent replay.
     pub fn admin_sweep_expired_client_mutation_keys(
         &self,
         caller: Principal,
@@ -668,7 +620,7 @@ impl RouterStore {
                 && !record.is_terminal()
             {
                 record.as_v1_mut().last_error = Some(error);
-                m.insert(key.clone(), record);
+                m.insert(*key, record);
             }
             Ok(())
         })
@@ -712,7 +664,7 @@ impl RouterStore {
                 crate::facade::stable::label_stats::bound_mutation_recovery_diagnostic(error);
             record.as_v1_mut().terminal_failure = Some(error);
             record.mark_terminal_at_ns(ic_time_ns());
-            m.insert(key.clone(), record);
+            m.insert(*key, record);
             true
         })
     }
@@ -779,7 +731,7 @@ impl RouterStore {
             idx.insert(
                 mutation_id,
                 MutationReservationIndexEntry {
-                    client_key: key.clone(),
+                    client_key: *key,
                     nonterminal,
                 },
             );
@@ -844,11 +796,11 @@ impl RouterStore {
         let mut recoverable: Vec<ClientMutationKey> = Vec::new();
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| {
             let lower = match start_after {
-                Some(key) => Bound::Excluded(key.clone()),
+                Some(key) => Bound::Excluded(*key),
                 None => Bound::Unbounded,
             };
             for entry in m.range((lower, Bound::Unbounded)).take(budget) {
-                let key = entry.key().clone();
+                let key = *entry.key();
                 let record = entry.value();
                 scanned += 1;
                 let has_dispatch_envelope = !record.shards().unwrap_or_default().is_empty()
@@ -868,7 +820,7 @@ impl RouterStore {
                     && !record.is_terminal()
                     && has_dispatch_envelope
                 {
-                    recoverable.push(key.clone());
+                    recoverable.push(key);
                 }
                 last_key = Some(key);
             }
@@ -888,7 +840,7 @@ impl RouterStore {
             payload,
             errors,
         } = transition;
-        let key = key.clone();
+        let key = *key;
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
             let mut record = m
                 .get(&key)
@@ -943,7 +895,7 @@ impl RouterStore {
             &mut RouterMutationPayloadV1,
         ) -> Result<OrderedBatchRetirementUpdate, RouterError>,
     {
-        let key = key.clone();
+        let key = *key;
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
             let mut record = m
                 .get(&key)
@@ -984,7 +936,7 @@ impl RouterStore {
     where
         F: FnOnce(&mut RouterMutationPayloadV1) -> Result<OrderedBatchProgressUpdate, RouterError>,
     {
-        let key = key.clone();
+        let key = *key;
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
             let mut record = m
                 .get(&key)
@@ -1239,7 +1191,7 @@ impl RouterStore {
         receipt
             .validate()
             .map_err(|error| RouterError::InvalidArgument(error.into()))?;
-        let key = key.clone();
+        let key = *key;
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
             let mut record = m
                 .get(&key)
@@ -2082,7 +2034,7 @@ impl RouterStore {
             shards,
             retirement: None,
         };
-        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key.clone(), record));
+        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(*key, record));
         Ok(())
     }
 
@@ -2118,7 +2070,7 @@ impl RouterStore {
         record.as_v1_mut().completed_row_count = Some(row_count);
         record.mark_terminal_at_ns(ic_time_ns());
         record.as_v1_mut().routing_in_progress = false;
-        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key.clone(), record));
+        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(*key, record));
         Ok(())
     }
 
@@ -2133,7 +2085,7 @@ impl RouterStore {
             return Ok(());
         }
         record.as_v1_mut().routing_in_progress = false;
-        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key.clone(), record));
+        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(*key, record));
         Ok(())
     }
 
@@ -2152,7 +2104,7 @@ impl RouterStore {
         record.as_v1_mut().terminal_failure = Some(reason.to_owned());
         record.mark_terminal_at_ns(ic_time_ns());
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|records| {
-            records.insert(key.clone(), record);
+            records.insert(*key, record);
         });
         Ok(())
     }
@@ -2176,15 +2128,15 @@ impl RouterStore {
         let mut found = Vec::new();
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|records| {
             let lower = match start_after {
-                Some(key) => Bound::Excluded(key.clone()),
+                Some(key) => Bound::Excluded(*key),
                 None => Bound::Unbounded,
             };
             for entry in records.range((lower, Bound::Unbounded)).take(budget) {
-                let key = entry.key().clone();
+                let key = *entry.key();
                 scanned += 1;
                 let record = entry.value();
                 if let Some(idle) = classify(&record) {
-                    found.push((key.clone(), idle));
+                    found.push((key, idle));
                 }
                 last_key = Some(key);
             }
@@ -2214,7 +2166,7 @@ impl RouterStore {
         }
         record.mark_scalar_retirement_acked();
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|records| {
-            records.insert(key.clone(), record);
+            records.insert(*key, record);
         });
         Ok(())
     }
@@ -2383,7 +2335,7 @@ impl RouterStore {
             record.mark_terminal_at_ns(ic_time_ns());
             compact_completed_record(&mut record);
         }
-        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key.clone(), record));
+        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(*key, record));
         Ok(())
     }
 
@@ -2404,7 +2356,7 @@ impl RouterStore {
         row_count: u64,
         shards: &[gleaph_graph_kernel::federation::ShardRegistryEntry],
     ) -> Result<(), RouterError> {
-        let key = key.clone();
+        let key = *key;
         let highest = shards.iter().map(|shard| shard.shard_id).max();
         let mut record = RouterMutationRecord::new(mutation_id, ic_time_ns(), [0; 32]);
         record.as_v1_mut().routing_in_progress = false;
@@ -2449,12 +2401,4 @@ impl RouterStore {
             .iter()
             .try_fold(0u64, |total, shard| total.checked_add(shard.row_count()))
     }
-}
-
-pub(crate) fn client_mutation_key(
-    caller: Principal,
-    graph_id: GraphId,
-    client_key: &str,
-) -> ClientMutationKey {
-    ClientMutationKey::new(caller, graph_id, client_key.to_owned())
 }

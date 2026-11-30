@@ -79,7 +79,7 @@ impl Storable for VectorMaintenancePolicyRecord {
     const BOUND: StorableBound = StorableBound::Unbounded;
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
-        Cow::Owned(self.clone().into_bytes())
+        Cow::Owned((*self).into_bytes())
     }
 
     fn into_bytes(self) -> Vec<u8> {

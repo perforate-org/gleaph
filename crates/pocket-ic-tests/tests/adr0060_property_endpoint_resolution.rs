@@ -49,14 +49,14 @@ fn by_property(value: &str) -> BulkLoadEndpointV1 {
 fn start(kind: &str) -> BulkLoadCommand {
     BulkLoadCommand::Start {
         graph_name: graph(GRAPH_NAME),
-        client_bulk_key: key(kind),
+        request: gleaph_pocket_ic_tests::named_request(&key(kind)),
     }
 }
 
 fn append(kind: &str, chunk_index: u32, chunk: BulkLoadChunkV1) -> BulkLoadCommand {
     BulkLoadCommand::Append {
         graph_name: graph(GRAPH_NAME),
-        client_bulk_key: key(kind),
+        job: gleaph_pocket_ic_tests::named_job(&key(kind)),
         chunk_index,
         chunk,
     }
@@ -65,7 +65,7 @@ fn append(kind: &str, chunk_index: u32, chunk: BulkLoadChunkV1) -> BulkLoadComma
 fn finalize(kind: &str) -> BulkLoadCommand {
     BulkLoadCommand::Finalize {
         graph_name: graph(GRAPH_NAME),
-        client_bulk_key: key(kind),
+        job: gleaph_pocket_ic_tests::named_job(&key(kind)),
     }
 }
 

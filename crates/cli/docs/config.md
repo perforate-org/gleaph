@@ -45,7 +45,6 @@ graph = "my_graph"
 
 [load]
 graph = "my_graph"
-key = "initial-load-v1"
 state_file = ".load-state.json"
 ```
 
@@ -64,7 +63,6 @@ state_file = ".load-state.json"
 | `[codegen] output` | `gleaph codegen --output` |
 | `[codegen] graph` | `gleaph codegen --graph` (remote source) |
 | `[load] graph` | `gleaph load --graph` |
-| `[load] key` | `gleaph load --key` |
 | `[load] state_file` | `gleaph load --state-file` |
 
 ## Precedence

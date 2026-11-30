@@ -303,7 +303,7 @@ fn gql_mutate_with_params_as_admin(
             candid::Encode!(
                 &query.to_string(),
                 &params_blob,
-                &client_mutation_key.to_string()
+                &gleaph_pocket_ic_tests::mutation_request_as(&env, env.admin, &client_mutation_key)
             )
             .expect("encode gql_mutate"),
         )
@@ -1033,12 +1033,16 @@ fn single_shard_mutation_token_barrier_status_lifecycle() {
         "recovery timer must not disturb a completed saga"
     );
 
-    // An unknown key returns the exact missing-key error.
+    // A request the session never sent returns the exact missing-request error.
+    let unsent = gleaph_pocket_ic_tests::mutation_request(&env, "no-such-key");
     let missing = mutation_status_as_admin(&env, gleaph_pocket_ic_tests::GRAPH_NAME, "no-such-key");
     assert_eq!(
         missing,
-        Err(RouterError::NotFound("no-such-key".into())),
-        "unknown client_mutation_key returns NotFound with the key"
+        Err(RouterError::NotFound(format!(
+            "mutation request {}:{}",
+            unsent.session, unsent.seq
+        ))),
+        "an unknown mutation request returns NotFound naming it"
     );
 }
 

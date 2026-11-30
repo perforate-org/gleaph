@@ -68,6 +68,12 @@ test("Router L1 source surfaces expose only the replacement names", async () => 
     /pub use gleaph_bulk_load_api::[\s\S]*\bBulkLoadCommand\b/,
     "Router re-exports BulkLoadCommand",
   );
+  // Idempotent mutations run under RIFL-style client sessions: (session, seq, ack_below)
+  // replaced the caller-chosen client mutation / bulk keys.
+  assert.match(client, /fn\s+open_mutation_session\s*\(/, "open_mutation_session entrypoint");
+  assert.match(sdkIdl, /open_mutation_session/);
+  assert.match(sdkIdl, /ack_below/);
+  assert.match(cdk, /open_mutation_session/);
   assert.match(sdkBulk, /makeBulkLoadCommand/);
   assert.match(sdkClient, /bulkLoadStatus/);
   assert.match(sdkIc, /bulk_load_status/);
@@ -95,6 +101,19 @@ test("Router L1 source surfaces expose only the replacement names", async () => 
         new RegExp(`\\b${oldName}\\b`),
         `${label}: ${oldName}`,
       );
+    }
+  }
+  for (const [label, text] of [
+    ["JS SDK index", sdkIndex],
+    ["JS SDK atomic insert builder", sdkAtomic],
+    ["JS SDK bulk-load builder", sdkBulk],
+    ["JS SDK IDL", sdkIdl],
+    ["JS SDK client", sdkClient],
+    ["JS SDK IC transport", sdkIc],
+    ["Rust CDK", cdk],
+  ]) {
+    for (const oldName of ["client_mutation_key", "client_bulk_key", "clientMutationKey"]) {
+      assert.doesNotMatch(text, new RegExp(`\\b${oldName}\\b`), `${label}: ${oldName}`);
     }
   }
   assert.doesNotMatch(

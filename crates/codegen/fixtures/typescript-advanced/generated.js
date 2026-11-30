@@ -51,11 +51,11 @@ export class PreparedGleaphClient extends GleaphClientWrapper {
   /**
    * Store a metrics snapshot.
    */
-  async recordMetrics(params, clientMutationKey) {
+  async recordMetrics(params, request) {
     const encodedParams = {};
     encodedParams["amount"] = toApiValue(params["amount"], "Decimal");
     encodedParams["at"] = toApiValue(params["at"], "DateTime");
-    const response = await this.preparedMutate("record-metrics", encodedParams, clientMutationKey);
+    const response = await this.preparedMutate("record-metrics", encodedParams, request);
     return response;
   }
 }

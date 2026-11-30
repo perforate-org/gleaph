@@ -498,13 +498,19 @@ mod tests {
             Box::pin(async { panic!("no Router call expected: gql_query") })
         }
 
+        fn open_mutation_session<'a>(
+            &'a self,
+        ) -> BoxFuture<'a, Result<u64, gleaph_sdk::CallError>> {
+            Box::pin(async { panic!("no Router call expected: open_mutation_session") })
+        }
+
         fn gql_mutate<'a>(
             &'a self,
             query: String,
             params: Vec<u8>,
-            client_mutation_key: String,
+            request: gleaph_sdk::types::MutationRequest,
         ) -> BoxFuture<'a, Result<GqlQueryResult, gleaph_sdk::CallError>> {
-            let _ = (query, params, client_mutation_key);
+            let _ = (query, params, request);
             Box::pin(async { panic!("no Router call expected: gql_mutate") })
         }
 
@@ -523,10 +529,20 @@ mod tests {
             &'a self,
             name: String,
             params: Vec<u8>,
-            client_mutation_key: String,
+            request: gleaph_sdk::types::MutationRequest,
         ) -> BoxFuture<'a, Result<GqlQueryResult, gleaph_sdk::CallError>> {
-            let _ = (name, params, client_mutation_key);
+            let _ = (name, params, request);
             Box::pin(async { panic!("no Router call expected: prepared_mutate") })
+        }
+
+        fn mutation_status<'a>(
+            &'a self,
+            graph_name: Option<String>,
+            session: u64,
+            seq: u64,
+        ) -> BoxFuture<'a, Result<gleaph_sdk::MutationStatus, gleaph_sdk::CallError>> {
+            let _ = (graph_name, session, seq);
+            Box::pin(async { panic!("no Router call expected: mutation_status") })
         }
 
         fn bulk_load<'a>(
@@ -541,12 +557,12 @@ mod tests {
         fn bulk_load_status<'a>(
             &'a self,
             graph_name: Option<String>,
-            client_bulk_key: String,
+            job: gleaph_sdk::types::BulkLoadJobId,
             receipt_cursor: Option<u32>,
             max_receipts: u32,
         ) -> BoxFuture<'a, Result<gleaph_sdk::types::BulkLoadStatusPage, gleaph_sdk::CallError>>
         {
-            let _ = (graph_name, client_bulk_key, receipt_cursor, max_receipts);
+            let _ = (graph_name, job, receipt_cursor, max_receipts);
             Box::pin(async { panic!("no Router call expected: bulk_load_status") })
         }
 

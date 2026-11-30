@@ -283,7 +283,7 @@ pub trait MigrationTransport {
     /// GQL DDL surface so the statement's `ANALYZER` clause is pinned at provisioning time
     /// (`CREATE TEXT INDEX` is issuance + registration, born `Backfilling`). ADR 0059's backfill
     /// migration operates on an already-declared definition, so the CLI declares it first.
-    fn ensure_text_index(&mut self, statement: &str, mutation_key: &str) -> Result<(), String>;
+    fn ensure_text_index(&mut self, statement: &str) -> Result<(), String>;
 }
 
 /// IC-agent transport for the Router schema-migration methods.
@@ -356,12 +356,15 @@ impl MigrationTransport for RouterMigrationTransport {
         }
     }
 
-    fn ensure_text_index(&mut self, statement: &str, mutation_key: &str) -> Result<(), String> {
+    fn ensure_text_index(&mut self, statement: &str) -> Result<(), String> {
         let params_blob = gleaph_gql_params::encode_gql_params(Vec::new())
             .map_err(|error| format!("encode empty TEXT DDL params: {error}"))?;
+        // Index DDL settles before the Router's mutation journal and is idempotent by
+        // definition, so the request only satisfies `gql_mutate`'s signature.
+        let request = self.remote.next_mutation_request()?;
         match self.remote.update_args::<GqlQueryResult, RouterError>(
             "gql_mutate",
-            (statement, params_blob, mutation_key),
+            (statement, params_blob, request),
         )? {
             Ok(_) => Ok(()),
             Err(error) => Err(format!("Router rejected TEXT DDL: {error:?}")),
@@ -975,9 +978,8 @@ pub fn apply<T: MigrationTransport>(
                 .profile
                 .contains(&SchemaMigrationStatementProfile::CreateTextBackfill)
             {
-                let mutation_key = format!("text-ddl:{}", artifact.checksum_hex());
                 transport
-                    .ensure_text_index(&artifact.gql, &mutation_key)
+                    .ensure_text_index(&artifact.gql)
                     .map_err(MigrationError::Remote)?;
             }
         }
@@ -1752,7 +1754,7 @@ mod tests {
         apply_results: VecDeque<Result<ApplySchemaMigrationResult, String>>,
         apply_calls: Vec<ApplySchemaMigrationArgsV1>,
         ensured_properties: Vec<(String, Vec<String>)>,
-        ensured_text_indexes: Vec<(String, String)>,
+        ensured_text_indexes: Vec<String>,
     }
 
     impl FakeMigrationTransport {
@@ -1809,9 +1811,8 @@ mod tests {
             Ok(Vec::new())
         }
 
-        fn ensure_text_index(&mut self, statement: &str, mutation_key: &str) -> Result<(), String> {
-            self.ensured_text_indexes
-                .push((statement.to_owned(), mutation_key.to_owned()));
+        fn ensure_text_index(&mut self, statement: &str) -> Result<(), String> {
+            self.ensured_text_indexes.push(statement.to_owned());
             Ok(())
         }
     }
@@ -2665,12 +2666,7 @@ mod tests {
 
         assert_eq!(outcomes, vec![SchemaMigrationApplyStatus::Applied]);
         assert_eq!(transport.ensured_text_indexes.len(), 1);
-        assert!(
-            transport.ensured_text_indexes[0]
-                .0
-                .contains("CREATE TEXT INDEX document_text")
-        );
-        assert!(transport.ensured_text_indexes[0].1.starts_with("text-ddl:"));
+        assert!(transport.ensured_text_indexes[0].contains("CREATE TEXT INDEX document_text"));
         // The definition is declared before the backfill envelope is driven.
         assert_eq!(transport.apply_calls.len(), 1);
         fs::remove_dir_all(root).expect("cleanup");

@@ -5,12 +5,34 @@
 //! [`IntoGqlParam`], [`GqlQuery`]) is general-purpose and lives in `gleaph-gql-params`; this
 //! crate adds the Router-bound client ([`GleaphClient`]), the wire types it needs, and the
 //! typed-binding helpers used by `gleaph-codegen` output.
+//!
+//! # Idempotent mutations
+//!
+//! Router mutations (`gql_mutate`, `prepared_mutate`, bulk-load `Start`) run as requests of a
+//! Router mutation session (RIFL-style exactly-once calls). The Router keys sessions by caller,
+//! so every end user of an application canister shares the canister's session; this crate keeps
+//! one per Router canister id in the canister heap, with a sequence allocator and the set of
+//! requests still awaiting their outcome. Calls may run concurrently: each takes its own `seq`
+//! from [`GleaphClient::mutation_request`], and every request reports `ack_below`, the lowest
+//! `seq` whose outcome has not arrived.
+//!
+//! The heap state does not survive an upgrade. Either persist it — save
+//! [`GleaphClient::mutation_session`] in `pre_upgrade` and restore it with
+//! [`GleaphClient::resume_mutation_session`] in `post_upgrade` — or do nothing and let the first
+//! mutation after the upgrade open a fresh session. Requests of the old session that were still
+//! unfinished can be retried under their old `(session, seq)`: unfinished work replays past the
+//! session's lease. A session lives 24 hours past its last request.
 
 use candid::{CandidType, Deserialize, Principal};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
 pub use gleaph_router_wire::rows;
+pub mod session;
 pub mod types;
+
+pub use session::MutationSessionState;
 
 /// Query-building helpers re-exported from `gleaph-gql-params`.
 pub use gleaph_gql_params::{
@@ -36,12 +58,12 @@ pub use types::GqlInt256;
 pub use types::GqlUint256;
 pub use types::{
     AtomicInsertPropertyV1, AtomicInsertReceiptV1, AtomicInsertVertexV1, BulkLoadChunkReceiptV1,
-    BulkLoadChunkV1, BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1,
+    BulkLoadChunkV1, BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1, BulkLoadJobId,
     BulkLoadPropertyEndpointV1, BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage,
     BulkLoadUpdateV1, EdgePathElementId, FromGqlRow, GqlQueryResult, GqlRecord, GqlRow, GqlValue,
     GqlWireDecodeError, GqlWireRow, GqlWireRows, GqlWireValue, GqlZonedTime,
-    MutationLifecyclePhase, MutationToken, MutationTokenShard, PathElement, PrincipalValue,
-    ReadMode, RouterError, VectorActivationBlockReason, VertexPathElementId,
+    MutationLifecyclePhase, MutationRequest, MutationToken, MutationTokenShard, PathElement,
+    PrincipalValue, ReadMode, RouterError, VectorActivationBlockReason, VertexPathElementId,
     gql_principal_from_value, gql_record_to_json_map, gql_value_to_json, gql_wire_value_to_json,
     take_gql_row_field,
 };
@@ -60,6 +82,30 @@ pub use types::Float128;
 pub use gleaph_prepared_api::{
     PreparedManifest, PreparedOperation, PreparedRegistration, PreparedSortSpec,
 };
+
+thread_local! {
+    /// This canister's mutation session with each Router it calls, by Router canister id.
+    static MUTATION_SESSIONS: RefCell<BTreeMap<Principal, MutationSessionState>> =
+        const { RefCell::new(BTreeMap::new()) };
+}
+
+fn with_session<R>(router: Principal, f: impl FnOnce(&mut MutationSessionState) -> R) -> R {
+    MUTATION_SESSIONS.with_borrow_mut(|sessions| f(sessions.entry(router).or_default()))
+}
+
+/// Pull-based status of one mutation request (`mutation_status`).
+///
+/// The Router's record also names the mutation id and the outstanding shard; Candid record
+/// subtyping lets the SDK decode just these fields.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MutationStatus {
+    /// Federated lifecycle phase of the mutation.
+    pub phase: MutationLifecyclePhase,
+    /// Most recent recovery diagnostic, if any.
+    pub last_error: Option<String>,
+    /// `none` when terminal or converging on its own, else the step the caller should take.
+    pub next_action: String,
+}
 
 /// Marker for a client without generated prepared operations.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -145,24 +191,107 @@ impl<Prepared> GleaphClient<Prepared> {
         result.map_err(CallError::Router)
     }
 
-    /// Execute an idempotent dynamic GQL mutation.
+    /// Allocate the next request of this canister's mutation session with the Router, opening
+    /// the session on first use. Concurrent callers each get their own `seq`.
+    pub async fn mutation_request(&self) -> Result<MutationRequest, CallError> {
+        if let Some(request) = with_session(self.canister_id, MutationSessionState::allocate) {
+            return Ok(request);
+        }
+        let args = candid::utils::encode_args(()).expect("Candid encode open_mutation_session");
+        let opened: Result<u64, RouterError> =
+            call_router(self.canister_id, "open_mutation_session", args).await?;
+        let opened = opened.map_err(CallError::Router)?;
+        Ok(with_session(self.canister_id, |state| {
+            state.install(opened);
+            state
+                .allocate()
+                .expect("a session is installed before allocating")
+        }))
+    }
+
+    /// Give up on a request whose outcome never arrived; it will not be retried. An unsettled
+    /// request holds the session's acknowledgement mark back.
+    pub fn release_mutation_request(&self, request: MutationRequest) {
+        with_session(self.canister_id, |state| {
+            state.settle(request.session, request.seq)
+        });
+    }
+
+    /// Drop the session: the next [`mutation_request`](Self::mutation_request) opens a new one.
+    pub fn reset_mutation_session(&self) {
+        with_session(self.canister_id, MutationSessionState::reset);
+    }
+
+    /// A snapshot of the session bookkeeping, for example to persist in `pre_upgrade`.
+    pub fn mutation_session(&self) -> MutationSessionState {
+        with_session(self.canister_id, |state| state.clone())
+    }
+
+    /// Restore bookkeeping saved by [`mutation_session`](Self::mutation_session), for example in
+    /// `post_upgrade`.
+    pub fn resume_mutation_session(&self, state: MutationSessionState) {
+        with_session(self.canister_id, |current| *current = state);
+    }
+
+    /// Send `method(args…, request)` with the current acknowledgement mark, settling the request
+    /// when its outcome arrives.
+    async fn send_mutation<T>(
+        &self,
+        method: &str,
+        request: MutationRequest,
+        encode: impl FnOnce(MutationRequest) -> Vec<u8>,
+    ) -> Result<T, CallError>
+    where
+        T: CandidType + for<'de> Deserialize<'de>,
+    {
+        let stamped = with_session(self.canister_id, |state| state.stamp(request));
+        let result =
+            match call_router::<Result<T, RouterError>>(self.canister_id, method, encode(stamped))
+                .await
+            {
+                Ok(result) => result.map_err(CallError::Router),
+                Err(error) => Err(error),
+            };
+        if session::outcome_received(&result) {
+            with_session(self.canister_id, |state| {
+                state.settle(stamped.session, stamped.seq)
+            });
+        }
+        result
+    }
+
+    /// Execute an idempotent dynamic GQL mutation under `request` (from
+    /// [`mutation_request`](Self::mutation_request)); pass the same request again to retry a call
+    /// whose outcome was lost (`CallError::Reject` / `Decode`) — the Router replays it.
     ///
-    /// Reuse `client_mutation_key` only for retries of the same mutation. The returned
-    /// [`GqlQueryResult`] carries the federated mutation lifecycle `phase` and the
+    /// The returned [`GqlQueryResult`] carries the federated mutation lifecycle `phase` and the
     /// read-your-writes [`MutationToken`].
     pub async fn gql_mutate(
         &self,
         query: impl Into<GqlQuery>,
-        client_mutation_key: impl Into<String>,
+        request: MutationRequest,
     ) -> Result<GqlQueryResult, CallError> {
         let query = query.into();
         let params = encode_gql_params(query.params).map_err(|error| CallError::Decode {
             message: format!("failed to encode GQL params: {error:?}"),
         })?;
-        let args = candid::utils::encode_args((query.query, params, client_mutation_key.into()))
-            .expect("Candid encode GQL mutate arguments");
-        let result: Result<GqlQueryResult, RouterError> =
-            call_router(self.canister_id, "gql_mutate", args).await?;
+        self.send_mutation("gql_mutate", request, |stamped| {
+            candid::utils::encode_args((query.query, params, stamped))
+                .expect("Candid encode GQL mutate arguments")
+        })
+        .await
+    }
+
+    /// Pull-based status of a GQL or prepared mutation request.
+    pub async fn mutation_status(
+        &self,
+        graph_name: Option<String>,
+        request: MutationRequest,
+    ) -> Result<MutationStatus, CallError> {
+        let args = candid::utils::encode_args((graph_name, request.session, request.seq))
+            .expect("Candid encode mutation_status arguments");
+        let result: Result<MutationStatus, RouterError> =
+            call_router(self.canister_id, "mutation_status", args).await?;
         result.map_err(CallError::Router)
     }
 
@@ -184,22 +313,42 @@ impl<Prepared> GleaphClient<Prepared> {
         result.map_err(CallError::Router)
     }
 
-    /// Execute an idempotent named prepared mutation.
+    /// Execute an idempotent named prepared mutation under `request`; pass the same request
+    /// again to retry it.
     pub async fn prepared_mutate(
         &self,
         name: impl Into<String>,
         params: Vec<u8>,
-        client_mutation_key: impl Into<String>,
+        request: MutationRequest,
     ) -> Result<GqlQueryResult, CallError> {
-        let args = candid::utils::encode_args((name.into(), params, client_mutation_key.into()))
-            .expect("Candid encode prepared mutation arguments");
-        let result: Result<GqlQueryResult, RouterError> =
-            call_router(self.canister_id, "prepared_mutate", args).await?;
-        result.map_err(CallError::Router)
+        let name = name.into();
+        self.send_mutation("prepared_mutate", request, |stamped| {
+            candid::utils::encode_args((name, params, stamped))
+                .expect("Candid encode prepared mutation arguments")
+        })
+        .await
     }
 
-    /// Execute one durable Router bulk-load command.
+    /// Execute one durable Router bulk-load command. A `Start` runs under its `request` (from
+    /// [`mutation_request`](Self::mutation_request)) and names the job
+    /// `BulkLoadJobId { session: request.session, seq: request.seq }`, which Append, Finalize,
+    /// Abort, and status take.
     pub async fn bulk_load(&self, command: BulkLoadCommand) -> Result<BulkLoadResponse, CallError> {
+        if let BulkLoadCommand::Start {
+            graph_name,
+            request,
+        } = command
+        {
+            return self
+                .send_mutation("bulk_load", request, |stamped| {
+                    candid::utils::encode_args((BulkLoadCommand::Start {
+                        graph_name,
+                        request: stamped,
+                    },))
+                    .expect("Candid encode bulk-load command")
+                })
+                .await;
+        }
         let args = candid::utils::encode_args((command,)).expect("Candid encode bulk-load command");
         let result: Result<BulkLoadResponse, RouterError> =
             call_router(self.canister_id, "bulk_load", args).await?;
@@ -210,17 +359,12 @@ impl<Prepared> GleaphClient<Prepared> {
     pub async fn bulk_load_status(
         &self,
         graph_name: Option<String>,
-        client_bulk_key: impl Into<String>,
+        job: BulkLoadJobId,
         receipt_cursor: Option<u32>,
         max_receipts: u32,
     ) -> Result<BulkLoadStatusPage, CallError> {
-        let args = candid::utils::encode_args((
-            graph_name,
-            client_bulk_key.into(),
-            receipt_cursor,
-            max_receipts,
-        ))
-        .expect("Candid encode bulk-load status arguments");
+        let args = candid::utils::encode_args((graph_name, job, receipt_cursor, max_receipts))
+            .expect("Candid encode bulk-load status arguments");
         let result: Result<BulkLoadStatusPage, RouterError> =
             call_router(self.canister_id, "bulk_load_status", args).await?;
         result.map_err(CallError::Router)
@@ -486,7 +630,7 @@ mod tests {
     fn bulk_load_command_round_trips_candid() {
         let command = BulkLoadCommand::Append {
             graph_name: Some("tenant.main".into()),
-            client_bulk_key: "bulk-1".into(),
+            job: BulkLoadJobId { session: 1, seq: 0 },
             chunk_index: 3,
             chunk: BulkLoadChunkV1::Edges(vec![BulkLoadEdgeV1 {
                 source: BulkLoadEndpointV1::ByProperty(BulkLoadPropertyEndpointV1 {
@@ -517,7 +661,7 @@ mod tests {
     fn bulk_load_update_shapes_are_on_the_sdk_surface() {
         let command = BulkLoadCommand::Append {
             graph_name: Some("tenant.main".into()),
-            client_bulk_key: "bulk-update".into(),
+            job: BulkLoadJobId { session: 1, seq: 1 },
             chunk_index: 0,
             chunk: BulkLoadChunkV1::Updates(vec![BulkLoadUpdateV1 {
                 vertex_label: "Person".into(),

@@ -1,9 +1,10 @@
 import { encodeCanonicalGqlValue } from "./canonical-value.ts";
-import type { ApiValue } from "./types.ts";
+import type { ApiValue, MutationStatus } from "./types.ts";
+import type { MutationRequest } from "./session.ts";
 
 const ENCODED_VERTEX_ID_BYTES = 8;
 const MAX_ATOMIC_INSERT_OPERATIONS = 1024;
-const MAX_CLIENT_MUTATION_KEY_BYTES = 256;
+const MAX_GRAPH_NAME_BYTES = 256;
 const MAX_INLINE_PROPERTY_BYTES = 0xffff;
 const utf8 = new TextEncoder();
 
@@ -12,9 +13,25 @@ export type CandidOption<T> = [] | [T];
 export type AtomicInsertRequest = { V1: AtomicInsertRequestV1 };
 
 export interface AtomicInsertRequestV1 {
-  client_mutation_key: string;
-  logical_graph_name: string;
+  mutation_request: MutationRequest;
+  graph_name: CandidOption<string>;
   operations: AtomicInsertOperation[];
+}
+
+/** Durable receipt of one atomic insert, present once the canonical write committed. */
+export interface AtomicInsertReceiptV1 {
+  logical_operation_count: bigint;
+  logical_vertex_count: bigint;
+  logical_edge_count: bigint;
+  allocated_vertex_ids: Uint8Array[];
+}
+
+/** Result of `atomic_insert` / `atomic_insert_status`. */
+export interface AtomicInsertResponse {
+  status: MutationStatus;
+  receipt: AtomicInsertReceiptV1 | null;
+  /** The session request the insert ran under (set by the client). */
+  request: MutationRequest;
 }
 
 export type AtomicInsertOperation = { Vertex: AtomicInsertVertex } | { Edge: AtomicInsertEdge };
@@ -41,8 +58,11 @@ export interface AtomicInsertProperty {
 }
 
 export interface AtomicInsertRequestInput {
-  client_mutation_key: string;
-  logical_graph_name: string;
+  /** The session request (from `client.mutationRequest()`); retries reuse it with identical
+   * operations. */
+  request: MutationRequest;
+  /** Logical graph; omitted for the caller's default (HOME) graph. */
+  graph_name?: string;
   operations: AtomicInsertOperationInput[];
 }
 
@@ -117,12 +137,14 @@ function endpoint(
 
 /** Build the Candid-shaped request accepted by the Router `atomic_insert` update method. */
 export function makeAtomicInsertRequest(input: AtomicInsertRequestInput): AtomicInsertRequest {
-  const keyBytes = utf8.encode(input.client_mutation_key);
-  if (keyBytes.byteLength === 0 || keyBytes.byteLength > MAX_CLIENT_MUTATION_KEY_BYTES) {
-    throw new Error("client_mutation_key must be 1..=256 bytes");
+  if (input.request.ack_below > input.request.seq) {
+    throw new Error("request.ack_below must not exceed request.seq");
   }
-  if (input.logical_graph_name.length === 0) {
-    throw new Error("logical_graph_name must not be empty");
+  if (input.graph_name !== undefined) {
+    const graphBytes = utf8.encode(input.graph_name).byteLength;
+    if (graphBytes === 0 || graphBytes > MAX_GRAPH_NAME_BYTES) {
+      throw new Error("graph_name must be 1..=256 UTF-8 bytes when present");
+    }
   }
   if (input.operations.length === 0 || input.operations.length > MAX_ATOMIC_INSERT_OPERATIONS) {
     throw new Error("operations must contain 1..=1024 entries");
@@ -131,8 +153,8 @@ export function makeAtomicInsertRequest(input: AtomicInsertRequestInput): Atomic
   const vertexCount = input.operations.filter((operation) => "vertex" in operation).length;
   return {
     V1: {
-      client_mutation_key: input.client_mutation_key,
-      logical_graph_name: input.logical_graph_name,
+      mutation_request: { ...input.request },
+      graph_name: option(input.graph_name),
       operations: input.operations.map((operation, ordinal) => {
         if ("vertex" in operation) {
           const labels = [...(operation.vertex.vertex_labels ?? [])];

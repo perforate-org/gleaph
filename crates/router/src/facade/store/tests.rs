@@ -77,8 +77,8 @@ fn tenant_main_graph_id() -> GraphId {
     lookup_graph_id("tenant.main").expect("tenant.main")
 }
 
-fn test_mutation_key(caller: Principal, graph_id: GraphId, client_key: &str) -> ClientMutationKey {
-    ClientMutationKey::new(caller, graph_id, client_key.to_owned())
+fn test_mutation_key(caller: Principal, graph_id: GraphId, name: &str) -> ClientMutationKey {
+    crate::facade::store::test_mutation_key(caller, graph_id, name)
 }
 
 #[test]
@@ -2953,18 +2953,17 @@ fn client_mutation_key_reuses_router_mutation_id() {
     register_test_graph(&store, admin, "tenant.main");
     let caller = graph_principal(42);
     let request = crate::facade::stable::label_stats::test_fingerprint(b"request-a");
+    // Open both callers' sessions first: a session id takes a value of the mutation id counter.
     let key = test_mutation_key(caller, tenant_main_graph_id(), "client-key-1");
+    let key_2 = test_mutation_key(caller, tenant_main_graph_id(), "client-key-2");
+    let other_caller_key =
+        test_mutation_key(graph_principal(43), tenant_main_graph_id(), "client-key-1");
+    assert_ne!(key, other_caller_key);
 
     let first = store
-        .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
-            request.clone(),
-        )
+        .reserve_mutation_id_for_client_key(key, request)
         .expect("first mutation id")
         .mutation_id;
-    assert_eq!(first, 1);
     store
         .record_router_mutation_shards(
             &key,
@@ -2980,39 +2979,24 @@ fn client_mutation_key_reuses_router_mutation_id() {
         .expect("record empty envelope");
     assert_eq!(
         store
-            .reserve_mutation_id_for_client_key(
-                caller,
-                tenant_main_graph_id(),
-                "client-key-1",
-                request.clone()
-            )
+            .reserve_mutation_id_for_client_key(key, request)
             .expect("retry mutation id")
             .mutation_id,
         first
     );
     assert_eq!(
         store
-            .reserve_mutation_id_for_client_key(
-                caller,
-                tenant_main_graph_id(),
-                "client-key-2",
-                request.clone()
-            )
+            .reserve_mutation_id_for_client_key(key_2, request)
             .expect("second mutation id")
             .mutation_id,
-        2
+        first.raw() + 1
     );
     assert_eq!(
         store
-            .reserve_mutation_id_for_client_key(
-                graph_principal(43),
-                tenant_main_graph_id(),
-                "client-key-1",
-                request
-            )
+            .reserve_mutation_id_for_client_key(other_caller_key, request)
             .expect("different caller mutation id")
             .mutation_id,
-        3
+        first.raw() + 2
     );
 }
 
@@ -3024,67 +3008,59 @@ fn client_mutation_key_rejects_different_request() {
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
     let caller = graph_principal(42);
+    let key = test_mutation_key(caller, tenant_main_graph_id(), "client-key-1");
 
-    assert_eq!(
-        store
-            .reserve_mutation_id_for_client_key(
-                caller,
-                tenant_main_graph_id(),
-                "client-key-1",
-                crate::facade::stable::label_stats::test_fingerprint(b"a")
-            )
-            .expect("first mutation id")
-            .mutation_id,
-        1
-    );
+    store
+        .reserve_mutation_id_for_client_key(
+            key,
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
+        )
+        .expect("first mutation id");
     assert_eq!(
         store.reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
+            key,
             crate::facade::stable::label_stats::test_fingerprint(b"b")
         ),
         Err(RouterError::Conflict(
-            "client_mutation_key was already used for a different request".into()
+            "mutation request was already used for a different request".into()
         ))
     );
 }
 
+/// A terminal record past its session's lease is released: the sweep drops it, and a retry
+/// under its session is refused at admission rather than run again.
 #[test]
-fn client_mutation_key_rejects_expired_key() {
+fn client_mutation_key_released_past_session_lease_is_refused() {
     let store = RouterStore::new();
     store.init_from_args(&test_init_args());
     let admin = Principal::from_slice(&[1; 29]);
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
     let caller = graph_principal(42);
-    let graph_id =
-        crate::facade::stable::graph_catalog::lookup_graph_id("tenant.main").expect("graph id");
-    let key = ClientMutationKey::new(caller, graph_id, "client-key-1".into());
+    let graph_id = tenant_main_graph_id();
+    let request = test_mutation_request(caller, graph_id, "client-key-1");
+    let key = ClientMutationKey::request(graph_id, request.session, request.seq);
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
         let mut record = RouterMutationRecord::new(
             1.into(),
-            0u64.saturating_sub(CLIENT_MUTATION_KEY_TTL_NS + 1),
+            0,
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
         );
         record.as_v1_mut().routing_in_progress = false;
         record.as_v1_mut().completed_row_count = Some(0);
-        record.mark_terminal_at_ns(0u64.saturating_sub(CLIENT_MUTATION_KEY_TTL_NS + 1));
+        record.mark_terminal_at_ns(0);
         m.insert(key, record);
     });
+    let past_lease = MUTATION_SESSION_LEASE_NS + 1;
 
-    assert_eq!(
-        store.reserve_mutation_id_for_client_key_at(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
-            crate::facade::stable::label_stats::test_fingerprint(b"a"),
-            CLIENT_MUTATION_KEY_TTL_NS + 1
-        ),
-        Err(RouterError::InvalidArgument(
-            "client_mutation_key expired; use a new key for a new mutation".into()
-        ))
-    );
+    assert!(matches!(
+        store.admit_mutation_request_at(caller, graph_id, request, past_lease),
+        Err(RouterError::Conflict(_))
+    ));
+    assert!(super::sessions::mutation_record_released(&key, past_lease));
+    crate::facade::store::idempotency::reset_mutation_gc_cursor_for_test();
+    store.gc_expired_client_mutation_keys(past_lease);
+    assert!(store.router_mutation_record(&key).is_none());
 }
 
 fn insert_mutation_record(
@@ -3093,7 +3069,7 @@ fn insert_mutation_record(
     created_at_ns: u64,
     routing_in_progress: bool,
 ) -> ClientMutationKey {
-    let key = ClientMutationKey::new(caller, tenant_main_graph_id(), client_key.into());
+    let key = test_mutation_key(caller, tenant_main_graph_id(), client_key);
     let mut record = RouterMutationRecord::new(
         1.into(),
         created_at_ns,
@@ -3116,7 +3092,7 @@ fn insert_completed_mutation_record(
     client_key: &str,
     terminal_at_ns: u64,
 ) -> ClientMutationKey {
-    let key = ClientMutationKey::new(caller, tenant_main_graph_id(), client_key.into());
+    let key = test_mutation_key(caller, tenant_main_graph_id(), client_key);
     let mut record = RouterMutationRecord::new(
         1.into(),
         terminal_at_ns,
@@ -3130,6 +3106,25 @@ fn insert_completed_mutation_record(
         m.insert(key.clone(), record);
     });
     key
+}
+
+/// Admits `caller`'s next request in `key`'s session acknowledging every outcome through `key`,
+/// which releases `key`'s record to the journal sweep.
+fn acknowledge_through(store: &RouterStore, caller: Principal, key: ClientMutationKey, now: u64) {
+    let next = test_mutation_request(caller, key.graph_id, &format!("ack-after-{}", key.seq));
+    assert_eq!(next.session, key.session, "one session per caller");
+    store
+        .admit_mutation_request_at(
+            caller,
+            key.graph_id,
+            gleaph_graph_kernel::federation::MutationRequest {
+                ack_below: key.seq + 1,
+                ..next
+            },
+            now,
+        )
+        .expect("admit the acknowledging request");
+    assert!(super::sessions::mutation_record_released(&key, now));
 }
 
 fn mutation_journal_len() -> u64 {
@@ -3153,7 +3148,7 @@ fn insert_mutation_record_with_shards(
     created_at_ns: u64,
     shards: Vec<RouterMutationShardV1>,
 ) -> ClientMutationKey {
-    let key = ClientMutationKey::new(caller, tenant_main_graph_id(), client_key.into());
+    let key = test_mutation_key(caller, tenant_main_graph_id(), client_key);
     let mut record = RouterMutationRecord::new(
         1.into(),
         created_at_ns,
@@ -3313,7 +3308,7 @@ fn insert_bulk_load_gc_fixture(
     if let Some(terminal_at_ns) = terminal_at_ns {
         record.mark_terminal_at_ns(terminal_at_ns);
     }
-    let key = ClientMutationKey::new(caller, graph_id, client_key.to_owned());
+    let key = test_mutation_key(caller, graph_id, client_key);
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key.clone(), record));
     ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|map| {
         for chunk_index in 0..chunk_count {
@@ -3365,7 +3360,7 @@ fn bulk_load_gc_owner_keeps_nonterminal_retryable_and_pending_child() {
             admin,
             None,
             100,
-            CLIENT_MUTATION_KEY_TTL_NS + 1,
+            MUTATION_SESSION_LEASE_NS + 1,
         )
         .expect("sweep");
 
@@ -3378,25 +3373,26 @@ fn bulk_load_gc_owner_keeps_nonterminal_retryable_and_pending_child() {
 }
 
 #[test]
-fn bulk_load_gc_owner_retains_terminal_parent_before_ttl() {
+fn bulk_load_gc_owner_retains_terminal_parent_before_release() {
     let store = RouterStore::new();
     store.init_from_args(&test_init_args());
     let admin = Principal::from_slice(&[1; 29]);
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
 
-    let now = CLIENT_MUTATION_KEY_TTL_NS * 2;
+    // The last instant of the session's lease: the terminal parent is not yet released.
+    let now = MUTATION_SESSION_LEASE_NS;
     let key = insert_bulk_load_gc_fixture(
         graph_principal(211),
         "fresh-terminal",
         9_700_101,
         BulkLoadLifecycleV1::Completed,
         1,
-        Some(now - CLIENT_MUTATION_KEY_TTL_NS),
+        Some(0),
     );
     store
         .admin_sweep_expired_client_mutation_keys_at(admin, None, 100, now)
-        .expect("sweep at retention boundary");
+        .expect("sweep at the lease boundary");
 
     assert!(ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|map| map.get(&key).is_some()));
     assert!(ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow(|map| {
@@ -3413,7 +3409,7 @@ fn bulk_load_gc_owner_resumes_bounded_cursor_and_removes_parent_last() {
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
 
-    let now = CLIENT_MUTATION_KEY_TTL_NS + 1;
+    let now = MUTATION_SESSION_LEASE_NS + 1;
     let parent_id = 9_700_201;
     let chunk_count = crate::facade::stable::bulk_load::BULK_LOAD_RECEIPT_GC_ROWS_PER_STEP + 1;
     let key = insert_bulk_load_gc_fixture(
@@ -3492,7 +3488,7 @@ fn bulk_load_finalize_step_stops_at_ssot_bound() {
     for expected_cursor in [page, page * 2, page * 3] {
         BULK_LOAD_RECEIPT_ROW_READS.with(|reads| reads.set(0));
         let coordinator = store
-            .finalize_bulk_load_step(caller, key.graph_id, &key.client_key, 10)
+            .finalize_bulk_load_step(key, 10)
             .expect("bounded Finalize step");
         assert!(matches!(
             coordinator.lifecycle,
@@ -3506,7 +3502,7 @@ fn bulk_load_finalize_step_stops_at_ssot_bound() {
 
     BULK_LOAD_RECEIPT_ROW_READS.with(|reads| reads.set(0));
     let completed = store
-        .finalize_bulk_load_step(caller, key.graph_id, &key.client_key, 10)
+        .finalize_bulk_load_step(key, 10)
         .expect("final bounded Finalize step");
     assert_eq!(completed.lifecycle, BulkLoadLifecycleV1::Completed);
     assert!(
@@ -3554,7 +3550,7 @@ fn bulk_load_finalize_rejects_hole_and_extra_receipt_ranges() {
         map.insert(row_key, row);
     });
     assert!(matches!(
-        store.finalize_bulk_load_step(caller, hole_key.graph_id, &hole_key.client_key, 10),
+        store.finalize_bulk_load_step(hole_key, 10),
         Err(RouterError::Conflict(message)) if message.contains("contiguous")
     ));
 
@@ -3586,7 +3582,7 @@ fn bulk_load_finalize_rejects_hole_and_extra_receipt_ranges() {
         map.insert(row_key, row);
     });
     assert!(matches!(
-        store.finalize_bulk_load_step(caller, extra_key.graph_id, &extra_key.client_key, 10),
+        store.finalize_bulk_load_step(extra_key, 10),
         Err(RouterError::Conflict(message)) if message.contains("aggregate counters")
     ));
     assert_eq!(page, 32);
@@ -3614,12 +3610,12 @@ fn bulk_load_receipt_gc_step_deletes_bound_and_persists_cursor() {
         chunk_count,
         Some(0),
     );
-    let now = CLIENT_MUTATION_KEY_TTL_NS + 1;
+    let now = MUTATION_SESSION_LEASE_NS + 1;
 
     for expected_cursor in [page, page * 2, page * 3, page * 3 + 1] {
         BULK_LOAD_RECEIPT_ROW_READS.with(|reads| reads.set(0));
         let result = store
-            .bulk_load_receipt_gc_step(caller, key.graph_id, &key.client_key, now)
+            .bulk_load_receipt_gc_step(key, now)
             .expect("bounded receipt GC step");
         assert!(result.removed <= page);
         let record = store
@@ -3636,7 +3632,7 @@ fn bulk_load_receipt_gc_step_deletes_bound_and_persists_cursor() {
     }
 
     let done = store
-        .bulk_load_receipt_gc_step(caller, key.graph_id, &key.client_key, now)
+        .bulk_load_receipt_gc_step(key, now)
         .expect("parent removal step");
     assert!(done.done);
     assert!(store.router_mutation_record(&key).is_none());
@@ -3671,9 +3667,9 @@ fn bulk_load_receipt_gc_rewinds_stale_cursor_before_parent_removal() {
         map.insert(key.clone(), record);
     });
 
-    let now = CLIENT_MUTATION_KEY_TTL_NS + 1;
+    let now = MUTATION_SESSION_LEASE_NS + 1;
     let rewound = store
-        .bulk_load_receipt_gc_step(caller, key.graph_id, &key.client_key, now)
+        .bulk_load_receipt_gc_step(key, now)
         .expect("stale cursor rewind");
     assert_eq!(rewound.removed, 0);
     assert!(!rewound.done);
@@ -3686,11 +3682,11 @@ fn bulk_load_receipt_gc_rewinds_stale_cursor_before_parent_removal() {
     assert_eq!(coordinator.receipt_gc_cursor, Some(0));
 
     let removed = store
-        .bulk_load_receipt_gc_step(caller, key.graph_id, &key.client_key, now)
+        .bulk_load_receipt_gc_step(key, now)
         .expect("rewound row delete");
     assert_eq!(removed.removed, 1);
     let done = store
-        .bulk_load_receipt_gc_step(caller, key.graph_id, &key.client_key, now)
+        .bulk_load_receipt_gc_step(key, now)
         .expect("parent removal");
     assert!(done.done);
     assert!(store.router_mutation_record(&key).is_none());
@@ -3732,14 +3728,12 @@ fn bulk_load_gc_owner_blocks_delayed_child_dispatch_and_commit() {
             admin,
             None,
             100,
-            CLIENT_MUTATION_KEY_TTL_NS + 1,
+            MUTATION_SESSION_LEASE_NS + 1,
         )
         .expect("first GC step");
     let admit = store.admit_bulk_load_child(
         BulkChildRef {
-            caller,
-            graph_id,
-            client_key: &key.client_key,
+            client_key: key,
             parent_mutation_id: parent_id.into(),
             chunk_index: chunk_count,
             chunk_fingerprint: new_child.chunk_fingerprint,
@@ -3754,9 +3748,7 @@ fn bulk_load_gc_owner_blocks_delayed_child_dispatch_and_commit() {
     let public_receipt = existing.public_receipt.clone().expect("public receipt");
     let commit = store.record_bulk_load_canonical_committed(
         BulkChildRef {
-            caller,
-            graph_id,
-            client_key: &key.client_key,
+            client_key: key,
             parent_mutation_id: parent_id.into(),
             chunk_index: chunk_count - 1,
             chunk_fingerprint: existing.chunk_fingerprint,
@@ -3771,7 +3763,7 @@ fn bulk_load_gc_owner_blocks_delayed_child_dispatch_and_commit() {
             admin,
             None,
             100,
-            CLIENT_MUTATION_KEY_TTL_NS + 1,
+            MUTATION_SESSION_LEASE_NS + 1,
         )
         .expect("final GC step");
     store
@@ -3779,7 +3771,7 @@ fn bulk_load_gc_owner_blocks_delayed_child_dispatch_and_commit() {
             admin,
             None,
             100,
-            CLIENT_MUTATION_KEY_TTL_NS + 1,
+            MUTATION_SESSION_LEASE_NS + 1,
         )
         .expect("parent removal step");
     let (_late_key, late_child) = bulk_load_gc_fixture_row(
@@ -3792,9 +3784,7 @@ fn bulk_load_gc_owner_blocks_delayed_child_dispatch_and_commit() {
     assert!(matches!(
         store.admit_bulk_load_child(
             BulkChildRef {
-                caller,
-                graph_id,
-                client_key: &key.client_key,
+                client_key: key,
                 parent_mutation_id: parent_id.into(),
                 chunk_index: chunk_count,
                 chunk_fingerprint: late_child.chunk_fingerprint,
@@ -3807,9 +3797,7 @@ fn bulk_load_gc_owner_blocks_delayed_child_dispatch_and_commit() {
         store
             .record_bulk_load_canonical_committed(
                 BulkChildRef {
-                    caller,
-                    graph_id,
-                    client_key: &key.client_key,
+                    client_key: key,
                     parent_mutation_id: parent_id.into(),
                     chunk_index: chunk_count - 1,
                     chunk_fingerprint: existing.chunk_fingerprint,
@@ -3841,15 +3829,11 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let caller = graph_principal(1);
     let client_key = "ordered-transition";
     let public_fingerprint = [7; 32];
-    let key = ClientMutationKey::new(caller, tenant_main_graph_id(), client_key.to_owned());
-    store
-        .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            client_key,
-            public_fingerprint,
-        )
-        .expect("ordered reservation");
+    let key = test_mutation_key(caller, tenant_main_graph_id(), client_key);
+    let mutation_id = store
+        .reserve_mutation_id_for_client_key(key, public_fingerprint)
+        .expect("ordered reservation")
+        .mutation_id;
 
     let request = OrderedEdgeBatchGraphRequestV1 {
         graph_id: tenant_main_graph_id(),
@@ -3881,7 +3865,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let err = store
         .transition_to_ordered_edge_batch(
             &key,
-            1.into(),
+            mutation_id,
             RouterMutationRequestIdentityV1::OrderedVertexBatch {
                 public_fingerprint,
                 public_item_count: 1,
@@ -3906,7 +3890,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let err = store
         .transition_to_ordered_edge_batch(
             &key,
-            1.into(),
+            mutation_id,
             RouterMutationRequestIdentityV1::OrderedEdgeBatch {
                 public_fingerprint,
                 public_item_count: 2,
@@ -3931,7 +3915,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     store
         .transition_to_ordered_edge_batch(
             &key,
-            1.into(),
+            mutation_id,
             RouterMutationRequestIdentityV1::OrderedEdgeBatch {
                 public_fingerprint,
                 public_item_count: 1,
@@ -3975,7 +3959,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let err = store
         .record_ordered_edge_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             wrong_canonical_fingerprint,
             receipt.clone(),
         )
@@ -3996,7 +3980,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     store
         .record_ordered_edge_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             receipt.clone(),
         )
@@ -4007,7 +3991,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     store
         .record_ordered_edge_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             receipt.clone(),
         )
@@ -4027,7 +4011,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let err = store
         .record_ordered_edge_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             mismatched_receipt,
         )
@@ -4054,7 +4038,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
         fingerprint
     };
     let err = store
-        .record_ordered_edge_batch_projection_pending(&key, 1.into(), wrong_pending_fingerprint)
+        .record_ordered_edge_batch_projection_pending(&key, mutation_id, wrong_pending_fingerprint)
         .expect_err("a different Graph fingerprint must be rejected before projection pending");
     assert_eq!(
         err,
@@ -4070,13 +4054,13 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
         "a rejected projection-pending fingerprint must leave the durable record unchanged"
     );
     store
-        .record_ordered_edge_batch_projection_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_edge_batch_projection_pending(&key, mutation_id, graph_fingerprint)
         .expect("projection pending");
     let projection_pending = store
         .router_mutation_record(&key)
         .expect("edge projection-pending record");
     store
-        .record_ordered_edge_batch_projection_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_edge_batch_projection_pending(&key, mutation_id, graph_fingerprint)
         .expect("idempotent projection pending");
     assert_eq!(
         store
@@ -4088,7 +4072,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let err = store
         .record_ordered_edge_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             receipt.clone(),
         )
@@ -4118,7 +4102,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let err = store
         .record_ordered_edge_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             wrong_shard_watermark,
         )
@@ -4142,7 +4126,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let err = store
         .record_ordered_edge_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             wrong_projection_fingerprint,
             watermark.clone(),
         )
@@ -4163,7 +4147,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     store
         .record_ordered_edge_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             watermark.clone(),
         )
@@ -4174,7 +4158,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     store
         .record_ordered_edge_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             watermark.clone(),
         )
@@ -4193,7 +4177,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let err = store
         .record_ordered_edge_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             conflicting_watermark,
         )
@@ -4212,7 +4196,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
         "a conflicting projection watermark must leave the durable record unchanged"
     );
     let err = store
-        .record_ordered_edge_batch_projection_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_edge_batch_projection_pending(&key, mutation_id, graph_fingerprint)
         .expect_err("projection pending after advancement must be rejected");
     assert_eq!(
         err,
@@ -4231,7 +4215,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
         .router_mutation_record(&key)
         .expect("projected edge record");
     let err = store
-        .record_ordered_edge_batch_retired(&key, 1.into(), graph_fingerprint, receipt.clone())
+        .record_ordered_edge_batch_retired(&key, mutation_id, graph_fingerprint, receipt.clone())
         .expect_err("retirement completion before RetirementPending must be rejected");
     assert_eq!(
         err,
@@ -4247,13 +4231,13 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
         "premature retirement completion must leave the durable record unchanged"
     );
     store
-        .record_ordered_edge_batch_retirement_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_edge_batch_retirement_pending(&key, mutation_id, graph_fingerprint)
         .expect("retirement pending");
     let retirement_pending = store
         .router_mutation_record(&key)
         .expect("edge retirement-pending record");
     store
-        .record_ordered_edge_batch_retirement_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_edge_batch_retirement_pending(&key, mutation_id, graph_fingerprint)
         .expect("idempotent retirement-pending replay");
     assert_eq!(
         store
@@ -4270,7 +4254,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let err = store
         .record_ordered_edge_batch_retired(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             mismatched_pending_receipt,
         )
@@ -4289,7 +4273,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
         "rejected pending receipt must leave the durable record unchanged"
     );
     store
-        .record_ordered_edge_batch_retired(&key, 1.into(), graph_fingerprint, receipt.clone())
+        .record_ordered_edge_batch_retired(&key, mutation_id, graph_fingerprint, receipt.clone())
         .expect("retirement completion");
     let record = store
         .router_mutation_record(&key)
@@ -4313,7 +4297,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
     let err = store
         .record_ordered_edge_batch_retired(
             &key,
-            1.into(),
+            mutation_id,
             mismatched_graph_fingerprint,
             receipt.clone(),
         )
@@ -4337,7 +4321,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
         .validate()
         .expect("mismatched edge receipt remains valid");
     let err = store
-        .record_ordered_edge_batch_retired(&key, 1.into(), graph_fingerprint, mismatched_receipt)
+        .record_ordered_edge_batch_retired(&key, mutation_id, graph_fingerprint, mismatched_receipt)
         .expect_err("mismatched terminal receipt must be rejected");
     assert_eq!(
         err,
@@ -4353,7 +4337,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
         "mismatched terminal receipt must leave the durable record unchanged"
     );
     store
-        .record_ordered_edge_batch_retired(&key, 1.into(), graph_fingerprint, receipt)
+        .record_ordered_edge_batch_retired(&key, mutation_id, graph_fingerprint, receipt)
         .expect("idempotent retirement completion");
     assert_eq!(
         store
@@ -4386,15 +4370,11 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let caller = graph_principal(1);
     let client_key = "ordered-mixed-transition";
     let public_fingerprint = [8; 32];
-    let key = ClientMutationKey::new(caller, tenant_main_graph_id(), client_key.to_owned());
-    store
-        .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            client_key,
-            public_fingerprint,
-        )
-        .expect("mixed reservation");
+    let key = test_mutation_key(caller, tenant_main_graph_id(), client_key);
+    let mutation_id = store
+        .reserve_mutation_id_for_client_key(key, public_fingerprint)
+        .expect("mixed reservation")
+        .mutation_id;
 
     let request = OrderedMixedBatchGraphRequestV1 {
         graph_id: tenant_main_graph_id(),
@@ -4432,7 +4412,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let err = store
         .transition_to_ordered_mixed_batch(
             &key,
-            1.into(),
+            mutation_id,
             RouterMutationRequestIdentityV1::OrderedEdgeBatch {
                 public_fingerprint,
                 public_item_count: 2,
@@ -4457,7 +4437,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let err = store
         .transition_to_ordered_mixed_batch(
             &key,
-            1.into(),
+            mutation_id,
             RouterMutationRequestIdentityV1::OrderedMixedBatch {
                 public_fingerprint,
                 public_operation_count: 2,
@@ -4484,7 +4464,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     store
         .transition_to_ordered_mixed_batch(
             &key,
-            1.into(),
+            mutation_id,
             RouterMutationRequestIdentityV1::OrderedMixedBatch {
                 public_fingerprint,
                 public_operation_count: 2,
@@ -4534,7 +4514,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let err = store
         .record_ordered_mixed_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             wrong_canonical_fingerprint,
             receipt.clone(),
         )
@@ -4555,7 +4535,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     store
         .record_ordered_mixed_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             receipt.clone(),
         )
@@ -4571,7 +4551,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     store
         .record_ordered_mixed_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             receipt.clone(),
         )
@@ -4591,7 +4571,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let err = store
         .record_ordered_mixed_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             mismatched_receipt,
         )
@@ -4616,7 +4596,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
         fingerprint
     };
     let err = store
-        .record_ordered_mixed_batch_projection_pending(&key, 1.into(), wrong_pending_fingerprint)
+        .record_ordered_mixed_batch_projection_pending(&key, mutation_id, wrong_pending_fingerprint)
         .expect_err(
             "a different mixed Graph fingerprint must be rejected before projection pending",
         );
@@ -4634,13 +4614,13 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
         "a rejected mixed projection-pending fingerprint must leave the durable record unchanged"
     );
     store
-        .record_ordered_mixed_batch_projection_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_mixed_batch_projection_pending(&key, mutation_id, graph_fingerprint)
         .expect("mixed projection pending");
     let projection_pending = store
         .router_mutation_record(&key)
         .expect("mixed projection-pending record");
     store
-        .record_ordered_mixed_batch_projection_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_mixed_batch_projection_pending(&key, mutation_id, graph_fingerprint)
         .expect("idempotent mixed projection pending");
     assert_eq!(
         store
@@ -4652,7 +4632,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let err = store
         .record_ordered_mixed_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             receipt.clone(),
         )
@@ -4682,7 +4662,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let err = store
         .record_ordered_mixed_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             wrong_shard_watermark,
         )
@@ -4708,7 +4688,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let err = store
         .record_ordered_mixed_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             wrong_projection_fingerprint,
             watermark.clone(),
         )
@@ -4729,7 +4709,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     store
         .record_ordered_mixed_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             watermark.clone(),
         )
@@ -4740,7 +4720,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     store
         .record_ordered_mixed_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             watermark.clone(),
         )
@@ -4759,7 +4739,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let err = store
         .record_ordered_mixed_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             conflicting_watermark,
         )
@@ -4778,7 +4758,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
         "a conflicting mixed projection watermark must leave the durable record unchanged"
     );
     let err = store
-        .record_ordered_mixed_batch_projection_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_mixed_batch_projection_pending(&key, mutation_id, graph_fingerprint)
         .expect_err("mixed projection pending after advancement must be rejected");
     assert_eq!(
         err,
@@ -4802,7 +4782,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     ));
     let before_retirement_pending = record;
     let err = store
-        .record_ordered_mixed_batch_retired(&key, 1.into(), graph_fingerprint, receipt.clone())
+        .record_ordered_mixed_batch_retired(&key, mutation_id, graph_fingerprint, receipt.clone())
         .expect_err("mixed retirement completion before RetirementPending must be rejected");
     assert_eq!(
         err,
@@ -4818,13 +4798,13 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
         "premature mixed retirement completion must leave the durable record unchanged"
     );
     store
-        .record_ordered_mixed_batch_retirement_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_mixed_batch_retirement_pending(&key, mutation_id, graph_fingerprint)
         .expect("mixed retirement pending");
     let retirement_pending = store
         .router_mutation_record(&key)
         .expect("mixed retirement-pending record");
     store
-        .record_ordered_mixed_batch_retirement_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_mixed_batch_retirement_pending(&key, mutation_id, graph_fingerprint)
         .expect("idempotent mixed retirement-pending replay");
     assert_eq!(
         store
@@ -4841,7 +4821,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let err = store
         .record_ordered_mixed_batch_retired(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             mismatched_pending_receipt,
         )
@@ -4860,7 +4840,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
         "rejected pending mixed receipt must leave the durable record unchanged"
     );
     store
-        .record_ordered_mixed_batch_retired(&key, 1.into(), graph_fingerprint, receipt.clone())
+        .record_ordered_mixed_batch_retired(&key, mutation_id, graph_fingerprint, receipt.clone())
         .expect("mixed retirement complete");
     let record = store
         .router_mutation_record(&key)
@@ -4882,7 +4862,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
     let err = store
         .record_ordered_mixed_batch_retired(
             &key,
-            1.into(),
+            mutation_id,
             mismatched_graph_fingerprint,
             receipt.clone(),
         )
@@ -4906,7 +4886,12 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
         .validate()
         .expect("mismatched mixed receipt remains valid");
     let err = store
-        .record_ordered_mixed_batch_retired(&key, 1.into(), graph_fingerprint, mismatched_receipt)
+        .record_ordered_mixed_batch_retired(
+            &key,
+            mutation_id,
+            graph_fingerprint,
+            mismatched_receipt,
+        )
         .expect_err("mismatched terminal mixed receipt must be rejected");
     assert_eq!(
         err,
@@ -4922,7 +4907,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
         "mismatched terminal mixed receipt must leave the durable record unchanged"
     );
     store
-        .record_ordered_mixed_batch_retired(&key, 1.into(), graph_fingerprint, receipt)
+        .record_ordered_mixed_batch_retired(&key, mutation_id, graph_fingerprint, receipt)
         .expect("idempotent mixed retirement completion");
     assert_eq!(
         store
@@ -4952,16 +4937,12 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
 
     let caller = graph_principal(1);
     let client_key = "ordered-vertex-lifecycle";
-    let key = ClientMutationKey::new(caller, tenant_main_graph_id(), client_key.to_owned());
+    let key = test_mutation_key(caller, tenant_main_graph_id(), client_key);
     let public_fingerprint = [9; 32];
-    store
-        .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            client_key,
-            public_fingerprint,
-        )
-        .expect("vertex reservation");
+    let mutation_id = store
+        .reserve_mutation_id_for_client_key(key, public_fingerprint)
+        .expect("vertex reservation")
+        .mutation_id;
 
     let request = OrderedVertexBatchGraphRequestV1 {
         graph_id: tenant_main_graph_id(),
@@ -4989,7 +4970,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     let err = store
         .transition_to_ordered_vertex_batch(
             &key,
-            1.into(),
+            mutation_id,
             RouterMutationRequestIdentityV1::OrderedEdgeBatch {
                 public_fingerprint,
                 public_item_count: 1,
@@ -5015,7 +4996,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     let err = store
         .transition_to_ordered_vertex_batch(
             &key,
-            1.into(),
+            mutation_id,
             RouterMutationRequestIdentityV1::OrderedVertexBatch {
                 public_fingerprint,
                 public_item_count: 2,
@@ -5040,7 +5021,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     store
         .transition_to_ordered_vertex_batch(
             &key,
-            1.into(),
+            mutation_id,
             RouterMutationRequestIdentityV1::OrderedVertexBatch {
                 public_fingerprint,
                 public_item_count: 1,
@@ -5070,7 +5051,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     store
         .record_ordered_vertex_batch_canonical_committed(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             receipt.clone(),
         )
@@ -5085,7 +5066,11 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
         fingerprint
     };
     let err = store
-        .record_ordered_vertex_batch_projection_pending(&key, 1.into(), wrong_pending_fingerprint)
+        .record_ordered_vertex_batch_projection_pending(
+            &key,
+            mutation_id,
+            wrong_pending_fingerprint,
+        )
         .expect_err(
             "a different vertex Graph fingerprint must be rejected before projection pending",
         );
@@ -5105,7 +5090,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     let err = store
         .record_ordered_vertex_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             gleaph_graph_kernel::plan_exec::MutationTokenShard {
                 shard_id: ShardId::new(0),
@@ -5128,13 +5113,13 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     );
 
     store
-        .record_ordered_vertex_batch_projection_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_vertex_batch_projection_pending(&key, mutation_id, graph_fingerprint)
         .expect("vertex projection pending");
     let projection_pending = store
         .router_mutation_record(&key)
         .expect("vertex projection-pending record");
     store
-        .record_ordered_vertex_batch_projection_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_vertex_batch_projection_pending(&key, mutation_id, graph_fingerprint)
         .expect("idempotent vertex projection pending");
     assert_eq!(
         store
@@ -5155,7 +5140,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     let err = store
         .record_ordered_vertex_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             wrong_shard_watermark,
         )
@@ -5181,7 +5166,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     let err = store
         .record_ordered_vertex_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             wrong_projection_fingerprint,
             watermark.clone(),
         )
@@ -5202,7 +5187,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     store
         .record_ordered_vertex_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             watermark.clone(),
         )
@@ -5213,7 +5198,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     store
         .record_ordered_vertex_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             watermark.clone(),
         )
@@ -5232,7 +5217,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     let err = store
         .record_ordered_vertex_batch_projection_advanced(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             conflicting_watermark,
         )
@@ -5251,7 +5236,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
         "a conflicting vertex projection watermark must leave the durable record unchanged"
     );
     let err = store
-        .record_ordered_vertex_batch_projection_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_vertex_batch_projection_pending(&key, mutation_id, graph_fingerprint)
         .expect_err("vertex projection pending after advancement must be rejected");
     assert_eq!(
         err,
@@ -5270,7 +5255,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
         .router_mutation_record(&key)
         .expect("projected vertex record");
     let err = store
-        .record_ordered_vertex_batch_retired(&key, 1.into(), graph_fingerprint, receipt.clone())
+        .record_ordered_vertex_batch_retired(&key, mutation_id, graph_fingerprint, receipt.clone())
         .expect_err("vertex retirement completion before RetirementPending must be rejected");
     assert_eq!(
         err,
@@ -5286,13 +5271,13 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
         "premature vertex retirement completion must leave the durable record unchanged"
     );
     store
-        .record_ordered_vertex_batch_retirement_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_vertex_batch_retirement_pending(&key, mutation_id, graph_fingerprint)
         .expect("vertex retirement pending");
     let retirement_pending = store
         .router_mutation_record(&key)
         .expect("vertex retirement-pending record");
     store
-        .record_ordered_vertex_batch_retirement_pending(&key, 1.into(), graph_fingerprint)
+        .record_ordered_vertex_batch_retirement_pending(&key, mutation_id, graph_fingerprint)
         .expect("idempotent vertex retirement-pending replay");
     assert_eq!(
         store
@@ -5309,7 +5294,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     let err = store
         .record_ordered_vertex_batch_retired(
             &key,
-            1.into(),
+            mutation_id,
             graph_fingerprint,
             mismatched_pending_receipt,
         )
@@ -5328,7 +5313,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
         "rejected pending vertex receipt must leave the durable record unchanged"
     );
     store
-        .record_ordered_vertex_batch_retired(&key, 1.into(), graph_fingerprint, receipt.clone())
+        .record_ordered_vertex_batch_retired(&key, mutation_id, graph_fingerprint, receipt.clone())
         .expect("vertex retirement complete");
 
     let record = store
@@ -5353,7 +5338,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     let err = store
         .record_ordered_vertex_batch_retired(
             &key,
-            1.into(),
+            mutation_id,
             mismatched_graph_fingerprint,
             receipt.clone(),
         )
@@ -5377,7 +5362,12 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
         .validate()
         .expect("mismatched vertex receipt remains valid");
     let err = store
-        .record_ordered_vertex_batch_retired(&key, 1.into(), graph_fingerprint, mismatched_receipt)
+        .record_ordered_vertex_batch_retired(
+            &key,
+            mutation_id,
+            graph_fingerprint,
+            mismatched_receipt,
+        )
         .expect_err("mismatched terminal vertex receipt must be rejected");
     assert_eq!(
         err,
@@ -5393,7 +5383,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
         "mismatched terminal vertex receipt must leave the durable record unchanged"
     );
     store
-        .record_ordered_vertex_batch_retired(&key, 1.into(), graph_fingerprint, receipt)
+        .record_ordered_vertex_batch_retired(&key, mutation_id, graph_fingerprint, receipt)
         .expect("idempotent vertex retirement completion");
     assert_eq!(
         store
@@ -5404,19 +5394,19 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     );
 }
 
-// ADR 0029 Phase 4: TTL eviction must retain non-terminal sagas (recovery targets) and only
-// ADR 0029 Phase 4: TTL eviction must retain non-terminal sagas (recovery targets) and only
-// reclaim terminal ones; the old "not routing" rule wrongly stranded committed-but-unprojected
-// federated mutations.
+// ADR 0029 Phase 4: eviction must retain non-terminal sagas (recovery targets) and only reclaim
+// terminal ones; the old "not routing" rule wrongly stranded committed-but-unprojected federated
+// mutations. A released session (here: past its lease) does not change that.
 #[test]
-fn ttl_eviction_retains_retryable_failure_until_later_terminal_completion_expires() {
+fn release_retains_retryable_failure_until_its_later_terminal_completion() {
     let store = RouterStore::new();
     store.init_from_args(&test_init_args());
     let admin = Principal::from_slice(&[1; 29]);
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
 
-    let now = CLIENT_MUTATION_KEY_TTL_NS * 2;
+    // Past the lease of the helper's sessions: every record below is released by its session.
+    let now = MUTATION_SESSION_LEASE_NS + 1;
     // Non-terminal: canonical committed on its shard, projection not yet advanced.
     let pending = insert_mutation_record_with_shards(
         graph_principal(1),
@@ -5424,8 +5414,8 @@ fn ttl_eviction_retains_retryable_failure_until_later_terminal_completion_expire
         0,
         vec![shard_with(0, true, false)],
     );
-    // Retryable failure: routing released without an envelope and no canonical write. Its age does
-    // not start terminal retention, so it survives no matter how old `created_at_ns` is.
+    // Retryable failure: routing released without an envelope and no canonical write. It is not
+    // terminal, so it survives its session's release.
     let failed = insert_mutation_record(graph_principal(2), "failed", 0, false);
 
     let result = store
@@ -5442,34 +5432,21 @@ fn ttl_eviction_retains_retryable_failure_until_later_terminal_completion_expire
         assert_eq!(retryable.as_v1().terminal_at_ns, None);
     });
 
-    // A successful same-key retry can later complete. That transition starts, rather than
-    // backdates, the seven-day retention window.
+    // A same-key retry (admitted past the lease as a replay of unfinished work) can later
+    // complete; only then does the released record become evictable.
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
         let mut record = m.get(&failed).expect("retryable record");
         record.as_v1_mut().completed_row_count = Some(0);
-        // Discharged obligation, so this test measures the TTL anchor and not the retirement pin.
+        // Discharged obligation, so this test measures release and not the retirement pin.
         record.mark_scalar_retirement_acked();
         record.mark_terminal_at_ns(now);
-        m.insert(failed.clone(), record);
+        m.insert(failed, record);
     });
     store
-        .admin_sweep_expired_client_mutation_keys_at(
-            admin,
-            None,
-            100,
-            now + CLIENT_MUTATION_KEY_TTL_NS,
-        )
-        .expect("sweep at retention boundary");
-    assert!(ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| m.get(&failed).is_some()));
-    store
-        .admin_sweep_expired_client_mutation_keys_at(
-            admin,
-            None,
-            100,
-            now + CLIENT_MUTATION_KEY_TTL_NS + 1,
-        )
-        .expect("sweep after retention boundary");
+        .admin_sweep_expired_client_mutation_keys_at(admin, None, 100, now)
+        .expect("sweep after terminal completion");
     assert!(ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| m.get(&failed).is_none()));
+    assert!(ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| m.get(&pending).is_some()));
 }
 
 /// A terminal scalar record still owing a retirement is pinned; acknowledging it releases the pin.
@@ -5485,10 +5462,10 @@ fn gc_pin_retains_a_terminal_scalar_record_until_its_retirement_is_acknowledged(
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
     let now = 1_000;
-    let key = ClientMutationKey::new(
+    let key = test_mutation_key(
         Principal::from_slice(&[7; 29]),
         tenant_main_graph_id(),
-        "scalar-retirement-pin".into(),
+        "scalar-retirement-pin",
     );
     let mut record = RouterMutationRecord::new(
         5.into(),
@@ -5515,7 +5492,7 @@ fn gc_pin_retains_a_terminal_scalar_record_until_its_retirement_is_acknowledged(
         records.insert(key.clone(), record);
     });
 
-    let sweep_at = now + CLIENT_MUTATION_KEY_TTL_NS + 1;
+    let sweep_at = now + MUTATION_SESSION_LEASE_NS + 1;
     let removed = store.gc_expired_client_mutation_keys(sweep_at);
     assert!(
         store.router_mutation_record(&key).is_some(),
@@ -5538,10 +5515,10 @@ mod in_doubt_view {
     use crate::facade::store::{InDoubt, InDoubtResolution, InDoubtView, UNRESOLVED_AFTER_NS};
 
     fn key(name: &str) -> ClientMutationKey {
-        ClientMutationKey::new(
+        test_mutation_key(
             Principal::from_slice(&[3; 29]),
             tenant_main_graph_id(),
-            name.into(),
+            name,
         )
     }
 
@@ -5654,7 +5631,7 @@ mod in_doubt_view {
         let (found, last, scanned) = late.scan(None, 100);
         assert_eq!(scanned, 3, "the scan walks the whole page it was given");
         assert_eq!(found.len(), 1, "only the unresolved record is listed");
-        assert_eq!(found[0].0.client_key, "b-stale");
+        assert_eq!(found[0].0, key("b-stale"));
         assert_eq!(found[0].1, UNRESOLVED_AFTER_NS + 1);
         assert!(last.is_some(), "a paging cursor is returned");
 
@@ -5718,15 +5695,15 @@ mod in_doubt_view {
             )),
             "aborting a converging mutation would risk the late-commit race"
         );
-        let unknown = ClientMutationKey::new(
+        let unknown = test_mutation_key(
             Principal::from_slice(&[3; 29]),
             tenant_main_graph_id(),
-            "unknown".into(),
+            "unknown",
         );
         assert_eq!(
             InDoubtView::new(&store, 1_100).resolve(&unknown, InDoubtResolution::AbortInDoubt),
             Err(RouterError::NotFound(
-                "client_mutation_key is not known".into()
+                "mutation request is not known".into()
             ))
         );
     }
@@ -5746,9 +5723,7 @@ fn expired_routing_lease_is_reclaimable_by_retry() {
 
     let first = store
         .reserve_mutation_id_for_client_key_at(
-            caller,
-            tenant_main_graph_id(),
-            "k",
+            test_mutation_key(caller, tenant_main_graph_id(), "k"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
             0,
         )
@@ -5757,23 +5732,19 @@ fn expired_routing_lease_is_reclaimable_by_retry() {
 
     assert_eq!(
         store.reserve_mutation_id_for_client_key_at(
-            caller,
-            tenant_main_graph_id(),
-            "k",
+            test_mutation_key(caller, tenant_main_graph_id(), "k"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
             ROUTING_LEASE_TTL_NS,
         ),
         Err(RouterError::Conflict(
-            "client_mutation_key is already in progress; retry later".into()
+            "mutation request is already in progress; retry later".into()
         )),
         "an unexpired routing lease must block a concurrent owner"
     );
 
     let reclaimed = store
         .reserve_mutation_id_for_client_key_at(
-            caller,
-            tenant_main_graph_id(),
-            "k",
+            test_mutation_key(caller, tenant_main_graph_id(), "k"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
             ROUTING_LEASE_TTL_NS + 1,
         )
@@ -5815,9 +5786,7 @@ fn terminally_failed_mutation_blocks_same_key_retry() {
     // Same key + same fingerprint, within TTL: the stored terminal error is returned, not a retry.
     assert_eq!(
         store.reserve_mutation_id_for_client_key_at(
-            caller,
-            tenant_main_graph_id(),
-            "k",
+            test_mutation_key(caller, tenant_main_graph_id(), "k"),
             crate::facade::stable::label_stats::test_fingerprint(b"fp"),
             1,
         ),
@@ -5873,7 +5842,7 @@ fn terminal_failure_is_refused_unless_uncommitted_dispatch() {
     );
 
     // Missing record: nothing to flip.
-    let missing = ClientMutationKey::new(graph_principal(4), tenant_main_graph_id(), "gone".into());
+    let missing = test_mutation_key(graph_principal(4), tenant_main_graph_id(), "gone");
     assert!(!store.terminally_fail_uncommitted_dispatch(&missing, 1.into(), "x".into()));
 }
 
@@ -5917,7 +5886,7 @@ fn reservation_slot_count_increments_and_releases_to_zero() {
     let store = RouterStore::new();
     let caller = graph_principal(71);
     let mid: u64 = 9_100_001;
-    let key = ClientMutationKey::new(caller, GraphId::from_raw(71), "rk-count".into());
+    let key = test_mutation_key(caller, GraphId::from_raw(71), "rk-count");
 
     // A fresh count of zero (a pure idempotent replay) creates no row and pins nothing.
     store.apply_reservation_slots(mid.into(), &key, 0);
@@ -5956,8 +5925,8 @@ fn reservation_slot_release_without_count_traps() {
 fn reservation_slot_apply_rejects_mismatched_owner() {
     let store = RouterStore::new();
     let mid: u64 = 9_160_001;
-    let first = ClientMutationKey::new(graph_principal(74), GraphId::from_raw(74), "rk-a".into());
-    let second = ClientMutationKey::new(graph_principal(75), GraphId::from_raw(75), "rk-b".into());
+    let first = test_mutation_key(graph_principal(74), GraphId::from_raw(74), "rk-a");
+    let second = test_mutation_key(graph_principal(75), GraphId::from_raw(75), "rk-b");
     store.apply_reservation_slots(mid.into(), &first, 1);
     store.apply_reservation_slots(mid.into(), &second, 1);
 }
@@ -5969,7 +5938,7 @@ fn reservation_slot_overflow_preflight_rejects_before_apply() {
     let store = RouterStore::new();
     let caller = graph_principal(72);
     let mid: u64 = 9_200_001;
-    let key = ClientMutationKey::new(caller, GraphId::from_raw(72), "rk-of".into());
+    let key = test_mutation_key(caller, GraphId::from_raw(72), "rk-of");
 
     // Drive the count to one below the ceiling (apply saturates; the test needs no preflight).
     store.apply_reservation_slots(mid.into(), &key, u32::MAX - 1);
@@ -5995,10 +5964,11 @@ fn gc_pin_retains_terminal_record_until_reservation_released() {
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
 
-    let now = CLIENT_MUTATION_KEY_TTL_NS * 2;
+    // Past the lease of the helper's session: the record is released.
+    let now = MUTATION_SESSION_LEASE_NS + 1;
     let caller = graph_principal(73);
     let mid: u64 = 9_300_001;
-    let key = ClientMutationKey::new(caller, tenant_main_graph_id(), "rk-gc".into());
+    let key = test_mutation_key(caller, tenant_main_graph_id(), "rk-gc");
 
     // Terminal (Failed: no envelope, no canonical write) and well past the TTL window.
     let mut record = RouterMutationRecord::new(
@@ -6054,11 +6024,12 @@ fn gc_pin_retains_terminal_record_until_pending_effect_removed() {
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
 
-    let now = CLIENT_MUTATION_KEY_TTL_NS * 2;
+    // Past the lease of the helper's session: the record is released.
+    let now = MUTATION_SESSION_LEASE_NS + 1;
     let caller = graph_principal(74);
     let mid: u64 = 9_300_101;
     let shard = gleaph_graph_kernel::federation::ShardId::new(0);
-    let key = ClientMutationKey::new(caller, tenant_main_graph_id(), "rk-pe".into());
+    let key = test_mutation_key(caller, tenant_main_graph_id(), "rk-pe");
 
     // Terminal (Failed: no envelope, no canonical write) and well past the TTL window.
     let mut record = RouterMutationRecord::new(
@@ -6217,11 +6188,14 @@ fn sweep_removes_expired_but_keeps_fresh_and_in_progress() {
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
 
-    let now = CLIENT_MUTATION_KEY_TTL_NS * 2;
+    // Inside every session's lease: only acknowledgement releases a record here.
+    let now = 1_000;
     let expired = insert_completed_mutation_record(graph_principal(1), "expired", 0);
+    acknowledge_through(&store, graph_principal(1), expired, now);
     let fresh = insert_completed_mutation_record(graph_principal(2), "fresh", now);
-    // Expired in wall-clock terms but still actively routing: must not be yanked.
+    // Released by its session but still actively routing: must not be yanked.
     let expired_in_progress = insert_mutation_record(graph_principal(3), "stuck", 0, true);
+    acknowledge_through(&store, graph_principal(3), expired_in_progress, now);
     assert_eq!(mutation_journal_len(), 3);
 
     let result = store
@@ -6233,10 +6207,13 @@ fn sweep_removes_expired_but_keeps_fresh_and_in_progress() {
     assert!(result.next_cursor.is_none());
 
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| {
-        assert!(m.get(&expired).is_none(), "expired record must be evicted");
+        assert!(
+            m.get(&expired).is_none(),
+            "acknowledged record must be evicted"
+        );
         assert!(
             m.get(&fresh).is_some(),
-            "within-TTL record must be retained"
+            "unacknowledged record inside its lease must be retained"
         );
         assert!(
             m.get(&expired_in_progress).is_some(),
@@ -6253,7 +6230,8 @@ fn sweep_paginates_with_cursor_until_done() {
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
 
-    let now = CLIENT_MUTATION_KEY_TTL_NS * 2;
+    // Past the lease of the helper's sessions: every record is released.
+    let now = MUTATION_SESSION_LEASE_NS + 1;
     for i in 0..5u8 {
         insert_completed_mutation_record(graph_principal(100 + i), "expired", 0);
     }
@@ -6314,24 +6292,21 @@ fn client_mutation_key_blocks_concurrent_routing_owner() {
 
     let first = store
         .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
+            test_mutation_key(caller, tenant_main_graph_id(), "client-key-1"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("first owner");
-    assert_eq!(first.mutation_id, 1);
+    // The session took the counter value before it; the first mutation takes the next.
+    assert_eq!(first.mutation_id, key.session + 1);
     assert!(first.routing_owner);
 
     assert_eq!(
         store.reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
+            test_mutation_key(caller, tenant_main_graph_id(), "client-key-1"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
         ),
         Err(RouterError::Conflict(
-            "client_mutation_key is already in progress; retry later".into()
+            "mutation request is already in progress; retry later".into()
         ))
     );
 
@@ -6350,9 +6325,7 @@ fn client_mutation_key_blocks_concurrent_routing_owner() {
         .expect("record envelope");
     let retry = store
         .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
+            test_mutation_key(caller, tenant_main_graph_id(), "client-key-1"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("retry after envelope");
@@ -6372,13 +6345,12 @@ fn abandoned_routing_reservation_preserves_id_and_allows_new_owner() {
 
     let first = store
         .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
+            test_mutation_key(caller, tenant_main_graph_id(), "client-key-1"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("first owner");
-    assert_eq!(first.mutation_id, 1);
+    // The session took the counter value before it; the first mutation takes the next.
+    assert_eq!(first.mutation_id, key.session + 1);
     assert!(first.routing_owner);
 
     store
@@ -6394,9 +6366,7 @@ fn abandoned_routing_reservation_preserves_id_and_allows_new_owner() {
 
     let retry = store
         .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
+            test_mutation_key(caller, tenant_main_graph_id(), "client-key-1"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("retry owner");
@@ -6415,9 +6385,7 @@ fn router_mutation_journal_tracks_shard_completion() {
     let key = test_mutation_key(caller, tenant_main_graph_id(), "client-key-1");
     let reservation = store
         .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
+            test_mutation_key(caller, tenant_main_graph_id(), "client-key-1"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("mutation id");
@@ -6505,9 +6473,7 @@ fn record_router_mutation_shards_is_idempotent_after_partial_completion() {
 
     let id = store
         .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
+            test_mutation_key(caller, tenant_main_graph_id(), "client-key-1"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("mutation id")
@@ -6592,11 +6558,7 @@ fn scalar_preparation_writers_reject_invalid_owner_without_writes() {
     use ic_stable_structures::Storable;
     let store = RouterStore::new();
     store.init_from_args(&test_init_args());
-    let key = ClientMutationKey::new(
-        graph_principal(42),
-        GraphId::from_raw(8),
-        "prepare-owner".into(),
-    );
+    let key = test_mutation_key(graph_principal(42), GraphId::from_raw(8), "prepare-owner");
     let wrong_id = RouterMutationRecord::new(
         42.into(),
         17,
@@ -6631,7 +6593,7 @@ fn scalar_preparation_writers_reject_invalid_owner_without_writes() {
         (Some(failed), "preparation refused"),
         (
             Some(foreign),
-            "client_mutation_key belongs to a different mutation family",
+            "mutation request belongs to a different mutation family",
         ),
         (
             Some(inconsistent),
@@ -6692,16 +6654,14 @@ fn scalar_preparation_completion_and_release_are_idempotent() {
     let store = RouterStore::new();
     store.init_from_args(&test_init_args());
     for count in [0, 7] {
-        let key = ClientMutationKey::new(
+        let key = test_mutation_key(
             graph_principal(42),
             GraphId::from_raw(8),
-            format!("prepare-{count}"),
+            &format!("prepare-{count}"),
         );
         let id = store
             .reserve_mutation_id_for_client_key(
-                key.caller,
-                key.graph_id,
-                &key.client_key,
+                key,
                 crate::facade::stable::label_stats::test_fingerprint(&[3]),
             )
             .unwrap()
@@ -6845,9 +6805,7 @@ fn scalar_shard_progress_is_monotonic() {
         let key = test_mutation_key(caller, tenant_main_graph_id(), &name);
         let id = store
             .reserve_mutation_id_for_client_key(
-                caller,
-                tenant_main_graph_id(),
-                &name,
+                test_mutation_key(caller, tenant_main_graph_id(), &name),
                 crate::facade::stable::label_stats::test_fingerprint(&[1]),
             )
             .unwrap()
@@ -6952,9 +6910,7 @@ fn scalar_completion_captures_retirement_before_compacting_the_dispatch_envelope
     let key = test_mutation_key(caller, tenant_main_graph_id(), "retirement-capture");
     let id = store
         .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "retirement-capture",
+            test_mutation_key(caller, tenant_main_graph_id(), "retirement-capture"),
             crate::facade::stable::label_stats::test_fingerprint(&[1]),
         )
         .unwrap()
@@ -7013,12 +6969,10 @@ fn scalar_dispatch_gate_checks_identity_target_and_terminal_state() {
     use ic_stable_structures::Storable;
     let store = RouterStore::new();
     store.init_from_args(&test_init_args());
-    let key = ClientMutationKey::new(graph_principal(42), GraphId::from_raw(8), "gate".into());
+    let key = test_mutation_key(graph_principal(42), GraphId::from_raw(8), "gate");
     let id = store
         .reserve_mutation_id_for_client_key(
-            key.caller,
-            key.graph_id,
-            &key.client_key,
+            key,
             crate::facade::stable::label_stats::test_fingerprint(&[1]),
         )
         .unwrap()
@@ -7084,7 +7038,7 @@ fn scalar_dispatch_gate_checks_identity_target_and_terminal_state() {
         (failed, "refused before dispatch"),
         (
             foreign,
-            "client_mutation_key belongs to a different mutation family",
+            "mutation request belongs to a different mutation family",
         ),
     ] {
         ROUTER_MUTATION_BY_CLIENT_KEY
@@ -7165,12 +7119,10 @@ fn scalar_projection_aggregate_overflow_is_write_free() {
     use ic_stable_structures::Storable;
     let store = RouterStore::new();
     store.init_from_args(&test_init_args());
-    let key = ClientMutationKey::new(graph_principal(42), GraphId::from_raw(8), "overflow".into());
+    let key = test_mutation_key(graph_principal(42), GraphId::from_raw(8), "overflow");
     let id = store
         .reserve_mutation_id_for_client_key(
-            key.caller,
-            key.graph_id,
-            &key.client_key,
+            key,
             crate::facade::stable::label_stats::test_fingerprint(&[1]),
         )
         .unwrap()
@@ -7227,13 +7179,12 @@ fn scalar_dispatch_gate_follows_typed_bulk_child_closure() {
     let graph = GraphId::from_raw(8);
     let shard = ShardId::new(0);
     let target = graph_principal(1);
+    let parent_key = test_mutation_key(caller, graph, "parent");
     let BulkLoadStartAdmission::Created {
         mutation_id: parent,
     } = store
         .start_bulk_load_job(
-            caller,
-            graph,
-            "parent",
+            parent_key,
             BulkLoadTargetV1 {
                 shard_id: shard,
                 graph_canister: target,
@@ -7247,9 +7198,7 @@ fn scalar_dispatch_gate_follows_typed_bulk_child_closure() {
     store
         .admit_bulk_load_update_child(
             BulkChildRef {
-                caller,
-                graph_id: graph,
-                client_key: "parent",
+                client_key: parent_key,
                 parent_mutation_id: parent,
                 chunk_index: 0,
                 chunk_fingerprint: [1; 32],
@@ -7257,12 +7206,10 @@ fn scalar_dispatch_gate_follows_typed_bulk_child_closure() {
             Some(vec![vec![1; 8]]),
         )
         .unwrap();
-    let key = ClientMutationKey::new(caller, graph, "opaque-row-key".into());
+    let key = parent_key.bulk_row(0, 0);
     let id = store
         .reserve_bulk_load_update_row(
-            caller,
-            graph,
-            &key.client_key,
+            key,
             crate::facade::stable::label_stats::test_fingerprint(&[2]),
             BulkLoadChunkReceiptKey {
                 job_mutation_id: parent,
@@ -7282,9 +7229,7 @@ fn scalar_dispatch_gate_follows_typed_bulk_child_closure() {
         .unwrap();
     let gate = || store.scalar_dispatch_gate(&key, id, shard, target);
     assert_eq!(gate(), Ok(ScalarDispatchGate::Dispatch));
-    store
-        .begin_bulk_load_abort(caller, graph, "parent", 4)
-        .unwrap();
+    store.begin_bulk_load_abort(parent_key, 4).unwrap();
     assert_eq!(
         gate(),
         Ok(ScalarDispatchGate::Dispatch),
@@ -7294,9 +7239,7 @@ fn scalar_dispatch_gate_follows_typed_bulk_child_closure() {
     store
         .complete_bulk_load_update_child(
             BulkChildRef {
-                caller,
-                graph_id: graph,
-                client_key: "parent",
+                client_key: parent_key,
                 parent_mutation_id: parent,
                 chunk_index: 0,
                 chunk_fingerprint: [1; 32],
@@ -7330,9 +7273,11 @@ fn amortized_gc_evicts_expired_and_keeps_fresh() {
     register_test_graph(&store, admin, "tenant.main");
     crate::facade::store::idempotency::reset_mutation_gc_cursor_for_test();
 
-    let now = CLIENT_MUTATION_KEY_TTL_NS * 2;
+    // Inside every session's lease: the old records are released by acknowledgement.
+    let now = 1_000;
     for i in 0..5u8 {
-        insert_completed_mutation_record(graph_principal(50 + i), "old", 0);
+        let old = insert_completed_mutation_record(graph_principal(50 + i), "old", 0);
+        acknowledge_through(&store, graph_principal(50 + i), old, now);
     }
     let fresh = insert_completed_mutation_record(graph_principal(200), "fresh", now);
     assert_eq!(mutation_journal_len(), 6);
@@ -7345,12 +7290,12 @@ fn amortized_gc_evicts_expired_and_keeps_fresh() {
     assert_eq!(
         mutation_journal_len(),
         1,
-        "all expired records must be evicted by amortized GC"
+        "all acknowledged records must be evicted by amortized GC"
     );
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| {
         assert!(
             m.get(&fresh).is_some(),
-            "within-TTL record must be retained"
+            "unacknowledged record inside its lease must be retained"
         );
     });
 }
@@ -7366,9 +7311,7 @@ fn router_mutation_journal_records_zero_shard_completion() {
     let key = test_mutation_key(caller, tenant_main_graph_id(), "client-key-1");
     let reservation = store
         .reserve_mutation_id_for_client_key(
-            caller,
-            tenant_main_graph_id(),
-            "client-key-1",
+            test_mutation_key(caller, tenant_main_graph_id(), "client-key-1"),
             crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("mutation id");

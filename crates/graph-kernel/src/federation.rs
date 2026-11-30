@@ -11,6 +11,7 @@ mod global_edge_id;
 mod graph_shard_key;
 mod index_posting_purge;
 mod index_sync_status;
+mod mutation_request;
 mod peer_sync;
 mod posting_backfill;
 mod router_error;
@@ -43,6 +44,7 @@ pub use index_posting_purge::{
     IndexPostingPurgeCursor, IndexPostingPurgeStepResult, IndexPurgeKind,
 };
 pub use index_sync_status::IndexSyncStatus;
+pub use mutation_request::MutationRequest;
 pub use peer_sync::{AddGraphPeerArgs, BootstrapGraphPeersArgs, RemoveGraphPeerArgs};
 pub use posting_backfill::{
     PostingBackfillArgs, PostingBackfillResult, VertexPropertyBackfillRequest,

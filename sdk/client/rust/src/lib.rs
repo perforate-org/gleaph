@@ -16,6 +16,9 @@ use std::marker::PhantomData;
 
 pub mod transport;
 
+/// Client-side mutation session bookkeeping (RIFL-style exactly-once requests).
+pub mod session;
+
 /// Optional text-embedding provider boundary (ADR 0120). No model is bundled or downloaded.
 pub mod embedding;
 
@@ -83,6 +86,20 @@ pub use gleaph_prepared_api::{
     PreparedRegistration, PreparedSortSpec, ResultSchema, SemanticType, SortKey,
 };
 
+/// Pull-based status of one mutation request (`mutation_status`).
+///
+/// The Router's record also names the mutation id and the outstanding shard; Candid record
+/// subtyping lets the SDK decode just these fields.
+#[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct MutationStatus {
+    /// Federated lifecycle phase of the mutation.
+    pub phase: MutationLifecyclePhase,
+    /// Most recent recovery diagnostic, if any.
+    pub last_error: Option<String>,
+    /// `none` when terminal or converging on its own, else the step the caller should take.
+    pub next_action: String,
+}
+
 /// Error returned when a Router call fails before yielding a typed result.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum CallError {
@@ -144,8 +161,18 @@ pub struct NoPrepared;
 /// [`GleaphClient::new`] yields [`GleaphClient<NoPrepared>`](Self), while
 /// [`GleaphClient::with_prepared`] enables the operations generated for `Prepared` (see the
 /// `PreparedExt` trait emitted by `gleaph-codegen`).
+///
+/// Idempotent mutations run under requests of one Router mutation session per client (shared by
+/// its clones): allocate one with [`mutation_request`](Self::mutation_request), pass it to
+/// [`gql_mutate`](Self::gql_mutate), [`prepared_mutate`](Self::prepared_mutate), or a bulk-load
+/// `Start`, and retry a call whose outcome was lost (`CallError::Reject` / `Decode`) by passing
+/// the same request again: the Router replays instead of running it twice. The client settles a
+/// request when its outcome arrives and reports the settled prefix as `ack_below` on every
+/// request; [`release_mutation_request`](Self::release_mutation_request) a request you will not
+/// retry, since an unsettled one holds that mark back.
 pub struct GleaphClient<Prepared = NoPrepared> {
     transport: std::sync::Arc<dyn transport::GleaphTransport>,
+    sessions: std::sync::Arc<std::sync::Mutex<session::MutationSessionState>>,
     _prepared: PhantomData<Prepared>,
 }
 
@@ -153,6 +180,7 @@ impl<Prepared> Clone for GleaphClient<Prepared> {
     fn clone(&self) -> Self {
         Self {
             transport: self.transport.clone(),
+            sessions: self.sessions.clone(),
             _prepared: PhantomData,
         }
     }
@@ -171,6 +199,7 @@ impl GleaphClient<NoPrepared> {
     pub fn new(transport: std::sync::Arc<dyn transport::GleaphTransport>) -> Self {
         Self {
             transport,
+            sessions: Default::default(),
             _prepared: PhantomData,
         }
     }
@@ -181,6 +210,7 @@ impl GleaphClient<NoPrepared> {
     ) -> GleaphClient<Prepared> {
         GleaphClient {
             transport,
+            sessions: Default::default(),
             _prepared: PhantomData,
         }
     }
@@ -210,22 +240,89 @@ impl<Prepared> GleaphClient<Prepared> {
             .await
     }
 
-    /// Execute an idempotent dynamic GQL mutation.
+    fn session_state(&self) -> std::sync::MutexGuard<'_, session::MutationSessionState> {
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Allocate the next request of this client's mutation session, opening the session with
+    /// the Router on first use.
+    pub async fn mutation_request(&self) -> Result<MutationRequest, CallError> {
+        if let Some(request) = self.session_state().allocate() {
+            return Ok(request);
+        }
+        let opened = self.transport.open_mutation_session().await?;
+        let mut state = self.session_state();
+        state.install(opened);
+        Ok(state
+            .allocate()
+            .expect("a session is installed before allocating"))
+    }
+
+    /// Give up on a request whose outcome never arrived; it will not be retried.
+    pub fn release_mutation_request(&self, request: MutationRequest) {
+        self.session_state().settle(request.session, request.seq);
+    }
+
+    /// Drop the session: the next [`mutation_request`](Self::mutation_request) opens a new one
+    /// (for example after the old one's 24-hour lease ran out). Requests of the old session can
+    /// still be retried by passing them explicitly.
+    pub fn reset_mutation_session(&self) {
+        self.session_state().reset();
+    }
+
+    /// A snapshot of the session bookkeeping (session id, next seq, outstanding requests).
+    pub fn mutation_session(&self) -> session::MutationSessionState {
+        self.session_state().clone()
+    }
+
+    /// Send under `request` with the current acknowledgement mark, settling it when the outcome
+    /// arrives.
+    async fn send_mutation<T, F>(
+        &self,
+        request: MutationRequest,
+        call: impl FnOnce(MutationRequest) -> F,
+    ) -> Result<T, CallError>
+    where
+        F: std::future::Future<Output = Result<T, CallError>>,
+    {
+        let stamped = self.session_state().stamp(request);
+        let result = call(stamped).await;
+        if session::outcome_received(&result) {
+            self.session_state().settle(stamped.session, stamped.seq);
+        }
+        result
+    }
+
+    /// Execute an idempotent dynamic GQL mutation under `request` (from
+    /// [`mutation_request`](Self::mutation_request)); pass the same request again to retry it.
     ///
-    /// Reuse `client_mutation_key` only for retries of the same mutation. The returned
-    /// [`GqlQueryResult`] carries the federated mutation lifecycle `phase` and the
+    /// The returned [`GqlQueryResult`] carries the federated mutation lifecycle `phase` and the
     /// read-your-writes [`MutationToken`].
     pub async fn gql_mutate(
         &self,
         query: impl Into<GqlQuery>,
-        client_mutation_key: impl Into<String>,
+        request: MutationRequest,
     ) -> Result<GqlQueryResult, CallError> {
         let query = query.into();
         let params = encode_gql_params(query.params).map_err(|error| CallError::Decode {
             message: format!("failed to encode GQL params: {error:?}"),
         })?;
+        self.send_mutation(request, |stamped| {
+            self.transport.gql_mutate(query.query, params, stamped)
+        })
+        .await
+    }
+
+    /// Pull-based status of a GQL or prepared mutation request.
+    pub async fn mutation_status(
+        &self,
+        graph_name: Option<String>,
+        request: MutationRequest,
+    ) -> Result<MutationStatus, CallError> {
         self.transport
-            .gql_mutate(query.query, params, client_mutation_key.into())
+            .mutation_status(graph_name, request.session, request.seq)
             .await
     }
 
@@ -245,38 +342,53 @@ impl<Prepared> GleaphClient<Prepared> {
             .await
     }
 
-    /// Execute an idempotent named prepared mutation.
+    /// Execute an idempotent named prepared mutation under `request`; pass the same request
+    /// again to retry it.
     pub async fn prepared_mutate(
         &self,
         name: impl Into<String>,
         params: Vec<u8>,
-        client_mutation_key: impl Into<String>,
+        request: MutationRequest,
     ) -> Result<GqlQueryResult, CallError> {
-        self.transport
-            .prepared_mutate(name.into(), params, client_mutation_key.into())
-            .await
+        let name = name.into();
+        self.send_mutation(request, |stamped| {
+            self.transport.prepared_mutate(name, params, stamped)
+        })
+        .await
     }
 
-    /// Execute one durable Router bulk-load command.
+    /// Execute one durable Router bulk-load command. A `Start` runs under its `request` (from
+    /// [`mutation_request`](Self::mutation_request)) and names the job
+    /// `BulkLoadJobId { session: request.session, seq: request.seq }`, which Append, Finalize,
+    /// Abort, and status take.
     pub async fn bulk_load(&self, command: BulkLoadCommand) -> Result<BulkLoadResponse, CallError> {
-        self.transport.bulk_load(command).await
+        match command {
+            BulkLoadCommand::Start {
+                graph_name,
+                request,
+            } => {
+                self.send_mutation(request, |stamped| {
+                    self.transport.bulk_load(BulkLoadCommand::Start {
+                        graph_name,
+                        request: stamped,
+                    })
+                })
+                .await
+            }
+            command => self.transport.bulk_load(command).await,
+        }
     }
 
     /// Read one bounded page of durable Router bulk-load status.
     pub async fn bulk_load_status(
         &self,
         graph_name: Option<String>,
-        client_bulk_key: impl Into<String>,
+        job: BulkLoadJobId,
         receipt_cursor: Option<u32>,
         max_receipts: u32,
     ) -> Result<BulkLoadStatusPage, CallError> {
         self.transport
-            .bulk_load_status(
-                graph_name,
-                client_bulk_key.into(),
-                receipt_cursor,
-                max_receipts,
-            )
+            .bulk_load_status(graph_name, job, receipt_cursor, max_receipts)
             .await
     }
 
@@ -334,6 +446,33 @@ mod tests {
         let text = format!("{err}");
         assert!(text.contains("no query"), "{text}");
         assert!(text.contains("CanisterReject"), "{text}");
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    #[test]
+    fn mutation_futures_are_send_for_generated_bindings() {
+        fn assert_send<T: Send>(_: &T) {}
+        let agent = ic_agent::Agent::builder()
+            .with_url("http://127.0.0.1:4943")
+            .build()
+            .unwrap();
+        let client = create_gleaph_client(std::sync::Arc::new(
+            transport::IcAgentTransport::from_agent(agent, Principal::anonymous()),
+        ));
+        let request = MutationRequest {
+            session: 1,
+            seq: 0,
+            ack_below: 0,
+        };
+        assert_send(&client.mutation_request());
+        assert_send(&client.gql_mutate("CREATE (:Person)", request));
+        assert_send(&client.prepared_mutate("increment", Vec::new(), request));
+        assert_send(&client.bulk_load(BulkLoadCommand::Start {
+            graph_name: None,
+            request,
+        }));
+        assert_send(&client.mutation_status(None, request));
+        assert_eq!(client.mutation_session().session(), None);
     }
 
     #[test]

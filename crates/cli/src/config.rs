@@ -166,7 +166,6 @@ pub struct CodegenConfig {
 #[serde(deny_unknown_fields)]
 pub struct LoadConfig {
     pub graph: Option<String>,
-    pub key: Option<String>,
     pub state_file: Option<PathBuf>,
 }
 

@@ -202,10 +202,7 @@ fn list_in_doubt_mutations(
     Ok(types::AdminListInDoubtResult {
         unresolved: found
             .into_iter()
-            .map(|(key, idle_ns)| types::InDoubtMutationV1 {
-                client_mutation_key: key.client_key.clone(),
-                idle_ns,
-            })
+            .map(|(key, idle_ns)| types::InDoubtMutationV1 { key, idle_ns })
             .collect(),
         next_cursor: last_examined,
         scanned,

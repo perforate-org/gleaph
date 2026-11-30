@@ -475,13 +475,12 @@ impl PreparedTransport for RouterPreparedTransport {
         statement: &str,
     ) -> Result<Result<(), RouterError>, String> {
         // `gql_mutate` takes three separate Candid arguments (query text, parameter blob,
-        // mutation key); the statement carries no parameters. The mutation key derives
-        // deterministically from the statement so a retried publish/unpublish is idempotent
-        // on the Router's (caller, graph, key) idempotency scope.
-        let mutation_key = format!("gleaph-authorization:{statement}");
+        // mutation request); the statement carries no parameters. Publication statements are
+        // declarative, so a later re-run converges to the same grants.
+        let request = self.remote.next_mutation_request()?;
         let decoded: Result<GqlQueryResult, RouterError> = self.remote.update_args(
             "gql_mutate",
-            (&statement.to_string(), &Vec::<u8>::new(), &mutation_key),
+            (&statement.to_string(), &Vec::<u8>::new(), &request),
         )?;
         Ok(decoded.map(|_| ()))
     }

@@ -62,8 +62,12 @@ fn mutate_err(env: &FederationEnv, caller: Principal, query: &str) -> RouterErro
             env.router,
             caller,
             "gql_mutate",
-            Encode!(&query.to_string(), &Vec::<u8>::new(), &"adr0074-grant-key")
-                .expect("encode gql_mutate"),
+            Encode!(
+                &query.to_string(),
+                &Vec::<u8>::new(),
+                &gleaph_pocket_ic_tests::mutation_request_as(&env, caller, "adr0074-grant-key")
+            )
+            .expect("encode gql_mutate"),
         )
         .expect("gql_mutate call");
     match Decode!(&bytes, Result<u64, RouterError>) {
