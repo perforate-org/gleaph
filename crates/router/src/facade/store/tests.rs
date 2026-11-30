@@ -3285,7 +3285,7 @@ fn insert_bulk_load_gc_fixture(
         | BulkLoadLifecycleV1::Completed
         | BulkLoadLifecycleV1::Aborted
         | BulkLoadLifecycleV1::Failed { .. } => chunk_count,
-        BulkLoadLifecycleV1::AbortPending { active_chunk } => *active_chunk,
+        BulkLoadLifecycleV1::AbortPending { active_chunk, .. } => *active_chunk,
     };
     coordinator.committed_chunk_count = match &lifecycle {
         BulkLoadLifecycleV1::AppendPending { .. } | BulkLoadLifecycleV1::AbortPending { .. } => {
@@ -5414,9 +5414,15 @@ fn release_retains_retryable_failure_until_its_later_terminal_completion() {
         0,
         vec![shard_with(0, true, false)],
     );
-    // Retryable failure: routing released without an envelope and no canonical write. It is not
-    // terminal, so it survives its session's release.
-    let failed = insert_mutation_record(graph_principal(2), "failed", 0, false);
+    // Retryable: dispatched to its shard, outcome still unknown. It is not terminal, so it survives
+    // its session's release. (One released before it reached any Graph would instead be ended as
+    // abandoned: `the_sweep_abandons_a_pristine_released_record_and_leaves_a_dispatched_one`.)
+    let failed = insert_mutation_record_with_shards(
+        graph_principal(2),
+        "failed",
+        0,
+        vec![shard_with(0, false, false)],
+    );
 
     let result = store
         .admin_sweep_expired_client_mutation_keys_at(admin, None, 100, now)

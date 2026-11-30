@@ -1201,6 +1201,7 @@ async fn retire_graph_child(
                 request.target_graph_canister,
                 OrderedMutationRetirementArgs::V1(OrderedMutationRetirementArgsV1 {
                     mutation_id: child_mutation_id,
+                    retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
                     graph_request_fingerprint,
                 }),
             )
@@ -1225,6 +1226,7 @@ async fn retire_graph_child(
                 request.target_graph_canister,
                 OrderedVertexMutationRetirementArgs::V1(OrderedVertexMutationRetirementArgsV1 {
                     mutation_id: child_mutation_id,
+                    retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
                     graph_request_fingerprint,
                 }),
             )
@@ -1552,7 +1554,7 @@ async fn abort_bulk_load(
     let client_bulk_key =
         store.renew_mutation_session_for(caller, graph_id, job.session, job.seq, time())?;
     let coordinator = store.begin_bulk_load_abort(client_bulk_key, time())?;
-    if let BulkLoadLifecycleV1::AbortPending { active_chunk } = coordinator.lifecycle {
+    if let BulkLoadLifecycleV1::AbortPending { active_chunk, .. } = coordinator.lifecycle {
         let record = bulk_record(&store, client_bulk_key)?;
         let parent_mutation_id = record.as_v1().mutation_id;
         let child = store

@@ -3200,17 +3200,16 @@ pub fn run_router_recovery_after_reservation_ttl(env: &FederationEnv) {
     }
 }
 
-/// Advance simulated time past **both** retention windows the ADR 0030 outbox-vs-eviction test must
-/// surpass: the router mutation session lease (`MUTATION_SESSION_LEASE_NS`, 1 day) and the
-/// longer graph mutation-journal retention (9 days, ADR 0027). Advancing past the larger (9-day)
-/// window means a subsequent router key sweep **and** a graph journal eviction both treat every
-/// record as age-expired, so the test can prove a reservation-pinned router record and a pinned
-/// `Acquire` outbox effect both survive while the graph journal entry is evicted. Ticks once;
-/// callers drive convergence.
+/// Advance simulated time past every time window a journal-lifetime test must show is **not** what
+/// evicts the Graph's mutation journal: the router mutation session lease (`MUTATION_SESSION_LEASE_NS`,
+/// 1 day), the router key TTL (7 days) and the old 9-day graph journal window. Graph journal entries
+/// go only once the Router's retired watermark passes them, so time alone evicts nothing there; a
+/// subsequent router key sweep does treat every released record as age-expired. Ticks once; callers
+/// drive convergence.
 pub fn advance_past_journal_eviction(env: &FederationEnv) {
     use std::time::Duration;
 
-    // 9-day graph journal retention (ADR 0027) + 1h margin — also past the 1-day session lease.
+    // 9 days + 1h margin — past the 1-day session lease and the 7-day router key TTL.
     env.pic
         .advance_time(Duration::from_secs(9 * 24 * 60 * 60 + 60 * 60));
     env.pic.tick();
@@ -3244,10 +3243,28 @@ pub fn graph_mutation_journal_len(env: &FederationEnv, shard: Principal) -> u64 
     query_as_router(env, shard, "e2e_mutation_journal_len", ())
 }
 
-/// Run a full graph mutation-journal retention sweep (ADR 0027, 9-day window) on a graph shard at the
-/// current simulated time and return the remaining entry count (PocketIC E2E).
+/// Remove every graph mutation-journal entry below the shard's retired watermark (the Router's, as
+/// last carried by a retirement) and return the remaining entry count (PocketIC E2E).
 pub fn evict_graph_mutation_journal(env: &FederationEnv, shard: Principal) -> u64 {
     update_as_router(env, shard, "e2e_evict_mutation_journal", ())
+}
+
+/// Whether a graph shard's mutation journal still holds an entry for `mutation_id`.
+pub fn graph_mutation_journal_has(
+    env: &FederationEnv,
+    shard: Principal,
+    mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
+) -> bool {
+    let (entry,): (Option<gleaph_graph_kernel::plan_exec::GraphMutationJournalEntryWire>,) =
+        pocket_ic::update_candid_as(
+            &env.pic,
+            shard,
+            env.router,
+            "get_mutation_journal_entry",
+            (mutation_id,),
+        )
+        .unwrap_or_else(|e| panic!("get_mutation_journal_entry on {shard}: {e:?}"));
+    entry.is_some()
 }
 
 // --- two-shard (`install_federation`) FederatedTcc helpers (ADR 0030 slice 10) ---

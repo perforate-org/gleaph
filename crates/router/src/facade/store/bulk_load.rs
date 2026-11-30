@@ -595,7 +595,7 @@ impl RouterStore {
                     child_mutation_id: active_child,
                     ..
                 } if active == chunk_index && existing.child_mutation_id == active_child => {}
-                BulkLoadLifecycleV1::AbortPending { active_chunk }
+                BulkLoadLifecycleV1::AbortPending { active_chunk, .. }
                     if active_chunk == chunk_index => {}
                 BulkLoadLifecycleV1::AppendPending { .. } => {
                     return Err(RouterError::Conflict(
@@ -681,7 +681,7 @@ impl RouterStore {
                     chunk_index: active,
                     ..
                 } if active == chunk_index => BulkLoadUpdateDispatchGate::Open,
-                BulkLoadLifecycleV1::AbortPending { active_chunk }
+                BulkLoadLifecycleV1::AbortPending { active_chunk, .. }
                     if active_chunk == chunk_index =>
                 {
                     BulkLoadUpdateDispatchGate::SettleOnly
@@ -1210,9 +1210,14 @@ impl RouterStore {
                 *bulk_parent_mut(&mut record)? = coordinator.clone();
                 record.mark_terminal_at_ns(now);
             }
-            BulkLoadLifecycleV1::AppendPending { chunk_index, .. } => {
+            BulkLoadLifecycleV1::AppendPending {
+                chunk_index,
+                child_mutation_id,
+                ..
+            } => {
                 coordinator.lifecycle = BulkLoadLifecycleV1::AbortPending {
                     active_chunk: chunk_index,
+                    child_mutation_id,
                 };
             }
             BulkLoadLifecycleV1::AbortPending { .. } => {}
@@ -2058,7 +2063,10 @@ mod tests {
             .expect("abort with a committed-prefix child");
         assert!(matches!(
             aborting.lifecycle,
-            BulkLoadLifecycleV1::AbortPending { active_chunk: 0 }
+            BulkLoadLifecycleV1::AbortPending {
+                active_chunk: 0,
+                ..
+            }
         ));
         let still_pending = store
             .bulk_load_chunk_receipt(parent_id, 0)

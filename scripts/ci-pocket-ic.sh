@@ -26,6 +26,7 @@ for file in crates/pocket-ic-tests/tests/*.rs; do
   fi
   name=$(basename "$file" .rs)
   start=$(date +%s)
+  rc=0
   threads="${CI_TEST_THREADS:-4}"
   if command -v timeout >/dev/null 2>&1; then
     timeout 900 cargo test -p gleaph-pocket-ic-tests --test "$name" -- --test-threads="$threads" > "$out/$name.log" 2>&1 || rc=$?
@@ -34,7 +35,6 @@ for file in crates/pocket-ic-tests/tests/*.rs; do
   else
     cargo test -p gleaph-pocket-ic-tests --test "$name" -- --test-threads="$threads" > "$out/$name.log" 2>&1 || rc=$?
   fi
-  rc=${rc:-0}
   secs=$(( $(date +%s) - start ))
   printf '%s rc=%s secs=%s\n' "$name" "$rc" "$secs" | tee -a "$summary"
   if [ "$rc" -ne 0 ]; then
@@ -44,8 +44,8 @@ done
 
 if [ "${CI_INCLUDE_DICTIONARY:-0}" = "1" ]; then
   start=$(date +%s)
+  rc=0
   TEXT_DICT_TEST_THREADS="${TEXT_DICT_TEST_THREADS:-4}" scripts/text-dictionary-e2e.sh > "$out/text-dictionary.log" 2>&1 || rc=$?
-  rc=${rc:-0}
   secs=$(( $(date +%s) - start ))
   printf 'text-dictionary rc=%s secs=%s\n' "$rc" "$secs" | tee -a "$summary"
   if [ "$rc" -ne 0 ]; then

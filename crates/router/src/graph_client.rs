@@ -606,6 +606,7 @@ mod tests {
     fn ordered_retirement_client_reports_native_call_boundary() {
         let args = OrderedMutationRetirementArgs::V1(OrderedMutationRetirementArgsV1 {
             mutation_id: 1.into(),
+            retired_below: 1.into(),
             graph_request_fingerprint: [0; 32],
         });
         let err = futures::executor::block_on(retire_ordered_mutation_on_graph(

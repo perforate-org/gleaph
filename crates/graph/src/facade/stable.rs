@@ -88,6 +88,11 @@ thread_local! {
     pub(crate) static GRAPH_MUTATION_JOURNAL: RefCell<memory::StableGraphMutationJournal> =
         RefCell::new(memory::init_graph_mutation_journal());
 
+    /// The Router's retired watermark (MemoryId 66): mutation ids below it are settled for
+    /// good, so the journal drops them and refuses requests for them.
+    pub(crate) static GRAPH_RETIRED_WATERMARK: RefCell<memory::StableLabelStatsDeltaSeq> =
+        RefCell::new(memory::init_retired_watermark());
+
     pub(crate) static PENDING_VERTEX_PURGES: RefCell<memory::StablePendingPurges> =
         RefCell::new(memory::init_pending_vertex_purges());
 

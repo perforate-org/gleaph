@@ -84,6 +84,11 @@ const TOPOLOGY_WORK_LIST: MemoryId = MemoryId::new(63);
 const VERTEX_PROPERTY_BODIES: MemoryId = MemoryId::new(64);
 const EDGE_PROPERTY_BODIES: MemoryId = MemoryId::new(65);
 
+// --- Router retirement watermark (1 memory) ---
+/// The Router's retired watermark: every mutation id below it is settled for good, so the
+/// journal (MemoryId 39) holds none of them and refuses any request for them.
+const RETIRED_WATERMARK: MemoryId = MemoryId::new(66);
+
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
 /// First extent, in pages, of every graph region. A page each: the variable manager doubles a
@@ -207,6 +212,7 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("topology_work_list", 63, TOPOLOGY_WORK_LIST),
         ("vertex_property_bodies", 64, VERTEX_PROPERTY_BODIES),
         ("edge_property_bodies", 65, EDGE_PROPERTY_BODIES),
+        ("retired_watermark", 66, RETIRED_WATERMARK),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -264,6 +270,13 @@ pub(crate) fn init_metadata() -> StableMetadata {
     StableGraphMetadata::init(
         MEMORY_MANAGER.with(|m| m.borrow().get(GRAPH_METADATA)),
         GraphMetadata::default(),
+    )
+}
+
+pub(crate) fn init_retired_watermark() -> StableLabelStatsDeltaSeq {
+    StableCell::init(
+        MEMORY_MANAGER.with(|m| m.borrow().get(RETIRED_WATERMARK)),
+        0u64,
     )
 }
 
@@ -523,13 +536,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 20);
+        assert_eq!(stats.regions.len(), 21);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((65, "edge_property_bodies"))
+            Some((66, "retired_watermark"))
         );
     }
 }

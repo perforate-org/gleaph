@@ -446,7 +446,12 @@ fn canonical_ingestion_reaches_router_vector_search_without_direct_seeding() {
     let encoded = encode_vertex(&env, inserted.local_vertex_id);
 
     let result = ingest(&env, encoded, vec![6.0; DIMS as usize]);
-    assert_eq!(result.embedding_version, 1, "first write is version 1");
+    // The version is the write's mutation id: the first write takes the first id the Router's
+    // counter issues after setup (session ids share the counter).
+    assert!(
+        result.embedding_version > 0,
+        "the first write has a version"
+    );
     assert!(
         matches!(
             result.projection_outcome,
@@ -1050,6 +1055,7 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
     // The Router-only publication endpoint must reject a direct admin caller without changing the
     // exact Vector state that the later frontier lifecycle will use.
     let unauthorized_before = vector_frontier_probe(&env, vector, 0);
+    let router_before = router_vector_ingest_probe(&env);
     let unauthorized = env.pic.update_call(
         vector,
         env.admin,
@@ -1067,9 +1073,10 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
     );
     assert_eq!(
         router_vector_ingest_probe(&env),
-        (0, Vec::new()),
+        router_before,
         "the unauthorized Vector call must not allocate or create a Router outbox row"
     );
+    assert!(router_before.1.is_empty());
     assert_eq!(
         vector_frontier_receipt_probe(&env, vector),
         (0, None),
@@ -1456,7 +1463,7 @@ fn invalid_ingestion_fails_closed_before_graph_call() {
         encode_vertex(&env, inserted.local_vertex_id),
         vec![6.0; DIMS as usize],
     );
-    assert_eq!(valid.embedding_version, 1);
+    assert!(valid.embedding_version > 0);
 }
 
 /// I8 end-to-end: an I8-registered index accepts an F32 wire embedding through Router -> Graph stamp

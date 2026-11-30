@@ -2,7 +2,9 @@
 
 use super::GraphStore;
 use crate::facade::stable::label_stats_delta::GraphMutationJournalEntry;
-use crate::facade::stable::{GRAPH_MUTATION_JOURNAL, LABEL_STATS_DELTA_LOG, LABEL_STATS_DELTA_SEQ};
+use crate::facade::stable::{
+    GRAPH_MUTATION_JOURNAL, GRAPH_RETIRED_WATERMARK, LABEL_STATS_DELTA_LOG, LABEL_STATS_DELTA_SEQ,
+};
 use gleaph_graph_kernel::federation::LocalVertexId;
 use gleaph_graph_kernel::plan_exec::{
     GraphBulkMutationProgress, GraphMutationJournalEntryWire, GraphMutationRequestIdentityV1,
@@ -16,7 +18,6 @@ use gleaph_graph_kernel::plan_exec::{
     OrderedVertexMutationRetirementAckV1, ScalarMutationRetirementAck,
     ScalarMutationRetirementAckV1, ShardEventSeq,
 };
-use std::cell::RefCell;
 
 #[cfg(feature = "canbench")]
 use canbench_rs::bench_scope as canbench_scope;
@@ -33,31 +34,21 @@ pub(crate) struct JournalDelta {
     pub(crate) hot_forward_vertices: Vec<LocalVertexId>,
 }
 
-/// Journal GC window (ADR 0027), also bounding an individual suspended PlanExecution
-/// attempt. This is not a bound on Router resend permission: recoverable Router records
-/// can outlive age-only PlanExecution evidence (GAP-2026-09-22-001). The continuation
-/// fence prevents an old request from resuming after this window; a *new* request still
-/// needs the pending scalar-lifetime/retirement repair.
-const GRAPH_MUTATION_JOURNAL_RETENTION_NS: u64 = 9 * 24 * 60 * 60 * 1_000_000_000;
+/// How long one PlanExecution attempt may stay suspended before its continuation is refused.
+/// A bound on a single attempt only: the journal's lifetime is the Router's retired watermark,
+/// not time.
+const PLAN_ATTEMPT_SUSPENSION_LIMIT_NS: u64 = 9 * 24 * 60 * 60 * 1_000_000_000;
 
-/// Entries examined per amortized GC step on the completed-journal write path
-/// (ADR 0025 mechanism B, mirrored). Each completed mutation evicts up to this many
-/// expired entries, keeping eviction in pace with the sole growth source (new mutations).
+/// Entries below the retired watermark removed per completed-journal write: the write path
+/// keeps eviction in pace with the journal's growth.
 const MUTATION_JOURNAL_GC_BUDGET: usize = 2;
 
-/// Minimum journal length before the amortized retention sweep runs. The sweep has a
-/// large fixed cost (stable B-tree range cursor setup), so it is skipped while the journal
-/// is short. Once the length reaches this threshold the sweep resumes at the normal
-/// amortized rate, keeping long-term growth bounded. The threshold is heap-only state and
-/// does not affect the stable layout.
+/// Journal length below which the completed-write step does not sweep.
 const MUTATION_JOURNAL_GC_MIN_LEN: u64 = 16;
 
-thread_local! {
-    /// Ephemeral round-robin cursor for amortized journal GC (ADR 0027). Heap-only on
-    /// purpose: resetting to the start on upgrade just restarts the lap, and the journal
-    /// itself (region 39, Canonical) is fully stable.
-    static MUTATION_JOURNAL_GC_CURSOR: RefCell<Option<MutationId>> = const { RefCell::new(None) };
-}
+/// Entries below the retired watermark removed per watermark advance (each Router retirement
+/// carries one), so shards that only see ordered traffic are swept too.
+const WATERMARK_GC_BUDGET: usize = 32;
 
 fn ic_time_ns() -> u64 {
     #[cfg(target_family = "wasm")]
@@ -70,11 +61,6 @@ fn ic_time_ns() -> u64 {
     }
 }
 
-#[cfg(test)]
-pub(crate) fn reset_mutation_journal_gc_cursor_for_test() {
-    MUTATION_JOURNAL_GC_CURSOR.with_borrow_mut(|cursor| *cursor = None);
-}
-
 impl GraphStore {
     pub(crate) fn mutation_journal_entry(
         &self,
@@ -83,16 +69,37 @@ impl GraphStore {
         GRAPH_MUTATION_JOURNAL.with_borrow(|m| m.get(mutation_id))
     }
 
+    /// The Router's retired watermark: every mutation id below it is settled for good.
+    pub(crate) fn retired_watermark(&self) -> MutationId {
+        MutationId::new(GRAPH_RETIRED_WATERMARK.with_borrow(|cell| *cell.get()))
+    }
+
+    /// Raises the retired watermark to `watermark` (never lowers it) and removes a bounded
+    /// number of the journal entries it settles.
+    pub(crate) fn advance_retired_watermark(&self, watermark: MutationId) {
+        let current = self.retired_watermark();
+        if watermark > current {
+            GRAPH_RETIRED_WATERMARK.with_borrow_mut(|cell| cell.set(watermark.raw()));
+        }
+        let watermark = self.retired_watermark();
+        GRAPH_MUTATION_JOURNAL.with_borrow_mut(|m| m.evict_below(watermark, WATERMARK_GC_BUDGET));
+    }
+
     /// Journal-first lookup for a request whose identity is already decoded and bounded.
     ///
     /// `None` is the only result that permits a caller to continue into mutable planning and
     /// catalog validation. An existing entry must carry the exact same request-kind identity;
-    /// otherwise the caller must fail before any canonical write.
+    /// otherwise the caller must fail before any canonical write. A mutation below the retired
+    /// watermark fails whatever the journal holds: the Router settled it for good, so a request
+    /// for it is a late duplicate whose evidence may already be gone.
     pub(crate) fn mutation_journal_entry_for_replay(
         &self,
         mutation_id: MutationId,
         expected_identity: &GraphMutationRequestIdentityV1,
     ) -> Result<Option<GraphMutationJournalEntry>, &'static str> {
+        if mutation_id < self.retired_watermark() {
+            return Err("mutation is below the Router's retired watermark");
+        }
         let Some(entry) = self.mutation_journal_entry(mutation_id) else {
             return Ok(None);
         };
@@ -157,7 +164,7 @@ impl GraphStore {
         poll_fn(|cx| {
             if !now()
                 .checked_sub(started_at_ns)
-                .is_some_and(|elapsed| elapsed <= GRAPH_MUTATION_JOURNAL_RETENTION_NS)
+                .is_some_and(|elapsed| elapsed <= PLAN_ATTEMPT_SUSPENSION_LIMIT_NS)
             {
                 return Poll::Ready(Err("plan execution attempt expired while suspended"));
             }
@@ -608,20 +615,13 @@ impl GraphStore {
         });
         #[cfg(feature = "canbench")]
         drop(_scope_insert);
-        // Amortized retention sweep: the completed-journal write is the per-mutation
-        // growth source, so each one funds one bounded eviction step (ADR 0027). To
-        // avoid paying the large fixed sweep cost while the journal is short, the sweep
-        // is skipped until the stable journal length reaches a heap-only threshold.
-        // Above the threshold the normal amortized rate resumes, so long-term growth
-        // remains bounded.
-        let journal_len = GRAPH_MUTATION_JOURNAL.with_borrow(|m| m.len());
-        if journal_len >= MUTATION_JOURNAL_GC_MIN_LEN {
-            #[cfg(feature = "canbench")]
-            let _scope_gc = canbench_scope("journal_gc_sweep");
-            self.gc_mutation_journal_at(now_ns);
-            #[cfg(feature = "canbench")]
-            drop(_scope_gc);
-        }
+        // The completed-journal write is the per-mutation growth source, so each one removes
+        // a bounded number of the entries the retired watermark settled.
+        #[cfg(feature = "canbench")]
+        let _scope_gc = canbench_scope("journal_gc_sweep");
+        self.gc_mutation_journal();
+        #[cfg(feature = "canbench")]
+        drop(_scope_gc);
     }
 
     /// Atomically record the completed identity and receipt fields for an ordered edge batch.
@@ -947,24 +947,19 @@ impl GraphStore {
         });
     }
 
-    /// One bounded, round-robin retention step over the mutation journal (ADR 0027).
-    /// Advances a heap-only cursor; wraps to the start once the keyspace is exhausted.
-    pub(crate) fn gc_mutation_journal_at(&self, now_ns: u64) {
-        let start = MUTATION_JOURNAL_GC_CURSOR.with_borrow(|cursor| *cursor);
-        let (scanned, _removed, last_key) = GRAPH_MUTATION_JOURNAL.with_borrow_mut(|m| {
-            m.evict_expired(
-                start,
-                MUTATION_JOURNAL_GC_BUDGET,
-                now_ns,
-                GRAPH_MUTATION_JOURNAL_RETENTION_NS,
-            )
+    /// Removes a bounded number of the journal entries below the retired watermark. Skipped while
+    /// no watermark has arrived or the journal is short: a range cursor's setup is the step's
+    /// main cost, and retirements sweep with their own budget anyway.
+    pub(crate) fn gc_mutation_journal(&self) {
+        let watermark = self.retired_watermark();
+        if watermark == MutationId::ZERO {
+            return;
+        }
+        GRAPH_MUTATION_JOURNAL.with_borrow_mut(|m| {
+            if m.len() >= MUTATION_JOURNAL_GC_MIN_LEN {
+                m.evict_below(watermark, MUTATION_JOURNAL_GC_BUDGET);
+            }
         });
-        let next = if (scanned as usize) < MUTATION_JOURNAL_GC_BUDGET {
-            None
-        } else {
-            last_key
-        };
-        MUTATION_JOURNAL_GC_CURSOR.with_borrow_mut(|cursor| *cursor = next);
     }
 
     /// Count of entries in the graph mutation journal (PocketIC E2E only).
@@ -973,28 +968,14 @@ impl GraphStore {
         GRAPH_MUTATION_JOURNAL.with_borrow(|m| m.len())
     }
 
-    /// Run a full retention sweep over the whole journal keyspace at the current IC time and return
-    /// the remaining entry count (PocketIC E2E only). Drives the production [`evict_expired`] path
-    /// with the real 9-day [`GRAPH_MUTATION_JOURNAL_RETENTION_NS`] window — unlike the amortized,
-    /// budgeted [`gc_mutation_journal_at`] step it loops until the keyspace is exhausted, so a test
-    /// can advance past the window and observe eviction deterministically.
+    /// Removes every journal entry below the retired watermark and returns the remaining entry
+    /// count (PocketIC E2E only): the budgeted production steps run to exhaustion, so a test can
+    /// observe the settled state deterministically.
     #[cfg(feature = "pocket-ic-e2e")]
     pub(crate) fn e2e_evict_mutation_journal(&self) -> u64 {
-        let now = ic_time_ns();
+        let watermark = self.retired_watermark();
         GRAPH_MUTATION_JOURNAL.with_borrow_mut(|m| {
-            let mut cursor = None;
-            loop {
-                let (scanned, _removed, last) = m.evict_expired(
-                    cursor,
-                    MUTATION_JOURNAL_GC_BUDGET,
-                    now,
-                    GRAPH_MUTATION_JOURNAL_RETENTION_NS,
-                );
-                if (scanned as usize) < MUTATION_JOURNAL_GC_BUDGET {
-                    break;
-                }
-                cursor = last;
-            }
+            while m.evict_below(watermark, WATERMARK_GC_BUDGET) > 0 {}
             m.len()
         })
     }
@@ -1116,8 +1097,6 @@ mod tests {
         );
     }
 
-    const DAY_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
-
     async fn pause_once() {
         let mut first = true;
         std::future::poll_fn(move |cx| {
@@ -1198,7 +1177,7 @@ mod tests {
         let store = GraphStore::new();
         // None models a transport batch: its later operations must not start fresh clocks
         // after an earlier operation's call has suspended the enclosing request.
-        for mutation_id in [Some(91_100.into()), None] {
+        for (mutation_id, journaled) in [(Some(91_100.into()), 91_100u64), (None, 91_101)] {
             let now = Cell::new(10);
             let writes = Cell::new(0);
             let mut future = pin!(store.guard_plan_continuation_with_clock(
@@ -1214,32 +1193,21 @@ mod tests {
             store.commit_record_completed_mutation_journal_at(
                 20,
                 JournalDelta {
-                    mutation_id: 91_100.into(),
+                    mutation_id: journaled.into(),
                     row_count: 1,
                     emitted_delta_first_seq: None,
                     emitted_delta_last_seq: None,
                     hot_forward_vertices: vec![],
                 },
             );
-            // The entry is `Active` (retained until its owner retires it, ADR 0027 amendment), so the sweep can only
-            // age it out after a retirement. The fence under test does not depend on how the evidence disappeared.
-            GRAPH_MUTATION_JOURNAL.with_borrow_mut(|journal| {
-                let mut entry = journal.get(91_100.into()).expect("entry recorded");
-                entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: 20 });
-                journal.insert(entry);
-            });
-            now.set(20 + GRAPH_MUTATION_JOURNAL_RETENTION_NS + 1);
-            reset_mutation_journal_gc_cursor_for_test();
-            for _ in 0..256 {
-                store.gc_mutation_journal_at(now.get());
-                if store.mutation_journal_entry(91_100.into()).is_none() {
-                    break;
-                }
-            }
+            // The Router's watermark passes the mutation, and the real eviction erases its evidence. The fence under
+            // test does not depend on how the evidence disappeared.
+            store.advance_retired_watermark(MutationId::new(journaled + 1));
             assert!(
-                store.mutation_journal_entry(91_100.into()).is_none(),
-                "real production GC must erase the expired control/outcome"
+                store.mutation_journal_entry(journaled.into()).is_none(),
+                "the watermark advance must erase the settled control/outcome"
             );
+            now.set(20 + PLAN_ATTEMPT_SUSPENSION_LIMIT_NS + 1);
             assert_eq!(
                 future.as_mut().poll(&mut cx),
                 Poll::Ready(Err("plan execution attempt expired while suspended"))
@@ -1263,8 +1231,8 @@ mod tests {
         };
         let store = GraphStore::new();
         for (start, resume, allowed) in [
-            (10, 10 + GRAPH_MUTATION_JOURNAL_RETENTION_NS, true),
-            (10, 11 + GRAPH_MUTATION_JOURNAL_RETENTION_NS, false),
+            (10, 10 + PLAN_ATTEMPT_SUSPENSION_LIMIT_NS, true),
+            (10, 11 + PLAN_ATTEMPT_SUSPENSION_LIMIT_NS, false),
             (10, 9, false),
             (u64::MAX - 3, u64::MAX, true),
         ] {
@@ -1390,44 +1358,134 @@ mod tests {
         }
     }
 
+    /// The completed-journal write path funds a bounded eviction of the entries the watermark already settled.
     #[test]
-    fn completed_write_path_stamps_and_amortized_gc_evicts() {
-        super::reset_mutation_journal_gc_cursor_for_test();
+    fn completed_write_path_evicts_entries_below_the_watermark() {
         let store = GraphStore::new();
-        let id = MutationId::new(9_000_001u64);
-        // Recorded "long ago" via the timestamped write path.
+        let record = |id: u64| {
+            store.commit_record_completed_mutation_journal_at(
+                0,
+                JournalDelta {
+                    mutation_id: id.into(),
+                    row_count: 3,
+                    emitted_delta_first_seq: None,
+                    emitted_delta_last_seq: None,
+                    hot_forward_vertices: Vec::new(),
+                },
+            );
+        };
+        // The write path sweeps only once the journal reaches its minimum length.
+        for id in 1..=MUTATION_JOURNAL_GC_MIN_LEN {
+            record(id);
+        }
+        assert_eq!(
+            store
+                .mutation_journal_entry(1.into())
+                .expect("entry recorded")
+                .recorded_at_ns(),
+            Some(0)
+        );
+        // Raise the stored watermark without the advance's own eviction, so only the write path can remove entries.
+        GRAPH_RETIRED_WATERMARK.with_borrow_mut(|cell| cell.set(3));
+        record(MUTATION_JOURNAL_GC_MIN_LEN + 1);
+        assert!(store.mutation_journal_entry(1.into()).is_none());
+        assert!(store.mutation_journal_entry(2.into()).is_none());
+        assert!(
+            store.mutation_journal_entry(3.into()).is_some(),
+            "the watermark itself is not settled"
+        );
+        assert!(
+            store
+                .mutation_journal_entry((MUTATION_JOURNAL_GC_MIN_LEN + 1).into())
+                .is_some()
+        );
+    }
+
+    /// The watermark only rises: a stale (lower) one from a delayed retirement must not reopen settled ids.
+    #[test]
+    fn retired_watermark_is_monotonic() {
+        let store = GraphStore::new();
+        assert_eq!(store.retired_watermark(), MutationId::new(0));
+        store.advance_retired_watermark(10.into());
+        assert_eq!(store.retired_watermark(), MutationId::new(10));
+        store.advance_retired_watermark(4.into());
+        assert_eq!(store.retired_watermark(), MutationId::new(10));
+        store.advance_retired_watermark(10.into());
+        assert_eq!(store.retired_watermark(), MutationId::new(10));
+        store.advance_retired_watermark(11.into());
+        assert_eq!(store.retired_watermark(), MutationId::new(11));
+    }
+
+    /// An advance evicts the entries below the new watermark (any retirement state) and leaves the rest.
+    #[test]
+    fn advancing_the_watermark_evicts_entries_below_it() {
+        let store = GraphStore::new();
+        for id in 1..=4u64 {
+            store.commit_record_completed_mutation_journal_at(
+                0,
+                JournalDelta {
+                    mutation_id: id.into(),
+                    row_count: 1,
+                    emitted_delta_first_seq: None,
+                    emitted_delta_last_seq: None,
+                    hot_forward_vertices: Vec::new(),
+                },
+            );
+        }
+        store
+            .retire_scalar_mutation_at(5, 2.into(), 1)
+            .expect("retire")
+            .expect("ack");
+        store.advance_retired_watermark(3.into());
+        assert!(
+            store.mutation_journal_entry(1.into()).is_none(),
+            "active below"
+        );
+        assert!(
+            store.mutation_journal_entry(2.into()).is_none(),
+            "retired below"
+        );
+        assert!(store.mutation_journal_entry(3.into()).is_some());
+        assert!(store.mutation_journal_entry(4.into()).is_some());
+        // A lower watermark is a no-op for the cell but still harmless for eviction.
+        store.advance_retired_watermark(1.into());
+        assert_eq!(store.retired_watermark(), MutationId::new(3));
+        assert!(store.mutation_journal_entry(3.into()).is_some());
+    }
+
+    /// A request for a mutation below the watermark is a late duplicate: it fails whether or not the journal still holds
+    /// the entry, so absence below the watermark can never be read as "fresh, execute it".
+    #[test]
+    fn replay_below_the_watermark_is_refused() {
+        let store = GraphStore::new();
+        let identity = GraphMutationRequestIdentityV1::PlanExecution;
         store.commit_record_completed_mutation_journal_at(
             0,
             JournalDelta {
-                mutation_id: id.into(),
-                row_count: 3,
+                mutation_id: 7.into(),
+                row_count: 1,
                 emitted_delta_first_seq: None,
                 emitted_delta_last_seq: None,
                 hot_forward_vertices: Vec::new(),
             },
         );
-        // Retire it: an active scalar entry is retained until its owner says replay is over (ADR 0027 amendment), so
-        // the amortized sweep can only age out a retired one. This test measures the sweep, not the retention policy.
-        GRAPH_MUTATION_JOURNAL.with_borrow_mut(|journal| {
-            let mut entry = journal.get(id).expect("entry recorded");
-            entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: 0 });
-            journal.insert(entry);
-        });
-        let entry = store.mutation_journal_entry(id).expect("entry recorded");
-        assert_eq!(entry.recorded_at_ns(), Some(0));
-
-        // Drive amortized GC forward at a time well past retention; the round-robin cursor
-        // reaches the aged entry within a bounded number of budgeted steps and evicts it.
-        let now = 100 * DAY_NS;
-        for _ in 0..256 {
-            if store.mutation_journal_entry(id).is_none() {
-                break;
-            }
-            store.gc_mutation_journal_at(now);
-        }
-        assert!(
-            store.mutation_journal_entry(id).is_none(),
-            "aged entry should be evicted by amortized GC"
+        // Raise the cell without evicting, so the entry is still there below the watermark.
+        GRAPH_RETIRED_WATERMARK.with_borrow_mut(|cell| cell.set(8));
+        assert!(store.mutation_journal_entry(7.into()).is_some());
+        let refused = Err("mutation is below the Router's retired watermark");
+        assert_eq!(
+            store.mutation_journal_entry_for_replay(7.into(), &identity),
+            refused
+        );
+        assert_eq!(
+            store.mutation_journal_entry_for_replay(3.into(), &identity),
+            refused,
+            "absent below the watermark is refused, not fresh"
+        );
+        assert_eq!(
+            store.mutation_journal_entry_for_replay(8.into(), &identity),
+            Ok(None),
+            "the watermark itself is still open"
         );
     }
 
@@ -1476,12 +1534,10 @@ mod tests {
 
     /// A scalar entry outlives the age-only sweep, so re-dispatch still finds its dedup evidence.
     ///
-    /// Before ADR 0027's 2026-11-07 amendment every PlanExecution entry was `NotApplicable`, which the sweep aged out
-    /// after nine days while the Router could still re-dispatch the mutation - a lost outcome plus nine quiet days
-    /// deleted the only evidence, and the retry re-executed. The entry is now `Active` until its owner retires it, so this
-    /// test drives the sweep far past retention and requires the evidence to still answer a replay.
+    /// A scalar entry is `Active` until its owner retires it, and nothing but the Router's watermark removes it: while
+    /// the watermark has not passed it, the evidence answers a replay however much time goes by.
     #[test]
-    fn an_active_scalar_entry_survives_the_age_only_sweep() {
+    fn an_active_scalar_entry_survives_until_the_watermark_passes_it() {
         let store = GraphStore::new();
         let identity = GraphMutationRequestIdentityV1::PlanExecution;
         let mutation_id = MutationId::new(4_242);
@@ -1504,15 +1560,19 @@ mod tests {
             "a scalar entry starts active: the evidence is retained until the owner retires it"
         );
 
-        let retention = 9 * 24 * 60 * 60 * 1_000_000_000u64;
-        GRAPH_MUTATION_JOURNAL.with_borrow_mut(|journal| {
-            journal.evict_expired(None, 64, 10 + 100 * retention, retention);
-        });
+        store.advance_retired_watermark(mutation_id);
         let replayed = store
             .mutation_journal_entry_for_replay(mutation_id, &identity)
             .expect("identity matches")
-            .expect("the evidence survives the sweep");
+            .expect("the evidence survives a watermark that has not passed it");
         assert_eq!(replayed.row_count(), 2, "replay answers the recorded count");
+
+        store.advance_retired_watermark(MutationId::new(4_243));
+        assert!(store.mutation_journal_entry(mutation_id).is_none());
+        assert_eq!(
+            store.mutation_journal_entry_for_replay(mutation_id, &identity),
+            Err("mutation is below the Router's retired watermark")
+        );
     }
 
     /// Retirement is an exact claim about one captured outcome, and it is idempotent.
@@ -1614,12 +1674,10 @@ mod tests {
         );
     }
 
-    /// Once the owner retires the entry, retention starts from the retirement and the sweep may erase it.
-    ///
-    /// Erasure is safe here for the reason the previous test is unsafe: the owner has declared that it will not replay
-    /// the mutation, so "no evidence" no longer has to mean anything.
+    /// A retired entry is not erased by its own retirement: it goes once the Router's watermark passes it, i.e. once
+    /// every lower mutation has settled too.
     #[test]
-    fn a_retired_scalar_entry_ages_out_from_its_retirement() {
+    fn a_retired_scalar_entry_goes_once_the_watermark_passes_it() {
         let store = GraphStore::new();
         let mutation_id = MutationId::new(4_243);
         store.commit_record_completed_mutation_journal_at(
@@ -1632,26 +1690,20 @@ mod tests {
                 hot_forward_vertices: Vec::new(),
             },
         );
-        let retention = 9 * 24 * 60 * 60 * 1_000_000_000u64;
-        let retired_at = 50;
-        GRAPH_MUTATION_JOURNAL.with_borrow_mut(|journal| {
-            let mut entry = journal.get(mutation_id).expect("journaled");
-            entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: retired_at });
-            journal.insert(entry);
-        });
-        GRAPH_MUTATION_JOURNAL.with_borrow_mut(|journal| {
-            journal.evict_expired(None, 64, retired_at + retention - 1, retention);
-        });
+        store
+            .retire_scalar_mutation_at(50, mutation_id, 2)
+            .expect("retire")
+            .expect("ack");
+        // A lower mutation is still unsettled, so the watermark stays at or below it.
+        store.advance_retired_watermark(MutationId::new(4_000));
         assert!(
             store.mutation_journal_entry(mutation_id).is_some(),
-            "retention runs from the retirement, not from the recording"
+            "retirement alone does not remove the entry"
         );
-        GRAPH_MUTATION_JOURNAL.with_borrow_mut(|journal| {
-            journal.evict_expired(None, 64, retired_at + retention + 1, retention);
-        });
+        store.advance_retired_watermark(MutationId::new(4_244));
         assert!(
             store.mutation_journal_entry(mutation_id).is_none(),
-            "a retired entry ages out once its retention passes"
+            "a retired entry goes once the watermark passes it"
         );
     }
 

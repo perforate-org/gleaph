@@ -318,7 +318,8 @@ const fn region(
     }
 }
 
-/// Graph canister — facade (33–52) + topology store (56–57, 61–63) + property bodies (64–65), 66 regions with reserved
+/// Graph canister — facade (33–52) + topology store (56–57, 61–63) + property bodies (64–65) + the Router's retired
+/// watermark (66), 67 regions with reserved
 /// holes (0–32, 35, 44–45, 47–50, 53–55, 58–60). Baseline: ADR 0007 §2 / ADR 0008 / ADR 0136.
 pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
     canister: "graph",
@@ -938,6 +939,15 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
+        region(
+            "RETIRED_WATERMARK",
+            66,
+            StableMemoryClass::Canonical,
+            "mutation journal",
+            "u64 cell: the Router's retired watermark; every mutation id below it is settled, so the journal (39) drops its entries and refuses requests for it",
+            RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
+        ),
     ],
 };
 
@@ -1500,6 +1510,15 @@ pub static ROUTER_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             "idempotency",
             "Session id → MutationSession: owner, lease end and acknowledgement mark; the client mutation journal keeps a request's record only while its session has not acknowledged it and its lease lasts",
             RebuildPath::None,
+            ProductionCompat::Unaudited,
+        ),
+        region(
+            "ROUTER_UNSETTLED_MUTATIONS",
+            60,
+            StableMemoryClass::Derived,
+            "idempotency",
+            "MutationId → (): the journal's mutations the Router may still dispatch to a Graph or owe a retirement, kept in step by the journal; the lowest is the retired watermark Graphs prune their journals to",
+            RebuildPath::SyncCoUpdate,
             ProductionCompat::Unaudited,
         ),
     ],
@@ -2212,8 +2231,8 @@ mod tests {
     #[test]
     fn graph_layout_registry_matches_baseline() {
         assert_layout(&GRAPH_STABLE_LAYOUT);
-        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 66);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(65));
+        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 67);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(66));
         assert_eq!(GRAPH_STABLE_LAYOUT.regions[0].symbol, "RESERVED_0");
         assert_eq!(GRAPH_STABLE_LAYOUT.regions[32].symbol, "RESERVED_32");
         assert_eq!(GRAPH_STABLE_LAYOUT.regions[55].symbol, "RESERVED_55");
@@ -2348,8 +2367,8 @@ mod tests {
     #[test]
     fn router_layout_registry_matches_baseline() {
         assert_layout(&ROUTER_STABLE_LAYOUT);
-        assert_eq!(ROUTER_STABLE_LAYOUT.region_count(), 60);
-        assert_eq!(ROUTER_STABLE_LAYOUT.max_memory_id(), Some(59));
+        assert_eq!(ROUTER_STABLE_LAYOUT.region_count(), 61);
+        assert_eq!(ROUTER_STABLE_LAYOUT.max_memory_id(), Some(60));
         assert_eq!(
             ROUTER_STABLE_LAYOUT.regions[20].symbol,
             "ROUTER_NEXT_PHYSICAL_INDEX_ID"

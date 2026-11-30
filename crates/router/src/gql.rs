@@ -2569,6 +2569,7 @@ async fn execute_ordered_edge_batch_classified(
         gleaph_graph_kernel::plan_exec::OrderedMutationRetirementArgs::V1(
             gleaph_graph_kernel::plan_exec::OrderedMutationRetirementArgsV1 {
                 mutation_id,
+                retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
                 graph_request_fingerprint,
             },
         ),
@@ -2802,6 +2803,7 @@ async fn execute_ordered_vertex_batch_classified(
         gleaph_graph_kernel::plan_exec::OrderedVertexMutationRetirementArgs::V1(
             gleaph_graph_kernel::plan_exec::OrderedVertexMutationRetirementArgsV1 {
                 mutation_id,
+                retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
                 graph_request_fingerprint,
             },
         ),
@@ -3090,6 +3092,7 @@ async fn execute_ordered_mixed_batch_classified(
         gleaph_graph_kernel::plan_exec::OrderedMutationRetirementArgs::V1(
             gleaph_graph_kernel::plan_exec::OrderedMutationRetirementArgsV1 {
                 mutation_id,
+                retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
                 graph_request_fingerprint,
             },
         ),
@@ -6220,6 +6223,7 @@ async fn recover_ordered_edge_batch_record(
         graph,
         OrderedMutationRetirementArgs::V1(OrderedMutationRetirementArgsV1 {
             mutation_id,
+            retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
             graph_request_fingerprint: fingerprint,
         }),
     )
@@ -6344,6 +6348,7 @@ async fn recover_ordered_mixed_batch_record(
         graph,
         OrderedMutationRetirementArgs::V1(OrderedMutationRetirementArgsV1 {
             mutation_id,
+            retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
             graph_request_fingerprint: fingerprint,
         }),
     )
@@ -6469,6 +6474,7 @@ async fn recover_ordered_vertex_batch_record(
         graph,
         OrderedVertexMutationRetirementArgs::V1(OrderedVertexMutationRetirementArgsV1 {
             mutation_id,
+            retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
             graph_request_fingerprint: fingerprint,
         }),
     )
@@ -6521,6 +6527,7 @@ async fn retire_scalar_record(
         graph_canister,
         ScalarMutationRetirementArgs::V1(ScalarMutationRetirementArgsV1 {
             mutation_id,
+            retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
             row_count,
         }),
     )

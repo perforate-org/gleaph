@@ -1474,12 +1474,13 @@ fn bulk_load_update_resumes_a_row_whose_canonical_write_lost_its_prefix_record()
     assert_eq!(maybe_prop_of(&env, "ally", "name"), Some("ally".to_owned()));
 }
 
-/// The lost-outcome scenario with the retention window crossed: replay must still converge.
+/// The lost-outcome scenario with the old retention window crossed: replay must still converge.
 ///
 /// This is the defect GAP-2026-09-22-001 recorded, in its own shape: the Graph commits, the Router's callback traps, and
 /// the row's dedup evidence is the only thing that can tell a retry apart from a first attempt. Before the ADR 0027
-/// amendment the nine-day sweep erased that evidence and the retry re-applied the row; the evidence is now retained until
-/// its owner retires it, so the identical payload must still settle **once**.
+/// amendment the nine-day sweep erased that evidence and the retry re-applied the row; the evidence now goes only once the
+/// Router's retired watermark passes it, and the unsettled row holds the watermark at or below it, so the identical
+/// payload must still settle **once**.
 ///
 /// Reuses this file's fixture (seed, trap, resume) instead of building a second one.
 #[test]
@@ -1511,9 +1512,9 @@ fn a_lost_prefix_record_still_settles_once_after_the_retention_window() {
         "the trap leaves the Graph canonical write durable"
     );
 
-    // Cross both retention windows and run the real Graph sweep. The **lost outcome's own entry** must survive, because
-    // the Router may still resume this chunk; other entries in the journal (a retired seed row, for instance) may go,
-    // so the assertion names the entry rather than the journal's length.
+    // Cross the old time windows and run the real Graph eviction. The **lost outcome's own entry** must survive, because
+    // the Router may still resume this chunk and so holds the watermark at or below it; other entries in the journal (a
+    // settled seed row, for instance) may go, so the assertion names the entry rather than the journal's length.
     gleaph_pocket_ic_tests::advance_past_journal_eviction(&env);
     gleaph_pocket_ic_tests::evict_graph_mutation_journal(&env, env.graph_source);
     let (surviving,): (Option<gleaph_graph_kernel::plan_exec::GraphMutationJournalEntryWire>,) =
@@ -1527,7 +1528,7 @@ fn a_lost_prefix_record_still_settles_once_after_the_retention_window() {
         .expect("read the Graph-owned journal after the sweep");
     assert_eq!(
         surviving
-            .expect("the lost row's dedup evidence must survive the age-only sweep")
+            .expect("the lost row's dedup evidence must survive: the watermark has not passed it")
             .state(),
         gleaph_graph_kernel::plan_exec::MutationJournalState::Completed,
         "the surviving entry is the completed receipt the retry replays"

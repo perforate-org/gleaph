@@ -721,8 +721,11 @@ fn atomic_insert_recovers_after_retirement_acknowledgement_loss() {
     assert_eq!(replay.status.mutation_id, completed.status.mutation_id);
 }
 
+/// A Graph-retired entry whose acknowledgement the Router lost is never evicted from under it: the
+/// Router record is still unsettled, so the retired watermark stays at or below it however much time
+/// passes, and recovery re-drives the retirement against the surviving entry.
 #[test]
-fn atomic_insert_stays_pending_when_retired_journal_is_evicted() {
+fn atomic_insert_retired_journal_survives_until_the_router_settles_it() {
     use std::time::Duration;
 
     let env = install_single_shard_federation();
@@ -750,33 +753,28 @@ fn atomic_insert_stays_pending_when_retired_journal_is_evicted() {
         MutationLifecyclePhase::ProjectionPending
     );
 
-    // After the real 9-day retention window, the retired Graph journal is absent. Router must
-    // stay fail-closed instead of inferring completion or redispatching the canonical mutation.
+    // Past the old 9-day window, the retired Graph journal entry is still there: the Router has
+    // not settled the mutation, so the watermark has not passed it.
     env.pic
         .advance_time(Duration::from_secs(9 * 24 * 60 * 60 + 60 * 60));
-    assert_eq!(evict_graph_mutation_journal(&env, env.graph_source), 0);
-    run_router_recovery_timer(&env);
+    evict_graph_mutation_journal(&env, env.graph_source);
+    assert!(gleaph_pocket_ic_tests::graph_mutation_journal_has(
+        &env,
+        env.graph_source,
+        pending.status.mutation_id
+    ));
 
-    let after_absent = atomic_insert_status_as_admin(
+    // Recovery re-drives the retirement against the surviving entry and completes the same
+    // mutation; it never redispatches the canonical write.
+    run_router_recovery_timer(&env);
+    let completed = atomic_insert_status_as_admin(
         &env,
         gleaph_pocket_ic_tests::GRAPH_NAME,
         "adr0049-public-replay",
     )
-    .expect("ordered mutation must remain retained for repair");
-    assert_eq!(
-        after_absent.status.phase,
-        MutationLifecyclePhase::ProjectionPending
-    );
-    assert_eq!(after_absent.status.mutation_id, pending.status.mutation_id);
-
-    // The exact retry observes the same durable Router record; it does not create another edge.
-    let retry = atomic_insert_as_admin(&env, request)
-        .expect("exact retry must remain a repairable pending mutation");
-    assert_eq!(
-        retry.status.phase,
-        MutationLifecyclePhase::ProjectionPending
-    );
-    assert_eq!(retry.status.mutation_id, pending.status.mutation_id);
+    .expect("recovered ordered mutation status");
+    assert_eq!(completed.status.phase, MutationLifecyclePhase::Completed);
+    assert_eq!(completed.status.mutation_id, pending.status.mutation_id);
 }
 
 #[test]

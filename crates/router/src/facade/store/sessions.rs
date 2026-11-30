@@ -305,8 +305,10 @@ pub(crate) fn test_mutation_key(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::facade::stable::label_stats::RouterMutationRecord;
+    use crate::facade::stable::label_stats::{RouterMutationRecord, RouterMutationShardV1};
     use crate::facade::store::tests::{graph_principal, test_init_args};
+    use gleaph_graph_kernel::federation::ShardId;
+    use gleaph_graph_kernel::plan_exec::MutationId;
 
     const GRAPH: GraphId = GraphId::from_raw(1);
 
@@ -330,17 +332,40 @@ mod tests {
         matches!(result, Err(RouterError::Conflict(_)))
     }
 
-    /// A terminal record (completed, its retirement discharged) or a non-terminal one (routing
-    /// released, no outcome yet) under `key`.
-    fn insert_record(key: ClientMutationKey, terminal: bool) {
-        let mut record = RouterMutationRecord::new(1.into(), 0, [1; 32]);
+    /// What a test record under a key has been through.
+    #[derive(Clone, Copy)]
+    enum Record {
+        /// Completed, its retirement discharged: terminal.
+        Finished,
+        /// Routing released before any dispatch envelope was written: it never reached a Graph.
+        Pristine,
+        /// Dispatched to a shard whose outcome is still unknown (CanonicalPending).
+        Dispatched,
+    }
+
+    fn insert_record(key: ClientMutationKey, state: Record) {
+        let mutation_id = 1 + key.seq;
+        let mut record = RouterMutationRecord::new(mutation_id.into(), 0, [1; 32]);
         record.as_v1_mut().routing_in_progress = false;
-        if terminal {
-            record.as_v1_mut().completed_row_count = Some(0);
-            record.mark_scalar_retirement_acked();
-            record.mark_terminal_at_ns(0);
+        match state {
+            Record::Finished => {
+                record.as_v1_mut().completed_row_count = Some(0);
+                record.mark_scalar_retirement_acked();
+                record.mark_terminal_at_ns(0);
+            }
+            Record::Pristine => {}
+            Record::Dispatched => {
+                record
+                    .shards_mut()
+                    .expect("scalar record")
+                    .push(RouterMutationShardV1::new(
+                        ShardId::new(0),
+                        graph_principal(9),
+                        None,
+                    ));
+            }
         }
-        assert_eq!(record.is_terminal(), terminal);
+        assert_eq!(record.is_terminal(), matches!(state, Record::Finished));
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|journal| journal.insert(key, record));
     }
 
@@ -495,9 +520,9 @@ mod tests {
         let caller = graph_principal(1);
         let session = store.open_mutation_session_at(caller, 0).unwrap();
         let key = |seq| ClientMutationKey::request(GRAPH, session, seq);
-        insert_record(key(0), true);
-        insert_record(key(1), true);
-        insert_record(key(2), false);
+        insert_record(key(0), Record::Finished);
+        insert_record(key(1), Record::Finished);
+        insert_record(key(2), Record::Dispatched);
         let now = 100;
         assert!(!mutation_record_released(&key(0), now));
 
@@ -524,7 +549,7 @@ mod tests {
         }
         assert!(
             journal_has(key(2)),
-            "a non-terminal record is never evicted"
+            "a dispatched non-terminal record is never evicted"
         );
         // The acknowledged retry itself is refused at admission.
         assert!(conflict(store.admit_mutation_request_at(
@@ -541,9 +566,10 @@ mod tests {
         let caller = graph_principal(1);
         let session = store.open_mutation_session_at(caller, 0).unwrap();
         let unfinished = ClientMutationKey::request(GRAPH, session, 0);
-        insert_record(unfinished, false);
+        // Dispatched: a pristine record released by the lapsed session would be abandoned instead.
+        insert_record(unfinished, Record::Dispatched);
         let finished = ClientMutationKey::request(GRAPH, session, 1);
-        insert_record(finished, true);
+        insert_record(finished, Record::Finished);
         let late = MUTATION_SESSION_LEASE_NS + 1;
 
         assert_eq!(
@@ -594,7 +620,7 @@ mod tests {
         let session = store.open_mutation_session_at(caller, 0).unwrap();
         let other = store.open_mutation_session_at(caller, 0).unwrap();
         let unfinished = ClientMutationKey::request(GRAPH, session, 0);
-        insert_record(unfinished, false);
+        insert_record(unfinished, Record::Dispatched);
         let late = MUTATION_SESSION_LEASE_NS + 1;
 
         // Inside the lease nothing goes, records or not.
@@ -618,7 +644,7 @@ mod tests {
 
         // Once the record finishes, the journal sweep drops it and the session follows.
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|journal| journal.remove(&unfinished));
-        insert_record(unfinished, true);
+        insert_record(unfinished, Record::Finished);
         for _ in 0..4 {
             store.gc_expired_client_mutation_keys(late);
         }
@@ -631,5 +657,73 @@ mod tests {
             request(session, 0, 0),
             late
         )));
+    }
+
+    /// A request its session released before it reached any Graph can never be retried, and its id would hold the
+    /// retired watermark back for good: the sweep ends it as abandoned, and a later lap evicts it. A dispatched one may
+    /// still have a Graph outcome to collect, so the sweep leaves it alone; an unreleased pristine one may still be
+    /// retried, so it stays too.
+    #[test]
+    fn the_sweep_abandons_a_pristine_released_record_and_leaves_a_dispatched_one() {
+        let store = store();
+        let caller = graph_principal(1);
+        let session = store.open_mutation_session_at(caller, 0).unwrap();
+        let key = |seq| ClientMutationKey::request(GRAPH, session, seq);
+        insert_record(key(0), Record::Pristine);
+        insert_record(key(1), Record::Dispatched);
+        insert_record(key(2), Record::Pristine);
+        let now = 100;
+        // Seq 3 acknowledges seqs 0 and 1; seq 2 is still the client's to retry.
+        store
+            .admit_mutation_request_at(caller, GRAPH, request(session, 3, 2), now)
+            .unwrap();
+        store.gc_expired_client_mutation_keys(now);
+        let abandoned = store
+            .router_mutation_record(&key(0))
+            .expect("ended, not yet evicted");
+        assert!(abandoned.is_terminal());
+        assert_eq!(
+            abandoned.as_v1().terminal_failure.as_deref(),
+            Some("abandoned before dispatch: its mutation session ended")
+        );
+        assert!(!store.router_mutation_record(&key(1)).unwrap().is_terminal());
+        assert!(!store.router_mutation_record(&key(2)).unwrap().is_terminal());
+        assert_eq!(
+            store.retired_watermark(),
+            MutationId::new(2),
+            "the abandoned id no longer holds the watermark"
+        );
+        for _ in 0..4 {
+            store.gc_expired_client_mutation_keys(now);
+        }
+        assert!(
+            !journal_has(key(0)),
+            "a later lap evicts the abandoned record"
+        );
+        assert!(journal_has(key(1)));
+        assert!(journal_has(key(2)));
+    }
+
+    /// The retired watermark is the lowest unsettled mutation id, or the counter's next id when nothing is unsettled.
+    #[test]
+    fn the_retired_watermark_is_the_lowest_unsettled_id_or_the_next_id() {
+        let store = store();
+        let first = store.allocate_mutation_id().unwrap();
+        for _ in 0..4 {
+            store.allocate_mutation_id().unwrap();
+        }
+        let next = first.raw() + 5;
+        assert_eq!(store.retired_watermark(), MutationId::new(next));
+
+        // insert_record files seq `s` under mutation id `s + 1`.
+        let key = |seq| ClientMutationKey::request(GRAPH, 1, seq);
+        insert_record(key(first.raw() + 2), Record::Dispatched);
+        insert_record(key(first.raw()), Record::Pristine);
+        assert_eq!(store.retired_watermark(), MutationId::new(first.raw() + 1));
+        insert_record(key(first.raw()), Record::Finished);
+        assert_eq!(store.retired_watermark(), MutationId::new(first.raw() + 3));
+        ROUTER_MUTATION_BY_CLIENT_KEY
+            .with_borrow_mut(|journal| journal.remove(&key(first.raw() + 2)));
+        assert_eq!(store.retired_watermark(), MutationId::new(next));
     }
 }

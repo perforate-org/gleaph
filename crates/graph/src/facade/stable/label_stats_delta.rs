@@ -12,7 +12,6 @@ use gleaph_graph_kernel::plan_exec::{
 use gleaph_message_sizing::MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES;
 use ic_stable_structures::{Memory, StableBTreeMap, Storable, storable::Bound};
 use std::borrow::Cow;
-use std::ops::Bound as StdBound;
 
 #[cfg(feature = "canbench")]
 use canbench_rs::bench_scope as canbench_scope;
@@ -1184,60 +1183,21 @@ impl<M: Memory> GraphMutationJournal<M> {
         self.map.insert(entry.mutation_id(), entry);
     }
 
-    /// One amortized, budgeted retention pass over the keyspace starting strictly after
-    /// `start_after` (ADR 0027). Entries older than `retention_ns` are evicted; legacy
-    /// entries with no timestamp are lazy-stamped to `now` (so they age out from upgrade
-    /// time, never prematurely). Returns `(scanned, removed, last_examined_key)`; the
-    /// caller persists `last_examined_key` as the next round-robin cursor.
-    pub fn evict_expired(
-        &mut self,
-        start_after: Option<MutationId>,
-        budget: usize,
-        now: u64,
-        retention_ns: u64,
-    ) -> (u32, u32, Option<MutationId>) {
-        let lower = match start_after {
-            Some(id) => StdBound::Excluded(id),
-            None => StdBound::Unbounded,
-        };
-        let mut scanned: u32 = 0;
-        let mut last_key: Option<MutationId> = None;
-        let mut to_remove: Vec<MutationId> = Vec::new();
-        let mut to_stamp: Vec<GraphMutationJournalEntry> = Vec::new();
-        for entry in self.map.range((lower, StdBound::Unbounded)).take(budget) {
-            let id = *entry.key();
-            let value = entry.value();
-            scanned += 1;
-            last_key = Some(id);
-            match value.retirement() {
-                GraphMutationRetirementV1::Active => {}
-                GraphMutationRetirementV1::Retired { at_ns } => {
-                    if at_ns
-                        .checked_add(retention_ns)
-                        .is_some_and(|expires_at| now > expires_at)
-                    {
-                        to_remove.push(id);
-                    }
-                }
-                GraphMutationRetirementV1::NotApplicable => match value.recorded_at_ns() {
-                    None => {
-                        let mut stamped = value;
-                        stamped.set_recorded_at_ns(Some(now));
-                        to_stamp.push(stamped);
-                    }
-                    Some(ts) if now.saturating_sub(ts) > retention_ns => to_remove.push(id),
-                    Some(_) => {}
-                },
-            }
-        }
-        let removed = to_remove.len() as u32;
-        for id in &to_remove {
+    /// Removes up to `budget` entries below `watermark`, lowest first, and returns how many it
+    /// removed. Every mutation id below the Router's retired watermark is settled for good (the
+    /// Router will neither dispatch nor retire it again), so its entry goes whatever its
+    /// retirement state: the journal is the work still in flight, not a window of history.
+    pub fn evict_below(&mut self, watermark: MutationId, budget: usize) -> u32 {
+        let doomed: Vec<MutationId> = self
+            .map
+            .range(..watermark)
+            .take(budget)
+            .map(|entry| *entry.key())
+            .collect();
+        for id in &doomed {
             self.map.remove(id);
         }
-        for entry in to_stamp {
-            self.map.insert(entry.mutation_id(), entry);
-        }
-        (scanned, removed, last_key)
+        doomed.len() as u32
     }
 }
 
@@ -1247,9 +1207,6 @@ mod tests {
     use gleaph_graph_kernel::entry::VertexLabelId;
     use gleaph_graph_kernel::plan_exec::LabelStatsDelta;
     use ic_stable_structures::VectorMemory;
-
-    const DAY_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
-    const RETENTION_NS: u64 = 9 * DAY_NS;
 
     fn journal() -> GraphMutationJournal<VectorMemory> {
         GraphMutationJournal::init(VectorMemory::default())
@@ -1272,122 +1229,67 @@ mod tests {
         assert_eq!(progress.operation_row_counts(), &[3]);
     }
 
+    /// Every entry below the watermark goes whatever its retirement state: the Router settled each of those ids for good.
     #[test]
-    fn evicts_a_retired_entry_past_retention() {
+    fn evict_below_removes_entries_below_the_watermark_in_any_retirement_state() {
         let mut j = journal();
-        let mut entry = completed_at(1.into(), 0);
-        entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: 0 });
-        j.insert(entry);
-        let (scanned, removed, _) = j.evict_expired(None, 8, RETENTION_NS + 1, RETENTION_NS);
-        assert_eq!((scanned, removed), (1, 1));
-        assert!(j.get(1.into()).is_none());
-    }
-
-    /// A scalar entry is `Active` until its owner retires it, and the age-only sweep must not touch it.
-    ///
-    /// This is the retention half of ADR 0027's amendment: the previous rule made every PlanExecution entry
-    /// `NotApplicable` - age-evictable - while the Router could still re-dispatch the mutation, so a lost outcome and nine
-    /// days of silence were enough to delete the only dedup evidence (GAP-2026-09-22-001).
-    #[test]
-    fn retains_an_active_scalar_entry_past_retention() {
-        let mut j = journal();
-        j.insert(completed_at(1.into(), 0));
+        let mut retired = completed_at(1.into(), 0);
+        retired.set_retirement(GraphMutationRetirementV1::Retired { at_ns: 0 });
+        j.insert(retired);
+        j.insert(completed_at(2.into(), 0)); // Active scalar
+        let mut legacy = GraphMutationJournalEntry::incomplete(3.into(), None, None, 0);
+        legacy.set_retirement(GraphMutationRetirementV1::NotApplicable);
+        j.insert(legacy);
         j.insert(GraphMutationJournalEntry::incomplete(
-            2.into(),
+            4.into(),
             None,
             None,
             0,
         ));
-        let (scanned, removed, _) = j.evict_expired(None, 8, 100 * RETENTION_NS, RETENTION_NS);
-        assert_eq!((scanned, removed), (2, 0), "no active entry may age out");
-        assert!(j.get(1.into()).is_some());
-        assert!(j.get(2.into()).is_some());
+        assert_eq!(j.evict_below(4.into(), 8), 3);
+        for id in 1..=3u64 {
+            assert!(
+                j.get(id.into()).is_none(),
+                "entry {id} is below the watermark"
+            );
+        }
+        assert!(
+            j.get(4.into()).is_some(),
+            "the watermark itself is not settled"
+        );
     }
 
+    /// Entries at or above the watermark stay, however old or retired they are.
     #[test]
-    fn retains_entry_within_retention() {
+    fn evict_below_keeps_entries_at_or_above_the_watermark() {
         let mut j = journal();
-        j.insert(completed_at(1.into(), 0));
-        let (scanned, removed, _) = j.evict_expired(None, 8, RETENTION_NS - 1, RETENTION_NS);
-        assert_eq!((scanned, removed), (1, 0));
-        assert!(j.get(1.into()).is_some());
-    }
-
-    /// An entry written before this rule still carries `NotApplicable`, and the sweep keeps aging those out.
-    ///
-    /// Pre-production removes the old rows by reinstall, but the sweep must not assume that happened: an entry with no
-    /// retirement evidence is exactly what the age rule was written for.
-    #[test]
-    fn evicts_a_legacy_not_applicable_entry_past_retention() {
-        let mut j = journal();
-        let mut entry = GraphMutationJournalEntry::incomplete(2.into(), None, None, 0);
-        entry.set_retirement(GraphMutationRetirementV1::NotApplicable);
-        j.insert(entry);
-        let (_, removed_early, _) = j.evict_expired(None, 8, RETENTION_NS - 1, RETENTION_NS);
-        assert_eq!(removed_early, 0);
-        let (_, removed_late, _) = j.evict_expired(None, 8, RETENTION_NS + 1, RETENTION_NS);
-        assert_eq!(removed_late, 1);
-        assert!(j.get(2.into()).is_none());
-    }
-
-    #[test]
-    fn lazy_stamps_legacy_entry_then_evicts_after_retention() {
-        let mut j = journal();
-        // Pre-ADR-0027 bytes decode with no timestamp.
-        j.insert(GraphMutationJournalEntry::V1(GraphMutationJournalEntryV1 {
-            mutation_id: 3.into(),
-            state: MutationJournalState::Completed,
-            row_count: 1,
-            emitted_delta_first_seq: None,
-            emitted_delta_last_seq: None,
-            hot_forward_vertices: Vec::new(),
-            allocated_vertex_ids: None,
-            recorded_at_ns: None,
-            next_index: None,
-            bulk_progress: None,
-            request_identity: GraphMutationRequestIdentityV1::PlanExecution,
-            retirement: GraphMutationRetirementV1::NotApplicable,
-        }));
-        let upgrade_ns = 1_000 * DAY_NS;
-        // First visit lazy-stamps to "now" instead of evicting, even though "now" is huge.
-        let (_, removed, _) = j.evict_expired(None, 8, upgrade_ns, RETENTION_NS);
-        assert_eq!(removed, 0);
-        assert_eq!(j.get(3.into()).unwrap().recorded_at_ns(), Some(upgrade_ns));
-        // It then ages out from the stamp time, not from epoch.
-        let (_, removed_before, _) =
-            j.evict_expired(None, 8, upgrade_ns + RETENTION_NS - 1, RETENTION_NS);
-        assert_eq!(removed_before, 0);
-        let (_, removed_after, _) =
-            j.evict_expired(None, 8, upgrade_ns + RETENTION_NS + 1, RETENTION_NS);
-        assert_eq!(removed_after, 1);
-        assert!(j.get(3.into()).is_none());
-    }
-
-    #[test]
-    fn round_robin_cursor_evicts_all_across_laps() {
-        let mut j = journal();
-        for id in 1..=5u64 {
-            // Retired, because an active scalar entry is retained until its owner retires it (ADR 0027 amendment);
-            // this test is about the cursor visiting every key across laps, not about the retention policy.
+        for id in 5..=7u64 {
             let mut entry = completed_at(id.into(), 0);
             entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: 0 });
             j.insert(entry);
         }
-        let now = RETENTION_NS + 1;
-        let mut cursor = None;
-        let mut total_removed = 0u32;
-        loop {
-            let (scanned, removed, last) = j.evict_expired(cursor, 2, now, RETENTION_NS);
-            total_removed += removed;
-            if scanned < 2 {
-                break;
-            }
-            cursor = last;
+        assert_eq!(j.evict_below(5.into(), 8), 0);
+        assert_eq!(j.evict_below(MutationId::new(0), 8), 0);
+        assert_eq!(j.len(), 3);
+    }
+
+    /// The budget bounds one step, and the lowest ids go first, so repeated steps drain the settled prefix.
+    #[test]
+    fn evict_below_removes_lowest_first_within_budget() {
+        let mut j = journal();
+        for id in 1..=6u64 {
+            j.insert(completed_at(id.into(), 0));
         }
-        assert_eq!(total_removed, 5);
-        for id in 1..=5u64 {
-            assert!(j.get(id.into()).is_none());
-        }
+        assert_eq!(j.evict_below(6.into(), 2), 2);
+        assert!(j.get(1.into()).is_none());
+        assert!(j.get(2.into()).is_none());
+        assert!(j.get(3.into()).is_some());
+        assert_eq!(j.evict_below(6.into(), 2), 2);
+        assert!(j.get(4.into()).is_none());
+        assert_eq!(j.evict_below(6.into(), 2), 1);
+        assert_eq!(j.evict_below(6.into(), 2), 0);
+        assert_eq!(j.len(), 1);
+        assert!(j.get(6.into()).is_some());
     }
 
     #[test]
@@ -1687,44 +1589,36 @@ mod tests {
         let _ = entry.into_bytes();
     }
 
+    /// An ordered entry's retirement state does not hold it once the watermark passes it.
     #[test]
-    fn ordered_retention_requires_retirement_and_uses_retirement_timestamp() {
+    fn ordered_entries_below_the_watermark_go_active_or_retired() {
         let identity = GraphMutationRequestIdentityV1::OrderedEdgeBatch {
             canonical_encoding_version: 1,
             graph_request_fingerprint: [12; 32],
             logical_item_count: 1,
         };
-        let mut active = GraphMutationJournalEntry::completed(
-            125.into(),
-            1,
-            None,
-            None,
-            vec![LocalVertexId::new(3)],
-            0,
-        );
-        active.set_request_identity(identity.clone());
-        active.set_retirement(GraphMutationRetirementV1::Active);
         let mut j = journal();
-        j.insert(active);
-        let (_, removed_active, _) = j.evict_expired(None, 8, RETENTION_NS + 1, RETENTION_NS);
-        assert_eq!(removed_active, 0);
-
-        let mut retired = GraphMutationJournalEntry::completed(
-            126.into(),
-            1,
-            None,
-            None,
-            vec![LocalVertexId::new(3)],
-            0,
-        );
-        retired.set_request_identity(identity);
-        retired.set_retirement(GraphMutationRetirementV1::Retired { at_ns: 0 });
-        j.insert(retired);
-        let (_, removed_retired, _) =
-            j.evict_expired(Some(125.into()), 8, RETENTION_NS + 1, RETENTION_NS);
-        assert_eq!(removed_retired, 1);
-        assert!(j.get(125.into()).is_some());
+        for (id, retirement) in [
+            (125u64, GraphMutationRetirementV1::Active),
+            (126, GraphMutationRetirementV1::Retired { at_ns: 0 }),
+            (127, GraphMutationRetirementV1::Active),
+        ] {
+            let mut entry = GraphMutationJournalEntry::completed(
+                id.into(),
+                1,
+                None,
+                None,
+                vec![LocalVertexId::new(3)],
+                0,
+            );
+            entry.set_request_identity(identity.clone());
+            entry.set_retirement(retirement);
+            j.insert(entry);
+        }
+        assert_eq!(j.evict_below(127.into(), 8), 2);
+        assert!(j.get(125.into()).is_none());
         assert!(j.get(126.into()).is_none());
+        assert!(j.get(127.into()).is_some());
     }
 
     #[test]

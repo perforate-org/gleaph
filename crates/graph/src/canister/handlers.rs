@@ -1751,25 +1751,36 @@ pub fn retire_ordered_mutation(
     args: OrderedMutationRetirementArgs,
 ) -> Result<OrderedMutationRetirementAck, String> {
     let OrderedMutationRetirementArgs::V1(args) = args;
-    GraphStore::new()
+    let store = GraphStore::new();
+    if args.retired_below > args.mutation_id {
+        return Err("retired watermark passes the retired mutation".into());
+    }
+    let ack = store
         .retire_ordered_mutation(args.mutation_id, args.graph_request_fingerprint)
         .map_err(str::to_string)?
-        .ok_or_else(|| "ordered mutation journal entry not found".to_string())
+        .ok_or_else(|| "ordered mutation journal entry not found".to_string())?;
+    store.advance_retired_watermark(args.retired_below);
+    Ok(ack)
 }
 
 /// Router → graph: retire an exact scalar (PlanExecution) outcome once its replay permission is over.
 ///
-/// This is the last step of the scalar lifetime: while an entry is `Active` the age-only sweep leaves it alone, and this
-/// call is what starts its retention. The caller passes the receipt it captured, so a retirement can never remove
-/// evidence for a different result.
+/// The caller passes the receipt it captured, so a retirement can never mark evidence for a different result; the
+/// entry goes once the Router's retired watermark passes it.
 pub fn retire_scalar_mutation(
     args: ScalarMutationRetirementArgs,
 ) -> Result<ScalarMutationRetirementAck, String> {
     let ScalarMutationRetirementArgs::V1(args) = args;
-    GraphStore::new()
+    let store = GraphStore::new();
+    if args.retired_below > args.mutation_id {
+        return Err("retired watermark passes the retired mutation".into());
+    }
+    let ack = store
         .retire_scalar_mutation(args.mutation_id, args.row_count)
         .map_err(str::to_string)?
-        .ok_or_else(|| "scalar mutation journal entry not found".to_string())
+        .ok_or_else(|| "scalar mutation journal entry not found".to_string())?;
+    store.advance_retired_watermark(args.retired_below);
+    Ok(ack)
 }
 
 /// Router → graph: retire an exact ordered mixed mutation after projection convergence.
@@ -1777,10 +1788,16 @@ pub fn retire_ordered_mixed_mutation(
     args: OrderedMutationRetirementArgs,
 ) -> Result<OrderedMixedMutationRetirementAck, String> {
     let OrderedMutationRetirementArgs::V1(args) = args;
-    GraphStore::new()
+    let store = GraphStore::new();
+    if args.retired_below > args.mutation_id {
+        return Err("retired watermark passes the retired mutation".into());
+    }
+    let ack = store
         .retire_ordered_mixed_mutation(args.mutation_id, args.graph_request_fingerprint)
         .map_err(str::to_string)?
-        .ok_or_else(|| "ordered mixed mutation journal entry not found".to_string())
+        .ok_or_else(|| "ordered mixed mutation journal entry not found".to_string())?;
+    store.advance_retired_watermark(args.retired_below);
+    Ok(ack)
 }
 
 /// Router → graph: retire an exact ordered vertex mutation after projection convergence.
@@ -1788,10 +1805,16 @@ pub fn retire_ordered_vertex_mutation(
     args: OrderedVertexMutationRetirementArgs,
 ) -> Result<OrderedVertexMutationRetirementAck, String> {
     let OrderedVertexMutationRetirementArgs::V1(args) = args;
-    GraphStore::new()
+    let store = GraphStore::new();
+    if args.retired_below > args.mutation_id {
+        return Err("retired watermark passes the retired mutation".into());
+    }
+    let ack = store
         .retire_ordered_vertex_mutation(args.mutation_id, args.graph_request_fingerprint)
         .map_err(str::to_string)?
-        .ok_or_else(|| "ordered vertex mutation journal entry not found".to_string())
+        .ok_or_else(|| "ordered vertex mutation journal entry not found".to_string())?;
+    store.advance_retired_watermark(args.retired_below);
+    Ok(ack)
 }
 
 pub fn get_mutation_journal_entries(
@@ -2935,9 +2958,8 @@ pub fn e2e_mutation_journal_len() -> Result<u64, String> {
     Ok(GraphStore::new().e2e_mutation_journal_len())
 }
 
-/// Run a full graph mutation-journal retention sweep (ADR 0027, 9-day window) at the current IC time
-/// and return the remaining entry count (PocketIC E2E only). Exercises the real `evict_expired` path
-/// over the whole keyspace so a test can advance past the retention window and observe eviction.
+/// Remove every graph mutation-journal entry below the Router's retired watermark and return the
+/// remaining entry count (PocketIC E2E only).
 #[cfg(feature = "pocket-ic-e2e")]
 pub fn e2e_evict_mutation_journal() -> Result<u64, String> {
     Ok(GraphStore::new().e2e_evict_mutation_journal())
@@ -4560,6 +4582,103 @@ mod tests {
         let mismatch = pollster::block_on(execute_ordered_edge_batch(conflicting_args))
             .expect_err("fingerprint mismatch must fail before journal lookup");
         assert!(mismatch.contains("fingerprint mismatch"));
+    }
+
+    fn record_scalar_outcome(mutation_id: u64, row_count: u64) {
+        GraphStore::new().commit_record_completed_mutation_journal_at(
+            0,
+            crate::facade::JournalDelta {
+                mutation_id: mutation_id.into(),
+                row_count,
+                emitted_delta_first_seq: None,
+                emitted_delta_last_seq: None,
+                hot_forward_vertices: vec![],
+            },
+        );
+    }
+
+    /// A retirement carries the Router's watermark, and the Graph raises its own to it and drops the entries below.
+    #[test]
+    fn retire_handlers_apply_the_routers_watermark() {
+        use gleaph_graph_kernel::plan_exec::{
+            GraphMutationRequestIdentityV1, OrderedMutationRetirementArgsV1,
+            ScalarMutationRetirementArgs, ScalarMutationRetirementArgsV1,
+        };
+        for id in [10, 11, 12] {
+            record_scalar_outcome(id, 1);
+        }
+        retire_scalar_mutation(ScalarMutationRetirementArgs::V1(
+            ScalarMutationRetirementArgsV1 {
+                mutation_id: 11.into(),
+                row_count: 1,
+                retired_below: 11.into(),
+            },
+        ))
+        .expect("scalar retirement");
+        let store = GraphStore::new();
+        assert_eq!(store.retired_watermark(), MutationId::new(11));
+        assert!(store.mutation_journal_entry(10.into()).is_none());
+        assert!(
+            store.mutation_journal_entry(11.into()).is_some(),
+            "the retired mutation itself stays until the watermark passes it"
+        );
+
+        let identity = GraphMutationRequestIdentityV1::OrderedEdgeBatch {
+            canonical_encoding_version: 1,
+            graph_request_fingerprint: [5; 32],
+            logical_item_count: 1,
+        };
+        store.commit_record_completed_ordered_edge_batch_journal_at(
+            0,
+            crate::facade::JournalDelta {
+                mutation_id: 13.into(),
+                row_count: 1,
+                emitted_delta_first_seq: None,
+                emitted_delta_last_seq: None,
+                hot_forward_vertices: vec![],
+            },
+            identity,
+        );
+        retire_ordered_mutation(OrderedMutationRetirementArgs::V1(
+            OrderedMutationRetirementArgsV1 {
+                mutation_id: 13.into(),
+                graph_request_fingerprint: [5; 32],
+                retired_below: 13.into(),
+            },
+        ))
+        .expect("ordered retirement");
+        assert_eq!(store.retired_watermark(), MutationId::new(13));
+        assert!(store.mutation_journal_entry(11.into()).is_none());
+        assert!(store.mutation_journal_entry(12.into()).is_none());
+        assert!(store.mutation_journal_entry(13.into()).is_some());
+    }
+
+    /// The Router's watermark is the lowest id it may still retire, so one above the mutation it is retiring is a
+    /// contradiction the Graph refuses rather than applies.
+    #[test]
+    fn retire_handler_refuses_a_watermark_past_the_retired_mutation() {
+        use gleaph_graph_kernel::plan_exec::{
+            ScalarMutationRetirementArgs, ScalarMutationRetirementArgsV1,
+        };
+        record_scalar_outcome(20, 1);
+        record_scalar_outcome(21, 1);
+        let error = retire_scalar_mutation(ScalarMutationRetirementArgs::V1(
+            ScalarMutationRetirementArgsV1 {
+                mutation_id: 20.into(),
+                row_count: 1,
+                retired_below: 22.into(),
+            },
+        ))
+        .expect_err("a watermark past the retired mutation is refused");
+        assert_eq!(error, "retired watermark passes the retired mutation");
+        let store = GraphStore::new();
+        assert_eq!(
+            store.retired_watermark(),
+            MutationId::new(0),
+            "a refused watermark is not applied"
+        );
+        assert!(store.mutation_journal_entry(20.into()).is_some());
+        assert!(store.mutation_journal_entry(21.into()).is_some());
     }
 
     #[test]

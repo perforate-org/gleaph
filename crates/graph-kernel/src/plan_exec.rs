@@ -1830,6 +1830,10 @@ pub enum OrderedMutationRetirementArgs {
 pub struct OrderedMutationRetirementArgsV1 {
     pub mutation_id: MutationId,
     pub graph_request_fingerprint: [u8; 32],
+    /// The Router's retired watermark: the lowest mutation id it may still dispatch or retire.
+    /// At most `mutation_id`; the Graph raises its own watermark to it and drops the journal
+    /// entries below.
+    pub retired_below: MutationId,
 }
 
 /// Arguments for scalar (PlanExecution) mutation retirement.
@@ -1849,6 +1853,10 @@ pub struct ScalarMutationRetirementArgsV1 {
     pub mutation_id: MutationId,
     /// The canonical row count the Router captured for this outcome.
     pub row_count: u64,
+    /// The Router's retired watermark: the lowest mutation id it may still dispatch or retire.
+    /// At most `mutation_id`; the Graph raises its own watermark to it and drops the journal
+    /// entries below.
+    pub retired_below: MutationId,
 }
 
 /// Graph-owned acknowledgement for scalar mutation retirement: the receipt the retirement confirmed.
@@ -1888,6 +1896,10 @@ pub enum OrderedVertexMutationRetirementArgs {
 pub struct OrderedVertexMutationRetirementArgsV1 {
     pub mutation_id: MutationId,
     pub graph_request_fingerprint: [u8; 32],
+    /// The Router's retired watermark: the lowest mutation id it may still dispatch or retire.
+    /// At most `mutation_id`; the Graph raises its own watermark to it and drops the journal
+    /// entries below.
+    pub retired_below: MutationId,
 }
 
 /// Versioned graph shard mutation idempotency journal entry (ADR 0015, ADR 0027, ADR 0057).

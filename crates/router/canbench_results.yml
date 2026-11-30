@@ -2,106 +2,106 @@ benches:
   bench_bulk_load_finalize_scan_max_rows:
     total:
       calls: 1
-      instructions: 130303770
+      instructions: 130313678
       heap_increase: 1
       stable_memory_increase: 0
     scopes:
       bulk_load_finalize_scan_max_rows:
         calls: 1
-        instructions: 130302815
+        instructions: 130312558
         heap_increase: 1
         stable_memory_increase: 0
   bench_bulk_load_receipt_gc_max_delete:
     total:
       calls: 1
-      instructions: 261343594
+      instructions: 261321692
       heap_increase: 1
       stable_memory_increase: 0
     scopes:
       bulk_load_receipt_gc_max_delete:
         calls: 1
-        instructions: 261342661
+        instructions: 261320762
         heap_increase: 1
         stable_memory_increase: 0
   bench_bulk_load_receipt_insert_max_operations:
     total:
       calls: 1
-      instructions: 6588912
+      instructions: 6608192
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       bulk_load_receipt_insert_max_operations:
         calls: 1
-        instructions: 6587699
+        instructions: 6607223
         heap_increase: 0
         stable_memory_increase: 0
   bench_bulk_load_status_page_max_public_projection:
     total:
       calls: 1
-      instructions: 60634868
+      instructions: 60636137
       heap_increase: 62
       stable_memory_increase: 0
     scopes:
       bulk_load_status_page_max_public_projection:
         calls: 1
-        instructions: 60633848
+        instructions: 60635117
         heap_increase: 62
         stable_memory_increase: 0
   bench_bulk_load_update_progress_64_rows:
     total:
       calls: 1
-      instructions: 413402238
+      instructions: 415339522
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_bulk_load_update_readmission_64_rows:
     total:
       calls: 1
-      instructions: 4054140
+      instructions: 4065062
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_bulk_load_update_row_gc_64_rows:
     total:
       calls: 1
-      instructions: 126131457
+      instructions: 126176551
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_graph_batch_chunk_len_for_dispatches_adversarial:
     total:
       calls: 1
-      instructions: 37373526
+      instructions: 37372432
       heap_increase: 356
       stable_memory_increase: 0
     scopes:
       graph_batch_chunk_len_adversarial:
         calls: 1
-        instructions: 37372443
+        instructions: 37371349
         heap_increase: 356
         stable_memory_increase: 0
   bench_graph_batch_chunk_len_for_dispatches_small:
     total:
       calls: 1
-      instructions: 6035205
+      instructions: 6035239
       heap_increase: 6
       stable_memory_increase: 0
     scopes:
       graph_batch_chunk_len_small:
         calls: 1
-        instructions: 6034122
+        instructions: 6034156
         heap_increase: 6
         stable_memory_increase: 0
   bench_inline_edge_scalar_schema_commit:
     total:
       calls: 1
-      instructions: 546415
+      instructions: 546397
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       inline_scalar_schema_commit:
         calls: 1
-        instructions: 545365
+        instructions: 545347
         heap_increase: 0
         stable_memory_increase: 0
   bench_inline_edge_scalar_schema_lookup:
@@ -119,236 +119,236 @@ benches:
   bench_inline_edge_struct_schema_commit:
     total:
       calls: 1
-      instructions: 1196779
+      instructions: 1195645
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       inline_struct_schema_commit:
         calls: 1
-        instructions: 1194159
+        instructions: 1193224
         heap_increase: 0
         stable_memory_increase: 0
   bench_layout_router_stable_reopen_touch:
     total:
       calls: 1
-      instructions: 344948
+      instructions: 352839
       heap_increase: 0
       stable_memory_increase: 29
     scopes:
       layout_router_reopen:
         calls: 1
-        instructions: 343965
+        instructions: 351856
         heap_increase: 0
         stable_memory_increase: 29
   bench_prepared_sorted_variant_cache_hit:
     total:
       calls: 1
-      instructions: 32213
+      instructions: 31764
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       prepared_sorted_variant_cache_hit:
         calls: 1
-        instructions: 31205
+        instructions: 30756
         heap_increase: 0
         stable_memory_increase: 0
   bench_prepared_sorted_variant_rebuild:
     total:
       calls: 1
-      instructions: 328274
+      instructions: 327512
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       prepared_sorted_variant_rebuild:
         calls: 1
-        instructions: 327270
+        instructions: 326346
         heap_increase: 0
         stable_memory_increase: 0
   bench_router_client_key_reserve_1024:
     total:
       calls: 1
-      instructions: 154849
+      instructions: 199986
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       client_key_first_reserve:
         calls: 1
-        instructions: 126909
+        instructions: 172820
         heap_increase: 0
         stable_memory_increase: 0
       client_key_retry:
         calls: 1
-        instructions: 25874
+        instructions: 25100
         heap_increase: 0
         stable_memory_increase: 0
   bench_router_frontier_key_only_scan_1024_lanes_one_marker_each:
     total:
       calls: 1
-      instructions: 56915011
+      instructions: 56650226
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       router_frontier_key_only_scan_1024_lanes_one_marker_each:
         calls: 1
-        instructions: 56913958
+        instructions: 56649173
         heap_increase: 0
         stable_memory_increase: 0
   bench_router_frontier_key_only_scan_single_lane_1024:
     total:
       calls: 1
-      instructions: 50093036
+      instructions: 50091437
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       router_frontier_key_only_scan_single_lane_1024:
         calls: 1
-        instructions: 50092073
+        instructions: 50090474
         heap_increase: 0
         stable_memory_increase: 0
   bench_router_prepared_batch_register_32:
     total:
       calls: 1
-      instructions: 18321129
+      instructions: 18333913
       heap_increase: 4
       stable_memory_increase: 11
     scopes:
       router_prepared_batch_register_32:
         calls: 1
-        instructions: 18319939
+        instructions: 18332690
         heap_increase: 4
         stable_memory_increase: 11
   bench_router_prepared_plan_growth_32x256k:
     total:
       calls: 1
-      instructions: 2003223
+      instructions: 2085724
       heap_increase: 0
       stable_memory_increase: 4
     scopes:
       router_prepared_plan_growth_32x256k:
         calls: 1
-        instructions: 2002258
+        instructions: 2084759
         heap_increase: 0
         stable_memory_increase: 4
   bench_router_property_catalog_growth_1024:
     total:
       calls: 1
-      instructions: 948791001
+      instructions: 948849533
       heap_increase: 0
       stable_memory_increase: 6
     scopes:
       router_property_catalog_growth_1024:
         calls: 1
-        instructions: 948790038
+        instructions: 948848570
         heap_increase: 0
         stable_memory_increase: 6
   bench_scalar_dispatch_gate:
     total:
       calls: 1
-      instructions: 8783
+      instructions: 8613
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_scalar_preparation_envelope:
     total:
       calls: 1
-      instructions: 21491
+      instructions: 22164
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_unique_cancel_reclaim:
     total:
       calls: 1
-      instructions: 19380
+      instructions: 19254
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       unique_cancel_reclaim:
         calls: 1
-        instructions: 18437
+        instructions: 18311
         heap_increase: 0
         stable_memory_increase: 0
   bench_unique_clear_acquire_ack:
     total:
       calls: 1
-      instructions: 21828
+      instructions: 21771
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       unique_clear_acquire_ack:
         calls: 1
-        instructions: 20885
+        instructions: 20828
         heap_increase: 0
         stable_memory_increase: 0
   bench_unique_confirm_reservation:
     total:
       calls: 1
-      instructions: 25478
+      instructions: 25782
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       unique_confirm_reservation:
         calls: 1
-        instructions: 24476
+        instructions: 24780
         heap_increase: 0
         stable_memory_increase: 0
   bench_unique_reclaim_scan_256:
     total:
       calls: 1
-      instructions: 1779682
+      instructions: 1773189
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       unique_reclaim_scan_256:
         calls: 1
-        instructions: 1778672
+        instructions: 1772179
         heap_increase: 0
         stable_memory_increase: 0
   bench_unique_try_reserve_1:
     total:
       calls: 1
-      instructions: 27849
+      instructions: 27886
       heap_increase: 0
       stable_memory_increase: 1
     scopes:
       unique_try_reserve_1:
         calls: 1
-        instructions: 26803
+        instructions: 26840
         heap_increase: 0
         stable_memory_increase: 1
   bench_unique_try_reserve_16:
     total:
       calls: 1
-      instructions: 705704
+      instructions: 710507
       heap_increase: 0
       stable_memory_increase: 1
     scopes:
       unique_try_reserve_16:
         calls: 1
-        instructions: 704578
+        instructions: 709381
         heap_increase: 0
         stable_memory_increase: 1
   bench_unique_try_reserve_256:
     total:
       calls: 1
-      instructions: 21462625
+      instructions: 21534652
       heap_increase: 1
       stable_memory_increase: 1
     scopes:
       unique_try_reserve_256:
         calls: 1
-        instructions: 21461499
+        instructions: 21533526
         heap_increase: 1
         stable_memory_increase: 1
   markerless_frontier_catalog:
     total:
       calls: 1
-      instructions: 54354477
+      instructions: 54357521
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       markerless_frontier_catalog:
         calls: 1
-        instructions: 54353544
+        instructions: 54356588
         heap_increase: 0
         stable_memory_increase: 0
 version: 0.7.0

@@ -16,6 +16,7 @@ pub(crate) mod indexed_catalog;
 pub(crate) mod label_stats;
 pub(crate) mod layout;
 pub(crate) mod memory;
+pub(crate) mod mutation_journal;
 pub(crate) mod prepared_catalog;
 pub(crate) mod reservation_catalog;
 pub(crate) mod router_config;

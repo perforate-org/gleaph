@@ -506,6 +506,8 @@ pub enum BulkLoadLifecycleV1 {
     },
     AbortPending {
         active_chunk: u32,
+        /// The in-flight child the abort settles, so the Router's retired watermark stays below it.
+        child_mutation_id: MutationId,
     },
     Completed,
     Aborted,
@@ -526,7 +528,10 @@ impl BulkLoadLifecycleV1 {
                 child_mutation_id,
                 ..
             } => Some((*chunk_index, *child_mutation_id)),
-            Self::AbortPending { active_chunk } => Some((*active_chunk, MutationId::ZERO)),
+            Self::AbortPending {
+                active_chunk,
+                child_mutation_id,
+            } => Some((*active_chunk, *child_mutation_id)),
             _ => None,
         }
     }
@@ -635,7 +640,7 @@ impl BulkLoadCoordinatorV1 {
                 "bulk-load Finalize cursor exceeds accepted chunk prefix".into(),
             ));
         }
-        if let BulkLoadLifecycleV1::AbortPending { active_chunk } = self.lifecycle
+        if let BulkLoadLifecycleV1::AbortPending { active_chunk, .. } = self.lifecycle
             && active_chunk != self.next_chunk_index
         {
             return Err(RouterError::Conflict(

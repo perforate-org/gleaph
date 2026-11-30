@@ -2,19 +2,20 @@
 //!
 //! The defect these prove closed: a scalar (`PlanExecution`) journal entry used to age out after nine days **while the
 //! Router could still re-dispatch the mutation**, so a lost Router outcome plus nine quiet days deleted the only evidence
-//! that the mutation had been applied - and the retry executed it a second time. The contract is now the ordered
-//! families': an entry is `Active` until its owner retires it, the age-only sweep never erases it, and retirement is an
-//! exact claim about the captured outcome.
+//! that the mutation had been applied - and the retry executed it a second time. The contract is now: retirement is an
+//! exact claim about the captured outcome, and an entry goes only once the Router's retired watermark passes it - once
+//! it and every lower mutation are settled - however much time goes by.
 
 use candid::Principal;
+use gleaph_graph_kernel::plan_exec::MutationId;
 use gleaph_graph_kernel::plan_exec::{
     MutationJournalState, ScalarMutationRetirementAck, ScalarMutationRetirementArgs,
     ScalarMutationRetirementArgsV1,
 };
 use gleaph_pocket_ic_tests::{
     FederationEnv, GRAPH_NAME, advance_past_journal_eviction, ensure_vertex_label,
-    evict_graph_mutation_journal, gql_mutate_as_admin, graph_mutation_journal_len,
-    install_single_shard_federation, try_update_as_router,
+    evict_graph_mutation_journal, gql_mutate_as_admin, graph_mutation_journal_has,
+    graph_mutation_journal_len, install_single_shard_federation, try_update_as_router,
 };
 
 /// Runs one scalar mutation and returns the Graph shard's journal length for it.
@@ -22,28 +23,38 @@ fn journal_len(env: &FederationEnv) -> u64 {
     graph_mutation_journal_len(env, env.graph_source)
 }
 
+/// Retires `mutation_id` as the Router would, carrying `retired_below` as its watermark.
 fn retire(
     env: &FederationEnv,
     mutation_id: u64,
     row_count: u64,
+    retired_below: u64,
 ) -> Result<ScalarMutationRetirementAck, String> {
     try_update_as_router(
         env,
         env.graph_source,
         "retire_scalar_mutation",
         ScalarMutationRetirementArgs::V1(ScalarMutationRetirementArgsV1 {
-            mutation_id: gleaph_graph_kernel::plan_exec::MutationId::new(mutation_id),
+            mutation_id: MutationId::new(mutation_id),
             row_count,
+            retired_below: MutationId::new(retired_below),
         }),
     )
 }
 
-/// The Router retires a completed scalar entry inline; only the age after that retirement is evictable.
+fn mutation_id_of(env: &FederationEnv, key: &str) -> MutationId {
+    gleaph_pocket_ic_tests::mutation_status_as_admin(env, GRAPH_NAME, key)
+        .expect("mutation status")
+        .mutation_id
+}
+
+/// The Router retires a completed scalar entry inline, but the entry goes only once the watermark passes it.
 ///
-/// The `Active` survival rule is a store contract (`an_active_scalar_entry_survives_the_age_only_sweep`); a completed
-/// Router mutation has already captured its receipt, so this E2E proves the retirement transition and its age window.
+/// Its own retirement carries a watermark at or below it (the mutation is unsettled until the Graph acknowledges), so
+/// the entry outlives any amount of time; the next mutation's retirement carries a watermark past it, and then it goes.
+/// The `Active` survival rule is a store contract (`an_active_scalar_entry_survives_until_the_watermark_passes_it`).
 #[test]
-fn a_completed_scalar_journal_entry_ages_out_after_retirement() {
+fn a_completed_scalar_journal_entry_goes_once_the_watermark_passes_it() {
     let env = install_single_shard_federation();
     ensure_vertex_label(&env, "Person");
     gql_mutate_as_admin(
@@ -51,23 +62,38 @@ fn a_completed_scalar_journal_entry_ages_out_after_retirement() {
         "INSERT (p:Person { name: 'retained' })",
         "adr0027-scalar-retained",
     );
+    let first = mutation_id_of(&env, "adr0027-scalar-retained");
     assert_eq!(
         journal_len(&env),
         1,
         "the committed mutation is journaled exactly once"
     );
 
-    // The Router captured and retired this receipt; past the retention window the retired entry is evictable.
+    // Time evicts nothing: the watermark has not passed the entry.
     advance_past_journal_eviction(&env);
     assert_eq!(
         evict_graph_mutation_journal(&env, env.graph_source),
-        0,
-        "a retired scalar entry ages out after the retention window"
+        1,
+        "a retired entry stays until the watermark passes it, however old"
     );
-    assert_eq!(journal_len(&env), 0, "the retired evidence is reclaimed");
+
+    // The next mutation's retirement carries a watermark past the first, which now goes.
+    gql_mutate_as_admin(
+        &env,
+        "INSERT (p:Person { name: 'later' })",
+        "adr0027-scalar-later",
+    );
+    let later = mutation_id_of(&env, "adr0027-scalar-later");
+    assert!(later > first);
+    assert!(
+        !graph_mutation_journal_has(&env, env.graph_source, first),
+        "a settled entry below the watermark is reclaimed"
+    );
+    assert!(graph_mutation_journal_has(&env, env.graph_source, later));
+    assert_eq!(evict_graph_mutation_journal(&env, env.graph_source), 1);
 }
 
-/// Retirement is what starts retention, and it refuses a receipt that is not the captured one.
+/// Retirement is exact: it refuses a receipt that is not the captured one, and a watermark past the mutation it retires.
 #[test]
 fn retirement_is_exact_and_is_what_releases_the_evidence() {
     let env = install_single_shard_federation();
@@ -77,43 +103,54 @@ fn retirement_is_exact_and_is_what_releases_the_evidence() {
         "INSERT (p:Person { name: 'retired' })",
         "adr0027-scalar-retired",
     );
-    let status = gleaph_pocket_ic_tests::mutation_status_as_admin(
-        &env,
-        GRAPH_NAME,
-        "adr0027-scalar-retired",
-    )
-    .expect("mutation status");
-    let mutation_id = status.mutation_id;
+    let mutation_id = mutation_id_of(&env, "adr0027-scalar-retired");
 
     // A receipt that disagrees with the journaled entry retires nothing.
     let wrong = row_count.saturating_add(1);
     assert!(
-        retire(&env, mutation_id.raw(), wrong).is_err(),
+        retire(&env, mutation_id.raw(), wrong, mutation_id.raw()).is_err(),
         "a retirement whose receipt differs from the captured outcome must fail"
     );
     assert_eq!(
         evict_graph_mutation_journal(&env, env.graph_source),
         1,
-        "a refused retirement leaves the retention untouched"
+        "a refused retirement leaves the entry in place"
     );
 
-    // The exact receipt retires, and the acknowledgement echoes it.
-    let ScalarMutationRetirementAck::V1(ack) = retire(&env, mutation_id.raw(), row_count)
-        .expect("the exact captured receipt retires the entry");
+    // A watermark past the retired mutation contradicts it: refused, and nothing below it is dropped.
+    let past = retire(&env, mutation_id.raw(), row_count, mutation_id.raw() + 1)
+        .expect_err("a watermark past the retired mutation is refused");
+    assert!(
+        past.contains("retired watermark passes the retired mutation"),
+        "unexpected refusal: {past}"
+    );
+    assert_eq!(
+        evict_graph_mutation_journal(&env, env.graph_source),
+        1,
+        "a refused watermark is not applied"
+    );
+
+    // The exact receipt retires (idempotently: the Router already did inline), and the acknowledgement echoes it.
+    let ScalarMutationRetirementAck::V1(ack) =
+        retire(&env, mutation_id.raw(), row_count, mutation_id.raw())
+            .expect("the exact captured receipt retires the entry");
     assert_eq!(ack.mutation_id, mutation_id);
     assert_eq!(ack.row_count, row_count);
 
-    // Retirement starts the clock: the entry is still present, then goes once its retention passes.
+    // Retiring does not delete the evidence; the watermark passing it does.
     assert_eq!(
         journal_len(&env),
         1,
-        "retiring does not delete the evidence, it starts its retention"
+        "retiring does not delete the evidence"
     );
-    advance_past_journal_eviction(&env);
-    assert_eq!(
-        evict_graph_mutation_journal(&env, env.graph_source),
-        0,
-        "a retired entry ages out from its retirement"
+    gql_mutate_as_admin(
+        &env,
+        "INSERT (p:Person { name: 'after' })",
+        "adr0027-scalar-after",
+    );
+    assert!(
+        !graph_mutation_journal_has(&env, env.graph_source, mutation_id),
+        "a retired entry goes once a later retirement carries the watermark past it"
     );
 }
 
@@ -130,7 +167,7 @@ fn a_retirement_for_an_unknown_mutation_is_rejected() {
     let unknown: Principal = env.graph_source;
     let _ = unknown;
     assert!(
-        retire(&env, 9_999_999, 0).is_err(),
+        retire(&env, 9_999_999, 0, 0).is_err(),
         "an id the journal never held cannot be retired"
     );
     assert_eq!(journal_len(&env), 1, "and nothing was removed");

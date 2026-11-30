@@ -227,6 +227,7 @@ fn evict_expired_client_mutation_keys(
     // index row in lockstep with the record (ADR 0030 slice 6): one read-only preflight, then a
     // failure-free apply, never a partial removal.
     let mut expired: Vec<(ClientMutationKey, MutationId)> = Vec::new();
+    let mut abandoned: Vec<(ClientMutationKey, RouterMutationRecord)> = Vec::new();
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| {
         let lower = match start_after {
             Some(key) => Bound::Excluded(*key),
@@ -247,7 +248,27 @@ fn evict_expired_client_mutation_keys(
             // It also stays pinned while any pending unique-effect discovery row remains, since
             // Driver 2 reads this record's completion state before removing the row (the only pin a
             // Release/orphan mutation has, as it owns no reservation).
-            let expired_terminal = record.is_terminal() && mutation_record_released(&key, now);
+            let released = mutation_record_released(&key, now);
+            let expired_terminal = record.is_terminal() && released;
+            // A request its session released before it reached any Graph can no longer be
+            // retried, and its id would hold back the retired watermark for good: it ends as
+            // abandoned (no canonical write happened, so the terminal failure is exact), and a
+            // later lap evicts it.
+            if !record.is_terminal()
+                && released
+                && never_dispatched(&record, now)
+                && !reservation_slot_pinned_raw(record.as_v1().mutation_id)
+                && !pending_effect_pinned_raw(key.graph_id, record.as_v1().mutation_id)
+            {
+                let mut ended = record;
+                ended.as_v1_mut().terminal_failure =
+                    Some("abandoned before dispatch: its mutation session ended".into());
+                ended.as_v1_mut().routing_in_progress = false;
+                ended.mark_terminal_at_ns(now);
+                abandoned.push((key, ended));
+                last_key = Some(key);
+                continue;
+            }
             // A scalar record still owes the Graph a retirement (ADR 0027 amendment): its journal evidence is `Active`
             // and unreclaimable, so evicting the record first would leave nobody able to retire it. Same shape as the
             // reservation/effect pins below - an outstanding obligation outlives the retention window.
@@ -276,6 +297,13 @@ fn evict_expired_client_mutation_keys(
             last_key = Some(key);
         }
     });
+    if !abandoned.is_empty() {
+        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
+            for (key, record) in abandoned {
+                m.insert(key, record);
+            }
+        });
+    }
     let removed = expired.len() as u32;
     if removed > 0 {
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
@@ -293,6 +321,32 @@ fn evict_expired_client_mutation_keys(
         });
     }
     (scanned, removed, last_key, expired_bulk_loads)
+}
+
+/// Whether `record` never reached a Graph and no live routing owner may still send it: a scalar
+/// record without a dispatch envelope or outcome, or an ordered batch still routing, whose
+/// routing lease (if any) has lapsed.
+fn never_dispatched(record: &RouterMutationRecord, now: u64) -> bool {
+    let routing_owner_live = record.as_v1().routing_in_progress
+        && record
+            .as_v1()
+            .routing_lease_ns
+            .is_none_or(|started| now.saturating_sub(started) <= ROUTING_LEASE_TTL_NS);
+    if routing_owner_live {
+        return false;
+    }
+    match record.payload() {
+        RouterMutationPayloadV1::Scalar { shards, retirement } => {
+            shards.is_empty()
+                && retirement.is_none()
+                && record.as_v1().completed_row_count.is_none()
+                && record.as_v1().request_identity.bulk_load_chunk().is_none()
+        }
+        RouterMutationPayloadV1::OrderedEdgeBatchRouting
+        | RouterMutationPayloadV1::OrderedVertexBatchRouting
+        | RouterMutationPayloadV1::OrderedMixedBatchRouting => true,
+        _ => false,
+    }
 }
 
 /// Drop the heavy fields of a fully completed + projected record. The resolved
@@ -575,6 +629,22 @@ impl RouterStore {
             next_cursor: if done { None } else { last_key },
             done,
         })
+    }
+
+    /// The retired watermark: the lowest mutation id the Router may still dispatch to a Graph
+    /// or retire there (its lowest unsettled mutation), or the next id the counter issues when
+    /// none is unsettled. Every lower id is settled for good; retirements carry this so Graphs
+    /// drop their journal entries below it.
+    pub fn retired_watermark(&self) -> MutationId {
+        ROUTER_MUTATION_BY_CLIENT_KEY
+            .with_borrow(|journal| journal.lowest_unsettled())
+            .unwrap_or_else(|| {
+                MutationId::new(
+                    ROUTER_MUTATION_COUNTER
+                        .with_borrow(|counter| *counter.get())
+                        .saturating_add(1),
+                )
+            })
     }
 
     pub fn router_mutation_record(&self, key: &ClientMutationKey) -> Option<RouterMutationRecord> {

@@ -23,10 +23,11 @@ use gleaph_pocket_ic_tests::{
     GRAPH_NAME, advance_past_journal_eviction, arm_graph_unique_ack_fault_all_shards,
     arm_router_fault, drain_maintenance_via_timer, evict_graph_mutation_journal_all_shards,
     gql_mutate_as_admin, gql_mutate_as_admin_expect_err, gql_mutate_as_admin_expect_trap,
-    gql_mutate_pair_concurrent_as_admin, graph_mutation_journal_len_all_shards,
-    graph_unique_outbox_len_all_shards, install_federation,
-    run_router_recovery_after_reservation_ttl, start_graph_shards_all, stop_graph_shards_all,
-    sweep_mutation_keys, test_declare_unique_constraint, test_force_reclaiming,
+    gql_mutate_pair_concurrent_as_admin, graph_mutation_journal_has,
+    graph_mutation_journal_len_all_shards, graph_unique_outbox_len_all_shards, install_federation,
+    mutation_status_as_admin, run_router_recovery_after_reservation_ttl, start_graph_shards_all,
+    stop_graph_shards_all, sweep_mutation_keys, test_declare_unique_constraint,
+    test_force_reclaiming,
 };
 
 const CONSTRAINT: &str = "acct_email";
@@ -153,11 +154,12 @@ fn confirm_ack_failure_is_reacked_by_recovery() {
     // `pending_acquire_ack` no longer held the reservation.
 }
 
-/// A pinned `Acquire` outbox effect has its **own** pin-until-acked retention, decoupled from the
-/// 9-day graph mutation-journal retention (ADR 0027). With the ack fault armed the `Acquire` stays
-/// pinned across the whole window (every recovery re-ack traps), so after the journal is actually
-/// evicted past 9 days the pinned proof — and the GC-pinned router record — both survive; once the
-/// fault clears, recovery re-acks and the value is durably committed.
+/// A pinned `Acquire` outbox effect has its **own** pin-until-acked lifetime, decoupled from the
+/// graph mutation journal's (ADR 0027: an entry goes once the Router's retired watermark passes it).
+/// With the ack fault armed the `Acquire` stays pinned however much time passes (every recovery
+/// re-ack traps), so after the saga's journal entry is actually evicted — once later mutations'
+/// retirements carry the watermark past it — the pinned proof and the GC-pinned router record both
+/// survive; once the fault clears, recovery re-acks and the value is durably committed.
 #[test]
 fn outbox_pinned_reservation_survives_journal_eviction_and_is_confirmed() {
     let env = install_federation();
@@ -166,6 +168,13 @@ fn outbox_pinned_reservation_survives_journal_eviction_and_is_confirmed() {
     // Keep the `Acquire` pinned no matter how often recovery runs: every ack traps until cleared.
     arm_graph_unique_ack_fault_all_shards(&env, GRAPH_FAULT_TRAP_ON_UNIQUE_ACK);
     gql_mutate_as_admin(&env, &insert_account("o@example.com"), "outbox");
+    let mutation_id = mutation_status_as_admin(&env, GRAPH_NAME, "outbox")
+        .expect("outbox mutation status")
+        .mutation_id;
+    let journaled = |env: &gleaph_pocket_ic_tests::FederationEnv| {
+        graph_mutation_journal_has(env, env.graph_source, mutation_id)
+            || graph_mutation_journal_has(env, env.graph_dest, mutation_id)
+    };
 
     // Baselines (shard reachable): the graph journaled the completed write, and the `Acquire` is
     // pinned in the outbox.
@@ -173,35 +182,45 @@ fn outbox_pinned_reservation_survives_journal_eviction_and_is_confirmed() {
         graph_mutation_journal_len_all_shards(&env) >= 1,
         "the committed write was recorded in the graph mutation journal"
     );
+    assert!(journaled(&env), "the saga's own entry is journaled");
     assert_eq!(
         graph_unique_outbox_len_all_shards(&env),
         1,
         "the Acquire is pinned in the outbox"
     );
 
-    // Elapse past **both** the 7-day router key TTL (ADR 0025) and the 9-day graph journal retention
-    // (ADR 0027), then actually evict the graph mutation journal: every entry is now older than the
-    // 9-day window, so the journal drains to empty.
-    // This saga's client record is terminal and its scalar journal entry was retired inline, even though the Acquire
-    // ack remains pinned in the outbox. The retired journal entry therefore ages out; the outbox proof must survive
-    // independently and still drive recovery. That decoupled retention is the contract under test.
-    assert!(
-        graph_mutation_journal_len_all_shards(&env) >= 1,
-        "the committed write is journaled"
-    );
+    // Elapse past the 7-day router key TTL (ADR 0025) and the old 9-day journal window. Time alone
+    // evicts no journal entry: this saga's scalar entry was retired inline, but its own retirement
+    // carried a watermark at or below it.
     advance_past_journal_eviction(&env);
-    assert_eq!(
-        evict_graph_mutation_journal_all_shards(&env),
-        0,
-        "the completed scalar entry was retired and ages out; the outbox is the surviving proof"
+    evict_graph_mutation_journal_all_shards(&env);
+    assert!(
+        journaled(&env),
+        "time does not evict a journal entry; only the watermark passing it does"
     );
 
-    // The retention is independent of the outbox: the pinned `Acquire` survives the same sweep, and the held reservation
-    // GC-pins the router record so a full mutation-key sweep past the 7-day TTL evicts nothing.
+    // Later mutations' retirements carry the watermark past the saga's id on every shard they reach,
+    // and the saga's entry goes. The outbox proof must survive independently and still drive recovery.
+    gleaph_pocket_ic_tests::ensure_vertex_label(&env, "Filler");
+    for round in 0..16 {
+        if !journaled(&env) {
+            break;
+        }
+        gql_mutate_as_admin(&env, "INSERT (:Filler)", &format!("outbox-filler-{round}"));
+        evict_graph_mutation_journal_all_shards(&env);
+    }
+    assert!(
+        !journaled(&env),
+        "the settled saga's journal entry goes once the watermark passes it"
+    );
+
+    // The journal's lifetime is independent of the outbox: the pinned `Acquire` survives the
+    // eviction, and the held reservation GC-pins the router record so a full mutation-key sweep past
+    // the 7-day TTL evicts nothing.
     assert_eq!(
         graph_unique_outbox_len_all_shards(&env),
         1,
-        "the pinned Acquire survives graph-journal eviction (decoupled retention)"
+        "the pinned Acquire survives graph-journal eviction (decoupled lifetime)"
     );
     let removed = sweep_mutation_keys(&env, 100_000);
     assert_eq!(

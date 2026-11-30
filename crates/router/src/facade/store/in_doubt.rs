@@ -23,8 +23,8 @@ use gleaph_graph_kernel::plan_exec::MutationId;
 ///
 /// This is a **reporting** threshold, not an expiry: nothing is evicted or aborted when it passes. It exists so an
 /// operator can tell "slow, the driver is still working on it" from "nothing has moved in a day, this needs a decision".
-/// Chosen well above the recovery driver's cadence (a 2 s floor with a bounded lap) and well below the 7-day Router
-/// retention, so a stuck mutation is visible for days before anything else about it changes.
+/// Chosen well above the recovery driver's cadence (a 2 s floor with a bounded lap). A non-terminal mutation is never
+/// evicted and holds the Router's retired watermark back, so a stuck one stays visible until an operator resolves it.
 pub(crate) const UNRESOLVED_AFTER_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
 
 /// What the view concludes about one record.
