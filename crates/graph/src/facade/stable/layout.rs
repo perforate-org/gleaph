@@ -1,4 +1,4 @@
-//! Graph canister stable-memory layout registry — see ADR 0007 and `stable-memory-inventory.md`.
+//! Graph canister stable-memory layout registry — see ADR 0007 and `gleaph_graph_kernel::stable_layout`.
 
 pub use gleaph_graph_kernel::stable_layout::GRAPH_STABLE_LAYOUT;
 

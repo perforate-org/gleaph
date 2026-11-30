@@ -1,21 +1,23 @@
-//! Stable-memory layout registry — descriptive mirror of canister `MemoryId` assignments.
+//! Stable-memory layout registry — the inventory of canister `MemoryId` assignments.
 //!
 //! Runtime ids remain defined in each canister's `facade/stable/memory.rs`. This module is the
-//! typed inventory for tests and documentation sync per [ADR 0007](design/adr/0007-stable-memory-layout.md).
+//! typed inventory of every region's class, owner, role, rebuild path and production
+//! compatibility, which the registry tests hold to those ids, per
+//! [ADR 0007](design/adr/0007-stable-memory-layout.md). A region's byte layout is documented by the
+//! module owning its store.
 //!
 //! # Classification taxonomy
 //!
-//! Every stable `VirtualMemory` region is assigned exactly one [`StableMemoryClass`]. Classes follow
-//! [stable-memory-inventory.md](design/storage/stable-memory-inventory.md) and the canonical/derived
-//! split in the [refactoring roadmap](design/architecture/refactoring-roadmap.md).
+//! Every stable `VirtualMemory` region is assigned exactly one [`StableMemoryClass`], following the
+//! canonical/derived split in the [refactoring roadmap](design/architecture/refactoring-roadmap.md).
 //!
-//! **Not in this registry:** heap-only regions classified as `ephemeral` in the inventory (graph
-//! `PENDING` posting queues, router planner catalog, prepared plans). They have no `MemoryId`.
+//! **Not in this registry:** heap-only state (graph `PENDING` posting queues, plan and prepared-plan
+//! caches). It has no `MemoryId`; each documents its own bound and what an upgrade drops.
 //!
 //! # Functional audit (2026-06-12)
 //!
-//! All 68 stable regions were re-reviewed against runtime behavior. Class assignments match the
-//! inventory; no reclassification was required. Notable distinctions captured in [`StableMemoryRegion::role`]:
+//! All 68 stable regions were re-reviewed against runtime behavior. No reclassification was
+//! required. Notable distinctions captured in [`StableMemoryRegion::role`]:
 //!
 //! - **LARA reverse (15–29):** `Derived` because recovery is theoretical from forward CSR; hot path
 //!   co-updates with forward. Associated free-span regions stay `Maintenance` (physical PMA bookkeeping).
@@ -26,8 +28,8 @@
 //!
 //! ## Correction (2026-06-18)
 //!
-//! `ROUTER_SHARD_BY_GRAPH` and `ROUTER_SHARDS_BY_GRAPH_ID` were reclassified `Canonical` → `Derived`
-//! to match `stable-memory-inventory.md` (router registry section). `ROUTER_SHARDS` is the shard
+//! `ROUTER_SHARD_BY_GRAPH` and `ROUTER_SHARDS_BY_GRAPH_ID` were reclassified `Canonical` → `Derived`.
+//! `ROUTER_SHARDS` is the shard
 //! dispatch source of truth; both lookup regions are denormalized projections kept consistent at the
 //! registry commit boundary (`commit_register_shard` / `check_registry_invariants`).
 //!
@@ -148,7 +150,7 @@ pub enum StableMemoryClass {
 }
 
 impl StableMemoryClass {
-    /// Lowercase name used in `design/storage/stable-memory-inventory.md`.
+    /// Lowercase name of the class.
     pub const fn inventory_name(self) -> &'static str {
         match self {
             Self::Canonical => "canonical",
@@ -211,8 +213,7 @@ impl RebuildPath {
 /// Orthogonal to [`StableMemoryClass`]: journal 39 is `Canonical` yet retention-bounded;
 /// unique outbox 42 is `Canonical` yet pinned-until-ack; export scopes 51 is `Canonical`
 /// with an explicit regenerate contract. Compat is therefore its own recorded datum and is
-/// owned exclusively by this registry (`stable-memory-inventory.md` deliberately keeps no
-/// second copy of it).
+/// owned exclusively by this registry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProductionCompat {
     /// Persisted bytes carry a versioned envelope/header and MUST decode across upgrade
@@ -2412,10 +2413,10 @@ mod tests {
         );
     }
 
-    /// Registry dispatch SSOT vs denormalized fan-out indexes must keep the canonical/derived
-    /// split documented in `stable-memory-inventory.md` (router registry section, ADR 0011/0019).
+    /// Registry dispatch SSOT vs denormalized fan-out indexes keep the canonical/derived split
+    /// (ADR 0011/0019).
     #[test]
-    fn router_registry_canonical_derived_split_matches_inventory() {
+    fn router_registry_canonical_derived_split() {
         let region_of = |symbol: &str| {
             *ROUTER_STABLE_LAYOUT
                 .regions

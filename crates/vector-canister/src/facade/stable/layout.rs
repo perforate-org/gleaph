@@ -1,5 +1,5 @@
 //! Vector canister stable-memory layout registry — ADR 0007 / ADR 0031, see
-//! `stable-memory-inventory.md`.
+//! `gleaph_graph_kernel::stable_layout`.
 
 #[cfg(test)]
 use gleaph_graph_kernel::stable_layout::VECTOR_INDEX_STABLE_LAYOUT;

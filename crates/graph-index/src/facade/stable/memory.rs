@@ -1,5 +1,5 @@
-//! Graph-index canister stable-memory layout — see `design/storage/stable-memory-inventory.md`
-//! and `facade/stable/layout.rs` (ADR 0007 registry).
+//! Graph-index canister stable-memory layout — see `facade/stable/layout.rs` and the typed
+//! registry `gleaph_graph_kernel::stable_layout` (ADR 0007).
 //!
 //! MemoryIds: router authorization → shard catalog → ownership config → derived postings.
 
