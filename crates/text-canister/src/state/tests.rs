@@ -8,7 +8,6 @@ use candid::Principal;
 use ic_stable_structures::Memory as _;
 use ic_stable_structures::VectorMemory;
 
-use super::arena::ARENA_CHUNK_BYTES;
 use super::*;
 use crate::analyzer::analyze;
 
@@ -723,11 +722,11 @@ fn applied_pending_ops_return_their_runs_to_the_arena() {
         flush_all(stores);
     };
     cycle(&mut stores);
-    let high_water = stores.arena.chunk_total();
+    let high_water = stores.arena.high_water();
     for _ in 0..5 {
         cycle(&mut stores);
     }
-    assert_eq!(stores.arena.chunk_total(), high_water);
+    assert_eq!(stores.arena.high_water(), high_water);
 }
 
 #[test]
@@ -1019,8 +1018,8 @@ fn multi_chunk_posting_lists_stay_exact_across_growth_and_reclaim() {
     let dense_tid = stores.dict_term_id("dense").expect("interned");
     let blob_len = stores.postings_blob(dense_tid).expect("posted").len();
     assert!(
-        blob_len > ARENA_CHUNK_BYTES,
-        "fixture must span chunks (len {blob_len})"
+        blob_len > 256,
+        "fixture must take a large slot (len {blob_len})"
     );
     assert_search_parity(&stores, "dense", 10);
     assert_search_parity(&stores, "dense filler5", 10);

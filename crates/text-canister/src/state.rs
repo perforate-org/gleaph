@@ -20,7 +20,7 @@
 //! | 9 | stable `VecDeque` of [`arena::BlobRef`] | durable pending ops FIFO (op payloads live in the shared arena) |
 //! | 10 | `Cell<Option<u32>>` | resumable merge cursor (last processed term_id) |
 //! | 11 | `Cell<Principal>` | controller principal for admin guards |
-//! | 12 | dense vector of [`arena::BlobChunk`] | shared variable-byte arena addressed by blob refs |
+//! | 12 | slot arena ([`arena::BlobArena`]) | shared variable-byte arena addressed by blob refs; a blob of up to 15 bytes lives in its ref |
 //! | 13 | dense vector of `TermEntrySlot` | term_id → canonical term string (arena ref) + live df |
 //! | 14 | `Cell<Option<backfill::BackfillRegistration>>` | text backfill build identity + lifecycle phase (`crate::backfill`) |
 //! | 15 | `Cell<Option<backfill::BackfillCursor>>` | text backfill resumable pull cursor: next page sequence, opaque Graph cursor, done flag, ingested count |
@@ -79,8 +79,8 @@
 //! - **Tombstone reclaim clears bits only at merge-pass completion.** Stale bits over
 //!   already-reclaimed postings are inert until the pass ends; this keeps mid-pass reads
 //!   sound without per-doc reference counting.
-//! - **Arena runs are reused, not compacted.** A blob keeps its power-of-two run while it
-//!   fits ([`arena::BlobArena::write_over`]); a run left by a blob that outgrew it, an applied
+//! - **Arena slots are reused, not compacted.** A blob keeps its size-class slot while it
+//!   fits ([`arena::BlobArena::write_over`]); a slot left by a blob that outgrew it, an applied
 //!   pending op, or a term merge removed joins its class's free list for the next blob of
 //!   that class. The arena never shrinks: its high-water mark stays allocated.
 //!   Linear-hash-map split debt is serviced with bounded budgets at the end of every
@@ -1564,13 +1564,16 @@ where
     fn raise_block_max(&mut self, term_id: u32, docid: u32, tf: u32) {
         let old = Self::blob_at(&self.block_max, term_id);
         let at = docid_block(docid) * 4;
-        if at + 4 <= old.byte_len as usize {
+        if at + 4 <= old.len() {
             // The block is in the table already: most appends land in the last block with a
             // tf it covers, so read its one bound and write only when it rises.
             let mut bound = [0u8; 4];
             self.arena.read_at(old, at, &mut bound);
             if u32::from_le_bytes(bound) < tf {
-                self.arena.write_at(old, at, &tf.to_le_bytes());
+                let fresh = self.arena.write_at(old, at, &tf.to_le_bytes());
+                if fresh != old {
+                    Self::set_blob(&mut self.block_max, term_id, fresh);
+                }
             }
             return;
         }

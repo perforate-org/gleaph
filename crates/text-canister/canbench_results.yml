@@ -16,38 +16,38 @@ benches:
   bench_ingest_256_docs:
     total:
       calls: 1
-      instructions: 153524298
+      instructions: 154596825
       heap_increase: 0
       stable_memory_increase: 1
     scopes:
       enqueue:
         calls: 1
-        instructions: 59365986
+        instructions: 59080654
         heap_increase: 0
         stable_memory_increase: 0
       flush:
         calls: 1
-        instructions: 94156512
+        instructions: 95514281
         heap_increase: 0
         stable_memory_increase: 1
   bench_query_term_candidates_capped:
     total:
       calls: 1
-      instructions: 2455608
+      instructions: 2455795
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100:
     total:
       calls: 1
-      instructions: 3145334
+      instructions: 3145627
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100_unscored:
     total:
       calls: 1
-      instructions: 130197
+      instructions: 129932
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
