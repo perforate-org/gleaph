@@ -15,14 +15,14 @@
 //! and the rest of its id; an owner of more keeps a directory of them there, after
 //! [`DIRECTORY_TAG`]: a directory slot cost an owner of few edges more than their properties. The
 //! tree keeps only the out-of-line values. Measured on one small integer property an edge, an
-//! edge costs 28, 16, 12 or 7 bytes when its owner has 1, 2, 3 or 10.
+//! edge costs 25, 12, 10 or 7 bytes when its owner has 1, 2, 3 or 10.
 //!
 //! A value whose encoding passes [`INLINE_MAX`] bytes is kept out of line, in a slot of its own
 //! found under its full property key, so changing a property never rewrites another one's large
 //! body. Bucket keys start with [`BUCKET_TAG`] and out-of-line keys with [`LARGE_TAG`], so the
 //! buckets come first and a walk over them ends where the out-of-line values start.
 //!
-//! Bucket bytes: [`BUCKET_LAYOUT_V1`], then per property its scope's offset in the bucket (one
+//! Bucket bytes: per property, its scope's offset in the bucket (one
 //! byte), its property id and a header (varints). The header is `length << 1` followed by that
 //! many bytes of the value's binary encoding, `1` for a value kept out of line, or for a small
 //! integer `kind << 2 | 3` followed by the integer as a varint, zigzagged when signed
@@ -46,7 +46,6 @@ pub(crate) const BUCKET_BITS: u32 = 4;
 /// Encoded value bytes kept in a bucket; longer values are kept out of line.
 const INLINE_MAX: usize = 64;
 
-const BUCKET_LAYOUT_V1: u8 = 1;
 const BUCKET_TAG: u8 = 0;
 const LARGE_TAG: u8 = 1;
 
@@ -68,7 +67,23 @@ pub(crate) trait BucketedKey: Copy + Ord + Debug {
     const OWNED: bool = false;
     /// Bytes of a bucket id, as [`Self::bucket`] writes it.
     const BUCKET_LEN: usize;
+
+    /// Appends an owned bucket id's rest (after the owner), as its owner's record keeps it when
+    /// the record holds that one bucket: packed, since the rest's fields are mostly small.
+    fn pack_rest(rest: &[u8], out: &mut Vec<u8>) {
+        out.extend_from_slice(rest);
+    }
+
+    /// Unpacks a rest [`Self::pack_rest`] wrote at the start of `bytes` into `out`, which is
+    /// `BUCKET_LEN - 4` bytes, and returns the bytes it took.
+    fn unpack_rest(bytes: &[u8], out: &mut [u8]) -> usize {
+        out.copy_from_slice(&bytes[..out.len()]);
+        out.len()
+    }
 }
+
+/// An unpacked bucket id rest, in its first `BUCKET_LEN - 4` bytes.
+type RestBytes = [u8; TREE_KEY_MAX];
 
 /// Longest tree key: a tag and an edge property key.
 const TREE_KEY_MAX: usize = 15;
@@ -156,7 +171,7 @@ fn large_key<K: BucketedKey>(key: K) -> TreeKey {
     TreeKey::new(LARGE_TAG, &payload[..len])
 }
 
-fn write_varint(out: &mut Vec<u8>, mut value: u64) {
+pub(crate) fn write_varint(out: &mut Vec<u8>, mut value: u64) {
     while value >= 0x80 {
         out.push((value as u8) | 0x80);
         value >>= 7;
@@ -164,7 +179,7 @@ fn write_varint(out: &mut Vec<u8>, mut value: u64) {
     out.push(value as u8);
 }
 
-fn read_varint(bytes: &[u8], at: &mut usize) -> u64 {
+pub(crate) fn read_varint(bytes: &[u8], at: &mut usize) -> u64 {
     let mut value = 0u64;
     for shift in (0..64).step_by(7) {
         let byte = bytes[*at];
@@ -196,12 +211,7 @@ impl Entry {
 
 /// The properties of a bucket's bytes, in order.
 fn entries(bytes: &[u8]) -> Entries<'_> {
-    assert_eq!(
-        bytes.first(),
-        Some(&BUCKET_LAYOUT_V1),
-        "unknown property bucket layout"
-    );
-    Entries { bytes, at: 1 }
+    Entries { bytes, at: 0 }
 }
 
 struct Entries<'a> {
@@ -361,8 +371,8 @@ enum Place {
 /// A bucket as read: where it lives and its bytes.
 type Bucket = (Place, Rc<Vec<u8>>);
 
-/// An owner record's first byte when it holds its one bucket: the rest of the bucket id, then the
-/// bucket's bytes.
+/// An owner record's first byte when it holds its one bucket: the rest of the bucket id, packed
+/// ([`BucketedKey::pack_rest`]), then the bucket's bytes.
 const DIRECT_TAG: u8 = 0x81;
 /// An owner record's first byte when it is a directory of two or more buckets.
 const DIRECTORY_TAG: u8 = 0x80;
@@ -493,9 +503,16 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
     fn direct_record(rest: &[u8], bytes: &[u8]) -> Vec<u8> {
         let mut record = Vec::with_capacity(1 + rest.len() + bytes.len());
         record.push(DIRECT_TAG);
-        record.extend_from_slice(rest);
+        K::pack_rest(rest, &mut record);
         record.extend_from_slice(bytes);
         record
+    }
+
+    /// A direct record's bucket id rest, unpacked, and where its bucket's bytes start.
+    fn direct_parts(record: &[u8]) -> (RestBytes, usize) {
+        let mut rest = [0; TREE_KEY_MAX];
+        let at = 1 + K::unpack_rest(&record[1..], &mut rest[..K::BUCKET_LEN - 4]);
+        (rest, at)
     }
 
     /// The bucket at `bucket`, read from the arena.
@@ -507,12 +524,11 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         let (owner, rest) = Self::owner_and_rest(bucket);
         let (record_slot, record) = self.load_directory(owner)?;
         match record[0] {
-            DIRECT_TAG => (record[1..=rest.len()] == *rest).then(|| {
-                (
-                    Place::Direct(record_slot),
-                    Rc::new(record[1 + rest.len()..].to_vec()),
-                )
-            }),
+            DIRECT_TAG => {
+                let (stored, at) = Self::direct_parts(&record);
+                (stored[..rest.len()] == *rest)
+                    .then(|| (Place::Direct(record_slot), Rc::new(record[at..].to_vec())))
+            }
             DIRECTORY_TAG => {
                 let directory = &record[1..];
                 let at = directory_find(directory, rest).ok()?;
@@ -632,8 +648,9 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             return Place::Own(slot);
         }
         // The owner's one bucket moves out of its record, which becomes a directory of both.
-        let other_rest = record[1..=rest.len()].to_vec();
-        let other = self.arena.put(&record[1 + rest.len()..]);
+        let (other_rest, at) = Self::direct_parts(&record);
+        let other_rest = other_rest[..rest.len()].to_vec();
+        let other = self.arena.put(&record[at..]);
         self.forget_owner(owner);
         let entry = |rest: &[u8], slot: Slot| {
             let mut entry = rest.to_vec();
@@ -762,9 +779,8 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         let old_place = loaded.as_ref().map(|(place, _)| *place);
         let old_bytes = loaded.map(|(_, bytes)| bytes);
         let mut out = Vec::with_capacity(
-            old_bytes.as_ref().map_or(1, |bytes| bytes.len()) + encoded.len().min(INLINE_MAX) + 12,
+            old_bytes.as_ref().map_or(0, |bytes| bytes.len()) + encoded.len().min(INLINE_MAX) + 12,
         );
-        out.push(BUCKET_LAYOUT_V1);
         let mut previous = None;
         let mut placed = false;
         let new_body = |out: &mut Vec<u8>| {
@@ -869,8 +885,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             .iter()
             .map(|new| new.2.len().min(INLINE_MAX) + 12)
             .sum();
-        let mut out = Vec::with_capacity(old_bytes.as_ref().map_or(1, |bytes| bytes.len()) + extra);
-        out.push(BUCKET_LAYOUT_V1);
+        let mut out = Vec::with_capacity(old_bytes.as_ref().map_or(0, |bytes| bytes.len()) + extra);
         let mut previous: Vec<Option<Entry>> = vec![None; values.len()];
         let push_new = |out: &mut Vec<u8>, new: &((u8, u32), u64, Vec<u8>, usize)| {
             let body = if new.2.len() > INLINE_MAX {
@@ -961,7 +976,6 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         drop: impl Fn(usize, &Entry) -> bool,
     ) {
         let mut out = Vec::with_capacity(bytes.len());
-        out.push(BUCKET_LAYOUT_V1);
         for (i, entry) in all.iter().enumerate() {
             if drop(i, entry) {
                 continue;
@@ -972,7 +986,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             };
             push_entry(&mut out, entry.offset, entry.property_id, body);
         }
-        if out.len() == 1 {
+        if out.is_empty() {
             self.drop_bucket(*bucket, place);
         } else {
             self.store(*bucket, Some(place), out);
@@ -1078,12 +1092,13 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             let rest_len = K::BUCKET_LEN - 4;
             let mut bucket = owner.to_be_bytes().to_vec();
             if record[0] == DIRECT_TAG {
-                let rest = &record[1..=rest_len];
+                let (rest, at) = Self::direct_parts(&record);
+                let rest = &rest[..rest_len];
                 if owner == first_owner && rest < first_rest.as_slice() {
                     return false;
                 }
                 bucket.extend_from_slice(rest);
-                return visit(&bucket, &record[1 + rest_len..]);
+                return visit(&bucket, &record[at..]);
             }
             let directory = &record[1..];
             let width = rest_len + WORD;

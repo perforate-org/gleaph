@@ -14,7 +14,7 @@
 //! Layout: [`MAGIC`], the bump offset (`u64`), the head of each class's free list (`u64`, `0` for
 //! none), the table's entry count (`u64`), its top level ([`TOP`] entries of `u64`) over
 //! [`PAGE_LEVELS`] levels of pages, then from
-//! [`DATA_START`] the slots and table pages. A slot holds its body's length (`u32`) and the body; a
+//! [`DATA_START`] the slots and table pages. A slot holds its body's length (a varint) and the body; a
 //! free slot holds the next free slot of its class. A table entry is a page's offset, or at the
 //! bottom a slot's offset shifted left eight bits over its class, `0` for none.
 
@@ -83,6 +83,41 @@ impl Storable for Slot {
     }
 }
 
+/// Bytes [`PropertyArena::read`] reads first: the length and, for most bodies, the whole body.
+const HEAD: usize = 64;
+/// Bytes of the longest length prefix: a varint of a body below 16 MiB.
+const LEN_MAX: usize = 4;
+
+/// Bytes of the varint length prefix of a body of `len` bytes.
+fn len_bytes(len: usize) -> usize {
+    match len {
+        0..0x80 => 1,
+        0x80..0x4000 => 2,
+        0x4000..0x20_0000 => 3,
+        _ => 4,
+    }
+}
+
+fn write_len(out: &mut Vec<u8>, mut len: usize) {
+    while len >= 0x80 {
+        out.push(len as u8 | 0x80);
+        len >>= 7;
+    }
+    out.push(len as u8);
+}
+
+/// A body's length from the start of its slot, and the bytes its prefix takes.
+fn read_len(head: &[u8]) -> (usize, usize) {
+    let mut len = 0;
+    for (at, &byte) in head[..LEN_MAX].iter().enumerate() {
+        len |= usize::from(byte & 0x7F) << (7 * at);
+        if byte & 0x80 == 0 {
+            return (len, at + 1);
+        }
+    }
+    panic!("property arena: corrupt body length");
+}
+
 /// Bytes of a class's slots: [`SUBS`] steps per doubling from 16.
 fn class_bytes(class: u8) -> u64 {
     let class = u64::from(class);
@@ -91,7 +126,7 @@ fn class_bytes(class: u8) -> u64 {
 
 /// The class whose slots fit a body of `len` bytes and its length prefix.
 fn class_for(len: usize) -> u8 {
-    let need = (len as u64 + 4).max(SUBS << MIN_SHIFT);
+    let need = ((len + len_bytes(len)) as u64).max(SUBS << MIN_SHIFT);
     // `need - 1` lies in `[2^top, 2^(top + 1))`; its top `SUB_BITS + 1` bits, rounded up, are the
     // class's mantissa in `(SUBS, 2 * SUBS]`.
     let top = 63 - (need - 1).leading_zeros();
@@ -160,17 +195,25 @@ impl<M: Memory> PropertyArena<M> {
         HEADS_AT + 8 * u64::from(class)
     }
 
+    /// `slot`'s body: one read for a body that fits the first [`HEAD`] bytes, as most do.
     pub(crate) fn read(&self, slot: Slot) -> Vec<u8> {
-        let mut len = [0; 4];
-        self.memory.read(slot.at, &mut len);
-        let mut body = vec![0; u32::from_le_bytes(len) as usize];
-        self.memory.read(slot.at + 4, &mut body);
+        let mut head = [0; HEAD];
+        let head_len = (class_bytes(slot.class) as usize).min(HEAD);
+        self.memory.read(slot.at, &mut head[..head_len]);
+        let (len, prefix) = read_len(&head);
+        let mut body = vec![0; len];
+        let first = len.min(head_len - prefix);
+        body[..first].copy_from_slice(&head[prefix..prefix + first]);
+        if first < len {
+            self.memory
+                .read(slot.at + (prefix + first) as u64, &mut body[first..]);
+        }
         body
     }
 
     fn write_body(&self, slot: Slot, body: &[u8]) {
-        let mut out = Vec::with_capacity(body.len() + 4);
-        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        let mut out = Vec::with_capacity(body.len() + LEN_MAX);
+        write_len(&mut out, body.len());
         out.extend_from_slice(body);
         self.memory.write(slot.at, &out);
     }
@@ -465,14 +508,15 @@ mod tests {
         assert_eq!(class_bytes(0), 16);
         assert_eq!(class_bytes(CLASSES as u8 - 1), 1 << MAX_SLOT_SHIFT);
         assert_eq!(class_for(0), 0);
-        assert_eq!(class_for(12), 0);
-        assert_eq!(class_for(13), 1);
+        assert_eq!(class_for(15), 0);
+        assert_eq!(class_for(16), 1);
         // Each body takes the smallest class that fits it and its length.
         for len in 0..70_000usize {
             let class = class_for(len);
-            assert!(class_bytes(class) >= len as u64 + 4, "{len} fits");
+            let need = (len + len_bytes(len)) as u64;
+            assert!(class_bytes(class) >= need, "{len} fits");
             assert!(
-                class == 0 || class_bytes(class - 1) < len as u64 + 4,
+                class == 0 || class_bytes(class - 1) < need,
                 "{len} smallest"
             );
         }
