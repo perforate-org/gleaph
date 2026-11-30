@@ -362,7 +362,7 @@ impl RouterStore {
         caller: Principal,
         graph_id: GraphId,
         client_key: &str,
-        request_fingerprint: Vec<u8>,
+        request_fingerprint: [u8; 32],
     ) -> Result<ClientMutationReservation, RouterError> {
         self.reserve_mutation_id_for_client_key_at(
             caller,
@@ -378,7 +378,7 @@ impl RouterStore {
         caller: Principal,
         graph_id: GraphId,
         client_key: &str,
-        request_fingerprint: Vec<u8>,
+        request_fingerprint: [u8; 32],
         now: u64,
     ) -> Result<ClientMutationReservation, RouterError> {
         self.reserve_plan_mutation_at(
@@ -398,7 +398,7 @@ impl RouterStore {
         caller: Principal,
         graph_id: GraphId,
         client_key: &str,
-        request_fingerprint: Vec<u8>,
+        request_fingerprint: [u8; 32],
         chunk: crate::facade::stable::bulk_load::BulkLoadChunkReceiptKey,
     ) -> Result<ClientMutationReservation, RouterError> {
         self.reserve_plan_mutation_at(
@@ -524,7 +524,7 @@ impl RouterStore {
             ));
         }
         let mutation_id = self.allocate_mutation_id()?;
-        let mut record = RouterMutationRecord::new(mutation_id, now, Vec::new());
+        let mut record = RouterMutationRecord::new(mutation_id, now, [0; 32]);
         record.as_v1_mut().request_identity = identity;
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key, record));
         // Amortized GC (ADR 0025, mechanism B): every new reservation evicts a bounded
@@ -2406,7 +2406,7 @@ impl RouterStore {
     ) -> Result<(), RouterError> {
         let key = key.clone();
         let highest = shards.iter().map(|shard| shard.shard_id).max();
-        let mut record = RouterMutationRecord::new(mutation_id, ic_time_ns(), Vec::new());
+        let mut record = RouterMutationRecord::new(mutation_id, ic_time_ns(), [0; 32]);
         record.as_v1_mut().routing_in_progress = false;
         record.as_v1_mut().payload =
             crate::facade::stable::label_stats::RouterMutationPayloadV1::Scalar {

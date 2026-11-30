@@ -2329,7 +2329,7 @@ mod tests {
     }
 
     fn record_with(shards: Vec<RouterMutationShardV1>) -> RouterMutationRecord {
-        let mut record = RouterMutationRecord::new(7.into(), 0, Vec::new());
+        let mut record = RouterMutationRecord::new(7.into(), 0, [0; 32]);
         record.as_v1_mut().routing_in_progress = false;
         record.as_v1_mut().payload =
             crate::facade::stable::label_stats::RouterMutationPayloadV1::Scalar {

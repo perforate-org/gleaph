@@ -2952,7 +2952,7 @@ fn client_mutation_key_reuses_router_mutation_id() {
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
     let caller = graph_principal(42);
-    let request = b"request-a".to_vec();
+    let request = crate::facade::stable::label_stats::test_fingerprint(b"request-a");
     let key = test_mutation_key(caller, tenant_main_graph_id(), "client-key-1");
 
     let first = store
@@ -3031,7 +3031,7 @@ fn client_mutation_key_rejects_different_request() {
                 caller,
                 tenant_main_graph_id(),
                 "client-key-1",
-                b"a".to_vec()
+                crate::facade::stable::label_stats::test_fingerprint(b"a")
             )
             .expect("first mutation id")
             .mutation_id,
@@ -3042,7 +3042,7 @@ fn client_mutation_key_rejects_different_request() {
             caller,
             tenant_main_graph_id(),
             "client-key-1",
-            b"b".to_vec()
+            crate::facade::stable::label_stats::test_fingerprint(b"b")
         ),
         Err(RouterError::Conflict(
             "client_mutation_key was already used for a different request".into()
@@ -3065,7 +3065,7 @@ fn client_mutation_key_rejects_expired_key() {
         let mut record = RouterMutationRecord::new(
             1.into(),
             0u64.saturating_sub(CLIENT_MUTATION_KEY_TTL_NS + 1),
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
         );
         record.as_v1_mut().routing_in_progress = false;
         record.as_v1_mut().completed_row_count = Some(0);
@@ -3078,7 +3078,7 @@ fn client_mutation_key_rejects_expired_key() {
             caller,
             tenant_main_graph_id(),
             "client-key-1",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
             CLIENT_MUTATION_KEY_TTL_NS + 1
         ),
         Err(RouterError::InvalidArgument(
@@ -3094,7 +3094,11 @@ fn insert_mutation_record(
     routing_in_progress: bool,
 ) -> ClientMutationKey {
     let key = ClientMutationKey::new(caller, tenant_main_graph_id(), client_key.into());
-    let mut record = RouterMutationRecord::new(1.into(), created_at_ns, b"fp".to_vec());
+    let mut record = RouterMutationRecord::new(
+        1.into(),
+        created_at_ns,
+        crate::facade::stable::label_stats::test_fingerprint(b"fp"),
+    );
     record.as_v1_mut().routing_in_progress = routing_in_progress;
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
         m.insert(key.clone(), record);
@@ -3113,7 +3117,11 @@ fn insert_completed_mutation_record(
     terminal_at_ns: u64,
 ) -> ClientMutationKey {
     let key = ClientMutationKey::new(caller, tenant_main_graph_id(), client_key.into());
-    let mut record = RouterMutationRecord::new(1.into(), terminal_at_ns, b"fp".to_vec());
+    let mut record = RouterMutationRecord::new(
+        1.into(),
+        terminal_at_ns,
+        crate::facade::stable::label_stats::test_fingerprint(b"fp"),
+    );
     record.as_v1_mut().routing_in_progress = false;
     record.as_v1_mut().completed_row_count = Some(0);
     record.mark_scalar_retirement_acked();
@@ -3146,7 +3154,11 @@ fn insert_mutation_record_with_shards(
     shards: Vec<RouterMutationShardV1>,
 ) -> ClientMutationKey {
     let key = ClientMutationKey::new(caller, tenant_main_graph_id(), client_key.into());
-    let mut record = RouterMutationRecord::new(1.into(), created_at_ns, b"fp".to_vec());
+    let mut record = RouterMutationRecord::new(
+        1.into(),
+        created_at_ns,
+        crate::facade::stable::label_stats::test_fingerprint(b"fp"),
+    );
     record.as_v1_mut().routing_in_progress = false;
     record.as_v1_mut().payload =
         crate::facade::stable::label_stats::RouterMutationPayloadV1::Scalar {
@@ -3835,7 +3847,7 @@ fn ordered_batch_transition_persists_target_and_releases_routing_lease() {
             caller,
             tenant_main_graph_id(),
             client_key,
-            public_fingerprint.to_vec(),
+            public_fingerprint,
         )
         .expect("ordered reservation");
 
@@ -4380,7 +4392,7 @@ fn ordered_mixed_batch_transition_persists_phase_counts_and_replay_target() {
             caller,
             tenant_main_graph_id(),
             client_key,
-            public_fingerprint.to_vec(),
+            public_fingerprint,
         )
         .expect("mixed reservation");
 
@@ -4947,7 +4959,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
             caller,
             tenant_main_graph_id(),
             client_key,
-            public_fingerprint.to_vec(),
+            public_fingerprint,
         )
         .expect("vertex reservation");
 
@@ -5478,7 +5490,11 @@ fn gc_pin_retains_a_terminal_scalar_record_until_its_retirement_is_acknowledged(
         tenant_main_graph_id(),
         "scalar-retirement-pin".into(),
     );
-    let mut record = RouterMutationRecord::new(5.into(), now, b"fp".to_vec());
+    let mut record = RouterMutationRecord::new(
+        5.into(),
+        now,
+        crate::facade::stable::label_stats::test_fingerprint(b"fp"),
+    );
     record.as_v1_mut().routing_in_progress = false;
     record.as_v1_mut().completed_row_count = Some(3);
     record.as_v1_mut().payload =
@@ -5531,7 +5547,11 @@ mod in_doubt_view {
 
     /// A scalar record with no dispatch envelope: nothing was sent, so nothing is in doubt.
     fn unsent_record(created_at_ns: u64) -> RouterMutationRecord {
-        let mut record = RouterMutationRecord::new(7.into(), created_at_ns, b"fp".to_vec());
+        let mut record = RouterMutationRecord::new(
+            7.into(),
+            created_at_ns,
+            crate::facade::stable::label_stats::test_fingerprint(b"fp"),
+        );
         record.as_v1_mut().routing_in_progress = false;
         record
     }
@@ -5729,7 +5749,7 @@ fn expired_routing_lease_is_reclaimable_by_retry() {
             caller,
             tenant_main_graph_id(),
             "k",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
             0,
         )
         .expect("first owner");
@@ -5740,7 +5760,7 @@ fn expired_routing_lease_is_reclaimable_by_retry() {
             caller,
             tenant_main_graph_id(),
             "k",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
             ROUTING_LEASE_TTL_NS,
         ),
         Err(RouterError::Conflict(
@@ -5754,7 +5774,7 @@ fn expired_routing_lease_is_reclaimable_by_retry() {
             caller,
             tenant_main_graph_id(),
             "k",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
             ROUTING_LEASE_TTL_NS + 1,
         )
         .expect("reclaim expired lease");
@@ -5798,7 +5818,7 @@ fn terminally_failed_mutation_blocks_same_key_retry() {
             caller,
             tenant_main_graph_id(),
             "k",
-            b"fp".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"fp"),
             1,
         ),
         Err(RouterError::Conflict("uniqueness reclaim cancelled".into())),
@@ -5981,7 +6001,11 @@ fn gc_pin_retains_terminal_record_until_reservation_released() {
     let key = ClientMutationKey::new(caller, tenant_main_graph_id(), "rk-gc".into());
 
     // Terminal (Failed: no envelope, no canonical write) and well past the TTL window.
-    let mut record = RouterMutationRecord::new(mid.into(), 0, b"fp".to_vec());
+    let mut record = RouterMutationRecord::new(
+        mid.into(),
+        0,
+        crate::facade::stable::label_stats::test_fingerprint(b"fp"),
+    );
     record.as_v1_mut().routing_in_progress = false;
     record.as_v1_mut().terminal_failure = Some("permanent".into());
     record.mark_terminal_at_ns(0);
@@ -6037,7 +6061,11 @@ fn gc_pin_retains_terminal_record_until_pending_effect_removed() {
     let key = ClientMutationKey::new(caller, tenant_main_graph_id(), "rk-pe".into());
 
     // Terminal (Failed: no envelope, no canonical write) and well past the TTL window.
-    let mut record = RouterMutationRecord::new(mid.into(), 0, b"fp".to_vec());
+    let mut record = RouterMutationRecord::new(
+        mid.into(),
+        0,
+        crate::facade::stable::label_stats::test_fingerprint(b"fp"),
+    );
     record.as_v1_mut().routing_in_progress = false;
     record.as_v1_mut().terminal_failure = Some("permanent".into());
     record.mark_terminal_at_ns(0);
@@ -6289,7 +6317,7 @@ fn client_mutation_key_blocks_concurrent_routing_owner() {
             caller,
             tenant_main_graph_id(),
             "client-key-1",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("first owner");
     assert_eq!(first.mutation_id, 1);
@@ -6300,7 +6328,7 @@ fn client_mutation_key_blocks_concurrent_routing_owner() {
             caller,
             tenant_main_graph_id(),
             "client-key-1",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
         ),
         Err(RouterError::Conflict(
             "client_mutation_key is already in progress; retry later".into()
@@ -6325,7 +6353,7 @@ fn client_mutation_key_blocks_concurrent_routing_owner() {
             caller,
             tenant_main_graph_id(),
             "client-key-1",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("retry after envelope");
     assert_eq!(retry.mutation_id, first.mutation_id);
@@ -6347,7 +6375,7 @@ fn abandoned_routing_reservation_preserves_id_and_allows_new_owner() {
             caller,
             tenant_main_graph_id(),
             "client-key-1",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("first owner");
     assert_eq!(first.mutation_id, 1);
@@ -6358,7 +6386,10 @@ fn abandoned_routing_reservation_preserves_id_and_allows_new_owner() {
         .expect("abandon reservation");
     let record = store.router_mutation_record(&key).expect("record");
     assert_eq!(record.as_v1().mutation_id, first.mutation_id);
-    assert_eq!(record.as_v1().request_identity.request_fingerprint(), b"a");
+    assert_eq!(
+        record.as_v1().request_identity.request_fingerprint(),
+        crate::facade::stable::label_stats::test_fingerprint(b"a")
+    );
     assert!(!record.as_v1().routing_in_progress);
 
     let retry = store
@@ -6366,7 +6397,7 @@ fn abandoned_routing_reservation_preserves_id_and_allows_new_owner() {
             caller,
             tenant_main_graph_id(),
             "client-key-1",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("retry owner");
     assert_eq!(retry.mutation_id, first.mutation_id);
@@ -6387,7 +6418,7 @@ fn router_mutation_journal_tracks_shard_completion() {
             caller,
             tenant_main_graph_id(),
             "client-key-1",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("mutation id");
     store
@@ -6477,7 +6508,7 @@ fn record_router_mutation_shards_is_idempotent_after_partial_completion() {
             caller,
             tenant_main_graph_id(),
             "client-key-1",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("mutation id")
         .mutation_id;
@@ -6566,8 +6597,16 @@ fn scalar_preparation_writers_reject_invalid_owner_without_writes() {
         GraphId::from_raw(8),
         "prepare-owner".into(),
     );
-    let wrong_id = RouterMutationRecord::new(42.into(), 17, vec![3]);
-    let mut failed = RouterMutationRecord::new(41.into(), 17, vec![3]);
+    let wrong_id = RouterMutationRecord::new(
+        42.into(),
+        17,
+        crate::facade::stable::label_stats::test_fingerprint(&[3]),
+    );
+    let mut failed = RouterMutationRecord::new(
+        41.into(),
+        17,
+        crate::facade::stable::label_stats::test_fingerprint(&[3]),
+    );
     failed.as_v1_mut().terminal_failure = Some("preparation refused".into());
     failed.mark_terminal_at_ns(29);
     let foreign = RouterMutationRecord::new_bulk_load(
@@ -6579,7 +6618,11 @@ fn scalar_preparation_writers_reject_invalid_owner_without_writes() {
         }),
     )
     .unwrap();
-    let mut inconsistent = RouterMutationRecord::new(41.into(), 17, vec![3]);
+    let mut inconsistent = RouterMutationRecord::new(
+        41.into(),
+        17,
+        crate::facade::stable::label_stats::test_fingerprint(&[3]),
+    );
     inconsistent.as_v1_mut().request_identity = RouterMutationRequestIdentityV1::BulkLoadJob;
 
     for (record, detail) in [
@@ -6655,7 +6698,12 @@ fn scalar_preparation_completion_and_release_are_idempotent() {
             format!("prepare-{count}"),
         );
         let id = store
-            .reserve_mutation_id_for_client_key(key.caller, key.graph_id, &key.client_key, vec![3])
+            .reserve_mutation_id_for_client_key(
+                key.caller,
+                key.graph_id,
+                &key.client_key,
+                crate::facade::stable::label_stats::test_fingerprint(&[3]),
+            )
             .unwrap()
             .mutation_id;
         let mut expected = store.router_mutation_record(&key).unwrap();
@@ -6796,7 +6844,12 @@ fn scalar_shard_progress_is_monotonic() {
         let name = format!("monotonic-{count}");
         let key = test_mutation_key(caller, tenant_main_graph_id(), &name);
         let id = store
-            .reserve_mutation_id_for_client_key(caller, tenant_main_graph_id(), &name, vec![1])
+            .reserve_mutation_id_for_client_key(
+                caller,
+                tenant_main_graph_id(),
+                &name,
+                crate::facade::stable::label_stats::test_fingerprint(&[1]),
+            )
             .unwrap()
             .mutation_id;
         store
@@ -6902,7 +6955,7 @@ fn scalar_completion_captures_retirement_before_compacting_the_dispatch_envelope
             caller,
             tenant_main_graph_id(),
             "retirement-capture",
-            vec![1],
+            crate::facade::stable::label_stats::test_fingerprint(&[1]),
         )
         .unwrap()
         .mutation_id;
@@ -6962,7 +7015,12 @@ fn scalar_dispatch_gate_checks_identity_target_and_terminal_state() {
     store.init_from_args(&test_init_args());
     let key = ClientMutationKey::new(graph_principal(42), GraphId::from_raw(8), "gate".into());
     let id = store
-        .reserve_mutation_id_for_client_key(key.caller, key.graph_id, &key.client_key, vec![1])
+        .reserve_mutation_id_for_client_key(
+            key.caller,
+            key.graph_id,
+            &key.client_key,
+            crate::facade::stable::label_stats::test_fingerprint(&[1]),
+        )
         .unwrap()
         .mutation_id;
     let gate = |id, shard, graph| {
@@ -7109,7 +7167,12 @@ fn scalar_projection_aggregate_overflow_is_write_free() {
     store.init_from_args(&test_init_args());
     let key = ClientMutationKey::new(graph_principal(42), GraphId::from_raw(8), "overflow".into());
     let id = store
-        .reserve_mutation_id_for_client_key(key.caller, key.graph_id, &key.client_key, vec![1])
+        .reserve_mutation_id_for_client_key(
+            key.caller,
+            key.graph_id,
+            &key.client_key,
+            crate::facade::stable::label_stats::test_fingerprint(&[1]),
+        )
         .unwrap()
         .mutation_id;
     store
@@ -7200,7 +7263,7 @@ fn scalar_dispatch_gate_follows_typed_bulk_child_closure() {
             caller,
             graph,
             &key.client_key,
-            vec![2],
+            crate::facade::stable::label_stats::test_fingerprint(&[2]),
             BulkLoadChunkReceiptKey {
                 job_mutation_id: parent,
                 chunk_index: 0,
@@ -7306,7 +7369,7 @@ fn router_mutation_journal_records_zero_shard_completion() {
             caller,
             tenant_main_graph_id(),
             "client-key-1",
-            b"a".to_vec(),
+            crate::facade::stable::label_stats::test_fingerprint(b"a"),
         )
         .expect("mutation id");
     store

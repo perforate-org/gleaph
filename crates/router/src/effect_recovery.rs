@@ -419,7 +419,11 @@ mod tests {
     }
 
     fn insert_record(key: &ClientMutationKey, mid: u64, terminal: bool) {
-        let mut record = RouterMutationRecord::new(mid.into(), 0, b"fp".to_vec());
+        let mut record = RouterMutationRecord::new(
+            mid.into(),
+            0,
+            crate::facade::stable::label_stats::test_fingerprint(b"fp"),
+        );
         record.as_v1_mut().routing_in_progress = false;
         if terminal {
             // A completed canonical shard makes the record terminal (completed).

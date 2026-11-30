@@ -2372,7 +2372,7 @@ async fn execute_ordered_edge_batch_classified(
             caller,
             graph_id,
             &client_key,
-            public_fingerprint.to_vec(),
+            public_fingerprint,
         )?;
         debug_assert!(!reservation.routing_owner);
         return respond_from_existing_ordered_atomic_insert(
@@ -2437,7 +2437,7 @@ async fn execute_ordered_edge_batch_classified(
         caller,
         graph_id,
         &client_key,
-        public_fingerprint.to_vec(),
+        public_fingerprint,
     )?;
     if !reservation.routing_owner {
         let record = store.router_mutation_record(&mutation_key).ok_or_else(|| {
@@ -2641,7 +2641,7 @@ async fn execute_ordered_vertex_batch_classified(
             caller,
             graph_id,
             &client_key,
-            public_fingerprint.to_vec(),
+            public_fingerprint,
         )?;
         debug_assert!(!reservation.routing_owner);
         return respond_from_existing_ordered_atomic_insert(
@@ -2680,7 +2680,7 @@ async fn execute_ordered_vertex_batch_classified(
         caller,
         graph_id,
         &client_key,
-        public_fingerprint.to_vec(),
+        public_fingerprint,
     )?;
     if !reservation.routing_owner {
         let record = store.router_mutation_record(&mutation_key).ok_or_else(|| {
@@ -2924,7 +2924,7 @@ async fn execute_ordered_mixed_batch_classified(
             caller,
             graph_id,
             &client_key,
-            public_fingerprint.to_vec(),
+            public_fingerprint,
         )?;
         debug_assert!(!reservation.routing_owner);
         return respond_from_existing_ordered_atomic_insert(
@@ -2977,7 +2977,7 @@ async fn execute_ordered_mixed_batch_classified(
         caller,
         graph_id,
         &client_key,
-        public_fingerprint.to_vec(),
+        public_fingerprint,
     )?;
     if !reservation.routing_owner {
         let record = store.router_mutation_record(&mutation_key).ok_or_else(|| {
@@ -5974,13 +5974,20 @@ fn reconcile_releases_collect_acks(
     acked_effects
 }
 
+/// SHA-256 of a version-tagged, length-delimited encoding of one scalar plan execution.
+///
+/// The plan mode, bytes, and parameter bytes are the identity for the internal GQL mutation
+/// replay record, which keeps their digest rather than the plan and parameters themselves: a
+/// record then costs the same whatever the request's size. Ordered atomic-insert and durable
+/// bulk-load requests use their family-owned fingerprints instead.
 fn request_fingerprint(
     plan_blob: &[u8],
     params: &[u8],
     mode: GqlExecutionMode,
     bound_vertex: Option<GlobalVertexId>,
-) -> Vec<u8> {
-    let mut out = Vec::with_capacity(1 + 8 + plan_blob.len() + 8 + params.len());
+) -> [u8; 32] {
+    use sha2::Digest as _;
+    let mut out = Vec::with_capacity(1 + 8 + plan_blob.len() + 8 + params.len() + 9);
     out.push(match mode {
         GqlExecutionMode::Query => 0,
         GqlExecutionMode::Update => 1,
@@ -5994,14 +6001,9 @@ fn request_fingerprint(
         out.push(2);
         out.extend_from_slice(&target.to_le_bytes());
     }
-    out
+    sha2::Sha256::digest(&out).into()
 }
 
-/// Version-tagged, length-delimited fingerprint for one scalar plan execution.
-///
-/// The plan mode, bytes, and parameter bytes are the identity for the internal GQL mutation
-/// replay record. Ordered atomic-insert and durable bulk-load requests use their family-owned
-/// fingerprints instead.
 const LABEL_STATS_PROJECTION_BATCH_LIMIT: u32 = 1_000;
 
 pub(crate) async fn advance_label_stats_projection_through(
@@ -7235,7 +7237,12 @@ mod tests {
         let store = store_with_shards();
         let key = mutation_key_for(ordered_test_caller(), tenant_main_graph_id(), "scalar-send");
         let id = store
-            .reserve_mutation_id_for_client_key(key.caller, key.graph_id, &key.client_key, vec![1])
+            .reserve_mutation_id_for_client_key(
+                key.caller,
+                key.graph_id,
+                &key.client_key,
+                crate::facade::stable::label_stats::test_fingerprint(&[1]),
+            )
             .unwrap()
             .mutation_id;
         let dispatches: Vec<_> = [(0, 1), (1, 4)]
@@ -7450,7 +7457,7 @@ mod tests {
                         key.caller,
                         key.graph_id,
                         &key.client_key,
-                        vec![1],
+                        crate::facade::stable::label_stats::test_fingerprint(&[1]),
                     )
                     .unwrap()
                     .mutation_id;
@@ -7944,12 +7951,7 @@ mod tests {
         let graph_id = tenant_main_graph_id();
         let key = ClientMutationKey::new(caller, graph_id, client_key.to_owned());
         let reservation = store
-            .reserve_mutation_id_for_client_key(
-                caller,
-                graph_id,
-                client_key,
-                public_fingerprint.to_vec(),
-            )
+            .reserve_mutation_id_for_client_key(caller, graph_id, client_key, public_fingerprint)
             .expect("edge mutation reservation");
         store
             .transition_to_ordered_edge_batch(
@@ -7977,12 +7979,7 @@ mod tests {
         let graph_id = tenant_main_graph_id();
         let key = ClientMutationKey::new(caller, graph_id, client_key.to_owned());
         let reservation = store
-            .reserve_mutation_id_for_client_key(
-                caller,
-                graph_id,
-                client_key,
-                public_fingerprint.to_vec(),
-            )
+            .reserve_mutation_id_for_client_key(caller, graph_id, client_key, public_fingerprint)
             .expect("vertex mutation reservation");
         store
             .transition_to_ordered_vertex_batch(
@@ -8010,12 +8007,7 @@ mod tests {
         let graph_id = tenant_main_graph_id();
         let key = ClientMutationKey::new(caller, graph_id, client_key.to_owned());
         let reservation = store
-            .reserve_mutation_id_for_client_key(
-                caller,
-                graph_id,
-                client_key,
-                public_fingerprint.to_vec(),
-            )
+            .reserve_mutation_id_for_client_key(caller, graph_id, client_key, public_fingerprint)
             .expect("mixed mutation reservation");
         store
             .transition_to_ordered_mixed_batch(
@@ -10256,7 +10248,8 @@ mod tests {
                                 .as_v1()
                                 .request_identity
                                 .request_fingerprint()
-                                .to_vec(),
+                                .try_into()
+                                .expect("32-byte fingerprint"),
                             now,
                         )
                         .unwrap();
@@ -10338,7 +10331,8 @@ mod tests {
                                     .as_v1()
                                     .request_identity
                                     .request_fingerprint()
-                                    .to_vec(),
+                                    .try_into()
+                                    .expect("32-byte fingerprint"),
                             )
                             .unwrap();
                         assert_eq!(retry.mutation_id, old_id);
@@ -10403,7 +10397,7 @@ mod tests {
                 Principal::anonymous(),
                 tenant_main_graph_id(),
                 "client-key-1",
-                b"different request".to_vec(),
+                crate::facade::stable::label_stats::test_fingerprint(b"different request"),
             ),
             Err(RouterError::Conflict(
                 "client_mutation_key was already used for a different request".into()

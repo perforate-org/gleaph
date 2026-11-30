@@ -340,7 +340,11 @@ mod tests {
     }
 
     fn insert_envelope_record(key: &ClientMutationKey, mid: u64, completed_shard: bool) {
-        let mut record = RouterMutationRecord::new(mid.into(), 0, b"fp".to_vec());
+        let mut record = RouterMutationRecord::new(
+            mid.into(),
+            0,
+            crate::facade::stable::label_stats::test_fingerprint(b"fp"),
+        );
         record.as_v1_mut().routing_in_progress = false;
         let mut shard = RouterMutationShardV1::new(ShardId::new(0), Principal::anonymous(), None);
         shard.set_completed(completed_shard);

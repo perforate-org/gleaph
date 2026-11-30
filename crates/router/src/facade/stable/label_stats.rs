@@ -218,6 +218,14 @@ impl Storable for MutationReservationIndexEntry {
     }
 }
 
+/// A test request fingerprint: `bytes` zero-padded to the fingerprint's 32 bytes.
+#[cfg(test)]
+pub(crate) fn test_fingerprint(bytes: &[u8]) -> [u8; 32] {
+    let mut out = [0; 32];
+    out[..bytes.len()].copy_from_slice(bytes);
+    out
+}
+
 /// Versioned Router mutation saga record (ADR 0029 and ADR 0057).
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum RouterMutationRecord {
@@ -235,7 +243,7 @@ pub enum RouterMutationRequestIdentityV1 {
     /// duplicate identity fields.
     BulkLoadJob,
     PlanExecution {
-        request_fingerprint: Vec<u8>,
+        request_fingerprint: [u8; 32],
         /// An update row's owning chunk. Retained through scalar compaction so pending bulk
         /// work never loses terminal row evidence to ordinary mutation TTL/GC.
         bulk_load_chunk: Option<super::bulk_load::BulkLoadChunkReceiptKey>,
@@ -885,7 +893,7 @@ impl RouterMutationPayloadV1 {
 }
 
 impl RouterMutationRecord {
-    pub fn new(mutation_id: MutationId, created_at_ns: u64, request_fingerprint: Vec<u8>) -> Self {
+    pub fn new(mutation_id: MutationId, created_at_ns: u64, request_fingerprint: [u8; 32]) -> Self {
         Self::V1(RouterMutationRecordV1 {
             mutation_id,
             created_at_ns,
@@ -1348,7 +1356,11 @@ mod tests {
 
     #[test]
     fn router_mutation_record_round_trips_through_storable() {
-        let record = RouterMutationRecord::new(1.into(), 42, vec![9, 8]);
+        let record = RouterMutationRecord::new(
+            1.into(),
+            42,
+            crate::facade::stable::label_stats::test_fingerprint(&[9, 8]),
+        );
         let decoded = RouterMutationRecord::from_bytes(Cow::Owned(record.clone().into_bytes()));
         assert_eq!(decoded, record);
         assert_eq!(decoded.as_v1().mutation_id, 1);
@@ -1364,7 +1376,11 @@ mod tests {
             ResolvedEdgeLabel, ResolvedProperty, ResolvedVertexLabel,
         };
         let graph_canister = Principal::from_slice(&[1, 2, 3]);
-        let mut record = RouterMutationRecord::new(9.into(), 42, b"INSERT (:Film)".to_vec());
+        let mut record = RouterMutationRecord::new(
+            9.into(),
+            42,
+            crate::facade::stable::label_stats::test_fingerprint(b"INSERT (:Film)"),
+        );
         let v1 = record.as_v1_mut();
         v1.resolved_labels = Some(ResolvedLabelTable {
             vertex: vec![ResolvedVertexLabel {
@@ -1406,7 +1422,11 @@ mod tests {
 
     #[test]
     fn ordered_request_identity_round_trips_without_a_payload_variant() {
-        let mut record = RouterMutationRecord::new(2.into(), 42, vec![9, 8]);
+        let mut record = RouterMutationRecord::new(
+            2.into(),
+            42,
+            crate::facade::stable::label_stats::test_fingerprint(&[9, 8]),
+        );
         record.as_v1_mut().request_identity = RouterMutationRequestIdentityV1::OrderedEdgeBatch {
             public_fingerprint: [7; 32],
             public_item_count: 3,
@@ -1425,7 +1445,7 @@ mod tests {
 
     #[test]
     fn mutation_family_validation_uses_both_identity_and_payload() {
-        let mut record = RouterMutationRecord::new(2.into(), 42, vec![9; 32]);
+        let mut record = RouterMutationRecord::new(2.into(), 42, [9; 32]);
         record
             .ensure_gql_mutation_family()
             .expect("matching plan identity and scalar payload");
@@ -1521,7 +1541,7 @@ mod tests {
             .validate()
             .expect("valid ordered vertex replay target");
 
-        let mut record = RouterMutationRecord::new(3.into(), 42, vec![9; 32]);
+        let mut record = RouterMutationRecord::new(3.into(), 42, [9; 32]);
         record.as_v1_mut().request_identity = RouterMutationRequestIdentityV1::OrderedVertexBatch {
             public_fingerprint: [7; 32],
             public_item_count: 1,
@@ -1602,7 +1622,7 @@ mod tests {
     }
 
     fn record_with_shards(shards: Vec<RouterMutationShardV1>) -> RouterMutationRecord {
-        let mut record = RouterMutationRecord::new(1.into(), 0, Vec::new());
+        let mut record = RouterMutationRecord::new(1.into(), 0, [0; 32]);
         record.as_v1_mut().routing_in_progress = false;
         record.as_v1_mut().payload = RouterMutationPayloadV1::Scalar {
             shards,
@@ -1616,7 +1636,7 @@ mod tests {
     #[test]
     fn lifecycle_phase_tracks_saga_progress() {
         // Routing: reservation taken, no envelope persisted yet.
-        let routing = RouterMutationRecord::new(1.into(), 0, Vec::new());
+        let routing = RouterMutationRecord::new(1.into(), 0, [0; 32]);
         assert_eq!(routing.lifecycle_phase(), MutationLifecyclePhase::Routing);
 
         // Canonical pending: at least one shard outcome unknown.
@@ -1652,7 +1672,7 @@ mod tests {
         );
 
         // Completed: compacted record with a pinned row count.
-        let mut completed_compacted = RouterMutationRecord::new(1.into(), 0, Vec::new());
+        let mut completed_compacted = RouterMutationRecord::new(1.into(), 0, [0; 32]);
         completed_compacted.as_v1_mut().routing_in_progress = false;
         completed_compacted.as_v1_mut().completed_row_count = Some(7);
         assert_eq!(

@@ -1675,7 +1675,7 @@ mod tests {
         // Model the winning prefix at this store boundary. Only row zero has a reservation;
         // no target-bound row fingerprint exists to protect row one from the contender.
         store
-            .reserve_mutation_id_for_client_key(caller, graph_id, "target-race:0:u0", vec![4; 32])
+            .reserve_mutation_id_for_client_key(caller, graph_id, "target-race:0:u0", [4; 32])
             .unwrap();
         store
             .record_bulk_load_update_progress(
@@ -1808,10 +1808,15 @@ mod tests {
         let mut rows = Vec::new();
         for (ordinal, count) in [(0, 1), (1, 0)] {
             let key = client_mutation_key(admin, graph, &format!("{job}:0:u{ordinal}"));
-            let mut record =
-                RouterMutationRecord::new(MutationId::new(100) + ordinal, 0, vec![count as u8]);
+            let mut record = RouterMutationRecord::new(
+                MutationId::new(100) + ordinal,
+                0,
+                crate::facade::stable::label_stats::test_fingerprint(&[count as u8]),
+            );
             record.as_v1_mut().request_identity = RouterMutationRequestIdentityV1::PlanExecution {
-                request_fingerprint: vec![count as u8],
+                request_fingerprint: crate::facade::stable::label_stats::test_fingerprint(&[
+                    count as u8
+                ]),
                 bulk_load_chunk: Some(chunk),
             };
             record.as_v1_mut().routing_in_progress = false;
@@ -1842,7 +1847,11 @@ mod tests {
             )
             .unwrap();
         let ordinary_key = client_mutation_key(admin, graph, "ordinary-expired");
-        let mut ordinary = RouterMutationRecord::new(200.into(), 0, vec![3]);
+        let mut ordinary = RouterMutationRecord::new(
+            200.into(),
+            0,
+            crate::facade::stable::label_stats::test_fingerprint(&[3]),
+        );
         ordinary.as_v1_mut().routing_in_progress = false;
         ordinary.as_v1_mut().completed_row_count = Some(0);
         // Discharged obligation: this fixture measures the GC of a completed ordinary record, not the retirement pin.
@@ -1889,7 +1898,8 @@ mod tests {
                                     .as_v1()
                                     .request_identity
                                     .request_fingerprint()
-                                    .to_vec(),
+                                    .try_into()
+                                    .expect("32-byte fingerprint"),
                                 bulk_load_chunk: owner,
                             },
                             now,
@@ -1936,7 +1946,7 @@ mod tests {
                 admin,
                 graph,
                 "new-after-completion",
-                vec![9],
+                crate::facade::stable::label_stats::test_fingerprint(&[9]),
                 chunk
             ),
             Err(RouterError::Conflict(

@@ -455,7 +455,7 @@ fn bench_try_reserve(
 fn bench_router_client_key_reserve_1024() -> canbench_rs::BenchResult {
     let store = RouterStore::new();
     let graph = GraphId::from_raw(940_001);
-    let fingerprint = vec![7u8; 32];
+    let fingerprint = [7u8; 32];
     let now = 1_000_000_000;
     for i in 0..1024 {
         store
@@ -951,16 +951,18 @@ fn seed_bulk_bench_parent(lifecycle: BulkLoadLifecycleV1, chunk_count: u32) {
     });
 }
 
-/// Cost of one fresh durable permission read. Request bytes are retained in the existing
-/// record, not a shadow header. Setup, byte-equality oracle and destruction are outside timing.
-fn scalar_dispatch_gate_cost(request_bytes: usize) -> canbench_rs::BenchResult {
+/// Cost of one fresh durable permission read. The record keeps the request's digest, so its size
+/// does not depend on the request's. Setup, byte-equality oracle and destruction are outside
+/// timing.
+#[bench(raw)]
+fn bench_scalar_dispatch_gate() -> canbench_rs::BenchResult {
     use crate::facade::stable::label_stats::RouterMutationShardV1;
     use crate::facade::store::{RouterStore, ScalarDispatchGate};
     reset_bulk_bench_maps();
     let store = RouterStore::new();
     let key = bulk_bench_key();
     let target = bulk_bench_target();
-    let mut record = RouterMutationRecord::new(MutationId::new(1), 0, vec![7; request_bytes]);
+    let mut record = RouterMutationRecord::new(MutationId::new(1), 0, [7; 32]);
     record.as_v1_mut().routing_in_progress = false;
     record
         .shards_mut()
@@ -993,26 +995,17 @@ fn scalar_dispatch_gate_cost(request_bytes: usize) -> canbench_rs::BenchResult {
     measurement
 }
 
-#[bench(raw)]
-fn bench_scalar_dispatch_gate_1k_request() -> canbench_rs::BenchResult {
-    scalar_dispatch_gate_cost(1024)
-}
-
-#[bench(raw)]
-fn bench_scalar_dispatch_gate_1m_request() -> canbench_rs::BenchResult {
-    scalar_dispatch_gate_cost(1024 * 1024)
-}
-
 /// One envelope publication, including the existing full-record read and stable write.
 /// Input construction, successful control, reseeding and exact-record checks are not timed.
-fn scalar_preparation_envelope_cost(request_bytes: usize) -> canbench_rs::BenchResult {
+#[bench(raw)]
+fn bench_scalar_preparation_envelope() -> canbench_rs::BenchResult {
     use crate::facade::stable::label_stats::{RouterMutationPayloadV1, RouterMutationShardV1};
     use crate::facade::store::RouterStore;
     reset_bulk_bench_maps();
     let store = RouterStore::new();
     let key = bulk_bench_key();
     let target = bulk_bench_target();
-    let record = RouterMutationRecord::new(MutationId::new(1), 0, vec![7; request_bytes]);
+    let record = RouterMutationRecord::new(MutationId::new(1), 0, [7; 32]);
     let shards = vec![RouterMutationShardV1::new(
         target.shard_id,
         target.graph_canister,
@@ -1061,16 +1054,6 @@ fn scalar_preparation_envelope_cost(request_bytes: usize) -> canbench_rs::BenchR
         expected_bytes
     );
     measurement
-}
-
-#[bench(raw)]
-fn bench_scalar_preparation_envelope_1k_request() -> canbench_rs::BenchResult {
-    scalar_preparation_envelope_cost(1024)
-}
-
-#[bench(raw)]
-fn bench_scalar_preparation_envelope_1m_request() -> canbench_rs::BenchResult {
-    scalar_preparation_envelope_cost(1024 * 1024)
 }
 
 #[bench(raw)]
@@ -1140,13 +1123,13 @@ fn bench_bulk_load_update_row_gc_64_rows() -> canbench_rs::BenchResult {
         )
         .unwrap();
     for ordinal in 0..=64 {
-        let mut row = RouterMutationRecord::new(MutationId::new(1000) + ordinal, 0, vec![1]);
+        let mut row = RouterMutationRecord::new(MutationId::new(1000) + ordinal, 0, [1; 32]);
         row.as_v1_mut().routing_in_progress = false;
         row.as_v1_mut().completed_row_count = Some(ordinal % 2);
         row.mark_terminal_at_ns(0);
         if ordinal < 64 {
             row.as_v1_mut().request_identity = RouterMutationRequestIdentityV1::PlanExecution {
-                request_fingerprint: vec![1],
+                request_fingerprint: [1; 32],
                 bulk_load_chunk: Some(BulkLoadChunkReceiptKey::new(
                     MutationId::new(BULK_BENCH_PARENT_ID),
                     0,

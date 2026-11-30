@@ -1818,7 +1818,7 @@ mod tests {
         // completed rows, which is the documented "no canonical write committed" state.
         let client_key = ClientMutationKey::new(caller, graph_id, key.to_owned());
         let reservation = store
-            .reserve_mutation_id_for_client_key(caller, graph_id, key, vec![7u8; 32])
+            .reserve_mutation_id_for_client_key(caller, graph_id, key, [7u8; 32])
             .expect("reserve");
         store
             .abandon_router_mutation_routing_reservation(&client_key, reservation.mutation_id)
@@ -1858,7 +1858,7 @@ mod tests {
         // result is write-free, including after the shard envelope has been compacted.
         let zero = ClientMutationKey::new(caller, graph_id, "row-zero".into());
         let zero_id = store
-            .reserve_mutation_id_for_client_key(caller, graph_id, "row-zero", vec![8u8; 32])
+            .reserve_mutation_id_for_client_key(caller, graph_id, "row-zero", [8u8; 32])
             .unwrap()
             .mutation_id;
         store
@@ -1896,7 +1896,7 @@ mod tests {
         // agree on the derived key.
         let pending_key = update_row_key("row-journal-pending", 0, 0);
         let pending = store
-            .reserve_mutation_id_for_client_key(caller, graph_id, &pending_key, vec![9u8; 32])
+            .reserve_mutation_id_for_client_key(caller, graph_id, &pending_key, [9u8; 32])
             .expect("reserve pending");
         store
             .record_router_mutation_shards(
@@ -2094,7 +2094,7 @@ mod tests {
                 caller,
                 graph_id,
                 "wrong-family",
-                b"scalar-request".to_vec(),
+                crate::facade::stable::label_stats::test_fingerprint(b"scalar-request"),
                 1,
             )
             .expect("seed scalar mutation record");
