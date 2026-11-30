@@ -122,17 +122,17 @@ impl BucketedKey for EdgePropertyKey {
 
     const OWNED: bool = true;
 
-    /// The label and the slot's high bits as varints.
+    /// The label plus one, so its first byte is never zero, and the slot's high bits, as varints.
     fn pack_rest(rest: &[u8], out: &mut Vec<u8>) {
         let label = u16::from_be_bytes(rest[..2].try_into().expect("edge bucket label"));
         let slots = u32::from_be_bytes(rest[2..6].try_into().expect("edge bucket slots"));
-        write_varint(out, label.into());
+        write_varint(out, u64::from(label) + 1);
         write_varint(out, slots.into());
     }
 
     fn unpack_rest(bytes: &[u8], out: &mut [u8]) -> usize {
         let mut at = 0;
-        let label = read_varint(bytes, &mut at) as u16;
+        let label = (read_varint(bytes, &mut at) - 1) as u16;
         let slots = read_varint(bytes, &mut at) as u32;
         out[..2].copy_from_slice(&label.to_be_bytes());
         out[2..6].copy_from_slice(&slots.to_be_bytes());

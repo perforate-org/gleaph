@@ -11,11 +11,12 @@
 //! rewriting every value in it, so bodies in the tree made changing one property rewrite up to
 //! eleven buckets. Nor do the buckets need the tree: the arena's table finds a vertex bucket by its
 //! dense id, which cut a single-vertex read by half, or an edge bucket through its owner's record
-//! ([`BucketedKey::OWNED`]). An owner of one bucket keeps it in the record, after [`DIRECT_TAG`]
-//! and the rest of its id; an owner of more keeps a directory of them there, after
-//! [`DIRECTORY_TAG`]: a directory slot cost an owner of few edges more than their properties. The
-//! tree keeps only the out-of-line values. Measured on one small integer property an edge, an
-//! edge costs 25, 12, 10 or 7 bytes when its owner has 1, 2, 3 or 10.
+//! ([`BucketedKey::OWNED`]). An owner of one bucket keeps it in the record, after the rest of
+//! its id; an owner of more keeps a directory of them there, after [`DIRECTORY_TAG`]: a directory
+//! slot cost an owner of few edges more than their properties. A record or bucket of up to seven
+//! bytes takes no slot: the word naming it holds it ([`Slot`]). The tree keeps only the
+//! out-of-line values. Measured on one small integer property an edge, an edge costs 9, 12, 10 or
+//! 7 bytes when its owner has 1, 2, 3 or 10.
 //!
 //! A value whose encoding passes [`INLINE_MAX`] bytes is kept out of line, in a slot of its own
 //! found under its full property key, so changing a property never rewrites another one's large
@@ -69,16 +70,16 @@ pub(crate) trait BucketedKey: Copy + Ord + Debug {
     const BUCKET_LEN: usize;
 
     /// Appends an owned bucket id's rest (after the owner), as its owner's record keeps it when
-    /// the record holds that one bucket: packed, since the rest's fields are mostly small.
-    fn pack_rest(rest: &[u8], out: &mut Vec<u8>) {
-        out.extend_from_slice(rest);
+    /// the record holds that one bucket: packed, since the rest's fields are mostly small, and
+    /// never starting with a zero byte, which marks a directory.
+    fn pack_rest(_rest: &[u8], _out: &mut Vec<u8>) {
+        unreachable!("only owned bucket ids have a rest")
     }
 
     /// Unpacks a rest [`Self::pack_rest`] wrote at the start of `bytes` into `out`, which is
     /// `BUCKET_LEN - 4` bytes, and returns the bytes it took.
-    fn unpack_rest(bytes: &[u8], out: &mut [u8]) -> usize {
-        out.copy_from_slice(&bytes[..out.len()]);
-        out.len()
+    fn unpack_rest(_bytes: &[u8], _out: &mut [u8]) -> usize {
+        unreachable!("only owned bucket ids have a rest")
     }
 }
 
@@ -371,11 +372,12 @@ enum Place {
 /// A bucket as read: where it lives and its bytes.
 type Bucket = (Place, Rc<Vec<u8>>);
 
-/// An owner record's first byte when it holds its one bucket: the rest of the bucket id, packed
-/// ([`BucketedKey::pack_rest`]), then the bucket's bytes.
-const DIRECT_TAG: u8 = 0x81;
-/// An owner record's first byte when it is a directory of two or more buckets.
-const DIRECTORY_TAG: u8 = 0x80;
+/// An owner record's first byte when it is a directory of two or more buckets. A record holding its
+/// owner's one bucket starts instead with the rest of the bucket id, packed
+/// ([`BucketedKey::pack_rest`]), which never starts with this byte, then the bucket's bytes: an
+/// owner of one edge with a small property then fits a record of seven bytes, which its table
+/// entry holds itself.
+const DIRECTORY_TAG: u8 = 0x00;
 
 pub(crate) struct PropertyBuckets<K: BucketedKey, M: Memory> {
     /// Each bucket's and out-of-line value's slot in [`Self::arena`].
@@ -501,9 +503,9 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
 
     /// A direct record of the bucket whose id's rest is `rest`.
     fn direct_record(rest: &[u8], bytes: &[u8]) -> Vec<u8> {
-        let mut record = Vec::with_capacity(1 + rest.len() + bytes.len());
-        record.push(DIRECT_TAG);
+        let mut record = Vec::with_capacity(rest.len() + bytes.len());
         K::pack_rest(rest, &mut record);
+        debug_assert_ne!(record[0], DIRECTORY_TAG);
         record.extend_from_slice(bytes);
         record
     }
@@ -511,7 +513,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
     /// A direct record's bucket id rest, unpacked, and where its bucket's bytes start.
     fn direct_parts(record: &[u8]) -> (RestBytes, usize) {
         let mut rest = [0; TREE_KEY_MAX];
-        let at = 1 + K::unpack_rest(&record[1..], &mut rest[..K::BUCKET_LEN - 4]);
+        let at = K::unpack_rest(record, &mut rest[..K::BUCKET_LEN - 4]);
         (rest, at)
     }
 
@@ -523,20 +525,15 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         }
         let (owner, rest) = Self::owner_and_rest(bucket);
         let (record_slot, record) = self.load_directory(owner)?;
-        match record[0] {
-            DIRECT_TAG => {
-                let (stored, at) = Self::direct_parts(&record);
-                (stored[..rest.len()] == *rest)
-                    .then(|| (Place::Direct(record_slot), Rc::new(record[at..].to_vec())))
-            }
-            DIRECTORY_TAG => {
-                let directory = &record[1..];
-                let at = directory_find(directory, rest).ok()?;
-                let slot = directory_slot(directory, at, rest.len());
-                Some((Place::Own(slot), Rc::new(self.arena.read(slot))))
-            }
-            tag => panic!("property buckets: unknown owner record {tag:#x}"),
+        if record[0] == DIRECTORY_TAG {
+            let directory = &record[1..];
+            let at = directory_find(directory, rest).ok()?;
+            let slot = directory_slot(directory, at, rest.len());
+            return Some((Place::Own(slot), Rc::new(self.arena.read(slot))));
         }
+        let (stored, at) = Self::direct_parts(&record);
+        (stored[..rest.len()] == *rest)
+            .then(|| (Place::Direct(record_slot), Rc::new(record[at..].to_vec())))
     }
 
     /// Points `owner`'s directory entry for `rest` at `slot`, or drops it. An owner left with one
@@ -734,7 +731,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             let rest_len = K::BUCKET_LEN - 4;
             self.arena.table_walk(0, |_, slot| {
                 let record = self.arena.read(slot);
-                buckets += if record[0] == DIRECT_TAG {
+                buckets += if record[0] != DIRECTORY_TAG {
                     1
                 } else {
                     ((record.len() - 1) / (rest_len + WORD)) as u64
@@ -1091,7 +1088,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             let record = self.arena.read(record_slot);
             let rest_len = K::BUCKET_LEN - 4;
             let mut bucket = owner.to_be_bytes().to_vec();
-            if record[0] == DIRECT_TAG {
+            if record[0] != DIRECTORY_TAG {
                 let (rest, at) = Self::direct_parts(&record);
                 let rest = &rest[..rest_len];
                 if owner == first_owner && rest < first_rest.as_slice() {

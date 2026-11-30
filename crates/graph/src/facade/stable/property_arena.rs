@@ -16,7 +16,9 @@
 //! [`PAGE_LEVELS`] levels of pages, then from
 //! [`DATA_START`] the slots and table pages. A slot holds its body's length (a varint) and the body; a
 //! free slot holds the next free slot of its class. A table entry is a page's offset, or at the
-//! bottom a slot's offset shifted left eight bits over its class, `0` for none.
+//! bottom a [`Slot`]'s word, `0` for none. A body of up to seven bytes takes no slot: its word
+//! holds it, which keeps an owner of one edge with a small property to the table entry's eight
+//! bytes and reads it without a second read.
 
 use ic_stable_structures::storable::Bound;
 use ic_stable_structures::{Memory, Storable};
@@ -28,8 +30,8 @@ const MAGIC: &[u8; 8] = b"GPROPAR4";
 /// more than a power of two took the next one.
 const SUB_BITS: u32 = 2;
 const SUBS: u64 = 1 << SUB_BITS;
-/// The smallest slot, 16 bytes, is `SUBS << MIN_SHIFT`: an owner record holding one edge's small
-/// property, or a vertex bucket of one small property, fits one.
+/// The smallest slot, 16 bytes, is `SUBS << MIN_SHIFT`: an owner record of two edges' small
+/// properties, or a vertex bucket of two small properties, fits one; one of them fits a word.
 const MIN_SLOT_SHIFT: u32 = 4;
 const MIN_SHIFT: u32 = MIN_SLOT_SHIFT - SUB_BITS;
 /// The largest slot, 16 MiB.
@@ -51,16 +53,59 @@ const PAGE_BYTES: u64 = PAGE_ENTRIES * 8;
 const DATA_START: u64 = TOP_AT + TOP * 8;
 const WASM_PAGE: u64 = 65_536;
 
-/// Where a body lives: its slot's offset and size class.
+/// Where a body lives: a slot's offset and size class, or for a body of up to [`HELD_MAX`] bytes
+/// the body itself, held in the word a table entry, a directory or the tree keeps. One word either
+/// way: a slot's offset shifted left eight bits over its class, or the body shifted left eight bits
+/// over [`HELD_TAG`] plus its length. Never `0`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Slot {
-    at: u64,
-    class: u8,
+pub(crate) struct Slot(u64);
+
+/// Bytes of a body a [`Slot`] holds itself.
+const HELD_MAX: usize = 7;
+/// A held body's low byte, plus its length: above every class.
+const HELD_TAG: u8 = 0xF8;
+const _: () = assert!(CLASSES < HELD_TAG as usize);
+
+impl Slot {
+    fn stored(at: u64, class: u8) -> Self {
+        Self((at << 8) | u64::from(class))
+    }
+
+    fn held(body: &[u8]) -> Self {
+        let mut word = [0; 8];
+        word[0] = HELD_TAG + body.len() as u8;
+        word[1..=body.len()].copy_from_slice(body);
+        Self(u64::from_le_bytes(word))
+    }
+
+    /// The held body, when this slot holds one rather than naming a stored one.
+    fn held_body(self) -> Option<Vec<u8>> {
+        let tag = self.0 as u8;
+        (tag >= HELD_TAG).then(|| self.0.to_le_bytes()[1..=usize::from(tag - HELD_TAG)].to_vec())
+    }
+
+    fn at(self) -> u64 {
+        self.0 >> 8
+    }
+
+    fn class(self) -> u8 {
+        self.0 as u8
+    }
+
+    /// The slot as one word, never `0`.
+    pub(crate) fn to_word(self) -> u64 {
+        self.0
+    }
+
+    /// The slot a word names, if it names one.
+    pub(crate) fn from_word(word: u64) -> Option<Self> {
+        (word != 0).then_some(Self(word))
+    }
 }
 
 impl Storable for Slot {
     const BOUND: Bound = Bound::Bounded {
-        max_size: 9,
+        max_size: 8,
         is_fixed_size: true,
     };
 
@@ -69,17 +114,13 @@ impl Storable for Slot {
     }
 
     fn into_bytes(self) -> Vec<u8> {
-        let mut out = self.at.to_le_bytes().to_vec();
-        out.push(self.class);
-        out
+        self.0.to_le_bytes().to_vec()
     }
 
     fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
-        let bytes = bytes.as_ref();
-        Self {
-            at: u64::from_le_bytes(bytes[..8].try_into().expect("property slot offset")),
-            class: bytes[8],
-        }
+        Self(u64::from_le_bytes(
+            bytes.as_ref().try_into().expect("property slot word"),
+        ))
     }
 }
 
@@ -197,16 +238,19 @@ impl<M: Memory> PropertyArena<M> {
 
     /// `slot`'s body: one read for a body that fits the first [`HEAD`] bytes, as most do.
     pub(crate) fn read(&self, slot: Slot) -> Vec<u8> {
+        if let Some(body) = slot.held_body() {
+            return body;
+        }
         let mut head = [0; HEAD];
-        let head_len = (class_bytes(slot.class) as usize).min(HEAD);
-        self.memory.read(slot.at, &mut head[..head_len]);
+        let head_len = (class_bytes(slot.class()) as usize).min(HEAD);
+        self.memory.read(slot.at(), &mut head[..head_len]);
         let (len, prefix) = read_len(&head);
         let mut body = vec![0; len];
         let first = len.min(head_len - prefix);
         body[..first].copy_from_slice(&head[prefix..prefix + first]);
         if first < len {
             self.memory
-                .read(slot.at + (prefix + first) as u64, &mut body[first..]);
+                .read(slot.at() + (prefix + first) as u64, &mut body[first..]);
         }
         body
     }
@@ -215,11 +259,14 @@ impl<M: Memory> PropertyArena<M> {
         let mut out = Vec::with_capacity(body.len() + LEN_MAX);
         write_len(&mut out, body.len());
         out.extend_from_slice(body);
-        self.memory.write(slot.at, &out);
+        self.memory.write(slot.at(), &out);
     }
 
     /// A slot holding `body`.
     pub(crate) fn put(&mut self, body: &[u8]) -> Slot {
+        if body.len() <= HELD_MAX {
+            return Slot::held(body);
+        }
         let class = class_for(body.len());
         let head_at = Self::head_at(class);
         let head = self.read_u64(head_at);
@@ -233,14 +280,17 @@ impl<M: Memory> PropertyArena<M> {
             self.write_u64(BUMP_AT, end);
             at
         };
-        let slot = Slot { at, class };
+        let slot = Slot::stored(at, class);
         self.write_body(slot, body);
         slot
     }
 
     /// `slot` holding `body` instead: the same slot when its class still fits, else a new one.
     pub(crate) fn replace(&mut self, slot: Slot, body: &[u8]) -> Slot {
-        if class_for(body.len()) == slot.class {
+        if slot.held_body().is_none()
+            && body.len() > HELD_MAX
+            && class_for(body.len()) == slot.class()
+        {
             self.write_body(slot, body);
             slot
         } else {
@@ -250,9 +300,12 @@ impl<M: Memory> PropertyArena<M> {
     }
 
     pub(crate) fn free(&mut self, slot: Slot) {
-        let head_at = Self::head_at(slot.class);
-        self.write_u64(slot.at, self.read_u64(head_at));
-        self.write_u64(head_at, slot.at);
+        if slot.held_body().is_some() {
+            return;
+        }
+        let head_at = Self::head_at(slot.class());
+        self.write_u64(slot.at(), self.read_u64(head_at));
+        self.write_u64(head_at, slot.at());
     }
 
     /// A zeroed table page from the bump end, which only fresh memory lies past.
@@ -378,27 +431,12 @@ impl<M: Memory> PropertyArena<M> {
     }
 }
 
-impl Slot {
-    /// The slot as one table entry word, never `0`.
-    pub(crate) fn to_word(self) -> u64 {
-        encode_entry(self)
-    }
-
-    /// The slot a table entry word names, if it names one.
-    pub(crate) fn from_word(word: u64) -> Option<Self> {
-        decode_entry(word)
-    }
-}
-
 fn encode_entry(slot: Slot) -> u64 {
-    (slot.at << 8) | u64::from(slot.class)
+    slot.to_word()
 }
 
 fn decode_entry(entry: u64) -> Option<Slot> {
-    (entry != 0).then_some(Slot {
-        at: entry >> 8,
-        class: entry as u8,
-    })
+    Slot::from_word(entry)
 }
 
 #[cfg(test)]
@@ -409,27 +447,57 @@ mod tests {
     #[test]
     fn slots_hold_bodies_and_reuse_freed_ones() {
         let mut arena = PropertyArena::init(VectorMemory::default());
-        let small = arena.put(b"abc");
+        let small = arena.put(b"abcdefgh");
         let large = arena.put(&[7; 5000]);
-        assert_eq!(arena.read(small), b"abc");
+        assert_eq!(arena.read(small), b"abcdefgh");
         assert_eq!(arena.read(large), vec![7; 5000]);
         // A body that keeps its class stays in its slot.
-        let small_again = arena.replace(small, b"abcdef");
+        let small_again = arena.replace(small, b"abcdefghij");
         assert_eq!(small_again, small);
-        assert_eq!(arena.read(small_again), b"abcdef");
+        assert_eq!(arena.read(small_again), b"abcdefghij");
         // One that leaves it frees the slot, which the next body of that class reuses.
         let moved = arena.replace(small_again, &[1; 100]);
         assert_ne!(moved, small);
-        let reused = arena.put(b"xy");
+        let reused = arena.put(b"xyzxyzxy");
         assert_eq!(reused, small);
         assert_eq!(arena.read(moved), vec![1; 100]);
         assert_eq!(arena.read(large), vec![7; 5000]);
         // Reopening keeps the bump offset and the free lists.
         let memory = arena.into_memory();
         let mut reopened = PropertyArena::init(memory);
-        assert_eq!(reopened.read(reused), b"xy");
-        let fresh = reopened.put(b"z");
+        assert_eq!(reopened.read(reused), b"xyzxyzxy");
+        let fresh = reopened.put(b"zzzzzzzz");
         assert_ne!(fresh, reused);
+    }
+
+    #[test]
+    fn a_word_holds_a_body_of_up_to_seven_bytes() {
+        let mut arena = PropertyArena::init(VectorMemory::default());
+        let bump = arena.read_u64(BUMP_AT);
+        for len in 0..=HELD_MAX {
+            let body: Vec<u8> = (0..len as u8).map(|b| b.wrapping_mul(37) | 1).collect();
+            let held = arena.put(&body);
+            assert_ne!(held.to_word(), 0);
+            assert_eq!(arena.read(held), body);
+            assert_eq!(Slot::from_word(held.to_word()), Some(held));
+            // Zero bytes are kept too: the length is in the word.
+            let zeros = vec![0; len];
+            let held_zeros = arena.put(&zeros);
+            assert_eq!(arena.read(held_zeros), zeros);
+            arena.free(held);
+        }
+        assert_eq!(arena.read_u64(BUMP_AT), bump, "held bodies take no memory");
+        // A held body that grows moves to a slot, and one that shrinks back is held again,
+        // freeing the slot.
+        let held = arena.put(b"1234567");
+        let stored = arena.replace(held, b"12345678");
+        assert!(stored.held_body().is_none());
+        assert_eq!(arena.read(stored), b"12345678");
+        let held_again = arena.replace(stored, b"1234");
+        assert_eq!(arena.read(held_again), b"1234");
+        assert_eq!(arena.put(b"abcdefgh"), stored, "the freed slot is reused");
+        // In the tree's encoding as well.
+        assert_eq!(Slot::from_bytes(held_again.to_bytes()), held_again);
     }
 
     #[test]
