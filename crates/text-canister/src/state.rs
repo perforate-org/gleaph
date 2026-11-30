@@ -12,7 +12,7 @@
 //! | 1 | `BTreeMap<u64, SegmentRow>` | segment registry (v0: one active segment row) |
 //! | 2 | linear-hash-map `u128 → u32` | active-segment dictionary probes: dual xxh3_128 digests of the term → term_id (ADR 0067 V1 contract) |
 //! | 3 | dense vector of [`arena::BlobRef`] | active-segment postings by term_id (freq-varint blob in the shared arena) |
-//! | 4 | dense vector of [`arena::BlobRef`] | active-segment block-max tables by term_id (LE u32s in the shared arena) |
+//! | 4 | dense vector of [`arena::BlobRef`] | active-segment block-max tables by term_id (LE u32s in the shared arena; empty for a list shorter than `STORED_BOUNDS_MIN_BYTES`, whose table is built when read) |
 //! | 5 | dense vector of [`DocKeySlot`] | docid → doc key (hit projection; docids are sequential) |
 //! | 6 | linear-hash-map `u64 → u32` | doc key → docid (delete/update addressing) |
 //! | 7 | dense vector of `Tombstone` | tombstone bitset containers by ordinal (64 Ki docs each) |
@@ -785,6 +785,10 @@ where
         let str_ref = self.arena.put(unit.as_bytes());
         self.term_entries
             .push(&TermEntrySlot::from(TermEntry { str_ref, df: 0 }));
+        // Every term has a block-max slot, empty while its list is short, so a later table is
+        // set at its term id rather than pushed past the slots of short-listed terms.
+        self.block_max
+            .push(&arena::BlobRefSlot::from(BlobRef::EMPTY));
 
         let previous = self
             .dict
@@ -1525,7 +1529,16 @@ where
         if fresh != old {
             Self::set_blob(&mut self.postings, term_id, fresh);
         }
-        self.raise_block_max(term_id, docid, tf);
+        if encoded.len() < STORED_BOUNDS_MIN_BYTES {
+            return;
+        }
+        if Self::blob_at(&self.block_max, term_id).is_empty() {
+            // The list just reached the length that keeps a table: build it once.
+            let (docs, tfs) = split_postings(&encoded);
+            self.rebuild_block_max(term_id, &docs, &tfs);
+        } else {
+            self.raise_block_max(term_id, docid, tf);
+        }
     }
 
     /// Rebuilds the term's block-max table over DOCID-aligned logical blocks
@@ -1534,14 +1547,7 @@ where
     /// lists. Values stay physical max-tf; query-time weight scaling happens in
     /// [`TextStores::search`].
     fn rebuild_block_max(&mut self, term_id: u32, docs: &[u32], tfs: &[u32]) {
-        let mut bounds: Vec<u32> = Vec::new();
-        for (docid, tf) in docs.iter().zip(tfs) {
-            let block = docid_block(*docid);
-            if bounds.len() <= block {
-                bounds.resize(block + 1, 0);
-            }
-            bounds[block] = bounds[block].max(*tf);
-        }
+        let bounds = block_bounds(docs.iter().copied().zip(tfs.iter().copied()));
         let mut bytes = Vec::with_capacity(bounds.len() * 4);
         for bound in bounds {
             bytes.extend_from_slice(&bound.to_le_bytes());
@@ -1578,10 +1584,27 @@ where
         }
     }
 
+    /// The term's block-max table, read or built as a search does.
+    #[cfg(test)]
     fn load_bounds(&self, term_id: u32) -> Vec<u32> {
+        self.postings_blob(term_id)
+            .map_or_else(Vec::new, |blob| self.bounds_for(term_id, &blob))
+    }
+
+    /// The term's block-max table: stored for a list of [`STORED_BOUNDS_MIN_BYTES`] or more,
+    /// otherwise built from `blob`, its posting list, which is then that short.
+    fn bounds_for(&self, term_id: u32, blob: &[u8]) -> Vec<u32> {
         let r = Self::blob_at(&self.block_max, term_id);
         if r.is_empty() {
-            return Vec::new();
+            debug_assert!(
+                blob.len() < STORED_BOUNDS_MIN_BYTES,
+                "a long list keeps its table"
+            );
+            return block_bounds(
+                stored_postings(blob)
+                    .iter()
+                    .map(|posting| (posting.docid(), u32::from(posting.tf()))),
+            );
         }
         self.arena
             .read(r)
@@ -1649,7 +1672,7 @@ where
             // Driver contract: per-block bounds cap the TOTAL contribution (weight +
             // part), so the stored max-tf table scales by the constant weight here.
             let bounds: Vec<u32> = self
-                .load_bounds(term_id)
+                .bounds_for(term_id, &blob)
                 .iter()
                 .map(|bound| bound + WEIGHT_BASE)
                 .collect();
@@ -1737,7 +1760,7 @@ where
                 continue;
             };
             let bounds: Vec<u32> = self
-                .load_bounds(term_id)
+                .bounds_for(term_id, &blob)
                 .iter()
                 .map(|bound| bound + WEIGHT_BASE)
                 .collect();
@@ -1906,7 +1929,11 @@ where
             let old = Self::blob_at(&self.postings, term_id);
             let fresh = self.arena.write_over(old, &encoded);
             Self::set_blob(&mut self.postings, term_id, fresh);
-            self.rebuild_block_max(term_id, &docs, &tfs);
+            if encoded.len() < STORED_BOUNDS_MIN_BYTES {
+                Self::detach_blob(&mut self.arena, &mut self.block_max, term_id);
+            } else {
+                self.rebuild_block_max(term_id, &docs, &tfs);
+            }
         }
         Some(dropped)
     }
@@ -2320,6 +2347,34 @@ fn stored_reader(blob: &[u8]) -> FreqVarintReader<'_> {
 }
 
 /// Every posting of one stored list, in docid order.
+/// Encoded posting-list bytes from which a term keeps its block-max table stored; a shorter
+/// list's table is built from the list when read. A table spans every docid block up to the
+/// list's last docid, so a rare term late in the docid space stored hundreds of zero bounds
+/// for a few postings: on a 20,000-document Zipf corpus the tables took 42 bytes a posting.
+/// Building one reads at most this many bytes of postings.
+const STORED_BOUNDS_MIN_BYTES: usize = 128;
+
+/// Per-docid-block max tf over `postings`, docids ascending.
+fn block_bounds(postings: impl Iterator<Item = (u32, u32)>) -> Vec<u32> {
+    let mut bounds: Vec<u32> = Vec::new();
+    for (docid, tf) in postings {
+        let block = docid_block(docid);
+        if bounds.len() <= block {
+            bounds.resize(block + 1, 0);
+        }
+        bounds[block] = bounds[block].max(tf);
+    }
+    bounds
+}
+
+/// The docids and tfs of an encoded posting list.
+fn split_postings(blob: &[u8]) -> (Vec<u32>, Vec<u32>) {
+    stored_postings(blob)
+        .iter()
+        .map(|posting| (posting.docid(), u32::from(posting.tf())))
+        .unzip()
+}
+
 pub(crate) fn stored_postings(blob: &[u8]) -> Vec<Posting> {
     let mut reader = stored_reader(blob);
     let mut out = Vec::with_capacity(reader.len() as usize);
