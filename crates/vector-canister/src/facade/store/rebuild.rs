@@ -49,6 +49,7 @@ use crate::records::{
     SubjectScanScope, VectorIndexDef, VectorRebuildStateRecord,
 };
 use candid::Principal;
+use gleaph_graph_kernel::bytes::bytes_eq;
 use gleaph_graph_kernel::vector_index::{
     MAX_VECTOR_EPS_BPS, QuantizedI8Vector, VECTOR_EPS_BPS_INFINITY, VectorCanisterError,
     VectorEncoding, VectorMaintenancePolicy, VectorMaintenanceRecommendation, VectorMetric,
@@ -802,6 +803,13 @@ pub(crate) fn admin_vector_rebuild_step(
 /// Shared body for the rebuild step, dispatching on phase with explicit per-step budgets so the
 /// production endpoint (clamped count + [`MAX_REBUILD_STEP_VECTOR_BYTES`]) and tests (injected
 /// small budgets) share one code path.
+/// Whether two pool rows are one vector: the same stored bytes under the same aux. A dataset of
+/// repeated vectors meets this on every hash hit, comparing whole rows of kilobytes, so the bytes
+/// compare a word at a time rather than through the target's byte-wise `memcmp`.
+fn same_candidate(a: &RebuildCandidate, b: &RebuildCandidate) -> bool {
+    a.aux == b.aux && bytes_eq(&a.stored, &b.stored)
+}
+
 fn rebuild_step_inner(
     index_id: u32,
     max_subjects: u32,
@@ -1069,12 +1077,12 @@ fn sampling_step(
             }
             let hash = candidate_hash(&row.stored, &row.aux);
             let duplicate = seen.get(&hash).is_some_and(|indices| {
-                indices
-                    .iter()
-                    .any(|&i| rebuild_pool::read_row(i, def.pad_stride_bytes) == row)
+                indices.iter().any(|&i| {
+                    same_candidate(&rebuild_pool::read_row(i, def.pad_stride_bytes), &row)
+                })
             }) || accepted_by_hash
                 .get(&hash)
-                .is_some_and(|offsets| offsets.iter().any(|&k| accepted[k] == row));
+                .is_some_and(|offsets| offsets.iter().any(|&k| same_candidate(&accepted[k], &row)));
             if !duplicate {
                 accepted_by_hash
                     .entry(hash)

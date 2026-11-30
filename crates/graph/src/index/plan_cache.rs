@@ -11,6 +11,9 @@
 //! is a cache miss.
 //!
 //! Keying by the full blob bytes is exact and collision-free; the entry weight is the blob length.
+//! A hit compares and hashes the whole blob, so the key is a [`WordKey`]: the target's byte-wise
+//! `memcmp` and `SipHash` over a blob of kilobytes were most of the hit path
+//! (`bench_plan_bundle_cache_hit_*`).
 
 use std::cell::RefCell;
 use std::num::NonZeroUsize;
@@ -20,22 +23,19 @@ use gleaph_gql_planner::{
     PhysicalPlan,
     wire::{PlanBundleError, decode_plan_bundle},
 };
+use gleaph_graph_kernel::bytes::{WordBytes, WordKey};
 use gleaph_graph_kernel::heap_cache::{CacheLimits, HeapLruCache};
 
 /// Bounds of the decoded plan-bundle cache: 64 bundles and 4 MiB of blob bytes.
 pub(crate) const PLAN_BUNDLE_CACHE_LIMITS: CacheLimits =
     CacheLimits::new(NonZeroUsize::new(64).unwrap(), 4 * 1024 * 1024);
 
-#[expect(
-    clippy::ptr_arg,
-    reason = "the HeapLruCache weight function takes `&K` for a `Vec<u8>` key or value"
-)]
-fn blob_weight(blob: &Vec<u8>, _: &CachedBundle) -> usize {
+fn blob_weight(blob: &WordKey, _: &CachedBundle) -> usize {
     blob.len()
 }
 
 thread_local! {
-    static CACHE: RefCell<HeapLruCache<Vec<u8>, CachedBundle>> =
+    static CACHE: RefCell<HeapLruCache<WordKey, CachedBundle>> =
         RefCell::new(HeapLruCache::new(PLAN_BUNDLE_CACHE_LIMITS, blob_weight));
 }
 
@@ -57,7 +57,7 @@ pub(crate) struct CachedBundle {
 pub(crate) fn decode_plan_bundle_cached(bytes: &[u8]) -> Result<CachedBundle, PlanBundleError> {
     CACHE.with(|cache| {
         let mut cache = cache.borrow_mut();
-        if let Some(cached) = cache.get(bytes) {
+        if let Some(cached) = cache.get(WordBytes::new(bytes)) {
             #[cfg(feature = "batch-instr-log")]
             HIT_COUNT.with(|c| *c.borrow_mut() += 1);
             return Ok(cached.clone());
@@ -70,7 +70,7 @@ pub(crate) fn decode_plan_bundle_cached(bytes: &[u8]) -> Result<CachedBundle, Pl
             requires_write_path,
             plans: plans.clone(),
         };
-        let _ = cache.insert(bytes.to_vec(), cached.clone());
+        let _ = cache.insert(WordKey::new(bytes.to_vec()), cached.clone());
         Ok(cached)
     })
 }
@@ -133,7 +133,7 @@ mod tests {
             PLAN_BUNDLE_CACHE_LIMITS.max_entries()
         );
         assert!(
-            CACHE.with(|cache| cache.borrow().contains_key(hot.as_slice())),
+            CACHE.with(|cache| cache.borrow().contains_key(WordBytes::new(&hot))),
             "a bundle used on every operation must survive eviction"
         );
         clear_plan_bundle_cache();
