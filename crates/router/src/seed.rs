@@ -7,7 +7,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use candid::Encode;
 use gleaph_gql::Value;
 use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
 use gleaph_gql::types::{EdgeDirection, LabelExpr};
@@ -1880,7 +1879,7 @@ pub fn seeds_for_local_shard(
         complete_prefix_rows: false,
         mutation_target: None,
     };
-    Some(Encode!(&wire).expect("SeedBindingsWire encode"))
+    Some(gleaph_graph_kernel::seed_wire::encode_seed_bindings(&wire))
 }
 
 /// Encode local edge postings for one shard into `ExecutePlanArgs.seed_bindings_blob`.
@@ -1911,7 +1910,7 @@ pub fn seeds_for_local_shard_edges(
         complete_prefix_rows: false,
         mutation_target: None,
     };
-    Some(Encode!(&wire).expect("SeedBindingsWire encode"))
+    Some(gleaph_graph_kernel::seed_wire::encode_seed_bindings(&wire))
 }
 
 #[cfg(test)]
@@ -1919,7 +1918,6 @@ mod tests {
     use std::collections::BTreeMap;
     use std::rc::Rc;
 
-    use candid::{Decode, Encode};
     use gleaph_gql::Value;
     use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
     use gleaph_gql::types::LabelExpr;
@@ -2655,13 +2653,16 @@ mod tests {
             },
         ];
         let blob = seeds_for_local_shard("u", &hits, ShardId::new(0)).expect("seed blob");
-        let wire: SeedBindingsWire = Decode!(&blob, SeedBindingsWire).expect("decode");
+        let wire: SeedBindingsWire =
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob).expect("decode");
         assert_eq!(wire.entries.len(), 1);
         assert_eq!(wire.entries[0].variable, "u");
         assert_eq!(wire.entries[0].local_vertex_ids, vec![10, 11]);
 
-        let roundtrip: SeedBindingsWire =
-            Decode!(&Encode!(&wire).expect("re-encode"), SeedBindingsWire).expect("roundtrip");
+        let roundtrip: SeedBindingsWire = gleaph_graph_kernel::seed_wire::decode_seed_bindings(
+            &gleaph_graph_kernel::seed_wire::encode_seed_bindings(&wire),
+        )
+        .expect("roundtrip");
         assert_eq!(wire.entries, roundtrip.entries);
         assert_eq!(wire.rows, roundtrip.rows);
         assert!(seeds_for_local_shard("u", &hits, ShardId::new(99)).is_none());
@@ -2737,7 +2738,8 @@ mod tests {
             },
         ];
         let blob = seeds_for_local_shard_edges("e", &hits, ShardId::new(0)).expect("edge seeds");
-        let wire: SeedBindingsWire = Decode!(&blob, SeedBindingsWire).expect("decode");
+        let wire: SeedBindingsWire =
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob).expect("decode");
         assert_eq!(wire.entries[0].local_edge_postings.len(), 1);
         assert_eq!(wire.entries[0].local_edge_postings[0].owner_vertex_id, 3);
         assert_eq!(wire.entries[0].local_edge_postings[0].slot_index, 2);

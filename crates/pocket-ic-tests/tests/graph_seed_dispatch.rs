@@ -53,7 +53,7 @@ fn graph_execute_plan_query_skips_index_scan_with_seed_bindings() {
         complete_prefix_rows: false,
         mutation_target: None,
     };
-    let seed_blob = Encode!(&seeds).expect("encode seeds");
+    let seed_blob = gleaph_graph_kernel::seed_wire::encode_seed_bindings(&seeds);
 
     let result: ExecutePlanResult = query_as_router(
         &env,

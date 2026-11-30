@@ -4434,7 +4434,7 @@ fn bound_vertex_dispatch(
     Ok(ShardDispatch {
         shard_id: shard.shard_id,
         graph_canister: shard.graph_canister,
-        seed_bindings_blob: Some(Encode!(&seed).map_err(|e| RouterError::Internal(e.to_string()))?),
+        seed_bindings_blob: Some(gleaph_graph_kernel::seed_wire::encode_seed_bindings(&seed)),
         resolved_search_blob: None,
     })
 }
@@ -6708,7 +6708,7 @@ mod tests {
 
     use crate::federation::SeedHits;
     use crate::index_lookup::IndexLookup;
-    use candid::{Decode, Principal};
+    use candid::Principal;
     use gleaph_gql::Value;
     use gleaph_gql::ast::CmpOp;
     use gleaph_gql::parser;
@@ -7774,9 +7774,8 @@ mod tests {
         let dispatch = bound_vertex_dispatch(target, std::slice::from_ref(&plan), &shards).unwrap();
         assert_eq!(dispatch.shard_id, target.shard_id);
         assert_eq!(dispatch.graph_canister, graph_principal(4));
-        let wire = candid::Decode!(
+        let wire = gleaph_graph_kernel::seed_wire::decode_seed_bindings(
             dispatch.seed_bindings_blob.as_ref().unwrap(),
-            gleaph_graph_kernel::plan_exec::SeedBindingsWire
         )
         .unwrap();
         assert!(wire.entries.is_empty() && wire.rows.is_empty() && !wire.complete_prefix_rows);
@@ -10302,9 +10301,8 @@ mod tests {
                         let dispatch = &prepared.dispatches[0];
                         assert_eq!(dispatch.shard_id, ShardId::new(0));
                         assert_eq!(dispatch.graph_canister, graph_principal(1));
-                        let seed = Decode!(
+                        let seed = gleaph_graph_kernel::seed_wire::decode_seed_bindings(
                             dispatch.seed_bindings_blob.as_ref().unwrap(),
-                            SeedBindingsWire
                         )
                         .unwrap();
                         assert_eq!(seed.entries[0].variable, "u");
@@ -10531,7 +10529,7 @@ mod tests {
             .as_ref()
             .expect("seed bindings");
         let seeds: SeedBindingsWire =
-            candid::Decode!(seed_blob, SeedBindingsWire).expect("decode seeds");
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(seed_blob).expect("decode seeds");
         assert_eq!(seeds.entries.len(), 1);
         assert_eq!(seeds.entries[0].variable, "u");
         assert_eq!(seeds.entries[0].local_vertex_ids, vec![42]);
@@ -10611,7 +10609,8 @@ mod tests {
                 seeds_for_local_shard(a.variable(), shard_hits, routings[0].shard_id)
             })
             .expect("shard 7 seeds");
-        let seeds: SeedBindingsWire = candid::Decode!(&blob7, SeedBindingsWire).expect("decode");
+        let seeds: SeedBindingsWire =
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob7).expect("decode");
         assert_eq!(seeds.entries[0].variable, "n");
         assert_eq!(seeds.entries[0].local_vertex_ids, vec![10]);
     }
@@ -10687,7 +10686,8 @@ mod tests {
             .seed_bindings_blob
             .as_ref()
             .expect("compound seeds");
-        let seeds: SeedBindingsWire = Decode!(seed_blob, SeedBindingsWire).expect("decode seeds");
+        let seeds: SeedBindingsWire =
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(seed_blob).expect("decode seeds");
         assert_eq!(seeds.entries[0].variable, "n");
         assert_eq!(seeds.entries[0].local_vertex_ids, vec![10]);
     }
@@ -10783,7 +10783,8 @@ mod tests {
             .as_ref()
             .expect("shard 7 seeds");
         let seeds_7: SeedBindingsWire =
-            Decode!(seed_blob_7, SeedBindingsWire).expect("decode shard 7 seeds");
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(seed_blob_7)
+                .expect("decode shard 7 seeds");
         assert_eq!(seeds_7.entries[0].variable, "n");
         assert_eq!(seeds_7.entries[0].local_vertex_ids, vec![10]);
 
@@ -10792,7 +10793,8 @@ mod tests {
             .as_ref()
             .expect("shard 9 seeds");
         let seeds_9: SeedBindingsWire =
-            Decode!(seed_blob_9, SeedBindingsWire).expect("decode shard 9 seeds");
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(seed_blob_9)
+                .expect("decode shard 9 seeds");
         assert_eq!(seeds_9.entries[0].local_vertex_ids, vec![20]);
     }
 

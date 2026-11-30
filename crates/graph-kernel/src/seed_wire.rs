@@ -1,0 +1,360 @@
+//! The bytes of a [`SeedBindingsWire`] carried in `ExecutePlanArgs.seed_bindings_blob`.
+//!
+//! The Router encodes one per dispatched operation and the Graph decodes it before planning, so the
+//! form is a compact one of this type alone rather than Candid: a Candid blob carries a type table
+//! that both ends build and check on every message, which cost a single bound mutation target
+//! about 240K instructions on each side (`bench_seed_wire_*`).
+//!
+//! Layout, every integer an unsigned LEB128 varint:
+//!
+//! ```text
+//! seeds   = flags:u8 [entries] [rows] [target]   flags: 1 entries, 2 rows,
+//!                                                       4 complete_prefix_rows, 8 target
+//! entries = count { str count{vertex} count{owner label slot} }
+//! rows    = count { count{binding} count{str f64-le} }
+//! target  = binding
+//! binding = str vertex count{label}
+//! str     = len utf-8
+//! ```
+//!
+//! An absent section is an empty one, so each value has one encoding. Decoding takes time linear
+//! in the blob: every count is checked against the bytes left before anything is allocated, and
+//! the blob must end with the last section.
+
+use crate::plan_exec::{
+    LocalEdgePosting, SeedBindingEntry, SeedBindingsWire, SeedFloat64Binding, SeedRowWire,
+    SeedVertexBinding,
+};
+
+const ENTRIES: u8 = 1;
+const ROWS: u8 = 2;
+const COMPLETE_PREFIX_ROWS: u8 = 4;
+const TARGET: u8 = 8;
+
+/// The `seed_bindings_blob` bytes of `seeds`.
+pub fn encode_seed_bindings(seeds: &SeedBindingsWire) -> Vec<u8> {
+    let mut out = Vec::with_capacity(16);
+    let mut flags = 0;
+    for (present, flag) in [
+        (!seeds.entries.is_empty(), ENTRIES),
+        (!seeds.rows.is_empty(), ROWS),
+        (seeds.complete_prefix_rows, COMPLETE_PREFIX_ROWS),
+        (seeds.mutation_target.is_some(), TARGET),
+    ] {
+        if present {
+            flags |= flag;
+        }
+    }
+    out.push(flags);
+    if !seeds.entries.is_empty() {
+        put_len(&mut out, seeds.entries.len());
+        for entry in &seeds.entries {
+            put_str(&mut out, &entry.variable);
+            put_len(&mut out, entry.local_vertex_ids.len());
+            for &vertex in &entry.local_vertex_ids {
+                put_varint(&mut out, vertex.into());
+            }
+            put_len(&mut out, entry.local_edge_postings.len());
+            for posting in &entry.local_edge_postings {
+                put_varint(&mut out, posting.owner_vertex_id.into());
+                put_varint(&mut out, posting.label_id.into());
+                put_varint(&mut out, posting.slot_index.into());
+            }
+        }
+    }
+    if !seeds.rows.is_empty() {
+        put_len(&mut out, seeds.rows.len());
+        for row in &seeds.rows {
+            put_len(&mut out, row.vertex_bindings.len());
+            for binding in &row.vertex_bindings {
+                put_binding(&mut out, binding);
+            }
+            put_len(&mut out, row.float64_bindings.len());
+            for binding in &row.float64_bindings {
+                put_str(&mut out, &binding.variable);
+                out.extend_from_slice(&binding.value.to_le_bytes());
+            }
+        }
+    }
+    if let Some(target) = &seeds.mutation_target {
+        put_binding(&mut out, target);
+    }
+    out
+}
+
+/// The seeds of a `seed_bindings_blob`.
+pub fn decode_seed_bindings(bytes: &[u8]) -> Result<SeedBindingsWire, String> {
+    let mut reader = Reader { bytes, at: 0 };
+    let seeds = reader.seeds().map_err(|error| error.to_string())?;
+    if reader.at != bytes.len() {
+        return Err(format!(
+            "seed bindings: {} trailing bytes",
+            bytes.len() - reader.at
+        ));
+    }
+    Ok(seeds)
+}
+
+fn put_varint(out: &mut Vec<u8>, mut value: u64) {
+    while value >= 0x80 {
+        out.push(value as u8 | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
+fn put_len(out: &mut Vec<u8>, len: usize) {
+    put_varint(out, len as u64);
+}
+
+fn put_str(out: &mut Vec<u8>, text: &str) {
+    put_len(out, text.len());
+    out.extend_from_slice(text.as_bytes());
+}
+
+fn put_binding(out: &mut Vec<u8>, binding: &SeedVertexBinding) {
+    put_str(out, &binding.variable);
+    put_varint(out, binding.local_vertex_id.into());
+    put_len(out, binding.required_vertex_label_ids.len());
+    for &label in &binding.required_vertex_label_ids {
+        put_varint(out, label.into());
+    }
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Reader<'_> {
+    fn seeds(&mut self) -> Result<SeedBindingsWire, &'static str> {
+        let flags = self.byte()?;
+        if flags & !(ENTRIES | ROWS | COMPLETE_PREFIX_ROWS | TARGET) != 0 {
+            return Err("seed bindings: unknown flags");
+        }
+        let mut entries = Vec::new();
+        if flags & ENTRIES != 0 {
+            entries = self.nonempty_list(|reader| {
+                Ok(SeedBindingEntry {
+                    variable: reader.string()?,
+                    local_vertex_ids: reader.list(Reader::u32)?,
+                    local_edge_postings: reader.list(|reader| {
+                        Ok(LocalEdgePosting {
+                            owner_vertex_id: reader.u32()?,
+                            label_id: reader.u16()?,
+                            slot_index: reader.u32()?,
+                        })
+                    })?,
+                })
+            })?;
+        }
+        let mut rows = Vec::new();
+        if flags & ROWS != 0 {
+            rows = self.nonempty_list(|reader| {
+                Ok(SeedRowWire {
+                    vertex_bindings: reader.list(Reader::binding)?,
+                    float64_bindings: reader.list(|reader| {
+                        Ok(SeedFloat64Binding {
+                            variable: reader.string()?,
+                            value: f64::from_le_bytes(reader.take(8)?.try_into().expect("8")),
+                        })
+                    })?,
+                })
+            })?;
+        }
+        let mutation_target = if flags & TARGET != 0 {
+            Some(self.binding()?)
+        } else {
+            None
+        };
+        Ok(SeedBindingsWire {
+            entries,
+            rows,
+            complete_prefix_rows: flags & COMPLETE_PREFIX_ROWS != 0,
+            mutation_target,
+        })
+    }
+
+    fn binding(&mut self) -> Result<SeedVertexBinding, &'static str> {
+        Ok(SeedVertexBinding {
+            variable: self.string()?,
+            local_vertex_id: self.u32()?,
+            required_vertex_label_ids: self.list(Reader::u16)?,
+        })
+    }
+
+    fn byte(&mut self) -> Result<u8, &'static str> {
+        let byte = *self.bytes.get(self.at).ok_or("seed bindings: truncated")?;
+        self.at += 1;
+        Ok(byte)
+    }
+
+    fn take(&mut self, len: usize) -> Result<&[u8], &'static str> {
+        if len > self.bytes.len() - self.at {
+            return Err("seed bindings: truncated");
+        }
+        let taken = &self.bytes[self.at..self.at + len];
+        self.at += len;
+        Ok(taken)
+    }
+
+    fn varint(&mut self) -> Result<u64, &'static str> {
+        let mut value = 0u64;
+        for shift in (0..64).step_by(7) {
+            let byte = self.byte()?;
+            let bits = u64::from(byte & 0x7f);
+            if shift == 63 && bits > 1 {
+                return Err("seed bindings: varint overflow");
+            }
+            value |= bits << shift;
+            if byte & 0x80 == 0 {
+                if byte == 0 && shift != 0 {
+                    return Err("seed bindings: overlong varint");
+                }
+                return Ok(value);
+            }
+        }
+        Err("seed bindings: varint overflow")
+    }
+
+    fn u32(&mut self) -> Result<u32, &'static str> {
+        u32::try_from(self.varint()?).map_err(|_| "seed bindings: u32 out of range")
+    }
+
+    fn u16(&mut self) -> Result<u16, &'static str> {
+        u16::try_from(self.varint()?).map_err(|_| "seed bindings: u16 out of range")
+    }
+
+    /// A count of items each at least one byte long, so no count can exceed the bytes left.
+    fn len(&mut self) -> Result<usize, &'static str> {
+        let len = self.varint()?;
+        if len > (self.bytes.len() - self.at) as u64 {
+            return Err("seed bindings: count past the end");
+        }
+        Ok(len as usize)
+    }
+
+    fn string(&mut self) -> Result<String, &'static str> {
+        let len = self.len()?;
+        let text = std::str::from_utf8(self.take(len)?).map_err(|_| "seed bindings: not utf-8")?;
+        Ok(text.to_owned())
+    }
+
+    fn list<T>(
+        &mut self,
+        mut item: impl FnMut(&mut Self) -> Result<T, &'static str>,
+    ) -> Result<Vec<T>, &'static str> {
+        let len = self.len()?;
+        let mut items = Vec::with_capacity(len);
+        for _ in 0..len {
+            items.push(item(self)?);
+        }
+        Ok(items)
+    }
+
+    /// A section its flag marks present, which therefore holds at least one item.
+    fn nonempty_list<T>(
+        &mut self,
+        item: impl FnMut(&mut Self) -> Result<T, &'static str>,
+    ) -> Result<Vec<T>, &'static str> {
+        let items = self.list(item)?;
+        if items.is_empty() {
+            return Err("seed bindings: empty flagged section");
+        }
+        Ok(items)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> SeedBindingsWire {
+        SeedBindingsWire {
+            entries: vec![SeedBindingEntry {
+                variable: "u".into(),
+                local_vertex_ids: vec![0, 127, 128, u32::MAX],
+                local_edge_postings: vec![LocalEdgePosting {
+                    owner_vertex_id: 9,
+                    label_id: u16::MAX,
+                    slot_index: 300,
+                }],
+            }],
+            rows: vec![SeedRowWire {
+                vertex_bindings: vec![SeedVertexBinding {
+                    variable: "doc".into(),
+                    local_vertex_id: 77,
+                    required_vertex_label_ids: vec![1, 2],
+                }],
+                float64_bindings: vec![SeedFloat64Binding {
+                    variable: "score".into(),
+                    value: -0.25,
+                }],
+            }],
+            complete_prefix_rows: true,
+            mutation_target: None,
+        }
+    }
+
+    fn target() -> SeedBindingsWire {
+        SeedBindingsWire {
+            entries: Vec::new(),
+            rows: Vec::new(),
+            complete_prefix_rows: false,
+            mutation_target: Some(SeedVertexBinding {
+                variable: "v".into(),
+                local_vertex_id: 4_096,
+                required_vertex_label_ids: Vec::new(),
+            }),
+        }
+    }
+
+    #[test]
+    fn round_trips() {
+        let empty = SeedBindingsWire {
+            entries: Vec::new(),
+            rows: Vec::new(),
+            complete_prefix_rows: false,
+            mutation_target: None,
+        };
+        for seeds in [sample(), target(), empty] {
+            let bytes = encode_seed_bindings(&seeds);
+            assert_eq!(decode_seed_bindings(&bytes), Ok(seeds));
+        }
+    }
+
+    #[test]
+    fn a_mutation_target_is_a_few_bytes() {
+        assert_eq!(
+            encode_seed_bindings(&target()),
+            [TARGET, 1, b'v', 0x80, 0x20, 0]
+        );
+    }
+
+    #[test]
+    fn every_truncation_and_extension_is_rejected() {
+        let bytes = encode_seed_bindings(&sample());
+        for len in 0..bytes.len() {
+            assert!(decode_seed_bindings(&bytes[..len]).is_err(), "prefix {len}");
+        }
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert!(decode_seed_bindings(&longer).is_err());
+    }
+
+    #[test]
+    fn malformed_fields_are_rejected() {
+        let cases: [&[u8]; 7] = [
+            &[0x10],                                       // unknown flag
+            &[ENTRIES, 0],                                 // flagged section with no items
+            &[TARGET, 1, 0xff, 0, 0],                      // not utf-8
+            &[TARGET, 0, 0x80, 0x80, 0x80, 0x80, 0x10, 0], // vertex past u32
+            &[TARGET, 0, 0, 1, 0x80, 0x80, 0x04],          // label past u16
+            &[TARGET, 0, 0x80, 0x00, 0],                   // overlong varint
+            &[ROWS, 0xff, 0xff, 0xff, 0x0f],               // count past the end
+        ];
+        for bytes in cases {
+            assert!(decode_seed_bindings(bytes).is_err(), "{bytes:?}");
+        }
+    }
+}

@@ -41,7 +41,7 @@ use gleaph_graph_kernel::plan_exec::{
     OrderedMixedMutationRetirementAck, OrderedMutationRetirementAck, OrderedMutationRetirementArgs,
     OrderedVertexBatchGraphArgs, OrderedVertexBatchGraphArgsV1, OrderedVertexBatchGraphRequest,
     OrderedVertexMutationRetirementAck, OrderedVertexMutationRetirementArgs, ResolvedSearchWire,
-    ScalarMutationRetirementAck, ScalarMutationRetirementArgs, SeedBindingsWire, ShardEventSeq,
+    ScalarMutationRetirementAck, ScalarMutationRetirementArgs, ShardEventSeq,
 };
 
 use super::types::GraphInitArgs;
@@ -1614,7 +1614,8 @@ async fn execute_plan_impl(
     let seeds = match seed_bindings {
         SeedBindingsInput::Absent => None,
         SeedBindingsInput::LegacyBlob(blob) => Some(
-            Decode!(&blob, SeedBindingsWire).map_err(|e| format!("seed_bindings decode: {e}"))?,
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob)
+                .map_err(|e| format!("seed_bindings decode: {e}"))?,
         ),
     };
     let resolved_search = match args.resolved_search_blob {
@@ -3104,7 +3105,7 @@ pub fn finalize_bulk_ingest(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use candid::{Encode, Principal};
+    use candid::Principal;
     use gleaph_gql::Value;
     use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
     use gleaph_gql::types::LabelExpr;
@@ -3224,7 +3225,7 @@ mod tests {
             complete_prefix_rows: false,
             mutation_target: None,
         };
-        let seed_blob = Encode!(&seeds).expect("encode seeds");
+        let seed_blob = gleaph_graph_kernel::seed_wire::encode_seed_bindings(&seeds);
         (plan_blob, seed_blob, local_vid)
     }
 
@@ -4057,7 +4058,9 @@ mod tests {
                 plan_blob: encode_block_plans(&[plan], true).unwrap(),
                 params_blob: encode_gql_params_blob(vec![]).unwrap(),
                 mode: GqlExecutionMode::Update,
-                seed_bindings_blob: Some(Encode!(&seeds).unwrap()),
+                seed_bindings_blob: Some(gleaph_graph_kernel::seed_wire::encode_seed_bindings(
+                    &seeds,
+                )),
                 resolved_labels: None,
                 resolved_properties: None,
                 indexed_properties: None,
@@ -4339,7 +4342,7 @@ mod tests {
             complete_prefix_rows: false,
             mutation_target: None,
         };
-        let seed_blob = Encode!(&seeds).expect("encode seeds");
+        let seed_blob = gleaph_graph_kernel::seed_wire::encode_seed_bindings(&seeds);
         let params_blob = encode_gql_params_blob(vec![]).expect("encode params");
         let args = ExecutePlanArgs {
             target_shard_id: TEST_SHARD_ID,

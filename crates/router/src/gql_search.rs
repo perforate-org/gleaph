@@ -19,7 +19,6 @@
 //! plan from row-shaped vector-search seeds. For a non-leading search it attaches an explicit
 //! per-shard resolved-search relation to the normal read dispatch.
 
-use candid::Encode;
 use gleaph_gql_ic_wire::{GqlWirePathElement, GqlWireValue, decode_rows_blob, encode_rows_blob};
 use gleaph_graph_kernel::index::{PostingHit, PostingHitPage, PropertyPostingCursor};
 use std::collections::BTreeMap;
@@ -2121,7 +2120,7 @@ pub(crate) async fn dispatch_search_read_plan(
             None => continue,
         };
         dispatched_any = true;
-        let seed_blob = Encode!(seed_wire).expect("encode search seed bindings");
+        let seed_blob = gleaph_graph_kernel::seed_wire::encode_seed_bindings(seed_wire);
         let result = execute_plan_on_graph(
             shard.graph_canister,
             ExecutePlanArgs {

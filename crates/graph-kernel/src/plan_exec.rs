@@ -2419,7 +2419,8 @@ mod tests {
         };
         assert_eq!(wire.validate_mutation_target(), Ok(()));
         assert_eq!(
-            Decode!(&Encode!(&wire).unwrap(), SeedBindingsWire).unwrap(),
+            crate::seed_wire::decode_seed_bindings(&crate::seed_wire::encode_seed_bindings(&wire))
+                .unwrap(),
             wire
         );
         for form in 0..4 {
@@ -3076,7 +3077,7 @@ mod tests {
             complete_prefix_rows: false,
             mutation_target: None,
         };
-        let seed_blob = Encode!(&seed).expect("seed encode");
+        let seed_blob = crate::seed_wire::encode_seed_bindings(&seed);
         let args = ExecutePlanArgs {
             target_shard_id: ShardId::new(0),
             element_id_encoding_key: ElementIdEncodingKey::host_test_fixture().0,
@@ -3246,8 +3247,8 @@ mod tests {
             complete_prefix_rows: false,
             mutation_target: None,
         };
-        let bytes = Encode!(&wire).expect("encode");
-        let decoded: SeedBindingsWire = Decode!(&bytes, SeedBindingsWire).expect("decode");
+        let bytes = crate::seed_wire::encode_seed_bindings(&wire);
+        let decoded = crate::seed_wire::decode_seed_bindings(&bytes).expect("decode");
         assert_eq!(decoded.entries, wire.entries);
         assert_eq!(decoded.rows, wire.rows);
     }
@@ -3275,32 +3276,12 @@ mod tests {
             complete_prefix_rows: false,
             mutation_target: None,
         };
-        let bytes = Encode!(&wire).expect("encode");
-        let decoded: SeedBindingsWire = Decode!(&bytes, SeedBindingsWire).expect("decode");
+        let bytes = crate::seed_wire::encode_seed_bindings(&wire);
+        let decoded = crate::seed_wire::decode_seed_bindings(&bytes).expect("decode");
         assert_eq!(decoded.entries, wire.entries);
         assert_eq!(decoded.rows, wire.rows);
     }
 
-    #[test]
-    #[should_panic(expected = "field rows is not optional field")]
-    fn seed_bindings_wire_without_rows_rejects_decode() {
-        // `rows` is required: a payload that carries only `entries` is rejected, not
-        // defaulted to an empty relation.
-        #[derive(CandidType, Serialize)]
-        struct EntriesOnlySeedBindingsWire {
-            entries: Vec<SeedBindingEntry>,
-        }
-        let entries_only = EntriesOnlySeedBindingsWire {
-            entries: vec![SeedBindingEntry {
-                variable: "u".into(),
-                local_vertex_ids: vec![1, 2],
-                local_edge_postings: Vec::new(),
-            }],
-        };
-        let entries_only_bytes = Encode!(&entries_only).expect("encode entries-only wire");
-        let _: SeedBindingsWire =
-            Decode!(&entries_only_bytes, SeedBindingsWire).expect("decode entries-only wire");
-    }
     #[test]
     fn resolved_edge_label_inline_property_id_roundtrip() {
         let label = ResolvedEdgeLabel::with_inline_property(

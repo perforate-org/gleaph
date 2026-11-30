@@ -82,8 +82,10 @@ fn complete_seed_rows_stop_at_message_or_heap_boundary() {
         128usize, 512, 1_024, 4_096, 16_384, 65_536, 131_072, 196_608, 220_000, 240_000, 280_000,
         320_000, 360_000, 400_000, 440_000,
     ] {
-        let seed_blob =
-            Encode!(&complete_seed_rows(rows, vertex.local_vertex_id)).expect("encode probe seeds");
+        let seed_blob = gleaph_graph_kernel::seed_wire::encode_seed_bindings(&complete_seed_rows(
+            rows,
+            vertex.local_vertex_id,
+        ));
         let args = ExecutePlanArgs {
             target_shard_id: SOURCE_SHARD,
             element_id_encoding_key,

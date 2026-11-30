@@ -69,7 +69,7 @@ fn resolve_standalone_routing(shards: &[ShardRegistryEntry]) -> Result<SeedRouti
 
 #[cfg(test)]
 mod tests {
-    use candid::{Decode, Principal};
+    use candid::Principal;
 
     use gleaph_graph_kernel::federation::ShardId;
     use gleaph_graph_kernel::index::PostingHit;
@@ -278,8 +278,7 @@ mod tests {
             .seed_bindings_blob
             .expect("single-shard dispatch must carry seeds like the federated path");
         let seeds: gleaph_graph_kernel::plan_exec::SeedBindingsWire =
-            candid::Decode!(&blob, gleaph_graph_kernel::plan_exec::SeedBindingsWire)
-                .expect("decode seeds");
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob).expect("decode seeds");
         assert_eq!(seeds.entries.len(), 1);
         assert_eq!(seeds.entries[0].variable, "u");
         assert_eq!(seeds.entries[0].local_vertex_ids, vec![10]);

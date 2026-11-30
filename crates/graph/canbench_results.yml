@@ -113,7 +113,7 @@ benches:
   bench_graph_canonical_segment_insert_bundle_16:
     total:
       calls: 1
-      instructions: 524832
+      instructions: 524842
       heap_increase: 0
       stable_memory_increase: 4
     scopes:
@@ -149,7 +149,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_bundle_16:
         calls: 1
-        instructions: 521320
+        instructions: 521330
         heap_increase: 0
         stable_memory_increase: 4
       canonical_uniqueness_bookkeeping:
@@ -195,7 +195,7 @@ benches:
   bench_graph_canonical_segment_insert_bundle_4:
     total:
       calls: 1
-      instructions: 244028
+      instructions: 244038
       heap_increase: 0
       stable_memory_increase: 4
     scopes:
@@ -231,7 +231,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_bundle_4:
         calls: 1
-        instructions: 240383
+        instructions: 240393
         heap_increase: 0
         stable_memory_increase: 4
       canonical_uniqueness_bookkeeping:
@@ -277,7 +277,7 @@ benches:
   bench_graph_canonical_segment_insert_edge:
     total:
       calls: 1
-      instructions: 284598
+      instructions: 284608
       heap_increase: 0
       stable_memory_increase: 7
     scopes:
@@ -313,7 +313,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_edge:
         calls: 1
-        instructions: 280893
+        instructions: 280903
         heap_increase: 0
         stable_memory_increase: 7
       canonical_uniqueness_bookkeeping:
@@ -374,7 +374,7 @@ benches:
   bench_graph_canonical_segment_insert_vertex:
     total:
       calls: 1
-      instructions: 179389
+      instructions: 179399
       heap_increase: 0
       stable_memory_increase: 4
     scopes:
@@ -410,7 +410,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex:
         calls: 1
-        instructions: 175744
+        instructions: 175754
         heap_increase: 0
         stable_memory_increase: 4
       canonical_uniqueness_bookkeeping:
@@ -456,7 +456,7 @@ benches:
   bench_graph_canonical_segment_insert_vertex_with_large_property:
     total:
       calls: 1
-      instructions: 26652083
+      instructions: 26652093
       heap_increase: 152
       stable_memory_increase: 27
     scopes:
@@ -492,7 +492,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex_with_large_property:
         calls: 1
-        instructions: 26648571
+        instructions: 26648581
         heap_increase: 152
         stable_memory_increase: 27
       canonical_uniqueness_bookkeeping:
@@ -538,7 +538,7 @@ benches:
   bench_graph_canonical_segment_insert_vertex_with_property:
     total:
       calls: 1
-      instructions: 216355
+      instructions: 216365
       heap_increase: 0
       stable_memory_increase: 6
     scopes:
@@ -574,7 +574,7 @@ benches:
         stable_memory_increase: 0
       canonical_segment_insert_vertex_with_property:
         calls: 1
-        instructions: 212710
+        instructions: 212720
         heap_increase: 0
         stable_memory_increase: 6
       canonical_uniqueness_bookkeeping:
@@ -656,7 +656,7 @@ benches:
   bench_graph_exact_vertex_set_1024_decoys:
     total:
       calls: 1
-      instructions: 138872
+      instructions: 138864
       heap_increase: 0
       stable_memory_increase: 1
     scopes:
@@ -713,7 +713,7 @@ benches:
   bench_graph_exact_vertex_set_1_decoy:
     total:
       calls: 1
-      instructions: 127390
+      instructions: 127382
       heap_increase: 0
       stable_memory_increase: 1
     scopes:
@@ -1825,7 +1825,7 @@ benches:
   bench_graph_match1_insert_10k:
     total:
       calls: 1
-      instructions: 455052
+      instructions: 455062
       heap_increase: 0
       stable_memory_increase: 3
     scopes:
@@ -1901,7 +1901,7 @@ benches:
         stable_memory_increase: 1
       match1_insert_10k:
         calls: 1
-        instructions: 453146
+        instructions: 453156
         heap_increase: 0
         stable_memory_increase: 3
       plan_query_execute_ops:
@@ -1912,7 +1912,7 @@ benches:
   bench_graph_match2_insert_10k:
     total:
       calls: 1
-      instructions: 739815
+      instructions: 739825
       heap_increase: 0
       stable_memory_increase: 3
     scopes:
@@ -1988,7 +1988,7 @@ benches:
         stable_memory_increase: 1
       match2_insert_10k:
         calls: 1
-        instructions: 738040
+        instructions: 738050
         heap_increase: 0
         stable_memory_increase: 3
       plan_query_execute_ops:
