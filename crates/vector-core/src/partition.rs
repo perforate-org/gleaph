@@ -237,6 +237,95 @@ pub proof fn lemma_part_kept_trans(
     }
 }
 
+/// Block `c` is one of the partition's segments.
+pub open spec fn in_seg(w: Seq<u32>, pr: PRef, c: u32) -> bool {
+    exists|i: int| 0 <= i < pnb(w, pr) && #[trigger] pblk(w, pr, i) == c
+}
+
+/// Every segment of `w` was a segment in `w0`, or was not owned at all in `w0` (freshly allocated).
+pub open spec fn seg_fresh(b0: Blocks, w0: Seq<u32>, w: Seq<u32>, pr: PRef) -> bool {
+    forall|c: u32| #[trigger] in_seg(w, pr, c) ==> in_seg(w0, pr, c) || !b0.owned(c)
+}
+
+/// A partition whose record words and segments are unchanged, and still owned, is the same
+/// partition. Other records in its record block may change.
+pub proof fn lemma_part_transfer(b0: Blocks, w0: Seq<u32>, b1: Blocks, w1: Seq<u32>, pr: PRef, pg: PGeom)
+    requires
+        part_wf(&b0, w0, pr, pg),
+        b1.wf(w1),
+        b1.owned(pr.rb),
+        forall|x: int| pr.ro <= x < pr.ro + 3 + pg.maxb ==> #[trigger] bw(w1, pr.rb)[x] == bw(w0, pr.rb)[x],
+        forall|c: u32| #![trigger in_seg(w0, pr, c)] in_seg(w0, pr, c) ==> b1.owned(c) && bw(w1, c) == bw(w0, c),
+    ensures
+        part_wf(&b1, w1, pr, pg),
+        prows(w1, pr, pg) == prows(w0, pr, pg),
+        pnb(w1, pr) == pnb(w0, pr),
+        forall|i: int| 0 <= i < pg.maxb ==> #[trigger] pblk(w1, pr, i) == pblk(w0, pr, i),
+        forall|c: u32| #[trigger] in_part(w1, pr, c) == in_part(w0, pr, c),
+        forall|c: u32| #[trigger] in_seg(w1, pr, c) == in_seg(w0, pr, c),
+{
+    assert(bw(w1, pr.rb)[pr.ro as int] == bw(w0, pr.rb)[pr.ro as int]);
+    assert(bw(w1, pr.rb)[pr.ro + 1] == bw(w0, pr.rb)[pr.ro + 1]);
+    assert(bw(w1, pr.rb)[pr.ro + 2] == bw(w0, pr.rb)[pr.ro + 2]);
+    assert forall|i: int| 0 <= i < pg.maxb implies #[trigger] pblk(w1, pr, i) == pblk(w0, pr, i) by {
+        assert(bw(w1, pr.rb)[pr.ro + 3 + i] == bw(w0, pr.rb)[pr.ro + 3 + i]);
+    }
+    assert forall|i: int| #![trigger pblk(w1, pr, i)] 0 <= i < pnb(w1, pr) implies b1.owned(pblk(w1, pr, i)) && pblk(w1, pr, i) != pr.rb by {
+        assert(pblk(w0, pr, i) == pblk(w1, pr, i));
+        assert(in_seg(w0, pr, pblk(w0, pr, i)));
+    }
+    assert forall|i: int, j: int| #![trigger pblk(w1, pr, i), pblk(w1, pr, j)] 0 <= i < j < pnb(w1, pr) implies pblk(w1, pr, i) != pblk(w1, pr, j) by {
+        assert(pblk(w0, pr, i) == pblk(w1, pr, i) && pblk(w0, pr, j) == pblk(w1, pr, j));
+    }
+    assert forall|t: int| 0 <= t < pn(w0, pr) implies #[trigger] prows(w1, pr, pg)[t] == prows(w0, pr, pg)[t] by {
+        lemma_slot(t, pg.seg.rows as int, pn(w0, pr), pnb(w0, pr));
+        let q = t / pg.seg.rows as int;
+        assert(pblk(w1, pr, q) == pblk(w0, pr, q));
+        assert(in_seg(w0, pr, pblk(w0, pr, q)));
+    }
+    assert(prows(w1, pr, pg) =~= prows(w0, pr, pg));
+    assert forall|c: u32| #[trigger] in_seg(w1, pr, c) == in_seg(w0, pr, c) by {
+        if in_seg(w0, pr, c) {
+            let i = choose|i: int| 0 <= i < pnb(w0, pr) && #[trigger] pblk(w0, pr, i) == c;
+            assert(pblk(w1, pr, i) == c);
+        }
+        if in_seg(w1, pr, c) {
+            let i = choose|i: int| 0 <= i < pnb(w1, pr) && #[trigger] pblk(w1, pr, i) == c;
+            assert(pblk(w0, pr, i) == c);
+        }
+    }
+    assert forall|c: u32| #[trigger] in_part(w1, pr, c) == in_part(w0, pr, c) by {
+        assert(in_seg(w1, pr, c) == in_seg(w0, pr, c));
+        if in_part(w0, pr, c) && c != pr.rb {
+            let i = choose|i: int| 0 <= i < pnb(w0, pr) && #[trigger] pblk(w0, pr, i) == c;
+            assert(in_seg(w0, pr, c));
+        }
+        if in_part(w1, pr, c) && c != pr.rb {
+            let i = choose|i: int| 0 <= i < pnb(w1, pr) && #[trigger] pblk(w1, pr, i) == c;
+            assert(in_seg(w1, pr, c));
+        }
+    }
+}
+
+/// A partition holds at most `maxb * R` rows, which fits a `u32` with room to spare.
+pub proof fn lemma_part_len_bound(b: Blocks, w: Seq<u32>, pr: PRef, pg: PGeom)
+    requires
+        part_wf(&b, w, pr, pg),
+    ensures
+        prows(w, pr, pg).len() <= pg.maxb * pg.seg.rows,
+        prows(w, pr, pg).len() < 0x1000_0000,
+{
+    assert(pnb(w, pr) * pg.seg.rows <= pg.maxb * pg.seg.rows) by (nonlinear_arith)
+        requires
+            pnb(w, pr) <= pg.maxb,
+    ;
+    assert(pg.maxb * pg.seg.rows <= 16384 * 4096) by (nonlinear_arith)
+        requires
+            pg.maxb <= 16384,
+            pg.seg.rows <= 4096,
+    ;
+}
+
 pub struct Partition;
 
 impl Partition {
@@ -343,6 +432,7 @@ impl Partition {
             old(dst)@.len() == pg.seg.pw,
         ensures
             final(dst)@ == prows(m.words(), pr, pg)[s as int].payload,
+            final(dst)@.len() == old(dst)@.len(),
     {
         let (b, i) = Self::locate(blocks, m, pr, pg, s);
         Segment::payload_into(blocks, m, b, pg.seg, i, dst);
@@ -438,19 +528,12 @@ impl Partition {
             payload@.len() == pg.seg.pw,
         ensures
             part_wf(&*final(blocks), final(m).words(), pr, pg),
+            seg_fresh(*old(blocks), old(m).words(), final(m).words(), pr),
+            forall|c: u32| old(blocks).owned(c) ==> #[trigger] final(blocks).owned(c),
             r is Some ==> r->0 == prows(old(m).words(), pr, pg).len() && prows(final(m).words(), pr, pg)
                 == prows(old(m).words(), pr, pg).push(Row { key, dead: false, payload: payload@ }),
             r is None ==> prows(final(m).words(), pr, pg) == prows(old(m).words(), pr, pg),
-            forall|c: u32|
-                #![trigger bw(final(m).words(), c)]
-                old(blocks).owned(c) && !in_part(old(m).words(), pr, c) ==> final(blocks).owned(c) && !in_part(
-                    final(m).words(),
-                    pr,
-                    c,
-                ) && bw(final(m).words(), c) == bw(old(m).words(), c),
-            forall|x: int|
-                0 <= x < BLOCK_WORDS && !(pr.ro <= x < pr.ro + 3 + pg.maxb) ==> #[trigger] bw(final(m).words(), pr.rb)[x]
-                    == bw(old(m).words(), pr.rb)[x],
+            part_kept(*old(blocks), old(m).words(), *final(blocks), final(m).words(), pr, pg),
     {
         let ghost w0 = m.words();
         let ghost b0 = *blocks;
@@ -471,6 +554,9 @@ impl Partition {
         }
         if n == nb * r {
             if nb >= pg.maxb {
+                proof {
+                    lemma_part_kept_refl(b0, w0, pr, pg);
+                }
                 return None;
             }
             let fresh = match blocks.alloc(m) {
@@ -478,6 +564,12 @@ impl Partition {
                 None => {
                     proof {
                         Self::lemma_alloc_keeps_part(b0, *blocks, w0, m.words(), pr, pg);
+                        let wf = m.words();
+                        assert(bw(wf, pr.rb) == bw(w0, pr.rb));
+                        assert forall|c: u32| #[trigger] in_seg(wf, pr, c) implies in_seg(w0, pr, c) || !b0.owned(c) by {
+                            let i = choose|i: int| 0 <= i < pnb(wf, pr) && #[trigger] pblk(wf, pr, i) == c;
+                            assert(pblk(w0, pr, i) == c);
+                        }
                     }
                     return None;
                 },
@@ -486,6 +578,10 @@ impl Partition {
                 Self::lemma_alloc_keeps_part(b0, *blocks, w0, m.words(), pr, pg);
             }
             let ghost wa = m.words();
+            proof {
+                assert(bw(wa, pr.rb) == bw(w0, pr.rb));
+                assert forall|i: int| 0 <= i < pnb(w0, pr) implies #[trigger] pblk(wa, pr, i) == pblk(w0, pr, i) by {}
+            }
             BlockIo::write(blocks, m, pr.rb, pr.ro + 3 + nb, fresh);
             BlockIo::write(blocks, m, pr.rb, pr.ro + 2, (nb + 1) as u32);
             proof {
@@ -498,6 +594,7 @@ impl Partition {
             if n != nb * r {
                 lemma_part_kept_refl(b0, w0, pr, pg);
             }
+            assert(seg_fresh(b0, w0, w1, pr));
             assert(part_kept(b0, w0, b1, w1, pr, pg));
             assert(part_wf(&b1, w1, pr, pg));
             assert(prows(w1, pr, pg) == rows0);
@@ -531,6 +628,7 @@ impl Partition {
             Self::lemma_appended(b1, w1, w2, m.words(), pr, pg, b, key, payload@);
             lemma_live_push(rows0, Row { key, dead: false, payload: payload@ });
             lemma_part_kept_trans(b0, w0, b1, w1, b1, m.words(), pr, pg);
+            assert(seg_fresh(b0, w0, m.words(), pr));
         }
         Some(n)
     }
@@ -596,7 +694,10 @@ impl Partition {
             b1.wf(w),
             bw(w, pr.rb) == bw(wa, pr.rb).update(pr.ro + 3 + pnb(wa, pr), fresh).update(pr.ro + 2, (pnb(wa, pr) + 1) as u32),
             forall|c: u32| #![trigger bw(w, c)] c != pr.rb && b1.owned(c) ==> bw(w, c) == bw(wa, c),
+            pnb(wa, pr) == pnb(w0, pr),
+            forall|i: int| 0 <= i < pnb(w0, pr) ==> #[trigger] pblk(wa, pr, i) == pblk(w0, pr, i),
         ensures
+            seg_fresh(b0, w0, w, pr),
             part_wf(&b1, w, pr, pg),
             prows(w, pr, pg) == prows(w0, pr, pg),
             pnb(w, pr) == pnb(wa, pr) + 1,
@@ -651,6 +752,13 @@ impl Partition {
                 assert(pblk(wa, pr, i) == c);
             }
         }
+        assert forall|c: u32| #[trigger] in_seg(w, pr, c) implies in_seg(w0, pr, c) || !b0.owned(c) by {
+            let i = choose|i: int| 0 <= i < pnb(w, pr) && #[trigger] pblk(w, pr, i) == c;
+            if i < nb {
+                assert(pblk(wa, pr, i) == pblk(w, pr, i));
+                assert(pblk(w0, pr, i) == c);
+            }
+        }
     }
 
     /// Writing the new row and bumping the counts appends exactly that row.
@@ -671,6 +779,7 @@ impl Partition {
             part_wf(&b1, w, pr, pg),
             prows(w, pr, pg) == prows(w1, pr, pg).push(Row { key, dead: false, payload }),
             part_kept(b1, w1, b1, w, pr, pg),
+            forall|c: u32| #[trigger] in_seg(w, pr, c) == in_seg(w1, pr, c),
     {
         let r = pg.seg.rows as int;
         let n = pn(w1, pr);
@@ -711,6 +820,16 @@ impl Partition {
                 assert(pblk(w1, pr, q) == b);
             }
             if in_part(w, pr, c) {
+                let i = choose|i: int| 0 <= i < pnb(w, pr) && #[trigger] pblk(w, pr, i) == c;
+                assert(pblk(w1, pr, i) == c);
+            }
+        }
+        assert forall|c: u32| #[trigger] in_seg(w, pr, c) == in_seg(w1, pr, c) by {
+            if in_seg(w1, pr, c) {
+                let i = choose|i: int| 0 <= i < pnb(w1, pr) && #[trigger] pblk(w1, pr, i) == c;
+                assert(pblk(w, pr, i) == c);
+            }
+            if in_seg(w, pr, c) {
                 let i = choose|i: int| 0 <= i < pnb(w, pr) && #[trigger] pblk(w, pr, i) == c;
                 assert(pblk(w1, pr, i) == c);
             }

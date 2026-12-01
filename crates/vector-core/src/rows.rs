@@ -216,6 +216,7 @@ impl BlockIo {
             k + old(dst)@.len() <= BLOCK_WORDS,
         ensures
             final(dst)@ == bw(m.words(), b).subrange(k as int, k + old(dst)@.len()),
+            final(dst)@.len() == old(dst)@.len(),
     {
         proof {
             crate::blocks::lemma_base_monotone(b, blocks.high_water);
@@ -294,6 +295,7 @@ impl Segment {
             old(dst)@.len() == g.pw,
         ensures
             final(dst)@ == row(bw(m.words(), b), g, i as int).payload,
+            final(dst)@.len() == old(dst)@.len(),
     {
         proof {
             lemma_row_layout(g, i as int);

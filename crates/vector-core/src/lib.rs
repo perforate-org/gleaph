@@ -8,6 +8,7 @@
 pub mod blocks;
 pub mod bucket;
 pub mod clock;
+pub mod index;
 pub mod mem;
 pub mod partition;
 pub mod rows;

@@ -284,30 +284,65 @@ pub proof fn lemma_outside_bucket_op(
     }
 }
 
-/// A split's own frame composes with the frame so far.
-pub proof fn lemma_outside_split(
+/// Frames compose: blocks kept from the first state to the second, and from the second to the
+/// third, are kept from the first to the third.
+pub proof fn lemma_outside_trans(
     b0: Blocks,
     w0: Seq<u32>,
-    ba: Blocks,
-    wa: Seq<u32>,
     b1: Blocks,
     w1: Seq<u32>,
+    b2: Blocks,
+    w2: Seq<u32>,
     d: u32,
 )
     requires
-        outside_kept(b0, w0, ba, wa, d),
-        forall|c: u32|
-            #![trigger bw(w1, c)]
-            ba.owned(c) && !in_table(wa, d, c) ==> b1.owned(c) && !in_table(w1, d, c) && bw(w1, c) == bw(wa, c),
-    ensures
         outside_kept(b0, w0, b1, w1, d),
+        outside_kept(b1, w1, b2, w2, d),
+    ensures
+        outside_kept(b0, w0, b2, w2, d),
 {
     reveal(outside_kept);
     assert forall|c: u32|
         #![trigger in_table(w0, d, c)]
-        b0.owned(c) && !in_table(w0, d, c) implies b1.owned(c) && !in_table(w1, d, c) && bw(w1, c) == bw(w0, c) by {
-        assert(ba.owned(c) && !in_table(wa, d, c) && bw(wa, c) == bw(w0, c));
-        assert(bw(w1, c) == bw(wa, c));
+        b0.owned(c) && !in_table(w0, d, c) implies b2.owned(c) && !in_table(w2, d, c) && bw(w2, c) == bw(w0, c) by {
+        assert(b1.owned(c) && !in_table(w1, d, c) && bw(w1, c) == bw(w0, c));
+    }
+}
+
+/// A table whose blocks are unchanged, and still owned, is the same table.
+pub proof fn lemma_table_transfer(b0: Blocks, w0: Seq<u32>, b1: Blocks, w1: Seq<u32>, d: u32)
+    requires
+        table_wf(&b0, w0, d),
+        b1.wf(w1),
+        forall|c: u32| #![trigger in_table(w0, d, c)] in_table(w0, d, c) ==> b1.owned(c) && bw(w1, c) == bw(w0, c),
+    ensures
+        table_wf(&b1, w1, d),
+        forall|k: Key| #[trigger] tget(w1, d, k) == tget(w0, d, k),
+        forall|c: u32| #[trigger] in_table(w1, d, c) == in_table(w0, d, c),
+{
+    assert(in_table(w0, d, d));
+    assert(bw(w1, d) == bw(w0, d));
+    assert forall|x: int|
+        #![trigger dir_at(w1, d, x)]
+        0 <= x < nslots(depth(w1, d)) implies slot_ok(&b1, w1, d, dir_at(w1, d, x)) by {
+        let c = dir_at(w0, d, x);
+        assert(in_table(w0, d, c));
+        assert(slot_ok(&b0, w0, d, c));
+    }
+    assert forall|k: Key| #[trigger] tget(w1, d, k) == tget(w0, d, k) by {
+        lemma_slot_bound(spec_hash(k), depth(w0, d));
+        let x = slot(spec_hash(k), depth(w0, d)) as int;
+        assert(in_table(w0, d, dir_at(w0, d, x)));
+    }
+    assert forall|c: u32| #[trigger] in_table(w1, d, c) == in_table(w0, d, c) by {
+        if in_table(w0, d, c) && c != d {
+            let x = choose|x: int| 0 <= x < nslots(depth(w0, d)) && #[trigger] dir_at(w0, d, x) == c;
+            assert(dir_at(w1, d, x) == c);
+        }
+        if in_table(w1, d, c) && c != d {
+            let x = choose|x: int| 0 <= x < nslots(depth(w1, d)) && #[trigger] dir_at(w1, d, x) == c;
+            assert(dir_at(w0, d, x) == c);
+        }
     }
 }
 
@@ -449,6 +484,7 @@ impl SubjectTable {
             forall|c: u32|
                 #![trigger bw(final(m).words(), c)]
                 blocks.owned(c) && !in_table(old(m).words(), d, c) ==> bw(final(m).words(), c) == bw(old(m).words(), c),
+            outside_kept(*blocks, old(m).words(), *blocks, final(m).words(), d),
     {
         let ghost w0 = m.words();
         proof {
@@ -458,6 +494,18 @@ impl SubjectTable {
         proof {
             lemma_bucket_op(blocks, w0, m.words(), d, b, k);
             Self::lemma_not_in_table(w0, d, b, k);
+            let w1 = m.words();
+            assert(outside_kept(*blocks, w0, *blocks, w1, d)) by {
+                reveal(outside_kept);
+                assert forall|c: u32|
+                    #![trigger in_table(w0, d, c)]
+                    blocks.owned(c) && !in_table(w0, d, c) implies blocks.owned(c) && !in_table(w1, d, c) && bw(w1, c) == bw(w0, c) by {
+                    if in_table(w1, d, c) && c != d {
+                        let x = choose|x: int| 0 <= x < nslots(depth(w1, d)) && #[trigger] dir_at(w1, d, x) == c;
+                        assert(dir_at(w0, d, x) == c);
+                    }
+                }
+            }
         }
     }
 
@@ -651,13 +699,7 @@ impl SubjectTable {
         ensures
             table_wf(&*final(blocks), final(m).words(), d),
             forall|k2: Key| #[trigger] tget(final(m).words(), d, k2) == tget(old(m).words(), d, k2),
-            forall|c: u32|
-                #![trigger bw(final(m).words(), c)]
-                old(blocks).owned(c) && !in_table(old(m).words(), d, c) ==> final(blocks).owned(c) && !in_table(
-                    final(m).words(),
-                    d,
-                    c,
-                ) && bw(final(m).words(), c) == bw(old(m).words(), c),
+            outside_kept(*old(blocks), old(m).words(), *final(blocks), final(m).words(), d),
     {
         let ghost w0 = m.words();
         let ghost b0 = *blocks;
@@ -666,11 +708,25 @@ impl SubjectTable {
         let g0 = BlockIo::read(blocks, m, d, 0) as u64;
         if ld >= g0 {
             if g0 >= MAX_DEPTH {
+                proof {
+                    lemma_outside_refl(b0, w0, d);
+                }
                 return false;
             }
             Self::double(blocks, m, d);
         }
         let ghost w1 = m.words();
+        proof {
+            // Doubling touched only the directory, so blocks outside the table are as they were.
+            assert(outside_kept(b0, w0, b0, w1, d)) by {
+                reveal(outside_kept);
+                assert forall|c: u32|
+                    #![trigger in_table(w0, d, c)]
+                    b0.owned(c) && !in_table(w0, d, c) implies b0.owned(c) && !in_table(w1, d, c) && bw(w1, c) == bw(w0, c) by {
+                    assert(c != d);
+                }
+            }
+        }
         proof {
             // b is still k's bucket, now strictly shallower than the directory.
             assert(bucket_of(w1, d, k) == b);
@@ -686,6 +742,14 @@ impl SubjectTable {
             None => {
                 proof {
                     Self::lemma_alloc_keeps(b0, *blocks, w1, m.words(), d);
+                    let wf = m.words();
+                    assert(outside_kept(b0, w1, *blocks, wf, d)) by {
+                        reveal(outside_kept);
+                        assert forall|c: u32|
+                            #![trigger in_table(w1, d, c)]
+                            b0.owned(c) && !in_table(w1, d, c) implies blocks.owned(c) && !in_table(wf, d, c) && bw(wf, c) == bw(w1, c) by {}
+                    }
+                    lemma_outside_trans(b0, w0, b0, w1, *blocks, wf, d);
                 }
                 return false;
             },
@@ -806,7 +870,11 @@ impl SubjectTable {
                     assert(dir_at(w2, d, x) == c);
                 }
             }
+            assert(outside_kept(b0, w0, b6, w6, d)) by {
+                reveal(outside_kept);
+            }
         }
+
         true
     }
 
@@ -863,7 +931,7 @@ impl SubjectTable {
             }
             let split = Self::split(blocks, m, d, k);
             proof {
-                lemma_outside_split(b0, w0, ba, wa, *blocks, m.words(), d);
+                lemma_outside_trans(b0, w0, ba, wa, *blocks, m.words(), d);
                 lemma_same_map_trans(w0, wa, m.words(), d);
             }
             if !split {
