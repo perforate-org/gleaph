@@ -2279,6 +2279,7 @@ impl Index {
     }
 
     /// Reads partition `p`'s centroid into `dst`.
+    #[verifier::spinoff_prover]
     pub fn centroid_into<M: Mem>(blocks: &Blocks, m: &M, ix: Ix, ig: IGeom, p: u64, dst: &mut [u32])
         requires
             index_wf(blocks, m.words(), ix, ig),
@@ -2296,6 +2297,8 @@ impl Index {
     }
 
     /// Sets partition `p`'s centroid; the index, every view and every other centroid are unchanged.
+    #[verifier::spinoff_prover]
+    #[verifier::rlimit(60)]
     pub fn set_centroid<M: Mem>(blocks: &Blocks, m: &mut M, ix: Ix, ig: IGeom, p: u64, c: &[u32])
         requires
             index_wf(blocks, old(m).words(), ix, ig),
