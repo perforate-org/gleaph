@@ -9,6 +9,7 @@ pub mod blocks;
 pub mod bucket;
 pub mod clock;
 pub mod mem;
+pub mod rows;
 pub mod stable;
 pub mod subject_bucket;
 pub mod subject_table;

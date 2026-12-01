@@ -34,6 +34,24 @@ pub trait Mem {
             final(self).words() == old(self).words().update(w as int, v),
     ;
 
+    /// Reads `dst.len()` consecutive words into `dst`.
+    fn read_words_into(&self, w: u64, dst: &mut [u32])
+        requires
+            w + old(dst)@.len() <= self.words().len(),
+        ensures
+            final(dst)@ == self.words().subrange(w as int, w + old(dst)@.len()),
+    ;
+
+    /// Writes `src` as consecutive words starting at `w`; every other word keeps its value.
+    fn write_words(&mut self, w: u64, src: &[u32])
+        requires
+            w + src@.len() <= old(self).words().len(),
+        ensures
+            final(self).words() == old(self).words().subrange(0, w as int) + src@ + old(
+                self,
+            ).words().subrange(w + src@.len(), old(self).words().len() as int),
+    ;
+
     /// Appends one 64 KiB page ([`PAGE_WORDS`] words), the unit the IC grows stable memory by. New
     /// words hold unspecified values; existing words keep theirs. A refusal (the subnet is out of
     /// memory) changes nothing.
@@ -86,6 +104,64 @@ impl Mem for VecMem {
             assert(w < words_len);
         }
         self.words.set(w as usize, v);
+    }
+
+    fn read_words_into(&self, w: u64, dst: &mut [u32]) {
+        // Read only by the proof, which the plain build erases.
+        #[allow(unused_variables)]
+        let len = self.words.len();
+        let n = dst.len();
+        let mut j: usize = 0;
+        while j < n
+            invariant
+                j <= n,
+                n == dst@.len(),
+                len == self.words@.len(),
+                w + n <= len,
+                forall|t: int| 0 <= t < j ==> #[trigger] dst@[t] == self.words@[w + t],
+            decreases n - j,
+        {
+            let at = (w + j as u64) as usize;
+            dst[j] = self.words[at];
+            j += 1;
+        }
+        proof {
+            assert(dst@ =~= self.words@.subrange(w as int, w + n));
+        }
+    }
+
+    fn write_words(&mut self, w: u64, src: &[u32]) {
+        let ghost before = self.words@;
+        // Read only by the proof, which the plain build erases.
+        #[allow(unused_variables)]
+        let len = self.words.len();
+        let n = src.len();
+        let mut j: usize = 0;
+        while j < n
+            invariant
+                j <= n,
+                n == src@.len(),
+                len == before.len(),
+                w + n <= before.len(),
+                self.words@.len() == before.len(),
+                forall|x: int|
+                    0 <= x < before.len() ==> #[trigger] self.words@[x] == if w <= x < w + j {
+                        src@[x - w]
+                    } else {
+                        before[x]
+                    },
+            decreases n - j,
+        {
+            let at = (w + j as u64) as usize;
+            self.words.set(at, src[j]);
+            j += 1;
+        }
+        proof {
+            assert(self.words@ =~= before.subrange(0, w as int) + src@ + before.subrange(
+                w + n,
+                before.len() as int,
+            ));
+        }
     }
 
     fn grow_page(&mut self) -> (ok: bool) {

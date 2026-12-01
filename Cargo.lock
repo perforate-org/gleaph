@@ -11304,7 +11304,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 [[package]]
 name = "verus-ic"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/verus-ic?tag=v0.1.0#896b1746099341e8d36dd9fcde72cc7d4d33314a"
+source = "git+https://github.com/perforate-org/verus-ic?tag=v0.1.0#9ba0e4d8ca7dc2e68a5b959b97144f9ba5104796"
 dependencies = [
  "ic0",
  "vstd",

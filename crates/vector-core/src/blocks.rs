@@ -283,6 +283,8 @@ impl Blocks {
 
     /// The state after pushing `b` onto the free stack is well formed, and owners other than `b`
     /// keep their blocks and their words.
+    #[verifier::spinoff_prover]
+    #[verifier::rlimit(40)]
     proof fn lemma_push(prev: Self, next: Self, b: u32, before: Seq<u32>, after: Seq<u32>)
         requires
             prev.wf(before),
@@ -424,6 +426,77 @@ impl Blocks {
         }
     }
 
+    /// Writes `src` as consecutive words inside a block the caller owns, starting at word `k`.
+    pub fn write_words_owned<M: Mem>(&self, m: &mut M, b: u32, k: u64, src: &[u32])
+        requires
+            self.wf(old(m).words()),
+            self.owned(b),
+            k + src@.len() <= BLOCK_WORDS,
+        ensures
+            self.wf(final(m).words()),
+            final(m).words().len() == old(m).words().len(),
+            forall|x: int|
+                0 <= x < old(m).words().len() ==> #[trigger] final(m).words()[x] == if base(b) + k <= x
+                    < base(b) + k + src@.len() {
+                    src@[x - base(b) - k]
+                } else {
+                    old(m).words()[x]
+                },
+    {
+        proof {
+            lemma_base_monotone(b, self.high_water);
+        }
+        let ghost before = m.words();
+        m.write_words(b as u64 * BLOCK_WORDS + k, src);
+        proof {
+            lemma_splice(before, base(b) + k, src@, m.words());
+            self.lemma_wf_block_write(before, m.words(), b);
+        }
+    }
+
+    /// Changing only words of an owned block keeps the allocator well formed.
+    proof fn lemma_wf_block_write(&self, before: Seq<u32>, after: Seq<u32>, b: u32)
+        requires
+            self.wf(before),
+            self.owned(b),
+            after.len() == before.len(),
+            forall|x: int|
+                0 <= x < before.len() && !(base(b) <= x < base(b) + BLOCK_WORDS) ==> #[trigger] after[x]
+                    == before[x],
+        ensures
+            self.wf(after),
+    {
+        lemma_base_monotone(0, b);
+        let free = self.free@;
+        assert forall|i: int| #![trigger free[i]] 0 <= i < free.len() implies after[base(free[i])]
+            == before[base(free[i])] by {
+            assert(free[i] != b) by {
+                assert(free.contains(free[i]));
+            }
+            lemma_base_monotone(0, free[i]);
+            if free[i] < b {
+                lemma_base_monotone(free[i], b);
+            } else {
+                lemma_base_monotone(b, free[i]);
+            }
+        }
+    }
+
+    /// Reads `dst.len()` consecutive words inside a block below the high water mark.
+    pub fn read_words_block<M: Mem>(&self, m: &M, b: u32, k: u64, dst: &mut [u32])
+        requires
+            self.wf(m.words()),
+            1 <= b < self.high_water,
+            k + old(dst)@.len() <= BLOCK_WORDS,
+        ensures
+            final(dst)@ == m.words().subrange(base(b) + k, base(b) + k + old(dst)@.len()),
+    {
+        proof {
+            lemma_base_monotone(b, self.high_water);
+        }
+        m.read_words_into(b as u64 * BLOCK_WORDS + k, dst);
+    }
+
     /// Reads one word inside a block below the high water mark.
     pub fn read_block<M: Mem>(&self, m: &M, b: u32, k: u64) -> (r: u32)
         requires
@@ -437,6 +510,35 @@ impl Blocks {
             lemma_base_monotone(b, self.high_water);
         }
         m.read(b as u64 * BLOCK_WORDS + k)
+    }
+}
+
+/// A splice changes exactly the spliced range.
+pub proof fn lemma_splice(before: Seq<u32>, lo: int, src: Seq<u32>, after: Seq<u32>)
+    requires
+        0 <= lo,
+        lo + src.len() <= before.len(),
+        after == before.subrange(0, lo) + src + before.subrange(lo + src.len(), before.len() as int),
+    ensures
+        after.len() == before.len(),
+        forall|x: int|
+            0 <= x < before.len() ==> #[trigger] after[x] == if lo <= x < lo + src.len() {
+                src[x - lo]
+            } else {
+                before[x]
+            },
+{
+    assert forall|x: int| 0 <= x < before.len() implies #[trigger] after[x] == if lo <= x < lo
+        + src.len() {
+        src[x - lo]
+    } else {
+        before[x]
+    } by {
+        if x < lo {
+            assert(after[x] == before.subrange(0, lo)[x]);
+        } else if x >= lo + src.len() {
+            assert(after[x] == before.subrange(lo + src.len(), before.len() as int)[x - lo - src.len()]);
+        }
     }
 }
 
