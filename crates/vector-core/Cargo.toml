@@ -7,6 +7,7 @@ description = "Async-free, Verus-verified core of the Gleaph vector canister"
 publish = false
 
 [dependencies]
+half = { workspace = true }
 verus-ic = { workspace = true }
 vstd = { workspace = true }
 

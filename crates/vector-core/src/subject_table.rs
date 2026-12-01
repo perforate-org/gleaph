@@ -6,7 +6,7 @@
 //! so every operation is proved by what it does to one bucket and to the directory.
 
 use crate::blocks::Blocks;
-use crate::bucket::{BlockIo, DELETED, Key, Val};
+use crate::bucket::{BlockIo, DELETED, Key, Lines, Val};
 #[cfg(verus_keep_ghost)]
 use crate::bucket::{bw, io_ok, line, lines_wf};
 use crate::clock::Clock;
@@ -363,6 +363,9 @@ impl SubjectTable {
             lemma_slot_bound(h, g);
         }
         let i = h & ((1u64 << g) - 1u64);
+        proof {
+            assert(slot_ok(blocks, m.words(), d, dir_at(m.words(), d, i as int)));
+        }
         BlockIo::read(blocks, m, d, 1 + i)
     }
 
@@ -526,6 +529,7 @@ impl SubjectTable {
             forall|c: u32|
                 #![trigger bw(final(m).words(), c)]
                 blocks.owned(c) && !in_table(old(m).words(), d, c) ==> bw(final(m).words(), c) == bw(old(m).words(), c),
+            outside_kept(*blocks, old(m).words(), *blocks, final(m).words(), d),
     {
         let ghost w0 = m.words();
         proof {
@@ -535,6 +539,18 @@ impl SubjectTable {
         proof {
             lemma_bucket_op(blocks, w0, m.words(), d, b, k);
             Self::lemma_not_in_table(w0, d, b, k);
+            let w1 = m.words();
+            assert(outside_kept(*blocks, w0, *blocks, w1, d)) by {
+                reveal(outside_kept);
+                assert forall|c: u32|
+                    #![trigger in_table(w0, d, c)]
+                    blocks.owned(c) && !in_table(w0, d, c) implies blocks.owned(c) && !in_table(w1, d, c) && bw(w1, c) == bw(w0, c) by {
+                    if in_table(w1, d, c) && c != d {
+                        let x = choose|x: int| 0 <= x < nslots(depth(w1, d)) && #[trigger] dir_at(w1, d, x) == c;
+                        assert(dir_at(w0, d, x) == c);
+                    }
+                }
+            }
         }
     }
 
@@ -1027,6 +1043,69 @@ impl SubjectTable {
             Some((_, _, _, v)) => Some(Clock { stamp: v.stamp, live: v.part != DELETED }),
             None => None,
         }
+    }
+
+    /// The number of directory slots.
+    pub fn slots<M: Mem>(blocks: &Blocks, m: &M, d: u32) -> (r: u64)
+        requires
+            table_wf(blocks, m.words(), d),
+        ensures
+            r == nslots(depth(m.words(), d)),
+    {
+        let g = BlockIo::read(blocks, m, d, 0) as u64;
+        proof {
+            assert(1u64 << g <= 8192u64) by (bit_vector)
+                requires
+                    g <= 13u64,
+            ;
+        }
+        1u64 << g
+    }
+
+    /// The deleted entries of the bucket at slot `x`, with their stamps, when `x` is the first
+    /// slot naming that bucket (below `2^local depth`), so a pass over every slot visits each
+    /// bucket once. What a caller does with them goes through [`SubjectTable::get`] again.
+    pub fn deleted_at<M: Mem>(blocks: &Blocks, m: &M, d: u32, x: u64) -> (r: Vec<(Key, u64)>)
+        requires
+            table_wf(blocks, m.words(), d),
+            x < nslots(depth(m.words(), d)),
+    {
+        proof {
+            lemma_slot_bound(0, depth(m.words(), d));
+        }
+        let b = BlockIo::read(blocks, m, d, 1 + x);
+        proof {
+            assert(slot_ok(blocks, m.words(), d, dir_at(m.words(), d, x as int)));
+        }
+        let ld = BlockIo::read(blocks, m, b, 0) as u64;
+        let mut out: Vec<(Key, u64)> = Vec::new();
+        if ld < 64 && x >= (1u64 << ld) {
+            return out;
+        }
+        let mut l: u64 = 0;
+        while l < crate::bucket::LINES
+            invariant
+                io_ok(blocks, m.words(), b),
+            decreases crate::bucket::LINES - l,
+        {
+            let n = Lines::count(blocks, m, b, l);
+            let mut j: u64 = 0;
+            while j < n
+                invariant
+                    io_ok(blocks, m.words(), b),
+                    l < crate::bucket::LINES,
+                    n <= crate::bucket::CAP,
+                decreases n - j,
+            {
+                let v = Lines::val(blocks, m, b, l, j);
+                if v.part == DELETED {
+                    out.push((Lines::key(blocks, m, b, l, j), v.stamp));
+                }
+                j += 1;
+            }
+            l += 1;
+        }
+        out
     }
 
     /// The key's bucket is in the table, so blocks outside the table are not it.

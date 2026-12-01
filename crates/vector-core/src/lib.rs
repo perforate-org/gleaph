@@ -9,6 +9,7 @@ pub mod ann;
 pub mod blocks;
 pub mod bucket;
 pub mod clock;
+pub mod codec;
 pub mod index;
 pub mod mem;
 pub mod partition;

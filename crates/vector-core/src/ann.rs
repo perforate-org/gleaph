@@ -1,9 +1,10 @@
 //! Approximate nearest-neighbour policy over the verified index (not verified itself).
 //!
-//! Vectors are `f32`, stored as their bit patterns: a row's payload and a partition's centroid
-//! are both `dims` words. This layer decides *where* rows go and *which* partitions a query
-//! scans; every change it makes goes through the verified [`Index`] operations, so it can only
-//! affect search quality and speed, never what the index holds for a subject.
+//! Vectors arrive as `f32` and are stored as the index's [`Codec`] encodes them; a partition's
+//! centroid is `dims` `f32` bit patterns. This layer decides *where* rows go and *which*
+//! partitions a query scans; every change it makes goes through the verified [`Index`]
+//! operations, so it can only affect search quality and speed, never what the index holds for a
+//! subject.
 //!
 //! - Upserts go to the partition with the nearest centroid.
 //! - A partition that reaches `split_at` rows is split by 2-means: the rows nearer the second
@@ -13,48 +14,12 @@
 
 use crate::blocks::Blocks;
 use crate::bucket::Key;
+use crate::codec::{Codec, CodecError, l2};
 use crate::index::{IGeom, Index, Ix, Outcome};
 use crate::mem::Mem;
 use crate::partition::{PGeom, Partition};
 use crate::rows::Geom;
-
-/// Squared Euclidean distance. Eight independent accumulators let the compiler vectorize the
-/// loop (wasm `simd128`); a single running sum would pin the evaluation order.
-pub fn l2(a: &[f32], b: &[f32]) -> f32 {
-    let mut acc = [0f32; 8];
-    let (ah, at) = a.as_chunks::<8>();
-    let (bh, bt) = b[..a.len()].as_chunks::<8>();
-    for (x, y) in ah.iter().zip(bh) {
-        for i in 0..8 {
-            let d = x[i] - y[i];
-            acc[i] += d * d;
-        }
-    }
-    let mut sum: f32 = acc.iter().sum();
-    for (x, y) in at.iter().zip(bt) {
-        sum += (x - y) * (x - y);
-    }
-    sum
-}
-
-/// [`l2`] against a vector stored as `f32` bit patterns, without converting it first.
-pub fn l2_words(w: &[u32], b: &[f32]) -> f32 {
-    let mut acc = [0f32; 8];
-    let (wh, wt) = w.as_chunks::<8>();
-    let (bh, bt) = b[..w.len()].as_chunks::<8>();
-    for (x, y) in wh.iter().zip(bh) {
-        for i in 0..8 {
-            let d = f32::from_bits(x[i]) - y[i];
-            acc[i] += d * d;
-        }
-    }
-    let mut sum: f32 = acc.iter().sum();
-    for (x, y) in wt.iter().zip(bt) {
-        let d = f32::from_bits(*x) - y;
-        sum += d * d;
-    }
-    sum
-}
+use crate::subject_table::SubjectTable;
 
 fn to_words(v: &[f32]) -> Vec<u32> {
     v.iter().map(|x| x.to_bits()).collect()
@@ -73,24 +38,29 @@ fn to_f32(w: &[u32]) -> Vec<f32> {
 pub struct Ann {
     pub ix: Ix,
     pub ig: IGeom,
+    pub codec: Codec,
     /// A partition that reaches this many rows is split.
     pub split_at: u64,
     cache: Vec<(u64, Vec<f32>)>,
 }
 
 impl Ann {
-    /// Creates an index for `dims`-dimensional vectors, `rows` rows per segment, partitions of up
-    /// to `maxb` segments (split well before that, at `split_at` rows).
+    /// Creates an index for `codec`'s vectors, `rows` rows per segment, partitions of up to
+    /// `maxb` segments (split well before that, at `split_at` rows).
     pub fn create<M: Mem>(
         blocks: &mut Blocks,
         m: &mut M,
-        dims: u64,
+        codec: Codec,
         rows: u64,
         maxb: u64,
         split_at: u64,
     ) -> Option<Self> {
+        let dims = codec.dims as u64;
         let pg = PGeom {
-            seg: Geom { rows, pw: dims },
+            seg: Geom {
+                rows,
+                pw: codec.payload_words(),
+            },
             maxb,
         };
         let k = crate::blocks::BLOCK_WORDS / (3 + maxb + dims);
@@ -103,6 +73,7 @@ impl Ann {
         Some(Ann {
             ix,
             ig,
+            codec,
             split_at,
             cache: Vec::new(),
         })
@@ -171,27 +142,54 @@ impl Ann {
         key: Key,
         stamp: u64,
         v: &[f32],
-    ) -> Outcome {
-        let p = match self.nearest(v) {
+    ) -> Result<Outcome, CodecError> {
+        // Place by what is stored, so centroids follow the stored rows.
+        let (words, v) = self.codec.encode_placed(v)?;
+        let p = match self.nearest(&v) {
             Some(p) => p,
             None => match self.fresh(blocks, m, &[]) {
                 Some(p) => {
-                    self.set_centroid(blocks, m, p, v.to_vec());
+                    self.set_centroid(blocks, m, p, v.into_owned());
                     p
                 }
-                None => return Outcome::Full,
+                None => return Ok(Outcome::Full),
             },
         };
-        let out = Index::apply_upsert(blocks, m, self.ix, self.ig, key, stamp, &to_words(v), p);
+        let out = Index::apply_upsert(blocks, m, self.ix, self.ig, key, stamp, &words, p);
         if out == Outcome::Applied && self.rows_in(blocks, m, p) >= self.split_at {
             self.split(blocks, m, p);
         }
-        out
+        Ok(out)
     }
 
     /// Records a remove of `key` at `stamp`.
     pub fn remove<M: Mem>(&self, blocks: &mut Blocks, m: &mut M, key: Key, stamp: u64) -> Outcome {
         Index::apply_remove(blocks, m, self.ix, self.ig, key, stamp)
+    }
+
+    /// One bounded step of clock collection: drops the deleted clocks of the bucket at directory
+    /// slot `x` stamped at or below `cutoff(shard)`. Returns the slot to visit next (0 after the
+    /// last, so a cursor cycles) and how many clocks were dropped. `cutoff` must be a stamp no
+    /// later delivery for that shard can be at or below.
+    pub fn collect_step<M: Mem>(
+        &self,
+        blocks: &mut Blocks,
+        m: &mut M,
+        x: u64,
+        cutoff: impl Fn(u32) -> u64,
+    ) -> (u64, u64) {
+        let n = SubjectTable::slots(blocks, m, self.ix.d);
+        if x >= n {
+            return (0, 0);
+        }
+        let mut dropped = 0;
+        for (key, stamp) in SubjectTable::deleted_at(blocks, m, self.ix.d, x) {
+            let c = cutoff(key.shard);
+            if stamp <= c && Index::collect(blocks, m, self.ix, self.ig, key, c) {
+                dropped += 1;
+            }
+        }
+        ((x + 1) % n, dropped)
     }
 
     /// Splits partition `p` in two by 2-means over its live rows.
@@ -204,7 +202,7 @@ impl Ann {
         for s in 0..n {
             if !Partition::is_dead(blocks, m, pr, pg, s) {
                 Partition::payload_into(blocks, m, pr, pg, s, &mut buf);
-                live.push((s, to_f32(&buf)));
+                live.push((s, self.codec.decode(&buf)));
             }
         }
         if live.len() < 2 {
@@ -242,13 +240,15 @@ impl Ann {
         query: &[f32],
         top_k: usize,
         nprobe: usize,
-    ) -> Vec<(Key, f32)> {
+    ) -> Result<Vec<(Key, f32)>, CodecError> {
+        let q = self.codec.query(query)?;
         let mut parts: Vec<(u64, f32)> =
-            self.cache.iter().map(|(p, c)| (*p, l2(c, query))).collect();
+            self.cache.iter().map(|(p, c)| (*p, l2(c, &q.v))).collect();
         parts.sort_by(|a, b| a.1.total_cmp(&b.1));
         let pg = self.ig.pg;
         let mut hits: Vec<(Key, f32)> = Vec::new();
         let mut buf = vec![0u32; pg.seg.pw as usize];
+        let mut scratch = vec![0f32; self.codec.dims as usize];
         for (p, _) in parts.into_iter().take(nprobe) {
             let pr = Index::pref_of(blocks, m, self.ix, self.ig, p);
             for s in 0..Partition::len(blocks, m, pr, pg) {
@@ -256,7 +256,7 @@ impl Ann {
                     continue;
                 }
                 Partition::payload_into(blocks, m, pr, pg, s, &mut buf);
-                let d = l2_words(&buf, query);
+                let d = self.codec.distance(&buf, &q, &mut scratch);
                 hits.push((Partition::key(blocks, m, pr, pg, s), d));
             }
         }
@@ -265,7 +265,7 @@ impl Ann {
                 .then((a.0.shard, a.0.vertex).cmp(&(b.0.shard, b.0.vertex)))
         });
         hits.truncate(top_k);
-        hits
+        Ok(hits)
     }
 
     /// Live rows per partition in use, for inspection.
@@ -316,12 +316,22 @@ fn two_means(points: &[&[f32]]) -> (Vec<f32>, Vec<f32>, Vec<bool>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ann, l2};
+    use super::Ann;
     use crate::blocks::Blocks;
     use crate::bucket::Key;
+    use crate::codec::{Codec, Encoding, Metric, l2};
     use crate::index::Outcome;
     use crate::mem::VecMem;
+    use crate::subject_table::SubjectTable;
     use std::collections::HashMap;
+
+    fn f32_l2(dims: usize) -> Codec {
+        Codec {
+            encoding: Encoding::F32,
+            metric: Metric::L2,
+            dims: dims as u32,
+        }
+    }
 
     struct Rng(u64);
     impl Rng {
@@ -358,14 +368,17 @@ mod tests {
         let points = data(&mut rng, 3000, dims, 24);
         let mut m = VecMem::new();
         let mut blocks = Blocks::format(&mut m).expect("format");
-        let mut ann = Ann::create(&mut blocks, &mut m, dims as u64, 32, 16, 256).expect("create");
+        let mut ann = Ann::create(&mut blocks, &mut m, f32_l2(dims), 32, 16, 256).expect("create");
         let mut live: HashMap<Key, Vec<f32>> = HashMap::new();
         for (i, v) in points.iter().enumerate() {
             let key = Key {
                 shard: 0,
                 vertex: i as u32,
             };
-            assert_eq!(ann.upsert(&mut blocks, &mut m, key, 1, v), Outcome::Applied);
+            assert_eq!(
+                ann.upsert(&mut blocks, &mut m, key, 1, v),
+                Ok(Outcome::Applied)
+            );
             live.insert(key, v.clone());
         }
         // Remove a slice and move another, so dead rows and moved rows are in play.
@@ -386,7 +399,7 @@ mod tests {
                 let v = points[((i * 13) % 3000) as usize].clone();
                 assert_eq!(
                     ann.upsert(&mut blocks, &mut m, key, 3, &v),
-                    Outcome::Applied
+                    Ok(Outcome::Applied)
                 );
                 live.insert(key, v);
             }
@@ -405,7 +418,7 @@ mod tests {
                     .then((a.0.shard, a.0.vertex).cmp(&(b.0.shard, b.0.vertex)))
             });
             truth.truncate(10);
-            let got = ann.search(&blocks, &m, query, 10, 4);
+            let got = ann.search(&blocks, &m, query, 10, 4).unwrap();
             // Every hit is a live subject at its exact distance.
             for (k, d) in &got {
                 assert_eq!(l2(&live[k], query), *d);
@@ -436,12 +449,12 @@ mod tests {
         b.sort();
         assert_eq!(a, b);
         assert_eq!(
-            rebuilt.search(&blocks, &m, &points[9], 10, 4),
-            ann.search(&blocks, &m, &points[9], 10, 4)
+            rebuilt.search(&blocks, &m, &points[9], 10, 4).unwrap(),
+            ann.search(&blocks, &m, &points[9], 10, 4).unwrap()
         );
         // Scanning every partition is exact.
         let query = &points[5];
-        let all = ann.search(&blocks, &m, query, 10, usize::MAX);
+        let all = ann.search(&blocks, &m, query, 10, usize::MAX).unwrap();
         let mut truth: Vec<(Key, f32)> = live.iter().map(|(k, v)| (*k, l2(v, query))).collect();
         truth.sort_by(|a, b| {
             a.1.total_cmp(&b.1)
@@ -460,13 +473,16 @@ mod tests {
             .collect();
         let mut m = VecMem::new();
         let mut blocks = Blocks::format(&mut m).expect("format");
-        let mut ann = Ann::create(&mut blocks, &mut m, dims as u64, 32, 16, 256).expect("create");
+        let mut ann = Ann::create(&mut blocks, &mut m, f32_l2(dims), 32, 16, 256).expect("create");
         for (i, v) in points.iter().enumerate() {
             let key = Key {
                 shard: 0,
                 vertex: i as u32,
             };
-            assert_eq!(ann.upsert(&mut blocks, &mut m, key, 1, v), Outcome::Applied);
+            assert_eq!(
+                ann.upsert(&mut blocks, &mut m, key, 1, v),
+                Ok(Outcome::Applied)
+            );
         }
         let parts = ann.sizes(&blocks, &m).len();
         let mut last = 0.0;
@@ -480,7 +496,7 @@ mod tests {
                     .map(|(i, v)| (i, l2(v, &query)))
                     .collect();
                 truth.sort_by(|a, b| a.1.total_cmp(&b.1));
-                let got = ann.search(&blocks, &m, &query, 10, nprobe);
+                let got = ann.search(&blocks, &m, &query, 10, nprobe).unwrap();
                 found += truth[..10]
                     .iter()
                     .filter(|t| got.iter().any(|g| g.0.vertex as usize == t.0))
@@ -496,5 +512,148 @@ mod tests {
             last = recall;
         }
         assert!(last >= 0.8, "recall@10 at nprobe 8: {last:.3}");
+    }
+
+    /// Every encoding and metric finds its own exact neighbours (under its distance) at a modest
+    /// `nprobe`, and scanning everything is exact.
+    #[test]
+    fn every_encoding_recalls_its_neighbours() {
+        let dims = 64;
+        let mut rng = Rng(0x5EED_0000_0000_0042);
+        let points = data(&mut rng, 1500, dims, 12);
+        for enc in [
+            Encoding::F32,
+            Encoding::F16,
+            Encoding::Bf16,
+            Encoding::I8,
+            Encoding::U8,
+            Encoding::Binary,
+        ] {
+            for metric in [Metric::L2, Metric::Cosine] {
+                let codec = Codec {
+                    encoding: enc,
+                    metric,
+                    dims: dims as u32,
+                };
+                let mut m = VecMem::new();
+                let mut blocks = Blocks::format(&mut m).expect("format");
+                let mut ann = Ann::create(&mut blocks, &mut m, codec, 32, 16, 256).expect("create");
+                for (i, v) in points.iter().enumerate() {
+                    let key = Key {
+                        shard: 0,
+                        vertex: i as u32,
+                    };
+                    assert_eq!(
+                        ann.upsert(&mut blocks, &mut m, key, 1, v),
+                        Ok(Outcome::Applied)
+                    );
+                }
+                let stored: Vec<Vec<u32>> =
+                    points.iter().map(|v| codec.encode(v).unwrap()).collect();
+                let mut scratch = vec![0f32; dims];
+                let mut found = 0;
+                for qi in 0..30 {
+                    let query = &points[(qi * 37) % points.len()];
+                    let q = codec.query(query).unwrap();
+                    let mut truth: Vec<(u32, f32)> = stored
+                        .iter()
+                        .enumerate()
+                        .map(|(i, w)| (i as u32, codec.distance(w, &q, &mut scratch)))
+                        .collect();
+                    truth.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+                    let all = ann.search(&blocks, &m, query, 10, usize::MAX).unwrap();
+                    assert_eq!(
+                        all.iter().map(|h| (h.0.vertex, h.1)).collect::<Vec<_>>(),
+                        truth[..10].to_vec(),
+                        "{enc:?} {metric:?}: a full scan is exact"
+                    );
+                    let got = ann.search(&blocks, &m, query, 10, 4).unwrap();
+                    // Ties (Binary) make the exact top 10 ambiguous: count by distance.
+                    let bound = truth[9].1;
+                    found += got.iter().filter(|g| g.1 <= bound).count();
+                }
+                let recall = found as f64 / 300.0;
+                eprintln!("{enc:?} {metric:?}: recall@10 at nprobe 4: {recall:.3}");
+                assert!(recall >= 0.9, "{enc:?} {metric:?}: recall {recall:.3}");
+            }
+        }
+    }
+
+    /// Clock collection drops exactly the deleted clocks at or below their shard's cutoff, a
+    /// pass over every slot reaches all of them, and searches are unaffected.
+    #[test]
+    fn collection_drops_old_deleted_clocks_only() {
+        let dims = 8;
+        let mut rng = Rng(0xC0FF_EE00_1234_5678);
+        let points = data(&mut rng, 6000, dims, 4);
+        let mut m = VecMem::new();
+        let mut blocks = Blocks::format(&mut m).expect("format");
+        let mut ann = Ann::create(&mut blocks, &mut m, f32_l2(dims), 32, 16, 256).expect("create");
+        let key = |i: usize| Key {
+            shard: (i % 3) as u32,
+            vertex: i as u32,
+        };
+        for (i, v) in points.iter().enumerate() {
+            assert_eq!(
+                ann.upsert(&mut blocks, &mut m, key(i), 10, v),
+                Ok(Outcome::Applied)
+            );
+        }
+        // Remove every other subject at stamp 20 or 40; subjects never seen get a clock too.
+        for i in (0..6000).step_by(2) {
+            let stamp = if i % 4 == 0 { 20 } else { 40 };
+            assert_eq!(
+                ann.remove(&mut blocks, &mut m, key(i), stamp),
+                Outcome::Applied
+            );
+        }
+        for i in 6000..7000 {
+            assert_eq!(
+                ann.remove(&mut blocks, &mut m, key(i), 20),
+                Outcome::Applied
+            );
+        }
+        // Shard 0 is safe up to 30, shard 1 up to 50, shard 2 not at all.
+        let cutoff = |shard: u32| [30, 50, 0][shard as usize];
+        let n = SubjectTable::slots(&blocks, &m, ann.ix.d);
+        assert!(n > 1, "the directory grew");
+        let (mut x, mut dropped) = (0, 0);
+        for _ in 0..n {
+            let (next, d) = ann.collect_step(&mut blocks, &mut m, x, cutoff);
+            dropped += d;
+            x = next;
+        }
+        assert_eq!(x, 0);
+        let mut want = 0;
+        for i in 0..7000 {
+            let k = key(i);
+            let deleted = i >= 6000 || i % 2 == 0;
+            let stamp = if i >= 6000 || i % 4 == 0 { 20 } else { 40 };
+            let gone = deleted && stamp <= cutoff(k.shard);
+            want += gone as u64;
+            let clock = SubjectTable::clock_of(&blocks, &m, ann.ix.d, k);
+            match (deleted, gone) {
+                (_, true) => assert_eq!(clock, None, "{i}"),
+                (true, false) => assert_eq!(
+                    clock.map(|c| (c.stamp, c.live)),
+                    Some((stamp, false)),
+                    "{i}"
+                ),
+                (false, _) => assert_eq!(clock.map(|c| (c.stamp, c.live)), Some((10, true)), "{i}"),
+            }
+        }
+        assert_eq!(dropped, want);
+        assert!(want > 0);
+        // A second pass finds nothing more, and every live subject is still found.
+        let mut again = 0;
+        for x in 0..n {
+            again += ann.collect_step(&mut blocks, &mut m, x, cutoff).1;
+        }
+        assert_eq!(again, 0);
+        let hits = ann
+            .search(&blocks, &m, &points[1], 3000, usize::MAX)
+            .unwrap();
+        assert_eq!(hits.len(), 3000);
+        assert!(hits.iter().all(|h| h.0.vertex % 2 == 1));
     }
 }

@@ -1500,6 +1500,63 @@ pub proof fn lemma_same_bij(w0: Seq<u32>, w2: Seq<u32>, ix: Ix, ig: IGeom)
     }
 }
 
+/// After dropping a deleted entry for `key` the correspondence holds; `key` reads as absent and
+/// every other subject's view is unchanged.
+#[verifier::spinoff_prover]
+pub proof fn lemma_gc_bij(w0: Seq<u32>, w1: Seq<u32>, ix: Ix, ig: IGeom, key: Key)
+    requires
+        table_to_rows(w0, ix, ig),
+        rows_to_table(w0, ix, ig),
+        npart(w1, ix) == npart(w0, ix),
+        tget(w0, ix.d, key) is Some && tget(w0, ix.d, key)->0.part == DELETED,
+        tget(w1, ix.d, key) is None,
+        forall|k2: Key| k2 != key ==> #[trigger] tget(w1, ix.d, k2) == tget(w0, ix.d, k2),
+        forall|p: int|
+            #![trigger pref(w1, ix, ig, p)]
+            0 <= p < npart(w0, ix) ==> pref(w1, ix, ig, p) == pref(w0, ix, ig, p) && prows(w1, pref(w1, ix, ig, p), ig.pg)
+                == prows(w0, pref(w0, ix, ig, p), ig.pg),
+    ensures
+        table_to_rows(w1, ix, ig),
+        rows_to_table(w1, ix, ig),
+        iview(w1, ix, ig, key) is None,
+        forall|k2: Key| k2 != key ==> #[trigger] iview(w1, ix, ig, k2) == iview(w0, ix, ig, k2),
+{
+    reveal(table_to_rows);
+    reveal(rows_to_table);
+    assert forall|k: Key|
+        #![trigger tget(w1, ix.d, k)]
+        tget(w1, ix.d, k) is Some && tget(w1, ix.d, k)->0.part != DELETED implies {
+            let v = tget(w1, ix.d, k)->0;
+            &&& (v.part as int) < npart(w1, ix)
+            &&& (v.slot as int) < prows(w1, pref(w1, ix, ig, v.part as int), ig.pg).len()
+            &&& prows(w1, pref(w1, ix, ig, v.part as int), ig.pg)[v.slot as int].key == k
+            &&& !prows(w1, pref(w1, ix, ig, v.part as int), ig.pg)[v.slot as int].dead
+        } by {
+        assert(k != key);
+        assert(tget(w0, ix.d, k) is Some);
+        assert(pref(w1, ix, ig, tget(w0, ix.d, k)->0.part as int) == pref(w0, ix, ig, tget(w0, ix.d, k)->0.part as int));
+    }
+    assert forall|p: int, s: int|
+        #![trigger prows(w1, pref(w1, ix, ig, p), ig.pg)[s]]
+        0 <= p < npart(w1, ix) && 0 <= s < prows(w1, pref(w1, ix, ig, p), ig.pg).len() && !prows(w1, pref(w1, ix, ig, p), ig.pg)[s].dead implies {
+            let k = prows(w1, pref(w1, ix, ig, p), ig.pg)[s].key;
+            &&& tget(w1, ix.d, k) is Some
+            &&& tget(w1, ix.d, k)->0.part == p
+            &&& tget(w1, ix.d, k)->0.slot == s
+        } by {
+        assert(pref(w1, ix, ig, p) == pref(w0, ix, ig, p));
+        assert(prows(w0, pref(w0, ix, ig, p), ig.pg)[s] == prows(w1, pref(w1, ix, ig, p), ig.pg)[s]);
+        let k = prows(w0, pref(w0, ix, ig, p), ig.pg)[s].key;
+        assert(tget(w0, ix.d, k) is Some && tget(w0, ix.d, k)->0.part == p);
+        assert(k != key);
+    }
+    assert forall|k2: Key| k2 != key implies #[trigger] iview(w1, ix, ig, k2) == iview(w0, ix, ig, k2) by {
+        if tget(w0, ix.d, k2) is Some && tget(w0, ix.d, k2)->0.part != DELETED {
+            assert(pref(w1, ix, ig, tget(w0, ix.d, k2)->0.part as int) == pref(w0, ix, ig, tget(w0, ix.d, k2)->0.part as int));
+        }
+    }
+}
+
 /// What applying one delivery did.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Outcome {
@@ -1748,6 +1805,40 @@ impl Index {
         }
         r
     }
+
+    /// Drops `key`'s clock when it is a deletion stamped at or below `cutoff`. The caller passes
+    /// a cutoff no later delivery for `key` can be at or below (see
+    /// [`crate::clock::lemma_gc_deleted_unobservable`]); a live row or a newer clock stays.
+    // `ig` shapes the contract only.
+    #[allow(unused_variables)]
+    pub fn collect<M: Mem>(blocks: &mut Blocks, m: &mut M, ix: Ix, ig: IGeom, key: Key, cutoff: u64) -> (r: bool)
+        requires
+            index_wf(&*old(blocks), old(m).words(), ix, ig),
+        ensures
+            index_wf(&*final(blocks), final(m).words(), ix, ig),
+            forall|k2: Key| k2 != key ==> #[trigger] iview(final(m).words(), ix, ig, k2) == iview(old(m).words(), ix, ig, k2),
+            r ==> iview(final(m).words(), ix, ig, key) is None && iview(old(m).words(), ix, ig, key) is Some
+                && iview(old(m).words(), ix, ig, key).unwrap().1 is None && iview(old(m).words(), ix, ig, key).unwrap().0 <= cutoff,
+            !r ==> iview(final(m).words(), ix, ig, key) == iview(old(m).words(), ix, ig, key),
+    {
+        let ghost w0 = m.words();
+        match SubjectTable::get(blocks, m, ix.d, key) {
+            Some((tb, l, j, v)) => {
+                if v.part != DELETED || v.stamp > cutoff {
+                    return false;
+                }
+                SubjectTable::remove(blocks, m, ix.d, key, tb, l, j);
+                proof {
+                    let w1 = m.words();
+                    lemma_table_op_keeps(*blocks, w0, *blocks, w1, ix, ig);
+                    lemma_gc_bij(w0, w1, ix, ig, key);
+                }
+                true
+            },
+            None => false,
+        }
+    }
+
 
     /// Applies a remove stamped `stamp` for `key`.
     #[verifier::spinoff_prover]

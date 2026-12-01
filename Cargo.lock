@@ -4156,6 +4156,7 @@ dependencies = [
 name = "gleaph-vector-core"
 version = "0.1.0"
 dependencies = [
+ "half 2.7.1",
  "verus-ic",
  "vstd",
 ]

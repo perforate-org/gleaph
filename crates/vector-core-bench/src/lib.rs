@@ -9,6 +9,7 @@ use canbench_rs::{BenchResult, bench, bench_fn};
 use gleaph_vector_core::ann::Ann;
 use gleaph_vector_core::blocks::Blocks;
 use gleaph_vector_core::bucket::{Key, Val};
+use gleaph_vector_core::codec::{Codec, Encoding, Metric};
 use gleaph_vector_core::index::Outcome;
 use gleaph_vector_core::stable::StableWords;
 use gleaph_vector_core::subject_table::SubjectTable;
@@ -51,19 +52,49 @@ struct Fixture {
     points: Vec<Vec<f32>>,
 }
 
-/// An index of `dims`-dim vectors holding `n` clustered rows, splitting at `split_at`.
+/// An `F32`/L2 index of `dims`-dim vectors holding `n` clustered rows, splitting at `split_at`.
 fn fixture(dims: usize, n: usize, clusters: usize, rows: u64, maxb: u64, split_at: u64) -> Fixture {
+    fixture_with(
+        Encoding::F32,
+        Metric::L2,
+        dims,
+        n,
+        clusters,
+        rows,
+        maxb,
+        split_at,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn fixture_with(
+    encoding: Encoding,
+    metric: Metric,
+    dims: usize,
+    n: usize,
+    clusters: usize,
+    rows: u64,
+    maxb: u64,
+    split_at: u64,
+) -> Fixture {
     let mut m = StableWords::open();
     let mut blocks = Blocks::format(&mut m).expect("format");
-    let mut ann =
-        Ann::create(&mut blocks, &mut m, dims as u64, rows, maxb, split_at).expect("create");
+    let codec = Codec {
+        encoding,
+        metric,
+        dims: dims as u32,
+    };
+    let mut ann = Ann::create(&mut blocks, &mut m, codec, rows, maxb, split_at).expect("create");
     let points = clustered(n, dims, clusters);
     for (i, v) in points.iter().enumerate() {
         let key = Key {
             shard: 0,
             vertex: i as u32,
         };
-        assert_eq!(ann.upsert(&mut blocks, &mut m, key, 1, v), Outcome::Applied);
+        assert_eq!(
+            ann.upsert(&mut blocks, &mut m, key, 1, v),
+            Ok(Outcome::Applied)
+        );
     }
     Fixture {
         m,
@@ -92,7 +123,7 @@ fn core_upsert_new_d128() -> BenchResult {
             shard: 0,
             vertex: 1_000_000,
         };
-        black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
+        let _ = black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
     })
 }
 
@@ -105,7 +136,7 @@ fn core_upsert_replace_d128() -> BenchResult {
             shard: 0,
             vertex: 3,
         };
-        black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
+        let _ = black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
     })
 }
 
@@ -118,7 +149,7 @@ fn core_upsert_new_d1536() -> BenchResult {
             shard: 0,
             vertex: 1_000_000,
         };
-        black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
+        let _ = black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
     })
 }
 
@@ -206,10 +237,13 @@ fn core_split_d1536() -> BenchResult {
 }
 
 fn search_bench(nprobe: usize) -> BenchResult {
-    let f = fixture_d1536();
+    search_bench_on(fixture_d1536(), nprobe)
+}
+
+fn search_bench_on(f: Fixture, nprobe: usize) -> BenchResult {
     let query = f.points[0].iter().map(|x| x + 0.1).collect::<Vec<f32>>();
     bench_fn(|| {
-        black_box(f.ann.search(&f.blocks, &f.m, black_box(&query), 10, nprobe));
+        let _ = black_box(f.ann.search(&f.blocks, &f.m, black_box(&query), 10, nprobe));
     })
 }
 
@@ -221,4 +255,32 @@ fn core_search_d1536_n4096_nprobe1() -> BenchResult {
 #[bench(raw)]
 fn core_search_d1536_n4096_nprobe4() -> BenchResult {
     search_bench(4)
+}
+
+#[bench(raw)]
+fn core_search_d1536_n4096_nprobe4_i8_cosine() -> BenchResult {
+    let f = fixture_with(Encoding::I8, Metric::Cosine, 1536, 4096, 64, 10, 16, 128);
+    search_bench_on(f, 4)
+}
+
+#[bench(raw)]
+fn core_search_d1536_n4096_nprobe4_binary() -> BenchResult {
+    let f = fixture_with(Encoding::Binary, Metric::L2, 1536, 4096, 64, 10, 16, 128);
+    search_bench_on(f, 4)
+}
+
+/// One collection step over a bucket full of deleted clocks, all collectable.
+#[bench(raw)]
+fn core_collect_step_full_bucket() -> BenchResult {
+    let mut f = fixture_d128();
+    for i in 0..1024u32 {
+        let key = Key {
+            shard: 0,
+            vertex: i,
+        };
+        f.ann.remove(&mut f.blocks, &mut f.m, key, 2);
+    }
+    bench_fn(|| {
+        black_box(f.ann.collect_step(&mut f.blocks, &mut f.m, 0, |_| 2));
+    })
 }
