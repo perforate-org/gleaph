@@ -35,6 +35,7 @@ use gleaph_graph_kernel::plan_exec::{
     GqlExecutionMode, GqlQueryResult, SeedBindingsWire, SeedFloat64Binding, SeedRowWire,
     SeedVertexBinding,
 };
+use gleaph_graph_kernel::text_wire::text_score_value;
 
 use candid::Encode;
 
@@ -1219,7 +1220,7 @@ async fn try_execute_candidate_text_scan(
                 // carries `Null`; a prepared-manifest covering this shape must
                 // declare the score column nullable).
                 let score_value = score.map_or(gleaph_gql_ic::GqlWireValue::Null, |score| {
-                    gleaph_gql_ic::GqlWireValue::Float64(f64::from(score))
+                    gleaph_gql_ic::GqlWireValue::Float64(text_score_value(score))
                 });
                 out_cols.push((out_col.name.to_string(), score_value));
             } else if barrier
@@ -1238,7 +1239,7 @@ async fn try_execute_candidate_text_scan(
                 })?;
                 out_cols.push((
                     out_col.name.to_string(),
-                    gleaph_gql_ic::GqlWireValue::Float64(f64::from(*second_score)),
+                    gleaph_gql_ic::GqlWireValue::Float64(text_score_value(*second_score)),
                 ));
             } else {
                 let value = user_iter.next().ok_or_else(|| {
@@ -1683,7 +1684,7 @@ fn resolve_scan_bound(
 /// Keeps hits whose engine score satisfies the normalized (`Gt` / `Ge`) comparison.
 fn retain_threshold(hits: &mut Vec<TextHitWire>, cmp: CmpOp, bound: f64) {
     hits.retain(|hit| {
-        let score = f64::from(hit.score);
+        let score = text_score_value(hit.score);
         match cmp {
             CmpOp::Gt => score > bound,
             CmpOp::Ge => score >= bound,
@@ -1869,7 +1870,7 @@ fn build_text_scan_seeds(
                 .map(|name| {
                     vec![SeedFloat64Binding {
                         variable: name.to_string(),
-                        value: f64::from(hit.score),
+                        value: text_score_value(hit.score),
                     }]
                 })
                 .unwrap_or_default(),
@@ -1951,13 +1952,14 @@ mod tests {
     use super::*;
     use gleaph_gql_planner::plan::{NodeLabelRef, PhysicalPlan};
 
+    /// Hits scoring the given whole points, in the wire's fixed point.
     fn hits(keys_scores: &[(u64, u32)]) -> Vec<TextHitWire> {
         keys_scores
             .iter()
             .map(|&(key, score)| TextHitWire {
                 key,
                 docid: 0,
-                score,
+                score: score << gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS,
             })
             .collect()
     }
@@ -2064,6 +2066,22 @@ mod tests {
             &hits(&[(u64::from(u32::MAX) + 1, 30)]),
         );
         assert!(matches!(seeded, Err(RouterError::InvalidArgument(_))));
+    }
+
+    #[test]
+    fn threshold_compares_fractional_scores() {
+        // BM25 scores are fractional: 1.5 passes `> 1` and fails `> 1.5`.
+        let half_up = TextHitWire {
+            key: 1,
+            docid: 0,
+            score: 3 << (gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS - 1),
+        };
+        let mut over_one = vec![half_up];
+        retain_threshold(&mut over_one, CmpOp::Gt, 1.0);
+        assert_eq!(over_one.len(), 1);
+        let mut over_one_and_half = vec![half_up];
+        retain_threshold(&mut over_one_and_half, CmpOp::Gt, 1.5);
+        assert!(over_one_and_half.is_empty());
     }
 
     #[test]

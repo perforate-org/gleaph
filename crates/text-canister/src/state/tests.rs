@@ -1,7 +1,6 @@
 //! Unit tests for stable-state lifecycle, search parity, and guard rails. Everything
 //! runs on fresh in-memory regions (`VectorMemory`) — no PocketIC involvement.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::Ordering;
 
 use candid::Principal;
@@ -9,7 +8,7 @@ use ic_stable_structures::Memory as _;
 use ic_stable_structures::VectorMemory;
 
 use super::*;
-use crate::analyzer::analyze;
+use concorde_index::Scorer as _;
 
 type TestStores = TextStores<VectorMemory>;
 type TestMemories = TextMemories<VectorMemory>;
@@ -21,7 +20,7 @@ fn fresh_regions() -> TestMemories {
         segments: VectorMemory::default(),
         dict: VectorMemory::default(),
         postings: VectorMemory::default(),
-        block_max: VectorMemory::default(),
+        impacts: VectorMemory::default(),
         key_by_docid: VectorMemory::default(),
         docid_by_key: VectorMemory::default(),
         tombstones: VectorMemory::default(),
@@ -44,7 +43,7 @@ fn reopen(regions: &TestMemories) -> TestStores {
         segments: regions.segments.clone(),
         dict: regions.dict.clone(),
         postings: regions.postings.clone(),
-        block_max: regions.block_max.clone(),
+        impacts: regions.impacts.clone(),
         key_by_docid: regions.key_by_docid.clone(),
         docid_by_key: regions.docid_by_key.clone(),
         tombstones: regions.tombstones.clone(),
@@ -81,40 +80,10 @@ fn flush_all(stores: &mut TestStores) -> FlushReport {
     report
 }
 
-/// Naive live-doc scorer mirroring the v0 identity model (weight + tf per matched term),
-/// ordered (score desc, docid asc) and truncated to k — the brute-force oracle.
+/// Exhaustive BM25 over every live posting, ordered (score desc, docid asc) and truncated
+/// to k — the brute-force oracle.
 fn brute_force(stores: &TestStores, query: &str, k: u32) -> Vec<TextHit> {
-    let alive = |docid: u32| !stores.is_tombstoned(docid);
-    let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut scores: BTreeMap<u32, u32> = BTreeMap::new();
-    for term in analyze(query) {
-        if !seen.insert(term.clone()) {
-            continue;
-        }
-        let Some(term_id) = stores.dict_term_id(&term) else {
-            continue;
-        };
-        let Some(blob) = stores.postings_blob(term_id) else {
-            continue;
-        };
-        for posting in stored_postings(&blob) {
-            if alive(posting.docid()) {
-                *scores.entry(posting.docid()).or_insert(0) +=
-                    WEIGHT_BASE + u32::from(posting.tf());
-            }
-        }
-    }
-    let mut ranked: Vec<(u32, u32)> = scores.into_iter().collect();
-    ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    ranked.truncate(k as usize);
-    ranked
-        .into_iter()
-        .map(|(docid, score)| TextHit {
-            key: stores.key_of_docid(docid).expect("live docid has key"),
-            docid,
-            score,
-        })
-        .collect()
+    stores.exhaustive_search(query, k as usize)
 }
 
 fn assert_search_parity(stores: &TestStores, query: &str, k: u32) {
@@ -177,7 +146,8 @@ fn search_survives_whole_total_skip_when_heap_fills_below_block_max() {
     // inside the first logical block. The driver contract needs contribution-scaled
     // bounds (weight + max part), which `search` must supply.
     let mut stores = TextStores::init(fresh_regions());
-    let mut docs = vec![doc(1, "東京")];
+    // As long as the double doc, so its tf decides the ranking under BM25.
+    let mut docs = vec![doc(1, "東京 first entry text")];
     for i in 1..=12 {
         docs.push(doc(i as u64 + 10, &format!("filler {i} 東京")));
     }
@@ -217,11 +187,62 @@ fn search_block_bounds_align_to_docid_blocks_on_sparse_lists() {
     flush_all(&mut stores);
 
     let hits = stores.search("rare", 10).expect("sparse search");
-    // Doc 300 carries tf 2 (score 3) and ranks first; the two tf-1 docs tie at
-    // score 2 and order by ascending docid.
+    // Doc 300 carries tf 2 and ranks first; the two tf-1 docs of equal length tie and
+    // order by ascending docid.
     let docids: Vec<u32> = hits.iter().map(|hit| hit.docid).collect();
     assert_eq!(docids, vec![300, 5, 150], "all three blocks must be served");
-    assert_eq!(hits[0].score, WEIGHT_BASE + 2, "doc 300 carries tf 2");
+    assert_eq!(
+        hits[1].score, hits[2].score,
+        "equal tf and length score equally"
+    );
+    assert_search_parity(&stores, "rare", 10);
+}
+
+#[test]
+fn bm25_prefers_rare_terms_and_short_documents() {
+    let mut stores = TextStores::init(fresh_regions());
+    stores
+        .enqueue_ingest(vec![
+            doc(1, "apple pie recipe with extra words padding the text"),
+            doc(2, "apple pie"),
+            doc(3, "apple cider"),
+            doc(4, "apple tart"),
+            doc(5, "quince jam"),
+        ])
+        .expect("ingest");
+    flush_all(&mut stores);
+    // Same tf: the shorter document wins.
+    let pie = stores.search("pie", 10).expect("search");
+    assert_eq!(pie.iter().map(|hit| hit.key).collect::<Vec<_>>(), [2, 1]);
+    // One rare match outweighs one common match in documents of equal length.
+    let hits = stores.search("apple quince", 10).expect("search");
+    assert_eq!(hits[0].key, 5, "the rare term carries more weight");
+    assert_search_parity(&stores, "apple quince pie", 10);
+}
+
+#[test]
+fn collection_statistics_follow_updates_and_deletes() {
+    let mut stores = TextStores::init(fresh_regions());
+    stores
+        .enqueue_ingest(vec![doc(1, "one two three"), doc(2, "four five")])
+        .expect("ingest");
+    flush_all(&mut stores);
+    let stats = stores.get_stats();
+    assert_eq!((stats.ndocs, stats.total_units), (2, 5));
+    // An update replaces the earlier incarnation's length; a delete removes its own.
+    stores.enqueue_ingest(vec![doc(1, "one")]).expect("update");
+    flush_all(&mut stores);
+    let stats = stores.get_stats();
+    assert_eq!((stats.ndocs, stats.total_units), (2, 3));
+    stores.enqueue_delete(doc_keys(&[2])).expect("delete");
+    flush_all(&mut stores);
+    let stats = stores.get_stats();
+    assert_eq!((stats.ndocs, stats.total_units), (1, 1));
+    // Merge reclaims postings and leaves the live statistics alone.
+    while !stores.merge_step(MAX_MERGE_TERMS_PER_STEP).done {}
+    let stats = stores.get_stats();
+    assert_eq!((stats.ndocs, stats.total_units), (1, 1));
+    assert_search_parity(&stores, "one two four", 10);
 }
 
 #[test]
@@ -580,7 +601,7 @@ fn state_survives_reopen_round_trip_mid_log_and_post_merge() {
         assert_eq!(stats.ndocs, 2);
         assert_eq!(
             stats.total_units, 4,
-            "red+fox (2) and red+fish (2) stay posted; doc 2's units reclaimed"
+            "red+fox (2) and red+fish (2) are the live documents"
         );
         assert_search_parity(&stores, "red fox fish", 10);
     }
@@ -683,27 +704,33 @@ fn search_guards_fail_closed() {
 }
 
 #[test]
-fn block_max_bounds_bound_every_lazy_contribution() {
-    // Lazy-scoring consistency gate (plan 0295): with contributions computed inline as
-    // WEIGHT_BASE + table[tf], each stored docid-block bound (+ weight) must remain an
-    // upper bound over every posting in that block — tombstone filtering can only lower
-    // realized contributions, so the stored-posting level is the tightest check.
+fn impact_bounds_bound_every_lazy_contribution() {
+    // Lazy-scoring consistency gate (plan 0295): each docid block's bound, scored from its
+    // impact with the query's statistics, must bound every posting's BM25 contribution in
+    // that block — tombstone filtering can only lower realized contributions, so the
+    // stored-posting level is the tightest check.
     let mut stores = TextStores::init(fresh_regions());
     seed_corpus(&mut stores);
-    let identity_parts = identity_parts();
+    let bm25 = stores.bm25();
 
     for term_id in 0..stores.meta.get().next_term_id {
         let Some(blob) = stores.postings_blob(term_id) else {
             continue;
         };
-        let bounds = stores.load_bounds(term_id);
+        let table = stores.load_impacts(term_id);
+        let df = stored_postings(&blob).len() as u64;
+        let scorer = bm25.term(
+            df,
+            Norms::new(&stores.norms),
+            Impacts::new(&table).expect("whole blocks"),
+        );
         for posting in stored_postings(&blob) {
-            let docid = posting.docid();
-            let realized = WEIGHT_BASE + identity_parts.part(posting.tf());
-            let bound = bounds.get(docid_block(docid)).copied().unwrap_or(0) + WEIGHT_BASE;
+            let realized = scorer.score(posting);
+            let bound = scorer.block_bound(docid_block(posting.docid()));
             assert!(
                 bound >= realized,
-                "term {term_id}: bound {bound} < realized {realized} at docid {docid}"
+                "term {term_id}: bound {bound} < realized {realized} at docid {}",
+                posting.docid()
             );
         }
     }
@@ -730,15 +757,20 @@ fn applied_pending_ops_return_their_runs_to_the_arena() {
 }
 
 #[test]
-fn appended_block_max_tables_equal_a_full_rebuild() {
-    // Appends raise one block's bound in place; the table must stay exactly the one a
-    // rebuild over the stored postings gives: one bound per docid block up to the last
-    // posting's, each the block's largest tf.
+fn appended_impact_tables_equal_a_full_rebuild() {
+    // Appends widen one block's impact in place; the table must stay exactly the one a
+    // rebuild over the stored postings gives: one impact per docid block up to the last
+    // posting's, each the block's largest tf and smallest norm.
     let mut stores = TextStores::init(fresh_regions());
     seed_corpus(&mut stores);
-    // A falling tf inside one block (the bound must keep the larger), then postings blocks
-    // later (the table must grow with zero bounds between).
-    let mut docs = vec![doc(201, "kiwi kiwi kiwi"), doc(202, "kiwi")];
+    // A falling tf and a shorter document inside one block (the impact must keep the larger
+    // tf and the smaller norm), then postings blocks later (the table must grow with empty
+    // blocks between).
+    let mut docs = vec![
+        doc(201, "kiwi kiwi kiwi"),
+        doc(202, "kiwi pad pad pad pad pad pad"),
+        doc(203, "kiwi"),
+    ];
     docs.extend((0..300).map(|i| doc(300 + i, "pad")));
     docs.extend([doc(700, "kiwi kiwi"), doc(701, "kiwi")]);
     stores.enqueue_ingest(docs).expect("block-spanning ingest");
@@ -747,15 +779,19 @@ fn appended_block_max_tables_equal_a_full_rebuild() {
         let Some(blob) = stores.postings_blob(term_id) else {
             continue;
         };
-        let mut rebuilt: Vec<u32> = Vec::new();
+        let mut rebuilt = ImpactsBuf::new();
         for posting in stored_postings(&blob) {
-            let block = docid_block(posting.docid());
-            if rebuilt.len() <= block {
-                rebuilt.resize(block + 1, 0);
-            }
-            rebuilt[block] = rebuilt[block].max(u32::from(posting.tf()));
+            let slot = stores
+                .key_by_docid
+                .get(TestStores::doc_key_index(posting.docid()))
+                .expect("posted docid has a slot");
+            rebuilt.record(posting.docid(), posting.tf(), slot.norm());
         }
-        assert_eq!(stores.load_bounds(term_id), rebuilt, "term {term_id}");
+        assert_eq!(
+            stores.load_impacts(term_id),
+            rebuilt.as_bytes(),
+            "term {term_id}"
+        );
     }
 }
 
@@ -1068,7 +1104,7 @@ fn dense_index_bounds_behave() {
     );
     assert_eq!(stores.dict_term_id("ghost"), None);
     assert_eq!(stores.key_of_docid(3), None, "absent doc key slot");
-    assert_eq!(stores.load_bounds(77), Vec::<u32>::new());
+    assert_eq!(stores.load_impacts(77), Vec::<u8>::new());
 
     seed_corpus(&mut stores);
     let doc_104_docid = stores.docid_of_key(104).expect("mapped");
@@ -1116,7 +1152,7 @@ fn every_swapped_structure_survives_reopen_round_trip() {
         (
             red_tid,
             stores.postings_blob(red_tid),
-            stores.load_bounds(red_tid),
+            stores.load_impacts(red_tid),
         )
     };
 
@@ -1128,8 +1164,8 @@ fn every_swapped_structure_survives_reopen_round_trip() {
         assert_eq!(stores.dict_term_id("missing-term"), None);
         assert_eq!(
             stores.get_stats().total_units,
-            5,
-            "fox@doc2's unit was already reclaimed pre-reopen (6 posted - 1)"
+            4,
+            "docs 1 and 3 stay live with two units each; doc 2 left with its delete"
         );
 
         // Regions 3/4 blobs are byte-identical across the reopen.
@@ -1139,7 +1175,7 @@ fn every_swapped_structure_survives_reopen_round_trip() {
             "posting blob bytes survive"
         );
         assert_eq!(
-            stores.load_bounds(red_tid_pre),
+            stores.load_impacts(red_tid_pre),
             red_bounds_pre,
             "block-max table survives"
         );
@@ -1229,7 +1265,7 @@ fn analyzer2_dict_upload_finalize_and_gates() {
         segments: regions.segments.clone(),
         dict: regions.dict.clone(),
         postings: regions.postings.clone(),
-        block_max: regions.block_max.clone(),
+        impacts: regions.impacts.clone(),
         key_by_docid: regions.key_by_docid.clone(),
         docid_by_key: regions.docid_by_key.clone(),
         tombstones: regions.tombstones.clone(),
@@ -1366,7 +1402,7 @@ fn analyzer0_dict_gates_and_composite_recall() {
         segments: regions.segments.clone(),
         dict: regions.dict.clone(),
         postings: regions.postings.clone(),
-        block_max: regions.block_max.clone(),
+        impacts: regions.impacts.clone(),
         key_by_docid: regions.key_by_docid.clone(),
         docid_by_key: regions.docid_by_key.clone(),
         tombstones: regions.tombstones.clone(),

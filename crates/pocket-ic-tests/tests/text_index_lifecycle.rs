@@ -23,10 +23,12 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use candid::{Decode, Encode, Principal};
+use concorde_index::{Posting, Scorer as _};
+use concorde_rank::{Bm25, Bm25Params, CollectionStats, FieldNorm, Impacts, Norms};
 use gleaph_pocket_ic_tests::new_pocket_ic;
 use pocket_ic::PocketIc;
 use text_canister::analyzer::analyze;
-use text_canister::{FlushReport, MergeStepReport, TextDoc, TextHit, TextIndexStats, WEIGHT_BASE};
+use text_canister::{FlushReport, MergeStepReport, TextDoc, TextHit, TextIndexStats};
 
 // -- Standalone canister provisioning ---------------------------------------------------------
 
@@ -106,7 +108,7 @@ const ENGINEERED: &[(u64, &str)] = &[
     (344, "東京都"),
     (777, "ＦＵＬＬＴＥＸＴ fulltext"),
     (338, "東京 tower"),
-    // Isolated equal-score pair (unique vocabulary): identical unit sets tie at score 4,
+    // Isolated equal-score pair (unique vocabulary): identical unit sets tie,
     // and the key order deliberately reverses the docid order so the deterministic
     // (score desc, docid asc) contract is directly observable.
     (560, "qqunique zzunique"),
@@ -230,11 +232,21 @@ fn corpus_tfs(corpus: &Corpus) -> Vec<BTreeMap<String, u32>> {
         .collect()
 }
 
-/// Brute-force oracle mirroring the v0 identity scorer (`WEIGHT_BASE` + tf per matched
-/// distinct term), tombstone-aware, restricted to flushed docids (`..=visible_docs`),
-/// ordered (score desc, docid asc) with docid = ingest order, truncated to k after the
-/// visibility cut (mirroring what a search over flushed state can see). Returns
-/// `(key, docid, score)` triples.
+/// Whose postings still count toward a term's document frequency: the engine's df counts a
+/// deleted document's postings until merge reclaims them.
+#[derive(Clone, Copy)]
+enum Reclaim {
+    /// Deleted docs are filtered from hits but still posted.
+    Pending,
+    /// A completed merge pass removed deleted docs' postings.
+    Done,
+}
+
+/// Brute-force BM25 oracle (`concorde_rank` defaults, the canister's model): tombstone-aware,
+/// restricted to flushed docids (`..=visible_docs`), with collection statistics over the live
+/// visible docs and document frequencies per [`Reclaim`], ordered (score desc, docid asc) with
+/// docid = ingest order, truncated to k after the visibility cut (mirroring what a search over
+/// flushed state can see). Returns `(key, docid, score)` triples.
 fn expected_hits(
     corpus: &Corpus,
     tfs: &[BTreeMap<String, u32>],
@@ -242,19 +254,46 @@ fn expected_hits(
     k: u32,
     visible_docs: usize,
     deleted: &BTreeSet<u64>,
+    reclaim: Reclaim,
 ) -> Vec<(u64, u32, u64)> {
+    let visible = || corpus.docs.iter().enumerate().take(visible_docs);
+    let live = |key: &u64| !deleted.contains(key);
+    let len = |idx: usize| tfs[idx].values().sum::<u32>();
+    let mut stats = CollectionStats::default();
+    // Norms by docid (0 unused); deleted docs never score, so their byte is irrelevant.
+    let mut norms = vec![0u8];
+    for (idx, (key, _)) in visible() {
+        norms.push(FieldNorm::from_len(len(idx)).to_byte());
+        if live(key) {
+            stats.add_doc(len(idx));
+        }
+    }
+    let bm25 = Bm25::new(Bm25Params::default(), stats);
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut scores: BTreeMap<u32, u64> = BTreeMap::new();
     for term in analyze(query) {
         if !seen.insert(term.clone()) {
             continue;
         }
-        for (idx, (key, _)) in corpus.docs.iter().enumerate() {
-            if idx + 1 > visible_docs || deleted.contains(key) {
+        let df = visible()
+            .filter(|(idx, (key, _))| {
+                tfs[*idx].contains_key(&term) && (live(key) || matches!(reclaim, Reclaim::Pending))
+            })
+            .count() as u64;
+        let scorer = bm25.term(
+            df,
+            Norms::new(&norms),
+            Impacts::new(&[]).expect("empty table"),
+        );
+        for (idx, (key, _)) in visible() {
+            if !live(key) {
                 continue;
             }
-            if let Some(tf) = tfs[idx].get(&term) {
-                *scores.entry((idx + 1) as u32).or_insert(0) += u64::from(WEIGHT_BASE + tf);
+            if let Some(&tf) = tfs[idx].get(&term) {
+                let docid = (idx + 1) as u32;
+                let tf = u8::try_from(tf).unwrap_or(u8::MAX);
+                let score = scores.entry(docid).or_insert(0);
+                *score += u64::from(scorer.score(Posting::new(docid, tf)));
             }
         }
     }
@@ -410,6 +449,7 @@ fn assert_parity(
     tfs: &[BTreeMap<String, u32>],
     visible: RangeTo<usize>,
     deleted: &BTreeSet<u64>,
+    reclaim: Reclaim,
 ) -> Vec<Vec<u8>> {
     let mut reply_bytes = Vec::new();
     for (query, k) in QUERIES {
@@ -417,7 +457,8 @@ fn assert_parity(
             .iter()
             .map(|hit| (hit.key, hit.docid, hit.score as u64))
             .collect();
-        let want: Vec<(u64, u32, u64)> = expected_hits(corpus, tfs, query, k, visible.end, deleted);
+        let want: Vec<(u64, u32, u64)> =
+            expected_hits(corpus, tfs, query, k, visible.end, deleted, reclaim);
         assert_eq!(
             got, want,
             "parity failed for {query:?} (k={k}, visible={})",
@@ -453,7 +494,7 @@ fn scenario_ingest_search_parity(
     ingest(ctx, corpus.batch(mid..corpus.docs.len()));
     let stats_after_b = get_stats(ctx);
     assert_eq!(stats_after_b.pending_ops, (corpus.docs.len() - mid) as u64);
-    assert_parity(ctx, corpus, tfs, ..mid, &BTreeSet::new());
+    assert_parity(ctx, corpus, tfs, ..mid, &BTreeSet::new(), Reclaim::Done);
     flush_all(ctx);
 
     let stats = get_stats(ctx);
@@ -461,7 +502,7 @@ fn scenario_ingest_search_parity(
     assert_eq!(stats.pending_ops, 0);
 
     // Direct deterministic tie-break evidence: the isolated engineered pair has
-    // identical unit sets (equal score 4); ordering must follow docid asc even though
+    // identical unit sets (equal scores); ordering must follow docid asc even though
     // key order reverses it.
     let tie: Vec<u64> = search(ctx, "qqunique zzunique", 10)
         .iter()
@@ -470,12 +511,20 @@ fn scenario_ingest_search_parity(
     assert_eq!(tie, vec![560, 349], "equal scores must order by docid asc");
 
     // Full-corpus parity battery.
-    assert_parity(ctx, corpus, tfs, ..corpus.docs.len(), &BTreeSet::new())
+    assert_parity(
+        ctx,
+        corpus,
+        tfs,
+        ..corpus.docs.len(),
+        &BTreeSet::new(),
+        Reclaim::Done,
+    )
 }
 
 /// Scenario 2: deletes exclude docs immediately (over-posted physically, filtered
-/// logically); merge reclaims physically without changing any logical result; the
-/// surviving member of the engineered tie pair moves up in rank.
+/// logically); merge reclaims physically, after which document frequencies stop counting
+/// the deleted docs (the only score change a merge makes); the surviving member of the
+/// engineered tie pair moves up in rank.
 fn scenario_tombstone_then_merge_exactness(
     ctx: &Ctx,
     corpus: &Corpus,
@@ -499,7 +548,14 @@ fn scenario_tombstone_then_merge_exactness(
     assert_eq!(stats.ndocs, (corpus.docs.len() - deleted.len()) as u64);
 
     // Implemented contract: results already exclude deleted docs pre-merge.
-    let post_delete_replies = assert_parity(ctx, corpus, tfs, ..corpus.docs.len(), &deleted);
+    assert_parity(
+        ctx,
+        corpus,
+        tfs,
+        ..corpus.docs.len(),
+        &deleted,
+        Reclaim::Pending,
+    );
 
     // Deleting the higher-docid member of the isolated tie pair leaves exactly its
     // survivor.
@@ -521,11 +577,15 @@ fn scenario_tombstone_then_merge_exactness(
     );
     assert_eq!(stats.ndocs, (corpus.docs.len() - deleted.len()) as u64);
 
-    // Exactness: physical reclaim changes no logical output.
-    let post_merge_replies = assert_parity(ctx, corpus, tfs, ..corpus.docs.len(), &deleted);
-    assert_eq!(
-        post_merge_replies, post_delete_replies,
-        "merge must not change logical search outputs"
+    // Exactness: after reclaim, hits equal the oracle whose document frequencies count
+    // live docs only.
+    assert_parity(
+        ctx,
+        corpus,
+        tfs,
+        ..corpus.docs.len(),
+        &deleted,
+        Reclaim::Done,
     );
 }
 

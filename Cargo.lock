@@ -1744,7 +1744,15 @@ checksum = "7439becb5fafc780b6f4de382b1a7a3e70234afe783854a4702ee8adbb838609"
 [[package]]
 name = "concorde-index"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=029786ccb8eb865a8378a81275901296c51d8e07#029786ccb8eb865a8378a81275901296c51d8e07"
+source = "git+https://github.com/perforate-org/concorde?rev=b5a584d515aa04487f3157de45b023cf8559306e#b5a584d515aa04487f3157de45b023cf8559306e"
+
+[[package]]
+name = "concorde-rank"
+version = "0.1.0"
+source = "git+https://github.com/perforate-org/concorde?rev=b5a584d515aa04487f3157de45b023cf8559306e#b5a584d515aa04487f3157de45b023cf8559306e"
+dependencies = [
+ "concorde-index",
+]
 
 [[package]]
 name = "concurrent-queue"
@@ -3924,6 +3932,8 @@ version = "0.1.0"
 dependencies = [
  "candid",
  "cargo_metadata",
+ "concorde-index",
+ "concorde-rank",
  "flate2",
  "gleaph-account",
  "gleaph-artifact-api",
@@ -10480,6 +10490,7 @@ dependencies = [
  "canbench-rs",
  "candid",
  "concorde-index",
+ "concorde-rank",
  "gleaph-graph-kernel",
  "ic-cdk",
  "ic-cdk-macros",

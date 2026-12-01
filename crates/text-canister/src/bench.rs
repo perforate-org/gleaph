@@ -24,7 +24,7 @@ use std::sync::OnceLock;
 use canbench_rs::bench;
 use gleaph_graph_kernel::text_wire::MAX_CANDIDATE_KEYS;
 
-use crate::state::{Memory, TextStores, WEIGHT_BASE, with_stores};
+use crate::state::{Memory, TextStores, with_stores};
 use crate::{TextDoc, TextHit};
 
 /// Fixture family seed (same lineage as the D1 comparison arms).
@@ -94,7 +94,7 @@ fn build_fixture() -> Fixture {
             }
         }
 
-        let truth = brute_force_topk(stores, &dense_query, TOP_K);
+        let truth = stores.exhaustive_search(&dense_query, TOP_K as usize);
         let hits = truth.len();
         assert!(
             hits == TOP_K as usize,
@@ -118,27 +118,6 @@ fn build_fixture() -> Fixture {
     })
 }
 
-/// Naive scorer over stored state: decode the term's full posting list, keep live
-/// docids scored `WEIGHT_BASE + tf`, order (score desc, docid asc), truncate to k, and
-/// project keys — the identity-model oracle of the lazy driver.
-fn brute_force_topk(stores: &mut TextStores<Memory>, term: &str, k: u32) -> Vec<TextHit> {
-    let mut scored: Vec<(u32, u32)> = stored_postings(stores, term)
-        .into_iter()
-        .filter(|&(docid, _)| !stores.is_tombstoned(docid))
-        .map(|(docid, tf)| (docid, WEIGHT_BASE + tf))
-        .collect();
-    scored.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    scored.truncate(k as usize);
-    scored
-        .into_iter()
-        .map(|(docid, score)| TextHit {
-            key: stores.key_of_docid(docid).expect("live docid has key"),
-            docid,
-            score,
-        })
-        .collect()
-}
-
 /// Decodes one term's full stored posting list as `(docid, tf)` pairs.
 fn stored_postings(stores: &TextStores<Memory>, term: &str) -> Vec<(u32, u32)> {
     let Some(term_id) = stores.dict_term_id(term) else {
@@ -157,7 +136,7 @@ fn stored_postings(stores: &TextStores<Memory>, term: &str) -> Vec<(u32, u32)> {
 
 /// Whole-path term-search: ONE full `search()` call over the production analyzer path —
 /// analyzer → dict hash probe → postings slab fetch → DAAT/block-max driver (inline
-/// bi-level skips, lazy tf scoring) → hit projection — on a corpus whose dense term has
+/// bi-level skips, lazy BM25 scoring) → hit projection — on a corpus whose dense term has
 /// df ≥ 1000 plus Zipf tail terms. Setup verifies the result against a brute-force
 /// scorer over the same docs once before measuring.
 ///
