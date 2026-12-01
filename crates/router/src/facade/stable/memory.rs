@@ -30,7 +30,6 @@ use super::constraint_catalog::{ConstraintDefRecord, UniqueConstraintKey};
 use super::indexed_catalog::{IndexDefRecord, NamedIndexKey};
 use super::reservation_catalog::{ReservationRecord, UniqueReservationKey};
 use super::vector_index_catalog::{VectorIndexDefRecord, VectorIndexKey};
-use super::vector_maintenance_policy::VectorMaintenancePolicyRecord;
 use crate::facade::stable::router_config::RouterRuntimeConfig;
 use crate::types::{
     IntentLockOwner, ProvisioningByGraphKey, ProvisioningIntentKey, ProvisioningRequestKey,
@@ -116,9 +115,6 @@ const ROUTER_VECTOR_INDEXES: MemoryId = MemoryId::new(42);
 
 // --- control: global vector dispatch activation flag (ADR 0031 Slice 4) ---
 const ROUTER_VECTOR_DISPATCH_ACTIVATION: MemoryId = MemoryId::new(43);
-
-// --- policy: per-(graph, index) vector maintenance policy (ADR 0031 Slice 10) ---
-const ROUTER_VECTOR_MAINTENANCE_POLICIES: MemoryId = MemoryId::new(44);
 
 // --- provisioning: pre-creation issuance intent catalog (ADR 0035 Slice 1) ---
 const ROUTER_PROVISIONING_REQUESTS: MemoryId = MemoryId::new(45);
@@ -389,8 +385,6 @@ pub(crate) type StableEmbeddingNameCatalog =
     GraphScopedNameCatalog<EmbeddingNameId, Memory, Memory, DenseEmbeddingNamePolicy>;
 pub(crate) type StableVectorIndexMap = BTreeMap<VectorIndexKey, VectorIndexDefRecord, Memory>;
 pub(crate) type StableVectorIndexIdAllocator = Cell<u32, Memory>;
-pub(crate) type StableVectorMaintenancePolicyMap =
-    BTreeMap<VectorIndexKey, VectorMaintenancePolicyRecord, Memory>;
 pub(crate) type StableVectorIngestOutboxMap = BTreeMap<
     super::vector_ingest_outbox::VectorIngestOutboxKey,
     super::vector_ingest_outbox::VectorIngestOutboxValue,
@@ -488,7 +482,6 @@ const ROUTER_MEMORY_MANAGER_POLICIES: &[(MemoryId, u16)] = &[
     (ROUTER_EMBEDDING_NAME_BY_ID, 1),
     (ROUTER_VECTOR_INDEXES, 2),
     (ROUTER_VECTOR_DISPATCH_ACTIVATION, 1),
-    (ROUTER_VECTOR_MAINTENANCE_POLICIES, 2),
     (ROUTER_PROVISIONING_REQUESTS, 4),
     (ROUTER_PROVISIONING_BY_GRAPH, 1),
     (ROUTER_PROVISIONING_INTENT_LOCK, 1),
@@ -715,10 +708,6 @@ pub(crate) fn init_next_text_index_id() -> StableTextIndexIdAllocator {
     )
 }
 
-pub(crate) fn init_vector_maintenance_policies() -> StableVectorMaintenancePolicyMap {
-    BTreeMap::init(MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_VECTOR_MAINTENANCE_POLICIES)))
-}
-
 // --- provisioning (ADR 0035 Slice 1) ---
 pub(crate) fn init_provisioning_requests() -> StableProvisioningRequestMap {
     BTreeMap::init(MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_PROVISIONING_REQUESTS)))
@@ -814,7 +803,9 @@ mod tests {
 
     #[test]
     fn initial_memory_policy_covers_each_router_region_once() {
-        assert_eq!(ROUTER_MEMORY_MANAGER_POLICIES.len(), 61);
+        // 44 is a hole: the retired vector maintenance policies.
+        const HOLES: [u8; 1] = [44];
+        assert_eq!(ROUTER_MEMORY_MANAGER_POLICIES.len(), 61 - HOLES.len());
         let ids: HashSet<u8> = ROUTER_MEMORY_MANAGER_POLICIES
             .iter()
             .map(|(id, _)| {
@@ -823,9 +814,9 @@ mod tests {
                     .expect("policy id is in the Router layout")
             })
             .collect();
-        assert_eq!(ids.len(), 61);
+        assert_eq!(ids.len(), 61 - HOLES.len());
         for id in 0..=60 {
-            assert!(ids.contains(&id));
+            assert_eq!(ids.contains(&id), !HOLES.contains(&id), "{id}");
         }
     }
 

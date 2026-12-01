@@ -19,8 +19,9 @@ use gleaph_graph_kernel::federation::{
 use gleaph_graph_kernel::vector_index::{
     MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorCanisterError,
     VectorEmbeddingSyncOp, VectorEncoding, VectorIndexRetireCursor, VectorIndexRetireStep,
-    VectorMetric, VectorSearchHit, VectorSearchRequest, VectorSearchResult, VectorSubject,
-    VectorSyncBatchOutcome, VectorSyncBatchUnavailable, VectorSyncTerminalError,
+    VectorIndexStatus, VectorMaintenanceProgress, VectorMetric, VectorSearchHit,
+    VectorSearchRequest, VectorSearchResult, VectorSubject, VectorSyncBatchOutcome,
+    VectorSyncBatchUnavailable, VectorSyncTerminalError,
 };
 use gleaph_vector_core::ann::Ann;
 use gleaph_vector_core::blocks::{BLOCK_WORDS, Blocks};
@@ -46,8 +47,9 @@ const GC_BUCKETS: u64 = 4;
 const DETACH_BUCKETS: u64 = 8;
 /// Partitions one retirement step frees.
 const RETIRE_PARTITIONS: u64 = 16;
-/// A batch stops before an operation once this little of its budget is left: an upsert may split
-/// a partition, which at 4096 dimensions and [`SPLIT_AT`] rows takes a few billion instructions.
+/// A batch stops before an operation once this little of its budget is left: an upsert whose
+/// partition has no room left splits it on the spot (a backstop when maintenance lags), which at
+/// 4096 dimensions takes a few billion instructions.
 const BATCH_MAX_INSTRUCTIONS: u64 = 32_000_000_000;
 const BATCH_RESERVE_INSTRUCTIONS: u64 = 5_000_000_000;
 
@@ -157,6 +159,8 @@ thread_local! {
     static ANNS: RefCell<BTreeMap<u32, Ann>> = const { RefCell::new(BTreeMap::new()) };
     /// Test seam: report the store unavailable without touching it.
     static UNAVAILABLE: Cell<bool> = const { Cell::new(false) };
+    /// A maintenance timer is pending.
+    static ARMED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Runs `f` on index `id`'s heap side, if it is live.
@@ -255,6 +259,7 @@ pub fn post_upgrade() {
         META.set(meta);
         ANNS.set(anns);
     });
+    arm_maintenance();
 }
 
 pub fn router() -> Option<Principal> {
@@ -713,12 +718,14 @@ pub fn sync_one(
         return Err(VectorCanisterError::MutationKindMismatch);
     }
     let writer = writer_shard(caller)?;
-    with_mem(|blocks, m| match apply(blocks, m, writer, op) {
+    let r = with_mem(|blocks, m| match apply(blocks, m, writer, op) {
         Ok(Outcome::Conflict) if !remove => Err(VectorCanisterError::MutationStampConflict),
         Ok(out) => outcome_error(out).map_err(|_| VectorCanisterError::StableGrowFailed),
         Err(OpError::Fatal(e)) => Err(e),
         Err(OpError::Terminal(_)) => Err(VectorCanisterError::StableGrowFailed),
-    })
+    });
+    arm_maintenance();
+    r
 }
 
 /// Applies a prefix of `ops`, as much as the instruction budget allows. A malformed or refused
@@ -737,7 +744,7 @@ pub fn sync_batch(
         Err(e) => trap(e),
     };
     let start = instructions();
-    with_mem(|blocks, m| {
+    let r = with_mem(|blocks, m| {
         let mut applied = 0u32;
         let mut terminal = None;
         for op in ops {
@@ -779,7 +786,101 @@ pub fn sync_batch(
             },
             None => VectorSyncBatchOutcome::Progress { applied },
         })
+    });
+    arm_maintenance();
+    r
+}
+
+// ---------------------------------------------------------------------------------------------
+// Maintenance
+
+/// Oversized partitions over every live index.
+fn oversized_total(blocks: &Blocks, m: &StableWords) -> u64 {
+    ANNS.with_borrow(|anns| {
+        anns.values()
+            .map(|ann| ann.oversized(blocks, m).len() as u64)
+            .sum()
     })
+}
+
+/// Splits one oversized partition, if any.
+fn run_maintenance() -> VectorMaintenanceProgress {
+    with_mem(|blocks, m| {
+        let mut splits = 0;
+        ANNS.with_borrow_mut(|anns| {
+            for ann in anns.values_mut() {
+                if let Some(&p) = ann.oversized(blocks, m).first() {
+                    splits += ann.split(blocks, m, p) as u32;
+                    break;
+                }
+            }
+        });
+        VectorMaintenanceProgress {
+            splits,
+            oversized_partitions: oversized_total(blocks, m),
+        }
+    })
+}
+
+/// One maintenance step on the Router's request.
+pub fn maintenance_step(
+    caller: Principal,
+) -> Result<VectorMaintenanceProgress, VectorCanisterError> {
+    assert_router(caller)?;
+    Ok(run_maintenance())
+}
+
+/// Schedules maintenance while partitions are oversized: one split per timer message, so each
+/// stays bounded. A step that cannot split stops the chain until the next write re-arms it.
+fn arm_maintenance() {
+    if ARMED.get() || with_mem(|blocks, m| oversized_total(blocks, m)) == 0 {
+        return;
+    }
+    ARMED.set(true);
+    #[cfg(target_family = "wasm")]
+    ic_cdk_timers::set_timer(std::time::Duration::ZERO, async {
+        ARMED.set(false);
+        let p = run_maintenance();
+        if p.splits > 0 && p.oversized_partitions > 0 {
+            arm_maintenance();
+        }
+    });
+}
+
+/// The size and shape of one index.
+pub fn index_status(
+    caller: Principal,
+    index_id: u32,
+) -> Result<VectorIndexStatus, VectorCanisterError> {
+    assert_router(caller)?;
+    let i = META
+        .with_borrow(|meta| {
+            meta.indexes
+                .iter()
+                .find(|i| i.index_id == index_id)
+                .copied()
+        })
+        .ok_or(VectorCanisterError::UnknownIndex)?;
+    if i.state != IndexState::Live {
+        return Ok(VectorIndexStatus {
+            retired: true,
+            ..VectorIndexStatus::default()
+        });
+    }
+    with_ann(index_id, |ann| {
+        with_mem(|blocks, m| {
+            let (live_rows, partitions, largest_partition_rows) = ann.status(blocks, m);
+            VectorIndexStatus {
+                live_rows,
+                partitions,
+                largest_partition_rows,
+                split_at: ann.split_at,
+                oversized_partitions: ann.oversized(blocks, m).len() as u64,
+                retired: false,
+            }
+        })
+    })
+    .ok_or(VectorCanisterError::UnknownIndex)
 }
 
 fn trap(e: VectorCanisterError) -> ! {
@@ -1011,6 +1112,34 @@ mod tests {
         post_upgrade();
         assert_eq!(vertices(7, [1.0, 0.0, 0.0, 0.0]), vec![1, 3]);
         assert_eq!(super::router(), Some(router));
+
+        // Maintenance: a partition past SPLIT_AT rows waits for a step, which splits it.
+        let many: Vec<_> = (0..SPLIT_AT as u32 + 100)
+            .map(|i| {
+                let x = i as f32;
+                op(
+                    7,
+                    1000 + i,
+                    60,
+                    Some(&[x.sin(), x.cos(), (x * 0.3).sin(), 1.0]),
+                )
+            })
+            .collect();
+        for chunk in many.chunks(1000) {
+            batch(graph, chunk);
+        }
+        let status = index_status(router, 7).unwrap();
+        assert_eq!(status.live_rows, SPLIT_AT + 102);
+        assert_eq!((status.partitions, status.oversized_partitions), (1, 1));
+        assert_eq!(
+            maintenance_step(graph),
+            Err(VectorCanisterError::Unauthorized)
+        );
+        let progress = maintenance_step(router).unwrap();
+        assert_eq!((progress.splits, progress.oversized_partitions), (1, 0));
+        let status = index_status(router, 7).unwrap();
+        assert_eq!((status.live_rows, status.partitions), (SPLIT_AT + 102, 2));
+        assert_eq!(vertices(7, [1.0, 0.0, 0.0, 0.0])[0], 1);
 
         // Detach: the graph loses its rights at once, then its subjects go.
         let mut step = detach_shard_step(router, ShardId::new(0), None).unwrap();

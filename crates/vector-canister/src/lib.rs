@@ -24,8 +24,9 @@ use candid::{Encode, Principal};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{ShardDetachCursor, ShardDetachStepResult, ShardId};
 use gleaph_graph_kernel::vector_index::{
-    VectorEmbeddingSyncOp, VectorIndexRetireCursor, VectorIndexRetireStep, VectorSearchRequest,
-    VectorSearchResult, VectorSubject, VectorSyncBatchOutcome, VectorSyncBatchUnavailable,
+    VectorEmbeddingSyncOp, VectorIndexRetireCursor, VectorIndexRetireStep, VectorIndexStatus,
+    VectorMaintenanceProgress, VectorSearchRequest, VectorSearchResult, VectorSubject,
+    VectorSyncBatchOutcome, VectorSyncBatchUnavailable,
 };
 use ic_cdk::api::msg_caller;
 use ic_cdk_macros::{init, post_upgrade, query, update};
@@ -132,6 +133,19 @@ fn vector_sync_batch_outcome(
         ic_cdk::trap("vector_sync_batch_outcome request exceeds the safe payload limit");
     }
     store::sync_batch(msg_caller(), &operations, ic_cdk::api::instruction_counter)
+}
+
+/// Splits one oversized partition now. A timer does the same on its own while any partition is
+/// oversized; this lets an operator drive or observe it.
+#[update(guard = "guard_router_canister")]
+fn admin_vector_maintenance_step() -> Result<VectorMaintenanceProgress, String> {
+    store::maintenance_step(msg_caller()).map_err(|e| e.to_string())
+}
+
+/// Size and shape of one index.
+#[query(guard = "guard_router_canister")]
+fn admin_vector_index_status(index_id: u32) -> Result<VectorIndexStatus, String> {
+    store::index_status(msg_caller(), index_id).map_err(|e| e.to_string())
 }
 
 /// Top-k search: the nearest partitions' rows scored exactly, or exactly the given candidates.

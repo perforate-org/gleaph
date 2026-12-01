@@ -14,10 +14,7 @@ use gleaph_graph_kernel::federation::ShardId;
 #[cfg(target_family = "wasm")]
 use gleaph_graph_kernel::federation::{ShardDetachCursor, ShardDetachStepResult};
 use gleaph_graph_kernel::vector_index::{
-    VectorCentroidCacheStatus, VectorMaintenanceState, VectorMaintenanceStepRequest,
-    VectorMaintenanceStepResult, VectorPartitionHealthStep, VectorPartitionHealthSummary,
-    VectorRebuildStatus, VectorSearchRequest, VectorSearchResult, VectorSlabCompactionStatus,
-    VectorSlabStats, VectorSlabStatsStep, VectorSubject, VectorSyncBatchOutcome,
+    VectorSearchRequest, VectorSearchResult, VectorSubject, VectorSyncBatchOutcome,
 };
 use gleaph_message_sizing::{FitError, SizeHint, SizingPolicy, adaptive_fitting_prefix};
 
@@ -651,12 +648,11 @@ mod tests {
     }
 }
 
-// --- ADR 0031 Slice 10: Router-forwarded vector maintenance surface ---
+// --- Router-forwarded vector maintenance surface ---
 //
 // Each helper forwards to a router-guarded vector-canister admin endpoint (which returns
-// `Result<T, String>`). Reads use `bounded_wait` (query), mutators/drivers use `unbounded_wait`
-// (update). Under native builds the helpers fail closed: actual forwarding is verified by PocketIC
-// e2e, while native unit tests only cover Router policy validation / CRUD / RBAC / readiness gating.
+// `Result<T, String>`). Reads use `bounded_wait` (query), steps use `unbounded_wait` (update).
+// Under native builds the helpers fail closed: actual forwarding is verified by PocketIC e2e.
 
 /// Generates one Router→vector forward helper. Defined twice (wasm real call / native stub) via a
 /// cfg gate on the macro itself, so the call body never needs a cfg attribute on an inner block.
@@ -712,134 +708,17 @@ macro_rules! forward_vector {
     };
 }
 
-// Reads (composite-query forwards): bounded_wait query calls.
 forward_vector!(
-    forward_admin_vector_partition_health,
-    "admin_vector_partition_health",
+    vector_index_status,
+    "admin_vector_index_status",
     bounded_wait,
     (index_id: u32),
-    VectorPartitionHealthSummary
+    gleaph_graph_kernel::vector_index::VectorIndexStatus
 );
 forward_vector!(
-    forward_admin_vector_partition_health_step,
-    "admin_vector_partition_health_step",
-    bounded_wait,
-    (index_id: u32, cursor: Option<Vec<u8>>, max_pages: u32),
-    VectorPartitionHealthStep
-);
-forward_vector!(
-    forward_admin_vector_rebuild_status,
-    "admin_vector_rebuild_status",
-    bounded_wait,
-    (index_id: u32),
-    VectorRebuildStatus
-);
-forward_vector!(
-    forward_admin_vector_slab_stats,
-    "admin_vector_slab_stats",
-    bounded_wait,
-    (index_id: Option<u32>),
-    VectorSlabStats
-);
-forward_vector!(
-    forward_admin_vector_slab_stats_step,
-    "admin_vector_slab_stats_step",
-    bounded_wait,
-    (cursor: Option<Vec<u8>>, max_pages: u32, index_id: Option<u32>),
-    VectorSlabStatsStep
-);
-forward_vector!(
-    forward_admin_vector_centroid_cache_status,
-    "admin_vector_centroid_cache_status",
-    bounded_wait,
-    (),
-    VectorCentroidCacheStatus
-);
-forward_vector!(
-    forward_admin_vector_maintenance_status,
-    "admin_vector_maintenance_status",
-    bounded_wait,
-    (index_id: u32),
-    VectorMaintenanceState
-);
-
-// Mutators / drivers: unbounded_wait update calls.
-forward_vector!(
-    forward_admin_start_vector_rebuild,
-    "admin_start_vector_rebuild",
-    unbounded_wait,
-    (
-        index_id: u32,
-        nlist: u32,
-        sample_limit: u32,
-        fine_nlist: Option<u32>,
-        code_tier: Option<bool>,
-        eps_query_bps: Option<u32>,
-        eps_fine_bps: Option<u32>
-    ),
-    ()
-);
-forward_vector!(
-    forward_admin_vector_rebuild_step,
-    "admin_vector_rebuild_step",
-    unbounded_wait,
-    (index_id: u32, max_subjects: u32),
-    VectorRebuildStatus
-);
-forward_vector!(
-    forward_admin_publish_vector_rebuild,
-    "admin_publish_vector_rebuild",
-    unbounded_wait,
-    (index_id: u32),
-    ()
-);
-forward_vector!(
-    forward_admin_abort_vector_rebuild,
-    "admin_abort_vector_rebuild",
-    unbounded_wait,
-    (index_id: u32),
-    ()
-);
-forward_vector!(
-    forward_admin_vector_rebuild_cleanup_step,
-    "admin_vector_rebuild_cleanup_step",
-    unbounded_wait,
-    (index_id: u32, max_work: u32),
-    VectorRebuildStatus
-);
-forward_vector!(
-    forward_admin_vector_maintenance_step,
+    vector_maintenance_step,
     "admin_vector_maintenance_step",
     unbounded_wait,
-    (index_id: u32, req: VectorMaintenanceStepRequest),
-    VectorMaintenanceStepResult
-);
-forward_vector!(
-    forward_admin_vector_maintenance_reset,
-    "admin_vector_maintenance_reset",
-    unbounded_wait,
-    (index_id: u32),
-    ()
-);
-// Plan 0343: Router-driven slab-compaction driver (plan-0278 canister endpoints).
-forward_vector!(
-    forward_admin_start_vector_slab_compact,
-    "admin_start_vector_slab_compact",
-    unbounded_wait,
     (),
-    ()
-);
-forward_vector!(
-    forward_admin_vector_slab_compact_step,
-    "admin_vector_slab_compact_step",
-    unbounded_wait,
-    (max_pages: u32, max_bytes: u64),
-    VectorSlabCompactionStatus
-);
-forward_vector!(
-    forward_admin_vector_slab_compact_status,
-    "admin_vector_slab_compact_status",
-    unbounded_wait,
-    (),
-    VectorSlabCompactionStatus
+    gleaph_graph_kernel::vector_index::VectorMaintenanceProgress
 );

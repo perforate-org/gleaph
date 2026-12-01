@@ -520,8 +520,8 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
     // DROP VECTOR INDEX retires the index on the shared vector canister, then removes the row.
     let index_id = first_index_id(&env);
     assert!(
-        slab_page_count(&env, vector, index_id) > 0,
-        "ingestion wrote pages for the index"
+        index_status(&env, vector, index_id).live_rows > 0,
+        "ingestion wrote rows for the index"
     );
     gql_mutate_as_admin(
         &env,
@@ -529,10 +529,10 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         "vector-flow-drop-index",
     );
     assert_eq!(list_len(&env), 0, "the definition row is gone");
-    assert_eq!(
-        slab_page_count(&env, vector, index_id),
-        0,
-        "the vector canister purged every page of the dropped index"
+    let status = index_status(&env, vector, index_id);
+    assert!(
+        status.retired && status.live_rows == 0,
+        "the vector canister retired the dropped index: {status:?}"
     );
     let mut transport = AdminDirectTransport(&env);
     let refused = transport
@@ -570,23 +570,25 @@ fn list_len(env: &FederationEnv) -> usize {
     .len()
 }
 
-/// Pages the vector canister still holds for `index_id`, read as the Router.
-fn slab_page_count(env: &FederationEnv, vector: candid::Principal, index_id: u32) -> u64 {
+/// The vector canister's view of `index_id`, read as the Router.
+fn index_status(
+    env: &FederationEnv,
+    vector: candid::Principal,
+    index_id: u32,
+) -> gleaph_graph_kernel::vector_index::VectorIndexStatus {
     let bytes = env
         .pic
         .query_call(
             vector,
             env.router,
-            "admin_vector_slab_stats",
-            Encode!(&Some(index_id)).expect("encode"),
+            "admin_vector_index_status",
+            Encode!(&index_id).expect("encode"),
         )
-        .expect("admin_vector_slab_stats call");
+        .expect("admin_vector_index_status call");
     Decode!(
         &bytes,
-        Result<gleaph_graph_kernel::vector_index::VectorSlabStats, String>
+        Result<gleaph_graph_kernel::vector_index::VectorIndexStatus, String>
     )
     .expect("decode")
-    .expect("slab stats")
-    .scope
-    .page_count
+    .expect("index status")
 }

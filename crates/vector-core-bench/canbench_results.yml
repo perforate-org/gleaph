@@ -2,7 +2,7 @@ benches:
   core_collect_step_full_bucket:
     total:
       calls: 1
-      instructions: 1736304
+      instructions: 1761216
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
@@ -23,35 +23,35 @@ benches:
   core_search_d1536_n4096_nprobe1:
     total:
       calls: 1
-      instructions: 1578248
+      instructions: 1578868
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   core_search_d1536_n4096_nprobe4:
     total:
       calls: 1
-      instructions: 4525104
+      instructions: 4531029
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   core_search_d1536_n4096_nprobe4_binary:
     total:
       calls: 1
-      instructions: 1154246
+      instructions: 1152476
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   core_search_d1536_n4096_nprobe4_i8_cosine:
     total:
       calls: 1
-      instructions: 7695746
+      instructions: 7694273
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   core_split_d1536:
     total:
       calls: 1
-      instructions: 37487002
+      instructions: 37486763
       heap_increase: 12
       stable_memory_increase: 14
     scopes: {}
@@ -72,21 +72,21 @@ benches:
   core_upsert_new_d128:
     total:
       calls: 1
-      instructions: 15849
+      instructions: 15853
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   core_upsert_new_d1536:
     total:
       calls: 1
-      instructions: 585893
+      instructions: 585897
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   core_upsert_replace_d128:
     total:
       calls: 1
-      instructions: 13895
+      instructions: 13899
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}

@@ -26,7 +26,6 @@ pub(crate) mod unique_effect_pending;
 pub(crate) mod vector_activation;
 pub(crate) mod vector_index_catalog;
 pub(crate) mod vector_ingest_outbox;
-pub(crate) mod vector_maintenance_policy;
 
 thread_local! {
     // --- auth ---
@@ -157,12 +156,6 @@ thread_local! {
     pub(crate) static ROUTER_VECTOR_INGEST_OUTBOX:
         RefCell<memory::StableVectorIngestOutboxMap> =
         RefCell::new(memory::init_vector_ingest_outbox());
-
-    /// `(graph_id, index_id) → vector maintenance policy` (ADR 0031 Slice 10). Router-owned SSOT for
-    /// maintenance thresholds + per-step budgets; default absent/disabled.
-    pub(crate) static ROUTER_VECTOR_MAINTENANCE_POLICIES:
-        RefCell<memory::StableVectorMaintenancePolicyMap> =
-        RefCell::new(memory::init_vector_maintenance_policies());
 
     /// `(graph_id, text_index_id) → TEXT index definition` (plan 0297). Router-owned SSOT for
     /// text-index definitions and their provisioned canister targets.

@@ -4142,6 +4142,7 @@ dependencies = [
  "gleaph-vector-core",
  "ic-cdk",
  "ic-cdk-macros",
+ "ic-cdk-timers",
  "serde",
  "verus-ic",
 ]

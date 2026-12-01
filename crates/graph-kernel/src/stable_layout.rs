@@ -1364,11 +1364,11 @@ pub static ROUTER_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
         region(
             "ROUTER_VECTOR_MAINTENANCE_POLICIES",
             44,
-            StableMemoryClass::Catalog,
-            "vector maintenance policy catalog",
-            "(graph_id, index_id) → VectorMaintenancePolicyRecord (ADR 0031 Slice 10). Router-owned \
-             SSOT for maintenance thresholds + per-step budgets driving forwarded bounded \
-             maintenance steps; default absent/disabled (fail-closed)",
+            StableMemoryClass::Unallocated,
+            "retired vector maintenance policy catalog",
+            "Unallocated: the former per-index vector maintenance policies. The vector canister now \
+             splits oversized partitions on its own timer, so the Router keeps no policy. Kept as \
+             an explicit hole so later MemoryIds stay stable",
             RebuildPath::None,
             ProductionCompat::Unaudited,
         ),

@@ -7,9 +7,11 @@
 //! subject.
 //!
 //! - Upserts go to the partition with the nearest centroid.
-//! - A partition that reaches `split_at` rows is split by 2-means: the rows nearer the second
+//! - A partition that reaches `split_at` rows (dead ones included) is split by 2-means when the
+//!   caller runs maintenance ([`Ann::oversized`], [`Ann::split`]): the rows nearer the second
 //!   centre move to a new partition, the rest move to another new partition, and the old one is
-//!   cleared, so splits also drop the dead rows the old partition carried.
+//!   cleared, so splits also drop the dead rows the old partition carried. An upsert splits on
+//!   the spot only when its partition has no room left ([`Ann::hard_cap`]), as a backstop.
 //! - Search scans every centroid, then the `nprobe` nearest partitions' live rows exactly.
 
 use crate::blocks::BLOCK_WORDS;
@@ -81,15 +83,15 @@ impl Ann {
     }
 
     /// The segment and partition geometry for `codec` when partitions split at `split_at` rows:
-    /// as many rows per segment as one block holds (at most 4096), and room for `split_at` rows
-    /// plus one segment. `None` when a row or a partition record does not fit a block.
+    /// as many rows per segment as one block holds (at most 4096), and room for twice `split_at`
+    /// rows plus a segment, so maintenance can lag behind upserts. `None` when a row or a partition record does not fit a block.
     pub fn geometry(codec: Codec, split_at: u64) -> Option<(u64, u64)> {
         let pw = codec.payload_words();
         // 2 key words, a dead bit and the payload per row.
         let rows = (1..=4096u64)
             .rev()
             .find(|r| 2 * r + r.div_ceil(32) + r * pw <= BLOCK_WORDS)?;
-        let maxb = split_at / rows + 2;
+        let maxb = 2 * split_at / rows + 2;
         let rw = 3 + maxb + codec.dims as u64;
         (rw <= BLOCK_WORDS).then_some((rows, maxb))
     }
@@ -193,10 +195,35 @@ impl Ann {
             },
         };
         let out = Index::apply_upsert(blocks, m, self.ix, self.ig, key, stamp, &words, p);
-        if out == Outcome::Applied && self.rows_in(blocks, m, p) >= self.split_at {
+        if out == Outcome::Applied && self.rows_in(blocks, m, p) >= self.hard_cap() {
             self.split(blocks, m, p);
         }
         Ok(out)
+    }
+
+    /// Rows past which an upsert splits its partition itself: all segments but the last full.
+    pub fn hard_cap(&self) -> u64 {
+        (self.ig.pg.maxb - 1) * self.ig.pg.seg.rows
+    }
+
+    /// Partitions in use that hold `split_at` rows or more, dead ones included.
+    pub fn oversized<M: Mem>(&self, blocks: &Blocks, m: &M) -> Vec<u64> {
+        self.cache
+            .iter()
+            .map(|(p, _)| *p)
+            .filter(|p| self.rows_in(blocks, m, *p) >= self.split_at)
+            .collect()
+    }
+
+    /// Live rows, partitions in use, and the most rows (dead ones included) in one partition.
+    pub fn status<M: Mem>(&self, blocks: &Blocks, m: &M) -> (u64, u64, u64) {
+        let mut live = 0;
+        let mut largest = 0;
+        for (p, _) in &self.cache {
+            live += self.live_in(blocks, m, *p);
+            largest = largest.max(self.rows_in(blocks, m, *p));
+        }
+        (live, self.cache.len() as u64, largest)
     }
 
     /// Records a remove of `key` at `stamp`.
@@ -326,7 +353,8 @@ impl Ann {
         None
     }
 
-    /// Splits partition `p` in two by 2-means over its live rows.
+    /// Splits partition `p` in two by 2-means over its live rows. With fewer than two live rows
+    /// it moves them to a fresh partition instead, so the dead ones go either way.
     pub fn split<M: Mem>(&mut self, blocks: &mut Blocks, m: &mut M, p: u64) -> bool {
         let pr = Index::pref_of(blocks, m, self.ix, self.ig, p);
         let pg = self.ig.pg;
@@ -340,7 +368,20 @@ impl Ann {
             }
         }
         if live.len() < 2 {
-            return false;
+            if let Some((s, v)) = live.first() {
+                let Some(r) = self.fresh(blocks, m, &[p]) else {
+                    return false;
+                };
+                self.set_centroid(blocks, m, r, v.clone());
+                if !Index::relocate(blocks, m, self.ix, self.ig, p, *s, r) {
+                    return false;
+                }
+            }
+            let cleared = Index::clear_partition(blocks, m, self.ix, self.ig, p);
+            if cleared {
+                self.cache.retain(|(x, _)| *x != p);
+            }
+            return cleared;
         }
         let (c1, c2, side) = two_means(&live.iter().map(|(_, v)| v.as_slice()).collect::<Vec<_>>());
         // Rows nearer c2 go to a new partition, the rest to another, then p is cleared.
@@ -464,6 +505,19 @@ mod tests {
     use crate::subject_table::SubjectTable;
     use std::collections::HashMap;
 
+    /// Runs maintenance until no partition is oversized.
+    fn settle(ann: &mut Ann, blocks: &mut Blocks, m: &mut VecMem) {
+        loop {
+            let over = ann.oversized(blocks, m);
+            if over.is_empty() {
+                return;
+            }
+            for p in over {
+                assert!(ann.split(blocks, m, p), "split {p}");
+            }
+        }
+    }
+
     fn f32_l2(dims: usize) -> Codec {
         Codec {
             encoding: Encoding::F32,
@@ -543,6 +597,7 @@ mod tests {
                 live.insert(key, v);
             }
         }
+        settle(&mut ann, &mut blocks, &mut m);
         let sizes = ann.sizes(&blocks, &m);
         assert!(sizes.len() >= 8, "partitions split: {sizes:?}");
         assert_eq!(sizes.iter().sum::<u64>(), live.len() as u64);
@@ -623,6 +678,7 @@ mod tests {
                 Ok(Outcome::Applied)
             );
         }
+        settle(&mut ann, &mut blocks, &mut m);
         let parts = ann.sizes(&blocks, &m).len();
         let mut last = 0.0;
         for nprobe in [1usize, 2, 4, 8] {
@@ -687,6 +743,7 @@ mod tests {
                         Ok(Outcome::Applied)
                     );
                 }
+                settle(&mut ann, &mut blocks, &mut m);
                 let stored: Vec<Vec<u32>> =
                     points.iter().map(|v| codec.encode(v).unwrap()).collect();
                 let mut scratch = vec![0f32; dims];

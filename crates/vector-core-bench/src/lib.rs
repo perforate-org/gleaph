@@ -96,6 +96,16 @@ fn fixture_with(
             Ok(Outcome::Applied)
         );
     }
+    // Split every oversized partition, as the canister's maintenance would.
+    loop {
+        let over = ann.oversized(&blocks, &m);
+        if over.is_empty() {
+            break;
+        }
+        for p in over {
+            ann.split(&mut blocks, &mut m, p);
+        }
+    }
     Fixture {
         m,
         blocks,

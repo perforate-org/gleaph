@@ -13,7 +13,7 @@ use gleaph_graph_kernel::federation::{
     ElementIdEncodingKey, GlobalVertexId, RouterError, ShardId, encode_global_vertex_id,
 };
 use gleaph_graph_kernel::vector_index::{
-    VectorCentroidCacheStatus, VectorEmbeddingSyncOp, VectorEncoding, VectorMetric, VectorSubject,
+    VectorEmbeddingSyncOp, VectorEncoding, VectorIndexStatus, VectorMetric, VectorSubject,
     VectorSyncBatchOutcome, VectorSyncBatchUnavailable, VertexEmbeddingProjectionOutcome,
 };
 use gleaph_pocket_ic_tests::CanisterWasm;
@@ -259,19 +259,19 @@ fn router_vector_index_status(env: &FederationEnv) -> VectorIndexActivationStatu
         .expect("router vector index status succeeds")
 }
 
-fn router_vector_centroid_cache_status(env: &FederationEnv) -> VectorCentroidCacheStatus {
+fn router_vector_index_shape(env: &FederationEnv) -> VectorIndexStatus {
     let bytes = env
         .pic
         .query_call(
             env.router,
             env.admin,
-            "get_vector_centroid_cache",
-            Encode!(&GRAPH_NAME.to_string()).expect("encode vector cache status"),
+            "get_vector_index_shape",
+            Encode!(&GRAPH_NAME.to_string(), &INDEX_ID).expect("encode vector index shape"),
         )
-        .expect("router vector cache status call");
-    Decode!(&bytes, Result<VectorCentroidCacheStatus, RouterError>)
-        .expect("decode router vector cache status")
-        .expect("router vector cache status succeeds")
+        .expect("router vector index shape call");
+    Decode!(&bytes, Result<VectorIndexStatus, RouterError>)
+        .expect("decode router vector index shape")
+        .expect("router vector index shape succeeds")
 }
 
 fn graph_derived_index_outbox_len(env: &FederationEnv) -> u64 {
@@ -460,10 +460,10 @@ fn canonical_ingestion_reaches_router_vector_search_without_direct_seeding() {
         "projection should be applied on activated index"
     );
 
-    // The catalog snapshot is Router-owned. The cache status follows Router -> vector, so it
+    // The catalog snapshot is Router-owned. The index shape follows Router -> vector, so it
     // reaches the vector's router-only guard before the later GQL search does.
     let pre_upgrade_catalog = router_vector_index_status(&env);
-    let pre_upgrade_router_call = router_vector_centroid_cache_status(&env);
+    let pre_upgrade_router_call = router_vector_index_shape(&env);
 
     // The ingestion path uses the Graph → vector-index sync boundary. The vector canister owns
     // the durable derived state, so an upgrade after the batch has been acknowledged must not
@@ -483,7 +483,7 @@ fn canonical_ingestion_reaches_router_vector_search_without_direct_seeding() {
         "vector upgrade must not change the Router vector-index catalog"
     );
     assert_eq!(
-        router_vector_centroid_cache_status(&env),
+        router_vector_index_shape(&env),
         pre_upgrade_router_call,
         "the vector canister must still authorize its configured Router after upgrade"
     );

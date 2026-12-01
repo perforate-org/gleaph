@@ -18,16 +18,11 @@ pub use gleaph_graph_kernel::provisioning::wire::{
     RouterRegistrationAckResponse,
 };
 pub use gleaph_graph_kernel::provisioning::{LogicalResource, ProvisioningIntentKey};
-use gleaph_graph_kernel::vector_index::{
-    VectorEncoding, VectorMaintenanceFailure, VectorMaintenancePolicy, VectorMaintenanceState,
-    VectorMaintenanceStepResult, VectorMetric, VectorPartitionPageHealth, VectorRebuildStatus,
-    VectorSlabCompactionStatus,
-};
+use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorMetric};
 use ic_stable_structures::storable::{Bound as StorableBound, Storable};
 use sha2::{Digest, Sha256};
 
 pub use crate::facade::stable::label_stats::{ClientMutationKey, RouterMutationRecord};
-use crate::facade::stable::vector_maintenance_policy::VectorMaintenancePolicyRecord;
 
 pub use gleaph_bulk_load_api::{
     AtomicInsertEdgeV1, AtomicInsertEndpointV1, AtomicInsertOperationV1, AtomicInsertPropertyV1,
@@ -1941,165 +1936,6 @@ pub struct AdminIngestVertexEmbeddingBatchArgs {
     pub logical_graph_name: String,
     pub embedding_name: String,
     pub items: Vec<AdminIngestVertexEmbeddingBatchItem>,
-}
-
-/// Admin: create or replace a vector maintenance policy (ADR 0031 Slice 10). Router-owned SSOT for
-/// maintenance thresholds + per-step budgets; validated and stored only when the vector-index
-/// definition exists. Default state is absent (the push scheduler is a no-op until set + enabled).
-#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct SetVectorMaintenancePolicyArgs {
-    pub logical_graph_name: String,
-    pub index_id: u32,
-    pub enabled: bool,
-    pub policy: VectorMaintenancePolicy,
-    pub target_nlist: Option<u32>,
-    pub sample_limit: u32,
-    pub scan_max_pages: u32,
-    pub rebuild_max_subjects: u32,
-    pub cleanup_max_work: u32,
-    /// Target-generation two-level fan-in (`Some(f)`, `f >= 2`); `None` keeps flat (Slice 9).
-    pub target_fine_nlist: Option<u32>,
-    /// Target-generation RaBitQ code tier; `None` keeps tier off (Slice 9).
-    pub code_tier: Option<bool>,
-    /// Target-generation coarse-stage ε₂ pruning in basis points; `None` = `0` (Slice 9).
-    pub eps_query_bps: Option<u32>,
-    /// Target-generation leaf-stage ε₂ pruning in basis points; `None` = `0` (Slice 9).
-    pub eps_fine_bps: Option<u32>,
-    /// Slab-compaction trigger in dead bytes (`estimated_unreferenced_bytes >= threshold`
-    /// starts the plan-0278 driver); `None` disables the driver (plan 0343).
-    pub compact_dead_bytes_threshold: Option<u64>,
-    /// Max pages moved per bounded compaction step; required nonzero when the threshold is set.
-    pub compact_max_pages: u32,
-    /// Max bytes moved per bounded compaction step; required nonzero when the threshold is set.
-    pub compact_max_bytes: u64,
-}
-
-/// Operator-facing view of a stored vector maintenance policy (ADR 0031 Slice 10).
-#[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct VectorMaintenancePolicyView {
-    pub graph_id: u32,
-    pub index_id: u32,
-    pub enabled: bool,
-    pub policy: VectorMaintenancePolicy,
-    pub target_nlist: Option<u32>,
-    pub sample_limit: u32,
-    pub scan_max_pages: u32,
-    pub rebuild_max_subjects: u32,
-    pub cleanup_max_work: u32,
-    pub target_fine_nlist: Option<u32>,
-    pub code_tier: Option<bool>,
-    pub eps_query_bps: Option<u32>,
-    pub eps_fine_bps: Option<u32>,
-    pub compact_dead_bytes_threshold: Option<u64>,
-    pub compact_max_pages: u32,
-    pub compact_max_bytes: u64,
-}
-
-impl From<VectorMaintenancePolicyRecord> for VectorMaintenancePolicyView {
-    fn from(record: VectorMaintenancePolicyRecord) -> Self {
-        Self {
-            graph_id: record.graph_id.raw(),
-            index_id: record.index_id,
-            enabled: record.enabled,
-            policy: record.policy,
-            target_nlist: record.target_nlist,
-            sample_limit: record.sample_limit,
-            scan_max_pages: record.scan_max_pages,
-            rebuild_max_subjects: record.rebuild_max_subjects,
-            cleanup_max_work: record.cleanup_max_work,
-            target_fine_nlist: record.target_fine_nlist,
-            code_tier: record.code_tier,
-            eps_query_bps: record.eps_query_bps,
-            eps_fine_bps: record.eps_fine_bps,
-            compact_dead_bytes_threshold: record.compact_dead_bytes_threshold,
-            compact_max_pages: record.compact_max_pages,
-            compact_max_bytes: record.compact_max_bytes,
-        }
-    }
-}
-
-/// Outcome of one Router-push maintenance step (ADR 0031 Slice 10). `Disabled` is a Router-level
-/// no-op (absent or disabled policy); otherwise the vector canister's bounded step result is relayed.
-#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub enum VectorMaintenanceStepOutcome {
-    /// No policy exists or it is disabled; no work was forwarded.
-    Disabled,
-    /// The vector canister advanced one bounded maintenance unit.
-    Stepped(VectorMaintenanceStepResult),
-}
-
-/// Outcome of one Router-driven slab-compaction advance (plan 0343). `Disabled` is a Router-level
-/// no-op (absent/disabled policy, or a disarmed `None` compaction threshold); `BelowThreshold`
-/// reports the live dead-byte count without starting the driver; otherwise one bounded compact
-/// unit ran and the resulting driver status is relayed.
-#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub enum VectorSlabCompactOutcome {
-    /// No policy exists, it is disabled, or the compaction threshold is `None`.
-    Disabled,
-    /// Driver idle and `estimated_unreferenced_bytes` under threshold; nothing started.
-    BelowThreshold { estimated_unreferenced_bytes: u64 },
-    /// One bounded compact step ran (covers start-then-step and step-only).
-    Advanced(VectorSlabCompactionStatus),
-}
-
-/// Cursor-redacted projection of the vector canister's [`VectorMaintenanceState`] for the Router
-/// aggregate status (ADR 0031 Slice 10). The opaque resume cursor bytes are collapsed to a
-/// `cursor_present` flag so the Router status surface honours the "present/absent, not decoded"
-/// contract and never leaks internal stable `PageKey` bytes.
-#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub enum VectorMaintenanceStateView {
-    /// No maintenance in progress.
-    Idle,
-    /// A bounded page-health scan is accumulating counters; the resume cursor is reported as
-    /// present/absent only.
-    Scanning {
-        /// Whether a resume cursor is set (`true`) or the scan would (re)start from the lower bound.
-        cursor_present: bool,
-        /// `true` once the scan has covered every page of the scoped version.
-        exhausted: bool,
-        /// Additive page-health accumulated so far, scoped by its `index_id`/`index_version`.
-        merged: VectorPartitionPageHealth,
-    },
-    /// A prior step failed; recovery requires an explicit `admin_vector_maintenance_reset`.
-    Failed(VectorMaintenanceFailure),
-}
-
-impl From<VectorMaintenanceState> for VectorMaintenanceStateView {
-    fn from(state: VectorMaintenanceState) -> Self {
-        match state {
-            VectorMaintenanceState::Idle => Self::Idle,
-            VectorMaintenanceState::Scanning { position, merged } => Self::Scanning {
-                cursor_present: matches!(
-                    position,
-                    gleaph_graph_kernel::vector_index::ScanCursor::At(_)
-                ),
-                exhausted: position.is_done(),
-                merged,
-            },
-            VectorMaintenanceState::Failed(failure) => Self::Failed(failure),
-        }
-    }
-}
-
-/// Aggregated maintenance status for one vector index (ADR 0031 Slice 10): Router-owned policy +
-/// readiness, plus the forwarded vector-canister execution and rebuild state when reachable. Cursors
-/// inside `maintenance_state` are reported present/absent, not decoded.
-#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct VectorMaintenanceStatusView {
-    pub index_id: u32,
-    /// Whether a Router policy exists and is enabled.
-    pub policy_enabled: bool,
-    /// Resolved single vector target, if set.
-    pub target: Option<Principal>,
-    /// Per-graph dispatch readiness (global flag on AND shards vector-attached).
-    pub dispatch_ready: bool,
-    /// `Some(reason)` while forwarding is fail-closed; `None` once ready.
-    pub blocked_reason: Option<String>,
-    /// Forwarded vector-canister maintenance execution state with the resume cursor redacted to a
-    /// present/absent flag; `None` if unreachable.
-    pub maintenance_state: Option<VectorMaintenanceStateView>,
-    /// Forwarded vector-canister rebuild status; `None` if unreachable.
-    pub rebuild_status: Option<VectorRebuildStatus>,
 }
 
 // === ADR 0035 provisioning types ==============================================
