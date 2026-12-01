@@ -8,7 +8,7 @@ use ic_stable_structures::Memory as _;
 use ic_stable_structures::VectorMemory;
 
 use super::*;
-use concorde_index::{Scorer as _, docid_block};
+use concorde_index::{Scorer as _, posting_block};
 
 type TestStores = TextStores<VectorMemory>;
 type TestMemories = TextMemories<VectorMemory>;
@@ -166,12 +166,10 @@ fn search_survives_whole_total_skip_when_heap_fills_below_block_max() {
 }
 
 #[test]
-fn search_block_bounds_align_to_docid_blocks_on_sparse_lists() {
-    // Regression (plan 0294 slice 10): tables built over POSITIONAL posting windows
-    // misalign with the driver's docid-indexed bound lookups once posting lists are
-    // sparse relative to the docid space — the lookup `docid / 128` can exceed the
-    // table length and trap, or read a wrong block maximum. Docids 5 / 150 / 300 give
-    // the rare term three postings across three docid blocks.
+fn search_block_bounds_serve_sparse_lists() {
+    // Regression (plan 0294 slice 10): a list sparse relative to the docid space must be
+    // served whole. Bounds are per block of 128 postings, so docids 5 / 150 / 300 give
+    // the rare term one block spanning three stretches of 128 docids.
     let mut stores = TextStores::init(fresh_regions());
     let mut docs: Vec<TextDoc> = Vec::new();
     for i in 0..300u64 {
@@ -349,11 +347,9 @@ fn delete_is_over_posted_until_merge_and_exact_after_reclaim() {
         .postings_blob(fox_term_id)
         .map(|blob| blob.len())
         .expect("fox postings survive with four live docs");
-    // Exact physical shape: u32 count header + four postings × (single-byte docid delta
-    // + single-byte tf) — all deltas and tfs fit in one byte here — plus the layout-3
-    // bi-level skip trailer for a one-block list (one level-0 entry 12 B + one level-1
-    // entry 12 B + trailing count word 4 B).
-    assert_eq!(fox_blob_len, 4 + 4 * 2 + 12 + 12 + 4);
+    // Exact physical shape: u32 count header + four postings of one byte each (a small
+    // docid delta with tf 1 folded into its low bit); a one-block list has no skip trailer.
+    assert_eq!(fox_blob_len, 4 + 4);
 
     // Results unchanged by physical reclaim.
     assert_search_parity(&stores, "fox", 10);
@@ -705,7 +701,7 @@ fn search_guards_fail_closed() {
 
 #[test]
 fn impact_bounds_bound_every_lazy_contribution() {
-    // Lazy-scoring consistency gate (plan 0295): each docid block's bound, scored from its
+    // Lazy-scoring consistency gate (plan 0295): each posting block's bound, scored from its
     // impact with the query's statistics, must bound every posting's BM25 contribution in
     // that block — tombstone filtering can only lower realized contributions, so the
     // stored-posting level is the tightest check.
@@ -724,9 +720,9 @@ fn impact_bounds_bound_every_lazy_contribution() {
             Norms::new(&stores.norms),
             Impacts::new(&table).expect("whole blocks"),
         );
-        for posting in stored_postings(&blob) {
+        for (position, posting) in (0u32..).zip(stored_postings(&blob)) {
             let realized = scorer.score(posting);
-            let bound = scorer.block_bound(docid_block(posting.docid()));
+            let bound = scorer.block_bound(posting_block(position));
             assert!(
                 bound >= realized,
                 "term {term_id}: bound {bound} < realized {realized} at docid {}",
@@ -759,13 +755,13 @@ fn applied_pending_ops_return_their_runs_to_the_arena() {
 #[test]
 fn appended_impact_tables_equal_a_full_rebuild() {
     // Appends widen the last entry or add one after it; the table must stay exactly the one a
-    // rebuild over the stored postings gives: one entry per docid block holding the term,
-    // each the block's largest tf and smallest norm.
+    // rebuild over the stored postings gives: one entry per block of 128 postings, each the
+    // block's largest tf and smallest norm.
     let mut stores = TextStores::init(fresh_regions());
     seed_corpus(&mut stores);
     // A falling tf and a shorter document inside one block (the impact must keep the larger
-    // tf and the smaller norm), then postings blocks later (the table must skip the empty
-    // blocks between).
+    // tf and the smaller norm), then postings hundreds of docids later, still in the same
+    // block of the list.
     let mut docs = vec![
         doc(201, "kiwi kiwi kiwi"),
         doc(202, "kiwi pad pad pad pad pad pad"),
@@ -780,12 +776,12 @@ fn appended_impact_tables_equal_a_full_rebuild() {
             continue;
         };
         let mut rebuilt = ImpactsBuf::new();
-        for posting in stored_postings(&blob) {
+        for (position, posting) in (0u32..).zip(stored_postings(&blob)) {
             let slot = stores
                 .key_by_docid
                 .get(TestStores::doc_key_index(posting.docid()))
                 .expect("posted docid has a slot");
-            rebuilt.record(posting.docid(), posting.tf(), slot.norm());
+            rebuilt.record(position, posting.tf(), slot.norm());
         }
         assert_eq!(
             stores.load_impacts(term_id),
