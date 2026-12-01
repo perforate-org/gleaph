@@ -1,0 +1,224 @@
+//! canbench benchmarks for the vector core on real stable memory.
+//!
+//! Each benchmark builds its fixture through the public API on a fresh canister (canbench runs
+//! every benchmark on clean state) and measures one operation. Fixtures mirror the vector
+//! canister's benches where a comparison is meaningful: 1,024 rows at d128 for writes, 4,096
+//! clustered rows at d1536 for search.
+
+use canbench_rs::{BenchResult, bench, bench_fn};
+use gleaph_vector_core::ann::Ann;
+use gleaph_vector_core::blocks::Blocks;
+use gleaph_vector_core::bucket::{Key, Val};
+use gleaph_vector_core::index::Outcome;
+use gleaph_vector_core::stable::StableWords;
+use gleaph_vector_core::subject_table::SubjectTable;
+use std::hint::black_box;
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn unit(&mut self) -> f32 {
+        (self.next() >> 40) as f32 / (1u64 << 24) as f32 - 0.5
+    }
+}
+
+/// `n` points around `clusters` centres spread `20` apart per axis.
+fn clustered(n: usize, dims: usize, clusters: usize) -> Vec<Vec<f32>> {
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let centres: Vec<Vec<f32>> = (0..clusters)
+        .map(|_| (0..dims).map(|_| rng.unit() * 20.0).collect())
+        .collect();
+    (0..n)
+        .map(|i| {
+            centres[i % clusters]
+                .iter()
+                .map(|c| c + rng.unit())
+                .collect()
+        })
+        .collect()
+}
+
+struct Fixture {
+    m: StableWords,
+    blocks: Blocks,
+    ann: Ann,
+    points: Vec<Vec<f32>>,
+}
+
+/// An index of `dims`-dim vectors holding `n` clustered rows, splitting at `split_at`.
+fn fixture(dims: usize, n: usize, clusters: usize, rows: u64, maxb: u64, split_at: u64) -> Fixture {
+    let mut m = StableWords::open();
+    let mut blocks = Blocks::format(&mut m).expect("format");
+    let mut ann =
+        Ann::create(&mut blocks, &mut m, dims as u64, rows, maxb, split_at).expect("create");
+    let points = clustered(n, dims, clusters);
+    for (i, v) in points.iter().enumerate() {
+        let key = Key {
+            shard: 0,
+            vertex: i as u32,
+        };
+        assert_eq!(ann.upsert(&mut blocks, &mut m, key, 1, v), Outcome::Applied);
+    }
+    Fixture {
+        m,
+        blocks,
+        ann,
+        points,
+    }
+}
+
+/// d128: 126 rows per segment, splits at 256 rows.
+fn fixture_d128() -> Fixture {
+    fixture(128, 1024, 16, 126, 4, 256)
+}
+
+/// d1536: 10 rows per segment, splits at 128 rows.
+fn fixture_d1536() -> Fixture {
+    fixture(1536, 4096, 64, 10, 16, 128)
+}
+
+#[bench(raw)]
+fn core_upsert_new_d128() -> BenchResult {
+    let mut f = fixture_d128();
+    let v = f.points[3].iter().map(|x| x + 0.25).collect::<Vec<f32>>();
+    bench_fn(|| {
+        let key = Key {
+            shard: 0,
+            vertex: 1_000_000,
+        };
+        black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
+    })
+}
+
+#[bench(raw)]
+fn core_upsert_replace_d128() -> BenchResult {
+    let mut f = fixture_d128();
+    let v = f.points[3].iter().map(|x| x + 0.25).collect::<Vec<f32>>();
+    bench_fn(|| {
+        let key = Key {
+            shard: 0,
+            vertex: 3,
+        };
+        black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
+    })
+}
+
+#[bench(raw)]
+fn core_upsert_new_d1536() -> BenchResult {
+    let mut f = fixture_d1536();
+    let v = f.points[3].iter().map(|x| x + 0.25).collect::<Vec<f32>>();
+    bench_fn(|| {
+        let key = Key {
+            shard: 0,
+            vertex: 1_000_000,
+        };
+        black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
+    })
+}
+
+#[bench(raw)]
+fn core_relocate_d1536() -> BenchResult {
+    let mut f = fixture(1536, 100, 2, 10, 16, 128);
+    let to = gleaph_vector_core::index::Index::add_partition(
+        &mut f.blocks,
+        &mut f.m,
+        f.ann.ix,
+        f.ann.ig,
+    )
+    .expect("partition");
+    bench_fn(|| {
+        black_box(gleaph_vector_core::index::Index::relocate(
+            &mut f.blocks,
+            &mut f.m,
+            f.ann.ix,
+            f.ann.ig,
+            0,
+            5,
+            to,
+        ));
+    })
+}
+
+#[bench(raw)]
+fn core_remove_d128() -> BenchResult {
+    let mut f = fixture_d128();
+    bench_fn(|| {
+        let key = Key {
+            shard: 0,
+            vertex: 0,
+        };
+        black_box(f.ann.remove(&mut f.blocks, &mut f.m, key, 2));
+    })
+}
+
+#[bench(raw)]
+fn core_table_get_d128() -> BenchResult {
+    let f = fixture_d128();
+    bench_fn(|| {
+        let key = Key {
+            shard: 0,
+            vertex: 517,
+        };
+        black_box(SubjectTable::get(
+            &f.blocks,
+            &f.m,
+            f.ann.ix.d,
+            black_box(key),
+        ));
+    })
+}
+
+#[bench(raw)]
+fn core_table_insert_d128() -> BenchResult {
+    let mut f = fixture_d128();
+    bench_fn(|| {
+        let key = Key {
+            shard: 7,
+            vertex: 7,
+        };
+        let val = Val {
+            stamp: 1,
+            part: 0,
+            slot: 0,
+        };
+        black_box(SubjectTable::insert(
+            &mut f.blocks,
+            &mut f.m,
+            f.ann.ix.d,
+            key,
+            val,
+        ));
+    })
+}
+
+#[bench(raw)]
+fn core_split_d1536() -> BenchResult {
+    let mut f = fixture(1536, 127, 2, 10, 16, 128);
+    bench_fn(|| {
+        black_box(f.ann.split(&mut f.blocks, &mut f.m, 0));
+    })
+}
+
+fn search_bench(nprobe: usize) -> BenchResult {
+    let f = fixture_d1536();
+    let query = f.points[0].iter().map(|x| x + 0.1).collect::<Vec<f32>>();
+    bench_fn(|| {
+        black_box(f.ann.search(&f.blocks, &f.m, black_box(&query), 10, nprobe));
+    })
+}
+
+#[bench(raw)]
+fn core_search_d1536_n4096_nprobe1() -> BenchResult {
+    search_bench(1)
+}
+
+#[bench(raw)]
+fn core_search_d1536_n4096_nprobe4() -> BenchResult {
+    search_bench(4)
+}

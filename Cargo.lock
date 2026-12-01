@@ -4151,6 +4151,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gleaph-vector-core-bench"
+version = "0.1.0"
+dependencies = [
+ "canbench-rs",
+ "candid",
+ "gleaph-vector-core",
+ "ic-cdk",
+]
+
+[[package]]
 name = "glev-general-router"
 version = "0.1.0"
 source = "git+https://github.com/perforate-org/glev?rev=15912f817079b0098370378b759959a119debfe3#15912f817079b0098370378b759959a119debfe3"

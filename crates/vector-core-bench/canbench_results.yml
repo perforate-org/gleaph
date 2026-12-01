@@ -1,0 +1,72 @@
+benches:
+  core_relocate_d1536:
+    total:
+      calls: 1
+      instructions: 58836
+      heap_increase: 0
+      stable_memory_increase: 1
+    scopes: {}
+  core_remove_d128:
+    total:
+      calls: 1
+      instructions: 1522
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  core_search_d1536_n4096_nprobe1:
+    total:
+      calls: 1
+      instructions: 1521752
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  core_search_d1536_n4096_nprobe4:
+    total:
+      calls: 1
+      instructions: 4465728
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  core_split_d1536:
+    total:
+      calls: 1
+      instructions: 36680359
+      heap_increase: 12
+      stable_memory_increase: 14
+    scopes: {}
+  core_table_get_d128:
+    total:
+      calls: 1
+      instructions: 2536
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  core_table_insert_d128:
+    total:
+      calls: 1
+      instructions: 830
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  core_upsert_new_d128:
+    total:
+      calls: 1
+      instructions: 12143
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  core_upsert_new_d1536:
+    total:
+      calls: 1
+      instructions: 544164
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  core_upsert_replace_d128:
+    total:
+      calls: 1
+      instructions: 10189
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+version: 0.7.0

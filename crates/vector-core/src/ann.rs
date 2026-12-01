@@ -18,9 +18,42 @@ use crate::mem::Mem;
 use crate::partition::{PGeom, Partition};
 use crate::rows::Geom;
 
-/// Squared Euclidean distance.
+/// Squared Euclidean distance. Eight independent accumulators let the compiler vectorize the
+/// loop (wasm `simd128`); a single running sum would pin the evaluation order.
 pub fn l2(a: &[f32], b: &[f32]) -> f32 {
-    a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum()
+    let mut acc = [0f32; 8];
+    let (ah, at) = a.as_chunks::<8>();
+    let (bh, bt) = b[..a.len()].as_chunks::<8>();
+    for (x, y) in ah.iter().zip(bh) {
+        for i in 0..8 {
+            let d = x[i] - y[i];
+            acc[i] += d * d;
+        }
+    }
+    let mut sum: f32 = acc.iter().sum();
+    for (x, y) in at.iter().zip(bt) {
+        sum += (x - y) * (x - y);
+    }
+    sum
+}
+
+/// [`l2`] against a vector stored as `f32` bit patterns, without converting it first.
+pub fn l2_words(w: &[u32], b: &[f32]) -> f32 {
+    let mut acc = [0f32; 8];
+    let (wh, wt) = w.as_chunks::<8>();
+    let (bh, bt) = b[..w.len()].as_chunks::<8>();
+    for (x, y) in wh.iter().zip(bh) {
+        for i in 0..8 {
+            let d = f32::from_bits(x[i]) - y[i];
+            acc[i] += d * d;
+        }
+    }
+    let mut sum: f32 = acc.iter().sum();
+    for (x, y) in wt.iter().zip(bt) {
+        let d = f32::from_bits(*x) - y;
+        sum += d * d;
+    }
+    sum
 }
 
 fn to_words(v: &[f32]) -> Vec<u32> {
@@ -31,13 +64,18 @@ fn to_f32(w: &[u32]) -> Vec<f32> {
     w.iter().map(|x| f32::from_bits(*x)).collect()
 }
 
-/// One vector index with its placement policy.
-#[derive(Clone, Copy, Debug)]
+/// One vector index with its placement policy and a heap cache of its centroids.
+///
+/// The cache lists the partitions in use (holding rows) with their centroids. It lives on the
+/// heap, so a canister keeps it across messages and rebuilds it with [`Ann::refresh`] after an
+/// upgrade; every placement change made here keeps it current.
+#[derive(Clone, Debug)]
 pub struct Ann {
     pub ix: Ix,
     pub ig: IGeom,
     /// A partition that reaches this many rows is split.
     pub split_at: u64,
+    cache: Vec<(u64, Vec<f32>)>,
 }
 
 impl Ann {
@@ -62,7 +100,12 @@ impl Ann {
         );
         let ig = IGeom { pg, k, cw: dims };
         let ix = Index::create(blocks, m, ig)?;
-        Some(Ann { ix, ig, split_at })
+        Some(Ann {
+            ix,
+            ig,
+            split_at,
+            cache: Vec::new(),
+        })
     }
 
     fn rows_in<M: Mem>(&self, blocks: &Blocks, m: &M, p: u64) -> u64 {
@@ -83,18 +126,24 @@ impl Ann {
         )
     }
 
-    fn centroid<M: Mem>(&self, blocks: &Blocks, m: &M, p: u64) -> Vec<f32> {
+    fn read_centroid<M: Mem>(&self, blocks: &Blocks, m: &M, p: u64) -> Vec<f32> {
         let mut buf = vec![0u32; self.ig.cw as usize];
         Index::centroid_into(blocks, m, self.ix, self.ig, p, &mut buf);
         to_f32(&buf)
     }
 
-    /// Partitions holding rows, with their centroids.
-    fn in_use<M: Mem>(&self, blocks: &Blocks, m: &M) -> Vec<(u64, Vec<f32>)> {
-        (0..Index::count(blocks, m, self.ix, self.ig))
+    /// Rebuilds the centroid cache from stable memory (after an upgrade).
+    pub fn refresh<M: Mem>(&mut self, blocks: &Blocks, m: &M) {
+        self.cache = (0..Index::count(blocks, m, self.ix, self.ig))
             .filter(|&p| self.rows_in(blocks, m, p) > 0)
-            .map(|p| (p, self.centroid(blocks, m, p)))
-            .collect()
+            .map(|p| (p, self.read_centroid(blocks, m, p)))
+            .collect();
+    }
+
+    fn set_centroid<M: Mem>(&mut self, blocks: &Blocks, m: &mut M, p: u64, c: Vec<f32>) {
+        Index::set_centroid(blocks, m, self.ix, self.ig, p, &to_words(&c));
+        self.cache.retain(|(q, _)| *q != p);
+        self.cache.push((p, c));
     }
 
     /// An empty partition not in `not`, reused if one exists, else added.
@@ -105,24 +154,29 @@ impl Ann {
             .or_else(|| Index::add_partition(blocks, m, self.ix, self.ig))
     }
 
+    /// The cached partition with the nearest centroid.
+    fn nearest(&self, v: &[f32]) -> Option<u64> {
+        self.cache
+            .iter()
+            .map(|(p, c)| (*p, l2(c, v)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(p, _)| p)
+    }
+
     /// Records `v` for `key` at `stamp`, in the partition with the nearest centroid.
     pub fn upsert<M: Mem>(
-        &self,
+        &mut self,
         blocks: &mut Blocks,
         m: &mut M,
         key: Key,
         stamp: u64,
         v: &[f32],
     ) -> Outcome {
-        let used = self.in_use(blocks, m);
-        let p = match used
-            .iter()
-            .min_by(|a, b| l2(&a.1, v).total_cmp(&l2(&b.1, v)))
-        {
-            Some((p, _)) => *p,
+        let p = match self.nearest(v) {
+            Some(p) => p,
             None => match self.fresh(blocks, m, &[]) {
                 Some(p) => {
-                    Index::set_centroid(blocks, m, self.ix, self.ig, p, &to_words(v));
+                    self.set_centroid(blocks, m, p, v.to_vec());
                     p
                 }
                 None => return Outcome::Full,
@@ -141,7 +195,7 @@ impl Ann {
     }
 
     /// Splits partition `p` in two by 2-means over its live rows.
-    pub fn split<M: Mem>(&self, blocks: &mut Blocks, m: &mut M, p: u64) -> bool {
+    pub fn split<M: Mem>(&mut self, blocks: &mut Blocks, m: &mut M, p: u64) -> bool {
         let pr = Index::pref_of(blocks, m, self.ix, self.ig, p);
         let pg = self.ig.pg;
         let n = Partition::len(blocks, m, pr, pg);
@@ -161,18 +215,22 @@ impl Ann {
         let Some(q) = self.fresh(blocks, m, &[p]) else {
             return false;
         };
-        Index::set_centroid(blocks, m, self.ix, self.ig, q, &to_words(&c2));
+        self.set_centroid(blocks, m, q, c2);
         let Some(r) = self.fresh(blocks, m, &[p, q]) else {
             return false;
         };
-        Index::set_centroid(blocks, m, self.ix, self.ig, r, &to_words(&c1));
+        self.set_centroid(blocks, m, r, c1);
         for (i, (s, _)) in live.iter().enumerate() {
             let to = if side[i] { q } else { r };
             if !Index::relocate(blocks, m, self.ix, self.ig, p, *s, to) {
                 return false;
             }
         }
-        Index::clear_partition(blocks, m, self.ix, self.ig, p)
+        let cleared = Index::clear_partition(blocks, m, self.ix, self.ig, p);
+        if cleared {
+            self.cache.retain(|(x, _)| *x != p);
+        }
+        cleared
     }
 
     /// The `top_k` nearest live subjects to `query`, scanning the `nprobe` partitions with the
@@ -185,8 +243,9 @@ impl Ann {
         top_k: usize,
         nprobe: usize,
     ) -> Vec<(Key, f32)> {
-        let mut parts = self.in_use(blocks, m);
-        parts.sort_by(|a, b| l2(&a.1, query).total_cmp(&l2(&b.1, query)));
+        let mut parts: Vec<(u64, f32)> =
+            self.cache.iter().map(|(p, c)| (*p, l2(c, query))).collect();
+        parts.sort_by(|a, b| a.1.total_cmp(&b.1));
         let pg = self.ig.pg;
         let mut hits: Vec<(Key, f32)> = Vec::new();
         let mut buf = vec![0u32; pg.seg.pw as usize];
@@ -197,7 +256,7 @@ impl Ann {
                     continue;
                 }
                 Partition::payload_into(blocks, m, pr, pg, s, &mut buf);
-                let d = l2(&to_f32(&buf), query);
+                let d = l2_words(&buf, query);
                 hits.push((Partition::key(blocks, m, pr, pg, s), d));
             }
         }
@@ -211,7 +270,7 @@ impl Ann {
 
     /// Live rows per partition in use, for inspection.
     pub fn sizes<M: Mem>(&self, blocks: &Blocks, m: &M) -> Vec<u64> {
-        self.in_use(blocks, m)
+        self.cache
             .iter()
             .map(|(p, _)| self.live_in(blocks, m, *p))
             .collect()
@@ -299,7 +358,7 @@ mod tests {
         let points = data(&mut rng, 3000, dims, 24);
         let mut m = VecMem::new();
         let mut blocks = Blocks::format(&mut m).expect("format");
-        let ann = Ann::create(&mut blocks, &mut m, dims as u64, 32, 16, 256).expect("create");
+        let mut ann = Ann::create(&mut blocks, &mut m, dims as u64, 32, 16, 256).expect("create");
         let mut live: HashMap<Key, Vec<f32>> = HashMap::new();
         for (i, v) in points.iter().enumerate() {
             let key = Key {
@@ -365,6 +424,21 @@ mod tests {
             recall
         );
         assert!(recall >= 0.9, "recall@10 with nprobe 4: {recall:.3}");
+        // A cache rebuilt from stable memory (as after an upgrade) answers the same.
+        let mut rebuilt = Ann {
+            cache: Vec::new(),
+            ..ann.clone()
+        };
+        rebuilt.refresh(&blocks, &m);
+        let mut a = ann.cache.iter().map(|(p, _)| *p).collect::<Vec<_>>();
+        let mut b = rebuilt.cache.iter().map(|(p, _)| *p).collect::<Vec<_>>();
+        a.sort();
+        b.sort();
+        assert_eq!(a, b);
+        assert_eq!(
+            rebuilt.search(&blocks, &m, &points[9], 10, 4),
+            ann.search(&blocks, &m, &points[9], 10, 4)
+        );
         // Scanning every partition is exact.
         let query = &points[5];
         let all = ann.search(&blocks, &m, query, 10, usize::MAX);
@@ -386,7 +460,7 @@ mod tests {
             .collect();
         let mut m = VecMem::new();
         let mut blocks = Blocks::format(&mut m).expect("format");
-        let ann = Ann::create(&mut blocks, &mut m, dims as u64, 32, 16, 256).expect("create");
+        let mut ann = Ann::create(&mut blocks, &mut m, dims as u64, 32, 16, 256).expect("create");
         for (i, v) in points.iter().enumerate() {
             let key = Key {
                 shard: 0,

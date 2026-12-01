@@ -1,0 +1,19 @@
+[package]
+name = "gleaph-vector-core-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "canbench canister for the vector core, on real stable memory"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+candid.workspace = true
+canbench-rs.workspace = true
+gleaph-vector-core.workspace = true
+ic-cdk.workspace = true
+
+[lints]
+workspace = true

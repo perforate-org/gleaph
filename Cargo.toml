@@ -35,6 +35,7 @@ members = [
     "crates/prepared-runtime",
     "crates/vector-canister",
     "crates/vector-core",
+    "crates/vector-core-bench",
     "crates/ic-stable-lara",
     "crates/ic-stable-paged-ordered-map",
     "crates/ic-stable-memory-backend",
