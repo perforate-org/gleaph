@@ -20,10 +20,19 @@ on:
 
 jobs:
   vector-core:
-    # Needs only the public vstd crate, so it runs without the verus-ic token.
+    # The crate needs only the public vstd crate, but resolving the workspace fetches the private
+    # perforate-org/glev git dependency, as in rust-check.yml.
     runs-on: ubuntu-latest
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
     steps:
       - uses: actions/checkout@v7
+      - name: Authenticate the private Cargo git dependency
+        env:
+          GLEV_RELEASE_TOKEN: ${{ secrets.GLEV_RELEASE_TOKEN }}
+        run: |
+          test -n "$GLEV_RELEASE_TOKEN"
+          git config --global url."https://x-access-token:${GLEV_RELEASE_TOKEN}@github.com/".insteadOf "https://github.com/"
       - name: Install the pinned Verus stack
         run: bash scripts/setup-verus-stack.sh
       - name: Plain host tests
