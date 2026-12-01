@@ -4136,20 +4136,14 @@ dependencies = [
 name = "gleaph-vector-canister"
 version = "0.1.0"
 dependencies = [
- "canbench-rs",
  "candid",
  "gleaph-graph-kernel",
  "gleaph-message-sizing",
- "half 2.7.1",
+ "gleaph-vector-core",
  "ic-cdk",
  "ic-cdk-macros",
- "ic-stable-linear-hash-map",
- "ic-stable-memory-backend",
- "ic-stable-structures",
- "ic-stable-variable-memory-manager",
- "rapidhash",
  "serde",
- "sextant-index",
+ "verus-ic",
 ]
 
 [[package]]
@@ -9574,14 +9568,6 @@ checksum = "66cf8fedced2fcf12406bcb34223dffb92eaf34908ede12fed414c82b7f00b3e"
 dependencies = [
  "base16ct 1.0.0",
  "serde",
-]
-
-[[package]]
-name = "sextant-index"
-version = "0.1.0"
-source = "git+https://github.com/perforate-org/sextant?rev=cb07a4d0f6312b8425fa4bebf98cf7d58d22ab28#cb07a4d0f6312b8425fa4bebf98cf7d58d22ab28"
-dependencies = [
- "ic-stable-structures",
 ]
 
 [[package]]

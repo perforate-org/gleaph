@@ -1062,10 +1062,10 @@ impl SubjectTable {
         1u64 << g
     }
 
-    /// The deleted entries of the bucket at slot `x`, with their stamps, when `x` is the first
-    /// slot naming that bucket (below `2^local depth`), so a pass over every slot visits each
-    /// bucket once. What a caller does with them goes through [`SubjectTable::get`] again.
-    pub fn deleted_at<M: Mem>(blocks: &Blocks, m: &M, d: u32, x: u64) -> (r: Vec<(Key, u64)>)
+    /// The entries of the bucket at slot `x`, when `x` is the first slot naming that bucket
+    /// (below `2^local depth`), so a pass over every slot visits each bucket once. What a caller
+    /// does with them goes through [`SubjectTable::get`] again.
+    pub fn entries_at<M: Mem>(blocks: &Blocks, m: &M, d: u32, x: u64) -> (r: Vec<(Key, Val)>)
         requires
             table_wf(blocks, m.words(), d),
             x < nslots(depth(m.words(), d)),
@@ -1078,7 +1078,7 @@ impl SubjectTable {
             assert(slot_ok(blocks, m.words(), d, dir_at(m.words(), d, x as int)));
         }
         let ld = BlockIo::read(blocks, m, b, 0) as u64;
-        let mut out: Vec<(Key, u64)> = Vec::new();
+        let mut out: Vec<(Key, Val)> = Vec::new();
         if ld < 64 && x >= (1u64 << ld) {
             return out;
         }
@@ -1098,9 +1098,7 @@ impl SubjectTable {
                 decreases n - j,
             {
                 let v = Lines::val(blocks, m, b, l, j);
-                if v.part == DELETED {
-                    out.push((Lines::key(blocks, m, b, l, j), v.stamp));
-                }
+                out.push((Lines::key(blocks, m, b, l, j), v));
                 j += 1;
             }
             l += 1;

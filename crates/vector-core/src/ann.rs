@@ -12,8 +12,9 @@
 //!   cleared, so splits also drop the dead rows the old partition carried.
 //! - Search scans every centroid, then the `nprobe` nearest partitions' live rows exactly.
 
+use crate::blocks::BLOCK_WORDS;
 use crate::blocks::Blocks;
-use crate::bucket::Key;
+use crate::bucket::{DELETED, Key};
 use crate::codec::{Codec, CodecError, l2};
 use crate::index::{IGeom, Index, Ix, Outcome};
 use crate::mem::Mem;
@@ -77,6 +78,42 @@ impl Ann {
             split_at,
             cache: Vec::new(),
         })
+    }
+
+    /// The segment and partition geometry for `codec` when partitions split at `split_at` rows:
+    /// as many rows per segment as one block holds (at most 4096), and room for `split_at` rows
+    /// plus one segment. `None` when a row or a partition record does not fit a block.
+    pub fn geometry(codec: Codec, split_at: u64) -> Option<(u64, u64)> {
+        let pw = codec.payload_words();
+        // 2 key words, a dead bit and the payload per row.
+        let rows = (1..=4096u64)
+            .rev()
+            .find(|r| 2 * r + r.div_ceil(32) + r * pw <= BLOCK_WORDS)?;
+        let maxb = split_at / rows + 2;
+        let rw = 3 + maxb + codec.dims as u64;
+        (rw <= BLOCK_WORDS).then_some((rows, maxb))
+    }
+
+    /// [`Ann::create`] with [`Ann::geometry`].
+    pub fn create_for<M: Mem>(
+        blocks: &mut Blocks,
+        m: &mut M,
+        codec: Codec,
+        split_at: u64,
+    ) -> Option<Self> {
+        let (rows, maxb) = Self::geometry(codec, split_at)?;
+        Self::create(blocks, m, codec, rows, maxb, split_at)
+    }
+
+    /// An index [`Ann::create`] made earlier, with an empty cache: call [`Ann::refresh`].
+    pub fn open(ix: Ix, ig: IGeom, codec: Codec, split_at: u64) -> Self {
+        Ann {
+            ix,
+            ig,
+            codec,
+            split_at,
+            cache: Vec::new(),
+        }
     }
 
     fn rows_in<M: Mem>(&self, blocks: &Blocks, m: &M, p: u64) -> u64 {
@@ -183,13 +220,110 @@ impl Ann {
             return (0, 0);
         }
         let mut dropped = 0;
-        for (key, stamp) in SubjectTable::deleted_at(blocks, m, self.ix.d, x) {
+        for (key, v) in SubjectTable::entries_at(blocks, m, self.ix.d, x) {
             let c = cutoff(key.shard);
-            if stamp <= c && Index::collect(blocks, m, self.ix, self.ig, key, c) {
+            if v.part == DELETED
+                && v.stamp <= c
+                && Index::collect(blocks, m, self.ix, self.ig, key, c)
+            {
                 dropped += 1;
             }
         }
         ((x + 1) % n, dropped)
+    }
+
+    /// One bounded step of purging shard `shard`: every subject of the shard in the bucket at
+    /// slot `x` loses its row and its clock. Returns the next slot, or `None` after the last, and
+    /// how many subjects were purged.
+    pub fn purge_step<M: Mem>(
+        &self,
+        blocks: &mut Blocks,
+        m: &mut M,
+        shard: u32,
+        x: u64,
+    ) -> (Option<u64>, u64) {
+        let n = SubjectTable::slots(blocks, m, self.ix.d);
+        if x >= n {
+            return (None, 0);
+        }
+        let mut purged = 0;
+        for (key, _) in SubjectTable::entries_at(blocks, m, self.ix.d, x) {
+            if key.shard == shard {
+                Index::apply_remove(blocks, m, self.ix, self.ig, key, u64::MAX);
+                if Index::collect(blocks, m, self.ix, self.ig, key, u64::MAX) {
+                    purged += 1;
+                }
+            }
+        }
+        ((x + 1 < n).then_some(x + 1), purged)
+    }
+
+    /// The stored payload of `key`'s live row.
+    pub fn payload_of<M: Mem>(&self, blocks: &Blocks, m: &M, key: Key) -> Option<Vec<u32>> {
+        let (_, _, _, v) = SubjectTable::get(blocks, m, self.ix.d, key)?;
+        if v.part == DELETED {
+            return None;
+        }
+        let pr = Index::pref_of(blocks, m, self.ix, self.ig, v.part as u64);
+        let mut buf = vec![0u32; self.ig.pg.seg.pw as usize];
+        Partition::payload_into(blocks, m, pr, self.ig.pg, v.slot as u64, &mut buf);
+        Some(buf)
+    }
+
+    /// The `top_k` nearest of `keys`' live rows to `query`, scored exactly; nearest first, ties
+    /// by key. Keys without a live row are skipped.
+    pub fn search_among<M: Mem>(
+        &self,
+        blocks: &Blocks,
+        m: &M,
+        keys: &[Key],
+        query: &[f32],
+        top_k: usize,
+    ) -> Result<Vec<(Key, f32)>, CodecError> {
+        let q = self.codec.query(query)?;
+        let mut scratch = vec![0f32; self.codec.dims as usize];
+        let mut hits: Vec<(Key, f32)> = keys
+            .iter()
+            .filter_map(|k| {
+                let w = self.payload_of(blocks, m, *k)?;
+                Some((*k, self.codec.distance(&w, &q, &mut scratch)))
+            })
+            .collect();
+        sort_hits(&mut hits);
+        hits.truncate(top_k);
+        Ok(hits)
+    }
+
+    /// One bounded step of tearing the index down, for an index no one uses any more: step
+    /// `c < count` frees partition `c`'s segments; the last step frees the subject table, the
+    /// record blocks and the root. Returns the next step, or `None` once everything is freed.
+    pub fn retire_step<M: Mem>(&self, blocks: &mut Blocks, m: &mut M, c: u64) -> Option<u64> {
+        let n = Index::count(blocks, m, self.ix, self.ig);
+        if c < n {
+            let pr = Index::pref_of(blocks, m, self.ix, self.ig, c);
+            let nb = blocks.read_block(m, pr.rb, pr.ro + 2) as u64;
+            let segs: Vec<u32> = (0..nb)
+                .map(|i| blocks.read_block(m, pr.rb, pr.ro + 3 + i))
+                .collect();
+            for b in segs {
+                blocks.free(m, b);
+            }
+            return Some(c + 1);
+        }
+        // Every block left: the distinct buckets, the directory, the record blocks, the root.
+        let d = self.ix.d;
+        let slots = SubjectTable::slots(blocks, m, d);
+        let mut owned: Vec<u32> = (0..slots).map(|x| blocks.read_block(m, d, 1 + x)).collect();
+        owned.sort_unstable();
+        owned.dedup();
+        owned.push(d);
+        let root = self.ix.root;
+        owned.extend((0..n.div_ceil(self.ig.k)).map(|j| blocks.read_block(m, root, 1 + j)));
+        owned.push(root);
+        for b in owned {
+            blocks.free(m, b);
+        }
+        None
     }
 
     /// Splits partition `p` in two by 2-means over its live rows.
@@ -260,10 +394,7 @@ impl Ann {
                 hits.push((Partition::key(blocks, m, pr, pg, s), d));
             }
         }
-        hits.sort_by(|a, b| {
-            a.1.total_cmp(&b.1)
-                .then((a.0.shard, a.0.vertex).cmp(&(b.0.shard, b.0.vertex)))
-        });
+        sort_hits(&mut hits);
         hits.truncate(top_k);
         Ok(hits)
     }
@@ -275,6 +406,14 @@ impl Ann {
             .map(|(p, _)| self.live_in(blocks, m, *p))
             .collect()
     }
+}
+
+/// Nearest first, ties by key.
+fn sort_hits(hits: &mut [(Key, f32)]) {
+    hits.sort_by(|a, b| {
+        a.1.total_cmp(&b.1)
+            .then((a.0.shard, a.0.vertex).cmp(&(b.0.shard, b.0.vertex)))
+    });
 }
 
 /// 2-means: seeds are the first point and the point farthest from it; a few Lloyd rounds.
@@ -655,5 +794,80 @@ mod tests {
             .unwrap();
         assert_eq!(hits.len(), 3000);
         assert!(hits.iter().all(|h| h.0.vertex % 2 == 1));
+    }
+
+    /// Purging a shard drops its subjects only; a filtered search sees exactly the live rows it
+    /// names; retiring the index gives every block it used back to the allocator.
+    #[test]
+    fn purge_filter_and_retire() {
+        let dims = 24;
+        let mut rng = Rng(0xFEED_FACE_0000_0007);
+        let points = data(&mut rng, 5000, dims, 8);
+        let mut m = VecMem::new();
+        let mut blocks = Blocks::format(&mut m).expect("format");
+        let in_use = |b: &Blocks| b.high_water - 1 - b.free_len;
+        let before = in_use(&blocks);
+        let codec = Codec {
+            encoding: Encoding::I8,
+            metric: Metric::Cosine,
+            dims: dims as u32,
+        };
+        let mut ann = Ann::create_for(&mut blocks, &mut m, codec, 400).expect("create");
+        let key = |i: usize| Key {
+            shard: (i % 2) as u32,
+            vertex: i as u32,
+        };
+        for (i, v) in points.iter().enumerate() {
+            assert_eq!(
+                ann.upsert(&mut blocks, &mut m, key(i), 1, v),
+                Ok(Outcome::Applied)
+            );
+        }
+        for i in (0..5000).step_by(5) {
+            assert_eq!(ann.remove(&mut blocks, &mut m, key(i), 2), Outcome::Applied);
+        }
+        // Filtered search: dead and unknown keys are skipped.
+        let names: Vec<Key> = (0..40)
+            .map(key)
+            .chain([Key {
+                shard: 9,
+                vertex: 9,
+            }])
+            .collect();
+        let got = ann
+            .search_among(&blocks, &m, &names, &points[3], 100)
+            .unwrap();
+        assert_eq!(got.len(), 32);
+        assert_eq!(got[0].0, key(3));
+        assert!(got.iter().all(|(k, _)| k.vertex % 5 != 0));
+        // Purge shard 1.
+        let (mut x, mut purged) = (Some(0), 0);
+        while let Some(at) = x {
+            let (next, p) = ann.purge_step(&mut blocks, &mut m, 1, at);
+            purged += p;
+            x = next;
+        }
+        assert_eq!(purged, 2500);
+        for i in 0..5000 {
+            let clock = SubjectTable::clock_of(&blocks, &m, ann.ix.d, key(i));
+            assert_eq!(clock.is_some(), i % 2 == 0, "{i}");
+            assert_eq!(
+                ann.payload_of(&blocks, &m, key(i)).is_some(),
+                i % 2 == 0 && i % 5 != 0
+            );
+        }
+        let hits = ann
+            .search(&blocks, &m, &points[0], 5000, usize::MAX)
+            .unwrap();
+        assert_eq!(hits.len(), 2000);
+        // Retire.
+        let mut c = Some(0);
+        while let Some(at) = c {
+            c = ann.retire_step(&mut blocks, &mut m, at);
+        }
+        assert_eq!(in_use(&blocks), before);
+        // The freed blocks are reusable.
+        let again = Ann::create_for(&mut blocks, &mut m, codec, 400).expect("create again");
+        assert!(again.ix.root < blocks.high_water);
     }
 }

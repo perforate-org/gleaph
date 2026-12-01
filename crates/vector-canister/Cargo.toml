@@ -9,25 +9,19 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
-canbench = ["dep:canbench-rs"]
 pocket-ic-e2e = []
 
 [dependencies]
 candid.workspace = true
 gleaph-graph-kernel.workspace = true
 gleaph-message-sizing.workspace = true
-half.workspace = true
+gleaph-vector-core.workspace = true
 ic-cdk.workspace = true
 ic-cdk-macros.workspace = true
-ic-stable-linear-hash-map.workspace = true
-ic-stable-memory-backend.workspace = true
-ic-stable-structures.workspace = true
-ic-stable-variable-memory-manager.workspace = true
-sextant-index.workspace = true
-rapidhash.workspace = true
 serde.workspace = true
 
-canbench-rs = { workspace = true, optional = true }
+[dev-dependencies]
+verus-ic.workspace = true
 
 [lints]
 workspace = true
