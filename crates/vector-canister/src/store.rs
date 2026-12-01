@@ -943,6 +943,31 @@ pub fn search(req: &VectorSearchRequest) -> Result<VectorSearchResult, VectorCan
     })
 }
 
+/// Test-only: `(graph_watermark, router_watermark, Some((stamp, deleted)))` for one vertex
+/// subject of `shard`.
+#[cfg(feature = "pocket-ic-e2e")]
+pub fn frontier_probe(
+    index_id: u32,
+    shard: ShardId,
+    vertex_id: u32,
+) -> (u64, u64, Option<(u64, bool)>) {
+    let (graph, router) = META.with_borrow(|meta| {
+        meta.watermarks
+            .iter()
+            .find(|(s, _, _)| *s == shard)
+            .map_or((0, 0), |(_, g, r)| (*g, *r))
+    });
+    let key = key_of(VectorSubject::Vertex {
+        shard_id: shard,
+        vertex_id,
+    });
+    let clock = with_ann(index_id, |ann| {
+        with_mem(|blocks, m| ann.clock_of(blocks, m, key))
+    })
+    .flatten();
+    (graph, router, clock.map(|c| (c.stamp, !c.live)))
+}
+
 /// A live subject's vector as little-endian `f32` bytes, as stored (normalized for cosine,
 /// rounded by the encoding).
 pub fn embedding(index_id: u32, subject: VectorSubject) -> Option<Vec<u8>> {

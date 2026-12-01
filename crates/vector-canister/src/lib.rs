@@ -113,6 +113,17 @@ fn e2e_frontier_receipt_probe() -> (u64, Option<(u32, u64)>) {
     E2E_FRONTIER_RECEIPT.with(Cell::get)
 }
 
+/// Test-only probe of one vertex subject's watermarks and clock.
+#[cfg(feature = "pocket-ic-e2e")]
+#[query(guard = "guard_router_canister")]
+fn e2e_frontier_probe(
+    index_id: u32,
+    shard_id: ShardId,
+    vertex_id: u32,
+) -> Result<(u64, u64, Option<(u64, bool)>), String> {
+    Ok(store::frontier_probe(index_id, shard_id, vertex_id))
+}
+
 #[update]
 fn vector_upsert(op: VectorEmbeddingSyncOp) -> Result<(), VectorCanisterError> {
     store::sync_one(msg_caller(), &op, false)

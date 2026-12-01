@@ -17,6 +17,7 @@
 use crate::blocks::BLOCK_WORDS;
 use crate::blocks::Blocks;
 use crate::bucket::{DELETED, Key};
+use crate::clock::Clock;
 use crate::codec::{Codec, CodecError, l2};
 use crate::index::{IGeom, Index, Ix, Outcome};
 use crate::mem::Mem;
@@ -295,6 +296,11 @@ impl Ann {
         let mut buf = vec![0u32; self.ig.pg.seg.pw as usize];
         Partition::payload_into(blocks, m, pr, self.ig.pg, v.slot as u64, &mut buf);
         Some(buf)
+    }
+
+    /// The clock held for `key`: its stamp and whether it has a live row.
+    pub fn clock_of<M: Mem>(&self, blocks: &Blocks, m: &M, key: Key) -> Option<Clock> {
+        SubjectTable::clock_of(blocks, m, self.ix.d, key)
     }
 
     /// The `top_k` nearest of `keys`' live rows to `query`, scored exactly; nearest first, ties
