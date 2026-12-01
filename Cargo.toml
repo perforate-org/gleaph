@@ -124,6 +124,7 @@ lara-graph = { git = "https://github.com/perforate-org/lara", rev = "a0cf483fcac
 morph-dict = { git = "https://github.com/perforate-org/morph-dict", rev = "831067c9ae6f6979450f158b07f4850f04dda318" }
 concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "029786ccb8eb865a8378a81275901296c51d8e07" }
 sextant-index = { git = "https://github.com/perforate-org/sextant", rev = "cb07a4d0f6312b8425fa4bebf98cf7d58d22ab28", features = ["ic-stable-structures"] }
+verus-ic = { git = "https://github.com/perforate-org/verus-ic", tag = "v0.1.0" }
 ic-stable-paged-ordered-map = { path = "crates/ic-stable-paged-ordered-map" }
 ic-stable-memory-backend = { path = "crates/ic-stable-memory-backend" }
 ic-stable-variable-memory-manager = { path = "crates/ic-stable-variable-memory-manager" }
@@ -180,6 +181,10 @@ web-time = "1.1"
 # Integrity"). Thresholds live in clippy.toml. Every member opts in with `[lints] workspace = true`;
 # Cargo does not allow a member to add its own `[lints]` entries next to that, so a crate-specific
 # exemption is an attribute in that crate's source.
+[workspace.lints.rust]
+# `cargo verus verify` sets `verus_keep_ghost`; specification-only imports are gated on it.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
+
 [workspace.lints.clippy]
 # Behaviour is specified by types: several `bool`s in one signature or struct are an unnamed enum.
 fn_params_excessive_bools = "deny"

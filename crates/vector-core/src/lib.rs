@@ -8,3 +8,4 @@
 pub mod blocks;
 pub mod clock;
 pub mod mem;
+pub mod stable;
