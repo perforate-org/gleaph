@@ -11,4 +11,5 @@ pub mod clock;
 pub mod mem;
 pub mod stable;
 pub mod subject_bucket;
+pub mod subject_table;
 pub mod table_spec;

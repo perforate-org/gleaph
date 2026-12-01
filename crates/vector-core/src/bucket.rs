@@ -205,6 +205,23 @@ pub proof fn lemma_bw_index(words: Seq<u32>, b: u32, k: int)
 {
 }
 
+/// The allocator's frame, stated per block: an owned block's words are unchanged.
+pub proof fn lemma_bw_unchanged(blocks: Blocks, before: Seq<u32>, after: Seq<u32>, c: u32)
+    requires
+        before.len() == base(blocks.high_water),
+        after.len() >= before.len(),
+        blocks.owned(c),
+        blocks.unchanged_owned(before, after),
+    ensures
+        bw(after, c) == bw(before, c),
+{
+    lemma_base_monotone(c, blocks.high_water);
+    assert forall|i: int| 0 <= i < BLOCK_WORDS implies #[trigger] bw(after, c)[i] == bw(before, c)[i] by {
+        assert(after[base(c) + i] == before[base(c) + i]);
+    }
+    assert(bw(after, c) =~= bw(before, c));
+}
+
 /// Reads and writes of one block, framed against every other block the allocator owns.
 pub struct BlockIo;
 

@@ -161,6 +161,7 @@ impl Blocks {
             r is Some ==> !old(self).owned(r->0) && final(self).owned(r->0),
             r is Some ==> forall|b: u32| b != r->0 ==> final(self).owned(b) == old(self).owned(b),
             r is None ==> forall|b: u32| final(self).owned(b) == old(self).owned(b),
+            final(self).high_water >= old(self).high_water,
     {
         let ghost before = m.words();
         let ghost old_free = self.free@;
