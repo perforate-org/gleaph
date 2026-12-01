@@ -26,6 +26,8 @@ verus! {
 pub struct IGeom {
     pub pg: PGeom,
     pub k: u64,
+    /// Centroid words stored after each partition's record.
+    pub cw: u64,
 }
 
 /// Where an index lives: its subject table's directory and its root block.
@@ -35,8 +37,9 @@ pub struct Ix {
     pub root: u32,
 }
 
+/// Words per record slot: the partition record, then the partition's centroid.
 pub open spec fn rw(ig: IGeom) -> int {
-    3 + ig.pg.maxb
+    3 + ig.pg.maxb + ig.cw
 }
 
 pub open spec fn igeom_wf(ig: IGeom) -> bool {
@@ -1338,6 +1341,117 @@ pub proof fn lemma_clear_bij(w0: Seq<u32>, w1: Seq<u32>, ix: Ix, ig: IGeom, p: i
     }
 }
 
+/// Partition `p`'s centroid words.
+pub open spec fn centroid(w: Seq<u32>, ix: Ix, ig: IGeom, p: int) -> Seq<u32> {
+    let pr = pref(w, ix, ig, p);
+    bw(w, pr.rb).subrange(pr.ro + 3 + ig.pg.maxb, pr.ro + rw(ig))
+}
+
+/// Writing only partition `p`'s centroid words keeps the index and every view.
+#[verifier::spinoff_prover]
+#[verifier::rlimit(150)]
+pub proof fn lemma_centroid_write(b: Blocks, w0: Seq<u32>, w1: Seq<u32>, ix: Ix, ig: IGeom, p: int)
+    requires
+        index_wf(&b, w0, ix, ig),
+        0 <= p < npart(w0, ix),
+        b.wf(w1),
+        forall|c: u32| #![trigger bw(w1, c)] c != pref(w0, ix, ig, p).rb && b.owned(c) ==> bw(w1, c) == bw(w0, c),
+        forall|x: int|
+            0 <= x < BLOCK_WORDS && !(pref(w0, ix, ig, p).ro + 3 + ig.pg.maxb <= x < pref(w0, ix, ig, p).ro + rw(ig)) ==> #[trigger] bw(
+                w1,
+                pref(w0, ix, ig, p).rb,
+            )[x] == bw(w0, pref(w0, ix, ig, p).rb)[x],
+    ensures
+        index_wf(&b, w1, ix, ig),
+        forall|k: Key| #[trigger] iview(w1, ix, ig, k) == iview(w0, ix, ig, k),
+        npart(w1, ix) == npart(w0, ix),
+        forall|q: int| 0 <= q < npart(w0, ix) ==> #[trigger] pref(w1, ix, ig, q) == pref(w0, ix, ig, q),
+        forall|q: int| 0 <= q < npart(w0, ix) && q != p ==> #[trigger] centroid(w1, ix, ig, q) == centroid(w0, ix, ig, q),
+{
+    reveal(layout_ok);
+    let k = ig.k as int;
+    let pr = pref(w0, ix, ig, p);
+    lemma_rec_in_use(p, npart(w0, ix), k);
+    lemma_record_range(ig, p, p);
+    assert(recblk(w0, ix, p / k) == pr.rb);
+    assert(pr.ro as int == (p % k) * rw(ig));
+    assert(ix.root != pr.rb);
+    assert(bw(w1, ix.root) == bw(w0, ix.root));
+    assert forall|q: int| 0 <= q < npart(w0, ix) implies #[trigger] pref(w1, ix, ig, q) == pref(w0, ix, ig, q) by {}
+    // Table blocks are not the record block.
+    assert forall|c: u32| #![trigger in_table(w0, ix.d, c)] in_table(w0, ix.d, c) implies b.owned(c) && bw(w1, c) == bw(w0, c) by {
+        if c != ix.d {
+            let x = choose|x: int|
+                0 <= x < crate::subject_table::nslots(crate::subject_table::depth(w0, ix.d)) && #[trigger] crate::subject_table::dir_at(w0, ix.d, x) == c;
+        }
+        assert(c != pr.rb);
+    }
+    crate::subject_table::lemma_table_transfer(b, w0, b, w1, ix.d);
+    // Every partition keeps its record words and segments; other partitions keep their centroids.
+    assert forall|q: int|
+        #![trigger pref(w1, ix, ig, q)]
+        0 <= q < npart(w0, ix) implies part_wf(&b, w1, pref(w1, ix, ig, q), ig.pg) && prows(w1, pref(w1, ix, ig, q), ig.pg) == prows(w0, pref(w0, ix, ig, q), ig.pg)
+            && (forall|c: u32| #[trigger] in_seg(w1, pref(w1, ix, ig, q), c) == in_seg(w0, pref(w0, ix, ig, q), c))
+            && (q != p ==> centroid(w1, ix, ig, q) == centroid(w0, ix, ig, q)) by {
+        let qr = pref(w0, ix, ig, q);
+        lemma_rec_in_use(q, npart(w0, ix), k);
+        lemma_record_range(ig, q, p);
+        lemma_record_range(ig, q, q);
+        assert(recblk(w0, ix, q / k) == qr.rb);
+        assert(qr.ro as int == (q % k) * rw(ig));
+        assert(part_wf(&b, w0, qr, ig.pg));
+        if qr.rb == pr.rb && q != p {
+            assert(q / k == p / k) by {
+                if q / k < p / k {
+                    assert(recblk(w0, ix, q / k) != recblk(w0, ix, p / k));
+                } else if p / k < q / k {
+                    assert(recblk(w0, ix, p / k) != recblk(w0, ix, q / k));
+                }
+            }
+        }
+        assert forall|x: int| qr.ro <= x < qr.ro + 3 + ig.pg.maxb implies #[trigger] bw(w1, qr.rb)[x] == bw(w0, qr.rb)[x] by {
+            if qr.rb == pr.rb {
+                assert(0 <= x < BLOCK_WORDS);
+            }
+        }
+        assert forall|c: u32| #![trigger in_seg(w0, qr, c)] in_seg(w0, qr, c) implies b.owned(c) && bw(w1, c) == bw(w0, c) by {
+            let ii = choose|ii: int| 0 <= ii < pnb(w0, qr) && #[trigger] pblk(w0, qr, ii) == c;
+            assert(c != pr.rb);
+        }
+        crate::partition::lemma_part_transfer(b, w0, b, w1, qr, ig.pg);
+        if q != p {
+            assert(centroid(w1, ix, ig, q) =~= centroid(w0, ix, ig, q)) by {
+                assert forall|x: int| 0 <= x < ig.cw implies #[trigger] centroid(w1, ix, ig, q)[x] == centroid(w0, ix, ig, q)[x] by {
+                    let y = qr.ro + 3 + ig.pg.maxb + x;
+                    assert(0 <= y < BLOCK_WORDS);
+                    if qr.rb == pr.rb {
+                        assert(!(pr.ro + 3 + ig.pg.maxb <= y < pr.ro + rw(ig)));
+                    }
+                }
+            }
+        }
+    }
+    assert forall|j: int| 0 <= j < nrec(w0, ix, ig) implies #[trigger] recblk(w1, ix, j) == recblk(w0, ix, j) by {}
+    assert(layout_ok(&b, w1, ix, ig)) by {
+        assert forall|j: int| #![trigger recblk(w1, ix, j)] 0 <= j < nrec(w1, ix, ig) implies b.owned(recblk(w1, ix, j)) && recblk(w1, ix, j) != ix.root
+            && !in_table(w1, ix.d, recblk(w1, ix, j)) by {}
+        assert forall|i1: int, i2: int| #![trigger recblk(w1, ix, i1), recblk(w1, ix, i2)] 0 <= i1 < i2 < nrec(w1, ix, ig) implies recblk(w1, ix, i1) != recblk(w1, ix, i2) by {}
+        assert forall|q: int| #![trigger pref(w1, ix, ig, q)] 0 <= q < npart(w1, ix) implies part_wf(&b, w1, pref(w1, ix, ig, q), ig.pg) by {}
+        assert forall|q: int, c: u32|
+            #![trigger in_seg(w1, pref(w1, ix, ig, q), c)]
+            0 <= q < npart(w1, ix) && in_seg(w1, pref(w1, ix, ig, q), c) implies !in_table(w1, ix.d, c) && c != ix.root && forall|j: int|
+                0 <= j < nrec(w1, ix, ig) ==> #[trigger] recblk(w1, ix, j) != c by {
+            assert(in_seg(w0, pref(w0, ix, ig, q), c));
+        }
+        assert forall|q1: int, q2: int, c: u32|
+            #![trigger in_seg(w1, pref(w1, ix, ig, q1), c), in_seg(w1, pref(w1, ix, ig, q2), c)]
+            0 <= q1 < npart(w1, ix) && 0 <= q2 < npart(w1, ix) && q1 != q2 && in_seg(w1, pref(w1, ix, ig, q1), c) implies !in_seg(w1, pref(w1, ix, ig, q2), c) by {
+            assert(in_seg(w0, pref(w0, ix, ig, q1), c));
+        }
+    }
+    lemma_same_bij(w0, w1, ix, ig);
+}
+
 /// Same map, same partitions: the correspondence carries over and every view is unchanged.
 pub proof fn lemma_same_bij(w0: Seq<u32>, w2: Seq<u32>, ix: Ix, ig: IGeom)
     requires
@@ -1589,7 +1703,7 @@ impl Index {
                 }
             }
         }
-        let pr = PRef { rb, ro: (n % ig.k) * (3 + ig.pg.maxb) };
+        let pr = PRef { rb, ro: (n % ig.k) * (3 + ig.pg.maxb + ig.cw) };
         Partition::init(blocks, m, pr, ig.pg);
         BlockIo::write(blocks, m, ix.root, 1 + j, rb);
         BlockIo::write(blocks, m, ix.root, 0, (n + 1) as u32);
@@ -1626,7 +1740,7 @@ impl Index {
             assert(pref(m.words(), ix, ig, p as int) == pref(m.words(), ix, ig, p as int));
         }
         let rb = BlockIo::read(blocks, m, ix.root, 1 + p / ig.k);
-        let r = PRef { rb, ro: (p % ig.k) * (3 + ig.pg.maxb) };
+        let r = PRef { rb, ro: (p % ig.k) * (3 + ig.pg.maxb + ig.cw) };
         proof {
             reveal(layout_ok);
             assert(r == pref(m.words(), ix, ig, p as int));
@@ -2149,6 +2263,69 @@ impl Index {
         true
     }
 
+    /// The number of partitions.
+    // `ig` shapes the contract only.
+    #[allow(unused_variables)]
+    pub fn count<M: Mem>(blocks: &Blocks, m: &M, ix: Ix, ig: IGeom) -> (r: u64)
+        requires
+            index_wf(blocks, m.words(), ix, ig),
+        ensures
+            r == npart(m.words(), ix),
+    {
+        proof {
+            reveal(layout_ok);
+        }
+        BlockIo::read(blocks, m, ix.root, 0) as u64
+    }
+
+    /// Reads partition `p`'s centroid into `dst`.
+    pub fn centroid_into<M: Mem>(blocks: &Blocks, m: &M, ix: Ix, ig: IGeom, p: u64, dst: &mut [u32])
+        requires
+            index_wf(blocks, m.words(), ix, ig),
+            p < npart(m.words(), ix),
+            old(dst)@.len() == ig.cw,
+        ensures
+            final(dst)@ == centroid(m.words(), ix, ig, p as int),
+    {
+        let pr = Self::pref_of(blocks, m, ix, ig, p);
+        proof {
+            lemma_record_range(ig, p as int, p as int);
+            assert(pr.ro as int == (p as int % ig.k as int) * rw(ig));
+        }
+        BlockIo::read_words(blocks, m, pr.rb, pr.ro + 3 + ig.pg.maxb, dst);
+    }
+
+    /// Sets partition `p`'s centroid; the index, every view and every other centroid are unchanged.
+    pub fn set_centroid<M: Mem>(blocks: &Blocks, m: &mut M, ix: Ix, ig: IGeom, p: u64, c: &[u32])
+        requires
+            index_wf(blocks, old(m).words(), ix, ig),
+            p < npart(old(m).words(), ix),
+            c@.len() == ig.cw,
+        ensures
+            index_wf(blocks, final(m).words(), ix, ig),
+            forall|k: Key| #[trigger] iview(final(m).words(), ix, ig, k) == iview(old(m).words(), ix, ig, k),
+            npart(final(m).words(), ix) == npart(old(m).words(), ix),
+            centroid(final(m).words(), ix, ig, p as int) == c@,
+            forall|q: int| 0 <= q < npart(old(m).words(), ix) && q != p ==> #[trigger] centroid(final(m).words(), ix, ig, q) == centroid(old(m).words(), ix, ig, q),
+    {
+        let ghost w0 = m.words();
+        let pr = Self::pref_of(blocks, m, ix, ig, p);
+        proof {
+            lemma_record_range(ig, p as int, p as int);
+            assert(pr.ro as int == (p as int % ig.k as int) * rw(ig));
+        }
+        BlockIo::write_words(blocks, m, pr.rb, pr.ro + 3 + ig.pg.maxb, c);
+        proof {
+            let w1 = m.words();
+            let lo = pr.ro + 3 + ig.pg.maxb;
+            assert forall|x: int|
+                0 <= x < BLOCK_WORDS && !(lo <= x < pr.ro + rw(ig)) implies #[trigger] bw(w1, pr.rb)[x] == bw(w0, pr.rb)[x] by {}
+            lemma_centroid_write(*blocks, w0, w1, ix, ig, p as int);
+            assert(pref(w1, ix, ig, p as int) == pr);
+            assert(centroid(w1, ix, ig, p as int) =~= c@);
+        }
+    }
+
     /// Whether row `s` of partition `pr` holds exactly `payload`.
     pub fn payload_eq<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom, s: u64, payload: &[u32]) -> (r: bool)
         requires
@@ -2519,6 +2696,7 @@ mod tests {
                 maxb: 64,
             },
             k: 50,
+            cw: 4,
         };
         let ix = Index::create(&mut blocks, &mut m, ig).expect("create");
         let nparts = 6u64;
@@ -2646,6 +2824,7 @@ mod tests {
                 maxb: 64,
             },
             k: 50,
+            cw: 4,
         };
         let ix = Index::create(&mut blocks, &mut m, ig).expect("create");
         for p in 0..3u64 {

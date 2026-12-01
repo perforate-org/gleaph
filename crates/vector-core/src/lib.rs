@@ -5,6 +5,7 @@
 //! and inter-canister calls; it calls into this crate for every state change.
 #![allow(unused_imports)]
 
+pub mod ann;
 pub mod blocks;
 pub mod bucket;
 pub mod clock;
