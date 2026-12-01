@@ -2629,6 +2629,11 @@ fn threshold_scored_rows(result: &GqlQueryResult) -> Vec<(i64, f64)> {
         .collect()
 }
 
+/// A `text_score > bound` that every candidate document passes. Every document of the
+/// candidate fixture contains "wombat", so its BM25 idf (and every score) is far below 1;
+/// any positive literal could cut the frame, while every matching posting scores above 0.
+const ALL_PASS_BOUND: f64 = 0.0;
+
 fn candidate_scenario_threshold(fixture: &CandidateFixture) {
     let env = &fixture.env;
 
@@ -2640,7 +2645,7 @@ fn candidate_scenario_threshold(fixture: &CandidateFixture) {
     let all = gql_query_with_params_as_admin(
         &env.fed,
         CANDIDATE_THRESHOLD_SCORED_QUERY,
-        threshold_query_params(CANDIDATE_USER_ID, "wombat", 0.5),
+        threshold_query_params(CANDIDATE_USER_ID, "wombat", ALL_PASS_BOUND),
     );
     assert_eq!(all.row_count, 42, "every candidate passes the low bound");
     assert_eq!(
@@ -2727,9 +2732,8 @@ fn candidate_scenario_threshold(fixture: &CandidateFixture) {
     assert_eq!(replay, ge, "threshold frame is deterministic");
 
     // LITERAL bound above every reachable score, threshold-only RETURN (no score
-    // column): the exact empty set, not an error. Scores are integer-valued, so
-    // `max + 0.5` sits strictly between the reachable maximum and the
-    // unreachable minimum (tf 21 vs tf ≤ 7).
+    // column): the exact empty set, not an error. Only candidates are scored, so
+    // any bound above the reachable maximum empties the result.
     let max = *distinct.last().expect("nonempty");
     let high_query = format!(
         "MATCH (u:User {{uid:$user_id}})-[:MEMBER_OF]->(p:Project) \
@@ -2778,7 +2782,7 @@ fn candidate_scenario_offset(fixture: &CandidateFixture) {
     let frame = threshold_scored_rows(&gql_query_with_params_as_admin(
         &env.fed,
         CANDIDATE_THRESHOLD_SCORED_QUERY,
-        threshold_query_params(CANDIDATE_USER_ID, "wombat", 0.5),
+        threshold_query_params(CANDIDATE_USER_ID, "wombat", ALL_PASS_BOUND),
     ));
     assert_eq!(frame.len(), 42, "full candidate frame");
     let params = encode_gql_params_blob(vec![
@@ -2906,7 +2910,7 @@ fn candidate_scenario_distinct(fixture: &CandidateFixture) {
     let frame = threshold_scored_rows(&gql_query_with_params_as_admin(
         &env.fed,
         CANDIDATE_THRESHOLD_SCORED_QUERY,
-        threshold_query_params(CANDIDATE_USER_ID, "wombat", 0.5),
+        threshold_query_params(CANDIDATE_USER_ID, "wombat", ALL_PASS_BOUND),
     ));
     assert_eq!(frame.len(), 42, "full candidate frame");
     let params = encode_gql_params_blob(vec![
@@ -2985,12 +2989,12 @@ fn candidate_scenario_distinct(fixture: &CandidateFixture) {
         "DISTINCT offset slices the deduped frame"
     );
 
-    // Threshold + DISTINCT opens together: the 0.5 calibration passes every
+    // Threshold + DISTINCT opens together: the all-pass calibration passes every
     // candidate, so 21 distinct ranks survive in frame order.
     let threshold = gql_query_with_params_as_admin(
         &env.fed,
         CANDIDATE_DISTINCT_THRESHOLD_QUERY,
-        threshold_query_params(CANDIDATE_USER_ID, "wombat", 0.5),
+        threshold_query_params(CANDIDATE_USER_ID, "wombat", ALL_PASS_BOUND),
     );
     assert_eq!(threshold.row_count, 21);
     assert_eq!(threshold.truncated, Some(false));
@@ -3075,7 +3079,7 @@ fn candidate_scenario_compound(fixture: &CandidateFixture) {
     let frame = threshold_scored_rows(&gql_query_with_params_as_admin(
         &env.fed,
         CANDIDATE_THRESHOLD_SCORED_QUERY,
-        threshold_query_params(CANDIDATE_USER_ID, "wombat", 0.5),
+        threshold_query_params(CANDIDATE_USER_ID, "wombat", ALL_PASS_BOUND),
     ));
     assert_eq!(frame.len(), 42, "full candidate frame");
     let mut distinct: Vec<f64> = frame.iter().map(|(_, score)| *score).collect();
@@ -3314,7 +3318,7 @@ fn non_leading_text_candidate_dual_score_lifecycle() {
     let blurb = gql_query_with_params_as_admin(
         &env.fed,
         CANDIDATE_DUAL_BLURB_FRAME_QUERY,
-        threshold_query_params(CANDIDATE_USER_ID, "wombat", 0.5),
+        threshold_query_params(CANDIDATE_USER_ID, "wombat", ALL_PASS_BOUND),
     );
     let blurb_frame = threshold_scored_rows(&blurb);
     assert_eq!(
@@ -3541,7 +3545,7 @@ fn non_leading_text_candidate_dual_var_score_lifecycle() {
     let summary = gql_query_with_params_as_admin(
         &env.fed,
         CANDIDATE_DUAL_VAR_FRAME_QUERY,
-        threshold_query_params(CANDIDATE_USER_ID, "wombat", 0.5),
+        threshold_query_params(CANDIDATE_USER_ID, "wombat", ALL_PASS_BOUND),
     );
     let summary_frame = threshold_scored_rows(&summary);
     assert_eq!(
