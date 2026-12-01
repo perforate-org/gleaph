@@ -6,17 +6,31 @@ on:
     branches: [main]
     paths:
       - "crates/verus-stable64/**"
+      - "crates/vector-core/**"
       - "scripts/setup-verus-stack.sh"
       - "scripts/verus-0.2026.10.18"
       - ".github/workflows/verus-verify.yml"
   pull_request:
     paths:
       - "crates/verus-stable64/**"
+      - "crates/vector-core/**"
       - "scripts/setup-verus-stack.sh"
       - "scripts/verus-0.2026.10.18"
       - ".github/workflows/verus-verify.yml"
 
 jobs:
+  vector-core:
+    # Needs only the public vstd crate, so it runs without the verus-ic token.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install the pinned Verus stack
+        run: bash scripts/setup-verus-stack.sh
+      - name: Plain host tests
+        run: cargo test -p gleaph-vector-core
+      - name: Verify the vector core
+        run: bash scripts/verus-0.2026.10.18 cargo verus verify -p gleaph-vector-core
+
   verify:
     runs-on: ubuntu-latest
     env:

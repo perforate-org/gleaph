@@ -34,6 +34,7 @@ members = [
     "crates/operator",
     "crates/prepared-runtime",
     "crates/vector-canister",
+    "crates/vector-core",
     "crates/ic-stable-lara",
     "crates/ic-stable-paged-ordered-map",
     "crates/ic-stable-memory-backend",
@@ -114,6 +115,7 @@ gleaph-migration-api = { path = "crates/migration-api" }
 gleaph-operator = { path = "crates/operator" }
 gleaph-prepared-runtime = { path = "crates/prepared-runtime" }
 gleaph-vector-canister = { path = "crates/vector-canister" }
+gleaph-vector-core = { path = "crates/vector-core" }
 gleaph-router = { path = "crates/router" }
 gleaph-router-wire = { path = "crates/router-wire" }
 gleaph-sdk = { path = "sdk/client/rust" }
@@ -170,6 +172,8 @@ tar = "0.4"
 toml = "1.1"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread"] }
+# Pinned with the Verus release in scripts/setup-verus-stack.sh; move both together.
+vstd = "=0.0.0-2026-10-18-0147"
 web-time = "1.1"
 
 # The single definition of what is machine-enforced for the rules in AGENTS.md ("Repository
