@@ -1,30 +1,37 @@
 //! Verified leaf for absolute-target Stable64 growth.
 //!
 //! `grow_to(target)` grows stable memory to *at least* `target` 64 KiB pages and
-//! returns the resulting page count. Stable64 grow is a delta API, so clients
-//! compute `target - size()`; this leaf owns that arithmetic once.
+//! returns the resulting page count. Stable64 grow is a delta API; the
+//! arithmetic lives in verus-ic's `StableMemory::ensure_pages`, and this leaf
+//! proves `final_pages >= target_pages` on top of it.
 //!
-//! Two implementations share the API:
+//! One source serves the canister and the verifier: an ordinary build runs this
+//! code with the ghost token erased, and `cargo verus verify` proves it.
 //!
-//! - the plain one (default build) calls the [`verus_ic`] bridge and aborts when
-//!   the subnet refuses growth, mirroring the verified token's trap;
-//! - the verified one (`--features verus`, checked by `cargo verus verify`)
-//!   threads the `verus_ic::token` linear token and proves
-//!   `final_pages >= target_pages`.
-//!
-//! Scope: stable memory must have a single owner, as required by verus-ic. This
-//! crate is the first adoption leaf, not yet wired into a canister.
+//! Scope: stable memory must have a single owner, as required by verus-ic. The
+//! guard traps if another one is live, and aborts on a refused grow.
 
-pub mod plain;
+use verus_ic::token::StableMemory;
+use vstd::prelude::*;
 
-#[cfg(feature = "verus")]
-pub mod verified;
+verus! {
 
-#[cfg(not(feature = "verus"))]
-pub use plain::grow_to;
+#[cfg(verus_keep_ghost)]
+use verus_ic::stable64::max_pages;
 
-#[cfg(feature = "verus")]
-pub use verified::grow_to;
+/// Grow stable memory to at least `target_pages` pages and return the final page count.
+pub fn grow_to(target_pages: u64) -> (final_pages: u64)
+    requires
+        target_pages as int <= max_pages(),
+    ensures
+        final_pages >= target_pages,
+{
+    let mut mem = StableMemory::open();
+    mem.ensure_pages(target_pages);
+    mem.pages()
+}
+
+} // verus!
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {

@@ -51,7 +51,7 @@ jobs:
         if: steps.access.outputs.available == 'true'
         run: |
           bash scripts/verus-0.2026.10.18 cargo verus verify \
-            --manifest-path crates/verus-stable64/Cargo.toml -p verus-stable64 --features verus
+            --manifest-path crates/verus-stable64/Cargo.toml -p verus-stable64
       - name: Build fixture canister wasm
         if: steps.access.outputs.available == 'true'
         run: |

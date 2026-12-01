@@ -1,13 +1,11 @@
 #!/bin/sh
-# Provision the pinned Verus release used by the Gleaph verification leaf.
+# Provision the pinned Verus release once per machine.
 #
-# The pin mirrors verus-ic v0.1.0 (release 0.2026.10.18.7d82994). Unlike the
-# verus-ic script, this copy carries the Linux x86_64 asset as well, because the
-# Gleaph CI job runs on ubuntu-latest. Update both files together when the pin
-# moves; the release assets, sizes and SHA-256 values are the source of truth
-# here (GitHub release metadata).
+# The stack lands in ${VERUS_HOME:-${XDG_CACHE_HOME:-~/.cache}/verus}/verus-<release>, shared by
+# every checkout and worktree; scripts/verus-<release> finds it there. Reproducible: pinned
+# release, pinned asset, pinned size and SHA-256 per host (GitHub release metadata). Consumers
+# (Gleaph) carry a byte-identical copy of this script and the launcher; move the pins together.
 set -eu
-root=$(CDPATH= cd -P -- "$(dirname -- "$0")/.." && pwd)
 rel="0.2026.10.18.7d82994"
 base="https://github.com/verus-lang/verus/releases/download/release/${rel}"
 case "$(uname -s)-$(uname -m)" in
@@ -29,8 +27,9 @@ case "$(uname -s)-$(uname -m)" in
     ;;
 esac
 
-stack="$root/.tools/verus-${rel}"
-downloads="$root/.tools/downloads"
+home="${VERUS_HOME:-${XDG_CACHE_HOME:-$HOME/.cache}/verus}"
+stack="$home/verus-${rel}"
+downloads="$home/downloads"
 
 if [ -x "$stack/verus" ] && [ -x "$stack/cargo-verus" ]; then
   echo "pinned Verus stack already provisioned: $stack"
@@ -49,7 +48,7 @@ else
     actual_sha=$(shasum -a 256 "$archive" | cut -d' ' -f1)
   fi
   [ "$actual_sha" = "$sha256" ] || { echo "sha256 mismatch: $actual_sha != $sha256" >&2; exit 1; }
-  tmp="$root/.tools/.extract-verus-$$"
+  tmp="$home/.extract-verus-$$"
   trap 'rm -rf "$tmp"' EXIT INT TERM
   mkdir -p "$tmp"
   unzip -q "$archive" -d "$tmp"
@@ -59,8 +58,7 @@ else
   echo "provisioned $stack"
 fi
 
-# The release is built against Rust 1.99.1; cargo-verus runs the verifier with
-# that toolchain selected by scripts/verus-0.2026.10.18.
+# The release is built against Rust 1.99.1; the launcher selects that toolchain.
 if command -v rustup >/dev/null 2>&1; then
   if ! rustup toolchain list 2>/dev/null | grep -q '^1\.99\.1'; then
     rustup toolchain install 1.99.1 --profile minimal

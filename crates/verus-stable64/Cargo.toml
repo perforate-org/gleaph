@@ -12,13 +12,9 @@ publish = false
 [workspace]
 members = ["memory", "fixtures/canister", "fixtures/map-canister", "fixtures/pocketic-tests"]
 
-[features]
-# Verification build: `cargo verus verify --features verus`.
-verus = ["verus-ic/verus", "dep:vstd"]
-
 [dependencies]
 verus-ic = { git = "https://github.com/perforate-org/verus-ic", tag = "v0.1.0" }
-vstd = { version = "=0.0.0-2026-10-18-0147", optional = true }
+vstd = "=0.0.0-2026-10-18-0147"
 
 [package.metadata.verus]
 verify = true

@@ -13,8 +13,8 @@ fn init() {}
 #[post_upgrade]
 fn post_upgrade() {}
 
-/// Grow to at least `target_pages` through the verified leaf's plain mirror and
-/// return the resulting page count.
+/// Grow to at least `target_pages` through the verified leaf and return the
+/// resulting page count.
 #[update]
 fn grow_to_pages(target_pages: u64) -> u64 {
     verus_stable64::grow_to(target_pages)

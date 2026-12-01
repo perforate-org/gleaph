@@ -10,13 +10,10 @@ pub fn grow_to(target_pages: u64) -> u64
 ```
 
 `target_pages` is a page count (one page = 65,536 bytes). The function grows stable memory to at
-least `target_pages`, returns the resulting page count, and aborts on a subnet refusal (the plain
-bridge returns `u64::MAX`; the verified token traps), matching verus-ic's documented behavior.
-
-- Default build: `plain::grow_to` calls `verus_ic::bridge::{stable64_size, stable64_grow}` and
-  computes the delta.
-- `--features verus`: `verified::grow_to` threads the `verus_ic::token` linear token and proves
-  `final_pages >= target_pages` (Verus contract).
+least `target_pages`, returns the resulting page count, and traps on a subnet refusal, matching
+verus-ic's documented behavior. It opens a `verus_ic::token::StableMemory` guard, calls its
+`ensure_pages`, and proves `final_pages >= target_pages`. The same source is the canister code and
+the verified code: an ordinary build erases only the ghost token.
 
 ## Ownership and scope
 
@@ -25,7 +22,7 @@ Stable memory must have a **single owner** (verus-ic consumer-guide rule): do no
 wired into a Gleaph canister; it is the adoption bootstrap and the future owner of absolute-target
 growth. Moving a real canister onto it is a later slice.
 
-Trust inherited from verus-ic v0.1.0: the token mirrors live stable memory, the `ic0` bridge
+Trust inherited from verus-ic (Stable64 v1): the token mirrors live stable memory, the `ic0` bridge
 implements its contract, and a grow satisfying its preconditions is granted. See
 `verus-ic`'s `docs/trust-ledger.md`. Unclaimed there: Candid, async execution, byte-level upgrade
 persistence beyond its fixture, and multi-owner layouts.
@@ -34,7 +31,7 @@ persistence beyond its fixture, and multi-owner layouts.
 
 ```toml
 verus-ic = { git = "https://github.com/perforate-org/verus-ic", tag = "v0.1.0" }
-vstd = "=0.0.0-2026-10-18-0147"   # optional, enabled by `verus`
+vstd = "=0.0.0-2026-10-18-0147"
 ```
 
 The verus-ic repository is private: CI needs a `VERUS_IC_TOKEN` secret with read access, and local
@@ -78,13 +75,14 @@ round-trip test and a canister/PocketIC upgrade test cover it.
 bash scripts/setup-verus-stack.sh
 CARGO_NET_GIT_FETCH_WITH_CLI=true \
   bash scripts/verus-0.2026.10.18 cargo verus verify \
-  --manifest-path crates/verus-stable64/Cargo.toml --features verus
+  --manifest-path crates/verus-stable64/Cargo.toml
 cargo test --manifest-path crates/verus-stable64/Cargo.toml
 ```
 
-The pinned Verus release is `0.2026.10.18.7d82994`; `scripts/setup-verus-stack.sh` mirrors the
-verus-ic setup script and adds the Linux x86_64 asset for CI. Update both pins together when Verus
-moves.
+The pinned Verus release is `0.2026.10.18.7d82994`. `scripts/setup-verus-stack.sh` and the
+launcher are byte-identical copies of verus-ic's; the stack is installed once per machine under
+`${VERUS_HOME:-~/.cache/verus}`, so every checkout and worktree shares it. Update both repositories
+together when Verus moves.
 
 ## Why a standalone workspace
 
