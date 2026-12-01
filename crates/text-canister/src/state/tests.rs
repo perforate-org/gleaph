@@ -8,7 +8,7 @@ use ic_stable_structures::Memory as _;
 use ic_stable_structures::VectorMemory;
 
 use super::*;
-use concorde_index::Scorer as _;
+use concorde_index::{Scorer as _, docid_block};
 
 type TestStores = TextStores<VectorMemory>;
 type TestMemories = TextMemories<VectorMemory>;
@@ -719,7 +719,7 @@ fn impact_bounds_bound_every_lazy_contribution() {
         };
         let table = stores.load_impacts(term_id);
         let df = stored_postings(&blob).len() as u64;
-        let scorer = bm25.term(
+        let mut scorer = bm25.term(
             df,
             Norms::new(&stores.norms),
             Impacts::new(&table).expect("whole blocks"),
@@ -758,13 +758,13 @@ fn applied_pending_ops_return_their_runs_to_the_arena() {
 
 #[test]
 fn appended_impact_tables_equal_a_full_rebuild() {
-    // Appends widen one block's impact in place; the table must stay exactly the one a
-    // rebuild over the stored postings gives: one impact per docid block up to the last
-    // posting's, each the block's largest tf and smallest norm.
+    // Appends widen the last entry or add one after it; the table must stay exactly the one a
+    // rebuild over the stored postings gives: one entry per docid block holding the term,
+    // each the block's largest tf and smallest norm.
     let mut stores = TextStores::init(fresh_regions());
     seed_corpus(&mut stores);
     // A falling tf and a shorter document inside one block (the impact must keep the larger
-    // tf and the smaller norm), then postings blocks later (the table must grow with empty
+    // tf and the smaller norm), then postings blocks later (the table must skip the empty
     // blocks between).
     let mut docs = vec![
         doc(201, "kiwi kiwi kiwi"),

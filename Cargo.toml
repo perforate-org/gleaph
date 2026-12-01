@@ -123,8 +123,8 @@ gleaph-sdk = { path = "sdk/client/rust" }
 ic-stable-lara = { path = "crates/ic-stable-lara" }
 lara-graph = { git = "https://github.com/perforate-org/lara", rev = "a0cf483fcacedb2f7381f7fadf08164ba55e20e0", features = ["ic-stable-structures"] }
 morph-dict = { git = "https://github.com/perforate-org/morph-dict", rev = "831067c9ae6f6979450f158b07f4850f04dda318" }
-concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "b5a584d515aa04487f3157de45b023cf8559306e" }
-concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "b5a584d515aa04487f3157de45b023cf8559306e" }
+concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "e55891f850143103fad9f5486bfbb5b21b355fbb" }
+concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "e55891f850143103fad9f5486bfbb5b21b355fbb" }
 sextant-index = { git = "https://github.com/perforate-org/sextant", rev = "cb07a4d0f6312b8425fa4bebf98cf7d58d22ab28", features = ["ic-stable-structures"] }
 verus-ic = { git = "https://github.com/perforate-org/verus-ic", tag = "v0.1.0" }
 ic-stable-paged-ordered-map = { path = "crates/ic-stable-paged-ordered-map" }
