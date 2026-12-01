@@ -54,7 +54,7 @@ proof fn lemma_block_of_base(b: u32, k: int)
     ;
 }
 
-proof fn lemma_base_monotone(a: u32, b: u32)
+pub proof fn lemma_base_monotone(a: u32, b: u32)
     requires
         a < b,
     ensures
@@ -440,7 +440,7 @@ impl Blocks {
 }
 
 /// Words of distinct blocks never overlap.
-proof fn lemma_distinct_base(a: u32, b: u32, k: int, j: int)
+pub proof fn lemma_distinct_base(a: u32, b: u32, k: int, j: int)
     requires
         a != b,
         0 <= k < BLOCK_WORDS,

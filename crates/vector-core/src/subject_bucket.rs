@@ -1,0 +1,515 @@
+//! Map operations on one bucket, proved against its abstract map [`bget`].
+//!
+//! A key goes into the emptier of its two lines; a bucket reports itself full only when both are.
+//! Every operation keeps [`bucket_wf`], changes `bget` at its own key only, and leaves the header and
+//! every other block alone.
+
+#[cfg(verus_keep_ghost)]
+use crate::blocks::BLOCK_WORDS;
+use crate::blocks::Blocks;
+use crate::bucket::{BlockIo, CAP, Entry, HDR_WORDS, Key, LINE_WORDS, LINES, Lines, Val};
+#[cfg(verus_keep_ghost)]
+use crate::bucket::{bw, io_ok, lb, lemma_line_range, line};
+use crate::mem::Mem;
+use crate::table_spec::hash;
+#[cfg(verus_keep_ghost)]
+use crate::table_spec::{
+    bget, bucket_wf, has, lemma_bget_absent, lemma_bget_none_absent, lemma_bget_present,
+    lemma_bget_transfer, line1, line2, spec_hash,
+};
+use vstd::prelude::*;
+
+verus! {
+
+/// What a bucket operation leaves alone, and that the bucket stays well formed.
+pub open spec fn bucket_frame(blocks: &Blocks, before: Seq<u32>, after: Seq<u32>, b: u32) -> bool {
+    &&& blocks.wf(after)
+    &&& forall|c: u32|
+        #![trigger bw(after, c)]
+        c != b && blocks.owned(c) ==> bw(after, c) == bw(before, c)
+    &&& bw(after, b)[0] == bw(before, b)[0]
+    &&& bw(after, b)[1] == bw(before, b)[1]
+    &&& bucket_wf(bw(after, b))
+}
+
+pub fn lines_of(k: Key) -> (r: (u64, u64))
+    ensures
+        r.0 == line1(k),
+        r.1 == line2(k),
+        r.0 < LINES,
+        r.1 < LINES,
+{
+    let h = hash(k);
+    ((h >> 32u64) % LINES, ((h >> 13u64) & 0x7FFFFu64) % LINES)
+}
+
+pub struct Bucket;
+
+impl Bucket {
+    /// Makes owned block `b` an empty bucket with header `(depth, pattern)`.
+    pub fn format<M: Mem>(blocks: &Blocks, m: &mut M, b: u32, depth: u32, pattern: u32)
+        requires
+            blocks.wf(old(m).words()),
+            blocks.owned(b),
+        ensures
+            blocks.wf(final(m).words()),
+            forall|c: u32|
+                #![trigger bw(final(m).words(), c)]
+                c != b && blocks.owned(c) ==> bw(final(m).words(), c) == bw(old(m).words(), c),
+            bw(final(m).words(), b)[0] == depth,
+            bw(final(m).words(), b)[1] == pattern,
+            io_ok(blocks, final(m).words(), b),
+            bucket_wf(bw(final(m).words(), b)),
+            forall|k: Key| #[trigger] bget(bw(final(m).words(), b), k) is None,
+    {
+        BlockIo::write(blocks, m, b, 0, depth);
+        BlockIo::write(blocks, m, b, 1, pattern);
+        let mut l: u64 = 0;
+        while l < LINES
+            invariant
+                blocks.wf(m.words()),
+                blocks.owned(b),
+                forall|c: u32|
+                    #![trigger bw(m.words(), c)]
+                    c != b && blocks.owned(c) ==> bw(m.words(), c) == bw(old(m).words(), c),
+                bw(m.words(), b).len() == BLOCK_WORDS,
+                bw(m.words(), b)[0] == depth,
+                bw(m.words(), b)[1] == pattern,
+                l <= LINES,
+                forall|l2: int| #![trigger bw(m.words(), b)[lb(l2)]] 0 <= l2 < l ==> bw(m.words(), b)[lb(l2)] == 0,
+            decreases LINES - l,
+        {
+            proof {
+                lemma_line_range(l as int, 0);
+            }
+            let ghost before = bw(m.words(), b);
+            BlockIo::write(blocks, m, b, HDR_WORDS + l * LINE_WORDS, 0);
+            proof {
+                assert forall|l2: int| #![trigger bw(m.words(), b)[lb(l2)]] 0 <= l2 < l + 1 implies bw(m.words(), b)[lb(l2)] == 0 by {
+                    if l2 < l {
+                        lemma_line_range(l2, 0);
+                        assert(lb(l2) != lb(l as int));
+                    }
+                }
+            }
+            l += 1;
+        }
+        proof {
+            let s = bw(m.words(), b);
+            assert forall|l2: int| #![trigger s[lb(l2)]] 0 <= l2 < LINES implies s[lb(l2)] <= CAP by {}
+            assert forall|l2: int| 0 <= l2 < LINES implies #[trigger] line(s, l2).len() == 0 by {}
+            assert forall|k: Key| #[trigger] bget(s, k) is None by {
+                assert(0 <= line1(k) < LINES) by {
+                    assert((spec_hash(k) >> 32u64) % LINES < LINES);
+                }
+                assert(0 <= line2(k) < LINES) by {
+                    assert(((spec_hash(k) >> 13u64) & 0x7FFFFu64) % LINES < LINES);
+                }
+                assert(line(s, line1(k)).len() == 0);
+                assert(line(s, line2(k)).len() == 0);
+            }
+        }
+    }
+
+    /// The position and value of `k`, if present.
+    pub fn get<M: Mem>(blocks: &Blocks, m: &M, b: u32, k: Key) -> (r: Option<(u64, u64, Val)>)
+        requires
+            io_ok(blocks, m.words(), b),
+            bucket_wf(bw(m.words(), b)),
+        ensures
+            match r {
+                Some((l, j, v)) => has(bw(m.words(), b), l as int, j as int) && line(
+                    bw(m.words(), b),
+                    l as int,
+                )[j as int].key == k && bget(bw(m.words(), b), k) == Some(v),
+                None => bget(bw(m.words(), b), k) is None,
+            },
+    {
+        let ghost s = bw(m.words(), b);
+        let (l1, l2) = lines_of(k);
+        match Lines::find(blocks, m, b, l1, k) {
+            Some(j) => {
+                let v = Lines::val(blocks, m, b, l1, j);
+                proof {
+                    lemma_bget_present(s, l1 as int, j as int);
+                }
+                Some((l1, j, v))
+            },
+            None => match Lines::find(blocks, m, b, l2, k) {
+                Some(j) => {
+                    let v = Lines::val(blocks, m, b, l2, j);
+                    proof {
+                        lemma_bget_present(s, l2 as int, j as int);
+                    }
+                    Some((l2, j, v))
+                },
+                None => {
+                    proof {
+                        lemma_bget_absent(s, k);
+                    }
+                    None
+                },
+            },
+        }
+    }
+
+    /// Inserts an absent key. `false` (and no change) when both of its lines are full.
+    pub fn insert<M: Mem>(blocks: &Blocks, m: &mut M, b: u32, k: Key, v: Val) -> (ok: bool)
+        requires
+            io_ok(blocks, old(m).words(), b),
+            bucket_wf(bw(old(m).words(), b)),
+            bget(bw(old(m).words(), b), k) is None,
+        ensures
+            ok ==> bucket_frame(blocks, old(m).words(), final(m).words(), b),
+            ok ==> bget(bw(final(m).words(), b), k) == Some(v),
+            ok ==> forall|k2: Key|
+                k2 != k ==> #[trigger] bget(bw(final(m).words(), b), k2) == bget(
+                    bw(old(m).words(), b),
+                    k2,
+                ),
+            !ok ==> final(m).words() == old(m).words(),
+    {
+        let ghost s0 = bw(m.words(), b);
+        let (l1, l2) = lines_of(k);
+        let n1 = Lines::count(blocks, m, b, l1);
+        let n2 = Lines::count(blocks, m, b, l2);
+        let (l, n) = if n1 <= n2 { (l1, n1) } else { (l2, n2) };
+        if n >= CAP {
+            return false;
+        }
+        let e = Entry { key: k, val: v };
+        Lines::push(blocks, m, b, l, e);
+        proof {
+            let s1 = bw(m.words(), b);
+            let li = l as int;
+            lemma_bget_none_absent(s0, k);
+            // Positions of s1: line li gained index n holding e; everything else is as in s0.
+            assert forall|l3: int, j3: int|
+                #![trigger line(s1, l3)[j3]]
+                has(s1, l3, j3) implies (if l3 == li && j3 == n { line(s1, l3)[j3] == e } else {
+                    has(s0, l3, j3) && line(s1, l3)[j3] == line(s0, l3)[j3]
+                }) by {
+                if l3 != li {
+                    assert(line(s1, l3) == line(s0, l3));
+                }
+            }
+            assert(bucket_wf(s1)) by {
+                assert forall|l3: int, j3: int|
+                    #![trigger line(s1, l3)[j3]]
+                    has(s1, l3, j3) implies (l3 == line1(line(s1, l3)[j3].key) || l3 == line2(
+                        line(s1, l3)[j3].key,
+                    )) by {
+                    if !(l3 == li && j3 == n) {
+                        assert(has(s0, l3, j3));
+                    }
+                }
+                assert forall|a1: int, b1: int, a2: int, b2: int|
+                    #![trigger line(s1, a1)[b1], line(s1, a2)[b2]]
+                    has(s1, a1, b1) && has(s1, a2, b2) && line(s1, a1)[b1].key == line(
+                        s1,
+                        a2,
+                    )[b2].key implies a1 == a2 && b1 == b2 by {
+                    let first = a1 == li && b1 == n;
+                    let second = a2 == li && b2 == n;
+                    if !first && !second {
+                        assert(line(s0, a1)[b1] == line(s1, a1)[b1]);
+                        assert(line(s0, a2)[b2] == line(s1, a2)[b2]);
+                    } else if first && !second {
+                        assert(line(s0, a2)[b2].key != k);
+                    } else if !first && second {
+                        assert(line(s0, a1)[b1].key != k);
+                    }
+                }
+            }
+            lemma_bget_present(s1, li, n as int);
+            assert forall|k2: Key| k2 != k implies #[trigger] bget(s1, k2) == bget(s0, k2) by {
+                assert forall|l3: int, j3: int|
+                    #![trigger line(s0, l3)[j3]]
+                    has(s0, l3, j3) && line(s0, l3)[j3].key == k2 implies exists|l4: int, j4: int|
+                        #![trigger line(s1, l4)[j4]]
+                        has(s1, l4, j4) && line(s1, l4)[j4] == line(s0, l3)[j3] by {
+                    if l3 == li {
+                        assert(line(s1, l3)[j3] == line(s0, l3)[j3]);
+                    } else {
+                        assert(line(s1, l3) == line(s0, l3));
+                    }
+                    assert(has(s1, l3, j3));
+                }
+                assert forall|l3: int, j3: int|
+                    #![trigger line(s1, l3)[j3]]
+                    has(s1, l3, j3) && line(s1, l3)[j3].key == k2 implies exists|l4: int, j4: int|
+                        #![trigger line(s0, l4)[j4]]
+                        has(s0, l4, j4) && line(s0, l4)[j4] == line(s1, l3)[j3] by {
+                    assert(has(s0, l3, j3));
+                }
+                lemma_bget_transfer(s0, s1, k2);
+            }
+        }
+        true
+    }
+
+    /// Replaces the value at a position returned by [`Bucket::get`].
+    pub fn set<M: Mem>(blocks: &Blocks, m: &mut M, b: u32, l: u64, j: u64, v: Val)
+        requires
+            io_ok(blocks, old(m).words(), b),
+            bucket_wf(bw(old(m).words(), b)),
+            has(bw(old(m).words(), b), l as int, j as int),
+        ensures
+            bucket_frame(blocks, old(m).words(), final(m).words(), b),
+            bget(bw(final(m).words(), b), line(bw(old(m).words(), b), l as int)[j as int].key)
+                == Some(v),
+            forall|k2: Key|
+                k2 != line(bw(old(m).words(), b), l as int)[j as int].key ==> #[trigger] bget(
+                    bw(final(m).words(), b),
+                    k2,
+                ) == bget(bw(old(m).words(), b), k2),
+    {
+        let ghost s0 = bw(m.words(), b);
+        let ghost k = line(s0, l as int)[j as int].key;
+        Lines::set_val(blocks, m, b, l, j, v);
+        proof {
+            let s1 = bw(m.words(), b);
+            let li = l as int;
+            let ji = j as int;
+            // Every position keeps its key; only (li, ji) changes value.
+            assert forall|l3: int, j3: int|
+                #![trigger line(s1, l3)[j3]]
+                has(s1, l3, j3) implies has(s0, l3, j3) && line(s1, l3)[j3].key == line(
+                    s0,
+                    l3,
+                )[j3].key && (!(l3 == li && j3 == ji) ==> line(s1, l3)[j3] == line(s0, l3)[j3]) by {
+                if l3 != li {
+                    assert(line(s1, l3) == line(s0, l3));
+                }
+            }
+            assert forall|l3: int, j3: int| #![trigger line(s0, l3)[j3]] has(s0, l3, j3) implies has(
+                s1,
+                l3,
+                j3,
+            ) by {
+                if l3 != li {
+                    assert(line(s1, l3) == line(s0, l3));
+                }
+            }
+            assert(bucket_wf(s1)) by {
+                assert forall|l3: int, j3: int|
+                    #![trigger line(s1, l3)[j3]]
+                    has(s1, l3, j3) implies (l3 == line1(line(s1, l3)[j3].key) || l3 == line2(
+                        line(s1, l3)[j3].key,
+                    )) by {
+                    assert(has(s0, l3, j3));
+                }
+                assert forall|a1: int, b1: int, a2: int, b2: int|
+                    #![trigger line(s1, a1)[b1], line(s1, a2)[b2]]
+                    has(s1, a1, b1) && has(s1, a2, b2) && line(s1, a1)[b1].key == line(
+                        s1,
+                        a2,
+                    )[b2].key implies a1 == a2 && b1 == b2 by {
+                    assert(line(s0, a1)[b1].key == line(s0, a2)[b2].key);
+                }
+            }
+            lemma_bget_present(s1, li, ji);
+            assert forall|k2: Key| k2 != k implies #[trigger] bget(s1, k2) == bget(s0, k2) by {
+                assert forall|l3: int, j3: int|
+                    #![trigger line(s0, l3)[j3]]
+                    has(s0, l3, j3) && line(s0, l3)[j3].key == k2 implies exists|l4: int, j4: int|
+                        #![trigger line(s1, l4)[j4]]
+                        has(s1, l4, j4) && line(s1, l4)[j4] == line(s0, l3)[j3] by {
+                    assert(has(s1, l3, j3));
+                    assert(!(l3 == li && j3 == ji));
+                    assert(line(s1, l3)[j3] == line(s0, l3)[j3]);
+                }
+                assert forall|l3: int, j3: int|
+                    #![trigger line(s1, l3)[j3]]
+                    has(s1, l3, j3) && line(s1, l3)[j3].key == k2 implies exists|l4: int, j4: int|
+                        #![trigger line(s0, l4)[j4]]
+                        has(s0, l4, j4) && line(s0, l4)[j4] == line(s1, l3)[j3] by {
+                    assert(has(s0, l3, j3));
+                }
+                lemma_bget_transfer(s0, s1, k2);
+            }
+        }
+    }
+
+    /// Removes the entry at a position returned by [`Bucket::get`].
+    pub fn remove<M: Mem>(blocks: &Blocks, m: &mut M, b: u32, l: u64, j: u64)
+        requires
+            io_ok(blocks, old(m).words(), b),
+            bucket_wf(bw(old(m).words(), b)),
+            has(bw(old(m).words(), b), l as int, j as int),
+        ensures
+            bucket_frame(blocks, old(m).words(), final(m).words(), b),
+            bget(bw(final(m).words(), b), line(bw(old(m).words(), b), l as int)[j as int].key)
+                is None,
+            forall|k2: Key|
+                k2 != line(bw(old(m).words(), b), l as int)[j as int].key ==> #[trigger] bget(
+                    bw(final(m).words(), b),
+                    k2,
+                ) == bget(bw(old(m).words(), b), k2),
+    {
+        let ghost s0 = bw(m.words(), b);
+        let ghost k = line(s0, l as int)[j as int].key;
+        let ghost last = line(s0, l as int).len() - 1;
+        Lines::swap_remove(blocks, m, b, l, j);
+        proof {
+            let s1 = bw(m.words(), b);
+            let li = l as int;
+            let ji = j as int;
+            // Each position of s1 holds an entry of s0 other than the removed one.
+            assert forall|l3: int, j3: int|
+                #![trigger line(s1, l3)[j3]]
+                has(s1, l3, j3) implies (if l3 == li && j3 == ji { has(s0, li, last)
+                    && line(s1, l3)[j3] == line(s0, li)[last] } else { has(s0, l3, j3) && line(
+                    s1,
+                    l3,
+                )[j3] == line(s0, l3)[j3] }) by {
+                if l3 != li {
+                    assert(line(s1, l3) == line(s0, l3));
+                }
+            }
+            // Each entry of s0 other than the removed one is somewhere in s1.
+            assert forall|l3: int, j3: int|
+                #![trigger line(s0, l3)[j3]]
+                has(s0, l3, j3) && !(l3 == li && j3 == ji) implies (if l3 == li && j3 == last {
+                    has(s1, li, ji) && line(s1, li)[ji] == line(s0, l3)[j3] } else { has(s1, l3, j3)
+                    && line(s1, l3)[j3] == line(s0, l3)[j3] }) by {
+                if l3 != li {
+                    assert(line(s1, l3) == line(s0, l3));
+                }
+            }
+            assert(bucket_wf(s1)) by {
+                assert forall|l3: int, j3: int|
+                    #![trigger line(s1, l3)[j3]]
+                    has(s1, l3, j3) implies (l3 == line1(line(s1, l3)[j3].key) || l3 == line2(
+                        line(s1, l3)[j3].key,
+                    )) by {
+                    if l3 == li && j3 == ji {
+                        assert(line(s1, l3)[j3] == line(s0, li)[last]);
+                    } else {
+                        assert(line(s1, l3)[j3] == line(s0, l3)[j3]);
+                    }
+                }
+                assert forall|a1: int, b1: int, a2: int, b2: int|
+                    #![trigger line(s1, a1)[b1], line(s1, a2)[b2]]
+                    has(s1, a1, b1) && has(s1, a2, b2) && line(s1, a1)[b1].key == line(
+                        s1,
+                        a2,
+                    )[b2].key implies a1 == a2 && b1 == b2 by {
+                    let p1 = if a1 == li && b1 == ji { last } else { b1 };
+                    let p2 = if a2 == li && b2 == ji { last } else { b2 };
+                    assert(line(s1, a1)[b1] == line(s0, a1)[p1]);
+                    assert(line(s1, a2)[b2] == line(s0, a2)[p2]);
+                }
+            }
+            assert forall|l3: int, j3: int| #![trigger line(s1, l3)[j3]] has(s1, l3, j3) implies line(
+                s1,
+                l3,
+            )[j3].key != k by {
+                if l3 == li && j3 == ji {
+                    assert(line(s1, l3)[j3] == line(s0, li)[last]);
+                    assert(last != ji);
+                } else {
+                    assert(line(s1, l3)[j3] == line(s0, l3)[j3]);
+                }
+            }
+            lemma_bget_absent(s1, k);
+            assert forall|k2: Key| k2 != k implies #[trigger] bget(s1, k2) == bget(s0, k2) by {
+                assert forall|l3: int, j3: int|
+                    #![trigger line(s0, l3)[j3]]
+                    has(s0, l3, j3) && line(s0, l3)[j3].key == k2 implies exists|l4: int, j4: int|
+                        #![trigger line(s1, l4)[j4]]
+                        has(s1, l4, j4) && line(s1, l4)[j4] == line(s0, l3)[j3] by {
+                    assert(!(l3 == li && j3 == ji));
+                    if l3 == li && j3 == last {
+                        assert(has(s1, li, ji));
+                    } else {
+                        assert(has(s1, l3, j3));
+                    }
+                }
+                assert forall|l3: int, j3: int|
+                    #![trigger line(s1, l3)[j3]]
+                    has(s1, l3, j3) && line(s1, l3)[j3].key == k2 implies exists|l4: int, j4: int|
+                        #![trigger line(s0, l4)[j4]]
+                        has(s0, l4, j4) && line(s0, l4)[j4] == line(s1, l3)[j3] by {
+                    if l3 == li && j3 == ji {
+                        assert(has(s0, li, last));
+                    } else {
+                        assert(has(s0, l3, j3));
+                    }
+                }
+                lemma_bget_transfer(s0, s1, k2);
+            }
+        }
+    }
+}
+
+} // verus!
+
+#[cfg(test)]
+mod tests {
+    use super::Bucket;
+    use crate::blocks::Blocks;
+    use crate::bucket::{CAP, Key, LINES, Val};
+    use crate::mem::VecMem;
+    use std::collections::HashMap;
+
+    fn rng(seed: &mut u64) -> u64 {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 7;
+        *seed ^= *seed << 17;
+        *seed
+    }
+
+    #[test]
+    fn bucket_matches_a_hash_map() {
+        let mut m = VecMem::new();
+        let mut blocks = Blocks::format(&mut m).expect("format");
+        let b = blocks.alloc(&mut m).expect("bucket");
+        Bucket::format(&blocks, &mut m, b, 0, 0);
+        let mut model: HashMap<Key, Val> = HashMap::new();
+        let mut seed = 0x2545_F491_4F6C_DD1Du64;
+        let mut full = 0u32;
+        for step in 0..20_000u64 {
+            let r = rng(&mut seed);
+            let key = Key {
+                shard: (r % 3) as u32,
+                vertex: ((r >> 8) % 4000) as u32,
+            };
+            let val = Val {
+                stamp: step,
+                part: (r >> 20) as u32 % 7,
+                slot: (r >> 40) as u32,
+            };
+            let got = Bucket::get(&blocks, &m, b, key);
+            assert_eq!(
+                got.map(|(_, _, v)| v),
+                model.get(&key).copied(),
+                "get at step {step}"
+            );
+            match (got, r % 4) {
+                (None, _) => {
+                    if Bucket::insert(&blocks, &mut m, b, key, val) {
+                        model.insert(key, val);
+                    } else {
+                        full += 1;
+                    }
+                }
+                (Some((l, j, _)), 0) => {
+                    Bucket::remove(&blocks, &mut m, b, l, j);
+                    model.remove(&key);
+                }
+                (Some((l, j, _)), _) => {
+                    Bucket::set(&blocks, &mut m, b, l, j, val);
+                    model.insert(key, val);
+                }
+            }
+        }
+        assert!(full > 0, "the workload should fill some line pairs");
+        // Two choices keep the bucket well loaded before a pair of lines runs out.
+        let load = model.len() as f64 / (LINES * CAP) as f64;
+        assert!(load > 0.7, "load {load}");
+        for (k, v) in &model {
+            assert_eq!(Bucket::get(&blocks, &m, b, *k).map(|(_, _, v)| v), Some(*v));
+        }
+    }
+}
