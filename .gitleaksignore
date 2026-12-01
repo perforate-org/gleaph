@@ -1,0 +1,41 @@
+# gitleaks findings reviewed on 2026-12-01 and judged not to be secrets (commit:file:rule:line).
+# All are generic-api-key matches on non-credentials: SHA-256 file digests in
+# design/evidence/sources, hex constants in ic-stable-paged-ordered-map, test idempotency keys in
+# pocket-ic-tests, identifiers in the minified demo SDK bundle, and a Figma file id.
+# Add a line only after checking the match is not a credential.
+078e5a021f7f18bc2d45437ff2095ebdaa83b618:demo/movies/browser/vendor/gleaph-sdk.mjs:generic-api-key:61
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-directory-Q-source.patch:generic-api-key:54
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:1287
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:145
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:16
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:171
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:276
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:299
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:400
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:402
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:420
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:421
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:46
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:460
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:649
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:656
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:670
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:675
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:869
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:873
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:896
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:902
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:944
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:959
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:963
+254fedd5724c8cc454be780cf96e1b200ec7ec3b:design/evidence/sources/adr0097-map-read-attempt-start.json:generic-api-key:976
+28370ad1112f36d4315aafe4041d93d7b3de7d86:demo/movies/browser/vendor/gleaph-sdk.mjs:generic-api-key:61
+30b50a78cb6c4c089e00132ef869faa415643412:demo/movies/browser/vendor/gleaph-sdk.mjs:generic-api-key:61
+32905ab019431948935fe651b3744799d18e7109:crates/ic-stable-paged-ordered-map/src/lib.rs:generic-api-key:2190
+3c39a57c8bfa77eb72636227c44590da91b531f1:crates/pocket-ic-tests/tests/adr0049_ordered_public_edge_batch.rs:generic-api-key:167
+8df6048993a2452139b2331a2cfcf53100a8a108:crates/pocket-ic-tests/tests/adr0049_ordered_public_edge_batch.rs:generic-api-key:57
+a6e09f6fe6ba6bb68a89b27ef5f3618164e1492b:demo/movies/browser/vendor/gleaph-sdk.mjs:generic-api-key:61
+bfdd66337216a56eb162e79364aced33247db483:frontend/design/figma/variables.manifest.json:generic-api-key:4
+d700331c33a8cdae7524e76bcb4e9ddcd5cdb600:crates/pocket-ic-tests/tests/adr0057_atomic_insert.rs:generic-api-key:218
+d700331c33a8cdae7524e76bcb4e9ddcd5cdb600:crates/pocket-ic-tests/tests/adr0057_atomic_insert.rs:generic-api-key:234
+d700331c33a8cdae7524e76bcb4e9ddcd5cdb600:crates/pocket-ic-tests/tests/adr0057_atomic_insert.rs:generic-api-key:250
