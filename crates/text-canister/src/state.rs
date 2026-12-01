@@ -12,7 +12,7 @@
 //! | 1 | `BTreeMap<u64, SegmentRow>` | segment registry (v0: one active segment row) |
 //! | 2 | linear-hash-map `u128 → u32` | active-segment dictionary probes: dual xxh3_128 digests of the term → term_id (ADR 0067 V1 contract) |
 //! | 3 | dense vector of [`arena::BlobRef`] | active-segment postings by term_id (freq-varint blob in the shared arena) |
-//! | 4 | dense vector of [`arena::BlobRef`] | active-segment impact tables by term_id (`concorde_rank` [`Impact`] blocks: max tf + min norm per docid block, in the shared arena; empty for a list shorter than `STORED_IMPACTS_MIN_BYTES`, whose table is built when read) |
+//! | 4 | dense vector of [`arena::BlobRef`] | active-segment impact tables by term_id (`concorde_rank` sparse [`Impacts`]: max tf + min norm for each docid block holding the term, in the shared arena; empty for a list shorter than `STORED_IMPACTS_MIN_BYTES`, whose table is built when read) |
 //! | 5 | dense vector of [`DocKeySlot`] | docid → doc key + analyzed length (hit projection, BM25 norms; docids are sequential) |
 //! | 6 | linear-hash-map `u64 → u32` | doc key → docid (delete/update addressing) |
 //! | 7 | dense vector of `Tombstone` | tombstone bitset containers by ordinal (64 Ki docs each) |
@@ -126,10 +126,10 @@ use std::cell::RefCell;
 use candid::Principal;
 use concorde_index::{
     CorruptPostings, FreqVarintReader, Hit, LOGICAL_BLOCK_SIZE, Posting, PostingReader, QueryList,
-    append_freq_varint, docid_block, encode_freq_varint, topk_disjunctive,
+    append_freq_varint, encode_freq_varint, topk_disjunctive,
 };
 use concorde_rank::{
-    Bm25, Bm25Params, Bm25Term, CollectionStats, FieldNorm, Impact, Impacts, ImpactsBuf, Norms,
+    Bm25, Bm25Params, Bm25Term, CollectionStats, FieldNorm, Impacts, ImpactsBuf, Norms,
 };
 use gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS;
 use ic_stable_linear_hash_map::StableLinearHashMap;
@@ -1617,28 +1617,16 @@ where
     }
 
     /// Covers an appended posting in the term's stored table. The appended docid exceeds every
-    /// earlier one, so the table a full rebuild would give differs from the stored one only in
-    /// its block: when the table reaches that block, its one block is rewritten if the posting
-    /// widens it; otherwise the table grows with empty blocks up to it.
+    /// earlier one, so the posting widens the table's last entry or appends one after it.
     fn raise_impact(&mut self, term_id: u32, docid: u32, tf: u8, norm: FieldNorm) {
         let old = Self::blob_at(&self.impacts, term_id);
-        let at = docid_block(docid) * Impact::BYTES;
-        if at + Impact::BYTES <= old.len() {
-            let mut bytes = [0u8; Impact::BYTES];
-            self.arena.read_at(old, at, &mut bytes);
-            let current = Impact::from_bytes(bytes);
-            let raised = current.covering(tf, norm);
-            if raised != current {
-                let fresh = self.arena.write_at(old, at, &raised.to_bytes());
-                if fresh != old {
-                    Self::set_blob(&mut self.impacts, term_id, fresh);
-                }
-            }
+        let stored = self.arena.read(old);
+        let mut table =
+            ImpactsBuf::from_bytes(stored.clone()).expect("stored impact tables are whole entries");
+        table.record(docid, tf, norm);
+        if table.as_bytes() == stored.as_slice() {
             return;
         }
-        let mut table = ImpactsBuf::from_bytes(self.arena.read(old))
-            .expect("stored impact tables are whole blocks");
-        table.record(docid, tf, norm);
         let fresh = self.arena.write_over(old, table.as_bytes());
         if fresh != old {
             Self::set_blob(&mut self.impacts, term_id, fresh);
@@ -1808,7 +1796,7 @@ where
         bm25.term(
             u64::from(term.df),
             Norms::new(&self.norms),
-            Impacts::new(&term.impacts).expect("impact tables are whole blocks"),
+            Impacts::new(&term.impacts).expect("impact tables are whole entries"),
         )
     }
 
@@ -2404,9 +2392,9 @@ fn stored_reader(blob: &[u8]) -> FreqVarintReader<'_> {
 }
 
 /// Encoded posting-list bytes from which a term keeps its impact table stored; a shorter
-/// list's table is built from the list when read. A table spans every docid block up to the
-/// list's last docid, so a rare term late in the docid space would store hundreds of empty
-/// blocks for a few postings. Building one reads at most this many bytes of postings.
+/// list's table is built from the list when read. A table takes three bytes or more for each
+/// docid block the term occurs in, about as many as a short list's own postings, while
+/// building one reads at most this many bytes of postings.
 const STORED_IMPACTS_MIN_BYTES: usize = 128;
 
 /// What ranking reads of one query term.

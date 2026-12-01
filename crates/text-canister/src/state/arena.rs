@@ -293,31 +293,6 @@ impl<M: Memory> BlobArena<M> {
         out
     }
 
-    /// Reads `buf.len()` bytes of the blob `r` from byte `at`. Panics past the blob's end.
-    pub(crate) fn read_at(&self, r: BlobRef, at: usize, buf: &mut [u8]) {
-        assert!(at + buf.len() <= r.len(), "read past the blob's end");
-        if let Some(bytes) = r.held_bytes() {
-            buf.copy_from_slice(&bytes[at..at + buf.len()]);
-            return;
-        }
-        self.check_extent(r);
-        self.memory.read(r.at() + at as u64, buf);
-    }
-
-    /// Overwrites the blob `r`'s bytes from `at` with `bytes`, in place, and returns its ref,
-    /// which changes when `r` holds the blob itself. Panics past its end.
-    pub(crate) fn write_at(&mut self, r: BlobRef, at: usize, bytes: &[u8]) -> BlobRef {
-        assert!(at + bytes.len() <= r.len(), "write past the blob's end");
-        if r.held_bytes().is_some() {
-            let mut out = r;
-            out.0[at..at + bytes.len()].copy_from_slice(bytes);
-            return out;
-        }
-        self.check_extent(r);
-        self.memory.write(r.at() + at as u64, bytes);
-        r
-    }
-
     /// Whether `r` holds exactly `bytes`, reading only when the lengths agree.
     pub(crate) fn matches(&self, r: BlobRef, bytes: &[u8]) -> bool {
         if r.len() != bytes.len() {
@@ -400,13 +375,6 @@ mod tests {
         }
         assert_eq!(a.put(b""), BlobRef::EMPTY);
         assert_eq!(a.high_water(), start, "held blobs take no slot");
-        // In-place span reads and writes change the ref itself.
-        let r = a.put(b"0123456789");
-        let mut span = [0; 3];
-        a.read_at(r, 4, &mut span);
-        assert_eq!(&span, b"456");
-        let r = a.write_at(r, 4, b"xyz");
-        assert_eq!(a.read(r), b"0123xyz789");
     }
 
     #[test]
@@ -427,15 +395,6 @@ mod tests {
             assert!(!a.matches(*r, &other));
             assert!(!a.matches(*r, &blob[1..]));
         }
-        // A span inside a blob reads and rewrites in place.
-        let (r, blob) = refs[5].clone();
-        let mut span = [0u8; 8];
-        a.read_at(r, 500, &mut span);
-        assert_eq!(span[..], blob[500..508]);
-        assert_eq!(a.write_at(r, 500, &[7; 8]), r);
-        let mut expected = blob.clone();
-        expected[500..508].fill(7);
-        assert_eq!(a.read(r), expected);
     }
 
     #[test]
