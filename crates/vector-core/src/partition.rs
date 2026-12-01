@@ -326,6 +326,27 @@ pub proof fn lemma_part_len_bound(b: Blocks, w: Seq<u32>, pr: PRef, pg: PGeom)
     ;
 }
 
+/// No live rows means every row is dead.
+pub proof fn lemma_live_zero(rows: Seq<Row>)
+    requires
+        live_count(rows) == 0,
+    ensures
+        forall|s: int| 0 <= s < rows.len() ==> #[trigger] rows[s].dead,
+    decreases rows.len(),
+{
+    if rows.len() > 0 {
+        lemma_live_count_bounds(rows.drop_last());
+        assert(live_count(rows.drop_last()) == 0);
+        assert(rows.last().dead);
+        lemma_live_zero(rows.drop_last());
+        assert forall|s: int| 0 <= s < rows.len() implies #[trigger] rows[s].dead by {
+            if s < rows.len() - 1 {
+                assert(rows.drop_last()[s] == rows[s]);
+            }
+        }
+    }
+}
+
 pub struct Partition;
 
 impl Partition {
