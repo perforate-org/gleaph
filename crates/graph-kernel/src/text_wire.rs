@@ -1,8 +1,9 @@
 //! Shared wire facts for the TEXT index canister.
 //!
-//! The text canister and the Router both speak these two values: `admin_flush` returns
-//! [`FlushReport`], and `search_candidates` admits at most [`MAX_CANDIDATE_KEYS`] keys. They live
-//! here so the client-side admission cap and the canister-side rejection cannot drift.
+//! The text canister and the Router both speak these values: `admin_flush` returns
+//! [`FlushReport`], `search_candidates` admits at most [`MAX_CANDIDATE_KEYS`] keys, and every hit's
+//! score is fixed point with [`TEXT_SCORE_FRACTION_BITS`] fractional bits. They live here so the
+//! two sides cannot drift.
 
 use candid::CandidType;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,16 @@ use serde::{Deserialize, Serialize};
 /// The Router's prefix cap funnels at most this many TEXT keys into one call; larger sets are
 /// rejected before any posting work.
 pub const MAX_CANDIDATE_KEYS: usize = 256;
+
+/// Fractional bits of a hit's fixed-point score (BM25 in 16.16 fixed point). The text canister
+/// asserts at compile time that its ranking layer uses this scale.
+pub const TEXT_SCORE_FRACTION_BITS: u32 = 16;
+
+/// A hit's fixed-point score as the number GQL sees (`text_score`, thresholds, projections).
+#[must_use]
+pub fn text_score_value(score: u32) -> f64 {
+    f64::from(score) / f64::from(1u32 << TEXT_SCORE_FRACTION_BITS)
+}
 
 /// Bounded flush-step outcome; repeat until `done`.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

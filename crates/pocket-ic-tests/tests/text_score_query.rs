@@ -851,7 +851,8 @@ fn text_score_compound_threshold_topk_lowers_and_ranks() {
 
     // LEG 2 — threshold enforcement: a $min above the weakest plain top-k score returns
     // strictly fewer rows than the plain top-k, and every remaining score > $min.
-    let strict_min = weakest + 0.5;
+    // Midway between the two: BM25 scores are fractional, so a fixed offset could pass both.
+    let strict_min = (weakest + plain_rows[0].1) / 2.0;
     let strict = gql_query_with_params_as_admin(
         &env.fed,
         COMBINED_QUERY,

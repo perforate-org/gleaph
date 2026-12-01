@@ -1,11 +1,11 @@
 //! Text Index canister (`text-canister`) — v0 Candid surface over the ADR 0077 engine.
 //!
 //! Owns the production analyzer ([`analyzer`]) and all stable index state
-//! ([`state`]): segments, dictionary, postings, block-max tables, tombstones, stats,
-//! the pending ops log, and the resumable merge cursor. Physical kernels — the posting
-//! codec, docid blocks, and the DAAT/block-max top-k driver — come from
-//! `concorde-index`; this canister supplies every score part at query
-//! time (v0 identity scorer: weight + stored tf; catalog-driven formulas land later).
+//! ([`state`]): segments, dictionary, postings, impact tables, document lengths, tombstones,
+//! stats, the pending ops log, and the resumable merge cursor. Physical kernels — the posting
+//! codec, docid blocks, and the DAAT/block-max top-k driver — come from `concorde-index`;
+//! search ranks by BM25 from `concorde-rank` over the norms, statistics and impacts this
+//! canister keeps.
 //!
 //! ## Surface (v0)
 //!
@@ -54,9 +54,6 @@ pub use gleaph_graph_kernel::provisioning::dictionary::{
 };
 pub use init::TextCanisterInitArgs;
 pub use state::MAX_DICT_CHUNK_BYTES;
-/// v0 identity-scorer constant weight (see `state` module docs); part of the observable
-/// search contract until catalog-driven scoring lands.
-pub use state::WEIGHT_BASE;
 
 /// One document to index. Keys are caller-owned u64 identities (vertex ids once the
 /// Router wires DML); re-ingesting a key updates it (delete + insert semantics).
@@ -76,7 +73,9 @@ pub struct TextHit {
     pub key: u64,
     /// Internal dense docid (monotonic per ingest; exposes the tie-break order).
     pub docid: u32,
-    /// Integer fixed-point score (identity scorer for v0).
+    /// BM25 score in fixed point with
+    /// [`TEXT_SCORE_FRACTION_BITS`](gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS)
+    /// fractional bits.
     pub score: u32,
 }
 
@@ -100,7 +99,8 @@ pub struct TextIndexStats {
     pub analyzer_id: u32,
     /// Live (non-tombstoned) documents.
     pub ndocs: u64,
-    /// Live posted units across all terms (tombstoned units excluded only after reclaim).
+    /// Analyzed units of the live documents, summed: with `ndocs`, BM25's collection
+    /// statistics.
     pub total_units: u64,
     /// Tombstoned docids awaiting physical reclaim (transiently includes inert bits
     /// mid-merge-pass).

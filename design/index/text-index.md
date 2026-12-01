@@ -26,9 +26,16 @@ docs-sync unless noted):
   regions moved off stable B-trees — fresh state required
 - v0 keeps one active segment plus a registry marker; multi-segment levels land with merge
   scheduling work.
-- Scoring is weight × tf via docid-aligned block-max parts; tf→part application is inline in the
-  driver via a caller-built lookup table (lazy scoring, no eager list decode). The full fixed-point
-  BM25 formula lands when the catalog owns per-term weights.
+- Scoring is BM25 (`concorde-rank`, k1 = 1.2, b = 0.75) in 16.16 fixed point; the Router divides
+  by `TEXT_SCORE_FRACTION_BITS` (`graph-kernel::text_wire`) so GQL sees fractional scores. Each
+  docid's analyzed length lives in its doc-key slot (region 5) and is the one stored source of its
+  one-byte norm (a heap mirror rebuilt at open) and of the live `total_units`; region 4 holds per
+  docid block impacts (max tf, min norm) instead of max-tf bounds, scored with the query's own
+  statistics so pruning stays exact as documents come and go. Scoring stays lazy (tf and norm read
+  per candidate, no eager list decode). A term's df counts tombstoned postings until merge
+  reclaims them, so a completed merge can shift scores through idf; hits never include deleted
+  docs. Real-data evaluation (concorde-eval, 2026-12-01): mean nDCG@10 0.463 vs 0.116 for the
+  former tf-sum. Per-field k1/b and other models wait for the definition catalog.
 - Production target is wasm32 (root `.cargo/config.toml`; SIMD enabled), matching canbench.
 - E2E cycle observations (PocketIC, single calls): ingest of 1 doc ≈ 8.3 M cycles (fixed overhead
   dominated — do not extrapolate linearly), flush-to-done ≈ 9.0 M, merge-to-done ≈ 26 M on the
@@ -138,7 +145,7 @@ document records the steady-state contract those imply.
 | Canonical property values | Graph shards (unchanged; text index is derived state) |
 | Tokenization + normalization (analyzer) | Text canister (analyzer module; pluggable identity registered in the definition) |
 | Segments, dictionary, postings, tombstones, stats, merges | Text canister |
-| Scoring formula + weights | Index definition catalog; supplied to the physical layer as precomputed score parts |
+| Scoring formula + weights | Text canister ranks by BM25 with default parameters; per-index parameters move to the definition catalog when it owns them |
 | Fan-out orchestration and result merge | Router (same-subnet composite queries; cross-subnet falls back to parallel updates) |
 
 `gleaph-gql` / `gleaph-gql-planner` never contain engine or analyzer logic.
@@ -152,10 +159,11 @@ document records the steady-state contract those imply.
   the canonical string (arena locator) + df for verified-on-hit lookups (plan 0295;
   SplitFstReader deferred until fuzzy/regex requirements land).
 - Postings: delta-varint docid sets; interleaved (delta-docid varint + u8 tf capped 255) variant
-  where scoring needs frequencies. Uncompressed block-max score tables aligned to 128-doc logical
-  blocks.
-- Global stats record (ndocs, total units, per-field lengths) updated incrementally on
-  flush/merge.
+  where scoring needs frequencies. Impact tables (max tf + min norm, two bytes) aligned to
+  128-doc logical blocks, stored only for lists of 128+ encoded bytes and built at query time
+  for shorter ones.
+- Global stats record (live ndocs, their total units) updated incrementally as flush applies and
+  retires docids; merge leaves it alone.
 - Tombstones: bitset containers; document update = delete + insert; physical reclaim happens in
   merges.
 - Query execution: DAAT disjunctive top-k with whole-total block-max skipping, allocation-free
@@ -440,8 +448,8 @@ rows for TEXT are recorded.
 One `MemoryManager` in the text canister; ≤255 ids; one structure per id. Concrete 16-region
 numbering (plan 0331) lives in `crates/text-canister/src/state.rs` next to the manager:
 meta cell · segment registry map · dictionary probes (linear hash map `u128→u32`) · dense term
-entries (canonical string arena ref + df) · postings blob refs · block-max blob refs · dense
-doc-key slots · doc-key→docid linear hash map (`u64→u32`) · tombstone container vector · stats
+entries (canonical string arena ref + df) · postings blob refs · impact-table blob refs · dense
+doc-key slots (key + analyzed length) · doc-key→docid linear hash map (`u64→u32`) · tombstone container vector · stats
 cell · pending-ops FIFO deque (payloads in the shared blob arena) · merge-cursor cell ·
 controller cell · shared fixed-chunk blob arena · term-entry vector — plus the plan 0297 additions:
 backfill registration cell + resumable cursor cell (MemoryIds 14/15, bound by the backfill

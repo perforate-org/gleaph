@@ -12,8 +12,8 @@
 //! | 1 | `BTreeMap<u64, SegmentRow>` | segment registry (v0: one active segment row) |
 //! | 2 | linear-hash-map `u128 → u32` | active-segment dictionary probes: dual xxh3_128 digests of the term → term_id (ADR 0067 V1 contract) |
 //! | 3 | dense vector of [`arena::BlobRef`] | active-segment postings by term_id (freq-varint blob in the shared arena) |
-//! | 4 | dense vector of [`arena::BlobRef`] | active-segment block-max tables by term_id (LE u32s in the shared arena; empty for a list shorter than `STORED_BOUNDS_MIN_BYTES`, whose table is built when read) |
-//! | 5 | dense vector of [`DocKeySlot`] | docid → doc key (hit projection; docids are sequential) |
+//! | 4 | dense vector of [`arena::BlobRef`] | active-segment impact tables by term_id (`concorde_rank` [`Impact`] blocks: max tf + min norm per docid block, in the shared arena; empty for a list shorter than `STORED_IMPACTS_MIN_BYTES`, whose table is built when read) |
+//! | 5 | dense vector of [`DocKeySlot`] | docid → doc key + analyzed length (hit projection, BM25 norms; docids are sequential) |
 //! | 6 | linear-hash-map `u64 → u32` | doc key → docid (delete/update addressing) |
 //! | 7 | dense vector of `Tombstone` | tombstone bitset containers by ordinal (64 Ki docs each) |
 //! | 8 | `Cell<TextStats>` | global stats record |
@@ -86,14 +86,26 @@
 //!   Linear-hash-map split debt is serviced with bounded budgets at the end of every
 //!   `flush_step` ([ADR 0067](../../design/adr/0067-stable-linear-hash-map-production-contract.md)).
 //!
-//! ## Scoring policy (v0 placeholder)
+//! ## Scoring: BM25
 //!
-//! Scoring formulas belong to the index definition catalog; the physical layer consumes
-//! caller-supplied parts. Until catalog wiring lands, search uses the identity part model:
-//! contribution = [`WEIGHT_BASE`] + stored term frequency, and block-max tables (stored as
-//! max tf) are scaled by the constant weight at query time to satisfy the driver's
-//! contribution-bound contract. Deterministic tie-break (score desc, docid asc) comes from
-//! the promoted driver.
+//! Search ranks by BM25 (`concorde_rank`, k1 = 1.2, b = 0.75) in 16.16 fixed point
+//! ([`gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS`]). It needs three facts beyond
+//! the postings, each with one owner here:
+//!
+//! - **Document length**: the analyzed unit count of each live docid, in its [`DocKeySlot`]
+//!   (region 5). The one-byte [`FieldNorm`] of every docid is derived from it into the heap
+//!   `norms` mirror at open and extended as upserts apply; nothing else stores norms.
+//! - **Collection statistics**: [`TextStats::ndocs`] and [`TextStats::total_units`], the live
+//!   documents and the sum of their lengths, moved together when a docid is applied or
+//!   retired.
+//! - **Impacts** (region 4): per term and docid block, the largest tf and smallest norm.
+//!   Block bounds are scored from them with the query's own statistics, so they stay sound as
+//!   the collection changes, and a retired docid only loosens them until merge rebuilds the
+//!   table.
+//!
+//! A term's document frequency is its [`TermEntry::df`], which counts tombstoned postings
+//! until merge reclaims them (`Bm25` caps it at the live document count). Deterministic
+//! tie-break (score desc, docid asc) comes from the promoted driver.
 //!
 //! ## Determinism
 //!
@@ -113,9 +125,13 @@ use std::cell::RefCell;
 
 use candid::Principal;
 use concorde_index::{
-    CorruptPostings, FreqVarintReader, LOGICAL_BLOCK_SIZE, Posting, PostingReader, QueryList,
-    TfParts, append_freq_varint, docid_block, encode_freq_varint, topk_disjunctive,
+    CorruptPostings, FreqVarintReader, Hit, LOGICAL_BLOCK_SIZE, Posting, PostingReader, QueryList,
+    append_freq_varint, docid_block, encode_freq_varint, topk_disjunctive,
 };
+use concorde_rank::{
+    Bm25, Bm25Params, Bm25Term, CollectionStats, FieldNorm, Impact, Impacts, ImpactsBuf, Norms,
+};
+use gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS;
 use ic_stable_linear_hash_map::StableLinearHashMap;
 use ic_stable_memory_backend::DefaultMemoryImpl;
 use ic_stable_structures::memory_manager::MemoryId;
@@ -175,8 +191,8 @@ pub(crate) const MAX_DICT_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
 pub(crate) const FLUSH_OPS_BUDGET: u64 = 512;
 /// Terms reclaimed per `admin_merge_step` call (budget parameter clamps to this).
 pub(crate) const MAX_MERGE_TERMS_PER_STEP: u32 = 1_024;
-/// Constant weight every matched query list contributes (identity scorer; see module docs).
-pub const WEIGHT_BASE: u32 = 1;
+// The wire's score scale is the ranking layer's fixed point (module docs, "Scoring: BM25").
+const _: () = assert!(concorde_rank::SCORE_SCALE == 1 << TEXT_SCORE_FRACTION_BITS);
 
 /// Probe digests per dictionary term (primary + alternate domain).
 const DICT_PROBES: usize = 2;
@@ -218,7 +234,7 @@ const TEXT_DEFAULT_BUCKET_PAGES: u16 = 1;
 /// Larger first extents for regions that grow with the corpus, which ingest reads across.
 /// Persisted by the manager; must not change on reopen.
 const TEXT_BUCKET_POLICIES: &[(MemoryId, u16)] = &[
-    // Every term string, posting list, block-max table and pending op.
+    // Every term string, posting list, impact table and pending op.
     (TEXT_BLOB_ARENA, 16),
     // The MeCab-format dictionary container: tens of MiB once uploaded.
     (TEXT_DICT_BLOB, 4),
@@ -232,7 +248,7 @@ const TEXT_META: MemoryId = MemoryId::new(0);
 const TEXT_SEGMENT_REGISTRY: MemoryId = MemoryId::new(1);
 const TEXT_ACTIVE_TERM_DICT: MemoryId = MemoryId::new(2);
 const TEXT_ACTIVE_POSTINGS: MemoryId = MemoryId::new(3);
-const TEXT_ACTIVE_BLOCK_MAX: MemoryId = MemoryId::new(4);
+const TEXT_ACTIVE_IMPACTS: MemoryId = MemoryId::new(4);
 const TEXT_DOC_KEY_BY_DOCID: MemoryId = MemoryId::new(5);
 const TEXT_DOCID_BY_KEY: MemoryId = MemoryId::new(6);
 const TEXT_TOMBSTONES: MemoryId = MemoryId::new(7);
@@ -264,7 +280,7 @@ pub(crate) struct TextMemories<M: ic_stable_structures::Memory> {
     segments: M,
     dict: M,
     postings: M,
-    block_max: M,
+    impacts: M,
     key_by_docid: M,
     docid_by_key: M,
     tombstones: M,
@@ -289,7 +305,7 @@ impl TextMemories<Memory> {
             segments: region(TEXT_SEGMENT_REGISTRY),
             dict: region(TEXT_ACTIVE_TERM_DICT),
             postings: region(TEXT_ACTIVE_POSTINGS),
-            block_max: region(TEXT_ACTIVE_BLOCK_MAX),
+            impacts: region(TEXT_ACTIVE_IMPACTS),
             key_by_docid: region(TEXT_DOC_KEY_BY_DOCID),
             docid_by_key: region(TEXT_DOCID_BY_KEY),
             tombstones: region(TEXT_TOMBSTONES),
@@ -421,30 +437,43 @@ impl TermEntry {
     }
 }
 
-/// Dense doc-key slot (region 5): present flag + key, packed into 9 fixed bytes. Docids
-/// are sequential, so the vector index *is* the docid.
+/// Dense doc-key slot (region 5): present flag + key + analyzed length, packed into 13 fixed
+/// bytes. Docids are sequential, so the vector index *is* the docid. The length is the single
+/// stored source of the docid's BM25 norm and of its share of [`TextStats::total_units`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct DocKeySlot {
     present: bool,
     key: u64,
+    len: u32,
 }
 
 impl DocKeySlot {
-    fn live(key: u64) -> Self {
-        Self { present: true, key }
+    fn live(key: u64, len: u32) -> Self {
+        Self {
+            present: true,
+            key,
+            len,
+        }
+    }
+
+    /// The docid's BM25 norm; a retired slot (length 0) reads as the shortest, which no live
+    /// posting ever meets.
+    fn norm(self) -> FieldNorm {
+        FieldNorm::from_len(self.len)
     }
 }
 
 impl Storable for DocKeySlot {
     const BOUND: SBound = SBound::Bounded {
-        max_size: 9,
+        max_size: 13,
         is_fixed_size: true,
     };
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
-        let mut out = [0u8; 9];
+        let mut out = [0u8; 13];
         out[0] = u8::from(self.present);
         out[1..9].copy_from_slice(&self.key.to_le_bytes());
+        out[9..13].copy_from_slice(&self.len.to_le_bytes());
         Cow::Owned(out.to_vec())
     }
 
@@ -453,13 +482,14 @@ impl Storable for DocKeySlot {
     }
 
     fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
-        let b: [u8; 9] = bytes
+        let b: [u8; 13] = bytes
             .as_ref()
             .try_into()
             .expect("corrupt doc key slot width");
         Self {
             present: b[0] != 0,
             key: u64::from_le_bytes(b[1..9].try_into().expect("fixed width")),
+            len: u32::from_le_bytes(b[9..13].try_into().expect("fixed width")),
         }
     }
 }
@@ -523,12 +553,19 @@ impl Storable for Tombstone {
 }
 
 /// Global stats record — the single source of truth for document/unit/tombstone counts
-/// (the registry intentionally carries none).
+/// (the registry intentionally carries none). `ndocs` and `total_units` are BM25's collection
+/// statistics: live documents and the sum of their analyzed lengths.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct TextStats {
     ndocs: u64,
     total_units: u64,
     tombstoned_docs: u64,
+}
+
+impl TextStats {
+    fn collection(self) -> CollectionStats {
+        CollectionStats::new(self.ndocs, self.total_units)
+    }
 }
 
 gleaph_graph_kernel::bincode_storable!(TextStats, "TextStats");
@@ -543,7 +580,7 @@ pub struct TextStores<M: ic_stable_structures::Memory> {
     dict: DictMap<M>,
     term_entries: StableVec<TermEntrySlot, M>,
     postings: StableVec<arena::BlobRefSlot, M>,
-    block_max: StableVec<arena::BlobRefSlot, M>,
+    impacts: StableVec<arena::BlobRefSlot, M>,
     key_by_docid: StableVec<DocKeySlot, M>,
     docid_by_key: KeyDocMap<M>,
     tombstones: StableVec<Tombstone, M>,
@@ -559,6 +596,10 @@ pub struct TextStores<M: ic_stable_structures::Memory> {
     dict_relay_caller: Cell<Principal, M>,
     /// Attached Graph shard writers (region 19): shard canister principal → shard id.
     writer_shards: BTreeMap<Principal, u32, M>,
+    /// Heap mirror of every docid's [`FieldNorm`] byte, indexed by docid (0 is never
+    /// allocated). Derived from region 5's lengths at open ([`Self::derive_norms`]) and
+    /// extended by each applied upsert; search scores and impact tables read it.
+    norms: Vec<u8>,
 }
 
 /// Computes the probe digests of one term (dual-domain xxh3_128 over UTF-8 bytes).
@@ -689,7 +730,7 @@ where
             dict: open_hash_map(memories.dict, hash_map_seed).expect("bind dictionary map"),
             term_entries: StableVec::init(memories.term_entries),
             postings: StableVec::init(memories.postings),
-            block_max: StableVec::init(memories.block_max),
+            impacts: StableVec::init(memories.impacts),
             key_by_docid: StableVec::init(memories.key_by_docid),
             docid_by_key: open_hash_map(memories.docid_by_key, hash_map_seed)
                 .expect("bind doc key map"),
@@ -702,7 +743,9 @@ where
             dict_region: memories.dict_blob,
             dict_relay_caller: Cell::init(memories.dict_relay_caller, Principal::anonymous()),
             writer_shards: BTreeMap::init(memories.writer_shards),
+            norms: Vec::new(),
         };
+        stores.norms = Self::derive_norms(&stores.key_by_docid);
         if stores.segments.is_empty() {
             stores
                 .segments
@@ -785,10 +828,9 @@ where
         let str_ref = self.arena.put(unit.as_bytes());
         self.term_entries
             .push(&TermEntrySlot::from(TermEntry { str_ref, df: 0 }));
-        // Every term has a block-max slot, empty while its list is short, so a later table is
+        // Every term has an impact-table slot, empty while its list is short, so a later table is
         // set at its term id rather than pushed past the slots of short-listed terms.
-        self.block_max
-            .push(&arena::BlobRefSlot::from(BlobRef::EMPTY));
+        self.impacts.push(&arena::BlobRefSlot::from(BlobRef::EMPTY));
 
         let previous = self
             .dict
@@ -915,8 +957,8 @@ where
         self.docid_by_key.get(&key).expect("doc key map readable")
     }
 
-    fn set_key_of_docid(&mut self, docid: u32, key: u64) {
-        let slot = DocKeySlot::live(key);
+    fn set_key_of_docid(&mut self, docid: u32, key: u64, len: u32) {
+        let slot = DocKeySlot::live(key, len);
         let index = Self::doc_key_index(docid);
         if index == self.key_by_docid.len() {
             self.key_by_docid.push(&slot);
@@ -925,13 +967,12 @@ where
         }
     }
 
-    fn clear_key_of_docid(&mut self, docid: u32) {
-        if docid >= 1 {
-            let index = Self::doc_key_index(docid);
-            if index < self.key_by_docid.len() {
-                self.key_by_docid.set(index, &DocKeySlot::default());
-            }
-        }
+    /// The norms mirror of region 5: one byte per docid, index 0 unused.
+    fn derive_norms(key_by_docid: &StableVec<DocKeySlot, M>) -> Vec<u8> {
+        let mut norms = Vec::with_capacity(usize::try_from(key_by_docid.len()).unwrap_or(0) + 1);
+        norms.push(FieldNorm::SHORTEST.to_byte());
+        norms.extend(key_by_docid.iter().map(|slot| slot.norm().to_byte()));
+        norms
     }
 
     // -- Analyzer-2 dictionary upload / finalize (plan 0331) -----------------------------
@@ -1437,8 +1478,7 @@ where
             .remove(&key)
             .expect("doc key map writable")
         {
-            self.clear_key_of_docid(old_docid);
-            self.mark_tombstoned(old_docid);
+            self.retire_docid(old_docid);
         }
 
         let mut meta = self.meta.get().clone();
@@ -1448,6 +1488,15 @@ where
             .expect("docid space exhausted");
         meta.next_docid = docid;
         self.meta.set(meta);
+        // `MAX_UNITS_PER_DOC` bounds every enqueued document, so its length fits.
+        let len = u32::try_from(units.len()).expect("units per document are bounded");
+        let norm = FieldNorm::from_len(len);
+        debug_assert_eq!(
+            self.norms.len(),
+            docid as usize,
+            "norms extend in docid order"
+        );
+        self.norms.push(norm.to_byte());
 
         // Occurrence counting over an ordered map keeps term-id assignment deterministic
         // (lexicographic within the document, arrival order across documents).
@@ -1471,16 +1520,16 @@ where
             let mut entry = self.term_entry(term_id);
             entry.df += 1;
             self.set_term_entry(term_id, entry);
-            self.append_posting(term_id, docid, *tf);
+            self.append_posting(term_id, docid, *tf, norm);
         }
 
-        self.set_key_of_docid(docid, key);
+        self.set_key_of_docid(docid, key, len);
         self.docid_by_key
             .insert(key, docid)
             .expect("doc key map writable");
         let mut stats = *self.stats.get();
         stats.ndocs += 1;
-        stats.total_units += units.len() as u64;
+        stats.total_units += u64::from(len);
         self.stats.set(stats);
     }
 
@@ -1492,12 +1541,21 @@ where
             .remove(&key)
             .expect("doc key map writable")
         {
-            self.clear_key_of_docid(docid);
-            self.mark_tombstoned(docid);
+            self.retire_docid(docid);
         }
     }
 
-    fn mark_tombstoned(&mut self, docid: u32) {
+    /// Retires a live docid, for a delete or for the earlier incarnation of an updated key: its
+    /// key slot clears, its tombstone bit sets, and it leaves the collection statistics with its
+    /// length. Its postings stay until merge reclaims them.
+    fn retire_docid(&mut self, docid: u32) {
+        let index = Self::doc_key_index(docid);
+        let slot = self
+            .key_by_docid
+            .get(index)
+            .filter(|slot| slot.present)
+            .expect("a docid the key map names is live");
+        self.key_by_docid.set(index, &DocKeySlot::default());
         let ordinal = u64::from(docid >> 16);
         let mut container = self.tombstones.get(ordinal).unwrap_or_default();
         container.set(docid);
@@ -1508,202 +1566,141 @@ where
         }
         let mut stats = *self.stats.get();
         stats.ndocs -= 1;
+        stats.total_units -= u64::from(slot.len);
         stats.tombstoned_docs += 1;
         self.stats.set(stats);
     }
 
-    /// Extends one posting list by decode-all/re-encode append and rebuilds its block-max
-    /// table. O(list length) per append — acceptable at v0 scale; incremental appends land
-    /// with the multi-segment slices.
-    fn append_posting(&mut self, term_id: u32, docid: u32, tf: u32) {
+    /// Extends one posting list in place and keeps its impact table covering the new posting.
+    fn append_posting(&mut self, term_id: u32, docid: u32, tf: u32, norm: FieldNorm) {
         // Docids arrive strictly increasing per term, so the posting extends the stored list in
         // place of re-encoding it: the codec rewrites the header and trailer around the payload.
-        let tf = tf.min(u32::from(u8::MAX));
+        let tf = u8::try_from(tf).unwrap_or(u8::MAX);
         let encoded = match self.postings_blob(term_id) {
-            Some(blob) => append_freq_varint(&blob, docid, tf)
+            Some(blob) => append_freq_varint(&blob, docid, u32::from(tf))
                 .expect("stored posting lists decode and docids arrive increasing per term"),
-            None => encode_stored(&[docid], &[tf]),
+            None => encode_stored(&[docid], &[u32::from(tf)]),
         };
         let old = Self::blob_at(&self.postings, term_id);
         let fresh = self.arena.write_over(old, &encoded);
         if fresh != old {
             Self::set_blob(&mut self.postings, term_id, fresh);
         }
-        if encoded.len() < STORED_BOUNDS_MIN_BYTES {
+        if encoded.len() < STORED_IMPACTS_MIN_BYTES {
             return;
         }
-        if Self::blob_at(&self.block_max, term_id).is_empty() {
+        if Self::blob_at(&self.impacts, term_id).is_empty() {
             // The list just reached the length that keeps a table: build it once.
-            let (docs, tfs) = split_postings(&encoded);
-            self.rebuild_block_max(term_id, &docs, &tfs);
+            self.store_impacts(term_id, &stored_postings(&encoded));
         } else {
-            self.raise_block_max(term_id, docid, tf);
+            self.raise_impact(term_id, docid, tf, norm);
         }
     }
 
-    /// Rebuilds the term's block-max table over DOCID-aligned logical blocks
-    /// (`docid / LOGICAL_BLOCK_SIZE`): the promoted driver indexes bounds by docid
-    /// block for its skip math, so positional windows would misalign on sparse posting
-    /// lists. Values stay physical max-tf; query-time weight scaling happens in
-    /// [`TextStores::search`].
-    fn rebuild_block_max(&mut self, term_id: u32, docs: &[u32], tfs: &[u32]) {
-        let bounds = block_bounds(docs.iter().copied().zip(tfs.iter().copied()));
-        let mut bytes = Vec::with_capacity(bounds.len() * 4);
-        for bound in bounds {
-            bytes.extend_from_slice(&bound.to_le_bytes());
+    /// The impact table over `postings`, with each docid's norm from the mirror. Every table,
+    /// stored or built at query time, comes from here.
+    fn impacts_of(&self, postings: &[Posting]) -> ImpactsBuf {
+        let norms = Norms::new(&self.norms);
+        let mut table = ImpactsBuf::new();
+        for posting in postings {
+            table.record(posting.docid(), posting.tf(), norms.get(posting.docid()));
         }
-        let old = Self::blob_at(&self.block_max, term_id);
-        let fresh = self.arena.write_over(old, &bytes);
-        Self::set_blob(&mut self.block_max, term_id, fresh);
+        table
     }
 
-    /// Raises the term's bound for `docid`'s block to `tf` after an append. The appended
-    /// docid exceeds every earlier one, so the table a full rebuild would give differs from
-    /// the stored one only there: it grows with zero bounds up to that block, whose bound
-    /// becomes the larger of the two. One block rewritten, not every posting rescanned.
-    fn raise_block_max(&mut self, term_id: u32, docid: u32, tf: u32) {
-        let old = Self::blob_at(&self.block_max, term_id);
-        let at = docid_block(docid) * 4;
-        if at + 4 <= old.len() {
-            // The block is in the table already: most appends land in the last block with a
-            // tf it covers, so read its one bound and write only when it rises.
-            let mut bound = [0u8; 4];
-            self.arena.read_at(old, at, &mut bound);
-            if u32::from_le_bytes(bound) < tf {
-                let fresh = self.arena.write_at(old, at, &tf.to_le_bytes());
+    /// Stores the term's impact table over `postings`, its whole stored list.
+    fn store_impacts(&mut self, term_id: u32, postings: &[Posting]) {
+        let table = self.impacts_of(postings);
+        let old = Self::blob_at(&self.impacts, term_id);
+        let fresh = self.arena.write_over(old, table.as_bytes());
+        Self::set_blob(&mut self.impacts, term_id, fresh);
+    }
+
+    /// Covers an appended posting in the term's stored table. The appended docid exceeds every
+    /// earlier one, so the table a full rebuild would give differs from the stored one only in
+    /// its block: when the table reaches that block, its one block is rewritten if the posting
+    /// widens it; otherwise the table grows with empty blocks up to it.
+    fn raise_impact(&mut self, term_id: u32, docid: u32, tf: u8, norm: FieldNorm) {
+        let old = Self::blob_at(&self.impacts, term_id);
+        let at = docid_block(docid) * Impact::BYTES;
+        if at + Impact::BYTES <= old.len() {
+            let mut bytes = [0u8; Impact::BYTES];
+            self.arena.read_at(old, at, &mut bytes);
+            let current = Impact::from_bytes(bytes);
+            let raised = current.covering(tf, norm);
+            if raised != current {
+                let fresh = self.arena.write_at(old, at, &raised.to_bytes());
                 if fresh != old {
-                    Self::set_blob(&mut self.block_max, term_id, fresh);
+                    Self::set_blob(&mut self.impacts, term_id, fresh);
                 }
             }
             return;
         }
-        let mut bytes = self.arena.read(old);
-        bytes.resize(at + 4, 0);
-        let slot: &mut [u8; 4] = (&mut bytes[at..at + 4]).try_into().expect("four bytes");
-        *slot = tf.to_le_bytes();
-        let fresh = self.arena.write_over(old, &bytes);
+        let mut table = ImpactsBuf::from_bytes(self.arena.read(old))
+            .expect("stored impact tables are whole blocks");
+        table.record(docid, tf, norm);
+        let fresh = self.arena.write_over(old, table.as_bytes());
         if fresh != old {
-            Self::set_blob(&mut self.block_max, term_id, fresh);
+            Self::set_blob(&mut self.impacts, term_id, fresh);
         }
     }
 
-    /// The term's block-max table, read or built as a search does.
+    /// The term's impact table, read or built as a search does.
     #[cfg(test)]
-    fn load_bounds(&self, term_id: u32) -> Vec<u32> {
+    fn load_impacts(&self, term_id: u32) -> Vec<u8> {
         self.postings_blob(term_id)
-            .map_or_else(Vec::new, |blob| self.bounds_for(term_id, &blob))
+            .map_or_else(Vec::new, |blob| self.impacts_for(term_id, &blob))
     }
 
-    /// The term's block-max table: stored for a list of [`STORED_BOUNDS_MIN_BYTES`] or more,
+    /// The term's impact table: stored for a list of [`STORED_IMPACTS_MIN_BYTES`] or more,
     /// otherwise built from `blob`, its posting list, which is then that short.
-    fn bounds_for(&self, term_id: u32, blob: &[u8]) -> Vec<u32> {
-        let r = Self::blob_at(&self.block_max, term_id);
+    fn impacts_for(&self, term_id: u32, blob: &[u8]) -> Vec<u8> {
+        let r = Self::blob_at(&self.impacts, term_id);
         if r.is_empty() {
             debug_assert!(
-                blob.len() < STORED_BOUNDS_MIN_BYTES,
+                blob.len() < STORED_IMPACTS_MIN_BYTES,
                 "a long list keeps its table"
             );
-            return block_bounds(
-                stored_postings(blob)
-                    .iter()
-                    .map(|posting| (posting.docid(), u32::from(posting.tf()))),
-            );
+            return self.impacts_of(&stored_postings(blob)).as_bytes().to_vec();
         }
-        self.arena
-            .read(r)
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|chunk| u32::from_le_bytes(*chunk))
-            .collect()
+        self.arena.read(r)
     }
 
     // -- Search ---------------------------------------------------------------------------
 
-    /// DAAT top-k over live postings minus tombstones, using the promoted driver.
+    /// DAAT top-k over live postings minus tombstones, ranked by BM25 with the promoted
+    /// driver.
     ///
     /// Query terms analyze through the production analyzer; duplicates collapse (each
     /// matched term contributes once). Unflushed terms simply miss the dictionary, which
     /// is the documented under-posted-until-flush lag, and tombstoned docids never reach
     /// the driver because posting readers filter them.
     ///
-    /// Scoring is lazy (plan 0295): the driver reads each candidate's tf straight off
-    /// the codec and applies the caller-built tf→part table inline — no eager decode of
-    /// full lists before ranking. Identity part model: `part(tf) = tf`, so a hit's score
-    /// is `Σ (WEIGHT_BASE + tf)` over its matched terms. Block-max bounds stay stored as
-    /// physical max-tf and scale by the constant weight at query time, keeping them
-    /// sound upper bounds of `WEIGHT_BASE + table[tf]` per docid block.
+    /// Scoring is lazy (plan 0295): the driver reads each candidate's tf straight off the
+    /// codec and scores it with the term's [`Bm25Term`] (the docid's norm from the mirror),
+    /// and prunes a docid block with the score of its stored impact under this query's
+    /// statistics — no eager decode of full lists before ranking.
     pub fn search(&self, query: &str, k: u32) -> Result<Vec<TextHit>, String> {
-        if query.len() > MAX_QUERY_BYTES {
-            return Err(format!(
-                "query of {} bytes exceeds MAX_QUERY_BYTES ({MAX_QUERY_BYTES})",
-                query.len()
-            ));
-        }
+        check_query_len(query)?;
         let k = k.min(MAX_SEARCH_K);
         if k == 0 {
             return Ok(Vec::new());
         }
-        // Dictionary-carrying gate (plan 0331, plan 0332 widening to id 0): no
-        // query analysis without a finalized dictionary. The `DICT_REQUIRED` gate
-        // is the single source of truth (ids {0, 2} both carry the dictionary).
-        let meta = self.meta.get();
-        if dict_required(meta.analyzer_id, &meta.kinds) && meta.dict_state != DictState::Finalized {
-            return Err("dictionary is not finalized; the index cannot serve queries".to_string());
-        }
-
-        // Caller-built scoring data: identity tf→part table (contribution part = tf)
-        // plus the tombstone filter. Both are O(1) to construct per query. The filter
-        // memoizes the last container internally (postings ascend within a list), so
-        // filtering costs one stable read per container change plus one dense-bit
-        // classification per posting — and hands [`LiveReader`] the dead-run hints that
-        // turn contiguous tombstoned spans into single codec jumps.
-        let identity_parts = identity_parts();
+        let terms = self.query_terms(query)?;
+        let bm25 = self.bm25();
         let tombs = TombFilter::new(&self.tombstones);
-        let mut seen = std::collections::BTreeSet::new();
-        let mut buffers: Vec<(Vec<u8>, Vec<u32>)> = Vec::new();
-        for term in analyze_pinned(self.meta.get().analyzer_id, query) {
-            if !seen.insert(term.clone()) {
-                continue;
-            }
-            let Some(term_id) = self.dict_term_id(&term) else {
-                continue;
-            };
-            let Some(blob) = self.postings_blob(term_id) else {
-                continue;
-            };
-            // Driver contract: per-block bounds cap the TOTAL contribution (weight +
-            // part), so the stored max-tf table scales by the constant weight here.
-            let bounds: Vec<u32> = self
-                .bounds_for(term_id, &blob)
-                .iter()
-                .map(|bound| bound + WEIGHT_BASE)
-                .collect();
-            buffers.push((blob, bounds));
-        }
-        if buffers.is_empty() {
-            return Ok(Vec::new());
-        }
-
-        let mut lists: Vec<QueryList<'_, LiveReader<FreqVarintReader<'_>>>> =
-            Vec::with_capacity(buffers.len());
-        for (blob, bounds) in &buffers {
-            lists.push(QueryList::new(
-                LiveReader::new(stored_reader(blob), &tombs),
-                WEIGHT_BASE,
-                bounds,
-                &identity_parts,
-            ));
-        }
-        Ok(topk_disjunctive(&mut lists, k as usize)
-            .expect("stored posting lists decode")
-            .into_iter()
-            .map(|hit| TextHit {
-                key: self.key_of_docid(hit.docid()).expect("live docid has key"),
-                docid: hit.docid(),
-                score: hit.score(),
+        let mut lists: Vec<_> = terms
+            .iter()
+            .map(|term| {
+                QueryList::new(
+                    LiveReader::new(stored_reader(&term.postings), &tombs),
+                    self.scorer(&bm25, term),
+                )
             })
-            .collect())
+            .collect();
+        Ok(self.text_hits(
+            topk_disjunctive(&mut lists, k as usize).expect("stored posting lists decode"),
+        ))
     }
 
     /// Candidate-scoped ranked retrieval (plan 0344): the exact [`Self::search`]
@@ -1715,15 +1712,10 @@ where
     /// because they cannot match, tombstoned candidates never surface through the
     /// [`LiveReader`], and unmatched candidates simply yield no hit (search-hit
     /// semantics — the caller drops those rows). Every returned hit's key is a
-    /// member of `keys`. Scoring is unchanged by membership: `Σ (WEIGHT_BASE + tf)`
-    /// over matched terms, ordered `(score desc, docid asc)` by the shared driver.
+    /// member of `keys`. Scoring is unchanged by membership: BM25 over the whole
+    /// collection's statistics, ordered `(score desc, docid asc)` by the shared driver.
     pub fn search_candidates(&self, query: &str, keys: &[u64]) -> Result<Vec<TextHit>, String> {
-        if query.len() > MAX_QUERY_BYTES {
-            return Err(format!(
-                "query of {} bytes exceeds MAX_QUERY_BYTES ({MAX_QUERY_BYTES})",
-                query.len()
-            ));
-        }
+        check_query_len(query)?;
         if keys.len() > MAX_CANDIDATE_KEYS {
             return Err(format!(
                 "{} candidate keys exceed MAX_CANDIDATE_KEYS ({MAX_CANDIDATE_KEYS})",
@@ -1744,47 +1736,21 @@ where
         }
         allowed.sort_unstable();
         allowed.dedup();
-        let meta = self.meta.get();
-        if dict_required(meta.analyzer_id, &meta.kinds) && meta.dict_state != DictState::Finalized {
-            return Err("dictionary is not finalized; the index cannot serve queries".to_string());
-        }
-        let identity_parts = identity_parts();
+        let terms = self.query_terms(query)?;
+        let bm25 = self.bm25();
         let tombs = TombFilter::new(&self.tombstones);
-        let mut seen = std::collections::BTreeSet::new();
-        let mut buffers: Vec<(Vec<u8>, Vec<u32>)> = Vec::new();
-        for term in analyze_pinned(self.meta.get().analyzer_id, query) {
-            if !seen.insert(term.clone()) {
-                continue;
-            }
-            let Some(term_id) = self.dict_term_id(&term) else {
-                continue;
-            };
-            let Some(blob) = self.postings_blob(term_id) else {
-                continue;
-            };
-            let bounds: Vec<u32> = self
-                .bounds_for(term_id, &blob)
-                .iter()
-                .map(|bound| bound + WEIGHT_BASE)
-                .collect();
-            buffers.push((blob, bounds));
-        }
-        if buffers.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut lists: Vec<QueryList<'_, CandidateReader<'_, LiveReader<FreqVarintReader<'_>>>>> =
-            Vec::with_capacity(buffers.len());
-        for (blob, bounds) in &buffers {
-            lists.push(QueryList::new(
-                CandidateReader {
-                    inner: LiveReader::new(stored_reader(blob), &tombs),
-                    allowed: &allowed,
-                },
-                WEIGHT_BASE,
-                bounds,
-                &identity_parts,
-            ));
-        }
+        let mut lists: Vec<_> = terms
+            .iter()
+            .map(|term| {
+                QueryList::new(
+                    CandidateReader {
+                        inner: LiveReader::new(stored_reader(&term.postings), &tombs),
+                        allowed: &allowed,
+                    },
+                    self.scorer(&bm25, term),
+                )
+            })
+            .collect();
         // Completeness: matches are a subset of `allowed`, so ranking the top
         // `allowed.len()` candidate-visible hits returns every match.
         let hits =
@@ -1796,14 +1762,105 @@ where
                 "driver must only observe candidate docids"
             );
         }
-        Ok(hits
-            .into_iter()
+        Ok(self.text_hits(hits))
+    }
+
+    /// The distinct analyzed terms of `query` that have postings, with what ranking reads of
+    /// each. Fails closed while a required dictionary is not finalized.
+    fn query_terms(&self, query: &str) -> Result<Vec<QueryTerm>, String> {
+        // Dictionary-carrying gate (plan 0331, plan 0332 widening to id 0): no
+        // query analysis without a finalized dictionary. The `DICT_REQUIRED` gate
+        // is the single source of truth (ids {0, 2} both carry the dictionary).
+        let meta = self.meta.get();
+        if dict_required(meta.analyzer_id, &meta.kinds) && meta.dict_state != DictState::Finalized {
+            return Err("dictionary is not finalized; the index cannot serve queries".to_string());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut terms = Vec::new();
+        for term in analyze_pinned(meta.analyzer_id, query) {
+            if !seen.insert(term.clone()) {
+                continue;
+            }
+            let Some((term_id, entry)) = self.dict_lookup_digests(&term, &dict_digests(&term))
+            else {
+                continue;
+            };
+            let Some(postings) = self.postings_blob(term_id) else {
+                continue;
+            };
+            let impacts = self.impacts_for(term_id, &postings);
+            terms.push(QueryTerm {
+                postings,
+                impacts,
+                df: entry.df,
+            });
+        }
+        Ok(terms)
+    }
+
+    /// BM25 over the current collection statistics.
+    fn bm25(&self) -> Bm25 {
+        Bm25::new(Bm25Params::default(), self.stats.get().collection())
+    }
+
+    /// The scorer of one query term.
+    fn scorer<'a>(&'a self, bm25: &'a Bm25, term: &'a QueryTerm) -> Bm25Term<'a> {
+        bm25.term(
+            u64::from(term.df),
+            Norms::new(&self.norms),
+            Impacts::new(&term.impacts).expect("impact tables are whole blocks"),
+        )
+    }
+
+    /// Projects ranked docids to hits with their live keys.
+    fn text_hits(&self, hits: Vec<Hit>) -> Vec<TextHit> {
+        hits.into_iter()
             .map(|hit| TextHit {
                 key: self.key_of_docid(hit.docid()).expect("live docid has key"),
                 docid: hit.docid(),
                 score: hit.score(),
             })
-            .collect())
+            .collect()
+    }
+
+    /// Exhaustive BM25 over every live posting, without the driver or impact tables: the
+    /// oracle search must equal. Norms come from region 5's lengths, not the mirror, so the
+    /// mirror is checked too.
+    #[cfg(any(test, feature = "canbench"))]
+    pub(crate) fn exhaustive_search(&self, query: &str, k: usize) -> Vec<TextHit> {
+        use concorde_index::Scorer as _;
+        let terms = self
+            .query_terms(query)
+            .expect("oracle queries are servable");
+        let norms: Vec<u8> = std::iter::once(0)
+            .chain(self.key_by_docid.iter().map(|slot| slot.norm().to_byte()))
+            .collect();
+        let bm25 = self.bm25();
+        let mut scores: std::collections::BTreeMap<u32, u32> = std::collections::BTreeMap::new();
+        for term in &terms {
+            let scorer = bm25.term(
+                u64::from(term.df),
+                Norms::new(&norms),
+                Impacts::new(&[]).expect("empty table"),
+            );
+            for posting in stored_postings(&term.postings) {
+                if !self.is_tombstoned(posting.docid()) {
+                    let score = scores.entry(posting.docid()).or_insert(0);
+                    *score = score.saturating_add(scorer.score(posting));
+                }
+            }
+        }
+        let mut ranked: Vec<(u32, u32)> = scores.into_iter().collect();
+        ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        ranked.truncate(k);
+        ranked
+            .into_iter()
+            .map(|(docid, score)| TextHit {
+                key: self.key_of_docid(docid).expect("live docid has key"),
+                docid,
+                score,
+            })
+            .collect()
     }
 
     /// Unscored live-docid window over one term's postings — the read path of the plan
@@ -1879,7 +1936,7 @@ where
                 let remaining_df = self.live_posting_len(term_id);
                 if remaining_df == 0 {
                     Self::detach_blob(&mut self.arena, &mut self.postings, term_id);
-                    Self::detach_blob(&mut self.arena, &mut self.block_max, term_id);
+                    Self::detach_blob(&mut self.arena, &mut self.impacts, term_id);
                     let digests = dict_digests(&unit);
                     self.dict_remove_digests(&unit, &digests);
                 } else {
@@ -1891,9 +1948,6 @@ where
                         },
                     );
                 }
-                let mut stats = *self.stats.get();
-                stats.total_units -= dropped;
-                self.stats.set(stats);
                 reclaimed_units += dropped;
             }
             self.merge_cursor.set(Some(term_id));
@@ -1910,32 +1964,32 @@ where
     /// (empty when the term has no stored postings).
     fn reclaim_term(&mut self, term_id: u32) -> Option<u64> {
         let blob = self.postings_blob(term_id)?;
-        let mut docs = Vec::new();
-        let mut tfs = Vec::new();
-        let mut dropped = 0u64;
-        for posting in stored_postings(&blob) {
-            if self.is_tombstoned(posting.docid()) {
-                dropped += 1;
-            } else {
-                docs.push(posting.docid());
-                tfs.push(u32::from(posting.tf()));
-            }
-        }
+        let all = stored_postings(&blob);
+        let total = all.len();
+        let kept: Vec<Posting> = all
+            .into_iter()
+            .filter(|posting| !self.is_tombstoned(posting.docid()))
+            .collect();
+        let dropped = (total - kept.len()) as u64;
         if dropped == 0 {
             return Some(0);
         }
-        if docs.is_empty() {
+        if kept.is_empty() {
             Self::detach_blob(&mut self.arena, &mut self.postings, term_id);
-            Self::detach_blob(&mut self.arena, &mut self.block_max, term_id);
+            Self::detach_blob(&mut self.arena, &mut self.impacts, term_id);
         } else {
+            let (docs, tfs): (Vec<u32>, Vec<u32>) = kept
+                .iter()
+                .map(|posting| (posting.docid(), u32::from(posting.tf())))
+                .unzip();
             let encoded = encode_stored(&docs, &tfs);
             let old = Self::blob_at(&self.postings, term_id);
             let fresh = self.arena.write_over(old, &encoded);
             Self::set_blob(&mut self.postings, term_id, fresh);
-            if encoded.len() < STORED_BOUNDS_MIN_BYTES {
-                Self::detach_blob(&mut self.arena, &mut self.block_max, term_id);
+            if encoded.len() < STORED_IMPACTS_MIN_BYTES {
+                Self::detach_blob(&mut self.arena, &mut self.impacts, term_id);
             } else {
-                self.rebuild_block_max(term_id, &docs, &tfs);
+                self.store_impacts(term_id, &kept);
             }
         }
         Some(dropped)
@@ -2151,8 +2205,8 @@ fn first_clear_bit(bits: &[u8], bit: u32) -> Option<u32> {
 /// Posting-reader wrapper that hides tombstoned docids from the promoted driver.
 ///
 /// `pos()` reports *visible* positions only, keeping [`QueryList`]'s per-position
-/// score table aligned; stored block-max bounds remain valid upper bounds because
-/// filtering can only lower per-block maxima.
+/// score table aligned; stored impacts remain valid bounds because filtering only
+/// removes postings from a block.
 ///
 /// Positioning economics (plan 0296): each posting's visibility is classified exactly
 /// once — `frontier_live` memoizes the verdict across the driver's peek-then-step
@@ -2349,35 +2403,31 @@ fn stored_reader(blob: &[u8]) -> FreqVarintReader<'_> {
     FreqVarintReader::new(blob).expect("stored posting lists decode")
 }
 
-/// Every posting of one stored list, in docid order.
-/// Encoded posting-list bytes from which a term keeps its block-max table stored; a shorter
+/// Encoded posting-list bytes from which a term keeps its impact table stored; a shorter
 /// list's table is built from the list when read. A table spans every docid block up to the
-/// list's last docid, so a rare term late in the docid space stored hundreds of zero bounds
-/// for a few postings: on a 20,000-document Zipf corpus the tables took 42 bytes a posting.
-/// Building one reads at most this many bytes of postings.
-const STORED_BOUNDS_MIN_BYTES: usize = 128;
+/// list's last docid, so a rare term late in the docid space would store hundreds of empty
+/// blocks for a few postings. Building one reads at most this many bytes of postings.
+const STORED_IMPACTS_MIN_BYTES: usize = 128;
 
-/// Per-docid-block max tf over `postings`, docids ascending.
-fn block_bounds(postings: impl Iterator<Item = (u32, u32)>) -> Vec<u32> {
-    let mut bounds: Vec<u32> = Vec::new();
-    for (docid, tf) in postings {
-        let block = docid_block(docid);
-        if bounds.len() <= block {
-            bounds.resize(block + 1, 0);
-        }
-        bounds[block] = bounds[block].max(tf);
+/// What ranking reads of one query term.
+struct QueryTerm {
+    postings: Vec<u8>,
+    impacts: Vec<u8>,
+    df: u32,
+}
+
+/// Rejects a query longer than [`MAX_QUERY_BYTES`] before any work.
+fn check_query_len(query: &str) -> Result<(), String> {
+    if query.len() > MAX_QUERY_BYTES {
+        return Err(format!(
+            "query of {} bytes exceeds MAX_QUERY_BYTES ({MAX_QUERY_BYTES})",
+            query.len()
+        ));
     }
-    bounds
+    Ok(())
 }
 
-/// The docids and tfs of an encoded posting list.
-fn split_postings(blob: &[u8]) -> (Vec<u32>, Vec<u32>) {
-    stored_postings(blob)
-        .iter()
-        .map(|posting| (posting.docid(), u32::from(posting.tf())))
-        .unzip()
-}
-
+/// Every posting of one stored list, in docid order.
 pub(crate) fn stored_postings(blob: &[u8]) -> Vec<Posting> {
     let mut reader = stored_reader(blob);
     let mut out = Vec::with_capacity(reader.len() as usize);
@@ -2391,11 +2441,6 @@ pub(crate) fn stored_postings(blob: &[u8]) -> Vec<Posting> {
 /// docid, so encoding cannot fail.
 fn encode_stored(docs: &[u32], tfs: &[u32]) -> Vec<u8> {
     encode_freq_varint(docs, tfs).expect("ascending docids with one tf each")
-}
-
-/// The identity tf→part table (contribution part = tf).
-fn identity_parts() -> TfParts {
-    TfParts::new(std::array::from_fn(|tf| tf as u32))
 }
 
 /// Slice-12 decomposition counters (`cfg(test)` only): hot-path events of the
@@ -2534,7 +2579,7 @@ pub(crate) fn fresh_vector_memories() -> TextMemories<ic_stable_structures::Vect
         segments: Default::default(),
         dict: Default::default(),
         postings: Default::default(),
-        block_max: Default::default(),
+        impacts: Default::default(),
         key_by_docid: Default::default(),
         docid_by_key: Default::default(),
         tombstones: Default::default(),
