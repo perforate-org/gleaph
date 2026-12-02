@@ -624,6 +624,57 @@ fn phrase_search_needs_positions_and_survives_reopen() {
 }
 
 #[test]
+fn quoted_runs_in_a_term_query_are_required_phrases() {
+    let mut stores = TextStores::init_with_options(
+        fresh_regions(),
+        Some(ANALYZER_MULTILINGUAL),
+        Vec::new(),
+        Some(TextPositions::Kept),
+    );
+    stores
+        .enqueue_ingest(vec![
+            doc(1, "the quick brown fox"),
+            doc(2, "brown quick the fox"),
+            doc(3, "quick brown dogs and a lazy cat"),
+            doc(4, "全文検索の位置情報"),
+        ])
+        .expect("ingest");
+    flush_all(&mut stores);
+    let ranked = |query: &str| keys_of(&stores.search(query, 10).expect("search"));
+    // Unquoted words match any of them; a quoted run must hold in order.
+    assert_eq!(ranked("quick brown").len(), 3);
+    let mut phrase = ranked("\"quick brown\"");
+    phrase.sort_unstable();
+    assert_eq!(phrase, [1, 3]);
+    // Words outside the quotes only rank: `fox` lifts 1 above 3 and admits nothing.
+    assert_eq!(ranked("\"quick brown\" fox"), [1, 3]);
+    assert_eq!(ranked("\"quick brown\" cat"), [3, 1]);
+    // Every phrase must hold.
+    assert_eq!(ranked("\"quick brown\" \"lazy cat\""), [3]);
+    assert_eq!(ranked("\"検索の位置\""), [4]);
+    // Empty quotes and an unclosed quote are punctuation.
+    assert_eq!(ranked("\"\" quick brown").len(), 3);
+    assert_eq!(ranked("quick \"brown").len(), 3);
+    // The candidate form filters the same way.
+    let candidates = keys_of(
+        &stores
+            .search_candidates("\"quick brown\" fox", &[1, 2, 4])
+            .expect("candidates"),
+    );
+    assert_eq!(candidates, [1]);
+
+    // Without positions, a quoted phrase is refused; quotes around nothing are not.
+    let mut plain = TextStores::init(fresh_regions());
+    seed_corpus(&mut plain);
+    let err = plain
+        .search("\"quick brown\"", 10)
+        .expect_err("no positions");
+    assert!(err.contains("WITH POSITIONS"), "{err}");
+    assert!(plain.search("\"\" fox", 10).is_ok());
+    assert!(plain.search("fox \"", 10).is_ok());
+}
+
+#[test]
 fn applied_pending_ops_return_their_runs_to_the_arena() {
     // Each enqueued op takes an arena run; once applied it is freed and the next op reuses it,
     // so a log that keeps cycling leaves the arena where the first cycle took it.

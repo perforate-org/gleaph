@@ -9,8 +9,9 @@ Router catalog/admission, migration-driven backfill (cursor-resumable across Rou
 seal gates on scan-done AND flushed watermark; PocketIC-proven), graph-shard DML pending sync
 (≤2 MiB acked batches), planner `TextScan` lowering (top-k and threshold modes) executed through
 same-subnet composite queries. Recorded v1 limitations are listed under implementation notes
-below; fuzzy/trigram stay in Non-goals. Phrase queries (`text_phrase_score` over an index
-created `WITH POSITIONS`, 2026-12-02) are implemented; see
+below; fuzzy/trigram stay in Non-goals. Phrase queries (`text_phrase_score`, and quoted
+phrases inside `text_score`, over an index created `WITH POSITIONS`, 2026-12-02) are
+implemented; see
 [extension syntax](../gql/extension-syntax.md#text_phrase_score-and-with-positions-2026-12-02). Since 2026-12-02 the index is a set of immutable
 segment images in the shared `concorde-segment` format (perforate-org/concorde, also used by
 Oleaph), stored in stable-memory pages and read a range at a time. The physical kernels inside
@@ -501,7 +502,7 @@ validation + resident-set materialization. Heap-resident dictionary after load ~
 
 ## Non-goals (v1)
 
-Proximity (slop) and mixed phrase-and-term queries, highlighting/snippets, fuzzy matching
+Proximity (slop) operators, highlighting/snippets, fuzzy matching
 (SplitFstReader), trigram substring indexes, multi-shard text fan-out (the Router's
 single-home-shard `TextScan` path is wired; a graph with more than one live shard fails
 closed), edge-property text indexes.
