@@ -29,10 +29,12 @@
 #![expect(
     clippy::allow_attributes_without_reason,
     clippy::as_conversions,
+    clippy::bool_to_int_with_if,
     clippy::cast_possible_truncation,
     clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
+    clippy::if_not_else,
     clippy::indexing_slicing,
     clippy::iter_without_into_iter,
     clippy::must_use_candidate,

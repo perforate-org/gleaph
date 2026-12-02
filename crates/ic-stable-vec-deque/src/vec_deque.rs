@@ -443,14 +443,14 @@ impl<T: Storable, M: Memory> VecDeque<T, M> {
             self.rotate_directory(rotate_by);
             self.set_head_off(boundary_slots);
         }
-        let base = if self.free_head() == FREE_LIST_NIL {
-            let bytes = block_slots * u64::from(slot::slot_size::<T>());
-            alloc_at_end(&self.memory, bytes)?
-        } else {
+        let base = if self.free_head() != FREE_LIST_NIL {
             let base = self.free_head();
             let next = read_u64(&self.memory, Address::from(base));
             self.set_free_head(next);
             base
+        } else {
+            let bytes = block_slots * u64::from(slot::slot_size::<T>());
+            alloc_at_end(&self.memory, bytes)?
         };
         self.write_dir_entry(num_blocks, base);
         if boundary_slots != 0 {
@@ -792,7 +792,10 @@ fn write_deque_header<M: Memory>(memory: &M, h: &HeaderV1) -> Result<(), GrowFai
     memory.write(3, &[h.version; 1]);
     write_u64(memory, Address::from(LEN_OFFSET), h.len);
     write_u32(memory, Address::from(MAX_SIZE_OFFSET), h.max_size);
-    memory.write(IS_FIXED_SIZE_OFFSET, &[u8::from(h.is_fixed_size); 1]);
+    memory.write(
+        IS_FIXED_SIZE_OFFSET,
+        &[if h.is_fixed_size { 1u8 } else { 0u8 }; 1],
+    );
     write_u64(memory, Address::from(HEAD_OFF_OFFSET), h.head_off);
     write_u64(memory, Address::from(VIRT_CAP_OFFSET), h.virt_cap);
     write_u64(memory, Address::from(DIR_BASE_OFFSET), h.dir_base);
