@@ -79,7 +79,7 @@ seeds into `PlanRow`s. It validates local existence, tombstones, and required la
 may then skip the supported leading scan/index anchor while retaining residual `PropertyFilter`
 operators.
 
-`SeedBindingsWire.complete_prefix_rows` (ADR 0046 Phase 1/2 historical transport) signals that the supplied `rows` are
+`SeedRelationWire.complete_prefix_rows` (ADR 0046 Phase 1/2 historical transport) signals that the supplied `rows` are
 complete for the entire read prefix. When set, Graph executes the read prefix starting from the seed
 rows, skips the leading index/label scan operators, and re-validates those skipped operators against
 current canonical Graph state. Residual `PropertyFilter`s, joins, and Cartesian products run normally;

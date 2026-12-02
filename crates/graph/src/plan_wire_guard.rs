@@ -86,11 +86,14 @@ fn plan_requires_router_seeds(plan: &PhysicalPlan) -> bool {
 }
 
 fn seeds_are_effective(seeds: Option<&SeedBindingsWire>) -> bool {
-    seeds.is_some_and(|wire| {
-        let grouped_effective = wire.entries.iter().any(|entry| {
-            !entry.local_vertex_ids.is_empty() || !entry.local_edge_postings.is_empty()
-        });
-        grouped_effective || !wire.rows.is_empty() || wire.mutation_target.is_some()
+    seeds.is_some_and(|wire| match wire {
+        SeedBindingsWire::Relation(relation) => {
+            !relation.rows.is_empty()
+                || relation.entries.iter().any(|entry| {
+                    !entry.local_vertex_ids.is_empty() || !entry.local_edge_postings.is_empty()
+                })
+        }
+        SeedBindingsWire::MutationTarget(_) => true,
     })
 }
 

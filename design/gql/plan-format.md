@@ -160,8 +160,11 @@ relations and fixed mutation inputs have distinct contracts.
 
 **Exact vertex mutation input (ADR 0057, implemented):**
 
-- `SeedBindingsWire.mutation_target: Option<SeedVertexBinding>` pins one shard-local vertex and
-  variable. It excludes `entries`, `rows`, and `complete_prefix_rows`; mixed forms reject.
+- `SeedBindingsWire::MutationTarget(SeedVertexBinding)` pins one shard-local vertex and variable.
+  `SeedBindingsWire` is an enum, so this input and a candidate relation
+  (`SeedBindingsWire::Relation(SeedRelationWire)` with `entries`, `rows` and
+  `complete_prefix_rows`) cannot travel together; the type, not a run-time check, excludes mixed
+  forms.
 - Graph admits one labeled NodeScan followed by residual predicates, property SET/REMOVE on that
   variable, and an optional terminal Project. It revalidates labels/predicates on the supplied
   vertex and checks liveness at the canonical write boundary. An empty hydrated input cannot
@@ -184,7 +187,7 @@ relations and fixed mutation inputs have distinct contracts.
 
 **ADR 0046 Phase 1/2 contract (implemented):**
 
-- `SeedBindingsWire.complete_prefix_rows: bool` marks the `rows` as complete for the entire read
+- `SeedRelationWire.complete_prefix_rows: bool` marks the `rows` as complete for the entire read
   prefix. When set, Graph executes the read prefix from the supplied rows while skipping the leading
   index/label scan operators; the skipped operators are re-validated against current canonical Graph
   state. Residual `PropertyFilter`s, joins, and Cartesian products run normally.

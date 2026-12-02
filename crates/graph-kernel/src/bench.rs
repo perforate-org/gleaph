@@ -98,8 +98,8 @@ fn bench_layout_router_three_catalog_intern_6vm() -> canbench_rs::BenchResult {
 
 mod seed_wire_benches {
     use crate::plan_exec::{
-        LocalEdgePosting, SeedBindingEntry, SeedBindingsWire, SeedFloat64Binding, SeedRowWire,
-        SeedVertexBinding,
+        LocalEdgePosting, SeedBindingEntry, SeedBindingsWire, SeedFloat64Binding, SeedRelationWire,
+        SeedRowWire, SeedVertexBinding,
     };
     use crate::seed_wire::{decode_seed_bindings, encode_seed_bindings};
     use canbench_rs::bench;
@@ -107,21 +107,16 @@ mod seed_wire_benches {
 
     /// A fixed-vertex SET/REMOVE: the bound target alone.
     fn mutation_target() -> SeedBindingsWire {
-        SeedBindingsWire {
-            entries: Vec::new(),
-            rows: Vec::new(),
-            complete_prefix_rows: false,
-            mutation_target: Some(SeedVertexBinding {
-                variable: "v".into(),
-                local_vertex_id: 4_096,
-                required_vertex_label_ids: Vec::new(),
-            }),
-        }
+        SeedBindingsWire::MutationTarget(SeedVertexBinding {
+            variable: "v".into(),
+            local_vertex_id: 4_096,
+            required_vertex_label_ids: Vec::new(),
+        })
     }
 
     /// A `SEARCH` top 32: one row per hit, its vertex and its score.
     fn search_rows_32() -> SeedBindingsWire {
-        SeedBindingsWire {
+        SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: (0..32u32)
                 .map(|hit| SeedRowWire {
@@ -137,13 +132,12 @@ mod seed_wire_benches {
                 })
                 .collect(),
             complete_prefix_rows: false,
-            mutation_target: None,
-        }
+        })
     }
 
     /// An index anchor resolved to 256 vertices and 64 edges of one shard.
     fn anchor_entries_256() -> SeedBindingsWire {
-        SeedBindingsWire {
+        SeedBindingsWire::Relation(SeedRelationWire {
             entries: vec![
                 SeedBindingEntry {
                     variable: "u".into(),
@@ -164,13 +158,12 @@ mod seed_wire_benches {
             ],
             rows: Vec::new(),
             complete_prefix_rows: false,
-            mutation_target: None,
-        }
+        })
     }
 
     /// One operation's complete prefix of 2048 seed rows: a seed at the scale of a bulk read.
     fn complete_rows_2048() -> SeedBindingsWire {
-        SeedBindingsWire {
+        SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: (0..2048u32)
                 .map(|row| SeedRowWire {
@@ -183,8 +176,7 @@ mod seed_wire_benches {
                 })
                 .collect(),
             complete_prefix_rows: true,
-            mutation_target: None,
-        }
+        })
     }
 
     fn encode(seeds: SeedBindingsWire) -> canbench_rs::BenchResult {

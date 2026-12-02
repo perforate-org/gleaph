@@ -1020,23 +1020,15 @@ fn seed_initial_rows(
     use crate::facade::EdgeHandle;
     use crate::plan::EdgeBinding;
 
-    seeds
-        .validate_mutation_target()
-        .map_err(|e| GqlRunError::Plan(e.into()))?;
-    let target_row =
-        seeds
-            .mutation_target
-            .as_ref()
-            .map(|target| gleaph_graph_kernel::plan_exec::SeedRowWire {
-                vertex_bindings: vec![target.clone()],
-                float64_bindings: Vec::new(),
-            });
-    let rows = target_row
-        .as_ref()
-        .map(std::slice::from_ref)
-        .unwrap_or(&seeds.rows);
+    let relation = match seeds {
+        SeedBindingsWire::Relation(relation) => relation,
+        SeedBindingsWire::MutationTarget(target) => {
+            let rows = hydrate_seed_row(store, std::slice::from_ref(target), &[])?;
+            return Ok((rows.into_iter().collect(), true));
+        }
+    };
     let mut all_rows = Vec::new();
-    for entry in &seeds.entries {
+    for entry in &relation.entries {
         for &vid in &entry.local_vertex_ids {
             let vertex_id = VertexId::from(vid);
             if !store.is_vertex_live(vertex_id) {
@@ -1065,40 +1057,54 @@ fn seed_initial_rows(
             ));
         }
     }
-    'rows: for row in rows {
-        let mut plan_row = PlanQueryRow::new();
-        for vertex in &row.vertex_bindings {
-            let vertex_id = VertexId::from(vertex.local_vertex_id);
-            if !store.is_vertex_live(vertex_id) {
-                continue 'rows;
-            }
-            if !vertex.required_vertex_label_ids.is_empty() {
-                let labels = store.vertex_labels(vertex_id);
-                let required: Vec<_> = vertex
-                    .required_vertex_label_ids
-                    .iter()
-                    .copied()
-                    .map(VertexLabelId::from_raw)
-                    .collect();
-                if !required.iter().all(|required| labels.contains(required)) {
-                    continue 'rows;
-                }
-            }
-            plan_row
-                .introduce(vertex.variable.clone(), PlanBinding::Vertex(vertex_id))
-                .map_err(|e| GqlRunError::Plan(format!("seed row: {e}")))?;
-        }
-        for float64 in &row.float64_bindings {
-            plan_row
-                .introduce(
-                    float64.variable.clone(),
-                    PlanBinding::Value(Value::Float64(float64.value)),
-                )
-                .map_err(|e| GqlRunError::Plan(format!("seed row: {e}")))?;
-        }
-        all_rows.push(plan_row);
+    for row in &relation.rows {
+        all_rows.extend(hydrate_seed_row(
+            store,
+            &row.vertex_bindings,
+            &row.float64_bindings,
+        )?);
     }
     Ok((all_rows, true))
+}
+
+/// Hydrate one row-shaped seed. `None` drops the row: a vertex is not live or lacks a
+/// required label.
+fn hydrate_seed_row(
+    store: &GraphStore,
+    vertex_bindings: &[gleaph_graph_kernel::plan_exec::SeedVertexBinding],
+    float64_bindings: &[gleaph_graph_kernel::plan_exec::SeedFloat64Binding],
+) -> Result<Option<PlanQueryRow>, GqlRunError> {
+    let mut plan_row = PlanQueryRow::new();
+    for vertex in vertex_bindings {
+        let vertex_id = VertexId::from(vertex.local_vertex_id);
+        if !store.is_vertex_live(vertex_id) {
+            return Ok(None);
+        }
+        if !vertex.required_vertex_label_ids.is_empty() {
+            let labels = store.vertex_labels(vertex_id);
+            if !vertex
+                .required_vertex_label_ids
+                .iter()
+                .copied()
+                .map(VertexLabelId::from_raw)
+                .all(|required| labels.contains(&required))
+            {
+                return Ok(None);
+            }
+        }
+        plan_row
+            .introduce(vertex.variable.clone(), PlanBinding::Vertex(vertex_id))
+            .map_err(|e| GqlRunError::Plan(format!("seed row: {e}")))?;
+    }
+    for float64 in float64_bindings {
+        plan_row
+            .introduce(
+                float64.variable.clone(),
+                PlanBinding::Value(Value::Float64(float64.value)),
+            )
+            .map_err(|e| GqlRunError::Plan(format!("seed row: {e}")))?;
+    }
+    Ok(Some(plan_row))
 }
 
 /// ADR 0029 §1 canonical critical section for a single DML plan.
@@ -1329,7 +1335,10 @@ async fn run_wire_plans_inner(
         ));
     }
 
-    let mutation_target = seeds.as_ref().and_then(|s| s.mutation_target.as_ref());
+    let mutation_target = match &seeds {
+        Some(SeedBindingsWire::MutationTarget(target)) => Some(target),
+        Some(SeedBindingsWire::Relation(_)) | None => None,
+    };
     if let Some(target) = mutation_target {
         crate::plan_wire_guard::validate_mutation_target_plan(plans, target)
             .map_err(|e| GqlRunError::Plan(e.0))?;
@@ -1352,11 +1361,7 @@ async fn run_wire_plans_inner(
 
     let (mut seed_rows, mut skip_index, mut complete_prefix_rows) = if let Some(ref s) = seeds {
         let (rows, skip) = seed_initial_rows(store, s)?;
-        (
-            rows,
-            skip,
-            s.complete_prefix_rows || mutation_target.is_some(),
-        )
+        (rows, skip, s.completes_read_prefix())
     } else {
         (Vec::new(), false, false)
     };
@@ -1833,6 +1838,7 @@ mod tests {
     use gleaph_gql::Value;
     use gleaph_gql_planner::plan::{PhysicalPlan, PlanOp};
     use gleaph_gql_planner::wire::encode_block_plans;
+    use gleaph_graph_kernel::plan_exec::SeedRelationWire;
     use gleaph_prepared_runtime::{PreparedQueryRecord, prepare};
 
     fn compile_prepared(source: &str) -> PreparedQueryRecord {
@@ -3005,7 +3011,7 @@ mod tests {
             },
         ]);
         let blob = encode_block_plans(&[plan], false).expect("encode plan");
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: vec![SeedBindingEntry {
                 variable: "n".into(),
                 local_vertex_ids: vec![local_vid],
@@ -3013,8 +3019,7 @@ mod tests {
             }],
             rows: Vec::new(),
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         let params = BTreeMap::new();
 
         let run = pollster::block_on(run_wire_plan_last_read_row_count(
@@ -3076,7 +3081,7 @@ mod tests {
             distinct: false,
         }]);
         let blob = encode_block_plans(&[index_plan, tail_plan], false).expect("encode bundle");
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: vec![SeedBindingEntry {
                 variable: "n".into(),
                 local_vertex_ids: vec![local_vid],
@@ -3084,8 +3089,7 @@ mod tests {
             }],
             rows: Vec::new(),
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         let params = BTreeMap::new();
 
         let run = pollster::block_on(run_wire_plan_last_read_row_count(
@@ -3158,7 +3162,7 @@ mod tests {
             full_plan.annotations().clone(),
         );
         let blob = encode_block_plans(&[stripped_plan], false).expect("encode stripped plan");
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: vec![SeedRowWire {
                 vertex_bindings: vec![SeedVertexBinding {
@@ -3172,8 +3176,7 @@ mod tests {
                 }],
             }],
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         let params = BTreeMap::new();
 
         let run = pollster::block_on(run_wire_plan_last_read_row_count(
@@ -3257,7 +3260,7 @@ mod tests {
             full_plan.annotations().clone(),
         );
         let blob = encode_block_plans(&[stripped_plan], false).expect("encode stripped plan");
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: vec![
                 SeedRowWire {
@@ -3284,8 +3287,7 @@ mod tests {
                 },
             ],
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         let params = BTreeMap::new();
 
         let run = pollster::block_on(run_wire_plan_last_read_row_count(
@@ -3360,7 +3362,7 @@ mod tests {
             full_plan.annotations().clone(),
         );
         let blob = encode_block_plans(&[stripped_plan], false).expect("encode stripped plan");
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: vec![
                 SeedRowWire {
@@ -3398,8 +3400,7 @@ mod tests {
                 },
             ],
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         let params = BTreeMap::new();
 
         let run = pollster::block_on(run_wire_plan_last_read_row_count(
@@ -4145,7 +4146,9 @@ mod wave_4_regression_tests {
         use gleaph_gql::{parser, type_check::NoSchema};
         use gleaph_gql_planner::build_block_plan_with_schema;
         use gleaph_gql_planner::wire::encode_block_plans;
-        use gleaph_graph_kernel::plan_exec::{SeedBindingsWire, SeedRowWire, SeedVertexBinding};
+        use gleaph_graph_kernel::plan_exec::{
+            SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
+        };
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4185,7 +4188,7 @@ mod wave_4_regression_tests {
         let plan = build_block_plan_with_schema(block, None, &NoSchema).unwrap();
         let blob = encode_block_plans(&[plan], true).expect("encode plan");
 
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: vec![SeedRowWire {
                 vertex_bindings: vec![
@@ -4203,8 +4206,7 @@ mod wave_4_regression_tests {
                 float64_bindings: Vec::new(),
             }],
             complete_prefix_rows: true,
-            mutation_target: None,
-        };
+        });
 
         let result = pollster::block_on(run_wire_plan_last_read_row_count(
             WirePlanRun {
@@ -4231,7 +4233,9 @@ mod wave_4_regression_tests {
         use gleaph_gql_planner::plan::PlanOp;
         use gleaph_gql_planner::stats::TableStats;
         use gleaph_gql_planner::wire::encode_block_plans;
-        use gleaph_graph_kernel::plan_exec::{SeedBindingsWire, SeedRowWire, SeedVertexBinding};
+        use gleaph_graph_kernel::plan_exec::{
+            SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
+        };
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4286,7 +4290,7 @@ mod wave_4_regression_tests {
         );
         let blob = encode_block_plans(&[plan], true).expect("encode plan");
 
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: vec![SeedRowWire {
                 vertex_bindings: vec![
@@ -4304,8 +4308,7 @@ mod wave_4_regression_tests {
                 float64_bindings: Vec::new(),
             }],
             complete_prefix_rows: true,
-            mutation_target: None,
-        };
+        });
 
         let result = pollster::block_on(run_wire_plan_last_read_row_count(
             WirePlanRun {
@@ -4327,7 +4330,9 @@ mod wave_4_regression_tests {
         use gleaph_gql::{parser, type_check::NoSchema};
         use gleaph_gql_planner::build_block_plan_with_schema;
         use gleaph_gql_planner::wire::encode_block_plans;
-        use gleaph_graph_kernel::plan_exec::{SeedBindingsWire, SeedRowWire, SeedVertexBinding};
+        use gleaph_graph_kernel::plan_exec::{
+            SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
+        };
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4375,7 +4380,7 @@ mod wave_4_regression_tests {
         let plan = build_block_plan_with_schema(block, None, &NoSchema).unwrap();
         let blob = encode_block_plans(&[plan], true).expect("encode plan");
 
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: vec![SeedRowWire {
                 vertex_bindings: vec![
@@ -4393,8 +4398,7 @@ mod wave_4_regression_tests {
                 float64_bindings: Vec::new(),
             }],
             complete_prefix_rows: true,
-            mutation_target: None,
-        };
+        });
 
         let result = pollster::block_on(run_wire_plan_last_read_row_count(
             WirePlanRun {
@@ -4420,7 +4424,9 @@ mod wave_4_regression_tests {
         use gleaph_gql::{parser, type_check::NoSchema};
         use gleaph_gql_planner::build_block_plan_with_schema;
         use gleaph_gql_planner::wire::encode_block_plans;
-        use gleaph_graph_kernel::plan_exec::{SeedBindingsWire, SeedRowWire, SeedVertexBinding};
+        use gleaph_graph_kernel::plan_exec::{
+            SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
+        };
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4469,7 +4475,7 @@ mod wave_4_regression_tests {
         let plan = build_block_plan_with_schema(block, None, &NoSchema).unwrap();
         let blob = encode_block_plans(&[plan], true).expect("encode plan");
 
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: vec![SeedRowWire {
                 vertex_bindings: vec![
@@ -4487,8 +4493,7 @@ mod wave_4_regression_tests {
                 float64_bindings: Vec::new(),
             }],
             complete_prefix_rows: true,
-            mutation_target: None,
-        };
+        });
 
         let result = pollster::block_on(run_wire_plan_last_read_row_count(
             WirePlanRun {
@@ -4511,7 +4516,9 @@ mod wave_4_regression_tests {
         use gleaph_gql::{parser, type_check::NoSchema};
         use gleaph_gql_planner::build_block_plan_with_schema;
         use gleaph_gql_planner::wire::encode_block_plans;
-        use gleaph_graph_kernel::plan_exec::{SeedBindingsWire, SeedRowWire, SeedVertexBinding};
+        use gleaph_graph_kernel::plan_exec::{
+            SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
+        };
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4554,7 +4561,7 @@ mod wave_4_regression_tests {
         let plan = build_block_plan_with_schema(block, None, &NoSchema).unwrap();
         let blob = encode_block_plans(&[plan], true).expect("encode plan");
 
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: vec![SeedRowWire {
                 vertex_bindings: vec![
@@ -4572,8 +4579,7 @@ mod wave_4_regression_tests {
                 float64_bindings: Vec::new(),
             }],
             complete_prefix_rows: true,
-            mutation_target: None,
-        };
+        });
 
         let result = pollster::block_on(run_wire_plan_last_read_row_count(
             WirePlanRun {
@@ -4596,7 +4602,9 @@ mod wave_4_regression_tests {
         use gleaph_gql::{parser, type_check::NoSchema};
         use gleaph_gql_planner::build_block_plan_with_schema;
         use gleaph_gql_planner::wire::encode_block_plans;
-        use gleaph_graph_kernel::plan_exec::{SeedBindingsWire, SeedRowWire, SeedVertexBinding};
+        use gleaph_graph_kernel::plan_exec::{
+            SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
+        };
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4646,7 +4654,7 @@ mod wave_4_regression_tests {
         let plan = build_block_plan_with_schema(block, None, &NoSchema).unwrap();
         let blob = encode_block_plans(&[plan], true).expect("encode plan");
 
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: vec![SeedRowWire {
                 vertex_bindings: vec![
@@ -4664,8 +4672,7 @@ mod wave_4_regression_tests {
                 float64_bindings: Vec::new(),
             }],
             complete_prefix_rows: true,
-            mutation_target: None,
-        };
+        });
 
         let result = pollster::block_on(run_wire_plan_last_read_row_count(
             WirePlanRun {
@@ -4691,7 +4698,9 @@ mod wave_4_regression_tests {
         use gleaph_gql::{parser, type_check::NoSchema};
         use gleaph_gql_planner::build_block_plan_with_schema;
         use gleaph_gql_planner::wire::encode_block_plans;
-        use gleaph_graph_kernel::plan_exec::{SeedBindingsWire, SeedRowWire, SeedVertexBinding};
+        use gleaph_graph_kernel::plan_exec::{
+            SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
+        };
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4749,7 +4758,7 @@ mod wave_4_regression_tests {
         let plan = build_block_plan_with_schema(block, None, &NoSchema).unwrap();
         let blob = encode_block_plans(&[plan], true).expect("encode plan");
 
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: vec![
                 SeedRowWire {
@@ -4784,8 +4793,7 @@ mod wave_4_regression_tests {
                 },
             ],
             complete_prefix_rows: true,
-            mutation_target: None,
-        };
+        });
 
         pollster::block_on(run_wire_plan_last_read_row_count(
             WirePlanRun {
