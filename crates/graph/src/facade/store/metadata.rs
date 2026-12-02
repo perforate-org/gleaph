@@ -50,11 +50,11 @@ impl GraphStore {
         METADATA.with_borrow(|m| m.get().federation_configured())
     }
 
-    /// Sets this shard's local derived vector-index target within its existing federation routing
-    /// (ADR 0031 Slice 4). The router-guarded `admin_set_vector_canister` endpoint calls this
-    /// as the first step of the vector attach handshake, before the Router attaches the shard to the
-    /// vector canister and flips its durable readiness bit. Errors if the shard has no federation
-    /// routing (a standalone graph cannot host a derived vector index).
+    /// Sets this shard's local derived vector-index target within its existing federation routing.
+    /// The router-guarded `admin_set_vector_canister` endpoint calls this as the first step of the
+    /// vector attach handshake, before the Router attaches the shard to the vector canister and
+    /// flips its durable readiness bit. Errors if the shard has no federation routing (a standalone
+    /// graph cannot host a derived vector index).
     pub fn set_vector_canister(
         &self,
         vector_canister: Option<Principal>,
@@ -89,8 +89,8 @@ impl GraphStore {
         })
     }
 
-    /// Retires this shard's text target for one (label, property) definition (ADR 0037
-    /// `DROP TEXT INDEX`): the definition's canister is being deleted, so its pending rows are
+    /// Retires this shard's text target for one (label, property) definition
+    /// (`DROP TEXT INDEX`): the definition's canister is being deleted, so its pending rows are
     /// discarded from now on. Recorded even when the shard was never attached, so rows a late
     /// in-flight mutation persists are discarded too. Errors if the shard has no federation
     /// routing.

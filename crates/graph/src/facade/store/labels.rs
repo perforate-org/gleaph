@@ -72,8 +72,8 @@ impl GraphStore {
     }
 
     /// Records the removal of every label of a vertex being deleted, for the federated label
-    /// index. The store itself drops the labels once the vertex is deleted (ADR 0136,
-    /// Decision 8), so nothing is written here.
+    /// index. The store itself drops the labels once the vertex is deleted (ADR 0136),
+    /// so nothing is written here.
     pub(super) fn record_vertex_labels_removed_on_delete(&self, vertex_id: VertexId) {
         let prev = self.vertex_labels(vertex_id);
         label_pending::record_vertex_label_set(vertex_id, &prev, &[]);

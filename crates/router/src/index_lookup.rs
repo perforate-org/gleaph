@@ -282,7 +282,7 @@ async fn collect_vertex_intersection_hits_paged(
     Ok(hits)
 }
 
-/// Federated index reader: resolves one or more index canisters from shard registry (ADR 0010).
+/// Federated index reader: resolves one or more index canisters from shard registry (ADR 0019).
 #[derive(Clone, Debug)]
 pub struct RouterIndexLookup {
     targets: Vec<Principal>,
@@ -412,7 +412,7 @@ pub(crate) struct ResolvedEqualValue {
 
 impl RouterIndexLookup {
     /// Resolve many vertex `(property, value)` buckets to per-value postings across every
-    /// registered index canister (ADR 0060 property-endpoint resolution).
+    /// registered index canister (ADR 0060).
     ///
     /// Buckets are answered at bucket granularity with the index's resume cursor, so the caller
     /// never sees a partial bucket; `values` must already be deduplicated. `limit` bounds hits per

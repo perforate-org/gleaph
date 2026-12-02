@@ -1,4 +1,4 @@
-//! Phase 8 stable-memory layout benchmarks (ADR 0007 §6).
+//! Stable-memory layout benchmarks (ADR 0007).
 //!
 //! Run from `crates/graph-index`: `canbench` (see `canbench.yml`).
 

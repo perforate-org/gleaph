@@ -1,4 +1,4 @@
-//! Bounded, resumable index posting purge for `DROP INDEX` (ADR 0023 D6).
+//! Bounded, resumable index posting purge for `DROP INDEX` (ADR 0023).
 //!
 //! `DROP INDEX` must remove the dropped property's postings from graph-index, not
 //! just clear the router catalog (closing P7: dropped indexes used to orphan

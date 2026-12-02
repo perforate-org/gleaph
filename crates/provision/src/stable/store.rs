@@ -398,7 +398,7 @@ impl ProvisionJobStore {
 
     /// Every job of `deployment_id` that issued `logical_resource`, with the canister each
     /// recorded for it. Scans the canonical map because a completed job no longer owns its Map 2
-    /// row (ADR 0037 §Resource deletion looks up issued canisters after registration completes).
+    /// row (resource deletion, ADR 0138, looks up issued canisters after registration completes).
     pub fn jobs_issuing(
         &self,
         deployment_id: DeploymentId,
@@ -420,7 +420,7 @@ impl ProvisionJobStore {
         })
     }
 
-    /// The deletion recorded for `canister`, if any (ADR 0037 §Resource deletion).
+    /// The deletion recorded for `canister`, if any (ADR 0138).
     pub fn resource_deletion(&self, canister: &Principal) -> Option<ResourceDeletionRecord> {
         RESOURCE_DELETIONS.with_borrow(|map| map.get(canister))
     }
@@ -785,7 +785,7 @@ impl ProvisionJobStore {
                     continue;
                 }
                 for resource in &record.resources {
-                    // A canister deleted on its own (ADR 0037 §Resource deletion) no longer
+                    // A canister deleted on its own (ADR 0138) no longer
                     // exists: no handover, termination, or repair may act on it.
                     if let Some(canister_id) = resource.canister_id
                         && !self.is_deleted_canister(&canister_id)

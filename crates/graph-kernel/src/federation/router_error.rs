@@ -42,7 +42,7 @@ pub enum RouterError {
     #[error("shard not registered")]
     ShardNotRegistered,
     /// A `ReadMode::AtLeast(token)` read could not be served because a shard projection
-    /// has not yet reached the token's watermark (ADR 0029 §5, Phase 3). This is
+    /// has not yet reached the token's watermark (ADR 0029). This is
     /// **retryable**: the caller should retry after the projection drains. No stale state
     /// is served.
     #[error(
@@ -56,13 +56,13 @@ pub enum RouterError {
     },
     /// A federated update bundle contained more than one top-level DML statement. Federated
     /// multi-DML bundles have no defined cross-shard partial-application contract yet
-    /// (ADR 0029 Phase 5), so the bundle is rejected before any shard dispatch — no canonical
+    /// (ADR 0029), so the bundle is rejected before any shard dispatch — no canonical
     /// or projection state changed. This is **not** retryable as written: split the bundle into
     /// single-statement mutations, or target a single-shard graph. Resubmitting the same bundle
     /// is rejected identically.
     #[error(
         "unsupported federated multi-DML bundle: {dml_statements} top-level DML statements across \
-         {shard_count} shards; no cross-shard bundle contract is implemented (ADR 0029 Phase 5). \
+         {shard_count} shards; no cross-shard bundle contract is implemented (ADR 0029). \
          Split into single-statement mutations or target a single-shard graph"
     )]
     UnsupportedMultiDmlBundle {
@@ -87,10 +87,10 @@ pub enum RouterError {
     /// well-formed, but the capability is not yet published. Not retryable.
     #[error("not implemented: {0}")]
     NotImplemented(String),
-    /// Production vector-index dispatch (and backfill) is blocked because the delete-spanning
-    /// incarnation/epoch fence required by ADR 0031 Slice 3 is not yet in place. The definition is
-    /// stored and inspectable, but the Router never emits a non-empty embedding catalog or executes
-    /// backfill while blocked. **Not retryable** until the fencing slice activates dispatch.
+    /// Production vector-index dispatch (and backfill) is blocked because the required
+    /// delete-spanning incarnation/epoch fence is not yet in place. The definition is stored and
+    /// inspectable, but the Router never emits a non-empty embedding catalog or executes backfill
+    /// while blocked. **Not retryable** until the fence activates dispatch.
     #[error("vector dispatch activation blocked: {0}")]
     VectorDispatchActivationBlocked(VectorActivationBlockReason),
     /// A Router -> Provision cross-canister call failed at the IC transport layer.
@@ -123,7 +123,7 @@ pub enum RouterError {
     Internal(String),
 }
 
-/// Why production vector-index dispatch/backfill is fail-closed (ADR 0031 Slice 3/4).
+/// Why production vector-index dispatch/backfill is fail-closed.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize, thiserror::Error,
 )]
@@ -131,23 +131,23 @@ pub enum VectorActivationBlockReason {
     /// No delete-spanning monotonic incarnation/epoch fence exists yet, so the canonical-wins
     /// repair reconcile can still lose to a "reverse-orphan" re-insert race. Dispatch stays off.
     ///
-    /// Retained for wire stability; superseded in Slice 4, where the fence is implemented
-    /// (graph-owned `embedding_incarnation`) and dispatch is gated by the two reasons below.
+    /// Retained for wire stability; superseded once the fence was implemented (graph-owned
+    /// `embedding_incarnation`) and dispatch became gated by the two reasons below.
     #[error("missing delete-spanning embedding incarnation fence")]
     MissingEmbeddingIncarnationFence,
-    /// The global vector-dispatch activation flag is off (ADR 0031 Slice 4). An operator must flip
-    /// it via the RBAC-gated admin endpoint. Reversible.
+    /// The global vector-dispatch activation flag is off. An operator must flip it via the
+    /// RBAC-gated admin endpoint. Reversible.
     #[error("vector dispatch is not globally activated")]
     DispatchNotActivated,
-    /// The global flag is on, but not every live shard of the graph has been vector-attached yet
-    /// (ADR 0031 Slice 4): a shard is missing its local `vector_canister` routing or its
-    /// durable `vector_index_attached` bit.
+    /// The global flag is on, but not every live shard of the graph has been vector-attached yet:
+    /// a shard is missing its local `vector_canister` routing or its durable
+    /// `vector_index_attached` bit.
     #[error("graph shards are not fully vector-attached")]
     ShardsNotVectorAttached,
 }
 
 /// Wire-error prefix a graph shard's `ShardLocalGlobal` uniqueness violation carries back to the
-/// Router across the `Result<_, String>` execute-plan boundary (ADR 0030 slice 10). Unlike the
+/// Router across the `Result<_, String>` execute-plan boundary (ADR 0030). Unlike the
 /// `FederatedTcc` path — where the Router detects duplicates at its own reservation Try — a
 /// `ShardLocalGlobal` duplicate is detected on the owning shard, so the Router recognizes this prefix
 /// to re-type the returned string as [`RouterError::UniquenessViolation`] (non-retryable) instead of

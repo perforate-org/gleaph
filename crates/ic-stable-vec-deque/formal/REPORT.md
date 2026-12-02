@@ -23,7 +23,7 @@ Consequence for the model: no default byte image may be assumed for unused slots
 (scope assumption A5). The abstract state therefore uses a total function
 `slots : Nat → Option α` with arbitrary values outside the occupied window.
 
-**Update 2026-08-26**: an attempt to remove the rotation ([ADR 0085]) was
+**Update 2026-08-26**: an attempt to remove the rotation (rotation-free doubling) was
 **rejected by erratum** before implementation: relocating wrapped elements on
 capacity growth is structurally unavoidable for a contiguous ring (a wrapped
 element's new route is `slot + old_capacity`, not `slot`). [ADR 0086] now
@@ -101,8 +101,8 @@ captured by the modeled writes. The grow path itself is stage-4 material and is
 not approximated here.
 
 **Update 2026-08-26**: the grow path's cost structure (rotation O(cap × slot),
-page delta ∝ size) is the crate's main per-call boundedness gap. [ADR 0085]
-(rotation-free doubling) was **rejected by erratum** (see finding 1); [ADR 0086]
+page delta ∝ size) is the crate's main per-call boundedness gap. Rotation-free
+doubling was **rejected by erratum** (see finding 1); [ADR 0086]
 resolves the gap by replacing the layout with a segmented block-ring whose
 per-call work is strictly bounded.
 

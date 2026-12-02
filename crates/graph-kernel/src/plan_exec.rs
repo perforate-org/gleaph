@@ -278,7 +278,7 @@ pub struct ExecutePlanArgs {
     /// Router-issued idempotency key for update/DML execution.
     pub mutation_id: Option<MutationId>,
     /// Principal that called the Router for this operation. The shard evaluates user-written
-    /// `MSG_CALLER()` to it (ADR 0075 §5); the plan blob stays caller-independent, so one decoded
+    /// `MSG_CALLER()` to it (ADR 0075); the plan blob stays caller-independent, so one decoded
     /// plan serves every caller. The shard trusts it because only the Router may call the shard.
     pub caller: Principal,
     pub plan_blob: Vec<u8>,
@@ -290,39 +290,39 @@ pub struct ExecutePlanArgs {
     pub resolved_labels: Option<ResolvedLabelTable>,
     /// Router-resolved property names referenced by the physical plan.
     pub resolved_properties: Option<ResolvedPropertyTable>,
-    /// Router-sourced indexed-property catalog for this operation (ADR 0023 D1/D3).
+    /// Router-sourced indexed-property catalog for this operation (ADR 0023).
     /// Consulted ephemerally by shard DML to decide which postings to maintain.
     pub indexed_properties: Option<crate::index::IndexedPropertyCatalog>,
     /// Cross-shard uniqueness claims the shard must `Acquire` for the element it creates in this
-    /// segment (ADR 0030 slice 5). The Router has already reserved each `(constraint_id,
+    /// segment (ADR 0030). The Router has already reserved each `(constraint_id,
     /// encoded_value)` via the no-`await` Try; the shard mints `ClaimId(mutation_id, claim_ordinal)`
     /// and pins one `Acquire` receipt per claim so the Router can Confirm it. `None`/empty when the
     /// operation touches no constrained property.
     pub unique_claims: Option<Vec<UniqueClaimDispatch>>,
     /// Constrained `(vertex_label, property)` set the shard consults when this segment can delete or
-    /// remove a constrained element, so it can pin one `Release` receipt per freed value (ADR 0030
-    /// slice 5b). Like `indexed_properties` this is an ephemeral per-operation slice of the Router's
+    /// remove a constrained element, so it can pin one `Release` receipt per freed value (ADR 0030).
+    /// Like `indexed_properties` this is an ephemeral per-operation slice of the Router's
     /// constraint catalog (no persistent shard-side catalog; ADR 0023). `None`/empty when the
     /// operation cannot release a constrained value.
     pub constrained_properties: Option<Vec<ConstrainedPropertyDispatch>>,
-    /// `ShardLocalGlobal` fast-path claims (ADR 0030 slice 10). Unlike `unique_claims`, these were
+    /// `ShardLocalGlobal` fast-path claims (ADR 0030). Unlike `unique_claims`, these were
     /// **not** reserved through the Router (no Try/Acquire/Confirm). The single owning shard enforces
     /// graph-wide uniqueness entirely in its local unique table: it preflights every claim against
     /// the table and, only if all are clean, inserts them inside the same canonical write segment.
     /// `None`/empty when no constrained property uses the `ShardLocalGlobal` strategy.
     pub local_unique_claims: Option<Vec<UniqueClaimDispatch>>,
-    /// Constrained `(vertex_label, property)` set for `ShardLocalGlobal` constraints (ADR 0030 slice
-    /// 10). A delete/remove of such an element frees its value directly in the local unique table
+    /// Constrained `(vertex_label, property)` set for `ShardLocalGlobal` constraints (ADR 0030).
+    /// A delete/remove of such an element frees its value directly in the local unique table
     /// (owner-matched), rather than pinning an outbox `Release`. `None`/empty when no constrained
     /// property uses the `ShardLocalGlobal` strategy.
     pub local_constrained_properties: Option<Vec<ConstrainedPropertyDispatch>>,
-    /// Router-sourced indexed-embedding catalog for this operation (ADR 0031 Slice 3). Mirrors
-    /// `indexed_properties`: an ephemeral per-operation slice the shard consults to decide which
-    /// derived vector-embedding mutations to dispatch. In Slice 3 the Router builder is fail-closed
-    /// (always `None`/empty) until delete-spanning incarnation fencing activates dispatch, so
-    /// production shards never receive a non-empty catalog and vector sync stays inert.
+    /// Router-sourced indexed-embedding catalog for this operation. Mirrors `indexed_properties`:
+    /// an ephemeral per-operation slice the shard consults to decide which derived
+    /// vector-embedding mutations to dispatch. The Router builder is fail-closed (always
+    /// `None`/empty) until delete-spanning incarnation fencing activates dispatch, so production
+    /// shards never receive a non-empty catalog and vector sync stays inert.
     pub indexed_embeddings: Option<crate::vector_index::IndexedEmbeddingCatalog>,
-    /// Router-resolved non-leading vector search hits for `PlanOp::Search` (ADR 0034 Slice 5).
+    /// Router-resolved non-leading vector search hits for `PlanOp::Search` (ADR 0034).
     /// Per-shard shard-local relation containing the bound vertex id and the user-visible scalar.
     /// `None` for plans without a supported non-leading `SEARCH`.
     pub resolved_search_blob: Option<Vec<u8>>,
@@ -728,7 +728,7 @@ pub struct OrderedMixedBatchGraphArgsV1 {
     pub graph_request_fingerprint: [u8; 32],
     pub execution_mode: OrderedBatchExecutionModeV1,
     /// Router-sourced indexed-property catalog scoped to the vertex properties and edge
-    /// `(label_id, property_id)` scopes this batch writes (ADR 0023 D1/D3). Transport metadata
+    /// `(label_id, property_id)` scopes this batch writes (ADR 0023). Transport metadata
     /// like [`Self::execution_mode`]: carried outside the fingerprinted request, so catalog
     /// changes do not perturb replay identity.
     pub indexed_property_catalog: crate::index::IndexedPropertyCatalog,
@@ -788,7 +788,7 @@ pub struct OrderedEdgeBatchGraphArgsV1 {
     pub graph_request_fingerprint: [u8; 32],
     pub execution_mode: OrderedBatchExecutionModeV1,
     /// Router-sourced indexed-property catalog scoped to the edge label/property pairs this batch
-    /// writes (ADR 0023 D1/D3). Transport metadata like [`Self::execution_mode`]: carried outside
+    /// writes (ADR 0023). Transport metadata like [`Self::execution_mode`]: carried outside
     /// the fingerprinted request, so catalog changes do not perturb replay identity.
     pub indexed_property_catalog: crate::index::IndexedPropertyCatalog,
     pub request: OrderedEdgeBatchGraphRequest,
@@ -1087,7 +1087,7 @@ pub fn ordered_mixed_batch_graph_request_fingerprint(
     Ok(hasher.finalize().into())
 }
 
-/// One cross-shard uniqueness claim dispatched to the shard for `Acquire` (ADR 0030 slice 5).
+/// One cross-shard uniqueness claim dispatched to the shard for `Acquire` (ADR 0030).
 ///
 /// `claim_ordinal` is the claim's deterministic position within the mutation; combined with the
 /// envelope's `mutation_id` it yields the immutable `ClaimId` the Router reserved. `encoded_value`
@@ -1101,7 +1101,7 @@ pub struct UniqueClaimDispatch {
 }
 
 /// One constrained `(vertex_label, property)` dispatched to the shard so a delete/remove can pin a
-/// `Release` for the freed value (ADR 0030 slice 5b).
+/// `Release` for the freed value (ADR 0030).
 ///
 /// The ids are Router-interned and match the shard's stored vertex labels/property ids verbatim
 /// (the Router is the sole interner; it ships `ResolvedLabelTable`/`ResolvedPropertyTable` and the
@@ -1149,7 +1149,7 @@ pub enum MutationLifecyclePhase {
     Failed,
 }
 
-/// Read-your-writes token for a federated mutation (ADR 0029 §5, Phase 2).
+/// Read-your-writes token for a federated mutation (ADR 0029).
 ///
 /// Issued with an idempotent DML result. It names the mutation and the per-shard
 /// projection watermarks a later read must reach to observe this mutation's effects.
@@ -1163,7 +1163,7 @@ pub enum MutationLifecyclePhase {
 ///
 /// `MutationToken` is a **per-shard watermark set, not a global snapshot timestamp**. It
 /// does not give cluster-wide point-in-time read semantics; federated reads may still observe
-/// skew across shards (ADR 0029 Context).
+/// skew across shards (ADR 0029).
 ///
 /// ## Composing tokens for multi-mutation reads
 ///
@@ -1182,7 +1182,7 @@ pub struct MutationToken {
     pub shards: Vec<MutationTokenShard>,
 }
 
-/// Read freshness contract a caller selects per read (ADR 0029 §5, Phase 3).
+/// Read freshness contract a caller selects per read (ADR 0029).
 ///
 /// This lives at the Gleaph integration boundary, not in the generic GQL crates:
 /// it is keyed by Gleaph-specific projection watermarks (`MutationToken`).
@@ -1197,7 +1197,7 @@ pub struct MutationToken {
 /// ## Barrier scope
 ///
 /// `AtLeast(token)` measures the freshness of the **ordinary graph-index** projection
-/// (ADR 0029 Phase 2, [`index_pending_min_mutation_id`](crate::index) on each shard) plus
+/// (ADR 0029, [`index_pending_min_mutation_id`](crate::index) on each shard) plus
 /// the label-stats projection. It does **not** measure vector index or text index
 /// freshness. A read served under `AtLeast(token)` may therefore observe stale vector /
 /// text projections for the same `mutation_id`. Vector / text freshness barriers are out
@@ -1228,7 +1228,7 @@ pub struct MutationTokenShard {
 /// saga; it is `None` for read queries and for non-idempotent escape-hatch writes that
 /// carry no tracked mutation record (ADR 0029).
 ///
-/// Wire evolution note (ADR 0078 §4): `truncated` is an additive optional field on the
+/// Wire evolution note (ADR 0078): `truncated` is an additive optional field on the
 /// Router→caller response only. It never crosses Router↔shard or Router↔vector-canister
 /// wires, so router/shard version skew is unaffected.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
@@ -1238,10 +1238,10 @@ pub struct GqlQueryResult {
     pub rows_blob: Option<Vec<u8>>,
     /// Federated mutation lifecycle phase for idempotent mutations (ADR 0029).
     pub phase: Option<MutationLifecyclePhase>,
-    /// Read-your-writes token for idempotent mutations (ADR 0029 §5, Phase 2). `None`
+    /// Read-your-writes token for idempotent mutations (ADR 0029). `None`
     /// for reads and untracked escape-hatch writes.
     pub token: Option<MutationToken>,
-    /// ADR 0078 §4 explicit truncation indicator for authz-aware vector search.
+    /// ADR 0078 explicit truncation indicator for authz-aware vector search.
     /// `Some(true)` when iterative deepening stopped before finding `k` authorized rows
     /// (candidate or instruction-budget exhaustion); `Some(false)` when the search
     /// converged; `None` for every non-search result.
@@ -1298,14 +1298,14 @@ impl GqlQueryResult {
         self
     }
 
-    /// Attach a read-your-writes mutation token (ADR 0029 §5, Phase 2).
+    /// Attach a read-your-writes mutation token (ADR 0029).
     #[must_use]
     pub fn with_token(mut self, token: MutationToken) -> Self {
         self.token = Some(token);
         self
     }
 
-    /// Attach the ADR 0078 §4 vector-search truncation indicator.
+    /// Attach the ADR 0078 vector-search truncation indicator.
     #[must_use]
     pub fn with_truncated(mut self, truncated: bool) -> Self {
         self.truncated = Some(truncated);
@@ -1444,8 +1444,8 @@ pub fn validate_graph_mutation_journal_fields(
     match identity {
         // PlanExecution carries the same exact-retirement lifecycle the ordered families use: `Active` while the Router
         // may still re-dispatch the mutation, `Retired` once it has said it will not. `NotApplicable` is accepted only for
-        // entries written before that rule existed (ADR 0027 amendment 2026-11-07); a reader must treat it as "no
-        // retirement evidence", which is why the Graph GC still ages those old rows out.
+        // entries written before that rule existed; a reader must treat it as "no retirement evidence", which is why
+        // the Graph GC still ages those old rows out.
         GraphMutationRequestIdentityV1::PlanExecution => {}
         GraphMutationRequestIdentityV1::OrderedEdgeBatch {
             logical_item_count, ..
@@ -1902,7 +1902,7 @@ pub struct OrderedVertexMutationRetirementArgsV1 {
     pub retired_below: MutationId,
 }
 
-/// Versioned graph shard mutation idempotency journal entry (ADR 0015, ADR 0027, ADR 0057).
+/// Versioned graph shard mutation idempotency journal entry (ADR 0015, ADR 0137, ADR 0057).
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum GraphMutationJournalEntryWire {
     V1(GraphMutationJournalEntryWireV1),
@@ -2193,18 +2193,18 @@ pub struct ResolvedEdgeLabel {
     pub id: EdgeLabelId,
     /// Router-owned logical schema (ADR 0008).
     pub inline_property_profile: EdgeInlinePropertyProfile,
-    /// Router-derived named inline property schema for this concrete edge label (ADR 0034 Slices 21/24/25).
+    /// Router-derived named inline property schema for this concrete edge label (ADR 0034).
     /// `None` for labels with no named inline slot; otherwise a scalar or struct projection.
     /// Graph receives this as a plan-scoped projection and must not persist or infer it.
     pub inline_schema: Option<ResolvedInlineSchema>,
     /// Per-label ordering policy resolved by the Router from the Graph Type declaration
-    /// (ADR 0052 §1/§4). `Unordered` is the default; `Insertion` declares that the
+    /// (ADR 0052). `Unordered` is the default; `Insertion` declares that the
     /// bucket-local live order is the semantic insertion order.
     pub ordering: EdgeOrderingPolicy,
 }
 
 /// Per-label edge ordering policy resolved by the Router from the Graph Type
-/// declaration (ADR 0052 §1). The default is `Unordered`; `Insertion` labels
+/// declaration (ADR 0052). The default is `Unordered`; `Insertion` labels
 /// preserve bucket-local insertion order. This is a resolved schema projection:
 /// Graph must not persist or re-derive it from physical state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, CandidType, Serialize, Deserialize)]
@@ -2243,7 +2243,7 @@ impl ResolvedEdgeLabel {
         }
     }
 
-    /// Sets the resolved ordering policy (ADR 0052 §4).
+    /// Sets the resolved ordering policy (ADR 0052).
     pub fn with_ordering(mut self, ordering: EdgeOrderingPolicy) -> Self {
         self.ordering = ordering;
         self
@@ -2311,7 +2311,7 @@ pub struct ResolvedProperty {
     pub id: PropertyId,
 }
 
-/// Shard-local edge identity for router seed bindings (ADR 0009 phase D).
+/// Shard-local edge identity for router seed bindings (ADR 0009).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct LocalEdgePosting {
     pub owner_vertex_id: u32,
@@ -2366,9 +2366,8 @@ pub struct SeedRelationWire {
     pub entries: Vec<SeedBindingEntry>,
     pub rows: Vec<SeedRowWire>,
     /// When true, `rows` are complete for the entire read prefix and the Graph executor may skip
-    /// the whole prefix rather than only the leading index-anchor ops. Introduced for ADR 0046
-    /// Phase 1 multi-variable seed relations; `false` preserves the single-variable
-    /// `SEARCH` semantics.
+    /// the whole prefix rather than only the leading index-anchor ops. Introduced for
+    /// multi-variable seed relations; `false` preserves the single-variable `SEARCH` semantics.
     pub complete_prefix_rows: bool,
 }
 
@@ -2394,7 +2393,7 @@ impl SeedBindingsWire {
     }
 }
 
-/// One vertex hit inside a Router-resolved non-leading `SEARCH` relation (ADR 0034 Slice 5).
+/// One vertex hit inside a Router-resolved non-leading `SEARCH` relation (ADR 0034).
 /// Carries only the provider-neutral shard-local vertex id and the user-visible scalar value.
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct ResolvedSearchVertexHitWire {
@@ -2402,7 +2401,7 @@ pub struct ResolvedSearchVertexHitWire {
     pub value: f64,
 }
 
-/// Router-resolved relation for one non-leading `PlanOp::Search` (ADR 0034 Slice 5).
+/// Router-resolved relation for one non-leading `PlanOp::Search` (ADR 0034).
 ///
 /// `binding` names the vertex variable that must already be bound when the operator executes.
 /// `output_alias` names the scalar binding to add to each surviving row. The Graph executor joins
@@ -2917,7 +2916,7 @@ mod tests {
         );
     }
 
-    /// A scalar entry may carry the exact-retirement lifecycle (ADR 0027 amendment 2026-11-07).
+    /// A scalar entry may carry the exact-retirement lifecycle.
     ///
     /// The rule used to forbid it, which forced every PlanExecution entry to `NotApplicable` - the state the Graph GC is
     /// allowed to age out - while the Router could still re-dispatch the mutation. The three wire states are now all

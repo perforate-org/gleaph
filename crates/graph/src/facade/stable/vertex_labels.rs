@@ -1,5 +1,5 @@
 //! Vertex labels: each vertex's label set and the label -> vertex postings of ADR 0123, stored in
-//! the topology store with the vertices, which updates both in one call (ADR 0136, Decision 8).
+//! the topology store with the vertices, which updates both in one call (ADR 0136).
 //! [`VertexLabelStore`] is the only writer and the one place that normalizes a label set.
 
 use core::ops::ControlFlow;

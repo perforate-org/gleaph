@@ -1,5 +1,5 @@
 //! Graph timer-maintenance benchmarks for the GAP-2026-07-17-001 headroom acceptance on the
-//! maintenance timer path (ADR 0020, ADR 0136 Decision 6).
+//! maintenance timer path (ADR 0020, ADR 0136).
 //!
 //! `run_timer_maintenance_tick` takes work list steps under `timer_lara_maintenance_budget()`:
 //! `MAX_TIMER_MAINTENANCE_INSTRUCTIONS` (32B) with `TIMER_MAINTENANCE_INSTRUCTION_HEADROOM`

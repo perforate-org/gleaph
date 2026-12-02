@@ -845,7 +845,7 @@ type RouterRegistrationAckResult = variant {
   Ok : RouterRegistrationAckResponse;
   Err : ProvisionIngressError;
 };
-// ADR 0037: Router asks Provision to stop and delete one add-on canister it issued.
+// ADR 0138: Router asks Provision to stop and delete one add-on canister it issued.
 type ResourceDeletionError = variant {
   NotAuthorized;
   UnsupportedResource;

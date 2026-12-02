@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0034 Slice 6: leading `SEARCH ... WHERE` equality filter.
+//! PocketIC coverage for ADR 0034: leading `SEARCH ... WHERE` equality filter.
 //!
 //! Semantics under test:
 //!   C = property_index_equal(Document, cat_id, value)

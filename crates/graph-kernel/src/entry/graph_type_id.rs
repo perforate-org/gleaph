@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::fmt;
 
-/// Router-issued GQL graph **type** identity (ADR 0014). **`0` is reserved** and never assigned.
+/// Router-issued GQL graph **type** identity. **`0` is reserved** and never assigned.
 #[repr(transparent)]
 #[derive(
     Clone,

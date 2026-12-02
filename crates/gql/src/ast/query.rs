@@ -645,9 +645,9 @@ pub enum SearchOutputKind {
     Distance,
 }
 
-// ──── GRANT / REVOKE (Gleaph extension, ADR 0074 §5) ────
+// ──── GRANT / REVOKE (Gleaph extension, ADR 0074) ────
 
-/// `GRANT <privilege> ON GRAPH <graph> <selector> TO <subject>` (ADR 0074 §5).
+/// `GRANT <privilege> ON GRAPH <graph> <selector> TO <subject>` (ADR 0074).
 ///
 /// Gleaph-specific data-plane authorization statement. Parsed generically behind the
 /// `gleaph` feature; binding of the `PRINCIPAL` literal to an identity is an
@@ -682,7 +682,7 @@ pub struct GrantStatement {
     pub subject: GrantSubjectLiteral,
 }
 
-/// Target of a `GRANT`/`REVOKE` statement (ADR 0074 §5).
+/// Target of a `GRANT`/`REVOKE` statement (ADR 0074).
 ///
 /// One discriminated union so the two statement forms cannot be mixed at the type
 /// level: a graph-scoped privilege is always bound to `(graph, resource-selector)`, and
@@ -708,8 +708,8 @@ pub struct GrantStatement {
     )
 )]
 pub enum GrantTarget {
-    /// `<privilege> ON GRAPH <graph> <resource-selector>` (ADR 0074 §2/§5), optionally
-    /// with a conditional policy selector ([ADR 0075] §3).
+    /// `<privilege> ON GRAPH <graph> <resource-selector>` (ADR 0074), optionally
+    /// with a conditional policy selector ([ADR 0075]).
     Graph {
         #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
         privilege: GrantPrivilege,
@@ -720,11 +720,11 @@ pub enum GrantTarget {
         condition: Option<GrantCondition>,
     },
     /// `EXECUTE ON PREPARED QUERY <query-name>` — the caller-bounded publication
-    /// form (ADR 0074 §1b). The bound graph resolves from the stored record on the
+    /// form (ADR 0074). The bound graph resolves from the stored record on the
     /// Router; it is not part of the statement.
     PreparedQuery { name: String },
     /// `READ_METADATA ON GRAPH <graph>` or `READ_METADATA ON CONTROL PLANE` — the
-    /// metadata-plane elevation form ([ADR 0080] §5). No resource selector and no
+    /// metadata-plane elevation form ([ADR 0080]). No resource selector and no
     /// conditional selector: metadata rows are whole-scope and unconditional.
     Metadata {
         #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
@@ -732,7 +732,7 @@ pub enum GrantTarget {
     },
 }
 
-/// Scope of a metadata-plane `GRANT`/`REVOKE` target ([ADR 0080] §1).
+/// Scope of a metadata-plane `GRANT`/`REVOKE` target ([ADR 0080]).
 #[cfg(feature = "gleaph")]
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(
@@ -748,7 +748,7 @@ pub enum GrantMetadataScope {
 }
 
 /// `REVOKE <privilege> ON GRAPH <graph> <selector> FROM <subject>` — the exact-key
-/// inverse of [`GrantStatement`] (ADR 0074 §5).
+/// inverse of [`GrantStatement`] (ADR 0074).
 #[cfg(feature = "gleaph")]
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(
@@ -777,7 +777,7 @@ pub struct RevokeStatement {
     pub subject: GrantSubjectLiteral,
 }
 
-/// The privilege operation of a `GRANT`/`REVOKE` statement ([ADR 0074] §2).
+/// The privilege operation of a `GRANT`/`REVOKE` statement ([ADR 0074]).
 ///
 /// Property lists are part of the `Read` variant: a list lowers to per-property
 /// `READ_PROPERTY` rows, so the AST cannot represent a property list attached to a
@@ -831,7 +831,7 @@ impl GrantPrivilege {
 }
 
 /// Logical traversal direction (`OUTGOING = source → target`) of a `TRAVERSE`
-/// privilege modifier ([ADR 0074] §2). Graph semantics, independent of physical
+/// privilege modifier ([ADR 0074]). Graph semantics, independent of physical
 /// storage orientation.
 #[cfg(feature = "gleaph")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -848,7 +848,7 @@ pub enum GrantDirection {
 ///
 /// Both `NODES <label>` and `VERTICES <label>` parse into [`GrantResourceSelector::Vertex`]
 /// (the canonical codebase term is vertex); the source keyword is not preserved.
-/// `NODES *` parses into [`GrantResourceSelector::AllVertexLabels`] ([ADR 0089] §5) and
+/// `NODES *` parses into [`GrantResourceSelector::AllVertexLabels`] ([ADR 0089]) and
 /// must be paired with a privilege that operates on vertex labels (MATCH, READ,
 /// CREATE, UPDATE, DELETE, TRAVERSE without direction).
 #[cfg(feature = "gleaph")]
@@ -878,12 +878,12 @@ pub enum GrantResourceSelector {
     Edge {
         label: String,
     },
-    /// Wildcard: `NODES *` ([ADR 0089] §5). The integration layer lowers this to a
+    /// Wildcard: `NODES *` ([ADR 0089]). The integration layer lowers this to a
     /// single grant row covering every vertex label in the target graph.
     AllVertexLabels,
 }
 
-/// Subject literal of a `GRANT ... TO` / `REVOKE ... FROM` clause ([ADR 0074] §5).
+/// Subject literal of a `GRANT ... TO` / `REVOKE ... FROM` clause ([ADR 0074]).
 ///
 /// `Principal` carries the raw literal text; resolving it to an identity (and rejecting
 /// the anonymous principal) is the integration layer's responsibility (ADR 0034).
@@ -912,10 +912,10 @@ pub enum GrantSubjectLiteral {
     Public,
 }
 
-/// Conditional policy selector attached to a graph grant ([ADR 0075] §3):
+/// Conditional policy selector attached to a graph grant ([ADR 0075]):
 /// the `FOR (v:Label) WHERE …` / `FOR ()-[e:Label]-() WHERE …` clause.
 ///
-/// The predicate is parsed into an AND-normalized comparison list ([ADR 0075] §2);
+/// The predicate is parsed into an AND-normalized comparison list ([ADR 0075]);
 /// disjunction, negation, arithmetic, and `EXISTS` shapes are rejected at parse time
 /// with distinct errors. Catalog binding (label/property existence, scalar-type
 /// compatibility) happens in the integration layer at GRANT time.
@@ -945,13 +945,13 @@ pub struct GrantCondition {
     pub selector: GrantConditionSelector,
     #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
     pub predicate: GrantPredicate,
-    /// Optional bounded EXISTS traversal clause ([ADR 0082] §2), AND-composed with
+    /// Optional bounded EXISTS traversal clause ([ADR 0082]), AND-composed with
     /// the property conjuncts.
     #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
     pub chain: Option<Box<GrantChain>>,
 }
 
-/// Pattern shape of a conditional selector ([ADR 0075] §3). Both forms carry one
+/// Pattern shape of a conditional selector ([ADR 0075]). Both forms carry one
 /// bound variable and one label; the edge form is recognized syntactically but its
 /// lowering is a later phase (edge-property-scoped predicates are out of scope).
 #[cfg(feature = "gleaph")]
@@ -991,7 +991,7 @@ impl GrantConditionSelector {
     }
 }
 
-/// AND-normalized predicate body of a conditional selector ([ADR 0075] §2:
+/// AND-normalized predicate body of a conditional selector ([ADR 0075]:
 /// `Comparison (AND Comparison)*`). An empty conjunction cannot be constructed —
 /// the parser requires at least one comparison after `WHERE`.
 #[cfg(feature = "gleaph")]
@@ -1004,7 +1004,7 @@ pub struct GrantPredicate {
     pub conjuncts: Vec<GrantComparison>,
 }
 
-/// One `<variable>.<property> <op> <value>` conjunct ([ADR 0075] §2).
+/// One `<variable>.<property> <op> <value>` conjunct ([ADR 0075]).
 #[cfg(feature = "gleaph")]
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(
@@ -1017,7 +1017,7 @@ pub struct GrantComparison {
     pub value: GrantValueExpr,
 }
 
-/// Right-hand side of a conditional-policy comparison ([ADR 0075] §2 `ValueExpr`):
+/// Right-hand side of a conditional-policy comparison ([ADR 0075] `ValueExpr`):
 /// a scalar literal or the zero-argument `MSG_CALLER()` dialect function. The Router
 /// substitutes the invoking caller as a literal constant at execution time.
 #[cfg(feature = "gleaph")]
@@ -1045,7 +1045,7 @@ pub enum GrantValueExpr {
     MsgCaller,
 }
 
-// ──── Bounded EXISTS traversal clause ([ADR 0082] §2) ────
+// ──── Bounded EXISTS traversal clause ([ADR 0082]) ────
 
 /// Direction spelling of one chain hop. Compound GQL directional modifiers
 /// (`LeftOrUndirected`, …) are not part of the grant grammar.
@@ -1060,7 +1060,7 @@ pub enum GrantChainDirection {
     Right,
     /// `<-[:E]-`
     Left,
-    /// `-[:E]-` (undirected; ADR 0074 §2 directedness rules apply at validation).
+    /// `-[:E]-` (undirected; ADR 0074 directedness rules apply at validation).
     Undirected,
 }
 
@@ -1082,7 +1082,7 @@ pub struct GrantChainHop {
 }
 
 /// The bounded chain `(source)-[:E1]->(mid:L1)-[:E2]->(dest:L2) WHERE <comparisons>`
-/// ([ADR 0082] §2): 1–2 hops from the selector variable; `WHERE` is terminal-only and
+/// ([ADR 0082]): 1–2 hops from the selector variable; `WHERE` is terminal-only and
 /// reuses the exact [ADR 0075] comparison DSL against the terminal variable.
 #[cfg(feature = "gleaph")]
 #[derive(Clone, Debug, PartialEq)]

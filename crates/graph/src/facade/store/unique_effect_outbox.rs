@@ -1,4 +1,4 @@
-//! GraphStore access to the pinned unique-effect outbox (ADR 0030 slice 4).
+//! GraphStore access to the pinned unique-effect outbox (ADR 0030).
 //!
 //! The emit path ([`emit_unique_effect`](GraphStore::emit_unique_effect)) is appended *inside* the
 //! canonical write segment by the INSERT/DELETE write path (wired in slice 5). The read/ack paths
@@ -31,10 +31,7 @@ impl GraphStore {
     /// All pinned effects of a mutation, in `effect_ordinal` order (recovery / audit).
     #[cfg_attr(
         not(test),
-        allow(
-            dead_code,
-            reason = "consumed by the recovery reconciler in ADR 0030 slice 6"
-        )
+        allow(dead_code, reason = "consumed by the recovery reconciler in ADR 0030")
     )]
     pub(crate) fn unique_effects_for_mutation(
         &self,
@@ -43,7 +40,7 @@ impl GraphStore {
         UNIQUE_EFFECT_OUTBOX.with_borrow(|outbox| outbox.effects_for_mutation(mutation_id))
     }
 
-    /// One page of a mutation's pinned `Release` effects (ADR 0030 slice 5b), in `effect_ordinal`
+    /// One page of a mutation's pinned `Release` effects (ADR 0030), in `effect_ordinal`
     /// order with ordinal `> after_ordinal`, capped at `limit`. Backs the Router-facing paginated
     /// read so an arbitrary-cardinality DELETE/REMOVE cannot overflow the IC response; the Router
     /// reconciles each page by `owner_element_id`, acks the applied ones, and advances the cursor.

@@ -41,7 +41,7 @@ pub struct FederationRouting {
     /// (ADR 0054): the shard runs without an index canister until the Router retrofits an attach,
     /// mirroring the Router shard registry's indexless representation.
     pub index_canister: Principal,
-    /// Derived vector canister (ADR 0031). `None` on shards with no vector index attached;
+    /// Derived vector canister. `None` on shards with no vector index attached;
     /// the Router owns target selection (no `VectorSyncSpec` is persisted here). When `Some`, it
     /// must not be the anonymous principal.
     #[serde(default)]
@@ -71,7 +71,7 @@ pub struct TextTargetEntry {
 pub enum TextTarget {
     /// The Router attached this shard to the canister that owns the index's postings.
     Attached(Principal),
-    /// The Router dropped the definition (ADR 0037 §Resource deletion): its canister is being
+    /// The Router dropped the definition (ADR 0138): its canister is being
     /// deleted, so pending rows are discarded instead of delivered. Re-attaching the same
     /// (label, property) replaces this entry.
     Retired,
@@ -84,8 +84,8 @@ pub enum GraphMetadataError {
     /// anonymous principal, which can never be a trusted federation identity. An anonymous
     /// `index_canister` is legal: it is the indexless sentinel (ADR 0054).
     AnonymousFederationPrincipal(&'static str),
-    /// A federation-routing mutation (e.g. setting the derived vector-index target, ADR 0031
-    /// Slice 4) was attempted on a graph that has no federation routing configured.
+    /// A federation-routing mutation (e.g. setting the derived vector-index target)
+    /// was attempted on a graph that has no federation routing configured.
     MissingFederationRouting,
 }
 

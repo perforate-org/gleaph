@@ -11,7 +11,7 @@
 //! - Each test constructs one PocketIC environment (`install_single_shard_federation`):
 //!   3 funded canister creations and exactly 3 installs (Router, Index, Graph shard).
 //! - The CLI connects anonymously; execution is admitted through a bounded PUBLIC publication
-//!   plus PUBLIC data-plane rows (ADR 0074 slice 3).
+//!   plus PUBLIC data-plane rows (ADR 0074).
 
 use std::collections::BTreeMap;
 

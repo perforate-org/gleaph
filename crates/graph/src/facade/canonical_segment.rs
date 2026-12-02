@@ -1,7 +1,7 @@
-//! Path-independent guard for the canonical mutation segment (ADR 0091).
+//! Path-independent guard for the canonical mutation segment.
 //!
 //! The canonical segment commits canonical graph state and projection intent in
-//! one IC message segment with no inter-canister call/commit point (ADR 0029 §1).
+//! one IC message segment with no inter-canister call/commit point (ADR 0029).
 //! Before this guard existed, the only enforcement was "apply_canonical_mutation_segment
 //! takes no PropertyIndexLookup handle and runs CALL procedures synchronously" — a
 //! structural but not path-independent guarantee. A new inter-canister chokepoint

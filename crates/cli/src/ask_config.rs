@@ -1,4 +1,4 @@
-//! Ask configuration commands (ADR 0115/0118): read and set the per-graph abstain threshold and
+//! Ask configuration commands (ADR 0115): read and set the per-graph abstain threshold and
 //! policy version, parameter values, and enablement. Authorization is enforced by the Router
 //! (controller or graph tenant).
 

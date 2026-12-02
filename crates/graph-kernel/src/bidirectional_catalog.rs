@@ -255,7 +255,7 @@ impl<Id: CatalogId> CatalogAllocationPolicy<Id> for DenseConstraintNamePolicy {
     }
 }
 
-/// Embedding-name allocation capped at [`crate::entry::EMBEDDING_NAME_CATALOG_MAX`] (ADR 0031).
+/// Embedding-name allocation capped at [`crate::entry::EMBEDDING_NAME_CATALOG_MAX`].
 pub struct DenseEmbeddingNamePolicy;
 
 impl<Id: CatalogId> CatalogAllocationPolicy<Id> for DenseEmbeddingNamePolicy {

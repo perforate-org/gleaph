@@ -15,8 +15,8 @@ pub enum PlanQueryError {
     /// A pending-posting flush failed mid-batch, but the whole batch was durably journaled
     /// for repair and the maintenance timer was armed (ADR 0023). The store mutation and
     /// label-stats deltas are already durable; the index converges asynchronously. The
-    /// idempotency-journal path finalizes the mutation instead of leaving it `Incomplete`
-    /// (ADR 0024); other callers treat it as a recoverable error.
+    /// idempotency-journal path finalizes the mutation instead of leaving it `Incomplete`;
+    /// other callers treat it as a recoverable error.
     IndexFlushDeferred {
         op: &'static str,
         detail: String,

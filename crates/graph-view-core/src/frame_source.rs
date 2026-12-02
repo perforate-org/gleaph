@@ -12,7 +12,7 @@
 //! field. `encode` then `decode` restores the exact frame, field-for-field,
 //! order preserved. [`Self::to_wire_bytes`] and [`Self::from_wire_bytes`] are
 //! the ArrayBuffer form of those planes for the web worker transport
-//! (ADR 0076 S2): decoding validates every plane before constructing the
+//! (ADR 0076): decoding validates every plane before constructing the
 //! wire, so the canonical-bytes invariant `decode` relies on holds no matter
 //! who produced the bytes.
 
@@ -35,12 +35,12 @@ pub enum FrameSource {
     /// The synchronous in-process build: during prepaint the view sizes its
     /// viewport (`prepare_canvas`, including the one-time initial fit) and
     /// builds an indexed paint frame from one synced read of the scene. This
-    /// is the default and, until the ADR 0076 worker host lands (S2), the
+    /// is the default and, until the ADR 0076 worker host lands, the
     /// only mode with an execution path.
     #[default]
     InProcess,
     /// A dedicated worker owns the graph backend and ships finished frames to
-    /// the main thread as [`PaintFrameWire`] buffers (ADR 0076 S2). Selecting
+    /// the main thread as [`PaintFrameWire`] buffers (ADR 0076). Selecting
     /// it is opt-in: [`crate::view::GraphViewState::set_frame_source`] plus a
     /// connected [`crate::worker::WorkerChannel`]; the in-process build stays
     /// the default.
@@ -442,7 +442,7 @@ impl PaintFrameWire {
     }
 }
 
-/// The ADR 0076 interaction transform (§Decision 4, S3): remap a delivered
+/// The ADR 0076 interaction transform: remap a delivered
 /// worker frame's geometry from the viewport it was built for to the current
 /// one, so pan and zoom render immediately while the worker rebuilds the real
 /// frame.

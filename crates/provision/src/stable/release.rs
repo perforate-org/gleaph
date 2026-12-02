@@ -1,4 +1,4 @@
-//! Provision canister release manifest + active-release pointer facade (ADR 0036 Slice 8b).
+//! Provision canister release manifest + active-release pointer facade (ADR 0036).
 //!
 //! Two independent stable structures on two dedicated MemoryIds:
 //! - `PROVISION_RELEASE_MANIFEST` (MemoryId 9): `StableBTreeMap<ReleaseId, ReleaseManifest>`.

@@ -1,4 +1,4 @@
-//! Pending federated edge property index postings (ADR 0009 §1).
+//! Pending federated edge property index postings (ADR 0009).
 
 use crate::facade::{GraphStore, RepairPostingOp};
 use crate::index::lookup::PropertyIndexLookup;
@@ -561,8 +561,8 @@ pub(crate) async fn flush_pending(
             match compensate_index_ops(ix, shard_id, &applied).await {
                 Ok(()) => {
                     // Index is back at its pre-batch state; persist the whole
-                    // batch durably (ADR 0023 D5) and arm the timer to re-apply.
-                    // The batch is durable and the index converges async (ADR 0024).
+                    // batch durably (ADR 0023) and arm the timer to re-apply.
+                    // The batch is durable and the index converges async.
                     GraphStore::new()
                         .repair_journal_append(mutation_id, ops.iter().map(to_repair_op));
                     crate::facade::maintenance_timer::arm_if_needed();
@@ -572,9 +572,9 @@ pub(crate) async fn flush_pending(
                     });
                 }
                 Err(rollback_err) => {
-                    // Compensation failed: do not trap (ADR 0023 P4). Persist the
+                    // Compensation failed: do not trap (ADR 0023). Persist the
                     // full batch so idempotent re-application converges the index
-                    // to the store (ADR 0024), then surface the deferred error.
+                    // to the store, then surface the deferred error.
                     GraphStore::new()
                         .repair_journal_append(mutation_id, ops.iter().map(to_repair_op));
                     crate::facade::maintenance_timer::arm_if_needed();

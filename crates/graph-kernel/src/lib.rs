@@ -23,7 +23,7 @@ pub mod vector_index;
 pub mod provisioning;
 
 /// Instruction-budget constants owned by `gleaph-instruction-budget` (ADR 0060). Re-exported here
-/// so existing callers and the ADR 0042 ownership statement migrate without a churn pass.
+/// so existing callers migrate without a churn pass.
 pub use gleaph_instruction_budget::{
     GRAPH_BATCH_FINAL_BOOKKEEPING_INSTRUCTION_HEADROOM,
     GRAPH_BATCH_INSTRUCTION_ESTIMATE_PER_OPERATION, MAX_DYNAMIC_UPDATE_INSTRUCTIONS,

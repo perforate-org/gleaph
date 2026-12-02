@@ -31,7 +31,7 @@ concorde-segment.workspace = true
 ic-stable-text-postings = { path = "../ic-stable-text-postings", optional = true }
 ic-stable-vec-deque.workspace = true
 serde.workspace = true
-# Backfill pull worker (ADR 0059 §Text build kind): canonical export wire types.
+# Backfill pull worker (ADR 0059): canonical export wire types.
 gleaph-graph-kernel.workspace = true
 # Analyzer-2 dictionary identity: xxh3_128 over the region-16 container bytes.
 xxhash-rust = { version = "0.8", features = ["xxh3"] }

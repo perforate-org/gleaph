@@ -466,7 +466,7 @@ impl GraphStyle {
     }
 
     /// Serialize every style field the worker-side frame build consumes into
-    /// little-endian request bytes (ADR 0076 S2).
+    /// little-endian request bytes (ADR 0076).
     ///
     /// `label_style` is deliberately absent: label text is measured and
     /// painted on the main thread (window text system), and the frame builder

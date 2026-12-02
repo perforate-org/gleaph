@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0034 Slice 8 and Slice 13: `SEARCH ... WHERE` equality conjunction.
+//! PocketIC coverage for ADR 0034: `SEARCH ... WHERE` equality conjunction.
 //!
 //! Semantics under test:
 //!   C_i = property_index_equal(Document, property_i, value_i)

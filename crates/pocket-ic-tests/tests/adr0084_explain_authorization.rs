@@ -56,7 +56,7 @@ fn stranger() -> Principal {
 }
 
 /// Holds `MANAGE_AUTHORIZATION` and nothing else relevant: caps confer no explain
-/// authority (ADR 0084 §1).
+/// authority (ADR 0084).
 fn caps_holder() -> Principal {
     Principal::from_slice(&[0xC4; 29])
 }

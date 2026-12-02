@@ -1,11 +1,11 @@
 //! The shard-local vertex id.
 //!
-//! Gleaph's own type (ADR 0136, Decision 11): the Graph shard's store maps it one to one onto its
+//! Gleaph's own type (ADR 0136): the Graph shard's store maps it one to one onto its
 //! node id inside `facade::topology`, so nothing else names the store to speak of a vertex.
 
 use std::fmt;
 
-/// A shard-local vertex: a dense index in creation order, never reused (ADR 0136, Decision 2).
+/// A shard-local vertex: a dense index in creation order, never reused (ADR 0136).
 #[repr(transparent)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct VertexId(u32);

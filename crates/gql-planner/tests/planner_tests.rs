@@ -438,7 +438,7 @@ fn test_search_where_equality_disjunction_accepted_by_planner() {
 
 #[test]
 fn test_search_where_equality_disjunction_arbitrary_length_accepted_by_planner() {
-    // Slice 15 planner contract is provider-neutral: any number of OR arms is accepted; the Router
+    // The planner contract is provider-neutral: any number of OR arms is accepted; the Router
     // owns the eight-arm execution bound.
     let plan = plan_query(
         "MATCH (d:Document) \
@@ -485,7 +485,7 @@ fn test_search_where_heterogeneous_disjunction_accepted_by_planner() {
 
 #[test]
 fn test_search_where_equality_disjunction_across_properties_accepted_by_planner() {
-    // ADR 0034 Slice 16: the planner accepts any number of OR-connected equality arms on the same
+    // ADR 0034: the planner accepts any number of OR-connected equality arms on the same
     // searched binding even when the property names differ.
     let plan = plan_query(
         "MATCH (d:Document) \
@@ -1671,7 +1671,7 @@ fn test_indexed_edge_equality_top_level_where_strips_conjunct() {
 
 #[test]
 fn edge_bind_endpoint_for_filtered_search_keeps_full_vertex_binding() {
-    // Regression for ADR 0034 Slice 7: when an indexed-edge anchor produces EdgeIndexScan +
+    // Regression for ADR 0034: when an indexed-edge anchor produces EdgeIndexScan +
     // EdgeBindEndpoints and the far endpoint is also the binding of a later filtered SEARCH, the
     // far endpoint must NOT be projected down to a property-only Value::Record. Graph SEARCH join
     // requires PlanBinding::Vertex.
@@ -1711,7 +1711,7 @@ fn edge_bind_endpoint_for_filtered_search_keeps_full_vertex_binding() {
 
 #[test]
 fn edge_bind_endpoint_source_label_preserved_for_filtered_search() {
-    // Regression for ADR 0034 Slice 7: when an indexed-edge anchor replaces a leading
+    // Regression for ADR 0034: when an indexed-edge anchor replaces a leading
     // NodeScan, the near (source) endpoint label must still be emitted. The Router needs the
     // static label proof for a same-binding filtered SEARCH; without it the plan is rejected.
     let mut stats = TableStats::default();
@@ -3968,7 +3968,7 @@ fn edge_inlist_anchor_appears_in_explain_output() {
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
-// MATCH vertex nested-leaf anchors (ADR 0073 slice 4)
+// MATCH vertex nested-leaf anchors (ADR 0073)
 // ════════════════════════════════════════════════════════════════════════════════
 
 /// True when `expr` is exactly the property chain rooted at `var` whose dotted path
@@ -4202,7 +4202,7 @@ fn test_inline_property_index_scan_with_stats() {
     );
 }
 
-// Regression (ADR 0029 Phase 1 follow-up): with stats present but the property NOT
+// Regression (ADR 0029): with stats present but the property NOT
 // indexed (the federated/router planning scenario), the inline property-equality stays
 // enforced via a labeled NodeScan + residual PropertyFilter (no index assumption).
 #[test]
@@ -4352,7 +4352,7 @@ fn test_index_scan_keeps_property_filter_for_exact_numeric_correctness() {
     );
 }
 
-// Regression (ADR 0029 Phase 1 follow-up, defect #2 fixed): without index stats the
+// Regression (ADR 0029, defect #2 fixed): without index stats the
 // planner must NOT emit an index-assuming `IndexScan` (which would drop the label and be
 // unexecutable without an index client). It emits a labeled scan plus a residual
 // `PropertyFilter`, so the equality still filters correctly when no index exists.

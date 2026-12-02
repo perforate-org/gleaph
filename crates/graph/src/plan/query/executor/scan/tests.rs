@@ -171,7 +171,7 @@ fn executes_inlist_index_scan_as_union_of_point_probes() {
 
     assert_eq!(text_column(&result, "uid"), vec!["alice", "bob"]);
     // Exactly one equality probe per element, concatenated in encoded payload
-    // byte order (ADR 0081 §4), not in list order.
+    // byte order, not in list order.
     let calls = index.equal_calls.borrow();
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[0].0, pid);
@@ -3653,7 +3653,7 @@ fn insertion_order_rejects_unlabeled_edge_pattern() {
 
 #[test]
 fn insertion_order_rejects_unordered_label() {
-    // ADR 0052 §3: the capability must be declared in the Graph Type. A fixed label whose
+    // ADR 0052: the capability must be declared in the Graph Type. A fixed label whose
     // resolved policy is Unordered fails closed instead of silently using physical slot order.
     let store = GraphStore::new();
     let src = store
@@ -4858,7 +4858,7 @@ fn parsed_edge_range_path_level_where_binds_projected_rows() {
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
-// ADR 0081 Slice A: index-ordered ORDER BY delivery
+// Index-ordered ORDER BY delivery
 // ════════════════════════════════════════════════════════════════════════════════
 
 use super::super::context::QueryExprEvaluator;
@@ -5368,7 +5368,7 @@ fn ordered_delivery_topk_residual_filter_equals_full_sort_prefix() {
 }
 
 /// `MATCH (a:Film {title: ..}) MATCH (f:Film)` is planned as a leading CartesianProduct. The Router
-/// seeds only the index-anchored `a` (ADR 0046 amendment 2026-11-14), so the shard must drop that
+/// seeds only the index-anchored `a`, so the shard must drop that
 /// arm's IndexScan - it has no index client - and still scan `f` itself.
 #[test]
 fn seeded_anchor_in_a_leading_cartesian_arm_is_skipped_and_the_other_arm_scans() {

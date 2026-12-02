@@ -20,7 +20,7 @@ pub struct GraphTypeVocabulary {
     pub properties: BTreeSet<String>,
 }
 
-/// Collect runtime vocabulary from a graph type definition (ADR 0018 V5).
+/// Collect runtime vocabulary from a graph type definition (ADR 0018).
 pub fn collect_graph_type_vocabulary(def: &GraphTypeDefinition) -> GraphTypeVocabulary {
     let mut vocab = GraphTypeVocabulary::default();
     for element in &def.elements {
@@ -58,7 +58,7 @@ pub struct GraphTypePropertySchema {
     edge_undirected: BTreeMap<String, bool>,
     edge_endpoints: BTreeMap<String, Vec<EndpointLabelsPair>>,
     edge_properties: BTreeMap<String, Vec<PropertyTypeSpec>>,
-    /// The single label-resolution map (ADR 0018 V5): node type names, aliases, and declared
+    /// The single label-resolution map (ADR 0018): node type names, aliases, and declared
     /// runtime labels all resolve to the same runtime label set. Both schema-side constraint
     /// construction (`endpoint_constraint_labels`) and pattern-side label resolution
     /// (`resolve_node_type_labels`) MUST go through this map so endpoint checks never compare

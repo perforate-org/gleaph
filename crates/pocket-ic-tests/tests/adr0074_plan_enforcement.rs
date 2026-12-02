@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0074 slice 2b — plan-time data-plane enforcement end to end.
+//! PocketIC: ADR 0074 — plan-time data-plane enforcement end to end.
 //!
 //! One suite proves that fine-grained grants gate query execution on the Router:
 //!
@@ -154,7 +154,7 @@ fn grantee_forward_admitted_reverse_and_secret_projection_denied_owner_unaffecte
     ));
 
     // Unauthorized EXPLICIT property projection fails the whole query; it is never
-    // substituted with NULL (ADR 0074 §16).
+    // substituted with NULL (ADR 0074).
     assert!(matches!(
         query_err(&env, grantee(), "MATCH (b:Person) RETURN b.secret"),
         RouterError::Forbidden

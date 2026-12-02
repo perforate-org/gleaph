@@ -8,7 +8,7 @@
 //!    fetch-k-then-filter flow would have returned zero rows here.
 //! 2. **Hidden-heavy exhaustion**: fewer than k authorized vertices exist; rounds stop at
 //!    candidate exhaustion and the result carries the deterministic authorized prefix,
-//!    identically across repeated invocations. Under ADR 0092 §4 the NonLeading receipt
+//!    identically across repeated invocations. Under ADR 0092 the NonLeading receipt
 //!    rules make a fully-consumed candidate universe a **complete, non-truncated** answer
 //!    (`truncated = Some(false)`): only budget exhaustion truncates.
 //! 3. **Policy parity**: conditional grants filter SEARCH candidates exactly as they
@@ -20,7 +20,7 @@
 //!    successes, never errors). The walker runs in
 //!    `enforce_data_plane_authorization`, which precedes `try_execute_gql_search` in the
 //!    Router query path, so rejection precedes ANN spend by construction.
-//! 5. **Edge-subject visibility (ADR 0078 §6)**: edge-subject vectors ride traversal
+//! 5. **Edge-subject visibility (ADR 0078)**: edge-subject vectors ride traversal
 //!    coverage including direction — the outgoing pattern runs, the reverse pattern is
 //!    uniformly denied until the incoming row is granted. The fused `GLEAPH.VECTOR.*`
 //!    predicate itself adds no demand beyond the traversal row (unit-pinned in
@@ -93,7 +93,7 @@ const SEARCH_QUERY: &str = "MATCH (d:Document) \
      ) DISTANCE AS distance \
      RETURN d.tag AS tag ORDER BY distance ASC";
 
-/// The ordinary labeled-scan baseline over the same predicate matrix ([ADR 0075] §4).
+/// The ordinary labeled-scan baseline over the same predicate matrix ([ADR 0075]).
 const SCAN_QUERY: &str = "MATCH (d:Document) RETURN d.tag AS tag ORDER BY d.tag ASC";
 
 fn register_vector_index(env: &FederationEnv, target: Principal) {
@@ -481,7 +481,7 @@ fn k_preserved_when_hidden_vertices_rank_higher() {
     assert_eq!(again.truncated, Some(false));
 
     // k=3 exceeds the authorized subset size: full prefix, complete answer — a fully-consumed
-    // candidate universe is non-truncated for NonLeading receipts (ADR 0092 §4 exhaustion rule).
+    // candidate universe is non-truncated for NonLeading receipts (ADR 0092 exhaustion rule).
     let over = search_as(&env, Principal::anonymous(), 3).expect("partial at k=3");
     assert_eq!(tags(&over), vec![3, 4]);
     assert_eq!(over.truncated, Some(false));
@@ -559,7 +559,7 @@ fn hidden_heavy_graph_returns_complete_answer_at_candidate_exhaustion() {
     assert_eq!(
         result.truncated,
         Some(false),
-        "candidate exhaustion is a complete, non-truncated answer (ADR 0092 §4)"
+        "candidate exhaustion is a complete, non-truncated answer (ADR 0092)"
     );
 
     // Determinism across identical states: same prefix, same marker.
@@ -649,7 +649,7 @@ fn policy_predicates_filter_candidates_like_ordinary_rows() {
     assert_eq!(tags(&anon), vec![30, 40]);
     assert_eq!(anon.truncated, Some(false));
     // ...and k=4 exceeds the authorized subset size: full prefix, complete answer — the
-    // consumed candidate universe is non-truncated for NonLeading receipts (ADR 0092 §4).
+    // consumed candidate universe is non-truncated for NonLeading receipts (ADR 0092).
     let anon_over = search_as(&env, Principal::anonymous(), 4).expect("anon oversampled");
     assert_eq!(tags(&anon_over), vec![30, 40]);
     assert_eq!(anon_over.truncated, Some(false));
@@ -661,7 +661,7 @@ fn policy_predicates_filter_candidates_like_ordinary_rows() {
     assert_eq!(alice_view.truncated, Some(false));
 
     // Parity evidence: the plain labeled scan under the identical predicate matrix
-    // returns the same row set ([ADR 0075] §4 equivalence carried onto candidates).
+    // returns the same row set ([ADR 0075] equivalence carried onto candidates).
     let baseline = query_as(&env, alice(), SCAN_QUERY, Vec::new()).expect("scan baseline");
     assert_eq!(
         tags(&baseline),

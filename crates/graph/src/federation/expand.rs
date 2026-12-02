@@ -1,6 +1,6 @@
 //! Peer expand: cross-shard neighbor discovery during traverse.
 //!
-//! Cross-shard expand is not implemented; see `design/sharding/federation-target.md`.
+//! Cross-shard expand is not implemented; see `design/federation/query-semantics.md`.
 
 use gleaph_gql::Value;
 use gleaph_gql::types::EdgeDirection;

@@ -21,8 +21,8 @@ use std::cell::RefCell;
 // MemoryId 31 was formerly DIRTY_WORK_ITEMS. It remains reserved and is not allocated.
 
 // --- Graph facade core (7 memories) ---
-// MemoryId 32 was formerly VERTEX_LABEL_SETS; vertex labels live in the topology store (ADR 0136,
-// Decision 8). It remains reserved and is not allocated.
+// MemoryId 32 was formerly VERTEX_LABEL_SETS; vertex labels live in the topology store (ADR 0136).
+// It remains reserved and is not allocated.
 const VERTEX_PROPERTIES: MemoryId = MemoryId::new(33);
 const EDGE_PROPERTIES: MemoryId = MemoryId::new(34);
 // MemoryId 35 was formerly EDGE_ALIASES. It remains reserved and is not allocated.
@@ -34,17 +34,17 @@ const GRAPH_MUTATION_JOURNAL: MemoryId = MemoryId::new(39);
 // MemoryId 40 was PENDING_VERTEX_PURGES (ADR 0021); a detaching vertex is the topology's own
 // `VertexState::Detaching` now (ADR 0136).
 
-// --- Federated index repair journal (ADR 0023 D5) (1 memory) ---
+// --- Federated index repair journal (ADR 0023) (1 memory) ---
 const INDEX_REPAIR_JOURNAL: MemoryId = MemoryId::new(41);
 
 // --- Cross-shard uniqueness: pinned unique-effect outbox (ADR 0030) (1 memory) ---
 const UNIQUE_EFFECT_OUTBOX: MemoryId = MemoryId::new(42);
 
-// --- ShardLocalGlobal fast path: graph-shard-local unique value table (ADR 0030 slice 10) (1 memory) ---
+// --- ShardLocalGlobal fast path: graph-shard-local unique value table (ADR 0030) (1 memory) ---
 const GRAPH_LOCAL_UNIQUE_VALUES: MemoryId = MemoryId::new(43);
 
-// MemoryIds 44-45 were formerly VERTEX_EMBEDDINGS / VERTEX_EMBEDDING_INCARNATIONS (ADR 0031).
-// They remain reserved and are not allocated: the vector canister owns embedding bytes (ADR 0064 §1).
+// MemoryIds 44-45 were formerly VERTEX_EMBEDDINGS / VERTEX_EMBEDDING_INCARNATIONS.
+// They remain reserved and are not allocated: the vector canister owns embedding bytes (ADR 0064).
 
 // --- Durable derived-index outbox (0088) (1 memory) ---
 const DERIVED_INDEX_OUTBOX: MemoryId = MemoryId::new(46);
@@ -57,16 +57,15 @@ const CANONICAL_EXPORT_SCOPES: MemoryId = MemoryId::new(51);
 const INDEX_PENDING_FLOOR: MemoryId = MemoryId::new(52);
 
 // MemoryId 55 was formerly VERTEX_LABEL_POSTINGS (ADR 0123); the postings live in the topology
-// store with the label sets (ADR 0136, Decision 8). It remains reserved and is not allocated.
+// store with the label sets (ADR 0136). It remains reserved and is not allocated.
 
-// --- Topology store: lara-graph's four memories, in `MemoryRole::ALL` order (ADR 0136,
-// Decision 9) ---
+// --- Topology store: lara-graph's four memories, in `MemoryRole::ALL` order (ADR 0136) ---
 const TOPOLOGY_NODES: MemoryId = MemoryId::new(56);
 const TOPOLOGY_PAGES: MemoryId = MemoryId::new(57);
 // MemoryIds 58-60 were the edge directory and the label bucket lists' pages and directory;
 // lara-graph keeps them in the pages memory now. They remain reserved and are not allocated.
 const TOPOLOGY_NODE_LABELS: MemoryId = MemoryId::new(61);
-/// Proxy records; empty until sharding adds a proxy (ADR 0136, Decision 10).
+/// Proxy records; empty until sharding adds a proxy (ADR 0136).
 const TOPOLOGY_PROXIES: MemoryId = MemoryId::new(62);
 /// The memories of the topology store, indexed by `MemoryRole::index`.
 const TOPOLOGY_MEMORIES: [MemoryId; 4] = [
@@ -76,7 +75,7 @@ const TOPOLOGY_MEMORIES: [MemoryId; 4] = [
     TOPOLOGY_PROXIES,
 ];
 
-// --- Topology maintenance work list (ADR 0136, Decision 6) (1 memory) ---
+// --- Topology maintenance work list (ADR 0136) (1 memory) ---
 const TOPOLOGY_WORK_LIST: MemoryId = MemoryId::new(63);
 
 // --- Property bucket bodies: the slots `VERTEX_PROPERTIES` / `EDGE_PROPERTIES` point into (2) ---
@@ -128,11 +127,11 @@ pub(crate) type StableMetadata = StableGraphMetadata<Memory>;
 pub(crate) type StableLabelStatsDeltaSeq = StableCell<u64, Memory>;
 pub(crate) type StableLabelStatsDeltaLog = super::label_stats_delta::LabelStatsDeltaLog<Memory>;
 pub(crate) type StableGraphMutationJournal = super::label_stats_delta::GraphMutationJournal<Memory>;
-/// Durable failed-flush index postings awaiting re-application (ADR 0023 D5).
+/// Durable failed-flush index postings awaiting re-application (ADR 0023).
 pub(crate) type StableRepairJournal = super::repair_journal::RepairJournal<Memory>;
 /// Pinned unique-effect receipts awaiting Router ack (ADR 0030).
 pub(crate) type StableUniqueEffectOutbox = super::unique_effect_outbox::UniqueEffectOutbox<Memory>;
-/// Graph-shard-local unique values for `ShardLocalGlobal` constraints (ADR 0030 slice 10).
+/// Graph-shard-local unique values for `ShardLocalGlobal` constraints (ADR 0030).
 pub(crate) type StableGraphLocalUniqueTable = super::local_unique::GraphLocalUniqueTable<Memory>;
 /// Durable derived-index operations awaiting their first delivery attempt (0088).
 pub(crate) type StableDerivedIndexOutbox = super::derived_index_outbox::DerivedIndexOutbox<Memory>;

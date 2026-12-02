@@ -1,4 +1,4 @@
-//! Router index catalog mutations and shard fan-out (ADR 0009 §4, ADR 0012).
+//! Router index catalog mutations and shard fan-out (ADR 0009, ADR 0012).
 
 use gleaph_gql::ast::ValueType;
 use gleaph_graph_kernel::entry::{EdgeLabelId, GraphId, PropertyId};
@@ -59,7 +59,7 @@ pub(crate) async fn execute_vector_index_ddl_for_graph(
         // `if_not_exists` is admitted by the parser but carries no creation semantics: an exact
         // re-declaration converges the definition + attach handshake either way, and any differing
         // declaration conflicts (the vector admission mirrors the TEXT admission's exact-replay
-        // idempotency, ADR 0071).
+        // idempotency, ADR 0065).
         VectorIndexDdlStatement::Create {
             index_name,
             if_not_exists: _,
@@ -154,10 +154,10 @@ async fn create_vector_index(
                     "vector index definition already exists with a different declaration: {index_name}"
                 )));
             }
-            // Exact re-declaration (ADR 0071 admission idempotency, mirroring the TEXT admission's
-            // exact-replay contract): converge the attach handshake instead of conflicting. The
-            // ledger-level replay of an APPLIED vector migration never re-executes this statement;
-            // a re-execution happens only after a mid-handshake failure, where the definition
+            // Exact re-declaration (ADR 0065, mirroring the TEXT admission's exact-replay
+            // contract): converge the attach handshake instead of conflicting. The ledger-level
+            // replay of an APPLIED vector migration never re-executes this statement; a
+            // re-execution happens only after a mid-handshake failure, where the definition
             // survives and the per-shard attach must resume. Idempotent per shard via the durable
             // vector-attach claim; dev mode is targetless and stays a pure no-op.
             if let Some(canister) = vector_index_catalog::graph_single_target(graph_id) {
@@ -208,11 +208,11 @@ async fn create_vector_index(
     // The definition row now owns the graph's vector canister: complete its issuance.
     complete_vector_registration(issued.map(|(_, issuance)| issuance)).await?;
 
-    // ADR 0071 (provisioned mode): drive the shard-attach handshake for every live shard so the
+    // ADR 0065 (provisioned mode): drive the shard-attach handshake for every live shard so the
     // migration/GQL-completed definition is dispatch-ready — embedding ingest requires the exact
     // target lane on each shard. Idempotent per shard via the durable vector-attach claim (a
     // replay converges without double-attaching). Dev mode stays targetless: the operator attaches
-    // through the admin command (ADR 0071 non-goal — no automatic attach without a provisioner).
+    // through the admin command (ADR 0065: no automatic attach without a provisioner).
     if let Some(canister) = provisioned_target {
         store
             .attach_live_shards_to_vector_target(graph_id, canister)
@@ -221,7 +221,7 @@ async fn create_vector_index(
     Ok(())
 }
 
-/// Execute Router-owned `DROP VECTOR INDEX [IF EXISTS]` (ADR 0065, ADR 0037 §Resource deletion).
+/// Execute Router-owned `DROP VECTOR INDEX [IF EXISTS]` (ADR 0065, ADR 0138).
 ///
 /// - An unknown logical name, or a name owned by another index kind (property/TEXT), is not a
 ///   vector definition: suppressed by `IF EXISTS`, `NotFound` otherwise, never silently unowned
@@ -300,7 +300,7 @@ where
 
 /// Provision a vector canister for a graph that currently has no vector target, and return the
 /// created canister principal. Uses the shared provisioned graph-admission flow with a single
-/// `VectorIndex(0)` resource (the whole-graph target, ADR 0031 Slice 4). Only callable when a
+/// `VectorIndex(0)` resource (the whole-graph target). Only callable when a
 /// `provision_canister` is configured.
 async fn provision_vector_canister(
     graph_id: GraphId,
@@ -358,7 +358,7 @@ async fn provision_vector_canister(
     Ok((canister, issuance))
 }
 
-/// The whole-graph vector target is issued as `VectorIndex(0)` (ADR 0031 Slice 4).
+/// The whole-graph vector target is issued as `VectorIndex(0)`.
 const GRAPH_VECTOR_RESOURCE: gleaph_graph_kernel::federation::VectorIndexId =
     gleaph_graph_kernel::federation::VectorIndexId::new(0);
 
@@ -475,7 +475,7 @@ pub(crate) struct TextIndexAnalysis<'a> {
 /// Execute Router-owned TEXT index admission (plan 0297).
 ///
 /// In provisioned mode a standalone `TextIndex(id)` resource is issued through the shared ADR
-/// 0035 add-on flow (the ADR 0071 pattern: no GraphShard in the request); Provision creates and
+/// 0035 add-on flow (as for vector indexes: no GraphShard in the request); Provision creates and
 /// installs the text canister inside the awaited envelope exchange, and the returned canister id
 /// is registered as the definition's target, flipping its status to `Ready`. Dev mode commits one
 /// targetless `Registered` definition.
@@ -661,7 +661,7 @@ async fn attach_live_shards_to_text_target(
 }
 
 /// Execute Router-owned `DROP TEXT INDEX [IF EXISTS]`: remove the TEXT definition and, when it
-/// was provisioned, delete its text canister (ADR 0037 §Resource deletion).
+/// was provisioned, delete its text canister (ADR 0138).
 ///
 /// - A name owned by another index kind is not a TEXT definition: it is treated as absent
 ///   (suppressed by `IF EXISTS`, `NotFound` otherwise), never silently unowned from its catalog.
@@ -839,7 +839,7 @@ pub(crate) struct ResolvedIndexDefinition {
     pub edge_direction: Option<gleaph_graph_kernel::index::EdgeIndexDirection>,
 }
 
-/// Bounded declaration depth for nested vertex index paths (ADR 0073 §4).
+/// Bounded declaration depth for nested vertex index paths (ADR 0073).
 pub(crate) const MAX_VERTEX_NESTED_INDEX_SEGMENTS: usize = 8;
 
 /// Resolve one logical CREATE INDEX target without allocating an index name, physical
@@ -1021,7 +1021,7 @@ fn strip_not_null(value_type: &ValueType) -> &ValueType {
     }
 }
 
-/// Container kinds stay unindexable (ADR 0073 §5): their leaves would need a second key domain.
+/// Container kinds stay unindexable (ADR 0073): their leaves would need a second key domain.
 fn value_type_is_container(value_type: &ValueType) -> bool {
     // Enumerate the scalar domain that indexing supports. Anything else (including a future
     // variant) is rejected, so an unknown type cannot silently become indexable.
@@ -1122,11 +1122,11 @@ async fn create_index(
     }
 
     // In provisioned mode, ensure every live shard group has an index canister before registering
-    // the definition so the created index has a dispatch target (ADR 0035 Slice 10).
+    // the definition so the created index has a dispatch target (ADR 0035).
     ensure_index_canisters_provisioned(graph_id).await?;
 
     let index_name_id = intern_index_name(graph_id, index_name)?;
-    // ADR 0023 D1: the router is the sole SSOT for index definitions. Shards learn
+    // ADR 0023: the router is the sole SSOT for index definitions. Shards learn
     // indexed-ness per operation from the router-supplied catalog, so CREATE INDEX
     // no longer fans out registrations to shards.
     // ADR 0059 foundation bridge: ordinary CREATE INDEX preserves ADR 0009's immediate publication
@@ -1278,7 +1278,7 @@ async fn drop_index(
         return Ok(());
     };
 
-    // ADR 0023 D6 (+ GAP-2026-08-20-005): co-write the catalog removal with a durable
+    // ADR 0023 (+ GAP-2026-08-20-005): co-write the catalog removal with a durable
     // retirement record keyed by PhysicalIndexId. Postings are namespaced by physical id
     // and no reader can reach a namespace whose catalog row is gone, so EVERY dropped
     // definition retires its own namespace unconditionally — a sibling index on the same
@@ -2189,7 +2189,7 @@ mod tests {
         assert!(text_index_info_by_name(graph_id, "doc_gate_text_idx").is_err());
     }
 
-    /// `DROP TEXT INDEX` on a provisioned definition (ADR 0037): it is marked `Dropping` before
+    /// `DROP TEXT INDEX` on a provisioned definition (ADR 0138): it is marked `Dropping` before
     /// any remote effect, every live shard retires the definition, and the row goes only after
     /// the canister deletion succeeded. A failed deletion leaves a `Dropping` row that is
     /// invisible, blocks re-creation and new-shard attachment, and a repeated drop finishes it.

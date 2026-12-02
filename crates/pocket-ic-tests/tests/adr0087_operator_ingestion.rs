@@ -1,4 +1,4 @@
-//! PocketIC E2E for ADR 0087 slice 3: the operator transport stack.
+//! PocketIC E2E for ADR 0087: the operator transport stack.
 //!
 //! Purpose: prove that the `gleaph-artifact-api` wire-mirror types are candid-compatible with
 //! the REAL Provision canister by driving the shared idempotent ingest driver through an
@@ -230,7 +230,7 @@ fn operator_transport_drives_real_provision_ingestion() {
     }
 
     // --- (2) idempotent re-run: status None → equal ConflictingMetadata → conflict-signal
-    //         resolution to Verified (the ambiguous-resume contract from ADR 0087 slice 2) ---
+    //         resolution to Verified (the ambiguous-resume contract of ADR 0087) ---
     let second = pollster::block_on(ingest_artifact(&plan, &adapter));
     assert!(
         matches!(second, Ok(Verified { .. })),

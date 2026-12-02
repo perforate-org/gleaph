@@ -1,5 +1,5 @@
 /-
-Stage-3' pop contracts for the segmented block-ring (ADR 0086 as built).
+Stage-3' pop contracts for the segmented block-ring (ADR 0086).
 
 `opPopBack` and `opPopFront` mirror `VecDeque::pop_back` / `VecDeque::pop_front`
 (vec_deque.rs): read the routed slot, shrink `len`, retire the top block when the

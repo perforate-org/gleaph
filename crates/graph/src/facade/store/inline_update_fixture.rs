@@ -388,8 +388,8 @@ fn bench_graph_undirected_inline_update_no_fit_w2() -> canbench_rs::BenchResult 
     check_undirected_inline_update_reuse(8)
 }
 
-/// Slice 1 of ADR 0099: a property test that must pass on the current code, so the addressing
-/// change has a net under it. Values are ordinal-addressed today and will be slot-addressed after
+/// A property test that must pass on the current code, so the addressing change has a net under
+/// it. Values are ordinal-addressed today and will be slot-addressed after
 /// the change; a test that only inserts and reads back cannot tell the two apart, so this one
 /// interleaves deletes, refills of the holes they leave, updates, and maintenance passes.
 #[test]
@@ -505,7 +505,7 @@ fn values_stay_with_their_rows_through_random_mutations() {
     }
 }
 
-/// The minimal shape the ADR 0099 property test failed on before any addressing change: deleting a
+/// The minimal shape the property test failed on before any addressing change: deleting a
 /// row that precedes another, then updating the later row's value, writes the value to the wrong row.
 #[test]
 fn inline_update_after_a_delete_writes_the_right_row() {

@@ -1,4 +1,4 @@
-//! Router-owned pending unique-effect index (ADR 0030 slice 6) — the durable discovery source for
+//! Router-owned pending unique-effect index (ADR 0030) — the durable discovery source for
 //! Driver 2's effect recovery.
 //!
 //! A row `(graph_id, mutation_id, shard_id) → pinned graph canister` is registered at every dispatch
@@ -10,7 +10,7 @@
 //!
 //! The pinned **canister** is captured in the row, not re-derived from the live shard registry: a
 //! shard id can be unregistered and reused by a different canister, so recovery must query the exact
-//! canister the effect was pinned on (ADR 0030 §Timeout, same reasoning as `ProofShard`). This makes
+//! canister the effect was pinned on (ADR 0030, same reasoning as `ProofShard`). This makes
 //! the index a superset discovery source for **both** effect kinds — including an orphan `Acquire`
 //! whose reservation is gone, which Driver 1 (reservation-driven) can never find.
 //!
@@ -108,7 +108,7 @@ pub(crate) enum PendingEffectDisposition {
 
 /// Versioned value of a pending-effect discovery row. Stored as a record (not a bare `Principal`)
 /// from the outset so the orphan diagnostic, quarantine state, and backoff clock can be added
-/// without a breaking stable-region value-layout change (ADR 0030 slice 6).
+/// without a breaking stable-region value-layout change (ADR 0030).
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub(crate) struct PendingEffectRecord {
     /// Value schema version (see [`PENDING_EFFECT_SCHEMA_V1`]).
@@ -160,7 +160,7 @@ impl Storable for PendingEffectRecord {
             Decode!(bytes.as_ref(), PendingEffectRecord).expect("decode PendingEffectRecord");
         assert!(
             record.schema_version == PENDING_EFFECT_SCHEMA_V1,
-            "unknown PendingEffectRecord schema version {} (ADR 0030 slice 6)",
+            "unknown PendingEffectRecord schema version {} (ADR 0030)",
             record.schema_version
         );
         record
@@ -188,7 +188,7 @@ pub(crate) struct PendingEffectRow {
 /// re-registers the *same* `(key → canister)` and is a no-op that preserves the existing record (its
 /// quarantine/backoff/diagnostic state must survive replay). Re-registering the same `(graph, mutation,
 /// shard)` to a *different* canister is an identity violation — it would orphan the old canister's
-/// still-pinned effect — so it **traps** rather than silently overwriting (ADR 0030 slice 6).
+/// still-pinned effect — so it **traps** rather than silently overwriting (ADR 0030).
 pub(crate) fn register(
     graph_id: GraphId,
     mutation_id: MutationId,
@@ -203,14 +203,14 @@ pub(crate) fn register(
                 existing.canister == canister,
                 "pending unique-effect row {key:?} is already pinned to canister {} and cannot be \
                  re-registered to a different canister {canister}; the (graph, mutation, shard) → \
-                 canister identity is immutable (ADR 0030 slice 6)",
+                 canister identity is immutable (ADR 0030)",
                 existing.canister
             );
             assert!(
                 existing.client_key == client_key,
                 "pending unique-effect row {key:?} is already owned by client key {:?} and cannot \
                  be re-registered to a different client key {client_key:?}; the (graph, mutation, \
-                 shard) → owning-record identity is immutable (ADR 0030 slice 6)",
+                 shard) → owning-record identity is immutable (ADR 0030)",
                 existing.client_key
             );
             return;
@@ -293,7 +293,7 @@ pub(crate) fn lookup(
 
 /// `true` while at least one pending-effect row exists for `(graph_id, mutation_id)`. The owning
 /// `RouterMutationRecord` is the terminal-completion proof Driver 2 reads before removing a row, so
-/// that record must be GC-pinned while any row remains (ADR 0030 slice 6). A `(graph_id, mutation_id)`
+/// that record must be GC-pinned while any row remains (ADR 0030). A `(graph_id, mutation_id)`
 /// prefix is contiguous, so this is a single bounded range probe.
 pub(crate) fn pending_effect_pinned(graph_id: GraphId, mutation_id: MutationId) -> bool {
     ROUTER_UNIQUE_EFFECT_PENDING.with_borrow(|table| {
@@ -342,7 +342,7 @@ pub(crate) fn scan(
     (rows, last_key, scanned)
 }
 
-/// Bounded, cursor-based pending-effect row scan **scoped to one graph** (ADR 0030 slice 9): up to
+/// Bounded, cursor-based pending-effect row scan **scoped to one graph** (ADR 0030): up to
 /// `budget` rows after `start_after` within `graph_id`, plus the last key examined (the next cursor)
 /// and the count scanned. Read-only. The drop-drain pending-effect probe ([`crate::constraint_drop`])
 /// pages this across recovery ticks — carrying `start_after` as its row cursor — so a graph with many

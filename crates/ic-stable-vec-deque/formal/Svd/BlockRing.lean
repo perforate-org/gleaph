@@ -1,6 +1,6 @@
 /-
 Stage 1' — block-routing arithmetic for the V1 segmented block-ring
-(ADR 0086 as built).
+(ADR 0086).
 
 Logical index `i` sits at virtual position `r = (headOff + i) % virtCap`
 (vec_deque.rs L394-L430 `virtual_index`/`slot_addr`; layout contract

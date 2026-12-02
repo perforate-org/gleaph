@@ -56,7 +56,7 @@ impl GraphStore {
         Ok(())
     }
 
-    /// Detach-delete: resumable vertex purge (ADR 0021 Stage 2, ADR 0136 Decision 6).
+    /// Detach-delete: resumable vertex purge (ADR 0021, ADR 0136).
     ///
     /// Clears the vertex's own sidecars, marks it pending-purge so the read gate hides its
     /// surviving edges, marks it detaching in the store in O(1) (it takes no new edges and reads
@@ -114,7 +114,7 @@ impl GraphStore {
         mutation_id: MutationId,
     ) -> Result<(), GraphStoreError> {
         self.commit_clear_vertex_properties(vertex_id);
-        // The graph no longer stores embedding bytes (ADR 0064 §1), so it cannot enumerate a
+        // The graph no longer stores embedding bytes (ADR 0064), so it cannot enumerate a
         // vertex's embeddings; it over-notifies by dispatching a remove for every indexed name.
         crate::index::vector_dispatch::dispatch_vertex_removes_for_all_indexed(
             vertex_id,
@@ -338,7 +338,7 @@ mod tests {
             .count()
     }
 
-    /// ADR 0021 Stage 2: a tombstone-first `DETACH DELETE` whose purge is only
+    /// ADR 0021: a tombstone-first `DETACH DELETE` whose purge is only
     /// partially drained must keep its surviving back-edges *physically present*
     /// yet *gated out* of reads, then reconcile both once fully drained.
     #[test]

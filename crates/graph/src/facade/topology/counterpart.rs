@@ -3,8 +3,8 @@
 //! A directed edge's canonical half is its forward (source) one; an undirected edge's is the one
 //! at [`canonical_undirected_owner`], the larger vertex id. The rule is lara-graph's
 //! (`EdgeRef::is_canonical`), and the other half is found through the bucket's target index
-//! (`counterpart`), replacing ADR 0048's rank-based scan (ADR 0136, Decision 4). A hole reads as
-//! no edge, so a stale handle fails closed.
+//! (`counterpart`), replacing the old rank-based scan (ADR 0136). A hole reads as no edge, so a
+//! stale handle fails closed.
 
 use gleaph_graph_kernel::entry::{EdgeOrientation, EdgeSlotIndex, TaggedEdgeLabelId, VertexId};
 

@@ -842,7 +842,7 @@ impl Parser<'_> {
             )));
         }
 
-        // GRANT / REVOKE (Gleaph extension, ADR 0074 §5).
+        // GRANT / REVOKE (Gleaph extension, ADR 0074).
         #[cfg(feature = "gleaph")]
         if self.at_keyword("GRANT") {
             return Ok(Some(SimpleQueryStatement::Grant(
@@ -994,7 +994,7 @@ impl Parser<'_> {
     }
 
     // ════════════════════════════════════════════════════════════════════════
-    // GRANT / REVOKE statements (Gleaph extension, ADR 0074 §5)
+    // GRANT / REVOKE statements (Gleaph extension, ADR 0074)
     // ════════════════════════════════════════════════════════════════════════
 
     /// Parses a `GRANT` statement.
@@ -1004,11 +1004,11 @@ impl Parser<'_> {
     /// GRANT privilege ON GRAPH objectName resourceSelector [condition] TO subject
     /// GRANT EXECUTE ON PREPARED QUERY <kebab-name> TO subject (bare ADR 0061
     /// names join `Ident (- segment)*`; double-quoted names stay exact)
-    /// GRANT READ_METADATA ON (GRAPH objectName | CONTROL PLANE) TO subject   (ADR 0080 §5)
+    /// GRANT READ_METADATA ON (GRAPH objectName | CONTROL PLANE) TO subject   (ADR 0080)
     /// privilege      := MATCH | TRAVERSE [OUTGOING | INCOMING] | READ | CREATE | UPDATE | DELETE
     /// resourceSelector := (NODES | VERTICES) ident [ "{" ident ("," ident)* "}" ]
     ///                   | EDGES ident
-    /// condition      := FOR patternSelector WHERE predicate   (ADR 0075 §3)
+    /// condition      := FOR patternSelector WHERE predicate   (ADR 0075)
     /// subject        := PRINCIPAL stringLiteral | PUBLIC
     /// ```
     ///
@@ -1067,7 +1067,7 @@ impl Parser<'_> {
 
     /// Parses `EXPLAIN AUTHORIZATION FOR PREPARED QUERY <name> [BY PRINCIPAL '<text>']`
     /// (`<name>` shares the bare kebab-case production with GRANT/REVOKE)
-    /// ([ADR 0084] §1). Omitting `BY` selects self mode (the asker explains their own
+    /// ([ADR 0084]). Omitting `BY` selects self mode (the asker explains their own
     /// coverage); `BY` selects owner mode and requires the grant-grammar principal
     /// spelling. Malformed shapes fail with distinct errors.
     ///
@@ -1152,13 +1152,13 @@ impl Parser<'_> {
         })
     }
 
-    /// Parses an optional conditional policy selector ([ADR 0075] §3):
+    /// Parses an optional conditional policy selector ([ADR 0075]):
     /// `FOR (v:Label) WHERE …` or `FOR ()-[e:Label]->() WHERE …`.
     ///
     /// The `WHERE` body is parsed with the ordinary expression grammar and then
-    /// restricted to the ADR 0075 §2 DSL: comparisons of one selector-variable property
-    /// against a literal or `MSG_CALLER()`, joined by `AND`, plus — since [ADR 0082]
-    /// §2 — an optional bounded EXISTS chain AND-composed with those comparisons.
+    /// restricted to the ADR 0075 DSL: comparisons of one selector-variable property
+    /// against a literal or `MSG_CALLER()`, joined by `AND`, plus — since [ADR 0082] —
+    /// an optional bounded EXISTS chain AND-composed with those comparisons.
     /// Every unsupported shape is rejected here with its own distinct error.
     #[cfg(feature = "gleaph")]
     fn parse_grant_condition_opt(&mut self) -> Result<Option<GrantCondition>, GqlError> {
@@ -1229,7 +1229,7 @@ impl Parser<'_> {
         Ok((variable, label))
     }
     /// Parses the metadata elevation scope after `READ_METADATA ON`: either
-    /// `GRAPH <objectName>` or `CONTROL PLANE` ([ADR 0080] §5).
+    /// `GRAPH <objectName>` or `CONTROL PLANE` ([ADR 0080]).
     #[cfg(feature = "gleaph")]
     fn parse_metadata_scope(&mut self) -> Result<GrantMetadataScope, GqlError> {
         if self.eat_keyword("GRAPH") {
@@ -1286,7 +1286,7 @@ impl Parser<'_> {
             return Err(self.expected("NODES, VERTICES, or EDGES"));
         }
         self.advance();
-        // `NODES *` — the wildcard vertex-label resource ([ADR 0089] §5). It must not
+        // `NODES *` — the wildcard vertex-label resource ([ADR 0089]). It must not
         // be followed by a `{...}` property list, since the wildcard has no single
         // label to bind properties to.
         if self.eat_token(&Token::Star) {
@@ -1330,7 +1330,7 @@ impl Parser<'_> {
     }
 
     // ════════════════════════════════════════════════════════════════════════
-    // Conditional policy predicate restriction (ADR 0075 §2)
+    // Conditional policy predicate restriction (ADR 0075)
     // ════════════════════════════════════════════════════════════════════════
 
     // ════════════════════════════════════════════════════════════════════════
@@ -1765,14 +1765,14 @@ impl Parser<'_> {
     }
 }
 
-/// Maximum comparisons in one conditional policy conjunction ([ADR 0075] §2
+/// Maximum comparisons in one conditional policy conjunction ([ADR 0075]
 /// determinism bound). The grammar-level authoring bound; the storage layer
 /// independently enforces its encoding cap as defense in depth.
 #[cfg(feature = "gleaph")]
 pub const MAX_GRANT_CONDITION_CONJUNCTS: usize = 8;
 
-/// Restricts a parsed `WHERE` expression to the ADR 0075 §2 conditional-policy DSL
-/// and normalizes it into an AND-ordered comparison list, extended by [ADR 0082] §2
+/// Restricts a parsed `WHERE` expression to the ADR 0075 conditional-policy DSL
+/// and normalizes it into an AND-ordered comparison list, extended by [ADR 0082]
 /// with an optional bounded EXISTS chain.
 ///
 /// Accepted shape: `Comparison (AND Comparison)*` where each comparison is
@@ -1817,7 +1817,7 @@ fn normalize_policy_condition(
     }
 }
 
-/// Restricts a parsed `WHERE` expression to the ADR 0075 §2 conditional-policy DSL and
+/// Restricts a parsed `WHERE` expression to the ADR 0075 conditional-policy DSL and
 /// normalizes it into an AND-ordered comparison list.
 #[cfg(feature = "gleaph")]
 fn normalize_policy_predicate(
@@ -1830,7 +1830,7 @@ fn normalize_policy_predicate(
     Ok(conjuncts)
 }
 
-/// Extracts the bounded 1–2 hop chain of [ADR 0082] §2 from a parsed EXISTS pattern:
+/// Extracts the bounded 1–2 hop chain of [ADR 0082] from a parsed EXISTS pattern:
 /// `(source)-[:E1]->(mid:Label1)-[:E2]->(dest:Label2)` with a terminal-only `WHERE`
 /// reusing the comparison DSL against the terminal variable.
 #[cfg(feature = "gleaph")]
@@ -1883,7 +1883,7 @@ fn extract_grant_chain(
         )));
     } // Single validation+extraction walk: factors alternate node/edge starting with a
     // node; edges carry one concrete label and direction; vertices after the source
-    // carry a fresh variable plus a concrete label only ([ADR 0082] §2).
+    // carry a fresh variable plus a concrete label only ([ADR 0082]).
     let mut variables = vec![source_variable.to_owned()];
     let mut hops: Vec<GrantChainHop> = Vec::new();
     let mut pending_edge: Option<(String, GrantChainDirection)> = None;
@@ -1904,7 +1904,7 @@ fn extract_grant_chain(
             if !node.properties.is_empty() || node.where_clause.is_some() {
                 return Err(GqlError::Parse(
                     "intermediate chain vertices carry a label only in conditional policies \
-                     (WHERE is terminal-only, ADR 0082 §2)"
+                     (WHERE is terminal-only, ADR 0082)"
                         .into(),
                 ));
             }
@@ -1991,7 +1991,7 @@ fn extract_grant_chain(
     }
 
     // The terminal WHERE group reuses the exact comparison DSL against the terminal
-    // variable ([ADR 0082] §2); it is required so every chain names its gate.
+    // variable ([ADR 0082]); it is required so every chain names its gate.
     let Some(terminal_expr) = &pattern.where_clause else {
         return Err(GqlError::Parse(
             "EXISTS in conditional policies requires a terminal WHERE clause naming the \
@@ -2049,23 +2049,23 @@ fn collect_policy_conjuncts(
             Ok(())
         }
         ExprKind::Or(_, _) => Err(GqlError::Parse(
-            "OR is not supported in conditional policies; conditions are AND-only (ADR 0075 §2)"
+            "OR is not supported in conditional policies; conditions are AND-only (ADR 0075)"
                 .into(),
         )),
         ExprKind::Not(_) => Err(GqlError::Parse(
-            "NOT is not supported in conditional policies; conditions are AND-only (ADR 0075 §2)"
+            "NOT is not supported in conditional policies; conditions are AND-only (ADR 0075)"
                 .into(),
         )),
         ExprKind::Xor(_, _) => Err(GqlError::Parse(
-            "XOR is not supported in conditional policies; conditions are AND-only (ADR 0075 §2)"
+            "XOR is not supported in conditional policies; conditions are AND-only (ADR 0075)"
                 .into(),
         )),
         ExprKind::BinaryOp { .. } => Err(GqlError::Parse(
-            "arithmetic expressions are not supported in conditional policies (ADR 0075 §2)".into(),
+            "arithmetic expressions are not supported in conditional policies (ADR 0075)".into(),
         )),
         ExprKind::PropertyExists { .. } | ExprKind::ExistsSubquery(_) => Err(GqlError::Parse(
             "only the bounded EXISTS pattern chain is supported in conditional policies \
-             (ADR 0082 §2)"
+             (ADR 0082)"
                 .into(),
         )),
         ExprKind::ExistsPattern(_) => Err(GqlError::Parse(
@@ -2139,7 +2139,7 @@ fn policy_value(expr: &Expr) -> Result<GrantValueExpr, GqlError> {
             Ok(GrantValueExpr::MsgCaller)
         }
         ExprKind::BinaryOp { .. } => Err(GqlError::Parse(
-            "arithmetic expressions are not supported in conditional policies (ADR 0075 §2)".into(),
+            "arithmetic expressions are not supported in conditional policies (ADR 0075)".into(),
         )),
         ExprKind::PropertyAccess { .. } | ExprKind::Variable(_) => Err(GqlError::Parse(
             "property-to-property comparisons are not supported in conditional policies; the \
@@ -2428,7 +2428,7 @@ mod grant_parser_tests {
         );
     }
 
-    /// `NODES *` parses into the wildcard `AllVertexLabels` resource ([ADR 0089] §5).
+    /// `NODES *` parses into the wildcard `AllVertexLabels` resource ([ADR 0089]).
     #[test]
     fn parse_grant_match_nodes_wildcard() {
         let SimpleQueryStatement::Grant(stmt) =
@@ -2531,7 +2531,7 @@ mod grant_parser_tests {
         );
     }
 
-    // ── Conditional policy selectors (ADR 0075 §3) ──
+    // ── Conditional policy selectors (ADR 0075) ──
 
     use crate::ast::CmpOp;
     use crate::ast::{
@@ -2728,7 +2728,7 @@ mod grant_parser_tests {
         );
     }
 
-    // ── Bounded EXISTS chain ([ADR 0082] §2) ──
+    // ── Bounded EXISTS chain ([ADR 0082]) ──
 
     use crate::ast::{GrantChainDirection, GrantChainHop};
 
@@ -2763,7 +2763,7 @@ mod grant_parser_tests {
     fn conditional_policy_accepts_the_two_hop_org_membership_chain() {
         for spelling in [
             "(p)-[:SHARED_TO]->(g:Group)<-[:MEMBER_OF]-(u:Account) WHERE u.principal_id = MSG_CALLER()",
-            // Undirected middle hop spelling follows ADR 0074 §2 rules at validation.
+            // Undirected middle hop spelling follows ADR 0074 rules at validation.
             "(p)-[:SHARED_TO]->(g:Group)-[:MEMBER_OF]-(u:Account) WHERE u.principal_id = MSG_CALLER()",
         ] {
             let condition = grant_condition(&format!(
@@ -3088,7 +3088,7 @@ mod grant_parser_tests {
             .expect("generic validation must accept EXECUTE publication");
     }
 
-    // --- Metadata elevation forms ([ADR 0080] §5) ---
+    // --- Metadata elevation forms ([ADR 0080]) ---
 
     #[test]
     fn parse_grant_read_metadata_on_graph_and_control_plane() {

@@ -3,14 +3,14 @@
 //! `gleaph-operator` is the persona boundary for platform operations: artifact
 //! publish-metadata / upload-chunk / get-status, release publish / activate / get-active,
 //! release-install to an explicit target canister, deployment-binding install, and
-//! audit-history readback (slices 2–3), plus the bootstrap tier — Account/Provision
-//! self-deploy/upgrade through the IC management canister, delivered before first
-//! production operation per ADR 0087 §Explicitly deferred. All protocol logic (chunk
-//! splitting, hashing, ordering, idempotent resume) lives in the shared [`gleaph_artifact_api`]
-//! library, and the IC ingress transport plus the wire mirrors for the operations outside
-//! the ingestion pipeline (`release_install`, `upsert_deployment_grant`,
-//! `artifact_audit_history`) live in the shared [`gleaph_ingress_client`] crate
-//! (re-exported through [`transport`] / [`wire`]); this crate owns the command surface.
+//! audit-history readback, plus the bootstrap tier — Account/Provision self-deploy/upgrade
+//! through the IC management canister, delivered before first production operation. All
+//! protocol logic (chunk splitting, hashing, ordering, idempotent resume) lives in the shared
+//! [`gleaph_artifact_api`] library, and the IC ingress transport plus the wire mirrors for
+//! the operations outside the ingestion pipeline (`release_install`,
+//! `upsert_deployment_grant`, `artifact_audit_history`) live in the shared
+//! [`gleaph_ingress_client`] crate (re-exported through [`transport`] / [`wire`]); this crate
+//! owns the command surface.
 //!
 //! Module map:
 //! - [`cli`]: clap definitions (pure parsing, unit-tested offline).
@@ -18,7 +18,7 @@
 //! - [`transport`]: re-export of the shared IC ingress layer and typed Provision client
 //!   ([`gleaph_ingress_client`]); the dev CLI's catalog seeding consumes the same layer.
 //! - [`bootstrap`]: bootstrap-tier Account/Provision self-deploy/upgrade through the IC
-//!   management canister (ADR 0087 §Explicitly deferred), reusing [`transport`].
+//!   management canister, reusing [`transport`].
 //! - [`net`]: network/endpoint resolution and PEM identity handling (dev-CLI conventions).
 //! - [`wire`]: mirrored candid types for install/binding/audit operations.
 //! - [`encoding`]: local textual forms — kind names, SHA-256 hex, identity labels.

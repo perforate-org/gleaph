@@ -1,4 +1,4 @@
-//! ADR 0081 Slice A ordered-delivery benchmarks: index-ordered TopK versus the
+//! Ordered-delivery benchmarks: index-ordered TopK versus the
 //! Sort-remaining fallback over an identical fixture.
 //!
 //! Both arms plan the same query (`WHERE v.score >= 0 AND v.flag = 0 ... ORDER BY
@@ -39,7 +39,7 @@ const ORDERED_TOPK_LIMIT: i64 = 10;
 const ORDERED_TOPK_FLAG_MODULUS: i64 = 2;
 
 /// In-memory range postings in ascending encoded-key order — the real posting-walk
-/// delivery contract (ADR 0081 §4) without storage cost inside the measurement.
+/// delivery contract without storage cost inside the measurement.
 struct BenchRangeIndex {
     range_hits: Vec<PostingHit>,
 }

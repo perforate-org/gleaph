@@ -1,6 +1,6 @@
 //! Ephemeral, router-sourced indexed-text catalog for the current operation (plan 0297).
 //!
-//! Mirrors [`crate::index::vector_catalog_context`] for text documents (ADR 0077 engine): the
+//! Mirrors [`crate::index::vector_catalog_context`] for text documents (ADR 0077): the
 //! Router owns the set of indexed text definitions and supplies a snapshot per operation. The
 //! shard never persists text index definitions, so this gate can never go stale across the
 //! canister upgrade boundary.

@@ -37,7 +37,7 @@ pub trait GraphNameLookup {
     fn lookup_graph_id(&self, graph_name: &str) -> Option<GraphId>;
 }
 
-/// Resolves and interns GQL graph **type** names to [`GraphTypeId`] (ADR 0014).
+/// Resolves and interns GQL graph **type** names to [`GraphTypeId`].
 pub trait GraphTypeLookup {
     fn lookup_graph_type_id(&self, type_name: &str) -> Option<GraphTypeId>;
 
@@ -396,7 +396,7 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
     /// Returns the ids of property graphs whose binding references `type_id`.
     ///
     /// Used by the Router for DDL-time per-label policy-change validation
-    /// (ADR 0052 §10) before a named `CREATE OR REPLACE GRAPH TYPE` mutates the
+    /// (ADR 0052) before a named `CREATE OR REPLACE GRAPH TYPE` mutates the
     /// catalog.
     pub fn graphs_bound_to_type(&self, type_id: GraphTypeId) -> Vec<GraphId> {
         let mut graph_ids = Vec::new();

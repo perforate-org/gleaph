@@ -291,10 +291,11 @@ fn gen_insert_bundle(n: usize) -> String {
         .join(" NEXT ")
 }
 
-/// ADR 0029 §6 (Phase 5) multi-DML admission gate cost: the per-bundle decision that classifies a
-/// write program as a structurally-safe contract 1/2 bundle. Measures only the gate predicates
-/// (`count_dml_statements` over the AST block plus `is_pure_insert` / `is_single_anchor_threaded_bundle`
-/// over the built plan), with parse + plan done once up front, since those are benched separately.
+/// Multi-DML admission gate cost (ADR 0029): the per-bundle decision that classifies a write
+/// program as a structurally safe bundle (pure inserts, or one leading anchor). Measures only the
+/// gate predicates (`count_dml_statements` over the AST block plus `is_pure_insert` /
+/// `is_single_anchor_threaded_bundle` over the built plan), with parse + plan done once up front,
+/// since those are benched separately.
 fn bench_bundle_validation(c: &mut Criterion) {
     use gleaph_gql::program_modification::count_dml_statements;
 

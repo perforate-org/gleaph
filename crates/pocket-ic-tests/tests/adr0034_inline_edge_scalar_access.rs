@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0034 Slice 21: ordinary read access to a scalar inline edge property.
+//! PocketIC coverage for ADR 0034: ordinary read access to a scalar inline edge property.
 //!
 //! Router-resolved schema identifies the named inline property; Graph decodes the bound edge inline property bytes
 //! into the exact GQL scalar value for projection, filtering, and ordering. The inline slot is the

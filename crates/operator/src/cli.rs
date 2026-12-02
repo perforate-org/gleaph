@@ -34,7 +34,7 @@ pub struct Cli {
     pub command: Command,
 }
 
-/// All operations surface through five groups mirroring ADR 0087 §Surfaces.
+/// All operations surface through five groups.
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Artifact catalog: publish metadata, upload chunks idempotently, poll status.
@@ -53,7 +53,7 @@ pub enum Command {
     #[command(subcommand)]
     Audit(AuditCommand),
     /// Bootstrap tier: Account/Provision self-deploy/upgrade through the IC management
-    /// canister (ADR 0087 §Explicitly deferred, delivered before first mainnet operation).
+    /// canister (delivered before first mainnet operation).
     #[command(subcommand)]
     Bootstrap(BootstrapCommand),
     /// Service ledger and operator withdrawal of withheld cycles.

@@ -2530,8 +2530,8 @@ impl<'a> Formatter<'a> {
     }
     fn node_type_def(&mut self, node: &NodeTypeDef) -> Result<String, FormatError> {
         // The pattern form carries no type name: `(:A&B)` / `(p:Person {p INT64})`. Rendering it as
-        // the phrase form would have no name to print, so it keeps its own shape (ADR 0105 §Decision
-        // keeps the parser's two spellings in one AST).
+        // the phrase form would have no name to print, so it keeps its own shape (the parser's two
+        // spellings share one AST).
         if node.name.is_none() {
             let mut text = String::from("(");
             if let Some(alias) = &node.alias {
@@ -3020,7 +3020,7 @@ impl<'a> Formatter<'a> {
         Ok(s)
     }
 
-    /// Formats a `GRANT`/`REVOKE` statement in canonical form (ADR 0074 §5): the vertex
+    /// Formats a `GRANT`/`REVOKE` statement in canonical form (ADR 0074): the vertex
     /// selector always renders as `NODES` regardless of the parsed keyword.
     #[cfg(feature = "gleaph")]
     fn authorization_change(
@@ -3077,7 +3077,7 @@ impl<'a> Formatter<'a> {
                     GrantResourceSelector::Edge { label } => {
                         format!("{} {}", self.kw("EDGES"), label)
                     }
-                    // `NODES *` (ADR 0089 §5): the wildcard selector has no label to render.
+                    // `NODES *` (ADR 0089): the wildcard selector has no label to render.
                     GrantResourceSelector::AllVertexLabels => format!("{} *", self.kw("NODES")),
                 };
                 let condition_text = match condition {
@@ -3134,7 +3134,7 @@ impl<'a> Formatter<'a> {
         }
     }
 
-    /// Renders a conditional selector in canonical form ([ADR 0075] §3): the vertex form
+    /// Renders a conditional selector in canonical form ([ADR 0075]): the vertex form
     /// as `FOR (v:Label)`, the edge form undirected as `FOR ()-[e:Label]-()`.
     #[cfg(feature = "gleaph")]
     fn authorization_condition_selector(&self, selector: &GrantConditionSelector) -> String {
@@ -3149,7 +3149,7 @@ impl<'a> Formatter<'a> {
     }
 
     /// Renders the AND-ordered predicate body (`WHERE v.p = 'x' AND v.q = MSG_CALLER()`)
-    /// plus the optional bounded EXISTS chain inline ([ADR 0082] §2).
+    /// plus the optional bounded EXISTS chain inline ([ADR 0082]).
     #[cfg(feature = "gleaph")]
     fn authorization_condition(
         &mut self,
@@ -3246,7 +3246,7 @@ mod metadata_grant_formatting_tests {
     use crate::format::{FormatOptions, format_query};
 
     /// Metadata elevation statements round-trip through the canonical formatter
-    /// ([ADR 0080] §5): the formatted form reparses and formats to itself (fixed point).
+    /// ([ADR 0080]): the formatted form reparses and formats to itself (fixed point).
     #[test]
     fn read_metadata_forms_round_trip_through_the_canonical_formatter() {
         for source in [

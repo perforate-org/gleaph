@@ -1,4 +1,4 @@
-//! Shard-scoped, paginated label membership export for seed routing (ADR 0004 path A).
+//! Shard-scoped, paginated label membership export for seed routing (ADR 0004).
 
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::index::{
@@ -39,7 +39,7 @@ pub async fn collect_label_hits_for_shards<I: IndexLookup + ?Sized>(
 }
 
 /// Collect multi-label intersection hits by paging one label bucket per shard and sieving
-/// the rest with [`IndexLookup::filter_hits_by_label`] (ADR 0004 path D).
+/// the rest with [`IndexLookup::filter_hits_by_label`] (ADR 0004).
 pub async fn collect_label_intersection_hits_for_shards<I: IndexLookup + ?Sized>(
     index: &I,
     vertex_label_ids: &[u32],

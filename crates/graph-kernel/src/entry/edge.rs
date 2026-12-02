@@ -2,7 +2,7 @@
 //! label and its inline property bytes.
 //!
 //! The store keeps the neighbour as a node id and the bytes in the label's value pages;
-//! `facade::topology` builds this value from them (ADR 0136, Decisions 2 and 4). `target` is a
+//! `facade::topology` builds this value from them (ADR 0136). `target` is a
 //! [`VertexRef`], local or remote; its 30-bit payload is the shard's vertex bound
 //! ([`super::vertex_ref::MAX_PAYLOAD_VERTEX_ID`]).
 

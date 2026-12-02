@@ -1,4 +1,4 @@
-//! UseGraph ingress routing (ADR 0011 U1a/U1b/U2).
+//! UseGraph ingress routing (ADR 0011).
 
 use candid::Principal;
 use gleaph_gql::ast::{
@@ -28,7 +28,7 @@ pub struct UseGraphSegment {
     pub ops: Vec<PlanOp>,
 }
 
-/// Router-side routing decision for multi-graph `USE GRAPH` (ADR 0011 U2).
+/// Router-side routing decision for multi-graph `USE GRAPH` (ADR 0011).
 #[derive(Clone, Debug)]
 pub enum UseGraphV2Dispatch {
     /// Plan executes on the ingress dispatch graph (no remote focused graphs).

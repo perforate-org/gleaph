@@ -42,7 +42,7 @@ type VectorCanisterError = variant {
   // The query vector is non-finite or has zero norm where the metric requires a finite,
   // non-zero vector.
   InvalidQueryVector;
-  // The index was retired by `admin_retire_vector_index` (ADR 0037 §Resource deletion): its
+  // The index was retired by `admin_retire_vector_index` (ADR 0138): its
   // rows are purged or being purged, and no upsert may recreate it.
   IndexRetired;
   // The bounded active-detach control set is full.
@@ -55,7 +55,7 @@ type VectorCanisterError = variant {
   // received `remove = true`).
   MutationKindMismatch;
   // The supplied candidate allowlist is malformed, contains a non-vertex subject, contains
-  // duplicates, or exceeds [`MAX_VECTOR_SEARCH_FILTER_CANDIDATES`] (ADR 0034 Slice 6).
+  // duplicates, or exceeds [`MAX_VECTOR_SEARCH_FILTER_CANDIDATES`] (ADR 0034).
   InvalidSearchCandidates;
   // `bytes.len()` does not equal `dims * stride` for an upsert.
   ByteWidthMismatch;
@@ -115,13 +115,13 @@ type VectorCanisterInitArgs = record {
 // payload; a different payload is rejected with [`VectorCanisterError::MutationStampConflict`].
 // `encoding`/`dims` on a remove op are ignored by the canister.
 // 
-// Contract (ADR 0064 §5): `mutation_id` is the graph's per-shard mutation sequence (Router-allocated);
+// Contract (ADR 0064): `mutation_id` is the graph's per-shard mutation sequence (Router-allocated);
 // an older stamp is a no-op; a same-stamp upsert with the same canonical payload is a no-op and a
 // different payload is rejected; a remove on a missing row writes a deleted subject clock.
 type VectorEmbeddingSyncOp = record {
   remove : bool;
   // Graph per-shard mutation sequence (Router-allocated). Orders ingest and DML-driven removes by
-  // a single comparable stamp (ADR 0064 §5).
+  // a single comparable stamp (ADR 0064).
   mutation_id : nat64;
   // Metric of the target index definition.
   metric : VectorMetric;
@@ -160,9 +160,9 @@ type VectorEncoding = variant {
   // Brain-float `bf16` components; byte width is `dims * 2`. No per-row aux.
   Bf16;
 };
-// Resume point of one index's bounded retirement purge on its vector canister (ADR 0037
-// §Resource deletion, shared vector target). The purge removes the index's subjects first, then
-// its pages; a lost cursor restarts from `None`, which repeats only idempotent removals.
+// Resume point of one index's bounded retirement purge on its shared vector canister (ADR 0138).
+// The purge removes the index's subjects first, then its pages; a lost cursor restarts from
+// `None`, which repeats only idempotent removals.
 type VectorIndexRetireCursor = variant {
   // Encoded subject-map scan cursor of the subject sub-stage.
   Subjects : record { resume_key : blob };
@@ -202,18 +202,18 @@ type VectorMetric = variant {
 // for `Cosine` it is `1 - cosine_similarity`. The Router converts this raw value to the
 // user-facing scalar requested by `SCORE AS` or `DISTANCE AS`.
 type VectorSearchHit = record { subject : VectorSubject; distance : float32 };
-// Read-only exact top-k vector search over a derived `ivf_flat` index (ADR 0031 Slice 5).
+// Read-only exact top-k vector search over a derived `ivf_flat` index.
 // 
 // `query` carries canonical F32 components (`dims * 4` bytes), independent of the stored index
 // `encoding`; the vector canister applies any required quantization internally.
-// Slice 5 is the degenerate exact baseline: `encoding == F32`, `metric == L2Squared`, single
-// partition, exact scoring; centroid pruning / `nprobe` arrive in Slice 6+.
+// This is the degenerate exact baseline: `encoding == F32`, `metric == L2Squared`, single
+// partition, exact scoring; centroid pruning / `nprobe` come later.
 type VectorSearchRequest = record {
   metric : VectorMetric;
   // Number of nearest neighbors to return; `0 < top_k <= MAX_VECTOR_SEARCH_TOP_K`.
   top_k : nat32;
   encoding : VectorEncoding;
-  // Optional bounded candidate allowlist (ADR 0034 Slice 6). When `Some`, the result is the
+  // Optional bounded candidate allowlist (ADR 0034). When `Some`, the result is the
   // exact top-k over only these subjects resolved against current live vector slots. `None`
   // keeps the existing unrestricted search semantics. `Some([])` returns no hits.
   candidate_subjects : opt vec VectorSubject;
@@ -267,7 +267,7 @@ service : (VectorCanisterInitArgs) -> {
   admin_attach_shard_canister : (nat32, nat32, principal) -> (Result);
   // One bounded step of detaching a shard: drops its authorization, then purges its subjects.
   admin_detach_shard_canister : (nat32, opt ShardDetachCursor) -> (Result_1);
-  // One bounded step of an index's retirement (ADR 0037 §Resource deletion); the Router repeats
+  // One bounded step of an index's retirement (ADR 0138); the Router repeats
   // until `next` is `None`. A retired index never comes back.
   admin_retire_vector_index : (nat32, opt VectorIndexRetireCursor) -> (
       Result_2,

@@ -10,7 +10,7 @@
 //! Distinct concepts that are never conflated in code or wire:
 //!
 //! - `mutation_id` (graph per-shard sequence, Router-allocated): the single ordering fence for ingest
-//!   and DML-driven removes (ADR 0064 §5). Older stamps are ignored; same-stamp upserts are
+//!   and DML-driven removes (ADR 0064). Older stamps are ignored; same-stamp upserts are
 //!   idempotent only when their canonical payload matches, while a different payload is rejected;
 //!   a remove writes a tombstone clock even when the subject was absent.
 //! - `index_version` (vector canister): physical index generation; page/partition head keys.
@@ -496,7 +496,7 @@ impl VectorSubject {
 /// payload; a different payload is rejected with [`VectorCanisterError::MutationStampConflict`].
 /// `encoding`/`dims` on a remove op are ignored by the canister.
 ///
-/// Contract (ADR 0064 §5): `mutation_id` is the graph's per-shard mutation sequence (Router-allocated);
+/// Contract (ADR 0064): `mutation_id` is the graph's per-shard mutation sequence (Router-allocated);
 /// an older stamp is a no-op; a same-stamp upsert with the same canonical payload is a no-op and a
 /// different payload is rejected; a remove on a missing row writes a deleted subject clock.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
@@ -506,7 +506,7 @@ pub struct VectorEmbeddingSyncOp {
     pub embedding_name_id: u16,
     pub subject: VectorSubject,
     /// Graph per-shard mutation sequence (Router-allocated). Orders ingest and DML-driven removes by
-    /// a single comparable stamp (ADR 0064 §5).
+    /// a single comparable stamp (ADR 0064).
     pub mutation_id: u64,
     pub encoding: VectorEncoding,
     pub dims: u16,
@@ -590,7 +590,7 @@ impl VectorSyncBatchOutcome {
 ///
 /// Slice 2 defines the type only; the graph never persists an indexed-embedding registry. A
 /// dispatch with no installed catalog skips vector sync entirely (production), while tests inject
-/// One indexed embedding name resolved against the Router catalog (ADR 0064 §Router catalog).
+/// One indexed embedding name resolved against the Router catalog (ADR 0064).
 ///
 /// `labels` is the creation-fixed label set the index is scoped to; the graph uses it as the
 /// label-membership upper bound for vector presence (the vector canister's subject map is the exact
@@ -605,7 +605,7 @@ pub struct IndexedEmbeddingSpec {
     pub metric: VectorMetric,
     pub encoding: VectorEncoding,
     pub dims: u16,
-    /// Creation-fixed label set the index is scoped to (ADR 0064 §Router catalog).
+    /// Creation-fixed label set the index is scoped to (ADR 0064).
     pub labels: Vec<VertexLabelId>,
 }
 
@@ -628,7 +628,7 @@ impl IndexedEmbeddingCatalog {
             .cloned()
     }
 
-    /// Derived `label → [spec]` projection (ADR 0064 §Router catalog): the specs whose creation-fixed
+    /// Derived `label → [spec]` projection (ADR 0064): the specs whose creation-fixed
     /// label set includes `label_id`. The graph uses it to determine locally whether a vertex's label
     /// change/delete needs vector notification, and to read each candidate's label set in one pass.
     pub fn specs_for_label(&self, label_id: VertexLabelId) -> Vec<IndexedEmbeddingSpec> {
@@ -645,8 +645,8 @@ impl IndexedEmbeddingCatalog {
 /// The Router resolves the opaque graph-scoped vertex id and embedding definition, and validates
 /// the caller-provided values before dispatching. The graph shard sees only the local vertex id,
 /// authoritative `IndexedEmbeddingSpec`, and Router-issued stamp; embedding bytes never cross
-/// this boundary. `mutation_id` is the Router-issued per-shard mutation sequence (ADR 0064
-/// §5/§6): Graph validates and returns it without a DML mutation.
+/// this boundary. `mutation_id` is the Router-issued per-shard mutation sequence (ADR 0064):
+/// Graph validates and returns it without a DML mutation.
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct VertexEmbeddingIngestionArgs {
     pub local_vertex_id: crate::federation::LocalVertexId,
@@ -699,21 +699,21 @@ pub struct VectorMaintenanceProgress {
     pub oversized_partitions: u64,
 }
 
-/// Upper bound on `top_k` accepted by a single vector search (ADR 0031 Slice 5). Bounds the
-/// in-heap candidate set and result size so one query stays within the canister instruction budget.
+/// Upper bound on `top_k` accepted by a single vector search. Bounds the in-heap candidate set
+/// and result size so one query stays within the canister instruction budget.
 pub const MAX_VECTOR_SEARCH_TOP_K: u32 = 1024;
 
 /// Upper bound on the number of distinct candidate subjects supplied to a filtered vector search
-/// (ADR 0034 Slice 6). The Router collects at most this many subjects from Property Index before
+/// (ADR 0034). The Router collects at most this many subjects from Property Index before
 /// failing closed; the Vector Index receiving boundary revalidates the count.
 pub const MAX_VECTOR_SEARCH_FILTER_CANDIDATES: usize = 4096;
 
-/// Read-only exact top-k vector search over a derived `ivf_flat` index (ADR 0031 Slice 5).
+/// Read-only exact top-k vector search over a derived `ivf_flat` index.
 ///
 /// `query` carries canonical F32 components (`dims * 4` bytes), independent of the stored index
 /// `encoding`; the vector canister applies any required quantization internally.
-/// Slice 5 is the degenerate exact baseline: `encoding == F32`, `metric == L2Squared`, single
-/// partition, exact scoring; centroid pruning / `nprobe` arrive in Slice 6+.
+/// This is the degenerate exact baseline: `encoding == F32`, `metric == L2Squared`, single
+/// partition, exact scoring; centroid pruning / `nprobe` come later.
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct VectorSearchRequest {
     pub index_id: u32,
@@ -724,7 +724,7 @@ pub struct VectorSearchRequest {
     pub metric: VectorMetric,
     /// Number of nearest neighbors to return; `0 < top_k <= MAX_VECTOR_SEARCH_TOP_K`.
     pub top_k: u32,
-    /// Optional bounded candidate allowlist (ADR 0034 Slice 6). When `Some`, the result is the
+    /// Optional bounded candidate allowlist (ADR 0034). When `Some`, the result is the
     /// exact top-k over only these subjects resolved against current live vector slots. `None`
     /// keeps the existing unrestricted search semantics. `Some([])` returns no hits.
     pub candidate_subjects: Option<Vec<VectorSubject>>,
@@ -747,10 +747,10 @@ pub struct VectorSearchResult {
     pub hits: Vec<VectorSearchHit>,
 }
 
-/// Merge hits from multiple vector targets into a global deterministic top-k (ADR 0064
-/// Multi-canister readiness). All targets share the same metric/dims/encoding, so `distance` values are
-/// comparable. Deduplicates by subject (keeping the best/lowest distance), orders by
-/// `(distance, subject)`, and truncates to `top_k`. Uses the standard `RandomState` hasher.
+/// Merge hits from multiple vector targets into a global deterministic top-k (ADR 0064). All
+/// targets share the same metric/dims/encoding, so `distance` values are comparable. Deduplicates
+/// by subject (keeping the best/lowest distance), orders by `(distance, subject)`, and truncates
+/// to `top_k`. Uses the standard `RandomState` hasher.
 pub fn merge_vector_search_results(
     results: Vec<VectorSearchResult>,
     top_k: u32,
@@ -839,7 +839,7 @@ pub enum VectorCanisterError {
     /// `top_k` on a vector search is `0` or exceeds [`MAX_VECTOR_SEARCH_TOP_K`].
     InvalidSearchTopK,
     /// The supplied candidate allowlist is malformed, contains a non-vertex subject, contains
-    /// duplicates, or exceeds [`MAX_VECTOR_SEARCH_FILTER_CANDIDATES`] (ADR 0034 Slice 6).
+    /// duplicates, or exceeds [`MAX_VECTOR_SEARCH_FILTER_CANDIDATES`] (ADR 0034).
     InvalidSearchCandidates,
     /// A sync op's metric disagrees with the stored lazy `VectorIndexDef.metric`.
     MetricMismatch,
@@ -848,16 +848,16 @@ pub enum VectorCanisterError {
     InvalidQueryVector,
     /// Stable memory could not grow, or the canister state outgrew its block.
     StableGrowFailed,
-    /// The index was retired by `admin_retire_vector_index` (ADR 0037 §Resource deletion): its
+    /// The index was retired by `admin_retire_vector_index` (ADR 0138): its
     /// rows are purged or being purged, and no upsert may recreate it.
     IndexRetired,
     /// A retirement resume cursor was supplied for an index that is not being retired.
     StaleRetireCursor,
 }
 
-/// Resume point of one index's bounded retirement purge on its vector canister (ADR 0037
-/// §Resource deletion, shared vector target). The purge removes the index's subjects first, then
-/// its pages; a lost cursor restarts from `None`, which repeats only idempotent removals.
+/// Resume point of one index's bounded retirement purge on its shared vector canister (ADR 0138).
+/// The purge removes the index's subjects first, then its pages; a lost cursor restarts from
+/// `None`, which repeats only idempotent removals.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum VectorIndexRetireCursor {
     /// Encoded subject-map scan cursor of the subject sub-stage.

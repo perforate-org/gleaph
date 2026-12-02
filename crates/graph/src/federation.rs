@@ -1,7 +1,7 @@
 //! Federation execution boundary for graph query runtime.
 //!
-//! Index bind and peer expand entry points for the executor. Target multi-shard behavior is
-//! documented under `design/sharding/federation-target.md`.
+//! Index bind and peer expand entry points for the executor. What federated queries support, and
+//! what is still open, is in `design/federation/query-semantics.md`.
 
 mod expand;
 mod index_bind;

@@ -1,5 +1,5 @@
-//! PocketIC coverage for the ADR 0031 Slice 3 Router vector-index catalog, target resolution, and
-//! the fail-closed activation gate; plus ADR 0034 Slice 4/5 vector search through Router and GQL.
+//! PocketIC coverage for the Router vector-index catalog, target resolution, and the fail-closed
+//! activation gate; plus ADR 0034 vector search through Router and GQL.
 //!
 //! This file consolidates ten former PocketIC bootstraps into five isolated lifecycle fixtures.
 //! Former-test to scenario mapping:

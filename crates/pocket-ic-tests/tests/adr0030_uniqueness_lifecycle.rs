@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0030 — cross-shard uniqueness write-path lifecycle (slice 7 gate).
+//! PocketIC: ADR 0030 — cross-shard uniqueness write-path lifecycle.
 //!
 //! Exercises the *enforced* lifecycle end to end through the real ingress seam
 //! (Candid → `gql_mutate`), not just the store/parser units:
@@ -97,7 +97,7 @@ fn constrained_insert_commits_and_rejects_duplicate() {
 /// permanently taken.
 #[test]
 fn in_flight_reservation_refuses_competitor_retryably() {
-    // Two shards (`install_federation`) so the constraint freezes to FederatedTcc; ADR 0030 slice 10's
+    // Two shards (`install_federation`) so the constraint freezes to FederatedTcc; ADR 0030's
     // single-shard `ShardLocalGlobal` fast path has no Router-held reservation for a competitor to hit.
     let env = install_federation();
     test_declare_unique_constraint(&env, GRAPH_NAME, CONSTRAINT, LABEL, PROPERTY);

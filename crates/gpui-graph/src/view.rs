@@ -74,7 +74,7 @@ where
     /// the source camera of the interaction transform. The wire carries no
     /// viewport, so this is anchored to the most recently posted snapshot at
     /// delivery time: exact whenever the worker has caught up, and otherwise
-    /// off by at most one round trip of camera motion (ADR 0076 §Decision 4).
+    /// off by at most one round trip of camera motion (ADR 0076).
     /// `None` until the first delivery.
     delivered_frame_viewport: Option<Viewport>,
     /// The viewport of the most recent FrameState posted toward the worker,
@@ -343,7 +343,7 @@ where
         self.frame_source
     }
 
-    /// Select where this view produces its paint frame (ADR 0076 S2).
+    /// Select where this view produces its paint frame (ADR 0076).
     ///
     /// `FrameSource::Worker` is opt-in: it routes frame production to the
     /// worker backend, so a worker channel must be connected first (see
@@ -378,7 +378,7 @@ where
     /// carries no viewport, the arriving frame is anchored to the most
     /// recently posted snapshot: exact whenever the worker has caught up with
     /// the main thread, and otherwise within the one-round-trip staleness the
-    /// interaction transform already tolerates (ADR 0076 §Decision 4).
+    /// interaction transform already tolerates (ADR 0076).
     pub fn deliver_worker_frame(&mut self, wire: PaintFrameWire, cx: &mut Context<Self>) {
         self.delivered_frame = wire.decode();
         self.edges_aggregated = !self.delivered_frame.edge_splats.is_empty();
@@ -652,7 +652,7 @@ where
     /// channel and renders the last delivered frame — mapped onto the current
     /// viewport by the interaction transform while a pan or zoom is in
     /// flight; reaching it without a connection is a loud defect rather than
-    /// a fallback to the in-process build (§18.2, ADR 0076 S2/S3).
+    /// a fallback to the in-process build (§18.2, ADR 0076).
     fn build_frame(&mut self, size: Vec2, cx: &mut Context<Self>) -> crate::paint::PaintFrame {
         self.prepare_canvas(size, cx);
         match self.frame_source {
@@ -713,7 +713,7 @@ where
         }
     }
 
-    /// The frame Worker-mode prepaint renders (ADR 0076 §Decision 4): the
+    /// The frame Worker-mode prepaint renders (ADR 0076): the
     /// delivered frame mapped onto the current viewport by the interaction
     /// transform when the camera change is affine (pan or anchored zoom at
     /// the delivered canvas size), otherwise — before any delivery, or after
@@ -2060,7 +2060,7 @@ where
             });
             // Worker mode: the painted geometry comes from the replica, so
             // the move must cross the wire — and the painted frame is patched
-            // to follow the cursor immediately (ADR 0076 §Decision 4 trade:
+            // to follow the cursor immediately (ADR 0076 trade-off:
             // local echo now, authoritative rebuild reconciles async).
             if self.frame_source == FrameSource::Worker {
                 if let Some(channel) = self.worker_channel.as_mut() {
@@ -2083,7 +2083,7 @@ where
             cx.emit(GraphEvent::ViewportChanged);
         } else {
             // Worker mode answers pointer queries from the delivered frame
-            // snapshot (ADR 0076 §Decision 2): no main-thread scene sync, at
+            // snapshot (ADR 0076): no main-thread scene sync, at
             // most one frame of staleness. InProcess keeps the indexed
             // scene hit test.
             let edges_hittable = self.edges_are_hittable();

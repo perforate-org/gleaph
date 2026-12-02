@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0019 S5 multi-graph index-cluster isolation.
+//! PocketIC: ADR 0019 multi-graph index-cluster isolation.
 
 use candid::{Decode, Encode};
 use gleaph_graph_kernel::entry::GraphId;

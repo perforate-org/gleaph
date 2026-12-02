@@ -3,7 +3,7 @@
 //!
 //! A removal leaves a hole and moves nothing; positions move only when the work list compacts a
 //! bucket, which hands the moves back as data ([`SlotMoves`], from [`super::work::step`]) for the
-//! caller to apply to the sidecars and indexes (ADR 0136, Decisions 4 and 6). A vertex delete
+//! caller to apply to the sidecars and indexes (ADR 0136). A vertex delete
 //! starts here and finishes in the work list's detach steps.
 
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};

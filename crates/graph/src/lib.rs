@@ -159,7 +159,7 @@ fn retire_ordered_mutation(
     canister::handlers::retire_ordered_mutation(args)
 }
 
-/// Router → graph: retire an exact scalar outcome once its replay permission ends (ADR 0027 amendment).
+/// Router → graph: retire an exact scalar outcome once its replay permission ends (ADR 0137).
 #[update(guard = "guard_router_canister")]
 fn retire_scalar_mutation(
     args: gleaph_graph_kernel::plan_exec::ScalarMutationRetirementArgs,
@@ -185,9 +185,9 @@ fn get_mutation_journal_entries(
 }
 
 /// Router → graph: smallest tracked mutation id with unapplied index postings, or
-/// `None` when index work has drained (ADR 0029 Phase 2 read-your-writes barrier).
-/// Query-semantics export: the Router reads this cross-canister as the ADR 0029 Phase 3
-/// projection floor. It must be a `query` because the barrier runs inside the Router's
+/// `None` when index work has drained (ADR 0029 read-your-writes barrier).
+/// Query-semantics export: the Router reads this cross-canister as the ADR 0029 projection
+/// floor. It must be a `query` because the barrier runs inside the Router's
 /// composite `gql_query` (crates/router/src/api/client.rs), whose inter-canister calls are
 /// query-only on the IC; the floor's logical guarantee is carried by its value, and the
 /// certified read-your-writes boundary lives with the Phase 4 mutation receipt.
@@ -219,7 +219,7 @@ fn read_unique_effect_proof(
 }
 
 /// Router → graph (replicated read): one page of a mutation's pinned `Release` effects, reconciled
-/// by the Router per `owner_element_id` and paged by `effect_ordinal` cursor (ADR 0030 slice 5b). An
+/// by the Router per `owner_element_id` and paged by `effect_ordinal` cursor (ADR 0030). An
 /// `update` so the answer is replicated/certified.
 #[update(guard = "guard_router_canister")]
 fn read_unique_release_effects(
@@ -250,7 +250,7 @@ fn ack_unique_effects(effect_ids: Vec<gleaph_graph_kernel::federation::EffectId>
 }
 
 /// Router → graph: bounded purge of a `ShardLocalGlobal` constraint's local unique entries for the
-/// DROP drain, returning whether the constraint's local table is now empty (ADR 0030 slice 10). An
+/// DROP drain, returning whether the constraint's local table is now empty (ADR 0030). An
 /// update so the purge is replicated.
 #[update(guard = "guard_router_canister")]
 fn purge_local_unique_constraint(
@@ -260,7 +260,7 @@ fn purge_local_unique_constraint(
     canister::handlers::purge_local_unique_constraint(constraint_id, budget)
 }
 
-/// Router → graph (ADR 0031 Slice 4): set this shard's local derived vector-index target as the
+/// Router → graph: set this shard's local derived vector-index target as the
 /// first step of the Router-driven vector attach handshake.
 #[update(guard = "guard_router_canister")]
 fn admin_set_vector_canister(vector_canister: candid::Principal) -> Result<(), String> {
@@ -280,7 +280,7 @@ fn admin_set_text_canister(
     canister::handlers::admin_set_text_canister(label_id, property_id, text_canister)
 }
 
-/// Router → graph (ADR 0037 `DROP TEXT INDEX`): retire this shard's text-index target for one
+/// Router → graph (`DROP TEXT INDEX`): retire this shard's text-index target for one
 /// (label, property) definition before the Router has its canister deleted. The definition's
 /// pending document rows, including any a mutation still in flight persists later, are
 /// discarded instead of delivered. Idempotent.
@@ -395,7 +395,7 @@ fn index_export_page(
     canister::handlers::index_export_page(request)
 }
 
-/// Router → graph (ADR 0064 §6): validate an embedding ingestion and consume a `mutation_id` without
+/// Router → graph (ADR 0064): validate an embedding ingestion and consume a `mutation_id` without
 /// a DML mutation or canonical write. The Router then sends the bytes + stamp to the vector canister.
 #[update(guard = "guard_router_canister")]
 async fn stamp_embedding(

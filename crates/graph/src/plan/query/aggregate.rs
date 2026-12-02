@@ -1404,8 +1404,8 @@ mod tests {
         }
     }
 
-    /// The fraction contract is documented (`design/execution/operators.md`); these lock its three fail-closed arms so a
-    /// future relaxation cannot happen silently.
+    /// These lock the percentile fraction contract's three fail-closed arms so a future relaxation
+    /// cannot happen silently.
     #[test]
     fn percentile_fraction_must_be_finite_and_within_the_unit_interval() {
         let eval = TestRowEval;

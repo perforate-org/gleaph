@@ -1,4 +1,4 @@
-//! Cross-shard uniqueness reclaim reconciler — ADR 0030 slice 6, Driver 1.
+//! Cross-shard uniqueness reclaim reconciler — ADR 0030, Driver 1.
 //!
 //! Converges reservations the live Try/Confirm path left unresolved after a crash or a lost reply,
 //! using only the **safe subset**: the authority to free a value is never a timeout, it is a
@@ -31,7 +31,7 @@ use crate::facade::stable::reservation_catalog::{
 use crate::facade::store::RouterStore;
 use crate::graph_client::{ack_unique_effects, read_unique_effect_proof};
 
-/// What a `proof_scope` read concluded for one claim (ADR 0030 slice 6). The cancel authority is the
+/// What a `proof_scope` read concluded for one claim (ADR 0030). The cancel authority is the
 /// conjunction of [`ProofVerdict::AllAbsent`] **and** an irreversibly terminally-failed mutation;
 /// neither alone is sufficient.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -165,7 +165,7 @@ pub(crate) fn resolve_reclaim(
             let error = format!(
                 "cross-shard uniqueness reservation reclaimed: mutation {mutation_id} produced no \
                  Acquire on any proof-scope shard and its canonical dispatch never committed; the \
-                 mutation is terminally failed (ADR 0030 slice 6)"
+                 mutation is terminally failed (ADR 0030)"
             );
             if !store.reclaim_cancel_uncommitted(
                 key.graph_id,

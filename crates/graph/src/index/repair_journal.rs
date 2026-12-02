@@ -1,4 +1,4 @@
-//! Re-application of the durable index repair journal (ADR 0023 D5).
+//! Re-application of the durable index repair journal (ADR 0023).
 //!
 //! The maintenance driver calls [`drain_once`] each tick (and after
 //! `post_upgrade` once the timer re-arms) to replay failed-flush postings the
@@ -8,8 +8,8 @@
 //! presumed unavailable). Re-application is idempotent, so no compensation is
 //! needed here.
 //!
-//! Vector ops (ADR 0031) are not replayed verbatim. Because the graph no longer stores embedding
-//! bytes (ADR 0064 §1), the drain cannot re-derive the canonical state; each vector entry is
+//! Vector ops are not replayed verbatim. Because the graph no longer stores embedding bytes
+//! (ADR 0064), the drain cannot re-derive the canonical state; each vector entry is
 //! delivered as-is. The vector canister ignores older stamps, treats a same-stamp upsert as
 //! idempotent only when its canonical payload matches, rejects a different same-stamp payload, and
 //! writes a tombstone clock for a remove on a missing subject. A vector entry with no configured
@@ -1338,7 +1338,7 @@ mod tests {
     #[test]
     fn drain_delivers_journaled_upsert_as_is() {
         with_routing(|graph| {
-            // The graph no longer stores embedding bytes (ADR 0064 §1), so the drain delivers the
+            // The graph no longer stores embedding bytes (ADR 0064), so the drain delivers the
             // journaled op as-is; the vector canister's mutation_id fence makes a stale replay a no-op.
             graph.repair_journal_append(0, [vector_upsert_op(1), vector_upsert_op(2)]);
             let index = CountingIndex::new(0);

@@ -1,5 +1,4 @@
-//! Router → text-canister backfill client for `CREATE TEXT INDEX` migrations
-//! (ADR 0059 §Text build kind).
+//! Router → text-canister backfill client for `CREATE TEXT INDEX` migrations (ADR 0059).
 //!
 //! The five methods map 1:1 onto the text canister's controller-guarded backfill
 //! endpoints. The wire shapes below are Candid mirrors of the text-canister surface

@@ -1,7 +1,7 @@
 //! ISO/IEC 39075 syntax conformance ledger (§6–§21).
 //!
 //! This is the machine-checked source of truth for **what the parser accepts**, referenced by
-//! [`design/gql/syntax-support.md`](../../design/gql/syntax-support.md). Each case records the
+//! [`design/gql/syntax-support.md`](../../../design/gql/syntax-support.md). Each case records the
 //! expected outcome on two axes:
 //!
 //! * `parse` — does `gleaph_gql::parser::parse` accept the input?

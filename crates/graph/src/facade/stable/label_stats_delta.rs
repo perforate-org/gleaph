@@ -16,7 +16,7 @@ use std::borrow::Cow;
 #[cfg(feature = "canbench")]
 use canbench_rs::bench_scope as canbench_scope;
 
-/// Versioned graph-local mutation journal entry (ADR 0015, ADR 0027, ADR 0057).
+/// Versioned graph-local mutation journal entry (ADR 0015, ADR 0137, ADR 0057).
 #[derive(Clone, Debug, PartialEq, Eq, candid::CandidType, serde::Deserialize, serde::Serialize)]
 pub enum GraphMutationJournalEntry {
     V1(GraphMutationJournalEntryV1),
@@ -34,7 +34,7 @@ pub struct GraphMutationJournalEntryV1 {
     /// appendix absent for edge-only and plan-execution entries.
     pub allocated_vertex_ids: Option<Vec<LocalVertexId>>,
     /// IC time (ns) when this entry was last recorded, the sole basis for time-based
-    /// retention (ADR 0027). The current fixed-length stable layout writes the
+    /// retention. The current fixed-length stable layout writes the
     /// timestamp slot for every persisted entry; `None` remains an in-memory
     /// state used by retention tests and legacy-state handling is intentionally
     /// outside the fresh-install layout contract.
@@ -70,7 +70,7 @@ impl GraphMutationJournalEntry {
             next_index: None,
             bulk_progress: None,
             request_identity: GraphMutationRequestIdentityV1::PlanExecution,
-            // ADR 0027 amendment (2026-11-07): a scalar entry is retained until its owner retires it. `Active` is what
+            // ADR 0137: a scalar entry is retained until its owner retires it. `Active` is what
             // stops the age-only sweep from deleting dedup evidence while the Router may still re-dispatch the mutation;
             // `NotApplicable` (the previous state) is the shape old rows still carry and the GC still ages out.
             retirement: GraphMutationRetirementV1::Active,

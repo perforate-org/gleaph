@@ -27,7 +27,7 @@ pub enum PlanOpWire {
         value: ScanValueWire,
         cmp: CmpOp,
         property_projection: Option<Vec<String>>,
-        /// ADR 0081 ordered-delivery intent (ascending encoded-key delivery of this
+        /// Ordered-delivery intent (ascending encoded-key delivery of this
         /// property); `None` keeps the unordered contract.
         ordered_by_sort: Option<String>,
     },
@@ -359,7 +359,7 @@ pub struct EdgeInlinePropertyPredicateWire {
     pub value: ScanValueWire,
 }
 
-/// Wire form of one [`gleaph_gql_planner::plan::SemiHop`] ([ADR 0082] §2).
+/// Wire form of one [`gleaph_gql_planner::plan::SemiHop`] ([ADR 0082]).
 #[derive(Clone, Debug, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct SemiHopWire {
     pub edge_label: String,

@@ -2,11 +2,11 @@
 //!
 //! [ADR 0074] replaces the former role ladder: every gate names the narrowest governing
 //! capability, default is deny, and data-plane access flows through grants (`caller ∪
-//! PUBLIC`) plus the implicit ownership root (§3 invariant 3), never through
+//! PUBLIC`) plus the implicit ownership root, never through
 //! administrative capabilities. Data-plane admission itself is **plan-time**
 //! ([`crate::authz`]): the pre-plan gate below only enforces the caps-governed `CALL`
 //! surface and ADR 0028 graph visibility (tenancy ∪ grant-derived ∪ metadata-elevation,
-//! [ADR 0080] §2), with non-disclosing `NotFound` for invisible graphs.
+//! [ADR 0080]), with non-disclosing `NotFound` for invisible graphs.
 //!
 //! [ADR 0074]: https://github.com/gleaph/gleaph/blob/main/design/adr/0074-data-plane-authorization-core.md
 
@@ -25,12 +25,12 @@ use crate::state::RouterError;
 /// Two checks remain here after slice 2b:
 ///
 /// 1. Named-`CALL` programs require the `CALL_PROCEDURE` capability (unknown principals
-///    cannot run platform procedures; ADR 0074 §1b keeps this conservative until
+///    cannot run platform procedures; ADR 0074 keeps this conservative until
 ///    procedures become catalog objects).
 /// 2. ADR 0028 graph visibility: resolution through the same resolver used for execution.
 ///    Tenants pass; callers holding an unexpired data-plane grant row on the graph
-///    (`caller ∪ PUBLIC`) or an unexpired metadata elevation covering it ([ADR 0080] §2)
-///    pass; everyone else — caps holders included ([ADR 0080] §2) — receives the
+///    (`caller ∪ PUBLIC`) or an unexpired metadata elevation covering it ([ADR 0080])
+///    pass; everyone else — caps holders included ([ADR 0080]) — receives the
 ///    indistinguishable `NotFound`. Administrative capabilities confer no admission here.
 ///
 /// Per-label / per-direction / per-property data-plane checking happens after the plan is
@@ -46,14 +46,14 @@ pub fn authorize_adhoc_gql(
         return Err(RouterError::Forbidden);
     }
     if flags.has_authorization_modification {
-        // GRANT/REVOKE authority is enforced per statement by the executor (ADR 0074 §5:
+        // GRANT/REVOKE authority is enforced per statement by the executor (ADR 0074:
         // registry-owner-only), so this gate must not pre-empt it. A caps-less registry
         // owner (e.g. via the CREATE GRAPH provisioning path) would otherwise be denied
         // against their own graph.
         return Ok(());
     }
     if program_is_explain_authorization(program) {
-        // EXPLAIN AUTHORIZATION (ADR 0084 §3) is a pure diagnostic read with no graph
+        // EXPLAIN AUTHORIZATION (ADR 0084) is a pure diagnostic read with no graph
         // context; its own visibility gates run at dispatch, so the default-graph
         // resolution below must not pre-empt them.
         return Ok(());
@@ -64,8 +64,8 @@ pub fn authorize_adhoc_gql(
         // no home graph exists. The CALL_PROCEDURE / authorization-modification gates above
         // still apply; only the graph-context resolution is skipped.
         //
-        // Capability gate (ADR 0074 §1): `MANAGE_CATALOG` is the narrowest governing
-        // capability for graph-type catalog statements. ADR 0070 §Authorization relied on
+        // Capability gate (ADR 0074): `MANAGE_CATALOG` is the narrowest governing
+        // capability for graph-type catalog statements. ADR 0070's authorization relied on
         // the former role ladder ("Write or higher"); without this successor check the
         // context skip would admit anonymous and caps-less callers to write the type
         // catalog or trigger graph provisioning.
@@ -118,7 +118,7 @@ pub fn authorize_index_ddl(caller: &Principal) -> Result<(), RouterError> {
 /// standalone or mixed with executable statements): holds `MANAGE_CATALOG`.
 ///
 /// The single capability gate for the graph-type catalog statements that
-/// `apply_catalog_statement_block` executes. [ADR 0070] §Authorization relied on the former
+/// `apply_catalog_statement_block` executes. [ADR 0070]'s authorization relied on the former
 /// role ladder ("Write or higher"); ADR 0074 replaced the ladder with narrowest governing
 /// capabilities, and the `MANAGE_CATALOG` bit is documented as the owner of graph-type
 /// catalog statements. Enforced at both execution surfaces — the pure-DDL pre-plan branch
@@ -134,7 +134,7 @@ pub fn authorize_catalog_ddl(caller: &Principal) -> Result<(), RouterError> {
     }
 }
 
-/// Global vector-dispatch activation control + shard vector-attach (ADR 0031 Slice 4):
+/// Global vector-dispatch activation control + shard vector-attach:
 /// cross-graph dispatch topology control requires `MANAGE_FEDERATION`.
 pub fn authorize_vector_activation(caller: &Principal) -> Result<(), RouterError> {
     if auth::has_cap(caller, AdminCaps::MANAGE_FEDERATION) {
@@ -144,7 +144,7 @@ pub fn authorize_vector_activation(caller: &Principal) -> Result<(), RouterError
     }
 }
 
-/// Vector-index maintenance forwarding + policy control (ADR 0031 Slice 10): derived-index
+/// Vector-index maintenance forwarding + policy control: derived-index
 /// control-plane operations require `MANAGE_FEDERATION`.
 pub fn authorize_vector_maintenance(caller: &Principal) -> Result<(), RouterError> {
     if auth::has_cap(caller, AdminCaps::MANAGE_FEDERATION) {
@@ -224,7 +224,7 @@ pub fn authorize_graph_routing_authority(
     Err(RouterError::Forbidden)
 }
 
-/// Prepared execution (ADR 0074 §1b/§4): the former Executor default is removed. Effective
+/// Prepared execution (ADR 0074): the former Executor default is removed. Effective
 /// privilege is `caller-grants ∪ PUBLIC-grants ∪ ownership-root`, evaluated under SECURITY
 /// INVOKER semantics.
 ///
@@ -232,7 +232,7 @@ pub fn authorize_graph_routing_authority(
 /// - a bounded PUBLIC row for this query must exist (invariant-7-gated publication), or
 /// - the caller is owner/admin of the query's bound graph — ownership is the implicit root
 ///   of data-plane authority, evaluated here from the registry SSOT and never duplicated
-///   into rows (ADR 0074 §3 invariant 3).
+///   into rows (ADR 0074).
 ///
 /// The anonymous principal evaluates as the `PUBLIC` subject only — it can never hold a stored
 /// row and is never a graph tenant.
@@ -254,7 +254,7 @@ pub fn authorize_prepared_execute(
     if granted {
         return Ok(());
     }
-    // Ownership-root arm: no admin-caps bypass on the data plane (ADR 0074 invariant 1).
+    // Ownership-root arm: no admin-caps bypass on the data plane (ADR 0074).
     if crate::facade::store::RouterStore::new().is_graph_tenant(graph_id, *caller) {
         return Ok(());
     }
@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn catalog_ddl_requires_manage_catalog() {
-        // ADR 0074 §1 + ADR 0070 §Authorization: graph-type catalog statements are governed
+        // ADR 0074 + ADR 0070: graph-type catalog statements are governed
         // by `MANAGE_CATALOG` (the narrowest successor of the former "Write or higher" role
         // gate). The catalog-DDL-only pre-plan branch skips graph-context resolution, so
         // this capability check is what keeps anonymous and caps-less callers from writing
@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn caps_alone_no_longer_admit_adhoc_gql() {
         // Slice 2b: a capability holder without tenancy or grant rows is denied like any
-        // other invisible caller; caps never imply data access (ADR 0074 invariant 1).
+        // other invisible caller; caps never imply data access (ADR 0074).
         let p = principal(2);
         upsert_caps(p, AdminCaps::PREPARE_REGISTER);
         let read = parser_program("MATCH (n) RETURN n");
@@ -530,7 +530,7 @@ mod tests {
             .expect("register graph");
 
         // Visibility arm: an owner with an empty capability set is still admitted past
-        // the pre-plan gate for the graph they own (ADR 0028 predicate); data-plane
+        // the pre-plan gate for the graph they own (ADR 0028); data-plane
         // coverage is decided at plan time via the same ownership anchor.
         assert_eq!(auth::caps_of(&owner), AdminCaps::empty());
         let program = parser_program("MATCH (n) RETURN n");
@@ -596,7 +596,7 @@ mod tests {
         let p = principal(14);
         let graph_id = GraphId::from_raw(701);
         // Even full-caps holders are denied on the data plane when they hold no grant and are
-        // not the bound graph's tenant (ADR 0074 invariant 1: authority ≠ data access).
+        // not the bound graph's tenant (ADR 0074: authority ≠ data access).
         upsert_caps(p, AdminCaps::all());
         assert!(matches!(
             authorize_prepared_execute(&p, "q1", graph_id),

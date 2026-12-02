@@ -577,7 +577,7 @@ fn validate_scope(scope: &CanonicalExportScope) -> Result<(), CanonicalExportErr
         }
         (CanonicalExportTarget::Vertex { .. }, Some(_)) => Err(CanonicalExportError::InvalidScope),
         // Raw-text scopes freeze like any other target: exactly one label and one text
-        // property, never an inline projection (ADR 0059 §Text build kind).
+        // property, never an inline projection (ADR 0059).
         (
             CanonicalExportTarget::Text {
                 label_id,
@@ -692,7 +692,7 @@ fn validate_target(target: &CanonicalExportTarget) -> Result<(), CanonicalExport
         }
         // Raw-text requests carry the same label/property identity rules as the other
         // targets; the raw projection itself is chosen by the scope's target variant
-        // (ADR 0059 §Text build kind).
+        // (ADR 0059).
         CanonicalExportTarget::Text {
             label_id,
             property_id,
@@ -726,7 +726,7 @@ fn ensure_request_matches_scope(
 
 /// Emits one vertex page. A flat target scans the indexed property's own rows; a nested
 /// record target scans the ancestor record rows and walks each value along `record_source`
-/// (ADR 0073 §3), emitting leaf facts keyed by the Router-interned leaf identity.
+/// (ADR 0073), emitting leaf facts keyed by the Router-interned leaf identity.
 fn export_vertex_page(
     request: &CanonicalExportRequest,
     label_id: u16,
@@ -795,7 +795,7 @@ fn export_vertex_page(
     })
 }
 
-/// Emits one raw-text vertex page for a Text build-kind scope (ADR 0059 §Text build kind).
+/// Emits one raw-text vertex page for a Text build-kind scope (ADR 0059).
 ///
 /// Reuses the [`export_vertex_page`] paging skeleton: bounded `scan_vertex_properties_batch`
 /// in deterministic storage order, and an opaque cursor emitted BEFORE the candidate that

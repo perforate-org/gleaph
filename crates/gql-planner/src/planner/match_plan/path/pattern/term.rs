@@ -198,7 +198,7 @@ pub(super) fn plan_path_term(
                     // FilterIntoPattern: collect dst node's inline filters for fusion.
                     // Include the destination label so the check is evaluated before any
                     // property projection drops the vertex binding, and so the Router can
-                    // prove the searched label for ADR 0034 Slice 7 non-leading SEARCH WHERE.
+                    // prove the searched label for ADR 0034 non-leading SEARCH WHERE.
                     let mut dst_filters = dst_node
                         .map(|n| super::super::filters::collect_node_inline_predicates(&dst_var, n))
                         .unwrap_or_default();

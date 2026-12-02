@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0074 §3 invariant 4 — vocabulary-drop grant cascade end to end.
+//! PocketIC: ADR 0074 — vocabulary-drop grant cascade end to end.
 //!
 //! One suite drives the real teardown path (`unregister_shard`, then
 //! `unregister_graph`) and proves the authorization hygiene contract:
@@ -176,7 +176,7 @@ fn unregister_shard(env: &FederationEnv, graph_name: &str) {
 }
 
 /// Real ingress teardown, step two: unregister the graph itself (the vocabulary-drop
-/// boundary that owns the ADR 0074 invariant-4 grant sweep).
+/// boundary that owns the ADR 0074 grant sweep).
 fn unregister_graph(env: &FederationEnv, graph_name: &str) {
     let bytes = env
         .pic
@@ -194,7 +194,7 @@ fn unregister_graph(env: &FederationEnv, graph_name: &str) {
     }
 }
 
-/// The implicit-root marker every owner listing leads with (ADR 0074 §3 invariant 3).
+/// The implicit-root marker every owner listing leads with (ADR 0074).
 fn expect_implicit_root_marker(row: &GraphGrantSummary, graph_name: &str, env: &FederationEnv) {
     assert_eq!(
         row.subject,
@@ -256,9 +256,9 @@ fn unregister_graph_sweeps_dropped_vocabulary_grants_and_fails_closed() {
     }
 
     // Prepared query bound to the home graph (the dropped one), published to the grantee:
-    // invariant 7 passes because the publishing admin is the registry owner (implicit root).
-    // Identity-only projection: the stored demand is MATCH, not a whole-vertex READ_PROPERTY
-    // set (ADR 0074 amendment 2026-11-14), so the READ row below is an extra swept row.
+    // the publication bound passes because the publishing admin is the registry owner (implicit
+    // root). Identity-only projection: the stored demand is MATCH, not a whole-vertex
+    // READ_PROPERTY set (ADR 0074), so the READ row below is an extra swept row.
     prepare_as_admin(
         &env,
         "cascade_q",

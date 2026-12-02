@@ -1772,7 +1772,7 @@ mod tests {
             UpdateRowOutcome::NotWritten
         );
 
-        // The owner's own routing release (ADR 0029 Phase 4) leaves an empty envelope and no
+        // The owner's own routing release (ADR 0029) leaves an empty envelope and no
         // completed rows, which is the documented "no canonical write committed" state.
         let client_key = key;
         let reservation = store

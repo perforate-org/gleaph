@@ -605,7 +605,7 @@ fn single_shard_relationship_rows() {
 
 #[test]
 fn router_rejects_federated_match_based_multi_dml_bundle_before_dispatch() {
-    // ADR 0029 Phase 5: a MATCH-based (non-pure-insert) bundle of more than one top-level DML
+    // ADR 0029: a MATCH-based (non-pure-insert) bundle of more than one top-level DML
     // statement on a federated (multi-shard) graph has no defined cross-shard partial-application
     // contract, so the Router rejects it before any shard dispatch with `UnsupportedMultiDmlBundle`
     // — no canonical or projection state changes. Completely-new INSERT-only bundles are exempt
@@ -633,7 +633,7 @@ fn router_rejects_federated_match_based_multi_dml_bundle_before_dispatch() {
 
 #[test]
 fn router_allows_multi_dml_bundle_on_single_shard() {
-    // ADR 0029 Phase 5: multi-DML stays shard-local atomic on a single-shard graph (Phase 1),
+    // ADR 0029: multi-DML stays shard-local atomic on a single-shard graph,
     // so the federated multi-DML gate must not reject it. Both inserts apply in one canonical
     // segment on the one shard.
     let env = install_single_shard_federation();
@@ -701,7 +701,7 @@ fn federated_pure_insert_placement_lifecycle() {
 
 #[test]
 fn router_runs_anchored_multi_dml_bundle_when_anchor_resolves_to_one_shard() {
-    // ADR 0029 Phase 5 (contract 1, anchored single-shard): a multi-DML bundle whose single
+    // ADR 0029 (anchored single-shard): a multi-DML bundle whose single
     // leading anchor resolves to exactly one shard performs no cross-shard reads, so the whole
     // bundle runs atomically on that shard. Here the `age = 5` anchor exists only on SOURCE_SHARD,
     // so the SET + threaded INSERT bundle is admitted and the token names exactly that one shard.
@@ -738,7 +738,7 @@ fn router_runs_anchored_multi_dml_bundle_when_anchor_resolves_to_one_shard() {
 
 #[test]
 fn router_runs_anchored_multi_dml_bundle_across_shards_as_roll_forward_saga() {
-    // ADR 0029 Phase 5 (contract 2, roll-forward bundle): a single-anchor threaded multi-DML bundle
+    // ADR 0029 (roll-forward bundle): a single-anchor threaded multi-DML bundle
     // whose leading anchor fans out to more than one shard is dispatched per shard as a roll-forward
     // saga. It performs no cross-shard read, so each shard runs the whole bundle over its own anchor
     // rows atomically (shard-local), and cross-shard convergence is roll-forward. Here `age = 5`
@@ -859,7 +859,7 @@ fn router_labeled_insert_set_repost_converges_across_shards() {
 
 #[test]
 fn router_recovers_anchored_multi_dml_roll_forward_saga_via_idempotent_retry() {
-    // ADR 0029 Phase 5 (contract 2, roll-forward bundle): the multi-DML fan-out is a saga, so a
+    // ADR 0029 (roll-forward bundle): the multi-DML fan-out is a saga, so a
     // shard crashed mid-bundle leaves the mutation non-terminal (`CanonicalPending`) rather than
     // corrupting state. The autonomous timer never re-applies canonical DML, so the saga stays
     // pending while the shard is down; after it restarts, an idempotent retry on the same
@@ -1048,7 +1048,7 @@ fn single_shard_mutation_token_barrier_status_lifecycle() {
 
 #[test]
 fn router_recovers_non_terminal_federated_saga_via_idempotent_retry() {
-    // ADR 0029 Phase 4: a federated DML whose fan-out spans two shards, with one shard crashed
+    // ADR 0029: a federated DML whose fan-out spans two shards, with one shard crashed
     // mid-saga, leaves the mutation non-terminal (`CanonicalPending`) instead of corrupting state.
     // The autonomous recovery timer never re-applies canonical DML, so while the shard is down the
     // saga stays pending (no double-apply). After the shard restarts, an idempotent retry on the
@@ -1140,7 +1140,7 @@ fn router_recovers_non_terminal_federated_saga_via_idempotent_retry() {
 
 #[test]
 fn router_recovery_timer_converges_projection_pending_saga_autonomously() {
-    // ADR 0029 Phase 4: the autonomous recovery driver converges a projection-lagging federated
+    // ADR 0029: the autonomous recovery driver converges a projection-lagging federated
     // saga to `Completed` with no client in the loop. `ProjectionPending` (canonical durable on all
     // shards, projection advanced on some) is unreachable through the black-box DML path, which
     // advances every shard's projection inline before returning, so a test-only seam injects that
@@ -1707,7 +1707,7 @@ fn single_shard_undirected_edge_index_lifecycle() {
         "undirected-only index must seed undirected equality lookup"
     );
 
-    // Phase 3: directed inserts must not seed an undirected-only index (ADR 0012 subset rule).
+    // Directed inserts must not seed an undirected-only index (ADR 0012 subset rule).
     let directed_insert = gql_mutate_as_admin(
         &env,
         "INSERT (:Person)-[:LifecycleKnowsUndir {weight: 6}]->(:Project)",
@@ -2140,7 +2140,7 @@ fn federated_edge_index_match_range_with_domain_clamp() {
     );
 }
 
-/// ADR 0073 slice 4 (planner anchors): a nested-record leaf index serves MATCH equality
+/// ADR 0073 (planner anchors): a nested-record leaf index serves MATCH equality
 /// and range anchors across a multi-shard federation. Success itself proves the anchor
 /// path — the engine rejects unseeded leading index scans on graph shards, so these rows
 /// can only be returned when the Router extracted a dotted-leaf seed probe from the plan,

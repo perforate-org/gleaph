@@ -1,4 +1,4 @@
-//! GRANT/REVOKE execution on the Router control path ([ADR 0074] §5).
+//! GRANT/REVOKE execution on the Router control path ([ADR 0074]).
 //!
 //! The statements parse generically in `gleaph-gql` behind its `gleaph` feature; this
 //! module is the integration layer that binds them to Router reality (ADR 0034):
@@ -7,11 +7,11 @@
 //! graph's catalogs. Every statement in a block is validated and lowered **before** the
 //! first stable write, so no validation failure can leave a partially applied block.
 //!
-//! Slice 3 adds the prepared-query publication form (`EXECUTE ON PREPARED QUERY`,
-//! ADR 0074 §1b): authority is the resolved graph's registry owner (implicit root,
-//! invariant 3) or a `PREPARE_REGISTER` caps holder, and a GRANT additionally requires
-//! the granter's effective privileges to cover every row of the record's statically
-//! extracted requirement set (invariant 7: PUBLIC never exceeds its publisher).
+//! The prepared-query publication form (`EXECUTE ON PREPARED QUERY`, ADR 0074) takes its
+//! authority from the resolved graph's registry owner (the implicit root) or a
+//! `PREPARE_REGISTER` caps holder, and a GRANT additionally requires the granter's
+//! effective privileges to cover every row of the record's statically extracted
+//! requirement set (PUBLIC never exceeds its publisher).
 //!
 //! Grant rows are canonical `(subject × privilege)` facts owned by [`crate::facade::auth`]'s
 //! grant state. Plan-time enforcement against these rows lives in [`crate::authz`].
@@ -136,7 +136,7 @@ enum PlannedAuthorization {
     Grant {
         subject: GrantSubject,
         privileges: Vec<Privilege>,
-        /// Compiled conditional-policy predicate ([ADR 0075] §1), attached to every
+        /// Compiled conditional-policy predicate ([ADR 0075]), attached to every
         /// row this statement lowers to (one logical rule may normalize into several
         /// rows, e.g. a `READ` with a property list).
         predicate: Option<Rc<CompiledPredicate>>,
@@ -199,8 +199,8 @@ fn plan_part(
     }
 }
 
-/// Resolve the graph and enforce the Phase-1 authority rule: registry owner only
-/// (ADR 0074 §5). Non-tenants receive the ADR 0028 indistinguishable `NotFound`.
+/// Resolve the graph and enforce the authority rule: registry owner only
+/// (ADR 0074). Non-tenants receive the ADR 0028 indistinguishable `NotFound`.
 /// Returns `(graph_id, owner)` so introspection can synthesize the owner marker.
 fn authorize_graph_owner(
     store: &RouterStore,
@@ -241,7 +241,7 @@ enum ResolvedResource {
         /// `None` undeclared (open graph or label absent from the binding).
         undirected: Option<bool>,
     },
-    /// Wildcard `NODES *` ([ADR 0089] §5). Catalog resolution is a no-op: the wildcard
+    /// Wildcard `NODES *` ([ADR 0089]). Catalog resolution is a no-op: the wildcard
     /// covers every vertex label, so no label lookup is needed.
     AllVertexLabels,
 }
@@ -310,7 +310,7 @@ fn plan_grant(
             })
         }
         GrantTarget::Metadata { scope } => {
-            // Grammar-written metadata rows ([ADR 0080] §5) are standing grants: the
+            // Grammar-written metadata rows ([ADR 0080]) are standing grants: the
             // windowed, evidence-complete form flows exclusively through
             // `elevate_request`/`elevate_approve`. Authority mirrors the publication
             // family — the named graph's registry owner (implicit root over their own
@@ -341,7 +341,7 @@ fn plan_revoke(
             // The conditional selector is accepted syntactically but intentionally not
             // compiled here: revocation addresses the canonical `(privilege, subject)`
             // row — at most one row per key exists, so its condition cannot select
-            // among rows ([ADR 0075] §1: REVOKE removes rule and condition together).
+            // among rows ([ADR 0075]: REVOKE removes rule and condition together).
             // Re-resolving catalogs for the condition text could only reject a valid
             // revoke after vocabulary drift.
             condition: _,
@@ -403,7 +403,7 @@ fn plan_revoke(
     }
 }
 
-/// Resolve a parsed metadata scope against Router reality ([ADR 0080] §1): the graph
+/// Resolve a parsed metadata scope against Router reality ([ADR 0080]): the graph
 /// name must exist (ADR 0028 non-disclosure applies), `CONTROL PLANE` is name-free.
 fn resolve_metadata_scope(
     store: &RouterStore,
@@ -419,7 +419,7 @@ fn resolve_metadata_scope(
     }
 }
 
-/// Authority over grammar-written metadata rows ([ADR 0080] §5): the named graph's
+/// Authority over grammar-written metadata rows ([ADR 0080]): the named graph's
 /// registry owner or a `MANAGE_AUTHORIZATION` holder for graph scopes;
 /// `MANAGE_AUTHORIZATION` only for the owner-less cross-graph scope. Evaluated before
 /// any write like every other authorization gate.
@@ -443,13 +443,13 @@ fn authorize_metadata_grant_authority(
     }
 }
 
-/// Plan one `EXECUTE ON PREPARED QUERY` grant/revoke (ADR 0074 §1b).
+/// Plan one `EXECUTE ON PREPARED QUERY` grant/revoke (ADR 0074).
 ///
 /// Gates, all evaluated before the single row write:
 ///
 /// 1. The prepared record must exist under its Router-global canonical name.
 /// 2. Authority: the caller owns the query's resolved bound graph — ownership is the
-///    implicit root of data-plane authority (ADR 0074 §3 invariant 3) — or holds
+///    implicit root of data-plane authority (ADR 0074) — or holds
 ///    `PREPARE_REGISTER` (the registration capability). Graph admins are not publishers.
 /// 3. When `invariant_7_gate` is set (GRANT only): the granter's effective privileges
 ///    (`caller ∪ PUBLIC ∪ ownership`) must cover every row of the record's stored static
@@ -506,11 +506,11 @@ fn resolve_property_ids(
         .collect()
 }
 
-// ──── Conditional policy compilation (ADR 0075 §1–§2) ────
+// ──── Conditional policy compilation (ADR 0075) ────
 
 /// Compile one parsed conditional selector into the canonical stored predicate.
 ///
-/// Catalog-checked at GRANT time ([ADR 0075] §2): the selector must be the vertex form
+/// Catalog-checked at GRANT time ([ADR 0075]): the selector must be the vertex form
 /// matching the granted label, every comparison property must exist in the graph's
 /// property catalog, and literal kinds must be compatible with the property's declared
 /// scalar type (undeclared properties stay open-world). Pure over its resolved inputs
@@ -612,7 +612,7 @@ fn compile_condition(
 
 /// Resolves one AND-group of parsed comparisons against the catalogs: property ids
 /// resolve, literal kinds stay compatible with declared scalar types (open world when
-/// undeclared), and `MSG_CALLER()` is stored unresolved ([ADR 0075] §2). Shared by the
+/// undeclared), and `MSG_CALLER()` is stored unresolved ([ADR 0075]). Shared by the
 /// source group and each chain's terminal group.
 fn resolve_policy_comparisons(
     store: &RouterStore,
@@ -651,9 +651,9 @@ fn resolve_policy_comparisons(
     Ok(out)
 }
 
-/// Compiles one parsed bounded EXISTS chain ([ADR 0082] §3): every hop resolves its
+/// Compiles one parsed bounded EXISTS chain ([ADR 0082]): every hop resolves its
 /// edge/destination labels against the graph catalogs, direction spellings follow the
-/// ADR 0074 §2 directedness rules (directional spellings over UNDIRECTED or undeclared
+/// ADR 0074 directedness rules (directional spellings over UNDIRECTED or undeclared
 /// labels fail closed), and terminal conjuncts reuse the comparison resolution against
 /// the terminal label's declared types. Failures happen strictly before any write.
 fn compile_chain(
@@ -711,7 +711,7 @@ fn compile_chain(
     }
 
     // Terminal conjuncts are catalog-checked against the terminal label exactly like
-    // source-side conjuncts ([ADR 0082] §3).
+    // source-side conjuncts ([ADR 0082]).
     let terminal_count = chain.terminal_conjuncts.len();
     if terminal_count == 0 || terminal_count > MAX_PREDICATE_CONJUNCTS {
         return Err(RouterError::InvalidArgument(format!(
@@ -792,7 +792,7 @@ fn literal_to_predicate_literal(
 }
 
 /// Scalar-type compatibility between a literal and the property's declared type
-/// ([ADR 0075] §2). Undeclared properties are open-world and accept everything.
+/// ([ADR 0075]). Undeclared properties are open-world and accept everything.
 fn check_literal_compatibility(
     declared: Option<&ValueType>,
     value: &PredicateValue,
@@ -866,14 +866,14 @@ fn is_approximate_or_decimal_type(value_type: &ValueType) -> bool {
     )
 }
 
-/// Lower one validated AST privilege onto canonical storage rows ([ADR 0074] §2).
+/// Lower one validated AST privilege onto canonical storage rows ([ADR 0074]).
 ///
 /// - A vertex `READ` with a property list yields one `READ` row plus one `READ_PROPERTY`
 ///   row per listed property.
 /// - An omitted direction on a declared DIRECTED edge label normalizes to BOTH directional
 ///   rows (evaluation probes one direction at a time); undirected or undeclared labels
 ///   reject directional modifiers and store the unoriented form.
-/// - `NODES *` ([ADR 0089] §5) lowers to a single `GraphResource::AllVertexLabels` row;
+/// - `NODES *` ([ADR 0089]) lowers to a single `GraphResource::AllVertexLabels` row;
 ///   it is rejected for `READ` (no single label to bind properties to) and for
 ///   `TRAVERSE` with a direction modifier (vertex traversal has no direction).
 ///
@@ -1060,11 +1060,11 @@ fn apply(action: PlannedAuthorization) {
 
 // ──── Introspection ────
 
-/// Owner-or-caps-authority gate for grant introspection ([ADR 0074] §5 observability,
-/// review stage of [ADR 0080] §3). The registry owner always sees their graph's rows; a
-/// `MANAGE_AUTHORIZATION` holder sees them too because reviewing elevation evidence is
-/// the governing capability's duty. Invisible callers keep the ADR 0028
-/// indistinguishable `NotFound` (enforced by `get_graph_operator`).
+/// Owner-or-caps-authority gate for grant introspection ([ADR 0074], [ADR 0080]). The
+/// registry owner always sees their graph's rows; a `MANAGE_AUTHORIZATION` holder sees
+/// them too because reviewing elevation evidence is the governing capability's duty.
+/// Invisible callers keep the ADR 0028 indistinguishable `NotFound` (enforced by
+/// `get_graph_operator`).
 ///
 /// This is deliberately separate from [`authorize_graph_owner`]: writing rows stays
 /// owner/cap-gated per statement kind, while reading authorization state is the broader
@@ -1092,7 +1092,7 @@ fn evidence_view(evidence: &Option<gleaph_auth::ElevationEvidence>) -> Option<Gr
 }
 
 /// Catalog-backed name resolution for conditional-policy introspection text
-/// ([ADR 0075] §1, extended by [ADR 0082] §3). Unresolvable monotonic ids print as
+/// ([ADR 0075], extended by [ADR 0082]). Unresolvable monotonic ids print as
 /// `<kind id>` inside [`gleaph_auth::PredicateNames`] so the text never lies.
 struct GrantPredicateNames<'a> {
     store: &'a RouterStore,
@@ -1121,11 +1121,11 @@ impl gleaph_auth::PredicateNames for GrantPredicateNames<'_> {
     }
 }
 
-/// Listing of one graph's stored grant rows (ADR 0074 §5 observability), including the
-/// graph-scoped metadata elevation rows ([ADR 0080] §4).
+/// Listing of one graph's stored grant rows (ADR 0074), including the
+/// graph-scoped metadata elevation rows ([ADR 0080]).
 ///
 /// The first entry is always the synthesized implicit-root marker of the registry owner
-/// (ADR 0074 §3 invariant 3): ownership is the root of data-plane authority but is never
+/// (ADR 0074): ownership is the root of data-plane authority but is never
 /// materialized as a grant row, so introspection surfaces it explicitly instead of
 /// presenting an apparently empty list. Stored rows follow in canonical key order.
 ///
@@ -1134,9 +1134,9 @@ impl gleaph_auth::PredicateNames for GrantPredicateNames<'_> {
 /// non-owners without the capability receive `Forbidden`.
 ///
 /// Rows referencing vocabulary that no longer resolves are skipped rather than misnamed:
-/// since the ADR 0074 §3 invariant-4 cascade landed, dropped-vocabulary rows are swept at
-/// the drop site (`purge_graph_vocabulary_partitions`), so a skipped row here can only be
-/// an unrepresentable or otherwise unresolved leftover, surfaced as absent.
+/// since the vocabulary-drop cascade landed, dropped-vocabulary rows are swept at the drop
+/// site (`purge_graph_vocabulary_partitions`), so a skipped row here can only be an
+/// unrepresentable or otherwise unresolved leftover, surfaced as absent.
 pub(crate) fn list_graph_grants(
     graph_name: &str,
     caller: Principal,
@@ -1191,7 +1191,7 @@ pub(crate) fn list_graph_grants(
                 let Some(resource) = resource_view(&store, graph_id, gp.resource) else {
                     continue;
                 };
-                // Inline condition text ([ADR 0075] §1): property names resolve through the
+                // Inline condition text ([ADR 0075]): property names resolve through the
                 // catalogs; unresolved ids print as `<property N>` so introspection stays
                 // truthful after renames.
                 let predicate = row.predicate.as_ref().map(|compiled| {
@@ -1219,7 +1219,7 @@ pub(crate) fn list_graph_grants(
     Ok(summaries)
 }
 
-/// All stored metadata elevation rows ([ADR 0080] §3–§4), active and recently-expired,
+/// All stored metadata elevation rows ([ADR 0080]), active and recently-expired,
 /// in canonical key order — the caps-gated review surface. Expired rows remain stored
 /// until GC, so post-use review sees them flagged inactive.
 pub(crate) fn list_elevations(caller: Principal) -> Result<Vec<ElevationSummary>, RouterError> {
@@ -1899,7 +1899,7 @@ mod publication_tests {
         owned_graph(owner, "publication_root");
         prepare_fixture(owner, "root_q", "MATCH (n) RETURN n");
         // The registry owner holds no caps and no grant rows at all — ownership IS the
-        // implicit root of data-plane authority (ADR 0074 §3 invariant 3), evaluated at
+        // implicit root of data-plane authority (ADR 0074), evaluated at
         // publication time through the same coverage evaluation enforcement uses.
         assert_eq!(auth::caps_of(&owner), gleaph_auth::AdminCaps::empty());
         execute_as(owner, "GRANT EXECUTE ON PREPARED QUERY root_q TO PUBLIC")
@@ -2039,7 +2039,7 @@ mod publication_tests {
 
 #[cfg(test)]
 mod conditional_policy_tests {
-    //! Statement-level compilation of conditional selectors ([ADR 0075] §1–§2): every
+    //! Statement-level compilation of conditional selectors ([ADR 0075]): every
     //! rejection happens before any stable write, stored predicates ride grant rows, and
     //! introspection prints the condition inline.
 
@@ -2093,7 +2093,7 @@ mod conditional_policy_tests {
         )
         .expect("conditional grant");
 
-        // The compiled predicate rides the stored row ([ADR 0075] §1).
+        // The compiled predicate rides the stored row ([ADR 0075]).
         let stored = stored_predicates();
         assert_eq!(stored.len(), 1, "one conditional row");
         assert_eq!(stored[0].0, GrantSubject::Public);
@@ -2284,7 +2284,7 @@ mod conditional_policy_tests {
         )
         .expect("chain grant compiles");
 
-        // The compiled predicate carries the resolved chain ids ([ADR 0082] §3).
+        // The compiled predicate carries the resolved chain ids ([ADR 0082]).
         let stored = stored_predicates();
         assert_eq!(stored.len(), 1);
         let predicate = stored[0].1.as_ref();
@@ -2508,7 +2508,7 @@ mod tests {
         );
     }
 
-    // ── Conditional policy compilation (ADR 0075 §1–§2) ──
+    // ── Conditional policy compilation (ADR 0075) ──
 
     fn keyword(text: &str) -> gleaph_gql::ast::Keyword {
         gleaph_gql::ast::Keyword(text.to_owned())

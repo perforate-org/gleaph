@@ -1,5 +1,5 @@
 //! Vertex labels, stored with the vertices: each vertex's label set and the label -> vertex
-//! postings, updated together by one store call (ADR 0136, Decision 8). `VertexLabelStore` is the
+//! postings, updated together by one store call (ADR 0136). `VertexLabelStore` is the
 //! only writer; index fencing and `label_pending` events stay in the facade around it.
 
 use core::ops::ControlFlow;

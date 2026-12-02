@@ -2459,7 +2459,7 @@ fn valid_same_expr() {
     );
 }
 
-// ── Session graph seed (ADR 0011 §2) ──
+// ── Session graph seed (ADR 0011) ──
 
 fn parse_and_validate_with_seed(input: &str, seed: Option<&SessionGraphSeed>) -> VResult {
     let program = parser::parse(input).expect("parse should succeed");
@@ -2516,7 +2516,7 @@ fn ingress_seed_seeds_graph_scope_for_bound_graph_variable() {
     assert!(parse_and_validate_with_seed("USE g MATCH (n) RETURN n", Some(&seed)).is_ok());
 }
 
-// ── Graph type schema bridge (ADR 0013 §4) ──
+// ── Graph type schema bridge (ADR 0013) ──
 
 use crate::ast::ValueType;
 use crate::type_check::schema::{NoSchema, PropertySchema};

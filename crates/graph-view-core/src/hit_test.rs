@@ -201,7 +201,7 @@ where
 }
 
 /// Hit-test a canvas-local point against a delivered worker frame
-/// (ADR 0076 S3, §Decision 2).
+/// (ADR 0076).
 ///
 /// Worker-mode views have no synchronized main-thread scene read: their
 /// selectable geometry is the last delivered [`PaintFrame`], whose node

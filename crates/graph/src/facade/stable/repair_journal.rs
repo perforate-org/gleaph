@@ -1,4 +1,4 @@
-//! Durable repair journal for federated index postings (ADR 0023 D5).
+//! Durable repair journal for federated index postings (ADR 0023).
 //!
 //! The happy-path posting flush stays volatile and persists nothing. When a
 //! flush fails *after its compensation succeeds* (the index is back at its
@@ -45,13 +45,13 @@ pub enum RepairPostingOp {
         vertex_id: u32,
     },
     /// A derived vector-index embedding mutation awaiting re-delivery to `vector-canister`
-    /// (ADR 0031). The whole self-describing wire op is journaled; re-application is idempotent
+    /// The whole self-describing wire op is journaled; re-application is idempotent
     /// (version-guarded upsert / tombstone), so no compensation is needed on the drain path.
     VectorEmbedding { op: VectorEmbeddingSyncOp },
 }
 
 /// One journal entry: the deferred posting op plus the federated `mutation_id` that
-/// produced it (ADR 0029 Phase 2). `mutation_id == 0` is the reserved *untracked*
+/// produced it (ADR 0029). `mutation_id == 0` is the reserved *untracked*
 /// sentinel — used for posting work with no federated mutation context (e.g. a
 /// maintenance-timer flush of leftover pending postings). Untracked entries still
 /// drain in order but never participate in the mutation-linked index floor.

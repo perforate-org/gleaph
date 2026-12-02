@@ -17,7 +17,7 @@ use crate::facade::stable::ROUTER_EDGE_INLINE_PROPERTY_PROFILES;
 use crate::facade::stable::ROUTER_PROPERTY_CATALOG;
 use crate::facade::store::RouterStore;
 
-/// One administrator-defined index (ADR 0009 §4).
+/// One administrator-defined index (ADR 0009).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexCatalogEntry {
     pub kind: IndexedPropertyKind,
@@ -113,7 +113,7 @@ impl RouterGraphStats {
     }
 
     /// Export the active per-graph catalog in the wire form consumed by graph shards
-    /// (ADR 0023 D1). Every membership carries its Router-allocated physical namespace;
+    /// (ADR 0023). Every membership carries its Router-allocated physical namespace;
     /// logical property sets are not sufficient to maintain postings.
     pub(crate) fn to_active_indexed_property_catalog(
         &self,

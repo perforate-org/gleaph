@@ -1,4 +1,4 @@
-//! Mutation interface to the derived `vector-canister` canister (ADR 0031).
+//! Mutation interface to the derived `vector-canister` canister.
 //!
 //! Reads (vector search) are deferred to a later slice; Slice 2 only delivers derived embedding
 //! mutations. Each [`gleaph_graph_kernel::vector_index::VectorEmbeddingSyncOp`] is self-describing

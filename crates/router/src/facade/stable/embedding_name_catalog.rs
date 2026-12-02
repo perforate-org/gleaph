@@ -1,4 +1,4 @@
-//! Graph-scoped embedding name ↔ [`EmbeddingNameId`] catalog (ADR 0031 Slice 3).
+//! Graph-scoped embedding name ↔ [`EmbeddingNameId`] catalog.
 //!
 //! The Router is the sole authority that allocates `EmbeddingNameId`s. Vector-index
 //! registration resolves an embedding **by name (string)** and interns it here, so the id stored

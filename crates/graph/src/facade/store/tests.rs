@@ -500,7 +500,7 @@ fn updating_directed_edge_inline_property_updates_forward_and_reverse_rows() {
 /// The boundary the promotion still handles: 2 048 valueless parallel edges on one bucket.
 ///
 /// Companion to `valueless_parallel_edges_promote_past_two_thousand_rows`, which fails and is ignored.
-/// Together they pin the exact edge of the slice-ownership defect (ADR 0098, 2026-11-04 amendment):
+/// Together they pin the exact edge of the slice-ownership defect:
 /// promotion works up to here and breaks on the next doubling, so a fix that moves the boundary instead
 /// of removing it is visible.
 /// A large bucket must not stop a second label from taking a descriptor row on the same vertex.
@@ -560,7 +560,7 @@ fn valueless_parallel_edges_promote_at_two_thousand_rows() {
 
 /// A bucket with ~2 048 valueless parallel edges must survive promotion.
 ///
-/// This is the reproduction for the slice-ownership defect recorded in ADR 0098's 2026-11-04 amendment:
+/// This is the reproduction for the slice-ownership defect:
 /// `LeafArena::slices` derives a vertex's slice as the gap to its neighbour, and `place` handed that gap
 /// out without taking it from the free-span store, so the promotion later released a tail inside a free
 /// span the store still owned (`OverlapPrevious`). Claims are best-effort now: whatever the store owns is
@@ -1611,9 +1611,9 @@ fn unordered_default_reuses_tombstoned_slot() {
     let targets: Vec<_> = (0..4)
         .map(|_| store.insert_vertex().expect("target"))
         .collect();
-    // No execution-resolved labels: undeclared labels resolve to the Unordered default (ADR 0052
-    // §1), which places an insert in the first hole after the last live edge to the same
-    // neighbour (none here), else after every position (ADR 0136, Decision 5).
+    // No execution-resolved labels: undeclared labels resolve to the Unordered default (ADR 0052),
+    // which places an insert in the first hole after the last live edge to the same neighbour (none
+    // here), else after every position (ADR 0136).
     let handles: Vec<_> = targets[..3]
         .iter()
         .map(|&target| {
@@ -1682,7 +1682,7 @@ fn resolved_insertion_policy_preserves_append_order() {
         })
         .expect("fold log to slab");
     store.delete_edge_by_handle(second).expect("delete middle");
-    // Insertion placement appends past the interior tombstone (ADR 0052 §6).
+    // Insertion placement appends past the interior tombstone (ADR 0052).
     let appended = store
         .insert_directed_edge(source, target, Some(label_id))
         .expect("appended");
@@ -1834,7 +1834,7 @@ fn updating_indexed_inline_struct_leaf_replaces_only_that_leaf_posting() {
     let (store, _scalar_label, property, _scalar_edge, _scalar_catalog) =
         inline_scalar_posting_fixture(110, 15, 915, "");
     // The struct projection is another label's profile: two F32 leaves at offsets 0 and 4. A
-    // label keeps its inline width once it has one (ADR 0136, Decision 7).
+    // label keeps its inline width once it has one (ADR 0136).
     let label = EdgeLabelId::from_raw(16);
     use gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding as Encoding;
     crate::test_labels::install_test_edge_inline_property_profile(
@@ -2075,7 +2075,7 @@ fn bulk_vertex_insert_derives_text_ops_when_catalog_installed() {
     crate::index::text_pending::clear_pending();
 }
 
-/// The work list's compaction (ADR 0136, Decision 6): a removal that leaves a bucket with as many
+/// The work list's compaction (ADR 0136): a removal that leaves a bucket with as many
 /// holes as live edges lists it, and a drain compacts it, moving each surviving canonical half's
 /// inline value, sidecar properties and index postings with it.
 mod compaction {

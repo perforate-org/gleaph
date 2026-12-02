@@ -134,7 +134,7 @@ impl Viewport {
         self.center = world;
     }
 
-    /// Serialize the camera into little-endian request bytes (ADR 0076 S2):
+    /// Serialize the camera into little-endian request bytes (ADR 0076):
     /// `center.x, center.y, zoom, size.x, size.y` as five `f32`s.
     pub(crate) fn encode_request_bytes(&self, out: &mut Vec<u8>) {
         for value in [

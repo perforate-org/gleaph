@@ -1,4 +1,4 @@
-//! Record derived vertex-embedding mutations for the `vector-canister` canister (ADR 0031).
+//! Record derived vertex-embedding mutations for the `vector-canister` canister.
 //!
 //! ## Sync failure semantics
 //!
@@ -7,8 +7,8 @@
 //! canister (a replayed upsert at an already-stored `embedding_version` is a no-op; a remove writes
 //! a tombstone clock that blocks resurrection by a stale upsert). On the first failed delivery the
 //! whole batch — including the already-applied prefix — is appended to the durable repair journal
-//! ([`crate::facade::stable::repair_journal`], ADR 0023 D5) and the maintenance timer is armed; the
-//! index converges by idempotent re-application (ADR 0024).
+//! ([`crate::facade::stable::repair_journal`], ADR 0023) and the maintenance timer is armed; the
+//! index converges by idempotent re-application.
 
 use crate::facade::{GraphStore, RepairPostingOp};
 use crate::index::vector_lookup::VectorCanisterLookup;

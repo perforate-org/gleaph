@@ -1,4 +1,4 @@
-//! Provision artifact-catalog wire contract and ingestion pipeline (ADR 0087 slice 2).
+//! Provision artifact-catalog wire contract and ingestion pipeline (ADR 0087).
 //!
 //! This crate owns the artifact/release/install/audit wire types and the client-side ingestion
 //! logic: chunk splitting, SHA-256/chunk-hash computation, publish → upload → status ordering,

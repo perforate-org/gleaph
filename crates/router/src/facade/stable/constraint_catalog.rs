@@ -34,7 +34,7 @@ impl UniqueConstraintKey {
     }
 }
 
-/// Lifecycle of a unique constraint (ADR 0030 slice 9 DROP lifecycle). `Active` is the only state
+/// Lifecycle of a unique constraint (ADR 0030). `Active` is the only state
 /// that enforces new acquires; `Dropping` is a tombstone — the constraint is inactive for new DML
 /// (new INSERTs proceed unconstrained) while recovery drains its reservations and pending effects.
 /// There is no persisted `Removed` value: an absent record (after the completion gate proved every
@@ -45,7 +45,7 @@ pub(crate) enum ConstraintLifecycle {
     Dropping,
 }
 
-/// How a unique constraint's graph-wide guarantee is enforced (ADR 0030 slice 10). The strategy is
+/// How a unique constraint's graph-wide guarantee is enforced (ADR 0030). The strategy is
 /// **frozen at CREATE** and stored on the record; it never changes for the constraint's lifetime.
 ///
 /// - `FederatedTcc`: the general path — Router try/reserve/confirm across all live shards.
@@ -66,16 +66,16 @@ pub(crate) enum UniqueEnforcementStrategy {
 pub(crate) struct ConstraintDefRecord {
     pub vertex_label_id: VertexLabelId,
     pub property_id: PropertyId,
-    /// `Active` until `DROP CONSTRAINT` flips it to `Dropping` (ADR 0030 slice 9).
+    /// `Active` until `DROP CONSTRAINT` flips it to `Dropping` (ADR 0030).
     pub state: ConstraintLifecycle,
     /// When the `DROP` was initiated, for diagnostics/backoff. `None` while `Active`.
     pub dropping_at_ns: Option<u64>,
-    /// Drop-drain scan-invalidation token (ADR 0030 slice 9): bumped whenever a new pending-effect
+    /// Drop-drain scan-invalidation token (ADR 0030): bumped whenever a new pending-effect
     /// row is registered for this graph while the constraint is `Dropping`, so the drop-drain driver
     /// can detect a row registered behind its cursor mid-lap and re-lap. This is **not** part of the
     /// reservation key and is unrelated to `reclaim_generation`.
     pub drop_scan_generation: u64,
-    /// Enforcement strategy, frozen at CREATE (ADR 0030 slice 10).
+    /// Enforcement strategy, frozen at CREATE (ADR 0030).
     pub strategy: UniqueEnforcementStrategy,
     /// For `ShardLocalGlobal`: the **pinned identity** of the one owning shard (`shard_id` **and**
     /// `graph_canister`), so shard-id reuse cannot mis-route enforcement or DROP purge. Always `None`
@@ -110,7 +110,7 @@ enum ConstraintDefStableRecord {
     V1(ConstraintDefRecord),
 }
 
-/// Outcome of a [`begin_drop`] transition (ADR 0030 slice 9).
+/// Outcome of a [`begin_drop`] transition (ADR 0030).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum DropInitiation {
     /// `Active → Dropping` happened now.
@@ -218,9 +218,9 @@ pub(crate) fn create_unique_constraint(
     Ok(true)
 }
 
-/// The constraint record for `(graph_id, constraint_name_id)` in **any** lifecycle state (ADR 0030
-/// slice 9). Used by the same-name re-CREATE guard and DROP initiation idempotency: both must see a
-/// `Dropping` tombstone, not just `Active` records.
+/// The constraint record for `(graph_id, constraint_name_id)` in **any** lifecycle state
+/// (ADR 0030). Used by the same-name re-CREATE guard and DROP initiation idempotency: both must
+/// see a `Dropping` tombstone, not just `Active` records.
 pub(crate) fn find_unique_constraint_any_lifecycle(
     graph_id: GraphId,
     constraint_name_id: ConstraintNameId,
@@ -229,7 +229,7 @@ pub(crate) fn find_unique_constraint_any_lifecycle(
     ROUTER_UNIQUE_CONSTRAINTS.with_borrow(|map| map.get(&key))
 }
 
-/// Flip a constraint `Active → Dropping` (ADR 0030 slice 9): synchronous, no `await`. Idempotent on
+/// Flip a constraint `Active → Dropping` (ADR 0030): synchronous, no `await`. Idempotent on
 /// a constraint already `Dropping`. With `if_exists`, an absent record is a no-op; otherwise it is a
 /// `NotFound` error. The `drop_scan_generation` is left untouched (the drop-drain driver snapshots
 /// it across laps).
@@ -259,7 +259,7 @@ pub(crate) fn begin_drop(
     })
 }
 
-/// Bump `drop_scan_generation` on **every** `Dropping` constraint in `graph_id` (ADR 0030 slice 9).
+/// Bump `drop_scan_generation` on **every** `Dropping` constraint in `graph_id` (ADR 0030).
 /// Called whenever a new pending-effect row is registered for the graph, so the drop-drain driver
 /// re-laps if a row appeared behind its cursor. A no-op when no constraint is `Dropping`. The bump
 /// is **conservative**: it may also fire on idempotent re-registration / deterministic replay; this
@@ -281,7 +281,7 @@ pub(crate) fn bump_drop_scan_generation(graph_id: GraphId) {
     });
 }
 
-/// Terminal deletion of a `Dropping` constraint record (the `Removed` state, ADR 0030 slice 9).
+/// Terminal deletion of a `Dropping` constraint record (the `Removed` state, ADR 0030).
 /// **Recovery-only**: the drop-drain driver calls this **only** after the full completion gate holds
 /// (no reservations and no pending unique effects for the `constraint_id`). Removes only a record
 /// still in `Dropping`; returns whether a record was removed.
@@ -299,8 +299,8 @@ pub(crate) fn remove_dropped_constraint_record(
     })
 }
 
-/// Bounded, cursor-based discovery of `Dropping` constraints for the drop-drain driver (ADR 0030
-/// slice 9). Scans up to `budget` records after `start_after` across the whole keyspace, returning
+/// Bounded, cursor-based discovery of `Dropping` constraints for the drop-drain driver (ADR 0030).
+/// Scans up to `budget` records after `start_after` across the whole keyspace, returning
 /// those in `Dropping`, the last key examined (next cursor), and the count scanned. Read-only.
 pub(crate) fn scan_dropping_constraints(
     start_after: Option<&UniqueConstraintKey>,
@@ -333,8 +333,8 @@ pub(crate) fn scan_dropping_constraints(
     (out, last_key, scanned)
 }
 
-/// Returns the **Active** constraint guarding `(vertex_label_id, property_id)`, if any (ADR 0030
-/// slice 9). The acquire path uses this: a `Dropping` constraint reads as absent, so a new INSERT
+/// Returns the **Active** constraint guarding `(vertex_label_id, property_id)`, if any (ADR 0030).
+/// The acquire path uses this: a `Dropping` constraint reads as absent, so a new INSERT
 /// makes no claim and proceeds unconstrained.
 pub(crate) fn find_active_unique_constraint(
     graph_id: GraphId,
@@ -356,7 +356,7 @@ pub(crate) fn find_active_unique_constraint(
 
 /// All constrained `(vertex_label_id, property_id, constraint_name_id)` triples for a graph in **any**
 /// lifecycle (`Active` + `Dropping`), with each constraint's enforcement strategy, in catalog-key
-/// order (ADR 0030 slice 5b / slice 9 / slice 10). The release/drain path uses this: a `Dropping`
+/// order (ADR 0030). The release/drain path uses this: a `Dropping`
 /// constraint still captures releases so old ownership is reconciled while it drains, and the
 /// strategy partitions freed values into the federated outbox-`Release` path versus the
 /// `ShardLocalGlobal` local-table release in one catalog scan.
@@ -384,8 +384,8 @@ pub(crate) fn constrained_properties_for_graph_with_strategy(
     })
 }
 
-/// The **Active**-only constrained `(vertex_label_id, property_id)` set for a graph (ADR 0030 slice
-/// 9). The acquire-side SET guard uses this: a `Dropping` constraint must not refuse a new
+/// The **Active**-only constrained `(vertex_label_id, property_id)` set for a graph (ADR 0030).
+/// The acquire-side SET guard uses this: a `Dropping` constraint must not refuse a new
 /// constrained write — new DML proceeds unconstrained while the constraint drains.
 pub(crate) fn active_constrained_properties_for_graph(
     graph_id: GraphId,
@@ -407,7 +407,7 @@ pub(crate) fn active_constrained_properties_for_graph(
 }
 
 /// Whether the graph has any **non-terminal** (`Active` or `Dropping`) `ShardLocalGlobal` constraint
-/// (ADR 0030 slice 10). The second-shard registration guard uses this: while such a constraint
+/// (ADR 0030). The second-shard registration guard uses this: while such a constraint
 /// exists, the graph must not scale from one to multiple live shards, because the constraint's
 /// existing values live only in the owning shard's local table and would become invisible to the
 /// federated path. `Dropping` is included since drop cleanup still depends on that local state.

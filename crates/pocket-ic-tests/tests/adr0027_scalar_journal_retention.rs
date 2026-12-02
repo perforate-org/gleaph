@@ -1,4 +1,4 @@
-//! PocketIC contracts for the scalar mutation journal's lifetime (ADR 0027, amended 2026-11-07).
+//! PocketIC contracts for the scalar mutation journal's lifetime (ADR 0137).
 //!
 //! The defect these prove closed: a scalar (`PlanExecution`) journal entry used to age out after nine days **while the
 //! Router could still re-dispatch the mutation**, so a lost Router outcome plus nine quiet days deleted the only evidence

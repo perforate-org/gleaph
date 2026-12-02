@@ -1,4 +1,4 @@
-//! Internal GraphStore clean-slab batch orchestration for ADR 0045.
+//! Internal GraphStore clean-slab batch orchestration.
 //!
 //! This module consumes physical half-edge intents produced by
 //! [`super::batch_placement`] and attempts to commit them through the LARA

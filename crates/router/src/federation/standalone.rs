@@ -304,7 +304,7 @@ mod tests {
 
     #[test]
     fn from_plans_keeps_multi_variable_label_only_prefix_on_standalone() {
-        // W1 (plan 0311): the ADR 0046 label-only multi-variable fallback must not fire on
+        // W1 (plan 0311): the label-only multi-variable fallback must not fire on
         // a single-shard topology — label anchors resolve through existing label postings
         // and the sole shard runs the remaining scans locally.
         let (store, _entry) = store_with_single_shard();

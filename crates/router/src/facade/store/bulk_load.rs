@@ -1873,7 +1873,7 @@ mod tests {
             counter
         );
         assert!(store.router_mutation_record(&job.bulk_row(0, 2)).is_none());
-        // The child rows owe their Graph a retirement (ADR 0027 amendment); discharge it here so the sweep below
+        // The child rows owe their Graph a retirement (ADR 0137); discharge it here so the sweep below
         // measures eviction rather than the pin.
         for (key, _) in &rows {
             let mutation_id = store

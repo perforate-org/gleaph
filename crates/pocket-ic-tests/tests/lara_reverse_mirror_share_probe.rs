@@ -3,8 +3,7 @@
 //! This is intentionally ignored: it bulk-loads a representative graph on a single-shard
 //! federation and prints the full `admin_stable_memory_stats` region table plus forward/reverse
 //! LARA share computations. It records measurement evidence only; no production behavior is
-//! asserted beyond structural stats invariants. The recorded numbers live in
-//! `design/investigations/2026-08-24-graph-persistence-audit.md`.
+//! asserted beyond structural stats invariants.
 //!
 //! Run explicitly:
 //!

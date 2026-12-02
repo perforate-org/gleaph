@@ -269,7 +269,7 @@ fn union_visibility_matrix_matches_user_authored_baseline() {
     grant_member_conditional(&env, alice());
     grant_member_conditional(&env, bob());
 
-    // Introspection prints stored conditions inline ([ADR 0075] §1) with catalog-resolved
+    // Introspection prints stored conditions inline ([ADR 0075]) with catalog-resolved
     // property names; both member rows carry identical condition text.
     let grant_bytes = env
         .pic
@@ -322,7 +322,7 @@ fn union_visibility_matrix_matches_user_authored_baseline() {
     let stranger_view = gql_query_as(&env, stranger(), SCAN_QUERY).expect("stranger scan");
     assert_tags(&stranger_view, &["ap", "bp"]);
 
-    // Authority fails closed ([ADR 0075] §6): a non-owner cannot attach policy rows,
+    // Authority fails closed ([ADR 0075]): a non-owner cannot attach policy rows,
     // and the failed attempt stores nothing.
     let verdict = authorization_verdict(
         &env,
@@ -338,7 +338,7 @@ fn union_visibility_matrix_matches_user_authored_baseline() {
     let still_public = gql_query_as(&env, stranger(), SCAN_QUERY).expect("still public-only");
     assert_tags(&still_public, &["ap", "bp"]);
 
-    // User-authored baseline ([ADR 0075] §4 evidence): the owner is the implicit root
+    // User-authored baseline ([ADR 0075] evidence): the owner is the implicit root
     // (no policies bind tenants), so the hand-written equivalent of alice's policy view
     // must return exactly alice's set.
     let baseline_query = "MATCH (p:Post) WHERE p.visibility = 'public' OR (p.owner = $o AND p.visibility = 'private') \
@@ -416,8 +416,8 @@ fn prepared_execution_reresolves_constants_per_caller() {
     assert_tags(&again, &["ap", "ar", "bp"]);
 }
 
-/// User-written `MSG_CALLER()` ([ADR 0075] §5: "execution-time resolution inside shards
-/// remains for user predicates") resolves on the shard to the principal that called the
+/// User-written `MSG_CALLER()` (a user predicate, which [ADR 0075] leaves to execution-time
+/// resolution inside shards) resolves on the shard to the principal that called the
 /// Router, in prepared and ad-hoc queries alike, for both the conditional-policy rows and
 /// the user's own filter. Anonymous sees public posts but owns none.
 #[test]

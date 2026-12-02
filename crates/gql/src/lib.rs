@@ -42,7 +42,7 @@
 extern crate self as gleaph_gql;
 
 /// Maximum number of hops in the bounded `EXISTS` clause of a conditional GRANT policy
-/// (ADR 0082 §2): 1..=2 edges from the selector vertex.
+/// (ADR 0082): 1..=2 edges from the selector vertex.
 ///
 /// This is the parser-side protocol bound. `gleaph-auth` enforces the same bound when it
 /// validates and decodes stored policy chains; the Router has a consistency test because the

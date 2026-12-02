@@ -1,4 +1,4 @@
-//! Autonomous federated-saga recovery driver (ADR 0029 Phase 4).
+//! Autonomous federated-saga recovery driver (ADR 0029).
 //!
 //! A self-rescheduling one-shot timer (`ic-cdk-timers`) that converges non-terminal
 //! federated mutations without a client in the loop. It is armed event-driven from the
@@ -22,13 +22,13 @@
 #[cfg(target_family = "wasm")]
 const RECOVERY_SCAN_BUDGET: usize = 16;
 
-/// Reservations examined per tick by the ADR 0030 slice-6 reclaim reconciler (Driver 1). Separate,
+/// Reservations examined per tick by the ADR 0030 reclaim reconciler (Driver 1). Separate,
 /// smaller budget than the projection scan: each candidate can fan out cross-canister `Acquire`
 /// proof reads, so its per-tick instruction cost is higher.
 #[cfg(target_family = "wasm")]
 const RECLAIM_SCAN_BUDGET: usize = 8;
 
-/// Discovery rows examined per tick by the ADR 0030 slice-6 unified effect reconciler (Driver 2).
+/// Discovery rows examined per tick by the ADR 0030 unified effect reconciler (Driver 2).
 /// Same small budget rationale as the reclaim scan: each row can page a shard's effects and ack.
 #[cfg(target_family = "wasm")]
 const EFFECT_SCAN_BUDGET: usize = 8;
@@ -39,12 +39,12 @@ const EFFECT_SCAN_BUDGET: usize = 8;
 #[cfg(target_family = "wasm")]
 const VECTOR_INGEST_OUTBOX_SCAN_BUDGET: usize = 16;
 
-/// Constraint records examined per tick by the ADR 0030 slice-9 drop-drain driver (Driver 3). Small
+/// Constraint records examined per tick by the ADR 0030 drop-drain driver (Driver 3). Small
 /// budget: each `Dropping` constraint can purge a reservation page and page each shard's outbox.
 #[cfg(target_family = "wasm")]
 const CONSTRAINT_DROP_SCAN_BUDGET: usize = 8;
 
-/// Retired physical posting namespaces examined per tick by the ADR 0023 D6 retirement
+/// Retired physical posting namespaces examined per tick by the ADR 0023 retirement
 /// drain driver (Driver 4). Each record issues at most one bounded inter-canister purge
 /// step per pending target.
 #[cfg(target_family = "wasm")]
@@ -429,7 +429,7 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
         let _ = crate::gql::recover_mutation_record(&store, &key).await;
     }
 
-    // ADR 0030 slice 6: drive a bounded slice of the reservation table through the reclaim
+    // ADR 0030: drive a bounded slice of the reservation table through the reclaim
     // reconciler (Driver 1) on the same tick, with its own round-robin cursor. Best-effort: an
     // unreachable shard leaves the reservation held for the next lap.
     let reclaim_start = RECLAIM_CURSOR.start();
@@ -441,7 +441,7 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
     }
     RECLAIM_CURSOR.set_next(reclaim_next.clone());
 
-    // ADR 0030 slice 6: drive a bounded slice of the pending-effect discovery index through the
+    // ADR 0030: drive a bounded slice of the pending-effect discovery index through the
     // unified effect reconciler (Driver 2) on the same tick, with its own round-robin cursor.
     // Best-effort: an unreachable shard or a still-non-terminal mutation leaves the row for the next
     // lap; a quarantined orphan is parked behind its backoff.
@@ -476,7 +476,7 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
     let vector_outbox_next = vector_outbox_outcome.next_cursor;
     VECTOR_INGEST_OUTBOX_CURSOR.set_next(vector_outbox_next);
 
-    // ADR 0030 slice 9: drive a bounded slice of the constraint catalog through the drop-drain
+    // ADR 0030: drive a bounded slice of the constraint catalog through the drop-drain
     // driver (Driver 3) on the same tick, with its own round-robin cursor. Best-effort: a constraint
     // whose reservations/effects have not fully drained is held for the next lap.
     let drop_start = CONSTRAINT_DROP_CURSOR.start();
@@ -491,7 +491,7 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
     }
     CONSTRAINT_DROP_CURSOR.set_next(drop_next);
 
-    // ADR 0023 D6: drive a bounded slice of the retired physical posting namespaces
+    // ADR 0023: drive a bounded slice of the retired physical posting namespaces
     // through the retirement drain driver (Driver 4) on the same tick. Best-effort: an
     // unreachable index canister holds its record with its durable resume cursor for the
     // next lap.

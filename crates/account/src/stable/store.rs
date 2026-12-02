@@ -1,4 +1,4 @@
-//! Account canister stable-memory store facade (ADR 0068 Slice 1).
+//! Account canister stable-memory store facade (ADR 0068).
 
 #![deny(clippy::wildcard_enum_match_arm, clippy::let_underscore_must_use)]
 

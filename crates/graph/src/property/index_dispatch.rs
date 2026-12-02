@@ -112,7 +112,7 @@ fn memberships_for_change(change: PropertyValueChange<'_>) -> Vec<IndexMembershi
 ///
 /// Flat memberships carry the change values unchanged. Nested record memberships carry the
 /// leaf value walked from the record along the declared path and post under their interned
-/// leaf identity (ADR 0073 §2).
+/// leaf identity (ADR 0073).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct VertexPostingTransition<'a> {
     pub(crate) membership: IndexMembershipRef,

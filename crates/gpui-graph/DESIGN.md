@@ -1324,7 +1324,7 @@ structure and edge endpoints from worker threads, and the density grid
 crosses the parallel density pass, so the shared builder also requires
 `S: Sync`.
 
-### Frame sources and the frame wire (ADR 0076 S1–S3)
+### Frame sources and the frame wire (ADR 0076)
 
 `GraphViewState` owns a `FrameSource`, the seam that decides where the coming
 frame is produced. `InProcess` is the default: the element's prepaint calls
@@ -1387,7 +1387,7 @@ its concrete `WorkerBackend` instantiation inside the dedicated worker
 global scope. Ordering, loss, cycle, and byte round-trip contracts are all
 pinned by native tests without any browser involvement.
 
-### Interaction transform and frame-side hit testing (ADR 0076 S3)
+### Interaction transform and frame-side hit testing (ADR 0076)
 
 Worker-mode interaction never blocks on the rebuild. While a snapshot is in
 flight, prepaint renders the delivered frame mapped onto the current viewport
@@ -1414,10 +1414,10 @@ content instead of syncing the scene — nearest node within its drawn radius,
 otherwise the nearest edge path within the same screen threshold as the scene
 path. For every element present in the frame it agrees exactly with the
 scene-path hit test (same precedence, same threshold), and it can be at most
-one frame stale (ADR 0076 §Decision 2). The InProcess path keeps the indexed
+one frame stale (ADR 0076). The InProcess path keeps the indexed
 scene hit test unchanged.
 
-### Browser execution and measured scalar penalty (ADR 0076 S4a)
+### Browser execution and measured scalar penalty (ADR 0076)
 
 The seam's first browser execution is the explorer web entry
 (`crates/gleaph-graph-explorer/web/`, a standalone wasm workspace so root
@@ -1473,9 +1473,9 @@ noise). The planning number that replaces the ADR's 60–120 ms projection is
 and the quantity S4b's thread scaling attacks. Wire sizes match the ADR's
 sub-megabyte projection (770 kB at 5k nodes).
 
-### The application channel: `PostMessageChannel` (ADR 0076, post-S4a)
+### The application channel: `PostMessageChannel` (ADR 0076)
 
-S4a left the main-thread channel as ~150 lines of hand-rolled plumbing per
+The first browser entry left the main-thread channel as ~150 lines of hand-rolled plumbing per
 host; a second host duplicated them. The generic part now ships in the
 library, split by target:
 
@@ -2386,7 +2386,7 @@ drops the connection, clears the worker-mode snapshot bookkeeping, and
 restores the synchronous build. Dispatching in Worker mode without a
 connection fails loudly.
 
-In Worker mode the seam also owns interaction latency (§18.2, ADR 0076 S3):
+In Worker mode the seam also owns interaction latency (§18.2, ADR 0076):
 each prepaint renders the delivered frame mapped through the interaction
 transform — pan and anchored zoom at a constant canvas size are affine and
 render immediately, while a resize waits for the rebuild — and pointer hit

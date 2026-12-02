@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0034 Slices 9, 10, 11, 12 and 14: `SEARCH ... WHERE` numeric range,
+//! PocketIC coverage for ADR 0034: `SEARCH ... WHERE` numeric range,
 //! two-sided numeric range, mixed equality-plus-one-sided-range, mixed equality-plus-two-sided-range,
 //! and bounded N-way equality (1..=8) plus a single one- or two-sided range.
 //!

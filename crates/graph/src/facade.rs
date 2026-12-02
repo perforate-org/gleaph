@@ -45,7 +45,7 @@ pub(crate) use stable::memory::stable_memory_stats;
 pub use stable::metadata::{FederationRouting, GraphMetadata, GraphMetadataError};
 pub(crate) use stable::repair_journal::RepairPostingOp;
 
-/// Phase 8 edge-profile read benches (ADR 0007).
+/// Edge-profile read benches (ADR 0007).
 #[cfg(feature = "canbench")]
 pub mod bench_stable_layout {
     use gleaph_graph_kernel::entry::{

@@ -308,10 +308,10 @@ impl Storable for MutationSession {
     }
 }
 
-/// Reverse index row `mutation_id → (ClientMutationKey, nonterminal reservation count)` (ADR 0030
-/// slice 6). It exists **iff** `nonterminal > 0`: created when a mutation's first unique reservation
-/// is taken (Try) and removed when its last non-terminal reservation leaves (`FreshlyCommitted`
-/// Confirm, or reclaim Cancel). It lets the reclaim reconciler resolve a reservation's `ClaimId`
+/// Reverse index row `mutation_id → (ClientMutationKey, nonterminal reservation count)` (ADR 0030).
+/// It exists **iff** `nonterminal > 0`: created when a mutation's first unique reservation is taken
+/// (Try) and removed when its last non-terminal reservation leaves (`FreshlyCommitted` Confirm, or
+/// reclaim Cancel). It lets the reclaim reconciler resolve a reservation's `ClaimId`
 /// (`mutation_id`) to the owning `RouterMutationRecord`, and pins that record against TTL GC while
 /// any non-terminal reservation still depends on it for a terminal-failure decision.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -918,17 +918,17 @@ pub struct RouterMutationRecordV1 {
     pub completed_row_count: Option<u64>,
     pub routing_in_progress: bool,
     pub payload: RouterMutationPayloadV1,
-    /// Wall-clock time the current routing lease was acquired (ADR 0029 Phase 4). Set
+    /// Wall-clock time the current routing lease was acquired (ADR 0029). Set
     /// whenever `routing_in_progress` is flipped to `true`; lets a retry reclaim a routing
     /// reservation whose owner trapped before persisting the dispatch envelope. `None` for
     /// records that never held an active routing lease.
     #[serde(default)]
     pub routing_lease_ns: Option<u64>,
-    /// Last recovery diagnostic (ADR 0029 Phase 4), surfaced by `mutation_status` for
+    /// Last recovery diagnostic (ADR 0029), surfaced by `mutation_status` for
     /// operators. `None` until a recovery step records why a saga cannot yet converge.
     #[serde(default)]
     pub last_error: Option<String>,
-    /// **Irreversible** terminal-failure marker (ADR 0030 slice 6). `Some(error)` means the
+    /// **Irreversible** terminal-failure marker (ADR 0030). `Some(error)` means the
     /// mutation failed permanently and must **not** be re-dispatched under this client key — a
     /// retry returns the stored error verbatim, so only a *new* client key may attempt the work
     /// again. Distinct from the *retryable* `Failed` lifecycle phase (`shards.is_empty() &&
@@ -1242,7 +1242,7 @@ impl RouterMutationRecord {
         }
     }
 
-    /// `true` once the saga is **irreversibly** terminally failed (ADR 0030 slice 6): a same-key
+    /// `true` once the saga is **irreversibly** terminally failed (ADR 0030): a same-key
     /// retry returns the stored error rather than re-dispatching.
     pub fn is_terminally_failed(&self) -> bool {
         self.as_v1().terminal_failure.is_some()
@@ -1254,7 +1254,7 @@ impl RouterMutationRecord {
     }
 
     /// `true` while a unique-reservation-holding mutation is eligible to be flipped to irreversible
-    /// `terminal_failure` by the reclaim reconciler (ADR 0030 slice 6): a durable dispatch envelope
+    /// `terminal_failure` by the reclaim reconciler (ADR 0030): a durable dispatch envelope
     /// exists, **no** shard's canonical write has committed, routing is released, and it is not
     /// already terminal-failed.
     pub fn is_uncommitted_dispatch(&self) -> bool {
@@ -1289,7 +1289,7 @@ impl RouterMutationRecord {
                 BulkLoadLifecycleV1::Failed { .. } => MutationLifecyclePhase::Failed,
             };
         }
-        // An irreversible terminal failure (ADR 0030 slice 6) is authoritative over the
+        // An irreversible terminal failure (ADR 0030) is authoritative over the
         // progress-derived phase.
         if self.as_v1().terminal_failure.is_some() {
             return MutationLifecyclePhase::Failed;
@@ -1770,7 +1770,7 @@ mod tests {
         record
     }
 
-    // ADR 0029 Phase 0 characterization: each saga progress state maps to exactly one
+    // ADR 0029 characterization: each saga progress state maps to exactly one
     // lifecycle phase, derived from the existing fields (no new stored status).
     #[test]
     fn lifecycle_phase_tracks_saga_progress() {
@@ -1844,7 +1844,7 @@ mod tests {
         assert_eq!(terminal_failure.as_v1().terminal_at_ns, Some(40));
     }
 
-    // ADR 0029 Phase 0 contract: Router must never report `Completed` while any required
+    // ADR 0029 contract: Router must never report `Completed` while any required
     // canonical shard outcome or projection watermark is still outstanding.
     #[test]
     fn lifecycle_phase_never_completes_with_outstanding_work() {

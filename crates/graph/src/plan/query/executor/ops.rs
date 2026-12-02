@@ -264,7 +264,7 @@ fn extend_subplan_written_vars_from_op(op: &PlanOp, out: &mut BTreeSet<String>) 
         | PlanOp::DetachDeleteVertex { .. }
         | PlanOp::DeleteEdge { .. }
         // SemiApply emits its input rows unchanged: chain bindings are existential
-        // probes that never surface as row writes ([ADR 0082] §6).
+        // probes that never surface as row writes ([ADR 0082]).
         | PlanOp::SemiApply { .. } => {}
         // A projection narrows the row; it binds no new name.
         | PlanOp::KeepBindings { .. } => {}
@@ -319,7 +319,7 @@ async fn execute_optional_match(
     Ok(out)
 }
 
-/// Correlated semi-join execution ([ADR 0082] §6): probe the bounded chain once per
+/// Correlated semi-join execution ([ADR 0082]): probe the bounded chain once per
 /// input row with that row's bindings visible (correlation on `source`), and keep the
 /// input row iff ≥ 1 chain match exists. Survivors are emitted unchanged — never
 /// duplicated per extra match, never null-padded, never extended with chain bindings.
@@ -771,7 +771,7 @@ pub(crate) fn execute_ops_from<'a>(
                         None => 0,
                     };
                     let k = limit_value(&evaluator.eval_expr(&PlanRow::new(), k)?)?;
-                    // ADR 0081 §3: when the pipeline prefix delivers rows ascending by
+                    // When the pipeline prefix delivers rows ascending by
                     // this TopK's single key, stop consuming at the tie-group boundary
                     // past the survivors instead of materializing a full sort.
                     if gleaph_gql_planner::ordered_delivery::index_ordered_delivery_active(
@@ -875,7 +875,7 @@ pub(crate) fn execute_ops_from<'a>(
                         let mut slot = ctx.search_chain_receipt.borrow_mut();
                         if slot.is_some() {
                             return Err(PlanQueryError::UnsupportedOp(
-                                "SEARCH receipt already recorded: exactly one SEARCH binding per query (ADR 0092 §5)",
+                                "SEARCH receipt already recorded: exactly one SEARCH binding per query (ADR 0092)",
                             ));
                         }
                         *slot = Some(receipt);
@@ -2466,7 +2466,7 @@ mod tests {
         }
     }
 
-    // ──── SemiApply execution matrix ([ADR 0082] §6) ────
+    // ──── SemiApply execution matrix ([ADR 0082]) ────
 
     use gleaph_gql_planner::plan::SemiHop;
 
@@ -2649,7 +2649,7 @@ mod tests {
             ["d1", "d3"],
             "two granting accounts on d3 must still yield one row"
         );
-        // No chain bindings ever surface on output rows ([ADR 0082] §5).
+        // No chain bindings ever surface on output rows ([ADR 0082]).
         for row in &result.rows {
             assert!(row.get("a").is_none(), "chain binding leaked: {row:?}");
             assert!(row.get("__chain_e1").is_none());

@@ -77,12 +77,11 @@ fn test_corrupt_ordered_mixed_result_after_commit() -> TestCorruptOrderedMixedRe
 }
 
 pub async fn init(args: GraphInitArgs) {
-    // ADR 0031 Slice 3 (setter deferral C, A-compatible): the Router resolves vector-index targets
-    // in its catalog but does **not** push them into graph shards or enable production dispatch in
-    // this slice, so `vector_canister` is initialized to `None` here. Wiring it is an
-    // activation-phase concern that should follow the existing `index_canister` init/registration
-    // precedent (carried in `GraphInitArgs` / shard attachment) unless a later operational
-    // requirement justifies a router-guarded runtime setter.
+    // The Router resolves vector-index targets in its catalog but does **not** push them into graph
+    // shards or enable production dispatch at install, so `vector_canister` is initialized to `None`
+    // here. Wiring it is an activation-phase concern that should follow the existing
+    // `index_canister` init/registration precedent (carried in `GraphInitArgs` / shard attachment)
+    // unless a later operational requirement justifies a router-guarded runtime setter.
     let federation_routing = match (args.router_canister, args.shard_id, args.index_canister) {
         (Some(router_canister), Some(shard_id), Some(index_canister)) => Some(FederationRouting {
             router_canister,
@@ -486,10 +485,10 @@ async fn execute_ordered_edge_batch_impl(
     Ok(result)
 }
 
-/// Flush the ordered batch's volatile property-index postings to the index canister (ADR 0060
-/// chunk-scoped postings). The shared flush batches vertex, edge, and label postings into one
+/// Flush the ordered batch's volatile property-index postings to the index canister (ADR 0060:
+/// postings are chunk-scoped). The shared flush batches vertex, edge, and label postings into one
 /// `posting_batch` call, message-size paging and following the index's instruction budget; a
-/// failure journals the remainder for durable repair (ADR 0023 D5), so a committed chunk never
+/// failure journals the remainder for durable repair (ADR 0023), so a committed chunk never
 /// loses postings. Native (non-wasm) execution has no index client and skips the flush.
 async fn flush_ordered_batch_postings(mutation_id: u64) -> Result<(), crate::plan::PlanQueryError> {
     // The committed chunk's text ops become durable before the first await of this message.
@@ -1597,13 +1596,13 @@ async fn execute_plan_impl(
     } = input;
     ensure_target_shard(args.target_shard_id)?;
     let store = GraphStore::new();
-    // ADR 0023 D1/D3: install the router-sourced indexed catalog for this
+    // ADR 0023: install the router-sourced indexed catalog for this
     // operation. The guard clears it on return, so the shard never persists
     // derived index state. Held until after plan execution and posting flush.
     let _catalog_guard = args
         .indexed_properties
         .map(crate::index::catalog_context::enter);
-    // ADR 0031 Slice 3: the Router supplies the indexed-embedding catalog per operation, mirroring
+    // The Router supplies the indexed-embedding catalog per operation, mirroring
     // `indexed_properties`. In production this is fail-closed (empty) until incarnation fencing
     // activates dispatch, so `vector_dispatch::spec_for` returns `None` and derived vector sync stays
     // inert. The guard clears it on return; the shard never persists vector index definitions.
@@ -1836,7 +1835,7 @@ pub fn get_mutation_journal_entries(
 /// Router → graph (replicated read): the `Acquire` commit proof for each claim. `acquire` is
 /// `Some(UniqueAcquireEvidence { effect_id, owner_element_id })` iff a matching pinned `Acquire`
 /// effect exists (the `effect_id` lets the Router ack that exact effect after Confirm); `None` is
-/// authoritative non-commit while the reservation is non-terminal (ADR 0030 §Timeout). Runs as an
+/// authoritative non-commit while the reservation is non-terminal (ADR 0030). Runs as an
 /// update so the answer is replicated — a single-replica query is insufficient evidence to cancel a
 /// reservation.
 pub fn read_unique_effect_proof(
@@ -1854,8 +1853,8 @@ pub fn read_unique_effect_proof(
         .collect()
 }
 
-/// Router → graph (replicated read): one page of a mutation's pinned `Release` effects (ADR 0030
-/// slice 5b), with `effect_ordinal > after_ordinal`, capped at `limit` (the shard also clamps to a
+/// Router → graph (replicated read): one page of a mutation's pinned `Release` effects (ADR 0030),
+/// with `effect_ordinal > after_ordinal`, capped at `limit` (the shard also clamps to a
 /// hard maximum so an arbitrary-cardinality DELETE cannot overflow the IC response). A `Release` is
 /// matched at the Router by `owner_element_id` (not by `ClaimId`, since the releasing mutation
 /// differs from the original `Acquire`), so the Router pages through them, reconciles each by owner,
@@ -1888,7 +1887,7 @@ pub fn read_unique_mutation_effects(
     GraphStore::new().unique_effects_page(mutation_id, after_ordinal, limit)
 }
 
-/// Router → graph (DROP drain, ADR 0030 slice 10): delete up to `budget` of a `ShardLocalGlobal`
+/// Router → graph (DROP drain, ADR 0030): delete up to `budget` of a `ShardLocalGlobal`
 /// constraint's local unique entries and report whether that constraint's local range is now empty.
 /// The Router gates the terminal `Removed` transition on this returning `true` from the **exact
 /// recorded owning canister**; an unreachable owner or a `false` keeps the constraint `Dropping`.
@@ -1902,7 +1901,7 @@ pub fn purge_local_unique_constraint(
         .done
 }
 
-/// Router → graph (ADR 0031 Slice 4): set this shard's local derived vector-index target. The
+/// Router → graph: set this shard's local derived vector-index target. The
 /// router-guarded ingress in `lib.rs` calls this as the first step of the vector attach handshake,
 /// so the shard's local `FederationRouting` carries the target before the Router attaches the shard
 /// to the vector canister and flips the durable `vector_index_attached` readiness bit. Rejects an
@@ -1924,7 +1923,7 @@ pub fn admin_set_text_canister(
     Ok(())
 }
 
-/// Router → graph (ADR 0037 `DROP TEXT INDEX`): retire this shard's text-index target for one
+/// Router → graph (`DROP TEXT INDEX`): retire this shard's text-index target for one
 /// (label, property) definition. The drain discards the definition's pending rows from now on;
 /// releasing a parked definition lets that discard run instead of leaving the rows waiting for
 /// a re-attachment that will not come.
@@ -2078,7 +2077,7 @@ pub fn index_export_page(
     crate::index::canonical_export::export_page(request)
 }
 
-/// Router → graph (ADR 0064 §6): validate vertex/embedding metadata for a Router-issued
+/// Router → graph (ADR 0064): validate vertex/embedding metadata for a Router-issued
 /// `mutation_id` without a DML mutation or canonical write. The Router sends the embedding bytes
 /// directly to the vector canister. Graph receives no values and does not update its idempotency
 /// records, mutation journal, outbox, or derived-index watermarks.
@@ -2108,7 +2107,7 @@ pub async fn stamp_embedding(args: VertexEmbeddingIngestionArgs) -> Result<u64, 
             args.spec.encoding
         ));
     }
-    // ADR 0064 §Router catalog: label membership is the graph-side upper bound for vector presence.
+    // ADR 0064: label membership is the graph-side upper bound for vector presence.
     // The vertex must carry at least one of the index's creation-fixed labels; the vector canister's
     // subject map is the exact authority.
     if !args
@@ -2131,9 +2130,9 @@ pub async fn stamp_embedding(args: VertexEmbeddingIngestionArgs) -> Result<u64, 
 /// Router → graph: unpin (ack) unique effects after the Router has durably applied them. Per-effect;
 /// acking one effect never unpins a sibling of the same mutation (ADR 0030).
 pub fn ack_unique_effects(effect_ids: Vec<gleaph_graph_kernel::federation::EffectId>) {
-    // ADR 0030 slice 7 (failure injection): trap the ack so the `Acquire` stays pinned and the
-    // Router's Confirm keeps its `pending_acquire_ack` — the Confirm→ack boundary slice-6 recovery
-    // re-acks. See `crate::test_fault`.
+    // ADR 0030 (failure injection): trap the ack so the `Acquire` stays pinned and the Router's
+    // Confirm keeps its `pending_acquire_ack` — the Confirm→ack boundary recovery re-acks. See
+    // `crate::test_fault`.
     #[cfg(feature = "pocket-ic-e2e")]
     crate::test_fault::maybe_trap_on_unique_ack();
     GraphStore::new().ack_unique_effects(effect_ids);
@@ -2141,7 +2140,7 @@ pub fn ack_unique_effects(effect_ids: Vec<gleaph_graph_kernel::federation::Effec
 
 /// Smallest tracked mutation id whose ordinary graph-index postings remain in the durable
 /// first-delivery outbox or failed-flush repair journal, or `None` when both owners have drained
-/// (ADR 0029 Phase 2 watermark). Graph maintains the exact floor in the owner-local stable index;
+/// (ADR 0029 watermark). Graph maintains the exact floor in the owner-local stable index;
 /// Router uses it to resolve a mutation token's index barrier, so a read for mutation `M` is
 /// index-satisfied iff the result is `None` or `M < value`.
 pub fn index_pending_min_mutation_id() -> Option<gleaph_graph_kernel::plan_exec::MutationId> {
@@ -2352,8 +2351,8 @@ pub async fn e2e_insert_vertex_with_label_and_property(
     })
 }
 
-/// Text-seed variant of [`e2e_insert_vertex_with_label_and_property`] (ADR 0059 §Text build
-/// kind backfill proof): stores `Value::Text` so the raw-text canonical export can project it.
+/// Text-seed variant of [`e2e_insert_vertex_with_label_and_property`] (ADR 0059 text backfill
+/// proof): stores `Value::Text` so the raw-text canonical export can project it.
 #[cfg(feature = "pocket-ic-e2e")]
 pub async fn e2e_insert_vertex_with_label_and_text_property(
     args: super::types::E2eInsertVertexWithLabelAndTextPropertyArgs,
@@ -2620,7 +2619,7 @@ pub async fn e2e_insert_directed_edge_with_inline_property(
     let target = gleaph_graph_kernel::entry::VertexId::from(args.target_local_vertex_id);
     let label = EdgeLabelId::from_raw(args.edge_label_id);
 
-    // ADR 0034 Slice 20 E2E seam: the Router normally supplies the resolved inline property profile on
+    // ADR 0034 E2E seam: the Router normally supplies the resolved inline property profile on
     // the DML wire. Direct graph test helpers must provide the matching profile explicitly.
     let resolved = ResolvedLabelTable {
         edge: vec![ResolvedEdgeLabel::new(
@@ -2743,7 +2742,7 @@ pub async fn e2e_insert_undirected_edge_with_property(
 /// in a PocketIC test through the normal path. This enqueue-only hook leaves a
 /// `CompactVertexEdgeSpan` work item in the (stable) deferred queue so a test can
 /// exercise the wasm async timer tick (catalog fetch + in-tick posting re-key,
-/// ADR 0023 P2) across the upgrade boundary.
+/// ADR 0023) across the upgrade boundary.
 #[cfg(feature = "pocket-ic-e2e")]
 pub fn e2e_enqueue_forward_compaction(
     args: super::types::E2eEnqueueForwardCompactionArgs,
@@ -2911,7 +2910,7 @@ pub fn e2e_repair_journal_len() -> u64 {
 }
 
 /// Arm (or clear, with `0`) an ADR 0030 unique-effect ack fault (PocketIC E2E only), so the
-/// failure-injection suite can trap the Router's `Acquire` ack and exercise slice-6 re-ack recovery.
+/// failure-injection suite can trap the Router's `Acquire` ack and exercise re-ack recovery.
 /// See [`crate::test_fault`].
 #[cfg(feature = "pocket-ic-e2e")]
 pub fn e2e_arm_unique_ack_fault(code: u8) -> Result<(), String> {
@@ -2946,7 +2945,7 @@ pub fn e2e_ordered_dispatch_state() -> Result<(u64, bool), String> {
 
 /// Count of currently pinned (un-acked) unique effects in the outbox (PocketIC E2E only). Lets a
 /// test prove a pinned `Acquire` survives a graph mutation-journal eviction (decoupled retention,
-/// ADR 0030) and that slice-6 recovery eventually re-acks it (count returns to 0).
+/// ADR 0030) and that recovery eventually re-acks it (count returns to 0).
 #[cfg(feature = "pocket-ic-e2e")]
 pub fn e2e_unique_outbox_len() -> Result<u64, String> {
     Ok(GraphStore::new().e2e_unique_outbox_len())
@@ -3036,7 +3035,7 @@ pub async fn backfill_vertex_property_postings(
     let Some(index) = wasm_index_client_holder() else {
         return Err("federation not configured".into());
     };
-    // ADR 0023 D1/D5: the router supplies the indexed catalog per backfill step.
+    // ADR 0023: the router supplies the indexed catalog per backfill step.
     let _catalog = crate::index::catalog_context::enter(req.catalog);
     crate::index::vertex_property_backfill::backfill_vertex_property_postings(
         &store, &index, req.args,
@@ -5008,7 +5007,7 @@ mod vertex_embedding_ingestion_tests {
         let vid = insert_vertex();
         clear_journals();
         let store = GraphStore::new();
-        // The spec's label set requires the vertex to carry the label (ADR 0064 §Router catalog).
+        // The spec's label set requires the vertex to carry the label (ADR 0064).
         store
             .set_vertex_labels(
                 vid,
@@ -5039,7 +5038,7 @@ mod vertex_embedding_ingestion_tests {
         setup_routing();
         let vid = insert_vertex();
         clear_journals();
-        // The vertex has no labels, but the spec's label set requires one (ADR 0064 §Router catalog:
+        // The vertex has no labels, but the spec's label set requires one (ADR 0064:
         // label membership is the graph-side upper bound for vector presence).
         let err = pollster::block_on(stamp_embedding(VertexEmbeddingIngestionArgs {
             local_vertex_id: local_vertex_id_raw(vid),

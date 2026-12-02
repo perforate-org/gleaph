@@ -249,7 +249,7 @@ fn jit_elevation_loop_end_to_end() {
         "expected count before running: 0 elevation rows on a fresh canister"
     );
 
-    // --- Stranger denial + former implicit holders now denied (ADR 0080 §2) ---
+    // --- Stranger denial + former implicit holders now denied (ADR 0080) ---
     let anon = Principal::anonymous();
     assert!(matches!(
         get_graph_err(&env, stranger(), TARGET_GRAPH),
@@ -278,7 +278,7 @@ fn jit_elevation_loop_end_to_end() {
     // --- Caps setup (caps only — no rows ride along) ---
     grant_caps(&env, operator_a(), MANAGE_AUTHORIZATION_BITS);
     grant_caps(&env, operator_b(), MANAGE_AUTHORIZATION_BITS);
-    // Both loop endpoints are MANAGE_AUTHORIZATION-gated (ADR 0080 §5); the emergency
+    // Both loop endpoints are MANAGE_AUTHORIZATION-gated (ADR 0080); the emergency
     // bit additionally licenses flagged self-approval.
     grant_caps(
         &env,
@@ -381,7 +381,7 @@ fn jit_elevation_loop_end_to_end() {
     // Plane disjointness at the boundary: give the operator their own HOME graph so
     // ingress resolves a context, then read the ELEVATED graph's data. The metadata
     // elevation admitted topology access above, but the scan's tenancy-only demand on
-    // the foreign graph stays uncovered — uniform Forbidden (ADR 0074 §4), never Ok.
+    // the foreign graph stays uncovered — uniform Forbidden (ADR 0074), never Ok.
     register_graph_intent(
         &env.pic,
         env.admin,
@@ -406,7 +406,7 @@ fn jit_elevation_loop_end_to_end() {
     // Plane disjointness at the boundary: the elevated operator is now ADMITTED past
     // graph visibility (sole visible graph resolves), but the data plane stays closed —
     // the metadata row covers none of the scan's demands, so the uniform Forbidden of
-    // ADR 0074 §4 applies instead of NotFound.
+    // ADR 0074 applies instead of NotFound.
     assert!(matches!(
         get_graph_err(&env, stranger(), TARGET_GRAPH),
         RouterError::NotFound(_)

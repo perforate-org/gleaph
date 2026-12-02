@@ -3,7 +3,7 @@
 //! This module moves bytes across the Worker boundary and hosts the
 //! application channel built on that pipe. Frames ride one transferable
 //! `ArrayBuffer` each (sub-millisecond at measured sizes); structured cloning
-//! of frame data is explicitly out per ADR 0076 §3.
+//! of frame data is explicitly out per ADR 0076.
 //!
 //! The library cannot ship a worker bundle: an application spawns its own
 //! Worker script (which imports this wasm module and drives a concrete

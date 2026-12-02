@@ -136,7 +136,7 @@ pub async fn detach_shard_from_graph_text_indexes(
     Ok(())
 }
 
-/// Retire one TEXT definition on every live shard of `graph_id` (ADR 0037 `DROP TEXT INDEX`):
+/// Retire one TEXT definition on every live shard of `graph_id` (`DROP TEXT INDEX`, ADR 0138):
 /// each shard discards the definition's pending rows instead of delivering them to the canister
 /// about to be deleted. Idempotent per shard, so a retried drop converges.
 pub async fn retire_text_target_on_live_shards(

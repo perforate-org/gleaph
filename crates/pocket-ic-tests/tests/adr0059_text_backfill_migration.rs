@@ -1,4 +1,4 @@
-//! PocketIC E2E for plan 0297 `backfill-pull` acceptance (ADR 0059 §Text build kind):
+//! PocketIC E2E for plan 0297 `backfill-pull` acceptance (ADR 0059):
 //! the migration-driven TEXT backfill lifecycle end to end.
 //!
 //! Flow: one single-shard federation whose Router is wired to a Provision canister; publish

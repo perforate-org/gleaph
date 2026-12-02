@@ -132,7 +132,7 @@ pub const GLEAPH_COST: QualifiedName = QualifiedName::new(&["GLEAPH", "COST"]);
 /// `COST BY`
 pub const COST: QualifiedName = QualifiedName::new(&["COST"]);
 
-/// `INSERTION` — the query-time edge insertion-order key (`ORDER BY INSERTION(e)`, ADR 0052 §3).
+/// `INSERTION` — the query-time edge insertion-order key (`ORDER BY INSERTION(e)`, ADR 0052).
 pub const INSERTION: QualifiedName = QualifiedName::new(&["INSERTION"]);
 
 /// `GLEAPH.VECTOR.L2_SQUARED`

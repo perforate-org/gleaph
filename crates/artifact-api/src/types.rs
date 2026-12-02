@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 /// Upper bound for one chunk produced by the canonical pipeline's split step.
 ///
-/// Authority: ADR 0087 §Canonical upload pipeline ("split ≤1 MiB chunks"). The server's
+/// Authority: ADR 0087's canonical upload pipeline, which splits into ≤1 MiB chunks. The server's
 /// `artifact_upload_chunk` imposes no explicit per-chunk length guard — actual chunk size is
 /// bounded by IC ingress message limits plus per-chunk hash and full SHA-256 verification on
 /// the server (`crates/provision/src/canister/mod.rs:710-974`). This constant therefore shapes

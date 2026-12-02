@@ -1,4 +1,4 @@
-//! Account canister ingress handlers (ADR 0068 Slice 1).
+//! Account canister ingress handlers (ADR 0068).
 //!
 //! Plain `pub(crate)` functions with explicit caller injection so unit tests drive every
 //! authorization branch without WASM.

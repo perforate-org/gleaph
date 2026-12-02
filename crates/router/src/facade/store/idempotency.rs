@@ -21,7 +21,7 @@ use std::cell::RefCell;
 use std::ops::Bound;
 
 thread_local! {
-    /// Ephemeral round-robin cursor for amortized GC (ADR 0025, mechanism B). It is
+    /// Ephemeral round-robin cursor for amortized GC (ADR 0025). It is
     /// heap-only on purpose: resetting to the start on upgrade just restarts the lap,
     /// and the journal itself (the source of truth) is fully stable.
     static MUTATION_GC_CURSOR: RefCell<Option<ClientMutationKey>> = const { RefCell::new(None) };
@@ -178,7 +178,7 @@ pub(crate) fn reset_mutation_gc_cursor_for_test() {
     MUTATION_GC_CURSOR.with_borrow_mut(|cursor| *cursor = None);
 }
 
-/// Non-terminal reservation count for `mutation_id` from the reverse index (ADR 0030 slice 6).
+/// Non-terminal reservation count for `mutation_id` from the reverse index (ADR 0030).
 /// The row exists iff the count is non-zero, so a missing row reads as `0`.
 fn reservation_slot_count_raw(mutation_id: MutationId) -> u32 {
     ROUTER_MUTATION_RESERVATION_INDEX
@@ -193,7 +193,7 @@ fn reservation_slot_pinned_raw(mutation_id: MutationId) -> bool {
 
 /// `true` while `(graph_id, mutation_id)` still owns at least one pending unique-effect discovery
 /// row — its record must not be GC'd, since Driver 2 reads this record's terminal completion state
-/// before it removes the row (ADR 0030 slice 6). A `Release`/orphan mutation has no reservation, so
+/// before it removes the row (ADR 0030). A `Release`/orphan mutation has no reservation, so
 /// this is its only GC pin.
 fn pending_effect_pinned_raw(graph_id: GraphId, mutation_id: MutationId) -> bool {
     crate::facade::stable::unique_effect_pending::pending_effect_pinned(graph_id, mutation_id)
@@ -224,7 +224,7 @@ fn evict_expired_client_mutation_keys(
     let mut last_key: Option<ClientMutationKey> = None;
     let mut expired_bulk_loads = Vec::new();
     // Each evictable candidate is captured with its `mutation_id` so the apply removes the reverse
-    // index row in lockstep with the record (ADR 0030 slice 6): one read-only preflight, then a
+    // index row in lockstep with the record (ADR 0030): one read-only preflight, then a
     // failure-free apply, never a partial removal.
     let mut expired: Vec<(ClientMutationKey, MutationId)> = Vec::new();
     let mut abandoned: Vec<(ClientMutationKey, RouterMutationRecord)> = Vec::new();
@@ -237,12 +237,12 @@ fn evict_expired_client_mutation_keys(
             let key = *entry.key();
             let record = entry.value();
             scanned += 1;
-            // ADR 0029 Phase 4: only *terminal* sagas are TTL-evictable. A non-terminal
+            // ADR 0029: only *terminal* sagas are TTL-evictable. A non-terminal
             // saga (CanonicalPending / CanonicalCommitted / ProjectionPending / Routing) is
             // retained as a recovery target so the recovery driver can still converge it;
             // evicting it would silently strand unfinished cross-canister work.
             //
-            // ADR 0030 slice 6: even a *terminal* record stays pinned while it still owns a
+            // ADR 0030: even a *terminal* record stays pinned while it still owns a
             // non-terminal reservation — the reclaim reconciler resolves a reservation's claim to
             // this record to decide a terminal failure, so evicting it would strand that claim.
             // It also stays pinned while any pending unique-effect discovery row remains, since
@@ -269,7 +269,7 @@ fn evict_expired_client_mutation_keys(
                 last_key = Some(key);
                 continue;
             }
-            // A scalar record still owes the Graph a retirement (ADR 0027 amendment): its journal evidence is `Active`
+            // A scalar record still owes the Graph a retirement (ADR 0137): its journal evidence is `Active`
             // and unreclaimable, so evicting the record first would leave nobody able to retire it. Same shape as the
             // reservation/effect pins below - an outstanding obligation outlives the retention window.
             if expired_terminal && record.scalar_retirement_pending() {
@@ -351,14 +351,14 @@ fn never_dispatched(record: &RouterMutationRecord, now: u64) -> bool {
 
 /// Drop the heavy fields of a fully completed + projected record. The resolved
 /// label/property tables and the shard fan-out are never read again once replay
-/// short-circuits on `completed_row_count` (ADR 0025, mechanism E); `mutation_id`,
+/// short-circuits on `completed_row_count` (ADR 0025); `mutation_id`,
 /// `created_at_ns`, `terminal_at_ns`, request identity (including its bulk chunk owner), and
 /// `completed_row_count` remain for idempotent replay and retention decisions.
 pub(crate) fn compact_completed_record(record: &mut RouterMutationRecord) {
     use crate::facade::stable::label_stats::RouterMutationPayloadV1;
     record.as_v1_mut().resolved_labels = None;
     record.as_v1_mut().resolved_properties = None;
-    // ADR 0025 mechanism E: scalar terminal representation stays `Scalar { shards: [] }`.
+    // ADR 0025: scalar terminal representation stays `Scalar { shards: [] }`.
     // The retirement obligation was captured into `Scalar::retirement` before this call, so
     // dropping the dispatch envelope here cannot also drop what the record still owes.
     match record.payload().clone() {
@@ -459,7 +459,7 @@ impl RouterStore {
                     "mutation request was already used for a different request".into(),
                 ));
             }
-            // ADR 0030 slice 6: a terminally-failed mutation is irreversible — never re-dispatch it
+            // ADR 0030: a terminally-failed mutation is irreversible — never re-dispatch it
             // under this key. The reclaim reconciler relies on this: once it cancels a reservation
             // on terminal-failure grounds, no later canonical write for this mutation can arrive, so
             // the same key must keep returning the stored terminal error (a new key starts fresh).
@@ -484,8 +484,8 @@ impl RouterStore {
                 });
             }
             if record.as_v1().routing_in_progress {
-                // ADR 0029 Phase 4: honor an unexpired routing lease, but let a retry
-                // reclaim one whose owner crashed before persisting the dispatch envelope.
+                // ADR 0029: honor an unexpired routing lease, but let a retry reclaim one whose
+                // owner crashed before persisting the dispatch envelope.
                 // Reclaiming is safe — `routing_in_progress == true` implies no envelope and
                 // thus no canonical write has happened yet.
                 let lease_live = record
@@ -535,7 +535,7 @@ impl RouterStore {
         let mut record = RouterMutationRecord::new(mutation_id, now, [0; 32]);
         record.as_v1_mut().request_identity = identity;
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key, record));
-        // Amortized GC (ADR 0025, mechanism B): every new reservation evicts a bounded
+        // Amortized GC (ADR 0025): every new reservation evicts a bounded
         // slice of expired records, so the journal stays bounded automatically without a
         // timer or a separate time-ordered index.
         self.gc_expired_client_mutation_keys(now);
@@ -653,7 +653,7 @@ impl RouterStore {
 
     /// Whether the record under `key` is the **same mutation** as `mutation_id` **and** has reached a
     /// terminal lifecycle phase (completed or terminally failed) — i.e. that exact mutation's effect
-    /// generation has finished, so Driver 2 (ADR 0030 slice 6) may safely drain its pending effects.
+    /// generation has finished, so Driver 2 (ADR 0030) may safely drain its pending effects.
     /// `None` when the record is gone (the GC pin should prevent this while a pending-effect row
     /// remains) **or** when `record.as_v1().mutation_id != mutation_id` (a same-client-key retry recycled the
     /// record onto a *different* mutation, so this record cannot prove the pending mutation terminal);
@@ -677,8 +677,8 @@ impl RouterStore {
         })
     }
 
-    /// Record a recovery diagnostic on a mutation, surfaced by `mutation_status` (ADR 0029
-    /// Phase 4). No-op if the record is gone or already terminal.
+    /// Record a recovery diagnostic on a mutation, surfaced by `mutation_status` (ADR 0029).
+    /// No-op if the record is gone or already terminal.
     pub fn record_router_mutation_last_error(
         &self,
         key: &ClientMutationKey,
@@ -697,7 +697,7 @@ impl RouterStore {
     }
 
     /// Establish irreversible terminal-failure as Cancel grounds for the reclaim reconciler (ADR
-    /// 0030 slice 6), no `await`. Returns `true` iff — after this call — mutation `mutation_id` under
+    /// 0030), no `await`. Returns `true` iff — after this call — mutation `mutation_id` under
     /// `key` is terminally failed, so the caller may cancel its reservation **and** decrement the
     /// non-terminal count in this same message. The record-side gate (the proof's all-`proof_scope`-
     /// absent half is the caller's):
@@ -740,7 +740,7 @@ impl RouterStore {
     }
 
     /// Read-only overflow preflight for the non-terminal reservation count of `mutation_id` (ADR
-    /// 0030 slice 6). `fresh_upper` is the *maximum* number of reservations a Try could freshly
+    /// 0030). `fresh_upper` is the *maximum* number of reservations a Try could freshly
     /// insert (its claim count); the actual fresh count is `<= fresh_upper`. Returns `Err` if even
     /// that upper bound would overflow `u32`, so the count is rejected **before** any reservation is
     /// written. Once this passes, [`apply_reservation_slots`](Self::apply_reservation_slots) with the
@@ -760,7 +760,7 @@ impl RouterStore {
             .map(|_| ())
     }
 
-    /// Apply of a Try's fresh reservations to the reverse index (ADR 0030 slice 6): bump
+    /// Apply of a Try's fresh reservations to the reverse index (ADR 0030): bump
     /// `mutation_id`'s non-terminal count by `fresh`, creating the row (pinned to `key`) on the
     /// first reservation. Must run in the same no-`await` message as the reservation insert and only
     /// after [`preflight_reservation_slots`](Self::preflight_reservation_slots) has cleared overflow.
@@ -787,12 +787,12 @@ impl RouterStore {
                         &existing.client_key == key,
                         "reverse index row for mutation {mutation_id} is owned by a different \
                          client key; a mutation_id must map to exactly one ClientMutationKey \
-                         (ADR 0030 slice 6 invariant)"
+                         (ADR 0030)"
                     );
                     existing.nonterminal.checked_add(fresh).unwrap_or_else(|| {
                         panic!(
                             "non-terminal reservation count for mutation {mutation_id} overflowed \
-                             on apply despite the overflow preflight (ADR 0030 slice 6 invariant)"
+                             on apply despite the overflow preflight (ADR 0030)"
                         )
                     })
                 }
@@ -808,7 +808,7 @@ impl RouterStore {
         });
     }
 
-    /// Release of one non-terminal reservation slot for `mutation_id` (ADR 0030 slice 6): decrement
+    /// Release of one non-terminal reservation slot for `mutation_id` (ADR 0030): decrement
     /// the count on a `FreshlyCommitted` Confirm or a reclaim Cancel, removing the row when it
     /// reaches zero (which un-pins the owning record for TTL GC).
     ///
@@ -823,13 +823,13 @@ impl RouterStore {
                 panic!(
                     "reservation slot release for mutation {mutation_id} with no reverse index row: \
                      a Confirm/Cancel decremented a reservation that was never counted at Try \
-                     (ADR 0030 slice 6 invariant)"
+                     (ADR 0030)"
                 )
             });
             entry.nonterminal = entry.nonterminal.checked_sub(1).unwrap_or_else(|| {
                 panic!(
                     "reservation slot release for mutation {mutation_id} at zero count: the reverse \
-                     index row must not exist with a zero count (ADR 0030 slice 6 invariant)"
+                     index row must not exist with a zero count (ADR 0030)"
                 )
             });
             if entry.nonterminal == 0 {
@@ -841,7 +841,7 @@ impl RouterStore {
     }
 
     /// Resolve a reservation's claim (`mutation_id`) to the owning record's [`ClientMutationKey`] via
-    /// the reverse index (ADR 0030 slice 6). The reclaim reconciler uses this to find the record for
+    /// the reverse index (ADR 0030). The reclaim reconciler uses this to find the record for
     /// a terminal-failure decision; a missing row means no non-terminal reservation remains, so the
     /// reconciler must `hold` rather than guess.
     pub(crate) fn reservation_index_client_key(
@@ -854,7 +854,7 @@ impl RouterStore {
 
     /// Bounded scan for sagas the recovery driver can converge: non-terminal records that
     /// have a persisted dispatch envelope and are not currently held by an active routing
-    /// lease (ADR 0029 Phase 4). Returns `(recoverable_keys, last_examined, scanned)`; the
+    /// lease (ADR 0029). Returns `(recoverable_keys, last_examined, scanned)`; the
     /// caller advances a round-robin cursor with `last_examined`.
     pub fn scan_recoverable_mutations(
         &self,

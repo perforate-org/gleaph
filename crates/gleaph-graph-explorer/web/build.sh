@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the ADR 0076 S4a explorer web entry into ./dist as a plain static site.
+# Build the ADR 0076 explorer web entry into ./dist as a plain static site.
 #
 # Outputs two wasm modules (wasm-bindgen --target web glue):
 #   - gleaph_explorer_web_app.*    main-thread GPUI application (index.html)

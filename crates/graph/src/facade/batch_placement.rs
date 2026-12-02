@@ -1,4 +1,4 @@
-//! Internal read-only batch edge placement planning for ADR 0045.
+//! Internal read-only batch edge placement planning.
 //!
 //! This module models how a bounded set of logical edges expands into ordinal-
 //! tagged physical half-edge intents and groups them by the bucket each lands in,

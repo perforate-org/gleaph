@@ -31,8 +31,8 @@ impl GraphStore {
         self.canonical_edge_handle(handle)
     }
 
-    /// Resolves a canonical handle through ADR 0048 CounterpartScan on the
-    /// ADR 0050 `traverse_next` logical-slot surface.
+    /// Resolves a canonical handle through CounterpartScan on the `traverse_next` logical-slot
+    /// surface.
     pub(crate) fn scan_only_canonical_edge_handle(
         &self,
         handle: EdgeHandle,
@@ -64,7 +64,7 @@ impl GraphStore {
     /// Resolves the canonical sidecar handle for a [`CanonicalEdgeOccurrence`] and maps
     /// [`CounterpartLookupError`] into the owning [`GraphStoreError`].
     ///
-    /// This is the ADR 0048 CounterpartScan boundary used by the edge-property sidecar group.
+    /// This is the CounterpartScan boundary used by the edge-property sidecar group.
     pub(crate) fn canonical_edge_handle_from_occurrence(
         &self,
         occurrence: CanonicalEdgeOccurrence,

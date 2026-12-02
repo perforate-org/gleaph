@@ -104,7 +104,7 @@ pub(crate) fn apply_catalog_statement_block(
 }
 
 /// Validates the per-label ordering policy declarations of a Graph Type definition
-/// (ADR 0052 §1/§4): every `ORDER BY` key must be `INSERTION`, and a runtime label
+/// (ADR 0052): every `ORDER BY` key must be `INSERTION`, and a runtime label
 /// declared by multiple edge elements must not carry conflicting policies. Runs
 /// before any catalog mutation so an invalid definition fails closed without
 /// partial state.
@@ -149,10 +149,10 @@ pub(crate) fn validate_edge_ordering_policies(
 }
 
 /// Resolves the ordering policy declared for `edge_label_name` inside
-/// `definition` (ADR 0052 §1/§4). Returns `None` for undeclared labels;
+/// `definition` (ADR 0052). Returns `None` for undeclared labels;
 /// unsupported `ORDER BY` keys and conflicting per-label declarations fail
 /// closed. Shared by [`crate::facade::store::RouterStore::lookup_edge_ordering_policy`]
-/// and the §10 DDL-time policy-change check.
+/// and the DDL-time policy-change check.
 pub(crate) fn edge_ordering_policy_in_definition(
     definition: &GraphTypeDefinition,
     edge_label_name: &str,
@@ -197,17 +197,16 @@ pub(crate) fn edge_ordering_policy_in_definition(
     Ok(found)
 }
 
-/// ADR 0052 §10: rejects a per-label ordering-policy change when the label has
+/// ADR 0052: rejects a per-label ordering-policy change when the label has
 /// live edges (aggregated `ROUTER_EDGE_LABEL_STATS` live_count > 0).
-/// ADR 0034 Slice 20/24: rejects a conflicting inline-schema re-declaration — a
+/// ADR 0034: rejects a conflicting inline-schema re-declaration — a
 /// `CREATE GRAPH TYPE IF NOT EXISTS` / `OR REPLACE` (or a graph-level re-binding)
 /// whose named inline schema differs from the stored record returns `Conflict`
 /// instead of being silently skipped by the catalog's idempotent no-op. Runs
 /// before any catalog mutation so the DDL fails closed without partial state.
 ///
 /// The label-stats projection is Telemetry-class event-sourced state, so a
-/// projection-lag window fails open in the initial implementation (recorded in
-/// ADR 0052 §10).
+/// projection-lag window fails open in the initial implementation.
 fn enforce_policy_change_restrictions(block: &StatementBlock) -> Result<(), RouterError> {
     let store = RouterStore::new();
     for stmt in block.iter_statements() {
@@ -300,7 +299,7 @@ fn reject_changed_policies_with_live_edges(
         let live_count = store.edge_label_stats(graph_id, label_id).live_count;
         if live_count > 0 {
             return Err(RouterError::InvalidArgument(format!(
-                "edge label '{label}' changes its ORDER BY policy while it has {live_count} live edge(s); drop the edges first or keep the declared policy (ADR 0052 §10)"
+                "edge label '{label}' changes its ORDER BY policy while it has {live_count} live edge(s); drop the edges first or keep the declared policy (ADR 0052)"
             )));
         }
     }
@@ -397,7 +396,7 @@ pub(crate) fn property_schema_for_planning<'a>(
     })
 }
 
-/// Schema-aware validation for the defocused ingress block (ADR 0013 §4).
+/// Schema-aware validation for the defocused ingress block (ADR 0013).
 pub(crate) fn validate_block_schema_for_graph(
     block: &StatementBlock,
     seed: &SessionGraphSeed,

@@ -1,4 +1,4 @@
-//! Resumable drain driver for retired physical posting namespaces (ADR 0023 D6).
+//! Resumable drain driver for retired physical posting namespaces (ADR 0023).
 //!
 //! A `DROP INDEX` removes the Router catalog row before graph-index postings are purged.
 //! The durable purge obligation lives in

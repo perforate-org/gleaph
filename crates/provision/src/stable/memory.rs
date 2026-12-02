@@ -26,27 +26,27 @@ pub(crate) const DEPLOYMENT_GRANTS: MemoryId = MemoryId::new(0);
 pub(crate) const JOB_BY_REQUEST: MemoryId = MemoryId::new(1);
 pub(crate) const JOB_BY_DEPLOYMENT: MemoryId = MemoryId::new(2);
 pub(crate) const JOB_INTENT_LOCK: MemoryId = MemoryId::new(3);
-// ADR 0035 Slice 7: PROVISION_BOOTSTRAP_AUTH = MemoryId::new(4) (StableCell singleton).
+// ADR 0035: PROVISION_BOOTSTRAP_AUTH = MemoryId::new(4) (StableCell singleton).
 pub(crate) const PROVISION_BOOTSTRAP_AUTH: MemoryId = MemoryId::new(4);
-// ADR 0035 Slice 7: PROVISION_BOOTSTRAP_AUDIT_LOG = MemoryId::new(5) (per-governance audit log).
+// ADR 0035: PROVISION_BOOTSTRAP_AUDIT_LOG = MemoryId::new(5) (per-governance audit log).
 pub(crate) const PROVISION_BOOTSTRAP_AUDIT_LOG: MemoryId = MemoryId::new(5);
 
-// ADR 0036 Slice 8a: immutable artifact catalog (MemoryId 6).
+// ADR 0036: immutable artifact catalog (MemoryId 6).
 pub(crate) const PROVISION_ARTIFACT_CATALOG: MemoryId = MemoryId::new(6);
-// ADR 0036 Slice 8a: mutable upload-progress state (MemoryId 7).
+// ADR 0036: mutable upload-progress state (MemoryId 7).
 pub(crate) const PROVISION_ARTIFACT_UPLOAD: MemoryId = MemoryId::new(7);
-// ADR 0036 Slice 8a: verified canonical artifact chunk bytes (MemoryId 8).
+// ADR 0036: verified canonical artifact chunk bytes (MemoryId 8).
 pub(crate) const PROVISION_ARTIFACT_CHUNKS: MemoryId = MemoryId::new(8);
 
-// ADR 0036 Slice 8b: immutable release manifest (MemoryId 9).
+// ADR 0036: immutable release manifest (MemoryId 9).
 pub(crate) const PROVISION_RELEASE_MANIFEST: MemoryId = MemoryId::new(9);
-// ADR 0036 Slice 8b: atomic active-release pointer (MemoryId 10).
+// ADR 0036: atomic active-release pointer (MemoryId 10).
 pub(crate) const PROVISION_ACTIVE_RELEASE: MemoryId = MemoryId::new(10);
 
-// ADR 0036 Slice 8c: artifact audit log (MemoryId 11).
+// ADR 0036: artifact audit log (MemoryId 11).
 pub(crate) const PROVISION_ARTIFACT_AUDIT_LOG: MemoryId = MemoryId::new(11);
 
-// ADR 0036 Slice 8a: internal artifact storage-id counter (MemoryId 12).
+// ADR 0036: internal artifact storage-id counter (MemoryId 12).
 pub(crate) const PROVISION_ARTIFACT_STORAGE_ID: MemoryId = MemoryId::new(12);
 
 // Plan 0335: versioned dictionary catalog (MemoryId 13) and its ≤1 MiB compressed chunk
@@ -69,7 +69,7 @@ pub(crate) const BILLING_GRANTS: MemoryId = MemoryId::new(20);
 pub(crate) const WITHDRAWALS: MemoryId = MemoryId::new(21);
 // ADR 0134: one suspension record per deployment (MemoryId 22).
 pub(crate) const TERMINATIONS: MemoryId = MemoryId::new(22);
-// ADR 0037 §Resource deletion: one deletion record per deleted canister (MemoryId 23).
+// ADR 0138: one deletion record per deleted canister (MemoryId 23).
 pub(crate) const RESOURCE_DELETIONS: MemoryId = MemoryId::new(23);
 
 // Deployment grants: authorized issuers and the deployment scope each may name.

@@ -49,7 +49,7 @@ pub struct ShardDispatch {
     pub shard_id: ShardId,
     pub graph_canister: Principal,
     pub seed_bindings_blob: Option<Vec<u8>>,
-    /// Router-resolved non-leading `SEARCH` relation for this shard (ADR 0034 Slice 5).
+    /// Router-resolved non-leading `SEARCH` relation for this shard (ADR 0034).
     /// `None` when the dispatched plan has no `SEARCH` or uses the leading seed path.
     pub resolved_search_blob: Option<Vec<u8>>,
 }

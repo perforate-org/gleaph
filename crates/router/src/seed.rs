@@ -136,7 +136,7 @@ impl VariableAnchor {
 
 /// One or more index/label anchors on the same variable for router seed routing.
 ///
-/// ADR 0046 Phase 1: expanded to represent multiple independently anchored variables in the
+/// Expanded to represent multiple independently anchored variables in the
 /// leading read prefix. Single-variable callers continue to use the first variable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeedAnchorSet {
@@ -182,7 +182,7 @@ impl SeedAnchorSet {
         if all.is_empty() {
             return Ok(None);
         }
-        // ADR 0046 Phase 1: a multi-variable prefix is only useful when every variable has at
+        // A multi-variable prefix is only useful when every variable has at
         // least one selective equality/index anchor. Label-only variables would explode the
         // Cartesian product and provide no index path, so fall back to Graph-local execution.
         //
@@ -195,7 +195,7 @@ impl SeedAnchorSet {
         // shard graphs keep the fail-closed None — cross-shard traversal is removed pending
         // the federated-traversal restoration ADR, so those plans stay rejected by the guard.
         //
-        // Leading-index exception (ADR 0046 amendment 2026-11-14): on a single live shard, a
+        // Leading-index exception: on a single live shard, a
         // prefix whose first variable has an index anchor and whose later variables are all
         // label-only seeds just that first variable. The shard skips the seeded anchor (also
         // inside a leading CartesianProduct arm) and scans the labeled variables locally, so
@@ -815,7 +815,7 @@ fn edge_prefix_anchor(
 /// variable. Only contiguous leading anchor ops on distinct variables are extracted; the first
 /// non-anchor op or the first unsupported op stops parsing for that variable group.
 ///
-/// ADR 0046 Phase 1: the implementation is intentionally conservative. Correlated predicates,
+/// The implementation is intentionally conservative. Correlated predicates,
 /// optional bindings, and unsupported joins stop extraction so the caller falls back to Graph-local
 /// execution rather than emitting a partial or wrong seed relation.
 pub(crate) fn parse_seed_anchor_prefix_multi(
@@ -827,7 +827,7 @@ pub(crate) fn parse_seed_anchor_prefix_multi(
     let mut variables: Vec<VariableAnchor> = Vec::new();
     let mut i = 0usize;
     while i < ops.len() {
-        // ADR 0046 Phase 1: disconnected MATCH paths are planned as a CartesianProduct of
+        // Disconnected MATCH paths are planned as a CartesianProduct of
         // independent leading scans. Recurse into each arm so the Router can still resolve a
         // complete-row seed relation across the disconnected variables.
         if let PlanOp::CartesianProduct { left, right } = &ops[i] {
@@ -837,7 +837,7 @@ pub(crate) fn parse_seed_anchor_prefix_multi(
                 let mut seen: std::collections::BTreeSet<String> =
                     variables.iter().map(|v| v.variable.clone()).collect();
                 let mut added_any = false;
-                // ADR 0046: CartesianProduct arms are expected to be variable-disjoint.
+                // CartesianProduct arms are expected to be variable-disjoint.
                 // A duplicate variable means the planner produced an unsupported shape; stop
                 // extraction so the caller falls back to Graph-local execution instead of
                 // merging potentially conflicting anchors for the same variable.

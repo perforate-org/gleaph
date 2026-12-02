@@ -15,7 +15,7 @@
 //! - Bulk load: 1 Start + 2 Appends + 1 Finalize, all as the bootstrap admin.
 //! - Ingest: 1 receipt walk + payload-fitted `ingest_vertex_embeddings` batches driven by the
 //!   CLI embed module against a direct-call transport.
-//! - Drop (ADR 0037 §Resource deletion): 1 `DROP VECTOR INDEX`, which retires the index on the
+//! - Drop (ADR 0138): 1 `DROP VECTOR INDEX`, which retires the index on the
 //!   graph's vector canister through bounded `admin_retire_vector_index` steps; the canister
 //!   stays and holds no page of the index afterwards.
 
@@ -44,7 +44,7 @@ const EMBEDDING_NAME: &str = "embedding";
 const DIMS: usize = 8;
 const BULK_KEY: &str = "vector-flow-initial-load-v1";
 
-// ──── fixture helpers (ADR 0031 activation sequence, per-test-file style) ────
+// ──── fixture helpers (vector-index activation sequence, per-test-file style) ────
 
 fn set_dispatch_activation(env: &FederationEnv, enabled: bool) {
     let bytes = env

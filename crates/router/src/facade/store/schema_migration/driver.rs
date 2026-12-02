@@ -183,7 +183,7 @@ pub(crate) struct IcIndexBuildClient;
 pub(crate) struct IcGraphScopeClient;
 
 /// Real driver composition: one graph-index client, one Graph export-scope client, and one
-/// text-canister backfill client (ADR 0059 §Text build kind).
+/// text-canister backfill client (ADR 0059).
 pub(crate) struct RealIndexMigrationDriver<IB, GS, TB> {
     index_build: IB,
     graph_scope: GS,
@@ -476,7 +476,7 @@ impl<IB: IndexBuildClient, GS: GraphScopeClient, TB> RealIndexMigrationDriver<IB
     }
 }
 
-// -- Text backfill lane (ADR 0059 §Text build kind) -----------------------------------------
+// -- Text backfill lane (ADR 0059) -----------------------------------------
 
 /// Bounded pull budget per text backfill Build step, mirroring the graph-index worker bound
 /// (the text canister clamps to the same kernel constant internally).
@@ -747,7 +747,7 @@ impl<TB: TextBackfillClient, GS: GraphScopeClient, IB: IndexBuildClient> IndexMi
             // Text builds never enter through the property-posting envelope: their lane is
             // [`RealIndexMigrationDriver::drive_text_backfill`] with its own identity-carrying
             // request. A Text target here means the caller routed the wrong kind; fail closed
-            // before any remote effect (ADR 0059 §Text build kind).
+            // before any remote effect (ADR 0059).
             if matches!(request.registration.target, IndexBuildTarget::Text { .. }) {
                 return Err(IndexMigrationDriveError::Terminal(
                     MigrationFailureCode::TargetRejected,
@@ -3251,7 +3251,7 @@ mod tests {
         assert!(indexed_catalog::get_named_index(graph_id, index_name_id).is_none());
     }
 
-    // -- Text backfill lane (ADR 0059 §Text build kind) -------------------------------------
+    // -- Text backfill lane (ADR 0059) -------------------------------------
 
     use crate::facade::store::schema_migration::text_backfill::{
         TextBackfillCallError, TextBackfillControl, TextBackfillPhase, TextBackfillScope,

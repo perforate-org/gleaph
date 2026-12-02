@@ -1,4 +1,4 @@
-//! Index routing formula helpers (ADR 0019 S4).
+//! Index routing formula helpers (ADR 0019).
 
 use candid::Principal;
 use gleaph_graph_kernel::federation::ShardId;

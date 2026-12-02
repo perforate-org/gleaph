@@ -701,7 +701,7 @@ fn test_insert_with_intent_locks_preserves_existing_derived_index_on_conflict() 
     );
 }
 
-// === DeploymentGrantStore + BootstrapAuth facade (ADR 0035 Slice 7) ================
+// === DeploymentGrantStore + BootstrapAuth facade (ADR 0035) ========================
 
 use crate::stable::bootstrap_auth::ProvisionBootstrapAuthStore;
 use crate::types::{BootstrapAuthAction, BootstrapAuthorityRecord, DeploymentGrantScope};

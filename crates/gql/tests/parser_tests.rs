@@ -278,7 +278,7 @@ fn order_by_nulls_last() {
 
 #[test]
 fn order_by_insertion_parses_as_generic_function_call_in_default_features() {
-    // ADR 0052 §3: `ORDER BY INSERTION(e)` is an ordinary one-argument function-call sort item.
+    // ADR 0052: `ORDER BY INSERTION(e)` is an ordinary one-argument function-call sort item.
     // `INSERTION` is not a reserved keyword and the gql crate never interprets the key, so the
     // syntax must parse and validate in default features without any Gleaph-specific gate.
     let input = "MATCH (a:User)-[e:KNOWS]->(b:User) RETURN b ORDER BY INSERTION(e) DESC";
@@ -2821,7 +2821,7 @@ fn explain_authorization_owner_mode_parses() {
 #[test]
 fn explain_authorization_by_own_principal_is_allowed_but_redundant() {
     // BY naming yourself is grammatically valid; it stays owner mode and the
-    // authority gate treats it as such (ADR 0084 §1).
+    // authority gate treats it as such (ADR 0084).
     let program =
         parse_program_ok("EXPLAIN AUTHORIZATION FOR PREPARED QUERY q BY PRINCIPAL 'self'");
     let body = program

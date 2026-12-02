@@ -1,4 +1,4 @@
-//! Provision canister durable bootstrap authority + audit-log facade (ADR 0035 Slice 7).
+//! Provision canister durable bootstrap authority + audit-log facade (ADR 0035).
 //!
 //! Two independent stable structures on two dedicated MemoryIds:
 //! - `PROVISION_BOOTSTRAP_AUTH` (MemoryId 4): `StableCell<Option<BootstrapAuthorityRecord>>` singleton.

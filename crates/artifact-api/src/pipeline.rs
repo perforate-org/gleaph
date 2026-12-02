@@ -1,7 +1,7 @@
 //! Pure artifact planning pipeline: bounds validation, chunk splitting, SHA-256 computation.
 //!
 //! No transport, no I/O: everything here is deterministic over the input bytes so callers can
-//! hash-pin an artifact before any network step (ADR 0087 §Canonical upload pipeline).
+//! hash-pin an artifact before any network step (ADR 0087).
 
 use sha2::{Digest, Sha256};
 

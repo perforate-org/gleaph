@@ -1,6 +1,6 @@
 [package]
 name = "gleaph-explorer-web-app"
-description = "Main-thread GPUI web entry for the graph explorer (ADR 0076 S4a): boots gpui_web, spawns the application worker script, and renders delivered frames"
+description = "Main-thread GPUI web entry for the graph explorer (ADR 0076): boots gpui_web, spawns the application worker script, and renders delivered frames"
 version = "0.1.0"
 edition = "2024"
 publish = false

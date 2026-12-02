@@ -1,4 +1,4 @@
-//! Graph-owned scalar codec for fixed-width edge inline property bytes (ADR 0034 Slices 20-22).
+//! Graph-owned scalar codec for fixed-width edge inline property bytes (ADR 0034).
 //!
 //! Centralizes `Value <-> fixed-width bytes` for the raw scalar encodings that can be named
 //! inline by Router schema. Weight encodings, raw opaque bytes, and vectors are intentionally

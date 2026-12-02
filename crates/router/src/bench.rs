@@ -1,4 +1,4 @@
-//! Phase 8 stable-memory layout benchmarks (ADR 0007 §6).
+//! Stable-memory layout benchmarks (ADR 0007).
 //!
 //! Run from `crates/router`: `canbench` (see `canbench.yml`).
 
@@ -352,7 +352,7 @@ fn bench_router_prepared_batch_register_32() -> canbench_rs::BenchResult {
 // ADR 0030 cross-shard uniqueness write-path benchmarks (Router-side only).
 //
 // SCOPE / GATE STATUS: these measure the **Router-local** cost of the reservation TCC and the
-// slice-6 recovery indexes, exercised through the production facade ([`RouterStore`]) so each
+// recovery indexes, exercised through the production facade ([`RouterStore`]) so each
 // op includes the reverse-index work the real write path does:
 //   - Try: `try_reserve_unique` — the no-`await` conflict scan, reservation insert, **and** the
 //     `MutationId → {client_key, nonterminal}` reverse-index slot bump (at 1/16/256 claims);
@@ -365,9 +365,9 @@ fn bench_router_prepared_batch_register_32() -> canbench_rs::BenchResult {
 // These do **not** measure the inter-canister legs of the protocol: the graph-shard unique-effect
 // **outbox append/ack round** and the canonical write are cross-canister and cannot be exercised
 // from a Router-only canbench; the facade Cancel's `RouterMutationRecord` terminal-failure write is
-// a journal-record cost, not a reservation-table cost. The ADR 0030 Phase-6 canbench gate
+// a journal-record cost, not a reservation-table cost. The end-to-end canbench gate for ADR 0030
 // (Try/Confirm/Cancel overhead **and** the outbox ack round **and** reservation-table storage
-// growth, end to end) is therefore **not** fully satisfied by these alone — see the ADR gate note.
+// growth) is therefore **not** fully satisfied by these alone.
 //
 // Each bench uses a distinct `graph_id`/`mutation_id` so the shared thread-local tables do not
 // collide across benches in the same canister instance.
@@ -601,7 +601,7 @@ fn bench_unique_reclaim_scan_256() -> canbench_rs::BenchResult {
 }
 
 // -----------------------------------------------------------------------------
-// ADR 0034 Slice 20: inline edge scalar schema benchmarks.
+// ADR 0034: inline edge scalar schema benchmarks.
 // -----------------------------------------------------------------------------
 
 use std::sync::atomic::{AtomicU32, Ordering};

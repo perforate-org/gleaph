@@ -21,8 +21,7 @@ const REMOTE_VERTEX_ID_MASK: u32 = (1 << 30) - 1;
 
 /// Highest shard-local remote handle representable in the 30-bit edge-row
 /// payload domain (`2^30 - 1`). Blessed per-shard capacity bound shared with
-/// local ids; see [`super::vertex_ref::MAX_PAYLOAD_VERTEX_ID`] and
-/// `design/storage/lara.md`.
+/// local ids; see [`super::vertex_ref::MAX_PAYLOAD_VERTEX_ID`].
 pub const MAX_REMOTE_VERTEX_ID: u32 = REMOTE_VERTEX_ID_MASK;
 
 impl RemoteVertexId {

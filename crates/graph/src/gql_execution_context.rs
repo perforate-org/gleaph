@@ -31,21 +31,21 @@ pub struct GqlExecutionContext {
     /// Router-issued per-graph key for ELEMENT_ID and path element encoding.
     pub element_id_encoding_key: Option<[u8; 16]>,
     /// Cross-shard uniqueness claims the canonical segment must `Acquire` for the element it creates
-    /// (ADR 0030 slice 5). Empty for non-constrained operations.
+    /// (ADR 0030). Empty for non-constrained operations.
     pub unique_claims: Vec<UniqueClaimDispatch>,
     /// Constrained `(vertex_label, property)` set the canonical segment consults to pin a `Release`
-    /// for each freed value when it deletes/removes a constrained element (ADR 0030 slice 5b). Empty
+    /// for each freed value when it deletes/removes a constrained element (ADR 0030). Empty
     /// for operations that cannot release a constrained value.
     pub constrained_properties: Vec<ConstrainedPropertyDispatch>,
-    /// `ShardLocalGlobal` fast-path claims (ADR 0030 slice 10): the canonical segment preflights all
+    /// `ShardLocalGlobal` fast-path claims (ADR 0030): the canonical segment preflights all
     /// of them against the local unique table and, only if all are clean, inserts them inside the
     /// same segment. Not reserved through the Router. Empty for non-`ShardLocalGlobal` operations.
     pub local_unique_claims: Vec<UniqueClaimDispatch>,
-    /// Constrained `(vertex_label, property)` set for `ShardLocalGlobal` constraints (ADR 0030 slice
-    /// 10): a delete/remove of such an element frees its value directly in the local unique table
+    /// Constrained `(vertex_label, property)` set for `ShardLocalGlobal` constraints (ADR 0030): a
+    /// delete/remove of such an element frees its value directly in the local unique table
     /// (owner-matched) instead of pinning an outbox `Release`. Empty otherwise.
     pub local_constrained_properties: Vec<ConstrainedPropertyDispatch>,
-    /// Router-resolved non-leading `SEARCH` relation (ADR 0034 Slice 5). When present, the single
+    /// Router-resolved non-leading `SEARCH` relation (ADR 0034). When present, the single
     /// top-level `PlanOp::Search` joins input rows against this lookup. Kept as the raw wire so the
     /// executor builds the per-invocation hash lookup at query time.
     pub resolved_search: Option<ResolvedSearchWire>,
@@ -128,7 +128,7 @@ impl GqlExecutionContext {
 
     pub fn resolved_edge_label_ordering(&self, name: &str) -> Option<EdgeOrderingPolicy> {
         // No host-test fallback: the ordering policy is projected by the Router from the Graph
-        // Type declaration (ADR 0052 §1/§4), so an unknown label must read as `None` (and fail
+        // Type declaration (ADR 0052), so an unknown label must read as `None` (and fail
         // closed at the INSERTION(e) guard) rather than being invented from a test registry.
         self.resolved_labels.as_ref().and_then(|labels| {
             labels

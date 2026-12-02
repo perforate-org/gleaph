@@ -133,7 +133,7 @@ fn read_prefix_plan(
     read_plan
 }
 
-/// Execute a DML plan in two phases (ADR 0029 §1): run the read prefix (with index access)
+/// Execute a DML plan in two phases (ADR 0029): run the read prefix (with index access)
 /// to bind matched variables, then apply the mutation tail once per binding row in the
 /// shard-local canonical segment. `router_seed` carries router-supplied seed rows plus the
 /// leading-anchor skip flag; `None` means run the read prefix from a single empty row.
@@ -174,7 +174,7 @@ async fn execute_dml_plan_async(
     Ok(mutation)
 }
 
-/// ADR 0046 Phase 2: complete-prefix seed rows replaced the leading anchors listed in
+/// Complete-prefix seed rows replaced the leading anchors listed in
 /// `replaced` ([`SeededPlan::replaced_anchors`]); re-apply each one against canonical Graph state,
 /// that is the current local vertex without Property Index, so a stale seed row is dropped exactly
 /// as the anchor would have dropped it. Residual ops ran in the executor and need no revalidation.
@@ -315,7 +315,7 @@ async fn read_phase_seed_rows(
         return Ok(None);
     }
     let read_plan = read_prefix_plan(plan, prefix_len);
-    // ADR 0046: Router seed rows replace the leading anchors they bind, including those at the
+    // Router seed rows replace the leading anchors they bind, including those at the
     // head of each arm of a leading CartesianProduct (disconnected MATCH paths); the residual ops,
     // filters included, still run on the supplied rows.
     let start = match router_seed {
@@ -335,7 +335,7 @@ async fn read_phase_seed_rows(
     )
     .await?;
 
-    // ADR 0046 Phase 2: complete rows were built by the Router, so the anchors they replaced are
+    // Complete rows were built by the Router, so the anchors they replaced are
     // re-checked against current canonical Graph state.
     let _phase_v0 = current_instruction_counter();
     if complete_prefix_rows {
@@ -371,7 +371,7 @@ pub enum GqlRunError {
     Plan(String),
     Query(crate::plan::PlanQueryError),
     Mutation(crate::plan::PlanMutationError),
-    /// A `ShardLocalGlobal` local-table claim conflicts (ADR 0030 slice 10): either two claims in
+    /// A `ShardLocalGlobal` local-table claim conflicts (ADR 0030): either two claims in
     /// this mutation collide, or the value is already owned. Detected in the all-or-nothing preflight
     /// **before** any canonical write, so the mutation aborts cleanly with no partial state.
     UniquenessViolation(String),
@@ -548,7 +548,7 @@ fn trap_wire_mutation_failure(error: crate::plan::PlanMutationError) -> ! {
 }
 
 /// Pins one `Acquire` receipt per dispatched uniqueness claim, all owned by the single element the
-/// segment created (ADR 0030 slice 5). The Router's admission gate guarantees this segment is a
+/// segment created (ADR 0030). The Router's admission gate guarantees this segment is a
 /// statically single-element INSERT, so every claim shares one `owner_element_id`; any other shape
 /// is an admission/dispatch invariant violation and traps (rolling back the whole atomic segment
 /// rather than recording mismatched commit evidence).
@@ -588,7 +588,7 @@ fn emit_unique_acquires(
     }
 }
 
-/// All-or-nothing preflight for `ShardLocalGlobal` local-table claims (ADR 0030 slice 10), run
+/// All-or-nothing preflight for `ShardLocalGlobal` local-table claims (ADR 0030), run
 /// before any canonical write. Rejects a claim that collides with another claim in the same mutation
 /// or with a value already present in the local table. Returns
 /// [`GqlRunError::UniquenessViolation`] on the first conflict so the mutation aborts cleanly with no
@@ -616,8 +616,8 @@ fn preflight_local_unique_claims(
     Ok(())
 }
 
-/// Inserts the preflighted `ShardLocalGlobal` claims into the local unique table (ADR 0030 slice
-/// 10), all owned by the single element this segment created — mirroring [`emit_unique_acquires`]'
+/// Inserts the preflighted `ShardLocalGlobal` claims into the local unique table (ADR 0030),
+/// all owned by the single element this segment created — mirroring [`emit_unique_acquires`]'
 /// owner resolution. Runs inside the no-`await` canonical section. Any shape other than a single
 /// created vertex is an admission/dispatch invariant violation and traps (rolling back the segment).
 fn apply_local_unique_acquires(
@@ -649,7 +649,7 @@ fn apply_local_unique_acquires(
     }
 }
 
-/// Pins one `Release` receipt per constrained value the segment freed (ADR 0030 slice 5b). Each
+/// Pins one `Release` receipt per constrained value the segment freed (ADR 0030). Each
 /// release was captured pre-delete with its canonical `encoded_value` and owning element id, so the
 /// Router keys the same reservation and matches it by `owner_element_id`. `next_release_ordinal` is
 /// the mutation-wide running `effect_ordinal` cursor: a single mutation can run several canonical
@@ -716,9 +716,9 @@ pub(crate) fn extend_delta_seq_range(
     *last = Some(seq);
 }
 
-/// Delivers any queued derived vector-index mutations (ADR 0031), constructing the wasm client from
+/// Delivers any queued derived vector-index mutations, constructing the wasm client from
 /// `vector_canister` routing. The vector client is not threaded through the execution path
-/// (Slice 2 has no vector reads); on native builds this is a no-op unless a test queued ops, in
+/// (it has no vector reads); on native builds this is a no-op unless a test queued ops, in
 /// which case [`crate::index::vector_pending::flush_pending`] journals them for repair.
 async fn flush_vector_pending(mutation_id: Option<u64>) -> Result<(), crate::plan::PlanQueryError> {
     #[cfg(target_family = "wasm")]
@@ -1107,7 +1107,7 @@ fn hydrate_seed_row(
     Ok(Some(plan_row))
 }
 
-/// ADR 0029 §1 canonical critical section for a single DML plan.
+/// ADR 0029 canonical critical section for a single DML plan.
 ///
 /// This segment performs **only shard-local canonical writes**: it executes the plan's mutations
 /// against [`GraphStore`], appends the label-stats projection *intent* to the durable delta log,
@@ -1160,7 +1160,7 @@ async fn apply_canonical_mutation_segment(
         emitted_delta_last_seq,
         next_release_ordinal,
     } = cursors;
-    // ADR 0091: pin the canonical mutation segment as no-inter-canister-call.
+    // Pin the canonical mutation segment as no-inter-canister-call.
     // Drop balances the depth counter; the trap-on-Drop-mismatch catches any
     // future re-entry that violates the no-`await`-between-writes invariant.
     let _canonical_segment_guard = CanonicalSegmentGuard::enter();
@@ -1171,7 +1171,7 @@ async fn apply_canonical_mutation_segment(
     // the `Acquire`/`Release` owner element ids are encoded synchronously below.
     let element_id_key =
         crate::element_id_encoding::resolve_or_host_fixture(execution.element_id_encoding_key());
-    // ADR 0030 slice 10: all-or-nothing preflight of the ShardLocalGlobal claims **before** any
+    // ADR 0030: all-or-nothing preflight of the ShardLocalGlobal claims **before** any
     // canonical write. Reject an intra-mutation duplicate or an already-present value here, so the
     // local inserts below either all apply with the canonical write or none do — no partial state.
     if !local_unique_claims.is_empty() {
@@ -1199,7 +1199,7 @@ async fn apply_canonical_mutation_segment(
         "execute_mutation_tail_async",
         _phase_t1.saturating_sub(_phase_t0),
     );
-    // ADR 0030 slice 5: pin the cross-shard uniqueness `Acquire` receipts for the element created
+    // ADR 0030: pin the cross-shard uniqueness `Acquire` receipts for the element created
     // in this segment. This runs inside the same no-`await` canonical section as the write above, so
     // the receipts commit (or roll back on trap) atomically with the canonical mutation.
     bench_scope!(
@@ -1215,21 +1215,21 @@ async fn apply_canonical_mutation_segment(
             &mutation,
         );
     }
-    // ADR 0030 slice 10: insert the preflighted ShardLocalGlobal claims into the local unique table,
+    // ADR 0030: insert the preflighted ShardLocalGlobal claims into the local unique table,
     // owned by the element this segment created, inside the same no-`await` section as the canonical
     // write (so they commit or roll back atomically with it). The preflight above proved every claim
     // is clean, so these inserts cannot collide.
     if !local_unique_claims.is_empty() {
         apply_local_unique_acquires(store, &element_id_key, &local_unique_claims, &mutation);
     }
-    // ADR 0030 slice 5b: pin one `Release` receipt per constrained value this segment freed
+    // ADR 0030: pin one `Release` receipt per constrained value this segment freed
     // (captured pre-delete in `mutation.released_unique_values`), in the same atomic section. The
     // `effect_ordinal` cursor is carried across the mutation's segments so multi-statement DELETEs
     // never re-mint an `EffectId`.
     if !mutation.released_unique_values.is_empty() {
         emit_unique_releases(store, mutation_id, next_release_ordinal, &mutation);
     }
-    // ADR 0030 slice 10: free `ShardLocalGlobal` values directly in this shard's local unique table,
+    // ADR 0030: free `ShardLocalGlobal` values directly in this shard's local unique table,
     // owner-matched so a value already reclaimed by another element is never wrongly removed. Runs in
     // the same no-`await` atomic section, so the canonical delete and the local free commit together.
     if !mutation.released_local_unique_values.is_empty() {
@@ -1354,7 +1354,7 @@ async fn run_wire_plans_inner(
     // ADR 0092: the SEARCH-bearing plan's chain-survivor receipt (last SEARCH wins for
     // multi-plan bundles; each plan execution owns exactly one receipt slot).
     let mut search_chain_receipt = None;
-    // ADR 0030 slice 5b: the mutation-wide `Release` `effect_ordinal` cursor, carried across every
+    // ADR 0030: the mutation-wide `Release` `effect_ordinal` cursor, carried across every
     // canonical segment so a multi-statement DELETE/REMOVE never re-mints an `EffectId`. Starts past
     // the mutation's `Acquire` ordinals (which occupy `0..unique_claims.len()`).
     let mut next_unique_release_ordinal = execution.unique_claims.len() as u32;
@@ -1368,14 +1368,14 @@ async fn run_wire_plans_inner(
     // Tracks whether the router's seed relation has not yet been consumed by the first read plan.
     // This lets an explicitly empty seed relation (zero rows) still drive the first read plan
     // with skip-leading-scan semantics, while later plans in the bundle fall back to a synthetic
-    // empty row as before (ADR 0034 Slice 6 empty-hit dispatch).
+    // empty row as before (empty-hit dispatch, ADR 0034).
     let mut seeds_remaining = seeds.is_some();
 
     for plan in plans {
         if plan_needs_mutation_executor(plan) {
             // ADR 0029: read phase (with index) binds matched variables; consumes the router's
             // leading-anchor seed rows once, just like a read-only plan would.
-            // ADR 0046 Phase 1: when the router supplied complete rows for the entire read prefix,
+            // When the router supplied complete rows for the entire read prefix,
             // skip the read phase entirely and use the seed rows as mutation inputs.
             let _phase_r0 = current_instruction_counter();
             bench_scope!("canonical_read_phase_seed_rows", _scope_read_phase);
@@ -1427,7 +1427,7 @@ async fn run_wire_plans_inner(
                 "read_phase_seed_rows",
                 _phase_r1.saturating_sub(_phase_r0),
             );
-            // ADR 0029 §1: shard-local canonical critical section (no inter-canister call).
+            // ADR 0029: shard-local canonical critical section (no inter-canister call).
             let _phase_m0 = current_instruction_counter();
             let mutation = match mutation_seed_rows {
                 None => {
@@ -1498,7 +1498,7 @@ async fn run_wire_plans_inner(
         } else {
             // Seeds apply to the first read plan that consumes them; `mem::take` consumes them once.
             // An explicitly empty seed relation must still drive that first plan with skip-leading-
-            // scan semantics so aggregate `count(*)` over zero seed rows returns 0 (ADR 0034 Slice 6).
+            // scan semantics so aggregate `count(*)` over zero seed rows returns 0 (ADR 0034).
             // After consumption, subsequent plans fall back to a synthetic empty row as before.
             let use_seeds = if seeds_remaining {
                 seeds_remaining = false;
@@ -2106,7 +2106,7 @@ mod tests {
         }
     }
 
-    /// ADR 0030 slice 10 all-or-nothing acquire preflight: a fully-absent claim set passes, so the
+    /// ADR 0030 all-or-nothing acquire preflight: a fully-absent claim set passes, so the
     /// canonical write and the local inserts may proceed together.
     #[test]
     fn preflight_local_unique_claims_accepts_a_clean_set() {
@@ -2430,7 +2430,7 @@ mod tests {
         store.set_federation_routing(None).expect("clear routing");
     }
 
-    // Regression (ADR 0029 Phase 1 follow-up, defect #2 fixed): an inline
+    // Regression: an inline
     // property-equality predicate on a **non-indexed** property still filters. Without
     // index stats the planner now emits a labeled NodeScan + residual PropertyFilter
     // (instead of an unexecutable IndexScan), so the equality is enforced.
@@ -2899,7 +2899,7 @@ mod tests {
         store.set_federation_routing(None).expect("clear routing");
     }
 
-    // ADR 0029 Phase 1: the canonical critical section commits shard-local canonical data, the
+    // ADR 0029: the canonical critical section commits shard-local canonical data, the
     // mutation-journal progress record, and the label-stats projection *intent* together, in one
     // message segment — independently of (and before) asynchronous index projection *delivery*
     // (the durable derived-index outbox). Here index delivery is deferred to maintenance, yet all

@@ -1,5 +1,5 @@
 //! Graph-shard unique-effect receipts — durable evidence of cross-shard uniqueness commits
-//! (ADR 0030 §"Canonical owner and staged state").
+//! (ADR 0030).
 //!
 //! A unique-affecting canonical segment appends one [`UniqueEffectReceipt`] **per individual
 //! effect** to the graph shard's pinned unique-effect outbox. The outbox is identified and acked at
@@ -7,8 +7,8 @@
 //! (an update emits `Acquire(new)` *and* `Release(old)`; a `DELETE` emits one `Release` per owned
 //! constraint). Each effect is pinned until the Router acks its [`EffectId`], so for any
 //! not-yet-terminal reservation a committed claim's `Acquire` is *guaranteed present* — effect
-//! **absence is authoritative proof of non-commit**, decoupled from the 9-day-evicting graph
-//! mutation journal ([ADR 0027](0027-graph-mutation-journal-retention.md)).
+//! **absence is authoritative proof of non-commit**, decoupled from the graph mutation journal's
+//! retention ([ADR 0137](0137-graph-journals-bounded-by-router-retired-watermark.md)).
 
 use candid::CandidType;
 use serde::{Deserialize, Serialize};
@@ -53,7 +53,7 @@ pub struct UniqueAcquireEvidence {
     pub owner_element_id: Vec<u8>,
 }
 
-/// Replicated commit-proof answer for one claim (Router reclaim proof, ADR 0030 §Timeout).
+/// Replicated commit-proof answer for one claim (Router reclaim proof, ADR 0030).
 /// `acquire` is `Some` iff a matching `Acquire` effect is pinned on this shard.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct UniqueAcquireProof {

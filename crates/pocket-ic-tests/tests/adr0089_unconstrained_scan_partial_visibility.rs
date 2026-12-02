@@ -98,7 +98,7 @@ fn setup_env() -> FederationEnv {
     env
 }
 
-/// ADR 0089 §1, §5: a non-owner caller with the wildcard `NODES *` grant runs an
+/// ADR 0089: a non-owner caller with the wildcard `NODES *` grant runs an
 /// truly unconstrained vertex scan (`MATCH (a) RETURN 1`). The marker demand admits
 /// the caller; the specialized plan visits every label bucket. The result row is
 /// produced (one row per scanned vertex, capped at one by the `RETURN 1` constant —
@@ -123,7 +123,7 @@ fn unconstrained_vertex_scan_with_wildcard_grant_succeeds() {
     );
 }
 
-/// ADR 0089 §1: a non-owner caller with `MATCH` on a single label runs an unconstrained
+/// ADR 0089: a non-owner caller with `MATCH` on a single label runs an unconstrained
 /// scan and the specialized plan visits only that label's bucket.
 #[test]
 fn unconstrained_vertex_scan_with_subset_grant_succeeds() {
@@ -144,7 +144,7 @@ fn unconstrained_vertex_scan_with_subset_grant_succeeds() {
     );
 }
 
-/// ADR 0089 §2: a non-owner caller with no vertex-label `MATCH` is rejected by the
+/// ADR 0089: a non-owner caller with no vertex-label `MATCH` is rejected by the
 /// marker demand at plan time (fail closed). The caller gets a READ grant to satisfy
 /// the home-graph visibility check; the marker still fires because READ ≠ MATCH.
 #[test]
@@ -166,7 +166,7 @@ fn unconstrained_vertex_scan_with_zero_match_grants_is_rejected() {
     );
 }
 
-/// ADR 0089 §1, §4 follow-up: the explorer's edge-load shape
+/// ADR 0089 follow-up: the explorer's edge-load shape
 /// `MATCH (a)-[e:RELATED_TO]->(b) RETURN element_id(e)` works for a MATCH-only caller
 /// (no READ grants needed) because `element_id` is topology-only — neither `a` nor `b`
 /// nor `e` reads a property value, so the scan stays on the marker + per-bucket path.
@@ -210,7 +210,7 @@ fn explorer_edge_load_with_match_only_grant_succeeds() {
     );
 }
 
-/// ADR 0089 §4: a MATCH-only caller with `MATCH` on a subset sees only those labels'
+/// ADR 0089: a MATCH-only caller with `MATCH` on a subset sees only those labels'
 /// edges in the explorer's edge-load shape. Specialization restricts the
 /// unconstrained `a` endpoint to the caller's grantable label(s); the `b` endpoint is
 /// bound by `Expand` and inherits visibility from the traversal (its concrete label
@@ -252,7 +252,7 @@ fn explorer_edge_load_with_subset_match_grant_returns_only_subset() {
     );
 }
 
-/// ADR 0089 §4: a query that reads a property on an unconstrained scan
+/// ADR 0089: a query that reads a property on an unconstrained scan
 /// (`MATCH (a) RETURN a.name`) stays tenancy-only (fail closed) because property
 /// values are atomic. A MATCH-only caller is rejected with Forbidden.
 #[test]

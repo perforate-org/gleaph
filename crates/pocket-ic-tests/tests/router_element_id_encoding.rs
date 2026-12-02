@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0019 §3.1 per-graph element-id encoding keys.
+//! PocketIC: ADR 0019 per-graph element-id encoding keys.
 
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, ShardId};
 use gleaph_graph_kernel::path::GraphPathVertexId;

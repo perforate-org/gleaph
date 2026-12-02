@@ -1,9 +1,9 @@
-//! PocketIC coverage for ADR 0034 Slice 20: scalar inline edge-property schema registration.
+//! PocketIC coverage for ADR 0034: scalar inline edge-property schema registration.
 //!
 //! Router-owned DDL records the canonical named inline slot; Graph consumes the derived physical
 //! profile on the existing inline property bytes execution path. This E2E uses `UINT16 INLINE` because
 //! Ordinary `e.distance` property access uses the Router-resolved inline slot; the legacy
-//! `GLEAPH.WEIGHT(e)` compatibility surface has been removed (ADR 0051 Phase B).
+//! `GLEAPH.WEIGHT(e)` compatibility surface has been removed.
 //!
 //! All six former standalone contracts run as named, adversarially observable scenarios inside one
 //! fresh PocketIC fixture. Unauthorized and conflicting DDL attempts happen before any inline property bytes work,

@@ -88,7 +88,7 @@ impl ShardingPolicy for MultiShardDispatch {
 /// plan to the graph's **latest shard** — the live shard with the greatest graph-local `shard_id`
 /// (shard ids grow densely `0..n-1`, so the maximum is the most recently added shard). The routing
 /// carries no anchor and no hits, so the shard executes the plan with no seeds and creates the new
-/// elements locally (ADR 0029 §6, Phase 5 contract 1). Works for single- and multi-shard graphs.
+/// elements locally (ADR 0029). Works for single- and multi-shard graphs.
 pub fn latest_shard_routing(
     shards: &[ShardRegistryEntry],
 ) -> Result<Vec<SeedRouting>, RouterError> {
@@ -204,7 +204,7 @@ mod tests {
         );
     }
 
-    /// ADR 0029 §6, Phase 5 contract 1: with no live shards there is no latest shard.
+    /// ADR 0029: with no live shards there is no latest shard.
     #[test]
     fn latest_shard_routing_empty_input_returns_not_registered() {
         let err = latest_shard_routing(&[]).expect_err("empty shard list must fail");
@@ -214,7 +214,7 @@ mod tests {
         );
     }
 
-    /// ADR 0029 §6, Phase 5 contract 1: the only live shard is the latest shard.
+    /// ADR 0029: the only live shard is the latest shard.
     #[test]
     fn latest_shard_routing_one_shard_selects_it() {
         let shard = shard_entry(0, 1);
@@ -225,7 +225,7 @@ mod tests {
         assert_routing(&routings[0], 0, canister);
     }
 
-    /// ADR 0029 §6, Phase 5 contract 1: latest shard is the greatest graph-local shard id,
+    /// ADR 0029: latest shard is the greatest graph-local shard id,
     /// independent of input order, and the returned canister belongs to that shard.
     #[test]
     fn latest_shard_routing_unordered_shards_chooses_greatest_id() {

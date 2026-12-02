@@ -50,7 +50,7 @@ pub(super) fn detect_conditional_candidates(
     candidates
 }
 
-/// Validates the SEARCH ... WHERE filter shape for ADR 0034 Slices 6-19.
+/// Validates the SEARCH ... WHERE filter shape (ADR 0034).
 ///
 /// Accepts:
 /// - any number of AND-connected same-binding equality comparisons on distinct properties
@@ -67,7 +67,7 @@ pub(super) fn detect_conditional_candidates(
 ///   searched binding, where the equality properties differ from the range property.
 /// - any number of OR-connected same-binding comparison predicates on the same searched vertex
 ///   binding where each leaf is either an equality comparison or a one-sided numeric range
-///   comparison (ADR 0034 Slices 15-19: same-property or cross-property pure equality disjunction,
+///   comparison (ADR 0034: same-property or cross-property pure equality disjunction,
 ///   same-property or cross-property pure numeric range disjunction, and bounded heterogeneous
 ///   equality/range disjunction). The property may repeat or differ across arms and across
 ///   comparison kinds; the Router enforces the 2..=8 execution bound, proves index coverage per
@@ -107,7 +107,7 @@ fn validate_search_filter(
         .count();
 
     if equality_count == predicates.len() {
-        // Slice 13: provider-neutral pure equality conjunction on distinct properties.
+        // Provider-neutral pure equality conjunction on distinct properties.
         // The execution arm limit (e.g. eight arms) is enforced later by the Router / Property Index;
         // the planner only validates expression shape.
         validate_pure_equality_conjunction(
@@ -115,10 +115,10 @@ fn validate_search_filter(
             "SEARCH ... WHERE equality conjuncts must refer to distinct properties",
         )
     } else if range_count == predicates.len() && predicates.len() == 1 {
-        // Slice 9: single range predicate, accepted by the existing conjunction path.
+        // Single range predicate, accepted by the existing conjunction path.
         Ok(())
     } else if range_count == predicates.len() && predicates.len() == 2 {
-        // Slice 10: exactly two same-property range predicates (one lower, one upper).
+        // Exactly two same-property range predicates (one lower, one upper).
         validate_two_sided_range(&predicates)
     } else if range_count == predicates.len() && predicates.len() > 2 {
         // Three or more AND-connected range predicates are not supported by any current slice.
@@ -126,10 +126,10 @@ fn validate_search_filter(
             "SEARCH ... WHERE supports at most two range predicates in this slice".into(),
         ))
     } else if range_count == 1 && equality_count >= 1 && predicates.len() == equality_count + 1 {
-        // Slice 14: N-way equality (N >= 1) plus one range on a distinct property.
+        // N-way equality (N >= 1) plus one range on a distinct property.
         validate_mixed_equality_range(&predicates)
     } else if range_count == 2 && equality_count >= 1 && predicates.len() == equality_count + 2 {
-        // Slice 14: one to eight equality predicates plus a two-sided range on a distinct property.
+        // One to eight equality predicates plus a two-sided range on a distinct property.
         validate_mixed_equality_and_two_sided_range(&predicates)
     } else {
         Err(PlannerError::UnsupportedPattern(
@@ -157,7 +157,7 @@ fn validate_pure_equality_conjunction(
 /// every leaf is an equality (`=`) or one-sided numeric range (`<`, `<=`, `>`, `>=`) comparison
 /// between a property of the searched binding and a literal or parameter, with either operand
 /// order. This is the single Planner validation boundary for pure equality, pure range, and
-/// heterogeneous equality/range disjunctions (ADR 0034 Slices 15-19). The Router owns the 2..=8
+/// heterogeneous equality/range disjunctions (ADR 0034). The Router owns the 2..=8
 /// execution bound, index coverage per arm, and source normalization later.
 fn is_comparison_disjunction(filter: &gleaph_gql::ast::Expr, binding: &str) -> bool {
     fn is_bound_property(expr: &gleaph_gql::ast::Expr, binding: &str) -> bool {
@@ -628,7 +628,7 @@ pub(super) fn plan_simple_statement(
             super::dml::plan_delete(delete_stmt, binding_kinds, ops, annotations);
             Ok(())
         }
-        // GRANT/REVOKE are host control-path statements (ADR 0074 §5): the router executes
+        // GRANT/REVOKE are host control-path statements (ADR 0074): the router executes
         // them before dispatch, so reaching the planner is a routing bug. Fail loudly rather
         // than silently producing an empty plan.
         SimpleQueryStatement::Grant(_) | SimpleQueryStatement::Revoke(_) => Err(
@@ -805,7 +805,7 @@ pub(super) fn scoped_subquery_op(
 ///
 /// `SELECT ... FROM` does not use this entry: the standard lowers that statement to a linear query
 /// containing `USE <graph> MATCH` parts (14.12 rule 26 a), which the result planner builds and plans
-/// itself (ADR 0107).
+/// itself.
 pub(super) fn plan_in_graph_scope(
     graph: &ObjectName,
     body: Option<&SimpleQueryStatement>,

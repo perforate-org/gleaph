@@ -1,4 +1,4 @@
-//! Index-ordered ORDER BY delivery (ADR 0081, Slice A).
+//! Index-ordered ORDER BY delivery.
 //!
 //! When a query sorts by the exact property its driving index anchor scans
 //! (`MATCH (v:X) WHERE v.p >= 10 RETURN v ORDER BY v.p`), the posting stream already
@@ -13,13 +13,13 @@
 //! - [`op_preserves_leading_row_order`] classifies operators that cannot reorder rows
 //!   bound before them; both proofs share this one classification.
 //!
-//! Eligibility contract (ADR 0081 §Decision 1): exactly one sort item whose expression
+//! Eligibility contract: exactly one sort item whose expression
 //! is a bare `PropertyAccess(var, p)` with ASC direction; a driving vertex anchor on the
 //! same `var`+`p` among equality | IN | range | prefix bounds; `var` bound by the leading
 //! scan; and only order-preserving operators between that scan and the sort site.
 //! `null_order` annotations are accepted and vacuous: the sparse-posting invariant means
 //! every delivered row carries `p`. DESC, multi-key sorts, and edge-side sorts are out of
-//! scope (Slice B / future slices) and keep their `Sort`/`TopK`.
+//! scope and keep their `Sort`/`TopK`.
 
 use gleaph_gql::ast::{CmpOp, OrderByClause, SortDirection};
 
@@ -57,7 +57,7 @@ fn ascending_single_property_key(order_by: &OrderByClause) -> Option<(String, St
 
 /// Whether an `IndexScan` bound delivers rows in ascending encoded-key order of the
 /// scanned property. Equality probes deliver one tie group; IN-list unions concatenate
-/// per-element blocks in encoded payload byte order (ADR 0081 §4, executor contract);
+/// per-element blocks in encoded payload byte order (executor contract);
 /// prefix anchors lower into contiguous encoded intervals like ranges.
 fn scan_bound_is_ordered(cmp: CmpOp, value: &ScanValue) -> bool {
     match cmp {
@@ -133,7 +133,7 @@ pub fn mark_leading_index_scan_ordered(ops: &mut [PlanOp], property: Str) -> boo
 }
 
 /// Emit the ORDER BY site for a pipeline whose prefix `ops` may already deliver rows in
-/// ascending key order (ADR 0081 Slice A).
+/// ascending key order.
 ///
 /// Eligible pipelines record the intent on the leading scan. When a `LIMIT`/`OFFSET`
 /// follows (`limited`), the `Sort` op is still pushed so the existing Sort+Limit → TopK

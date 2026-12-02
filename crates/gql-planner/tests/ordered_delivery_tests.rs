@@ -1,4 +1,4 @@
-//! ADR 0081 Slice A: index-ordered ORDER BY delivery.
+//! Index-ordered ORDER BY delivery.
 //!
 //! Pins the planner-side eligibility matrix, the wire-visible intent on the vertex
 //! scan op, and the explain surface: eligible pipelines record

@@ -1,9 +1,9 @@
 //! Bootstrap tier: Account/Provision self-deploy/upgrade through the IC management canister
-//! (ADR 0087 §Explicitly deferred — delivered before first production operation).
+//! (delivered before first production operation).
 //!
 //! ADR 0036 excludes Provision's own wasm from the artifact catalog: governance installs or
 //! upgrades Account/Provision through a separate bootstrap procedure. This module is that
-//! procedure as tooling. Every canister-facing call goes through the slice-3 [`IcIngress`]
+//! procedure as tooling. Every canister-facing call goes through the [`IcIngress`]
 //! layer (`crate::transport`) pointed at the management canister (`aaaaa-aa`) — no second
 //! transport stack exists.
 //!
@@ -73,7 +73,7 @@ use crate::wire::{CanisterStatusReply, ManagementStatusKind};
 /// Cycles attached to `create_canister` when `--cycles` is omitted. Matches the amount
 /// Provision's issuance attaches to freshly created canisters (INITIAL_CANISTER_CYCLES,
 /// `crates/provision/src/canister/mod.rs`). The amount is intentionally bounded to first
-/// memory growth and install; durable cycle policy remains ADR 0038 territory.
+/// memory growth and install; there is no durable per-step cycle reservation.
 const DEFAULT_CREATE_CYCLES: u128 = 1_000_000_000_000;
 
 /// The management-canister principal (`aaaaa-aa`) — destination of every call this module

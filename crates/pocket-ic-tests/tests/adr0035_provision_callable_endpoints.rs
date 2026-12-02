@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0035 Slice 4: Provision callable canister endpoints.
+//! PocketIC coverage for ADR 0035: Provision callable canister endpoints.
 //!
 //! Two fixture-family tests: one fresh canister covers the install/auth/idempotency
 //! scenarios; one fresh canister covers upgrade durability. The seven named scenario

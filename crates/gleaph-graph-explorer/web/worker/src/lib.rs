@@ -1,4 +1,4 @@
-//! ADR 0076 S4a application-owned worker bootstrap for the graph explorer web
+//! ADR 0076 application-owned worker bootstrap for the graph explorer web
 //! entry.
 //!
 //! `gpui-graph` deliberately ships no worker bundle: an application spawns its

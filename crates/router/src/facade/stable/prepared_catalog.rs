@@ -1,6 +1,6 @@
-//! Stable prepared-query catalog (ADR 0007 region 29).
+//! Stable prepared-query catalog (ADR 0007).
 //!
-//! Fresh-state contract (ADR 0074 slice 3): `PreparedPlanRecordV1` was destructively
+//! Fresh-state contract (ADR 0074): `PreparedPlanRecordV1` was destructively
 //! redefined to carry the statically extracted requirement set. There is no prior-version
 //! variant, migration constructor, or decode fallback; rows written before this format
 //! fail to decode (fresh router state is required).
@@ -33,7 +33,7 @@ impl PreparedPlanKey {
 // Compared on every lookup, which decodes it: stored as bincode, not Candid.
 gleaph_graph_kernel::bincode_storable!(PreparedPlanKey, "PreparedPlanKey");
 
-/// Version 1 prepared query payload (ADR 0074 slice 3 format).
+/// Version 1 prepared query payload (ADR 0074).
 ///
 /// The query source is the durable source of truth. Parsed ASTs and compiled plans are rebuilt in
 /// the Router heap after an upgrade and are intentionally not part of this stable record.
@@ -42,12 +42,12 @@ gleaph_graph_kernel::bincode_storable!(PreparedPlanKey, "PreparedPlanKey");
 /// publication and is the primary checked artifact at execution.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct PreparedPlanRecordV1 {
-    /// Target graph bound at registration from the hidden source (ADR 0063 §2).
+    /// Target graph bound at registration from the hidden source (ADR 0063).
     pub graph_id: GraphId,
     pub query: String,
     /// Optional operation metadata exposed by the prepared catalog.
     pub metadata: Option<PreparedOperation>,
-    /// Statically extracted data-plane requirements of `query` (ADR 0074 §4).
+    /// Statically extracted data-plane requirements of `query` (ADR 0074).
     pub required_privileges: RequirementSet,
 }
 

@@ -1,4 +1,4 @@
-//! Provision canister artifact catalog facade (ADR 0036 Slice 8a + 8c).
+//! Provision canister artifact catalog facade (ADR 0036).
 //!
 //! Wraps four dedicated stable regions:
 //! - `PROVISION_ARTIFACT_CATALOG` (MemoryId 6): immutable `ArtifactId -> ArtifactMetadata`.

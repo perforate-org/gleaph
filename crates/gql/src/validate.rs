@@ -42,7 +42,7 @@ pub fn validate(program: &GqlProgram) -> VResult {
     validate_with_seed(program, None)
 }
 
-/// Validates `program` with optional router session graph seed (ADR 0011 §2).
+/// Validates `program` with optional router session graph seed (ADR 0011).
 ///
 /// When `seed` is `Some`, `CURRENT_GRAPH` / `HOME_GRAPH` references must resolve
 /// against the supplied names; when `None`, those identifiers are treated as
@@ -51,7 +51,7 @@ pub fn validate_with_seed(program: &GqlProgram, seed: Option<&SessionGraphSeed>)
     session_graph::with_validation_seed(seed, || validate_program(program))
 }
 
-/// Schema-aware validation for the transaction block routed to one logical graph (ADR 0013 §4).
+/// Schema-aware validation for the transaction block routed to one logical graph (ADR 0013).
 ///
 /// Promotes graph-type constraint violations from [`type_check`] (edge direction, endpoint
 /// constraints) to validation errors. Open-world [`NoSchema`] produces no schema failures.

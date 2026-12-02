@@ -157,7 +157,7 @@ pub enum SchemaMigrationStatementProfile {
     /// against a resolved graph (a synchronous one-shot catalog write plus optional provisioning).
     CreateVectorIndex,
     /// Gleaph `CREATE TEXT INDEX` migration, which drives the text-canister backfill lifecycle
-    /// (ADR 0059 §Text build kind) against an already-provisioned TEXT definition.
+    /// (ADR 0059) against an already-provisioned TEXT definition.
     CreateTextBackfill,
 }
 

@@ -333,7 +333,7 @@ fn find_first_edge_inline_property_predicate_in_conjunctions(
     _conjuncts: &[Expr],
     _edge_var: &str,
 ) -> Option<(usize, EdgeInlinePropertyPredicate)> {
-    // The legacy `GLEAPH.WEIGHT(e) = value` fusion path has been removed (ADR 0051 Phase B).
+    // The legacy `GLEAPH.WEIGHT(e) = value` fusion path has been removed.
     // Equality on an edge inline property is now evaluated as an ordinary expression predicate.
     None
 }

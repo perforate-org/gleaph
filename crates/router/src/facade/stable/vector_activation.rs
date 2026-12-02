@@ -1,4 +1,4 @@
-//! Global derived-vector-dispatch activation flag (ADR 0031 Slice 4).
+//! Global derived-vector-dispatch activation flag.
 //!
 //! The Router owns a single stable, reversible `bool` that gates **all** production vector
 //! dispatch/backfill. It defaults to `true`: per-index readiness is the index lifecycle's job

@@ -333,12 +333,12 @@ pub struct ShardRegistryEntry {
     pub registered_at_ns: u64,
     /// `false` while router awaits index `admin_attach_shard_canister`; excluded from dispatch/index fan-out.
     pub index_attached: bool,
-    /// Derived vector canister wired to this shard (ADR 0031 Slice 4). `None` until the
-    /// vector attach handshake sets the graph shard's local routing. The Router owns target
-    /// selection (one target per graph).
+    /// Derived vector canister wired to this shard. `None` until the vector attach handshake
+    /// sets the graph shard's local routing. The Router owns target selection (one target per
+    /// graph).
     pub vector_canister: Option<Principal>,
     /// `true` once the vector attach handshake has set the shard's **local** `FederationRouting`
-    /// target *and* attached the shard to the vector canister (ADR 0031 Slice 4). Mirrors
+    /// target *and* attached the shard to the vector canister. Mirrors
     /// `index_attached`; a faithful proxy for graph-local vector readiness.
     pub vector_index_attached: bool,
 }

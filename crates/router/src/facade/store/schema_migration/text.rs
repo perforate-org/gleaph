@@ -1,5 +1,5 @@
 //! Router-owned migration-driven TEXT backfill lifecycle (plan 0297 `backfill-pull`;
-//! ADR 0059 §Text build kind).
+//! ADR 0059).
 //!
 //! Unlike the property-posting lane, a TEXT backfill migrates an ALREADY-PROVISIONED
 //! definition: issuance (ADR 0035) assigned the text canister when the definition was

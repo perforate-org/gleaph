@@ -1,4 +1,4 @@
-//! Graph-shard-local unique value table for the `ShardLocalGlobal` fast path (ADR 0030 slice 10).
+//! Graph-shard-local unique value table for the `ShardLocalGlobal` fast path (ADR 0030).
 //!
 //! When a unique constraint is created on a graph that has exactly one live shard, the Router
 //! freezes its enforcement strategy to `ShardLocalGlobal`: graph-wide uniqueness is enforced

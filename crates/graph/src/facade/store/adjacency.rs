@@ -121,8 +121,7 @@ impl GraphStore {
         .unwrap_or_else(trap_post_fence_commit);
         self.commit_clear_edge_sidecars_at_canonical(canonical);
         // One call removes both halves and moves no other edge; a bucket it leaves as sparse as
-        // it is full is listed for compaction, which the drain below may take (ADR 0136,
-        // Decisions 4 and 6).
+        // it is full is listed for compaction, which the drain below may take (ADR 0136).
         let removed = crate::facade::topology::change::remove_edge(
             canonical.occurrence(EdgeOrientation::Forward),
         )

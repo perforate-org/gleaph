@@ -351,7 +351,7 @@ impl PhysicalPlan {
     /// elements, or reshapes already-bound rows (no second scan, traversal, join, or sub-plan that
     /// reaches back into the graph). Such a bundle performs no cross-shard reads, so when its
     /// anchor resolves to a single shard the whole (possibly multi-statement) program can run there
-    /// atomically (ADR 0029 Phase 5, contract 1, anchored single-shard). Returns false for pure
+    /// atomically (ADR 0029: one leading anchor on a single shard). Returns false for pure
     /// reads (no DML), anchorless plans, and any plan with a non-leading existing-state read.
     pub fn is_single_anchor_threaded_bundle(&self) -> bool {
         match self.ops.split_first() {
@@ -462,7 +462,7 @@ pub enum PlanOp {
 
     /// Equality or range scan on an indexed vertex property.
     ///
-    /// `ordered_by_sort` records ADR 0081 ordered-delivery intent: when set, the scan's
+    /// `ordered_by_sort` records ordered-delivery intent: when set, the scan's
     /// bound rows arrive in ascending encoded-key order of that property, so downstream
     /// `Sort` may be elided and `TopK` may stop at its tie-group boundary. The planner
     /// sets it only after proving the full eligibility contract in
@@ -736,7 +736,7 @@ pub enum PlanOp {
         sub_plan: Vec<PlanOp>,
     },
 
-    /// Correlated semi-join filter ([ADR 0082] §6). For each input row the sub-plan
+    /// Correlated semi-join filter ([ADR 0082]). For each input row the sub-plan
     /// runs once with that row's bindings visible (correlation on `source`); the
     /// input row is kept iff the sub-plan yields ≥ 1 match and is emitted unchanged —
     /// never duplicated, never null-padded, never extended with chain bindings.
@@ -1764,13 +1764,13 @@ pub struct WcojEdge {
     pub hop_aux_binding: Option<Str>,
 }
 
-/// One bounded traversal hop of [`PlanOp::SemiApply`] ([ADR 0082] §2): expand along
+/// One bounded traversal hop of [`PlanOp::SemiApply`] ([ADR 0082]): expand along
 /// one concrete edge label in one direction to vertices of one concrete label.
 #[derive(Clone, Debug)]
 pub struct SemiHop {
     /// Edge label the hop traverses (wildcard labels are not grantable).
     pub edge_label: EdgeLabelRef,
-    /// Direction the hop follows (ADR 0074 §2 directedness rules apply at grant time).
+    /// Direction the hop follows (ADR 0074 directedness rules apply at grant time).
     pub direction: EdgeDirection,
     /// Variable bound to the reached vertex inside [`PlanOp::SemiApply::sub_plan`].
     pub dst_variable: Str,

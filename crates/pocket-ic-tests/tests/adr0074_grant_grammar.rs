@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0074 slice 2a — GRANT/REVOKE grammar end to end.
+//! PocketIC: ADR 0074 — GRANT/REVOKE grammar end to end.
 //!
 //! One suite covers the full grant lifecycle on the Router control path: an owner grants
 //! `TRAVERSE OUTGOING` on a directed edge label, lists the row back through the owner-only
@@ -9,7 +9,7 @@
 //! upgrade together with the principal-record collection (MemoryId 0 vs MemoryId 55 stay
 //! independently readable across a reopen); and open-schema graphs accept only the
 //! unoriented traversal form. Every listing leads with the synthesized implicit-root
-//! marker of the registry owner (ADR 0074 §3 invariant 3, slice 3), so stored-row counts
+//! marker of the registry owner (ADR 0074), so stored-row counts
 //! are one higher than the stored rows themselves.
 
 use std::collections::BTreeSet;
@@ -112,7 +112,7 @@ fn expect_grant_summary(row: &GraphGrantSummary, subject: GrantSubjectView) {
     assert_eq!(row.expires_at_ns, None);
 }
 
-/// The synthesized implicit-root marker (ADR 0074 §3 invariant 3) must lead every
+/// The synthesized implicit-root marker (ADR 0074) must lead every
 /// listing of this fixture's owner.
 fn expect_implicit_root_marker(row: &GraphGrantSummary, env: &FederationEnv) {
     assert_eq!(

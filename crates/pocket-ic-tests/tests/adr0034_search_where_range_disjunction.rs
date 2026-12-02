@@ -1,9 +1,8 @@
-//! PocketIC coverage for ADR 0034 Slice 17 and Slice 18: `SEARCH ... WHERE` bounded numeric range
-//! disjunction on the same binding. Slice 17 restricts all arms to the same property; Slice 18
-//! permits arms to target different properties. In both cases the Router resolves each arm,
-//! proves an active property index per property, derives a finite half-open encoded interval per
-//! arm, drops empty intervals, merges overlapping/touching intervals **within each property id**,
-//! and executes the union through `lookup_range_page`.
+//! PocketIC coverage for ADR 0034: `SEARCH ... WHERE` bounded numeric range disjunction on the
+//! same binding, with all arms on the same property or arms on different properties. In both
+//! cases the Router resolves each arm, proves an active property index per property, derives a
+//! finite half-open encoded interval per arm, drops empty intervals, merges overlapping/touching
+//! intervals **within each property id**, and executes the union through `lookup_range_page`.
 //!
 //! Semantics under test:
 //!   R_i = property_index_numeric_range(Document, property_i, OP_i, value_i)

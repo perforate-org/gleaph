@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0034 Slice 22: ordinary GQL mutation packing into an inline scalar edge inline property bytes.
+//! PocketIC coverage for ADR 0034: ordinary GQL mutation packing into an inline scalar edge inline property bytes.
 //!
 //! Router-resolved schema identifies the named inline property. Graph evaluates and validates the
 //! mutation value before writing, encodes it into the fixed-width inline property bytes, updates every physical

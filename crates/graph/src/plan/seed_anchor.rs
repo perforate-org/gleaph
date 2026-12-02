@@ -35,7 +35,7 @@ pub(crate) fn seeded_anchor_variable(op: &PlanOp) -> Option<&str> {
 /// A read plan's ops paired with the rows they start from.
 ///
 /// The only way to run a read plan from supplied rows. Ordinary rows run every op; Router seed rows
-/// (ADR 0046) stand for the leading anchors whose variable every row binds, so those anchors are
+/// stand for the leading anchors whose variable every row binds, so those anchors are
 /// removed once here - at the head of the plan and, recursively, at the head of each arm of a
 /// leading `CartesianProduct` (disconnected `MATCH` patterns, nested left-deep for three or more).
 /// The removed anchors are kept so the caller revalidates exactly what was removed.

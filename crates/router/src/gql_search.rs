@@ -1,5 +1,5 @@
 //! Router-side lowering of GQL `SEARCH ... IN (VECTOR INDEX ... FOR ... LIMIT ...)`
-//! (ADR 0034 Slices 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 and 19).
+//! (ADR 0034).
 //!
 //! This module is the execution boundary between the provider-neutral GQL planner
 //! (`PlanOp::Search`) and the Router-owned vector-index catalog / canister dispatch. It supports
@@ -13,11 +13,10 @@
 //! `OR`-connected same-binding pure equality predicates where property names may repeat or differ,
 //! two to sixteen `OR`-connected same-binding same-property or cross-property one-sided numeric range
 //! predicates, and two to sixteen `OR`-connected same-binding heterogeneous equality/range predicates
-//! where each leaf is independently an equality or a one-sided numeric range comparison
-//! (Slices 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 and 19). All unsupported shapes are rejected
-//! with explicit `InvalidArgument` errors. For a leading search it dispatches the remaining graph-tail
-//! plan from row-shaped vector-search seeds. For a non-leading search it attaches an explicit
-//! per-shard resolved-search relation to the normal read dispatch.
+//! where each leaf is independently an equality or a one-sided numeric range comparison. All
+//! unsupported shapes are rejected with explicit `InvalidArgument` errors. For a leading search it
+//! dispatches the remaining graph-tail plan from row-shaped vector-search seeds. For a non-leading
+//! search it attaches an explicit per-shard resolved-search relation to the normal read dispatch.
 
 use gleaph_gql_ic_wire::{GqlWirePathElement, GqlWireValue, decode_rows_blob, encode_rows_blob};
 use gleaph_graph_kernel::index::{PostingHit, PostingHitPage, PropertyPostingCursor};
@@ -85,7 +84,7 @@ pub(crate) async fn try_execute_gql_search<V, Vf>(
     vector_search: V,
 ) -> Result<Option<GqlQueryResult>, RouterError>
 where
-    // FnMut because authz-aware deepening (ADR 0078 §3) invokes the same dispatch closure
+    // FnMut because authz-aware deepening (ADR 0078) invokes the same dispatch closure
     // once per round.
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: std::future::Future<
@@ -193,7 +192,7 @@ where
 
     // Resolve the vector target and fail closed on the dynamic dispatch gate before any vector
     // canister call (including the empty-candidate early return below). This keeps GQL SEARCH
-    // aligned with the public `vector_search` activation contract (ADR 0031 Slice 4).
+    // aligned with the public `vector_search` activation contract.
     let target = def
         .target
         .ok_or_else(|| RouterError::Conflict(format!("vector index {index_id} has no target set")))?
@@ -245,8 +244,8 @@ where
         )));
     }
 
-    // ADR 0034 Slice 6/7: a filtered search resolves a bounded label-scoped candidate allowlist
-    // from the Property Index before asking Vector Index to rank within that set. The same path
+    // ADR 0034: a filtered search resolves a bounded label-scoped candidate allowlist from the
+    // Property Index before asking Vector Index to rank within that set. The same path
     // is used for leading and non-leading positions once the searched label has been proved.
     let candidate_subjects = match &shape.filter {
         Some(filter) => {
@@ -306,24 +305,24 @@ where
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
-// ADR 0078 §3: authz-aware iterative deepening
+// ADR 0078: authz-aware iterative deepening
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// Deepening growth multiplier (ADR 0078 §3): round `r` requests `ceil(k · c^r)`
+/// Deepening growth multiplier (ADR 0078): round `r` requests `ceil(k · c^r)`
 /// candidates with `c = 2`.
 const VECTOR_SEARCH_DEEPENING_MULTIPLIER_SHIFT: u32 = 1;
 
 /// Conservative instruction estimate charged to one deepening round against the query
-/// instruction budget (ADR 0078 §5). It reuses the shared per-operation batch estimate and
+/// instruction budget (ADR 0078). It reuses the shared per-operation batch estimate and
 /// documents that relationship here instead of introducing a second limit knob.
 const VECTOR_SEARCH_ROUND_INSTRUCTION_ESTIMATE: u64 =
     gleaph_instruction_budget::GRAPH_BATCH_INSTRUCTION_ESTIMATE_PER_OPERATION;
 
-/// Request size for deepening round `r` (ADR 0078 §3): `ceil(k · 2^r)`, saturated at
+/// Request size for deepening round `r` (ADR 0078): `ceil(k · 2^r)`, saturated at
 /// [`MAX_VECTOR_SEARCH_FILTER_CANDIDATES`]. The per-round request size rides the existing
 /// filtered-search constant: it already bounds exactly this work unit (one bounded ANN
 /// request plus its candidate handling), so its role is documented here rather than
-/// papered over with a derived value (ADR 0078 §5). Cumulative work across rounds is
+/// papered over with a derived value (ADR 0078). Cumulative work across rounds is
 /// bounded by the query instruction budget through [`deepening_max_rounds`] /
 /// [`deepening_may_start_round`], not by a separate constant.
 fn deepening_request_size(top_k: u32, round: u32) -> u32 {
@@ -339,10 +338,10 @@ fn deepening_request_size(top_k: u32, round: u32) -> u32 {
         .min(u64::from(MAX_VECTOR_SEARCH_FILTER_CANDIDATES as u32)) as u32
 }
 
-/// Maximum number of deepening rounds admitted by the query instruction budget (ADR 0078
-/// §5): every round is conservatively charged the shared per-operation batch estimate
-/// against [`gleaph_instruction_budget::MAX_QUERY_CALL_INSTRUCTIONS`], so cumulative
-/// candidate work stays budget-bounded without a new constant.
+/// Maximum number of deepening rounds admitted by the query instruction budget (ADR 0078):
+/// every round is conservatively charged the shared per-operation batch estimate against
+/// [`gleaph_instruction_budget::MAX_QUERY_CALL_INSTRUCTIONS`], so cumulative candidate work
+/// stays budget-bounded without a new constant.
 fn deepening_max_rounds() -> u32 {
     u32::try_from(gleaph_instruction_budget::max_operation_count(
         VECTOR_SEARCH_ROUND_INSTRUCTION_ESTIMATE,
@@ -352,7 +351,7 @@ fn deepening_max_rounds() -> u32 {
 }
 
 /// Whether starting deepening round `next_round` stays inside the query instruction
-/// budget bound (ADR 0078 §5), consulting the live per-message counter on canister builds.
+/// budget bound (ADR 0078), consulting the live per-message counter on canister builds.
 fn deepening_may_start_round(next_round: u32) -> bool {
     next_round < deepening_max_rounds()
         && !gleaph_instruction_budget::should_cutoff(
@@ -364,8 +363,7 @@ fn deepening_may_start_round(next_round: u32) -> bool {
         )
 }
 
-/// Why a deepening search stopped after a finished round (ADR 0078 §3/§4; NonLeading per
-/// ADR 0092 §4).
+/// Why a deepening search stopped after a finished round (ADR 0078; NonLeading per ADR 0092).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DeepeningStop {
     /// At least k authorized rows were observed; not truncated.
@@ -373,9 +371,9 @@ enum DeepeningStop {
     /// The vector index returned fewer candidates than requested: the candidate universe
     /// holds fewer than k authorized rows.
     CandidatesExhausted,
-    /// ADR 0092 §4 (NonLeading only): cumulative `chain_survivors == cumulative dispatched`
+    /// ADR 0092 (NonLeading only): cumulative `chain_survivors == cumulative dispatched`
     /// and both below k — the global top-k was consumed with no chain loss, so the join was
-    /// sparse. Complete, non-truncated answer (ADR 0034 Slice 5).
+    /// sparse. Complete, non-truncated answer (ADR 0034).
     Sparsity,
     /// The next round would exceed the query instruction budget bound.
     BudgetExhausted,
@@ -409,7 +407,7 @@ fn search_chain_receipt_totals(result: &GqlQueryResult) -> Result<ChainReceiptTo
     Ok(totals)
 }
 
-/// Classify one finished round (ADR 0078 §3/§4, **Leading** SEARCH). `None` means another
+/// Classify one finished round (ADR 0078, **Leading** SEARCH). `None` means another
 /// round may run: fewer than k authorized rows were observed while both the candidate
 /// universe and the budget still have room. Convergence is checked first so an
 /// exhausted-looking page behind a satisfied result never sets the marker.
@@ -438,25 +436,25 @@ fn deepening_stop(
     None
 }
 
-/// Classify one finished round for a **NonLeading** SEARCH on the ADR 0092 §4 receipt
+/// Classify one finished round for a **NonLeading** SEARCH on the ADR 0092 receipt
 /// criterion, cumulative across rounds (per shard aggregated to sums by the caller). The
 /// graph executor reports per shard how many dispatched candidates passed the lowered
 /// authorization/policy chain at the SEARCH binding, so the classifier can distinguish the
 /// two loss modes the joined `row_count` conflates:
 ///
 /// - cumulative `chain_survivors >= k` → `Converged`: complete answer. The join output is
-///   **never capped** at the call site (ADR 0034 Slice 5 multiplicity: one surviving hit may
+///   **never capped** at the call site (ADR 0034 join multiplicity: one surviving hit may
 ///   join to many prefix rows).
 /// - cumulative `survivors < cumulative dispatched` → observed authorization loss (ADR 0082
 ///   recovery): keep deepening while the budget allows — `None`.
 /// - cumulative `survivors == cumulative dispatched` and `< k` → the global top-k was
 ///   consumed with no chain loss, so the join is sparse → `Sparsity`: complete,
-///   **non-truncated** answer even when fewer than k rows joined (ADR 0034 Slice 5: a
+///   **non-truncated** answer even when fewer than k rows joined (ADR 0034: a
 ///   globally-nearest hit that legitimately joins to nothing yields an empty,
 ///   non-truncated answer).
 /// - candidate exhaustion with survivors < k → `CandidatesExhausted`: the fully-consumed
 ///   candidate universe is a **complete, non-truncated** answer for NonLeading receipts;
-///   only budget exhaustion truncates (ADR 0092 §4 exhaustion rule).
+///   only budget exhaustion truncates (ADR 0092 exhaustion rule).
 /// - budget exhaustion with survivors < k → `BudgetExhausted`: truncated — more candidates
 ///   exist beyond the budget bound.
 #[expect(
@@ -488,7 +486,7 @@ fn non_leading_deepening_stop(
     Some(DeepeningStop::Sparsity)
 }
 
-/// Cap materialized rows at `cap` (ADR 0078 §2/§4 "return exactly k"): deepening can
+/// Cap materialized rows at `cap` (ADR 0078 "return exactly k"): deepening can
 /// observe more authorized survivors than the requested k, and GQL LIMIT is an
 /// upper-bound contract, so the deterministic prefix of materialized rows is kept.
 /// Count-only results carry no materialized rows and are returned untouched.
@@ -510,11 +508,11 @@ pub(crate) fn cap_result_rows(result: &mut GqlQueryResult, cap: u32) -> Result<(
     Ok(())
 }
 
-/// Execute one accepted SEARCH through the ADR 0078 §3 deepening loop: each round requests
+/// Execute one accepted SEARCH through the ADR 0078 deepening loop: each round requests
 /// `deepening_request_size(top_k, r)` candidates, dispatches the ordinary tail plan with
 /// those seeds (grant coverage and lowered policy predicates filter inside normal
 /// execution), and stops on convergence, candidate exhaustion, or the budget bound.
-/// Non-converged stops attach the explicit truncated marker (§4).
+/// Non-converged stops attach the explicit truncated marker.
 /// What a SEARCH runs against: the plan and the graph it reads, plus the routing facts around it.
 ///
 /// These eight were positional arguments here and in the ordinary tail path; every one is a distinct concept (two different maps, a
@@ -599,13 +597,13 @@ where
         SearchPosition::Leading(_) => None,
     };
 
-    // An empty resolved allowlist skips the vector canister entirely (ADR 0034 Slice 6/7):
+    // An empty resolved allowlist skips the vector canister entirely (ADR 0034):
     // zero candidates exhaust the universe at round 0 while the empty-seed dispatch below
     // still preserves the global aggregate contract.
     let allowlist_is_empty = matches!(&candidate_subjects, Some(subjects) if subjects.is_empty());
 
     let mut round: u32 = 0;
-    // ADR 0092 §4: cumulative chain-survivor totals across deepening rounds (NonLeading).
+    // ADR 0092: cumulative chain-survivor totals across deepening rounds (NonLeading).
     let mut cumulative = ChainReceiptTotals::default();
     loop {
         let request_size = deepening_request_size(top_k, round);
@@ -681,7 +679,7 @@ where
                 None => round += 1,
                 Some(DeepeningStop::Converged) => {
                     // Leading rows map 1:1 onto surviving hits, so the k-prefix cap is the
-                    // ADR 0078 "return exactly k" contract (ADR 0078 §2/§4).
+                    // ADR 0078 "return exactly k" contract.
                     cap_result_rows(&mut gql_result, top_k)?;
                     return Ok(gql_result.with_truncated(false));
                 }
@@ -700,12 +698,12 @@ where
                 }
             },
             SearchPosition::NonLeading(_) => {
-                // ADR 0092 §4: convergence runs on the chain-survivor receipt, cumulative
+                // ADR 0092: convergence runs on the chain-survivor receipt, cumulative
                 // across rounds (per shard aggregated to sums). The receipt distinguishes
                 // authorization loss (deepen — ADR 0082) from join sparsity (stop,
-                // complete — ADR 0034 Slice 5). The join output is never capped: ADR 0034
-                // Slice 5 multiplicity means a k-hit join can legitimately produce more than
-                // k rows, so capping here would destroy contract-correct multiplicities.
+                // complete — ADR 0034). The join output is never capped: join multiplicity
+                // (ADR 0034) means a k-hit join can legitimately produce more than k rows, so
+                // capping here would destroy contract-correct multiplicities.
                 let round_totals = search_chain_receipt_totals(&gql_result)?;
                 cumulative.dispatched += round_totals.dispatched;
                 cumulative.chain_survivors += round_totals.chain_survivors;
@@ -719,15 +717,15 @@ where
                     Some(DeepeningStop::Converged) => {
                         // NO cap_result_rows here: Leading truncates to the k-prefix (rows
                         // map 1:1 onto hits), but a NonLeading join multiplies each surviving
-                        // hit across its prefix rows and truncation would violate ADR 0034
-                        // Slice 5 multiplicity (see the regression covered by
+                        // hit across its prefix rows and truncation would violate join
+                        // multiplicity (ADR 0034; see the regression covered by
                         // non_leading_search_global_top_k_computed_before_join).
                         return Ok(gql_result.with_truncated(false));
                     }
                     // Sparsity and candidate exhaustion are both complete answers for
                     // NonLeading receipts: the candidate universe was fully consumed with no
                     // chain loss (sparsity) or at all (exhaustion) — only budget exhaustion
-                    // truncates (ADR 0092 §4).
+                    // truncates (ADR 0092).
                     Some(DeepeningStop::Sparsity | DeepeningStop::CandidatesExhausted) => {
                         return Ok(gql_result.with_truncated(false));
                     }
@@ -766,18 +764,17 @@ struct SearchFilterRange {
     value_expr: gleaph_gql::ast::Expr,
 }
 
-/// ADR 0034 Slice 8/9/10/11/12/14/15/16/17/18/19: any bounded number of same-binding equality
-/// conjuncts on distinct properties, exactly one numeric range predicate, exactly two
-/// same-property range predicates forming one lower and one upper bound, one of those range shapes
-/// combined with one or more equality predicates on distinct properties, a same-property pure
-/// equality disjunction, a cross-property pure equality disjunction where property names may
-/// repeat or differ, a same-property pure numeric range disjunction, a cross-property pure
-/// numeric range disjunction, or a heterogeneous disjunction whose leaves may independently be
-/// equality or one-sided numeric range comparisons. The router enforces the provider-specific
-/// eight-arm disjunction limit and distinct-property rules for conjunctions; the planner is
-/// provider-neutral. In Slices 18 and 19 range-disjunction arms may target different properties,
-/// and the router merges encoded intervals only within each resolved property id before walking
-/// the union of sources.
+/// ADR 0034: any bounded number of same-binding equality conjuncts on distinct properties, exactly
+/// one numeric range predicate, exactly two same-property range predicates forming one lower and
+/// one upper bound, one of those range shapes combined with one or more equality predicates on
+/// distinct properties, a same-property pure equality disjunction, a cross-property pure equality
+/// disjunction where property names may repeat or differ, a same-property pure numeric range
+/// disjunction, a cross-property pure numeric range disjunction, or a heterogeneous disjunction
+/// whose leaves may independently be equality or one-sided numeric range comparisons. The router
+/// enforces the provider-specific eight-arm disjunction limit and distinct-property rules for
+/// conjunctions; the planner is provider-neutral. Range-disjunction arms may target different
+/// properties, and the router merges encoded intervals only within each resolved property id before
+/// walking the union of sources.
 #[derive(Debug)]
 enum SearchFilterDisjunctionArm {
     Equality(SearchFilterArm),
@@ -789,13 +786,12 @@ enum SearchFilter {
     Equality(Vec<SearchFilterArm>),
     Range(Vec<SearchFilterRange>),
     Mixed(Vec<SearchFilterArm>, Vec<SearchFilterRange>),
-    /// ADR 0034 Slices 15, 16, 17, 18 and 19: a same-binding disjunction of two to sixteen
-    /// comparison arms. Each leaf is independently either an equality comparison or a one-sided
-    /// numeric range comparison; property names may repeat or differ across arms and across
-    /// comparison kinds. The planner accepts any number of OR-connected comparison arms; the
-    /// router enforces the 2..=16 execution bound, proves an active index per arm, normalizes
-    /// equality sources and range intervals per property id, and executes the union through the
-    /// shared bounded candidate collector.
+    /// ADR 0034: a same-binding disjunction of two to sixteen comparison arms. Each leaf is
+    /// independently either an equality comparison or a one-sided numeric range comparison;
+    /// property names may repeat or differ across arms and across comparison kinds. The planner
+    /// accepts any number of OR-connected comparison arms; the router enforces the 2..=16 execution
+    /// bound, proves an active index per arm, normalizes equality sources and range intervals per
+    /// property id, and executes the union through the shared bounded candidate collector.
     Disjunction(Vec<SearchFilterDisjunctionArm>),
 }
 
@@ -1451,8 +1447,8 @@ fn collect_or_leaves(expr: &gleaph_gql::ast::Expr) -> Vec<gleaph_gql::ast::Expr>
 /// two leaves is accepted when every leaf is either an equality comparison or a one-sided numeric
 /// range comparison (`<`, `<=`, `>`, `>=`) between a property of the searched binding and a literal
 /// or parameter. This single extractor covers the pure equality, pure range, and heterogeneous
-/// equality/range disjunctions (ADR 0034 Slices 15-19). A single equality or range leaf is
-/// intentionally left to the conjunction path.
+/// equality/range disjunctions (ADR 0034). A single equality or range leaf is intentionally
+/// left to the conjunction path.
 fn try_extract_disjunction(
     binding: &str,
     expr: &gleaph_gql::ast::Expr,
@@ -1584,8 +1580,8 @@ fn bound_anchor_variable(expr: &gleaph_gql::ast::Expr) -> Option<&str> {
 /// stored properties and a concrete query vector: the virtual `embedding` field is removed from the
 /// anchor scan projection and the Search provider's query becomes a bytes literal. Every other
 /// operator is kept, so the anchor and any variable its prefix binds stay real bindings for the
-/// operators after `SEARCH` (ADR 0121 amendment 2026-11-14). The prefix therefore runs twice: once
-/// in [`resolve_bound_anchor`] to find the vector, and once here under the same authorization to
+/// operators after `SEARCH` (ADR 0121). The prefix therefore runs twice: once in
+/// [`resolve_bound_anchor`] to find the vector, and once here under the same authorization to
 /// bind its rows. Index-backed prefix scans are seeded by the generic dispatch, as in the
 /// resolution pass.
 fn rewrite_bound_anchor_plan(
@@ -1981,7 +1977,7 @@ fn build_resolved_search_wires(
             shard_id,
             vertex_id,
         } = hit.subject;
-        // ADR 0034 Slice 5: derived-index staleness contract matches the leading path — hits that
+        // ADR 0034: derived-index staleness contract matches the leading path — hits that
         // reference a shard no longer in the live topology are ignored rather than failing the
         // query. The remaining live-shard hits still form the global top-k relation.
         if !live_shards.contains(&shard_id) {
@@ -2162,7 +2158,7 @@ pub(crate) async fn dispatch_search_read_plan(
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
-// ADR 0034 Slice 6: filtered SEARCH candidate resolution
+// ADR 0034: filtered SEARCH candidate resolution
 // ════════════════════════════════════════════════════════════════════════════════
 
 /// Resolve and collect the candidate set for a filtered SEARCH.
@@ -2207,13 +2203,13 @@ async fn resolve_filtered_candidates(
     }
 }
 
-/// ADR 0034 Slice 14: resolve one to eight equality arms combined with one one- or two-sided
-/// numeric range arm on a distinct property. Every equality property and the range property
-/// require active vertex property indexes for the same proved label; equality values are encoded
-/// with the shared property-index key encoder through `resolve_equality_arms` and the one or two
-/// range arms are collapsed into a single finite half-open encoded interval by
-/// `resolve_filtered_range_interval`. The Property Index walks the finite range and sieves each
-/// page by every equality arm server-side.
+/// ADR 0034: resolve one to eight equality arms combined with one one- or two-sided numeric range
+/// arm on a distinct property. Every equality property and the range property require active vertex
+/// property indexes for the same proved label; equality values are encoded with the shared
+/// property-index key encoder through `resolve_equality_arms` and the one or two range arms are
+/// collapsed into a single finite half-open encoded interval by `resolve_filtered_range_interval`.
+/// The Property Index walks the finite range and sieves each page by every equality arm
+/// server-side.
 async fn resolve_filtered_mixed_candidates(
     graph_id: GraphId,
     store: &RouterStore,
@@ -2323,10 +2319,10 @@ async fn resolve_filtered_equality_candidates(
     }
 }
 
-/// ADR 0034 Slices 15 through 19: resolve any same-binding comparison disjunction (pure
-/// equality, pure range, or heterogeneous equality/range) as a bounded union of Property Index
-/// sources. Every arm is resolved and validated before the first lookup so that a missing index,
-/// unknown property, non-numeric range value, or oversized key fails closed with no index calls.
+/// ADR 0034: resolve any same-binding comparison disjunction (pure equality, pure range, or
+/// heterogeneous equality/range) as a bounded union of Property Index sources. Every arm is
+/// resolved and validated before the first lookup so that a missing index, unknown property,
+/// non-numeric range value, or oversized key fails closed with no index calls.
 async fn resolve_filtered_disjunction_candidates(
     graph_id: GraphId,
     store: &RouterStore,
@@ -3556,7 +3552,7 @@ mod tests {
     }
 
     // ════════════════════════════════════════════════════════════════════
-    // ADR 0078 §3/§4 unit matrix: deepening arithmetic, stop transitions,
+    // ADR 0078 unit matrix: deepening arithmetic, stop transitions,
     // truncated-marker wiring, and the row cap.
     // ════════════════════════════════════════════════════════════════════
 
@@ -3569,7 +3565,7 @@ mod tests {
         assert_eq!(deepening_request_size(1, 5), 32);
 
         // The per-round request size saturates at MAX_VECTOR_SEARCH_FILTER_CANDIDATES —
-        // the same bound a filtered search already enforces (ADR 0078 §5).
+        // the same bound a filtered search already enforces (ADR 0078).
         assert_eq!(
             deepening_request_size(MAX_VECTOR_SEARCH_TOP_K, 0),
             MAX_VECTOR_SEARCH_TOP_K
@@ -3596,7 +3592,7 @@ mod tests {
     #[test]
     fn deepening_rounds_are_bounded_by_the_query_budget() {
         // The round bound derives from the shared budget constants: every round is charged
-        // the per-operation estimate against the query ceiling (ADR 0078 §5).
+        // the per-operation estimate against the query ceiling (ADR 0078).
         let rounds = deepening_max_rounds();
         assert_eq!(rounds, 10);
         assert!(
@@ -3664,7 +3660,7 @@ mod tests {
 
     #[test]
     fn non_leading_deepening_stop_matches_leading_signal_but_skips_the_cap() {
-        // ADR 0092 §4: the NonLeading classifier runs on the cumulative chain-survivor
+        // ADR 0092: the NonLeading classifier runs on the cumulative chain-survivor
         // receipt. Matrix over loss / sparsity / converged × budget states.
         const K: u32 = 2;
 
@@ -3763,7 +3759,7 @@ mod tests {
         );
 
         // Candidate exhaustion dominates loss/sparsity below k: the fully-consumed universe
-        // is a complete answer for NonLeading receipts (ADR 0092 §4 exhaustion rule).
+        // is a complete answer for NonLeading receipts (ADR 0092 exhaustion rule).
         assert_eq!(
             non_leading_deepening_stop(
                 ChainReceiptTotals {
@@ -3852,7 +3848,7 @@ mod tests {
     #[test]
     fn search_chain_receipt_totals_fails_closed_on_missing_receipt() {
         // A SEARCH-bearing execution without a receipt is a cross-stream bug: fail closed,
-        // never degrade the convergence signal (ADR 0092 §3).
+        // never degrade the convergence signal (ADR 0092).
         let bare = GqlQueryResult::row_count_only(1);
         assert!(search_chain_receipt_totals(&bare).is_err());
         // Present receipts always succeed.
@@ -4274,7 +4270,7 @@ mod tests {
         }));
     }
 
-    // --- ADR 0034 Slice 4: metric-aware SEARCH shape and seed conversion tests ---
+    // --- ADR 0034: metric-aware SEARCH shape and seed conversion tests ---
 
     fn search_plan_with_output(kind: SearchOutputKind, alias: &str) -> PhysicalPlan {
         PhysicalPlan::from_ops(vec![
@@ -4670,7 +4666,7 @@ mod tests {
         }
     }
 
-    // --- ADR 0034 Slice 5: non-leading SEARCH classification and resolved relation tests ---
+    // --- ADR 0034: non-leading SEARCH classification and resolved relation tests ---
 
     #[test]
     fn resolve_anchor_subject_decodes_encoded_element_id() {
@@ -5100,7 +5096,7 @@ mod tests {
         );
     }
 
-    // --- ADR 0034 Slice 6: filtered SEARCH classification and validation tests ---
+    // --- ADR 0034: filtered SEARCH classification and validation tests ---
 
     fn filter_eq_expr(property: &str, value: Value) -> Expr {
         Expr::new(ExprKind::Compare {
@@ -5866,7 +5862,7 @@ mod tests {
         );
     }
 
-    // --- ADR 0034 Slice 7: non-leading filtered SEARCH label-proof tests ---
+    // --- ADR 0034: non-leading filtered SEARCH label-proof tests ---
 
     fn is_labeled_expr(var: &str, label: &str, negated: bool) -> Expr {
         Expr::new(ExprKind::IsLabeled {
@@ -7817,7 +7813,7 @@ mod tests {
         assert_eq!(result.len(), 2);
     }
 
-    // --- ADR 0034 Slices 15 and 16: equality-disjunction collector contract tests ---
+    // --- ADR 0034: equality-disjunction collector contract tests ---
 
     #[derive(Clone)]
     struct MockDisjunctionClient {
@@ -8784,7 +8780,7 @@ mod tests {
         assert_eq!(result.len(), MAX_VECTOR_SEARCH_FILTER_CANDIDATES);
     }
 
-    // --- ADR 0034 Slice 19: heterogeneous equality/range disjunction contract tests ---
+    // --- ADR 0034: heterogeneous equality/range disjunction contract tests ---
 
     #[test]
     fn resolve_disjunction_sources_preflight_missing_later_arm() {

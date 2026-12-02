@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0030 — cross-shard uniqueness *trap* failure-injection (slice 7 gate).
+//! PocketIC: ADR 0030 — cross-shard uniqueness *trap* failure-injection.
 //!
 //! These complement `adr0030_uniqueness_recovery.rs` (which injects *dispatch* failures by stopping a
 //! shard) with true **trap** boundaries, armed via the `pocket-ic-e2e` seam `test_arm_fault`:
@@ -13,7 +13,7 @@
 //! `CREATE CONSTRAINT` stays publicly `NotImplemented`; the constraint is declared through the
 //! `pocket-ic-e2e` seam `test_declare_unique_constraint`.
 //!
-//! These run on a two-shard federation (`install_federation`): ADR 0030 slice 10 freezes a constraint
+//! These run on a two-shard federation (`install_federation`): ADR 0030 freezes a constraint
 //! created on a single-shard graph to the `ShardLocalGlobal` fast path, which bypasses the federated
 //! reservation / outbox / ack machinery these traps target. A constrained value routes by hash to one
 //! of the two shards, so the fault/outbox/journal probes act on both shards to stay value-agnostic.
@@ -155,7 +155,7 @@ fn confirm_ack_failure_is_reacked_by_recovery() {
 }
 
 /// A pinned `Acquire` outbox effect has its **own** pin-until-acked lifetime, decoupled from the
-/// graph mutation journal's (ADR 0027: an entry goes once the Router's retired watermark passes it).
+/// graph mutation journal's (ADR 0137: an entry goes once the Router's retired watermark passes it).
 /// With the ack fault armed the `Acquire` stays pinned however much time passes (every recovery
 /// re-ack traps), so after the saga's journal entry is actually evicted — once later mutations'
 /// retirements carry the watermark past it — the pinned proof and the GC-pinned router record both

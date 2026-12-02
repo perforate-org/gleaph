@@ -1,4 +1,4 @@
-//! GQL graph type name ↔ [`GraphTypeId`] catalog (ADR 0014).
+//! GQL graph type name ↔ [`GraphTypeId`] catalog.
 
 use gleaph_graph_catalog::CatalogError;
 use gleaph_graph_kernel::bidirectional_catalog::CatalogError as KernelCatalogError;

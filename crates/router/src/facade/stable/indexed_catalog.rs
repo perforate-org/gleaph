@@ -223,7 +223,7 @@ pub(crate) struct IndexDefRecord {
 }
 
 /// Inputs already resolved by migration preflight. This API persists the immutable build snapshot;
-/// orchestration and export are intentionally owned by later ADR 0059 slices.
+/// orchestration and export are intentionally owned by the ADR 0059 migration orchestration.
 #[allow(
     dead_code,
     reason = "called by the ADR 0059 migration orchestration slice"
@@ -990,7 +990,7 @@ pub(crate) fn current_index_catalog_epoch() -> u64 {
 }
 
 /// Allocates one never-reused physical namespace and advances the shared catalog epoch for a
-/// TEXT backfill build (ADR 0059 §Text build kind). The caller persists both values inside the
+/// TEXT backfill build (ADR 0059). The caller persists both values inside the
 /// same synchronous co-write as the migration ledger record; a trap rolls all three back.
 pub(crate) fn prepare_text_backfill_identity()
 -> Result<(PhysicalIndexId, PreparedCatalogEpoch), RouterError> {

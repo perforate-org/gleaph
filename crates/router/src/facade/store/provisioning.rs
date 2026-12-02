@@ -1,4 +1,4 @@
-//! Router provisioning-request catalog store (ADR 0035 Slice 1).
+//! Router provisioning-request catalog store (ADR 0035).
 //!
 //! Owns three stable-memory regions:
 //! - `ROUTER_PROVISIONING_REQUESTS`: canonical `(request_id, deployment_id) → RouterProvisioningRequest`
@@ -321,10 +321,10 @@ impl RouterProvisioningRequestStore {
     }
 
     /// Removes every request whose envelope issued `intent`, completed or not, together with its
-    /// graph index row and the intent locks it still owns (ADR 0037 §Resource deletion: the
-    /// issuance record retires with the canister it issued). Locks another request owns are left
-    /// alone. A completed request no longer holds its locks, so this scans the canonical map
-    /// instead of following Map 47. Returns how many requests were removed.
+    /// graph index row and the intent locks it still owns (ADR 0138: the issuance record retires
+    /// with the canister it issued). Locks another request owns are left alone. A completed request
+    /// no longer holds its locks, so this scans the canonical map instead of following Map 47.
+    /// Returns how many requests were removed.
     pub(crate) fn retire_requests_for_intent(&self, intent: &ProvisioningIntentKey) -> usize {
         let retired: Vec<(ProvisioningRequestKey, RouterProvisioningRequest, String)> =
             ROUTER_PROVISIONING_REQUESTS.with_borrow(|map| {

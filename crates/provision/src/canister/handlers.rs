@@ -1,4 +1,4 @@
-//! Provision canister IC-runtime entry-point shims (ADR 0035 Slice 4 + Slice 7).
+//! Provision canister IC-runtime entry-point shims (ADR 0035).
 //!
 //! This is the only module that reads `ic_cdk::api::msg_caller()`. The thin
 //! wrappers forward to the existing `*_with_caller(...)` functions, which remain
@@ -338,7 +338,7 @@ pub fn complete_graph_registration_handler(
     }
 }
 
-/// Authorize a Router resource deletion (ADR 0037) from the IC runtime and forward to the handler.
+/// Authorize a Router resource deletion (ADR 0138) from the IC runtime and forward to the handler.
 pub async fn delete_resource_handler(
     req: crate::types::ResourceDeletionRequest,
 ) -> crate::types::ResourceDeletionResult {

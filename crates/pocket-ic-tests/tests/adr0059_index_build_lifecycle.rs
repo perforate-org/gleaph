@@ -1257,7 +1257,7 @@ fn edge_inline_same_wasm_upgrade_mid_build_resumes_and_converges() {
 }
 
 // ---------------------------------------------------------------------------
-// Vertex nested-record leaf scenario (ADR 0073 slices 1-3)
+// Vertex nested-record leaf scenario (ADR 0073)
 // ---------------------------------------------------------------------------
 
 const NESTED_MIGRATION_ID: &str = "000104_adr0059_vertex_nested";
@@ -1513,7 +1513,7 @@ fn vertex_nested_create_index_migration_converges_active_with_complete_postings(
         "the full nested domain converges with no extra or missing postings"
     );
 
-    // GQL row-level nested reads are ADR 0073 slice 4 (planner anchors), proven in
+    // GQL row-level nested reads (ADR 0073 planner anchors) are proven in
     // `router_gql_query.rs::federated_vertex_nested_leaf_index_match_equality_and_range`:
     // the Router extracts a dotted-leaf seed probe from the MATCH plan and each shard
     // revalidates seeded rows through the residual nested predicate. This scenario pins

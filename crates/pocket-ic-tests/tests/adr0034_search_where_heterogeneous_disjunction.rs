@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0034 Slice 19: `SEARCH ... WHERE` bounded heterogeneous
+//! PocketIC coverage for ADR 0034: `SEARCH ... WHERE` bounded heterogeneous
 //! equality/range disjunction.
 //!
 //! Semantics under test:

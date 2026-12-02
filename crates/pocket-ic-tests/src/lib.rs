@@ -458,7 +458,7 @@ struct VectorCanisterInitArgs {
 }
 
 /// Install a derived vector canister (`gleaph-vector-canister`) authorized for `router`.
-/// Used by ADR 0031 Slice 4/5 activation + attach coverage.
+/// Used by the vector-index activation + attach coverage.
 pub fn install_vector_canister(pic: &PocketIc, router: Principal) -> Principal {
     let vector = create_funded_canister(pic);
     pic.install_canister(
@@ -1088,7 +1088,7 @@ fn lookup_graph_id(
 /// canister and the router records THAT principal as the shard's graph target (the declared
 /// `shards` entries are ignored in provisioned mode). Tests must therefore install
 /// GRAPH_WASM on the issued canister instead of a locally pre-created one — journal reads
-/// dial whatever the registry recorded (ADR 0059 §Text build kind E2E finding).
+/// dial whatever the registry recorded (ADR 0059).
 fn issued_shard_canister(
     pic: &PocketIc,
     admin: Principal,
@@ -1142,10 +1142,10 @@ pub fn register_graph_single_shard(
     );
 }
 
-/// Dev-mode `register_graph` intent (ADR 0056 §6 Slice A): commit a graph entry and its shards in
+/// Dev-mode `register_graph` intent (ADR 0056): commit a graph entry and its shards in
 /// one synchronous call. `owner`/`admins`/`is_home` come from the caller; shard topology is passed
 /// as caller-installed canister principals.
-/// Dev-mode `register_graph` intent (ADR 0056 §6 Slice A): `owner`/`admins`/`is_home` come from
+/// Dev-mode `register_graph` intent (ADR 0056): `owner`/`admins`/`is_home` come from
 /// the caller; shard topology is passed as caller-installed canister principals.
 pub struct RegisterGraphIntent<'a> {
     pub graph_name: &'a str,
@@ -1564,7 +1564,7 @@ pub fn e2e_insert_vertex_with_label_and_property(
     )
 }
 
-/// Text-seed variant (ADR 0059 §Text build kind backfill proof): stores `Value::Text`.
+/// Text-seed variant (ADR 0059 text backfill proof): stores `Value::Text`.
 pub fn e2e_insert_vertex_with_label_and_text_property(
     env: &FederationEnv,
     graph: Principal,
@@ -2028,7 +2028,7 @@ pub fn gql_mutate_as_admin(env: &FederationEnv, query: &str, client_mutation_key
 }
 
 /// Like [`gql_mutate_as_admin`] but returns the full `GqlQueryResult`
-/// (lifecycle `phase` and ADR 0029 Phase 2 mutation `token`), not just the row count.
+/// (lifecycle `phase` and ADR 0029 mutation `token`), not just the row count.
 pub fn gql_mutate_result_as_admin(
     env: &FederationEnv,
     query: &str,
@@ -2061,14 +2061,14 @@ pub fn gql_mutate_result_as_admin(
 }
 
 /// Graph shard query (as router): smallest tracked mutation id with unapplied index
-/// postings, or `None` when index work has drained (ADR 0029 Phase 2 watermark).
+/// postings, or `None` when index work has drained (ADR 0029 projection watermark).
 pub fn graph_index_pending_min_mutation_id(
     env: &FederationEnv,
     graph: Principal,
 ) -> Option<gleaph_graph_kernel::plan_exec::MutationId> {
     use gleaph_graph_kernel::plan_exec::MutationId;
 
-    // Query-semantics export (ADR 0029 Phase 3 projection floor): the graph canister exports
+    // Query-semantics export (ADR 0029 projection floor): the graph canister exports
     // `index_pending_min_mutation_id` as a `query` (not an update) because the Router reads it
     // inside its composite `gql_query`, whose inter-canister calls are query-only on the IC.
     let bytes = env
@@ -2103,7 +2103,7 @@ pub fn check_registry_invariants(
         .unwrap_or_else(|err| panic!("decode admin_check_registry_invariants: {err}"))
 }
 
-/// Register an edge property index via `CREATE INDEX` (ADR 0009 phase E).
+/// Register an edge property index via `CREATE INDEX` (ADR 0009).
 pub fn create_edge_property_index(
     env: &FederationEnv,
     index_name: &str,
@@ -2123,7 +2123,7 @@ pub fn create_edge_property_index(
     );
 }
 
-/// Register a directed-only edge property index (`FOR ()-[e:L]->()`, ADR 0012 F6).
+/// Register a directed-only edge property index (`FOR ()-[e:L]->()`, ADR 0012).
 pub fn create_directed_edge_property_index(
     env: &FederationEnv,
     index_name: &str,
@@ -2163,7 +2163,7 @@ pub fn create_undirected_edge_property_index(
     );
 }
 
-/// Register a vertex property index via `CREATE INDEX` (ADR 0009 phase E).
+/// Register a vertex property index via `CREATE INDEX` (ADR 0009).
 pub fn create_vertex_property_index(
     env: &FederationEnv,
     index_name: &str,
@@ -2182,7 +2182,7 @@ pub fn create_vertex_property_index(
     );
 }
 
-/// Drop a named index via `DROP INDEX` (ADR 0009 phase E).
+/// Drop a named index via `DROP INDEX` (ADR 0009).
 pub fn drop_vertex_property_index(
     env: &FederationEnv,
     index_name: &str,
@@ -2573,11 +2573,12 @@ pub fn prepare_batch_as_admin(
     }
 }
 
-/// Shared publish-after-register helper (ADR 0074 slice 3): issues
+/// Shared publish-after-register helper (ADR 0074): issues
 /// `GRANT EXECUTE ON PREPARED QUERY <name> TO <subject>` on the Router control path as
 /// `caller`. `subject` is `PUBLIC` or a `PRINCIPAL '<text>'` clause. Registration no longer
 /// auto-seeds anonymous execution; every fixture that executes anonymously flows through
-/// this helper. Returns the Router verdict so tests can assert invariant-7 rejections.
+/// this helper. Returns the Router verdict so tests can assert rejections of publications the
+/// granter's own privileges do not cover.
 ///
 /// `mutation_key` must be unique per logical invocation within one environment (ADR 0029
 /// idempotency): reuse would replay the earlier verdict instead of executing.
@@ -2746,8 +2747,7 @@ pub fn gql_query_as(
     Decode!(&bytes, Result<GqlQueryResult, RouterError>).expect("decode gql_query")
 }
 
-/// Router composite `gql_query` (ADR 0029 §5, Phase 3) as admin with an explicit read-consistency
-/// mode.
+/// Router composite `gql_query` (ADR 0029) as admin with an explicit read-consistency mode.
 ///
 /// Returns the raw `Result` so a test can assert both the served (`Ok`) and the retryable
 /// projection-lag / rejected (`Err`) outcomes of the read barrier.
@@ -2773,7 +2773,7 @@ pub fn gql_query_as_admin_with_read_mode(
     Decode!(&bytes, Result<GqlQueryResult, RouterError>).expect("decode gql_query")
 }
 
-/// Router `mutation_status` (ADR 0029 Phase 4) as the bootstrap admin principal. Returns the
+/// Router `mutation_status` (ADR 0029) as the bootstrap admin principal. Returns the
 /// raw `Result` so a test can assert both a found saga and the not-found error.
 pub fn mutation_status_as_admin(
     env: &FederationEnv,
@@ -3111,9 +3111,9 @@ pub fn test_inject_projection_pending_saga(
 
 /// Test-only (`pocket-ic-e2e`): declare a uniqueness constraint (ADR 0030). Public `CREATE`/`DROP
 /// CONSTRAINT` DDL stays `NotImplemented` (CREATE pending the publication decision, DROP pending a
-/// dedicated lifecycle slice — ADR 0030 Revisions #14–#15), so the E2E suite reaches the
-/// admin-authorized, declare-on-empty store path through this seam. The constraint must be declared
-/// on a **brand-new** vertex label (declare-on-empty) — call it before inserting any such vertex.
+/// dedicated lifecycle), so the E2E suite reaches the admin-authorized, declare-on-empty store
+/// path through this seam. The constraint must be declared on a **brand-new** vertex label
+/// (declare-on-empty) — call it before inserting any such vertex.
 pub fn test_declare_unique_constraint(
     env: &FederationEnv,
     logical_graph_name: &str,
@@ -3217,7 +3217,7 @@ pub fn advance_past_journal_eviction(env: &FederationEnv) {
 }
 
 /// Arm (or clear, with `0`) the graph shard's ADR 0030 unique-effect ack fault (PocketIC E2E seam),
-/// so the failure-injection suite can trap the Router's `Acquire` ack and exercise slice-6 re-ack
+/// so the failure-injection suite can trap the Router's `Acquire` ack and exercise re-ack
 /// recovery. Called with the router principal as sender (the shard's control-plane guard).
 pub fn arm_graph_unique_ack_fault(env: &FederationEnv, shard: Principal, code: u8) {
     let _: () = update_as_router(env, shard, "e2e_arm_unique_ack_fault", code);
@@ -3268,9 +3268,9 @@ pub fn graph_mutation_journal_has(
     entry.is_some()
 }
 
-// --- two-shard (`install_federation`) FederatedTcc helpers (ADR 0030 slice 10) ---
+// --- two-shard (`install_federation`) FederatedTcc helpers (ADR 0030) ---
 //
-// Slice 10 froze single-shard constraints to the `ShardLocalGlobal` fast path, which bypasses the
+// Single-shard constraints freeze to the `ShardLocalGlobal` fast path, which bypasses the
 // federated reservation / outbox / ack machinery. Tests that exercise that machinery must run on a
 // two-shard graph (`install_federation`), where a constrained value routes by hash to *one* of the
 // two shards. These helpers act on *both* shards so a test stays agnostic to which one owns the value.
@@ -3345,7 +3345,7 @@ pub fn test_force_reclaiming(
 
 /// Run one full expired-client-mutation-key sweep pass (admin) and return how many records it
 /// evicted. A record pinned by a non-terminal reservation or a pending unique-effect row must not be
-/// evicted (ADR 0030 slice 6 GC-pin).
+/// evicted (ADR 0030 GC pin).
 pub fn sweep_mutation_keys(env: &FederationEnv, max_scan: u32) -> u32 {
     use gleaph_graph_kernel::federation::RouterError;
 
@@ -3371,7 +3371,7 @@ pub fn sweep_mutation_keys(env: &FederationEnv, max_scan: u32) -> u32 {
 }
 
 /// Advance simulated time and tick so the router's autonomous recovery timer fires
-/// (ADR 0029 Phase 4).
+/// (ADR 0029).
 pub fn run_router_recovery_timer(env: &FederationEnv) {
     use std::time::Duration;
 

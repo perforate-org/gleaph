@@ -1,4 +1,4 @@
-# ADR 0076 S4a — explorer web entry (wasm32).
+# Explorer web entry (wasm32, ADR 0076).
 #
 # A standalone workspace, mirroring `demo/social/wasm/`: the root Gleaph
 # workspace targets canisters and native hosts, and its member list and lockfile
@@ -20,8 +20,8 @@
 #   delivered frames.
 #
 # Build with `./build.sh`; serve `dist/` from any static file server. No
-# COOP/COEP/CORP headers are required: this slice is deliberately the
-# no-threads half of S4 (ADR 0076 S4b owns threads/atomics).
+# COOP/COEP/CORP headers are required: this entry deliberately runs without wasm
+# threads or atomics, which would need them (ADR 0076).
 [workspace]
 members = ["app", "common", "worker"]
 resolver = "2"

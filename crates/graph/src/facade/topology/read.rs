@@ -341,7 +341,7 @@ pub(crate) enum SkipScope {
 /// and positions descending, then calls `visit` with each later one, with its inline values,
 /// until it returns `Ok(true)` (stop) or an error. `offset_remaining` counts down across calls,
 /// so one OFFSET spans several vertices; a whole bucket is skipped by its degree and the rest by
-/// `nth_position`, without reading the skipped edges (ADR 0136, Decision 5). Returns `Ok(true)`
+/// `nth_position`, without reading the skipped edges (ADR 0136). Returns `Ok(true)`
 /// when `visit` stopped the walk and `Ok(false)` when the edges ran out.
 pub(crate) fn skip_then_visit<Visit, Err>(
     vertex_id: VertexId,

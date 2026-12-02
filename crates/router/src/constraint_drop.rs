@@ -1,4 +1,4 @@
-//! Cross-shard uniqueness DROP CONSTRAINT drain — ADR 0030 slice 9, Driver 3.
+//! Cross-shard uniqueness DROP CONSTRAINT drain — ADR 0030, Driver 3.
 //!
 //! `DROP CONSTRAINT` flips a constraint `Active → Dropping` synchronously and returns; this lane
 //! converges a `Dropping` constraint to `Removed` (terminal record deletion) **only** when the full
@@ -87,7 +87,7 @@ const PROBE_ROW_PAGE: usize = 32;
 )]
 const EFFECT_PROBE_PAGE: u32 = 256;
 
-/// Local unique entries purged per `ShardLocalGlobal` constraint per pass (ADR 0030 slice 10). The
+/// Local unique entries purged per `ShardLocalGlobal` constraint per pass (ADR 0030). The
 /// owning shard clamps to its own bound; a constraint with a large local value set drains across laps.
 #[cfg_attr(
     not(target_family = "wasm"),
@@ -203,7 +203,7 @@ fn terminal_gate(mutation_terminal: Option<bool>) -> TerminalGate {
     }
 }
 
-/// Probe one pending-effect row against `constraint_id` (ADR 0030 slice 9 completion gate).
+/// Probe one pending-effect row against `constraint_id` (ADR 0030 completion gate).
 ///
 /// Termination first (cheap, no `await`): a non-terminal — or missing/recycled — owning mutation can
 /// still emit an `Acquire`/`Release` for this `constraint_id`, so it **holds** without consulting the
@@ -329,7 +329,7 @@ async fn drain_constraint(store: &RouterStore, dc: DroppingConstraint) -> DrainO
     let graph_id = dc.graph_id;
     let constraint_id = dc.constraint_name_id;
 
-    // ADR 0030 slice 10: a `ShardLocalGlobal` constraint never used reservations or outbox effects,
+    // ADR 0030: a `ShardLocalGlobal` constraint never used reservations or outbox effects,
     // so its DROP drains the owning shard's local unique table directly and gates `Removed` on that
     // table being empty — it must never traverse the federated reservation/effect gates below.
     if let Some(rec) =
@@ -413,7 +413,7 @@ async fn drain_constraint(store: &RouterStore, dc: DroppingConstraint) -> DrainO
     }
 }
 
-/// Drain one `Dropping` `ShardLocalGlobal` constraint (ADR 0030 slice 10): purge one bounded page of
+/// Drain one `Dropping` `ShardLocalGlobal` constraint (ADR 0030): purge one bounded page of
 /// the owning shard's local unique table for this constraint and transition `Dropping → Removed` only
 /// once that shard confirms the constraint's local range is empty.
 ///
@@ -485,7 +485,7 @@ pub(crate) async fn run_constraint_drop_pass(
 mod tests {
     use super::{TerminalGate, terminal_gate};
 
-    /// The completion gate's safety hinge (ADR 0030 slice 9): a pending-effect row whose owning
+    /// The completion gate's safety hinge (ADR 0030): a pending-effect row whose owning
     /// mutation cannot be proven terminal holds the drop **without** consulting the outbox, so a
     /// transiently-empty outbox can never let a still-emitting mutation pass the gate. Only a proven
     /// terminal mutation (`Some(true)`) defers to its (now-final) outbox.

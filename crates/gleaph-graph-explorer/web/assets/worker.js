@@ -1,4 +1,4 @@
-// Application-owned ADR 0076 worker bootstrap (S4a).
+// Application-owned ADR 0076 worker bootstrap.
 //
 // gpui-graph ships no worker bundle: `gpui_graph::worker::web_transport`
 // documents that an application spawns its own Worker script, imports its wasm

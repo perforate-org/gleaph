@@ -75,7 +75,7 @@ impl TopologyError {
             },
             Error::OutOfMemory(_) => Self::OutOfMemory,
             Error::AddressSpaceExhausted => Self::AddressSpaceExhausted,
-            // No proxy is added before sharding (ADR 0136, Decision 10), the store always has its
+            // No proxy is added before sharding (ADR 0136), the store always has its
             // proxies memory, and `NotEmpty` answers operations this module never calls.
             error @ (Error::Proxy(_) | Error::NoProxiesMemory | Error::NotEmpty) => {
                 unreachable!("topology does not call what fails with {error:?}")

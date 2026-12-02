@@ -1,4 +1,4 @@
-//! Session graph seed for ingress validation (ADR 0011 §2).
+//! Session graph seed for ingress validation (ADR 0011).
 
 use std::cell::RefCell;
 

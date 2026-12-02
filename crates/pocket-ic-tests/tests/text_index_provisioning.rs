@@ -371,9 +371,9 @@ fn register_graph(env: &Env) {
     assert!(result.is_ok(), "register_graph must succeed: {result:?}");
 }
 
-/// Discovers the PROVISION-ISSUED graph shard principal from the router registry (ADR 0059
-/// §Text build kind E2E finding: requesting a `GraphShard` resource makes issuance create a
-/// fresh canister and the router records THAT principal as the shard's graph target).
+/// Discovers the PROVISION-ISSUED graph shard principal from the router registry (ADR 0059:
+/// requesting a `GraphShard` resource makes issuance create a fresh canister and the router
+/// records THAT principal as the shard's graph target).
 fn issued_shard_canister(env: &Env) -> Principal {
     let bytes = env
         .pic

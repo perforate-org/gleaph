@@ -1,6 +1,6 @@
 /-
-Stage-3' operation definitions for the segmented block-ring (ADR 0086 as
-built). Each definition mirrors its Rust counterpart; contracts are stated on
+Stage-3' operation definitions for the segmented block-ring (ADR 0086). Each
+definition mirrors its Rust counterpart; contracts are stated on
 the observable reading list (`logicalList`) and will be added alongside their
 proofs in the next increment.
 

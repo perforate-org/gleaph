@@ -33,7 +33,7 @@ use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GraphShardKey, Shard
 use super::{RouterStore, ic_time_ns, validate_metadata_name};
 
 /// Registry-entry tenant check shared by the metadata ACL and the ownership-root arm of
-/// data-plane evaluation (ADR 0074 §3 invariant 3: `registry.owner` is the identity anchor).
+/// data-plane evaluation (ADR 0074: `registry.owner` is the identity anchor).
 fn entry_names_tenant(entry: &GraphRegistryEntry, caller: Principal) -> bool {
     caller == entry.owner || entry.admins.contains(&caller)
 }
@@ -42,18 +42,18 @@ fn entry_names_tenant(entry: &GraphRegistryEntry, caller: Principal) -> bool {
 ///
 /// A caller may access a graph's metadata/routing data when it is the graph `owner`, listed in
 /// `admins`, holds at least one unexpired data-plane grant on the graph (`caller ∪ PUBLIC`,
-/// ADR 0074 slice 2b), holds an unexpired metadata elevation covering this graph
-/// (`ReadMetadata` on that graph or cross-graph `ControlPlane`, [ADR 0080] §2), or is the
+/// ADR 0074), holds an unexpired metadata elevation covering this graph
+/// (`ReadMetadata` on that graph or cross-graph `ControlPlane`, [ADR 0080]), or is the
 /// graph's own registered shard canister. The last case keeps federation/index-routing
 /// inter-canister calls working: shards call the router with their `graph_canister`
 /// principal, which is keyed in [`ROUTER_SHARD_BY_GRAPH`].
 ///
 /// Visibility is admission only: none of these arms authorize data-plane access, which is
 /// enforced at plan time against grant rows (`crate::authz`); by the plane-disjointness
-/// contract ([ADR 0080] §1) a metadata elevation admits here but never covers data-plane
+/// contract ([ADR 0080]) a metadata elevation admits here but never covers data-plane
 /// demands.
 ///
-/// The former global-admin superuser arm is deleted ([ADR 0080] §2): administrative
+/// The former global-admin superuser arm is deleted ([ADR 0080]): administrative
 /// capabilities confer no metadata access, so caps holders without an elevation receive
 /// identical treatment to strangers (ADR 0028 NotFound non-disclosure). Time-boxed,
 /// approval-backed grants are the only elevation.
@@ -247,7 +247,7 @@ impl RouterStore {
         ROUTER_VERTEX_LABEL_CATALOG.with_borrow_mut(|catalog| catalog.remove_graph(graph_id));
         ROUTER_EDGE_LABEL_CATALOG.with_borrow_mut(|catalog| catalog.remove_graph(graph_id));
         ROUTER_PROPERTY_CATALOG.with_borrow_mut(|catalog| catalog.remove_graph(graph_id));
-        // ADR 0074 §3 invariant 4: with the label/property partitions gone, every stored
+        // ADR 0074: with the label/property partitions gone, every stored
         // graph-scoped grant row targeting this graph references ids that are monotonic and
         // never reused — permanently uncoverable dead rows. Sweep them in the same commit
         // segment so storage and introspection stay truthful.
@@ -599,8 +599,8 @@ impl RouterStore {
         }
     }
 
-    /// Retrofit an existing (indexless) shard onto a newly provisioned index canister (ADR 0035
-    /// Slice 10, ADR 0054 indexless bootstrap). Non-e2e: the graph leg runs first (re-point the
+    /// Retrofit an existing (indexless) shard onto a newly provisioned index canister (ADR 0035,
+    /// ADR 0054 indexless bootstrap). Non-e2e: the graph leg runs first (re-point the
     /// shard's local FederationRouting away from the anonymous index sentinel), then the index-side
     /// attach, then the durable registry commit — every leg is idempotent, so any failure leaves
     /// the ROUTER's registry indexless and the whole handshake can be retried exactly. A failed
@@ -771,10 +771,10 @@ impl RouterStore {
             .await
             .map_err(RouterError::Internal)?;
         // Step 2: attach the shard to the vector canister so it accepts the shard's subject sync.
-        // The vector canister is the single target for the whole graph (ADR 0031 Slice 4), so it
-        // owns shards by `graph_id` alone — no property-index group descriptor is sent (sending the
-        // property `index_group_size` would split a multi-shard graph into per-shard groups the
-        // single target rejects).
+        // The vector canister is the single target for the whole graph, so it owns shards by
+        // `graph_id` alone — no property-index group descriptor is sent (sending the property
+        // `index_group_size` would split a multi-shard graph into per-shard groups the single
+        // target rejects).
         vector_sync::admin_attach_shard_to_vector(
             claim.vector_canister,
             graph_id,
@@ -859,9 +859,9 @@ impl RouterStore {
 
     /// Attach one registered, index-attached shard to the given vector canister (the body of
     /// `admin_attach_vector_index_shard` minus its admin-command auth/validation shell). Driven
-    /// both by the admin command (ADR 0031 Slice 4 operational attach) and by the provisioned
-    /// `CREATE VECTOR INDEX` admission (ADR 0071: the migration/GQL creation attaches every live
-    /// shard so embedding ingest works without a separate manual attach). Idempotent: a shard
+    /// both by the admin command (operational attach) and by the provisioned `CREATE VECTOR
+    /// INDEX` admission (ADR 0065: the migration/GQL creation attaches every live shard so
+    /// embedding ingest works without a separate manual attach). Idempotent: a shard
     /// already attached to the same target is a claim-reuse no-op; a different target conflicts
     /// (one vector-index target per graph).
     async fn attach_shard_to_vector_target(
@@ -923,7 +923,7 @@ impl RouterStore {
         result
     }
 
-    /// Attach every live shard of `graph_id` to the graph's resolved vector-index target (ADR 0071:
+    /// Attach every live shard of `graph_id` to the graph's resolved vector-index target (ADR 0065:
     /// the provisioned `CREATE VECTOR INDEX` admission drives the full shard-attach handshake so
     /// the definition is dispatch-ready without a separate manual attach). Idempotent per shard via
     /// the durable vector-attach claim — a replay converges without double-attaching.
@@ -954,9 +954,9 @@ impl RouterStore {
     }
 
     /// Wires (or retrofits) a derived vector-index target onto an already-registered, index-attached
-    /// shard and drives the attach handshake (ADR 0031 Slice 4). Idempotent: a shard already
-    /// attached to the same target is a no-op. Enforces **one vector-index target per graph** —
-    /// every attached shard of the graph must point at the same vector canister.
+    /// shard and drives the attach handshake. Idempotent: a shard already attached to the same
+    /// target is a no-op. Enforces **one vector-index target per graph** — every attached shard
+    /// of the graph must point at the same vector canister.
     pub async fn admin_attach_vector_index_shard(
         &self,
         caller: Principal,
@@ -986,7 +986,7 @@ impl RouterStore {
             .await
     }
 
-    /// Predicate gating production vector dispatch/backfill for a graph (ADR 0031 Slice 4). True
+    /// Predicate gating production vector dispatch/backfill for a graph. True
     /// only when the global activation flag is on, the graph has a single resolved vector-index
     /// target, **and** every live (index-attached) shard of the graph is attached to *that exact
     /// target* (`vector_canister == target && vector_index_attached`). Requiring the target
@@ -1031,7 +1031,7 @@ impl RouterStore {
 
     /// Data-plane gate: a graph whose provisioning is not `None` must not be resolvable for
     /// dispatch. Enforced once here and shared by every `resolve_graph_id*` resolution path
-    /// (ADR 0056 §6 Slice A). No new `GraphStatus` variant; `GraphUnavailable` is the same
+    /// (ADR 0056). No new `GraphStatus` variant; `GraphUnavailable` is the same
     /// error the status gate uses.
     fn assert_provisioning_complete(graph_id: GraphId) -> Result<(), RouterError> {
         let entry = ROUTER_GRAPHS
@@ -1043,7 +1043,7 @@ impl RouterStore {
         Ok(())
     }
 
-    /// Operator-facing graph entry read (ADR 0056 §4 `get_graph`): ACL-checked but NOT gated on
+    /// Operator-facing graph entry read (ADR 0056 `get_graph`): ACL-checked but NOT gated on
     /// status or provisioning state, so operators can observe `Pending` / `Failed` / `Deprecated`
     /// graphs during provisioning and teardown.
     pub fn get_graph_operator(
@@ -1062,8 +1062,8 @@ impl RouterStore {
         Ok(entry)
     }
 
-    /// Admin-only: overwrite a graph's `ProvisioningState` (ADR 0056 §6 Slice A write path;
-    /// Slice B drives it from the ack handler). Read-modify-write on the registry entry.
+    /// Admin-only: overwrite a graph's `ProvisioningState` (ADR 0056; the ack handler also
+    /// drives it). Read-modify-write on the registry entry.
     pub fn admin_set_graph_provisioning_state(
         &self,
         caller: Principal,
@@ -1150,7 +1150,7 @@ impl RouterStore {
 
     /// Whether `caller` is a tenant of `graph_id` per the registry entry (`owner`/`admins`).
     ///
-    /// The ownership-root arm of data-plane privilege evaluation (ADR 0074 §3 invariant 3):
+    /// The ownership-root arm of data-plane privilege evaluation (ADR 0074):
     /// the graph owner executes without stored grant rows because ownership itself is the
     /// implicit root of data-plane authority — it is evaluated at enforcement time from the
     /// registry and never materialized as rows.
@@ -1169,7 +1169,7 @@ impl RouterStore {
         })
     }
 
-    /// Read-only visibility probe for diagnostic surfaces (ADR 0084 §3): whether
+    /// Read-only visibility probe for diagnostic surfaces (ADR 0084): whether
     /// `caller` may access `graph_id` under the settled admission arms (tenancy ∪
     /// grant-derived ∪ metadata-elevation ∪ own-shard). Delegates to the same ACL
     /// predicate name resolution uses, so the diagnostic cannot widen visibility.
@@ -1198,7 +1198,7 @@ impl RouterStore {
         Ok(out)
     }
 
-    /// Registry-local `GraphSummary` rows for every graph visible to `caller` (ADR 0056 §7).
+    /// Registry-local `GraphSummary` rows for every graph visible to `caller` (ADR 0056).
     /// No cross-canister calls, so UI/CLI polling stays cheap.
     pub(crate) fn list_graph_summaries(
         &self,
@@ -1228,7 +1228,7 @@ impl RouterStore {
         Ok(out)
     }
 
-    /// Resolve HOME graph for `caller` (ADR 0011 §1.3).
+    /// Resolve HOME graph for `caller` (ADR 0011).
     ///
     /// Prefer exactly one visible graph with `is_home`; otherwise fall back to the sole
     /// visible graph (degenerate case A). Visibility follows
@@ -1443,7 +1443,7 @@ impl RouterStore {
     }
 
     /// Assign newly provisioned index canisters to `index_cluster` and retrofit-attach every live
-    /// shard in the affected groups (ADR 0035 Slice 10). Idempotent per group: re-assigning the
+    /// shard in the affected groups (ADR 0035). Idempotent per group: re-assigning the
     /// same canister and re-attaching an already-attached shard are no-ops.
     pub async fn attach_provisioned_index_canisters(
         &self,
@@ -1594,7 +1594,7 @@ impl RouterStore {
             return Self::attach_shard_to_text_indexes(graph_id, existing.shard_id).await;
         }
 
-        // ADR 0030 slice 10: a graph must not scale from one to multiple shards while any
+        // ADR 0030: a graph must not scale from one to multiple shards while any
         // `Active`/`Dropping` `ShardLocalGlobal` constraint exists. Such a constraint enforces its
         // graph-wide uniqueness entirely inside its single owning shard's local table; a new shard
         // would not see those values, so adding one could silently admit duplicates. This branch is
@@ -1629,8 +1629,8 @@ impl RouterStore {
             graph_id,
             registered_at_ns,
             index_attached: false,
-            // Vector wiring is a separate, optional handshake (ADR 0031 Slice 4); a freshly
-            // registered shard starts with no vector target and unattached.
+            // Vector wiring is a separate, optional handshake; a freshly registered shard starts
+            // with no vector target and unattached.
             vector_canister: None,
             vector_index_attached: false,
         };

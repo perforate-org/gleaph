@@ -93,7 +93,7 @@ fn canonical_target(target: &IndexBuildTarget) -> CanonicalExportTarget {
         },
         // Pure projection only. Text registrations are rejected before any page flows:
         // subject checks reject their DML, and Graph scope validation rejects a Text target
-        // so `export_page` can never run for one (ADR 0059 §Text build kind).
+        // so `export_page` can never run for one (ADR 0059).
         IndexBuildTarget::Text {
             label_id,
             property_id,
@@ -310,7 +310,7 @@ impl IndexStore {
                 ..
             } => *label_id == 0 || property_id.raw() == 0,
             // Text builds are analyzed and ingested by the text canister, never by the
-            // posting store; admission rejects them here (ADR 0059 §Text build kind).
+            // posting store; admission rejects them here (ADR 0059).
             IndexBuildTarget::Text { .. } => true,
         };
         if request.graph_id.is_reserved() || request.index_name_id.is_reserved() || invalid_target {
@@ -1683,7 +1683,7 @@ mod tests {
         assert!(INDEX_BUILD_STATES.with_borrow(|states| states.get(&text_physical).is_none()));
 
         // Pure projection: the export scope echoes the label and property without the
-        // analyzer id (ADR 0059 §Text build kind).
+        // analyzer id (ADR 0059).
         assert_eq!(
             canonical_target(&text.target),
             CanonicalExportTarget::Text {

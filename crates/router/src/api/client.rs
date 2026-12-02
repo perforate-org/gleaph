@@ -1,4 +1,4 @@
-//! L1 client data-plane surface (ADR 0056 §3).
+//! L1 client data-plane surface (ADR 0056).
 //!
 //! The audience is applications and the redesigned SDK: GQL read/write, prepared operations,
 //! `vector_search`, and mutation status. Graph resolution follows the program (`USE GRAPH`) for
@@ -12,7 +12,7 @@ use crate::state::RouterError;
 use crate::types;
 
 /// Read-only GQL: composite query (calls index + graph query endpoints) with an explicit
-/// ADR 0029 §5 read-consistency contract. `Eventual` is the default contract; `AtLeast(token)`
+/// ADR 0029 read-consistency contract. `Eventual` is the default contract; `AtLeast(token)`
 /// enforces a retryable read-your-writes barrier against the token's per-shard watermarks.
 #[query(composite = true)]
 async fn gql_query(
@@ -46,7 +46,7 @@ async fn gql_mutate(
     gql::gql_execute_idempotent(query, params, request).await
 }
 
-/// ADR 0029 Phase 4: pull-based status of request `seq` of the caller's mutation `session`.
+/// ADR 0029: pull-based status of request `seq` of the caller's mutation `session`.
 #[query]
 fn mutation_status(
     graph_name: Option<String>,
@@ -101,7 +101,7 @@ fn mutation_status_for(
     let (_, record) = mutation_status_record(store, caller, graph_name, session, seq)?;
     record.ensure_gql_mutation_family()?;
     // One owner for "can this mutation's outcome be established": the status reports whatever the in-doubt view
-    // concludes instead of deriving a second opinion from the lifecycle phase (ADR 0100).
+    // concludes instead of deriving a second opinion from the lifecycle phase.
     let in_doubt =
         crate::facade::store::InDoubtView::new(store, crate::facade::store::ic_time_ns());
     Ok(types::MutationStatus::from_record_with_in_doubt(
@@ -180,7 +180,7 @@ fn get_prepared(name: String) -> Result<gleaph_prepared_api::PreparedOperationRe
     prepared::get_prepared(&name)
 }
 
-/// Read-only prepared execution with an explicit ADR 0029 §5 read-consistency contract.
+/// Read-only prepared execution with an explicit ADR 0029 read-consistency contract.
 #[query(composite = true)]
 async fn prepared_query(
     name: String,
@@ -204,9 +204,9 @@ async fn prepared_mutate(
 }
 
 /// Read-only exact `ivf_flat` vector search: composite query that resolves the named vector index
-/// and forwards to the router-guarded vector canister (ADR 0031 Slice 5). Fails closed unless the
-/// Slice 4 activation gate is satisfied. `query` is the encoded F32 vector (dims are inferred from
-/// the registered index definition).
+/// and forwards to the router-guarded vector canister. Fails closed unless the vector dispatch
+/// activation gate is satisfied. `query` is the encoded F32 vector (dims are inferred from the
+/// registered index definition).
 #[query(composite = true)]
 async fn vector_search(
     graph_name: Option<String>,

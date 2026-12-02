@@ -67,7 +67,7 @@ pub async fn list_shards_for_graph(
 }
 
 /// Fetches the router-sourced indexed-property catalog for this shard's graph
-/// (ADR 0023 D1/D3/P2). The async maintenance tick consults it ephemerally so the
+/// (ADR 0023). The async maintenance tick consults it ephemerally so the
 /// timer-driven compaction re-keys postings without any shard-local index state.
 /// Fetches the router-sourced indexed-TEXT catalog for this shard's graph (plan 0297). The DML
 /// dispatch gate installs it per operation so text derivation never persists shard-local index

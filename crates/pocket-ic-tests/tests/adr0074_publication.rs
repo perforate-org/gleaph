@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0074 slice 3 — caller-bounded prepared-query publication end to end.
+//! PocketIC: ADR 0074 — caller-bounded prepared-query publication end to end.
 //!
 //! One suite proves the full publication lifecycle over the Router control path:
 //!
@@ -170,7 +170,7 @@ fn registration_denies_anonymous_until_bounded_publication_and_revoke_denies_aga
     assert!(matches!(err, RouterError::Forbidden), "got {err:?}");
 
     // Introspection surfaces the implicit-root marker even with zero stored graph rows
-    // (ADR 0074 §3 invariant 3): the owner never sees an apparently empty list.
+    // (ADR 0074): the owner never sees an apparently empty list.
     let listed = list_grants(&env);
     assert_eq!(
         listed.len(),

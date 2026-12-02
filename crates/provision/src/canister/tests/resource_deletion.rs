@@ -1,4 +1,4 @@
-//! ADR 0037 §Resource deletion: `delete_resource` stops and deletes one add-on canister that
+//! ADR 0138: `delete_resource` stops and deletes one add-on canister that
 //! this deployment's issuance job installed, records its progress before the first management
 //! call, and leaves the canister out of every deployment scan once deleted.
 

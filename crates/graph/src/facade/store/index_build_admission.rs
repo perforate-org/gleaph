@@ -1,4 +1,4 @@
-//! Graph-owned pre-canonical index-build admission fence (ADR 0059 sections 6.3–6.5).
+//! Graph-owned pre-canonical index-build admission fence (ADR 0059).
 //!
 //! Every canonical mutation path that can touch a Building/Sealing physical namespace runs the
 //! same two-phase fence through this single admission owner:

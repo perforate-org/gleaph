@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0030 slice 10 — `ShardLocalGlobal` UNIQUE fast path (single-shard graphs).
+//! PocketIC: ADR 0030 — `ShardLocalGlobal` UNIQUE fast path (single-shard graphs).
 //!
 //! A UNIQUE constraint created on a graph with exactly one live shard is frozen to the
 //! `ShardLocalGlobal` strategy and enforced entirely inside that owning shard's local unique table

@@ -1,11 +1,11 @@
-//! Plan-time data-plane enforcement (ADR 0074 slice 2b).
+//! Plan-time data-plane enforcement (ADR 0074).
 //!
 //! Walks the built [`PhysicalPlan`] of one resolved graph on the Router and extracts the
 //! exact data-plane privilege rows the plan demands ([`RequirementSet`]), then evaluates
 //! those rows against the caller's effective privileges (`caller ∪ PUBLIC`, expiry-aware;
-//! ownership through the implicit-root coverage arm, ADR 0074 §3 invariant 3). Any
-//! uncovered demand fails the whole query with the uniform non-disclosing
-//! [`RouterError::Forbidden`] that never names the missing privilege or resource.
+//! ownership through the implicit-root coverage arm, ADR 0074). Any uncovered demand fails
+//! the whole query with the uniform non-disclosing [`RouterError::Forbidden`] that never
+//! names the missing privilege or resource.
 //!
 //! Boundary rules:
 //! - `gleaph-gql` / `gleaph-gql-planner` stay generic; this module lives in the Router and
@@ -14,12 +14,12 @@
 //! - Every [`PlanOp`] variant is matched exhaustively with no wildcard op arm, so a future
 //!   planner variant fails compilation here instead of silently bypassing enforcement.
 //! - Administrative capabilities are not an input to evaluation anywhere in this module
-//!   (ADR 0074 invariant 1: authority never implies data access).
-//! - The extracted [`RequirementSet`] is also the durable artifact of ADR 0074 slice 3: it
-//!   is embedded in the prepared-query record at registration, gates invariant-7-bounded
-//!   publication, and is the primary checked set at prepared execution (the live walk
-//!   remains the fallback). It is therefore `pub` and serializable while this module stays
-//!   its single owner.
+//!   (ADR 0074: authority never implies data access).
+//! - The extracted [`RequirementSet`] is also the durable artifact of ADR 0074: it is
+//!   embedded in the prepared-query record at registration, gates publication (PUBLIC never
+//!   exceeds its publisher), and is the primary checked set at prepared execution (the live
+//!   walk remains the fallback). It is therefore `pub` and serializable while this module
+//!   stays its single owner.
 //!
 //! Phase-1 attribution contract (fail closed where the plan cannot name a resource):
 //! - Labeled scans demand `MATCH` on the vertex label; a retained full property map
@@ -43,7 +43,7 @@
 //!   whatever operator bound the vertex: a whole vertex is its properties, so reading it
 //!   costs what naming each property costs. `READ` on the label only lets the executor
 //!   retain the property map and never suffices to return it. Unenumerable labels,
-//!   paths and quantified-subpath groups are tenancy-only (ADR 0074 amendment 2026-11-14).
+//!   paths and quantified-subpath groups are tenancy-only (ADR 0074).
 //! - Reads that cannot be attributed to exactly one label (unlabeled scans, ambiguous
 //!   variables, unresolvable open-schema names, `NOT`/wildcard label expressions) mark the
 //!   demand set tenancy-only: owners and admins proceed, everyone else is denied. Phase 1
@@ -83,7 +83,7 @@ pub(crate) trait PlanCatalogView {
     /// schema does not declare the label's directedness (open-schema graphs).
     fn edge_label(&self, graph: GraphId, name: &str) -> Option<(u32, Option<bool>)>;
     fn property(&self, graph: GraphId, name: &str) -> Option<u32>;
-    /// Source facts of a registered vector index (ADR 0078 §1): the creation-fixed label
+    /// Source facts of a registered vector index (ADR 0078): the creation-fixed label
     /// set it spans and the property id of its embedding source when that embedding name is
     /// backed by a projected graph property. `None` for an unregistered index name.
     fn vector_index_source(&self, graph: GraphId, index_name: &str) -> Option<VectorIndexSource>;
@@ -106,7 +106,7 @@ pub(crate) trait PlanCatalogView {
     }
 }
 
-/// Vector-index search source facts for layer-1 requirement extraction (ADR 0078 §1).
+/// Vector-index search source facts for requirement extraction (ADR 0078).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct VectorIndexSource {
     /// Creation-fixed label set the index spans, as `(label id, label name)` pairs so the
@@ -229,7 +229,7 @@ struct GraphDemands {
     /// implicit-root (registry) coverage admits such a plan (Phase 1 grants enumerate labels).
     unattributed: bool,
     /// Marker for an unconstrained or positive multi-label vertex scan with an empty
-    /// property projection ([ADR 0089] §2). When set, evaluation requires the caller to
+    /// property projection ([ADR 0089]). When set, evaluation requires the caller to
     /// hold `MATCH` on at least one vertex label (or the wildcard `NODES *` row); the
     /// per-bucket restriction is then applied at request build. When unset, an
     /// unconstrained scan with property reads stays `unattributed` (tenancy-only, fail
@@ -239,9 +239,9 @@ struct GraphDemands {
 
 /// Every data-plane demand of one plan, grouped by target graph.
 ///
-/// Single representation of a plan's static authorization requirements (ADR 0074 §4):
-/// produced by [`extract`], embedded in the prepared-query record at registration
-/// (slice 3), evaluated by [`authorize_requirements`] at enforcement and publication time.
+/// Single representation of a plan's static authorization requirements (ADR 0074):
+/// produced by [`extract`], embedded in the prepared-query record at registration, and
+/// evaluated by [`authorize_requirements`] at enforcement and publication time.
 #[derive(
     Default, Clone, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize,
 )]
@@ -290,7 +290,7 @@ impl RequirementSet {
     }
 
     /// Marker demand for an unconstrained or positive multi-label vertex scan with an
-    /// empty property projection ([ADR 0089] §2). The caller must hold `MATCH` on at
+    /// empty property projection ([ADR 0089]). The caller must hold `MATCH` on at
     /// least one vertex label; the per-bucket restriction is then applied at request
     /// build. Property projections stay `unattributed` (tenancy-only) because property
     /// values are atomic.
@@ -327,7 +327,7 @@ fn edge_row(graph: u32, operation: GraphOperation, label_id: u32) -> Privilege {
 }
 
 /// Compute the set of vertex variables whose physical properties are read by some
-/// downstream expression in the plan ([ADR 0089] §4, Gap 2 follow-up). A variable is
+/// downstream expression in the plan ([ADR 0089]). A variable is
 /// "property-reading" if any expression reachable from the plan output references a
 /// `PropertyAccess` rooted at that variable, or hydrates the variable as a vertex record
 /// (bare `Variable(v)` reference in the output, or a property-filter that reads a named
@@ -507,11 +507,11 @@ struct Scope {
     /// Reads deferred to scope end, when label facts are complete.
     pending: Vec<PendingRead>,
     /// Vertex variables whose physical properties are read by some downstream
-    /// expression ([ADR 0089] §4 follow-up). Variables NOT in this set are
-    /// topology-only consumers: they need only identity (element_id, traversal
-    /// source, count, label predicates), not the full property map. The unconstrained
-    /// scan that binds such a variable takes the marker + per-bucket path; scans
-    /// that bind a property-reading variable stay tenancy-only.
+    /// expression ([ADR 0089]). Variables NOT in this set are topology-only consumers:
+    /// they need only identity (element_id, traversal source, count, label predicates),
+    /// not the full property map. The unconstrained scan that binds such a variable takes
+    /// the marker + per-bucket path; scans that bind a property-reading variable stay
+    /// tenancy-only.
     property_reading_vars: BTreeSet<Rc<str>>,
     /// Every graph-element variable an op of this scope binds, by what it holds
     /// ([`note_bound_variables`] is the single writer). A variable bound more than once
@@ -686,8 +686,8 @@ fn walk_ops(
             continue;
         }
         walk_op(op, scope, reqs, catalog);
-        // [ADR 0082] §5 invariants 1–2: the chain is policy machinery lowered strictly
-        // after enforcement, so its internals add no requirements and project nothing.
+        // [ADR 0082]: the chain is policy machinery lowered strictly after enforcement, so
+        // its internals add no requirements and project nothing.
         if !matches!(op, PlanOp::SemiApply { .. }) {
             crate::plan_subplans::for_each_child(op, |child| {
                 walk_ops(child, scope, reqs, catalog);
@@ -723,7 +723,7 @@ fn traversal_rows(
 }
 
 /// Directional modifier requirement of one pattern direction. Undirected shapes over a
-/// directed label require BOTH rows (ADR 0074 §2).
+/// directed label require BOTH rows (ADR 0074).
 enum DirectionDemand {
     Outgoing,
     Incoming,
@@ -844,7 +844,7 @@ fn require_vertex_scan_rows(
     scope: &Scope,
 ) {
     let Some(label) = label else {
-        // Unlabeled scans ([ADR 0089] §1–§4 follow-up): the topology-only shape binds
+        // Unlabeled scans ([ADR 0089]): the topology-only shape binds
         // a vertex variable whose downstream output reads no physical properties (the
         // plan's output is `ElementId(a)`, `count(a)`, label predicates, or a
         // traversal source binding). The scan is pure topology and is restricted at
@@ -888,7 +888,7 @@ fn require_vertex_scan_rows(
         graph,
         vertex_row(graph_raw, GraphOperation::Match, label_id),
     );
-    // Property read demand ([ADR 0089] §4 follow-up): the planner's
+    // Property read demand ([ADR 0089]): the planner's
     // `property_projection` is the authoritative signal for a labeled scan. A bare
     // `Variable(v)` reference in the output (vertex hydration, `RETURN v`) hydrates
     // the full property map, so the planner sets `property_projection: None` and we
@@ -915,7 +915,7 @@ fn require_vertex_scan_rows(
     }
 }
 
-/// Demand the scan-side rows for a vertex search (ADR 0078 §1 layer 1): `MATCH` on every
+/// Demand the scan-side rows for a vertex search (ADR 0078): `MATCH` on every
 /// label the vector index spans plus value-read coverage of the projected embedding source
 /// property per label. The label rows are conjunctive — per-candidate visibility has no
 /// row-level grant filter, so a caller must be able to read the whole spanned label set,
@@ -1322,7 +1322,7 @@ fn walk_op(
             if let Some(filter) = provider.filter() {
                 collect_expr_reads(filter, scope);
             }
-            // ADR 0078 §1 layer 1: the search itself demands the same rows as a scan of
+            // ADR 0078: the search itself demands the same rows as a scan of
             // its source labels (plus the projected embedding source property), so
             // unauthorized callers are rejected before any ANN dispatch.
             let SearchProviderPlan::VectorIndex { index_name, .. } = provider;
@@ -1337,7 +1337,7 @@ fn walk_op(
         // ──── Procedure calls ────
         PlanOp::CallProcedure { .. } => {
             // Named procedures stay behind the CALL_PROCEDURE capability gate upstream
-            // (ADR 0074 §1b); no data-plane resource exists for them yet.
+            // (ADR 0074); no data-plane resource exists for them yet.
         }
 
         // Nested sub-plans are walked by `walk_ops` through the shared plan-subplan owner.
@@ -1985,7 +1985,7 @@ pub(crate) trait EffectiveGrants {
 
     /// Every unexpired vertex-label `MATCH` grant `caller` (or `PUBLIC`) holds on
     /// `graph`, as `(concrete label ids, wildcard present)`, the wildcard `NODES *`
-    /// row included ([ADR 0089] §5). The single projection backing the
+    /// row included ([ADR 0089]). The single projection backing the
     /// unconstrained-scan authority: the enforcement probe derives the marker demand
     /// from it and the request-build rewrite derives the per-label expansion set from
     /// it, both via [`vertex_scan_authority`] — one grant evaluation, no second walk
@@ -1993,13 +1993,13 @@ pub(crate) trait EffectiveGrants {
     fn vertex_label_match_set(&self, caller: &Principal, graph: u32) -> (BTreeSet<u32>, bool);
 }
 
-/// Caller authority for vertex scans on one graph ([ADR 0089] §1).
+/// Caller authority for vertex scans on one graph ([ADR 0089]).
 ///
 /// The single grant evaluation every unconstrained-scan consumer derives from: the
 /// enforcement probe (`authorize_requirements` marker demand) and the request-build
 /// rewrite (`gql::specialize_plan_for_caller`). Tenancy arm first — the ownership root
-/// (ADR 0074 §3 invariant 3) makes an owner/admin unrestricted — then the stored-grant
-/// arm ([ADR 0089] §5 wildcard included).
+/// (ADR 0074) makes an owner/admin unrestricted — then the stored-grant arm ([ADR 0089],
+/// wildcard included).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum VertexScanAuthority {
     /// Tenancy arm: the caller is a registry tenant of the graph. No per-label
@@ -2051,7 +2051,7 @@ pub(crate) fn unconstrained_scan_authority(
     )
 }
 
-/// Implicit-root coverage (ADR 0074 §3 invariant 3): the registry owner's (and admins')
+/// Implicit-root coverage (ADR 0074): the registry owner's (and admins')
 /// authority over a graph is evaluated at enforcement time from the registry and is never
 /// materialized as grant rows.
 pub(crate) trait GraphTenancy {
@@ -2077,7 +2077,7 @@ pub(crate) fn authorize_requirements(
         if demands.unattributed {
             return false;
         }
-        // Unconstrained-vertex-match marker ([ADR 0089] §2): the caller must hold `MATCH`
+        // Unconstrained-vertex-match marker ([ADR 0089]): the caller must hold `MATCH`
         // on at least one vertex label (or the wildcard `NODES *` row) on this graph.
         // The per-bucket restriction is applied at request build time, and both sides
         // derive from the same [`vertex_scan_authority`] evaluation — a tenant is
@@ -2129,7 +2129,7 @@ impl EffectiveGrants for StoredGrants {
         if exact {
             return true;
         }
-        // Wildcard `NODES *` ([ADR 0089] §5): a `Match` on a concrete `VertexLabel`
+        // Wildcard `NODES *` ([ADR 0089]): a `Match` on a concrete `VertexLabel`
         // resource is also covered by the `AllVertexLabels` row for the same graph.
         if let Privilege::Graph(GraphPrivilege {
             graph: priv_graph,
@@ -2189,7 +2189,7 @@ pub(crate) fn requirements_cover(
 /// Extract the requirement set of `plan` against live Router catalogs.
 ///
 /// Used by ad-hoc enforcement and by prepared registration, where the extracted set is
-/// stored on the record (ADR 0074 slice 3).
+/// stored on the record (ADR 0074).
 pub(crate) fn extract_live(
     store: &RouterStore,
     plan: &PhysicalPlan,
@@ -2200,7 +2200,7 @@ pub(crate) fn extract_live(
 
 /// Enforce plan-time data-plane authorization for `plan` executing on `root_graph`.
 ///
-/// Single failure contract (ADR 0074 §4): a uniform [`RouterError::Forbidden`] that names
+/// Single failure contract (ADR 0074): a uniform [`RouterError::Forbidden`] that names
 /// neither the missing privilege nor the resource.
 pub(crate) fn enforce_data_plane_authorization(
     store: &RouterStore,
@@ -2216,14 +2216,14 @@ pub(crate) fn enforce_data_plane_authorization(
     }
 }
 
-/// Enforce prepared-query data-plane authorization (ADR 0074 slice 3).
+/// Enforce prepared-query data-plane authorization (ADR 0074).
 ///
 /// The registration-time [`RequirementSet`] stored on the record is the primary checked
 /// artifact. When it denies, the live walk of the actually-dispatched `plan` decides as
 /// the fallback: catalogs may have drifted since registration, and derived sorted plans
 /// carry demands the stored base-plan set does not describe. Both evaluations fail closed
 /// and share one semantics ([`requirements_cover`]); admitting only when either admits is
-/// safe because catalog ids are monotonic (ADR 0074 invariant 4), so a stored demand can
+/// safe because catalog ids are monotonic (ADR 0074), so a stored demand can
 /// never re-bind to different vocabulary.
 ///
 /// **Stored-set staleness is fail-closed by design.** When vocabulary named by a stored
@@ -2250,7 +2250,7 @@ pub(crate) fn enforce_prepared_data_plane_authorization(
 
 // ──── EXPLAIN AUTHORIZATION report mode (ADR 0084) ────
 
-/// Coverage source of one demanded row in report mode ([ADR 0084] §5).
+/// Coverage source of one demanded row in report mode ([ADR 0084]).
 ///
 /// The variant set is closed by construction: only the explained principal's own rows,
 /// `PUBLIC` rows, or the ownership root can ever cover a demand, so self-mode rendering
@@ -2426,7 +2426,7 @@ fn describe_resource(
     }
 }
 
-/// Grant-grammar-shaped text of one demanded row ([ADR 0084] §4); metadata-plane rows
+/// Grant-grammar-shaped text of one demanded row ([ADR 0084]); metadata-plane rows
 /// render with their scope so elevation demands stay visible in reports. Prepared-execute
 /// rows never occur in extracted requirement sets, but the match stays exhaustive.
 fn describe_privilege(privilege: &Privilege, names: &dyn RequirementNames) -> String {
@@ -2550,7 +2550,7 @@ pub(crate) fn build_coverage_report(
     }
 }
 
-/// Rendering mode controlling source redaction ([ADR 0084] §5).
+/// Rendering mode controlling source redaction ([ADR 0084]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ExplainRenderMode {
     /// Source classes only; never names another principal.
@@ -2576,7 +2576,7 @@ fn render_source(
     }
 }
 
-/// Render a [`CoverageReport`] as human-readable lines ([ADR 0084] §4): per-graph
+/// Render a [`CoverageReport`] as human-readable lines ([ADR 0084]): per-graph
 /// conjunctive rows with sources, any-of alternation groups, unattributed residue as
 /// "requires graph tenancy", and the root-unattributed arm. Conditional-policy
 /// predicates do not appear: policies filter outputs, they never deny coverage.
@@ -2622,14 +2622,14 @@ pub(crate) fn render_coverage_report(
     lines
 }
 
-/// Asker authority gate of EXPLAIN AUTHORIZATION ([ADR 0084] §3).
+/// Asker authority gate of EXPLAIN AUTHORIZATION ([ADR 0084]).
 ///
 /// Self mode requires settled visibility of every touched graph under the admission
 /// arms (`tenancy ∪ grant-derived ∪ elevation`); owner mode requires registry tenancy
 /// of every touched graph. Any failure is the indistinguishable [`RouterError::NotFound`]
 /// used everywhere else, so the diagnostic cannot become an existence oracle. The gate
 /// takes no capability input by construction: caps confer no explain authority
-/// ([ADR 0074] invariant 1).
+/// ([ADR 0074]).
 pub(crate) fn authorize_explain_visibility(
     touched_graphs: impl IntoIterator<Item = u32>,
     asker: &Principal,
@@ -3074,7 +3074,7 @@ mod tests {
     #[test]
     fn direction_matrix_over_directed_label() {
         // Declared DIRECTED label: one directional row per orientation; every
-        // undirected pattern shape requires BOTH rows (ADR 0074 §2).
+        // undirected pattern shape requires BOTH rows (ADR 0074).
         let expected: [(EdgeDirection, Vec<Privilege>); 7] = [
             (
                 EdgeDirection::PointingRight,
@@ -3188,7 +3188,7 @@ mod tests {
         assert!(allowed(&reverse, &caller, &AlwaysAllow, &[]));
     }
 
-    /// ADR 0089 §4 follow-up: an unconstrained scan whose downstream output reads no
+    /// ADR 0089: an unconstrained scan whose downstream output reads no
     /// physical properties is a topology-only scan even when the planner leaves
     /// `property_projection: None` (no output at all). It takes the marker path.
     #[test]
@@ -3205,7 +3205,7 @@ mod tests {
         );
     }
 
-    /// ADR 0089 §2: an unconstrained scan with an empty property projection emits the
+    /// ADR 0089: an unconstrained scan with an empty property projection emits the
     /// marker demand ("caller must hold `MATCH` on at least one vertex label") instead
     /// of tenancy-only. The per-bucket restriction is applied at request build time.
     #[test]
@@ -3236,7 +3236,7 @@ mod tests {
         assert!(allowed(&reqs, &principal(1), &grants, &[]));
     }
 
-    /// ADR 0089 §4: an explicit non-empty `property_projection` keeps the scan
+    /// ADR 0089: an explicit non-empty `property_projection` keeps the scan
     /// tenancy-only (fail closed) because the planner is asking the executor to
     /// hydrate those properties. Even if the downstream output doesn't reference
     /// them, the values are atomic.
@@ -3249,7 +3249,7 @@ mod tests {
         );
     }
 
-    /// ADR 0089 §4: an unconstrained scan whose downstream output references a
+    /// ADR 0089: an unconstrained scan whose downstream output references a
     /// vertex property (`RETURN a.name`) stays tenancy-only because the property
     /// value is atomic and must be covered by a `READ_PROPERTY` row.
     #[test]
@@ -3275,7 +3275,7 @@ mod tests {
         );
     }
 
-    /// ADR 0089 §4: an unconstrained scan whose downstream output is `ElementId(a)`
+    /// ADR 0089: an unconstrained scan whose downstream output is `ElementId(a)`
     /// reads no physical property — it is topology-only and takes the marker path.
     #[test]
     fn unconstrained_output_with_element_id_takes_marker() {
@@ -3304,7 +3304,7 @@ mod tests {
         );
     }
 
-    /// ADR 0089 §4: `RETURN count(a)` on an unconstrained scan reads no property —
+    /// ADR 0089: `RETURN count(a)` on an unconstrained scan reads no property —
     /// it is topology-only and takes the marker path.
     #[test]
     fn unconstrained_output_with_count_takes_marker() {
@@ -3358,7 +3358,7 @@ mod tests {
         );
     }
 
-    /// ADR 0089 §5: the wildcard `NODES *` row covers any vertex-label MATCH check.
+    /// ADR 0089: the wildcard `NODES *` row covers any vertex-label MATCH check.
     #[test]
     fn wildcard_vertex_label_grant_covers_marker() {
         let reqs = extract_ops(vec![scan("n", None, &[])]);
@@ -4167,7 +4167,7 @@ mod tests {
 
     #[test]
     fn caps_are_not_an_input_to_evaluation() {
-        // Structural guarantee (ADR 0074 invariant 1): the evaluation surface accepts a
+        // Structural guarantee (ADR 0074): the evaluation surface accepts a
         // caller identity and probe traits only. There is no capability parameter to
         // leak, so this test pins the denial of a caps-shaped-but-grantless caller.
         let reqs = extract_ops(vec![scan("n", Some("Person"), &[])]);
@@ -4378,7 +4378,7 @@ mod tests {
         ));
     }
 
-    // ───── ADR 0078 §1 layer 1: vector-search requirement extraction ─────
+    // ───── ADR 0078: vector-search requirement extraction ─────
 
     fn vector_search_op(binding: &str, index_name: &str) -> PlanOp {
         use gleaph_gql_planner::plan::{SearchOutputKind, SearchOutputPlan, SearchProviderPlan};
@@ -4549,7 +4549,7 @@ mod tests {
         ));
     }
 
-    // ───── ADR 0078 §6: edge-subject (GLEAPH.VECTOR.*) visibility ─────
+    // ───── ADR 0078: edge-subject (GLEAPH.VECTOR.*) visibility ─────
     //
     // Edge-inline byte vectors are fused fixed-label edge predicates evaluated during
     // ordinary traversal execution. Their subjects are edges, so the identical visibility
@@ -4637,9 +4637,9 @@ mod tests {
         ));
     }
 
-    /// ADR 0082 §5 invariant 1: a SemiApply chain is policy machinery — its internal
-    /// traversals and terminal property reads add no requirement, so a plan's demand
-    /// set is identical with and without the op.
+    /// ADR 0082: a SemiApply chain is policy machinery — its internal traversals and
+    /// terminal property reads add no requirement, so a plan's demand set is identical
+    /// with and without the op.
     #[test]
     fn semi_apply_chain_adds_no_requirements() {
         use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
@@ -5028,7 +5028,7 @@ mod tests {
     }
 
     /// Full entry on live Router stable state: record resolution, gate ordering, and
-    /// the uniform-NotFound contract ([ADR 0084] §3/§6 invariant 4).
+    /// the uniform-NotFound contract ([ADR 0084]).
     #[test]
     fn explain_entry_gates_before_rendering_with_uniform_not_found() {
         use crate::facade::stable::prepared_catalog::{
@@ -5081,7 +5081,7 @@ mod tests {
         );
 
         // A full-caps holder without visibility receives the identical NotFound:
-        // capabilities confer no explain authority (ADR 0074 invariant 1).
+        // capabilities confer no explain authority (ADR 0074).
         crate::facade::auth::grant_admins(&[Principal::from_slice(&[0xE4; 29])]);
         let caps_holder = explain_prepared_authorization(
             &store,

@@ -1,4 +1,4 @@
-//! Row-oriented derived vector-index definition catalog in stable memory (ADR 0031 Slice 3).
+//! Row-oriented derived vector-index definition catalog in stable memory.
 //!
 //! The Router is the sole SSOT for vector-index definitions, mirroring the property index catalog
 //! ([`super::indexed_catalog`]) and the unique-constraint catalog ([`super::constraint_catalog`]).
@@ -8,7 +8,7 @@
 //!
 //! - `ROUTER_VECTOR_INDEXES`: `(graph_id, index_id) → VectorIndexDefRecord`
 //!
-//! ## Activation gate (fail-closed, ADR 0031 Slice 4)
+//! ## Activation gate (fail-closed)
 //!
 //! The delete-spanning incarnation fence now exists (graph-owned `embedding_incarnation`), so the
 //! remaining gate is operational, **dynamic**, and computed at read time — never stored:
@@ -44,7 +44,7 @@ impl VectorIndexKey {
     }
 }
 
-/// Single dispatch target for a vector-index definition (ADR 0031 Slice 3, target model B).
+/// Single dispatch target for a vector-index definition (target model B).
 ///
 /// Slice 3 stores the target as catalog-local metadata only; it is **not** pushed into graph
 /// shards or consumed by any execution path until activation wiring + fencing lands (setter
@@ -54,7 +54,7 @@ pub(crate) struct VectorIndexTarget {
     pub canister: Principal,
 }
 
-/// Lifecycle of a vector-index definition (ADR 0031). The **stored** state is static
+/// Lifecycle of a vector-index definition. The **stored** state is static
 /// (`Registered`/`DispatchBlocked`); `DispatchEnabled` is only ever produced dynamically by
 /// [`effective_activation_state`] from the operational `dispatch_ready` gate, never persisted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
@@ -68,7 +68,7 @@ pub(crate) enum VectorIndexActivationState {
     DispatchEnabled,
 }
 
-/// Whether a definition is in service or being dropped (ADR 0037 §Resource deletion). Separate
+/// Whether a definition is in service or being dropped (ADR 0138). Separate
 /// from [`VectorIndexActivationState`], which classifies dispatch of a definition in service.
 ///
 /// `Dropping` is written once the drop has passed its gates and before its first remote effect;
@@ -112,7 +112,7 @@ pub(crate) fn effective_activation_state(
     }
 }
 
-/// The fail-closed block reason for a targeted, not-yet-dispatching definition (ADR 0031 Slice 4).
+/// The fail-closed block reason for a targeted, not-yet-dispatching definition.
 /// `global_enabled` is the operator flag; `dispatch_ready` additionally requires all live shards
 /// vector-attached. Returns `None` when the def has no target (`Registered`) or is dispatching.
 #[expect(
@@ -145,7 +145,7 @@ pub(crate) struct VectorIndexDefRecord {
     /// Graph-scoped logical index name. This is distinct from the typed embedding field name.
     pub index_name_id: IndexNameId,
     pub embedding_name_id: EmbeddingNameId,
-    /// Creation-fixed label set the index is scoped to (ADR 0064 §Router catalog); change = drop +
+    /// Creation-fixed label set the index is scoped to (ADR 0064); change = drop +
     /// recreate. The graph uses it as the label-membership upper bound for vector presence.
     pub labels: Vec<VertexLabelId>,
     pub kind: VectorIndexKind,
@@ -269,7 +269,7 @@ pub(crate) enum RegisterPreflight {
     AlreadyExists,
 }
 
-/// Validate a registration request **without mutating any state** (ADR 0031 Slice 3/4). This is the
+/// Validate a registration request **without mutating any state**. This is the
 /// single source of truth for the register decision: it rejects an anonymous target, a conflicting
 /// `index_id`, and a target that violates one-target-per-graph, and reports an idempotent no-op for
 /// `if_not_exists`.
@@ -302,7 +302,7 @@ pub(crate) fn preflight_register(
     Ok(RegisterPreflight::Proceed)
 }
 
-/// Resolve a registration's label strings to `VertexLabelId`s (ADR 0064 §Router catalog).
+/// Resolve a registration's label strings to `VertexLabelId`s (ADR 0064).
 ///
 /// Rejects an empty label set and fails closed on an unknown label, so a rejected registration never
 /// allocates an embedding name or a def. `admin_register_vector_index` calls this after preflight so a
@@ -396,7 +396,7 @@ pub(crate) fn register_vector_index(
         )));
     }
 
-    // One vector index per embedding name per graph (ADR 0031 Slice 4): dispatch/backfill key by
+    // One vector index per embedding name per graph: dispatch/backfill key by
     // `embedding_name_id`, so a second index on the same embedding would have its writes silently
     // collapsed onto a single target. Reject before insert. The name was interned by the caller; for
     // a brand-new name no existing def can match, so this only fires on genuine reuse.
@@ -457,7 +457,7 @@ pub(crate) fn set_vector_index_target(
             )));
         }
     }
-    // One vector-index target per graph (ADR 0031 Slice 4): a target differing from any *other*
+    // One vector-index target per graph: a target differing from any *other*
     // def's already-set target is a misrouting hazard. Checked before the mutation (and after the
     // existence check above, so a missing def still reports `NotFound`).
     ensure_target_consistent(graph_id, index_id, target.canister)?;
@@ -491,7 +491,7 @@ pub(crate) fn set_vector_index_activation_state_for_test(
 }
 
 /// Reject a `requested` target that differs from any *other* definition's already-set target in the
-/// graph (one vector-index target per graph; ADR 0031 Slice 4). `exclude_index_id` skips the
+/// graph (one vector-index target per graph). `exclude_index_id` skips the
 /// definition being registered or assigned so an exact target replay remains idempotent.
 fn ensure_target_consistent(
     graph_id: GraphId,
@@ -626,8 +626,8 @@ pub(crate) fn assert_vector_search_dispatch_ready(
     Ok(())
 }
 
-/// Resolve the single dispatch target of a definition to its canister principal (ADR 0031 Slice 3,
-/// target model B). Rejects a missing definition, an unset target, and (defensively) an anonymous
+/// Resolve the single dispatch target of a definition to its canister principal (target
+/// model B). Rejects a missing definition, an unset target, and (defensively) an anonymous
 /// principal.
 ///
 /// **Inspect/admin-visible only in Slice 3.** The target is never pushed to graph shards (setter
@@ -655,7 +655,7 @@ pub(crate) fn list_vector_indexes(graph_id: GraphId) -> Vec<VectorIndexDefRecord
     })
 }
 
-/// The public state of one definition (ADR 0056 §4; shared by the L2 catalog query and the L3
+/// The public state of one definition (ADR 0056; shared by the L2 catalog query and the L3
 /// activation-status query): `Dropping` while a drop is in progress, else the effective
 /// activation state under the per-graph `dispatch_ready` gate.
 pub(crate) fn definition_state_view(
@@ -687,7 +687,7 @@ fn activation_state_view(
     }
 }
 
-/// Router view row for one derived vector-index definition (ADR 0031 Slice 3; shared by the L2
+/// Router view row for one derived vector-index definition (shared by the L2
 /// catalog query and the L3 activation-status query).
 pub(crate) fn vector_index_info(
     def: &VectorIndexDefRecord,
@@ -704,7 +704,7 @@ pub(crate) fn vector_index_info(
 }
 
 /// Build the ephemeral indexed-embedding catalog the Router stamps onto `ExecutePlanArgs` for a
-/// graph (ADR 0031), mirroring the Router's indexed-property catalog projection.
+/// graph, mirroring the Router's indexed-property catalog projection.
 ///
 /// **This is the single fail-closed activation gate.** When `dispatch_ready` is `false` the catalog
 /// is empty, so `vector_dispatch::spec_for` returns `None` and derived vector sync stays inert.

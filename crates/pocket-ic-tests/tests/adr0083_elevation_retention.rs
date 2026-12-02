@@ -27,7 +27,7 @@
 //! `reissued_elevation_supersedes_prior_evidence_and_is_swept_per_window`
 //! - after issuing and then re-issuing the same (requester, scope) elevation: exactly
 //!   1 listed row carrying the SECOND evidence (`GrantKey` carries no issuance time —
-//!   accepted v1 supersession semantics, ADR 0083 invariant 3 trade-off);
+//!   accepted v1 supersession semantics, an ADR 0083 trade-off);
 //! - the replacement is itself retained through its own review window and swept after
 //!   it: eventually 0 rows.
 //!
@@ -37,7 +37,7 @@
 //!   `admin_grant_caps`, grammar `GRANT` / `REVOKE`) — all rejected, nothing mutated;
 //!   no caller-facing sweep trigger exists at all.
 //!
-//! Grammar note ([ADR 0080] §5 / [ADR 0083] §2): `GRANT` statements generate only
+//! Grammar note ([ADR 0080] / [ADR 0083]): `GRANT` statements generate only
 //! standing (non-expiring) rows — the windowed form flows exclusively through the
 //! elevation loop. This suite therefore proves the grammar-written *standing* form is
 //! never swept; the rule's genericity over `expires_at` on every expiring row shape
@@ -123,7 +123,7 @@ fn grant_caps_err(env: &FederationEnv, caller: Principal, target: Principal) -> 
 
 /// Issues one loop elevation: `elevate_request` filed by a `MANAGE_AUTHORIZATION`
 /// holder on the requester's behalf (validated no-op), then cross-principal approval,
-/// which writes the evidence-complete row ([ADR 0080] §3).
+/// which writes the evidence-complete row ([ADR 0080]).
 fn elevate(
     env: &FederationEnv,
     requester: Principal,
@@ -286,8 +286,8 @@ fn seed_federation_with_standing_grants(env: &FederationEnv, dp_holder: Principa
     grant_caps(env, env.admin, operator_a(), MANAGE_AUTHORIZATION_BITS);
     grant_caps(env, env.admin, operator_b(), MANAGE_AUTHORIZATION_BITS);
 
-    // Standing data-plane row and standing grammar-form metadata row (ADR 0074 §5 /
-    // ADR 0080 §5): `GRANT` never writes an expiry, so these must survive every sweep.
+    // Standing data-plane row and standing grammar-form metadata row (ADR 0074 /
+    // ADR 0080): `GRANT` never writes an expiry, so these must survive every sweep.
     gql_mutate_as_admin(
         env,
         &format!(

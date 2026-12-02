@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0030 — cross-shard uniqueness failure-injection & recovery (slice 7 gate).
+//! PocketIC: ADR 0030 — cross-shard uniqueness failure-injection & recovery.
 //!
 //! Injects a canonical-write failure *after* the no-await Try (by stopping the target shard so the
 //! reservation co-commits with the envelope but the dispatch fails), then drives convergence via the

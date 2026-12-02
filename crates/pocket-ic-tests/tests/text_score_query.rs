@@ -823,7 +823,7 @@ fn undelivered_text_ops_survive_graph_upgrade() {
     );
 }
 
-/// ADR 0037 §Resource deletion: `DROP TEXT INDEX` deletes the definition's text canister through
+/// ADR 0138: `DROP TEXT INDEX` deletes the definition's text canister through
 /// Provision, and the shard discards the definition's undelivered outbox rows instead of
 /// retrying them against a canister that no longer exists.
 #[test]

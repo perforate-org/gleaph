@@ -1,6 +1,6 @@
 //! Derives `vector-canister` mutations from DML-driven removes (ADR 0064).
 //!
-//! The graph no longer stores embedding bytes (ADR 0064 §1), so it cannot dispatch upserts from its
+//! The graph no longer stores embedding bytes (ADR 0064), so it cannot dispatch upserts from its
 //! own canonical store — the Router sends bytes + stamp directly to the vector canister. The graph
 //! only dispatches **removes** for DML-driven deletions (vertex delete, label loss), gated by the
 //! ephemeral router-sourced catalog ([`crate::index::vector_catalog_context`]). Because the graph
@@ -45,8 +45,7 @@ pub(crate) fn dispatch_vertex_removes_for_all_indexed(vertex_id: VertexId, mutat
     }
 }
 
-/// Queues a remove for each index the vertex **fell out of** after losing `removed_label` (ADR 0064
-/// §DML-driven removes: "dispatches removes for indexes the vertex fell out of").
+/// Queues a remove for each index the vertex **fell out of** after losing `removed_label` (ADR 0064).
 ///
 /// The vertex fell out of an index iff the index's creation-fixed label set includes `removed_label`
 /// (so the vertex qualified before) and none of `remaining_labels` (the vertex's labels after the

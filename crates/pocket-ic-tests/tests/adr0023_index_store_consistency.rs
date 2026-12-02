@@ -112,7 +112,7 @@ fn post_upgrade_indexed_write_stays_consistent_with_store() {
     );
 
     // Upgrade only the graph shard: its volatile registry is dropped and
-    // post_upgrade does not rebuild it (ADR 0023 P1). The router keeps the index
+    // post_upgrade does not rebuild it (ADR 0023). The router keeps the index
     // in its (stable) catalog, so it still plans index-served lookups.
     let empty = Encode!(&()).expect("encode empty upgrade arg");
     env.pic
@@ -142,7 +142,7 @@ fn post_upgrade_indexed_write_stays_consistent_with_store() {
     );
 }
 
-/// ADR 0023 INV (P1, edge variant): an indexed **edge** write that lands after a
+/// ADR 0023 (edge variant): an indexed **edge** write that lands after a
 /// graph-shard upgrade must still emit its posting via the router-sourced
 /// ephemeral catalog, so the edge index stays consistent with the store across
 /// the upgrade boundary.
@@ -194,8 +194,8 @@ fn post_upgrade_indexed_edge_write_stays_consistent_with_store() {
     );
 }
 
-/// ADR 0023 D6 / P7: `DROP INDEX` must purge the dropped property's postings from
-/// graph-index. Pre-D6 the router only cleared its catalog, orphaning the
+/// ADR 0023: `DROP INDEX` must purge the dropped property's postings from
+/// graph-index. Previously the router only cleared its catalog, orphaning the
 /// postings on the index canister.
 #[test]
 fn drop_index_purges_postings_from_graph_index() {
@@ -390,7 +390,7 @@ fn unique_edge_target(
         .decode_global(key)
 }
 
-/// ADR 0023 verification item 3: timer-driven compaction across the upgrade
+/// ADR 0023: timer-driven compaction across the upgrade
 /// boundary. A `CompactVertexEdgeSpan` left in the shard's stable deferred queue
 /// must survive a graph-shard upgrade, then be drained by the re-armed wasm
 /// maintenance timer — whose async tick fetches the router catalog, runs the

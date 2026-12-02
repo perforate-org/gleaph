@@ -59,7 +59,7 @@ pub(crate) const MUTATION_SESSION_LEASE_NS: u64 = 24 * 60 * 60 * 1_000_000_000;
 /// session holds.
 pub(crate) const MUTATION_SESSION_WINDOW: u64 = 4096;
 /// How long a routing reservation (`routing_in_progress`) is honored before a retry may
-/// reclaim it (ADR 0029 Phase 4). The routing phase only issues read-only index lookups
+/// reclaim it (ADR 0029). The routing phase only issues read-only index lookups
 /// before persisting the dispatch envelope, so an owner that has not released the lease
 /// within this window is treated as crashed; reclaiming is safe because no canonical write
 /// has happened yet (the envelope, which clears the lease, is persisted before any shard

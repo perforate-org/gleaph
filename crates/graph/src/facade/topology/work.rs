@@ -1,4 +1,4 @@
-//! Gleaph's maintenance work list (ADR 0136, Decision 6): the buckets to compact and the vertices
+//! Gleaph's maintenance work list (ADR 0136): the buckets to compact and the vertices
 //! to detach, kept in their own memory because lara-graph keeps no queue.
 //!
 //! A key is 8 bytes, `[kind][node u32][label u16][direction]` big-endian, so the map's order is

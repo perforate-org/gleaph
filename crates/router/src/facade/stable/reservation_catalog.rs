@@ -8,7 +8,7 @@
 //! This module owns the table's schema and the **no-`await` Try** transition (claim-set dedup,
 //! read-only preflight, all-or-nothing apply). The remaining transitions — Confirm/Cancel driven by
 //! the graph-shard unique-effect outbox, and the generation-fenced reclaim proof — land in later
-//! ADR 0030 slices (4–6); this slice deliberately classifies any live `Reserved`/`Reclaiming`
+//! changes; this module deliberately classifies any live `Reserved`/`Reclaiming`
 //! holder by another mutation as *in-flight* (retryable) rather than attempting a reclaim, which is
 //! the safe subset (it never falsely admits a duplicate).
 
@@ -31,8 +31,8 @@ use crate::state::RouterError;
 /// `encoded_value` bound shared with `gleaph_gql_ic::unique_key`.
 const MAX_RESERVATION_KEY_LEN: usize = 6 + MAX_UNIQUE_ENCODED_VALUE_LEN;
 
-/// Minimum age before a `Reserved` reservation is *eligible* for a reclaim proof (ADR 0030
-/// §Timeout). The TTL only gates **eligibility** — it is never the authority to cancel, which comes
+/// Minimum age before a `Reserved` reservation is *eligible* for a reclaim proof (ADR 0030).
+/// The TTL only gates **eligibility** — it is never the authority to cancel, which comes
 /// solely from the generation-fenced proof (terminal-`Failed` mutation **and** every `proof_scope`
 /// shard reachable and reporting the `Acquire` absent). It is set well above the routing-lease
 /// window ([`ROUTING_LEASE_TTL_NS`], its documented lower bound) plus the canonical dispatch round
@@ -103,7 +103,7 @@ impl Storable for UniqueReservationKey {
 /// `proof_scope` must pin the **`graph_canister`**, not just the graph-local `shard_id`: a shard id
 /// can be unregistered and reused by a *different* canister, so a bare shard id would let recovery
 /// query the wrong (new) canister, see no `Acquire`, and unsafely Cancel a claim that committed on
-/// the old canister (ADR 0030 §Timeout). This captures the same `(shard_id, graph_canister)`
+/// the old canister (ADR 0030). This captures the same `(shard_id, graph_canister)`
 /// identity the dispatch envelope (`RouterMutationShard`) exposes; it deliberately omits that type's
 /// mutable execution fields (`completed`, `row_count`, …), which the dispatch record owns and the
 /// reservation must not.
@@ -132,7 +132,7 @@ fn normalized_scope(scope: &[ProofShard]) -> Vec<ProofShard> {
     out
 }
 
-/// Staged lifecycle of a reservation (ADR 0030 §"Prepare / commit / cancel / recovery").
+/// Staged lifecycle of a reservation (ADR 0030).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub(crate) enum ReservationState {
     /// Try has reserved the value; the canonical write is not yet confirmed.
@@ -188,7 +188,7 @@ pub(crate) struct ReservationClaim {
 ///
 /// On success returns the number of **fresh** reservations inserted (idempotent replays insert
 /// nothing). The caller uses this to bump the non-terminal reservation count for `mutation_id` by
-/// exactly the fresh count (ADR 0030 slice 6 reverse index); the count overflow must be preflighted
+/// exactly the fresh count (ADR 0030); the count overflow must be preflighted
 /// by the caller *before* this apply, since this apply itself is infallible.
 ///
 /// Errors:
@@ -344,7 +344,7 @@ pub(crate) enum ConfirmOutcome {
     NotApplicable,
 }
 
-/// Confirm: `Reserved → Committed`, stamping the canonical `owner_element_id` (ADR 0030 slice 5).
+/// Confirm: `Reserved → Committed`, stamping the canonical `owner_element_id` (ADR 0030).
 ///
 /// Runs **after** the shard's canonical write is durable and its `Acquire` proof has been read, so
 /// it must be best-effort and idempotent: the canonical write cannot be rolled back, and a crashed
@@ -392,8 +392,8 @@ pub(crate) fn confirm_reservation(
     })
 }
 
-/// Clear `pending_acquire_ack` after the `Acquire` effect's ack (unpin) has succeeded (ADR 0030
-/// slice 6). Idempotent and fenced: only a `Committed` record owned by `claim_id` is cleared, so a
+/// Clear `pending_acquire_ack` after the `Acquire` effect's ack (unpin) has succeeded (ADR 0030).
+/// Idempotent and fenced: only a `Committed` record owned by `claim_id` is cleared, so a
 /// stale callback from a superseded claim cannot suppress a live record's re-ack. Returns `true` iff
 /// it cleared a previously-pending ack (i.e. the reconciler may stop re-discovering this `Acquire`).
 pub(crate) fn clear_acquire_ack(
@@ -419,7 +419,7 @@ pub(crate) fn clear_acquire_ack(
     })
 }
 
-/// A captured fence for an in-flight generation-fenced reclaim proof (ADR 0030 §Timeout). The proof
+/// A captured fence for an in-flight generation-fenced reclaim proof (ADR 0030). The proof
 /// reads `proof_scope` for a `ClaimId`-matched `Acquire`, then applies its outcome **only** if the
 /// entry is still `Reclaiming` with `reclaim_generation == generation`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -429,7 +429,7 @@ pub(crate) struct ReclaimTicket {
     pub proof_scope: Vec<ProofShard>,
 }
 
-/// Begin a reclaim proof for a `Reserved` value (ADR 0030 §Timeout step 1): atomically and with **no
+/// Begin a reclaim proof for a `Reserved` value (ADR 0030): atomically and with **no
 /// `await`**, checked-increment the persistent `reclaim_generation` to a fresh `g` and set
 /// `Reclaiming`, capturing the fence the proof re-checks against. While `Reclaiming`, Try fences the
 /// value, so no claim can commit during the proof. Returns `None` (abort the proof) when the entry
@@ -459,7 +459,7 @@ pub(crate) fn begin_reclaim(
     })
 }
 
-/// Resume an interrupted reclaim proof (ADR 0030 §Timeout): the entry is already `Reclaiming` (e.g.
+/// Resume an interrupted reclaim proof (ADR 0030): the entry is already `Reclaiming` (e.g.
 /// the Router crashed mid-proof, or the prior proof held), so return its **current** fence without
 /// bumping the generation — the in-flight proof never lost the fence. `None` if not `Reclaiming`.
 pub(crate) fn resume_reclaim(
@@ -482,7 +482,7 @@ pub(crate) fn resume_reclaim(
 }
 
 /// Read-only check that the entry is `Reclaiming`, owned by `claim_id`, at `reclaim_generation == g`
-/// — exactly the fence [`cancel_reclaim`] enforces (ADR 0030 slice 6). The atomic cancel preflights
+/// — exactly the fence [`cancel_reclaim`] enforces (ADR 0030). The atomic cancel preflights
 /// this **before** any record mutation, so a later `cancel_reclaim` in the same no-`await` region is
 /// guaranteed to apply: terminal-failure is never recorded for a reservation that cannot be removed.
 pub(crate) fn is_reclaiming_at(
@@ -503,7 +503,7 @@ pub(crate) fn is_reclaiming_at(
 }
 
 /// `true` iff a reservation exists for `(graph, constraint, encoded_value)` **and** is held by
-/// `claim_id` (any state). Read-only. Driver 2 (ADR 0030 slice 6) uses this to distinguish a
+/// `claim_id` (any state). Read-only. Driver 2 (ADR 0030) uses this to distinguish a
 /// delegated `Acquire` (reservation present ⇒ Driver 1 owns the ack) from an orphan `Acquire` (no
 /// reservation ⇒ no one will ever ack it). A reservation for the *same value* held by a **different**
 /// claim is not this claim's reservation, so it reads as absent.
@@ -521,7 +521,7 @@ pub(crate) fn claim_has_reservation(
     })
 }
 
-/// Apply a reclaim proof's **commit** outcome under the fence (ADR 0030 §Timeout step 5): only if the
+/// Apply a reclaim proof's **commit** outcome under the fence (ADR 0030): only if the
 /// entry is still `Reclaiming` with `reclaim_generation == g` and owned by `claim_id`, transition to
 /// `Committed` and stamp `owner_element_id`. Returns `true` iff applied (the caller may then ack the
 /// `Acquire`). A diverged generation/state or foreign claim → `false` (discard this proof's result).
@@ -555,7 +555,7 @@ pub(crate) fn apply_reclaim_commit(
     })
 }
 
-/// Apply a reclaim proof's **cancel** outcome under the fence (ADR 0030 §Timeout step 6): only if the
+/// Apply a reclaim proof's **cancel** outcome under the fence (ADR 0030): only if the
 /// entry is still `Reclaiming` with `reclaim_generation == g`, remove the reservation, freeing the
 /// value. Returns `true` iff removed. This enforces the proof's full fence — `Reclaiming`, owned by
 /// `claim_id`, at `reclaim_generation == g` — but **not** the safety predicate; the caller must
@@ -590,7 +590,7 @@ pub(crate) fn cancel_reclaim(
     })
 }
 
-/// Release the reclaim fence without resolving (ADR 0030 §Timeout step 7): an unreachable/unknown
+/// Release the reclaim fence without resolving (ADR 0030): an unreachable/unknown
 /// shard, or a non-terminal/missing owning mutation, means the proof cannot safely commit or cancel.
 /// Revert `Reclaiming@g → Reserved` **keeping** `reclaim_generation = g` (never reset), so the next
 /// proof runs under a strictly higher generation. Fenced on `claim_id` + `Reclaiming@g` for the same
@@ -634,7 +634,7 @@ pub(crate) struct ReclaimCandidate {
     pub pending_acquire_ack: Option<EffectId>,
 }
 
-/// Bounded, cursor-based work discovery for the reclaim reconciler (ADR 0030 slice 6, Driver 1).
+/// Bounded, cursor-based work discovery for the reclaim reconciler (ADR 0030, Driver 1).
 /// Scans up to `budget` reservations after `start_after` across the whole keyspace and returns those
 /// needing reconciliation, plus the last key examined (the next cursor) and the count scanned.
 ///
@@ -689,7 +689,7 @@ pub(crate) fn scan_reclaim_candidates(
     (candidates, last_key, scanned)
 }
 
-/// Outcome of reconciling one `Release` effect against the reservation table (ADR 0030 slice 5b).
+/// Outcome of reconciling one `Release` effect against the reservation table (ADR 0030).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ReleaseOutcome {
     /// The `Release` was durably applied (or was a proven no-op): the Router may **ack** the effect.
@@ -704,7 +704,7 @@ pub(crate) enum ReleaseOutcome {
 }
 
 /// Release: remove the `Committed` reservation a deleted/removed element owned, matched by
-/// `owner_element_id` (ADR 0030 slice 5b). Best-effort and idempotent like Confirm — the canonical
+/// `owner_element_id` (ADR 0030). Best-effort and idempotent like Confirm — the canonical
 /// delete is already durable and cannot be rolled back, so this never traps and never errors:
 /// - **missing record** → `Applied` (nothing reserved; the value is already free — re-ack-safe);
 /// - **`Reserved`/`Reclaiming`**, or `Committed` with no stamped owner → `Held` (Release-before-
@@ -776,7 +776,7 @@ fn constraint_range_upper(
     }
 }
 
-/// `true` iff any reservation row exists for `(graph_id, constraint_id)` (ADR 0030 slice 9). The
+/// `true` iff any reservation row exists for `(graph_id, constraint_id)` (ADR 0030). The
 /// drop-drain completion gate uses this as the precise "no reservations remain" check, independent of
 /// the bounded per-tick purge budget. Read-only.
 pub(crate) fn constraint_has_reservations(
@@ -795,7 +795,7 @@ pub(crate) fn constraint_has_reservations(
     })
 }
 
-/// Outcome of one bounded [`purge_constraint_reservations`] page (ADR 0030 slice 9).
+/// Outcome of one bounded [`purge_constraint_reservations`] page (ADR 0030).
 #[cfg_attr(
     not(target_family = "wasm"),
     allow(
@@ -822,7 +822,7 @@ impl ConstraintPurgeOutcome {
 }
 
 /// Drop-drain purge of one constraint's reservations, bounded to `budget` rows after `start_after`
-/// within the `(graph_id, constraint_id)` prefix (ADR 0030 slice 9). Per row:
+/// within the `(graph_id, constraint_id)` prefix (ADR 0030). Per row:
 /// - `Committed` with no pending `Acquire` ack ⇒ **remove** (frees the value);
 /// - `Committed` with a pending ack ⇒ **skip** (Driver 1 must clear the ack first, else removing it
 ///   would orphan the still-pinned `Acquire`);

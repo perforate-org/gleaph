@@ -1,7 +1,7 @@
-# Explorer web entry (ADR 0076 S4a)
+# Explorer web entry (ADR 0076)
 
 The graph explorer's minimal wasm32 web entry: a main-thread GPUI application
-(`gpui_web`) plus the **application-owned worker bootstrap** that ADR 0076 S2's
+(`gpui_web`) plus the **application-owned worker bootstrap** that the ADR 0076
 transport contract anticipated. gpui-graph ships no worker bundle — the main
 thread connects through the library's
 `gpui_graph::worker::web_transport::PostMessageChannel` (spawn, readiness
@@ -75,7 +75,7 @@ RAYON_NUM_THREADS=1 cargo run --release   # any driver calling
 
 Measured 2026-08-24 (release + `simd128`, 60 iterations, 10-core host):
 wasm p50 2.2 / 9.2 / 26.1 ms at 500 / 2000 / 5000 nodes versus native serial
-p50 2.4 / 8.2 / 23.9 ms — a scalar penalty of ~1.1×, replacing the ADR 0076
+p50 2.4 / 8.2 / 23.9 ms — a scalar penalty of ~1.1×, replacing the earlier
 "1.2–3×" estimate (native parallel p50 at 5k: 9.0 ms). Recorded in
 `crates/gpui-graph/DESIGN.md` §18.2.
 
@@ -84,5 +84,5 @@ p50 2.4 / 8.2 / 23.9 ms — a scalar penalty of ~1.1×, replacing the ADR 0076
 - This sub-workspace is standalone (like `demo/social/wasm`) so root workspace
   members and lockfile stay untouched by web-only work. The pinned Zed revision
   and wasm-bindgen family versions are restated to unify with the root lockfile.
-- Drag position edits are not yet mirrored into the worker (ADR 0076 trade-off,
-  later slice); scene injection is one-shot at startup.
+- Drag position edits are not yet mirrored into the worker (ADR 0076
+  trade-off); scene injection is one-shot at startup.

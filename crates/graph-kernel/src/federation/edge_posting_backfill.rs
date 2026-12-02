@@ -11,7 +11,7 @@ pub struct EdgePostingBackfillArgs {
 }
 
 /// Router → graph shard edge-property backfill request carrying the
-/// router-sourced indexed catalog for the operation (ADR 0023 D1/D5).
+/// router-sourced indexed catalog for the operation (ADR 0023).
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct EdgePropertyBackfillRequest {
     pub args: EdgePostingBackfillArgs,

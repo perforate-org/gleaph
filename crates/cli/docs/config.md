@@ -2,11 +2,7 @@
 
 A `gleaph.toml` at the project root pins the CLI's environment defaults (directory locations and
 per-network deployment profiles) so remote commands run without repeating connection flags. The
-file is entirely optional; absence means the built-in defaults below. The contract is defined by
-[ADR 0062](../../../design/adr/0062-gleaph-toml-project-configuration.md).
-
-> Note: ADR 0062 has an amendment planned (account removal, environment/network split,
-> identity-as-name, `.gleaph/` mapping); this page documents the implemented contract.
+file is entirely optional; absence means the built-in defaults below.
 
 ## Discovery
 

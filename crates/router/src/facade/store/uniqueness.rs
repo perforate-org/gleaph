@@ -1,4 +1,4 @@
-//! Write-path wiring for cross-shard uniqueness (ADR 0030 slice 5a).
+//! Write-path wiring for cross-shard uniqueness (ADR 0030).
 //!
 //! This is the Router's enforcement seam for `INSERT`: it (1) statically detects which constrained
 //! `(vertex label, property)` an admitted `INSERT` touches and canonicalizes the claimed values,
@@ -61,7 +61,7 @@ fn static_value(expr: &Expr, params: &BTreeMap<String, Value>) -> Option<Value> 
 }
 
 /// One `ShardLocalGlobal` claim and the pinned identity of the constraint's recorded owning shard
-/// (ADR 0030 slice 10). The dispatch path verifies, fail-closed, that the graph's single live shard
+/// (ADR 0030). The dispatch path verifies, fail-closed, that the graph's single live shard
 /// still matches `owning_shard` before routing the claim to the local fast path.
 #[derive(Clone, Debug)]
 pub(crate) struct LocalUniqueClaim {
@@ -70,7 +70,7 @@ pub(crate) struct LocalUniqueClaim {
 }
 
 /// The uniqueness claims an admitted `INSERT` makes, partitioned by the constraint's frozen
-/// enforcement strategy (ADR 0030 slice 10). `federated` claims go through the Router Try/Acquire/
+/// enforcement strategy (ADR 0030). `federated` claims go through the Router Try/Acquire/
 /// Confirm protocol; `local` claims are enforced entirely inside the one owning shard's local table.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct PlannedUniqueClaims {
@@ -98,8 +98,8 @@ impl PlannedUniqueClaims {
     }
 }
 
-/// Constrained `(vertex_label, property)` dispatch sets partitioned by enforcement strategy (ADR
-/// 0030 slice 10). `federated` values free via a pinned outbox `Release`; `local` values free
+/// Constrained `(vertex_label, property)` dispatch sets partitioned by enforcement strategy
+/// (ADR 0030). `federated` values free via a pinned outbox `Release`; `local` values free
 /// directly in the owning shard's local unique table (owner-matched).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ConstrainedDispatchSplit {
@@ -118,8 +118,8 @@ impl ConstrainedDispatchSplit {
 }
 
 impl RouterStore {
-    /// Detects the cross-shard uniqueness claims an admitted `INSERT` makes (ADR 0030 slice 5a),
-    /// partitioned by each constraint's frozen enforcement strategy (ADR 0030 slice 10).
+    /// Detects the cross-shard uniqueness claims an admitted `INSERT` makes (ADR 0030),
+    /// partitioned by each constraint's frozen enforcement strategy (ADR 0030).
     ///
     /// Returns the claims in deterministic order (`claim_ordinal` = position within its partition),
     /// or empty partitions when the insert touches no constrained property (or only sets it to
@@ -172,7 +172,7 @@ impl RouterStore {
                     else {
                         continue;
                     };
-                    // ADR 0030 slice 9: a `Dropping` constraint is absent for new acquires, so the
+                    // ADR 0030: a `Dropping` constraint is absent for new acquires, so the
                     // active-only lookup makes a new INSERT proceed unconstrained while the
                     // constraint drains.
                     let Some((constraint_id, def)) =
@@ -183,12 +183,12 @@ impl RouterStore {
                     let Some(value) = static_value(&assignment.value, params) else {
                         return Err(RouterError::NotImplemented(format!(
                             "uniqueness constraint on '{}' requires a literal or parameter value; \
-                             computed expressions are not yet supported (ADR 0030 slice 5a)",
+                             computed expressions are not yet supported (ADR 0030)",
                             assignment.name
                         )));
                     };
                     match encode_unique_value(&value) {
-                        // ADR 0030 slice 10: route each claim by the constraint's frozen strategy.
+                        // ADR 0030: route each claim by the constraint's frozen strategy.
                         UniqueKeyOutcome::Claim(encoded_value) => match def.strategy {
                             UniqueEnforcementStrategy::FederatedTcc => {
                                 let claim_ordinal = planned.federated.len() as u32;
@@ -248,7 +248,7 @@ impl RouterStore {
             if read_prefixed_or_amplified {
                 return Err(RouterError::NotImplemented(
                     "INSERT under a uniqueness constraint must be a single-vertex pure INSERT with \
-                     no MATCH/UNWIND prefix (ADR 0030 slice 5a)"
+                     no MATCH/UNWIND prefix (ADR 0030)"
                         .to_string(),
                 ));
             }
@@ -270,7 +270,7 @@ impl RouterStore {
         graph_id: GraphId,
         plans: &[PhysicalPlan],
     ) -> Result<(), RouterError> {
-        // ADR 0030 slice 9: only `Active` constraints gate new constrained writes. A `Dropping`
+        // ADR 0030: only `Active` constraints gate new constrained writes. A `Dropping`
         // constraint must not refuse a `SET` — new DML proceeds unconstrained while it drains.
         let constrained = active_constrained_properties_for_graph(graph_id);
         if constrained.is_empty() {
@@ -318,7 +318,7 @@ impl RouterStore {
     /// slice-6 recovery can read the `Acquire` proof from the exact canister the claim may commit on.
     ///
     /// The reverse index that GC-pins the owning mutation record and resolves a reservation back to
-    /// it (ADR 0030 slice 6) is bumped here in lockstep. On the IC an `Err` does not roll back, so
+    /// it (ADR 0030) is bumped here in lockstep. On the IC an `Err` does not roll back, so
     /// both fallible checks run as read-only preflights *before* either write: the reservation
     /// conflict scan inside [`reservation_catalog::try_reserve`] and the reverse-index count overflow
     /// here. The overflow preflight uses the claim count as a conservative upper bound on fresh
@@ -365,14 +365,14 @@ impl RouterStore {
     }
 
     /// Decrement the non-terminal reservation count for `mutation_id` after a `FreshlyCommitted`
-    /// Confirm (ADR 0030 slice 6): that reservation has left the non-terminal set, so it no longer
+    /// Confirm (ADR 0030): that reservation has left the non-terminal set, so it no longer
     /// pins the owning record. Infallible; a missing reverse row is a no-op.
     pub(crate) fn release_unique_reservation_slot(&self, mutation_id: MutationId) {
         self.release_reservation_slot(mutation_id);
     }
 
-    /// Register the slice-6 discovery row for a dispatch that may emit a unique effect (ADR 0030
-    /// slice 6). Called once per dispatch shard **before the first dispatch `await`**, so it
+    /// Register the discovery row for a dispatch that may emit a unique effect (ADR 0030).
+    /// Called once per dispatch shard **before the first dispatch `await`**, so it
     /// co-commits with the reservation/envelope; idempotent on replay. The pinned `canister` is
     /// stored verbatim so recovery reaches the exact canister even after the shard is unregistered;
     /// `client_key` is stored so Driver 2 can resolve the owning record for any effect kind.
@@ -391,7 +391,7 @@ impl RouterStore {
             canister,
             client_key,
         );
-        // ADR 0030 slice 9: a new pending-effect row may have been registered behind the drop-drain
+        // ADR 0030: a new pending-effect row may have been registered behind the drop-drain
         // driver's scan cursor. Bump the scan-invalidation token on every `Dropping` constraint in
         // this graph so the driver re-laps rather than reaching a false-clean completion. A no-op
         // when no constraint is `Dropping`; conservative bumps only cost an extra lap.
@@ -501,8 +501,8 @@ impl RouterStore {
 
 impl RouterStore {
     /// The constrained `(vertex_label, property, constraint)` set to dispatch to a shard whose
-    /// mutation can delete/remove a constrained element (ADR 0030 slice 5b), partitioned by
-    /// enforcement strategy (ADR 0030 slice 10): `federated` values free via an outbox `Release`,
+    /// mutation can delete/remove a constrained element (ADR 0030), partitioned by
+    /// enforcement strategy (ADR 0030): `federated` values free via an outbox `Release`,
     /// `local` values free directly in the owning shard's local table. Empty when the graph declares
     /// no constraint.
     pub(crate) fn constrained_property_dispatch(
@@ -526,9 +526,9 @@ impl RouterStore {
         split
     }
 
-    /// Begin a generation-fenced reclaim proof for a `Reserved` value (ADR 0030 slice 6 §Timeout):
+    /// Begin a generation-fenced reclaim proof for a `Reserved` value (ADR 0030):
     /// `Reserved → Reclaiming`, checked-incrementing the persistent generation, returning the fence.
-    /// Bounded, cursor-based work discovery for the reclaim reconciler (ADR 0030 slice 6, Driver 1):
+    /// Bounded, cursor-based work discovery for the reclaim reconciler (ADR 0030, Driver 1):
     /// the next slice of reservations needing reconciliation (`Reserved` past TTL, any `Reclaiming`,
     /// or `Committed` with a pending ack), the next cursor, and the count scanned. Read-only.
     pub(crate) fn scan_unique_reclaim_candidates(
@@ -592,7 +592,7 @@ impl RouterStore {
     }
 
     /// Resume an interrupted reclaim proof (entry already `Reclaiming`) under its current generation,
-    /// without bumping it (ADR 0030 slice 6). `None` if not `Reclaiming`.
+    /// without bumping it (ADR 0030). `None` if not `Reclaiming`.
     pub(crate) fn resume_unique_reclaim(
         &self,
         graph_id: GraphId,
@@ -626,7 +626,7 @@ impl RouterStore {
     }
 
     /// Atomically cancel an uncommitted reclaim (`Reclaiming@g → removed`) under the **full** ADR 0030
-    /// slice-6 cancel authority, with no `await` and **no partial state** on any failure. On the IC a
+    /// cancel authority, with no `await` and **no partial state** on any failure. On the IC a
     /// non-trapping early return does not roll back, so every fallible condition is checked in a
     /// read-only preflight *before* any mutation; only when all hold is the unified apply performed,
     /// and the apply provably cannot fail:
@@ -681,15 +681,15 @@ impl RouterStore {
         );
         assert!(
             removed,
-            "preflighted reclaim cancel must apply atomically (ADR 0030 slice 6)"
+            "preflighted reclaim cancel must apply atomically (ADR 0030)"
         );
         self.release_reservation_slot(mutation_id);
         true
     }
 
     /// Release the reclaim fence without resolving (`Reclaiming@g → Reserved`, keeping `g`), for an
-    /// unreachable/unknown shard or a non-terminal/missing owning mutation (ADR 0030 slice 6
-    /// §Timeout step 7). Fenced on `claim_id` + generation for the same ABA reason as
+    /// unreachable/unknown shard or a non-terminal/missing owning mutation (ADR 0030).
+    /// Fenced on `claim_id` + generation for the same ABA reason as
     /// [`Self::reclaim_cancel_uncommitted`]. Returns `true` iff reverted.
     pub(crate) fn hold_unique_reclaim(
         &self,
@@ -708,8 +708,8 @@ impl RouterStore {
         )
     }
 
-    /// Reconcile one shard-emitted `Release` effect against the reservation table (ADR 0030 slice
-    /// 5b). Returns `true` when the Router may **ack** the effect (the value's reservation was
+    /// Reconcile one shard-emitted `Release` effect against the reservation table (ADR 0030).
+    /// Returns `true` when the Router may **ack** the effect (the value's reservation was
     /// removed, was already gone, or the `Release` is stale because a different element took the
     /// value over); `false` when the effect must be **held** (Release-before-Acquire: the value is
     /// still `Reserved`/`Reclaiming` or its owner is undetermined). Best-effort and idempotent — it
@@ -734,7 +734,7 @@ impl RouterStore {
 }
 
 /// Whether any plan in the program can free a constrained value — i.e. carries a vertex
-/// delete/detach-delete or a property remove (ADR 0030 slice 5b). Used to decide whether the
+/// delete/detach-delete or a property remove (ADR 0030). Used to decide whether the
 /// constrained-property set must ride the dispatch so the shard can emit `Release` effects.
 pub(crate) fn plan_can_release(plans: &[PhysicalPlan]) -> bool {
     plans.iter().flat_map(|plan| plan.ops().iter()).any(|op| {

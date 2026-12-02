@@ -407,7 +407,7 @@ pub(crate) fn sort_rows(
     Ok(keyed_rows.into_iter().map(|(_, row)| row).collect())
 }
 
-/// TopK over input verified ascending by its single sort key (ADR 0081 §3).
+/// TopK over input verified ascending by its single sort key.
 ///
 /// Survivors are the first `offset + k` rows of the ascending stream, and consumption
 /// stops at the first tuple whose key is **strictly greater** than the boundary
@@ -517,7 +517,7 @@ pub(crate) fn insertion_order_after_expand(
                         ),
                     });
                 };
-                // ADR 0052 §3: the capability must be declared in the Graph Type. A label whose
+                // ADR 0052: the capability must be declared in the Graph Type. A label whose
                 // resolved policy is not `Insertion` (including a label absent from the wire
                 // table) fails closed instead of silently using physical slot order.
                 if !matches!(

@@ -38,7 +38,7 @@ pub trait PlanMutationExecutor {
 }
 
 /// One constrained value a delete/remove frees, captured before the canonical write so the value
-/// and the owning element id are still readable (ADR 0030 slice 5b). `encoded_value` is the
+/// and the owning element id are still readable (ADR 0030). `encoded_value` is the
 /// canonical key the Router reserved for the matching `Acquire`, so the Router's `Release`
 /// reconciliation keys the same reservation and matches it by `owner_element_id`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,14 +58,14 @@ pub struct PlanMutationBindings {
     /// Last scalar rows produced by projecting procedure yields.
     pub procedure_rows: Vec<BTreeMap<String, Value>>,
     /// Vertices created by `InsertVertex` ops in this segment, in execution order. Used by the
-    /// cross-shard uniqueness `Acquire` emit (ADR 0030 slice 5) so an anonymous `CREATE (:L {..})`
+    /// cross-shard uniqueness `Acquire` emit (ADR 0030) so an anonymous `CREATE (:L {..})`
     /// (no variable binding) still exposes its canonical element id.
     pub created_vertices: Vec<VertexId>,
     /// Constrained values freed by deletes/removes in this segment, in execution order, captured
     /// **before** the canonical delete so the property value and owner element id are still readable
-    /// (ADR 0030 slice 5b). The `Release` emit (`emit_unique_releases`) pins one receipt per entry.
+    /// (ADR 0030). The `Release` emit (`emit_unique_releases`) pins one receipt per entry.
     pub released_unique_values: Vec<PendingUniqueRelease>,
-    /// Like `released_unique_values` but for `ShardLocalGlobal` constraints (ADR 0030 slice 10):
+    /// Like `released_unique_values` but for `ShardLocalGlobal` constraints (ADR 0030):
     /// these are freed directly in the owning shard's local unique table (owner-matched) rather than
     /// pinned as outbox `Release` receipts.
     pub released_local_unique_values: Vec<PendingUniqueRelease>,
@@ -424,7 +424,7 @@ pub fn read_prefix_len(ops: &[PlanOp]) -> usize {
         .unwrap_or(ops.len())
 }
 
-/// Run a plan's mutation tail once per read-phase seed row (ADR 0029 §1 canonical segment).
+/// Run a plan's mutation tail once per read-phase seed row (ADR 0029 canonical segment).
 ///
 /// `seed_rows` are the binding rows produced by the plan's read prefix, already executed
 /// (with index access) in the read phase. An empty slice means the statement has no read
@@ -749,7 +749,7 @@ fn execute_remove_item(
             };
 
             if let Some(vertex_id) = bindings.vertices.get(variable.as_ref()).copied() {
-                // ADR 0030 slice 5b / slice 10: removing a constrained property frees its reserved
+                // ADR 0030: removing a constrained property frees its reserved
                 // value — capture the `Release` (federated outbox, and `ShardLocalGlobal` local
                 // table) before the value is gone. Owner resolution is shared across both passes.
                 if !execution.constrained_properties.is_empty()
@@ -821,9 +821,9 @@ fn execute_remove_item(
                 }
                 let had_label = store.vertex_has_label(vertex_id, label_id);
                 // Capture the pre-removal label set only when the label was present, so the label-loss
-                // vector dispatch can compute the remaining labels (ADR 0064 §DML-driven removes).
+                // vector dispatch can compute the remaining labels (ADR 0064).
                 let old_labels = had_label.then(|| store.vertex_labels(vertex_id));
-                // ADR 0030 slice 5b: dropping a label removes the applicability of its
+                // ADR 0030: dropping a label removes the applicability of its
                 // `(label, property)` constraints — capture each freed value before the label is
                 // gone (only when the vertex actually carried the label).
                 if had_label
@@ -856,7 +856,7 @@ fn execute_remove_item(
                 store.remove_vertex_label_with_mutation_id(vertex_id, label_id, mutation_id)?;
                 if had_label {
                     bindings.add_vertex_label_delta(label_id, -1);
-                    // ADR 0064 §DML-driven removes: dispatch a vector remove for each index the vertex
+                    // ADR 0064: dispatch a vector remove for each index the vertex
                     // fell out of (the removed label was in the index's label set and no remaining
                     // label intersects it).
                     let remaining: Vec<_> = old_labels
@@ -1018,7 +1018,7 @@ fn collect_vertex_delete_label_deltas(
         for &label_id in &labels {
             bindings.add_vertex_label_delta(label_id, -1);
         }
-        // ADR 0030 slice 5b / slice 10: capture the freed values for both the federated (outbox
+        // ADR 0030: capture the freed values for both the federated (outbox
         // `Release`) and `ShardLocalGlobal` (local-table) paths. The owner element id is resolved
         // once per vertex and shared across both passes.
         let mut owner_cache: Option<Vec<u8>> = None;
@@ -1051,7 +1051,7 @@ fn collect_vertex_delete_label_deltas(
     Ok(())
 }
 
-/// Captures the `Release` effects a constrained vertex delete frees (ADR 0030 slice 5b), **before**
+/// Captures the `Release` effects a constrained vertex delete frees (ADR 0030), **before**
 /// the canonical delete so the property value and owner element id are still readable. Every
 /// constraint applicable to the vertex (the vertex carries the constrained label) frees its value.
 fn collect_vertex_release_effects(
@@ -1071,7 +1071,7 @@ fn collect_vertex_release_effects(
     }
 }
 
-/// Captures the `Release` for a `REMOVE n.prop` on a constrained property (ADR 0030 slice 5b), for
+/// Captures the `Release` for a `REMOVE n.prop` on a constrained property (ADR 0030), for
 /// each constraint on `(a label the vertex carries, property_id)`. Called before the property value
 /// is removed.
 fn capture_remove_property_releases(
@@ -1094,7 +1094,7 @@ fn capture_remove_property_releases(
     }
 }
 
-/// Captures the `Release`s a `REMOVE n:Label` frees (ADR 0030 slice 5b): each constraint on
+/// Captures the `Release`s a `REMOVE n:Label` frees (ADR 0030): each constraint on
 /// `(label_id, property)` no longer applies once the label is dropped, so its reserved value (if the
 /// vertex still holds the property) is freed. Called before the label is removed.
 fn capture_remove_label_releases(
@@ -1114,7 +1114,7 @@ fn capture_remove_label_releases(
 }
 
 /// Records one pending `Release` for a constrained value, reading the value and owner element id
-/// before the canonical mutation removes them (ADR 0030 slice 5b). The `encoded_value` is the
+/// before the canonical mutation removes them (ADR 0030). The `encoded_value` is the
 /// canonical key the Router reserved for the matching `Acquire`, so the Router's reconciliation keys
 /// the same reservation and matches it by `owner_element_id`. No-op when the property is absent or
 /// NULL/non-keyable (no value was ever reserved). `owner_cache` resolves the owner once per element.
@@ -2275,8 +2275,8 @@ mod tests {
             .expect("insert vertex");
         let person = crate::test_labels::vertex_label_id_for_name("Person");
 
-        // Inject a vector catalog with an index scoped to the "Person" label (ADR 0064 §Router
-        // catalog). Removing the label makes the vertex fall out of that index.
+        // Inject a vector catalog with an index scoped to the "Person" label (ADR 0064).
+        // Removing the label makes the vertex fall out of that index.
         let _guard = crate::index::vector_catalog_context::enter_indexed(&[
             gleaph_graph_kernel::vector_index::IndexedEmbeddingSpec {
                 embedding_name_id: 1,
@@ -2581,7 +2581,7 @@ mod tests {
 
     #[test]
     fn remove_property_captures_release_for_constrained_value() {
-        // ADR 0030 slice 5b: `REMOVE n.email` on a constrained property frees its reserved value.
+        // ADR 0030: `REMOVE n.email` on a constrained property frees its reserved value.
         let store = GraphStore::new();
         let vid = store
             .insert_vertex_named(
@@ -2654,7 +2654,7 @@ mod tests {
 
     #[test]
     fn remove_label_captures_release_for_each_dropped_constraint() {
-        // ADR 0030 slice 5b: dropping a label removes its `(label, property)` constraints, freeing
+        // ADR 0030: dropping a label removes its `(label, property)` constraints, freeing
         // the value the vertex still holds.
         let store = GraphStore::new();
         let vid = store
@@ -3540,7 +3540,7 @@ mod tests {
             PlanMutationError::UnknownGleaphProcedure { name } if name == "db.labels"
         ));
     }
-    // --- ADR 0034 Slice 22: inline edge scalar mutation packing ---
+    // --- Inline edge scalar mutation packing (ADR 0034) ---
 
     fn install_inline_road_fixture() -> (EdgeLabelId, PropertyId) {
         use gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding;
@@ -4336,7 +4336,7 @@ mod tests {
         );
     }
 
-    // --- ADR 0034 Slice 25: inline edge STRUCT mutation must stay fail-closed ---
+    // --- Inline edge STRUCT mutation must stay fail-closed (ADR 0034) ---
 
     fn install_inline_struct_road_fixture() -> (EdgeLabelId, PropertyId) {
         use gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding;

@@ -154,8 +154,8 @@ pub(crate) async fn execute_index_scan(
         let hits = if probe_keys.len() > 1 {
             // Union of point probes, deduplicated on (shard, vertex): a vertex
             // whose property equals two list elements must bind exactly one row.
-            // Blocks are concatenated in encoded payload byte order (ADR 0081
-            // §4): encoded byte order equals domain order by construction, so an
+            // Blocks are concatenated in encoded payload byte order:
+            // encoded byte order equals domain order by construction, so an
             // ordered-delivery consumer sees globally ascending keys. Null bounds
             // contribute no block because no posting can equal them.
             let mut ordered_blocks: Vec<&Vec<u8>> = probe_keys.iter().flatten().collect();

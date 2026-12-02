@@ -1,10 +1,10 @@
-//! PocketIC coverage for ADR 0121 / ADR 0046 amendments (2026-11-14): a MATCH-bound vector-search
-//! anchor stays a binding after `SEARCH` on a single-shard graph.
+//! PocketIC coverage for ADR 0121: a MATCH-bound vector-search anchor stays a binding after
+//! `SEARCH` on a single-shard graph.
 //!
-//! Before the amendments the Router dropped the anchor prefix from the search dispatch, so a
+//! Previously the Router dropped the anchor prefix from the search dispatch, so a
 //! pattern that started from the anchor after `SEARCH` reached the Graph without the binding and
 //! failed with `missing binding`. Keeping the prefix needs the Router to seed the index-anchored
-//! anchor while the shard scans the searched label itself (ADR 0046 amendment).
+//! anchor while the shard scans the searched label itself.
 
 use candid::{Decode, Encode, Principal};
 use gleaph_gql_ic::{GqlWireRows, GqlWireValue};

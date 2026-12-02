@@ -116,8 +116,8 @@ no `sorryAx`.
     (failure atomicity) explicitly deferred.
 - 2026-08-26 (same session): boundedness review. Pushes are O(1) amortized but
   worst-case O(len × slot) + size-proportional memory grow — documented in
-  lib.rs/README, confirmed against grow_if_full/memory.rs. Drafted [ADR 0085]
-  (rotation-free doubling), then **rejected it by erratum before implementation**:
+  lib.rs/README, confirmed against grow_if_full/memory.rs. Drafted a
+  rotation-free doubling design, then **rejected it by erratum before implementation**:
   the zero-movement claim conflated a wrapped element's destination with its
   current location — relocating wrapped elements on capacity growth is
   structurally unavoidable for a contiguous ring.
@@ -145,7 +145,7 @@ no `sorryAx`.
   init-round-trip tests + 14 doctests), clippy `-D warnings` clean, fmt clean,
   dependents (`ic-stable-lara`, `text-canister`) compile. Four as-built
   deviations (directory rotation, one-block boundary migration, base-address
-  free list, end-block retirement) are folded into ADR 0086 §As built.
+  free list, end-block retirement) are folded into ADR 0086.
   Formal/SCOPE.md now marks stages 1–3 as verifying superseded code; stage
   restatement for the block ring is the next major formal task.
 

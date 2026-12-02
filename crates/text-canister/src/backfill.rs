@@ -1,4 +1,4 @@
-//! Text-canister backfill pull worker for `CREATE TEXT INDEX` (ADR 0059 §Text build kind).
+//! Text-canister backfill pull worker for `CREATE TEXT INDEX` (ADR 0059).
 //!
 //! Mirrors the graph-index worker shape at the text-engine boundary: one durable
 //! registration cell (build identity + lifecycle phase) and one resumable cursor cell
@@ -60,7 +60,7 @@ const TEXT_BACKFILL_CURSOR: ic_stable_structures::memory_manager::MemoryId =
 
 // -- Wire shapes ---------------------------------------------------------------------------
 
-/// Creation-fixed raw-text scope of one text backfill (ADR 0059 §Text build kind).
+/// Creation-fixed raw-text scope of one text backfill (ADR 0059).
 ///
 /// Exactly one vertex label, one text property, and the creation-fixed analyzer pipeline
 /// pinned by the Router TEXT definition catalog.

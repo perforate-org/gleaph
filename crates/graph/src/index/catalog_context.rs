@@ -1,5 +1,5 @@
 //! Ephemeral, router-sourced indexed-property catalog for the current operation
-//! (ADR 0023 D1/D3).
+//! (ADR 0023).
 //!
 //! Replaces the former shard-local `registry` thread-local gate. The catalog is
 //! installed at the start of an operation from the router-supplied snapshot

@@ -1,4 +1,4 @@
-//! Resolve effective graph context from a GQL program (ADR 0011 §1).
+//! Resolve effective graph context from a GQL program (ADR 0011).
 
 #![deny(clippy::wildcard_enum_match_arm, clippy::let_underscore_must_use)]
 
@@ -56,7 +56,7 @@ pub fn session_current_after_activity(
     Ok(current)
 }
 
-/// Resolve a focused graph name for physical-plan ingress (ADR 0011 §1.2).
+/// Resolve a focused graph name for physical-plan ingress (ADR 0011).
 pub fn resolve_graph_reference_for_plan(
     store: &RouterStore,
     name: &gleaph_gql::ast::ObjectName,
@@ -197,7 +197,7 @@ fn resolve_home_graph(
     store.resolve_home_graph_id(caller)
 }
 
-/// Build validator session seed after router graph resolution (ADR 0011 §2).
+/// Build validator session seed after router graph resolution (ADR 0011).
 pub fn session_graph_seed(
     store: &RouterStore,
     resolved: ResolvedGraphContext,

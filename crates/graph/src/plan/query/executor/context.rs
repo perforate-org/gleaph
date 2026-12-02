@@ -29,7 +29,7 @@ pub(crate) struct ExecuteCtx<'a> {
     /// per-shard `{dispatched, chain_survivors}` counts here; the query read path
     /// drains it into the execution result. Clones share the slot, so nested
     /// `execute_ops_from` runs (semi-apply probes) observe the same cell. A second
-    /// SEARCH-bearing arm finding a filled slot fails closed (ADR 0092 §5: one SEARCH
+    /// SEARCH-bearing arm finding a filled slot fails closed (ADR 0092: one SEARCH
     /// binding per query).
     pub search_chain_receipt: Rc<RefCell<Option<SearchChainReceiptRecord>>>,
 }
@@ -42,7 +42,7 @@ impl<'a> ExecuteCtx<'a> {
         index: Option<&'a dyn PropertyIndexLookup>,
         execution: GqlExecutionContext,
     ) -> Self {
-        // ADR 0091: the per-query `ExecuteCtx` is the chokepoint that hands a
+        // The per-query `ExecuteCtx` is the chokepoint that hands a
         // `PropertyIndexLookup` to the read path. Acquiring an inter-canister
         // handle from inside a canonical segment would silently extend the
         // critical section across a commit point. Trap at the acquisition

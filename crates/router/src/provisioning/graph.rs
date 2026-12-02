@@ -1,5 +1,5 @@
 //! Provisioned graph-creation flow shared by the public `register_graph` fold and the retained
-//! L3 seam (ADR 0035 Slice 5/8, ADR 0056 §6).
+//! L3 seam (ADR 0035, ADR 0056).
 //!
 //! This module owns the Router-side orchestration of one provisioned graph admission:
 //! build the resolved `ProvisionRequest` envelope from the intent, send it to the configured

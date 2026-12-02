@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0034 Slice 25: ordinary read access to fixed-size inline edge STRUCTs.
+//! PocketIC coverage for ADR 0034: ordinary read access to fixed-size inline edge STRUCTs.
 //!
 //! Router-resolved schema identifies the named inline STRUCT slot; Graph decodes the edge inline property bytes
 //! into a GQL record so `e.stats.field` works in projection, filtering, aggregate input, and

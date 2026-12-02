@@ -1,4 +1,4 @@
-//! Router-owned synchronous application of a migration-driven `CREATE VECTOR INDEX` (ADR 0071).
+//! Router-owned synchronous application of a migration-driven `CREATE VECTOR INDEX` (ADR 0065).
 //!
 //! Unlike the property-index build (ADR 0059), a vector index is a one-shot Router catalog write:
 //! the vector canister owns embedding bytes and there is no cross-canister backfill or export build.

@@ -82,7 +82,7 @@ fn validate_linear_query(
                 scope.insert(s.output.alias.clone());
             }
             // GRANT/REVOKE introduce no bindings; their semantic validation is host-side
-            // (ADR 0074 §5).
+            // (ADR 0074).
             #[cfg(feature = "gleaph")]
             SimpleQueryStatement::Grant(_) | SimpleQueryStatement::Revoke(_) => {}
             SimpleQueryStatement::CallProcedure(cp) => {

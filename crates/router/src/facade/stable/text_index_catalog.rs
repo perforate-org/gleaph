@@ -14,9 +14,9 @@
 //! not planner-visible), `Backfilling` (provisioned; migration-driven backfill in flight;
 //! NOT planner-visible), `Ready` (backfill converged and sealed — the ONLY
 //! planner/query-visible state, see [`planning_visible_text_indexes`]), and `Dropping`
-//! (`DROP TEXT INDEX` is deleting the canister, ADR 0037; invisible and never re-attached). A provisioned
+//! (`DROP TEXT INDEX` is deleting the canister, ADR 0138; invisible and never re-attached). A provisioned
 //! definition is born `Backfilling` so an empty-but-visible index can never serve
-//! false-negative reads (ADR 0059 §Text build kind readiness gate); the single exact
+//! false-negative reads (ADR 0059); the single exact
 //! transition is [`complete_text_backfill`], which rejects every other state without
 //! mutating the row.
 
@@ -54,7 +54,7 @@ impl TextIndexKey {
 /// Lifecycle of a TEXT index definition. `Registered` = declared, backfill not started;
 /// `Backfilling` = migration-driven backfill in flight; `Ready` = converged + sealed and
 /// the only planner/query-visible state; `Dropping` = `DROP TEXT INDEX` started deleting the
-/// definition's canister (ADR 0037): invisible, never attached again, and its logical name stays
+/// definition's canister (ADR 0138): invisible, never attached again, and its logical name stays
 /// taken until the drop finishes and removes the row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub(crate) enum TextIndexStatus {
@@ -355,7 +355,7 @@ pub(crate) fn register_text_index(
 
 /// A provisioned definition is born `Backfilling`: it stays planner-INVISIBLE until its
 /// backfill converges ([`complete_text_backfill`]), closing the false-negative window an
-/// empty-but-visible index would open (ADR 0059 §Text build kind readiness gate).
+/// empty-but-visible index would open (ADR 0059).
 fn resolve_status(has_target: bool) -> TextIndexStatus {
     if has_target {
         TextIndexStatus::Backfilling
@@ -378,7 +378,7 @@ pub(crate) fn complete_text_backfill(
     })
 }
 
-/// Marks a provisioned definition `Dropping` (ADR 0037): the first durable step of
+/// Marks a provisioned definition `Dropping` (ADR 0138): the first durable step of
 /// `DROP TEXT INDEX`, taken before any remote effect. A definition already `Dropping` is
 /// returned unchanged so a repeated drop resumes. A targetless definition has no canister to
 /// delete and is refused; its drop removes the row directly.
@@ -434,7 +434,7 @@ fn transition_text_backfill_status(
 
 /// Planner/query projection: ONLY `Ready` definitions with an attached canister are
 /// visible to query planning; `Registered` and `Backfilling` rows stay invisible exactly
-/// like non-Active property indexes (ADR 0059 §Text build kind readiness gate).
+/// like non-Active property indexes (ADR 0059).
 pub(crate) fn planning_visible_text_indexes(graph_id: GraphId) -> Vec<TextIndexDefRecord> {
     list_text_indexes(graph_id)
         .into_iter()
@@ -789,7 +789,7 @@ mod tests {
         assert_eq!(def.analyzer_id, 1);
 
         // A provisioned definition is born Backfilling: invisible until its backfill
-        // converges (ADR 0059 §Text build kind readiness gate).
+        // converges (ADR 0059).
         assert!(register(
             graph,
             2,

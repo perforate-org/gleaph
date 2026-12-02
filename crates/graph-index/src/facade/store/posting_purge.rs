@@ -1,4 +1,4 @@
-//! Bounded, resumable `DROP INDEX` posting purge (ADR 0023 D6).
+//! Bounded, resumable `DROP INDEX` posting purge (ADR 0023).
 //!
 //! Closes P7: dropped indexes used to orphan their postings because `DROP INDEX`
 //! only cleared the router catalog. The router now drives this purge after

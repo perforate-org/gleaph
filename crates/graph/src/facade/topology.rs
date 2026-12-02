@@ -1,6 +1,6 @@
 //! The Graph shard's topology: its vertices, edges, their labels and inline values, held by one
 //! lara-graph store. This module is the one owner of that store's state and the only code that
-//! names it (ADR 0136, Decisions 1 and 11): the rest of the crate speaks Gleaph's vocabulary
+//! names it (ADR 0136): the rest of the crate speaks Gleaph's vocabulary
 //! (`VertexId`, `TaggedEdgeLabelId`, `EdgeSlotIndex`, `EdgeOrientation`) and this module
 //! translates.
 //!
@@ -94,7 +94,7 @@ fn with_graph_mut<R>(f: impl FnOnce(&mut Store) -> R) -> R {
 }
 
 /// One past the last vertex id the shard mints: local ids stay within the 30-bit payload of
-/// `VertexRef` and the vector page store (ADR 0136, Decision 2), below lara-graph's 2^31.
+/// `VertexRef` and the vector page store (ADR 0136), below lara-graph's 2^31.
 const VERTEX_LIMIT: u32 = MAX_PAYLOAD_VERTEX_ID + 1;
 
 /// The node a vertex is. An id past [`VERTEX_LIMIT`] (an unchecked id from a request) names

@@ -31,7 +31,7 @@ pub struct GraphRegistryEntry {
     pub version: u64,
     pub updated_at_ns: u64,
     pub provisioning_state: ProvisioningState,
-    /// When true, this graph is the caller's HOME graph (ADR 0011 §1.3 option B).
+    /// When true, this graph is the caller's HOME graph (ADR 0011).
     pub is_home: bool,
 }
 

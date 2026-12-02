@@ -32,7 +32,7 @@ pub use gleaph_bulk_load_api::{
     MAX_ATOMIC_INSERT_OPERATIONS, MAX_BULK_LOAD_RECEIPTS_PER_PAGE,
 };
 
-/// Registry-local summary row for one logical graph (ADR 0056 §7). Computed from Router stable
+/// Registry-local summary row for one logical graph (ADR 0056). Computed from Router stable
 /// state only; no cross-canister calls, so `list_graphs` stays cheap for UI/CLI polling.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct GraphSummary {
@@ -44,7 +44,7 @@ pub struct GraphSummary {
     pub updated_at_ns: u64,
 }
 
-/// Best-effort graph-level operational snapshot (ADR 0056 §7). Composite query; bounded and
+/// Best-effort graph-level operational snapshot (ADR 0056). Composite query; bounded and
 /// partial results are reported in `notes` rather than failing the call.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct GraphHealthView {
@@ -60,7 +60,7 @@ pub struct GraphHealthView {
     pub notes: Vec<String>,
 }
 
-/// Which graph-index repair driver `advance_backfill` advances (ADR 0056 §4). The Router
+/// Which graph-index repair driver `advance_backfill` advances (ADR 0056). The Router
 /// interprets `max_work` per kind (vertices / entries / deltas) and iterates shards internally.
 /// The enum itself is shared with the in-flight backfill claim machinery; `LabelStats` covers
 /// the label-stats projection driver.
@@ -90,7 +90,7 @@ pub struct RegisterGraphShard {
     pub graph_canister: Principal,
 }
 
-/// Operator/SDK-facing status of a federated mutation (ADR 0029 Phase 4).
+/// Operator/SDK-facing status of a federated mutation (ADR 0029).
 ///
 /// Pull-based observability for the autonomous recovery driver: a caller polls this to learn
 /// whether a saga converged, which shard is outstanding, and what (if any) explicit action
@@ -363,7 +363,7 @@ impl AtomicInsertRequest {
         self.validate_with_operation_cap(Some(MAX_ATOMIC_INSERT_OPERATIONS))
     }
 
-    /// Validate as a bulk-load candidate chunk: no fixed operation cap (ADR 0060 §3), but the
+    /// Validate as a bulk-load candidate chunk: no fixed operation cap (ADR 0060), but the
     /// chunk must be non-empty and fit the payload bound.
     pub(crate) fn validate_bulk_chunk(&self) -> Result<(), String> {
         self.validate_with_operation_cap(None)
@@ -441,7 +441,7 @@ impl AtomicInsertRequest {
     }
 
     /// Classify a bulk-load candidate chunk without the atomic-insert operation cap: `bulk_load`
-    /// has no fixed operation ceiling (ADR 0060 §3), the payload bound governs the candidate
+    /// has no fixed operation ceiling (ADR 0060), the payload bound governs the candidate
     /// size, and the runtime instruction budget decides the committed prefix. No atomic-insert
     /// public fingerprint is computed (the durable chunk fingerprint derives from the chunk
     /// envelope instead).
@@ -1384,9 +1384,9 @@ pub struct GrantCapsArgs {
     pub caps: u64,
 }
 
-// ──── JIT metadata elevation ([ADR 0080] §3–§5) ────
+// ──── JIT metadata elevation ([ADR 0080]) ────
 
-/// Constrained elevation window ([ADR 0080] §3): the friction stays real because only
+/// Constrained elevation window ([ADR 0080]): the friction stays real because only
 /// these four durations are expressible on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum ElevationWindow {
@@ -1419,7 +1419,7 @@ pub enum ElevationScopeView {
 
 /// Arguments of `elevate_request`: one validated, canonical elevation request. The
 /// request stage persists nothing — the issued grant row is the sole evidence chain
-/// ([ADR 0080] §4), so approval restates exactly these fields.
+/// ([ADR 0080]), so approval restates exactly these fields.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct ElevateRequestArgs {
     /// Principal to elevate; usually the caller, but a `MANAGE_AUTHORIZATION` holder
@@ -1437,7 +1437,7 @@ pub struct ElevateRequestArgs {
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct ElevateApproveArgs {
     pub request: ElevateRequestArgs,
-    /// Emergency form ([ADR 0080] §3): requires `EMERGENCY_ELEVATE`, requires
+    /// Emergency form ([ADR 0080]): requires `EMERGENCY_ELEVATE`, requires
     /// `requester == caller`, writes approver = requester with the emergency flag set.
     pub emergency: bool,
 }
@@ -1452,7 +1452,7 @@ pub struct GrantEvidenceView {
     pub emergency: bool,
 }
 
-// ──── Data-plane grant introspection (ADR 0074 §5, slice 2a) ────
+// ──── Data-plane grant introspection (ADR 0074) ────
 
 /// Subject of a listed grant row: a concrete principal (text form) or the virtual
 /// `PUBLIC` pseudo-subject.
@@ -1470,7 +1470,7 @@ pub enum GrantDirectionView {
     Incoming,
 }
 
-/// Privilege operation of a listed grant row ([ADR 0074] §2).
+/// Privilege operation of a listed grant row ([ADR 0074]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum GrantOperationView {
     Match,
@@ -1480,10 +1480,10 @@ pub enum GrantOperationView {
     Create,
     Update,
     Delete,
-    /// Metadata-plane elevation row (`READ_METADATA`, [ADR 0080] §1).
+    /// Metadata-plane elevation row (`READ_METADATA`, [ADR 0080]).
     ReadMetadata,
     /// Marker of the registry owner's implicit root authority over the whole graph
-    /// (ADR 0074 §3 invariant 3). Synthesized by introspection only — ownership is
+    /// (ADR 0074). Synthesized by introspection only — ownership is
     /// never materialized as a stored grant row.
     ImplicitRoot,
 }
@@ -1520,15 +1520,15 @@ pub struct GraphGrantSummary {
     /// Expiry: standing rows are `None`; elevation rows carry the window end
     /// (expired rows read as absent but remain listed until GC).
     pub expires_at_ns: Option<u64>,
-    /// Compiled conditional-policy condition printed inline ([ADR 0075] §1), e.g.
+    /// Compiled conditional-policy condition printed inline ([ADR 0075]), e.g.
     /// `WHERE visibility = 'public' AND owner = MSG_CALLER()`. Property names resolve
     /// through the graph catalogs; unresolved ids print as `<property N>`.
     pub predicate: Option<String>,
-    /// Approval evidence; `Some` exactly on loop-issued elevation rows ([ADR 0080] §4).
+    /// Approval evidence; `Some` exactly on loop-issued elevation rows ([ADR 0080]).
     pub evidence: Option<GrantEvidenceView>,
 }
 
-/// One stored elevation row ([ADR 0080] §3–§4), as listed by the caps-gated review
+/// One stored elevation row ([ADR 0080]), as listed by the caps-gated review
 /// surface. Active and recently-expired rows both appear — expired rows remain stored
 /// until GC so post-use review is possible.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
@@ -1628,7 +1628,7 @@ pub struct AdminAttachIndexShardArgs {
 }
 
 /// Admin: wire (or retrofit) a derived vector-index target onto an already-registered shard and
-/// drive the attach handshake (ADR 0031 Slice 4). The Router records the target in the shard
+/// drive the attach handshake. The Router records the target in the shard
 /// registry, calls the graph shard's router-guarded `admin_set_vector_canister` so its
 /// **local** `FederationRouting` carries the target, attaches the shard to the vector canister, and
 /// only then flips the durable `vector_index_attached` readiness bit. Idempotent; serves both fresh
@@ -1728,7 +1728,7 @@ pub struct EdgeBackfillShardStatus {
     pub done: bool,
 }
 
-/// Which posting-backfill cursor a reset (and `advance_backfill`, ADR 0056 §4) targets.
+/// Which posting-backfill cursor a reset (and `advance_backfill`, ADR 0056) targets.
 /// `LabelStats` drives the label-stats projection drain.
 #[derive(
     CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord,
@@ -1740,7 +1740,7 @@ pub enum BackfillKind {
     LabelStats,
 }
 
-/// One shard's advance outcome within `advance_backfill` (ADR 0056 §4).
+/// One shard's advance outcome within `advance_backfill` (ADR 0056).
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct BackfillShardAdvance {
     pub shard_id: ShardId,
@@ -1755,7 +1755,7 @@ pub struct AdvanceBackfillResult {
     pub shards: Vec<BackfillShardAdvance>,
 }
 
-/// One shard's backfill status in the kind-keyed `list_backfill_status` view (ADR 0056 §4).
+/// One shard's backfill status in the kind-keyed `list_backfill_status` view (ADR 0056).
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct BackfillShardStatus {
     pub kind: BackfillKind,
@@ -1791,7 +1791,7 @@ pub struct AdminLabelStatsProjectionStepResult {
     pub done: bool,
 }
 
-/// Wire view of a derived vector-index activation state (ADR 0031 Slice 3). Mirrors the internal
+/// Wire view of a derived vector-index activation state. Mirrors the internal
 /// `VectorIndexActivationState`; `DispatchEnabled` is unreachable in Slice 3 (fail-closed gate).
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorIndexActivationStateView {
@@ -1802,7 +1802,7 @@ pub enum VectorIndexActivationStateView {
     Dropping,
 }
 
-/// Admin: register a derived vector index for a logical graph (ADR 0031 Slice 3). The embedding is
+/// Admin: register a derived vector index for a logical graph. The embedding is
 /// identified **by name** (the Router interns it to a stable `EmbeddingNameId`), never by a raw id.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct RegisterVectorIndexArgs {
@@ -1810,7 +1810,7 @@ pub struct RegisterVectorIndexArgs {
     pub embedding_name: String,
     pub index_id: u32,
     pub dims: u16,
-    /// Creation-fixed label set the index is scoped to (ADR 0064 §Router catalog); must be non-empty.
+    /// Creation-fixed label set the index is scoped to (ADR 0064); must be non-empty.
     pub labels: Vec<String>,
     /// Optional metric; defaults to `L2Squared` if omitted for wire stability.
     pub metric: Option<VectorMetric>,
@@ -1823,7 +1823,7 @@ pub struct RegisterVectorIndexArgs {
     pub if_not_exists: bool,
 }
 
-/// Admin: assign the single dispatch target of an existing vector index (ADR 0031 Slice 3).
+/// Admin: assign the single dispatch target of an existing vector index.
 /// Replaying the same target is idempotent; a different target is rejected.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SetVectorIndexTargetArgs {
@@ -1832,7 +1832,7 @@ pub struct SetVectorIndexTargetArgs {
     pub target: Principal,
 }
 
-/// Wire view of a stored vector-index definition (ADR 0031 Slice 3). Algorithm-neutral: physical
+/// Wire view of a stored vector-index definition. Algorithm-neutral: physical
 /// search knobs (centroids, nlist, page geometry) are deliberately not exposed.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct VectorIndexInfo {
@@ -1844,7 +1844,7 @@ pub struct VectorIndexInfo {
     pub activation_state: VectorIndexActivationStateView,
 }
 
-/// Activation status + fail-closed explanation for one vector-index definition (ADR 0031 Slice 3).
+/// Activation status + fail-closed explanation for one vector-index definition.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct VectorIndexActivationStatus {
     pub index_id: u32,
@@ -1856,7 +1856,7 @@ pub struct VectorIndexActivationStatus {
 /// Wire view of a stored TEXT index status (plan 0297). `Registered` = declared without
 /// backfill convergence; `Backfilling` = migration-driven backfill in flight;
 /// `Ready` = converged and sealed — the ONLY planner/query-visible state; `Dropping` =
-/// `DROP TEXT INDEX` is deleting the canister and a repeated drop resumes it (ADR 0037).
+/// `DROP TEXT INDEX` is deleting the canister and a repeated drop resumes it (ADR 0138).
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextIndexStatusView {
     Registered,
@@ -1894,7 +1894,7 @@ pub struct GraphBatchInstrLogPage {
     pub lines: Vec<String>,
 }
 
-/// Public exact vector-search request (ADR 0031 Slice 5). The Router resolves the
+/// Public exact vector-search request. The Router resolves the
 /// `logical_graph_name` and `index_id` to the single activated target and forwards an exact
 /// `ivf_flat` scan. The `F32` encoding and metric are supplied from the stored definition.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -1928,7 +1928,7 @@ pub struct AdminIngestVertexEmbeddingBatchItem {
 }
 
 /// Admin: ingest many finite F32 vertex embeddings through Router into the owning Graph shard(s)
-/// via the Router-initiated two-call flow (ADR 0064 §6). Router durably owns each allocated stamp
+/// via the Router-initiated two-call flow (ADR 0064). Router durably owns each allocated stamp
 /// before Graph `stamp_embedding` validates vertex metadata; accepted intents then proceed to
 /// Vector with bytes + stamp.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -2091,7 +2091,7 @@ pub(crate) enum RouterProvisioningRequestState {
     Failed { reason: String },
 }
 
-/// Router canonical record for an issuance intent (ADR 0035 §Router orchestration state).
+/// Router canonical record for an issuance intent (ADR 0035).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub(crate) struct RouterProvisioningRequest {
     pub request_id: [u8; 32],
@@ -2268,7 +2268,7 @@ mod tests {
 
     #[test]
     fn bulk_load_chunk_above_atomic_insert_cap_classifies() {
-        // ADR 0060 §3: `bulk_load` has no fixed operation cap; the classification path used by
+        // ADR 0060: `bulk_load` has no fixed operation cap; the classification path used by
         // `build_graph_request` must admit chunks above MAX_ATOMIC_INSERT_OPERATIONS even though
         // the shared atomic-insert request validate still caps the public `atomic_insert` path.
         let vertex = || AtomicInsertVertexV1 {
@@ -2877,7 +2877,7 @@ mod tests {
     }
 }
 
-// === ADR 0035 Slice 5: Router outbound accept_envelope send ==================
+// === ADR 0035: Router outbound accept_envelope send ==================
 
 /// Router-side ingress error enum for the outbound Provision call.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
@@ -2938,7 +2938,7 @@ pub enum ProvisionGraphResponse {
 mod outbound_tests {
     use super::*;
 
-    // === ADR 0035 Slice 5 Candid roundtrip tests =================================
+    // === ADR 0035 Candid roundtrip tests =================================
 
     use candid::{Decode, Encode};
 

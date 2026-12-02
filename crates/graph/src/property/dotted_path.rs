@@ -6,7 +6,7 @@ use gleaph_gql::Value;
 /// Walks `path` (`a.b.c`) through [`Value::Record`] nodes.
 ///
 /// A missing field or a non-record intermediate yields `None` — the shared absence rule:
-/// shape drift is "no value", never an error (ADR 0073 §2).
+/// shape drift is "no value", never an error (ADR 0073).
 pub(crate) fn record_value_at_dotted_path<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
     let mut current = value;
     for part in path.split('.') {
@@ -18,7 +18,7 @@ pub(crate) fn record_value_at_dotted_path<'a>(value: &'a Value, path: &str) -> O
     Some(current)
 }
 
-/// Classifies the resolved leaf of a declared nested path (ADR 0073 §5).
+/// Classifies the resolved leaf of a declared nested path (ADR 0073).
 ///
 /// Container leaves (list/record/path/extension) stay unindexable: a declared path whose
 /// leaf resolves to one yields no value rather than silently posting under the general

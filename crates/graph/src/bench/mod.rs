@@ -929,7 +929,7 @@ fn setup_expand_single_label_hub(store: &GraphStore, hub_out: u32, edge_label: &
 const INLINE_VALUE_SKEW_EDGE_LABEL: &str = "BenchInlinePropertySkewRoad";
 const INLINE_PROPERTY_SKEW_MATCH_WEIGHT: u16 = 7;
 const INLINE_VALUE_SKEW_NOISE_WEIGHT: u16 = 1;
-/// Minimum same-label edge count that forces hybrid slab + overflow log on one hub (see ADR 0016).
+/// Minimum same-label edge count that forces hybrid slab + overflow log on one hub.
 const INLINE_VALUE_FIRST_SPILL_NOISE: u32 = 48;
 const PAYLOAD_FIRST_SPILL_MATCH_OUT: u32 = 24;
 
@@ -1899,7 +1899,7 @@ fn bench_graph_expand_inline_property_skewed_2k_a_100b() -> canbench_rs::BenchRe
     )
 }
 
-/// ADR 0016 / M6: 48 noise + 24 inline property bytes matches on one overflow-log hub; inline-property-bytes-first selective expand.
+/// M6: 48 noise + 24 inline property bytes matches on one overflow-log hub; inline-property-bytes-first selective expand.
 #[bench(raw)]
 fn bench_graph_inline_property_bytes_first_log_backed_selective_match() -> canbench_rs::BenchResult
 {
@@ -2038,7 +2038,7 @@ fn bench_graph_gql_ic_params_blob_decode() -> canbench_rs::BenchResult {
     })
 }
 
-// --- ADR 0034 Slice 5: non-leading SEARCH join benches ---
+// --- Non-leading SEARCH join benches (ADR 0034) ---
 
 const SEARCH_JOIN_INPUT_M: usize = 1_000;
 const SEARCH_JOIN_INPUT_L: usize = 10_000;
@@ -2190,7 +2190,7 @@ fn setup_delete_hub_out_edges(store: &GraphStore, out_degree: u32) -> VertexId {
 }
 
 /// Detach-delete of a hub fed by 24 inline_property_bytes-free in-edges; the measured call
-/// tombstones the row and drains the incident-edge purge (ADR 0021 Stage 2).
+/// tombstones the row and drains the incident-edge purge (ADR 0021).
 #[bench(raw)]
 fn bench_graph_detach_delete_hub_in_edges_24() -> canbench_rs::BenchResult {
     let store = GraphStore::new();
@@ -2242,12 +2242,12 @@ fn bench_graph_delete_detached_vertex() -> canbench_rs::BenchResult {
 // --- ADR 0029 canonical mutation segment benches (wire path: router -> shard) ---
 //
 // These measure the shard-local canonical critical section
-// (`apply_canonical_mutation_segment`, ADR 0029 §1): decode the wire plan bundle, execute the
+// (`apply_canonical_mutation_segment`, ADR 0029): decode the wire plan bundle, execute the
 // DML against `GraphStore`, append the label-stats projection *intent* to the delta log, and
 // record the mutation journal — all inside one message segment. `index` is `None` and federation
 // routing is unset, so there is no inter-canister projection *delivery* (`flush_pending` is a
-// no-op): the benches isolate the canonical write path for the vertex / property / edge mutations
-// named in the ADR 0029 Phase 1 roadmap, giving a baseline for future boundary changes.
+// no-op): the benches isolate the canonical write path for the vertex / property / edge mutations,
+// giving a baseline for future boundary changes.
 
 /// Run a single-DML wire plan through the canonical mutation segment with no index delivery.
 fn run_canonical_segment(store: GraphStore, plan: &PhysicalPlan) {
@@ -2485,7 +2485,7 @@ fn bench_graph_canonical_segment_insert_edge() -> canbench_rs::BenchResult {
 }
 
 /// A multi-statement INSERT bundle compiled to a single plan of `n` `InsertVertex` ops. This is the
-/// shape contract 1/2 (ADR 0029 §6, Phase 5) executes on one shard: the whole bundle runs under the
+/// shape a pure-insert program (ADR 0029) executes on one shard: the whole bundle runs under the
 /// shard's single canonical critical section. Measures one-shard execution scaling with statement
 /// count.
 fn insert_bundle_mutation_plan(n: usize) -> PhysicalPlan {
@@ -2500,7 +2500,7 @@ fn insert_bundle_mutation_plan(n: usize) -> PhysicalPlan {
     )
 }
 
-/// Canonical segment: a 4-statement INSERT bundle on one shard (ADR 0029 Phase 5 one-shard execution).
+/// Canonical segment: a 4-statement INSERT bundle on one shard (ADR 0029 one-shard execution).
 #[bench(raw)]
 fn bench_graph_canonical_segment_insert_bundle_4() -> canbench_rs::BenchResult {
     let store = GraphStore::new();
@@ -2512,7 +2512,7 @@ fn bench_graph_canonical_segment_insert_bundle_4() -> canbench_rs::BenchResult {
     })
 }
 
-/// Canonical segment: a 16-statement INSERT bundle on one shard (ADR 0029 Phase 5 one-shard execution).
+/// Canonical segment: a 16-statement INSERT bundle on one shard (ADR 0029 one-shard execution).
 #[bench(raw)]
 fn bench_graph_canonical_segment_insert_bundle_16() -> canbench_rs::BenchResult {
     let store = GraphStore::new();
@@ -2698,7 +2698,7 @@ fn bench_graph_unique_outbox_effects_page_256() -> canbench_rs::BenchResult {
     })
 }
 
-// --- ADR 0030 slice 10 `ShardLocalGlobal` local-unique-table benches (graph-shard fast path) ---
+// --- ADR 0030 `ShardLocalGlobal` local-unique-table benches (graph-shard fast path) ---
 //
 // The `ShardLocalGlobal` fast path enforces a graph-wide UNIQUE constraint entirely inside the one
 // owning shard's local table (`GRAPH_LOCAL_UNIQUE_VALUES`): no Router reservation, no pinned
@@ -2809,7 +2809,7 @@ fn bench_graph_local_unique_purge_page_256() -> canbench_rs::BenchResult {
     })
 }
 
-// --- ADR 0034 Slice 21 inline edge scalar read access benches ---
+// --- Inline edge scalar read access benches (ADR 0034) ---
 
 const INLINE_EDGE_COUNT: u32 = 1_000;
 
@@ -3048,7 +3048,7 @@ fn bench_graph_inline_scalar_filter_1k() -> canbench_rs::BenchResult {
     })
 }
 
-// --- ADR 0034 Slice 25 inline edge STRUCT read access benches ---
+// --- Inline edge STRUCT read access benches (ADR 0034) ---
 
 fn setup_inline_struct_edges(
     store: &GraphStore,
@@ -3717,7 +3717,7 @@ mod bench_setup_tests {
     }
 }
 
-// --- ADR 0034 Slice 22 inline scalar mutation benchmarks ---
+// --- Inline scalar mutation benchmarks (ADR 0034) ---
 
 fn install_bench_inline_road(label_name: &str) -> (EdgeLabelId, PropertyId) {
     let label = crate::test_labels::edge_label_id_for_name(label_name);

@@ -1,4 +1,4 @@
-//! GraphStore access to the graph-shard-local unique value table (ADR 0030 slice 10).
+//! GraphStore access to the graph-shard-local unique value table (ADR 0030).
 //!
 //! These back the `ShardLocalGlobal` fast path: the acquire path preflights every claim and inserts
 //! all of them inside the canonical write segment; the release path frees a value by owner match;

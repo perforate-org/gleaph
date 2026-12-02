@@ -238,7 +238,7 @@ pub async fn retire_ordered_mutation_on_graph(
     Ok(ack)
 }
 
-/// Retires one scalar outcome's Graph journal evidence (ADR 0027 amendment).
+/// Retires one scalar outcome's Graph journal evidence (ADR 0137).
 ///
 /// Wasm-only: the only caller is the recovery driver, which runs on the canister.
 ///
@@ -288,7 +288,7 @@ pub async fn ack_label_stats_deltas_through(
 }
 
 /// Smallest tracked unapplied `mutation_id` whose ordinary graph-index postings remain in either
-/// durable delivery owner (ADR 0029 Phase 2/3). Graph maintains this exact owner-local floor in
+/// durable delivery owner (ADR 0029). Graph maintains this exact owner-local floor in
 /// stable memory. A read for mutation `M` is index-satisfied on this shard iff this is `None` or
 /// `M < value`.
 #[cfg(target_family = "wasm")]
@@ -463,7 +463,7 @@ pub async fn admin_take_batch_instr_log(
     call_graph_args(graph, "admin_take_batch_instr_log", &(offset, limit)).await
 }
 
-/// Replicated `Acquire` commit proof for each claim (ADR 0030 §Timeout). An `update` call so the
+/// Replicated `Acquire` commit proof for each claim (ADR 0030). An `update` call so the
 /// answer is replicated: a single-replica query is insufficient evidence to act on absence.
 pub async fn read_unique_effect_proof(
     graph: Principal,
@@ -474,7 +474,7 @@ pub async fn read_unique_effect_proof(
 
 /// One page of a mutation's pinned `Release` effects with `effect_ordinal > after_ordinal`, capped
 /// at `limit` (the shard clamps to its own hard maximum), reconciled by the Router per
-/// `owner_element_id` (ADR 0030 slice 5b). An `update` call so the answer is replicated.
+/// `owner_element_id` (ADR 0030). An `update` call so the answer is replicated.
 pub async fn read_unique_release_effects(
     graph: Principal,
     mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
@@ -507,7 +507,7 @@ pub async fn read_unique_mutation_effects(
     .await
 }
 
-/// Unpins (acks) unique effects after the Router has durably applied them (ADR 0030, per-effect).
+/// Unpins (acks) unique effects after the Router has durably applied each one (ADR 0030).
 pub async fn ack_unique_effects(
     graph: Principal,
     effect_ids: Vec<gleaph_graph_kernel::federation::EffectId>,
@@ -515,7 +515,7 @@ pub async fn ack_unique_effects(
     call_graph(graph, "ack_unique_effects", effect_ids).await
 }
 
-/// DROP drain (ADR 0030 slice 10): purge one bounded page of a `ShardLocalGlobal` constraint's local
+/// DROP drain (ADR 0030): purge one bounded page of a `ShardLocalGlobal` constraint's local
 /// unique entries on its **owning shard** and report whether that constraint's local table is now
 /// empty. An `update` so the purge is replicated. The Router gates the terminal `Removed` on
 /// `Ok(true)`; an unreachable owner (`Err`) keeps the constraint `Dropping`.

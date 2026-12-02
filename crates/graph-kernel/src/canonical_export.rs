@@ -134,16 +134,15 @@ pub enum CanonicalExportTarget {
         property_id: PropertyId,
         direction: EdgeIndexDirection,
     },
-    /// Raw-text vertex projection for `CREATE TEXT INDEX` backfill (ADR 0059 §Text build
-    /// kind). Pages carry raw UTF-8 values instead of sortable index keys so the text
-    /// canister can analyze them.
+    /// Raw-text vertex projection for `CREATE TEXT INDEX` backfill (ADR 0059). Pages carry
+    /// raw UTF-8 values instead of sortable index keys so the text canister can analyze them.
     Text {
         label_id: u16,
         property_id: PropertyId,
     },
 }
 
-/// Locates one nested record leaf inside stored vertex records (ADR 0073 §3).
+/// Locates one nested record leaf inside stored vertex records (ADR 0073).
 ///
 /// The ancestor id is the interned top-level property that stores the root record; Graph
 /// resolves walks by id because it owns no property-name catalog.
@@ -300,7 +299,7 @@ pub enum CanonicalIndexableFact {
         property_id: PropertyId,
         encoded_value: Vec<u8>,
     },
-    /// Raw-text vertex fact for `CREATE TEXT INDEX` backfill (ADR 0059 §Text build kind).
+    /// Raw-text vertex fact for `CREATE TEXT INDEX` backfill (ADR 0059).
     ///
     /// Carries the raw UTF-8 property value instead of a sortable index key so the text
     /// canister can analyze it. The distinction is type-level: no page can be decoded

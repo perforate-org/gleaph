@@ -67,7 +67,7 @@ fn inlist_scan_value_roundtrips() {
 
 #[test]
 fn ordered_by_sort_intent_roundtrips() {
-    // ADR 0081: the ordered-delivery intent on a vertex scan op survives the GPL
+    // The ordered-delivery intent on a vertex scan op survives the GPL
     // bundle without bumping the pre-stability wire version.
     use gleaph_gql::ast::CmpOp;
     use gleaph_gql_planner::plan::ScanValue;

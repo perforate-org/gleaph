@@ -1,4 +1,4 @@
-//! PocketIC one-boundary-path coverage for ADR 0096 inline-tiny mode.
+//! PocketIC one-boundary-path coverage for inline-tiny bucket mode.
 //!
 //! Tiny buckets (degree ≤ 3, descriptor-resident targets) cross the canister
 //! upgrade boundary like any other bucket state: this test writes 3 edges

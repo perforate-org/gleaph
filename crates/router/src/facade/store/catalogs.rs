@@ -38,7 +38,7 @@ fn map_edge_inline_property_profile_err(err: EdgeInlinePropertyProfileStoreError
     RouterError::InvalidArgument(err.to_string())
 }
 
-/// ADR 0034 Slice 20/24: conflict-class profile-store failures surface as
+/// ADR 0034: conflict-class profile-store failures surface as
 /// `RouterError::Conflict` on the read-only preflight path (the pinned E2E
 /// contract is `Conflict` for conflicting inline re-declarations); validity-class
 /// failures stay `InvalidArgument`.
@@ -250,7 +250,7 @@ impl RouterStore {
         Ok((labels, properties))
     }
 
-    /// Resolves the per-label ordering policy (ADR 0052 §1/§4) from the graph's
+    /// Resolves the per-label ordering policy (ADR 0052) from the graph's
     /// canonical Graph Type definition. Labels declared with `ORDER BY INSERTION`
     /// resolve to `Insertion`; undeclared or clause-less labels resolve to
     /// `Unordered`. An unsupported `ORDER BY` key or conflicting per-label
@@ -830,7 +830,7 @@ impl RouterStore {
     /// partial label/property/constraint state. Id-exhaustion is part of that preflight: each
     /// catalog the commit will allocate from is capacity-checked via `peek_next_id` before the
     /// first mutation, so the commit region cannot fail half-way and strand a label/property/name.
-    // ADR 0030 slice 8: published — reached from `CREATE CONSTRAINT` DDL (`gql::run_gql`) and from the
+    // ADR 0030: published — reached from `CREATE CONSTRAINT` DDL (`gql::run_gql`) and from the
     // `pocket-ic-e2e` declaration seam. Enforces the declare-on-empty (brand-new-label) contract.
     pub(crate) fn create_unique_constraint(
         &self,
@@ -850,7 +850,7 @@ impl RouterStore {
                 constraint_store::find_unique_constraint_any_lifecycle(graph_id, id)
         {
             match record.state {
-                // ADR 0030 slice 9: the same `ConstraintNameId` is reused after `Removed`, so a
+                // ADR 0030: the same `ConstraintNameId` is reused after `Removed`, so a
                 // re-CREATE must wait until the drop-drain completion gate has purged every
                 // reservation and pending effect for the id. Until then, reject transiently — even
                 // under IF NOT EXISTS, since the name is being removed, not "already present".
@@ -889,7 +889,7 @@ impl RouterStore {
             .with_borrow(|catalog| catalog.peek_next_id(graph_id, constraint_name))
             .map_err(|e| catalog_error_to_router(e, "constraint"))?;
 
-        // ADR 0030 slice 10: freeze the enforcement strategy at CREATE from the same live-shard
+        // ADR 0030: freeze the enforcement strategy at CREATE from the same live-shard
         // definition dispatch uses. A graph with exactly one live (index-attached) shard enforces
         // graph-wide uniqueness entirely inside that one shard's local table (the `ShardLocalGlobal`
         // fast path); any other topology uses the federated TCC path. The owning shard's full
@@ -918,7 +918,7 @@ impl RouterStore {
         Ok(())
     }
 
-    /// Initiates `DROP CONSTRAINT` (ADR 0030 slice 9): synchronously flips the constraint
+    /// Initiates `DROP CONSTRAINT` (ADR 0030): synchronously flips the constraint
     /// `Active → Dropping` and returns immediately. The actual cleanup — draining every reservation
     /// and pending unique effect keyed by the dropped `ConstraintNameId`, then deleting the record
     /// (`Removed`) — runs asynchronously in the drop-drain recovery lane ([`crate::constraint_drop`]).

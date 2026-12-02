@@ -33,7 +33,7 @@ pub enum PlannerError {
     ///
     /// Distinct from the `Unsupported*` variants: those name work that a later slice may implement,
     /// while this one names a query the planner deliberately rejects instead of defining behaviour
-    /// for it (for example a duplicate binding across `SELECT ... FROM` items, ADR 0107).
+    /// for it (for example a duplicate binding across `SELECT ... FROM` items).
     InvalidStatement(String),
 }
 

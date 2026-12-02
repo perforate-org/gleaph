@@ -1,4 +1,4 @@
-//! Autonomous expired-grant retention GC driver ([ADR 0083] §3).
+//! Autonomous expired-grant retention GC driver ([ADR 0083]).
 //!
 //! A self-rescheduling one-shot timer (`ic-cdk-timers`) that bounds the grant store's
 //! expired-row tail: every tick runs one bounded [`gleaph_auth::GrantState::sweep_expired_rows`]
@@ -10,7 +10,7 @@
 //! Arming mirrors `crate::recovery::arm_if_needed`: idempotent and self-guarding, called
 //! from the canister lifecycle hooks (`init` / `post_upgrade`), since timers do not
 //! survive an upgrade. The cursor is heap-resident, so an upgrade restarts the walk from
-//! the beginning of the keyspace — safe because a pass is idempotent ([ADR 0083] §3).
+//! the beginning of the keyspace — safe because a pass is idempotent ([ADR 0083]).
 //!
 //! Unlike the work-driven recovery driver, this timer is an **always-on heartbeat**: a
 //! completed lap reschedules itself at daily-scale delay, while a mid-lap tick continues
@@ -20,7 +20,7 @@
 
 /// Grant keys examined per retention tick. Bounds the per-tick instruction cost; the
 /// heap-resident cursor resumes the walk on the next tick so any backlog is still fully
-/// covered ([ADR 0083] §3 bounded-per-tick invariant).
+/// covered ([ADR 0083]).
 #[cfg(target_family = "wasm")]
 const RETENTION_SCAN_BUDGET: usize = 16;
 
@@ -29,7 +29,7 @@ const RETENTION_SCAN_BUDGET: usize = 16;
 const RETENTION_LAP_DELAY: core::time::Duration = core::time::Duration::from_secs(2);
 
 /// Delay before the next autonomous lap once the previous lap completed (daily scale,
-/// [ADR 0083] §3 low-frequency GC).
+/// [ADR 0083]).
 #[cfg(any(target_family = "wasm", test))]
 const RETENTION_IDLE_DELAY: core::time::Duration = core::time::Duration::from_secs(24 * 60 * 60);
 
@@ -70,7 +70,7 @@ impl RetentionSchedulerState {
         self.timer_armed = false;
     }
 
-    /// Re-arms at the tick end ([ADR 0083] §3 autonomous heartbeat): prompt continuation
+    /// Re-arms at the tick end ([ADR 0083]): prompt continuation
     /// while the lap is still draining (`mid_lap`), daily-scale delay once the lap
     /// completed. Returns the delay the caller must schedule.
     fn finish_tick(&mut self, mid_lap: bool) -> core::time::Duration {
@@ -106,7 +106,7 @@ thread_local! {
     /// was consumed by a trapped message.
     static RETENTION_WATCHDOG_TIMER: std::cell::RefCell<Option<ic_cdk_timers::TimerId>> =
         const { std::cell::RefCell::new(None) };
-    /// Heap-resident sweep cursor ([ADR 0083] §3). `Some(key)` resumes strictly after
+    /// Heap-resident sweep cursor ([ADR 0083]). `Some(key)` resumes strictly after
     /// that canonical key; `None` starts a fresh lap from the beginning. Lost on upgrade
     /// by design: a restart re-derives the same removals.
     static RETENTION_CURSOR: std::cell::RefCell<Option<gleaph_auth::GrantKey>> =
@@ -255,7 +255,7 @@ mod tests {
         // Lap-complete outcome: the heartbeat waits out the daily-scale delay. The
         // heap cursor reset to `None` rides the same outcome, so the next lap starts
         // from the beginning of the keyspace — safe because a pass is idempotent
-        // ([ADR 0083] §3).
+        // ([ADR 0083]).
         assert_eq!(scheduler.finish_tick(false), RETENTION_IDLE_DELAY);
         assert_eq!(RETENTION_IDLE_DELAY.as_secs(), 24 * 60 * 60);
         assert!(RETENTION_LAP_DELAY < RETENTION_IDLE_DELAY);

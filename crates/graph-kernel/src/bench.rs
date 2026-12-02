@@ -1,4 +1,4 @@
-//! PocketIC / `canbench` targets for Phase 8 stable-memory layout (ADR 0007 §6).
+//! PocketIC / `canbench` targets for the stable-memory layout (ADR 0007).
 //!
 //! Run from `crates/graph-kernel`: `canbench` (see `canbench.yml`).
 

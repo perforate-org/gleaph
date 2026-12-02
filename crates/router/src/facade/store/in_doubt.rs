@@ -7,7 +7,7 @@
 //!
 //! This module is that owner, and it is the only place the rule is written down. Everything that asks the question - the
 //! client-visible status, the operator listing, the resolution endpoint, and the retirement driver - asks it here, so the
-//! answer cannot drift between them (ADR 0100: one path per operation owned by a view).
+//! answer cannot drift between them (one path per operation, owned by a view).
 //!
 //! **Why nothing here resolves automatically.** Absence of Graph evidence is not proof that the write did not happen: a
 //! dispatch that is still in flight has not journaled yet, so an automatic abort could mark a mutation failed while the

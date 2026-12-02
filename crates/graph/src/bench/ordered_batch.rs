@@ -35,7 +35,7 @@ fn vertex_fixture(count: usize) -> Vec<(Vec<VertexLabelId>, Vec<(PropertyId, Val
 }
 
 /// Whole-batch vertex insertion of 256 vertices in one call — the `Atomic` ordered-batch
-/// write shape (ADR 0060 Decision 2).
+/// write shape (ADR 0060).
 #[cfg(feature = "canbench")]
 #[bench(raw)]
 fn bench_ordered_vertex_whole_batch_256() -> canbench_rs::BenchResult {

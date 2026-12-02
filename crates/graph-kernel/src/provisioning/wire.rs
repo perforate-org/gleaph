@@ -71,7 +71,7 @@ pub enum RouterRegistrationAckResult {
     Err(ProvisionIngressError),
 }
 
-/// Router → Provision (ADR 0037 §Resource deletion): stop and delete one canister that Provision
+/// Router → Provision (ADR 0138): stop and delete one canister that Provision
 /// issued for `logical_resource` of this deployment. Provision deletes only a canister its own
 /// issuance job recorded for that exact intent, so the request cannot name an arbitrary canister.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]

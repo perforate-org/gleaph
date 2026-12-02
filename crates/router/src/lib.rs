@@ -2,7 +2,7 @@
 //!
 //! This crate root keeps only canister bootstrap (`init` / `post_upgrade`), the module
 //! declarations, and the Candid export. The public surface lives in the [`api`] layer modules
-//! (`client` / `control` / `federation`) per ADR 0056 §1.
+//! (`client` / `control` / `federation`) per ADR 0056.
 
 #[cfg(feature = "canbench")]
 mod bench;
@@ -112,10 +112,10 @@ fn init(args: RouterInitArgs) {
     };
     crate::facade::stable::router_config::set(&runtime_config);
     crate::facade::stable::router_config::save(&runtime_config);
-    // ADR 0029 Phase 4: arm the autonomous saga recovery driver (no-op until there is work).
+    // ADR 0029: arm the autonomous saga recovery driver (no-op until there is work).
     crate::recovery::arm_if_needed();
     crate::recovery::arm_watchdog();
-    // ADR 0083 §3: arm the autonomous expired-grant retention GC (always-on heartbeat,
+    // ADR 0083: arm the autonomous expired-grant retention GC (always-on heartbeat,
     // bounded sweep per tick behind a heap-resident cursor).
     crate::retention::arm_if_needed();
     crate::retention::arm_watchdog();
@@ -139,12 +139,12 @@ fn post_upgrade(args: Option<RouterUpgradeArgs>) {
     crate::facade::stable::router_config::set(&runtime_config);
 
     // Timers do not survive an upgrade; re-arm the recovery driver so non-terminal sagas
-    // persisted across the upgrade still converge (ADR 0029 Phase 4).
+    // persisted across the upgrade still converge (ADR 0029).
     crate::recovery::arm_if_needed();
     crate::recovery::arm_watchdog();
     // Timers do not survive an upgrade; the retention GC re-arms here too. Its heap
     // cursor restarts from the beginning of the keyspace, which is safe because a
-    // sweep pass is idempotent (ADR 0083 §3).
+    // sweep pass is idempotent (ADR 0083).
     crate::retention::arm_if_needed();
     crate::retention::arm_watchdog();
     facade::stable::graph_type_catalog::rebuild_caches_after_upgrade();
@@ -155,7 +155,7 @@ fn post_upgrade(args: Option<RouterUpgradeArgs>) {
 ///
 /// Empty arg data is accepted as the stable "preserve durable configuration" form.
 /// A non-empty payload must decode as [`RouterUpgradeArgs`]; anything else traps so
-/// an operator cannot accidentally feed init args into an upgrade (ADR 0039).
+/// an operator cannot accidentally feed init args into an upgrade.
 #[cfg(test)]
 pub(crate) fn decode_upgrade_args(arg_data: &[u8]) -> Option<RouterUpgradeArgs> {
     if arg_data.is_empty() {

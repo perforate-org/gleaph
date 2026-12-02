@@ -1,4 +1,4 @@
-//! L3 federation surface (ADR 0056 §5).
+//! L3 federation surface (ADR 0056).
 //!
 //! Client-invisible: the graph/index/vector canisters and operator deep tooling. Shard resolution,
 //! catalogs, vector wiring, physical diagnostics, manual rebuild control, and
@@ -46,8 +46,8 @@ fn list_shards(logical_graph_name: String) -> Result<Vec<types::ShardRegistryEnt
     RouterStore::new().list_shards_for_graph_id(graph_id)
 }
 
-/// Router-sourced snapshot of which properties are indexed for a graph (ADR 0023
-/// D1/D3/P2). Graph shards consult this ephemerally per operation — including the
+/// Router-sourced snapshot of which properties are indexed for a graph (ADR 0023).
+/// Graph shards consult this ephemerally per operation — including the
 /// async maintenance tick that re-keys postings after compaction — so they never
 /// persist derived index state across the upgrade boundary.
 #[query]
@@ -242,9 +242,9 @@ fn reset_backfill_claim(args: types::AdminResetBackfillClaimArgs) -> Result<(), 
     RouterStore::new().admin_reset_backfill_claim(msg_caller(), &args)
 }
 
-// --- Vector wiring (ADR 0031 Slice 3/4) ---
+// --- Vector wiring ---
 
-/// Assign the single dispatch target of a vector index (ADR 0031 Slice 3; `authorize_index_ddl`).
+/// Assign the single dispatch target of a vector index (`authorize_index_ddl`).
 /// Assignment is immutable after the first successful set; Slice 3 stores the target as
 /// inspect-only metadata.
 #[update]
@@ -263,7 +263,7 @@ fn set_vector_index_target(args: types::SetVectorIndexTargetArgs) -> Result<(), 
     )
 }
 
-/// Resolve a vector index's single dispatch target principal (ADR 0031 Slice 3, inspect-only).
+/// Resolve a vector index's single dispatch target principal (inspect-only).
 #[query]
 fn get_vector_index_target(
     logical_graph_name: String,
@@ -276,8 +276,7 @@ fn get_vector_index_target(
     vector_index_catalog::vector_index_target_for(graph_id, index_id)
 }
 
-/// Report a vector index's activation state and, while fail-closed, the blocking reason
-/// (ADR 0031 Slice 3).
+/// Report a vector index's activation state and, while fail-closed, the blocking reason.
 #[query]
 fn get_vector_index_status(
     logical_graph_name: String,
@@ -312,7 +311,7 @@ fn get_vector_index_status(
     })
 }
 
-/// Flip the global vector-dispatch activation flag (ADR 0031 Slice 4; Admin only). `false` keeps
+/// Flip the global vector-dispatch activation flag (Admin only). `false` keeps
 /// production dispatch/backfill fail-closed across all graphs. Reversible.
 #[update]
 fn set_vector_dispatch_enabled(enabled: bool) -> Result<(), RouterError> {
@@ -321,14 +320,14 @@ fn set_vector_dispatch_enabled(enabled: bool) -> Result<(), RouterError> {
     Ok(())
 }
 
-/// Read the global vector-dispatch activation flag (ADR 0031 Slice 4).
+/// Read the global vector-dispatch activation flag.
 #[query]
 fn get_vector_dispatch_enabled() -> bool {
     crate::facade::stable::vector_activation::vector_dispatch_globally_enabled()
 }
 
 /// Wire (or retrofit) a derived vector-index target onto an already-registered shard and drive the
-/// attach handshake (ADR 0031 Slice 4; Admin only). Idempotent; one vector-index target per graph.
+/// attach handshake (Admin only). Idempotent; one vector-index target per graph.
 #[update]
 async fn attach_vector_shard(
     args: types::AdminAttachVectorIndexShardArgs,
@@ -340,7 +339,7 @@ async fn attach_vector_shard(
         .await
 }
 
-// --- Vector physical diagnostics (ADR 0031 Slice 10, forwarded) ---
+// --- Vector physical diagnostics (forwarded) ---
 //
 // All forwards are Admin-only (`authorize_vector_maintenance`) and fail closed unless the target is
 // resolved, non-anonymous, and the per-graph dispatch gate is satisfied. Reads are exposed as
@@ -407,7 +406,7 @@ async fn advance_vector_maintenance(
         .map_err(RouterError::Internal)
 }
 
-/// **Internal seam (ADR 0056 §6 Slice A): not a client API.** Delegates to the shared provisioned
+/// **Internal seam (ADR 0056): not a client API.** Delegates to the shared provisioned
 /// graph-admission flow in `provisioning::graph`. `register_graph` is the public graph-creation
 /// surface (its provisioned fold calls the same flow); this endpoint is retained only so the
 /// `adr0035` outbound/ack E2E coverage keeps running. Admin-only.

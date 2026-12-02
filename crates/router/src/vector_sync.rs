@@ -1,5 +1,5 @@
 //! Inter-canister calls from the router to a derived vector canister and to graph shards for
-//! the vector attach handshake (ADR 0031 Slice 4).
+//! the vector attach handshake.
 //!
 //! The vector attach handshake is ordered so the graph shard's **local** routing is the source of
 //! truth: the router first sets the shard's `FederationRouting.vector_canister`
@@ -95,8 +95,8 @@ pub async fn verify_vector_wire_version(_vector_canister: Principal) -> Result<(
 }
 
 /// Router → vector canister: attach a graph shard so the vector index accepts its subject sync
-/// (handshake step 2). A vector canister is the single target for the whole graph (ADR 0031 Slice 4
-/// target model B), so ownership is keyed by `graph_id` alone — no property-index group descriptor.
+/// (handshake step 2). A vector canister is the single target for the whole graph, so ownership is
+/// keyed by `graph_id` alone — no property-index group descriptor.
 #[cfg(all(target_family = "wasm", not(feature = "pocket-ic-e2e")))]
 pub async fn admin_attach_shard_to_vector(
     vector_canister: Principal,
@@ -165,8 +165,8 @@ pub async fn admin_attach_shard_to_vector(
     Ok(())
 }
 
-/// Router → vector canister: retire one index of the graph's shared vector canister (ADR 0037
-/// §Resource deletion). The Vector owner purges the index's rows one bounded step per call and
+/// Router → vector canister: retire one index of the graph's shared vector canister (ADR 0138).
+/// The Vector owner purges the index's rows one bounded step per call and
 /// returns the resume cursor until it is `None`; this helper keeps no durable Router state, and a
 /// retry restarts from `None`.
 #[cfg(target_family = "wasm")]
@@ -201,8 +201,8 @@ pub async fn admin_retire_vector_index(
     Ok(())
 }
 
-/// Router → vector canister: read-only exact `ivf_flat` search (ADR 0031 Slice 5). Invoked from the
-/// Router composite query as a query call, mirroring [`crate::index_client::RouterIndexClient`].
+/// Router → vector canister: read-only exact `ivf_flat` search. Invoked from the Router composite
+/// query as a query call, mirroring [`crate::index_client::RouterIndexClient`].
 #[cfg(target_family = "wasm")]
 pub async fn vector_search(
     vector_canister: Principal,
@@ -255,7 +255,7 @@ pub async fn vector_embedding(
     Ok(None)
 }
 
-/// Router → vector canister: persist embedding bytes + stamp (ADR 0064 §6). The Router owns each
+/// Router → vector canister: persist embedding bytes + stamp (ADR 0064). The Router owns each
 /// operation in the direct-ingestion outbox before this call; the typed result identifies the exact
 /// committed prefix or terminal row.
 #[cfg_attr(

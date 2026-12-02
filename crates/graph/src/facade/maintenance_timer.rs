@@ -10,7 +10,7 @@
 //! The queued work is physical reclamation, but `CompactVertexEdgeSpan`
 //! re-keys live edges (their `slot_index` changes), so a tick that touches an
 //! indexed edge must also re-key the corresponding index postings. The tick is
-//! therefore asynchronous (ADR 0023 P2): it fetches the router-sourced indexed
+//! therefore asynchronous (ADR 0023): it fetches the router-sourced indexed
 //! catalog, installs it ephemerally for the pass, runs the compaction, and
 //! flushes the postings the compaction observers enqueued — all in one tick. If
 //! the router catalog is unavailable the pass is deferred (retried at the floor
@@ -206,7 +206,7 @@ async fn run_maintenance_pass() -> Option<core::time::Duration> {
     // Hold the router-sourced catalog for the whole pass: the compaction
     // observers consult it while enqueuing posting re-keys, and the flush below
     // must run under the same view. Deferring on an unavailable router avoids a
-    // blind pass that re-keys the store but not the index (ADR 0023 P2).
+    // blind pass that re-keys the store but not the index (ADR 0023).
     let _catalog_guard = match acquire_catalog_guard(&store).await {
         Ok(guard) => guard,
         Err(()) => return Some(MAINTENANCE_TIMER_FLOOR_DELAY),
@@ -223,7 +223,7 @@ async fn run_maintenance_pass() -> Option<core::time::Duration> {
         // A Rust-level error leaves the stable queue intact; retry at the floor.
         Err(_) => Some(MAINTENANCE_TIMER_FLOOR_DELAY),
     };
-    // Keep ticking while durable derived work remains deliverable (ADR 0023 D5,
+    // Keep ticking while durable derived work remains deliverable (ADR 0023,
     // plan 0297); a persistently unavailable target backs off to the relaxed
     // delay rather than hot-looping.
     match base {

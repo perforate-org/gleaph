@@ -204,7 +204,7 @@ fn mutation_key_for(graph_id: GraphId, input: MutationKeyInput) -> ClientMutatio
     }
 }
 
-/// Plan specialization for ADR 0089 §1: rewrite an unconstrained or positive
+/// Plan specialization for ADR 0089: rewrite an unconstrained or positive
 /// multi-label vertex scan (`NodeScan { label: None, .. }`) into per-label scans
 /// restricted to the caller's effective `MATCH`-granted vertex labels.
 ///
@@ -256,8 +256,8 @@ pub(crate) fn specialize_plan_for_caller(
     // Derive the caller's unconstrained-scan authority from the single grant evaluation
     // shared with the enforcement probe. Tenancy arm: an owner/admin is unrestricted —
     // return no rewrite (the tenancy shortcut the probe applies; rewriting from stored
-    // grants alone turned a tenant's own-graph scan into an always-false plan, the ADR
-    // 0089 D-1 production bug). Stored-grant arm: the wildcard `NODES *` row lifts the
+    // grants alone turned a tenant's own-graph scan into an always-false plan, a
+    // production bug). Stored-grant arm: the wildcard `NODES *` row lifts the
     // per-label restriction entirely.
     let granted_ids = match crate::authz::unconstrained_scan_authority(store, graph_id, caller) {
         crate::authz::VertexScanAuthority::Tenancy => return Ok(None),
@@ -271,7 +271,7 @@ pub(crate) fn specialize_plan_for_caller(
         } => label_ids,
     };
     // Reverse-resolve label ids to names; skip ids that no longer resolve (dead
-    // monotonic ids, see ADR 0074 invariant 4). A caller with zero grantable labels
+    // monotonic ids, see ADR 0074). A caller with zero grantable labels
     // yields an empty plan — the executor will scan zero buckets.
     let granted_names: Vec<String> = granted_ids
         .iter()
@@ -962,7 +962,7 @@ pub(crate) fn build_router_block_plan(
     .map_err(|e| RouterError::InvalidArgument(e.to_string()))
 }
 
-/// Lowers conditional policies for one ad-hoc execution ([ADR 0075] §5): when no
+/// Lowers conditional policies for one ad-hoc execution ([ADR 0075]): when no
 /// conditional grant applies, the input plans and blob pass through unchanged; otherwise
 /// the caller's constants are substituted into the plans and a fresh blob is encoded.
 ///
@@ -1634,7 +1634,7 @@ async fn execute_grouped_aggregate_fast_path<I: IndexLookup + ?Sized>(
     Ok(Some(counts))
 }
 
-/// Read with an explicit ADR 0029 §5 consistency contract (Phase 3).
+/// Read with an explicit ADR 0029 consistency contract.
 ///
 /// `ReadMode::Eventual` is the default contract. `ReadMode::AtLeast(token)` enforces the
 /// read-your-writes barrier: the read is served only once every shard in the token has
@@ -3176,7 +3176,7 @@ pub(crate) async fn gql_execute_idempotent_with_batch_outcome(
         bound_vertex: None,
     })
     .await;
-    // ADR 0029 Phase 4: a federated mutation that committed canonically but could not
+    // ADR 0029: a federated mutation that committed canonically but could not
     // finish projection inline (returned here as an error) is left non-terminal; arm the
     // recovery driver so it converges without the client retrying. Self-guarding no-op when
     // the saga already finalized.
@@ -3188,7 +3188,7 @@ pub(crate) async fn gql_execute_idempotent_with_batch_outcome(
     }
 }
 
-/// ADR 0029 §5 (Phase 3) read barrier.
+/// ADR 0029 read barrier.
 ///
 /// For `AtLeast(token)`, verify every shard named in the token has reached both its
 /// label-stats projection cursor and its graph-index repair watermark before any read
@@ -3588,7 +3588,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         return Ok(GqlQueryResult::row_count_only(0));
     }
 
-    // GRANT/REVOKE (ADR 0074 §5): host control-path statements. They never dispatch to
+    // GRANT/REVOKE (ADR 0074): host control-path statements. They never dispatch to
     // shards and must not mix with other executable content; the executor validates every
     // statement before the first stable write.
     if crate::gql_grants::block_contains_authorization_modification(block) {
@@ -3635,7 +3635,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
     gleaph_gql::validate::validate_with_seed(&program, Some(&seed))
         .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
 
-    // ADR 0029 §5 (Phase 3): enforce the read consistency contract before serving any
+    // ADR 0029: enforce the read consistency contract before serving any
     // read shape (label-count fast path, index seed, or graph-shard scan all flow through
     // here). The barrier is a no-op for `Eventual` and for the write path.
     enforce_read_consistency_with_preflight(&store, resolved.graph_id(), &read_mode, preflight)
@@ -3645,7 +3645,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
     // parsed/planned/encoded shape. DDL/admin paths are excluded above, and the cache is
     // scoped to a single ingress so it can never outlive a catalog mutation.
     //
-    // Cached plans are stored pre-policy-lowering ([ADR 0075] §5): the cache key is
+    // Cached plans are stored pre-policy-lowering ([ADR 0075]): the cache key is
     // `(caller, graph, query)`, so one caller's constants always re-resolve identically,
     // and enforcement below never sees policy-derived property demands.
     if read_mode == ReadMode::Eventual
@@ -3754,7 +3754,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         &mut typed,
     )?;
     let plan = build_router_block_plan(&dispatch.plan_block, schema, &stats)?;
-    // ADR 0089 §1: rewrite unconstrained vertex scans into per-label scans restricted
+    // ADR 0089: rewrite unconstrained vertex scans into per-label scans restricted
     // to the caller's effective `MATCH`-granted vertex labels. The plan cache is keyed
     // by `(caller, graph_id, query)` so per-caller specialization stays per-caller.
     // Specialization runs BEFORE plan-time authorization so the walker sees the
@@ -3765,7 +3765,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         Some(specialized) => specialized,
         None => plan,
     };
-    // ADR 0074 slice 2b: plan-time data-plane enforcement. Every vertex label, edge
+    // ADR 0074: plan-time data-plane enforcement. Every vertex label, edge
     // label × direction, projected property, and mutation the plan demands must be covered
     // by the caller's effective privileges (`caller ∪ PUBLIC`, ownership-derived tenancy);
     // any uncovered demand fails uniformly before dispatch.
@@ -3775,7 +3775,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         dispatch.dispatch_graph_id,
         &plan,
     )?;
-    // ADR 0075 §5: conditional policies lower into ordinary plan machinery strictly
+    // ADR 0075: conditional policies lower into ordinary plan machinery strictly
     // after enforcement (policies constrain outputs; they add no requirements), so the
     // dispatched shape is policy-filtered while the authorized shape stays user-authored.
     // Lowering never changes DML content (`PropertyFilter`/`IndexScan` are non-DML), so
@@ -3806,7 +3806,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
     )?;
     let plan = plans.pop().expect("one lowered plan");
 
-    // ADR 0029 Phase 5: a federated bundle of more than one top-level DML statement is admitted only
+    // ADR 0029: a federated bundle of more than one top-level DML statement is admitted only
     // when it provably has no cross-shard read; otherwise its partial-application semantics are
     // undefined. This pre-dispatch gate (the AST is the SSOT for "how many DML statements the user
     // wrote") is the single admission point and exempts the two structurally-safe shapes:
@@ -4115,7 +4115,7 @@ async fn dispatch_multi_graph_use_segments(
     }
     let mut merged = empty_execute_plan_result();
     for segment in segments {
-        // ADR 0019 S2: each branch keeps its own GraphId context; do not treat
+        // ADR 0019: each branch keeps its own GraphId context; do not treat
         // returned element ids as graph-agnostic across merged rows.
         let seg_plan = crate::use_graph::defocused_plan_from_ops(output_plan.clone(), segment.ops);
         let stats = graph_stats_for(segment.graph_id);
@@ -4170,7 +4170,7 @@ async fn dispatch_use_graph_join(
     }
     let left_plan = crate::use_graph::defocused_plan_from_ops(output_plan.clone(), left.ops);
     let right_plan = crate::use_graph::defocused_plan_from_ops(output_plan.clone(), right.ops);
-    // ADR 0019 S2: dispatch each side with its own GraphId; join merges values
+    // ADR 0019: dispatch each side with its own GraphId; join merges values
     // only and does not unify physical element-id identity across graphs.
     let left_stats = graph_stats_for(left.graph_id);
     let right_stats = graph_stats_for(right.graph_id);
@@ -4235,7 +4235,7 @@ fn decode_wire_result(result: GqlQueryResult) -> Result<GqlWireRows, RouterError
 }
 
 /// Route and execute a plan blob (single- or multi-shard).
-/// ADR 0029 Phase 5: reject a federated bundle that contains more than one top-level DML
+/// ADR 0029: reject a federated bundle that contains more than one top-level DML
 /// statement. The block AST is the source of truth for the DML statement count; federation is
 /// the live shard count of the dispatch graph. Single-shard multi-DML stays shard-local atomic
 /// (Phase 1) and a single federated DML statement converges via the Phase 4 saga, so both pass.
@@ -4276,7 +4276,7 @@ pub(crate) struct DispatchRequest<'a> {
     pub(crate) preflight: Option<&'a PreflightContext>,
 }
 
-/// A Router-resolved non-leading `SEARCH` relation per dispatched shard (ADR 0034 Slice 5).
+/// A Router-resolved non-leading `SEARCH` relation per dispatched shard (ADR 0034).
 pub(crate) type ResolvedSearch =
     BTreeMap<ShardId, gleaph_graph_kernel::plan_exec::ResolvedSearchWire>;
 
@@ -4298,7 +4298,7 @@ async fn dispatch_plan_blob_with_batch(
 }
 
 /// Like [`dispatch_plan_blob`] but carries a Router-resolved non-leading `SEARCH` relation per
-/// dispatched shard (ADR 0034 Slice 5).
+/// dispatched shard (ADR 0034).
 pub async fn dispatch_plan_blob_with_search(
     request: DispatchRequest<'_>,
     resolved_search: Option<ResolvedSearch>,
@@ -4348,8 +4348,8 @@ pub(crate) fn attach_mutation_phase(
     }
 }
 
-/// Whether every `ShardLocalGlobal` local claim can still be enforced fail-closed (ADR 0030 slice
-/// 10): the graph must currently have **exactly one** live shard whose `(shard_id, graph_canister)`
+/// Whether every `ShardLocalGlobal` local claim can still be enforced fail-closed (ADR 0030):
+/// the graph must currently have **exactly one** live shard whose `(shard_id, graph_canister)`
 /// identity equals each claim's recorded `owning_shard`. Any other topology — no live shard, a
 /// second shard, or the same `shard_id` re-homed on a different canister — means the owning shard's
 /// local table can no longer prove graph-wide uniqueness, so the mutation must be rejected. The
@@ -4469,7 +4469,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     } = options;
     let mut _instr_logger = PrepareInstrLogger::new(client_mutation_key);
     let has_dml = plans.iter().any(PhysicalPlan::has_dml);
-    // ADR 0029 §6 (Phase 5 contract 1): a completely-new INSERT-only write has no index anchor and
+    // ADR 0029: a completely-new INSERT-only write has no index anchor and
     // no existing-state reads, so it is placed on the graph's latest shard rather than rejected.
     let pure_insert_write = has_dml && plans.iter().all(PhysicalPlan::is_pure_insert);
     if mode == GqlExecutionMode::Query && !has_dml {
@@ -4660,7 +4660,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         return Err(err);
     }
 
-    // ADR 0030 slice 5a: detect the cross-shard uniqueness claims this INSERT makes (admission gate
+    // ADR 0030: detect the cross-shard uniqueness claims this INSERT makes (admission gate
     // + canonical `encoded_value`). Computed before dispatch so a rejected/over-scope constrained
     // insert never records an envelope or reserves anything.
     let planned_claims = match store.plan_unique_claims(
@@ -4676,14 +4676,14 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             return Err(err);
         }
     };
-    // ADR 0030 slice 10: `unique_claims` are the FederatedTcc claims (Try/Acquire/Confirm);
+    // ADR 0030: `unique_claims` are the FederatedTcc claims (Try/Acquire/Confirm);
     // `local_claims` are the ShardLocalGlobal fast-path claims (no Router reservation).
     let unique_claims = planned_claims.federated;
     let local_claims = planned_claims.local;
 
-    // ADR 0030 slice 5b: a mutation that can delete/remove a constrained element carries the graph's
+    // ADR 0030: a mutation that can delete/remove a constrained element carries the graph's
     // constrained `(label, property)` set so the shard frees each value. Release is admission-free
-    // (no Try, any cardinality, any shard count). ADR 0030 slice 10 partitions it: federated values
+    // (no Try, any cardinality, any shard count). ADR 0030 partitions it: federated values
     // free via a pinned outbox `Release` the Router reconciles by `owner_element_id`; local values
     // free directly in the owning shard's local table.
     let constrained_split = if plan_can_release(plans) {
@@ -4842,7 +4842,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     };
 
     _instr_logger.mark("routing");
-    // ADR 0030 slice 5a single-shard gate. A claim's `Acquire` is attached to the one vertex its
+    // ADR 0030 single-shard gate. A claim's `Acquire` is attached to the one vertex its
     // single shard creates; the same claim broadcast to multiple shards would let each commit a
     // vertex with the same value. Refuse *before* recording the shard envelope — a rejection after
     // the envelope record would strand a non-terminal saga that the recovery scan keeps revisiting.
@@ -4850,12 +4850,12 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         release_routing_if_owner(store, graph_id, client_mutation_key, mutation_reservation)?;
         return Err(RouterError::NotImplemented(
             "INSERT under a uniqueness constraint must route to a single shard \
-             (ADR 0030 slice 5a)"
+             (ADR 0030)"
                 .to_string(),
         ));
     }
 
-    // ADR 0030 slice 10: fail-closed gate for ShardLocalGlobal claims. Such a constraint's existing
+    // ADR 0030: fail-closed gate for ShardLocalGlobal claims. Such a constraint's existing
     // values live ONLY in its single owning shard's local table — they are never mirrored into
     // Router reservations. So if the graph no longer has exactly that recorded owning shard as its
     // sole live shard (a second shard appeared, the shard is gone, or the live shard's canister
@@ -4873,7 +4873,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         ));
     }
 
-    // ADR 0029 Phase 5 (contract 2, roll-forward bundle): a multi-DML bundle reaching dispatch on a
+    // ADR 0029 (roll-forward bundle): a multi-DML bundle reaching dispatch on a
     // federated graph is already structurally safe (the pre-dispatch gate admits only pure-insert or
     // seeded threaded bundles, neither of which performs a cross-shard read). A pure-insert is
     // placed on one shard; a complete-row seeded bundle whose anchors fan out to many shards is
@@ -4924,7 +4924,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         }
     }
 
-    // ADR 0034 Slice 5: attach a Router-resolved non-leading SEARCH relation to each dispatched
+    // ADR 0034: attach a Router-resolved non-leading SEARCH relation to each dispatched
     // shard. Shards that execute the prefix but have no local hit receive an explicit empty
     // relation, not an absent one, so the graph executor can distinguish protocol compliance from
     // a missing context.
@@ -4958,11 +4958,11 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         )
     } else {
         let element_id_encoding_key = store.graph_element_id_encoding_key(graph_id)?.0;
-        // ADR 0023 D1: the router (index definitions SSOT) supplies the indexed-property
+        // ADR 0023: the router (index definitions SSOT) supplies the indexed-property
         // catalog per operation so the shard never persists derived index state.
         let indexed_properties =
             crate::facade::stable::indexed_catalog::load_indexed_property_catalog(graph_id);
-        // ADR 0031: the Router (vector-index definitions SSOT) supplies the indexed-embedding
+        // The Router (vector-index definitions SSOT) supplies the indexed-embedding
         // catalog per operation, mirroring `indexed_properties`. The builder is fail-closed on
         // the dynamic per-graph gate: it exports specs only when dispatch is ready (global
         // activation flag ON and every live shard vector-attached), otherwise it is empty and
@@ -4988,7 +4988,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         )
     };
 
-    // ADR 0030 slice 5a: no-`await` Try. All fallible preflight above (routing resolution, the
+    // ADR 0030: no-`await` Try. All fallible preflight above (routing resolution, the
     // single-shard gate, envelope record, element-id key) has run, so the only step between this
     // reservation and the canonical write is the synchronous setup below — there is no fallible
     // early-return that could strand a reservation without a write. The reservation co-commits with
@@ -5009,7 +5009,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         return Err(err);
     }
 
-    // ADR 0030 slice 5a: the target(s) the dispatched `Acquire`s commit on, captured before the
+    // ADR 0030: the target(s) the dispatched `Acquire`s commit on, captured before the
     // loop consumes `dispatches`, so Confirm can read the replicated proof afterward.
     let unique_proof_targets: Vec<Principal> = if unique_claims.is_empty() {
         Vec::new()
@@ -5022,7 +5022,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     let dispatch_unique_claims = (!unique_claims.is_empty()).then(|| unique_claims.clone());
     let dispatch_constrained_properties =
         (!constrained_properties.is_empty()).then(|| constrained_properties.clone());
-    // ADR 0030 slice 10: the ShardLocalGlobal fast-path payloads carried on the same dispatch.
+    // ADR 0030: the ShardLocalGlobal fast-path payloads carried on the same dispatch.
     let dispatch_local_unique_claims = (!local_claims.is_empty()).then(|| {
         local_claims
             .iter()
@@ -5031,7 +5031,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     });
     let dispatch_local_constrained_properties =
         (!local_constrained_properties.is_empty()).then(|| local_constrained_properties.clone());
-    // ADR 0030 slice 5b: every target a constrained delete/remove dispatched to, so the post-commit
+    // ADR 0030: every target a constrained delete/remove dispatched to, so the post-commit
     // pass can read each shard's `Release` effects and reconcile them. Captured before the loop
     // consumes `dispatches`.
     let unique_release_targets: Vec<Principal> = if constrained_properties.is_empty() {
@@ -5044,7 +5044,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     };
 
     _instr_logger.mark("envelope");
-    // ADR 0030 slice 6: register the pending unique-effect discovery rows before the first dispatch
+    // ADR 0030: register the pending unique-effect discovery rows before the first dispatch
     // `await`, so they co-commit with the reservation/envelope. Any dispatch carrying `unique_claims`
     // (an `Acquire`) or `constrained_properties` (a `Release`) may pin an effect; a crash after that
     // shard's canonical write but before the inline Confirm/reconcile leaves these rows as Driver 2's
@@ -5066,7 +5066,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         }
     }
 
-    // ADR 0030 slice 7 (failure injection): trap after the no-`await` Try, before the first dispatch
+    // ADR 0030 (failure injection): trap after the no-`await` Try, before the first dispatch
     // `await`. The reservation/envelope co-commit only at that `await`, so this trap must roll them
     // back with the message — proving Try leaves no stranded reservation on a pre-dispatch crash.
     #[cfg(feature = "pocket-ic-e2e")]
@@ -5313,7 +5313,7 @@ async fn execute_prepared_mutation(
     let post_dispatch_start = crate::current_instruction_counter();
 
     let mut merged = empty_execute_plan_result();
-    // ADR 0029 Phase 2: accumulate per-shard read-your-writes watermarks for the mutation
+    // ADR 0029: accumulate per-shard read-your-writes watermarks for the mutation
     // token as each shard completes (built live so it survives record compaction).
     let mut token_shards: Vec<MutationTokenShard> = Vec::new();
 
@@ -5702,7 +5702,7 @@ async fn dispatch_plan_blob_with_index_and_batch<I: IndexLookup + ?Sized>(
     }
 }
 
-/// Attach an ADR 0029 Phase 2 mutation token when one was issued for this dispatch.
+/// Attach an ADR 0029 mutation token when one was issued for this dispatch.
 pub(crate) fn attach_mutation_token(
     result: GqlQueryResult,
     token: Option<MutationToken>,
@@ -5730,7 +5730,7 @@ fn release_routing_if_owner(
     Ok(())
 }
 
-/// Confirm step of the cross-shard uniqueness TCC (ADR 0030 slice 5a).
+/// Confirm step of the cross-shard uniqueness TCC (ADR 0030).
 ///
 /// Reads the replicated `Acquire` proof from each target the canonical write committed on, then for
 /// every claim that has durable evidence transitions its reservation `Reserved → Committed` and acks
@@ -5835,11 +5835,11 @@ fn confirm_proofs_collect_acks<'a>(
     acked
 }
 
-/// Page size for the Router's paginated `Release` reconciliation (ADR 0030 slice 5b). The shard
+/// Page size for the Router's paginated `Release` reconciliation (ADR 0030). The shard
 /// clamps the request to its own hard maximum, so this is an upper bound on effects pulled per call.
 const UNIQUE_RELEASE_RECONCILE_PAGE: u32 = 256;
 
-/// Release step of the cross-shard uniqueness TCC (ADR 0030 slice 5b).
+/// Release step of the cross-shard uniqueness TCC (ADR 0030).
 ///
 /// Pages through each target's pinned `Release` effects for this mutation — an arbitrary-cardinality
 /// DELETE/REMOVE can free unbounded values, so the effects are pulled by an `effect_ordinal` cursor
@@ -6103,7 +6103,7 @@ async fn capture_scalar_mutation_outcome(
     Ok(Some(entry))
 }
 
-/// ADR 0029 Phase 4: drive one non-terminal saga toward `Completed` using only safe,
+/// ADR 0029: drive one non-terminal saga toward `Completed` using only safe,
 /// idempotent projection/index convergence — the recovery driver never re-executes
 /// canonical DML.
 ///
@@ -6489,7 +6489,7 @@ async fn recover_ordered_vertex_batch_record(
     store.record_ordered_vertex_batch_retired(key, mutation_id, fingerprint, ack.receipt)
 }
 
-/// Drives one scalar record's outstanding retirement to the Graph (ADR 0027 amendment).
+/// Drives one scalar record's outstanding retirement to the Graph (ADR 0137).
 ///
 /// The Router captured this outcome and will never re-dispatch it, so its Graph journal evidence must stop being `Active`
 /// or it can never be reclaimed. Idempotent on both sides: the Graph answers the same acknowledgement for a repeated
@@ -7028,7 +7028,7 @@ mod tests {
         Principal::self_authenticating([byte; 32])
     }
 
-    /// ADR 0030 slice 10 fail-closed gate: a `ShardLocalGlobal` mutation may only proceed when the
+    /// ADR 0030 fail-closed gate: a `ShardLocalGlobal` mutation may only proceed when the
     /// graph still has exactly one live shard whose `(shard_id, graph_canister)` identity matches the
     /// claim's recorded owning shard. Every other topology must be rejected (never FederatedTcc
     /// fallback), so this proves `local_claims_enforceable` returns the safe decision in each shape.
@@ -9363,7 +9363,7 @@ mod tests {
             .expect("statement block")
     }
 
-    /// ADR 0029 §6 (Phase 5): zero/one top-level DML statements always pass the gate,
+    /// ADR 0029: zero/one top-level DML statements always pass the gate,
     /// regardless of whether the target graph is single- or multi-shard.
     #[test]
     fn multi_dml_gate_zero_or_one_dml_passes() {
@@ -9376,7 +9376,7 @@ mod tests {
         );
     }
 
-    /// ADR 0029 §6 (Phase 5): multiple top-level DML statements are allowed when the
+    /// ADR 0029: multiple top-level DML statements are allowed when the
     /// graph has exactly one live shard, preserving shard-local atomicity.
     #[test]
     fn multi_dml_gate_single_shard_multi_dml_passes() {
@@ -9387,7 +9387,7 @@ mod tests {
         assert!(enforce_multi_dml_bundle_gate(&store, graph_id, &block).is_ok());
     }
 
-    /// ADR 0029 §6 (Phase 5): federated graphs reject multiple top-level DML statements
+    /// ADR 0029: federated graphs reject multiple top-level DML statements
     /// before any shard dispatch, returning the exact DML and shard counts.
     #[test]
     fn multi_dml_gate_federated_multi_dml_rejects_with_exact_counts() {
@@ -10874,7 +10874,7 @@ mod tests {
         );
     }
 
-    // ADR 0029 §5 (Phase 3) read barrier decision logic. Production uses the real
+    // ADR 0029 read barrier decision logic. Production uses the real
     // inter-canister pending-mutation lookup; the private `enforce_read_consistency_with_lookup`
     // seam makes the graph-index branch host-testable. These host tests pin every local
     // decision: `Eventual` no-op, label-stats short-circuit,
@@ -11051,7 +11051,7 @@ mod tests {
         assert_eq!(calls, vec![graph_principal(1), graph_principal(4)]);
     }
 
-    /// ADR 0030 slice 5a: the single-shard admission gate must run *before* the saga envelope record
+    /// ADR 0030: the single-shard admission gate must run *before* the saga envelope record
     /// and Try, so a constrained insert that resolves to more than one shard is refused with no
     /// reservation residue. The only way to reach the gate with >1 dispatch is a pre-recorded
     /// multi-shard saga envelope (fresh routing of a pure insert always lands on one shard), so the
@@ -11163,7 +11163,7 @@ mod tests {
         .expect("no residual reservation fences a later insert of the same value");
     }
 
-    /// ADR 0030 slice 5a Confirm orchestration (`confirm_proofs_collect_acks`): the two safety
+    /// ADR 0030 Confirm orchestration (`confirm_proofs_collect_acks`): the two safety
     /// contracts that `confirm_reservation`'s own unit tests do not cover at the orchestration layer.
     mod confirm_orchestration {
         use super::super::confirm_proofs_collect_acks;
@@ -11205,7 +11205,7 @@ mod tests {
             )
             .expect("seed reserved");
             // Mirror the production Try: a fresh reservation also bumps the reverse-index count that
-            // a `FreshlyCommitted` Confirm decrements (ADR 0030 slice 6). A constant key keeps the
+            // a `FreshlyCommitted` Confirm decrements (ADR 0030). A constant key keeps the
             // `mutation_id → ClientMutationKey` mapping consistent across these single-claim seeds.
             store.apply_reservation_slots(mutation_id.into(), &seed_key(), 1);
         }
@@ -11369,7 +11369,7 @@ mod tests {
         }
     }
 
-    /// ADR 0030 slice 5b Release orchestration (`reconcile_releases_collect_acks`): an effect is
+    /// ADR 0030 Release orchestration (`reconcile_releases_collect_acks`): an effect is
     /// acked only when the value is durably free for this owner; a held release (Release-before-
     /// Acquire) is left pinned for slice-6 recovery.
     mod release_orchestration {
@@ -12111,7 +12111,7 @@ mod specialize_plan_tests {
     use gleaph_gql_planner::plan::NodeLabelRef;
     use std::rc::Rc;
 
-    /// ADR 0089 §1: a plan with no unconstrained vertex scans needs no rewrite.
+    /// ADR 0089: a plan with no unconstrained vertex scans needs no rewrite.
     #[test]
     fn specialize_plan_no_op_when_all_scans_labeled() {
         let plan = PhysicalPlan::from_ops(vec![
@@ -12132,7 +12132,7 @@ mod specialize_plan_tests {
         assert!(result.is_none(), "labeled plan must not be rewritten");
     }
 
-    /// ADR 0089 §1: cartesian product expansion produces one sub-plan per combination
+    /// ADR 0089: cartesian product expansion produces one sub-plan per combination
     /// of grantable labels across the unconstrained variables.
     #[test]
     fn specialize_plan_cartesian_product_size() {

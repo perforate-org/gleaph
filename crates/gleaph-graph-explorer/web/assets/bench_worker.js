@@ -1,4 +1,4 @@
-// Application-owned worker script for the ADR 0076 S4a timing harness.
+// Application-owned worker script for the ADR 0076 timing harness.
 //
 // Same contract as `worker.js` (application-supplied script importing the wasm
 // module, spawned as a classic worker — see that file for why), but instead of

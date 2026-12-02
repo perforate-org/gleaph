@@ -72,8 +72,7 @@ pub fn has_any_cap(principal: &Principal) -> bool {
 ///
 /// Preserves the error contract of the former `require_admin` at every migrated store-level
 /// surface. Every privileged surface names its narrowest governing capability here; there is
-/// no implicit elevation from other capabilities or from data-plane grants (ADR 0074
-/// invariant 1).
+/// no implicit elevation from other capabilities or from data-plane grants (ADR 0074).
 pub fn require_cap(principal: &Principal, cap: AdminCaps) -> Result<(), RouterError> {
     if has_cap(principal, cap) {
         Ok(())
@@ -100,10 +99,10 @@ pub fn admin_upsert_caps(
         })
 }
 
-// ──── Data-plane grant rows (ADR 0074 §6) ────
+// ──── Data-plane grant rows (ADR 0074) ────
 
-/// Insert or replace one grant row (`GRANT`, ADR 0074 §5), including its optional
-/// compiled conditional-policy predicate ([ADR 0075] §1). The anonymous-subject guard
+/// Insert or replace one grant row (`GRANT`, ADR 0074), including its optional
+/// compiled conditional-policy predicate ([ADR 0075]). The anonymous-subject guard
 /// is defense in depth: the statement executor rejects anonymous subjects before any
 /// write.
 pub fn add_grant(
@@ -113,13 +112,13 @@ pub fn add_grant(
     predicate: Option<std::rc::Rc<gleaph_auth::CompiledPredicate>>,
 ) -> Result<(), AuthWriteError> {
     // Any grant write may change which policy predicates apply to a caller, so the
-    // per-caller lowered-plan heap cache is invalidated eagerly ([ADR 0075] §5).
+    // per-caller lowered-plan heap cache is invalidated eagerly ([ADR 0075]).
     crate::policy_pushdown::invalidate_lowered_plan_cache();
     ROUTER_AUTH_GRANTS
         .with_borrow_mut(|grants| grants.grant(subject, privilege, expires_at_ns, predicate))
 }
 
-/// Insert or replace one loop-issued elevation row ([ADR 0080] §3): the canonical
+/// Insert or replace one loop-issued elevation row ([ADR 0080]): the canonical
 /// issuance path for windowed, evidence-complete metadata grants. The evidence is
 /// validated here at the row-shape owner before any stable mutation.
 pub fn add_elevation_grant(
@@ -159,7 +158,7 @@ pub fn add_elevation_grant(
 
 /// Whether `caller` (`caller ∪ PUBLIC`) holds an unexpired metadata-plane elevation that
 /// covers `graph_raw`: a graph-scoped `ReadMetadata` row or the cross-graph
-/// `ControlPlane` scope ([ADR 0080] §2). Exact-key probes only — no scan, and by the
+/// `ControlPlane` scope ([ADR 0080]). Exact-key probes only — no scan, and by the
 /// plane-disjointness contract these probes can never be satisfied by data-plane rows.
 pub fn holds_metadata_graph_access(graph_raw: u32, caller: &Principal) -> bool {
     let now_ns = crate::facade::store::ic_time_ns();
@@ -189,13 +188,13 @@ pub fn holds_metadata_graph_access(graph_raw: u32, caller: &Principal) -> bool {
 pub fn remove_grant(subject: GrantSubject, privilege: &Privilege) -> bool {
     // Conditional-policy plans are derived from grant rows; any write invalidates the
     // per-caller lowered-plan heap cache so revocations take effect immediately
-    // ([ADR 0075] §5).
+    // ([ADR 0075]).
     crate::policy_pushdown::invalidate_lowered_plan_cache();
     ROUTER_AUTH_GRANTS.with_borrow_mut(|grants| grants.revoke(subject, privilege))
 }
 
 /// Cascade-invalidate every graph-scoped grant row targeting `graph_raw`
-/// (ADR 0074 §3 invariant 4). Called by the vocabulary-drop boundary
+/// (ADR 0074). Called by the vocabulary-drop boundary
 /// (`purge_graph_vocabulary_partitions`) after a graph's label/property
 /// partitions leave the catalogs; ids are monotonic, so those rows could never
 /// match again. Returns the number of removed rows.
@@ -204,7 +203,7 @@ pub fn sweep_graph_grants(graph_raw: u32) -> usize {
     ROUTER_AUTH_GRANTS.with_borrow_mut(|grants| grants.revoke_all_for_graph(graph_raw))
 }
 
-/// One bounded retention-GC step over the grant store ([ADR 0083] §3), driven by the
+/// One bounded retention-GC step over the grant store ([ADR 0083]), driven by the
 /// autonomous timer in `crate::retention`. Removes only rows whose review window
 /// passed — rows that every enforcement read already treats as absent via expiry-aware
 /// `holds` — so no lowered-plan cache invalidation is needed and no verdict changes.
@@ -228,7 +227,7 @@ pub fn grant_rows() -> Vec<GrantRowEntry> {
 }
 
 /// Whether `caller` (or the `PUBLIC` baseline) holds at least one unexpired data-plane
-/// grant targeting `graph` (ADR 0074 slice 2b).
+/// grant targeting `graph` (ADR 0074).
 ///
 /// Backs the grant-derived arm of graph visibility in `facade::store::registry`: grantees
 /// of a shared graph may resolve it by name even though they are no tenant. The anonymous
@@ -242,7 +241,7 @@ pub fn holds_any_graph_grant(graph_raw: u32, caller: &Principal) -> bool {
 }
 
 /// Collect every unexpired vertex-label `MATCH` grant `caller` (or `PUBLIC`) holds on
-/// `graph`, including the wildcard `NODES *` row ([ADR 0089] §5).
+/// `graph`, including the wildcard `NODES *` row ([ADR 0089]).
 ///
 /// Returns `(concrete_labels, has_wildcard)`: the set of concrete vertex label ids the
 /// caller can match, plus whether the wildcard row is present. The sole grant-store

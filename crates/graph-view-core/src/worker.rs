@@ -1,4 +1,4 @@
-//! Worker backend protocol and host side (§18.2, ADR 0076 S2).
+//! Worker backend protocol and host side (§18.2, ADR 0076).
 //!
 //! When a view selects [`FrameSource::Worker`](crate::FrameSource), a dedicated
 //! worker owns a graph-backend replica: it receives scene mutations and
@@ -20,7 +20,7 @@
 //!   and the worker-side [`serve`](web_transport::serve) loop; decisions about
 //!   application payload bytes stay with the application.
 //!
-//! Backpressure contract (ADR 0076 §3): the worker keeps only the latest
+//! Backpressure contract (ADR 0076): the worker keeps only the latest
 //! interaction state, dropping intermediate snapshots, while scene mutations
 //! queue FIFO and are never dropped — dropping a batch would lose entities,
 //! whereas an older snapshot carries no information the newer one lacks.
@@ -186,7 +186,7 @@ pub type NodeOverlayFn = fn(NodeId) -> OverlayCategory;
 /// Query-overlay category resolver for one edge.
 pub type EdgeOverlayFn = fn(EdgeId) -> OverlayCategory;
 
-/// The worker-owned graph backend (ADR 0076 S2).
+/// The worker-owned graph backend (ADR 0076).
 ///
 /// Owns the replica scene, its derived runtime, and the request inbox.
 /// [`Self::step`] is the whole worker cycle: drain the inbox (mutations FIFO,
@@ -282,7 +282,7 @@ where
     /// build from that state, encoded onto the wire. With no pending frame
     /// state the cycle applies mutations and builds nothing: a frame is only
     /// ever produced for a requested snapshot, keeping the protocol
-    /// one-request-in-flight (ADR 0076 §6).
+    /// one-request-in-flight.
     pub fn step(&mut self) -> Option<FromWorker> {
         let drained = self.inbox.drain();
         for mutation in drained.mutations {

@@ -1,5 +1,5 @@
 //! INV oracle: graph-index postings == projection of the store over indexed
-//! properties (ADR 0023 §"Invariant under review", verification items 1–2).
+//! properties (ADR 0023).
 //!
 //! P5 noted INV had no test oracle. This module supplies one: a [`RecordingIndex`]
 //! that maintains the *actual* posting set (vertex / edge / label) the way
@@ -334,7 +334,7 @@ fn postings_converge_to_store_projection_after_failure_and_compaction() {
 
         // Batch 3 — compaction re-key: slot 0's edge is deleted, then slot 1 is
         // compacted down into slot 0 (remove old slot, insert new slot). This is
-        // the only maintenance op that moves slot_index (ADR 0023 established fact).
+        // the only maintenance op that moves slot_index (ADR 0023).
         edge_pending::push_edge_index_op(
             VertexId::from(OWNER),
             KNOWS_LABEL,

@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0034 Slice 5: one top-level non-leading `SEARCH` joined against
+//! PocketIC coverage for ADR 0034: one top-level non-leading `SEARCH` joined against
 //! already-bound graph vertex rows.
 //!
 //! Semantics under test:
@@ -216,7 +216,7 @@ fn extract_rows(result: GqlQueryResult) -> Vec<BTreeMap<String, gleaph_gql_ic::G
         .collect()
 }
 
-/// ADR 0034 Slice 5: a non-leading `SEARCH` after a graph prefix returns only rows whose bound
+/// ADR 0034: a non-leading `SEARCH` after a graph prefix returns only rows whose bound
 /// vertex is in the global vector top-k, preserves multiplicity, and emits `DISTANCE AS` for an
 /// `L2Squared` index.
 #[test]
@@ -295,7 +295,7 @@ fn non_leading_search_join_preserves_multiplicity_l2_distance() {
     }
 }
 
-/// ADR 0034 Slice 5: `SCORE AS` on an exact-scan `Cosine` index executes end-to-end for a
+/// ADR 0034: `SCORE AS` on an exact-scan `Cosine` index executes end-to-end for a
 /// non-leading search and returns a score alias.
 #[test]
 fn non_leading_search_join_score_as_cosine() {
@@ -356,7 +356,7 @@ fn non_leading_search_join_score_as_cosine() {
     }
 }
 
-/// ADR 0034 Slice 5: `LIMIT` applies to the global vector top-k before the join, so a query
+/// ADR 0034: `LIMIT` applies to the global vector top-k before the join, so a query
 /// can return fewer than k surviving subjects and the surviving subject can still multiply
 /// across graph rows.
 #[test]
@@ -452,7 +452,7 @@ fn non_leading_search_global_top_k_computed_before_join() {
     }
 }
 
-/// ADR 0034 Slice 5: `DISTANCE AS` on a cosine index is rejected for a non-leading search,
+/// ADR 0034: `DISTANCE AS` on a cosine index is rejected for a non-leading search,
 /// matching the leading-search metric/output-shape contract.
 #[test]
 fn non_leading_search_distance_as_rejected_for_cosine() {
@@ -495,7 +495,7 @@ fn non_leading_search_distance_as_rejected_for_cosine() {
     );
 }
 
-/// ADR 0034 Slice 5: a `SEARCH` whose subject is not bound by the preceding graph prefix is
+/// ADR 0034: a `SEARCH` whose subject is not bound by the preceding graph prefix is
 /// rejected (it would require a different execution model).
 #[test]
 fn non_leading_search_rejects_unbound_subject() {

@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0034 Slice 7: non-leading `SEARCH ... WHERE` equality filter.
+//! PocketIC coverage for ADR 0034: non-leading `SEARCH ... WHERE` equality filter.
 //!
 //! Semantics under test:
 //!   C = property_index_equal(Document, category, value)
@@ -313,7 +313,7 @@ fn non_leading_search_where_excludes_globally_nearer_wrong_category_vertex() {
     );
 }
 
-/// ADR 0034 Slice 7: the vector top-k is computed globally, not restricted to vertices present in
+/// ADR 0034: the vector top-k is computed globally, not restricted to vertices present in
 /// the prefix rows. An unlinked qualifying vertex consumes a top-k slot, so a LIMIT 1 query whose
 /// global top-1 has no matching prefix row returns no rows.
 #[test]
@@ -379,7 +379,7 @@ fn non_leading_search_where_global_top_k_consumes_unlinked_qualifying_vertex() {
     );
 }
 
-/// ADR 0034 Slice 7: one hit vertex joined to multiple prefix rows produces the corresponding
+/// ADR 0034: one hit vertex joined to multiple prefix rows produces the corresponding
 /// number of output rows.
 #[test]
 fn non_leading_search_where_preserves_prefix_row_multiplicity() {
@@ -436,7 +436,7 @@ fn non_leading_search_where_preserves_prefix_row_multiplicity() {
     );
 }
 
-/// ADR 0034 Slice 7: when the equality filter yields no candidates the vector canister is not
+/// ADR 0034: when the equality filter yields no candidates the vector canister is not
 /// called, and a global aggregate over the empty resolved relation still returns one zero row.
 #[test]
 fn non_leading_search_where_empty_candidates_aggregate_returns_one_zero_row() {
@@ -494,7 +494,7 @@ fn non_leading_search_where_empty_candidates_aggregate_returns_one_zero_row() {
     }
 }
 
-/// ADR 0034 Slice 7: non-leading filtered search requires an active vertex property index for the
+/// ADR 0034: non-leading filtered search requires an active vertex property index for the
 /// exact (label, property) tuple.
 #[test]
 fn non_leading_search_where_rejects_missing_exact_index() {
@@ -553,7 +553,7 @@ fn non_leading_search_where_rejects_missing_exact_index() {
     );
 }
 
-/// ADR 0034 Slice 7: non-leading filtered search requires an active vertex property index for the
+/// ADR 0034: non-leading filtered search requires an active vertex property index for the
 /// exact (label, property) tuple.
 #[test]
 fn non_leading_search_where_rejects_unlabeled_searched_binding() {

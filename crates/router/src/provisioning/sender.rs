@@ -1,4 +1,4 @@
-//! Router -> Provision cross-canister send (ADR 0035 Slice 5).
+//! Router -> Provision cross-canister send (ADR 0035).
 
 use candid::Principal;
 use gleaph_graph_kernel::provisioning::wire::{
@@ -64,7 +64,7 @@ pub(crate) async fn send_registration_ack(
         .and_then(classify_registration_ack_result)
 }
 
-/// Ask Provision to stop and delete one canister it issued for this Router (ADR 0037).
+/// Ask Provision to stop and delete one canister it issued for this Router (ADR 0138).
 pub(crate) async fn send_delete_resource(
     provision_canister: Principal,
     req: ResourceDeletionRequest,

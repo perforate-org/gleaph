@@ -1,4 +1,4 @@
-//! GraphStore access to the durable index repair journal (ADR 0023 D5).
+//! GraphStore access to the durable index repair journal (ADR 0023).
 
 use super::super::stable::INDEX_REPAIR_JOURNAL;
 use super::super::stable::repair_journal::RepairPostingOp;

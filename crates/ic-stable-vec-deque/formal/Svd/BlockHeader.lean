@@ -1,5 +1,5 @@
 /-
-Stage 2' — V1 segmented-block-ring header validity (ADR 0086 as built).
+Stage 2' — V1 segmented-block-ring header validity (ADR 0086).
 
 The header occupies a 128-byte prefix (`DATA_OFFSET`); `init` validates magic,
 version, element bounds, the block/directory geometry, the virtual capacity,

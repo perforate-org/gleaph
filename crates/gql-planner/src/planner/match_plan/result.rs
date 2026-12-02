@@ -357,7 +357,7 @@ fn plan_return(ret: &ReturnStatement, ops: &mut Vec<PlanOp>) {
 
             if let Some(ob) = order_by {
                 // Aggregate paths sort aggregate/result rows rather than graph bindings,
-                // so the ADR 0081 delivery proof does not apply and the Sort is kept.
+                // so the index-order delivery proof does not apply and the Sort is kept.
                 if is_aggregate {
                     ops.push(PlanOp::Sort { order_by: ob });
                 } else {

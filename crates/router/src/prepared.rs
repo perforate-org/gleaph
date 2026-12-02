@@ -398,7 +398,7 @@ pub(crate) fn prepare_batch_core(
             .map(|record| record.as_v1().graph_id);
         authorize_prepared_graph_change(&caller, graph_id, existing_graph)
             .map_err(|error| batch_op_error(&operation.name, error))?;
-        // ADR 0074 slice 3: extract the static requirement set from the exact plan that
+        // ADR 0074: extract the static requirement set from the exact plan that
         // was just built, through the same walker enforcement uses at execution time.
         let required_privileges = crate::authz::extract_live(&store, &cache.plan, graph_id);
         validate_leading_index_anchor_servability(graph_id, &cache.plan)
@@ -449,7 +449,7 @@ pub(crate) fn prepare_batch_core(
     }
     // Phase 2: commit every stable record and heap-cache entry only after all operations
     // planned. Each commit first cascade-revokes stale `EXECUTE PreparedQuery` rows for the
-    // name (ADR 0074 invariant 7): an EXECUTE row is valid only against the requirement set
+    // name (ADR 0074): an EXECUTE row is valid only against the requirement set
     // it was published for, so replacing a record forces explicit re-publication.
     for (key, record, cache) in committed {
         revoke_stale_publication_rows(&key.name);
@@ -464,7 +464,7 @@ pub(crate) fn prepare_batch_core(
 
 /// Cascade-revoke every stored `EXECUTE PreparedQuery` row for `name`, all subjects.
 ///
-/// ADR 0074 invariant 7 keeps publication bounded by its publisher's privileges **for the
+/// ADR 0074 keeps publication bounded by its publisher's privileges **for the
 /// requirement set published against**. There is no registration-time auto-seed (deleted in
 /// slice 3); rows exist only through gated `GRANT EXECUTE ON PREPARED QUERY` statements, so
 /// any upsert that replaces the requirement set — or any drop that removes the record — must
@@ -697,7 +697,7 @@ fn drop_prepared_core(name: &str) -> Result<(), RouterError> {
         return Err(RouterError::NotFound(format!("prepared query {name:?}")));
     }
     remove_prepared_plan(&key);
-    // Stored EXECUTE rows for this name die with the record (ADR 0074 invariant 7):
+    // Stored EXECUTE rows for this name die with the record (ADR 0074):
     // re-registering the name must not inherit publications issued against a
     // superseded requirement set.
     revoke_stale_publication_rows(name);
@@ -732,7 +732,7 @@ pub(crate) fn get_prepared_core(
     })
 }
 
-/// Read-only prepared execution with an explicit ADR 0029 §5 consistency contract (Phase 3).
+/// Read-only prepared execution with an explicit ADR 0029 consistency contract.
 /// `ReadMode::Eventual` is the default contract; `ReadMode::AtLeast(token)` enforces the
 /// read-your-writes barrier.
 pub async fn prepared_query(
@@ -768,7 +768,7 @@ pub async fn prepared_mutate(
         read_mode: ReadMode::Eventual,
     })
     .await;
-    // ADR 0029 Phase 4: arm the recovery driver so a saga left non-terminal (canonical
+    // ADR 0029: arm the recovery driver so a saga left non-terminal (canonical
     // committed, projection incomplete) converges without a client retry.
     crate::recovery::arm_if_needed();
     result
@@ -829,7 +829,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
         )?,
         _ => cache,
     };
-    // ADR 0074 slice 3: the registration-time static requirement set stored on the record
+    // ADR 0074: the registration-time static requirement set stored on the record
     // is the primary checked artifact; the live walk of the dispatched plan stays as the
     // fail-closed fallback (catalog drift since registration; derived sorted plans whose
     // shape the stored set does not describe).
@@ -844,7 +844,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
     crate::gql::enforce_read_consistency(&store, graph_id, &read_mode).await?;
     let pmap =
         decode_gql_params_blob(params).map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
-    // ADR 0075 §5: conditional policies re-resolve per invoking caller. The base plan
+    // ADR 0075: conditional policies re-resolve per invoking caller. The base plan
     // stays policy-free; the lowered shape is derived (and cached under the exact
     // resolved-constant fingerprint) only when a conditional grant binds this caller.
     let lowered = lower_prepared_for_execution(
@@ -930,7 +930,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
         return Ok(result);
     }
 
-    // ADR 0029 Phase 5: federated multi-DML bundles are rejected at upsert (the AST is
+    // ADR 0029: federated multi-DML bundles are rejected at upsert (the AST is
     // available there), so a prepared plan that reaches dispatch is never a federated multi-DML
     // bundle. The contract 1/2 multi-DML admission (anchored single-shard and roll-forward fan-out)
     // applies to ad-hoc execution only; prepared multi-DML on a federated graph stays rejected at
@@ -949,7 +949,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
     .await
 }
 
-/// Lowers conditional policies for one prepared execution ([ADR 0075] §5).
+/// Lowers conditional policies for one prepared execution ([ADR 0075]).
 ///
 /// The base plan and blob stay policy-free (registration artifacts). When conditional
 /// grants bind this caller (`caller ∪ PUBLIC`), the lowered shape is looked up in the
@@ -1563,7 +1563,7 @@ mod tests {
             ),
             "registration must not seed anonymous execution"
         );
-        // Equivalence evidence (ADR 0074 slice 3): the stored static requirement set must
+        // Equivalence evidence (ADR 0074): the stored static requirement set must
         // equal a fresh dynamic walk of the same program against the same catalogs.
         let record = get_prepared_plan(&PreparedPlanKey::new("seeded-q")).expect("stored");
         let v1 = record.as_v1();

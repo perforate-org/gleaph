@@ -189,7 +189,7 @@ impl Storable for WithdrawalKey {
     }
 }
 
-/// ADR 0037 §Resource deletion: the durable progress of deleting one issued canister, keyed by
+/// ADR 0138: the durable progress of deleting one issued canister, keyed by
 /// that canister in MemoryId 23. It is written before the first management call, so a retry
 /// resumes the same deletion instead of starting another, and it stays after `Deleted` so a
 /// replay answers from it and every deployment scan can leave the canister out.
@@ -537,7 +537,7 @@ impl Storable for ServiceConfig {
     }
 }
 
-/// Canonical job record persisted by Provision (ADR 0035 §Durable job state).
+/// Canonical job record persisted by Provision (ADR 0035).
 /// Stable key: (request_id, deployment_id).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ProvisionJobRecord {
@@ -637,7 +637,7 @@ pub(crate) fn is_terminal_state(state: &JobState) -> bool {
 
 // === Legal `JobState` transition table (P2-E) ===
 //
-// Derived from ADR 0035 §Durable job state. The table is:
+// Derived from ADR 0035's durable job state. The table is:
 //
 //   1. Linear forward sequence (the only path to `Completed`):
 //        Submitted                          -> Reserved
@@ -740,7 +740,7 @@ impl Storable for ProvisionJobRequestKey {
 
 // P2-5: `JobIntentLockKey` was removed. The stable region 3 lock key is the re-exported
 // `gleaph_graph_kernel::provisioning::ProvisioningIntentKey`, matching Router Map 47.
-// === Bootstrap authority + audit types (ADR 0035 Slice 7) ===
+// === Bootstrap authority + audit types (ADR 0035) ===
 
 /// Durable bootstrap authority singleton stored in PROVISION_BOOTSTRAP_AUTH (MemoryId 4).
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

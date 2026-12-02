@@ -1,4 +1,4 @@
-//! Build the caller-visible general routing context (ADR 0114 slice 3).
+//! Build the caller-visible general routing context (ADR 0114).
 //!
 //! The Router is the source of truth for the graph-type summary and the prepared-operation
 //! catalog. This module derives one `GeneralRoutingContext` per request: it never persists a

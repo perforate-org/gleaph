@@ -1,7 +1,7 @@
 //! Gleaph-specific extension DDL for indexes and uniqueness constraints.
 //!
 //! This crate is the single parser owner for the vendor `CREATE INDEX` / `DROP INDEX` syntax
-//! (ADR 0009 §4, ADR 0012) and `CREATE CONSTRAINT` / `DROP CONSTRAINT` syntax (ADR 0030). It
+//! (ADR 0009, ADR 0012) and `CREATE CONSTRAINT` / `DROP CONSTRAINT` syntax (ADR 0030). It
 //! intentionally does not extend the general-purpose `gleaph-gql` grammar; Router and migration
 //! tooling consume parsed, Gleaph-specific statements through separate entrypoints at this
 //! boundary.
@@ -25,7 +25,7 @@ pub enum IndexDdlStatement {
 }
 
 /// Gleaph-specific `CREATE TEXT INDEX` / `DROP TEXT INDEX` DDL (plan 0297 `backfill-pull`;
-/// ADR 0059 §Text build kind).
+/// ADR 0059).
 ///
 /// Grammar (recorded decision, 2026-08-26; analyzer clause per plan 0331; dictionary
 /// clause per plan 0343):

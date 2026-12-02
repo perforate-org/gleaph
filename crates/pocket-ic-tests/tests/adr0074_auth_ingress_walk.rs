@@ -1,10 +1,9 @@
-//! PocketIC: ADR 0074 slice-3 adversarial ingress walk over the Router authorization surface.
+//! PocketIC: ADR 0074 adversarial ingress walk over the Router authorization surface.
 //!
 //! One bounded environment walks every authorization-sensitive handler family and asserts
-//! **default deny** for an adversarial caller plus **one success path**, per ADR 0074
-//! Migration ("adversarial tests must walk the ingress surface asserting deny-by-default
-//! plus one success path per handler family"). Anonymous prepared execution is admitted
-//! only through explicit bounded publication (slice 3): registration itself grants nothing.
+//! **default deny** for an adversarial caller plus **one success path** per handler family
+//! (ADR 0074). Anonymous prepared execution is admitted only through explicit bounded
+//! publication: registration itself grants nothing.
 //!
 //! Handler families covered:
 //! 1. Ad-hoc GQL (`gql_query`) — anonymous denied, bootstrap admin succeeds.
@@ -182,7 +181,7 @@ fn ingress_walk_default_deny_plus_one_success_per_handler_family() {
     let reg = PreparedRegistration {
         // Constant-only body: the operation reads no graph elements, so its statically
         // extracted requirement set is empty and a bounded publication is trivially
-        // covered (ADR 0074 invariant 7).
+        // covered (ADR 0074).
         name: "walk_q".into(),
         query: "RETURN 'walk' AS tag".into(),
         metadata: None,

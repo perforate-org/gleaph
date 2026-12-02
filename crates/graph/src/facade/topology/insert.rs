@@ -1,8 +1,8 @@
 //! Inserting an edge: both halves, at the source and target of a directed edge or at both ends of
 //! an undirected one, with the inline value its label's width takes.
 //!
-//! The facade decides placement from the Graph Type and passes it in ([`Placement`], ADR 0136,
-//! Decision 5); the label's width is declared the first time a value of it is stored
+//! The facade decides placement from the Graph Type and passes it in ([`Placement`], ADR 0136); the
+//! label's width is declared the first time a value of it is stored
 //! (Decision 7).
 
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};

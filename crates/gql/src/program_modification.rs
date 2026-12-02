@@ -21,7 +21,7 @@ pub struct ProgramModificationFlags {
     pub has_catalog_modification: bool,
     /// Named `CALL` procedure (semantics unknown — treated as requiring a write-capable caller).
     pub has_call_procedure: bool,
-    /// Authorization modification: `GRANT`/`REVOKE` data-plane statements ([ADR 0074] §5).
+    /// Authorization modification: `GRANT`/`REVOKE` data-plane statements ([ADR 0074]).
     ///
     /// [ADR 0074]: https://github.com/gleaph/gleaph/blob/main/design/adr/0074-data-plane-authorization-core.md
     pub has_authorization_modification: bool,
@@ -61,7 +61,7 @@ pub fn classify_statement_block(block: &StatementBlock) -> ProgramModificationFl
 /// The unit is the top-level statement (`StatementBlock::first` plus each chained `NEXT`
 /// statement). A single top-level statement counts once regardless of how many DML parts it
 /// contains, e.g. `MATCH (n) SET n.a = 1 SET n.b = 2` is one statement. DDL-only and read-only
-/// statements do not count. Used by the federated multi-DML bundle gate (ADR 0029 Phase 5).
+/// statements do not count. Used by the federated multi-DML bundle gate (ADR 0029).
 pub fn count_dml_statements(block: &StatementBlock) -> usize {
     block
         .iter_statements()
@@ -225,7 +225,7 @@ mod tests {
     #[cfg(feature = "gleaph")]
     #[test]
     fn explain_authorization_is_a_pure_diagnostic_read() {
-        // ADR 0084 §3: the diagnostic produces zero modification flags, so write-detection
+        // ADR 0084: the diagnostic produces zero modification flags, so write-detection
         // agreement and catalog-DDL gating never see it as executable content.
         for query in [
             "EXPLAIN AUTHORIZATION FOR PREPARED QUERY share_feed",

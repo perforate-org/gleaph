@@ -1,4 +1,4 @@
-//! Multi-property equality intersection across vertex and edge posting stores (ADR 0009 §3).
+//! Multi-property equality intersection across vertex and edge posting stores (ADR 0009).
 
 use super::{IndexStore, ensure_intersection_specs, pack_edge_identity, pack_posting_vertex};
 use crate::edge_key::EdgePostingKey;

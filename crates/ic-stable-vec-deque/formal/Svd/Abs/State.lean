@@ -1,6 +1,6 @@
 /-
-Stage-3' abstract state for the segmented block-ring layout (ADR 0086 as
-built). The semantic mirror of the persisted deque:
+Stage-3' abstract state for the segmented block-ring layout (ADR 0086). The
+semantic mirror of the persisted deque:
 
 - `blocks base off` is the entry stored at byte offset `base + off·slotSize`;
   `base` identifies a block. Unused offsets and blocks outside the directory's

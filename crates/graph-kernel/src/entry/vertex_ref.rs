@@ -6,7 +6,7 @@
 //! remote flag, and bit 31 is the tombstone flag. The payload domain is the
 //! blessed per-shard capacity bound ([`MAX_PAYLOAD_VERTEX_ID`]); minting
 //! constructors reject higher ids fail-closed instead of masking them into
-//! aliased neighbors. See `design/storage/lara.md` (shard capacity bounds).
+//! aliased neighbors.
 
 use super::remote_vertex_id::{EdgeTarget, RemoteVertexId};
 use crate::entry::VertexId;
@@ -23,7 +23,7 @@ const PAYLOAD_MASK: u32 = (1 << 30) - 1;
 /// larger ids fail-closed rather than silently masking high bits. Widening past
 /// 30 bits cannot stay inside a 4-byte edge row — it means 8-byte rows and a new
 /// layout ADR. Widen trigger: a product requirement for more than 2^30 local
-/// vertex references in one shard orientation. See `design/storage/lara.md`.
+/// vertex references in one shard orientation.
 pub const MAX_PAYLOAD_VERTEX_ID: u32 = PAYLOAD_MASK;
 
 /// Adjacent vertex reference with an optional remote-partition flag.

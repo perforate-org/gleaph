@@ -1,4 +1,4 @@
-//! Provision canister ingress handler foundation (ADR 0035 Slice 3).
+//! Provision canister ingress handler foundation (ADR 0035).
 //!
 //! These are plain `pub(crate)` functions with explicit caller injection so unit tests can
 //! drive every authorization and idempotency branch. Callable canister endpoints
@@ -2345,7 +2345,7 @@ pub(crate) fn complete_graph_registration_with_caller(
         })
 }
 
-// === delete_resource (ADR 0037 §Resource deletion) ====================
+// === delete_resource (ADR 0138) =======================================
 
 /// Stop and delete one add-on canister that this deployment's issuance job installed. The
 /// deletion is recorded (MemoryId 23) before the first management call and resumes from that
@@ -2482,7 +2482,7 @@ pub(crate) fn upsert_deployment_grant_with_caller(
     Ok(entry)
 }
 
-// === Artifact catalog handlers (ADR 0036 Slice 8a) =============================
+// === Artifact catalog handlers (ADR 0036) ======================================
 
 /// Publish immutable artifact metadata. Governance-only.
 pub(crate) fn artifact_publish_metadata_with_caller(
@@ -3246,7 +3246,7 @@ pub(crate) fn admin_get_dict_catalog_status(key: DictCatalogKey) -> Option<DictC
         .map(|entry| dict_catalog_status(&entry))
 }
 
-// === Release manifest + active release handlers (ADR 0036 Slice 8b) ===========
+// === Release manifest + active release handlers (ADR 0036) ====================
 
 fn require_bootstrap_authority(caller: Principal) -> Result<Principal, ReleaseError> {
     use crate::stable::bootstrap_auth::ProvisionBootstrapAuthStore;
@@ -3581,7 +3581,7 @@ pub(crate) fn artifact_audit_history_with_caller(
     Ok(ProvisionArtifactStore::new().audit_history(caller))
 }
 
-// === Release install handler (ADR 0036 Slice 8c) ===========
+// === Release install handler (ADR 0036) ====================
 
 const MAX_INSTALL_CHUNK_BYTES: usize = 1024 * 1024;
 
@@ -3624,8 +3624,8 @@ pub(crate) fn reset_management_fakes_for_test() {
 
 // A newly created canister starts with no cycles after the management-canister creation fee is
 // charged. Keep a bounded install budget on the target so its first memory growth and install can
-// complete. The amount is intentionally local to this deployment step; ADR 0038's durable cycle
-// reservation and allocation policy remain proposed.
+// complete. The amount is intentionally local to this deployment step; there is no durable per-step
+// cycle reservation (admission is charged against prepaid deployment credit instead).
 const INITIAL_CANISTER_CYCLES: u128 = 1_000_000_000_000;
 
 #[inline]

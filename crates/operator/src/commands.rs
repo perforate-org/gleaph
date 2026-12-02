@@ -191,7 +191,7 @@ pub async fn execute(command: Command, connection: &Connection) -> Result<(), Op
         Command::Deployment(DeploymentCommand::Repair(args)) => {
             run_deployment_repair(connection, args).await
         }
-        // Bootstrap tier (ADR 0087 §Explicitly deferred): management-canister destination,
+        // Bootstrap tier: management-canister destination,
         // so it uses the connection's network/identity but never `--provision`.
         Command::Bootstrap(command) => {
             crate::bootstrap::execute(command, connection.network(), connection.identity()).await

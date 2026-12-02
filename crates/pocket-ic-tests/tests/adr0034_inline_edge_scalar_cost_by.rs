@@ -1,9 +1,9 @@
-//! PocketIC coverage for ADR 0034 Slice 23: ordinary `COST BY e.property` shortest-path cost.
+//! PocketIC coverage for ADR 0034: ordinary `COST BY e.property` shortest-path cost.
 //!
 //! Router-resolved schema identifies the named inline scalar property; Graph evaluates each hop
 //! through the shared inline-aware edge property reader while preserving `WeightedCost` validation,
 //! ordering, and accumulation. The legacy `GLEAPH.COST BY GLEAPH.WEIGHT(e)` compatibility
-//! surface has been removed (ADR 0051 Phase B).
+//! surface has been removed.
 
 use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
 use gleaph_graph_kernel::federation::RouterError;

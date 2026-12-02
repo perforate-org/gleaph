@@ -1,4 +1,4 @@
-//! Durable retirement records for dropped physical posting namespaces (ADR 0023 D6).
+//! Durable retirement records for dropped physical posting namespaces (ADR 0023).
 //!
 //! `DROP INDEX` removes the catalog row before the postings it owned are purged from
 //! graph-index. The purge obligation therefore cannot live in the catalog row or in an

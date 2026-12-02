@@ -377,7 +377,7 @@ mod tests {
     }
 
     /// chain を通過したが join が空の seed も survivor として計上される(生存は prefix
-    /// join から独立 — ADR 0034 Slice 5 sparsity)。
+    /// join から独立 — ADR 0034 sparsity)。
     #[test]
     fn chain_survivor_with_empty_prefix_join_is_counted() {
         let store = GraphStore::new();
@@ -556,7 +556,7 @@ mod tests {
         assert!(outcome.search_chain_receipt.is_none());
     }
 
-    /// 複数 SEARCH は実行器でも fail-closed(ADR 0092 §5)。
+    /// 複数 SEARCH は実行器でも fail-closed(ADR 0092)。
     #[test]
     fn second_search_op_fails_closed() {
         let store = GraphStore::new();

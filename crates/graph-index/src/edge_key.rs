@@ -1,4 +1,4 @@
-//! Edge property equality posting key (ADR 0009 §1).
+//! Edge property equality posting key (ADR 0009).
 //!
 //! Lexicographic order: `(physical_index_id, property_id, value, label_id, shard_id,
 //! owner_vertex_id, slot_index)`.

@@ -15,7 +15,7 @@ use super::error::GraphStoreError;
 use super::handle::EdgeHandle;
 use crate::property::dispatch_inline_index_removals;
 
-/// Clears the sidecars of an edge a vertex delete removed (ADR 0021 Stage 2): its inline index
+/// Clears the sidecars of an edge a vertex delete removed (ADR 0021): its inline index
 /// postings and its edge properties and local indexes, at its canonical half. The store has
 /// already removed both halves, so a failure here cannot be returned; dispatch errors are
 /// dropped as they were for the deferred purge.
@@ -61,7 +61,7 @@ pub(super) fn wire_catalog_label(
 }
 
 pub fn canonical_undirected_owner(a: VertexId, b: VertexId) -> VertexId {
-    // One rule, one owner (ADR 0099): the undirected canonical endpoint is decided where the
+    // One rule, one owner: the undirected canonical endpoint is decided where the
     // counterpart is, so the graph layer does not restate the comparison.
     crate::facade::topology::counterpart::canonical_undirected_owner(a, b)
 }
@@ -180,9 +180,9 @@ pub fn catalog_edge_label_from_wire(label: TaggedEdgeLabelId) -> Option<EdgeLabe
     }
 }
 
-/// Maps the resolved ordering policy to the store's placement at the mutation boundary (ADR 0052
-/// §4, ADR 0136 Decision 5): `ORDER BY INSERTION` labels append, others reuse holes. An
-/// undeclared/unknown label resolves to the `Unordered` default (ADR 0052 §1).
+/// Maps the resolved ordering policy to the store's placement at the mutation boundary (ADR 0052,
+/// ADR 0136): `ORDER BY INSERTION` labels append, others reuse holes. An undeclared/unknown label
+/// resolves to the `Unordered` default (ADR 0052).
 pub(crate) fn lara_edge_placement(ordering: Option<EdgeOrderingPolicy>) -> Placement {
     match ordering {
         None | Some(EdgeOrderingPolicy::Unordered) => Placement::ReuseHoles,

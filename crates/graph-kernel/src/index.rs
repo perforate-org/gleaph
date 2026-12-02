@@ -431,7 +431,7 @@ pub enum IndexBuildTarget {
         property_id: crate::entry::PropertyId,
         direction: EdgeIndexDirection,
     },
-    /// Raw-text backfill target for `CREATE TEXT INDEX` (ADR 0059 §Text build kind). Graph
+    /// Raw-text backfill target for `CREATE TEXT INDEX` (ADR 0059). Graph
     /// exports raw vertex text values; the text canister analyzes and ingests them. Never a
     /// posting build: graph-index rejects this target, and the Router driver dispatches text
     /// builds to the text canister's backfill endpoints.
@@ -715,7 +715,7 @@ pub struct PostingHit {
     pub vertex_id: u32,
 }
 
-/// Vertex or edge property equality arm for [`IndexIntersectionRequest`] (ADR 0009 §3).
+/// Vertex or edge property equality arm for [`IndexIntersectionRequest`] (ADR 0009).
 #[derive(
     Clone,
     Debug,
@@ -773,7 +773,7 @@ impl IndexEqualSpec {
     }
 }
 
-/// Result of a multi-property index intersection (ADR 0009 §3).
+/// Result of a multi-property index intersection (ADR 0009).
 #[derive(Clone, Debug, PartialEq, Eq, candid::CandidType, serde::Deserialize, serde::Serialize)]
 pub enum IndexIntersectionResult {
     Vertices(Vec<PostingHit>),
@@ -1258,7 +1258,7 @@ pub struct IndexedTextSpecEntry {
     pub label_id: u16,
 }
 
-/// Router-sourced snapshot of which properties are indexed (ADR 0023 D1/D3).
+/// Router-sourced snapshot of which properties are indexed (ADR 0023).
 ///
 /// The router (definitions SSOT) supplies this per operation so the graph shard
 /// never persists derived index state. It is consulted ephemerally (set at the
@@ -1278,7 +1278,7 @@ impl IndexedPropertyCatalog {
     }
 }
 
-/// One edge equality posting hit from graph-index (ADR 0009 §1).
+/// One edge equality posting hit from graph-index (ADR 0009).
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, candid::CandidType, serde::Deserialize, serde::Serialize,
 )]

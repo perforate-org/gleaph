@@ -2237,7 +2237,7 @@ mod tests {
 
     #[test]
     fn element_id_encoding_uses_per_evaluator_key_not_ambient_state() {
-        // ADR 0030 P0 regression. The element-id encoding key (ADR 0019) is owned per execution by
+        // ADR 0030 regression. The element-id encoding key (ADR 0019) is owned per execution by
         // `QueryExprEvaluator`, never parked in ambient thread-local state across an `await`. A
         // graph canister can host shards of different logical graphs, so concurrent messages can
         // carry different keys, and on the IC another message runs during any inter-canister

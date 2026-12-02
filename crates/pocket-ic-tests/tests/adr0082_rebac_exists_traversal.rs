@@ -12,7 +12,7 @@
 //!    to no group hold an empty success.
 //! 3. **Prepared re-resolution**: one published query returns caller-shaped lowered
 //!    plans' results to two distinct callers (per-invocation `MSG_CALLER()` substitution).
-//! 4. **Vector tail composition** (ADR 0078 layer 2): search candidates filter through
+//! 4. **Vector tail composition** (ADR 0078): search candidates filter through
 //!    the lowered chain; deepening preserves k even when hidden docs rank nearest.
 //! 5. **Vocabulary-drop cascade**: tearing down one graph sweeps its stale chains while
 //!    a sibling graph whose labels reused identical numeric ids keeps working.
@@ -220,7 +220,7 @@ fn assert_tags(result: &GqlQueryResult, expected: &[&str]) {
     assert_eq!(got, expected, "chain-filtered row set mismatch");
 }
 
-/// The one-hop relationship grant of [ADR 0082] §2.
+/// The one-hop relationship grant of [ADR 0082].
 fn grant_direct_chain(env: &FederationEnv, subject: Principal) {
     let statement = format!(
         "GRANT MATCH ON GRAPH {GRAPH_NAME} NODES Doc \
@@ -269,7 +269,7 @@ fn one_hop_direct_grant_visibility_matrix_and_inline_introspection() {
     grant_direct_chain(&env, bob());
 
     // Introspection prints the stored chain inline with catalog-resolved names
-    // ([ADR 0082] §3): both member rows carry identical condition text.
+    // ([ADR 0082]): both member rows carry identical condition text.
     let summaries = list_grants(&env);
     let conditional: Vec<_> = summaries.iter().filter(|s| s.predicate.is_some()).collect();
     assert_eq!(
@@ -409,14 +409,14 @@ fn prepared_execution_reresolves_the_chain_per_caller() {
     .expect("owner publishes docfeed");
 
     // ONE published query, TWO callers, TWO differently-resolved chains: the lowered
-    // plan is rebuilt per invocation from each caller's constants ([ADR 0082] §8).
+    // plan is rebuilt per invocation from each caller's constants ([ADR 0082]).
     let feed_alice = prepared_query_with_params_as(&env, alice(), "docfeed", Vec::new());
     assert_tags(&feed_alice, &["d1", "d3"]);
     let feed_bob = prepared_query_with_params_as(&env, bob(), "docfeed", Vec::new());
     assert_tags(&feed_bob, &["d3", "d4"]);
 }
 
-// ──── Vector tail composition (ADR 0078 layer 2) ────
+// ──── Vector tail composition (ADR 0078) ────
 
 const EMBEDDING_NAME: &str = "adr0082_doc_vec";
 const INDEX_ID: u32 = 1;
@@ -712,7 +712,7 @@ fn vocabulary_drop_sweeps_stale_chains_while_identical_sibling_ids_survive() {
     let survivor_pre = scoped_scan(&env, alice(), SURVIVOR).expect("sibling serves pre-drop");
     assert_eq!(survivor_pre.row_count, 0);
 
-    // Real teardown of tenant_a (the ADR 0074 §3 invariant-4 sweep boundary).
+    // Real teardown of tenant_a (the ADR 0074 vocabulary-drop grant sweep boundary).
     let bytes = env
         .pic
         .update_call(

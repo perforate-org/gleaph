@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0030 slice 9 — public `DROP CONSTRAINT` lifecycle (Active → Dropping → Removed).
+//! PocketIC: ADR 0030 — public `DROP CONSTRAINT` lifecycle (Active → Dropping → Removed).
 //!
 //! `DROP CONSTRAINT` synchronously flips the constraint `Active → Dropping` and returns; the
 //! drop-drain recovery lane (Driver 3) then drains every reservation and pending unique effect keyed
@@ -261,7 +261,7 @@ fn drop_during_in_flight_insert() {
 #[test]
 fn recreate_blocked_until_pending_effect_drained() {
     // Two shards (`install_federation`) so the constraint freezes to FederatedTcc and the pinned
-    // `Acquire` outbox effect this gate depends on exists; ADR 0030 slice 10's single-shard
+    // `Acquire` outbox effect this gate depends on exists; ADR 0030's single-shard
     // `ShardLocalGlobal` fast path keeps no reservation/outbox effect at all.
     let env = install_federation();
     gql_mutate_as_admin(

@@ -1,6 +1,6 @@
 //! Federated derived vector canister (`gleaph-vector-canister`).
 //!
-//! The sole owner of embedding bytes (ADR 0064 §1). Every state change goes through the
+//! The sole owner of embedding bytes (ADR 0064). Every state change goes through the
 //! Verus-verified `gleaph-vector-core`; this crate is the Candid surface, authorization and the
 //! canister's small metadata (see [`store`]).
 //!
@@ -80,7 +80,7 @@ fn admin_detach_shard_canister(
     store::detach_shard_step(msg_caller(), shard_id, resume).map_err(|e| e.to_string())
 }
 
-/// One bounded step of an index's retirement (ADR 0037 §Resource deletion); the Router repeats
+/// One bounded step of an index's retirement (ADR 0138); the Router repeats
 /// until `next` is `None`. A retired index never comes back.
 #[update(guard = "guard_router_canister")]
 fn admin_retire_vector_index(

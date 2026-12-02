@@ -1,4 +1,4 @@
-//! PocketIC E2E for ADR 0035 Slice 10: provisioned-mode `CREATE INDEX` provisions property index
+//! PocketIC E2E for ADR 0035: provisioned-mode `CREATE INDEX` provisions property index
 //! canisters and assigns them to `index_cluster` + attaches the graph's shards.
 //!
 //! Flow: install Router + Provision with a bootstrap binding, publish a release containing a

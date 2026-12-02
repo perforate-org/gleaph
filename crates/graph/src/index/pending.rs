@@ -30,9 +30,9 @@
 //! [`flush_pending`] applies postings in order. If an inter-canister call fails after earlier
 //! calls succeeded, successful prefix operations are **compensated** (inverse postings) so the
 //! index matches its pre-flush state for this batch, then the full batch is persisted to the
-//! durable repair journal ([`crate::facade::stable::repair_journal`], ADR 0023 D5) for the
+//! durable repair journal ([`crate::facade::stable::repair_journal`], ADR 0023) for the
 //! maintenance driver to re-apply. If compensation itself **also** fails, the canister no longer
-//! traps (ADR 0023 P4): the full batch is journaled all the same, since idempotent re-application
+//! traps (ADR 0023): the full batch is journaled all the same, since idempotent re-application
 //! converges the index to the store regardless of the partial compensation state.
 
 use crate::facade::{GraphStore, RepairPostingOp};
@@ -398,9 +398,9 @@ pub(crate) async fn flush_pending(
             match compensate_index_ops(ix, &applied).await {
                 Ok(()) => {
                     // Index is back at its pre-batch state; persist the whole
-                    // batch durably (ADR 0023 D5) so the delta survives upgrade /
+                    // batch durably (ADR 0023) so the delta survives upgrade /
                     // trap, and arm the timer to re-apply it. The batch is durable
-                    // and the index converges asynchronously (ADR 0024).
+                    // and the index converges asynchronously.
                     GraphStore::new()
                         .repair_journal_append(mutation_id, ops.iter().map(to_repair_op));
                     crate::facade::maintenance_timer::arm_if_needed();
@@ -411,9 +411,9 @@ pub(crate) async fn flush_pending(
                 }
                 Err(rollback_err) => {
                     // Compensation failed: the index is in an unknown partial
-                    // state for this batch. Do not trap (ADR 0023 P4) — persist
+                    // state for this batch. Do not trap (ADR 0023) — persist
                     // the full batch so idempotent re-application converges the
-                    // index to the store (ADR 0024), then surface the deferred error.
+                    // index to the store, then surface the deferred error.
                     GraphStore::new()
                         .repair_journal_append(mutation_id, ops.iter().map(to_repair_op));
                     crate::facade::maintenance_timer::arm_if_needed();
@@ -891,7 +891,7 @@ mod tests {
 
     #[test]
     fn deferred_flush_links_repair_batch_to_mutation_id() {
-        // ADR 0029 Phase 2: a flush that defers to the repair journal under a federated
+        // ADR 0029: a flush that defers to the repair journal under a federated
         // mutation pins that mutation in the index watermark until the batch drains.
         let index = FlakyIndex::new(1);
         let graph = GraphStore::new();
@@ -932,7 +932,7 @@ mod tests {
     fn compensation_failure_journals_batch_without_trapping() {
         // Insert fails on the 2nd op; compensation (remove of the 1st insert)
         // also fails. Pre-ADR-0023 this trapped on wasm; now the whole batch is
-        // journaled for idempotent re-application (ADR 0023 P4).
+        // journaled for idempotent re-application (ADR 0023).
         let index = FlakyIndex::with_failing_remove(2);
         let graph = GraphStore::new();
         graph

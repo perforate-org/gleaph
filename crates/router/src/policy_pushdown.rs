@@ -1,11 +1,11 @@
-//! Conditional-policy constant resolution and plan lowering ([ADR 0075] §5).
+//! Conditional-policy constant resolution and plan lowering ([ADR 0075]).
 //!
 //! At execution time — after plan build and data-plane enforcement, before dispatch —
 //! this module lowers every conditional-policy predicate that binds the invoking caller
 //! into **ordinary plan machinery**:
 //!
 //! - `MSG_CALLER()` is substituted with the caller principal as a literal constant
-//!   (the second resolution site of [ADR 0075] §5; shard-side runtime resolution keeps
+//!   (the Router-side resolution site of [ADR 0075]; shard-side runtime resolution keeps
 //!   serving user-authored predicates).
 //! - Equality on an indexed property at a labeled pipeline-head vertex scan seeds the
 //!   existing index-scan anchor path with the resolved value, so index canisters only
@@ -15,7 +15,7 @@
 //!   user-authored ones: no caller identity, policy object, or policy engine crosses
 //!   the Router boundary.
 //!
-//! Semantics ([ADR 0075] §4): predicates are additional conjuncts over the granted
+//! Semantics ([ADR 0075]): predicates are additional conjuncts over the granted
 //! resource, always AND-composed across every applicable grant row (`caller ∪ PUBLIC`).
 //! Filtered-out rows are absent results, never errors. Policies constrain outputs and
 //! add no requirements — lowering therefore happens strictly **after** authorization,
@@ -26,7 +26,7 @@
 //! expansion endpoints) receive guarded filters `NOT IsLabeled(v, L) OR (C₁ AND …)` so
 //! rows bound under any other label pass untouched. Variable-length quantifiers bind
 //! group lists and shortest paths bind path records, where scalar guards would
-//! mis-evaluate, so those sites defer their policy treatment ([ADR 0075] §7 lineage);
+//! mis-evaluate, so those sites defer their policy treatment ([ADR 0075]);
 //! multi-graph `USE GRAPH` segments keep their own graphs' policies.
 
 use std::collections::BTreeMap;
@@ -60,7 +60,7 @@ pub(crate) const LOWERED_PREPARED_CACHE_LIMITS: CacheLimits =
     CacheLimits::new(NonZeroUsize::new(32).unwrap(), 4 * 1024 * 1024);
 
 /// One lowered comparison of a policy group, with catalog names re-resolved and the
-/// caller constant substituted ([ADR 0075] §5).
+/// caller constant substituted ([ADR 0075]).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ResolvedComparison {
     pub(crate) property_id: u32,
@@ -69,7 +69,7 @@ pub(crate) struct ResolvedComparison {
     pub(crate) value: gleaph_gql::Value,
 }
 
-/// One resolved chain hop ([ADR 0082] §5): catalog names re-resolved, destination
+/// One resolved chain hop ([ADR 0082]): catalog names re-resolved, destination
 /// variables freshly synthesized for the lowered probe.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ResolvedHop {
@@ -90,7 +90,7 @@ pub(crate) struct ResolvedChain {
 
 impl ResolvedChain {
     /// Whether the terminal group is exactly one `property = MSG_CALLER()` equality —
-    /// the reverse-seed precondition of [ADR 0082] §7. The resolved caller constant is
+    /// the reverse-seed precondition of [ADR 0082]. The resolved caller constant is
     /// the only `Extension` value the resolver produces.
     pub(crate) fn single_caller_equality(&self) -> Option<(&ResolvedComparison, &ResolvedHop)> {
         let [terminal] = self.terminal.as_slice() else {
@@ -105,8 +105,8 @@ impl ResolvedChain {
 }
 
 /// One label's applicable policy: every applicable grant row contributes its own
-/// AND-conjunction ([ADR 0075] §2), and the label's visible set is the **union** over
-/// rows ([ADR 0074] alternatives semantics: grants are additive, each narrowed by its
+/// AND-conjunction ([ADR 0075]), and the label's visible set is the **union** over
+/// rows ([ADR 0074]: grants are additive, each narrowed by its
 /// own condition — the demonstrated "own rows plus public rows" shape).
 #[derive(Clone, Debug)]
 pub(crate) struct ResolvedPolicyGroup {
@@ -122,14 +122,14 @@ pub(crate) struct ResolvedConjunction {
     /// Stable row identity feeding the cache fingerprint (subject kind + principal).
     subject_tag: u8,
     comparisons: Vec<ResolvedComparison>,
-    /// The row's resolved EXISTS clause ([ADR 0082] §5), if compiled.
+    /// The row's resolved EXISTS clause ([ADR 0082]), if compiled.
     pub(crate) chain: Option<ResolvedChain>,
 }
 
 /// Applicable policy groups for one execution plus the exact fingerprint of the
 /// lowering inputs (applicable rows' identities plus the resolved caller), used as the
 /// cache-key component that keeps plans from being reused across callers with different
-/// resolved constants ([ADR 0075] §5 trade-off note).
+/// resolved constants ([ADR 0075]).
 pub(crate) struct ResolvedPolicies {
     pub(crate) fingerprint: Vec<u8>,
     pub(crate) groups: Vec<ResolvedPolicyGroup>,
@@ -148,10 +148,10 @@ impl ResolvedPolicies {
 
 /// Collects every conditional-policy predicate applicable to `caller ∪ PUBLIC` on
 /// `graph`, merging conjuncts per label in canonical grant-row order (always AND,
-/// [ADR 0075] §4), resolving catalog names, substituting constants, and computing the
+/// [ADR 0075]), resolving catalog names, substituting constants, and computing the
 /// fingerprint.
 ///
-/// Implicit-root exemption ([ADR 0074] §3 invariant 3): ownership-derived tenancy is
+/// Implicit-root exemption ([ADR 0074]): ownership-derived tenancy is
 /// the root of data-plane authority and never consults grant rows, so grant-attached
 /// predicates cannot narrow a tenant's view either.
 ///
@@ -248,7 +248,7 @@ fn subject_applies(subject: &GrantSubject, caller: &Principal) -> bool {
     }
 }
 
-/// Resolves one compiled chain against the catalogs ([ADR 0082] §5): edge/vertex label
+/// Resolves one compiled chain against the catalogs ([ADR 0082]): edge/vertex label
 /// ids re-resolve to names, destination probe variables are freshly synthesized, and
 /// terminal comparisons resolve exactly like source-side ones. Unresolvable monotonic
 /// ids fail closed — the drop sweep removes such rows with their vocabulary.
@@ -349,7 +349,7 @@ fn encode_fingerprint_row(
             }
         }
     }
-    // The chain bytes join the exact fingerprint ([ADR 0082] §8): rows differing only
+    // The chain bytes join the exact fingerprint ([ADR 0082]): rows differing only
     // in their chains (or a chain's terminal constants) never share a cache entry.
     // MSG_CALLER stays unresolved here; the trailing caller bytes pin it per execution.
     match &predicate.chain {
@@ -404,7 +404,7 @@ fn encode_fingerprint_row(
 }
 
 /// Substitute `MSG_CALLER()` with the invoking caller as a literal constant
-/// ([ADR 0075] §5 second resolution site).
+/// ([ADR 0075]).
 fn resolve_constant(
     caller: &Principal,
     value: PredicateValue,
@@ -533,7 +533,7 @@ struct SiteDecision {
     filters: Vec<Expr>,
     /// Union predicates appended into this `ExpandFilter`'s `dst_filter`.
     dst_injections: Vec<Expr>,
-    /// Correlated semi-join probes ([ADR 0082] §6) inserted after this position.
+    /// Correlated semi-join probes ([ADR 0082]) inserted after this position.
     semi_applies: Vec<PlanOp>,
 }
 
@@ -560,9 +560,9 @@ fn decide_site(
             let Some(group) = find_group(policies, label_ref) else {
                 return none();
             };
-            // Property-only groups lower exactly as [ADR 0075] §5. When any applicable
+            // Property-only groups lower exactly as [ADR 0075]. When any applicable
             // row carries an EXISTS chain, the group lowers into per-row probes
-            // ([ADR 0082] §6): plain rows keep their OR-conjunction, each chain row
+            // ([ADR 0082]): plain rows keep their OR-conjunction, each chain row
             // becomes a correlated semi-join gated by its own source conjuncts.
             if !group.rows.iter().any(|row| row.chain.is_some()) {
                 return node_scan_property_only(op, group, is_root, ctx, variable);
@@ -573,7 +573,7 @@ fn decide_site(
                 None
             };
 
-            // [ADR 0082] §7 reverse-index-driven terminal equality: with exactly one
+            // [ADR 0082] reverse-index-driven terminal equality: with exactly one
             // applicable row whose terminal predicate is a single MSG_CALLER()
             // equality over an actively indexed terminal property, the chain drives
             // from the destination side through an inner join on the source variable.
@@ -603,7 +603,7 @@ fn decide_site(
                         join_keys: vec![variable.clone()],
                     }),
                     // Source-side conjuncts compose as residual filters over the joined
-                    // rows, exactly like the seeded forward path ([ADR 0082] §7).
+                    // rows, exactly like the seeded forward path ([ADR 0082]).
                     filters: conjunction_filters(variable, &row.comparisons),
                     dst_injections: Vec::new(),
                     semi_applies: Vec::new(),
@@ -766,7 +766,7 @@ fn decide_site(
         // Variable-length quantifiers bind group lists; shortest paths bind path
         // records; conditional scans carry parameter-driven fallback shapes; unlabeled
         // scans and edge endpoints expose no decidable label fact to attach to. These
-        // defer their policy treatment (module docs, [ADR 0075] §7 lineage).
+        // defer their policy treatment (module docs, [ADR 0075]).
         _ => none(),
     }
 }
@@ -858,7 +858,7 @@ fn chain_semi_applies(variable: &str, group: &ResolvedPolicyGroup) -> Vec<PlanOp
     }
 }
 
-/// The pre-chain [ADR 0075] §5 lowering of a labeled scan whose rows carry no EXISTS
+/// The pre-chain [ADR 0075] lowering of a labeled scan whose rows carry no EXISTS
 /// clause. Extracted verbatim so the property-only contract stays byte-identical.
 fn node_scan_property_only(
     op: &PlanOp,
@@ -959,7 +959,7 @@ fn site_projection(op: &PlanOp) -> Option<Rc<[Str]>> {
 /// policies to the root graph. `SemiApply` sub-plans are also skipped: they are
 /// Router-built policy machinery whose internals are already fully lowered, and the
 /// relationship is the gate — label policies on chain-internal vertices must never
-/// re-enter ([ADR 0082] §5 invariant 2).
+/// re-enter ([ADR 0082]).
 fn recurse_nested_subplans(
     op: &mut PlanOp,
     policies: &ResolvedPolicies,
@@ -969,7 +969,7 @@ fn recurse_nested_subplans(
     // slice scopes policies to the root graph. SemiApply sub-plans are also skipped: they
     // are Router-built policy machinery whose internals are already fully lowered, and the
     // relationship is the gate — label policies on chain-internal vertices must never
-    // re-enter ([ADR 0082] §5 invariant 2).
+    // re-enter ([ADR 0082]).
     if matches!(op, PlanOp::UseGraph { .. } | PlanOp::SemiApply { .. }) {
         return;
     }
@@ -1011,7 +1011,7 @@ fn group_property_names_all_plain(policies: &ResolvedPolicies) -> Vec<String> {
 }
 
 /// OR over a flat list of comparisons on one variable — the plain-row alternative of a
-/// mixed group ([ADR 0074] alternatives semantics).
+/// mixed group (grants are additive, [ADR 0074]).
 fn or_filter(variable: &str, comparisons: &[&ResolvedComparison]) -> Expr {
     comparisons
         .iter()
@@ -1021,7 +1021,7 @@ fn or_filter(variable: &str, comparisons: &[&ResolvedComparison]) -> Expr {
 }
 
 /// Equality comparisons whose property has an active vertex physical index — the seed
-/// candidate set of the [ADR 0075] §5 pushdown path. Seeding applies only when exactly
+/// candidate set of the [ADR 0075] pushdown path. Seeding applies only when exactly
 /// one row covers the label (a union of rows cannot share one lookup value); the
 /// returned residual holds that row's remaining comparisons.
 fn indexed_equality(
@@ -1050,7 +1050,7 @@ fn indexed_equality(
 }
 
 /// Whether the terminal equality of a reverse-seed candidate is backed by an active
-/// physical vertex index on the terminal label ([ADR 0082] §7 precondition).
+/// physical vertex index on the terminal label ([ADR 0082]).
 fn reverse_seed_indexed(
     ctx: &LoweringContext<'_>,
     last_hop: &ResolvedHop,
@@ -1068,7 +1068,7 @@ fn reverse_seed_indexed(
     .is_ok()
 }
 
-/// Builds the destination-driven probe ([ADR 0082] §7): the index resolves the
+/// Builds the destination-driven probe ([ADR 0082]): the index resolves the
 /// caller's terminal vertices first, then reverse-expands each hop (flipped
 /// direction over the same edge label) to derive candidate source vertices.
 fn reverse_probe_ops(source: &str, source_label: &str, chain: &ResolvedChain) -> Vec<PlanOp> {
@@ -1095,7 +1095,7 @@ fn reverse_probe_ops(source: &str, source_label: &str, chain: &ResolvedChain) ->
             )
         };
         // Reverse expansion: an outgoing original hop is probed through incoming edges
-        // and vice versa; undirected hops stay undirected ([ADR 0026] reverse adjacency).
+        // and vice versa; undirected hops stay undirected.
         ops.push(PlanOp::ExpandFilter {
             src: Str::from(current.as_str()),
             edge: Str::from(format!("__chain_r{}", index + 1)),
@@ -1133,7 +1133,7 @@ fn reverse_probe_ops(source: &str, source_label: &str, chain: &ResolvedChain) ->
     ops
 }
 
-/// Builds the correlated semi-join op for one chain-bearing row ([ADR 0082] §6): the
+/// Builds the correlated semi-join op for one chain-bearing row ([ADR 0082]): the
 /// declarative chain plus its executable probe, bounded at one proof row.
 fn build_semi_apply(
     source: &str,
@@ -1227,7 +1227,7 @@ fn semi_apply_parts(
         .iter()
         .map(|comparison| comparison_expr(terminal_variable, comparison))
         .collect();
-    // Bound the existential proof at one row ([ADR 0082] §5 first-match semantics).
+    // Bound the existential proof at one row (first match, [ADR 0082]).
     sub_plan.push(PlanOp::Limit {
         count: Some(Expr::int(1)),
         offset: None,
@@ -1341,7 +1341,7 @@ fn cmp_op(op: PredicateOp) -> CmpOp {
 // ──── Per-caller lowered prepared plans (heap cache) ────
 //
 // Prepared base plans stay policy-free (registration-time artifacts; their static
-// requirement sets are unaffected — [ADR 0075] §5). The lowered shape is derived per
+// requirement sets are unaffected — [ADR 0075]). The lowered shape is derived per
 // execution and cached under the exact resolved-constant identity, so plans are never
 // reused across callers with different resolutions. Any grant write invalidates the
 // whole cache, making grants/revocations immediately effective.
@@ -1393,7 +1393,7 @@ pub(crate) fn insert_lowered_plan(fingerprint: &[u8], plan: PhysicalPlan, plan_b
 
 #[cfg(test)]
 mod tests {
-    //! Unit matrix for [ADR 0075] §5 lowering: union-over-rows / AND-within-row
+    //! Unit matrix for [ADR 0075] lowering: union-over-rows / AND-within-row
     //! composition, per-caller constant resolution with fingerprint-sensitive caching,
     //! index-seed eligibility, and the wrong-implementation probe (a stub that ignores
     //! stored predicates fails these assertions).
@@ -1563,7 +1563,7 @@ mod tests {
         let a = effective_policies(&RouterStore::new(), &alice, graph).expect("alice resolves");
         let b = effective_policies(&RouterStore::new(), &bob, graph).expect("bob resolves");
 
-        // Constants differ per invoking caller ([ADR 0075] §5).
+        // Constants differ per invoking caller ([ADR 0075]).
         let constant_a = &a.groups[0].rows[0].comparisons[0].value;
         let constant_b = &b.groups[0].rows[0].comparisons[0].value;
         assert!(matches!(constant_a, gleaph_gql::Value::Extension(_)));
@@ -1749,7 +1749,7 @@ mod tests {
         clear_grants(graph);
     }
 
-    // ──── ADR 0082 §6 chain lowering matrix ────
+    // ──── ADR 0082 chain lowering matrix ────
 
     use gleaph_auth::{PredicateChain, PredicateChainHop};
 

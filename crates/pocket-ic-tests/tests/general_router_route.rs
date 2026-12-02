@@ -1,4 +1,4 @@
-//! PocketIC E2E for ADR 0114 slice 3: the Router builds a caller-visible context from the graph
+//! PocketIC E2E for ADR 0114: the Router builds a caller-visible context from the graph
 //! type + prepared metadata and routes through the inference canister's general route.
 
 use candid::{Decode, Deserialize, Encode, Principal};

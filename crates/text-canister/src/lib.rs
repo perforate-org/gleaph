@@ -324,7 +324,7 @@ fn get_stats() -> TextIndexStats {
     state::with_stores(|stores| stores.get_stats())
 }
 
-// -- Text backfill pull worker (ADR 0059 §Text build kind) ---------------------------------
+// -- Text backfill pull worker (ADR 0059) --------------------------------------------------
 
 /// Controller-guarded registration of one immutable text backfill identity. Fail-closed
 /// validation precedes any effect; an exact replay returns the durable status, a

@@ -392,7 +392,7 @@ impl RouterStore {
             .map_err(RouterError::Internal)
     }
 
-    /// Best-effort graph-level operational snapshot (ADR 0056 §7): shard reachability +
+    /// Best-effort graph-level operational snapshot (ADR 0056): shard reachability +
     /// index-sync convergence + vector-index health summary. Composite-style orchestration that
     /// probes every shard's index-sync status through `call_status`; per-shard and physical detail
     /// stay at L3. Failures are reported in `notes`, never as errors.

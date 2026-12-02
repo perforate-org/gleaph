@@ -1,4 +1,4 @@
-//! Phase 8 stable-memory layout benchmarks (ADR 0007 §6).
+//! Stable-memory layout benchmarks (ADR 0007).
 
 use crate::facade::bench_stable_layout::{
     edge_profile_label, install_edge_profile_fixtures, read_inline_property_profile_via_store,

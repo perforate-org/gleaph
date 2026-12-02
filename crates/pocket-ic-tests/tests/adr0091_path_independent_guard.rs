@@ -1,6 +1,6 @@
-//! PocketIC proof for ADR 0091: the path-independent `CanonicalSegmentGuard`
-//! traps on the first inter-canister chokepoint reached from inside a canonical
-//! mutation segment, rolling back the whole message (Property 5).
+//! PocketIC proof that the path-independent `CanonicalSegmentGuard` traps on the
+//! first inter-canister chokepoint reached from inside a canonical mutation segment,
+//! rolling back the whole message.
 //!
 //! Three scenarios exercise the guard:
 //!
@@ -76,7 +76,7 @@ fn read_path_outside_canonical_segment_can_call_index() {
 /// call rejection carrying the canister trap message) — the existing
 /// rollback test uses this same shape. Asserting the surfaced error
 /// mentions `inter-canister call` proves the trap originated from
-/// `assert_no_canonical_segment` (ADR 0091), not from an unrelated
+/// `assert_no_canonical_segment`, not from an unrelated
 /// pre-execution parse/plan rejection.
 fn gql_mutate_expect_inter_canister_trap(
     env: &FederationEnv,

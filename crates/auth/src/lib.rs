@@ -9,11 +9,11 @@
 //!   (**default deny**).
 //! - **Data-plane grants**: `(principal | PUBLIC) × privilege` rows with a dormant
 //!   `expires_at` field and an optional compiled conditional-policy predicate
-//!   ([ADR 0075] §1). `PUBLIC` is a virtual pseudo-subject resolved at evaluation
+//!   ([ADR 0075]). `PUBLIC` is a virtual pseudo-subject resolved at evaluation
 //!   time, never persisted as a principal.
 //!
 //! Default is empty everywhere → deny. Administrative capability never implies
-//! data-plane access (ADR 0074 invariant 1). Enforced on the **router** canister;
+//! data-plane access (ADR 0074). Enforced on the **router** canister;
 //! graph shards trust the router as the only GQL entrypoint.
 //!
 //! [ADR 0074]: https://github.com/gleaph/gleaph/blob/main/design/adr/0074-data-plane-authorization-core.md
@@ -27,7 +27,7 @@ use std::fmt;
 use std::rc::Rc;
 
 bitflags::bitflags!(
-    /// Global administrative capabilities ([ADR 0074] §1).
+    /// Global administrative capabilities ([ADR 0074]).
     ///
     /// Succeeds the residue of the former role ladder: `PREPARE_REGISTER`, `INDEX_CREATE`,
     /// and `INDEX_DROP` migrate the old `ManagerCapability` bits; the remaining bits cover
@@ -51,7 +51,7 @@ bitflags::bitflags!(
         const MANAGE_FEDERATION = 1 << 5;
         /// Grant administration: writing other principals' capability rows.
         const MANAGE_AUTHORIZATION = 1 << 6;
-        /// Emergency self-elevation ([ADR 0080] §3): writes flagged, approval-free
+        /// Emergency self-elevation ([ADR 0080]): writes flagged, approval-free
         /// metadata elevation rows with approver = requester.
         const EMERGENCY_ELEVATE = 1 << 7;
     }
@@ -96,7 +96,7 @@ impl fmt::Display for AdminCaps {
 pub enum AuthWriteError {
     /// A privileged write or bootstrap targeted [`Principal::anonymous`].
     AnonymousPrincipal,
-    /// An elevation row was written with an empty justification ([ADR 0080] §3).
+    /// An elevation row was written with an empty justification ([ADR 0080]).
     EmptyJustification,
     /// An elevation justification exceeded [`MAX_ELEVATION_JUSTIFICATION_BYTES`].
     JustificationTooLong(usize),
@@ -140,7 +140,7 @@ pub fn validate_bootstrap_principals(
 
 /// Stored administrative-capability row for one principal.
 ///
-/// Fresh-state format ([ADR 0074] §6): exactly 8 little-endian capability bits. Rows that
+/// Fresh-state format ([ADR 0074]): exactly 8 little-endian capability bits. Rows that
 /// are not the current 8-byte shape are rejected by the decoder rather than interpreted.
 ///
 /// [ADR 0074]: https://github.com/gleaph/gleaph/blob/main/design/adr/0074-data-plane-authorization-core.md
@@ -311,12 +311,11 @@ impl AsRef<str> for PreparedQueryName {
     }
 }
 
-/// Operation of a data-plane grant ([ADR 0074] §2).
+/// Operation of a data-plane grant ([ADR 0074]).
 ///
-/// Slice 2a adds the GRANT/REVOKE grammar surface: [`Privilege::Graph`] rows are created
-/// through owner-only `GRANT` statements and consumed by later plan-time enforcement
-/// slices. Each variant carries its own resource payload so impossible combinations
-/// (e.g. a direction modifier on a prepared query) cannot be constructed.
+/// [`Privilege::Graph`] rows are created through owner-only `GRANT` statements and consumed
+/// by plan-time enforcement. Each variant carries its own resource payload so impossible
+/// combinations (e.g. a direction modifier on a prepared query) cannot be constructed.
 ///
 /// [ADR 0074]: https://github.com/gleaph/gleaph/blob/main/design/adr/0074-data-plane-authorization-core.md
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
@@ -324,10 +323,10 @@ pub enum Privilege {
     /// `EXECUTE ON PREPARED QUERY <name>`; the name is the Router-global prepared
     /// operation name (ADR 0063).
     ExecutePreparedQuery { name: PreparedQueryName },
-    /// Data-plane graph privilege ([ADR 0074] §2): one `(operation, resource)` pair over
+    /// Data-plane graph privilege ([ADR 0074]): one `(operation, resource)` pair over
     /// one graph, e.g. `TRAVERSE OUTGOING ON EDGES KNOWS`.
     Graph(GraphPrivilege),
-    /// Metadata-plane elevation ([ADR 0080] §1): `ReadMetadata` over the scope. Shares
+    /// Metadata-plane elevation ([ADR 0080]): `ReadMetadata` over the scope. Shares
     /// storage and grammar with data-plane rows but never coverage semantics — the
     /// leading discriminant makes metadata and data-plane canonical keys disjoint, so an
     /// exact-key lookup for one plane can never be satisfied by a row of the other.
@@ -341,7 +340,7 @@ pub enum Privilege {
 /// independently allocated the same numeric label/property ids never collide into one
 /// grant row.
 ///
-/// Serialization derives let plan-time requirement sets ([ADR 0074] §4) embed these rows
+/// Serialization derives let plan-time requirement sets ([ADR 0074]) embed these rows
 /// in durable records (e.g. the Router prepared-query record) without a mirrored shape:
 /// this type stays the single representation of one grantable row.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
@@ -351,7 +350,7 @@ pub struct GraphPrivilege {
     pub resource: GraphResource,
 }
 
-/// Operation half of a [`GraphPrivilege`] ([ADR 0074] §2).
+/// Operation half of a [`GraphPrivilege`] ([ADR 0074]).
 ///
 /// `Traverse` optionally carries a directional modifier (`OUTGOING`/`INCOMING`). `None`
 /// means traversal without an orientation requirement (undirected edge labels, vertex
@@ -369,7 +368,7 @@ pub enum GraphOperation {
 }
 
 /// Logical traversal direction of a directed-edge privilege (`OUTGOING = source → target`,
-/// [ADR 0074] §2). Graph semantics, independent of physical storage orientation.
+/// [ADR 0074]). Graph semantics, independent of physical storage orientation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
 pub enum Direction {
     Outgoing,
@@ -393,12 +392,12 @@ impl Direction {
     }
 }
 
-/// Resource half of a [`GraphPrivilege`] ([ADR 0074] §2).
+/// Resource half of a [`GraphPrivilege`] ([ADR 0074]).
 ///
-/// Ids are opaque graph-scoped catalog ids assigned by the embedding system. Phase 1 has
-/// no edge-property resource; property-level reads attach to vertex labels only.
+/// Ids are opaque graph-scoped catalog ids assigned by the embedding system. There is no
+/// edge-property resource; property-level reads attach to vertex labels only.
 ///
-/// `AllVertexLabels` is the wildcard resource for `NODES *` ([ADR 0089] §5): a single
+/// `AllVertexLabels` is the wildcard resource for `NODES *` ([ADR 0089]): a single
 /// grant row covering "match any vertex label" instead of enumerating every label. The
 /// resource carries no payload (zero bytes after the kind byte), so its key sorts
 /// before any concrete `VertexLabel(u32)` for the same subject.
@@ -410,11 +409,11 @@ pub enum GraphResource {
         label: u32,
         property: u32,
     },
-    /// Wildcard: covers every vertex label in the graph (`NODES *`, [ADR 0089] §5).
+    /// Wildcard: covers every vertex label in the graph (`NODES *`, [ADR 0089]).
     AllVertexLabels,
 }
 
-/// Resource scope of a metadata-plane elevation ([ADR 0080] §1).
+/// Resource scope of a metadata-plane elevation ([ADR 0080]).
 ///
 /// `Graph` scopes one elevation to a single graph's metadata plane (topology, schema
 /// dictionary, shard registry); `ControlPlane` is cross-graph operational scope. The only
@@ -609,7 +608,7 @@ impl Privilege {
 }
 
 /// Subject of a data-plane grant: a concrete principal or the virtual `PUBLIC`
-/// pseudo-subject ([ADR 0074] §1). `Public` is resolved at evaluation time and is never a
+/// pseudo-subject ([ADR 0074]). `Public` is resolved at evaluation time and is never a
 /// persisted principal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GrantSubject {
@@ -735,7 +734,7 @@ impl Storable for GrantKey {
     }
 }
 
-/// Comparison operator of a compiled conditional-policy comparison ([ADR 0075] §2).
+/// Comparison operator of a compiled conditional-policy comparison ([ADR 0075]).
 ///
 /// Stable discriminants are the [`PredicateOp`] wire encoding; they never change
 /// meaning across releases (pre-production fresh-state contract).
@@ -775,7 +774,7 @@ impl PredicateOp {
 }
 
 /// Scalar literal of a compiled comparison, restricted to catalog scalar kinds
-/// ([ADR 0075] §2). The compiler rejects literals whose kind does not match the
+/// ([ADR 0075]). The compiler rejects literals whose kind does not match the
 /// property's declared scalar type.
 #[derive(Clone, Debug, PartialEq, CandidType, serde::Serialize, serde::Deserialize)]
 pub enum PredicateLiteral {
@@ -788,10 +787,10 @@ pub enum PredicateLiteral {
 /// Equality on encoded bytes; float payloads compare bitwise like the stable encoding.
 impl Eq for PredicateLiteral {}
 
-/// Right-hand side of one compiled comparison ([ADR 0075] §2 `ValueExpr`).
+/// Right-hand side of one compiled comparison (`ValueExpr`, [ADR 0075]).
 ///
 /// `MsgCaller` is stored unresolved: the Router substitutes the invoking caller as a
-/// literal constant at execution time ([ADR 0075] §5); no identity is ever persisted.
+/// literal constant at execution time ([ADR 0075]); no identity is ever persisted.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
 pub enum PredicateValue {
     /// Scalar literal of the property's catalog scalar type.
@@ -801,7 +800,7 @@ pub enum PredicateValue {
 }
 
 /// One AND-conjunct: `<property> <op> <value>` over the policy selector's label
-/// ([ADR 0075] §2). The property id is graph-scoped and monotonic, so vocabulary-drop
+/// ([ADR 0075]). The property id is graph-scoped and monotonic, so vocabulary-drop
 /// sweeps address predicate references exactly like grant resources.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
 pub struct PredicateComparison {
@@ -909,8 +908,8 @@ fn decode_prefix_bytes(payload: &[u8; 16]) -> String {
         .expect("corrupt grant row: non-utf8 policy literal")
 }
 
-/// A compiled conditional-policy predicate ([ADR 0075] §1–§2, extended by
-/// [ADR 0082] §1–§4): a bounded AND-only conjunction of catalog-checked comparisons
+/// A compiled conditional-policy predicate ([ADR 0075], extended by
+/// [ADR 0082]): a bounded AND-only conjunction of catalog-checked comparisons
 /// over one vertex label, plus an optional bounded EXISTS-traversal chain.
 ///
 /// This is the canonical storage form attached to a grant row. Compilation from syntax,
@@ -926,20 +925,20 @@ pub struct CompiledPredicate {
     /// Vertex label id the comparisons evaluate against (graph-scoped, monotonic).
     pub label: u32,
     pub conjuncts: Vec<PredicateComparison>,
-    /// Optional bounded traversal clause ([ADR 0082] §1): the row is visible iff at
+    /// Optional bounded traversal clause ([ADR 0082]): the row is visible iff at
     /// least one matching chain exists from the selector vertex.
     pub chain: Option<PredicateChain>,
 }
 
-/// Maximum AND-conjuncts per policy predicate ([ADR 0075] §2 determinism bound).
+/// Maximum AND-conjuncts per policy predicate, a determinism bound ([ADR 0075]).
 pub const MAX_PREDICATE_CONJUNCTS: usize = 8;
 
-/// Fixed chain-depth bound of a conditional-policy traversal clause ([ADR 0082] §2):
+/// Fixed chain-depth bound of a conditional-policy traversal clause ([ADR 0082]):
 /// exactly the demonstrated direct-grant and org-membership patterns. Not a
 /// configurable knob.
 pub const MAX_CHAIN_HOPS: usize = 2;
 
-/// Direction of one chain hop ([ADR 0082] §2), following the ADR 0074 §2 directedness
+/// Direction of one chain hop ([ADR 0082]), following the ADR 0074 directedness
 /// rules at GRANT-time validation: an undirected spelling over a directed label means
 /// both orientations must be probed; directional spellings over undirected labels are
 /// rejected by the compiler.
@@ -972,7 +971,7 @@ impl PredicateHopDirection {
     }
 }
 
-/// One bounded traversal hop ([ADR 0082] §2): expand along one concrete edge label in
+/// One bounded traversal hop ([ADR 0082]): expand along one concrete edge label in
 /// one direction to vertices of one concrete destination label. Wildcard labels are
 /// not representable — the clause enumerates every resource it reads.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
@@ -984,7 +983,7 @@ pub struct PredicateChainHop {
     pub dest_label: u32,
 }
 
-/// The bounded EXISTS clause ([ADR 0082] §1): 1..=[`MAX_CHAIN_HOPS`] hops from the
+/// The bounded EXISTS clause ([ADR 0082]): 1..=[`MAX_CHAIN_HOPS`] hops from the
 /// selector vertex, with 1..=[`MAX_PREDICATE_CONJUNCTS`] AND-comparisons evaluated on
 /// the terminal destination vertex.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
@@ -995,7 +994,7 @@ pub struct PredicateChain {
 
 impl PredicateChain {
     fn to_bytes(&self) -> Vec<u8> {
-        // Bounds live at the single serialization point ([ADR 0082] §4 determinism):
+        // Bounds live at the single serialization point, for determinism ([ADR 0082]):
         // hop depth and terminal conjunction caps are encoding-level facts.
         assert!(
             (1..=MAX_CHAIN_HOPS).contains(&self.hops.len()),
@@ -1099,7 +1098,7 @@ impl CompiledPredicate {
             "policy conjunction exceeds the depth cap"
         );
         // Without a chain the row IS its conjunction, so it cannot be empty; with a
-        // chain, a pure-EXISTS condition carries zero source conjuncts ([ADR 0082] §2).
+        // chain, a pure-EXISTS condition carries zero source conjuncts ([ADR 0082]).
         assert!(
             self.chain.is_some() || !self.conjuncts.is_empty(),
             "stored predicates have at least one conjunct"
@@ -1151,7 +1150,7 @@ impl CompiledPredicate {
             Some(0) => {
                 at += 1;
                 // Without a chain the conjunction is the whole condition, so an empty
-                // one is corrupt state ([ADR 0075] §1).
+                // one is corrupt state ([ADR 0075]).
                 assert!(
                     !conjuncts.is_empty(),
                     "corrupt grant row: predicate conjunct count 0"
@@ -1180,8 +1179,8 @@ impl CompiledPredicate {
         }
     }
 
-    /// Canonical inline text ([ADR 0075] §1: introspection prints the condition on the
-    /// grant; [ADR 0082] §3 extends it with the chain inline). Names resolve through
+    /// Canonical inline text ([ADR 0075]: introspection prints the condition on the
+    /// grant; [ADR 0082] extends it with the chain inline). Names resolve through
     /// catalogs at print time; this form prints monotonic ids so introspection stays
     /// truthful when names change.
     pub fn display_conditions(&self, names: &dyn PredicateNames) -> String {
@@ -1205,8 +1204,8 @@ impl CompiledPredicate {
     }
 }
 
-/// Catalog name resolution for conditional-policy introspection ([ADR 0075] §1,
-/// extended by [ADR 0082] §3): every referenced id resolves at print time, and
+/// Catalog name resolution for conditional-policy introspection ([ADR 0075],
+/// extended by [ADR 0082]): every referenced id resolves at print time, and
 /// unresolvable ids print as `<kind id>` so the text never lies after renames.
 pub trait PredicateNames {
     fn property_name(&self, id: u32) -> Option<String>;
@@ -1233,7 +1232,7 @@ fn display_comparison(
 }
 
 /// Renders one chain as its bounded pattern plus the terminal WHERE group
-/// ([ADR 0082] §2 grammar shape).
+/// (the [ADR 0082] grammar shape).
 fn display_chain(
     selector_label: u32,
     chain: &PredicateChain,
@@ -1282,14 +1281,13 @@ fn display_value(value: &PredicateValue) -> String {
     }
 }
 
-/// Maximum encoded justification bytes of an elevation row ([ADR 0080] §3). Bounded so
+/// Maximum encoded justification bytes of an elevation row ([ADR 0080]). Bounded so
 /// one row stays small and the friction of writing a real incident reference is real.
 pub const MAX_ELEVATION_JUSTIFICATION_BYTES: usize = 512;
 
-/// Approval evidence carried by a loop-issued elevation row ([ADR 0080] §3–§4): the row
-/// IS the record — no separate audit store exists in this slice. `approver` equals the
-/// requester exactly on emergency rows (`emergency = true`), which are the only
-/// approval-free form.
+/// Approval evidence carried by a loop-issued elevation row ([ADR 0080]): the row IS the
+/// record — no separate audit store exists. `approver` equals the requester exactly on
+/// emergency rows (`emergency = true`), which are the only approval-free form.
 ///
 /// Grammar-written metadata rows (`GRANT READ_METADATA …`) carry no evidence payload;
 /// their authority and subject are visible through introspection like any other grant.
@@ -1365,12 +1363,12 @@ impl ElevationEvidence {
 }
 
 /// Stored grant row value. `expires_at_ns` is dormant for standing data-plane grants
-/// ([ADR 0074] §1b): reads treat a row with `expires_at_ns < now` as absent, so
+/// ([ADR 0074]): reads treat a row with `expires_at_ns < now` as absent, so
 /// time-boxing is not a destructive schema change. Loop-issued elevation rows
-/// ([ADR 0080] §3) always set it to the approved window's end.
+/// ([ADR 0080]) always set it to the approved window's end.
 ///
-/// `predicate` carries the optional compiled conditional-policy predicate ([ADR 0075]
-/// §1): `Some` exactly when the GRANT carried a `FOR (v:Label) WHERE …` selector.
+/// `predicate` carries the optional compiled conditional-policy predicate ([ADR 0075]):
+/// `Some` exactly when the GRANT carried a `FOR (v:Label) WHERE …` selector.
 /// `evidence` carries the elevation approval record; `Some` only on metadata rows
 /// written by the elevation loop (a predicate can never coexist with evidence).
 ///
@@ -1393,7 +1391,7 @@ impl Storable for GrantRow {
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         let mut v = Vec::new();
         match (&self.evidence, &self.predicate) {
-            // Tag 4: elevation-evidence row ([ADR 0080] §3); predicates cannot attach.
+            // Tag 4: elevation-evidence row ([ADR 0080]); predicates cannot attach.
             (Some(evidence), None) => {
                 v.push(4);
                 match self.expires_at_ns {
@@ -1416,7 +1414,7 @@ impl Storable for GrantRow {
                     }
                 }
             }
-            // Tag 3: conditional-policy row ([ADR 0075] §1), expiry then predicate bytes.
+            // Tag 3: conditional-policy row ([ADR 0075]), expiry then predicate bytes.
             (None, Some(predicate)) => {
                 v.push(3);
                 match self.expires_at_ns {
@@ -1492,16 +1490,16 @@ fn decode_expiry(b: &[u8]) -> (Option<u64>, usize) {
     }
 }
 
-/// Review window of an expired grant row ([ADR 0083] §2): rows whose `expires_at_ns`
+/// Review window of an expired grant row ([ADR 0083]): rows whose `expires_at_ns`
 /// passed are retained this long for post-use review (`list_elevations` /
 /// `list_graph_grants`), then GC'd. A constant, not a knob — configurability waits for
 /// a demonstrated operator need.
 pub const EXPIRED_ROW_RETENTION_NS: u64 = 90 * 24 * 60 * 60 * 1_000_000_000;
 
-/// Stable data-plane grant collection ([ADR 0074] §6).
+/// Stable data-plane grant collection ([ADR 0074]).
 ///
 /// Owns the `(principal | PUBLIC) × privilege` rows. The anonymous principal can never hold a
-/// stored row (invariant 2); evaluations for anonymous callers consult the `PUBLIC` baseline
+/// stored row; evaluations for anonymous callers consult the `PUBLIC` baseline
 /// via [`GrantSubject::effective_for`].
 ///
 /// [ADR 0074]: https://github.com/gleaph/gleaph/blob/main/design/adr/0074-data-plane-authorization-core.md
@@ -1557,7 +1555,7 @@ impl<M: Memory> GrantState<M> {
         )
     }
 
-    /// Insert or replace one loop-issued elevation row ([ADR 0080] §3): metadata-scope
+    /// Insert or replace one loop-issued elevation row ([ADR 0080]): metadata-scope
     /// privilege, window end at `expires_at_ns`, full approval evidence. Rejects
     /// anonymous subjects, empty or over-bound justifications, and non-metadata
     /// privileges before any mutation — elevation rows are evidence-complete by
@@ -1614,7 +1612,7 @@ impl<M: Memory> GrantState<M> {
 
     /// Whether `subject` holds at least one unexpired data-plane grant targeting `graph`.
     ///
-    /// Backs the grant-derived visibility arm of graph resolution (ADR 0074 slice 2b): a
+    /// Backs the grant-derived visibility arm of graph resolution (ADR 0074): a
     /// grantee may resolve a shared graph by name even though they are no tenant. Expired
     /// rows confer nothing (fail closed, same semantics as [`Self::holds`]).
     pub fn holds_any_graph_grant(&self, subject: GrantSubject, graph: u32, now_ns: u64) -> bool {
@@ -1635,7 +1633,7 @@ impl<M: Memory> GrantState<M> {
     }
 
     /// Whether `subject` holds at least one unexpired vertex-label `MATCH` grant on
-    /// `graph`, including the wildcard `NODES *` row ([ADR 0089] §5).
+    /// `graph`, including the wildcard `NODES *` row ([ADR 0089]).
     ///
     /// Backs the unconstrained-scan marker demand: a caller may run an unconstrained
     /// vertex scan only when they hold `MATCH` on at least one vertex label (or the
@@ -1667,7 +1665,7 @@ impl<M: Memory> GrantState<M> {
     }
 
     /// Collect every unexpired vertex-label `MATCH` grant `subject` holds on `graph`,
-    /// including the wildcard `NODES *` row ([ADR 0089] §5).
+    /// including the wildcard `NODES *` row ([ADR 0089]).
     ///
     /// Returns `(concrete_labels, has_wildcard)`: the set of concrete vertex label ids
     /// the subject can match, plus whether the wildcard row is present. Used by the
@@ -1723,7 +1721,7 @@ impl<M: Memory> GrantState<M> {
     /// [`Privilege::ExecutePreparedQuery`] rows (name-keyed, graph-agnostic) are
     /// untouched.
     ///
-    /// This is the cascade-invalidation primitive of ADR 0074 §3 invariant 4: when the
+    /// This is the grant store's cascade-invalidation primitive: when the
     /// embedding system drops a graph's label/property vocabulary, every graph-scoped row
     /// targeting that vocabulary references ids that are monotonic and never reused, so no
     /// future grant can ever cover them again; sweeping them here keeps stored state and
@@ -1748,7 +1746,7 @@ impl<M: Memory> GrantState<M> {
         dead.len()
     }
 
-    /// One bounded retention-sweep step ([ADR 0083] §3): walk keys in canonical order
+    /// One bounded retention-sweep step ([ADR 0083]): walk keys in canonical order
     /// starting strictly after `resume_after` (`None` starts a fresh lap), visit at most
     /// `budget` keys, and remove every visited row whose review window passed — i.e.
     /// `now_ns > expires_at_ns + EXPIRED_ROW_RETENTION_NS`.
@@ -1839,13 +1837,13 @@ pub struct GrantRowEntry {
     pub privilege: Privilege,
     pub expires_at_ns: Option<u64>,
     /// Compiled conditional-policy predicate; `Some` exactly on conditional grants
-    /// ([ADR 0075] §1).
+    /// ([ADR 0075]).
     pub predicate: Option<Rc<CompiledPredicate>>,
-    /// Approval evidence; `Some` exactly on loop-issued elevation rows ([ADR 0080] §4).
+    /// Approval evidence; `Some` exactly on loop-issued elevation rows ([ADR 0080]).
     pub evidence: Option<ElevationEvidence>,
 }
 
-/// Outcome of one bounded retention-sweep step ([ADR 0083] §3).
+/// Outcome of one bounded retention-sweep step ([ADR 0083]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetentionSweepStep {
     /// Rows removed because their review window passed.
@@ -2343,7 +2341,7 @@ mod tests {
         }
     }
 
-    /// The ADR 0082 §2 direct-grant chain shape: `(d)-[:GRANTED_TO]->(a:Account)`
+    /// The ADR 0082 direct-grant chain shape: `(d)-[:GRANTED_TO]->(a:Account)`
     /// with one terminal equality.
     fn direct_grant_chain() -> PredicateChain {
         PredicateChain {
@@ -2465,7 +2463,7 @@ mod tests {
 
     #[test]
     fn empty_conjunction_is_only_valid_with_a_chain() {
-        // Pure-EXISTS condition ([ADR 0082] §2 flagship form): zero source conjuncts
+        // Pure-EXISTS condition ([ADR 0082]): zero source conjuncts
         // with a chain round-trips.
         let pure_exists = CompiledPredicate {
             label: 9,
@@ -2526,7 +2524,7 @@ mod tests {
         assert!(std::panic::catch_unwind(|| over_cap.encode()).is_err());
     }
 
-    // --- Data-plane graph privileges (ADR 0074 §2, slice 2a grammar surface) ---
+    // --- Data-plane graph privileges (ADR 0074, GRANT grammar surface) ---
 
     fn graph_traverse(direction: Option<Direction>, label: u32) -> Privilege {
         Privilege::Graph(GraphPrivilege {
@@ -2769,13 +2767,13 @@ mod tests {
         assert_eq!(grants.len(), 1);
     }
 
-    // --- Metadata-plane elevation (ADR 0080 §1–§4) ---
+    // --- Metadata-plane elevation (ADR 0080) ---
 
     fn metadata_scope(graph: u32) -> Privilege {
         Privilege::Metadata(MetadataScope::Graph(graph))
     }
 
-    /// THE plane-disjointness probe ([ADR 0080] §1): metadata-plane grants never satisfy
+    /// THE plane-disjointness probe ([ADR 0080]): metadata-plane grants never satisfy
     /// data-plane demands and data-plane grants never satisfy metadata demands. Coverage
     /// is exact canonical-key lookup, and the leading discriminant byte separates the
     /// planes — a wrong implementation that treated metadata coverage as data coverage
@@ -3102,7 +3100,7 @@ mod tests {
 
     #[test]
     fn reissued_elevation_replaces_prior_evidence() {
-        // ADR 0083 invariant 3 trade-off: `GrantKey` carries no issuance time, so
+        // ADR 0083 trade-off: `GrantKey` carries no issuance time, so
         // re-elevating the same (subject, scope) overwrites the prior row's evidence
         // even inside its review window. Accepted v1 semantics, pinned here.
         use ic_stable_structures::DefaultMemoryImpl;
@@ -3141,7 +3139,7 @@ mod tests {
         assert!(evidence.emergency);
     }
 
-    // --- Retention sweep (ADR 0083 §2–§3) ---
+    // --- Retention sweep (ADR 0083) ---
 
     /// Window end of a row expiring at `expires_at`: kept while
     /// `now <= expires_at + EXPIRED_ROW_RETENTION_NS`.

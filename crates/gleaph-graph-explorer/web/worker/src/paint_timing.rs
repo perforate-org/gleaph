@@ -1,4 +1,4 @@
-//! Pure timing-harness core for indexed paint-frame construction (ADR 0076 S4a).
+//! Pure timing-harness core for indexed paint-frame construction (ADR 0076).
 //!
 //! The fixture and the measured operation mirror
 //! `crates/gpui-graph/benches/paint_bench.rs` (`random(count)` plus the fitted
@@ -9,7 +9,7 @@
 //!
 //! Native targets link rayon, so the "native" number has two readings: with
 //! rayon workers (the parallel baseline) and with a one-thread pool
-//! (`RAYON_NUM_THREADS=1`, the serial baseline). The ADR 0076 scalar-penalty
+//! (`RAYON_NUM_THREADS=1`, the serial baseline). The earlier scalar-penalty
 //! estimate is replaced by wasm-serial ÷ native-serial.
 //!
 //! The demo graph itself lives in `gleaph-explorer-web-common::fixture`

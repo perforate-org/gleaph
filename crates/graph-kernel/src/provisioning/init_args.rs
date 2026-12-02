@@ -18,7 +18,7 @@ pub struct RouterInitArgs {
     /// Additional principals seeded with the full administrative capability set at init.
     #[serde(default)]
     pub initial_admins: Vec<Principal>,
-    /// Optional provision-canister principal for ADR 0035 Slice 5.
+    /// Optional provision-canister principal for ADR 0035.
     #[serde(default)]
     pub provision_canister: Option<Principal>,
 }

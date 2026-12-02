@@ -1,4 +1,4 @@
-//! Account canister stable-memory wiring (ADR 0068 Slice 1).
+//! Account canister stable-memory wiring (ADR 0068).
 //!
 //! Keyed by `account_id` as a Principal (Personal principal or Org Reserved id).
 

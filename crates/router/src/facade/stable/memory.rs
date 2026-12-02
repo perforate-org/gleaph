@@ -50,7 +50,7 @@ pub(crate) type Memory = VirtualMemory<DefaultMemoryImpl>;
 // --- auth (canonical) ---
 const ROUTER_AUTH_PRINCIPAL_RECORDS: MemoryId = MemoryId::new(0);
 // --- auth: authorization grant rows — data-plane grants and metadata elevations share
-// this region ([ADR 0074] §6, [ADR 0080]) ---
+// this region ([ADR 0074], [ADR 0080]) ---
 const ROUTER_AUTH_GRANT_ROWS: MemoryId = MemoryId::new(55);
 
 // --- registry (canonical) ---
@@ -108,20 +108,20 @@ const ROUTER_UNIQUE_RESERVATIONS: MemoryId = MemoryId::new(37);
 const ROUTER_MUTATION_RESERVATION_INDEX: MemoryId = MemoryId::new(38);
 const ROUTER_UNIQUE_EFFECT_PENDING: MemoryId = MemoryId::new(39);
 
-// --- catalog: derived vector index (ADR 0031) ---
+// --- catalog: derived vector index ---
 const ROUTER_EMBEDDING_NAME_BY_NAME: MemoryId = MemoryId::new(40);
 const ROUTER_EMBEDDING_NAME_BY_ID: MemoryId = MemoryId::new(41);
 const ROUTER_VECTOR_INDEXES: MemoryId = MemoryId::new(42);
 
-// --- control: global vector dispatch activation flag (ADR 0031 Slice 4) ---
+// --- control: global vector dispatch activation flag ---
 const ROUTER_VECTOR_DISPATCH_ACTIVATION: MemoryId = MemoryId::new(43);
 
-// --- provisioning: pre-creation issuance intent catalog (ADR 0035 Slice 1) ---
+// --- provisioning: pre-creation issuance intent catalog (ADR 0035) ---
 const ROUTER_PROVISIONING_REQUESTS: MemoryId = MemoryId::new(45);
 const ROUTER_PROVISIONING_BY_GRAPH: MemoryId = MemoryId::new(46);
 const ROUTER_PROVISIONING_INTENT_LOCK: MemoryId = MemoryId::new(47);
 
-// --- provisioning runtime config (ADR 0035 Slice 5) ---
+// --- provisioning runtime config (ADR 0035) ---
 const ROUTER_RUNTIME_CONFIG: MemoryId = MemoryId::new(48);
 
 // --- durable bulk-load chunk receipts (ADR 0057) ---
@@ -139,10 +139,10 @@ const ROUTER_NEXT_VECTOR_INDEX_ID: MemoryId = MemoryId::new(52);
 // --- direct vector-ingestion durable suffix ---
 pub(crate) const ROUTER_VECTOR_INGEST_OUTBOX: MemoryId = MemoryId::new(53);
 
-// --- retired physical posting namespaces pending a confirmed graph-index purge (ADR 0023 D6) ---
+// --- retired physical posting namespaces pending a confirmed graph-index purge (ADR 0023) ---
 pub(crate) const ROUTER_INDEX_RETIRED: MemoryId = MemoryId::new(54);
 
-// --- catalog: TEXT index definition catalog (plan 0297 / ADR 0054 Text resource) ---
+// --- catalog: TEXT index definition catalog (plan 0297 / ADR 0054) ---
 /// `(graph_id, text_index_id) → TextIndexDefRecord`. Sole MemoryId 56 owner; layout version is
 /// the record's `TextIndexDefStableRecord::V1` envelope (the only variant; fresh-state installs
 /// only).
@@ -150,7 +150,7 @@ const ROUTER_TEXT_INDEXES: MemoryId = MemoryId::new(56);
 /// Next never-issued opaque text-index id (mirrors `ROUTER_NEXT_VECTOR_INDEX_ID`). Zero invalid.
 const ROUTER_NEXT_TEXT_INDEX_ID: MemoryId = MemoryId::new(57);
 
-// --- catalog: TEXT backfill build lifecycle (plan 0297 backfill-pull / ADR 0059 Text kind) ---
+// --- catalog: TEXT backfill build lifecycle (plan 0297 backfill-pull / ADR 0059) ---
 /// `(graph_id, text_index_id) → TextBackfillBuildRecord`. Sole MemoryId 58 owner; layout version
 /// is the record's `TextBackfillBuildStableRecord::V1` envelope (fresh-state installs only).
 const ROUTER_TEXT_BACKFILL_BUILDS: MemoryId = MemoryId::new(58);
@@ -273,7 +273,7 @@ impl ic_stable_structures::Storable for RouterShardState {
     }
 }
 
-/// Per-graph general routing policy (ADR 0114 item 7). Thresholds are stored in basis points so
+/// Per-graph general routing policy (ADR 0114). Thresholds are stored in basis points so
 /// the stable record is exact and `Eq`; unset uses the documented default, not a second policy.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct GeneralRoutingProfile {
@@ -402,7 +402,7 @@ pub(crate) type StableTextIndexMap = BTreeMap<
 >;
 pub(crate) type StableTextIndexIdAllocator = Cell<u32, Memory>;
 
-// --- provisioning (ADR 0035 Slice 1) ---
+// --- provisioning (ADR 0035) ---
 pub(crate) type StableProvisioningRequestMap =
     BTreeMap<ProvisioningRequestKey, RouterProvisioningRequest, Memory>;
 pub(crate) type StableProvisioningByGraphMap =
@@ -708,7 +708,7 @@ pub(crate) fn init_next_text_index_id() -> StableTextIndexIdAllocator {
     )
 }
 
-// --- provisioning (ADR 0035 Slice 1) ---
+// --- provisioning (ADR 0035) ---
 pub(crate) fn init_provisioning_requests() -> StableProvisioningRequestMap {
     BTreeMap::init(MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_PROVISIONING_REQUESTS)))
 }
@@ -741,7 +741,7 @@ pub(crate) fn init_schema_migrations() -> StableSchemaMigrationMap {
 }
 
 // --- control ---
-/// Global derived-vector-dispatch activation flag (ADR 0031 Slice 4). Defaults to `true`: an
+/// Global derived-vector-dispatch activation flag. Defaults to `true`: an
 /// index's lifecycle (target + shard attach, tracked per index) determines usability, and the
 /// flag is only the fleet-level circuit breaker — `set_vector_dispatch_enabled(false)` is the
 /// incident-response step, not a required setup step. `Cell::init` keeps an existing value on

@@ -2502,8 +2502,8 @@ fn resolve_vector_index_labels_rejects_empty_and_unknown() {
         .expect("intern label");
     let graph_id = tenant_main_graph_id();
 
-    // Known label resolves; unknown label fails closed; empty set is rejected (ADR 0064 §Router
-    // catalog: the index is scoped to a non-empty creation-fixed label set).
+    // Known label resolves; unknown label fails closed; empty set is rejected (ADR 0064: the
+    // index is scoped to a non-empty creation-fixed label set).
     assert_eq!(
         crate::facade::stable::vector_index_catalog::resolve_vector_index_labels(
             &store,
@@ -3084,7 +3084,7 @@ fn insert_mutation_record(
 
 /// A terminal record whose Graph evidence has already been retired.
 ///
-/// The retirement is what makes the record evictable at all (ADR 0027 amendment): a terminal scalar record that still owes
+/// The retirement is what makes the record evictable at all (ADR 0137): a terminal scalar record that still owes
 /// one is pinned, which the dedicated pin test covers. Existing GC tests model the discharged state, so the fixture marks
 /// it - otherwise every one of them would be testing the pin instead of the sweep.
 fn insert_completed_mutation_record(
@@ -5394,7 +5394,7 @@ fn ordered_vertex_batch_lifecycle_rejects_out_of_order_advance_without_mutation(
     );
 }
 
-// ADR 0029 Phase 4: eviction must retain non-terminal sagas (recovery targets) and only reclaim
+// ADR 0029: eviction must retain non-terminal sagas (recovery targets) and only reclaim
 // terminal ones; the old "not routing" rule wrongly stranded committed-but-unprojected federated
 // mutations. A released session (here: past its lease) does not change that.
 #[test]
@@ -5457,7 +5457,7 @@ fn release_retains_retryable_failure_until_its_later_terminal_completion() {
 
 /// A terminal scalar record still owing a retirement is pinned; acknowledging it releases the pin.
 ///
-/// This is the Router half of ADR 0027's amendment: the Graph journal entry stays `Active` (unreclaimable) until the
+/// This is the Router half of ADR 0137: the Graph journal entry stays `Active` (unreclaimable) until the
 /// Router retires it, so evicting the record first would leave nobody able to retire it and the evidence would never be
 /// reclaimed. The pin is therefore an obligation, exactly like the reservation/effect pins beside it.
 #[test]
@@ -5715,7 +5715,7 @@ mod in_doubt_view {
     }
 }
 
-// ADR 0029 Phase 4: an unexpired routing lease blocks a concurrent owner, but a lease past
+// ADR 0029: an unexpired routing lease blocks a concurrent owner, but a lease past
 // ROUTING_LEASE_TTL_NS is reclaimable (the previous owner trapped before persisting an
 // envelope, so no canonical write happened and reclaiming is safe).
 #[test]
@@ -5759,7 +5759,7 @@ fn expired_routing_lease_is_reclaimable_by_retry() {
     assert!(reclaimed.routing_owner);
 }
 
-// ADR 0030 slice 6: a terminally-failed mutation is irreversible — a same-key retry must return
+// ADR 0030: a terminally-failed mutation is irreversible — a same-key retry must return
 // the stored terminal error verbatim instead of re-routing. Try runs after the dispatch envelope is
 // recorded, so the cancelable state is "envelope present + no committed canonical shard", and only a
 // new client key may attempt the work again.
@@ -5801,7 +5801,7 @@ fn terminally_failed_mutation_blocks_same_key_retry() {
     );
 }
 
-// ADR 0030 slice 6: terminal-ization is fenced on the uncommitted-dispatch predicate + mutation_id.
+// ADR 0030: terminal-ization is fenced on the uncommitted-dispatch predicate + mutation_id.
 // A re-routed (`Routing`) mutation, one whose canonical write completed on a shard, an id mismatch
 // (recycled key), or a missing record must all be refused so the reconciler holds.
 #[test]
@@ -5883,7 +5883,7 @@ fn terminal_failure_diagnostic_is_bounded_to_utf8_boundary() {
     assert!(terminal_failure.ends_with('é'));
 }
 
-// ADR 0030 slice 6: the reverse index counts a mutation's non-terminal reservations — fresh inserts
+// ADR 0030: the reverse index counts a mutation's non-terminal reservations — fresh inserts
 // at Try bump it (creating the row, pinned to the owning client key), each FreshlyCommitted/Cancel
 // release decrements, and the row (and pin) only vanishes at zero. A unique high mutation_id keeps
 // the global-keyed reverse index isolated from records using the default test id.
@@ -5911,7 +5911,7 @@ fn reservation_slot_count_increments_and_releases_to_zero() {
     assert!(store.reservation_index_client_key(mid.into()).is_none());
 }
 
-// ADR 0030 slice 6: the GC pin is fail-closed. A release with no counted reservation is an
+// ADR 0030: the GC pin is fail-closed. A release with no counted reservation is an
 // under-count that could un-pin a still-referenced record, so it traps (rolling back the offending
 // Confirm/Cancel) rather than masking the inconsistency with a no-op.
 #[test]
@@ -5921,7 +5921,7 @@ fn reservation_slot_release_without_count_traps() {
     store.release_reservation_slot(9_150_001.into());
 }
 
-// ADR 0030 slice 6: a `mutation_id` maps to exactly one client key; a bump that finds a row owned by
+// ADR 0030: a `mutation_id` maps to exactly one client key; a bump that finds a row owned by
 // a different key is corruption and must trap, not silently re-pin under the wrong owner.
 #[test]
 #[should_panic(expected = "owned by a different client key")]
@@ -5934,7 +5934,7 @@ fn reservation_slot_apply_rejects_mismatched_owner() {
     store.apply_reservation_slots(mid.into(), &second, 1);
 }
 
-// ADR 0030 slice 6: the count-overflow guard is a read-only preflight that runs before any
+// ADR 0030: the count-overflow guard is a read-only preflight that runs before any
 // reservation is written, so a Try that would overflow `u32` is rejected with nothing mutated.
 #[test]
 fn reservation_slot_overflow_preflight_rejects_before_apply() {
@@ -5956,7 +5956,7 @@ fn reservation_slot_overflow_preflight_rejects_before_apply() {
     assert_eq!(store.reservation_index_client_key(mid.into()), Some(key));
 }
 
-// ADR 0030 slice 6: a terminal, past-TTL record stays GC-pinned while it still owns a non-terminal
+// ADR 0030: a terminal, past-TTL record stays GC-pinned while it still owns a non-terminal
 // reservation (the reclaim reconciler needs it for a terminal-failure decision), and is evicted —
 // along with its reverse row — only once that last reservation is released.
 #[test]
@@ -6015,7 +6015,7 @@ fn gc_pin_retains_terminal_record_until_reservation_released() {
     assert!(store.reservation_index_client_key(mid.into()).is_none());
 }
 
-// ADR 0030 slice 6: a terminal, past-TTL record with no reservation (e.g. a constrained DELETE's
+// ADR 0030: a terminal, past-TTL record with no reservation (e.g. a constrained DELETE's
 // Release, or an orphan) still stays GC-pinned while a pending unique-effect discovery row remains —
 // Driver 2 reads this record's completion state before it removes the row — and is evicted only once
 // the last pending row is gone.
@@ -6067,7 +6067,7 @@ fn gc_pin_retains_terminal_record_until_pending_effect_removed() {
     );
 }
 
-// ADR 0029 Phase 4: the recovery driver's scan returns only sagas it can safely converge —
+// ADR 0029: the recovery driver's scan returns only sagas it can safely converge —
 // non-terminal records that already have a persisted dispatch envelope (shards) and are not
 // held by an active routing lease.
 #[test]
@@ -6103,7 +6103,7 @@ fn scan_recoverable_selects_only_nonterminal_with_envelope() {
     assert!(keys.contains(&pending));
 }
 
-// ADR 0029 Phase 4: recovery diagnostics attach to every non-terminal state, including retryable
+// ADR 0029: recovery diagnostics attach to every non-terminal state, including retryable
 // failure, remain bounded for public status sizing, and never resurrect an irreversible terminal
 // record.
 #[test]
@@ -6442,7 +6442,7 @@ fn router_mutation_journal_tracks_shard_completion() {
         .expect("advance projection shard 1");
     assert_eq!(store.router_mutation_completed_row_count(&key), Some(5));
 
-    // ADR 0025 (E): once fully completed + projected, the heavy fields are dropped and
+    // ADR 0025: once fully completed + projected, the heavy fields are dropped and
     // the final row count is pinned, so replay still returns Some(5) from a small record.
     let compacted = store.router_mutation_record(&key).expect("record");
     assert_eq!(compacted.as_v1().completed_row_count, Some(5));
@@ -7678,7 +7678,7 @@ pub(crate) mod graph_type_catalog_vocabulary {
         ));
     }
 
-    // --- ADR 0031 Slice 4: vector dispatch activation + per-graph readiness ---
+    // --- Vector dispatch activation + per-graph readiness ---
 
     pub(crate) fn setup_one_shard_graph(store: &RouterStore, admin: Principal) -> GraphId {
         crate::facade::auth::grant_admins(&[admin]);
@@ -7705,8 +7705,8 @@ pub(crate) mod graph_type_catalog_vocabulary {
     }
 
     /// Register a vector-index def for `tenant.main` pointing at `target` so the readiness predicate
-    /// has a resolved graph target to match shard attachments against (ADR 0031 Slice 4). The
-    /// embedding name `vec{index_id}` is interned so the public `vector_search` can resolve by name.
+    /// has a resolved graph target to match shard attachments against. The embedding name
+    /// `vec{index_id}` is interned so the public `vector_search` can resolve by name.
     pub(crate) fn register_vector_def(graph_id: GraphId, index_id: u32, target: Principal) {
         let name = format!("vec{index_id}");
         let name_id =
@@ -8507,7 +8507,7 @@ mod uniqueness_constraints {
 }
 
 // -----------------------------------------------------------------------------
-// ADR 0034 Slice 20: inline edge scalar schema tests
+// ADR 0034: inline edge scalar schema tests
 // -----------------------------------------------------------------------------
 
 use crate::facade::stable::edge_inline_property_profiles::{
@@ -8697,7 +8697,7 @@ fn inline_scalar_schema_conflicts_on_second_property() {
 }
 
 // -----------------------------------------------------------------------------
-// ADR 0034 Slice 24: inline edge STRUCT schema tests
+// ADR 0034: inline edge STRUCT schema tests
 // -----------------------------------------------------------------------------
 
 use crate::facade::stable::edge_inline_property_profiles::InlineStructLayout;

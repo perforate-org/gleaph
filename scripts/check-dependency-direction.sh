@@ -52,7 +52,7 @@ if [[ $status -eq 0 ]]; then
   echo "dependency direction: ok (${PORTABLE[*]})"
 fi
 
-# Topology seam (ADR 0136, Decisions 1 and 11): the Graph shard reaches its store, lara-graph, only
+# Topology seam (ADR 0136): the Graph shard reaches its store, lara-graph, only
 # through `crates/graph/src/facade/topology`: no other file imports `lara_graph`, and graph-kernel
 # does not depend on it.
 seam_status=0

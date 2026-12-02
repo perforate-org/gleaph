@@ -16,7 +16,7 @@ pub(crate) fn validate_provision_principal(p: &Option<Principal>) -> Result<(), 
 /// this crate.
 pub use gleaph_graph_kernel::provisioning::init_args::RouterInitArgs;
 
-/// Upgrade-only args for the router canister (ADR 0039).
+/// Upgrade-only args for the router canister (ADR 0135).
 ///
 /// Init-only authority, bootstrap principals, and initial administrators must not be
 /// replayed on a routine upgrade. The only operator override exposed here is the

@@ -1,4 +1,4 @@
-//! The store's vertices: lara-graph nodes, one to one (ADR 0136, Decision 2). Ids are dense in
+//! The store's vertices: lara-graph nodes, one to one (ADR 0136). Ids are dense in
 //! creation order and never reused; a vertex keeps no row of its own, only a state.
 
 use core::num::NonZeroU32;

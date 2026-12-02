@@ -2018,7 +2018,7 @@ fn inline_call_exported_alias_preserves_type_for_downstream_exprs() {
 }
 
 // ════════════════════════════════════════════════════════════════════════
-// Endpoint constraints through the unified label resolution (ADR 0013 §4)
+// Endpoint constraints through the unified label resolution (ADR 0013)
 //
 // The schema-side constraint construction and the pattern-side endpoint check
 // must go through the same label-resolution function (`resolve_node_type_labels`).

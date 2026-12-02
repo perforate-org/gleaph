@@ -26,7 +26,7 @@ pub trait PropertySchema {
     /// Resolve a node type name to a set of runtime labels.
     ///
     /// This is the label-resolution function shared by schema-side constraint construction and
-    /// pattern-side label resolution: both must go through the same implementation (ADR 0013 §4).
+    /// pattern-side label resolution: both must go through the same implementation (ADR 0013).
     ///
     /// The default is identity — every name resolves to itself — which is correct for schemas
     /// whose endpoint-constraint label strings are exactly the runtime labels. Schemas with a

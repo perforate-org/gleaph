@@ -1477,8 +1477,8 @@ fn bulk_load_update_resumes_a_row_whose_canonical_write_lost_its_prefix_record()
 /// The lost-outcome scenario with the old retention window crossed: replay must still converge.
 ///
 /// This is the defect GAP-2026-09-22-001 recorded, in its own shape: the Graph commits, the Router's callback traps, and
-/// the row's dedup evidence is the only thing that can tell a retry apart from a first attempt. Before the ADR 0027
-/// amendment the nine-day sweep erased that evidence and the retry re-applied the row; the evidence now goes only once the
+/// the row's dedup evidence is the only thing that can tell a retry apart from a first attempt. Before ADR 0137
+/// the nine-day sweep erased that evidence and the retry re-applied the row; the evidence now goes only once the
 /// Router's retired watermark passes it, and the unsettled row holds the watermark at or below it, so the identical
 /// payload must still settle **once**.
 ///

@@ -26,7 +26,7 @@ use gleaph_gql::{ValueIndexKeyError, value_to_index_key_bytes};
 
 /// Maximum length, in bytes, of a canonical `encoded_value` admitted into a uniqueness
 /// reservation. The reservation key embeds these bytes, so this is the bound the Router reservation
-/// map (ADR 0030 slice 3) enforces on its key; the encoder and the key share this single constant.
+/// map (ADR 0030) enforces on its key; the encoder and the key share this single constant.
 /// A value whose canonical encoding exceeds it is rejected (no hashing — see the module docs).
 pub const MAX_UNIQUE_ENCODED_VALUE_LEN: usize = 2048;
 

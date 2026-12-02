@@ -1,4 +1,4 @@
-//! Ephemeral, router-sourced indexed-embedding catalog for the current operation (ADR 0031).
+//! Ephemeral, router-sourced indexed-embedding catalog for the current operation.
 //!
 //! Mirrors [`crate::index::catalog_context`] for vector embeddings: the Router owns the set of
 //! indexed embedding names and supplies a snapshot per operation. The shard never persists vector
@@ -41,7 +41,7 @@ pub(crate) fn spec_for(embedding_name_id: u16) -> Option<IndexedEmbeddingSpec> {
     })
 }
 
-/// The specs whose creation-fixed label set includes `label_id` (ADR 0064 §Router catalog).
+/// The specs whose creation-fixed label set includes `label_id` (ADR 0064).
 pub(crate) fn specs_for_label(
     label_id: gleaph_graph_kernel::entry::VertexLabelId,
 ) -> Vec<IndexedEmbeddingSpec> {

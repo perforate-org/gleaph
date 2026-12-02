@@ -1,4 +1,4 @@
-//! ADR 0076 S4a — main-thread web entry for the Gleaph graph explorer.
+//! Main-thread web entry for the Gleaph graph explorer (ADR 0076).
 //!
 //! Boots GPUI through `gpui_web`, generates a deterministic demo graph, injects
 //! it into the application-owned worker backend (the `worker.js` script plus
@@ -10,8 +10,8 @@
 //! delivered frames through
 //! [`gpui_graph::GraphViewState::deliver_worker_frame`].
 //!
-//! Deliberately absent from this slice: wasm threads, atomics,
-//! SharedArrayBuffer, and COOP/COEP/CORP headers (ADR 0076 S4b). Everything
+//! Deliberately absent: wasm threads, atomics, SharedArrayBuffer, and
+//! COOP/COEP/CORP headers (ADR 0076). Everything
 //! here runs from any static file server.
 
 #[cfg(target_arch = "wasm32")]

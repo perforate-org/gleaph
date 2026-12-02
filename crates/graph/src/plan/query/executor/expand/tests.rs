@@ -3120,7 +3120,7 @@ fn federated_neighbor_hit_preserves_remote_inline_property_bytes() {
     assert_eq!(binding.inline_property_bytes_slice(), &[42, 0]);
 }
 
-// --- ADR 0021 Stage 2c: pending-purge read gate ---
+// --- ADR 0021 pending-purge read gate ---
 
 #[test]
 fn from_edge_gate_hides_pending_purge_local_destination() {

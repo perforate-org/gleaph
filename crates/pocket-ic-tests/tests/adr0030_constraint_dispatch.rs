@@ -1,16 +1,15 @@
-//! PocketIC: ADR 0030 slices 8–9 — public `CREATE`/`DROP CONSTRAINT` publication.
+//! PocketIC: ADR 0030 — public `CREATE`/`DROP CONSTRAINT` publication.
 //!
-//! Slice 8 published `CREATE CONSTRAINT` and slice 9 published `DROP CONSTRAINT` over the real
-//! ingress seam (Candid → `gql_mutate` / `gql_query`). The full enforcement lifecycle
-//! (Try/Acquire/Confirm, Release, recovery, failure-injection) shipped in slices 5–7. The dispatch
-//! must therefore:
+//! `CREATE CONSTRAINT` and `DROP CONSTRAINT` are published over the real ingress seam
+//! (Candid → `gql_mutate` / `gql_query`) on top of the full enforcement lifecycle
+//! (Try/Acquire/Confirm, Release, recovery, failure-injection). The dispatch must therefore:
 //!   1. require admin/manager authorization (before doing anything else),
 //!   2. reject the read entrypoint (write DDL on a `query` call),
 //!   3. accept a well-formed `CREATE CONSTRAINT` (declare-on-empty) and then *enforce* it,
 //!   4. surface store-level refusals precisely (`Conflict` for re-declare / non-empty label,
 //!      `InvalidArgument` for malformed DDL), and
 //!   5. accept `DROP CONSTRAINT` and immediately stop enforcing it (the drain-to-`Removed` lifecycle
-//!      is covered by `adr0030_constraint_drop_lifecycle.rs` — ADR 0030 Revision #18).
+//!      is covered by `adr0030_constraint_drop_lifecycle.rs`).
 
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::federation::RouterError;
@@ -175,7 +174,7 @@ fn create_constraint_requires_authorization() {
     );
 }
 
-/// `DROP CONSTRAINT` is published (ADR 0030 slice 9): it is accepted over the public ingress
+/// `DROP CONSTRAINT` is published (ADR 0030): it is accepted over the public ingress
 /// (row_count 0), synchronously flips the constraint `Active → Dropping`, and immediately stops
 /// enforcing — a value that was rejected as a duplicate while `Active` now inserts unconstrained.
 /// (The full drain-to-`Removed` lifecycle is covered in `adr0030_constraint_drop_lifecycle.rs`.)

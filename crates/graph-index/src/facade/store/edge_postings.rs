@@ -1,4 +1,4 @@
-//! Edge property equality postings (ADR 0009 §1).
+//! Edge property equality postings (ADR 0009).
 //!
 //! Label identity (GAP-2026-08-22-001): stored keys carry LARA wire-tagged labels while
 //! lookup requests name catalog ids; every catalog-id request scans both bucket packings

@@ -1,4 +1,4 @@
-//! Router side of deleting one issued add-on canister (ADR 0037 §Resource deletion).
+//! Router side of deleting one issued add-on canister (ADR 0138).
 //!
 //! Provision owns the management calls and the durable deletion record; the Router owns the
 //! logical definition and drives the retry. The Router therefore sends the deletion, waits for

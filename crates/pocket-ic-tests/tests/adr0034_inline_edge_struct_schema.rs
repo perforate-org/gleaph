@@ -1,4 +1,4 @@
-//! PocketIC coverage for ADR 0034 Slice 24: fixed-size inline edge STRUCT schema registration.
+//! PocketIC coverage for ADR 0034: fixed-size inline edge STRUCT schema registration.
 //!
 //! Router-owned DDL records the canonical named inline STRUCT slot. Graph receives only the
 //! derived opaque `RawBytes` physical profile in this slice; struct reads, mutation packing, and

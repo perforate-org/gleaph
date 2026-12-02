@@ -335,7 +335,7 @@ fn create_graph_provisions_shard_and_sets_home_graph() {
     assert!(get_graph(&env, "demo").is_home);
 
     // CREATE INDEX provisions a PropertyIndex canister for the unassigned group through the same
-    // admission flow and retrofit-attaches it to the indexless shard (ADR 0035 Slice 10).
+    // admission flow and retrofit-attaches it to the indexless shard (ADR 0035).
     let result = gql_mutate(&env, "CREATE INDEX person_name FOR (n:Person) ON (n.name)");
     assert!(
         result.is_ok(),

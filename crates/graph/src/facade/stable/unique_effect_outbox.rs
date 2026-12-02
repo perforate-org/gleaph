@@ -1,5 +1,4 @@
-//! Durable, pinned unique-effect outbox on the graph shard (ADR 0030 §"Canonical owner and staged
-//! state").
+//! Durable, pinned unique-effect outbox on the graph shard (ADR 0030).
 //!
 //! Each unique-affecting canonical segment appends one [`UniqueEffectReceipt`] per effect, keyed by
 //! its [`EffectId`]. An effect stays **pinned** (present) until the Router acks its `EffectId`, and
@@ -7,7 +6,7 @@
 //! Because un-acked effects are never evicted, a committed claim's `Acquire` is always present while
 //! its reservation is non-terminal, so the Router's reclaim proof can treat **absence as
 //! authoritative proof of non-commit** — independent of the 9-day graph mutation journal retention
-//! (ADR 0027).
+//! (ADR 0137).
 //!
 //! Append is **idempotent**: `effect_ordinal` is deterministic across replays, so re-executing a
 //! segment re-inserts an identical receipt under the same key.
@@ -315,7 +314,7 @@ impl<M: Memory> UniqueEffectOutbox<M> {
 
     /// One page of a mutation's pinned `Release` effects with `effect_ordinal > after_ordinal`, in
     /// ascending order, capped at `limit`. Backs the Router's paginated Release reconciliation
-    /// (ADR 0030 slice 5b): an arbitrary-cardinality DELETE/REMOVE can free unbounded values, so
+    /// (ADR 0030): an arbitrary-cardinality DELETE/REMOVE can free unbounded values, so
     /// the full set cannot be returned in one IC response. The cursor is the last `effect_ordinal`
     /// the Router has already observed (exclusive); `None` starts at the beginning. Held releases
     /// stay pinned but the cursor advances past them, so reconciliation terminates and recovery

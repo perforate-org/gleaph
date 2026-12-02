@@ -120,7 +120,7 @@ type RouterInitArgs = record {
 | `reverse_vertex_label_name` | `logical_graph_name : text`, `label_id : VertexLabelId` | `Result<text, RouterError>`               | public     | Optional; planner/debug        |
 | `reverse_edge_label_name`   | `logical_graph_name : text`, `label_id : EdgeLabelId`   | `Result<text, RouterError>`               | public     | Optional; planner/debug        |
 | `reverse_property_name`     | `logical_graph_name : text`, `property_id : PropertyId` | `Result<text, RouterError>`               | public     | Optional; planner/debug        |
-| `list_graph_grants`         | `graph_name : text`                                     | `Result<Vec<GraphGrantSummary>, RouterError>` | **owner only** | ADR 0074 §5 grant introspection; the listing leads with the synthesized implicit-root marker of the registry owner (ADR 0074 §3 invariant 3, slice 3); non-tenants get `NotFound` (ADR 0028), visible tenants that are not the owner get `Forbidden` |
+| `list_graph_grants`         | `graph_name : text`                                     | `Result<Vec<GraphGrantSummary>, RouterError>` | **owner only** | ADR 0074 grant introspection; the listing leads with the synthesized implicit-root marker of the registry owner (ADR 0074); non-tenants get `NotFound` (ADR 0028), visible tenants that are not the owner get `Forbidden` |
 
 ```candid
 type GrantSubjectView = variant { Principal : text; Public };

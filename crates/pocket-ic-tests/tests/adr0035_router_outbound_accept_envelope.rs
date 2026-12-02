@@ -204,7 +204,7 @@ fn router_graph_bootstrap_registration_ack_crosses_real_candid_boundary() {
     );
 
     // Scenario 3: upgrade the Router with empty args; the durable stable
-    // binding must keep the outbound path reachable (ADR 0039).
+    // binding must keep the outbound path reachable (ADR 0135).
     env.pic
         .upgrade_canister(
             env.router,
@@ -690,7 +690,7 @@ fn release_install_succeeds() {
     assert_eq!(install.target_canister, Some(target));
 }
 
-/// `register_graph` provisioned fold (ADR 0056 §6): when a Provision canister is configured, the
+/// `register_graph` provisioned fold (ADR 0056): when a Provision canister is configured, the
 /// intent folds into the shared provisioning flow. The Router is the granted issuer
 /// (deployment_id = router principal = envelope caller). With no release activated, the
 /// admission returns `Reserved` and the fold surfaces success (no created resources to register).

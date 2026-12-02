@@ -1,4 +1,4 @@
-//! L2 control-plane surface (ADR 0056 §4).
+//! L2 control-plane surface (ADR 0056).
 //!
 //! The audience is the CLI and the graph-admin UI: graph lifecycle, RBAC, schema seams, vector
 //! semantic management, maintenance, and diagnostics summaries. Internal design (shards, backfill
@@ -54,15 +54,15 @@ fn list_schema_migrations(
     RouterStore::new().list_schema_migrations(args)
 }
 
-/// Caps administration (ADR 0074 §1b): replace the target's full capability row. Requires
+/// Caps administration (ADR 0074): replace the target's full capability row. Requires
 /// `MANAGE_AUTHORIZATION` on the caller; anonymous targets are rejected before any mutation.
 #[update]
 fn admin_grant_caps(args: types::GrantCapsArgs) -> Result<(), RouterError> {
     auth::admin_upsert_caps(&msg_caller(), args.target, args.caps)
 }
 
-/// Owner listing of one graph's stored grant rows (ADR 0074 §5) plus its graph-scoped
-/// metadata elevations ([ADR 0080] §4). `MANAGE_AUTHORIZATION` holders share the review
+/// Owner listing of one graph's stored grant rows (ADR 0074) plus its graph-scoped
+/// metadata elevations ([ADR 0080]). `MANAGE_AUTHORIZATION` holders share the review
 /// audience; non-tenants receive `NotFound` (ADR 0028 non-disclosure), visible
 /// non-owners without the capability receive `Forbidden`.
 #[query]
@@ -70,7 +70,7 @@ fn list_graph_grants(graph_name: String) -> Result<Vec<types::GraphGrantSummary>
     crate::gql_grants::list_graph_grants(&graph_name, msg_caller())
 }
 
-/// Review surface of the elevation loop ([ADR 0080] §3–§4): every stored metadata
+/// Review surface of the elevation loop ([ADR 0080]): every stored metadata
 /// elevation row — active and recently-expired, emergency rows flagged — with its full
 /// evidence payload (requester, approver, justification, window). The issued rows ARE
 /// the evidence chain; there is no separate audit store in this slice.
@@ -79,8 +79,8 @@ fn list_elevations() -> Result<Vec<types::ElevationSummary>, RouterError> {
     crate::gql_grants::list_elevations(msg_caller())
 }
 
-/// Stage 1 of the JIT elevation loop ([ADR 0080] §3): validate a metadata-elevation
-/// request and return its canonical form. Gated on `MANAGE_AUTHORIZATION` (ADR 0080 §5);
+/// Request step of the JIT elevation loop ([ADR 0080]): validate a metadata-elevation
+/// request and return its canonical form. Gated on `MANAGE_AUTHORIZATION` (ADR 0080);
 /// anonymous callers are rejected. Persisting nothing is deliberate — unapproved
 /// requests grant nothing and leave no state, while the approved row carries the full
 /// evidence chain.
@@ -104,7 +104,7 @@ pub(crate) fn request_elevation(
     Ok(args)
 }
 
-/// Stages 2–3 of the JIT elevation loop ([ADR 0080] §3): approve a request and issue
+/// Approval step of the JIT elevation loop ([ADR 0080]): approve a request and issue
 /// the windowed `ReadMetadata` grant row carrying the complete evidence (requester,
 /// approver, justification, window, emergency flag).
 ///
@@ -119,7 +119,7 @@ fn elevate_approve(args: types::ElevateApproveArgs) -> Result<(), RouterError> {
     approve_elevation(msg_caller(), args)
 }
 
-/// Stages 2–3 body of [`elevate_approve`], callable from host tests.
+/// Body of [`elevate_approve`], callable from host tests.
 pub(crate) fn approve_elevation(
     caller: Principal,
     args: types::ElevateApproveArgs,
@@ -154,7 +154,7 @@ pub(crate) fn approve_elevation(
     )
 }
 
-/// Shared request-shape validation ([ADR 0080] §3): non-empty bounded justification.
+/// Shared request-shape validation ([ADR 0080]): non-empty bounded justification.
 /// Scope resolution happens through [`elevation_scope`] so both endpoints share one
 /// name→id path with identical `NotFound` behavior.
 fn validate_elevation_request(args: &types::ElevateRequestArgs) -> Result<(), RouterError> {
@@ -187,9 +187,9 @@ fn elevation_scope(
 
 #[cfg(test)]
 mod elevation_loop_tests {
-    //! Gate matrix and evidence completeness of the JIT elevation loop ([ADR 0080]
-    //! §3): every rejection happens before any stable write, and the issued row is the
-    //! complete evidence chain.
+    //! Gate matrix and evidence completeness of the JIT elevation loop ([ADR 0080]): every
+    //! rejection happens before any stable write, and the issued row is the complete
+    //! evidence chain.
 
     use super::*;
     use gleaph_auth::{AdminCaps, GrantSubject, MetadataScope, Privilege};
@@ -362,14 +362,14 @@ fn get_graph(
     RouterStore::new().get_graph_operator(&graph_name, msg_caller())
 }
 
-/// Registry-local summary rows for every graph visible to the caller (ADR 0056 §7). No
+/// Registry-local summary rows for every graph visible to the caller (ADR 0056). No
 /// cross-canister calls, so UI/CLI polling stays cheap.
 #[query]
 fn list_graphs() -> Result<Vec<types::GraphSummary>, RouterError> {
     RouterStore::new().list_graph_summaries(msg_caller())
 }
 
-/// Best-effort graph-level operational snapshot (ADR 0056 §7): shard reachability, index-sync
+/// Best-effort graph-level operational snapshot (ADR 0056): shard reachability, index-sync
 /// convergence, and vector-index health summary. Composite query: probes every shard's index-sync
 /// status (reachability + convergence) and summarizes vector-index health. Per-shard and physical
 /// detail stay at L3; failures are reported in `notes`, not as errors.
@@ -384,7 +384,7 @@ async fn get_graph_health(graph_name: String) -> Result<types::GraphHealthView, 
         .await
 }
 
-/// Intent-based graph creation (ADR 0056 §6).
+/// Intent-based graph creation (ADR 0056).
 ///
 /// Dev mode (no `provision_canister` configured) registers the graph and its shards
 /// synchronously from caller-installed canisters. Provisioned mode folds the provisioning
@@ -607,8 +607,8 @@ async fn index_edge_property(
     .await
 }
 
-/// Register a derived vector index (ADR 0031 Slice 3; `authorize_index_ddl`). Returns whether the
-/// definition was newly created. Production dispatch stays fail-closed until incarnation fencing.
+/// Register a derived vector index (`authorize_index_ddl`). Returns whether the definition was
+/// newly created. Production dispatch stays fail-closed until incarnation fencing.
 #[update]
 fn admin_register_vector_index(args: types::RegisterVectorIndexArgs) -> Result<bool, RouterError> {
     use crate::facade::stable::{embedding_name_catalog, index_name_catalog, vector_index_catalog};
@@ -683,7 +683,7 @@ fn admin_register_vector_index(args: types::RegisterVectorIndexArgs) -> Result<b
     )
 }
 
-/// List the derived vector-index definitions registered for a logical graph (ADR 0031 Slice 3).
+/// List the derived vector-index definitions registered for a logical graph.
 #[query]
 fn list_vector_indexes(
     logical_graph_name: String,
@@ -843,7 +843,7 @@ fn prepare_vertex_embedding_items(
     Ok(resolved)
 }
 
-/// Ingest finite F32 vertex embeddings via the Router-initiated two-call flow (ADR 0064 §6):
+/// Ingest finite F32 vertex embeddings via the Router-initiated two-call flow (ADR 0064):
 /// Router → Graph `stamp_embedding` (validate metadata against a `mutation_id`, no byte storage), then
 /// Router → Vector (bytes + stamp). The graph holds no embedding bytes; the vector canister is the
 /// sole owner. Items are validated up front and delivered by exact Vector target and graph-shard
@@ -1253,7 +1253,7 @@ fn test_inject_projection_pending_saga(
 /// Test-only (`pocket-ic-e2e`): declare a uniqueness constraint (admin-authorized, declare-on-empty)
 /// so the E2E suite can exercise the ADR 0030 write-path lifecycle. Public `CREATE`/`DROP CONSTRAINT`
 /// DDL remains `NotImplemented` (CREATE pending the publication decision, DROP pending a dedicated
-/// lifecycle slice — ADR 0030 Revisions #14–#15).
+/// lifecycle slice).
 #[cfg(feature = "pocket-ic-e2e")]
 #[update]
 fn test_declare_unique_constraint(

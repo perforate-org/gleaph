@@ -116,7 +116,7 @@ pub(crate) trait IndexMigrationDriver {
         Box<dyn Future<Output = Result<IndexMigrationStepResponse, IndexMigrationDriveError>> + '_>,
     >;
 
-    /// TEXT backfill lane (ADR 0059 §Text build kind). The default fails closed so a
+    /// TEXT backfill lane (ADR 0059). The default fails closed so a
     /// property-only driver can never be routed a text envelope by accident.
     fn drive_text_backfill(
         &self,
@@ -240,7 +240,7 @@ pub(super) async fn apply_index_migration<D: IndexMigrationDriver>(
         definitions.push(definition);
     }
     // Provisioned mode: ensure every live shard group has an index canister before capturing
-    // migration targets, mirroring the direct GQL CREATE INDEX path (ADR 0035 Slice 10). Dev
+    // migration targets, mirroring the direct GQL CREATE INDEX path (ADR 0035). Dev
     // mode is a no-op here — operators wire index targets explicitly via
     // `admin_attach_index_shard`; capture_targets still fails closed on an unattached target.
     crate::index_catalog::ensure_index_canisters_provisioned(graph_id).await?;
@@ -1010,7 +1010,7 @@ fn canonical_export_target(
         }),
         // Text builds never flow through the property-posting migration driver; the driver's
         // text lane dispatches them to the text canister backfill endpoints instead
-        // (ADR 0059 §Text build kind). Fail closed before any remote effect.
+        // (ADR 0059). Fail closed before any remote effect.
         IndexBuildTarget::Text { .. } => Err(RouterError::NotImplemented(
             "text index backfill does not flow through the property migration export path".into(),
         )),

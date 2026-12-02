@@ -1,4 +1,4 @@
-//! Cross-shard uniqueness unified effect recovery — ADR 0030 slice 6, Driver 2.
+//! Cross-shard uniqueness unified effect recovery — ADR 0030, Driver 2.
 //!
 //! Driver 1 ([`crate::reclaim`]) is reservation-driven: it converges reservations the live
 //! Try/Confirm path left unresolved. But some pinned effects own **no** reservation Driver 1 can
@@ -226,7 +226,7 @@ fn orphan_diagnostic(
     format!(
         "orphan unique Acquire: mutation {mutation_id} pinned an Acquire on shard {shard_id} with \
          no Router reservation; it cannot be safely confirmed or freed and is quarantined for \
-         diagnostics (ADR 0030 slice 6, Driver 2)"
+         diagnostics (ADR 0030, Driver 2)"
     )
 }
 
