@@ -18,8 +18,11 @@ gleaph-message-sizing.workspace = true
 gleaph-vector-core.workspace = true
 ic-cdk.workspace = true
 ic-cdk-macros.workspace = true
-ic-cdk-timers.workspace = true
 serde.workspace = true
+
+# The maintenance timer is armed only in the canister build.
+[target.'cfg(target_family = "wasm")'.dependencies]
+ic-cdk-timers.workspace = true
 
 [dev-dependencies]
 verus-ic.workspace = true
