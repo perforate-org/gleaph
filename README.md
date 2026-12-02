@@ -172,8 +172,8 @@ rather than bolted onto the pipeline.
 
 Gleaph extends GQL for Internet Computer use cases with:
 
-- `IC.PRINCIPAL`
-- `IC.MSG_CALLER()`
+- `IC.PRINCIPAL` (a value type, written qualified)
+- `MSG_CALLER()` (a function, written unqualified; `IC.MSG_CALLER()` is rejected)
 
 These allow prepared queries to express caller-aware access patterns directly. The full
 dialect surface is documented in
