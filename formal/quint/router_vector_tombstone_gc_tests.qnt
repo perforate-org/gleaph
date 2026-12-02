@@ -56,19 +56,15 @@ module routerVectorTombstoneGcTests {
       .then(applyVectorPrefix(1))
       .then(observeVectorResponse)
       .then(dispatchRouterFrontier(PrimaryLane))
-      .then(applyRouterFrontierMessage)
+      // The unsafe frontier's own collection step drops the fence.
+      .then(applyRouterFrontierMessageAndCollect)
       .expect(and {
         vectorState.primaryGraphWatermark == 11,
         vectorState.primaryRouterWatermark == 12,
         gcCutoff(vectorState, PrimaryLane) == 11,
-        vectorState.targetClock == Deleted(11),
         hasIntentInPhase(routerState, M10_UPSERT, AwaitingVector),
         hasIntentInPhase(routerState, M12_UPSERT, AwaitingFrontier),
         not(frontierDoesNotPassOutstanding),
-        not(protocolSafety),
-      })
-      .then(gcTargetClock)
-      .expect(and {
         vectorState.targetClock == Missing,
         unsafeFenceCollectionWitness,
         not(noUnsafeFenceCollection),
@@ -115,25 +111,27 @@ module routerVectorTombstoneGcTests {
       .then(applyVectorPrefix(1))
       .then(observeVectorResponse)
       .then(dispatchRouterFrontier(PrimaryLane))
-      .then(applyRouterFrontierMessage)
+      // Watermark and collection commit together; losing the response loses
+      // neither, and the markers stay until an observed retry.
+      .then(applyRouterFrontierMessageAndCollect)
+      .then(loseFrontierResponse)
       .expect(and {
         vectorState.primaryRouterWatermark == 12,
         hasIntentInPhase(routerState, M10_UPSERT, AwaitingFrontier),
         hasIntentInPhase(routerState, M12_UPSERT, AwaitingFrontier),
-        vectorState.targetClock == Deleted(11),
+        vectorState.targetClock == Missing,
+        subjectClockGcWitness,
+        noUnsafeFenceCollection,
+        noStaleResurrection,
         protocolSafety,
       })
+      .then(dispatchRouterFrontier(PrimaryLane))
+      .then(applyRouterFrontierMessage)
       .then(observeFrontierResponse)
       .expect(and {
         not(hasIntent(routerState, M10_UPSERT)),
         not(hasIntent(routerState, M12_UPSERT)),
-        protocolSafety,
-      })
-      .then(gcTargetClock)
-      .expect(and {
         vectorState.targetClock == Missing,
-        noUnsafeFenceCollection,
-        noStaleResurrection,
         protocolSafety,
       })
   }
@@ -176,7 +174,9 @@ module routerVectorTombstoneGcTests {
         frontierResponseObservationWitness,
         protocolSafety,
       })
-      .then(gcSecondaryClock)
+      // A later idempotent frontier call's collection step reaches the clock.
+      .then(dispatchRouterFrontier(SecondaryLane))
+      .then(applyRouterFrontierMessageAndCollect)
       .expect(and {
         vectorState.secondaryClock == Missing,
         hasIntentInPhase(routerState, M10_UPSERT, AwaitingFrontier),
@@ -472,20 +472,14 @@ module routerVectorTombstoneGcTests {
         protocolSafety,
       })
       .then(dispatchRouterFrontier(SecondaryLane))
-      .then(applyRouterFrontierMessage)
+      .then(applyRouterFrontierMessageAndCollect)
       .then(observeFrontierResponse)
       .expect(and {
         vectorState.secondaryRouterWatermark == 14,
-        vectorState.secondaryClock == Deleted(14),
+        vectorState.secondaryClock == Missing,
         hasIntentInPhase(routerState, M10_UPSERT, AwaitingGraph),
         hasIntentInPhase(routerState, M12_UPSERT, AwaitingGraph),
         frontierResponseObservationWitness,
-        protocolSafety,
-      })
-      .then(gcSecondaryClock)
-      .expect(and {
-        vectorState.secondaryRouterWatermark == 14,
-        vectorState.secondaryClock == Missing,
         markerlessGraphOnlyGcWitness,
         protocolSafety,
       })
@@ -546,15 +540,8 @@ module routerVectorTombstoneGcTests {
         protocolSafety,
       })
       .then(retryStaleLowerPrimaryFrontier)
-      .then(applyRouterFrontierMessage)
-      .expect(and {
-        vectorState.primaryRouterWatermark == 12,
-        vectorState.targetClock == Deleted(11),
-        noUnsafeFenceCollection,
-        noStaleResurrection,
-        protocolSafety,
-      })
-      .then(gcTargetClock)
+      // The lower retry keeps the watermark, and its collection step uses it.
+      .then(applyRouterFrontierMessageAndCollect)
       .expect(and {
         vectorState.primaryRouterWatermark == 12,
         vectorState.targetClock == Missing,

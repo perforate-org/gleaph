@@ -377,13 +377,8 @@ fn router_vector_ingest_probe(env: &FederationEnv) -> RouterVectorIngestProbe {
     .expect("test_vector_ingest_probe succeeds")
 }
 
-type VectorFrontierProbe = (
-    u64,
-    u64,
-    Option<(u64, bool)>,
-    bool,
-    Option<(u32, u64, u32, u32, u32)>,
-);
+/// `(graph_watermark, router_watermark, Some((stamp, deleted)))` of one subject on shard 0.
+type VectorFrontierProbe = (u64, u64, Option<(u64, bool)>);
 
 fn vector_frontier_probe(
     env: &FederationEnv,
@@ -932,7 +927,7 @@ fn graph_only_markerless_lane_advances_frontier_on_autonomous_timer() {
     );
     assert_eq!(
         vector_frontier_probe(&env, vector, seeded.local_vertex_id),
-        (m1, 0, Some((m1, false)), false, None),
+        (m1, 0, Some((m1, false))),
         "Graph-owned setup must advance only the Graph watermark and retain the live subject"
     );
     assert_eq!(
@@ -963,7 +958,7 @@ fn graph_only_markerless_lane_advances_frontier_on_autonomous_timer() {
     );
     assert_eq!(
         vector_frontier_probe(&env, vector, seeded.local_vertex_id),
-        (m2, 0, Some((m2, true)), true, None),
+        (m2, 0, Some((m2, true))),
         "the Graph watermark must lead while the Router frontier still gates physical GC"
     );
     assert!(
@@ -978,7 +973,7 @@ fn graph_only_markerless_lane_advances_frontier_on_autonomous_timer() {
     run_router_recovery_timer(&env);
     assert_eq!(
         vector_frontier_probe(&env, vector, seeded.local_vertex_id),
-        (m2, m2, None, false, None),
+        (m2, m2, None),
         "the markerless timer must advance the Router watermark and physically collect the exact tombstone"
     );
     assert_eq!(
@@ -1016,7 +1011,7 @@ fn graph_only_markerless_lane_advances_frontier_on_autonomous_timer() {
         .expect("upgrade Vector after markerless response loss");
     assert_eq!(
         vector_frontier_probe(&env, vector, seeded.local_vertex_id),
-        (m2, m2, None, false, None),
+        (m2, m2, None),
         "Vector upgrade must preserve the watermark and physical collection"
     );
     assert_eq!(
@@ -1034,7 +1029,7 @@ fn graph_only_markerless_lane_advances_frontier_on_autonomous_timer() {
     );
     assert_eq!(
         vector_frontier_probe(&env, vector, seeded.local_vertex_id),
-        (m2, m2, None, false, None),
+        (m2, m2, None),
         "the idempotent retry must preserve physical GC and the monotonic watermark"
     );
     assert_eq!(router_vector_ingest_probe(&env), (m2, Vec::new()));
@@ -1135,13 +1130,7 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
     );
     assert_eq!(
         vector_frontier_probe(&env, vector, first.local_vertex_id),
-        (
-            0,
-            0,
-            Some((m10_result.embedding_version, false)),
-            false,
-            None
-        ),
+        (0, 0, Some((m10_result.embedding_version, false)),),
         "Vector must durably retain the live m10 subject while Router has not applied the reply"
     );
     assert_eq!(
@@ -1175,7 +1164,7 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
     assert!(m11 > m10_result.embedding_version, "m11 must follow m10");
     assert_eq!(
         vector_frontier_probe(&env, vector, first.local_vertex_id),
-        (m11, 0, Some((m11, true)), true, None,),
+        (m11, 0, Some((m11, true))),
         "Graph deletion must retain the exact m11 tombstone and deleted-list fence"
     );
     assert_eq!(
@@ -1215,13 +1204,7 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
     );
     assert_eq!(
         vector_frontier_probe(&env, vector, higher.local_vertex_id),
-        (
-            m11,
-            0,
-            Some((m12_result.embedding_version, false)),
-            false,
-            None
-        ),
+        (m11, 0, Some((m12_result.embedding_version, false)),),
         "the higher direct-ingest subject must remain live without a Router frontier"
     );
     assert_eq!(
@@ -1255,8 +1238,6 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
             m11,
             m10_result.embedding_version.saturating_sub(1),
             Some((m11, true)),
-            true,
-            None
         ),
         "the unresolved m10 marker must keep the tombstone and deleted-list entry retained; the safe frontier stops at the mutation before it"
     );
@@ -1283,7 +1264,7 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
     run_router_recovery_timer_long(&env);
     assert_eq!(
         vector_frontier_probe(&env, vector, first.local_vertex_id),
-        (m11, m12_result.embedding_version, None, false, None),
+        (m11, m12_result.embedding_version, None),
         "Vector must durably advance the router watermark and GC m11 before the Router reply"
     );
     // The catalog lap retries the lost frontier reply on every lap (the documented catalog-lap
@@ -1341,7 +1322,7 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
         .expect("upgrade Vector with retained tombstone-GC state");
     assert_eq!(
         vector_frontier_probe(&env, vector, first.local_vertex_id),
-        (m11, m12_result.embedding_version, None, false, None),
+        (m11, m12_result.embedding_version, None),
         "Vector upgrade must preserve watermarks and the physically collected tombstone"
     );
     assert_eq!(
@@ -1355,8 +1336,6 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
             m11,
             m12_result.embedding_version,
             Some((m12_result.embedding_version, false)),
-            false,
-            None
         ),
         "Vector upgrade must preserve the higher live subject identity"
     );
@@ -1379,7 +1358,7 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
     );
     assert_eq!(
         vector_frontier_probe(&env, vector, first.local_vertex_id),
-        (m11, m12_result.embedding_version, None, false, None),
+        (m11, m12_result.embedding_version, None),
         "retiring Router markers must not recreate the collected m10 tombstone"
     );
     assert_eq!(
@@ -1388,8 +1367,6 @@ fn contiguous_router_frontier_survives_response_loss_upgrade_and_gates_gc() {
             m11,
             m12_result.embedding_version,
             Some((m12_result.embedding_version, false)),
-            false,
-            None
         ),
         "retiring Router markers must preserve the higher live subject clock"
     );

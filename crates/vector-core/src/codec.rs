@@ -88,7 +88,8 @@ impl Codec {
         if v.len() != self.dims as usize {
             return Err(CodecError::Dims);
         }
-        if v.iter().any(|x| !x.is_finite()) {
+        // No early exit: the fold vectorizes, about a quarter of `any`'s cost.
+        if v.iter().fold(false, |bad, x| bad | !x.is_finite()) {
             return Err(CodecError::NotFinite);
         }
         if self.metric == Metric::Cosine {
@@ -332,6 +333,40 @@ pub fn l2(a: &[f32], b: &[f32]) -> f32 {
     sum
 }
 
+/// [`l2`], or `None` once the running sum passes `bound`. The sum is [`l2`]'s, in the same
+/// order, checked every 128 components, so a far vector stops after a few checks.
+pub fn l2_within(a: &[f32], b: &[f32], bound: f32) -> Option<f32> {
+    const L2_BLOCK: usize = 128;
+    let mut acc = [0f32; 8];
+    let (ah, at) = a.as_chunks::<L2_BLOCK>();
+    let (bh, bt) = b[..a.len()].as_chunks::<L2_BLOCK>();
+    for (j, (xs, ys)) in ah.iter().zip(bh).enumerate() {
+        // Checked before a block, never after the last: the final sum decides that one.
+        if j > 0 && acc.iter().sum::<f32>() > bound {
+            return None;
+        }
+        for (x, y) in xs.as_chunks::<8>().0.iter().zip(ys.as_chunks::<8>().0) {
+            for i in 0..8 {
+                let d = x[i] - y[i];
+                acc[i] += d * d;
+            }
+        }
+    }
+    let (ah, at) = at.as_chunks::<8>();
+    let (bh, bt) = bt.as_chunks::<8>();
+    for (x, y) in ah.iter().zip(bh) {
+        for i in 0..8 {
+            let d = x[i] - y[i];
+            acc[i] += d * d;
+        }
+    }
+    let mut sum: f32 = acc.iter().sum();
+    for (x, y) in at.iter().zip(bt) {
+        sum += (x - y) * (x - y);
+    }
+    (sum <= bound).then_some(sum)
+}
+
 /// Dot product, vectorized like [`l2`].
 pub fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut acc = [0f32; 8];
@@ -387,7 +422,7 @@ pub fn dot_words(w: &[u32], b: &[f32]) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Codec, CodecError, Encoding, Metric, dot, l2};
+    use super::{Codec, CodecError, Encoding, Metric, dot, l2, l2_within};
 
     const ALL: [Encoding; 6] = [
         Encoding::F32,
@@ -402,6 +437,17 @@ mod tests {
         (0..dims)
             .map(|i| (((i as u32).wrapping_mul(2654435761u32) ^ seed) % 2001) as f32 / 1000.0 - 1.0)
             .collect()
+    }
+
+    #[test]
+    fn l2_within_stops_past_the_bound() {
+        let a: Vec<f32> = (0..300).map(|i| i as f32 / 100.0).collect();
+        let b = vec![0.0f32; 300];
+        let full = l2(&a, &b);
+        let d = l2_within(&a, &b, f32::INFINITY).expect("unbounded");
+        assert_eq!(d, full);
+        assert_eq!(l2_within(&a, &b, d), Some(d));
+        assert_eq!(l2_within(&a, &b, full * 0.5), None);
     }
 
     #[test]

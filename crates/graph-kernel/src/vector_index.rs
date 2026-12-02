@@ -827,50 +827,18 @@ pub enum VectorCanisterError {
     /// The op's `remove` flag disagrees with the invoked mutation endpoint (e.g. `vector_upsert`
     /// received `remove = true`).
     MutationKindMismatch,
-    /// An index definition whose `slots_per_page` would be `< 1`.
-    InvalidPageCapacity,
-    /// Internal allocator exhausted (`u64` overflow); not reachable in practice.
-    AllocatorOverflow,
     /// `top_k` on a vector search is `0` or exceeds [`MAX_VECTOR_SEARCH_TOP_K`].
     InvalidSearchTopK,
     /// The supplied candidate allowlist is malformed, contains a non-vertex subject, contains
     /// duplicates, or exceeds [`MAX_VECTOR_SEARCH_FILTER_CANDIDATES`] (ADR 0034 Slice 6).
     InvalidSearchCandidates,
-    /// The metric is not supported for the selected physical read path in this slice
-    /// (e.g. `Cosine` with `nlist > 1` partition-page scan).
-    MetricNotSupportedForPartitionScan,
     /// A sync op's metric disagrees with the stored lazy `VectorIndexDef.metric`.
     MetricMismatch,
     /// The query vector is non-finite or has zero norm where the metric requires a finite,
     /// non-zero vector.
     InvalidQueryVector,
-    /// A rebuild is already in flight for the index (ADR 0031 Slice 7); abort it first.
-    RebuildAlreadyActive,
-    /// No rebuild is in flight for the index (step/status/publish/abort with nothing to do).
-    NoActiveRebuild,
-    /// Publish requested while the rebuild is not yet `ReadyToPublish`.
-    RebuildNotReadyToPublish,
-    /// Publish requested but completeness invariants are not satisfied (e.g. centroids missing).
-    RebuildIncomplete,
-    /// Invalid rebuild parameters (`nlist` / `sample_limit` out of range, wrong encoding/metric).
-    InvalidRebuildParams,
-    /// Stable memory `grow` failed while reserving a slab page for a row append (ADR 0032).
+    /// Stable memory could not grow, or the canister state outgrew its block.
     StableGrowFailed,
-    /// A caller-supplied `admin_vector_slab_stats_step` cursor is malformed (wrong byte length).
-    InvalidStatsCursor,
-    /// A maintenance policy is invalid (e.g. a `recommended_*_bps` exceeds its `required_*_bps`).
-    InvalidMaintenancePolicy,
-    /// Caller-attested maintenance health is stale: its `index_id`/`index_version`/`nlist` do not
-    /// match the index's current active generation (ADR 0031 Slice 9 rebuild trigger).
-    StaleMaintenanceHealth,
-    /// A slab compaction is already active (start while `Compacting`); drive it to finalize first.
-    CompactionAlreadyActive,
-    /// No slab compaction is active (step with nothing to do).
-    NoActiveCompaction,
-    /// The durable rebuild-pool region (ADR 0033 implementation) failed its fail-closed resume
-    /// validation: absent, corrupt header, bound to a different index, or geometrically
-    /// inconsistent with the lifecycle record.
-    RebuildPoolInvalid,
     /// The index was retired by `admin_retire_vector_index` (ADR 0037 §Resource deletion): its
     /// rows are purged or being purged, and no upsert may recreate it.
     IndexRetired,
@@ -923,33 +891,13 @@ impl std::fmt::Display for VectorCanisterError {
             Self::MutationKindMismatch => {
                 "sync op remove flag disagrees with the mutation endpoint"
             }
-            Self::InvalidPageCapacity => "index page capacity yields fewer than one slot per page",
-            Self::AllocatorOverflow => "vector index allocator overflow",
             Self::InvalidSearchTopK => "search top_k must be in 1..=MAX_VECTOR_SEARCH_TOP_K",
             Self::InvalidSearchCandidates => {
                 "search candidate allowlist is malformed or exceeds the supported bound"
             }
-            Self::MetricNotSupportedForPartitionScan => {
-                "metric is not supported for the partition-page scan path"
-            }
             Self::MetricMismatch => "sync op metric disagrees with the index definition",
             Self::InvalidQueryVector => "query vector is non-finite or has zero norm",
-            Self::RebuildAlreadyActive => "a vector rebuild is already active for this index",
-            Self::NoActiveRebuild => "no vector rebuild is active for this index",
-            Self::RebuildNotReadyToPublish => "vector rebuild is not ready to publish",
-            Self::RebuildIncomplete => "vector rebuild completeness invariants are not satisfied",
-            Self::InvalidRebuildParams => "invalid vector rebuild parameters",
-            Self::StableGrowFailed => "stable memory grow failed while reserving a slab page",
-            Self::InvalidStatsCursor => "malformed slab stats cursor",
-            Self::InvalidMaintenancePolicy => "invalid vector maintenance policy",
-            Self::StaleMaintenanceHealth => {
-                "attested maintenance health does not match the active index generation"
-            }
-            Self::CompactionAlreadyActive => "a vector slab compaction is already active",
-            Self::NoActiveCompaction => "no vector slab compaction is active",
-            Self::RebuildPoolInvalid => {
-                "the durable rebuild-pool region failed its resume validation"
-            }
+            Self::StableGrowFailed => "stable memory is full",
             Self::IndexRetired => "the vector index is retired",
             Self::StaleRetireCursor => "vector index retirement cursor is stale",
         };
@@ -1359,9 +1307,6 @@ mod tests {
             VectorCanisterError::MutationStampConflict,
             VectorCanisterError::InvalidSearchTopK,
             VectorCanisterError::StableGrowFailed,
-            VectorCanisterError::InvalidStatsCursor,
-            VectorCanisterError::InvalidMaintenancePolicy,
-            VectorCanisterError::StaleMaintenanceHealth,
         ] {
             let bytes = Encode!(&err).expect("encode");
             assert_eq!(Decode!(&bytes, VectorCanisterError).expect("decode"), err);
@@ -1529,7 +1474,6 @@ mod tests {
     #[test]
     fn new_vector_index_errors_candid_roundtrip() {
         for err in [
-            VectorCanisterError::MetricNotSupportedForPartitionScan,
             VectorCanisterError::MetricMismatch,
             VectorCanisterError::InvalidQueryVector,
             VectorCanisterError::InvalidSearchCandidates,

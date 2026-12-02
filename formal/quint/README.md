@@ -128,7 +128,7 @@ slice and must not duplicate those sources of truth.
 | Router shard identity across unregister/re-register | **Covered** | Router persists a per-graph `next_shard_id` high-water, accepts only the exact never-issued id, and never rewinds it on unregister or failed attach. Owner-local tests cover retirement, exhaustion, reopen, and invariant corruption. | GAP-2026-08-20-006 is **Resolved**. The current Quint model still excludes topology changes; no additional shard-incarnation state is required for the frontier slice. |
 | Property DROP INDEX retirement | **Rust-test-first + design/implementation prerequisite** | Catalog deletion precedes remote purge; purge progress is call-local; PhysicalIndexId namespaces can diverge for one logical property. | GAP-2026-08-20-005: define durable per-PhysicalIndexId retirement and first add same-property/two-index and lost-response regressions. |
 | Index-build label membership and Sealing admission | **Rust-test-first** | Property-transition admission exists, but label gain/loss does not emit exact BuildDml or reject before the canonical label change. | GAP-2026-07-29-006: add focused Graph-owner regressions before migration-lifecycle PocketIC validation. |
-| Vector Router watermark and tombstone retention | **Adopted / experimental** | As of `2026-08-22 17:33:20 UTC +0000`, the recorded production evidence covers `AwaitingFrontier` markers, catalog-driven markerless lanes, exact `(Vector target, shard)` frontier derivation, Router-only attachment-checked publication, monotonic MemoryId 15 advancement, and one bounded GC step. The Plan 0277 Quint refinement models a fixed catalog-attached lane with no direct intent, an empty marker snapshot, and Graph-only tombstone GC; its fifteen deterministic tests and bounded 5,000-sample depth-35 policy runs are policy evidence only. | The named markerless PocketIC gate passes one test with seven filtered; the persisted Router artifact has all 41 terminal benchmark entries and records exactly 52,080,138 total and 52,079,143 scoped instructions for `markerless_frontier_catalog`; the dated Plan 0277 focused/persisted Vector baseline records 2,110,300,092 total and 2,110,299,087 scoped instructions. Preserve the refined result as non-normative: it proves neither exhaustive catalog traversal/rotation nor detach behavior, finite-time deletion, or a global subject-map growth bound; `quint verify` is unrun and non-required. |
+| Vector Router watermark and tombstone retention | **Adopted / experimental** | As of `2026-08-22 17:33:20 UTC +0000`, the recorded production evidence covers `AwaitingFrontier` markers, catalog-driven markerless lanes, exact `(Vector target, shard)` frontier derivation, Router-only attachment-checked publication, monotonic watermark advancement, and one bounded GC step. Since 2026-12-02 the watermarks live in the rebuilt vector canister's `Meta` and the step runs inside each frontier call and Graph batch; the model was updated to match. The Plan 0277 Quint refinement models a fixed catalog-attached lane with no direct intent, an empty marker snapshot, and Graph-only tombstone GC; its fifteen deterministic tests and bounded 5,000-sample depth-35 policy runs are policy evidence only. | The named markerless PocketIC gate passes one test with seven filtered; the persisted Router artifact has all 41 terminal benchmark entries and records exactly 52,080,138 total and 52,079,143 scoped instructions for `markerless_frontier_catalog`; the dated Plan 0277 focused/persisted Vector baseline records 2,110,300,092 total and 2,110,299,087 scoped instructions. Preserve the refined result as non-normative: it proves neither exhaustive catalog traversal/rotation nor detach behavior, finite-time deletion, or a global subject-map growth bound; `quint verify` is unrun and non-required. |
 | Ordinary CREATE INDEX | **Intentional / current** | Ordinary non-migration CREATE INDEX is immediately Active by the current DDL contract. | No new gap or Quint slice absent an ADR change or contradicting regression. |
 | bulk_load exact retry | **Intentional / current** | Exact append replay is intentionally client-driven by the durable bulk-load lifecycle. | No new gap or Quint slice absent an ADR change or contradicting regression. |
 | duplicate index-build pull | **Covered** | Direct exact-replay and conflict coverage protects duplicate build pulls. | No new gap or Quint slice absent an ADR change or contradicting regression. |
@@ -145,8 +145,18 @@ is Graph-owned. Admission atomically advances the durable allocation ceiling and
 records the exact direct intent before the first Graph await. Graph
 delivery/accept/reject, Graph response observation or loss, Vector
 delivery/apply/exact-prefix observation or loss, durable `AwaitingFrontier`
-resolution, frontier dispatch, remote apply, response loss or observation, GC,
-replay, and restart are separate transitions.
+resolution, frontier dispatch, remote apply, response loss or observation,
+replay, and restart are separate transitions. Collection is not: as in the
+rebuilt vector canister, one bounded collection step runs inside the message
+that advances a watermark (a Router frontier call or a Graph shard's batch) and
+commits or is lost with it. The step may reach an eligible deleted clock or
+leave it for a later call (`collect` is nondeterministic).
+
+Update (2026-12-02): the vector canister was rebuilt over the verified
+`gleaph-vector-core`. Its stable memory is no longer split into `MemoryId`
+regions; clocks live in the core's subject table and the watermarks in the
+canister's `Meta`. The model was updated to fold collection into the
+watermark-advancing actions; Router-side state and actions are unchanged.
 
 The three policies are deliberately distinct:
 
@@ -160,8 +170,8 @@ The three policies are deliberately distinct:
   either Graph-pending or Vector-pending phase and may publish that safe bound
   with an empty marker snapshot. `SecondaryLane` has no direct intent, so its
   markerless frontier reaches `allocatedThrough`; after the Graph-owned m14
-  remove, remote apply advances the secondary Router watermark to 14 and permits
-  physical clock GC. Resolved rows remain as `AwaitingFrontier` markers; a lost
+  remove, remote apply advances the secondary Router watermark to 14, and that
+  call's collection step, or a later one, drops the deleted clock. Resolved rows remain as `AwaitingFrontier` markers; a lost
   marker-backed response keeps them, while an observed response retires only
   the captured safe prefix. A markerless observation retires nothing. Lost or
   restart-cleared markerless responses can be retried, and the Vector watermark
@@ -190,16 +200,18 @@ expressible in this state shape and remains a Rust/Vector endpoint contract.
 | `routerState.intents` | Bounded analogue of `ROUTER_VECTOR_INGEST_OUTBOX`: one exact canonical primary-lane request, mutation ID, and `AwaitingGraph`, `AwaitingVector`, or `AwaitingFrontier` phase. `SecondaryLane` never appears here. The model abstracts the production wire and timer orchestration. |
 | `primaryMaxAcknowledged` / `secondaryMaxAcknowledged` | Model-only state for the rejected `MaxAcknowledged` comparison; not a proposed production owner. |
 | `LANES` | Fixed bounded analogue of two exact catalog-attached lanes. It is not a catalog table, enumeration page, rotation cursor, or topology owner. |
-| `vectorState.targetClock` / lane clocks | Bounded analogue of `VECTOR_SUBJECT_TO_ID` clocks. `secondaryClock` receives the Graph-only `Deleted(14)` state and can be physically collected only after both lane watermarks reach 14. |
-| lane Graph/Router watermarks | Bounded analogue of per-shard Graph and Router watermarks. Under `Contiguous`, a markerless message may monotonically advance the exact lane's Router watermark. Authentication and attachment rechecks are excluded. |
+| `vectorState.targetClock` / lane clocks | Bounded analogue of the clocks in `gleaph-vector-core`'s subject table (`SubjectTable::clock_of`): an older or equal stamp leaves a clock, and an equal stamp with other content is a conflict the canister acknowledges without change. `secondaryClock` receives the Graph-only `Deleted(14)` state and can be collected only after both lane watermarks reach 14. |
+| lane Graph/Router watermarks | Bounded analogue of the per-shard `(graph, router)` watermarks in the vector canister's `Meta`. A Graph shard's batch raises its Graph watermark to the top stamp of its acknowledged prefix; Router direct ingestion raises none. Under `Contiguous`, a markerless message may monotonically advance the exact lane's Router watermark. Authentication and attachment rechecks are excluded. |
+| `collectStep(state, reached)` | The canister's bounded `collect_step` (`Index::collect` over a few directory buckets from a cursor), run by `advance_router_frontier` and by a Graph shard's `sync_batch`. Each clock is checked against its own lane's `min(graph, router)` cutoff. |
 | `graphTransport` / `vectorTransport` / `frontierTransport` | Volatile message/response abstractions. Frontier messages carry the exact marker snapshot captured before publication, which may be empty. Dispatch, remote apply, response loss/observation, and restart are separate; serialization, Candid fitting, timers, and a concrete endpoint are excluded. |
 
 The protocol safety property composes `routerOwnershipPartition`,
 `frontierDoesNotPassOutstanding`, `routerWatermarksWithinAllocation`,
 `noUnsafeFenceCollection`, and `noStaleResurrection`. Fifteen deterministic
 tests cover the frozen replay fence, the max-ack counterexample through
-resurrection, candidate-frontier delayed GC, markerless Graph-only removal
-through physical GC, the m14 SecondaryLane admission boundary, captured
+resurrection, candidate-frontier collection committed with a lost frontier
+response, markerless Graph-only removal through collection by a later
+idempotent frontier call, the m14 SecondaryLane admission boundary, captured
 cross-lane marker retirement, pre-Graph restart, lost Graph response, Graph
 rejection resolution, exact partial-prefix retention, unrelated allocation
 plus other-lane isolation, same-lane unresolved bounding, markerless response
@@ -251,17 +263,18 @@ QUINT_HOME=/private/tmp/gleaph-quint-home quint run \
   --verbosity=1
 ```
 
-The installed CLI was `quint 0.32.0`. Both modules typechecked and all fifteen
+Re-validated on 2026-12-02 with `quint 0.33.0` after folding collection into
+the watermark-advancing actions. Both modules typechecked and all fifteen
 deterministic tests passed. The two safe policy runs explored 5,000 sampled
 traces through depth 35 without an invariant violation. In the candidate run,
-all 26 action/scenario witnesses were reached. Subject-clock GC appeared in
-2,334 traces, Graph rejection resolution in 1,874, exact partial-prefix
-retention in 23, lane isolation in 2,288, markerless dispatch in 5,000,
-Graph-only remove in 4,595, markerless Graph-only GC in 1,956, and same-lane
-unresolved bounding in 3,530. The max-ack run witnessed unsafe fence collection
-in 300 traces and stale resurrection in 16 traces. `quint verify` was
-intentionally not run, so these results are sampled bounded evidence, not
-exhaustive model checking or a liveness proof.
+all 26 action/scenario witnesses were reached. Subject-clock collection
+appeared in 1,947 traces, Graph rejection resolution in 1,894, exact
+partial-prefix retention in 10, lane isolation in 1,144, markerless dispatch in
+5,000, Graph-only remove in 4,614, markerless Graph-only collection in 1,678,
+and same-lane unresolved bounding in 3,546. The max-ack run witnessed unsafe
+fence collection in 239 traces and stale resurrection in 15 traces. `quint
+verify` was intentionally not run, so these results are sampled bounded
+evidence, not exhaustive model checking or a liveness proof.
 
 The Plan 0277 Quint-first refinement was validated at the UTC anchor above. It
 changes only the bounded policy model and deterministic scenarios; it adds no

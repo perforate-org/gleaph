@@ -7,9 +7,13 @@
 // lane that may never have one. Admission persists an intent before its first
 // Graph await; Graph rejection and exact Vector-prefix observation move it to a
 // durable frontier marker. Marker-backed or markerless frontier publication,
-// apply, response loss, observation, GC, and restart remain separate actions.
-// Embedding bytes, Candid sizing, ANN maintenance, timer cadence, stable-memory
-// representation, fairness, and topology changes are deliberately abstracted.
+// apply, response loss, observation, and restart remain separate actions.
+// Collection is not an action of its own: as in the vector canister, it is one
+// bounded step inside the message that advances a watermark (a Router frontier
+// call or a Graph shard's batch), committed or lost with it. The step may reach
+// an eligible clock or leave it for a later call. Embedding bytes, Candid
+// sizing, ANN maintenance, timer cadence, stable-memory representation,
+// fairness, and topology changes are deliberately abstracted.
 module routerVectorTombstoneGc {
   type Policy = Frozen | MaxAcknowledged | Contiguous
   type Lane = PrimaryLane | SecondaryLane
@@ -98,7 +102,6 @@ module routerVectorTombstoneGc {
     | FrontierApplyAction
     | FrontierResponseLossAction
     | FrontierResponseObservationAction
-    | SubjectClockGcAction
     | RestartAction
     | DisabledAction
 
@@ -200,6 +203,10 @@ module routerVectorTombstoneGc {
     | Deleted(stamp) => stamp
   }
 
+  // An older or equal stamp leaves the clock: an equal stamp is the same
+  // delivery again (ignored) or a conflicting one, which the canister
+  // acknowledges without changing the subject. A remove of a subject never
+  // seen still records its clock.
   pure def applyToClock(clock: SubjectClock, operation: Operation): SubjectClock =
     if (operation.stamp <= clockStamp(clock)) {
       clock
@@ -374,6 +381,28 @@ module routerVectorTombstoneGc {
     val router = routerWatermarkForLane(state, lane)
     if (graph < router) { graph } else { router }
   }
+
+  pure def collectClock(clock: SubjectClock, cutoff: int): SubjectClock = match clock {
+    | Deleted(stamp) => if (stamp <= cutoff) { Missing } else { clock }
+    | _ => clock
+  }
+
+  // One collection step over every clock, each against its own lane's cutoff.
+  // `reached` is false when the bounded step's cursor did not reach them.
+  pure def collectStep(state: VectorState, reached: bool): VectorState =
+    if (reached) {
+      {
+        ...state,
+        targetClock: collectClock(state.targetClock, gcCutoff(state, PrimaryLane)),
+        otherClock: collectClock(state.otherClock, gcCutoff(state, PrimaryLane)),
+        secondaryClock: collectClock(
+          state.secondaryClock,
+          gcCutoff(state, SecondaryLane),
+        ),
+      }
+    } else {
+      state
+    }
 
   pure def applyGraphRemove(state: VectorState): VectorState = {
     val afterRemove = applyVectorOperation(state, M11_REMOVE)
@@ -653,13 +682,13 @@ module routerVectorTombstoneGc {
   }
 
   // The Graph remove consumes global stamp 11 and advances only the Graph-owned
-  // watermark for the primary lane.
-  action applyGraphRemoveM11: bool = all {
+  // watermark for the primary lane; its batch then runs one collection step.
+  action applyGraphRemoveM11With(collect: bool): bool = all {
     routerState.allocatedThrough == 10,
     vectorState.latestTargetRemoveStamp == 0,
     policy' = policy,
     routerState' = { ...routerState, allocatedThrough: 11 },
-    vectorState' = applyGraphRemove(vectorState),
+    vectorState' = collectStep(applyGraphRemove(vectorState), collect),
     graphTransport' = graphTransport,
     vectorTransport' = vectorTransport,
     frontierTransport' = frontierTransport,
@@ -668,17 +697,20 @@ module routerVectorTombstoneGc {
 
   // This Graph-owned remove consumes the global stamp without creating any
   // Router intent or frontier marker for SecondaryLane.
-  action applyGraphOnlyRemoveM14: bool = all {
+  action applyGraphOnlyRemoveM14With(collect: bool): bool = all {
     routerState.allocatedThrough == 13,
     vectorState.secondaryClock == Missing,
     policy' = policy,
     routerState' = { ...routerState, allocatedThrough: 14 },
-    vectorState' = applySecondaryGraphRemove(vectorState),
+    vectorState' = collectStep(applySecondaryGraphRemove(vectorState), collect),
     graphTransport' = graphTransport,
     vectorTransport' = vectorTransport,
     frontierTransport' = frontierTransport,
     lastAction' = GraphRemoveAction,
   }
+
+  action applyGraphRemoveM11: bool = applyGraphRemoveM11With(false)
+  action applyGraphOnlyRemoveM14: bool = applyGraphOnlyRemoveM14With(false)
 
   action dispatchRouterFrontier(lane: Lane): bool = {
     val frontier = computedRouterFrontier(policy, routerState, lane)
@@ -731,11 +763,13 @@ module routerVectorTombstoneGc {
     lastAction' = FrontierDispatchAction,
   }
 
-  action applyRouterFrontierMessage: bool = match frontierTransport {
+  // The frontier call records the watermark and runs one collection step in
+  // the same message, so a lost response loses neither.
+  action applyRouterFrontierWith(collect: bool): bool = match frontierTransport {
     | FrontierDelivered(message) => all {
         policy' = policy,
         routerState' = routerState,
-        vectorState' = applyRouterFrontier(vectorState, message),
+        vectorState' = collectStep(applyRouterFrontier(vectorState, message), collect),
         graphTransport' = graphTransport,
         vectorTransport' = vectorTransport,
         frontierTransport' = FrontierApplied(message),
@@ -743,6 +777,9 @@ module routerVectorTombstoneGc {
       }
     | _ => disabled
   }
+
+  action applyRouterFrontierMessage: bool = applyRouterFrontierWith(false)
+  action applyRouterFrontierMessageAndCollect: bool = applyRouterFrontierWith(true)
 
   action loseFrontierResponse: bool = match frontierTransport {
     | FrontierApplied(_) => all {
@@ -767,34 +804,6 @@ module routerVectorTombstoneGc {
         vectorTransport' = vectorTransport,
         frontierTransport' = FrontierIdle,
         lastAction' = FrontierResponseObservationAction,
-      }
-    | _ => disabled
-  }
-
-  action gcTargetClock: bool = match vectorState.targetClock {
-    | Deleted(stamp) => all {
-        stamp <= gcCutoff(vectorState, PrimaryLane),
-        policy' = policy,
-        routerState' = routerState,
-        vectorState' = { ...vectorState, targetClock: Missing },
-        graphTransport' = graphTransport,
-        vectorTransport' = vectorTransport,
-        frontierTransport' = frontierTransport,
-        lastAction' = SubjectClockGcAction,
-      }
-    | _ => disabled
-  }
-
-  action gcSecondaryClock: bool = match vectorState.secondaryClock {
-    | Deleted(stamp) => all {
-        stamp <= gcCutoff(vectorState, SecondaryLane),
-        policy' = policy,
-        routerState' = routerState,
-        vectorState' = { ...vectorState, secondaryClock: Missing },
-        graphTransport' = graphTransport,
-        vectorTransport' = vectorTransport,
-        frontierTransport' = frontierTransport,
-        lastAction' = SubjectClockGcAction,
       }
     | _ => disabled
   }
@@ -832,7 +841,17 @@ module routerVectorTombstoneGc {
   val frontierResponseLossWitness: bool = lastAction == FrontierResponseLossAction
   val frontierResponseObservationWitness: bool =
     lastAction == FrontierResponseObservationAction
-  val subjectClockGcWitness: bool = lastAction == SubjectClockGcAction
+  // A deleted clock is gone: only collection turns one back into Missing.
+  val subjectClockGcWitness: bool = or {
+    and {
+      vectorState.latestTargetRemoveStamp > 0,
+      vectorState.targetClock == Missing,
+    },
+    and {
+      vectorState.secondaryGraphWatermark == 14,
+      vectorState.secondaryClock == Missing,
+    },
+  }
   val restartWitness: bool = lastAction == RestartAction
 
   val markerlessFrontierDispatchWitness: bool =
@@ -853,7 +872,6 @@ module routerVectorTombstoneGc {
   }
 
   val markerlessGraphOnlyGcWitness: bool = and {
-    lastAction == SubjectClockGcAction,
     routerState.allocatedThrough == 14,
     vectorState.secondaryClock == Missing,
     vectorState.secondaryGraphWatermark == 14,
@@ -960,6 +978,7 @@ module routerVectorTombstoneGc {
     nondet otherOperation = ROUTER_OPERATIONS.oneOf()
     nondet lane = LANES.oneOf()
     nondet applied = Set(1, 2).oneOf()
+    nondet collect = Set(true, false).oneOf()
     any {
       admitRouterOperation(operation),
       allocateUnrelatedM13,
@@ -974,14 +993,12 @@ module routerVectorTombstoneGc {
       applyVectorPrefix(applied),
       loseVectorResponse,
       observeVectorResponse,
-      applyGraphRemoveM11,
-      applyGraphOnlyRemoveM14,
+      applyGraphRemoveM11With(collect),
+      applyGraphOnlyRemoveM14With(collect),
       dispatchRouterFrontier(lane),
-      applyRouterFrontierMessage,
+      applyRouterFrontierWith(collect),
       loseFrontierResponse,
       observeFrontierResponse,
-      gcTargetClock,
-      gcSecondaryClock,
       restart,
     }
   }

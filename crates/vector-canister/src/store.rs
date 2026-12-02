@@ -9,7 +9,9 @@
 //! Orderings and clocks are the core's: an older stamp is ignored, a newer one applies, a same
 //! stamp with different content is a conflict that leaves the subject as it was. A remove of a
 //! subject the index has never seen still records its clock. Deleted clocks are collected once
-//! both the graph's acknowledged stamp and the Router's frontier for their shard pass them.
+//! both the graph's acknowledged stamp and the Router's frontier for their shard pass them. That
+//! is sound because a shard never reissues a vertex id (lara-graph node ids are not reused, and a
+//! test there holds it): no later subject can share a collected clock's key.
 
 use candid::{CandidType, Decode, Deserialize, Encode, Principal};
 use gleaph_graph_kernel::entry::GraphId;
@@ -941,6 +943,31 @@ pub fn search(req: &VectorSearchRequest) -> Result<VectorSearchResult, VectorCan
             })
             .collect(),
     })
+}
+
+/// Test-only: `(graph_watermark, router_watermark, Some((stamp, deleted)))` for one vertex
+/// subject of `shard`.
+#[cfg(feature = "pocket-ic-e2e")]
+pub fn frontier_probe(
+    index_id: u32,
+    shard: ShardId,
+    vertex_id: u32,
+) -> (u64, u64, Option<(u64, bool)>) {
+    let (graph, router) = META.with_borrow(|meta| {
+        meta.watermarks
+            .iter()
+            .find(|(s, _, _)| *s == shard)
+            .map_or((0, 0), |(_, g, r)| (*g, *r))
+    });
+    let key = key_of(VectorSubject::Vertex {
+        shard_id: shard,
+        vertex_id,
+    });
+    let clock = with_ann(index_id, |ann| {
+        with_mem(|blocks, m| ann.clock_of(blocks, m, key))
+    })
+    .flatten();
+    (graph, router, clock.map(|c| (c.stamp, !c.live)))
 }
 
 /// A live subject's vector as little-endian `f32` bytes, as stored (normalized for cosine,
