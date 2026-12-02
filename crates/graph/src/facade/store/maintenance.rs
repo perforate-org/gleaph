@@ -109,12 +109,9 @@ impl GraphStore {
             WorkStep::Compacted(moves) => {
                 Self::apply_slot_moves(moves, 0.into()).unwrap_or_else(trap_post_fence_commit);
             }
-            WorkStep::Detached { removed, deleted } => {
+            WorkStep::Detached { removed, .. } => {
                 for edge in &removed {
                     clear_removed_edge(*self, edge);
-                }
-                if let Some(vertex_id) = deleted {
-                    self.clear_vertex_pending_purge(vertex_id);
                 }
             }
         }

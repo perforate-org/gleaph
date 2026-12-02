@@ -7,7 +7,6 @@ use super::metadata::{GraphMetadata, StableGraphMetadata};
 use super::vertex_properties::VertexPropertyStore;
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use ic_stable_memory_backend::{DefaultMemoryImpl, default_memory_impl};
-use ic_stable_roaring::StableRoaringBitmap;
 use ic_stable_structures::memory_manager::MemoryId;
 #[cfg(feature = "canbench_standard_manager")]
 use ic_stable_structures::memory_manager::{MemoryManager, VirtualMemory};
@@ -32,8 +31,8 @@ const LABEL_STATS_DELTA_SEQ: MemoryId = MemoryId::new(37);
 const LABEL_STATS_DELTA_LOG: MemoryId = MemoryId::new(38);
 const GRAPH_MUTATION_JOURNAL: MemoryId = MemoryId::new(39);
 
-// --- Resumable super-node vertex purge (ADR 0021) (1 memory) ---
-const PENDING_VERTEX_PURGES: MemoryId = MemoryId::new(40);
+// MemoryId 40 was PENDING_VERTEX_PURGES (ADR 0021); a detaching vertex is the topology's own
+// `VertexState::Detaching` now (ADR 0136).
 
 // --- Federated index repair journal (ADR 0023 D5) (1 memory) ---
 const INDEX_REPAIR_JOURNAL: MemoryId = MemoryId::new(41);
@@ -129,8 +128,6 @@ pub(crate) type StableMetadata = StableGraphMetadata<Memory>;
 pub(crate) type StableLabelStatsDeltaSeq = StableCell<u64, Memory>;
 pub(crate) type StableLabelStatsDeltaLog = super::label_stats_delta::LabelStatsDeltaLog<Memory>;
 pub(crate) type StableGraphMutationJournal = super::label_stats_delta::GraphMutationJournal<Memory>;
-/// Vertices mid-purge after a tombstone-first `DETACH DELETE` (ADR 0021).
-pub(crate) type StablePendingPurges = StableRoaringBitmap<Memory>;
 /// Durable failed-flush index postings awaiting re-application (ADR 0023 D5).
 pub(crate) type StableRepairJournal = super::repair_journal::RepairJournal<Memory>;
 /// Pinned unique-effect receipts awaiting Router ack (ADR 0030).
@@ -195,7 +192,7 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("label_stats_delta_seq", 37, LABEL_STATS_DELTA_SEQ),
         ("label_stats_delta_log", 38, LABEL_STATS_DELTA_LOG),
         ("graph_mutation_journal", 39, GRAPH_MUTATION_JOURNAL),
-        ("pending_vertex_purges", 40, PENDING_VERTEX_PURGES),
+        // MemoryId 40 is reserved after PENDING_VERTEX_PURGES removal.
         ("index_repair_journal", 41, INDEX_REPAIR_JOURNAL),
         ("unique_effect_outbox", 42, UNIQUE_EFFECT_OUTBOX),
         ("graph_local_unique_values", 43, GRAPH_LOCAL_UNIQUE_VALUES),
@@ -297,11 +294,6 @@ pub(crate) fn init_graph_mutation_journal() -> StableGraphMutationJournal {
     super::label_stats_delta::GraphMutationJournal::init(
         MEMORY_MANAGER.with(|m| m.borrow().get(GRAPH_MUTATION_JOURNAL)),
     )
-}
-
-pub(crate) fn init_pending_vertex_purges() -> StablePendingPurges {
-    StableRoaringBitmap::init(MEMORY_MANAGER.with(|m| m.borrow().get(PENDING_VERTEX_PURGES)))
-        .expect("init pending vertex purge bitmap")
 }
 
 pub(crate) fn init_index_repair_journal() -> StableRepairJournal {
@@ -536,7 +528,7 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 21);
+        assert_eq!(stats.regions.len(), 20);
         assert_eq!(
             stats
                 .regions

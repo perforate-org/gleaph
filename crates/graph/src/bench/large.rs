@@ -112,6 +112,27 @@ fn bench_graph_large_feed_page_120k_offset10k_limit100() -> canbench_rs::BenchRe
     })
 }
 
+/// The same 256x64 expansion while one unrelated vertex is mid-detach, so the read gate
+/// consults the detaching set for every edge instead of skipping on an empty one.
+#[bench(raw)]
+fn bench_graph_large_friends_of_friends_256x64_one_detaching() -> canbench_rs::BenchResult {
+    let store = GraphStore::new();
+    setup_large_friends_of_friends_graph(&store);
+    let bystander = store
+        .insert_vertex_named(["BenchLargeBystander"], Vec::<(&str, Value)>::new())
+        .expect("bystander");
+    store.begin_detach_for_bench(bystander);
+    let plan = large_friends_of_friends_plan();
+    let expected = (FOF_FIRST_HOP * FOF_SECOND_HOP) as usize;
+
+    canbench_rs::bench_fn(|| {
+        let _scope = canbench_rs::bench_scope("large_friends_of_friends_256x64_one_detaching");
+        let result = execute_expand_plan(black_box(&store), black_box(&plan));
+        assert_eq!(result.rows.len(), expected);
+        black_box(result.rows.len())
+    })
+}
+
 fn setup_large_friends_of_friends_graph(store: &GraphStore) {
     build_friends_of_friends_graph(store, FOF_FIRST_HOP, FOF_SECOND_HOP);
 }

@@ -689,15 +689,15 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
-        // Resumable super-node purge (ADR 0021)
         region(
-            "PENDING_VERTEX_PURGES",
+            "RESERVED_40",
             40,
             StableMemoryClass::Maintenance,
-            "vertex delete",
-            "Vertices tombstoned by DETACH DELETE whose incident edges are still draining",
+            "reserved",
+            "Former PENDING_VERTEX_PURGES bitmap (ADR 0021); intentionally unallocated now that a \
+             detaching vertex is the topology's VertexState::Detaching (ADR 0136)",
             RebuildPath::None,
-            ProductionCompat::Rebuildable,
+            ProductionCompat::Reserved,
         ),
         // Federated index repair journal (ADR 0023 D5)
         region(
@@ -2025,10 +2025,7 @@ mod tests {
             GRAPH_STABLE_LAYOUT.regions[39].symbol,
             "GRAPH_MUTATION_JOURNAL"
         );
-        assert_eq!(
-            GRAPH_STABLE_LAYOUT.regions[40].symbol,
-            "PENDING_VERTEX_PURGES"
-        );
+        assert_eq!(GRAPH_STABLE_LAYOUT.regions[40].symbol, "RESERVED_40");
         assert_eq!(
             GRAPH_STABLE_LAYOUT.regions[41].symbol,
             "INDEX_REPAIR_JOURNAL"

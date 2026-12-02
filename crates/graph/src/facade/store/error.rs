@@ -5,7 +5,6 @@ use crate::facade::topology::{CounterpartLookupError, TopologyError};
 use gleaph_graph_kernel::canonical_export::CanonicalExportError;
 use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId};
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
-use ic_stable_roaring::BitmapError;
 use std::fmt;
 
 #[derive(Debug)]
@@ -42,10 +41,6 @@ pub enum GraphStoreError {
     },
     /// Shard-local CSR row is tombstoned.
     VertexTombstoned,
-    /// Recording a vertex in the pending-purge set failed (ADR 0021). Surfaced
-    /// before the vertex is tombstoned so a tracking failure can never leave a
-    /// tombstoned vertex with ungated, visible incident edges.
-    PendingPurgeTracking(BitmapError),
     /// One vertex item repeats an initial property id.
     DuplicateBulkVertexProperty {
         vertex_ordinal: usize,
@@ -113,9 +108,6 @@ impl fmt::Display for GraphStoreError {
                 )
             }
             Self::VertexTombstoned => write!(f, "vertex row is tombstoned on this shard"),
-            Self::PendingPurgeTracking(err) => {
-                write!(f, "failed to record vertex pending-purge: {err}")
-            }
             Self::DuplicateBulkVertexProperty {
                 vertex_ordinal,
                 property_id,
@@ -141,7 +133,6 @@ impl std::error::Error for GraphStoreError {
             Self::PropertyCatalog(err) => Some(err),
             Self::VertexLabel(err) => Some(err),
             Self::PropertyValue(err) => Some(err),
-            Self::PendingPurgeTracking(err) => Some(err),
             Self::CounterpartLookup(err) => Some(err),
             Self::VertexNotDetached { .. }
             | Self::EdgeNotFound { .. }

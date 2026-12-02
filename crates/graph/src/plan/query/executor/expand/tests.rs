@@ -3146,9 +3146,7 @@ fn from_edge_gate_hides_pending_purge_local_destination() {
         Ok(Some(ExpandDst::Local(v))) if v == b
     ));
 
-    store
-        .mark_vertex_pending_purge(b)
-        .expect("mark pending purge");
+    crate::facade::topology::change::begin_vertex_delete(b).expect("begin delete");
     assert!(
         matches!(ExpandDst::from_edge(&edge), Ok(None)),
         "edge to a pending-purge vertex must resolve to no candidate"
@@ -3161,14 +3159,21 @@ fn from_edge_gate_hides_pending_purge_local_destination() {
             .expect("out edges")
             .iter()
             .any(|e| e.neighbor_vid() == b),
-        "internal facade reads must not be gated by the pending-purge set"
+        "internal facade reads must not be gated by the detaching state"
     );
 
-    store.clear_vertex_pending_purge(b);
-    assert!(matches!(
-        ExpandDst::from_edge(&edge),
-        Ok(Some(ExpandDst::Local(v))) if v == b
-    ));
+    // Once the detach drains, the edge itself is gone.
+    store
+        .run_maintenance_best_effort(crate::facade::bulk_ingest_finalize_maintenance_budget())
+        .expect("drain the detach");
+    assert!(
+        store
+            .directed_out_edges(a)
+            .expect("out edges")
+            .iter()
+            .all(|e| e.neighbor_vid() != b),
+        "the drained detach removes the back-edge"
+    );
 }
 
 #[test]
@@ -3191,9 +3196,7 @@ fn expand_candidates_skip_pending_purge_neighbor() {
         .insert_directed_edge_named(a, purged, Some("PurgeCandRel"), Vec::<(&str, Value)>::new())
         .expect("a->purged");
 
-    store
-        .mark_vertex_pending_purge(purged)
-        .expect("mark pending purge");
+    crate::facade::topology::change::begin_vertex_delete(purged).expect("begin delete");
 
     let mut out = Vec::new();
     super::expand_candidates_into(
@@ -3247,9 +3250,7 @@ fn expand_query_hides_pending_purge_neighbor() {
         .expect("execute before purge");
     assert_eq!(before.rows.len(), 2);
 
-    store
-        .mark_vertex_pending_purge(bob)
-        .expect("mark pending purge");
+    crate::facade::topology::change::begin_vertex_delete(bob).expect("begin delete");
     let during = store
         .execute_plan_query(&plan, &params(), GqlExecutionContext::default())
         .expect("execute during purge");
@@ -3263,14 +3264,16 @@ fn expand_query_hides_pending_purge_neighbor() {
         Some(&Value::Text("Carol".into()))
     );
 
-    store.clear_vertex_pending_purge(bob);
+    store
+        .run_maintenance_best_effort(crate::facade::bulk_ingest_finalize_maintenance_budget())
+        .expect("drain the detach");
     let after = store
         .execute_plan_query(&plan, &params(), GqlExecutionContext::default())
         .expect("execute after purge");
     assert_eq!(
         after.rows.len(),
-        2,
-        "edge reappears once the purge completes"
+        1,
+        "the drained detach removed the edge for good"
     );
 }
 
@@ -3306,9 +3309,7 @@ fn expand_anonymous_target_hides_pending_purge_edge() {
         .expect("execute before purge");
     assert_eq!(before.rows.len(), 2);
 
-    store
-        .mark_vertex_pending_purge(bob)
-        .expect("mark pending purge");
+    crate::facade::topology::change::begin_vertex_delete(bob).expect("begin delete");
     let during = store
         .execute_plan_query(&plan, &params(), GqlExecutionContext::default())
         .expect("execute during purge");

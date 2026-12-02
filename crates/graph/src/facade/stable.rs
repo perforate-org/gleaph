@@ -93,9 +93,6 @@ thread_local! {
     pub(crate) static GRAPH_RETIRED_WATERMARK: RefCell<memory::StableLabelStatsDeltaSeq> =
         RefCell::new(memory::init_retired_watermark());
 
-    pub(crate) static PENDING_VERTEX_PURGES: RefCell<memory::StablePendingPurges> =
-        RefCell::new(memory::init_pending_vertex_purges());
-
     pub(crate) static INDEX_REPAIR_JOURNAL: RefCell<memory::StableRepairJournal> =
         RefCell::new(memory::init_index_repair_journal());
 

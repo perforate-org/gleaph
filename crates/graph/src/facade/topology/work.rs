@@ -10,7 +10,7 @@
 //! the caller to apply to the sidecars and indexes before anything reads them; the entry leaves
 //! the list when its work is done. The caller decides how many steps fit its instruction budget.
 
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::num::NonZeroU32;
 use std::borrow::Cow;
 
@@ -119,6 +119,26 @@ impl Storable for WorkKey {
 thread_local! {
     static WORK: RefCell<StableBTreeMap<WorkKey, (), Memory>> =
         RefCell::new(StableBTreeMap::init(memory::work_list_memory()));
+
+    /// Whether the list holds a detach, cached on the heap because the read path asks for every
+    /// edge it yields. `None` until asked: an upgrade starts it unknown, and finishing a detach
+    /// makes it unknown again, so each answer costs at most one look at the list's first key.
+    static DETACHING: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+/// Whether any vertex is detaching: its `DETACH DELETE` began and its edges are still being
+/// removed. Detaches sort first, so the list's first key answers it.
+pub(crate) fn any_detaching() -> bool {
+    DETACHING.with(|cached| {
+        cached.get().unwrap_or_else(|| {
+            let detaching = WORK.with_borrow(|list| {
+                list.first_key_value()
+                    .is_some_and(|(key, ())| key.0[0] == DETACH)
+            });
+            cached.set(Some(detaching));
+            detaching
+        })
+    })
 }
 
 /// Opens the work list again on its persisted memory, as an upgrade does.
@@ -141,6 +161,7 @@ pub(crate) fn len() -> u64 {
 /// Lists `vertex_id` for detaching.
 pub(super) fn list_detach(vertex_id: VertexId) {
     list(Work::Detach(node(vertex_id)));
+    DETACHING.with(|cached| cached.set(Some(true)));
 }
 
 /// Lists a bucket for compaction when a removal left it with at least as many holes as live
@@ -269,6 +290,9 @@ pub(crate) fn step() -> Result<Option<WorkStep>, TopologyError> {
     })?;
     if progress == Progress::Done {
         WORK.with_borrow_mut(|list| list.remove(&key));
+        if matches!(key.work(), Work::Detach(_)) {
+            DETACHING.with(|cached| cached.set(None));
+        }
     }
     Ok(Some(step))
 }

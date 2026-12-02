@@ -93,12 +93,8 @@ impl GraphStore {
         // instead of exposing canonical state without its build-DML.
         self.commit_prepare_vertex_sidecars_for_delete(vertex_id, mutation_id)
             .unwrap_or_else(trap_post_fence_commit);
-        // Gate before tombstone: if marking fails we must not tombstone, or the
-        // vertex's surviving incident edges would be visible as ghost edges
-        // (ADR 0021). Post-fence a failure traps so the whole message (including the
-        // gate) rolls back atomically.
-        self.mark_vertex_pending_purge(vertex_id)
-            .unwrap_or_else(trap_post_fence_commit);
+        // Beginning the delete makes the vertex `Detaching`, which is what hides its surviving
+        // incident edges until the detach drains (ADR 0021).
         crate::facade::topology::change::begin_vertex_delete(vertex_id)
             .map_err(GraphStoreError::from)
             .unwrap_or_else(trap_post_fence_commit);
@@ -363,9 +359,6 @@ mod tests {
         store
             .commit_prepare_vertex_sidecars_for_delete(hub, 1.into())
             .expect("prepare hub sidecars");
-        store
-            .mark_vertex_pending_purge(hub)
-            .expect("mark pending purge");
         crate::facade::topology::change::begin_vertex_delete(hub).expect("begin resumable delete");
 
         // One delete step: at least one back-edge survives physically.
@@ -380,7 +373,7 @@ mod tests {
             neighbors_pointing_to(&store, &neighbors, hub) > 0,
             "partial purge must leave surviving back-edges physically present"
         );
-        // The read gate keys off the pending set, so the executor hides hub.
+        // The read gate keys off the detaching state, so the executor hides hub.
         assert!(vertex_hidden_by_pending_purge(hub));
 
         // Drain the rest: pending clears and every back-edge is purged.

@@ -487,8 +487,8 @@ fn batch_placement_key(intent: &BatchEdgeIntent) -> BatchPlacementKey {
 #[cfg(test)]
 mod tests {
     use super::super::stable::{
-        DERIVED_INDEX_OUTBOX, GRAPH_MUTATION_JOURNAL, LABEL_STATS_DELTA_LOG, PENDING_VERTEX_PURGES,
-        UNIQUE_EFFECT_OUTBOX, memory::stable_memory_stats,
+        DERIVED_INDEX_OUTBOX, GRAPH_MUTATION_JOURNAL, LABEL_STATS_DELTA_LOG, UNIQUE_EFFECT_OUTBOX,
+        memory::stable_memory_stats,
     };
     use super::*;
     use crate::test_labels::{edge_label_id_for_name, install_test_edge_inline_property_profile};
@@ -795,7 +795,7 @@ mod tests {
         let repair_journal_len = store.repair_journal_len();
         let derived_index_outbox_len = DERIVED_INDEX_OUTBOX.with_borrow(|o| o.len());
         let label_stats_delta_log_len = LABEL_STATS_DELTA_LOG.with_borrow(|l| l.len());
-        let has_pending_vertex_purges = PENDING_VERTEX_PURGES.with_borrow(|s| !s.is_empty());
+        let has_pending_vertex_purges = store.has_pending_vertex_purges();
         GraphStateSnapshot {
             vertex_count: u64::from(store.vertex_count()),
             out_edges: store
