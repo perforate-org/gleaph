@@ -123,9 +123,9 @@ gleaph-sdk = { path = "sdk/client/rust" }
 ic-stable-lara = { path = "crates/ic-stable-lara" }
 lara-graph = { git = "https://github.com/perforate-org/lara", rev = "a0cf483fcacedb2f7381f7fadf08164ba55e20e0", features = ["ic-stable-structures"] }
 morph-dict = { git = "https://github.com/perforate-org/morph-dict", rev = "831067c9ae6f6979450f158b07f4850f04dda318" }
-concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "f8c935cd671d19318a17f4e5a28a90dc2b82e200" }
-concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "f8c935cd671d19318a17f4e5a28a90dc2b82e200" }
-concorde-segment = { git = "https://github.com/perforate-org/concorde", rev = "f8c935cd671d19318a17f4e5a28a90dc2b82e200" }
+concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "9020d566f6e3316b07b9ed1704042e37fd3fca74" }
+concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "9020d566f6e3316b07b9ed1704042e37fd3fca74" }
+concorde-segment = { git = "https://github.com/perforate-org/concorde", rev = "9020d566f6e3316b07b9ed1704042e37fd3fca74" }
 sextant-index = { git = "https://github.com/perforate-org/sextant", rev = "cb07a4d0f6312b8425fa4bebf98cf7d58d22ab28", features = ["ic-stable-structures"] }
 verus-ic = { git = "https://github.com/perforate-org/verus-ic", tag = "v0.1.0" }
 ic-stable-paged-ordered-map = { path = "crates/ic-stable-paged-ordered-map" }
