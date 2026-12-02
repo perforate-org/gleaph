@@ -13,8 +13,8 @@ use gleaph_pocket_ic_tests::{
     bulk_load_gc_step_as_admin, bulk_load_start_probe_as_admin, bulk_load_status_as_admin,
     ensure_property, ensure_vertex_label, gql_mutate_as_admin, gql_query_as_admin,
     index_vertex_property, install_single_shard_federation, install_two_graph_federation,
-    mutation_status_as_admin, seed_bulk_load_gc_fixture_as_admin, start_graph_shard,
-    stop_graph_shard, sweep_mutation_keys, test_declare_unique_constraint, wasm_bytes,
+    seed_bulk_load_gc_fixture_as_admin, start_graph_shard, stop_graph_shard, sweep_mutation_keys,
+    test_declare_unique_constraint, wasm_bytes,
 };
 use gleaph_router::types::{
     AtomicInsertPropertyV1, AtomicInsertVertexV1, BulkLoadChunkV1, BulkLoadCommand,
@@ -35,14 +35,14 @@ fn vertices(labels: &[&str], count: usize) -> BulkLoadChunkV1 {
 fn start(graph: &str, key: &str) -> BulkLoadCommand {
     BulkLoadCommand::Start {
         graph_name: Some(graph.to_owned()),
-        request: gleaph_pocket_ic_tests::named_request(&key),
+        request: gleaph_pocket_ic_tests::named_request(key),
     }
 }
 
 fn append(graph: &str, key: &str, chunk_index: u32, chunk: BulkLoadChunkV1) -> BulkLoadCommand {
     BulkLoadCommand::Append {
         graph_name: Some(graph.to_owned()),
-        job: gleaph_pocket_ic_tests::named_job(&key),
+        job: gleaph_pocket_ic_tests::named_job(key),
         chunk_index,
         chunk,
     }
@@ -51,14 +51,14 @@ fn append(graph: &str, key: &str, chunk_index: u32, chunk: BulkLoadChunkV1) -> B
 fn finalize(graph: &str, key: &str) -> BulkLoadCommand {
     BulkLoadCommand::Finalize {
         graph_name: Some(graph.to_owned()),
-        job: gleaph_pocket_ic_tests::named_job(&key),
+        job: gleaph_pocket_ic_tests::named_job(key),
     }
 }
 
 fn abort(graph: &str, key: &str) -> BulkLoadCommand {
     BulkLoadCommand::Abort {
         graph_name: Some(graph.to_owned()),
-        job: gleaph_pocket_ic_tests::named_job(&key),
+        job: gleaph_pocket_ic_tests::named_job(key),
     }
 }
 

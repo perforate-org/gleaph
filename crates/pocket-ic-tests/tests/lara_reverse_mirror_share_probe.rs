@@ -34,14 +34,14 @@ const CHUNK_ROWS: u64 = 512;
 fn start(graph: &str, key: &str) -> BulkLoadCommand {
     BulkLoadCommand::Start {
         graph_name: Some(graph.to_owned()),
-        request: gleaph_pocket_ic_tests::named_request(&key),
+        request: gleaph_pocket_ic_tests::named_request(key),
     }
 }
 
 fn append(graph: &str, key: &str, chunk_index: u32, chunk: BulkLoadChunkV1) -> BulkLoadCommand {
     BulkLoadCommand::Append {
         graph_name: Some(graph.to_owned()),
-        job: gleaph_pocket_ic_tests::named_job(&key),
+        job: gleaph_pocket_ic_tests::named_job(key),
         chunk_index,
         chunk,
     }
@@ -50,7 +50,7 @@ fn append(graph: &str, key: &str, chunk_index: u32, chunk: BulkLoadChunkV1) -> B
 fn finalize(graph: &str, key: &str) -> BulkLoadCommand {
     BulkLoadCommand::Finalize {
         graph_name: Some(graph.to_owned()),
-        job: gleaph_pocket_ic_tests::named_job(&key),
+        job: gleaph_pocket_ic_tests::named_job(key),
     }
 }
 

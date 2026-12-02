@@ -46,9 +46,7 @@ batch-instr-log = []
 
 [dependencies]
 async-trait = "0.1"
-bitflags.workspace = true
 candid.workspace = true
-derive_more = { version = "2", features = ["display", "from", "into"] }
 gleaph-gql = { workspace = true, features = ["f128", "f256"] }
 gleaph-gql-ic.workspace = true
 gleaph-gql-planner = { workspace = true, features = ["plan-wire"] }
@@ -60,7 +58,6 @@ gleaph-gql-integration.workspace = true
 half.workspace = true
 ic-cdk.workspace = true
 ic-cdk-macros.workspace = true
-ic-cdk-timers.workspace = true
 ic-stable-memory-backend.workspace = true
 lara-graph.workspace = true
 ic-stable-structures.workspace = true
@@ -77,6 +74,11 @@ sha2 = { version = "0.11", optional = true }
 canbench-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
+# The maintenance timer is armed in the canister build and in unit tests.
+ic-cdk-timers.workspace = true
 ethnum.workspace = true
 f256.workspace = true
 half.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+ic-cdk-timers.workspace = true

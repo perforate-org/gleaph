@@ -315,6 +315,6 @@ mod parameter_inference_tests {
         let program = crate::parser::parse("MATCH (g:Genre {unknown: $x}) RETURN g.name")
             .expect("query should parse");
         let inferred = infer_parameter_types_with_schema(&program, &UserSchema);
-        assert!(inferred.get("x").is_none());
+        assert!(!inferred.contains_key("x"));
     }
 }

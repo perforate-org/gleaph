@@ -24,7 +24,6 @@
 
 use candid::Principal;
 use gleaph_graph_kernel::federation::{ClaimId, EffectId, UniqueAcquireEvidence};
-use gleaph_graph_kernel::plan_exec::MutationId;
 
 use crate::facade::stable::reservation_catalog::{
     ProofShard, ReclaimCandidate, ReclaimTicket, ReservationState, UniqueReservationKey,
@@ -316,6 +315,7 @@ mod tests {
     use crate::facade::stable::{ROUTER_MUTATION_BY_CLIENT_KEY, ROUTER_UNIQUE_RESERVATIONS};
     use gleaph_graph_kernel::entry::{ConstraintNameId, GraphId};
     use gleaph_graph_kernel::federation::{ShardId, UniqueAcquireProof};
+    use gleaph_graph_kernel::plan_exec::MutationId;
 
     const CONSTRAINT: u16 = 5;
 
@@ -354,7 +354,7 @@ mod tests {
                 retirement: None,
             };
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
-            m.insert(key.clone(), record);
+            m.insert(*key, record);
         });
     }
 

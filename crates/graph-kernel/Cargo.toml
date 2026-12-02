@@ -13,10 +13,8 @@ canbench = ["dep:canbench-rs", "dep:ic-cdk"]
 
 [dependencies]
 bincode.workspace = true
-bitflags.workspace = true
 candid.workspace = true
 ic-cdk = { workspace = true, optional = true }
-ethnum.workspace = true
 half.workspace = true
 ic-stable-structures.workspace = true
 gleaph-instruction-budget = { workspace = true, default-features = false }

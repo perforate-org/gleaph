@@ -13,7 +13,6 @@ canbench = ["dep:candid", "dep:canbench-rs", "dep:ic-cdk"]
 
 [dependencies]
 concat-string.workspace = true
-derive_more = { version = "2", features = ["as_ref", "from", "into"] }
 ic-stable-structures.workspace = true
 gleaph-gql = { workspace = true, features = [
     "f128",

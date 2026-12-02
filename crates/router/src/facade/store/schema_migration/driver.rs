@@ -34,7 +34,6 @@ use super::index::{
     IndexMigrationStepResult,
 };
 use crate::facade::stable::indexed_catalog::IndexShardWatermark;
-use crate::facade::stable::indexed_catalog::{LifecycleCatalogEpoch, TopologyEpoch};
 
 /// Build-DML outbox entries drained by one Graph call. Each entry is one graph-index DML call, so
 /// the per-call bound keeps a single Graph drain message within its instruction budget.
@@ -1088,6 +1087,7 @@ impl GraphScopeClient for IcGraphScopeClient {
 
 #[cfg(test)]
 mod tests {
+    use crate::facade::stable::indexed_catalog::{LifecycleCatalogEpoch, TopologyEpoch};
     use std::cell::{Cell, RefCell};
     use std::collections::BTreeMap;
     use std::rc::Rc;

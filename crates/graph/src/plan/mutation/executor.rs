@@ -1733,7 +1733,7 @@ mod tests {
     use gleaph_gql::ast::{BinaryOp, CmpOp, Expr, ExprKind, TruthValue, UnaryOp};
     use gleaph_gql::types::Decimal;
     use gleaph_gql::{ExtensionValue, Value};
-    use gleaph_gql_planner::plan::{PlanDiagnostics, PropertyAssignment};
+    use gleaph_gql_planner::plan::PropertyAssignment;
     use gleaph_graph_kernel::entry::{EdgeSlotIndex, PropertyId, TaggedEdgeLabelId};
     use std::{any::Any, fmt};
 
@@ -2241,7 +2241,7 @@ mod tests {
         let mut existing_bindings = bindings;
         execute_ops_with_bindings(
             &store,
-            &remove.ops(),
+            remove.ops(),
             &BTreeMap::new(),
             GqlExecutionContext::default(),
             &mut existing_bindings,
@@ -2298,7 +2298,7 @@ mod tests {
         let mut existing_bindings = bindings;
         execute_ops_with_bindings(
             &store,
-            &remove.ops(),
+            remove.ops(),
             &BTreeMap::new(),
             GqlExecutionContext::default(),
             &mut existing_bindings,

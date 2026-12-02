@@ -97,7 +97,7 @@ fn mutate_with_params(env: &FederationEnv, query: &str, fields: Vec<(&str, Value
             Encode!(
                 &query.to_string(),
                 &params_blob(fields),
-                &gleaph_pocket_ic_tests::mutation_request_as(&env, env.admin, &key)
+                &gleaph_pocket_ic_tests::mutation_request_as(env, env.admin, key)
             )
             .expect("encode gql_mutate"),
         )
@@ -119,7 +119,7 @@ fn mutate_verdict(env: &FederationEnv, query: &str, key: &str) -> Result<(), Rou
             Encode!(
                 &query.to_string(),
                 &Vec::<u8>::new(),
-                &gleaph_pocket_ic_tests::mutation_request_as(&env, env.admin, &key)
+                &gleaph_pocket_ic_tests::mutation_request_as(env, env.admin, key)
             )
             .expect("encode gql_mutate"),
         )

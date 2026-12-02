@@ -121,7 +121,7 @@ fn apply_session_set(
 
 fn apply_session_reset(
     reset: &SessionResetCommand,
-    current: Option<GraphId>,
+    _current: Option<GraphId>,
 ) -> Result<Option<GraphId>, RouterError> {
     match reset {
         SessionResetCommand::Graph { .. } | SessionResetCommand::All => Ok(None),

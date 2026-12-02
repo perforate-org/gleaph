@@ -815,6 +815,7 @@ pub(crate) struct ConstraintPurgeOutcome {
 
 impl ConstraintPurgeOutcome {
     /// The prefix lap completed when the cursor is empty.
+    #[cfg(test)]
     pub fn done(&self) -> bool {
         self.cursor.is_none()
     }

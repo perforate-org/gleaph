@@ -21,7 +21,6 @@ use crate::gql::DispatchRequest;
 use std::collections::{BTreeMap, HashSet};
 
 use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
-use gleaph_gql_planner::expr_children::for_each_immediate_child_expr;
 use gleaph_gql_planner::plan::{
     NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, ScanValue, TextScanMode, TextTopkRank,
 };
@@ -1337,12 +1336,6 @@ fn merge_fused_hits(hits: &mut Vec<TextHitWire>, additions: Vec<TextHitWire>) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
-// Detection
-// ════════════════════════════════════════════════════════════════════════════════
-
-/// Total over every read-path operator: direct containers plus nested sub-plans. DML
-/// operators are unreachable (the caller rejects mutating plans before analysis).
-// ════════════════════════════════════════════════════════════════════════════════
 // Shape analysis
 // ════════════════════════════════════════════════════════════════════════════════
 
@@ -2133,11 +2126,11 @@ mod tests {
     #[test]
     fn detection_separates_scans_from_residual_mentions() {
         let scan_plan = PhysicalPlan::from_ops(vec![text_scan_op()]);
-        assert!(contains_text_scan(&scan_plan.ops()));
+        assert!(contains_text_scan(scan_plan.ops()));
         assert!(!plan_mentions_text_score(&scan_plan));
 
         let mention_plan = PhysicalPlan::from_ops(vec![project_call_op("score")]);
-        assert!(!contains_text_scan(&mention_plan.ops()));
+        assert!(!contains_text_scan(mention_plan.ops()));
         assert!(plan_mentions_text_score(&mention_plan));
 
         let neutral = PhysicalPlan::from_ops(vec![PlanOp::NodeScan {
@@ -2145,7 +2138,7 @@ mod tests {
             label: None,
             property_projection: None,
         }]);
-        assert!(!contains_text_scan(&neutral.ops()));
+        assert!(!contains_text_scan(neutral.ops()));
         assert!(!plan_mentions_text_score(&neutral));
     }
 
@@ -3740,7 +3733,6 @@ mod candidate_barrier_tests {
     }
 
     #[test]
-    #[test]
     fn fused_hits_sum_scores_per_key_and_break_ties_by_key() {
         let mut hits = vec![
             TextHitWire { key: 2, score: 2 },
@@ -3766,6 +3758,7 @@ mod candidate_barrier_tests {
         assert_eq!(hits[0].score, 6);
     }
 
+    #[test]
     fn rank_breaks_score_ties_by_key_ascending() {
         use gleaph_gql_ic::GqlWireValue;
         let rows = vec![

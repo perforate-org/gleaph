@@ -52,7 +52,7 @@ impl UniqueEffectPendingKey {
     pub fn new(graph_id: GraphId, mutation_id: MutationId, shard_id: ShardId) -> Self {
         Self {
             graph_id,
-            mutation_id: mutation_id.into(),
+            mutation_id,
             shard_id,
         }
     }

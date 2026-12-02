@@ -219,12 +219,12 @@ fn plan_has_no_ordered_intent(plan: &PhysicalPlan) -> bool {
                 ..
             } => walk(inner),
             // Subplans that can host their own pipelines.
-            PlanOp::InlineProcedureCall { sub_plan, .. } => walk(&sub_plan.ops()),
+            PlanOp::InlineProcedureCall { sub_plan, .. } => walk(sub_plan.ops()),
             PlanOp::HashJoin { left, right, .. } => walk(left) && walk(right),
             _ => true,
         })
     }
-    walk(&plan.ops())
+    walk(plan.ops())
 }
 
 #[test]

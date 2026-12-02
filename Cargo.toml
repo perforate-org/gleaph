@@ -74,7 +74,6 @@ gleaph-cli = { path = "crates/cli" }
 gleaph-cdk = { path = "sdk/canister/rust" }
 gleaph-codegen = { path = "crates/codegen" }
 gleaph-prepared-api = { path = "crates/prepared-api" }
-gleaph-provision = { path = "crates/provision" }
 gleaph-provision-api = { path = "crates/provision-api" }
 graph-view-core = { path = "crates/graph-view-core" }
 gleaph-result-table = { path = "crates/gleaph-result-table" }
@@ -85,36 +84,27 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d
 rune-motion = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 gleaph-gql = { path = "crates/gql" }
 gleaph-gql-integration = { path = "crates/gql-integration" }
-gleaph-gql-keywords = { path = "crates/gql-keywords" }
 gleaph-gql-ic = { path = "crates/gql-ic" }
 gleaph-gql-ic-wire = { path = "crates/gql-ic-wire" }
 gleaph-gql-params = { path = "crates/gql-params", default-features = false }
 gleaph-gql-planner = { path = "crates/gql-planner" }
 gleaph-gql-value = { path = "crates/gql-value", default-features = false }
 gleaph-graph-catalog = { path = "crates/graph-catalog" }
-gleaph-graph-index = { path = "crates/graph-index" }
 gleaph-graph-kernel = { path = "crates/graph-kernel" }
 gleaph-ingress-client = { path = "crates/ingress-client" }
 gpui-graph = { path = "crates/gpui-graph" }
-gleaph-theme = { path = "crates/gleaph-theme" }
 # GPUI pinned to the Zed revision that gpui-component's git main depends on,
 # which splits the renderer/platform backends so the demo/social WASM embed
 # can compile for wasm32 (gpui_platform for desktop, gpui_web for wasm).
 gpui = { version = "0.2.2", git = "https://github.com/zed-industries/zed", rev = "e0931d5a9dbf4f781b336fdf448739e74a2ac0b5" }
 gpui-platform = { package = "gpui_platform", git = "https://github.com/zed-industries/zed", rev = "e0931d5a9dbf4f781b336fdf448739e74a2ac0b5", features = ["font-kit"] }
-gpui-web = { package = "gpui_web", git = "https://github.com/zed-industries/zed", rev = "e0931d5a9dbf4f781b336fdf448739e74a2ac0b5" }
-gpui-macros = { package = "gpui_macros", git = "https://github.com/zed-industries/zed", rev = "e0931d5a9dbf4f781b336fdf448739e74a2ac0b5" }
-gpui-component = { git = "https://github.com/longbridge/gpui-component" }
-gpui-base = { git = "https://github.com/longbridge/gpui-component" }
 gleaph-index-ddl = { path = "crates/index-ddl" }
 gleaph-instruction-budget = { path = "crates/instruction-budget", default-features = false }
 gleaph-message-sizing = { path = "crates/message-sizing" }
 gleaph-migration-api = { path = "crates/migration-api" }
 gleaph-operator = { path = "crates/operator" }
 gleaph-prepared-runtime = { path = "crates/prepared-runtime" }
-gleaph-vector-canister = { path = "crates/vector-canister" }
 gleaph-vector-core = { path = "crates/vector-core" }
-gleaph-router = { path = "crates/router" }
 gleaph-router-wire = { path = "crates/router-wire" }
 gleaph-sdk = { path = "sdk/client/rust" }
 lara-graph = { git = "https://github.com/perforate-org/lara", rev = "a0cf483fcacedb2f7381f7fadf08164ba55e20e0", features = ["ic-stable-structures"] }
@@ -122,7 +112,6 @@ morph-dict = { git = "https://github.com/perforate-org/morph-dict", rev = "83106
 concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "8773659" }
 concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "8773659" }
 concorde-segment = { git = "https://github.com/perforate-org/concorde", rev = "8773659" }
-sextant-index = { git = "https://github.com/perforate-org/sextant", rev = "cb07a4d0f6312b8425fa4bebf98cf7d58d22ab28", features = ["ic-stable-structures"] }
 verus-ic = { git = "https://github.com/perforate-org/verus-ic", tag = "v0.1.0" }
 ic-stable-memory-backend = { path = "crates/ic-stable-memory-backend" }
 ic-stable-variable-memory-manager = { path = "crates/ic-stable-variable-memory-manager" }

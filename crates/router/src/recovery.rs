@@ -132,12 +132,20 @@ impl RecoverySchedulerState {
 
 /// The cursor/lap state one bounded recovery lane owns. A fresh lap starts with no cursor, so
 /// `start` also clears the previous lap's found/wake flags; every lane calls the same sequence.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    allow(dead_code, reason = "the recovery lanes are wasm-only thread-locals")
+)]
 pub(super) struct LaneCursor<K> {
     cursor: std::cell::RefCell<Option<K>>,
     found: std::cell::Cell<bool>,
     wake_ns: std::cell::Cell<Option<u64>>,
 }
 
+#[cfg_attr(
+    not(target_family = "wasm"),
+    allow(dead_code, reason = "the recovery lanes are wasm-only thread-locals")
+)]
 impl<K: Clone> LaneCursor<K> {
     pub(super) const fn new() -> Self {
         Self {
@@ -188,36 +196,40 @@ impl<K: Clone> LaneCursor<K> {
 
 /// Method syntax for a `thread_local!` lane: every access goes through the owning `LaneCursor`
 /// rather than reaching for its separate fields.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    allow(dead_code, reason = "the recovery lanes are wasm-only thread-locals")
+)]
 trait LaneCursorKey<K> {
-    fn start(self: &'static Self) -> Option<K>;
-    fn mark_found(self: &'static Self);
-    fn set_next(self: &'static Self, next: Option<K>);
-    fn pending(self: &'static Self) -> bool;
-    fn found(self: &'static Self) -> bool;
-    fn note_wake(self: &'static Self, wake_ns: u64);
-    fn wake(self: &'static Self) -> Option<u64>;
+    fn start(&'static self) -> Option<K>;
+    fn mark_found(&'static self);
+    fn set_next(&'static self, next: Option<K>);
+    fn pending(&'static self) -> bool;
+    fn found(&'static self) -> bool;
+    fn note_wake(&'static self, wake_ns: u64);
+    fn wake(&'static self) -> Option<u64>;
 }
 
 impl<K: Clone + 'static> LaneCursorKey<K> for std::thread::LocalKey<LaneCursor<K>> {
-    fn start(self: &'static Self) -> Option<K> {
+    fn start(&'static self) -> Option<K> {
         self.with(LaneCursor::start)
     }
-    fn mark_found(self: &'static Self) {
+    fn mark_found(&'static self) {
         self.with(LaneCursor::mark_found)
     }
-    fn set_next(self: &'static Self, next: Option<K>) {
+    fn set_next(&'static self, next: Option<K>) {
         self.with(|lane| lane.set_next(next))
     }
-    fn pending(self: &'static Self) -> bool {
+    fn pending(&'static self) -> bool {
         self.with(LaneCursor::pending)
     }
-    fn found(self: &'static Self) -> bool {
+    fn found(&'static self) -> bool {
         self.with(LaneCursor::found)
     }
-    fn note_wake(self: &'static Self, wake_ns: u64) {
+    fn note_wake(&'static self, wake_ns: u64) {
         self.with(|lane| lane.note_wake(wake_ns))
     }
-    fn wake(self: &'static Self) -> Option<u64> {
+    fn wake(&'static self) -> Option<u64> {
         self.with(LaneCursor::wake)
     }
 }
@@ -249,18 +261,18 @@ thread_local! {
     /// uses this shape so a cursor and its lap flag cannot drift apart.
     pub(super) static RECOVERY_CURSOR: LaneCursor<
         crate::facade::stable::label_stats::ClientMutationKey,
-    > = LaneCursor::new();
+    > = const { LaneCursor::new() };
     pub(super) static RECLAIM_CURSOR: LaneCursor<
         crate::facade::stable::reservation_catalog::UniqueReservationKey,
-    > = LaneCursor::new();
+    > = const { LaneCursor::new() };
     pub(super) static EFFECT_CURSOR: LaneCursor<
         crate::facade::stable::unique_effect_pending::UniqueEffectPendingKey,
-    > = LaneCursor::new();
-    pub(super) static VECTOR_INGEST_OUTBOX_CURSOR: LaneCursor<u64> = LaneCursor::new();
+    > = const { LaneCursor::new() };
+    pub(super) static VECTOR_INGEST_OUTBOX_CURSOR: LaneCursor<u64> = const { LaneCursor::new() };
     pub(super) static CONSTRAINT_DROP_CURSOR: LaneCursor<
         crate::facade::stable::constraint_catalog::UniqueConstraintKey,
-    > = LaneCursor::new();
-    pub(super) static INDEX_RETIREMENT_CURSOR: LaneCursor<u64> = LaneCursor::new();
+    > = const { LaneCursor::new() };
+    pub(super) static INDEX_RETIREMENT_CURSOR: LaneCursor<u64> = const { LaneCursor::new() };
     /// Test-feature-only deterministic GC seam. It is heap-only and absent from production builds;
     /// the ADR 0057 PocketIC test clears the ordinary recovery timer before advancing simulated
     /// time so one explicit bulk receipt-GC step remains exactly observable.
@@ -312,16 +324,6 @@ pub(crate) fn test_pause_for_exact_bulk_gc() {}
 #[cfg(target_family = "wasm")]
 fn schedule(delay: core::time::Duration) -> ic_cdk_timers::TimerId {
     ic_cdk_timers::set_timer(delay, on_tick())
-}
-
-#[cfg(target_family = "wasm")]
-async fn on_tick_migratory() {
-    ic_cdk::futures::spawn_migratory(on_tick());
-}
-
-#[cfg(target_family = "wasm")]
-fn schedule_migratory(delay: core::time::Duration) -> ic_cdk_timers::TimerId {
-    ic_cdk_timers::set_timer(delay, on_tick_migratory())
 }
 
 /// Selects the next recovery delay after a pass. A durable arm request raised while the pass was
@@ -508,7 +510,7 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
     // the keyspace, so reset to start a fresh lap next time.
     let lap_complete = scanned < RECOVERY_SCAN_BUDGET as u32;
     let next_cursor = if lap_complete { None } else { last_examined };
-    RECOVERY_CURSOR.set_next(next_cursor.clone());
+    RECOVERY_CURSOR.set_next(next_cursor);
 
     if bulk_gc_pending
         || RECOVERY_CURSOR.pending()

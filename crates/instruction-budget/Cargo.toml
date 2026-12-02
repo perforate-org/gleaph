@@ -13,6 +13,8 @@ default = ["ic-cdk"]
 ic-cdk = ["dep:ic-cdk"]
 
 [dependencies]
+
+[target.'cfg(target_family = "wasm")'.dependencies]
 ic-cdk = { workspace = true, optional = true }
 
 [lints]

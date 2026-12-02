@@ -7981,7 +7981,7 @@ mod tests {
         PreflightContext {
             anchor_hits: Rc::new(RefCell::new(HashMap::new())),
             journal_entries: Rc::new(RefCell::new(journal_entries)),
-            pending_min_mutation_id: Rc::new(RefCell::new(HashMap::new())).into(),
+            pending_min_mutation_id: Rc::new(RefCell::new(HashMap::new())),
             plan_cache: Rc::new(RefCell::new(HashMap::new())),
             resolved_labels: Rc::new(RefCell::new(HashMap::new())),
             resolved_properties: Rc::new(RefCell::new(HashMap::new())),
@@ -8131,7 +8131,7 @@ mod tests {
         target: &RouterOrderedEdgeBatchTargetV1,
     ) -> OrderedEdgeBatchGraphArgs {
         OrderedEdgeBatchGraphArgs::V1(OrderedEdgeBatchGraphArgsV1 {
-            mutation_id: mutation_id.into(),
+            mutation_id,
             graph_request_fingerprint: target.graph_request_fingerprint,
             execution_mode: OrderedBatchExecutionModeV1::Atomic,
             indexed_property_catalog:
@@ -8145,7 +8145,7 @@ mod tests {
         target: &RouterOrderedVertexBatchTargetV1,
     ) -> OrderedVertexBatchGraphArgs {
         OrderedVertexBatchGraphArgs::V1(OrderedVertexBatchGraphArgsV1 {
-            mutation_id: mutation_id.into(),
+            mutation_id,
             graph_request_fingerprint: target.graph_request_fingerprint,
             execution_mode: OrderedBatchExecutionModeV1::Atomic,
             indexed_property_catalog:
@@ -8161,7 +8161,7 @@ mod tests {
         target: &RouterOrderedMixedBatchTargetV1,
     ) -> OrderedMixedBatchGraphArgs {
         OrderedMixedBatchGraphArgs::V1(OrderedMixedBatchGraphArgsV1 {
-            mutation_id: mutation_id.into(),
+            mutation_id,
             graph_request_fingerprint: target.graph_request_fingerprint,
             execution_mode: OrderedBatchExecutionModeV1::Atomic,
             indexed_property_catalog:

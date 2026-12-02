@@ -166,7 +166,7 @@ fn publish_valid_artifact(env: &Env, kind: CanisterKind, version: &str) -> Artif
     let wasm = minimal_canister_wasm();
     let full_sha = gleaph_provision::types::sha256(&wasm);
     let chunk_hash = gleaph_provision::types::sha256(&wasm);
-    let id = ArtifactId::new(kind.clone(), version.to_owned(), full_sha);
+    let id = ArtifactId::new(kind, version.to_owned(), full_sha);
     call_artifact_publish(
         env,
         env.admin,

@@ -392,7 +392,7 @@ fn operator_mirrors_round_trip_through_server_types() {
 
     let kind = server::CanisterKind::TextCanister;
     let sha: [u8; 32] = [9; 32];
-    let artifact = server::ArtifactId::new(kind.clone(), VERSION.to_owned(), sha);
+    let artifact = server::ArtifactId::new(kind, VERSION.to_owned(), sha);
 
     // ReleaseInstallArgs (both directions).
     let op_args = op::ReleaseInstallArgs {
@@ -411,7 +411,7 @@ fn operator_mirrors_round_trip_through_server_types() {
     assert_eq!(decoded.install_args, vec![1, 2, 3]);
     let back: op::ReleaseInstallArgs = Decode!(
         &Encode!(&server::ReleaseInstallArgs {
-            target_canister_kind: kind.clone(),
+            target_canister_kind: kind,
             target_canister_id: decoded.target_canister_id,
             install_args: decoded.install_args.clone(),
             registry_version: 7,

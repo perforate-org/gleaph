@@ -12,13 +12,13 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
-canbench = ["dep:canbench-rs", "dep:candid", "dep:ic-cdk"]
+canbench = ["dep:canbench-rs", "dep:candid", "dep:ic-cdk", "dep:ic-stable-structures"]
 
 [dependencies]
 canbench-rs = { workspace = true, optional = true }
 candid = { workspace = true, optional = true }
 ic-cdk = { workspace = true, optional = true }
-ic-stable-structures.workspace = true
+ic-stable-structures = { workspace = true, optional = true }
 
 [lints]
 workspace = true

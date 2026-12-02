@@ -156,7 +156,7 @@ fn publish_verified_artifact(
         provision,
         "artifact_publish_metadata",
         &ArtifactPublishMetadataArgs {
-            canister_kind: kind.clone(),
+            canister_kind: kind,
             semantic_version: "0.1.0".to_owned(),
             sha256: full_sha,
             byte_length: wasm.len() as u64,

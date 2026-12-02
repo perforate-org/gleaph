@@ -9,9 +9,7 @@ use candid::{Encode, Principal};
 use gleaph_gql::{Value, value_to_index_key_bytes};
 use gleaph_gql_ic::PrincipalValue;
 use gleaph_graph_kernel::entry::GraphId;
-use gleaph_graph_kernel::federation::{
-    IndexPurgeKind, ShardDetachCursor, ShardDetachPhase, ShardDetachStepResult, ShardId,
-};
+use gleaph_graph_kernel::federation::{IndexPurgeKind, ShardDetachStepResult, ShardId};
 use gleaph_graph_kernel::index::MAX_EQUALITY_INTERSECTION_ARMS;
 use gleaph_graph_kernel::index::{
     EdgePostingCursor, EdgePostingHit, IndexEqualSpec, IndexIntersectionResult,

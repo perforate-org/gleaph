@@ -4047,7 +4047,7 @@ fn match_nested_leaf_equality_anchor_uses_dotted_property_path() {
         anchor.source
     );
     assert!(
-        has_residual_predicate(&plan.ops(), "n", "stats.score", CmpOp::Eq),
+        has_residual_predicate(plan.ops(), "n", "stats.score", CmpOp::Eq),
         "original nested predicate must remain as a residual PropertyFilter, got: {:?}",
         plan.ops()
     );
@@ -4087,7 +4087,7 @@ fn match_nested_leaf_range_anchor_emits_index_scan_and_retains_residual_filter()
         anchor.source
     );
     assert!(
-        has_residual_predicate(&plan.ops(), "n", "stats.score", CmpOp::Ge),
+        has_residual_predicate(plan.ops(), "n", "stats.score", CmpOp::Ge),
         "original nested predicate must remain as a residual PropertyFilter, got: {:?}",
         plan.ops()
     );
@@ -6051,9 +6051,9 @@ fn count_node_scans(plan: &PhysicalPlan, variable: &str) -> usize {
                     walk(right, variable, count);
                 }
                 PlanOp::InlineProcedureCall { sub_plan, .. } => {
-                    walk(&sub_plan.ops(), variable, count)
+                    walk(sub_plan.ops(), variable, count)
                 }
-                PlanOp::SetOperation { right, .. } => walk(&right.ops(), variable, count),
+                PlanOp::SetOperation { right, .. } => walk(right.ops(), variable, count),
                 PlanOp::UseGraph {
                     sub_plan: Some(sp), ..
                 } => walk(sp, variable, count),
@@ -6062,7 +6062,7 @@ fn count_node_scans(plan: &PhysicalPlan, variable: &str) -> usize {
         }
     }
     let mut count = 0;
-    walk(&plan.ops(), variable, &mut count);
+    walk(plan.ops(), variable, &mut count);
     count
 }
 
@@ -6159,12 +6159,12 @@ where
                     }
                 }
                 PlanOp::InlineProcedureCall { sub_plan, .. } => {
-                    if walk(&sub_plan.ops(), predicate) {
+                    if walk(sub_plan.ops(), predicate) {
                         return true;
                     }
                 }
                 PlanOp::SetOperation { right, .. } => {
-                    if walk(&right.ops(), predicate) {
+                    if walk(right.ops(), predicate) {
                         return true;
                     }
                 }
@@ -6176,7 +6176,7 @@ where
         }
         false
     }
-    walk(&plan.ops(), &predicate)
+    walk(plan.ops(), &predicate)
 }
 
 #[test]
@@ -7465,8 +7465,8 @@ fn expand_projection_pairs(plan: &PhysicalPlan) -> Vec<ExpandProjectionPair> {
                     walk(right, out);
                 }
                 PlanOp::OptionalMatch { sub_plan } => walk(sub_plan, out),
-                PlanOp::InlineProcedureCall { sub_plan, .. } => walk(&sub_plan.ops(), out),
-                PlanOp::SetOperation { right, .. } => walk(&right.ops(), out),
+                PlanOp::InlineProcedureCall { sub_plan, .. } => walk(sub_plan.ops(), out),
+                PlanOp::SetOperation { right, .. } => walk(right.ops(), out),
                 PlanOp::UseGraph {
                     sub_plan: Some(sp), ..
                 } => walk(sp.as_slice(), out),
@@ -7474,7 +7474,7 @@ fn expand_projection_pairs(plan: &PhysicalPlan) -> Vec<ExpandProjectionPair> {
             }
         }
     }
-    walk(&plan.ops(), &mut out);
+    walk(plan.ops(), &mut out);
     out
 }
 
@@ -9492,14 +9492,14 @@ fn keep_bindings(plan: &PhysicalPlan) -> Vec<Vec<String>> {
                     sub_plan: Some(sub_plan),
                     ..
                 } => walk(sub_plan, out),
-                PlanOp::SetOperation { right, .. } => walk(&right.ops(), out),
-                PlanOp::InlineProcedureCall { sub_plan, .. } => walk(&sub_plan.ops(), out),
+                PlanOp::SetOperation { right, .. } => walk(right.ops(), out),
+                PlanOp::InlineProcedureCall { sub_plan, .. } => walk(sub_plan.ops(), out),
                 _ => {}
             }
         }
     }
     let mut out = Vec::new();
-    walk(&plan.ops(), &mut out);
+    walk(plan.ops(), &mut out);
     out
 }
 

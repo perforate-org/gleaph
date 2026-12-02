@@ -546,8 +546,7 @@ fn provision_init_args(governance_principal: candid::Principal) -> Result<Vec<u8
 }
 
 use gleaph_provision_api::{
-    BootstrapAuthAction, BootstrapAuthEntry, DeploymentGrantScope, UpsertDeploymentGrantArgs,
-    UpsertDeploymentGrantError,
+    BootstrapAuthEntry, DeploymentGrantScope, UpsertDeploymentGrantArgs, UpsertDeploymentGrantError,
 };
 
 // === Provision catalog seeding ================================================

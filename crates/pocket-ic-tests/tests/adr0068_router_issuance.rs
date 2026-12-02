@@ -14,8 +14,8 @@ use gleaph_pocket_ic_tests::{
 use gleaph_provision::types::{
     ArtifactId, ArtifactPublishMetadataArgs, ArtifactUploadChunkArgs, CanisterKind,
     DeploymentCanister, DeploymentJobSummary, DeploymentQueryError, DeploymentRecord,
-    FailedCanisterRepair, ProvisionJobView, ReleaseActivateArgs, ReleaseId, ReleasePublishArgs,
-    ServiceLedger, WithdrawArgs, WithdrawError, WithdrawResult, WithdrawalKind, WithdrawalRecord,
+    FailedCanisterRepair, ReleaseActivateArgs, ReleaseId, ReleasePublishArgs, ServiceLedger,
+    WithdrawArgs, WithdrawError, WithdrawResult, WithdrawalKind, WithdrawalRecord,
     WithdrawalStatus, sha256,
 };
 
@@ -85,7 +85,7 @@ fn minimal_canister_wasm() -> Vec<u8> {
 /// passes a wasm whose SHA-256 is recorded; the release manifest then references this id.
 fn publish_artifact(env: &Env, kind: CanisterKind, version: &str, wasm: &[u8]) -> ArtifactId {
     let full_sha = sha256(wasm);
-    let id = ArtifactId::new(kind.clone(), version.to_owned(), full_sha);
+    let id = ArtifactId::new(kind, version.to_owned(), full_sha);
     let bytes = env
         .pic
         .update_call(
@@ -1544,7 +1544,7 @@ fn settled_credit_allows_deletion() {
     .expect("decode admin_set_service_config");
     activate_release(&env);
 
-    let account_id = env.account;
+    let _account_id = env.account;
     let bytes = env
         .pic
         .update_call(

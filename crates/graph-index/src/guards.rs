@@ -4,6 +4,13 @@ use candid::Principal;
 use gleaph_graph_kernel::federation::ShardId;
 
 /// Pure router guard: anonymous callers and callers other than the configured router fail.
+#[cfg_attr(
+    not(any(test, target_family = "wasm")),
+    allow(
+        dead_code,
+        reason = "called by the wasm-only canister guards below and by their tests"
+    )
+)]
 pub(crate) fn router_guard(caller: Principal, router: Principal) -> Result<(), String> {
     if caller == Principal::anonymous() {
         return Err("anonymous caller is not the configured router canister".to_string());
@@ -18,6 +25,13 @@ pub(crate) fn router_guard(caller: Principal, router: Principal) -> Result<(), S
 }
 
 /// Pure shard guard: the caller must be the graph canister registered for `shard_id`.
+#[cfg_attr(
+    not(any(test, target_family = "wasm")),
+    allow(
+        dead_code,
+        reason = "called by the wasm-only canister guards below and by their tests"
+    )
+)]
 pub(crate) fn shard_guard(
     caller: Principal,
     shard_id: ShardId,
@@ -40,6 +54,13 @@ pub(crate) fn shard_guard(
 }
 
 /// Pure read guard: the router or any shard attached to this graph-dedicated index.
+#[cfg_attr(
+    not(any(test, target_family = "wasm")),
+    allow(
+        dead_code,
+        reason = "called by the wasm-only canister guards below and by their tests"
+    )
+)]
 pub(crate) fn router_or_attached_guard(
     caller: Principal,
     router: Principal,

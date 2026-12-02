@@ -92,7 +92,7 @@ fn publish_artifact(env: &Env, kind: CanisterKind, wasm: &[u8]) -> ArtifactId {
         chunk_hashes.push(sha256(&wasm[offset..end]));
         offset = end;
     }
-    let id = ArtifactId::new(kind.clone(), "0.1.0".to_owned(), full_sha);
+    let id = ArtifactId::new(kind, "0.1.0".to_owned(), full_sha);
     let bytes = env
         .pic
         .update_call(

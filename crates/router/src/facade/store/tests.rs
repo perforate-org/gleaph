@@ -15,7 +15,6 @@ use crate::facade::stable::{
 };
 use crate::facade::store::bulk_load::BulkChildRef;
 use crate::init::RouterInitArgs;
-use gleaph_graph_kernel::provisioning::DeploymentId;
 
 use crate::types::{
     AdminAttachVectorIndexShardArgs, AdminRegisterShardArgs, AtomicInsertVertexV1, BulkLoadChunkV1,
@@ -3078,7 +3077,7 @@ fn insert_mutation_record(
     );
     record.as_v1_mut().routing_in_progress = routing_in_progress;
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
-        m.insert(key.clone(), record);
+        m.insert(key, record);
     });
     key
 }
@@ -3104,7 +3103,7 @@ fn insert_completed_mutation_record(
     record.mark_scalar_retirement_acked();
     record.mark_terminal_at_ns(terminal_at_ns);
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
-        m.insert(key.clone(), record);
+        m.insert(key, record);
     });
     key
 }
@@ -3163,7 +3162,7 @@ fn insert_mutation_record_with_shards(
         };
     record.mark_terminal_at_ns(created_at_ns);
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
-        m.insert(key.clone(), record);
+        m.insert(key, record);
     });
     key
 }
@@ -3310,7 +3309,7 @@ fn insert_bulk_load_gc_fixture(
         record.mark_terminal_at_ns(terminal_at_ns);
     }
     let key = test_mutation_key(caller, graph_id, client_key);
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key.clone(), record));
+    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, record));
     ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|map| {
         for chunk_index in 0..chunk_count {
             let progress = if matches!(&lifecycle, BulkLoadLifecycleV1::AppendPending { .. })
@@ -3665,7 +3664,7 @@ fn bulk_load_receipt_gc_rewinds_stale_cursor_before_parent_removal() {
             panic!("bulk parent payload");
         };
         coordinator.receipt_gc_cursor = Some(99);
-        map.insert(key.clone(), record);
+        map.insert(key, record);
     });
 
     let now = MUTATION_SESSION_LEASE_NS + 1;
@@ -5496,7 +5495,7 @@ fn gc_pin_retains_a_terminal_scalar_record_until_its_retirement_is_acknowledged(
         };
     record.mark_terminal_at_ns(now);
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|records| {
-        records.insert(key.clone(), record);
+        records.insert(key, record);
     });
 
     let sweep_at = now + MUTATION_SESSION_LEASE_NS + 1;
@@ -5656,7 +5655,7 @@ mod in_doubt_view {
         crate::facade::auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
         let key = key("to-resolve");
-        install(key.clone(), unsent_record(1_000));
+        install(key, unsent_record(1_000));
 
         let late = InDoubtView::new(&store, 1_000 + UNRESOLVED_AFTER_NS + 1);
         assert_eq!(
@@ -5692,7 +5691,7 @@ mod in_doubt_view {
         crate::facade::auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
         let key = key("still-converging");
-        install(key.clone(), unsent_record(1_000));
+        install(key, unsent_record(1_000));
 
         let fresh = InDoubtView::new(&store, 1_100);
         assert_eq!(
@@ -5902,10 +5901,7 @@ fn reservation_slot_count_increments_and_releases_to_zero() {
     // Two fresh inserts then one more accumulate to three, pinned to `key`.
     store.apply_reservation_slots(mid.into(), &key, 2);
     store.apply_reservation_slots(mid.into(), &key, 1);
-    assert_eq!(
-        store.reservation_index_client_key(mid.into()),
-        Some(key.clone())
-    );
+    assert_eq!(store.reservation_index_client_key(mid.into()), Some(key));
 
     // The row survives until the third release drains the count to zero.
     store.release_reservation_slot(mid.into());
@@ -5986,7 +5982,7 @@ fn gc_pin_retains_terminal_record_until_reservation_released() {
     record.as_v1_mut().routing_in_progress = false;
     record.as_v1_mut().terminal_failure = Some("permanent".into());
     record.mark_terminal_at_ns(0);
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key.clone(), record));
+    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key, record));
     assert!(
         store
             .router_mutation_record(&key)
@@ -6047,16 +6043,10 @@ fn gc_pin_retains_terminal_record_until_pending_effect_removed() {
     record.as_v1_mut().routing_in_progress = false;
     record.as_v1_mut().terminal_failure = Some("permanent".into());
     record.mark_terminal_at_ns(0);
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key.clone(), record));
+    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key, record));
 
     // Pin it via a pending-effect row (no reservation reverse-row exists for this mutation).
-    store.register_pending_unique_effect(
-        tenant_main_graph_id(),
-        mid.into(),
-        shard,
-        caller,
-        key.clone(),
-    );
+    store.register_pending_unique_effect(tenant_main_graph_id(), mid.into(), shard, caller, key);
     assert!(store.reservation_index_client_key(mid.into()).is_none());
     store
         .admin_sweep_expired_client_mutation_keys_at(admin, None, 100_000, now)
@@ -6251,7 +6241,7 @@ fn sweep_paginates_with_cursor_until_done() {
     let mut total_removed = 0u32;
     loop {
         let result = store
-            .admin_sweep_expired_client_mutation_keys_at(admin, cursor.clone(), 2, now)
+            .admin_sweep_expired_client_mutation_keys_at(admin, cursor, 2, now)
             .expect("sweep step");
         total_scanned += result.scanned;
         total_removed += result.removed;
@@ -6609,7 +6599,7 @@ fn scalar_preparation_writers_reject_invalid_owner_without_writes() {
     ] {
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| {
             if let Some(record) = record.clone() {
-                map.insert(key.clone(), record);
+                map.insert(key, record);
             } else {
                 map.remove(&key);
             }
@@ -6709,8 +6699,7 @@ fn scalar_preparation_completion_and_release_are_idempotent() {
         );
         // Retained terminal time must not be reset by a duplicate native callback.
         expected.as_v1_mut().terminal_at_ns = Some(123);
-        ROUTER_MUTATION_BY_CLIENT_KEY
-            .with_borrow_mut(|map| map.insert(key.clone(), expected.clone()));
+        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, expected.clone()));
         store
             .record_router_mutation_completed_without_shards(
                 &key,
@@ -7048,8 +7037,7 @@ fn scalar_dispatch_gate_checks_identity_target_and_terminal_state() {
             "mutation request belongs to a different mutation family",
         ),
     ] {
-        ROUTER_MUTATION_BY_CLIENT_KEY
-            .with_borrow_mut(|map| map.insert(key.clone(), record.clone()));
+        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, record.clone()));
         assert_eq!(gate(id, 0, 1), Err(RouterError::Conflict(error.into())));
         for action in [CanonicalCompleted(1), ProjectionAdvanced] {
             assert_eq!(
@@ -7075,7 +7063,7 @@ fn scalar_dispatch_gate_checks_identity_target_and_terminal_state() {
             "scalar mutation record is unavailable".into()
         ))
     );
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key.clone(), pending));
+    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.insert(key, pending));
     store
         .record_scalar_shard_progress(&key, id, ShardId::new(0), CanonicalCompleted(0))
         .unwrap();

@@ -22,6 +22,13 @@ pub fn guard_controller() -> Result<(), String> {
 ///
 /// An unset controller is stored as the anonymous sentinel, so comparing first would let an
 /// anonymous caller through; reject the caller explicitly before the equality check.
+#[cfg_attr(
+    not(any(test, target_family = "wasm")),
+    allow(
+        dead_code,
+        reason = "called by the wasm-only `guard_controller` and by its tests"
+    )
+)]
 pub fn authorize_controller(
     caller: candid::Principal,
     controller: candid::Principal,

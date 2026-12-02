@@ -896,8 +896,7 @@ fn decode_journal_v1(bytes: &[u8]) -> GraphMutationJournalEntryV1 {
         emitted_delta_first_seq: emitted_delta_first_seq.map(ShardEventSeq::from),
         emitted_delta_last_seq: emitted_delta_last_seq.map(ShardEventSeq::from),
         hot_forward_vertices: hot_forward_vertices.into_iter().map(Into::into).collect(),
-        allocated_vertex_ids: allocated_vertex_ids
-            .map(|values| values.into_iter().map(Into::into).collect()),
+        allocated_vertex_ids: allocated_vertex_ids.map(|values| values.into_iter().collect()),
         recorded_at_ns,
         next_index,
         bulk_progress,

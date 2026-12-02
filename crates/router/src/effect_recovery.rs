@@ -32,7 +32,6 @@ use crate::facade::store::RouterStore;
 use crate::graph_client::{ack_unique_effects, read_unique_mutation_effects};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{EffectId, UniqueEffectOp, UniqueEffectReceipt};
-use gleaph_graph_kernel::plan_exec::MutationId;
 
 /// Effects pulled per drain page. The shard clamps to its own hard maximum, so this is an upper
 /// bound; a short page does not imply the last page.
@@ -292,6 +291,7 @@ mod tests {
     use candid::Principal;
     use gleaph_graph_kernel::entry::ConstraintNameId;
     use gleaph_graph_kernel::federation::{ClaimId, EffectId, ShardId};
+    use gleaph_graph_kernel::plan_exec::MutationId;
 
     fn constraint() -> ConstraintNameId {
         ConstraintNameId::from_raw(5)
@@ -430,7 +430,7 @@ mod tests {
             record.as_v1_mut().completed_row_count = Some(0);
         }
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
-            m.insert(key.clone(), record);
+            m.insert(*key, record);
         });
     }
 
@@ -440,7 +440,7 @@ mod tests {
             mid.into(),
             ShardId::new(0),
             Principal::anonymous(),
-            key.clone(),
+            *key,
         );
         let (rows, _n, _s) = unique_effect_pending::scan(None, 4096);
         rows.into_iter()
@@ -488,13 +488,7 @@ mod tests {
         let mid = MutationId::new(9_500_008);
         let key = ClientMutationKey::request(g, 1, 8);
         insert_record(&key, mid.raw(), true);
-        unique_effect_pending::register(
-            g,
-            mid,
-            ShardId::new(0),
-            Principal::anonymous(),
-            key.clone(),
-        );
+        unique_effect_pending::register(g, mid, ShardId::new(0), Principal::anonymous(), key);
         unique_effect_pending::quarantine(g, mid, ShardId::new(0), 10_000, "orphan".to_string());
         let (rows, _n, _s) = unique_effect_pending::scan(None, 4096);
         let row = rows

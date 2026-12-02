@@ -5,5 +5,5 @@
 
 pub(crate) use gleaph_index_ddl::{
     IndexDdlStatement, IndexTarget, TextIndexDdlStatement, VectorIndexDdlStatement,
-    VectorIndexTarget, try_parse, try_parse_text, try_parse_vector,
+    VectorIndexTarget, try_parse_text, try_parse_vector,
 };

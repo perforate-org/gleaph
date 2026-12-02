@@ -240,7 +240,7 @@ fn gql_mutate_expect_err_as(
             Encode!(
                 &query,
                 &params,
-                &gleaph_pocket_ic_tests::mutation_request_as(&env, caller, &mutation_key)
+                &gleaph_pocket_ic_tests::mutation_request_as(env, caller, &mutation_key)
             )
             .expect("encode gql_mutate"),
         )

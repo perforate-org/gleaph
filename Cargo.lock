@@ -3768,10 +3768,8 @@ name = "gleaph-graph"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "bitflags 2.13.2",
  "canbench-rs",
  "candid",
- "derive_more",
  "ethnum",
  "f256",
  "gleaph-gql",
@@ -3806,7 +3804,6 @@ dependencies = [
  "canbench-rs",
  "candid",
  "concat-string",
- "derive_more",
  "gleaph-gql",
  "gleaph-graph-kernel",
  "ic-cdk",
@@ -3859,10 +3856,8 @@ name = "gleaph-graph-kernel"
 version = "0.1.0"
 dependencies = [
  "bincode",
- "bitflags 2.13.2",
  "canbench-rs",
  "candid",
- "ethnum",
  "gleaph-instruction-budget",
  "gleaph-message-sizing",
  "half 2.7.1",
@@ -10420,7 +10415,6 @@ dependencies = [
  "ruzstd",
  "suiko-sudachi",
  "unicode-normalization",
- "unicode-segmentation",
  "vibrato",
 ]
 
