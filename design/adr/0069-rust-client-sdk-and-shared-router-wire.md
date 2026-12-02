@@ -2,7 +2,7 @@
 
 Date: 2026-08-20
 Status: accepted
-Last revised: 2026-08-20 11:28:11 UTC +0000
+Last revised: 2026-11-22
 Anchor timestamp: 2026-08-20 11:28:11 UTC +0000
 
 ## Context
@@ -70,7 +70,7 @@ indirection lets application code substitute a fake transport in tests while the
 The application caller is the `ic_agent::Identity` bound to the agent. `GleaphClientOptions`
 carries an optional `Box<dyn ic_agent::Identity>` (defaulting to the anonymous identity); the
 `IcAgentTransport` sets it on the `AgentBuilder` before building. `GleaphClient::caller()`
-surfaces `agent.get_principal()` so caller-dependent prepared queries (`IC.MSG_CALLER()` patterns)
+surfaces `agent.get_principal()` so caller-dependent prepared queries (`MSG_CALLER()` patterns)
 can be debugged. II delegation is supported by passing a `DelegatedIdentity`.
 
 ### 4. The Rust codegen profiles share one renderer

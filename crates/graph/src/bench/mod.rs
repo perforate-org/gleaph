@@ -2384,16 +2384,11 @@ fn bench_exact_vertex_set(decoy_count: usize) -> canbench_rs::BenchResult {
         },
     ]);
     let blob = encode_block_plans(&[plan], true).unwrap();
-    let seeds = SeedBindingsWire {
-        entries: Vec::new(),
-        rows: Vec::new(),
-        complete_prefix_rows: false,
-        mutation_target: Some(SeedVertexBinding {
-            variable: "v".into(),
-            local_vertex_id: u32::try_from(u64::from(target)).unwrap(),
-            required_vertex_label_ids: Vec::new(),
-        }),
-    };
+    let seeds = SeedBindingsWire::MutationTarget(SeedVertexBinding {
+        variable: "v".into(),
+        local_vertex_id: u32::try_from(u64::from(target)).unwrap(),
+        required_vertex_label_ids: Vec::new(),
+    });
     canbench_rs::bench_fn(|| {
         let result = pollster::block_on(run_wire_plan_last_read_row_count(
             WirePlanRun {

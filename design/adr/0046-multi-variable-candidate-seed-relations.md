@@ -385,7 +385,7 @@ Phase 1 implementation (multi-variable):
 - The bulk path detects multi-variable seeds and resolves per-item per-shard candidate domains,
   retaining the domains and materializing only the request-sized complete `SeedRowWire` chunk
   currently being dispatched.
-- `SeedBindingsWire.complete_prefix_rows: bool` signals that the rows are complete for the entire
+- `SeedRelationWire.complete_prefix_rows: bool` (the `SeedBindingsWire::Relation` payload) signals that the rows are complete for the entire
   read prefix. When true, Graph skips the read phase entirely and feeds the seed rows directly to
   the canonical mutation segment.
 - Empty domains produce a durable zero-row complete-prefix relation, so the item reports zero

@@ -8,6 +8,7 @@ use gleaph_gql_planner::wire::{decode_plan_bundle, encode_block_plans};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::plan_exec::{
     ExecutePlanArgs, ExecutePlanResult, GqlExecutionMode, SeedBindingEntry, SeedBindingsWire,
+    SeedRelationWire,
 };
 use gleaph_pocket_ic_tests::{
     SOURCE_SHARD, e2e_insert_vertex, execute_plan_query_as_router_reject,
@@ -43,7 +44,7 @@ fn graph_execute_plan_query_skips_index_scan_with_seed_bindings() {
 
     let plan = index_scan_project_plan();
     let plan_blob = encode_block_plans(std::slice::from_ref(&plan), false).expect("encode plan");
-    let seeds = SeedBindingsWire {
+    let seeds = SeedBindingsWire::Relation(SeedRelationWire {
         entries: vec![SeedBindingEntry {
             variable: "n".into(),
             local_vertex_ids: vec![inserted.local_vertex_id],
@@ -51,8 +52,7 @@ fn graph_execute_plan_query_skips_index_scan_with_seed_bindings() {
         }],
         rows: Vec::new(),
         complete_prefix_rows: false,
-        mutation_target: None,
-    };
+    });
     let seed_blob = gleaph_graph_kernel::seed_wire::encode_seed_bindings(&seeds);
 
     let result: ExecutePlanResult = query_as_router(

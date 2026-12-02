@@ -2357,11 +2357,12 @@ pub struct SeedRowWire {
     pub float64_bindings: Vec<SeedFloat64Binding>,
 }
 
-/// Router → graph seed bindings. `entries` is the legacy grouped-anchor path; `rows` is the
-/// row-shaped path introduced for GQL `SEARCH` lowering. Both may be present; a plan that uses row
-/// seeds has already had its leading anchor stripped, so the graph executor consumes only `rows`.
+/// Router → graph candidate relation for a plan's leading read anchors. `entries` is the grouped
+/// anchor path; `rows` is the row-shaped path introduced for GQL `SEARCH` lowering. Both may be
+/// present; a plan that uses row seeds has already had its leading anchor stripped, so the graph
+/// executor consumes only `rows`.
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
-pub struct SeedBindingsWire {
+pub struct SeedRelationWire {
     pub entries: Vec<SeedBindingEntry>,
     pub rows: Vec<SeedRowWire>,
     /// When true, `rows` are complete for the entire read prefix and the Graph executor may skip
@@ -2369,23 +2370,27 @@ pub struct SeedBindingsWire {
     /// Phase 1 multi-variable seed relations; `false` preserves the single-variable
     /// `SEARCH` semantics.
     pub complete_prefix_rows: bool,
-    /// A fixed single-vertex SET/REMOVE input, not a candidate relation. Mutually exclusive with
-    /// entries/rows/complete_prefix_rows. The Graph must not scan if this target is unavailable.
-    /// Its completed scalar journal counts applied targets (0 or 1), not RETURN projection rows.
-    pub mutation_target: Option<SeedVertexBinding>,
+}
+
+/// Router → graph seed bindings: either a candidate relation for the leading read anchors or one
+/// fixed vertex that a SET/REMOVE mutates. The two inputs never travel together.
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub enum SeedBindingsWire {
+    Relation(SeedRelationWire),
+    /// A fixed single-vertex SET/REMOVE input, not a candidate relation. The Graph must not scan
+    /// if this target is unavailable. Its completed scalar journal counts applied targets (0 or
+    /// 1), not RETURN projection rows.
+    MutationTarget(SeedVertexBinding),
 }
 
 impl SeedBindingsWire {
-    pub fn validate_mutation_target(&self) -> Result<(), &'static str> {
-        if let Some(target) = &self.mutation_target
-            && (target.variable.is_empty()
-                || !self.entries.is_empty()
-                || !self.rows.is_empty()
-                || self.complete_prefix_rows)
-        {
-            return Err("mutation_target must be the sole seed with a nonempty variable");
+    /// Whether the seed rows stand for the whole read prefix rather than only its leading anchors.
+    /// A mutation target always does: the Graph must not widen it with a scan.
+    pub fn completes_read_prefix(&self) -> bool {
+        match self {
+            Self::Relation(relation) => relation.complete_prefix_rows,
+            Self::MutationTarget(_) => true,
         }
-        Ok(())
     }
 }
 
@@ -2418,43 +2423,17 @@ mod tests {
     use candid::{Decode, Encode};
 
     #[test]
-    fn mutation_target_roundtrips_and_rejects_mixed_seed_forms() {
-        let wire = SeedBindingsWire {
-            entries: Vec::new(),
-            rows: Vec::new(),
-            complete_prefix_rows: false,
-            mutation_target: Some(SeedVertexBinding {
-                variable: "v".into(),
-                local_vertex_id: 7,
-                required_vertex_label_ids: vec![3],
-            }),
-        };
-        assert_eq!(wire.validate_mutation_target(), Ok(()));
+    fn mutation_target_roundtrips() {
+        let wire = SeedBindingsWire::MutationTarget(SeedVertexBinding {
+            variable: "v".into(),
+            local_vertex_id: 7,
+            required_vertex_label_ids: vec![3],
+        });
         assert_eq!(
             crate::seed_wire::decode_seed_bindings(&crate::seed_wire::encode_seed_bindings(&wire))
                 .unwrap(),
             wire
         );
-        for form in 0..4 {
-            let mut invalid = wire.clone();
-            match form {
-                0 => invalid.complete_prefix_rows = true,
-                1 => invalid.rows.push(SeedRowWire {
-                    vertex_bindings: Vec::new(),
-                    float64_bindings: Vec::new(),
-                }),
-                2 => invalid.entries.push(SeedBindingEntry {
-                    variable: "v".into(),
-                    local_vertex_ids: vec![9],
-                    local_edge_postings: Vec::new(),
-                }),
-                _ => invalid.mutation_target.as_mut().unwrap().variable.clear(),
-            }
-            assert_eq!(
-                invalid.validate_mutation_target(),
-                Err("mutation_target must be the sole seed with a nonempty variable")
-            );
-        }
     }
 
     #[test]
@@ -3069,7 +3048,7 @@ mod tests {
 
     #[test]
     fn execute_plan_args_with_seed_bindings_roundtrip() {
-        let seed = SeedBindingsWire {
+        let seed = SeedBindingsWire::Relation(SeedRelationWire {
             entries: vec![SeedBindingEntry {
                 variable: "u".into(),
                 local_vertex_ids: vec![1, 2],
@@ -3087,8 +3066,7 @@ mod tests {
                 }],
             }],
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         let seed_blob = crate::seed_wire::encode_seed_bindings(&seed);
         let args = ExecutePlanArgs {
             target_shard_id: ShardId::new(0),
@@ -3232,7 +3210,7 @@ mod tests {
 
     #[test]
     fn seed_bindings_wire_roundtrip() {
-        let wire = SeedBindingsWire {
+        let wire = SeedBindingsWire::Relation(SeedRelationWire {
             entries: vec![
                 SeedBindingEntry {
                     variable: "a".into(),
@@ -3257,17 +3235,15 @@ mod tests {
                 }],
             }],
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         let bytes = crate::seed_wire::encode_seed_bindings(&wire);
         let decoded = crate::seed_wire::decode_seed_bindings(&bytes).expect("decode");
-        assert_eq!(decoded.entries, wire.entries);
-        assert_eq!(decoded.rows, wire.rows);
+        assert_eq!(decoded, wire);
     }
 
     #[test]
     fn edge_seed_bindings_wire_roundtrip() {
-        let wire = SeedBindingsWire {
+        let wire = SeedBindingsWire::Relation(SeedRelationWire {
             entries: vec![SeedBindingEntry {
                 variable: "e".into(),
                 local_vertex_ids: Vec::new(),
@@ -3286,12 +3262,10 @@ mod tests {
             }],
             rows: Vec::new(),
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         let bytes = crate::seed_wire::encode_seed_bindings(&wire);
         let decoded = crate::seed_wire::decode_seed_bindings(&bytes).expect("decode");
-        assert_eq!(decoded.entries, wire.entries);
-        assert_eq!(decoded.rows, wire.rows);
+        assert_eq!(decoded, wire);
     }
 
     #[test]

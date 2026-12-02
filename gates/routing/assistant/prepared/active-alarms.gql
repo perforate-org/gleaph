@@ -1,0 +1,6 @@
+/// Every alarm that is switched on, earliest first.
+MATCH (a:Alarm)
+WHERE a.enabled = TRUE
+RETURN a.name AS name, a.rings_at AS rings_at
+ORDER BY rings_at ASC
+LIMIT 20

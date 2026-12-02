@@ -1,0 +1,5 @@
+/// The names of every list.
+MATCH (l:List)
+RETURN l.name AS name
+ORDER BY name ASC
+LIMIT 50

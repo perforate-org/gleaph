@@ -10,8 +10,8 @@ use gleaph_gql::ast::CmpOp;
 use gleaph_gql_planner::plan::{PhysicalPlan, PlanOp, ProjectColumn, ScanValue};
 use gleaph_gql_planner::wire::encode_block_plans;
 use gleaph_graph_kernel::plan_exec::{
-    ExecutePlanArgs, ExecutePlanResult, GqlExecutionMode, SeedBindingsWire, SeedRowWire,
-    SeedVertexBinding,
+    ExecutePlanArgs, ExecutePlanResult, GqlExecutionMode, SeedBindingsWire, SeedRelationWire,
+    SeedRowWire, SeedVertexBinding,
 };
 use gleaph_pocket_ic_tests::{
     SOURCE_SHARD, e2e_insert_vertex_with_property, ensure_property,
@@ -41,7 +41,7 @@ fn probe_plan_blob() -> Vec<u8> {
 }
 
 fn complete_seed_rows(count: usize, local_vertex_id: u32) -> SeedBindingsWire {
-    SeedBindingsWire {
+    SeedBindingsWire::Relation(SeedRelationWire {
         entries: Vec::new(),
         rows: (0..count)
             .map(|_| SeedRowWire {
@@ -54,8 +54,7 @@ fn complete_seed_rows(count: usize, local_vertex_id: u32) -> SeedBindingsWire {
             })
             .collect(),
         complete_prefix_rows: true,
-        mutation_target: None,
-    }
+    })
 }
 
 fn wasm_memory_size(env: &gleaph_pocket_ic_tests::FederationEnv, canister: Principal) -> String {

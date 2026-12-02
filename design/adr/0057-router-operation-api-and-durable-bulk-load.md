@@ -236,7 +236,7 @@ Update-lane contracts that differ from insert chunks:
   HOME/session graph re-resolved at GQL ingress, so a bulk-load update can never write another
   logical graph;
 - `resolved_update_vertex_ids` pins every authored row at initial admission. Each dispatch and
-  retry passes that ID through `SeedBindingsWire.mutation_target` in the existing scalar journal
+  retry passes that ID through `SeedBindingsWire::MutationTarget` in the existing scalar journal
   envelope. No property lookup or match-value predicate reselects an admitted target. Thus Alice
   renamed to Bob in one row cannot broaden the following row from the original Bob to both
   vertices. Target placement participates in the scalar request fingerprint, distinct from

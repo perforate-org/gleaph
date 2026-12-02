@@ -810,15 +810,15 @@ async fn debug_interpret_batch(
 }
 
 /// Resolve a graph and enforce both access and the per-graph inference opt-in.
+///
+/// Access is the shared graph visibility gate (`RouterStore::resolve_graph_id_authorized`, the
+/// same one `list_prepared` and `get_prepared` apply): a graph the caller may not see is
+/// `NotFound`, and a visible graph whose provisioning is incomplete is `GraphUnavailable`.
 fn require_routing_graph(
     graph_name: &str,
 ) -> Result<gleaph_graph_kernel::entry::GraphId, RouterError> {
-    let graph_id = graph_catalog::lookup_graph_id(graph_name)
-        .ok_or_else(|| RouterError::NotFound(graph_name.to_owned()))?;
-    let caller = msg_caller();
-    if !crate::facade::store::RouterStore::new().caller_may_access_graph(graph_id, caller) {
-        return Err(RouterError::NotFound(graph_name.to_owned()));
-    }
+    let graph_id = crate::facade::store::RouterStore::new()
+        .resolve_graph_id_authorized(graph_name, msg_caller())?;
     if !graph_catalog::graph_inference_enabled(graph_id)? {
         return Err(RouterError::Forbidden);
     }

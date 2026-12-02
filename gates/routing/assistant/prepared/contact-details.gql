@@ -1,0 +1,5 @@
+/// The phone number, email address and postal address of the contact named $contact.
+MATCH (c:Contact)
+WHERE c.name CONTAINS $contact
+RETURN c.name AS name, c.phone AS phone, c.email AS email, c.address AS address
+LIMIT 5

@@ -235,8 +235,11 @@ On acceptance, with the implementation:
 
 ## Open questions
 
-- Does the first grammar include `COUNT`? Schema-directed question sets are aggregate-heavy, and
-  identity-only uses add no property demand under plan-time enforcement.
+- Does the first grammar include `COUNT`? Measured on Spider's 8,034 public questions, the grammar
+  in decision 5 expresses 40.1%, and `COUNT` without grouping adds 11.4 points; grouping is a
+  further 24.4% and is not a small extension
+  (`2026-11-16-routing-gate-question-sources.md`, Measurement). Identity-only uses add no property
+  demand under plan-time enforcement, so `COUNT` costs no new authorization rule.
 - How many composed candidates can one request score inside the context limits
   (`MAX_GENERAL_CONTEXT_BYTES`), and are they enumerated by the Router or by the canister from the
   caller-visible schema?

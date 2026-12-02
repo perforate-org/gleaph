@@ -32,7 +32,7 @@ use gleaph_gql_planner::text_scan::{
 use gleaph_graph_kernel::entry::{GraphId, VertexLabelId};
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::plan_exec::{
-    GqlExecutionMode, GqlQueryResult, SeedBindingsWire, SeedFloat64Binding, SeedRowWire,
+    GqlExecutionMode, GqlQueryResult, SeedFloat64Binding, SeedRelationWire, SeedRowWire,
     SeedVertexBinding,
 };
 use gleaph_graph_kernel::text_wire::text_score_value;
@@ -1809,7 +1809,7 @@ fn build_text_scan_seeds(
     required_label_ids: &[VertexLabelId],
     shard_id: ShardId,
     hits: &[TextHitWire],
-) -> Result<BTreeMap<ShardId, SeedBindingsWire>, RouterError> {
+) -> Result<BTreeMap<ShardId, SeedRelationWire>, RouterError> {
     let mut seen: HashSet<u64> = HashSet::new();
     let mut rows = Vec::with_capacity(hits.len());
     for hit in hits {
@@ -1845,11 +1845,10 @@ fn build_text_scan_seeds(
     let mut by_shard = BTreeMap::new();
     by_shard.insert(
         shard_id,
-        SeedBindingsWire {
+        SeedRelationWire {
             entries: Vec::new(),
             rows,
             complete_prefix_rows: false,
-            mutation_target: None,
         },
     );
     Ok(by_shard)

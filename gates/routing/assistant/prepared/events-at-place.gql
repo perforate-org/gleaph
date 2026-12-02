@@ -1,0 +1,6 @@
+/// Calendar events that are held at the place named $place.
+MATCH (e:Event)-[:HELD_AT]->(p:Place)
+WHERE p.name CONTAINS $place
+RETURN e.title AS title, e.day AS day, e.starts_at AS starts_at
+ORDER BY starts_at ASC
+LIMIT 20

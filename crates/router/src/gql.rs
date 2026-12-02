@@ -4410,16 +4410,13 @@ fn bound_vertex_dispatch(
         .iter()
         .find(|shard| shard.shard_id == target.shard_id)
         .ok_or(RouterError::ShardNotRegistered)?;
-    let seed = gleaph_graph_kernel::plan_exec::SeedBindingsWire {
-        entries: Vec::new(),
-        rows: Vec::new(),
-        complete_prefix_rows: false,
-        mutation_target: Some(gleaph_graph_kernel::plan_exec::SeedVertexBinding {
+    let seed = gleaph_graph_kernel::plan_exec::SeedBindingsWire::MutationTarget(
+        gleaph_graph_kernel::plan_exec::SeedVertexBinding {
             variable: variable.to_string(),
             local_vertex_id: target.local_vertex_id.raw(),
             required_vertex_label_ids: Vec::new(),
-        }),
-    };
+        },
+    );
     Ok(ShardDispatch {
         shard_id: shard.shard_id,
         graph_canister: shard.graph_canister,
@@ -7726,12 +7723,14 @@ mod tests {
         let dispatch = bound_vertex_dispatch(target, std::slice::from_ref(&plan), &shards).unwrap();
         assert_eq!(dispatch.shard_id, target.shard_id);
         assert_eq!(dispatch.graph_canister, graph_principal(4));
-        let wire = gleaph_graph_kernel::seed_wire::decode_seed_bindings(
-            dispatch.seed_bindings_blob.as_ref().unwrap(),
-        )
-        .unwrap();
-        assert!(wire.entries.is_empty() && wire.rows.is_empty() && !wire.complete_prefix_rows);
-        let binding = wire.mutation_target.unwrap();
+        let gleaph_graph_kernel::plan_exec::SeedBindingsWire::MutationTarget(binding) =
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(
+                dispatch.seed_bindings_blob.as_ref().unwrap(),
+            )
+            .unwrap()
+        else {
+            panic!("bound vertex dispatch must carry a mutation target");
+        };
         assert_eq!(
             (binding.variable.as_str(), binding.local_vertex_id),
             ("v", 42)
@@ -10257,10 +10256,14 @@ mod tests {
                         let dispatch = &prepared.dispatches[0];
                         assert_eq!(dispatch.shard_id, ShardId::new(0));
                         assert_eq!(dispatch.graph_canister, graph_principal(1));
-                        let seed = gleaph_graph_kernel::seed_wire::decode_seed_bindings(
-                            dispatch.seed_bindings_blob.as_ref().unwrap(),
-                        )
-                        .unwrap();
+                        let SeedBindingsWire::Relation(seed) =
+                            gleaph_graph_kernel::seed_wire::decode_seed_bindings(
+                                dispatch.seed_bindings_blob.as_ref().unwrap(),
+                            )
+                            .unwrap()
+                        else {
+                            panic!("expected a seed relation");
+                        };
                         assert_eq!(seed.entries[0].variable, "u");
                         assert_eq!(seed.entries[0].local_vertex_ids, vec![17]);
                         assert_eq!(after.shards().unwrap_or_default().len(), 1);
@@ -10479,8 +10482,11 @@ mod tests {
             .seed_bindings_blob()
             .as_ref()
             .expect("seed bindings");
-        let seeds: SeedBindingsWire =
-            gleaph_graph_kernel::seed_wire::decode_seed_bindings(seed_blob).expect("decode seeds");
+        let SeedBindingsWire::Relation(seeds) =
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(seed_blob).expect("decode seeds")
+        else {
+            panic!("expected a seed relation");
+        };
         assert_eq!(seeds.entries.len(), 1);
         assert_eq!(seeds.entries[0].variable, "u");
         assert_eq!(seeds.entries[0].local_vertex_ids, vec![42]);
@@ -10560,8 +10566,11 @@ mod tests {
                 seeds_for_local_shard(a.variable(), shard_hits, routings[0].shard_id)
             })
             .expect("shard 7 seeds");
-        let seeds: SeedBindingsWire =
-            gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob7).expect("decode");
+        let SeedBindingsWire::Relation(seeds) =
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob7).expect("decode")
+        else {
+            panic!("expected a seed relation");
+        };
         assert_eq!(seeds.entries[0].variable, "n");
         assert_eq!(seeds.entries[0].local_vertex_ids, vec![10]);
     }
@@ -10637,8 +10646,11 @@ mod tests {
             .seed_bindings_blob
             .as_ref()
             .expect("compound seeds");
-        let seeds: SeedBindingsWire =
-            gleaph_graph_kernel::seed_wire::decode_seed_bindings(seed_blob).expect("decode seeds");
+        let SeedBindingsWire::Relation(seeds) =
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(seed_blob).expect("decode seeds")
+        else {
+            panic!("expected a seed relation");
+        };
         assert_eq!(seeds.entries[0].variable, "n");
         assert_eq!(seeds.entries[0].local_vertex_ids, vec![10]);
     }
@@ -10733,9 +10745,12 @@ mod tests {
             .seed_bindings_blob
             .as_ref()
             .expect("shard 7 seeds");
-        let seeds_7: SeedBindingsWire =
+        let SeedBindingsWire::Relation(seeds_7) =
             gleaph_graph_kernel::seed_wire::decode_seed_bindings(seed_blob_7)
-                .expect("decode shard 7 seeds");
+                .expect("decode shard 7 seeds")
+        else {
+            panic!("expected a seed relation");
+        };
         assert_eq!(seeds_7.entries[0].variable, "n");
         assert_eq!(seeds_7.entries[0].local_vertex_ids, vec![10]);
 
@@ -10743,9 +10758,12 @@ mod tests {
             .seed_bindings_blob
             .as_ref()
             .expect("shard 9 seeds");
-        let seeds_9: SeedBindingsWire =
+        let SeedBindingsWire::Relation(seeds_9) =
             gleaph_graph_kernel::seed_wire::decode_seed_bindings(seed_blob_9)
-                .expect("decode shard 9 seeds");
+                .expect("decode shard 9 seeds")
+        else {
+            panic!("expected a seed relation");
+        };
         assert_eq!(seeds_9.entries[0].local_vertex_ids, vec![20]);
     }
 

@@ -40,7 +40,8 @@ use gleaph_graph_kernel::index::{
 };
 use gleaph_graph_kernel::plan_exec::{
     ExecutePlanArgs, GqlExecutionMode, GqlQueryResult, ResolvedSearchVertexHitWire,
-    ResolvedSearchWire, SeedBindingsWire, SeedFloat64Binding, SeedRowWire, SeedVertexBinding,
+    ResolvedSearchWire, SeedBindingsWire, SeedFloat64Binding, SeedRelationWire, SeedRowWire,
+    SeedVertexBinding,
 };
 use gleaph_graph_kernel::vector_index::{
     MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorMetric, VectorOutputShape,
@@ -1903,7 +1904,7 @@ fn build_search_seeds(
     required_label_ids: &[VertexLabelId],
     hits: &[VectorSearchHit],
     metric: VectorMetric,
-) -> Result<BTreeMap<ShardId, SeedBindingsWire>, RouterError> {
+) -> Result<BTreeMap<ShardId, SeedRelationWire>, RouterError> {
     let mut by_shard: BTreeMap<ShardId, Vec<SeedRowWire>> = BTreeMap::new();
     let mut seen: std::collections::HashSet<(ShardId, u32)> = std::collections::HashSet::new();
     for hit in hits {
@@ -1949,13 +1950,12 @@ fn build_search_seeds(
     Ok(by_shard
         .into_iter()
         .map(|(shard_id, rows)| {
-            let wire = SeedBindingsWire {
+            let relation = SeedRelationWire {
                 entries: Vec::new(),
                 rows,
                 complete_prefix_rows: false,
-                mutation_target: None,
             };
-            (shard_id, wire)
+            (shard_id, relation)
         })
         .collect())
 }
@@ -2059,7 +2059,7 @@ pub(crate) struct SearchReadPlan<'a> {
     pub(crate) graph_id: GraphId,
     pub(crate) stripped_plan_blob: &'a [u8],
     pub(crate) stripped_plan: &'a PhysicalPlan,
-    pub(crate) seeds_by_shard: BTreeMap<ShardId, SeedBindingsWire>,
+    pub(crate) seeds_by_shard: BTreeMap<ShardId, SeedRelationWire>,
     pub(crate) params_blob: &'a [u8],
     pub(crate) mode: GqlExecutionMode,
     pub(crate) store: &'a RouterStore,
@@ -2074,7 +2074,7 @@ pub(crate) async fn dispatch_search_read_plan(
         graph_id,
         stripped_plan_blob,
         stripped_plan,
-        seeds_by_shard,
+        mut seeds_by_shard,
         params_blob,
         mode,
         store,
@@ -2106,21 +2106,21 @@ pub(crate) async fn dispatch_search_read_plan(
     let has_live_seed = shards
         .iter()
         .any(|shard| seeds_by_shard.contains_key(&shard.shard_id));
-    let empty_seed_wire = SeedBindingsWire {
-        entries: Vec::new(),
-        rows: Vec::new(),
-        complete_prefix_rows: false,
-        mutation_target: None,
-    };
     let mut dispatched_any = false;
     for shard in shards {
-        let seed_wire = match seeds_by_shard.get(&shard.shard_id) {
-            Some(wire) => wire,
-            None if !has_live_seed => &empty_seed_wire,
+        let relation = match seeds_by_shard.remove(&shard.shard_id) {
+            Some(relation) => relation,
+            None if !has_live_seed => SeedRelationWire {
+                entries: Vec::new(),
+                rows: Vec::new(),
+                complete_prefix_rows: false,
+            },
             None => continue,
         };
         dispatched_any = true;
-        let seed_blob = gleaph_graph_kernel::seed_wire::encode_seed_bindings(seed_wire);
+        let seed_blob = gleaph_graph_kernel::seed_wire::encode_seed_bindings(
+            &SeedBindingsWire::Relation(relation),
+        );
         let result = execute_plan_on_graph(
             shard.graph_canister,
             ExecutePlanArgs {

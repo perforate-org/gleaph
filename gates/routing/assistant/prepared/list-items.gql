@@ -1,0 +1,5 @@
+/// The items that are not yet done on the list named $list.
+MATCH (l:List)-[:HAS_ITEM]->(i:ListItem)
+WHERE l.name CONTAINS $list AND i.done = FALSE
+RETURN i.content AS item
+LIMIT 50

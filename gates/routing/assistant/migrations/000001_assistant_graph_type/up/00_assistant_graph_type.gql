@@ -1,0 +1,42 @@
+CREATE GRAPH TYPE AssistantGraph {
+  NODE Contact {
+    name STRING NOT NULL,
+    relation STRING,
+    phone STRING,
+    email STRING,
+    address STRING
+  },
+  NODE Event {
+    title STRING NOT NULL,
+    day STRING NOT NULL,
+    starts_at STRING NOT NULL,
+    is_upcoming BOOL NOT NULL
+  },
+  NODE Place {
+    name STRING NOT NULL
+  },
+  NODE Email {
+    subject STRING NOT NULL,
+    body STRING NOT NULL,
+    received_at STRING NOT NULL
+  },
+  NODE List {
+    name STRING NOT NULL
+  },
+  NODE ListItem {
+    content STRING NOT NULL,
+    done BOOL NOT NULL
+  },
+  NODE Alarm {
+    name STRING NOT NULL,
+    rings_at STRING NOT NULL,
+    enabled BOOL NOT NULL
+  },
+  DIRECTED EDGE Attends LABEL ATTENDS CONNECTING (Contact -> Event),
+  DIRECTED EDGE OrganizedBy LABEL ORGANIZED_BY CONNECTING (Event -> Contact),
+  DIRECTED EDGE HeldAt LABEL HELD_AT CONNECTING (Event -> Place),
+  DIRECTED EDGE SentBy LABEL SENT_BY CONNECTING (Email -> Contact),
+  DIRECTED EDGE SentTo LABEL SENT_TO CONNECTING (Email -> Contact),
+  DIRECTED EDGE ReplyTo LABEL REPLY_TO CONNECTING (Email -> Email),
+  DIRECTED EDGE HasItem LABEL HAS_ITEM CONNECTING (List -> ListItem)
+}

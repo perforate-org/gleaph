@@ -1,0 +1,6 @@
+/// The day and start time of the calendar event whose title matches $event.
+MATCH (e:Event)
+WHERE e.title CONTAINS $event
+RETURN e.title AS title, e.day AS day, e.starts_at AS starts_at
+ORDER BY starts_at ASC
+LIMIT 5

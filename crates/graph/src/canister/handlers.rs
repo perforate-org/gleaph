@@ -3146,7 +3146,7 @@ mod tests {
         OrderedMixedGraphEdgeItemV1, OrderedMixedGraphEndpointV1, OrderedMixedGraphOperationV1,
         OrderedVertexBatchGraphArgs, OrderedVertexBatchGraphArgsV1, OrderedVertexBatchGraphItemV1,
         OrderedVertexBatchGraphRequest, OrderedVertexBatchGraphRequestV1, ResolvedLabelTable,
-        ResolvedPropertyTable, SeedBindingEntry, SeedBindingsWire,
+        ResolvedPropertyTable, SeedBindingEntry, SeedBindingsWire, SeedRelationWire,
         ordered_edge_batch_graph_request_fingerprint,
         ordered_mixed_batch_graph_request_fingerprint,
         ordered_vertex_batch_graph_request_fingerprint,
@@ -3237,7 +3237,7 @@ mod tests {
             },
         ]);
         let plan_blob = encode_block_plans(&[plan], false).expect("encode plan");
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: vec![SeedBindingEntry {
                 variable: "n".into(),
                 local_vertex_ids: vec![local_vid],
@@ -3245,8 +3245,7 @@ mod tests {
             }],
             rows: Vec::new(),
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         let seed_blob = gleaph_graph_kernel::seed_wire::encode_seed_bindings(&seeds);
         (plan_blob, seed_blob, local_vid)
     }
@@ -4059,18 +4058,13 @@ mod tests {
                 &gleaph_gql::type_check::NoSchema,
             )
             .unwrap();
-            let seeds = SeedBindingsWire {
-                entries: Vec::new(),
-                rows: Vec::new(),
-                complete_prefix_rows: false,
-                // Leave hydration labels empty to prove the original NodeScan label is checked,
-                // independently of the Router's optional hydration constraints.
-                mutation_target: Some(SeedVertexBinding {
-                    variable: "v".into(),
-                    local_vertex_id,
-                    required_vertex_label_ids: Vec::new(),
-                }),
-            };
+            // Leave hydration labels empty to prove the original NodeScan label is checked,
+            // independently of the Router's optional hydration constraints.
+            let seeds = SeedBindingsWire::MutationTarget(SeedVertexBinding {
+                variable: "v".into(),
+                local_vertex_id,
+                required_vertex_label_ids: Vec::new(),
+            });
             let mutation_id = MutationId::new(80_000 + u64::from(target));
             let args = ExecutePlanArgs {
                 target_shard_id: TEST_SHARD_ID,
@@ -4354,7 +4348,7 @@ mod tests {
             },
         ]);
         let plan_blob = encode_block_plans(&[plan], false).expect("encode plan");
-        let seeds = SeedBindingsWire {
+        let seeds = SeedBindingsWire::Relation(SeedRelationWire {
             entries: vec![SeedBindingEntry {
                 variable: "n".into(),
                 local_vertex_ids: vec![local_vid],
@@ -4362,8 +4356,7 @@ mod tests {
             }],
             rows: Vec::new(),
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         let seed_blob = gleaph_graph_kernel::seed_wire::encode_seed_bindings(&seeds);
         let params_blob = encode_gql_params_blob(vec![]).expect("encode params");
         let args = ExecutePlanArgs {

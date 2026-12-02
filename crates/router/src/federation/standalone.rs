@@ -277,8 +277,11 @@ mod tests {
             .remove(0)
             .seed_bindings_blob
             .expect("single-shard dispatch must carry seeds like the federated path");
-        let seeds: gleaph_graph_kernel::plan_exec::SeedBindingsWire =
-            gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob).expect("decode seeds");
+        let gleaph_graph_kernel::plan_exec::SeedBindingsWire::Relation(seeds) =
+            gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob).expect("decode seeds")
+        else {
+            panic!("expected a seed relation");
+        };
         assert_eq!(seeds.entries.len(), 1);
         assert_eq!(seeds.entries[0].variable, "u");
         assert_eq!(seeds.entries[0].local_vertex_ids, vec![10]);

@@ -8,8 +8,8 @@
 //! Layout, every integer an unsigned LEB128 varint:
 //!
 //! ```text
-//! seeds   = flags:u8 [entries] [rows] [target]   flags: 1 entries, 2 rows,
-//!                                                       4 complete_prefix_rows, 8 target
+//! seeds   = flags:u8 [entries] [rows] | 8 target   flags: 1 entries, 2 rows,
+//!                                                     4 complete_prefix_rows, 8 target
 //! entries = count { str count{vertex} count{owner label slot} }
 //! rows    = count { count{binding} count{str f64-le} }
 //! target  = binding
@@ -17,13 +17,14 @@
 //! str     = len utf-8
 //! ```
 //!
-//! An absent section is an empty one, so each value has one encoding. Decoding takes time linear
+//! A relation sets only flags 1, 2 and 4; a mutation target sets flag 8 alone, so the two never
+//! mix. An absent section is an empty one, so each value has one encoding. Decoding takes time linear
 //! in the blob: every count is checked against the bytes left before anything is allocated, and
 //! the blob must end with the last section.
 
 use crate::plan_exec::{
-    LocalEdgePosting, SeedBindingEntry, SeedBindingsWire, SeedFloat64Binding, SeedRowWire,
-    SeedVertexBinding,
+    LocalEdgePosting, SeedBindingEntry, SeedBindingsWire, SeedFloat64Binding, SeedRelationWire,
+    SeedRowWire, SeedVertexBinding,
 };
 
 const ENTRIES: u8 = 1;
@@ -34,12 +35,22 @@ const TARGET: u8 = 8;
 /// The `seed_bindings_blob` bytes of `seeds`.
 pub fn encode_seed_bindings(seeds: &SeedBindingsWire) -> Vec<u8> {
     let mut out = Vec::with_capacity(16);
+    match seeds {
+        SeedBindingsWire::Relation(relation) => put_relation(&mut out, relation),
+        SeedBindingsWire::MutationTarget(target) => {
+            out.push(TARGET);
+            put_binding(&mut out, target);
+        }
+    }
+    out
+}
+
+fn put_relation(out: &mut Vec<u8>, seeds: &SeedRelationWire) {
     let mut flags = 0;
     for (present, flag) in [
         (!seeds.entries.is_empty(), ENTRIES),
         (!seeds.rows.is_empty(), ROWS),
         (seeds.complete_prefix_rows, COMPLETE_PREFIX_ROWS),
-        (seeds.mutation_target.is_some(), TARGET),
     ] {
         if present {
             flags |= flag;
@@ -47,39 +58,35 @@ pub fn encode_seed_bindings(seeds: &SeedBindingsWire) -> Vec<u8> {
     }
     out.push(flags);
     if !seeds.entries.is_empty() {
-        put_len(&mut out, seeds.entries.len());
+        put_len(out, seeds.entries.len());
         for entry in &seeds.entries {
-            put_str(&mut out, &entry.variable);
-            put_len(&mut out, entry.local_vertex_ids.len());
+            put_str(out, &entry.variable);
+            put_len(out, entry.local_vertex_ids.len());
             for &vertex in &entry.local_vertex_ids {
-                put_varint(&mut out, vertex.into());
+                put_varint(out, vertex.into());
             }
-            put_len(&mut out, entry.local_edge_postings.len());
+            put_len(out, entry.local_edge_postings.len());
             for posting in &entry.local_edge_postings {
-                put_varint(&mut out, posting.owner_vertex_id.into());
-                put_varint(&mut out, posting.label_id.into());
-                put_varint(&mut out, posting.slot_index.into());
+                put_varint(out, posting.owner_vertex_id.into());
+                put_varint(out, posting.label_id.into());
+                put_varint(out, posting.slot_index.into());
             }
         }
     }
     if !seeds.rows.is_empty() {
-        put_len(&mut out, seeds.rows.len());
+        put_len(out, seeds.rows.len());
         for row in &seeds.rows {
-            put_len(&mut out, row.vertex_bindings.len());
+            put_len(out, row.vertex_bindings.len());
             for binding in &row.vertex_bindings {
-                put_binding(&mut out, binding);
+                put_binding(out, binding);
             }
-            put_len(&mut out, row.float64_bindings.len());
+            put_len(out, row.float64_bindings.len());
             for binding in &row.float64_bindings {
-                put_str(&mut out, &binding.variable);
+                put_str(out, &binding.variable);
                 out.extend_from_slice(&binding.value.to_le_bytes());
             }
         }
     }
-    if let Some(target) = &seeds.mutation_target {
-        put_binding(&mut out, target);
-    }
-    out
 }
 
 /// The seeds of a `seed_bindings_blob`.
@@ -129,8 +136,11 @@ struct Reader<'a> {
 impl Reader<'_> {
     fn seeds(&mut self) -> Result<SeedBindingsWire, &'static str> {
         let flags = self.byte()?;
-        if flags & !(ENTRIES | ROWS | COMPLETE_PREFIX_ROWS | TARGET) != 0 {
-            return Err("seed bindings: unknown flags");
+        if flags == TARGET {
+            return Ok(SeedBindingsWire::MutationTarget(self.binding()?));
+        }
+        if flags & !(ENTRIES | ROWS | COMPLETE_PREFIX_ROWS) != 0 {
+            return Err("seed bindings: unknown flags, or a target mixed with a relation");
         }
         let mut entries = Vec::new();
         if flags & ENTRIES != 0 {
@@ -162,17 +172,11 @@ impl Reader<'_> {
                 })
             })?;
         }
-        let mutation_target = if flags & TARGET != 0 {
-            Some(self.binding()?)
-        } else {
-            None
-        };
-        Ok(SeedBindingsWire {
+        Ok(SeedBindingsWire::Relation(SeedRelationWire {
             entries,
             rows,
             complete_prefix_rows: flags & COMPLETE_PREFIX_ROWS != 0,
-            mutation_target,
-        })
+        }))
     }
 
     fn binding(&mut self) -> Result<SeedVertexBinding, &'static str> {
@@ -270,7 +274,7 @@ mod tests {
     use super::*;
 
     fn sample() -> SeedBindingsWire {
-        SeedBindingsWire {
+        SeedBindingsWire::Relation(SeedRelationWire {
             entries: vec![SeedBindingEntry {
                 variable: "u".into(),
                 local_vertex_ids: vec![0, 127, 128, u32::MAX],
@@ -292,31 +296,24 @@ mod tests {
                 }],
             }],
             complete_prefix_rows: true,
-            mutation_target: None,
-        }
+        })
     }
 
     fn target() -> SeedBindingsWire {
-        SeedBindingsWire {
-            entries: Vec::new(),
-            rows: Vec::new(),
-            complete_prefix_rows: false,
-            mutation_target: Some(SeedVertexBinding {
-                variable: "v".into(),
-                local_vertex_id: 4_096,
-                required_vertex_label_ids: Vec::new(),
-            }),
-        }
+        SeedBindingsWire::MutationTarget(SeedVertexBinding {
+            variable: "v".into(),
+            local_vertex_id: 4_096,
+            required_vertex_label_ids: Vec::new(),
+        })
     }
 
     #[test]
     fn round_trips() {
-        let empty = SeedBindingsWire {
+        let empty = SeedBindingsWire::Relation(SeedRelationWire {
             entries: Vec::new(),
             rows: Vec::new(),
             complete_prefix_rows: false,
-            mutation_target: None,
-        };
+        });
         for seeds in [sample(), target(), empty] {
             let bytes = encode_seed_bindings(&seeds);
             assert_eq!(decode_seed_bindings(&bytes), Ok(seeds));
@@ -344,14 +341,16 @@ mod tests {
 
     #[test]
     fn malformed_fields_are_rejected() {
-        let cases: [&[u8]; 7] = [
-            &[0x10],                                       // unknown flag
-            &[ENTRIES, 0],                                 // flagged section with no items
-            &[TARGET, 1, 0xff, 0, 0],                      // not utf-8
-            &[TARGET, 0, 0x80, 0x80, 0x80, 0x80, 0x10, 0], // vertex past u32
-            &[TARGET, 0, 0, 1, 0x80, 0x80, 0x04],          // label past u16
-            &[TARGET, 0, 0x80, 0x00, 0],                   // overlong varint
-            &[ROWS, 0xff, 0xff, 0xff, 0x0f],               // count past the end
+        let cases: [&[u8]; 9] = [
+            &[0x10],                                         // unknown flag
+            &[TARGET | ENTRIES, 1, 0, 0, 0, 1, b'v', 0, 0],  // target mixed with a relation
+            &[TARGET | COMPLETE_PREFIX_ROWS, 1, b'v', 0, 0], // target marked complete
+            &[ENTRIES, 0],                                   // flagged section with no items
+            &[TARGET, 1, 0xff, 0, 0],                        // not utf-8
+            &[TARGET, 0, 0x80, 0x80, 0x80, 0x80, 0x10, 0],   // vertex past u32
+            &[TARGET, 0, 0, 1, 0x80, 0x80, 0x04],            // label past u16
+            &[TARGET, 0, 0x80, 0x00, 0],                     // overlong varint
+            &[ROWS, 0xff, 0xff, 0xff, 0x0f],                 // count past the end
         ];
         for bytes in cases {
             assert!(decode_seed_bindings(bytes).is_err(), "{bytes:?}");
