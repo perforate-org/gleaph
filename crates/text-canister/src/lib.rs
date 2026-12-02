@@ -129,6 +129,7 @@ fn init() {
     // Plan 0343: the kinds selection rides alongside; empty = no dictionary.
     state::set_init_analyzer(args.as_ref().and_then(|a| a.analyzer_id));
     state::set_init_kinds(args.as_ref().map(|a| a.kinds.clone()));
+    state::set_init_positions(args.as_ref().map(|a| a.positions));
     state::with_stores(|stores| {
         stores.set_controller(args.as_ref().and_then(|a| a.controller));
         // Plan 0335 §5-2: the Provision relay caller rides the init args; `None`/anonymous
@@ -215,6 +216,14 @@ fn delete_docs(keys: Vec<u64>) -> Result<(), String> {
 #[query(guard = "guards::guard_controller")]
 fn search(query: String, k: u32) -> Result<Vec<TextHit>, String> {
     state::with_stores(|stores| stores.search(&query, k))
+}
+
+/// Read-only phrase search: the live documents holding `query`'s words (and CJK bigrams) at
+/// their relative positions, ranked like [`search`]. `k` clamps to `MAX_SEARCH_K`. Rejects an
+/// index created without `WITH POSITIONS`.
+#[query(guard = "guards::guard_controller")]
+fn search_phrase(query: String, k: u32) -> Result<Vec<TextHit>, String> {
+    state::with_stores(|stores| stores.search_phrase(&query, k))
 }
 
 /// Candidate-scoped ranked retrieval (plan 0344): scores only the caller-supplied

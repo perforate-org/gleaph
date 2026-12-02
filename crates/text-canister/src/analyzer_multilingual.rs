@@ -32,10 +32,21 @@
 //!    - Everything else (digits, symbols, mixed scripts within one segment) goes
 //!      through whole — same shape as the v1 bigram analyzer's non-CJK pass.
 //!
+//! ## Positions
+//!
+//! Each run takes slots in order ([`analyze_positioned`]): a word (Latin, dict-less
+//! Hangul, anything else) one slot, its stem sharing it; a dictionary-segmented Hangul run
+//! a slot per lemma; a CJK run a slot per bigram, its lemmas sharing the first. A phrase
+//! matches on the surface units only (words and bigrams), never on a stem or a CJK lemma:
+//! the dictionary may segment a run differently in a query and in a document, while
+//! bigrams spell the run the same way in both.
+//!
 //! Output order follows input order; duplicates are preserved. Idempotence holds:
 //! `analyze(&units.join(" ")) == analyze(input)` (the rule layers are pure functions
 //! of the run; the space-joined surface reproduces the same run-shape input).
 
+use crate::analyzer::{Placing, Positioned};
+use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// The prefix of every CJK bigram unit: a control character no other unit contains
@@ -179,7 +190,9 @@ fn classify_run(run: &str) -> ScriptClass {
 /// Analyzes a maximal CJK run: when it is `Japanese` (it holds kana) and the Japanese
 /// dictionary is resident, the mecab layer's lemmas over the whole run (one Viterbi
 /// call; the dictionary decides word boundaries); then, for every run, its bigrams.
-fn layer_cjk(run: &str, class: ScriptClass, out: &mut Vec<String>) {
+/// Returns how many lemmas it emitted.
+fn layer_cjk(run: &str, class: ScriptClass, out: &mut Vec<String>) -> usize {
+    let before = out.len();
     // Plan 0343: dict-less koine is a supported configuration, so without the Japanese
     // dictionary a Japanese run gets its bigrams alone (deterministic per the bigram
     // contract) instead of failing closed.
@@ -189,7 +202,9 @@ fn layer_cjk(run: &str, class: ScriptClass, out: &mut Vec<String>) {
     {
         out.extend(crate::analyzer_mecab::analyze(run));
     }
+    let lemmas = out.len() - before;
     emit_bigrams(run, out);
+    lemmas
 }
 
 /// Expands one CJK run into overlapping character bigrams, a lone character staying a
@@ -578,16 +593,18 @@ fn match_josa(chars: &[char]) -> Option<usize> {
 /// the base-form recall (a query for the root word matches the eojeol via the
 /// stem unit). The strip is approximate (closed class, no dictionary stem
 /// reconstruction); the surface unit makes the layer recall-safe regardless.
-fn layer_hangul(run: &str, out: &mut Vec<String>) {
+/// Returns how its units take slots: a slot per lemma from the dictionary, otherwise the
+/// surface and its stem in one.
+fn layer_hangul(run: &str, out: &mut Vec<String>) -> Placing {
     if crate::analyzer_mecab::loaded_kind()
         == Some(gleaph_graph_kernel::provisioning::dictionary::DictKind::Korean)
     {
         out.extend(crate::analyzer_mecab::analyze(run));
-        return;
+        return Placing::SlotEach;
     }
     let chars: Vec<char> = run.chars().collect();
     if chars.is_empty() {
-        return;
+        return Placing::OneSlot;
     }
     // Surface first (matches the eojeol).
     out.push(run.to_string());
@@ -602,6 +619,7 @@ fn layer_hangul(run: &str, out: &mut Vec<String>) {
             out.push(stem);
         }
     }
+    Placing::OneSlot
 }
 
 // -- Latin layer (canonical Porter stemmer) ------------------------------------------------
@@ -838,8 +856,13 @@ fn layer_latin(run: &str, out: &mut Vec<String>) {
 /// accumulates maximal per-class script runs, and dispatches each run to its
 /// layer. Output order follows input order; duplicates preserved.
 pub fn analyze(text: &str) -> Vec<String> {
+    analyze_positioned(text, TextPositions::Omitted).into_units()
+}
+
+/// [`analyze`] with each unit's slot and role (the module's "Positions").
+pub fn analyze_positioned(text: &str, kept: TextPositions) -> Positioned {
     let pre = morph_dict::normalize::prepass(text);
-    let mut out = Vec::new();
+    let mut out = Positioned::new(kept);
     // Per UAX #29 segment, accumulate the per-class run. A segment break is a
     // word-boundary that the layers treat as a hard separator (the mecab layer
     // re-tokenizes within the run; the rule layers also work per-run).
@@ -867,7 +890,9 @@ pub fn analyze(text: &str) -> Vec<String> {
                 // emit as-is.
                 flush_run(&mut run, &mut run_class, &mut out);
                 if c.is_alphanumeric() {
-                    out.push(c.to_string());
+                    let from = out.units().len();
+                    out.units_mut().push(c.to_string());
+                    out.place_from(from, Placing::OneSlot);
                 }
                 // Pure symbols/punctuation are dropped (the v1 contract).
             } else if run_class == Some(class) {
@@ -885,29 +910,32 @@ pub fn analyze(text: &str) -> Vec<String> {
 }
 
 /// Dispatches one accumulated run to its layer.
-fn flush_run(run: &mut String, run_class: &mut Option<ScriptClass>, out: &mut Vec<String>) {
+fn flush_run(run: &mut String, run_class: &mut Option<ScriptClass>, positioned: &mut Positioned) {
     if run.is_empty() {
         return;
     }
+    let from = positioned.units().len();
+    let out = positioned.units_mut();
     let class = classify_run(run);
     // Dispatch: pure-Han + Japanese both feed the CJK layer (bigrams, plus lemmas for
     // a Japanese run); Hangul and Latin each go to their dedicated layer; Other emits
     // the run whole.
-    match class {
-        ScriptClass::Japanese | ScriptClass::HanOnly => {
-            layer_cjk(run, class, out);
-        }
-        ScriptClass::Hangul => {
-            layer_hangul(run, out);
-        }
+    let placing = match class {
+        ScriptClass::Japanese | ScriptClass::HanOnly => Placing::Cjk {
+            lemmas: layer_cjk(run, class, out),
+        },
+        ScriptClass::Hangul => layer_hangul(run, out),
         ScriptClass::Latin => {
             layer_latin(run, out);
+            Placing::OneSlot
         }
         ScriptClass::Other => {
             out.push(std::mem::take(run));
+            positioned.place_from(from, Placing::OneSlot);
             return;
         }
-    }
+    };
+    positioned.place_from(from, placing);
     run.clear();
     *run_class = None;
 }
@@ -922,6 +950,42 @@ mod tests {
             .iter()
             .map(|unit| format!("{BIGRAM_FIELD}{unit}"))
             .collect()
+    }
+
+    /// A word and its stem share a slot, each CJK bigram takes its own, and only the words and
+    /// bigrams make up the phrase.
+    #[test]
+    fn positions_give_words_and_bigrams_a_slot_each() {
+        let text = "Running dogs 全文検索 x";
+        let positioned = analyze_positioned(text, TextPositions::Kept);
+        let [full, middle, search] = bigrams(["全文", "文検", "検索"]).try_into().expect("three");
+        let surface: Vec<(u32, String)> = positioned
+            .surface()
+            .map(|(position, unit)| (position, unit.to_owned()))
+            .collect();
+        assert_eq!(
+            surface,
+            [
+                (0, "running".to_owned()),
+                (1, "dogs".to_owned()),
+                (2, full),
+                (3, middle),
+                (4, search),
+                (5, "x".to_owned()),
+            ]
+        );
+        let stored = positioned.stored();
+        let all: Vec<(u32, &str)> = stored
+            .positioned()
+            .expect("kept")
+            .map(|(position, unit)| (position, unit.as_str()))
+            .collect();
+        assert!(all.contains(&(0, "run")) && all.contains(&(1, "dog")));
+        let omitted = analyze_positioned(text, TextPositions::Omitted);
+        assert_eq!(omitted.surface().count(), 0);
+        assert_eq!(omitted.units(), stored.units());
+        assert!(omitted.stored().positioned().is_none());
+        assert_eq!(analyze(text), stored.units());
     }
 
     /// Loads the ipadic container built from the MeCab-format images under

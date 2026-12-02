@@ -56,9 +56,13 @@ use std::ops::RangeInclusive;
 
 use concorde_rank::{Bm25Params, CollectionStats};
 use concorde_segment::{
-    Analyzer, Deletions, Document, FieldId, FieldSpec, FieldStats, Merge, Progress, Schema,
-    Segment, SegmentWriter, Source, Spool, SpoolError, Stream, View, search,
+    Analyzer, Deletions, Document, FieldId, FieldSpec, FieldStats, Merge, Phrase, Positions,
+    Progress, Schema, Segment, SegmentWriter, Source, Spool, SpoolError, Stream, View, search,
+    search_phrase,
 };
+use gleaph_graph_kernel::provisioning::init_args::TextPositions;
+
+use crate::analyzer::Analyzed;
 use ic_stable_structures::storable::{Bound, Storable};
 use ic_stable_structures::vec::Vec as StableVec;
 use ic_stable_structures::{BTreeMap, Cell, Memory};
@@ -583,9 +587,19 @@ pub(crate) struct SegmentMemories<M> {
 }
 
 impl<M: Memory + Clone> SegmentIndex<M> {
-    /// Opens the index over `memories`; every image is written by `analyzer`'s pipeline.
-    pub(crate) fn init(memories: SegmentMemories<M>, analyzer: Analyzer) -> Self {
-        let schema = Schema::new([FieldSpec::new(BODY, analyzer)]).expect("one field");
+    /// Opens the index over `memories`; every image is written by `analyzer`'s pipeline and
+    /// keeps `positions` or not.
+    pub(crate) fn init(
+        memories: SegmentMemories<M>,
+        analyzer: Analyzer,
+        positions: TextPositions,
+    ) -> Self {
+        let positions = match positions {
+            TextPositions::Kept => Positions::Kept,
+            TextPositions::Omitted => Positions::Omitted,
+        };
+        let body = FieldSpec::new(BODY, analyzer).with_positions(positions);
+        let schema = Schema::new([body]).expect("one field");
         let mut index = Self {
             rows: BTreeMap::init(memories.rows),
             deleted: BTreeMap::init(memories.deleted),
@@ -627,7 +641,7 @@ impl<M: Memory + Clone> SegmentIndex<M> {
 
     /// Applies a batch of changes by key (`None` deletes): the live copy of every key leaves the
     /// index, then the upserts become one new segment. Returns the documents written.
-    pub(crate) fn seal(&mut self, batch: HeapMap<u64, Option<Vec<String>>>) -> u64 {
+    pub(crate) fn seal(&mut self, batch: HeapMap<u64, Option<Analyzed>>) -> u64 {
         for &key in batch.keys() {
             self.delete(key);
         }
@@ -638,7 +652,10 @@ impl<M: Memory + Clone> SegmentIndex<M> {
                 continue;
             };
             let mut document = Document::new(key.to_be_bytes().to_vec());
-            document.add(BODY, &units);
+            match units.positioned() {
+                Some(positioned) => document.add_at(BODY, positioned),
+                None => document.add(BODY, units.units()),
+            }
             writer.add(document).expect("keys of a batch are distinct");
             written += 1;
         }
@@ -745,6 +762,33 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             .into_iter()
             .map(|found| (key_of(found.key()), found.score()))
             .collect()
+    }
+
+    /// The `k` live documents holding `phrase` (each unit at its position), ranked with BM25
+    /// over its terms, best first; `None` when the index keeps no positions.
+    pub(crate) fn search_phrase(&self, phrase: &[(u32, &str)], k: usize) -> Option<Vec<KeyScore>> {
+        if self.schema.fields().first()?.positions() != Positions::Kept {
+            return None;
+        }
+        let deletions: Vec<SegmentDeletions<'_, M>> = self
+            .opened
+            .keys()
+            .map(|&id| SegmentDeletions::new(&self.deleted, id))
+            .collect();
+        let views: Vec<View<'_, PagedImage<M>>> = self
+            .opened
+            .values()
+            .zip(&deletions)
+            .map(|(segment, deleted)| View::new(segment, deleted))
+            .collect();
+        let phrase = Phrase::new(phrase.iter().copied());
+        Some(
+            search_phrase(&views, BODY, &phrase, Bm25Params::default(), k)
+                .expect("stored segments decode and keep positions")
+                .into_iter()
+                .map(|found| (key_of(found.key()), found.score()))
+                .collect(),
+        )
     }
 
     /// Goes on with the running merge, or starts the one the policy picks, until `go_on` says
@@ -1104,7 +1148,7 @@ mod tests {
     }
 
     fn index() -> SegmentIndex<VectorMemory> {
-        SegmentIndex::init(memories(), Analyzer::new(1, 0))
+        SegmentIndex::init(memories(), Analyzer::new(1, 0), TextPositions::Omitted)
     }
 
     /// A merge stopped after every piece of work, reopened as after an upgrade, with deletes and
@@ -1112,11 +1156,12 @@ mod tests {
     #[test]
     fn merges_resume_across_reopens_and_carry_late_deletions() {
         let regions = memories();
-        let mut index = SegmentIndex::init(regions.clone(), Analyzer::new(1, 0));
+        let mut index =
+            SegmentIndex::init(regions.clone(), Analyzer::new(1, 0), TextPositions::Omitted);
         let text = |key: u64| format!("w{} w{} all", key % 7, key % 13);
         let mut model: HeapMap<u64, String> = HeapMap::new();
         for segment in 0..MERGE_FANOUT as u64 {
-            let batch: HeapMap<u64, Option<Vec<String>>> = (0..300)
+            let batch: HeapMap<u64, Option<Analyzed>> = (0..300)
                 .map(|n| {
                     let key = segment * 300 + n;
                     model.insert(key, text(key));
@@ -1136,7 +1181,11 @@ mod tests {
             model.insert(key + 1, "fresh all".to_owned());
             key += 37;
             if steps % 5 == 0 {
-                index = SegmentIndex::init(regions.clone(), Analyzer::new(1, 0));
+                index = SegmentIndex::init(
+                    regions.clone(),
+                    Analyzer::new(1, 0),
+                    TextPositions::Omitted,
+                );
             }
             steps += 1;
             match index.merge_step(|| false) {
@@ -1168,8 +1217,10 @@ mod tests {
         assert_eq!(totals.docs - totals.deleted, model.len() as u64);
     }
 
-    fn units(text: &str) -> Option<Vec<String>> {
-        Some(text.split(' ').map(str::to_owned).collect())
+    fn units(text: &str) -> Option<Analyzed> {
+        Some(Analyzed::without_positions(
+            text.split(' ').map(str::to_owned).collect(),
+        ))
     }
 
     #[test]
@@ -1312,6 +1363,106 @@ mod tests {
         let totals = index.totals();
         assert_eq!((totals.docs, totals.deleted, totals.segments), (5, 0, 1));
         assert_eq!(index.merge_step(|| true), MergeStep::Idle);
+    }
+
+    fn positioned(text: &str) -> Option<Analyzed> {
+        Some(
+            crate::analyzer::analyze_positioned(
+                crate::analyzer::ANALYZER_MULTILINGUAL,
+                text,
+                TextPositions::Kept,
+            )
+            .stored(),
+        )
+    }
+
+    fn phrase_keys(index: &SegmentIndex<VectorMemory>, phrase: &str) -> Vec<u64> {
+        let analyzed = crate::analyzer::analyze_positioned(
+            crate::analyzer::ANALYZER_MULTILINGUAL,
+            phrase,
+            TextPositions::Kept,
+        );
+        let units: Vec<(u32, &str)> = analyzed.surface().collect();
+        let mut keys: Vec<u64> = index
+            .search_phrase(&units, 1000)
+            .expect("the index keeps positions")
+            .into_iter()
+            .map(|hit| hit.0)
+            .collect();
+        keys.sort_unstable();
+        keys
+    }
+
+    /// Phrases match across sealed segments, through deletions and updates, and the same
+    /// documents match once a merge (stopped and reopened between steps) has rewritten them.
+    #[test]
+    fn phrases_match_across_segments_and_resumed_merges() {
+        let regions = memories();
+        let open = || SegmentIndex::init(regions.clone(), Analyzer::new(0, 0), TextPositions::Kept);
+        let mut index = open();
+        let text = |key: u64| match key % 4 {
+            0 => format!("the quick brown fox w{}", key % 5),
+            1 => format!("brown the quick fox w{}", key % 5),
+            2 => format!("全文検索の位置 quick w{}", key % 5),
+            _ => format!("位置の全文検索 brown w{}", key % 5),
+        };
+        let mut model: HeapMap<u64, String> = HeapMap::new();
+        for segment in 0..MERGE_FANOUT as u64 {
+            let batch: HeapMap<u64, Option<Analyzed>> = (0..40)
+                .map(|n| {
+                    let key = segment * 40 + n;
+                    model.insert(key, text(key));
+                    (key, positioned(&text(key)))
+                })
+                .collect();
+            index.seal(batch);
+        }
+        index.seal(HeapMap::from([
+            (0, None),
+            (1, positioned("the quick brown fox")),
+        ]));
+        model.remove(&0);
+        model.insert(1, "the quick brown fox".to_owned());
+        let want = |model: &HeapMap<u64, String>, needle: &str| -> Vec<u64> {
+            model
+                .iter()
+                .filter(|(_, text)| text.contains(needle))
+                .map(|(&key, _)| key)
+                .collect()
+        };
+        let check = |index: &SegmentIndex<VectorMemory>, model: &HeapMap<u64, String>| {
+            for phrase in [
+                "quick brown",
+                "the quick",
+                "全文検索",
+                "検索の位置",
+                "fox w3",
+            ] {
+                assert_eq!(phrase_keys(index, phrase), want(model, phrase), "{phrase}");
+            }
+        };
+        check(&index, &model);
+        assert_eq!(index.merge_step(|| false), MergeStep::Running);
+        let mut steps = 0;
+        loop {
+            steps += 1;
+            if steps % 3 == 0 {
+                index = open();
+            }
+            match index.merge_step(|| false) {
+                MergeStep::Running => {}
+                MergeStep::Published(_) => break,
+                MergeStep::Idle => panic!("the merge was running"),
+            }
+        }
+        check(&index, &model);
+    }
+
+    #[test]
+    fn phrases_need_an_index_with_positions() {
+        let mut index = index();
+        index.seal(HeapMap::from([(1, units("a b"))]));
+        assert_eq!(index.search_phrase(&[(0, "a"), (1, "b")], 10), None);
     }
 
     #[test]

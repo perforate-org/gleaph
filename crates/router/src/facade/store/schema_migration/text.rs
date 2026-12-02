@@ -44,7 +44,7 @@ pub(super) async fn apply_text_index_migration<D: IndexMigrationDriver>(
     auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_CATALOG)?;
     let ApplySchemaMigrationArgs::V1(args) = args;
 
-    let (index_name, label, property, analyzer, dictionaries) =
+    let (index_name, label, property, analyzer, dictionaries, positions) =
         match crate::index_ddl::try_parse_text(&args.statement) {
             Some(Ok(crate::index_ddl::TextIndexDdlStatement::Create {
                 index_name,
@@ -52,8 +52,16 @@ pub(super) async fn apply_text_index_migration<D: IndexMigrationDriver>(
                 property,
                 analyzer,
                 dictionaries,
+                positions,
                 if_not_exists: _,
-            })) => (index_name, label, property, analyzer, dictionaries),
+            })) => (
+                index_name,
+                label,
+                property,
+                analyzer,
+                dictionaries,
+                positions,
+            ),
             Some(Ok(crate::index_ddl::TextIndexDdlStatement::Drop { .. })) => {
                 return Err(RouterError::InvalidArgument(
                     "TEXT backfill migrations only accept CREATE TEXT INDEX statements".into(),
@@ -192,6 +200,12 @@ pub(super) async fn apply_text_index_migration<D: IndexMigrationDriver>(
         return Err(RouterError::InvalidArgument(format!(
             "CREATE TEXT INDEX dictionaries {statement_kinds:?} do not match the pinned definition kinds {:?} (kinds changes require a new index + re-backfill)",
             def.kinds
+        )));
+    }
+    if def.positions != positions {
+        return Err(RouterError::InvalidArgument(format!(
+            "CREATE TEXT INDEX positions {positions:?} do not match the pinned definition positions {:?} (positions changes require a new index + re-backfill)",
+            def.positions
         )));
     }
 

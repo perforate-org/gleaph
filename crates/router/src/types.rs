@@ -2912,6 +2912,9 @@ pub struct ProvisionGraphArgs {
     /// canonical order (sorted, deduped). Empty means no dictionary (the default);
     /// ignored for other resource kinds.
     pub text_kinds: Vec<gleaph_graph_kernel::provisioning::dictionary::DictKind>,
+    /// Whether a provisioned TEXT canister keeps term positions (`WITH POSITIONS`); ignored
+    /// for other resource kinds.
+    pub text_positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
 }
 
 /// Router ingress response for `provision_graph`: a mirror of `ProvisionAcceptResponse`.
@@ -2968,6 +2971,7 @@ mod outbound_tests {
             admins: std::collections::BTreeSet::new(),
             text_analyzer_id: 1,
             text_kinds: vec![gleaph_graph_kernel::provisioning::dictionary::DictKind::Japanese],
+            text_positions: Default::default(),
         };
         let bytes = Encode!(&args).expect("encode ProvisionGraphArgs");
         let decoded: ProvisionGraphArgs =

@@ -207,6 +207,7 @@ fn register_targeted_text_index(
             property_id: PropertyId::from_raw(property_id),
             analyzer_id: 1,
             kinds: Vec::new(),
+            positions: Default::default(),
             target,
         },
         false,

@@ -231,6 +231,7 @@ pub fn graph_shard_provision_args(
         admins: BTreeSet::new(),
         text_analyzer_id: 0,
         text_kinds: Vec::new(),
+        text_positions: Default::default(),
     }
 }
 

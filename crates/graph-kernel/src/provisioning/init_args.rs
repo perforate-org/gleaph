@@ -63,10 +63,22 @@ pub struct VectorCanisterInitArgs {
     pub subject_map_seed: u64,
 }
 
+/// Whether a text index keeps where each unit stands in its document, for phrase queries.
+/// Creation-fixed like the analyzer: positions cost about as much again as the postings, so
+/// an index keeps them only when asked.
+#[derive(CandidType, Deserialize, serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextPositions {
+    /// No positions: phrase queries are refused.
+    #[default]
+    Omitted,
+    /// Each posting keeps its positions.
+    Kept,
+}
+
 /// Candid init args for a Text canister issued by Provision (plan 0297; analyzer id per
 /// plan 0331; dictionary kinds per plan 0343). The Candid shape mirrors
 /// `text_canister::TextCanisterInitArgs` exactly (`controller`, `analyzer_id`,
-/// `dict_relay_caller`, `kinds`); this module only fixes the wire shape so Router-built
+/// `dict_relay_caller`, `kinds`, `positions`); this module only fixes the wire shape so Router-built
 /// install args decode in the text canister's init handler.
 #[derive(CandidType, Deserialize, serde::Serialize, Clone, Debug, Default)]
 pub struct TextCanisterInitArgs {
@@ -85,6 +97,8 @@ pub struct TextCanisterInitArgs {
     /// Dictionary kinds selected via `WITH DICTIONARY` (plan 0343), in admission canonical
     /// order. Empty means no dictionary (the default).
     pub kinds: Vec<DictKind>,
+    /// Whether the index keeps positions (`Omitted` by default).
+    pub positions: TextPositions,
 }
 
 #[cfg(test)]
@@ -106,6 +120,7 @@ mod tests {
                     analyzer_id: Some(2),
                     dict_relay_caller,
                     kinds: kinds.clone(),
+                    positions: TextPositions::Kept,
                 };
                 let bytes = encode_args((args.clone(),)).unwrap();
                 let decoded: (TextCanisterInitArgs,) = decode_args(&bytes).unwrap();
@@ -113,6 +128,7 @@ mod tests {
                 assert_eq!(decoded.0.analyzer_id, args.analyzer_id);
                 assert_eq!(decoded.0.dict_relay_caller, args.dict_relay_caller);
                 assert_eq!(decoded.0.kinds, args.kinds);
+                assert_eq!(decoded.0.positions, args.positions);
             }
         }
     }
