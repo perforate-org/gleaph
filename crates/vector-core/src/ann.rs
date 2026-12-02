@@ -18,7 +18,7 @@ use crate::blocks::BLOCK_WORDS;
 use crate::blocks::Blocks;
 use crate::bucket::{DELETED, Key};
 use crate::clock::Clock;
-use crate::codec::{Codec, CodecError, l2};
+use crate::codec::{Codec, CodecError, l2, l2_within};
 use crate::index::{IGeom, Index, Ix, Outcome};
 use crate::mem::Mem;
 use crate::partition::{PGeom, Partition};
@@ -165,13 +165,19 @@ impl Ann {
             .or_else(|| Index::add_partition(blocks, m, self.ix, self.ig))
     }
 
-    /// The cached partition with the nearest centroid.
+    /// The cached partition with the nearest centroid; the first of equals. A centroid stops
+    /// being scored once it is farther than the best so far.
     fn nearest(&self, v: &[f32]) -> Option<u64> {
-        self.cache
-            .iter()
-            .map(|(p, c)| (*p, l2(c, v)))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map(|(p, _)| p)
+        let mut best: Option<(u64, f32)> = None;
+        for (p, c) in &self.cache {
+            let bound = best.map_or(f32::INFINITY, |(_, d)| d);
+            if let Some(d) = l2_within(c, v, bound)
+                && (best.is_none() || d < bound)
+            {
+                best = Some((*p, d));
+            }
+        }
+        best.map(|(p, _)| p)
     }
 
     /// Records `v` for `key` at `stamp`, in the partition with the nearest centroid.
