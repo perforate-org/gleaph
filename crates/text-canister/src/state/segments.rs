@@ -141,8 +141,10 @@ impl<M: Memory> Source for PagedImage<M> {
         self.len
     }
 
+    /// Copies the range into a fresh buffer, page by page, without zeroing it first: a query
+    /// reads whole posting lists, and filling them with zeros before the copy doubles the writes.
     fn read(&self, offset: usize, len: usize) -> Cow<'_, [u8]> {
-        let mut out = vec![0; len];
+        let mut out: Vec<u8> = Vec::with_capacity(len);
         let mut done = 0;
         while done < len {
             let at = offset + done;
@@ -150,10 +152,20 @@ impl<M: Memory> Source for PagedImage<M> {
             let n = (PAGE_BYTES - within).min(len - done);
             // `Segment` reads only within the image, whose pages cover its length.
             let page = self.pages[at / PAGE_BYTES];
-            self.memory
-                .read(page_offset(page) + within as u64, &mut out[done..done + n]);
+            // SAFETY: `out` has capacity `len` and `done + n <= len`, so the destination is
+            // `n` writable bytes of `out`'s own allocation, which cannot overlap stable memory.
+            // `read_unsafe` initializes all `n` of them before returning.
+            unsafe {
+                self.memory.read_unsafe(
+                    page_offset(page) + within as u64,
+                    out.as_mut_ptr().add(done),
+                    n,
+                );
+            }
             done += n;
         }
+        // SAFETY: the loop initialized every byte in `0..len`.
+        unsafe { out.set_len(len) };
         Cow::Owned(out)
     }
 }
