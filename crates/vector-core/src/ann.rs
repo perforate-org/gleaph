@@ -18,7 +18,7 @@ use crate::blocks::BLOCK_WORDS;
 use crate::blocks::Blocks;
 use crate::bucket::{DELETED, Key};
 use crate::clock::Clock;
-use crate::codec::{Codec, CodecError, l2, l2_within};
+use crate::codec::{Codec, CodecError, Scan, l2, l2_within};
 use crate::index::{IGeom, Index, Ix, Outcome};
 use crate::mem::Mem;
 use crate::partition::{PGeom, Partition};
@@ -441,9 +441,9 @@ impl Ann {
 
     /// The `top_k` nearest live subjects to `query`, scanning the `nprobe` partitions with the
     /// nearest centroids; nearest first, ties by key. Where the codec allows
-    /// ([`Codec::scan_part_words`]), a row is read in doubling parts and dropped once its running
-    /// sum passes the `top_k`th distance so far: it could not have ranked, so the answer is the
-    /// full scan's.
+    /// ([`Codec::scan_part_words`]), a row is read in doubling parts and dropped once a floor on
+    /// its distance ([`Codec::scan`]) passes the `top_k`th distance so far: it could not have
+    /// ranked, so the answer is the full scan's.
     pub fn search<M: Mem>(
         &self,
         blocks: &Blocks,
@@ -473,7 +473,7 @@ impl Ann {
                 let d = match part {
                     Some(part) => {
                         let (b, i) = Partition::locate(blocks, m, pr, pg, s);
-                        let mut lanes = [0f32; 8];
+                        let mut scan = Scan::default();
                         let mut at = 0;
                         // Parts double: a far row stops after the first, a near one is read
                         // in few calls.
@@ -483,10 +483,10 @@ impl Ann {
                             part *= 2;
                             let w = &mut buf[..n];
                             Segment::payload_part_into(blocks, m, b, pg.seg, i, at as u64, w);
-                            let sum = self.codec.scan_l2(&mut lanes, w, at, &q);
+                            let floor = self.codec.scan(&mut scan, w, at, &q);
                             at += n;
-                            if sum > bound || at == pw {
-                                break sum;
+                            if floor > bound || at == pw {
+                                break floor;
                             }
                         }
                     }
@@ -663,10 +663,13 @@ mod tests {
         let dims = 300;
         let mut rng = Rng(0x5CA1_AB1E_0000_0300);
         let points = data(&mut rng, 600, dims, 6);
-        for encoding in [Encoding::F32, Encoding::F16, Encoding::Bf16] {
+        for (encoding, metric) in [Encoding::F32, Encoding::F16, Encoding::Bf16]
+            .into_iter()
+            .flat_map(|e| [(e, Metric::L2), (e, Metric::Cosine)])
+        {
             let codec = Codec {
                 encoding,
-                metric: Metric::L2,
+                metric,
                 dims: dims as u32,
             };
             let mut m = VecMem::new();
@@ -710,10 +713,14 @@ mod tests {
                         .search(&blocks, &m, query, k, usize::MAX)
                         .expect("search");
                     let want = &all[..k];
-                    assert_eq!(got.len(), want.len(), "{encoding:?} k = {k}");
+                    assert_eq!(got.len(), want.len(), "{encoding:?} {metric:?} k = {k}");
                     for (g, w) in got.iter().zip(want) {
-                        assert_eq!(g.0, w.0, "{encoding:?} k = {k}");
-                        assert_eq!(g.1.to_bits(), w.1.to_bits(), "{encoding:?} k = {k}");
+                        assert_eq!(g.0, w.0, "{encoding:?} {metric:?} k = {k}");
+                        assert_eq!(
+                            g.1.to_bits(),
+                            w.1.to_bits(),
+                            "{encoding:?} {metric:?} k = {k}"
+                        );
                     }
                 }
             }

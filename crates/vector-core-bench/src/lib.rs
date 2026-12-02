@@ -280,6 +280,12 @@ fn core_search_d1536_n4096_nprobe4_binary() -> BenchResult {
 }
 
 #[bench(raw)]
+fn core_search_d1536_n4096_nprobe4_cosine() -> BenchResult {
+    let f = fixture_with(Encoding::F32, Metric::Cosine, 1536, 4096, 64, 10, 16, 128);
+    search_bench_on(f, 4)
+}
+
+#[bench(raw)]
 fn core_search_d1536_n4096_nprobe4_f16() -> BenchResult {
     let f = fixture_with(Encoding::F16, Metric::L2, 1536, 4096, 64, 10, 16, 128);
     search_bench_on(f, 4)
