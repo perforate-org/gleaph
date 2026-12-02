@@ -303,6 +303,40 @@ impl Segment {
         BlockIo::read_words(blocks, m, b, 2 * g.rows + (g.rows + 31) / 32 + i * g.pw, dst);
     }
 
+    /// Reads `dst.len()` words of row `i`'s payload, from word `off` of it, into `dst`.
+    pub fn payload_part_into<M: Mem>(
+        blocks: &Blocks,
+        m: &M,
+        b: u32,
+        g: Geom,
+        i: u64,
+        off: u64,
+        dst: &mut [u32],
+    )
+        requires
+            blocks.wf(m.words()),
+            blocks.owned(b),
+            geom_wf(g),
+            i < g.rows,
+            off + old(dst)@.len() <= g.pw,
+        ensures
+            final(dst)@ == row(bw(m.words(), b), g, i as int).payload.subrange(
+                off as int,
+                off + old(dst)@.len(),
+            ),
+            final(dst)@.len() == old(dst)@.len(),
+    {
+        proof {
+            lemma_row_layout(g, i as int);
+        }
+        let ghost n = dst@.len();
+        let ghost s = bw(m.words(), b);
+        BlockIo::read_words(blocks, m, b, 2 * g.rows + (g.rows + 31) / 32 + i * g.pw + off, dst);
+        proof {
+            assert(dst@ =~= row(s, g, i as int).payload.subrange(off as int, off + n));
+        }
+    }
+
     /// Sets the dead bit of row `i` to `dead`; its key and payload stay.
     fn set_dead<M: Mem>(blocks: &Blocks, m: &mut M, b: u32, g: Geom, i: u64, dead: bool)
         requires

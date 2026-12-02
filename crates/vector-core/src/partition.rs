@@ -400,8 +400,9 @@ impl Partition {
         BlockIo::read(blocks, m, pr.rb, pr.ro + 1) as u64
     }
 
-    /// The segment and in-segment row of partition row `s`.
-    fn locate<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom, s: u64) -> (r: (u32, u64))
+    /// The segment and in-segment row of partition row `s`: the block and row that
+    /// [`Segment`]'s reads take, for reading one row in several parts.
+    pub fn locate<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom, s: u64) -> (r: (u32, u64))
         requires
             part_wf(blocks, m.words(), pr, pg),
             s < prows(m.words(), pr, pg).len(),

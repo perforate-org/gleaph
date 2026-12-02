@@ -234,6 +234,36 @@ impl Codec {
         }
     }
 
+    /// Payload words in the first part a search reads when it may stop a row early: 128
+    /// components' worth, for L2 over `F32`, `F16` and `Bf16`, whose running sum only grows.
+    /// `None` for the rest, which read whole rows.
+    pub fn scan_part_words(&self) -> Option<usize> {
+        match (self.encoding, self.metric) {
+            (Encoding::F32, Metric::L2) => Some(128),
+            (Encoding::F16 | Encoding::Bf16, Metric::L2) => Some(64),
+            _ => None,
+        }
+    }
+
+    /// Feeds the payload words `w`, from word `at` of a row, into an L2 scan whose lanes are
+    /// `lanes` (zero for a new row), and returns the running sum: never more than the row's
+    /// distance, and once the last words are in, exactly [`Codec::distance`]. Every part but
+    /// the last holds a multiple of [`Codec::scan_part_words`] words.
+    pub fn scan_l2(&self, lanes: &mut [f32; 8], w: &[u32], at: usize, q: &Query) -> f32 {
+        match self.encoding {
+            Encoding::F32 => l2_words_from(lanes, w, &q.v[at..]),
+            Encoding::F16 => {
+                let end = (2 * (at + w.len())).min(q.v.len());
+                half_sum_from::<false, false>(lanes, w, &q.v[2 * at..end])
+            }
+            Encoding::Bf16 => {
+                let end = (2 * (at + w.len())).min(q.v.len());
+                half_sum_from::<true, false>(lanes, w, &q.v[2 * at..end])
+            }
+            _ => unreachable!("scan_l2 is for encodings with scan_part_words"),
+        }
+    }
+
     /// The distance from a stored payload to `q`, read straight from the packed words.
     pub fn distance(&self, w: &[u32], q: &Query) -> f32 {
         match (self.encoding, self.metric) {
@@ -318,10 +348,20 @@ fn decode_halves<const BF: bool>(w: &[u32], out: &mut [f32]) {
 /// 4..8 the odd ones; the lanes then add up in order. wasm SIMD and the scalar fallback round
 /// alike, so host tests hold for the canister build.
 fn half_sum<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> f32 {
+    let mut lanes = [0f32; 8];
+    half_sum_from::<BF, COS>(&mut lanes, w, q)
+}
+
+/// [`half_sum`] carried on from `lanes`, which keep the whole blocks' sums for a later part.
+fn half_sum_from<const BF: bool, const COS: bool>(
+    lanes: &mut [f32; 8],
+    w: &[u32],
+    q: &[f32],
+) -> f32 {
     let n = q.len().min(w.len() * 2) / 8;
-    let lanes = half_lanes::<BF, COS>(&w[..n * 4], &q[..n * 8]);
+    half_lanes::<BF, COS>(lanes, &w[..n * 4], &q[..n * 8]);
     let mut sum = 0f32;
-    for l in lanes {
+    for l in *lanes {
         sum += l;
     }
     for (i, y) in q.iter().enumerate().skip(n * 8) {
@@ -331,9 +371,9 @@ fn half_sum<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> f32 {
     sum
 }
 
-/// The eight lanes of [`half_sum`] over whole blocks of eight components.
+/// Adds whole blocks of eight components into the eight lanes of [`half_sum`].
 #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
-fn half_lanes<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> [f32; 8] {
+fn half_lanes<const BF: bool, const COS: bool>(lanes: &mut [f32; 8], w: &[u32], q: &[f32]) {
     use core::arch::wasm32::*;
     let convert = |h: v128| -> v128 {
         if BF {
@@ -346,7 +386,8 @@ fn half_lanes<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> [f32; 8]
         let x = v128_bitselect(v128_or(mag, u32x4_splat(0x7f80_0000)), scaled, inf);
         v128_or(x, i32x4_shl(v128_and(h, u32x4_splat(0x8000)), 16))
     };
-    let (mut even, mut odd) = (f32x4_splat(0.0), f32x4_splat(0.0));
+    let mut even = f32x4(lanes[0], lanes[1], lanes[2], lanes[3]);
+    let mut odd = f32x4(lanes[4], lanes[5], lanes[6], lanes[7]);
     for (x, y) in w.as_chunks::<4>().0.iter().zip(q.as_chunks::<8>().0) {
         let words = u32x4(x[0], x[1], x[2], x[3]);
         let xe = convert(v128_and(words, u32x4_splat(0xffff)));
@@ -365,7 +406,7 @@ fn half_lanes<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> [f32; 8]
             odd = f32x4_add(odd, f32x4_mul(do_, do_));
         }
     }
-    [
+    *lanes = [
         f32x4_extract_lane::<0>(even),
         f32x4_extract_lane::<1>(even),
         f32x4_extract_lane::<2>(even),
@@ -374,13 +415,12 @@ fn half_lanes<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> [f32; 8]
         f32x4_extract_lane::<1>(odd),
         f32x4_extract_lane::<2>(odd),
         f32x4_extract_lane::<3>(odd),
-    ]
+    ];
 }
 
-/// The eight lanes of [`half_sum`] over whole blocks of eight components.
+/// Adds whole blocks of eight components into the eight lanes of [`half_sum`].
 #[cfg(not(all(target_family = "wasm", target_feature = "simd128")))]
-fn half_lanes<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> [f32; 8] {
-    let mut lanes = [0f32; 8];
+fn half_lanes<const BF: bool, const COS: bool>(lanes: &mut [f32; 8], w: &[u32], q: &[f32]) {
     for (x, y) in w.as_chunks::<4>().0.iter().zip(q.as_chunks::<8>().0) {
         for l in 0..4 {
             for (lane, h, qy) in [
@@ -392,7 +432,6 @@ fn half_lanes<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> [f32; 8]
             }
         }
     }
-    lanes
 }
 
 /// Over packed bytes `b` (signed, or unsigned less 128) and the query `q`: `sum(b q)` and, when
@@ -572,6 +611,11 @@ pub fn dot(a: &[f32], b: &[f32]) -> f32 {
 /// [`l2`] against a vector stored as `f32` bit patterns, without converting it first.
 pub fn l2_words(w: &[u32], b: &[f32]) -> f32 {
     let mut acc = [0f32; 8];
+    l2_words_from(&mut acc, w, b)
+}
+
+/// [`l2_words`] carried on from `acc`, which keeps the whole blocks' sums for a later part.
+fn l2_words_from(acc: &mut [f32; 8], w: &[u32], b: &[f32]) -> f32 {
     let (wh, wt) = w.as_chunks::<8>();
     let (bh, bt) = b[..w.len()].as_chunks::<8>();
     for (x, y) in wh.iter().zip(bh) {
@@ -624,6 +668,34 @@ mod tests {
         (0..dims)
             .map(|i| (((i as u32).wrapping_mul(2654435761u32) ^ seed) % 2001) as f32 / 1000.0 - 1.0)
             .collect()
+    }
+
+    #[test]
+    fn a_scan_in_parts_ends_at_the_distance() {
+        for encoding in [Encoding::F32, Encoding::F16, Encoding::Bf16] {
+            for dims in [1usize, 7, 127, 128, 129, 255, 300, 1536] {
+                let c = Codec {
+                    encoding,
+                    metric: Metric::L2,
+                    dims: dims as u32,
+                };
+                let w = c.encode(&vector(dims, 3)).expect("encode");
+                let q = c.query(&vector(dims, 5)).expect("query");
+                let part = c.scan_part_words().expect("an L2 scan");
+                let mut lanes = [0f32; 8];
+                let mut last = 0f32;
+                for (i, chunk) in w.chunks(part).enumerate() {
+                    let sum = c.scan_l2(&mut lanes, chunk, i * part, &q);
+                    assert!(sum >= last, "{encoding:?} {dims}: the running sum shrank");
+                    last = sum;
+                }
+                assert_eq!(
+                    last.to_bits(),
+                    c.distance(&w, &q).to_bits(),
+                    "{encoding:?} {dims}"
+                );
+            }
+        }
     }
 
     #[test]

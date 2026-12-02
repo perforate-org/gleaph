@@ -22,7 +22,7 @@ use crate::codec::{Codec, CodecError, l2, l2_within};
 use crate::index::{IGeom, Index, Ix, Outcome};
 use crate::mem::Mem;
 use crate::partition::{PGeom, Partition};
-use crate::rows::Geom;
+use crate::rows::{Geom, Segment};
 use crate::subject_table::SubjectTable;
 
 fn to_words(v: &[f32]) -> Vec<u32> {
@@ -440,7 +440,10 @@ impl Ann {
     }
 
     /// The `top_k` nearest live subjects to `query`, scanning the `nprobe` partitions with the
-    /// nearest centroids; nearest first, ties by key.
+    /// nearest centroids; nearest first, ties by key. Where the codec allows
+    /// ([`Codec::scan_part_words`]), a row is read in doubling parts and dropped once its running
+    /// sum passes the `top_k`th distance so far: it could not have ranked, so the answer is the
+    /// full scan's.
     pub fn search<M: Mem>(
         &self,
         blocks: &Blocks,
@@ -452,22 +455,52 @@ impl Ann {
         let q = self.codec.query(query)?;
         let parts = self.nearest_n(&q.v, nprobe);
         let pg = self.ig.pg;
-        let mut hits: Vec<(Key, f32)> = Vec::new();
-        let mut buf = vec![0u32; pg.seg.pw as usize];
+        let pw = pg.seg.pw as usize;
+        let mut top = Top::new(top_k);
+        let mut buf = vec![0u32; pw];
         for p in parts {
             let pr = Index::pref_of(blocks, m, self.ix, self.ig, p);
             for s in 0..Partition::len(blocks, m, pr, pg) {
                 if Partition::is_dead(blocks, m, pr, pg, s) {
                     continue;
                 }
-                Partition::payload_into(blocks, m, pr, pg, s, &mut buf);
-                let d = self.codec.distance(&buf, &q);
-                hits.push((Partition::key(blocks, m, pr, pg, s), d));
+                let bound = top.bound();
+                // Until `top_k` rows are in, no row can be dropped: read it whole.
+                let part = self
+                    .codec
+                    .scan_part_words()
+                    .filter(|_| bound < f32::INFINITY);
+                let d = match part {
+                    Some(part) => {
+                        let (b, i) = Partition::locate(blocks, m, pr, pg, s);
+                        let mut lanes = [0f32; 8];
+                        let mut at = 0;
+                        // Parts double: a far row stops after the first, a near one is read
+                        // in few calls.
+                        let mut part = part;
+                        loop {
+                            let n = part.min(pw - at);
+                            part *= 2;
+                            let w = &mut buf[..n];
+                            Segment::payload_part_into(blocks, m, b, pg.seg, i, at as u64, w);
+                            let sum = self.codec.scan_l2(&mut lanes, w, at, &q);
+                            at += n;
+                            if sum > bound || at == pw {
+                                break sum;
+                            }
+                        }
+                    }
+                    None => {
+                        Partition::payload_into(blocks, m, pr, pg, s, &mut buf);
+                        self.codec.distance(&buf, &q)
+                    }
+                };
+                if d <= bound {
+                    top.offer(Partition::key(blocks, m, pr, pg, s), d);
+                }
             }
         }
-        sort_hits(&mut hits);
-        hits.truncate(top_k);
-        Ok(hits)
+        Ok(top.hits)
     }
 
     /// Live rows per partition in use, for inspection.
@@ -480,6 +513,45 @@ impl Ann {
 }
 
 /// Nearest first, ties by key.
+/// The `k` best hits so far, in [`sort_hits`] order.
+struct Top {
+    k: usize,
+    hits: Vec<(Key, f32)>,
+}
+
+impl Top {
+    fn new(k: usize) -> Self {
+        Top {
+            k,
+            hits: Vec::with_capacity(k.min(1024) + 1),
+        }
+    }
+
+    /// A distance past this cannot rank. A distance equal to it may, on its key.
+    fn bound(&self) -> f32 {
+        if self.k == 0 {
+            f32::NEG_INFINITY
+        } else if self.hits.len() < self.k {
+            f32::INFINITY
+        } else {
+            self.hits[self.k - 1].1
+        }
+    }
+
+    fn offer(&mut self, key: Key, d: f32) {
+        let before = |h: &(Key, f32)| {
+            h.1.total_cmp(&d)
+                .then((h.0.shard, h.0.vertex).cmp(&(key.shard, key.vertex)))
+                .is_lt()
+        };
+        let at = self.hits.partition_point(before);
+        if at < self.k {
+            self.hits.insert(at, (key, d));
+            self.hits.truncate(self.k);
+        }
+    }
+}
+
 fn sort_hits(hits: &mut [(Key, f32)]) {
     hits.sort_by(|a, b| {
         a.1.total_cmp(&b.1)
@@ -526,7 +598,7 @@ fn two_means(points: &[&[f32]]) -> (Vec<f32>, Vec<f32>, Vec<bool>) {
 
 #[cfg(test)]
 mod tests {
-    use super::Ann;
+    use super::{Ann, sort_hits};
     use crate::blocks::Blocks;
     use crate::bucket::Key;
     use crate::codec::{Codec, Encoding, Metric, l2, l2_within};
@@ -582,6 +654,70 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    /// Rows of several parts, some dropped early: the answer is still the full scan's, distances
+    /// and ties included.
+    #[test]
+    fn search_stopping_rows_early_matches_a_full_scan() {
+        let dims = 300;
+        let mut rng = Rng(0x5CA1_AB1E_0000_0300);
+        let points = data(&mut rng, 600, dims, 6);
+        for encoding in [Encoding::F32, Encoding::F16, Encoding::Bf16] {
+            let codec = Codec {
+                encoding,
+                metric: Metric::L2,
+                dims: dims as u32,
+            };
+            let mut m = VecMem::new();
+            let mut blocks = Blocks::format(&mut m).expect("format");
+            let mut ann = Ann::create_for(&mut blocks, &mut m, codec, 64).expect("create");
+            let mut keys = Vec::new();
+            for (i, v) in points.iter().enumerate() {
+                let key = Key {
+                    shard: (i % 2) as u32,
+                    vertex: i as u32,
+                };
+                assert_eq!(
+                    ann.upsert(&mut blocks, &mut m, key, 1, v),
+                    Ok(Outcome::Applied)
+                );
+                keys.push(key);
+            }
+            // A duplicate row, to tie on distance.
+            let twin = Key {
+                shard: 9,
+                vertex: 0,
+            };
+            assert_eq!(
+                ann.upsert(&mut blocks, &mut m, twin, 1, &points[0]),
+                Ok(Outcome::Applied)
+            );
+            keys.push(twin);
+            settle(&mut ann, &mut blocks, &mut m);
+            for query in data(&mut rng, 6, dims, 6).iter().chain([&points[0]]) {
+                let q = codec.query(query).expect("query");
+                let mut all: Vec<(Key, f32)> = keys
+                    .iter()
+                    .map(|k| {
+                        let w = ann.payload_of(&blocks, &m, *k).expect("live");
+                        (*k, codec.distance(&w, &q))
+                    })
+                    .collect();
+                sort_hits(&mut all);
+                for k in [0, 1, 10, 50] {
+                    let got = ann
+                        .search(&blocks, &m, query, k, usize::MAX)
+                        .expect("search");
+                    let want = &all[..k];
+                    assert_eq!(got.len(), want.len(), "{encoding:?} k = {k}");
+                    for (g, w) in got.iter().zip(want) {
+                        assert_eq!(g.0, w.0, "{encoding:?} k = {k}");
+                        assert_eq!(g.1.to_bits(), w.1.to_bits(), "{encoding:?} k = {k}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]
