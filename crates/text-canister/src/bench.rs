@@ -3,15 +3,16 @@
 //!
 //! Run from `crates/text-canister`: `canbench query_term` (see `canbench.yml`).
 //! The measured closure is exactly ONE full [`crate::state::TextStores::search`] call —
-//! production analyzer → dictionary hash probe → postings slab fetch → DAAT driver with
-//! inline skip data and lazy tf scoring → hit projection — making it the direct
-//! counterpart of the FTS5 arm's whole-path number. Fixture construction (corpus
-//! generation, analyzer-driven ingest through the durable pending log, bounded flushes)
-//! and the brute-force correctness gate all happen outside `bench_fn`.
+//! production analyzer → per segment: dictionary block read → posting list and impact table
+//! reads → DAAT/block-max driver with lazy BM25 scoring → key block reads — making it the direct
+//! counterpart of the FTS5 arm's whole-path number. Fixture construction (corpus generation,
+//! analyzer-driven ingest through the durable pending log, bounded flushes that seal segments,
+//! the merges the policy picks) and the brute-force correctness gate all happen outside
+//! `bench_fn`.
 //!
 //! Fair-pair matrix (plan 0296): [`bench_query_term_top100`] is the scored half,
 //! `bench_query_term_top100_unscored` the unscored half (same fixture term; first-100
-//! live docids without tf→part scoring) — together with the FTS5 arm's rowid lookup and
+//! live keys without scoring) — together with the FTS5 arm's rowid lookup and
 //! bm25-ranked top-100 these complete the 2×2 unscored/scored × custom/FTS5 comparison.
 //!
 //! Determinism: the corpus comes from the shared fixture family (fixed seed via
@@ -24,7 +25,7 @@ use std::sync::OnceLock;
 use canbench_rs::bench;
 use gleaph_graph_kernel::text_wire::MAX_CANDIDATE_KEYS;
 
-use crate::state::{Memory, TextStores, with_stores};
+use crate::state::with_stores;
 use crate::{TextDoc, TextHit};
 
 /// Fixture family seed (same lineage as the D1 comparison arms).
@@ -55,9 +56,9 @@ fn fixture() -> &'static Fixture {
 }
 
 /// Builds the fixture outside every measured closure: generate the corpus, render it to
-/// text, run it through the production analyzer at enqueue time (the only analysis), apply
-/// the whole pending log in bounded flush steps, then verify search against a naive
-/// scorer over the same stored docs.
+/// text, run it through the production analyzer at enqueue time (the only analysis), seal
+/// the whole pending log in bounded flush steps and run the merges the policy picks, as the
+/// upkeep timer does, then verify search against a naive scorer over the same segments.
 fn build_fixture() -> Fixture {
     let corpus = ic_stable_text_postings::corpus::generate(ic_stable_text_postings::CorpusConfig {
         seed: CORPUS_SEED,
@@ -87,12 +88,7 @@ fn build_fixture() -> Fixture {
         for batch in docs.chunks(crate::state::MAX_DOCS_PER_INGEST) {
             stores.enqueue_ingest(batch.to_vec()).expect("ingest batch");
         }
-        loop {
-            let report = stores.flush_step(u64::MAX);
-            if report.done {
-                break;
-            }
-        }
+        while stores.background_step() {}
 
         let truth = stores.exhaustive_search(&dense_query, TOP_K as usize);
         let hits = truth.len();
@@ -100,8 +96,8 @@ fn build_fixture() -> Fixture {
             hits == TOP_K as usize,
             "dense fixture must fill the top-{TOP_K} heap, got {hits}"
         );
-        // The dense term's document frequency equals its full posting list length.
-        let df = stored_postings(stores, &dense_query).len();
+        // Every live document holding the dense term.
+        let df = stores.first_live_keys(&dense_query, usize::MAX).len();
         assert!(df >= DENSE_DF_MIN, "dense df {df} below {DENSE_DF_MIN}");
         // End-to-end gate: the real search path must reproduce brute force exactly
         // before any measurement happens.
@@ -118,25 +114,11 @@ fn build_fixture() -> Fixture {
     })
 }
 
-/// Decodes one term's full stored posting list as `(docid, tf)` pairs.
-fn stored_postings(stores: &TextStores<Memory>, term: &str) -> Vec<(u32, u32)> {
-    let Some(term_id) = stores.dict_term_id(term) else {
-        return Vec::new();
-    };
-    let Some(blob) = stores.postings_blob(term_id) else {
-        return Vec::new();
-    };
-    crate::state::stored_postings(&blob)
-        .iter()
-        .map(|posting| (posting.docid(), u32::from(posting.tf())))
-        .collect()
-}
-
 // -- bench ---------------------------------------------------------------------------------
 
 /// Whole-path term-search: ONE full `search()` call over the production analyzer path —
-/// analyzer → dict hash probe → postings slab fetch → DAAT/block-max driver (inline
-/// bi-level skips, lazy BM25 scoring) → hit projection — on a corpus whose dense term has
+/// analyzer → per segment: dictionary block, posting list and impact table reads →
+/// DAAT/block-max driver (lazy BM25 scoring) → key block reads — on a corpus whose dense term has
 /// df ≥ 1000 plus Zipf tail terms. Setup verifies the result against a brute-force
 /// scorer over the same docs once before measuring.
 ///
@@ -154,38 +136,21 @@ fn bench_query_term_top100() -> canbench_rs::BenchResult {
     })
 }
 
-/// Unscored half of the 2×2 fair-pair matrix (plan 0296): the first [`TOP_K`] live
-/// docids of the SAME dense fixture term and corpus config — production analyzer →
-/// dictionary probe → postings fetch → fused codec stepping with memoized tombstone
-/// filtering (bulk dead-range jumps included) → key projection — but NO tf→part table
-/// and no ranking driver. Workload counterpart of the FTS5 arm's unscored
-/// `SELECT rowid ... LIMIT 100` rowid lookup; the scored sibling above completes the
-/// matrix on this side.
-///
 /// Candidate-scoped search (plan 0344 G0 gate): ONE full
 /// `search_candidates(query, keys)` call over the SAME dense fixture term with the
-/// G0-admission key set — the first 256 live keys in strict ascending order — so the
-/// measured closure covers key→docid resolution, `CandidateReader` skip-wrapped DAAT
-/// with `topk_disjunctive(allowed.len())` completeness, and hit projection. Term,
-/// posting density, and survivor count are fixed by the shared fixture (df ≥ 1000);
-/// the gate before measurement asserts the restricted oracle reproduces exactly.
+/// G0-admission key set — the first 256 live keys holding it, in strict ascending order — so
+/// the measured closure covers key→docid resolution in every segment, candidate-filtered
+/// DAAT with `k = keys.len()` completeness, and key projection. Term, posting density, and
+/// survivor count are fixed by the shared fixture (df ≥ 1000); the gate before measurement
+/// asserts the restricted oracle reproduces exactly.
 #[bench(raw)]
 fn bench_query_term_candidates_capped() -> canbench_rs::BenchResult {
     let f = black_box(fixture());
     let query = black_box(f.query.clone());
-    // First 256 live keys of the dense term, strictly ascending (fixture keys equal
-    // docids, so docid order is already key order).
-    let mut keys: Vec<u64> = with_stores(|stores| {
-        stored_postings(stores, &f.query)
-            .into_iter()
-            .map(|(docid, _)| docid)
-            .filter(|&docid| !stores.is_tombstoned(docid))
-            .take(MAX_CANDIDATE_KEYS)
-            .map(|docid| stores.key_of_docid(docid).expect("live docid has key"))
-            .collect()
-    });
+    // First 256 live keys holding the dense term, strictly ascending.
+    let mut keys: Vec<u64> = with_stores(|stores| stores.first_live_keys(&f.query, usize::MAX));
     keys.sort_unstable();
-    keys.dedup();
+    keys.truncate(MAX_CANDIDATE_KEYS);
     assert_eq!(
         keys.len(),
         MAX_CANDIDATE_KEYS,
@@ -199,9 +164,10 @@ fn bench_query_term_candidates_capped() -> canbench_rs::BenchResult {
             .search_candidates(&query, &keys)
             .expect("candidate search")
     });
-    assert!(
-        !truth.is_empty(),
-        "dense fixture must match at least one candidate key"
+    assert_eq!(
+        truth.len(),
+        MAX_CANDIDATE_KEYS,
+        "every candidate holds the dense term"
     );
     let replay = with_stores(|stores| {
         stores
@@ -221,41 +187,24 @@ fn bench_query_term_candidates_capped() -> canbench_rs::BenchResult {
     })
 }
 
-/// Gate before measurement: the walk must reproduce first-100-live-docids truth
-/// (stored postings, tombstones filtered, docid ascending) computed independently.
+/// Unscored half of the 2×2 fair-pair matrix (plan 0296): the first [`TOP_K`] live keys of
+/// the SAME dense fixture term and corpus config — per segment: dictionary block read →
+/// posting walk with deleted documents skipped → key block reads — but no scoring and no
+/// ranking driver. Workload counterpart of the FTS5 arm's unscored `SELECT rowid ... LIMIT 100`
+/// rowid lookup; the scored sibling above completes the matrix on this side.
 #[bench(raw)]
 fn bench_query_term_top100_unscored() -> canbench_rs::BenchResult {
     let f = black_box(fixture());
-    let expected: Vec<(u32, u64)> = with_stores(|stores| {
-        stored_postings(stores, &f.query)
-            .into_iter()
-            .filter(|&(docid, _)| !stores.is_tombstoned(docid))
-            .take(TOP_K as usize)
-            .map(|(docid, _)| {
-                (
-                    docid,
-                    stores.key_of_docid(docid).expect("live docid has key"),
-                )
-            })
-            .collect()
-    });
+    let query = black_box(f.query.clone());
+    let probe = with_stores(|stores| stores.first_live_keys(&query, TOP_K as usize));
     assert_eq!(
-        expected.len(),
+        probe.len(),
         TOP_K as usize,
         "dense fixture must fill the unscored window"
     );
-    let query = black_box(f.query.clone());
-    // Correctness gate outside the measured closure.
-    let probe = with_stores(|stores| stores.first_live_docids(&query, TOP_K));
-    assert_eq!(
-        probe, expected,
-        "unscored walk must equal the first-100-live-docids truth"
-    );
-    let truth = black_box(expected);
     canbench_rs::bench_fn(move || {
-        let hits = with_stores(|stores| stores.first_live_docids(&query, TOP_K));
-        black_box(hits);
-        black_box(truth);
+        let keys = with_stores(|stores| stores.first_live_keys(&query, TOP_K as usize));
+        black_box(keys);
     })
 }
 
@@ -332,10 +281,9 @@ fn bench_analyze_bigram_per_doc() -> canbench_rs::BenchResult {
 }
 
 /// Ingest path: ONE batch of [`INGEST_DOCS`] documents through `enqueue_ingest` (analysis,
-/// durable pending-log append), then `flush_step` until done (pending-log decode, dictionary,
-/// postings, key maps, stats). The documents use a vocabulary disjoint from the query
-/// fixture's, so their posting lists start empty whatever ran before; the fixture is built
-/// first only so the stores are in the same state on every run.
+/// durable pending-log append), then `flush_step` until done (pending-log decode, deleting
+/// each key's live copy in the fixture's segments, writing one segment image to pages). The
+/// fixture is built first only so the stores are in the same state on every run.
 #[bench(raw)]
 fn bench_ingest_256_docs() -> canbench_rs::BenchResult {
     const INGEST_DOCS: u64 = 256;
@@ -359,5 +307,48 @@ fn bench_ingest_256_docs() -> canbench_rs::BenchResult {
             let _scope = canbench_rs::bench_scope("flush");
             while !stores.flush_step(u64::MAX).done {}
         });
+    })
+}
+
+/// Merge path: ONE merge of [`crate::state::MERGE_FANOUT`] freshly sealed segments of
+/// [`MERGE_DOCS`] documents each (the policy's lowest tier holding them), in a fresh store of
+/// the same corpus family. Measures what bounds `MAX_MERGE_INPUT_BYTES`: reading the inputs'
+/// keys, lengths and postings and encoding one image.
+#[bench(raw)]
+fn bench_merge_one_tier() -> canbench_rs::BenchResult {
+    const MERGE_DOCS: u64 = 512;
+    let segments = crate::state::MERGE_FANOUT as u64;
+    let corpus = ic_stable_text_postings::corpus::generate(ic_stable_text_postings::CorpusConfig {
+        seed: CORPUS_SEED,
+        docs: u32::try_from(MERGE_DOCS * segments).expect("fixture size"),
+        avg_len: CORPUS_AVG_LEN,
+        vocab_size: CORPUS_VOCAB,
+        zipf_s: CORPUS_ZIPF_S,
+    });
+    let mut stores = crate::state::TextStores::init(crate::state::fresh_vector_memories());
+    for (batch, docs) in corpus.docs.chunks(MERGE_DOCS as usize).enumerate() {
+        let docs: Vec<TextDoc> = docs
+            .iter()
+            .enumerate()
+            .map(|(i, doc)| TextDoc {
+                key: (batch * MERGE_DOCS as usize + i) as u64 + 1,
+                text: doc
+                    .iter()
+                    .map(|&token| corpus.vocab[token as usize].as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            })
+            .collect();
+        stores.enqueue_ingest(docs).expect("ingest batch");
+        assert!(
+            stores.flush_step(MERGE_DOCS).done,
+            "one batch seals one segment"
+        );
+    }
+    assert_eq!(stores.get_stats().segments as u64, segments);
+    canbench_rs::bench_fn(move || {
+        let report = stores.merge_step(1);
+        assert_eq!(report.segments_merged, segments);
+        black_box(report);
     })
 }

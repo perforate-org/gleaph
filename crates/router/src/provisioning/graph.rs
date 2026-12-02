@@ -746,7 +746,6 @@ fn build_install_args_with_router(
                     // name per the landed kernel `init_args.rs`). Empty means no
                     // dictionary (the default): the relay streams zero calls.
                     kinds: args.text_kinds.clone(),
-                    hash_map_seed: Some(seed(resource.logical_resource, b"text")),
                 };
                 Encode!(&init).expect("encode TextCanisterInitArgs")
             }
@@ -907,44 +906,32 @@ mod tests {
     #[test]
     fn install_args_derive_hash_map_seeds_from_the_secret_and_request() {
         use candid::Decode;
-        use gleaph_graph_kernel::federation::TextIndexId;
         use gleaph_graph_kernel::provisioning::init_args::{
-            DEFAULT_DEFINITION_MAP_SEED, DEFAULT_SUBJECT_MAP_SEED, TextCanisterInitArgs,
-            VectorCanisterInitArgs,
+            DEFAULT_DEFINITION_MAP_SEED, DEFAULT_SUBJECT_MAP_SEED, VectorCanisterInitArgs,
         };
 
         let router = Principal::from_slice(&[0x41; 29]);
         let args = graph_args(
             "dep-1",
             "tenant.main",
-            vec![
-                ProvisionableResource {
-                    logical_resource: LogicalResource::TextIndex(TextIndexId::new(0)),
-                },
-                ProvisionableResource {
-                    logical_resource: LogicalResource::VectorIndex(
-                        gleaph_graph_kernel::federation::VectorIndexId::new(0),
-                    ),
-                },
-            ],
+            vec![ProvisionableResource {
+                logical_resource: LogicalResource::VectorIndex(
+                    gleaph_graph_kernel::federation::VectorIndexId::new(0),
+                ),
+            }],
         );
         let seeds = |secret: &[u8; 32], args: &crate::types::ProvisionGraphArgs| {
             let install = build_install_args_with_router(args, router, None, secret);
-            let text = Decode!(install[0].as_slice(), TextCanisterInitArgs).expect("text args");
             let vector =
-                Decode!(install[1].as_slice(), VectorCanisterInitArgs).expect("vector args");
-            (
-                text.hash_map_seed.expect("text seed"),
-                vector.definition_map_seed,
-                vector.subject_map_seed,
-            )
+                Decode!(install[0].as_slice(), VectorCanisterInitArgs).expect("vector args");
+            (vector.definition_map_seed, vector.subject_map_seed)
         };
         let first = seeds(&TEST_SEED_SECRET, &args);
         // A replay derives the same install args, so the request keeps its identity.
         assert_eq!(seeds(&TEST_SEED_SECRET, &args), first);
         // Every map gets its own seed, none the public default.
-        assert!(first.0 != first.1 && first.1 != first.2 && first.0 != first.2);
-        assert!(first.1 != DEFAULT_DEFINITION_MAP_SEED && first.2 != DEFAULT_SUBJECT_MAP_SEED);
+        assert!(first.0 != first.1);
+        assert!(first.0 != DEFAULT_DEFINITION_MAP_SEED && first.1 != DEFAULT_SUBJECT_MAP_SEED);
         // Another secret or another request derives other seeds.
         let other_secret = seeds(&[0x11; 32], &args);
         assert!(other_secret.0 != first.0 && other_secret.1 != first.1);

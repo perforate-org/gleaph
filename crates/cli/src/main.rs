@@ -471,8 +471,12 @@ fn dispatch(
                     report.info.status,
                     match report.stats {
                         Some(stats) => format!(
-                            "{{\"ndocs\":{},\"total_units\":{},\"pending_ops\":{},\"next_docid\":{}}}",
-                            stats.ndocs, stats.total_units, stats.pending_ops, stats.next_docid
+                            "{{\"ndocs\":{},\"total_units\":{},\"pending_ops\":{},\"tombstoned_docs\":{},\"segments\":{}}}",
+                            stats.ndocs,
+                            stats.total_units,
+                            stats.pending_ops,
+                            stats.tombstoned_docs,
+                            stats.segments
                         ),
                         None => "null".to_owned(),
                     }
@@ -493,12 +497,12 @@ fn dispatch(
                 );
                 match report.stats {
                     Some(stats) => println!(
-                        "stats: ndocs={} total_units={} pending_ops={} tombstoned={} next_docid={}",
+                        "stats: ndocs={} total_units={} pending_ops={} tombstoned={} segments={}",
                         stats.ndocs,
                         stats.total_units,
                         stats.pending_ops,
                         stats.tombstoned_docs,
-                        stats.next_docid
+                        stats.segments
                     ),
                     None => println!("stats: none (no canister attached)"),
                 }

@@ -1308,8 +1308,8 @@ fn resolve_fusion_properties(
 
 /// Sum fused index scores per document key and re-sort `(score DESC, key ASC)`.
 ///
-/// Each text canister owns its own docid space, so cross-index ties break on the caller-owned
-/// key, not docid, keeping the merged order deterministic and replica-stable.
+/// Ties break on the caller-owned key, the same order every text canister ranks by, keeping the
+/// merged order deterministic and replica-stable.
 fn merge_fused_hits(hits: &mut Vec<TextHitWire>, additions: Vec<TextHitWire>) {
     use std::collections::BTreeMap;
 
@@ -1726,11 +1726,9 @@ fn resolve_text_index(
 // ════════════════════════════════════════════════════════════════════════════════
 
 /// Wire mirror of `text_canister::TextHit` (the router does not depend on the canister crate).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, candid::CandidType, serde::Deserialize)]
 pub(crate) struct TextHitWire {
     pub key: u64,
-    /// Internal canister docid; carried for wire fidelity, never read by the merge.
-    pub docid: u32,
     pub score: u32,
 }
 
@@ -1742,28 +1740,12 @@ async fn text_canister_search(
 ) -> Result<Vec<TextHitWire>, String> {
     use ic_cdk::call::Call;
 
-    #[derive(candid::CandidType, serde::Deserialize)]
-    struct WireTextHit {
-        key: u64,
-        docid: u32,
-        score: u32,
-    }
-
     Call::bounded_wait(target, TEXT_SEARCH_METHOD)
         .with_args(&(query, k))
         .await
         .map_err(|e| format!("text {TEXT_SEARCH_METHOD} call failed: {e}"))?
-        .candid::<Result<Vec<WireTextHit>, String>>()
+        .candid::<Result<Vec<TextHitWire>, String>>()
         .map_err(|_| format!("text {TEXT_SEARCH_METHOD} decode failed"))?
-        .map(|hits| {
-            hits.into_iter()
-                .map(|hit| TextHitWire {
-                    key: hit.key,
-                    docid: hit.docid,
-                    score: hit.score,
-                })
-                .collect()
-        })
         .map_err(|detail| format!("text {TEXT_SEARCH_METHOD} rejected: {detail}"))
 }
 
@@ -1787,28 +1769,12 @@ async fn text_canister_search_candidates(
 ) -> Result<Vec<TextHitWire>, String> {
     use ic_cdk::call::Call;
 
-    #[derive(candid::CandidType, serde::Deserialize)]
-    struct WireTextHit {
-        key: u64,
-        docid: u32,
-        score: u32,
-    }
-
     Call::bounded_wait(target, TEXT_SEARCH_CANDIDATES_METHOD)
         .with_args(&(&query, &keys))
         .await
         .map_err(|e| format!("text {TEXT_SEARCH_CANDIDATES_METHOD} call failed: {e}"))?
-        .candid::<Result<Vec<WireTextHit>, String>>()
+        .candid::<Result<Vec<TextHitWire>, String>>()
         .map_err(|_| format!("text {TEXT_SEARCH_CANDIDATES_METHOD} decode failed"))?
-        .map(|hits| {
-            hits.into_iter()
-                .map(|hit| TextHitWire {
-                    key: hit.key,
-                    docid: hit.docid,
-                    score: hit.score,
-                })
-                .collect()
-        })
         .map_err(|detail| format!("text {TEXT_SEARCH_CANDIDATES_METHOD} rejected: {detail}"))
 }
 
@@ -1958,7 +1924,6 @@ mod tests {
             .iter()
             .map(|&(key, score)| TextHitWire {
                 key,
-                docid: 0,
                 score: score << gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS,
             })
             .collect()
@@ -2073,7 +2038,6 @@ mod tests {
         // BM25 scores are fractional: 1.5 passes `> 1` and fails `> 1.5`.
         let half_up = TextHitWire {
             key: 1,
-            docid: 0,
             score: 3 << (gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS - 1),
         };
         let mut over_one = vec![half_up];
@@ -3779,60 +3743,25 @@ mod candidate_barrier_tests {
     #[test]
     fn fused_hits_sum_scores_per_key_and_break_ties_by_key() {
         let mut hits = vec![
-            TextHitWire {
-                key: 2,
-                docid: 0,
-                score: 2,
-            },
-            TextHitWire {
-                key: 1,
-                docid: 1,
-                score: 1,
-            },
+            TextHitWire { key: 2, score: 2 },
+            TextHitWire { key: 1, score: 1 },
         ];
         let extra = vec![
-            TextHitWire {
-                key: 2,
-                docid: 0,
-                score: 3,
-            },
-            TextHitWire {
-                key: 5,
-                docid: 1,
-                score: 4,
-            },
+            TextHitWire { key: 2, score: 3 },
+            TextHitWire { key: 5, score: 4 },
         ];
         merge_fused_hits(&mut hits, extra);
         assert_eq!(
             hits,
             vec![
-                TextHitWire {
-                    key: 2,
-                    docid: 0,
-                    score: 5
-                },
-                TextHitWire {
-                    key: 5,
-                    docid: 1,
-                    score: 4
-                },
-                TextHitWire {
-                    key: 1,
-                    docid: 1,
-                    score: 1
-                },
+                TextHitWire { key: 2, score: 5 },
+                TextHitWire { key: 5, score: 4 },
+                TextHitWire { key: 1, score: 1 },
             ]
         );
         // A second merge is idempotent for keys already present only when the addition is absent;
         // duplicate keys accumulate (saturating) and the order stays deterministic.
-        merge_fused_hits(
-            &mut hits,
-            vec![TextHitWire {
-                key: 2,
-                docid: 0,
-                score: 1,
-            }],
-        );
+        merge_fused_hits(&mut hits, vec![TextHitWire { key: 2, score: 1 }]);
         assert_eq!(hits[0].key, 2);
         assert_eq!(hits[0].score, 6);
     }

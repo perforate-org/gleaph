@@ -522,8 +522,11 @@ fn text_backfill_migrates_converges_and_resumes_across_upgrade() {
         stats.pending_ops, 0,
         "pending log must be fully drained by the flush drive"
     );
+    // A replayed doc sealed in a later flush deletes its earlier copy, so live plus deleted
+    // documents count every copy written.
     assert_eq!(
-        stats.next_docid as usize, SEED_DOCS,
+        (stats.ndocs as usize, stats.tombstoned_docs),
+        (SEED_DOCS, 0),
         "base scan must ingest exactly the seeded corpus"
     );
 

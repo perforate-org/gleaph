@@ -14,7 +14,7 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
-canbench = ["dep:canbench-rs"]
+canbench = ["dep:canbench-rs", "dep:ic-stable-text-postings"]
 
 [dependencies]
 candid.workspace = true
@@ -22,20 +22,19 @@ canbench-rs = { workspace = true, optional = true }
 ic-cdk.workspace = true
 ic-cdk-macros.workspace = true
 ic-cdk-timers.workspace = true
-ic-stable-linear-hash-map.workspace = true
 ic-stable-memory-backend.workspace = true
 ic-stable-structures.workspace = true
 ic-stable-variable-memory-manager.workspace = true
 concorde-index.workspace = true
 concorde-rank.workspace = true
-ic-stable-text-postings = { path = "../ic-stable-text-postings" }
+concorde-segment.workspace = true
+# Synthetic corpora for the canbench fixtures.
+ic-stable-text-postings = { path = "../ic-stable-text-postings", optional = true }
 ic-stable-vec-deque.workspace = true
-rapidhash.workspace = true
 serde.workspace = true
 # Backfill pull worker (ADR 0059 §Text build kind): canonical export wire types.
 gleaph-graph-kernel.workspace = true
-# Slice 0295/structures-swap: 128-bit dictionary digests (xxh3_128). Disclosed dep
-# addition scoped to this crate per plan 0295.
+# Analyzer-2 dictionary identity: xxh3_128 over the region-16 container bytes.
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 unicode-normalization = "0.1"
 unicode-segmentation = "1"

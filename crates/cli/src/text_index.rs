@@ -74,18 +74,17 @@ pub enum TextIndexStatus {
 pub struct TextIndexStats {
     /// Pinned analyzer pipeline id.
     pub analyzer_id: u32,
-    /// Live (non-tombstoned) documents.
+    /// Live (not deleted) documents.
     pub ndocs: u64,
-    /// Live posted units across all terms.
+    /// Analyzed units of every document in the segments, deleted ones included until a merge
+    /// drops them.
     pub total_units: u64,
-    /// Tombstoned docids awaiting reclaim.
+    /// Deleted documents a merge has not dropped yet.
     pub tombstoned_docs: u64,
-    /// Ops still awaiting `admin_flush`.
+    /// Pending ops not yet sealed by a flush.
     pub pending_ops: u64,
-    /// Segment count (1 in v0).
+    /// Live segments.
     pub segments: u32,
-    /// Next docid to allocate.
-    pub next_docid: u32,
 }
 
 /// One TEXT index definition plus its canister counters.
@@ -157,7 +156,6 @@ mod tests {
                 tombstoned_docs: 0,
                 pending_ops: 0,
                 segments: 1,
-                next_docid: 8,
             }),
         };
         let stats = report.stats.expect("stats");

@@ -2,7 +2,7 @@
 
 Date: 2026-08-24
 Status: accepted
-Last revised: 2026-09-04
+Last revised: 2026-12-02
 
 ## Context
 
@@ -178,3 +178,39 @@ No data migration paths are built.
 - Flat-blob dictionary with read caching vs StableBTreeMap at production vocabularies.
 - Whether PostingBlockStore generalizes toward graph-index's ordinal-tail optimization
   (shared-crate question, architecture-integrity review at wiring time).
+
+## Amendment: immutable `concorde-segment` segments (2026-12-02)
+
+**Status of this amendment: implemented.** It replaces the single mutable segment the text
+canister ran since plan 0294 (a growing term dictionary, appended posting and impact blobs, a
+live statistics record and a cursor-resumable tombstone reclaim) with the immutable segments
+Decision 1 and 2 describe, in a format shared with Oleaph.
+
+1. **Format.** Segments are `concorde-segment` images (perforate-org/concorde): one field per
+   image here, front-coded term and key blocks, docids in key order, one-byte norms, impact
+   tables for lists longer than 128 postings, and an xxh3 checksum. Builds are deterministic, so
+   every replica writes the same bytes.
+2. **Storage.** Images are written once into raw 64 KiB stable pages (MemoryId 20) with a free
+   list (21); the registry (1) names each segment's pages, and per-segment deletion bitsets (7)
+   record deletes. A query reads only the ranges it needs; the heap holds each segment's term and
+   key indexes and norms.
+3. **Flush.** A flush step seals a bounded FIFO prefix of the pending log into one segment; the
+   last op per key wins, and each key's earlier live copy is marked deleted, so a key is live in
+   at most one segment.
+4. **Statistics.** BM25 statistics are summed over the segments as written, deleted documents
+   included, until a merge drops them. This replaces "df counts tombstones, N counts live docs":
+   nothing is updated per write, and every replica and every engine reading the format computes
+   the same scores. Ties break by key ascending (docids are per segment).
+5. **Merge.** Tiered: size tiers by live documents in powers of 8; eight segments of a tier
+   merge, otherwise a segment more than a quarter deleted is rewritten alone. Each merge runs
+   within one message and its inputs are capped at 16 MiB of images. Resumable merges, needed
+   once a tier outgrows the cap, are open.
+6. **Wire.** `TextHit` is `{ key, score }`; `MergeStepReport` is
+   `{ segments_merged, docs_dropped, done }`; `TextIndexStats` drops `next_docid`, and its
+   `total_units`/`tombstoned_docs` count deleted documents until a merge. The text install args
+   drop `hash_map_seed`: no stable hash map is left in the canister.
+
+Consequences: the term-dictionary hash map, docid allocation and merge cursor are gone; per-write
+cost no longer grows with a term's posting list. Open: resumable merges; whether the
+`ic-stable-linear-hash-map` crate, which lost its last production consumer, stays in the
+workspace.
