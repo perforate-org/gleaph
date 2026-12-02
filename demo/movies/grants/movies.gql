@@ -28,7 +28,7 @@ GRANT TRAVERSE ON GRAPH movies EDGES BASED_ON TO PUBLIC
 GRANT TRAVERSE ON GRAPH movies EDGES SERIALIZED_IN TO PUBLIC
 GRANT TRAVERSE ON GRAPH movies EDGES PART_OF TO PUBLIC
 
-// Prepared-op publication (ADR 0074 §5). These rows reference prepared-op names, so
+// Prepared-op publication (ADR 0074). These rows reference prepared-op names, so
 // `gleaph grants apply` must run AFTER `gleaph prepared apply`.
 GRANT EXECUTE ON PREPARED QUERY "films-by-conditions" TO PUBLIC
 GRANT EXECUTE ON PREPARED QUERY "synopsis-search" TO PUBLIC

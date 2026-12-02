@@ -229,8 +229,7 @@ signal is that the seven descriptions are separable, not that these numbers gene
   traversal as well as filtering.
 - The bound anchor form supports `title_ja` / `title_en` predicates and one searched binding. The
   Router resolves the anchor once to find its vector, then dispatches the whole query with the
-  anchor seeded, so the anchor stays a binding after `SEARCH` (ADR 0121 and ADR 0046 amendments,
-  2026-11-14; single-shard graphs only). Multiple anchors remain deferred. The parameter
+  anchor seeded, so the anchor stays a binding after `SEARCH` (ADR 0121, 2026-11-14; single-shard graphs only). Multiple anchors remain deferred. The parameter
   `$anchor.embedding` form remains available.
 - `gleaph ask --calibrate` needs `debug_interpret_batch`, whose authority is the graph
   tenant or a controller; the quickstart's anonymous session cannot run it, so the numbers above
@@ -269,8 +268,7 @@ The starter result (23 primary retrieval queries, curated labels) is in
 The independent-label JMTEB retrieval signal is in [eval/JMTEB.md](eval/JMTEB.md). Bekko a8m leads
 the starter set; its ONNX export matches the PyTorch vectors and the browser probe lives at
 [browser/bekko-probe.html](browser/bekko-probe.html). The demo's committed embeddings are Bekko;
-E5 remains the baseline. ADR 0122 records the
-demo-scoped model decision and re-evaluation triggers.
+E5 remains the baseline; the comparison is in [eval/EMBEDDING-EVAL.md](eval/EMBEDDING-EVAL.md).
 
 ## Vector search intents
 

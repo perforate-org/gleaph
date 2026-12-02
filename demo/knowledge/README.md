@@ -176,7 +176,7 @@ non-owner shows `not authorized`).
   `scripts/gen-embeddings.mjs`. The generator is deterministic (sha256-seeded xorshift32,
   L2-normalized, 768 dims) — rerunning it must not diff the checked-in file
   (`node --test scripts/embedding-core.test.mjs` pins this against the seeds).
-- The bulk-load wire carries no embedding bytes by design (ADR 0064 §6): the vector canister is
+- The bulk-load wire carries no embedding bytes by design (ADR 0064): the vector canister is
   the sole owner of embedding data. `gleaph embed ingest` runs strictly after a Completed load:
   it re-reads the vertices NDJSON for `source_id` order, pages the load job's chunk receipts to
   reconstruct `source_id → encoded vertex id`, and pushes batches through Router's existing

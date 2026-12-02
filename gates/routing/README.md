@@ -2,8 +2,8 @@
 
 Held-out graph types for the natural-language routing contract. Each directory is one graph type
 that the routing model has not trained on, with questions taken from public sources rather than
-written by the project. The gates back ADR 0124 (similarity feature for prepared routing) and
-ADR 0125 (composed read queries); the source survey is
+written by the project. The gates back two routing proposals, a similarity feature for prepared routing and composed read
+queries; the source survey is
 `design/investigations/2026-11-16-routing-gate-question-sources.md`.
 
 Status (2026-11-16): the layout, row format and source analyses exist, and one dev graph type
@@ -28,7 +28,7 @@ gates/routing/<graph-type>/
   gleaph.toml         # CLI project file, as in a demo
   migrations/         # the graph type
   prepared/           # prepared-query sources (the catalog)
-  seeds/              # only for gates that score executed results (ADR 0125)
+  seeds/              # only for gates that score executed results (composed reads)
   eval/
     pool.jsonl        # sampled questions before labelling
     dev.jsonl         # dev graph types only
@@ -92,7 +92,7 @@ python3 gates/routing/scripts/analyze-dialogue-sources.py target/routing-gate-so
 All four use the standard library only, and the fetch scripts are resumable.
 
 - `fetch-spider.py` reads Spider's question and SQL rows from the Hugging Face datasets API.
-  `analyze-spider-shapes.py` classifies each query against the ADR 0125 first grammar and reports
+  `analyze-spider-shapes.py` classifies each query against the proposed first composed-read grammar and reports
   how concentrated each database's questions are on its most frequent query templates.
 - `fetch-dialogue-sources.py` downloads the dev and test parts of Schema-Guided Dialogue and
   MultiWOZ 2.2 (about 210 MB) and the en-US and ja-JP files of MASSIVE 1.1 from its release

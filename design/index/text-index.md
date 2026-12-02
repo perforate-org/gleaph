@@ -35,9 +35,9 @@ The engine decision, its alternatives and the measurements behind it are
   query, they fuse into one scan: the threshold applies first, then the limit. A result clamped by
   the canister's search window carries a truncation marker.
 - **Phrase queries.** `text_phrase_score`, and a double-quoted run inside a `text_score` query,
-  match the words adjacent and in order, over an
-  index created `WITH POSITIONS`; over one without positions it fails closed rather than falling back
-  to term matching. See [extension-syntax.md](../gql/extension-syntax.md).
+  match the words adjacent and in order, over an index created `WITH POSITIONS`; over one without
+  positions they fail closed rather than falling back to term matching. See
+  [extension-syntax.md](../gql/extension-syntax.md).
 - **Fusion across indexes.** A prepared query can declare `/// @text-fusion body,title` in its
   leading doc comment. The Router then runs the leading text scan against each listed property's
   own index, sums the scores per document and ranks the sum. The first listed property must be the

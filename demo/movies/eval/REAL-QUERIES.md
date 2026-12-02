@@ -199,7 +199,7 @@ clean holdout contains only one complete-intent item, so treat the complete-slic
 directional; the 20-item diagnostic set (not independent) is 20/20. See
 `design/investigations/2026-11-12-movie-real-query-gate.md` for the full caveat.
 
-## 2026-11-13: English genre aliases (ADR 0117 amendment)
+## 2026-11-13: English genre aliases (ADR 0117)
 
 The genre domain originally stored only the Japanese canonical labels, so an English request such
 as `1970s drama` routed but executed `g.name CONTAINS 'drama'`, which matches no graph row. Domain

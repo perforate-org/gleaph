@@ -1,4 +1,4 @@
-# Gleaph CLI project configuration (ADR 0062).
+# Gleaph CLI project configuration.
 #
 # The movie demo runs against a locally deployed Gleaph platform (see icp.yaml);
 # the Router principal is deployment-specific, supplied via GLEAPH_CANISTER or

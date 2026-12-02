@@ -1,4 +1,4 @@
-# Gleaph CLI project configuration (ADR 0062).
+# Gleaph CLI project configuration.
 #
 # Runs against the already-deployed Gleaph platform. The Router canister
 # principal is deployment-specific, supplied via GLEAPH_CANISTER or --canister.

@@ -127,5 +127,5 @@ this is a demo-level switch, not a final model decision.
 
 ## Decision (2026-11-14)
 
-ADR 0122 selects Bekko a8m for the movie demo. The table above is the evidence record; E5-small
+The movie demo uses Bekko a8m. The table above is the evidence record; E5-small
 remains the reproducible baseline. This is a demo-scoped decision, not a global model selection.

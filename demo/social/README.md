@@ -10,7 +10,7 @@ by name).
 | Path               | Purpose                                                                                             |
 | ------------------ | --------------------------------------------------------------------------------------------------- |
 | `icp.yaml`         | Demo application canister: the frontend asset canister                                              |
-| `gleaph.toml`      | Gleaph CLI project config (ADR 0062): `[dirs]`, `[load]`, `[codegen]`                               |
+| `gleaph.toml`      | Gleaph CLI project config: `[dirs]`, `[load]`, `[codegen]`                               |
 | `migrations/`      | Schema: `SocialGraph` type, typed graph, property indexes                                           |
 | `prepared/`        | The six scenario prepared queries (`gleaph prepared apply`)                                         |
 | `config/`          | Authored seed data (users, posts, topics, communities, feeds, scenarios)                            |

@@ -1,4 +1,4 @@
-"""Classify Spider SQL by shape against the ADR 0125 first grammar and measure per-database template concentration."""
+"""Classify Spider SQL by shape against the proposed first composed-read grammar and measure per-database template concentration."""
 import json, sys, collections, pathlib
 src = pathlib.Path(sys.argv[1])
 rows = []

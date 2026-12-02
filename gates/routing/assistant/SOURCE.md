@@ -1,6 +1,6 @@
 # `assistant` — personal assistant graph type (dev)
 
-Role: **dev** graph type for the ADR 0124 gate. It must not be reported as held-out evidence: the
+Role: **dev** graph type for the prepared-routing similarity gate. It must not be reported as held-out evidence: the
 catalog was written by someone who had read sample questions from the source.
 
 Status (2026-11-16): graph type, catalog, question pool and the first annotator's labels exist.

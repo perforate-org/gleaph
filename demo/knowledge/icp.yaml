@@ -2,7 +2,7 @@
 #
 # This project gives the knowledge demo its own managed local network so the demo
 # quickstart is self-contained: the four platform canisters are installed directly
-# (dev mode, ADR 0056 register_graph + ADR 0071 targetless-index attachment) instead of
+# (dev mode, ADR 0056 register_graph + targetless-index attachment) instead of
 # relying on Provision-driven provisioning, which has no CLI/artifact-catalog plumbing yet
 # (GAP-2026-08-24-006 family; see demo/knowledge/scripts/bootstrap.sh).
 #
