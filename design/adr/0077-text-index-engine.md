@@ -202,15 +202,18 @@ Decision 1 and 2 describe, in a format shared with Oleaph.
    nothing is updated per write, and every replica and every engine reading the format computes
    the same scores. Ties break by key ascending (docids are per segment).
 5. **Merge.** Tiered: size tiers by live documents in powers of 8; eight segments of a tier
-   merge, otherwise a segment more than a quarter deleted is rewritten alone. Each merge runs
-   within one message and its inputs are capped at 16 MiB of images. Resumable merges, needed
-   once a tier outgrows the cap, are open.
+   merge, otherwise a segment more than a quarter deleted is rewritten alone. A merge runs over
+   as many messages as it needs (`concorde_segment::Merge`, 2026-12-02): each message works up to
+   an instruction budget, writes the image and the merge's scratch to free stable pages and saves
+   the merge's small state, so upgrades resume it. The merge sees deletions as they stood when it
+   started; deletions of its inputs made meanwhile are applied to its output by key when it is
+   published. Inputs are not capped.
 6. **Wire.** `TextHit` is `{ key, score }`; `MergeStepReport` is
    `{ segments_merged, docs_dropped, done }`; `TextIndexStats` drops `next_docid`, and its
    `total_units`/`tombstoned_docs` count deleted documents until a merge. The text install args
    drop `hash_map_seed`: no stable hash map is left in the canister.
 
 Consequences: the term-dictionary hash map, docid allocation and merge cursor are gone; per-write
-cost no longer grows with a term's posting list. Open: resumable merges; whether the
+cost no longer grows with a term's posting list. Open: whether the
 `ic-stable-linear-hash-map` crate, which lost its last production consumer, stays in the
 workspace.

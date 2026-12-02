@@ -458,7 +458,12 @@ fn random_operations_match_a_model() {
                 }
             }
             8 => {
+                // A merge stops after a few pieces of work and goes on in later steps, across
+                // reopens, ingests and deletes.
+                let answers = rng.below(4) as u32;
+                super::MERGE_ANSWERS.with(|left| left.set(Some(answers)));
                 stores.merge_step(1 + rng.below(3) as u32);
+                super::MERGE_ANSWERS.with(|left| left.set(None));
             }
             _ => stores = reopen(&regions),
         }

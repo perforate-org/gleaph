@@ -312,8 +312,8 @@ fn bench_ingest_256_docs() -> canbench_rs::BenchResult {
 
 /// Merge path: ONE merge of [`crate::state::MERGE_FANOUT`] freshly sealed segments of
 /// [`MERGE_DOCS`] documents each (the policy's lowest tier holding them), in a fresh store of
-/// the same corpus family. Measures what bounds `MAX_MERGE_INPUT_BYTES`: reading the inputs'
-/// keys, lengths and postings and encoding one image.
+/// the same corpus family, run to its end: reading the inputs' keys, lengths and postings,
+/// encoding one image through the merge's spool pages, and publishing it.
 #[bench(raw)]
 fn bench_merge_one_tier() -> canbench_rs::BenchResult {
     const MERGE_DOCS: u64 = 512;

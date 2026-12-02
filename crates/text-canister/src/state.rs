@@ -21,6 +21,9 @@
 //! | 19 | `BTreeMap<Principal, u32>` | attached Graph shard writers: shard canister → shard id, the callers `ingest_text` / `delete_docs` accept besides the controller (attached and detached by the Router through `admin_attach_shard_canister` / `admin_detach_shard_canister`) |
 //! | 20 | raw 64 KiB pages | segment images; a page belongs to one segment or to the free list ([`segments`]) |
 //! | 21 | stable `Vec<u32>` | free segment pages ([`segments`]) |
+//! | 22 | `Cell<Option<MergeRow>>` | the running merge: its inputs and saved `concorde_segment::Merge` state ([`segments`]) |
+//! | 23 | `BTreeMap<(u32, u32), u32>` | the running merge's spool: (stream, page index) → page of region 20 ([`segments`]) |
+//! | 24 | `BTreeMap<(SegmentId, u32), ()>` | docids of merge inputs deleted after the merge started ([`segments`]) |
 //!
 //! Regions 2–6, 8, 10 and 13 (the mutable term dictionary, posting and impact blobs, docid ↔
 //! key maps, live statistics, merge cursor and term strings of the single active segment) and 17
@@ -58,7 +61,8 @@
 //!   "under-posted until flush completes" lag class).
 //! - **Merge compacts.** Tiered merges join small segments and drop deleted documents
 //!   ([`segments`], "Merge policy"); the canister's upkeep timer runs them after the log drains,
-//!   and `admin_merge_step` runs them on demand.
+//!   and `admin_merge_step` runs them on demand. A merge spans as many messages as it needs,
+//!   [`MERGE_STEP_INSTRUCTIONS`] each, and survives upgrades ([`segments`], "Resumable merges").
 //! - **Arena slots are reused, not compacted.** An applied pending op's slot joins its class's
 //!   free list; the arena never shrinks.
 //!
@@ -110,7 +114,40 @@ use gleaph_graph_kernel::provisioning::dictionary::{
 use arena::{BlobArena, BlobRef};
 #[cfg(any(test, feature = "canbench"))]
 pub(crate) use segments::MERGE_FANOUT;
-use segments::{SegmentIndex, SegmentMemories};
+use segments::{MergeStep, SegmentIndex, SegmentMemories};
+
+/// Whether a merge may go on in this message: under [`MERGE_STEP_INSTRUCTIONS`] on the IC. Off
+/// the IC (unit tests, canbench's native runs) there is no counter, and a merge runs to its end.
+fn within_merge_budget() -> impl FnMut() -> bool {
+    #[cfg(target_family = "wasm")]
+    {
+        || ic_cdk::api::instruction_counter() < MERGE_STEP_INSTRUCTIONS
+    }
+    #[cfg(all(not(target_family = "wasm"), test))]
+    {
+        let mut left = MERGE_ANSWERS.with(std::cell::Cell::get);
+        move || match left.as_mut() {
+            None => true,
+            Some(0) => false,
+            Some(n) => {
+                *n -= 1;
+                true
+            }
+        }
+    }
+    #[cfg(all(not(target_family = "wasm"), not(test)))]
+    {
+        || true
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests stand in for the instruction counter: how many times a merge step may go on
+    /// (`None`: always).
+    pub(crate) static MERGE_ANSWERS: std::cell::Cell<Option<u32>> =
+        const { std::cell::Cell::new(None) };
+}
 
 pub(crate) type Memory = VirtualMemory<DefaultMemoryImpl>;
 
@@ -138,9 +175,16 @@ pub const MAX_DICT_CHUNK_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_DICT_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
 /// Pending ops applied per `admin_flush` call; repeat until [`FlushReport::done`].
 pub(crate) const FLUSH_OPS_BUDGET: u64 = 512;
-/// Merges run per `admin_merge_step` call (budget parameter clamps to this); each merge reads
-/// at most [`segments::MAX_MERGE_INPUT_BYTES`] of images.
+/// Merges published per `admin_merge_step` call at most (budget parameter clamps to this).
 pub(crate) const MAX_MERGES_PER_STEP: u32 = 4;
+/// Instructions one message spends on merging before it stops and saves the merge: well under
+/// the 40B update ceiling, so the largest term a step handles whole still fits, and short
+/// enough that ingest calls queued behind the timer wait seconds, not a whole long merge.
+#[cfg_attr(
+    not(target_family = "wasm"),
+    expect(dead_code, reason = "the instruction counter exists on wasm only")
+)]
+pub(crate) const MERGE_STEP_INSTRUCTIONS: u64 = 4_000_000_000;
 // The wire's score scale is the ranking layer's fixed point (module docs, "Scoring: BM25").
 const _: () = assert!(concorde_rank::SCORE_SCALE == 1 << TEXT_SCORE_FRACTION_BITS);
 
@@ -196,6 +240,12 @@ const TEXT_WRITER_SHARDS: MemoryId = MemoryId::new(19);
 const TEXT_SEGMENT_PAGES: MemoryId = MemoryId::new(20);
 /// Free segment pages ([`segments`]).
 const TEXT_FREE_PAGES: MemoryId = MemoryId::new(21);
+/// The running merge's inputs and saved state ([`segments`]).
+const TEXT_MERGE: MemoryId = MemoryId::new(22);
+/// The running merge's spool pages ([`segments`]).
+const TEXT_MERGE_SPOOL: MemoryId = MemoryId::new(23);
+/// Docids of merge inputs deleted after the merge started ([`segments`]).
+const TEXT_MERGE_LATE_DELETES: MemoryId = MemoryId::new(24);
 
 /// Binds one production region through the single `MemoryManager`; exposed so the
 /// sibling [`crate::backfill`] module can bind its own cells on dedicated MemoryIds.
@@ -229,6 +279,9 @@ impl TextMemories<Memory> {
                 deleted: region(TEXT_DELETED_DOCS),
                 pages: region(TEXT_SEGMENT_PAGES),
                 free_pages: region(TEXT_FREE_PAGES),
+                merge: region(TEXT_MERGE),
+                spool: region(TEXT_MERGE_SPOOL),
+                late: region(TEXT_MERGE_LATE_DELETES),
             },
             pending: region(TEXT_PENDING_OPS),
             controller: region(TEXT_CONTROLLER),
@@ -940,7 +993,7 @@ where
         if !self.pending.is_empty() {
             self.flush_step(FLUSH_OPS_BUDGET);
         } else {
-            self.index.merge_step();
+            self.index.merge_step(within_merge_budget());
         }
         self.has_background_work()
     }
@@ -1041,12 +1094,15 @@ where
             docs_dropped: 0,
             done: false,
         };
+        let mut go_on = within_merge_budget();
         for _ in 0..budget.min(MAX_MERGES_PER_STEP) {
-            let Some(merged) = self.index.merge_step() else {
-                break;
-            };
-            report.segments_merged += merged.inputs;
-            report.docs_dropped += merged.dropped;
+            match self.index.merge_step(&mut go_on) {
+                MergeStep::Published(merged) => {
+                    report.segments_merged += merged.inputs;
+                    report.docs_dropped += merged.dropped;
+                }
+                MergeStep::Running | MergeStep::Idle => break,
+            }
         }
         report.done = !self.index.wants_merge();
         report
@@ -1211,6 +1267,9 @@ pub(crate) fn fresh_vector_memories() -> TextMemories<ic_stable_structures::Vect
             deleted: Default::default(),
             pages: Default::default(),
             free_pages: Default::default(),
+            merge: Default::default(),
+            spool: Default::default(),
+            late: Default::default(),
         },
         pending: Default::default(),
         controller: Default::default(),

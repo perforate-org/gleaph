@@ -7,12 +7,16 @@
 //! |---|---|
 //! | 1 | `BTreeMap<SegmentId, SegmentRow>`: each live segment's pages, byte length, documents and deleted documents |
 //! | 7 | `BTreeMap<(SegmentId, u32), DeletedBits>`: deleted docids of a segment, 64 Ki docids per container |
-//! | 20 | raw 64 KiB pages holding the images; a page belongs to exactly one segment or to the free list |
+//! | 20 | raw 64 KiB pages holding the images; a page belongs to exactly one segment, to the running merge's spool, or to the free list |
 //! | 21 | stable vector of free page numbers |
+//! | 22 | `Cell<Option<MergeRow>>`: the running merge's inputs and its saved `concorde_segment::Merge` state |
+//! | 23 | `BTreeMap<(u32, u32), u32>`: the running merge's spool, (stream, page index) → page |
+//! | 24 | `BTreeMap<(SegmentId, u32), ()>`: docids of merge inputs deleted after the merge started |
 //!
 //! The heap keeps every segment opened ([`Segment`] over a [`PagedImage`]): its term and key
 //! indexes and norms. It is derived from regions 1 and 20 at open and kept in step by
-//! [`SegmentIndex::seal`] and [`SegmentIndex::merge_step`], the only writers of region 1.
+//! [`SegmentIndex::seal`] and [`SegmentIndex::merge_step`], the only writers of region 1. The
+//! running merge is taken up from region 22 at open.
 //!
 //! ## Invariants
 //!
@@ -28,9 +32,22 @@
 //!
 //! Segments fall in size tiers by live documents (powers of [`MERGE_FANOUT`]). When a tier holds
 //! [`MERGE_FANOUT`] segments, the smallest [`MERGE_FANOUT`] of the lowest such tier merge into
-//! one; otherwise a segment whose deleted documents exceed a quarter is rewritten alone. A merge
-//! runs within one message, so its inputs are capped at [`MAX_MERGE_INPUT_BYTES`]; larger merges
-//! wait for a resumable merge.
+//! one; otherwise a segment whose deleted documents exceed a quarter is rewritten alone.
+//!
+//! ## Resumable merges
+//!
+//! One merge runs at a time, over as many messages as it needs: each
+//! [`SegmentIndex::merge_step`] goes on until its caller's budget says stop, writing the new
+//! image and the merge's scratch to pages of region 20 (named in region 23) and saving the
+//! merge's state in region 22, so an upgrade takes it up where it stopped. Its inputs stay live
+//! and searchable until it is published.
+//!
+//! - **The merge sees deletions as they stood when it started.** A document of an input deleted
+//!   later is marked in region 7 as usual, so searches hide it at once, and also recorded in
+//!   region 24, which the merge's view subtracts. The merge is therefore a function of its
+//!   inputs alone, the same however its steps fall.
+//! - **Publishing carries the late deletions over.** The new image replaces its inputs, and each
+//!   document in region 24 is deleted from it by key (a key is live in at most one segment).
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -39,12 +56,12 @@ use std::ops::RangeInclusive;
 
 use concorde_rank::{Bm25Params, CollectionStats};
 use concorde_segment::{
-    Analyzer, Deletions, Document, FieldId, FieldSpec, FieldStats, Schema, Segment, SegmentWriter,
-    Source, View, merge, search,
+    Analyzer, Deletions, Document, FieldId, FieldSpec, FieldStats, Merge, Progress, Schema,
+    Segment, SegmentWriter, Source, Spool, SpoolError, Stream, View, search,
 };
 use ic_stable_structures::storable::{Bound, Storable};
 use ic_stable_structures::vec::Vec as StableVec;
-use ic_stable_structures::{BTreeMap, Memory};
+use ic_stable_structures::{BTreeMap, Cell, Memory};
 use serde::{Deserialize, Serialize};
 
 /// The one field of every image: the analyzed text.
@@ -57,8 +74,6 @@ const DELETION_BITS: u32 = 65_536;
 const DELETION_BYTES: usize = 8_192;
 /// Segments of one size tier that merge together.
 pub(crate) const MERGE_FANOUT: usize = 8;
-/// Largest total input of one merge, in image bytes: a merge runs within one message.
-pub(crate) const MAX_MERGE_INPUT_BYTES: u64 = 16 * 1024 * 1024;
 
 /// A segment's number: increasing in the order segments are written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -203,6 +218,16 @@ impl<M: Memory + Clone> Pages<M> {
             "stable memory cannot hold another segment page"
         );
         u32::try_from(page).expect("segment page numbers fit u32")
+    }
+
+    /// Writes `bytes` at `within` of `page`.
+    fn write_at(&self, page: u32, within: usize, bytes: &[u8]) {
+        self.memory.write(page_offset(page) + within as u64, bytes);
+    }
+
+    /// Reads `out.len()` bytes at `within` of `page`.
+    fn read_at(&self, page: u32, within: usize, out: &mut [u8]) {
+        self.memory.read(page_offset(page) + within as u64, out);
     }
 
     fn release(&mut self, pages: &[u32]) {
@@ -395,6 +420,119 @@ impl<M: Memory> Deletions for Only<'_, M> {
     }
 }
 
+/// Docids of merge inputs deleted after the merge started (region 24).
+type LateMap<M> = BTreeMap<(SegmentId, u32), (), M>;
+
+/// The running merge's spool pages (region 23): (stream, page index) → page.
+type SpoolMap<M> = BTreeMap<(u32, u32), u32, M>;
+
+/// An input's deletions as they stood when the merge started: region 7 without the deletions
+/// recorded since in region 24.
+struct AtMergeStart<'a, M: Memory> {
+    deleted: SegmentDeletions<'a, M>,
+    late: &'a LateMap<M>,
+    segment: SegmentId,
+}
+
+impl<M: Memory> Deletions for AtMergeStart<'_, M> {
+    /// A run of one: merges read deletions a docid at a time.
+    fn live_run(&self, docid: u32) -> Option<RangeInclusive<u32>> {
+        let live = self.deleted.live_run(docid).map(|run| *run.start());
+        let late = self
+            .late
+            .range((self.segment, docid)..=(self.segment, u32::MAX))
+            .next()
+            .map(|entry| entry.key().1);
+        let start = match (live, late) {
+            (Some(live), Some(late)) => live.min(late),
+            (one, other) => one.or(other)?,
+        };
+        Some(start..=start)
+    }
+
+    fn is_deleted(&self, docid: u32) -> bool {
+        self.deleted.is_deleted(docid) && !self.late.contains_key(&(self.segment, docid))
+    }
+}
+
+/// The running merge's streams, each a run of pages taken from the free list.
+struct MergeSpool<'a, M: Memory> {
+    pages: &'a mut Pages<M>,
+    streams: &'a mut SpoolMap<M>,
+}
+
+/// The page holding byte `at` of a stream, and the byte's place in it.
+fn page_of(at: u64) -> (u32, usize) {
+    let index = u32::try_from(at / PAGE_BYTES as u64).expect("spool streams fit u32 pages");
+    (index, (at % PAGE_BYTES as u64) as usize)
+}
+
+impl<M: Memory + Clone> Spool for MergeSpool<'_, M> {
+    fn write(&mut self, stream: Stream, offset: u64, bytes: &[u8]) -> Result<(), SpoolError> {
+        let mut done = 0;
+        while done < bytes.len() {
+            let (index, within) = page_of(offset + done as u64);
+            let n = (PAGE_BYTES - within).min(bytes.len() - done);
+            let page = match self.streams.get(&(stream.get(), index)) {
+                Some(page) => page,
+                None => {
+                    let page = self.pages.allocate();
+                    self.streams.insert((stream.get(), index), page);
+                    page
+                }
+            };
+            self.pages.write_at(page, within, &bytes[done..done + n]);
+            done += n;
+        }
+        Ok(())
+    }
+
+    fn read(&self, stream: Stream, offset: u64, len: usize) -> Cow<'_, [u8]> {
+        let mut out = vec![0; len];
+        let mut done = 0;
+        while done < len {
+            let (index, within) = page_of(offset + done as u64);
+            let n = (PAGE_BYTES - within).min(len - done);
+            // The merge reads only bytes it wrote.
+            let page = self
+                .streams
+                .get(&(stream.get(), index))
+                .expect("a merge reads only what it wrote");
+            self.pages.read_at(page, within, &mut out[done..done + n]);
+            done += n;
+        }
+        Cow::Owned(out)
+    }
+}
+
+/// The running merge as region 22 keeps it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+struct MergeRow {
+    /// The inputs, oldest first.
+    inputs: Vec<u64>,
+    /// The merge's saved state ([`Merge::state`]).
+    state: Vec<u8>,
+}
+
+gleaph_graph_kernel::bincode_storable!(MergeRow, "MergeRow");
+
+/// The running merge in the heap.
+struct Running {
+    inputs: Vec<SegmentId>,
+    job: Merge,
+}
+
+/// What one merge step did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MergeStep {
+    /// The policy has nothing to merge.
+    Idle,
+    /// The merge stopped at the budget and goes on next step.
+    Running,
+    /// A merge ended and its image replaced its inputs.
+    Published(Merged),
+}
+
 /// What one merge did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Merged {
@@ -426,15 +564,22 @@ pub(crate) struct SegmentIndex<M: Memory> {
     pages: Pages<M>,
     schema: Schema,
     opened: HeapMap<SegmentId, Segment<PagedImage<M>>>,
+    merge_row: Cell<Option<MergeRow>, M>,
+    spool: SpoolMap<M>,
+    late: LateMap<M>,
+    running: Option<Running>,
 }
 
-/// The memories of a [`SegmentIndex`]: regions 1, 7, 20 and 21.
+/// The memories of a [`SegmentIndex`]: regions 1, 7, 20, 21, 22, 23 and 24.
 #[cfg_attr(test, derive(Clone))]
 pub(crate) struct SegmentMemories<M> {
     pub(super) rows: M,
     pub(super) deleted: M,
     pub(super) pages: M,
     pub(super) free_pages: M,
+    pub(super) merge: M,
+    pub(super) spool: M,
+    pub(super) late: M,
 }
 
 impl<M: Memory + Clone> SegmentIndex<M> {
@@ -450,6 +595,10 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             },
             schema,
             opened: HeapMap::new(),
+            merge_row: Cell::init(memories.merge, None),
+            spool: BTreeMap::init(memories.spool),
+            late: BTreeMap::init(memories.late),
+            running: None,
         };
         let rows: Vec<(SegmentId, SegmentRow)> = index
             .rows
@@ -460,6 +609,10 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             let segment = index.open(&row);
             index.opened.insert(id, segment);
         }
+        index.running = index.merge_row.get().as_ref().map(|row| Running {
+            inputs: row.inputs.iter().map(|&id| SegmentId(id)).collect(),
+            job: Merge::from_state(&row.state).expect("a saved merge state decodes"),
+        });
         index
     }
 
@@ -515,6 +668,13 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             return;
         }
         self.deleted.insert(container, bits);
+        if self
+            .running
+            .as_ref()
+            .is_some_and(|running| running.inputs.contains(&id))
+        {
+            self.late.insert((id, docid), ());
+        }
         let mut row = self
             .rows
             .get(&id)
@@ -525,13 +685,19 @@ impl<M: Memory + Clone> SegmentIndex<M> {
 
     /// Writes `image` as a new segment.
     fn insert(&mut self, image: &[u8]) {
+        let pages = self.pages.write(image);
+        self.insert_pages(pages, image.len() as u64);
+    }
+
+    /// Adds the image of `len` bytes in `pages` as a new segment, and returns its id.
+    fn insert_pages(&mut self, pages: Vec<u32>, len: u64) -> SegmentId {
         let id = self
             .rows
             .last_key_value()
             .map_or(SegmentId::MIN, |(last, _)| last.next());
         let row = SegmentRow {
-            pages: self.pages.write(image),
-            len: image.len() as u64,
+            pages,
+            len,
             docs: 0,
             deleted: 0,
         };
@@ -542,6 +708,7 @@ impl<M: Memory + Clone> SegmentIndex<M> {
         };
         self.rows.insert(id, row);
         self.opened.insert(id, segment);
+        id
     }
 
     /// The `k` live documents that score best for `terms` with BM25, best first (score
@@ -580,23 +747,103 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             .collect()
     }
 
-    /// Runs the merge the policy picks, if any (module docs, "Merge policy").
-    pub(crate) fn merge_step(&mut self) -> Option<Merged> {
-        let inputs = self.plan_merge()?;
-        let image = {
-            let deletions: Vec<SegmentDeletions<'_, M>> = inputs
+    /// Goes on with the running merge, or starts the one the policy picks, until `go_on` says
+    /// to stop or the merge is published (module docs, "Resumable merges").
+    pub(crate) fn merge_step(&mut self, go_on: impl FnMut() -> bool) -> MergeStep {
+        if self.running.is_none() {
+            let Some(inputs) = self.plan_merge() else {
+                return MergeStep::Idle;
+            };
+            let job = {
+                let segments: Vec<&Segment<PagedImage<M>>> =
+                    inputs.iter().map(|id| &self.opened[id]).collect();
+                let none = concorde_segment::DeletedDocs::new();
+                let views: Vec<View<'_, PagedImage<M>>> = segments
+                    .iter()
+                    .map(|segment| View::new(segment, &none))
+                    .collect();
+                Merge::new(&views).expect("live segments share the schema")
+            };
+            self.running = Some(Running { inputs, job });
+        }
+        let running = self.running.as_mut().expect("a merge is running");
+        let progress = {
+            let deletions: Vec<AtMergeStart<'_, M>> = running
+                .inputs
                 .iter()
-                .map(|&id| SegmentDeletions::new(&self.deleted, id))
+                .map(|&id| AtMergeStart {
+                    deleted: SegmentDeletions::new(&self.deleted, id),
+                    late: &self.late,
+                    segment: id,
+                })
                 .collect();
-            let views: Vec<View<'_, PagedImage<M>>> = inputs
+            let views: Vec<View<'_, PagedImage<M>>> = running
+                .inputs
                 .iter()
                 .zip(&deletions)
                 .map(|(id, deleted)| View::new(&self.opened[id], deleted as &dyn Deletions))
                 .collect();
-            merge(&views).expect("stored segments merge")
+            let mut spool = MergeSpool {
+                pages: &mut self.pages,
+                streams: &mut self.spool,
+            };
+            running
+                .job
+                .step(&views, &mut spool, go_on)
+                .expect("stored segments merge")
         };
+        match progress {
+            Progress::Done(len) => MergeStep::Published(self.publish(len)),
+            Progress::Running | _ => {
+                let row = MergeRow {
+                    inputs: running.inputs.iter().map(|id| id.0).collect(),
+                    state: running.job.state(),
+                };
+                self.merge_row.set(Some(row));
+                MergeStep::Running
+            }
+        }
+    }
+
+    /// Replaces the running merge's inputs with its image of `len` bytes, deletes from it what
+    /// was deleted from them since the merge started, and frees its scratch.
+    fn publish(&mut self, len: u64) -> Merged {
+        let running = self.running.take().expect("a merge is running");
+        // Late deletions by key, read while the inputs are still open.
+        let late: Vec<(SegmentId, u32)> = self.late.iter().map(|entry| *entry.key()).collect();
+        let late_keys: Vec<[u8; 8]> = late
+            .iter()
+            .map(|(id, docid)| {
+                let key = self.opened[id]
+                    .key(*docid)
+                    .expect("stored key blocks decode")
+                    .expect("a deleted docid has a key");
+                key.as_ref().try_into().expect("document keys are 8 bytes")
+            })
+            .collect();
+        for entry in late {
+            self.late.remove(&entry);
+        }
+        let mut image = Vec::new();
+        let mut scratch = Vec::new();
+        let streams: Vec<((u32, u32), u32)> = self
+            .spool
+            .iter()
+            .map(|entry| (*entry.key(), entry.value()))
+            .collect();
+        for ((stream, _), page) in streams.iter().copied() {
+            if stream == Stream::IMAGE.get() {
+                image.push(page);
+            } else {
+                scratch.push(page);
+            }
+        }
+        for (key, _) in &streams {
+            self.spool.remove(key);
+        }
+        self.pages.release(&scratch);
         let mut dropped = 0u64;
-        for id in &inputs {
+        for id in &running.inputs {
             let row = self.rows.remove(id).expect("merge inputs are live");
             dropped += u64::from(row.deleted);
             let containers: Vec<(SegmentId, u32)> = self
@@ -610,14 +857,35 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             self.pages.release(&row.pages);
             self.opened.remove(id);
         }
-        let merged = Segment::open(image.as_slice()).expect("a merged image opens");
-        if merged.doc_count() > 0 {
-            self.insert(&image);
+        self.merge_row.set(None);
+        let image_row = SegmentRow {
+            pages: image,
+            len,
+            docs: 0,
+            deleted: 0,
+        };
+        let merged_docs = Segment::open(self.pages.image(&image_row))
+            .expect("a merged image opens")
+            .doc_count();
+        if merged_docs > 0 {
+            let id = self.insert_pages(image_row.pages, len);
+            let segment = &self.opened[&id];
+            let docids: Vec<u32> = segment
+                .docids_of(&late_keys_sorted(late_keys))
+                .expect("stored key blocks decode")
+                .into_iter()
+                .flatten()
+                .collect();
+            for docid in docids {
+                self.mark(id, docid);
+            }
+        } else {
+            self.pages.release(&image_row.pages);
         }
-        Some(Merged {
-            inputs: inputs.len() as u64,
+        Merged {
+            inputs: running.inputs.len() as u64,
             dropped,
-        })
+        }
     }
 
     /// The segments the next merge takes, oldest first, or `None` when nothing needs merging.
@@ -627,9 +895,6 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             .iter()
             .map(|entry| (*entry.key(), entry.value()))
             .collect();
-        let fits = |ids: &[(SegmentId, SegmentRow)]| {
-            ids.iter().map(|(_, row)| row.len).sum::<u64>() <= MAX_MERGE_INPUT_BYTES
-        };
         let mut tiers: HeapMap<u32, Vec<(SegmentId, SegmentRow)>> = HeapMap::new();
         for (id, row) in &rows {
             tiers
@@ -643,14 +908,12 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             }
             members.sort_by_key(|(id, row)| (row.live(), *id));
             members.truncate(MERGE_FANOUT);
-            if fits(members) {
-                let mut ids: Vec<SegmentId> = members.iter().map(|(id, _)| *id).collect();
-                ids.sort();
-                return Some(ids);
-            }
+            let mut ids: Vec<SegmentId> = members.iter().map(|(id, _)| *id).collect();
+            ids.sort();
+            return Some(ids);
         }
         rows.iter()
-            .find(|(_, row)| row.mostly_stale() && row.len <= MAX_MERGE_INPUT_BYTES)
+            .find(|(_, row)| row.mostly_stale())
             .map(|(id, _)| vec![*id])
     }
 
@@ -784,9 +1047,9 @@ impl<M: Memory + Clone> SegmentIndex<M> {
         keys
     }
 
-    /// Whether the merge policy has work.
+    /// Whether a merge is running or the merge policy has work.
     pub(crate) fn wants_merge(&self) -> bool {
-        self.plan_merge().is_some()
+        self.running.is_some() || self.plan_merge().is_some()
     }
 
     #[cfg(test)]
@@ -811,6 +1074,13 @@ fn docids_of<S: Source>(segment: &Segment<S>, keys: &[u64]) -> Vec<u32> {
         .collect()
 }
 
+/// `keys` in ascending order, as a key lookup takes them.
+fn late_keys_sorted(mut keys: Vec<[u8; 8]>) -> Vec<[u8; 8]> {
+    keys.sort_unstable();
+    keys.dedup();
+    keys
+}
+
 /// The `u64` a stored document key encodes.
 fn key_of(bytes: &[u8]) -> u64 {
     u64::from_be_bytes(bytes.try_into().expect("document keys are 8 bytes"))
@@ -821,16 +1091,81 @@ mod tests {
     use super::*;
     use ic_stable_structures::VectorMemory;
 
+    fn memories() -> SegmentMemories<VectorMemory> {
+        SegmentMemories {
+            rows: VectorMemory::default(),
+            deleted: VectorMemory::default(),
+            pages: VectorMemory::default(),
+            free_pages: VectorMemory::default(),
+            merge: VectorMemory::default(),
+            spool: VectorMemory::default(),
+            late: VectorMemory::default(),
+        }
+    }
+
     fn index() -> SegmentIndex<VectorMemory> {
-        SegmentIndex::init(
-            SegmentMemories {
-                rows: VectorMemory::default(),
-                deleted: VectorMemory::default(),
-                pages: VectorMemory::default(),
-                free_pages: VectorMemory::default(),
-            },
-            Analyzer::new(1, 0),
-        )
+        SegmentIndex::init(memories(), Analyzer::new(1, 0))
+    }
+
+    /// A merge stopped after every piece of work, reopened as after an upgrade, with deletes and
+    /// updates of its inputs' documents in between, publishes what the documents now say.
+    #[test]
+    fn merges_resume_across_reopens_and_carry_late_deletions() {
+        let regions = memories();
+        let mut index = SegmentIndex::init(regions.clone(), Analyzer::new(1, 0));
+        let text = |key: u64| format!("w{} w{} all", key % 7, key % 13);
+        let mut model: HeapMap<u64, String> = HeapMap::new();
+        for segment in 0..MERGE_FANOUT as u64 {
+            let batch: HeapMap<u64, Option<Vec<String>>> = (0..300)
+                .map(|n| {
+                    let key = segment * 300 + n;
+                    model.insert(key, text(key));
+                    (key, units(&text(key)))
+                })
+                .collect();
+            index.seal(batch);
+        }
+        assert_eq!(index.merge_step(|| false), MergeStep::Running);
+        let mut steps = 1;
+        let mut key = 0u64;
+        loop {
+            // Between steps: delete one input document, update another (its new copy goes to a
+            // new segment), and now and then reopen.
+            index.seal(HeapMap::from([(key, None), (key + 1, units("fresh all"))]));
+            model.remove(&key);
+            model.insert(key + 1, "fresh all".to_owned());
+            key += 37;
+            if steps % 5 == 0 {
+                index = SegmentIndex::init(regions.clone(), Analyzer::new(1, 0));
+            }
+            steps += 1;
+            match index.merge_step(|| false) {
+                MergeStep::Running => {}
+                MergeStep::Published(merged) => {
+                    assert_eq!(merged.inputs, MERGE_FANOUT as u64);
+                    break;
+                }
+                MergeStep::Idle => panic!("the merge was running"),
+            }
+        }
+        assert!(steps > 10, "{steps} steps");
+        assert!(index.late.is_empty() && index.spool.is_empty());
+        for word in ["all", "fresh", "w3", "w11"] {
+            let mut found: Vec<u64> = index
+                .search(&[word.to_owned()], usize::MAX >> 1, None)
+                .into_iter()
+                .map(|hit| hit.0)
+                .collect();
+            found.sort_unstable();
+            let want: Vec<u64> = model
+                .iter()
+                .filter(|(_, text)| text.split(' ').any(|w| w == word))
+                .map(|(&key, _)| key)
+                .collect();
+            assert_eq!(found, want, "{word}");
+        }
+        let totals = index.totals();
+        assert_eq!(totals.docs - totals.deleted, model.len() as u64);
     }
 
     fn units(text: &str) -> Option<Vec<String>> {
@@ -948,19 +1283,19 @@ mod tests {
         }
         assert!(!index.wants_merge());
         index.seal(HeapMap::from([(100, units("x"))]));
-        let merged = index.merge_step().expect("a full tier merges");
+        let merged = index.merge_step(|| true);
         assert_eq!(
             merged,
-            Merged {
+            MergeStep::Published(Merged {
                 inputs: MERGE_FANOUT as u64,
                 dropped: 0
-            }
+            })
         );
         assert_eq!(index.totals().segments, 1);
         assert_eq!(
-            index.free_pages(),
-            MERGE_FANOUT as u64 - 1,
-            "the merged image reuses a freed page"
+            index.free_pages() + 1,
+            index.pages.memory.size(),
+            "every page but the merged image's is free again, the merge's scratch too"
         );
         // Deleting a quarter and more makes the lone segment stale: it is rewritten alone.
         for key in 0..3 {
@@ -968,15 +1303,15 @@ mod tests {
         }
         assert!(index.wants_merge());
         assert_eq!(
-            index.merge_step(),
-            Some(Merged {
+            index.merge_step(|| true),
+            MergeStep::Published(Merged {
                 inputs: 1,
                 dropped: 3
             })
         );
         let totals = index.totals();
         assert_eq!((totals.docs, totals.deleted, totals.segments), (5, 0, 1));
-        assert!(index.merge_step().is_none());
+        assert_eq!(index.merge_step(|| true), MergeStep::Idle);
     }
 
     #[test]

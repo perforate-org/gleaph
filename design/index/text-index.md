@@ -32,8 +32,9 @@ docs-sync unless noted):
   blocks, posting lists and key blocks it needs. Docids are per segment, in key order.
 - Merges (2026-12-02): segments fall in size tiers by live documents (powers of 8). Eight
   segments of one tier merge into one; otherwise a segment more than a quarter deleted is
-  rewritten alone, without its deleted documents. One merge runs within one message, so its
-  inputs are capped at 16 MiB of images until merges become resumable. The upkeep timer armed
+  rewritten alone, without its deleted documents. One merge runs at a time, over as many
+  messages as it needs (4B instructions each, `MERGE_STEP_INSTRUCTIONS`), and resumes after an
+  upgrade from its saved state (region 22); its inputs are not capped. The upkeep timer armed
   by `ingest_text`/`delete_docs` flushes while ops are pending and then runs the merges the
   policy picks; `admin_merge_step(budget)` runs up to `min(budget, 4)` of them on demand.
 - Scoring is BM25 (`concorde-rank`, k1 = 1.2, b = 0.75) in 16.16 fixed point; the Router divides
@@ -444,7 +445,7 @@ Engineering Blog 2022-09-20; all numbers native, mecab-ipadic 2.7.0):
 |---|---|---|
 | DML on indexed text property | Op staged during the mutation (catalog-gated) and persisted as a durable outbox row (MemoryId 46) at commit; drains ship deterministic ≤2 MiB batches to `ingest_text`/`delete_docs`; a row is removed only after confirmed delivery; key-based idempotent replay; survives Graph upgrades | Under-posted until delivery completes |
 | Backfill (`CREATE TEXT INDEX` on existing data) | Migration-driven bounded Register/Build steps over frozen canonical export scopes per [ADR 0059 §Text build kind](../adr/0059-create-index-migration-backfill.md) (implemented 2026-08-26, plan 0297); cursor-resumable across Router upgrades; seal gates on scan-done AND flushed watermark; readiness flips exactly once | Invisible to queries (`Backfilling`) until convergence |
-| Merge | Tiered merges run whole within one update (inputs capped at 16 MiB); a query sees either the inputs or the output | No lag: results are unchanged except through the statistics |
+| Merge | Tiered merges run over bounded messages and resume after upgrades; a query sees the inputs until the output is published, then the output; deletions made during the merge are applied to the output at publish | No lag: results are unchanged except through the statistics |
 | Delete/update | Deletion bit on the live copy, set when the op is sealed; the document leaves the statistics when a merge drops it | Hidden from results at flush; statistics over-count until merge |
 | `DROP TEXT INDEX` | Definition `Dropping` (invisible) → shards retire the definition and discard its rows → Provision deletes the canister → row removed | Invisible from the first step; no query reaches the canister |
 
@@ -472,6 +473,9 @@ One `MemoryManager` in the text canister; ≤255 ids; one structure per id. The 
 | 19 | attached Graph shard writers (`BTreeMap<Principal, u32>` shard canister → shard id; written by `admin_attach_shard_canister` and `admin_detach_shard_canister`) |
 | 20 | segment image pages (raw 64 KiB pages) |
 | 21 | free page list (stable `Vec<u32>`) |
+| 22 | running merge: inputs and saved `concorde_segment::Merge` state (`Cell`) |
+| 23 | running merge's spool: (stream, page index) → page of region 20 |
+| 24 | docids of merge inputs deleted after the merge started |
 
 Regions 2–6, 8, 10 and 13 held the former single mutable segment (term dictionary, posting and
 impact blobs, docid ↔ key maps, live statistics, merge cursor, term strings) and are unused since
