@@ -32,9 +32,7 @@ gleaph-gql-integration.workspace = true
 gleaph-prepared-api.workspace = true
 gleaph-prepared-runtime.workspace = true
 ic-cdk.workspace = true
-ic-cdk-management-canister.workspace = true
 ic-cdk-macros.workspace = true
-ic-cdk-timers.workspace = true
 ic-stable-memory-backend.workspace = true
 ic-stable-structures.workspace = true
 ic-stable-variable-memory-manager.workspace = true
@@ -66,3 +64,7 @@ candid.workspace = true
 candid_parser = "0.4.0"
 futures.workspace = true
 pollster.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+ic-cdk-management-canister.workspace = true
+ic-cdk-timers.workspace = true

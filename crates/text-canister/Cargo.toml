@@ -21,7 +21,6 @@ candid.workspace = true
 canbench-rs = { workspace = true, optional = true }
 ic-cdk.workspace = true
 ic-cdk-macros.workspace = true
-ic-cdk-timers.workspace = true
 ic-stable-memory-backend.workspace = true
 ic-stable-structures.workspace = true
 ic-stable-variable-memory-manager.workspace = true
@@ -56,3 +55,6 @@ zstd = "0.13"
 
 [lints]
 workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+ic-cdk-timers.workspace = true

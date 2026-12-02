@@ -10,22 +10,21 @@ default = []
 # Candidate A: dictionary-free rule-based stemmer (UAX #29 + suffix FSA).
 rule = []
 # Candidate B: vibrato 0.5.x + ipadic-mecab (dictionary loaded from bytes).
-vibrato = ["dep:vibrato", "dep:ruzstd"]
+vibrato = ["dep:vibrato", "dep:ruzstd", "dep:anyhow"]
 # Candidate C: sudachi.rs 0.6.11 (via suiko-sudachi crates.io redistribution) + SudachiDict small (dictionary loaded from bytes).
-sudachi = ["dep:sudachi"]
+sudachi = ["dep:sudachi", "dep:anyhow"]
 # Candidate D: lindera 6.0 + ipadic embedded dictionary (wasm-embedded landing shape only;
 # the lindera 6.0 system-dictionary API is path-only — recorded in plan 0330).
-lindera = ["dep:lindera", "dep:lindera-ipadic"]
+lindera = ["dep:lindera", "dep:lindera-ipadic", "dep:anyhow"]
 
 # Candidate E (plan 0333 spike): vendored MeCrab dict layer over a ByteImage parameter
-mecrab-dict = ["dep:morph-dict"]
+mecrab-dict = ["dep:morph-dict", "dep:anyhow"]
 
 [dependencies]
 morph-dict = { workspace = true, optional = true }
 
 unicode-normalization = "0.1"
-unicode-segmentation = "1.12"
-anyhow = "1"
+anyhow = { version = "1", optional = true }
 
 vibrato = { version = "=0.5.2", default-features = false, optional = true }
 ruzstd = { version = "0.7", optional = true }

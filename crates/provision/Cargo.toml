@@ -11,7 +11,6 @@ crate-type = ["cdylib", "rlib"]
 candid = { workspace = true }
 ic-cdk = { workspace = true }
 ic-cdk-macros = { workspace = true }
-ic-cdk-management-canister = { workspace = true }
 ic-stable-memory-backend = { workspace = true }
 ic-stable-structures = { workspace = true }
 serde = { workspace = true }
@@ -29,3 +28,6 @@ candid_parser = "0.4.0"
 
 [lints]
 workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+ic-cdk-management-canister = { workspace = true }
