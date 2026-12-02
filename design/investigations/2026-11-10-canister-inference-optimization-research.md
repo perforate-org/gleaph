@@ -1,6 +1,6 @@
 # Further optimization options for canister inference (research, 2026-11-10)
 
-Follow-up to [2026-11-10-model20-canister-inference-feasibility.md](2026-11-10-model20-canister-inference-feasibility.md).
+Follow-up to 2026-11-10-model20-canister-inference-feasibility.md.
 Current measured state: optimized one-layer kernel **1.32B instructions** (L=141), 22 layers ≈ 29B,
 20 layers ≈ 26.4B, INT8 weight pack 318MB, blind accuracy after INT8 86.7% (all floors).
 

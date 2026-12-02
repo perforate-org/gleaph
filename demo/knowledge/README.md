@@ -135,7 +135,7 @@ done
 > because the router's edge element-id encoding dropped the bucket label — `(shard, owner,
 > slot)` only — so two edges from the same source under different labels with coincident
 > per-bucket slot indices collided on the wire (37 seeded edges, 25 distinct ids in the
-> demo). [ADR 0090](../design/adr/0090-edge-element-id-label-attribution.md) extends
+> demo). ADR 0090 extends
 > `GlobalEdgeId` to `(shard, owner, label, slot)` and bumps the wire layout from 12 to 16
 > bytes. The CLI stderr warning still applies (edge ids are physical handles unstable
 > across compaction), but two distinct edges no longer claim each other's ids. Host-level

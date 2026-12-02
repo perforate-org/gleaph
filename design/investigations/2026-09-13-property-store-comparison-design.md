@@ -1,9 +1,8 @@
 # PropertyStore comparison: library B-tree bodies versus custom extents
 
-Status: Experimental — native and managed full-store IC comparisons validated; production unselected.
 Design anchor: 2026-09-13 22:19:21 UTC +0000.
-Native verification: 2026-09-14 01:10:06 UTC +0000; [results and limitations](2026-09-13-property-store-native-comparison.md).
-Managed full-store verification:2026-09-17 22:24:02 UTC +0000; [IC results](2026-09-17-property-store-managed-comparison.md).
+Native verification: 2026-09-14 01:10:06 UTC +0000; results and limitations.
+Managed full-store verification:2026-09-17 22:24:02 UTC +0000; IC results.
 Repository anchor: `95d7910878a5ee8af95af878f2b0df952edd70dc`.
 
 ## 1. Question and checkpoint
@@ -12,7 +11,7 @@ Compare storing, replacing and reclaiming property bodies through the existing B
 using the custom contiguous-extent owner. This is **not** a comparison of LARA bins with the extent
 free index. The custom extent still uses the existing B-tree for free-space lookup.
 
-The [managed body-only comparison](2026-09-13-property-body-extent-canbench.md) measured91 cases but
+The managed body-only comparison measured91 cases but
 excluded a persisted property directory, canonical Value encoding/decoding and full property-key
 movement. It cannot establish total PropertyStore cost. The completed checkpoint is a **native,
 Graph-owned test prototype** including those operations and all required memories. The separate
@@ -297,7 +296,7 @@ are not duplicated, derived state has one committing writer, and portable GQL/Ro
 boundaries remain unchanged. The extra metadata row, cell forms and prepare/publication seam are
 necessary to measure a persisted directory safely; they are not a new production subsystem.
 
-The native implementation and measured scope are recorded in the [native report](2026-09-13-property-store-native-comparison.md).
+The native implementation and measured scope are recorded in the native report.
 The prototype is not production storage. The separate IC report validates experimental query-local
 costs, not production adoption, update/upgrade lifecycle, independent/security approval or bulk edge
 SET availability.

@@ -6,7 +6,7 @@ Source baseline: `95d7910878a5ee8af95af878f2b0df952edd70dc`
 Tracking: [GAP-2026-09-11-004](../implementation-gaps.md#gap-2026-09-11-004--bulk-load-edge-property-update-needs-replicated-resolution-and-retry-safe-target-validity)
 
 Design follow-up, 2026-09-12 13:38:31 UTC +0000:
-[Sparse edge-reference tokens](2026-09-12-sparse-edge-reference-tokens.md) explores bounded
+Sparse edge-reference tokens explores bounded
 registration without all-vertex layout growth. It is an unaccepted candidate; internal maintenance
 observer coverage, bounded resolution, and capacity-driven invalidation remain decision gates.
 
@@ -101,7 +101,7 @@ Two concrete storage behaviors invalidate lifetime identity:
 - **Slot reuse:** `unordered_scalar_insert_reuses_interior_slab_tombstone` removes the edge to
   target 20 at slot 1, then inserts target 21 into that same slot. The insertion path also reuses
   tombstones in unordered tree buckets.
-  [LARA insert implementation/test](../../crates/ic-stable-lara/src/labeled/graph/insert.rs),
+  LARA insert implementation/test (`ic-stable-lara`, since replaced by `lara-graph`),
   lines 315 onward and 1346 onward.
 - **Slot movement:** Graph maintenance moves canonical edges and relocates their sidecars and
   derived property postings. The old slot is not an enduring alias to the moved occurrence.

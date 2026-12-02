@@ -1,34 +1,13 @@
 # Fiat launch decisions
 
-Status: working checklist (2026-11-19). This is the operational memo for launching fiat credit
-sales; the protocol contracts are ADR [0126](../adr/0126-operating-entity-managed-hosting-and-fiat-billing.md),
-[0132](../adr/0132-provision-fee-and-reserve-withdrawal.md), and
-[0133](../adr/0133-fiat-order-service-and-refund-policy.md).
+What must be settled outside the code before Gleaph takes real money for credit. The protocol is
+decided in ADR [0126](../adr/0126-operating-entity-managed-hosting-and-fiat-billing.md),
+[0128](../adr/0128-billing-credit-grants.md), [0132](../adr/0132-provision-fee-and-reserve-withdrawal.md)
+and [0133](../adr/0133-fiat-order-service-and-refund-policy.md); the order state machine is
+`crates/fiat-orders`. The billing authority is a dedicated principal whose key is held in a KMS/HSM,
+separate from the operator withdrawal identity.
 
-## Already decided
-
-- The operating company is the merchant/counterparty; the canister never holds fiat, card data, or
-  customer identity.
-- The fiat order service is outside the IC. It owns payment-provider integration, orders, and
-  reconciliation.
-- `order_id` is the `grant_credit` / unused `reverse_credit` idempotency key; the provider event id
-  is a separate webhook dedupe key.
-- The JPY→cycles rate and credit amount are snapshotted at order creation. Settlement never
-  re-prices an order.
-- Webhooks commit a durable intent; a worker calls Provision. A webhook never acknowledges success
-  by calling the canister inline.
-- Launch refund policy: only an **unused full grant** is reversed on-chain. A partially consumed
-  grant is refunded in fiat only and the remaining credit stays on the deployment.
-- The billing authority is a dedicated principal with KMS/HSM-held key, separate from the operator
-  withdrawal identity.
-- `crates/fiat-orders` implements the provider-independent state machine and the
-  `PaymentGateway` / `CreditGateway` seams.
-- Provision exposes `grant_credit`, `reverse_credit`, `get_deployment`, `get_service_ledger`,
-  `get_withdrawal`, and `withdraw_fees`.
-- The operator CLI exposes manual `billing grant`, `billing reverse`, `deployment show`,
-  `treasury ledger`, `treasury withdraw`, and `treasury status` as the launch fallback.
-
-## Must decide before taking real money
+## Open: decide before taking real money
 
 | Area | Decision | Owner / note |
 | --- | --- | --- |
@@ -48,7 +27,7 @@ sales; the protocol contracts are ADR [0126](../adr/0126-operating-entity-manage
 | Support / SLA | Refund turnaround, incident communication, platform-fault compensation path | Link to the reserve policy |
 | Launch gate | Sandbox provider E2E, legal/accounting signoff, runbook, on-call | No production keys before this |
 
-## External service MVP acceptance
+## Open: acceptance for the external order service
 
 1. Signed webhook verification with raw-body preservation and provider-event dedupe.
 2. Durable order and grant/refund intents before acknowledging the provider.

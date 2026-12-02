@@ -5,7 +5,7 @@ Status: Planned — first-execution all-match direction selected; not implemente
 Source baseline: `95d7910878a5ee8af95af878f2b0df952edd70dc`
 Tracking: GAP-2026-09-11-004 in [implementation gaps](../implementation-gaps.md)
 Context: [prerequisites](2026-09-12-bulk-edge-set-prerequisites.md),
-[sparse tokens](2026-09-12-sparse-edge-reference-tokens.md),
+sparse tokens (2026-09-12-sparse-edge-reference-tokens.md),
 [earlier comparison](2026-09-12-edge-reference-alternatives.md)
 
 ## Decision boundary
@@ -196,7 +196,7 @@ this mechanism cannot guarantee progress of arbitrarily old unstarted rows on un
 
 ## 4. Existing owners and the reduced, still-open proof obligation
 
-The [reverse-adjacency owner](../../crates/graph/src/facade/derived_state/reverse_adjacency.rs)
+The reverse-adjacency owner (`crates/graph/src/facade/derived_state/reverse_adjacency.rs`)
 already has a `DirectedEdgeKey` grouping source/target/label and counting parallel copies. It is
 not an occurrence ID. If shared with the new canonical membership invariant, move its definition
 to the existing canonical adjacency owner rather than duplicate the concept or make canonical
@@ -208,15 +208,15 @@ writers depend on a derived-state module. No such move is implemented here.
 | Ordered/mixed batch insertion | [batch_write.rs](../../crates/graph/src/facade/batch_write.rs), orientation commit around lines 909–940 | Cover authored logical memberships, not only scalar fallback or initial sidecar installation; deduplicate metadata work only within a proven local commit. |
 | Direct edge deletion | [adjacency.rs](../../crates/graph/src/facade/store/adjacency.rs)::commit_delete_edge_by_handle resolves the canonical record before removal | Advance the deleted edge's P using its pre-removal endpoint and label, with the same commit/trap boundary. |
 | Vertex deletion/purge | [vertex_delete.rs](../../crates/graph/src/facade/store/vertex_delete.rs) hides/tombstones endpoints before resumable purge | Deleted endpoints reject the saved reference. Exempting later incident purge requires proving it cannot remove an otherwise eligible live-endpoint occurrence or resurrect vertex IDs. Otherwise notify membership changes. |
-| Slot movement, compaction, reverse-only repair | [reverse_adjacency.rs](../../crates/graph/src/facade/derived_state/reverse_adjacency.rs) keeps forward membership authoritative | No revision update for a membership-preserving transformation. An implementation must prove that classification, not infer it from an operation's name. |
-| Internal sibling/materialize drains | [deferred.rs](../../crates/ic-stable-lara/src/labeled/bidirectional/deferred.rs) can use no-op observers | Unlike the earlier physical-scope registry, missing pure-movement notification does not itself defeat this proof. Any unaccounted LIVE membership creation/deletion still does. |
+| Slot movement, compaction, reverse-only repair | reverse_adjacency.rs (`crates/graph/src/facade/derived_state/reverse_adjacency.rs`) keeps forward membership authoritative | No revision update for a membership-preserving transformation. An implementation must prove that classification, not infer it from an operation's name. |
+| Internal sibling/materialize drains | deferred.rs (`crates/ic-stable-lara/src/labeled/bidirectional/deferred.rs`) can use no-op observers | Unlike the earlier physical-scope registry, missing pure-movement notification does not itself defeat this proof. Any unaccounted LIVE membership creation/deletion still does. |
 
 This is why logical-key tracking is more promising than simply replacing the old B-tree with an
 array. It can remove the requirement to observe every physical move; it does not excuse missing
 canonical membership writes or repair existing sidecar/posting synchronization obligations.
 
 For slot access, LARA already exposes `read_out_edge_slots_for_label` in `deferred.rs`, delegating
-to selected-slot reads in [traverse.rs](../../crates/ic-stable-lara/src/labeled/graph/traverse.rs).
+to selected-slot reads in traverse.rs (`crates/ic-stable-lara/src/labeled/graph/traverse.rs`).
 Inspected slab paths directly address a slot; hybrid paths can reconstruct overflow chains.
 These are existing extension points, not a demonstrated bounded/constant-time Graph exact-edge
 API. Tree/slab/bypass/overflow coverage and actual work bounds require separate verification.

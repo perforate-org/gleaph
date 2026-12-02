@@ -269,7 +269,7 @@ The starter result (23 primary retrieval queries, curated labels) is in
 The independent-label JMTEB retrieval signal is in [eval/JMTEB.md](eval/JMTEB.md). Bekko a8m leads
 the starter set; its ONNX export matches the PyTorch vectors and the browser probe lives at
 [browser/bekko-probe.html](browser/bekko-probe.html). The demo's committed embeddings are Bekko;
-E5 remains the baseline. [ADR 0122](../../design/adr/0122-movie-demo-embedding-model.md) records the
+E5 remains the baseline. ADR 0122 records the
 demo-scoped model decision and re-evaluation triggers.
 
 ## Vector search intents

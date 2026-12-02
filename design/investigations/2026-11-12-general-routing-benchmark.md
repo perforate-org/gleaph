@@ -1,7 +1,6 @@
 # General routing: Rust parity and canister cost benchmark (2026-11-12)
 
-Status: measured, implementation evidence for ADR 0114 slices 1–2. The Router/SDK switch is not
-implemented yet.
+Status: measured, implementation evidence for ADR 0114 slices 1–2.
 
 ## What was measured
 
@@ -19,7 +18,7 @@ implemented yet.
   `performance_counter(0)` around the same implementation.
 
 Environment: PocketIC server 15.0.0 at
-`/Users/yota/.config/gleaph/launcher/icp-cli-network-launcher-arm64-darwin-v15.0.0-2026-08-13-03-55/pocket-ic`
+the icp-cli network launcher's bundled `pocket-ic` (`~/.config/gleaph/launcher/icp-cli-network-launcher-arm64-darwin-v15.0.0-*/pocket-ic`)
 (the repository launcher points at PocketIC 10 and is rejected by the pocket-ic 15 client).
 
 ## Rust/Python parity

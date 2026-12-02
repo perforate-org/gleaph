@@ -1,8 +1,5 @@
 # Provision recovery runbook
 
-Status: current operational contract. Update this file when an operator command or its safety
-conditions change.
-
 This runbook covers inspection and recovery of Provision-owned deployments: recorded canisters,
 failed-job leftovers, credit grants, and treasury withdrawals. It does not cover card/fiat
 processing (the external order service is not in this repository).

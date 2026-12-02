@@ -4,7 +4,7 @@ Date: 2026-09-12 14:44:11 UTC +0000
 Status: Planned alternatives — all-edge ID candidate declined; none implemented
 Source baseline: `95d7910878a5ee8af95af878f2b0df952edd70dc`
 Context: [prerequisites](2026-09-12-bulk-edge-set-prerequisites.md),
-[sparse reference candidate](2026-09-12-sparse-edge-reference-tokens.md)
+sparse reference candidate (2026-09-12-sparse-edge-reference-tokens.md)
 Tracking: GAP-2026-09-11-004 in [implementation gaps](../implementation-gaps.md)
 
 Decision follow-up, 2026-09-12 21:35:13 UTC +0000: the all-edge ID candidate was declined on
@@ -227,7 +227,7 @@ no smaller width or compression scheme is selected here.
 | --- | --- | --- | --- |
 | Resolve+SET on first execution | No new reference-validity state; existing mutation journals still required | Not a pre-admission reference | Changes when the target is selected; zero/many and successful outcomes must all replay without reselection |
 | Graph-wide topology revision | One non-reused counter | Any covered topology mutation anywhere on the shard | Broad conflicts; still needs a complete mutation boundary |
-| Sparse scope tokens | Bounded map + non-reuse ceiling; [existing accounting](2026-09-12-sparse-edge-reference-tokens.md#6-storage-and-performance-accounting) | Same-scope topology changes and capacity eviction | Observer propagation, registration writes, availability/eviction rules |
+| Sparse scope tokens | Bounded map + non-reuse ceiling; existing accounting (2026-09-12-sparse-edge-reference-tokens.md) | Same-scope topology changes and capacity eviction | Observer propagation, registration writes, availability/eviction rules |
 | Per-slot generation / stable handle directory | Generation history; extra indirection if locations move | Depends on movement policy | Slot lifetime, compaction, generation non-reuse, retained vacant metadata |
 | Occurrence ID + scoped lookup | Per-edge intrinsic ID + allocation ceiling | No invalidation merely for another edge's insertion, registry pressure, or movement | Wider records and bounded adjacency search; all creation/rewrite paths preserve identity |
 

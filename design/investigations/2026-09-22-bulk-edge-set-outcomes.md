@@ -66,7 +66,7 @@ zero. Positive outcomes can likewise be reapplied against later property state. 
 source-derived failure trace at the initial design checkpoint, not an attribution of 0364's failures.
 
 **Follow-up, 2026-09-22 10:54:06 UTC +0000:** the separate
-[PocketIC reproduction](2026-09-22-scalar-journal-retention-reproduction.md) confirmed both positive
+PocketIC reproduction confirmed both positive
 reapplication and zero becoming a write after actual nine-day Graph GC, while Router retained the
 same IDs as `CanonicalPending`. The desired assertions are red; production repair remains open.
 The proposed bulk edge contract below is unchanged.
@@ -76,7 +76,7 @@ The existing
 advances eight days and sweeps **Router** records after Router already retained zero. It protects
 that valuable contract but does not test this lost-scalar-confirmation/Graph-GC window.
 
-[ADR 0027](../adr/0027-graph-mutation-journal-retention.md)'s old bounded-Router-TTL rationale cannot
+ADR 0027's old bounded-Router-TTL rationale cannot
 justify these longer-lived records. The separate
 [scalar retention gap](../implementation-gaps.md#gap-2026-09-22-001--recoverable-plan-execution-can-outlive-graph-journal-retention)
 requires a regression-backed repair. Merely increasing a finite TTL cannot cover unbounded pending
@@ -344,5 +344,5 @@ than copying its illustrative heap-only authority or compatibility-oriented upgr
 
 Source and specification inspection only. No new Rust build, test, PocketIC run, benchmark, fault
 reproduction, deployment or independent review occurred. The design checkpoint's document checks
-are recorded in [plan 0365](../../plans/0365-bulk-edge-set-outcome-design.md); they cannot establish
+are recorded in plan 0365; they cannot establish
 runtime readiness or close either implementation gap.

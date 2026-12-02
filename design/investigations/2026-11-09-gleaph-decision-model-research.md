@@ -2,7 +2,7 @@
 
 Last updated: 2026-11-09
 Status: **research record** (append-only). Companion to
-[2026-11-09-natural-language-query-research.md](2026-11-09-natural-language-query-research.md). It
+2026-11-09-natural-language-query-research.md. It
 trains no model and changes no contract.
 
 Markers: `[verified]` = primary source read and says this; `[claimed]` = vendor/blog/author claim or
