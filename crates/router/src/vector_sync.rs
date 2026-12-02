@@ -5,7 +5,8 @@
 //! truth: the router first sets the shard's `FederationRouting.vector_canister`
 //! ([`admin_set_graph_vector_canister`]), then attaches the shard to the vector canister
 //! ([`admin_attach_shard_to_vector`]), and only then flips its durable `vector_index_attached`
-//! registry bit. This mirrors the property-index attach in [`crate::index_sync`].
+//! registry bit. Before any of that it checks the vector canister's contract version
+//! ([`verify_vector_wire_version`]). This mirrors the property-index attach in [`crate::index_sync`].
 
 use candid::{Encode, Principal};
 #[cfg(not(feature = "pocket-ic-e2e"))]
@@ -64,6 +65,32 @@ pub async fn admin_set_graph_vector_canister(
     _graph_canister: Principal,
     _vector_canister: Principal,
 ) -> Result<(), String> {
+    Ok(())
+}
+
+/// Router → vector canister: refuse a vector canister whose contract version differs from the
+/// one this Router speaks. Runs before the attach handshake touches the graph shard.
+#[cfg(all(target_family = "wasm", not(feature = "pocket-ic-e2e")))]
+pub async fn verify_vector_wire_version(vector_canister: Principal) -> Result<(), String> {
+    use gleaph_graph_kernel::vector_index::VECTOR_WIRE_VERSION;
+    use ic_cdk::call::Call;
+
+    let version: u32 = Call::unbounded_wait(vector_canister, "wire_version")
+        .await
+        .map_err(|e| format!("vector wire_version call failed: {e}"))?
+        .candid()
+        .map_err(|e| format!("vector wire_version decode failed: {e}"))?;
+    if version != VECTOR_WIRE_VERSION {
+        return Err(format!(
+            "vector canister wire version {version} does not match {VECTOR_WIRE_VERSION}"
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(all(not(target_family = "wasm"), not(feature = "pocket-ic-e2e")))]
+pub async fn verify_vector_wire_version(_vector_canister: Principal) -> Result<(), String> {
+    // Native unit tests have no inter-canister runtime.
     Ok(())
 }
 

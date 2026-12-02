@@ -21,6 +21,15 @@ use crate::federation::ShardId;
 use candid::CandidType;
 use serde::{Deserialize, Serialize};
 
+/// Wire version of the vector canister's contract with the Router and graph shards.
+///
+/// The types in this module and the vector canister's endpoints (pinned by its committed
+/// `vector.did`) form the contract. Changing them is a contract change: pre-launch this stays at 1
+/// and requires a fresh install; after launch it bumps. The vector canister serves it from
+/// `wire_version()`, and the Router refuses to attach a shard to a vector canister that serves a
+/// different one.
+pub const VECTOR_WIRE_VERSION: u32 = 1;
+
 /// Encoding of a stored vertex embedding.
 ///
 /// Only fixed-dimension encodings are supported. All variants are implemented

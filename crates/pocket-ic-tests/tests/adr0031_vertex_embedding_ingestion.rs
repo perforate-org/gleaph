@@ -433,6 +433,20 @@ fn run_router_recovery_timer_long(env: &FederationEnv) {
 fn canonical_ingestion_reaches_router_vector_search_without_direct_seeding() {
     let env = install_single_shard_federation();
     let vector = install_vector_canister(&env.pic, env.router);
+    // Any caller may read the contract version the Router checks before attaching.
+    let version = env
+        .pic
+        .query_call(
+            vector,
+            Principal::anonymous(),
+            "wire_version",
+            Encode!().expect("encode"),
+        )
+        .expect("wire_version call");
+    assert_eq!(
+        Decode!(&version, u32).expect("decode wire_version"),
+        gleaph_graph_kernel::vector_index::VECTOR_WIRE_VERSION
+    );
     ensure_user_graph_type(&env);
     register(&env, vector);
     fully_activate(&env, vector);
