@@ -12,7 +12,7 @@
 //! | 1 | `BTreeMap<u64, SegmentRow>` | segment registry (v0: one active segment row) |
 //! | 2 | linear-hash-map `u128 → u32` | active-segment dictionary probes: dual xxh3_128 digests of the term → term_id (ADR 0067 V1 contract) |
 //! | 3 | dense vector of [`arena::BlobRef`] | active-segment postings by term_id (freq-varint blob in the shared arena) |
-//! | 4 | dense vector of [`arena::BlobRef`] | active-segment impact tables by term_id (`concorde_rank` sparse [`Impacts`]: max tf + min norm for each docid block holding the term, in the shared arena; empty for a list shorter than `STORED_IMPACTS_MIN_BYTES`, whose table is built when read) |
+//! | 4 | dense vector of [`arena::BlobRef`] | active-segment impact tables by term_id (`concorde_rank` [`Impacts`]: max tf + min norm for each block of 128 postings of the term's list, in the shared arena; empty for a list shorter than `STORED_IMPACTS_MIN_BYTES`, whose table is built when read) |
 //! | 5 | dense vector of [`DocKeySlot`] | docid → doc key + analyzed length (hit projection, BM25 norms; docids are sequential) |
 //! | 6 | linear-hash-map `u64 → u32` | doc key → docid (delete/update addressing) |
 //! | 7 | dense vector of `Tombstone` | tombstone bitset containers by ordinal (64 Ki docs each) |
@@ -98,7 +98,7 @@
 //! - **Collection statistics**: [`TextStats::ndocs`] and [`TextStats::total_units`], the live
 //!   documents and the sum of their lengths, moved together when a docid is applied or
 //!   retired.
-//! - **Impacts** (region 4): per term and docid block, the largest tf and smallest norm.
+//! - **Impacts** (region 4): per term and block of 128 postings, the largest tf and smallest norm.
 //!   Block bounds are scored from them with the query's own statistics, so they stay sound as
 //!   the collection changes, and a retired docid only loosens them until merge rebuilds the
 //!   table.
@@ -1593,7 +1593,12 @@ where
             // The list just reached the length that keeps a table: build it once.
             self.store_impacts(term_id, &stored_postings(&encoded));
         } else {
-            self.raise_impact(term_id, docid, tf, norm);
+            // The new posting is the list's last: its position is the count before it.
+            let position = FreqVarintReader::new(&encoded)
+                .expect("an encoded list opens")
+                .len()
+                - 1;
+            self.raise_impact(term_id, position, tf, norm);
         }
     }
 
@@ -1602,8 +1607,8 @@ where
     fn impacts_of(&self, postings: &[Posting]) -> ImpactsBuf {
         let norms = Norms::new(&self.norms);
         let mut table = ImpactsBuf::new();
-        for posting in postings {
-            table.record(posting.docid(), posting.tf(), norms.get(posting.docid()));
+        for (position, posting) in (0u32..).zip(postings) {
+            table.record(position, posting.tf(), norms.get(posting.docid()));
         }
         table
     }
@@ -1616,14 +1621,14 @@ where
         Self::set_blob(&mut self.impacts, term_id, fresh);
     }
 
-    /// Covers an appended posting in the term's stored table. The appended docid exceeds every
-    /// earlier one, so the posting widens the table's last entry or appends one after it.
-    fn raise_impact(&mut self, term_id: u32, docid: u32, tf: u8, norm: FieldNorm) {
+    /// Covers the posting appended at `position` in the term's stored table: it widens the
+    /// table's last entry, or starts a new one when it opens a block of 128 postings.
+    fn raise_impact(&mut self, term_id: u32, position: u32, tf: u8, norm: FieldNorm) {
         let old = Self::blob_at(&self.impacts, term_id);
         let stored = self.arena.read(old);
         let mut table =
             ImpactsBuf::from_bytes(stored.clone()).expect("stored impact tables are whole entries");
-        table.record(docid, tf, norm);
+        table.record(position, tf, norm);
         if table.as_bytes() == stored.as_slice() {
             return;
         }
@@ -2192,9 +2197,9 @@ fn first_clear_bit(bits: &[u8], bit: u32) -> Option<u32> {
 
 /// Posting-reader wrapper that hides tombstoned docids from the promoted driver.
 ///
-/// `pos()` reports *visible* positions only, keeping [`QueryList`]'s per-position
-/// score table aligned; stored impacts remain valid bounds because filtering only
-/// removes postings from a block.
+/// `pos()` and `block_end()` report the *stored* list's, so the driver's block bounds
+/// (per 128 stored postings) stay aligned with the stored impacts; those remain valid
+/// bounds because filtering only removes postings from a block.
 ///
 /// Positioning economics (plan 0296): each posting's visibility is classified exactly
 /// once — `frontier_live` memoizes the verdict across the driver's peek-then-step
@@ -2205,7 +2210,6 @@ fn first_clear_bit(bits: &[u8], bit: u32) -> Option<u32> {
 struct LiveReader<'a, R: PostingReader> {
     inner: R,
     tombs: &'a dyn TombstoneView,
-    visible_pos: u32,
     /// True while `inner`'s frontier is already verified live (or exhausted): all
     /// tombstone work is skipped until the inner cursor moves again.
     frontier_live: bool,
@@ -2221,7 +2225,6 @@ impl<'a, R: PostingReader> LiveReader<'a, R> {
         Self {
             inner,
             tombs,
-            visible_pos: 0,
             frontier_live: false,
         }
     }
@@ -2270,7 +2273,12 @@ impl<R: PostingReader> PostingReader for LiveReader<'_, R> {
 
     #[inline(always)]
     fn pos(&self) -> u32 {
-        self.visible_pos
+        self.inner.pos()
+    }
+
+    #[inline(always)]
+    fn block_end(&self, block: u32) -> Option<u32> {
+        self.inner.block_end(block)
     }
 
     #[inline(always)]
@@ -2304,7 +2312,6 @@ impl<R: PostingReader> PostingReader for LiveReader<'_, R> {
         let Some(step) = self.inner.next_step()? else {
             return Ok(None);
         };
-        self.visible_pos += 1;
         self.frontier_live = false;
         #[cfg(test)]
         driver_counters::visible_step();
@@ -2356,6 +2363,11 @@ impl<R: PostingReader> PostingReader for CandidateReader<'_, R> {
     #[inline(always)]
     fn pos(&self) -> u32 {
         self.inner.pos()
+    }
+
+    #[inline(always)]
+    fn block_end(&self, block: u32) -> Option<u32> {
+        self.inner.block_end(block)
     }
 
     #[inline(always)]

@@ -390,8 +390,13 @@ dictionary-backed ones (Japanese = lindera + IPA-dict, Korean = lindera KO-dict,
 jieba; see the charabia README language table). The Gleaph shape: script-run chunking over
 the NFKC pre-pass, then {kanji∪kana} chunks → the mecab engine (ipadic lemma, the 0334 dictionary
 machinery), Hangul chunks → 조사 strip layer, Latin chunks → Porter, pure-Han chunks → bigram
-(fundamental zh/ja ambiguity: bigram is safe for both; dual-emission of mecab+bigram units
-is the quality option at ~2× Han postings). Consistency holds because index-time and
+(fundamental zh/ja ambiguity: bigram is safe for both). Since 2026-12 every CJK chunk also
+emits its bigrams as a separate term space (a `\u{1F}` prefix, `BIGRAM_FIELD`), so a
+{kanji∪kana} chunk yields lemmas plus bigrams: measured with concorde-eval (BM25,
+nDCG@10), lemma+bigram scores 0.571 on MIRACL-ja and 0.651 on MLDR-ja against 0.543 / 0.597
+for lemmas alone and 0.546 / 0.643 for bigrams alone, at about 2.9× the lemma-only index
+(0.85× the raw text on MIRACL-ja). A kanji+kana word is one chunk (the per-character run
+split once cut 走った into 走 + った before the dictionary saw it). Consistency holds because index-time and
 query-time run the same composite; per-chunk dispatch loses sentence context across script
 boundaries (accepted, same as charabia). Implementation deltas vs the pure-rule composite:
 generalize the region-16 dictionary machinery from id-2-specific to the shared `DICT_REQUIRED`
