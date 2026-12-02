@@ -1744,14 +1744,24 @@ checksum = "7439becb5fafc780b6f4de382b1a7a3e70234afe783854a4702ee8adbb838609"
 [[package]]
 name = "concorde-index"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=7cd49127c537f15df2df2822b1f29bf71f6a4b1a#7cd49127c537f15df2df2822b1f29bf71f6a4b1a"
+source = "git+https://github.com/perforate-org/concorde?rev=ca4405b471fd97bf5e31e6c3fd943ad47709f167#ca4405b471fd97bf5e31e6c3fd943ad47709f167"
 
 [[package]]
 name = "concorde-rank"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=7cd49127c537f15df2df2822b1f29bf71f6a4b1a#7cd49127c537f15df2df2822b1f29bf71f6a4b1a"
+source = "git+https://github.com/perforate-org/concorde?rev=ca4405b471fd97bf5e31e6c3fd943ad47709f167#ca4405b471fd97bf5e31e6c3fd943ad47709f167"
 dependencies = [
  "concorde-index",
+]
+
+[[package]]
+name = "concorde-segment"
+version = "0.1.0"
+source = "git+https://github.com/perforate-org/concorde?rev=ca4405b471fd97bf5e31e6c3fd943ad47709f167#ca4405b471fd97bf5e31e6c3fd943ad47709f167"
+dependencies = [
+ "concorde-index",
+ "concorde-rank",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -10479,19 +10489,18 @@ dependencies = [
  "candid",
  "concorde-index",
  "concorde-rank",
+ "concorde-segment",
  "gleaph-graph-kernel",
  "ic-cdk",
  "ic-cdk-macros",
  "ic-cdk-timers",
  "ic-morph-dict",
- "ic-stable-linear-hash-map",
  "ic-stable-memory-backend",
  "ic-stable-structures",
  "ic-stable-text-postings",
  "ic-stable-variable-memory-manager",
  "ic-stable-vec-deque",
  "morph-dict",
- "rapidhash",
  "ruzstd",
  "serde",
  "unicode-normalization",

@@ -5,9 +5,10 @@
 //! fresh-state twin for the byte-for-byte determinism spot-check. The corpus is
 //! deterministic (~240 docs, mixed ASCII/Japanese with NFKC-only vocabulary), and every
 //! search expectation comes from a client-side brute-force oracle over the production
-//! analyzer ([`text_canister::analyzer::analyze`]) with docids modeled as flush-order
-//! allocation (= ingest order here), so a wrong tie-break fails: the engineered CJK tie
-//! pair deliberately reverses key order relative to docid order.
+//! analyzer ([`text_canister::analyzer::analyze`]), with BM25 statistics over every document
+//! still in a segment (deleted ones included until a merge drops them) and ties broken by key
+//! ascending: the engineered tie pair is ingested in descending key order, so an
+//! ingest-order tie-break fails.
 //!
 //! Budget posture (cost-aware-validation): one `PocketIc` constructor, two canister
 //! installs, ~15 update calls, ~50 query calls total.
@@ -86,7 +87,6 @@ fn install_text_canister(pic: &PocketIc, controller: Option<Principal>) -> Princ
             analyzer_id: Some(text_canister::ANALYZER_UNICODE_BIGRAM),
             dict_relay_caller: None,
             kinds: Vec::new(),
-            hash_map_seed: None,
         })
         .expect("encode text init"),
         None,
@@ -96,9 +96,8 @@ fn install_text_canister(pic: &PocketIc, controller: Option<Principal>) -> Princ
 
 // -- Deterministic fixture -------------------------------------------------------------------
 
-/// Engineered docs ingested first (docids 1..=8). Keys sit outside the generated key
-/// range; the CJK tie pair reverses key order vs ingest order so a key-based tie-break
-/// cannot pass.
+/// Engineered docs ingested first. Keys sit outside the generated key range; the tie pairs
+/// are ingested in descending key order so an ingest-order tie-break cannot pass.
 const ENGINEERED: &[(u64, &str)] = &[
     (501, "the red fox"),
     (712, "the blue fox"),
@@ -108,9 +107,9 @@ const ENGINEERED: &[(u64, &str)] = &[
     (344, "東京都"),
     (777, "ＦＵＬＬＴＥＸＴ fulltext"),
     (338, "東京 tower"),
-    // Isolated equal-score pair (unique vocabulary): identical unit sets tie,
-    // and the key order deliberately reverses the docid order so the deterministic
-    // (score desc, docid asc) contract is directly observable.
+    // Isolated equal-score pair (unique vocabulary): identical unit sets tie, and the
+    // ingest order deliberately reverses the key order so the deterministic
+    // (score desc, key asc) contract is directly observable.
     (560, "qqunique zzunique"),
     (349, "qqunique zzunique"),
 ];
@@ -118,8 +117,8 @@ const ENGINEERED: &[(u64, &str)] = &[
 /// Generated mixed-script docs appended after the engineered block.
 const GENERATED_DOCS: usize = 232;
 
-/// Merge-step budget that forces several resumable steps instead of one big pass.
-const RESUME_BUDGET: u32 = 16;
+/// Merges per `admin_merge_step` call.
+const MERGE_BUDGET: u32 = 4;
 
 /// The fixed query battery: single-term, multi-term, CJK-bigram, NFKC-folded, no-hit,
 /// plus truncation.
@@ -135,7 +134,7 @@ const QUERIES: [(&str, u32); 8] = [
 ];
 
 struct Corpus {
-    /// `(key, text)` in exact ingest order; docid = index + 1 by the flush contract.
+    /// `(key, text)` in exact ingest order.
     docs: Vec<(u64, String)>,
 }
 
@@ -232,21 +231,11 @@ fn corpus_tfs(corpus: &Corpus) -> Vec<BTreeMap<String, u32>> {
         .collect()
 }
 
-/// Whose postings still count toward a term's document frequency: the engine's df counts a
-/// deleted document's postings until merge reclaims them.
-#[derive(Clone, Copy)]
-enum Reclaim {
-    /// Deleted docs are filtered from hits but still posted.
-    Pending,
-    /// A completed merge pass removed deleted docs' postings.
-    Done,
-}
-
-/// Brute-force BM25 oracle (`concorde_rank` defaults, the canister's model): tombstone-aware,
-/// restricted to flushed docids (`..=visible_docs`), with collection statistics over the live
-/// visible docs and document frequencies per [`Reclaim`], ordered (score desc, docid asc) with
-/// docid = ingest order, truncated to k after the visibility cut (mirroring what a search over
-/// flushed state can see). Returns `(key, docid, score)` triples.
+/// Brute-force BM25 oracle (`concorde_rank` defaults, the canister's model) over the first
+/// `visible_docs` ingested documents: the live ones score, and collection statistics and document
+/// frequencies count every visible document except those in `dropped` (deleted documents a merge
+/// has removed from the segments). Ordered (score desc, key asc) and truncated to k. Returns
+/// `(key, score)` pairs.
 fn expected_hits(
     corpus: &Corpus,
     tfs: &[BTreeMap<String, u32>],
@@ -254,31 +243,29 @@ fn expected_hits(
     k: u32,
     visible_docs: usize,
     deleted: &BTreeSet<u64>,
-    reclaim: Reclaim,
-) -> Vec<(u64, u32, u64)> {
+    dropped: &BTreeSet<u64>,
+) -> Vec<(u64, u64)> {
     let visible = || corpus.docs.iter().enumerate().take(visible_docs);
-    let live = |key: &u64| !deleted.contains(key);
+    let counted = || visible().filter(|(_, (key, _))| !dropped.contains(key));
     let len = |idx: usize| tfs[idx].values().sum::<u32>();
     let mut stats = CollectionStats::default();
-    // Norms by docid (0 unused); deleted docs never score, so their byte is irrelevant.
+    // Norms by ingest position + 1; only the bytes of scored documents are read.
     let mut norms = vec![0u8];
-    for (idx, (key, _)) in visible() {
+    for (idx, _) in visible() {
         norms.push(FieldNorm::from_len(len(idx)).to_byte());
-        if live(key) {
-            stats.add_doc(len(idx));
-        }
+    }
+    for (idx, _) in counted() {
+        stats.add_doc(len(idx));
     }
     let bm25 = Bm25::new(Bm25Params::default(), stats);
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut scores: BTreeMap<u32, u64> = BTreeMap::new();
+    let mut scores: BTreeMap<u64, u64> = BTreeMap::new();
     for term in analyze(query) {
         if !seen.insert(term.clone()) {
             continue;
         }
-        let df = visible()
-            .filter(|(idx, (key, _))| {
-                tfs[*idx].contains_key(&term) && (live(key) || matches!(reclaim, Reclaim::Pending))
-            })
+        let df = counted()
+            .filter(|(idx, _)| tfs[*idx].contains_key(&term))
             .count() as u64;
         let scorer = bm25.term(
             df,
@@ -286,24 +273,21 @@ fn expected_hits(
             Impacts::new(&[]).expect("empty table"),
         );
         for (idx, (key, _)) in visible() {
-            if !live(key) {
+            if deleted.contains(key) {
                 continue;
             }
             if let Some(&tf) = tfs[idx].get(&term) {
-                let docid = (idx + 1) as u32;
+                let position = (idx + 1) as u32;
                 let tf = u8::try_from(tf).unwrap_or(u8::MAX);
-                let score = scores.entry(docid).or_insert(0);
-                *score += u64::from(scorer.score(Posting::new(docid, tf)));
+                let score = scores.entry(*key).or_insert(0);
+                *score += u64::from(scorer.score(Posting::new(position, tf)));
             }
         }
     }
-    let mut ranked: Vec<(u32, u64)> = scores.into_iter().collect();
+    let mut ranked: Vec<(u64, u64)> = scores.into_iter().collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     ranked.truncate(k as usize);
     ranked
-        .into_iter()
-        .map(|(docid, score)| (corpus.docs[(docid - 1) as usize].0, docid, score))
-        .collect()
 }
 
 // -- Canister call helpers ---------------------------------------------------------------------
@@ -405,8 +389,10 @@ fn flush_all(ctx: &Ctx) {
     panic!("admin_flush did not drain within 200 bounded steps");
 }
 
+/// Runs `admin_merge_step` until the merge policy has nothing left; returns the documents the
+/// merges dropped (the upkeep timer may already have run some of them).
 fn merge_to_completion(ctx: &Ctx, budget: u32) -> u64 {
-    let mut reclaimed_total = 0u64;
+    let mut dropped_total = 0u64;
     for _step in 0..500 {
         let bytes = ctx
             .pic
@@ -418,13 +404,11 @@ fn merge_to_completion(ctx: &Ctx, budget: u32) -> u64 {
             )
             .unwrap_or_else(|e| panic!("admin_merge_step: {e:?}"));
         let MergeStepReport {
-            units_reclaimed,
-            done,
-            ..
+            docs_dropped, done, ..
         } = decode_result(bytes, "admin_merge_step");
-        reclaimed_total += units_reclaimed;
+        dropped_total += docs_dropped;
         if done {
-            return reclaimed_total;
+            return dropped_total;
         }
     }
     panic!("admin_merge_step did not complete within 500 bounded steps");
@@ -440,7 +424,7 @@ fn cycles(pic: &PocketIc, canister: Principal) -> u128 {
 
 // -- Scenarios ------------------------------------------------------------------------------
 
-/// Runs the full parity battery restricted to the flushed docid prefix, asserting every
+/// Runs the full parity battery restricted to the flushed ingest prefix, asserting every
 /// result equals the oracle (membership, order, scores, tie-breaks). Returns the raw
 /// Candid reply bytes per battery entry.
 fn assert_parity(
@@ -449,16 +433,15 @@ fn assert_parity(
     tfs: &[BTreeMap<String, u32>],
     visible: RangeTo<usize>,
     deleted: &BTreeSet<u64>,
-    reclaim: Reclaim,
+    dropped: &BTreeSet<u64>,
 ) -> Vec<Vec<u8>> {
     let mut reply_bytes = Vec::new();
     for (query, k) in QUERIES {
-        let got: Vec<(u64, u32, u64)> = search(ctx, query, k)
+        let got: Vec<(u64, u64)> = search(ctx, query, k)
             .iter()
-            .map(|hit| (hit.key, hit.docid, hit.score as u64))
+            .map(|hit| (hit.key, hit.score as u64))
             .collect();
-        let want: Vec<(u64, u32, u64)> =
-            expected_hits(corpus, tfs, query, k, visible.end, deleted, reclaim);
+        let want = expected_hits(corpus, tfs, query, k, visible.end, deleted, dropped);
         assert_eq!(
             got, want,
             "parity failed for {query:?} (k={k}, visible={})",
@@ -494,7 +477,7 @@ fn scenario_ingest_search_parity(
     ingest(ctx, corpus.batch(mid..corpus.docs.len()));
     let stats_after_b = get_stats(ctx);
     assert_eq!(stats_after_b.pending_ops, (corpus.docs.len() - mid) as u64);
-    assert_parity(ctx, corpus, tfs, ..mid, &BTreeSet::new(), Reclaim::Done);
+    assert_parity(ctx, corpus, tfs, ..mid, &BTreeSet::new(), &BTreeSet::new());
     flush_all(ctx);
 
     let stats = get_stats(ctx);
@@ -502,13 +485,13 @@ fn scenario_ingest_search_parity(
     assert_eq!(stats.pending_ops, 0);
 
     // Direct deterministic tie-break evidence: the isolated engineered pair has
-    // identical unit sets (equal scores); ordering must follow docid asc even though
-    // key order reverses it.
+    // identical unit sets (equal scores); ordering must follow key asc even though
+    // ingest order reverses it.
     let tie: Vec<u64> = search(ctx, "qqunique zzunique", 10)
         .iter()
         .map(|hit| hit.key)
         .collect();
-    assert_eq!(tie, vec![560, 349], "equal scores must order by docid asc");
+    assert_eq!(tie, vec![349, 560], "equal scores must order by key asc");
 
     // Full-corpus parity battery.
     assert_parity(
@@ -517,22 +500,20 @@ fn scenario_ingest_search_parity(
         tfs,
         ..corpus.docs.len(),
         &BTreeSet::new(),
-        Reclaim::Done,
+        &BTreeSet::new(),
     )
 }
 
-/// Scenario 2: deletes exclude docs immediately (over-posted physically, filtered
-/// logically); merge reclaims physically, after which document frequencies stop counting
-/// the deleted docs (the only score change a merge makes); the surviving member of the
-/// engineered tie pair moves up in rank.
-fn scenario_tombstone_then_merge_exactness(
-    ctx: &Ctx,
-    corpus: &Corpus,
-    tfs: &[BTreeMap<String, u32>],
-) {
-    // Delete the higher-docid member of the isolated tie pair (key 349), the other
-    // engineered tie pair's higher-docid member (key 344), the top scorer (key 633,
-    // "red red fox"), and every 9th generated doc.
+/// Scenario 2: deletes exclude docs immediately while their segment still counts them in the
+/// BM25 statistics; a segment stays as it is until more than a quarter of it is deleted, and
+/// then the merge rewrites it without its deleted docs, which leave the statistics with it.
+/// The first flush sealed docs `..mid` (segment A) and the second the rest (segment B).
+fn scenario_delete_then_merge_exactness(ctx: &Ctx, corpus: &Corpus, tfs: &[BTreeMap<String, u32>]) {
+    let mid = corpus.docs.len() / 2;
+    let in_a = |key: &u64| corpus.docs[..mid].iter().any(|(k, _)| k == key);
+    // The lower-key member of the isolated tie pair (key 349), the other engineered tie
+    // pair's lower-key member (key 344), the top scorer (key 633, "red red fox"), and every
+    // 9th generated doc: about an eighth of each segment.
     let mut deleted: BTreeSet<u64> = BTreeSet::from([349, 344, 633]);
     for (idx, (key, _)) in corpus.docs.iter().enumerate() {
         if idx >= ENGINEERED.len() && idx % 9 == 4 {
@@ -546,47 +527,46 @@ fn scenario_tombstone_then_merge_exactness(
     let stats = get_stats(ctx);
     assert_eq!(stats.tombstoned_docs, deleted.len() as u64);
     assert_eq!(stats.ndocs, (corpus.docs.len() - deleted.len()) as u64);
+    assert_eq!(stats.segments, 2, "a delete-only flush seals no segment");
 
-    // Implemented contract: results already exclude deleted docs pre-merge.
-    assert_parity(
-        ctx,
-        corpus,
-        tfs,
-        ..corpus.docs.len(),
-        &deleted,
-        Reclaim::Pending,
-    );
+    // Results already exclude deleted docs; the statistics still count them.
+    let none = BTreeSet::new();
+    assert_parity(ctx, corpus, tfs, ..corpus.docs.len(), &deleted, &none);
 
-    // Deleting the higher-docid member of the isolated tie pair leaves exactly its
-    // survivor.
+    // Deleting one member of the isolated tie pair leaves exactly its survivor.
     let tie_hits = search(ctx, "qqunique zzunique", 10);
     assert_eq!(tie_hits.len(), 1, "deleted tie member must vanish");
     assert_eq!(tie_hits[0].key, 560, "surviving tie member must remain");
 
-    // Physical reclaim via resumable bounded steps.
-    let reclaimed = merge_to_completion(ctx, RESUME_BUDGET);
-    assert!(
-        reclaimed > 0,
-        "merge must physically reclaim tombstoned units"
-    );
+    // Neither segment is a quarter deleted, so the policy merges nothing.
+    assert_eq!(merge_to_completion(ctx, MERGE_BUDGET), 0);
+    assert_eq!(get_stats(ctx).tombstoned_docs, deleted.len() as u64);
 
+    // Delete every third remaining generated doc of segment A: A passes a quarter deleted
+    // and is rewritten alone (by the upkeep timer or the merge step, whichever runs first).
+    let more: Vec<u64> = corpus.docs[ENGINEERED.len()..mid]
+        .iter()
+        .enumerate()
+        .filter(|(at, (key, _))| at % 3 == 0 && !deleted.contains(key))
+        .map(|(_, (key, _))| *key)
+        .collect();
+    delete_docs(ctx, &more);
+    flush_all(ctx);
+    deleted.extend(more);
+    merge_to_completion(ctx, MERGE_BUDGET);
+
+    let dropped: BTreeSet<u64> = deleted.iter().copied().filter(|key| in_a(key)).collect();
     let stats = get_stats(ctx);
     assert_eq!(
-        stats.tombstoned_docs, 0,
-        "completed merge pass clears tombstones"
+        stats.tombstoned_docs,
+        (deleted.len() - dropped.len()) as u64,
+        "only segment B's deletions remain"
     );
     assert_eq!(stats.ndocs, (corpus.docs.len() - deleted.len()) as u64);
+    assert_eq!(stats.segments, 2, "A was rewritten, not combined with B");
 
-    // Exactness: after reclaim, hits equal the oracle whose document frequencies count
-    // live docs only.
-    assert_parity(
-        ctx,
-        corpus,
-        tfs,
-        ..corpus.docs.len(),
-        &deleted,
-        Reclaim::Done,
-    );
+    // Exactness: A's deleted docs left the statistics with the merge.
+    assert_parity(ctx, corpus, tfs, ..corpus.docs.len(), &deleted, &dropped);
 }
 
 /// Scenario 3: controller guard live on wasm; observed cycle cost per admin call logged;
@@ -632,7 +612,7 @@ fn scenario_budget_and_upgrade(ctx: &Ctx) {
     );
 
     let before = cycles(ctx.pic, ctx.text);
-    merge_to_completion(ctx, RESUME_BUDGET);
+    merge_to_completion(ctx, MERGE_BUDGET);
     println!(
         "[cycles] admin_merge_step(to done): {}",
         before.saturating_sub(cycles(ctx.pic, ctx.text))
@@ -669,7 +649,7 @@ fn scenario_budget_and_upgrade(ctx: &Ctx) {
 
     // Admin surface still live post-upgrade (completion without trap).
     flush_all(ctx);
-    merge_to_completion(ctx, RESUME_BUDGET);
+    merge_to_completion(ctx, MERGE_BUDGET);
 }
 
 /// Scenario 4: identical install shape + identical corpus + identical call order on
@@ -710,7 +690,7 @@ fn text_index_lifecycle_scenarios() {
     };
 
     let baseline = scenario_ingest_search_parity(&ctx, &corpus, &tfs);
-    scenario_tombstone_then_merge_exactness(&ctx, &corpus, &tfs);
+    scenario_delete_then_merge_exactness(&ctx, &corpus, &tfs);
     scenario_budget_and_upgrade(&ctx);
     scenario_determinism_twin(&ctx, &corpus, &baseline);
 }

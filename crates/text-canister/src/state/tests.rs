@@ -1,6 +1,7 @@
 //! Unit tests for stable-state lifecycle, search parity, and guard rails. Everything
 //! runs on fresh in-memory regions (`VectorMemory`) — no PocketIC involvement.
 
+use std::collections::BTreeMap as HeapMap;
 use std::sync::atomic::Ordering;
 
 use candid::Principal;
@@ -8,56 +9,19 @@ use ic_stable_structures::Memory as _;
 use ic_stable_structures::VectorMemory;
 
 use super::*;
-use concorde_index::{Scorer as _, posting_block};
+use crate::analyzer::{ANALYZER_KOREAN, ANALYZER_MECAB, ANALYZER_MULTILINGUAL};
 
 type TestStores = TextStores<VectorMemory>;
 type TestMemories = TextMemories<VectorMemory>;
 
 /// Fresh, independent regions (stable structures never share memories).
 fn fresh_regions() -> TestMemories {
-    TestMemories {
-        meta: VectorMemory::default(),
-        segments: VectorMemory::default(),
-        dict: VectorMemory::default(),
-        postings: VectorMemory::default(),
-        impacts: VectorMemory::default(),
-        key_by_docid: VectorMemory::default(),
-        docid_by_key: VectorMemory::default(),
-        tombstones: VectorMemory::default(),
-        stats: VectorMemory::default(),
-        pending: VectorMemory::default(),
-        merge_cursor: VectorMemory::default(),
-        controller: VectorMemory::default(),
-        arena: VectorMemory::default(),
-        term_entries: VectorMemory::default(),
-        dict_blob: VectorMemory::default(),
-        dict_relay_caller: VectorMemory::default(),
-        writer_shards: VectorMemory::default(),
-    }
+    fresh_vector_memories()
 }
 
 /// Reopens a store over clones of previously used regions (shared backing bytes).
 fn reopen(regions: &TestMemories) -> TestStores {
-    let clone_all = || TestMemories {
-        meta: regions.meta.clone(),
-        segments: regions.segments.clone(),
-        dict: regions.dict.clone(),
-        postings: regions.postings.clone(),
-        impacts: regions.impacts.clone(),
-        key_by_docid: regions.key_by_docid.clone(),
-        docid_by_key: regions.docid_by_key.clone(),
-        tombstones: regions.tombstones.clone(),
-        stats: regions.stats.clone(),
-        pending: regions.pending.clone(),
-        merge_cursor: regions.merge_cursor.clone(),
-        controller: regions.controller.clone(),
-        arena: regions.arena.clone(),
-        term_entries: regions.term_entries.clone(),
-        dict_blob: regions.dict_blob.clone(),
-        dict_relay_caller: regions.dict_relay_caller.clone(),
-        writer_shards: regions.writer_shards.clone(),
-    };
-    TestStores::init(clone_all())
+    TestStores::init(regions.clone())
 }
 
 fn doc(key: u64, text: &str) -> TextDoc {
@@ -65,10 +29,6 @@ fn doc(key: u64, text: &str) -> TextDoc {
         key,
         text: text.to_string(),
     }
-}
-
-fn doc_keys(keys: &[u64]) -> Vec<u64> {
-    keys.to_vec()
 }
 
 /// Applies the whole pending log in one call.
@@ -80,7 +40,17 @@ fn flush_all(stores: &mut TestStores) -> FlushReport {
     report
 }
 
-/// Exhaustive BM25 over every live posting, ordered (score desc, docid asc) and truncated
+/// Runs the upkeep the canister's timer would run until none remains.
+fn upkeep(stores: &mut TestStores) {
+    for _ in 0..10_000 {
+        if !stores.background_step() {
+            return;
+        }
+    }
+    panic!("upkeep did not converge");
+}
+
+/// Exhaustive BM25 over every live posting, ordered (score desc, key asc) and truncated
 /// to k — the brute-force oracle.
 fn brute_force(stores: &TestStores, query: &str, k: u32) -> Vec<TextHit> {
     stores.exhaustive_search(query, k as usize)
@@ -88,8 +58,12 @@ fn brute_force(stores: &TestStores, query: &str, k: u32) -> Vec<TextHit> {
 
 fn assert_search_parity(stores: &TestStores, query: &str, k: u32) {
     let got = stores.search(query, k).expect("search ok");
-    let want = brute_force(stores, query, k);
+    let want = brute_force(stores, query, k.min(MAX_SEARCH_K));
     assert_eq!(got, want, "parity failed for {query:?} (k={k})");
+}
+
+fn keys_of(hits: &[TextHit]) -> Vec<u64> {
+    hits.iter().map(|hit| hit.key).collect()
 }
 
 /// Mixed-script corpus engineered for score ties, NFKC folding, CJK bigrams, and
@@ -113,90 +87,6 @@ fn seed_corpus(stores: &mut TestStores) {
 }
 
 #[test]
-fn install_seed_reaches_both_hash_maps_and_survives_reopen() {
-    let regions = fresh_regions();
-    let clone_regions = || {
-        let mut fresh = fresh_regions();
-        fresh.dict = regions.dict.clone();
-        fresh.docid_by_key = regions.docid_by_key.clone();
-        fresh
-    };
-    let mut stores = TextStores::init_with_seed(clone_regions(), None, Vec::new(), Some(0x5eed));
-    stores
-        .enqueue_ingest(vec![doc(7, "alpha beta")])
-        .expect("ingest");
-    flush_all(&mut stores);
-    assert_eq!(stores.dict.hash_seed(), Ok(0x5eed));
-    assert_eq!(stores.docid_by_key.hash_seed(), Ok(0x5eed));
-    drop(stores);
-    // A reopen keeps each map's persisted seed whatever the open passes.
-    let dict = StableLinearHashMap::<u128, u32, _>::init(regions.dict.clone()).expect("dict");
-    let docs =
-        StableLinearHashMap::<u64, u32, _>::init(regions.docid_by_key.clone()).expect("docs");
-    assert_eq!(dict.hash_seed(), Ok(0x5eed));
-    assert_eq!(docs.hash_seed(), Ok(0x5eed));
-    assert!(docs.get(&7).expect("read").is_some());
-}
-
-#[test]
-fn search_survives_whole_total_skip_when_heap_fills_below_block_max() {
-    // Regression (plan 0294 slice 10): with UNSCALED block-max bounds, a heap filled by
-    // ten score-2 hits made required=3 exceed total_bound=max-tf=2, and the whole-total
-    // skip jumped every cursor past docid 128 — silently dropping higher-scored docs
-    // inside the first logical block. The driver contract needs contribution-scaled
-    // bounds (weight + max part), which `search` must supply.
-    let mut stores = TextStores::init(fresh_regions());
-    // As long as the double doc, so its tf decides the ranking under BM25.
-    let mut docs = vec![doc(1, "東京 first entry text")];
-    for i in 1..=12 {
-        docs.push(doc(i as u64 + 10, &format!("filler {i} 東京")));
-    }
-    // The tf-2 doc lands AFTER the heap has already filled with score-2 hits.
-    docs.push(doc(999, "double 東京 東京 hit"));
-    stores.enqueue_ingest(docs).expect("ingest");
-    flush_all(&mut stores);
-
-    let hits = stores.search("東京", 10).expect("search");
-    assert_eq!(
-        hits.first().expect("tf-2 doc must rank first").key,
-        999,
-        "whole-total skip must not drop the in-block high scorer"
-    );
-    assert_search_parity(&stores, "東京", 10);
-}
-
-#[test]
-fn search_block_bounds_serve_sparse_lists() {
-    // Regression (plan 0294 slice 10): a list sparse relative to the docid space must be
-    // served whole. Bounds are per block of 128 postings, so docids 5 / 150 / 300 give
-    // the rare term one block spanning three stretches of 128 docids.
-    let mut stores = TextStores::init(fresh_regions());
-    let mut docs: Vec<TextDoc> = Vec::new();
-    for i in 0..300u64 {
-        let text = match i + 1 {
-            5 => "rare token".to_string(),
-            150 => "another rare".to_string(),
-            300 => "third rare rare".to_string(),
-            _ => format!("common filler {i}"),
-        };
-        docs.push(doc(i + 1, &text));
-    }
-    stores.enqueue_ingest(docs).expect("ingest");
-    flush_all(&mut stores);
-
-    let hits = stores.search("rare", 10).expect("sparse search");
-    // Doc 300 carries tf 2 and ranks first; the two tf-1 docs of equal length tie and
-    // order by ascending docid.
-    let docids: Vec<u32> = hits.iter().map(|hit| hit.docid).collect();
-    assert_eq!(docids, vec![300, 5, 150], "all three blocks must be served");
-    assert_eq!(
-        hits[1].score, hits[2].score,
-        "equal tf and length score equally"
-    );
-    assert_search_parity(&stores, "rare", 10);
-}
-
-#[test]
 fn bm25_prefers_rare_terms_and_short_documents() {
     let mut stores = TextStores::init(fresh_regions());
     stores
@@ -211,7 +101,7 @@ fn bm25_prefers_rare_terms_and_short_documents() {
     flush_all(&mut stores);
     // Same tf: the shorter document wins.
     let pie = stores.search("pie", 10).expect("search");
-    assert_eq!(pie.iter().map(|hit| hit.key).collect::<Vec<_>>(), [2, 1]);
+    assert_eq!(keys_of(&pie), [2, 1]);
     // One rare match outweighs one common match in documents of equal length.
     let hits = stores.search("apple quince", 10).expect("search");
     assert_eq!(hits[0].key, 5, "the rare term carries more weight");
@@ -219,40 +109,15 @@ fn bm25_prefers_rare_terms_and_short_documents() {
 }
 
 #[test]
-fn collection_statistics_follow_updates_and_deletes() {
-    let mut stores = TextStores::init(fresh_regions());
-    stores
-        .enqueue_ingest(vec![doc(1, "one two three"), doc(2, "four five")])
-        .expect("ingest");
-    flush_all(&mut stores);
-    let stats = stores.get_stats();
-    assert_eq!((stats.ndocs, stats.total_units), (2, 5));
-    // An update replaces the earlier incarnation's length; a delete removes its own.
-    stores.enqueue_ingest(vec![doc(1, "one")]).expect("update");
-    flush_all(&mut stores);
-    let stats = stores.get_stats();
-    assert_eq!((stats.ndocs, stats.total_units), (2, 3));
-    stores.enqueue_delete(doc_keys(&[2])).expect("delete");
-    flush_all(&mut stores);
-    let stats = stores.get_stats();
-    assert_eq!((stats.ndocs, stats.total_units), (1, 1));
-    // Merge reclaims postings and leaves the live statistics alone.
-    while !stores.merge_step(MAX_MERGE_TERMS_PER_STEP).done {}
-    let stats = stores.get_stats();
-    assert_eq!((stats.ndocs, stats.total_units), (1, 1));
-    assert_search_parity(&stores, "one two four", 10);
-}
-
-#[test]
-fn search_matches_brute_force_across_query_classes() {
+fn search_matches_the_oracle_across_query_classes() {
     let mut stores = TextStores::init(fresh_regions());
     seed_corpus(&mut stores);
 
-    // Pure-tie class: every "fox" posting carries tf 1 ⇒ ordering collapses to docid asc.
+    // Pure-tie class: every "fox" posting carries tf 1 ⇒ ordering collapses to key asc.
     assert_search_parity(&stores, "fox", 10);
     // Mixed scores: doc 103's double "red" outranks the tf-1 crowd.
     assert_search_parity(&stores, "red fox", 10);
-    // CJK bigrams: identical docs 105/106 tie at docid asc, partial bigram doc 108 lower.
+    // CJK bigrams: identical docs 105/106 tie at key asc, partial bigram doc 108 lower.
     assert_search_parity(&stores, "東京都", 10);
     assert_search_parity(&stores, "京都", 10);
     // NFKC-folded duplicates inside one document (tf 2).
@@ -264,6 +129,12 @@ fn search_matches_brute_force_across_query_classes() {
     assert_search_parity(&stores, "zzz-not-present", 10);
     assert!(stores.search("", 10).expect("empty query").is_empty());
     assert!(stores.search("fox", 0).expect("k=0").is_empty());
+    // Ties order by key ascending.
+    let fox = stores.search("fox", 10).expect("search");
+    assert!(
+        fox.windows(2)
+            .all(|w| (w[1].score, w[0].key) < (w[0].score, w[1].key))
+    );
 }
 
 #[test]
@@ -276,6 +147,7 @@ fn unflushed_ingest_is_under_posted_until_flush_steps_apply_it() {
     // Lag contract: durable log holds both ops, search sees nothing yet.
     assert_eq!(stores.get_stats().pending_ops, 2);
     assert!(stores.search("beta", 10).expect("search").is_empty());
+    assert!(stores.has_background_work(), "pending ops are upkeep work");
 
     let mut steps = 0;
     loop {
@@ -287,368 +159,353 @@ fn unflushed_ingest_is_under_posted_until_flush_steps_apply_it() {
     }
     assert_eq!(steps, 2, "one op per bounded step, closing report included");
     assert_eq!(stores.search("beta", 10).expect("search").len(), 2);
-
-    // FIFO application order fixes term-id assignment by arrival, not sorted insertion.
-    let term_of = |unit: &str| stores.dict_term_id(unit).expect("dict entry");
-    assert_eq!(term_of("alpha"), 0, "first applied op assigns term id 0");
-    assert_eq!(term_of("gamma"), 2, "later applied ops assign higher ids");
-}
-
-/// True when `docid` is physically posted under `term_id` (regardless of tombstones).
-fn list_contains(stores: &TestStores, term_id: u32, docid: u32) -> bool {
-    let Some(blob) = stores.postings_blob(term_id) else {
-        return false;
-    };
-    stored_postings(&blob)
-        .iter()
-        .any(|posting| posting.docid() == docid)
+    assert_eq!(
+        stores.get_stats().segments,
+        2,
+        "each step seals one segment"
+    );
 }
 
 #[test]
-fn delete_is_over_posted_until_merge_and_exact_after_reclaim() {
+fn pending_ops_seal_in_fifo_order_and_the_last_op_per_key_wins() {
     let mut stores = TextStores::init(fresh_regions());
-    seed_corpus(&mut stores);
-    let fox_term_id = stores.dict_term_id("fox").expect("fox in dict");
-    let doc_104_docid = stores.docid_of_key(104).expect("doc 104 mapped");
+    stores.enqueue_ingest(vec![doc(1, "apple")]).expect("op0");
+    stores.enqueue_ingest(vec![doc(2, "bread")]).expect("op1");
+    stores.enqueue_delete(vec![1]).expect("op2");
+    stores.enqueue_ingest(vec![doc(3, "cherry")]).expect("op3");
+    assert_eq!(stores.get_stats().pending_ops, 4);
 
-    // Before delete: five live "fox" docs.
-    assert_eq!(stores.search("fox", 10).expect("search").len(), 5);
-
-    stores.enqueue_delete(doc_keys(&[104])).expect("delete");
-    flush_all(&mut stores);
-
-    // Logically excluded immediately...
+    // One op per step exposes the exact application order.
+    let report = stores.flush_step(1);
+    assert_eq!((report.drained_ops, report.done), (1, false));
+    assert_eq!(stores.search("apple", 10).unwrap().len(), 1, "op0 first");
+    stores.flush_step(1);
+    assert_eq!(stores.search("bread", 10).unwrap().len(), 1);
+    stores.flush_step(1);
     assert!(
-        !stores
-            .search("fox", 10)
-            .expect("search")
-            .iter()
-            .any(|hit| hit.key == 104)
+        stores.search("apple", 10).unwrap().is_empty(),
+        "op2 deletes k1 exactly when reached"
     );
-    // ...but physically still posted (over-posted until merge).
-    assert!(stores.is_tombstoned(doc_104_docid));
-    assert_eq!(stores.get_stats().tombstoned_docs, 1);
-    assert!(
-        list_contains(&stores, fox_term_id, doc_104_docid),
-        "tombstoned docid must remain physically posted before merge"
-    );
-
-    // Merge reclaims physically: bit cleared, blob shrunk, stats reconciled.
-    let report = stores.merge_step(MAX_MERGE_TERMS_PER_STEP);
-    assert!(report.done, "single call covers every term at this scale");
-    assert_eq!(report.units_reclaimed, 1);
-    assert_eq!(stores.get_stats().tombstoned_docs, 0);
-    assert_eq!(stores.get_stats().ndocs, 9);
-    assert!(
-        !list_contains(&stores, fox_term_id, doc_104_docid),
-        "reclaim must drop the tombstoned posting"
-    );
-    let fox_blob_len = stores
-        .postings_blob(fox_term_id)
-        .map(|blob| blob.len())
-        .expect("fox postings survive with four live docs");
-    // Exact physical shape: u32 count header + four postings of one byte each (a small
-    // docid delta with tf 1 folded into its low bit); a one-block list has no skip trailer.
-    assert_eq!(fox_blob_len, 4 + 4);
-
-    // Results unchanged by physical reclaim.
-    assert_search_parity(&stores, "fox", 10);
-    assert_eq!(stores.search("fox", 10).expect("search").len(), 4);
-}
-
-/// Adversarial gate for plan 0296 bulk dead-range skipping: clustered tombstone runs
-/// straddle logical-block boundaries (128-doc edges at 128/256/384/512/640/768) while
-/// the filtered driver must expose EXACTLY the alive subsequence the brute-force filter
-/// produces. The hot-path counters prove the bulk path actually engaged and that no
-/// stored posting is classified more than once (the pre-plan-0296 wrapper re-tested the
-/// live frontier through its alive closure on every accessor — up to three times per
-/// posting on the consume path alone).
-#[test]
-fn search_matches_filtering_oracle_on_block_straddling_tombstone_clusters() {
-    let mut stores = TextStores::init(fresh_regions());
-    // Keys arrive ascending and docids are sequential, so docid == key here.
-    let docs: Vec<TextDoc> = (1..=900u64)
-        .map(|i| doc(i, &format!("x filler {i}")))
-        .collect();
-    stores.enqueue_ingest(docs).expect("ingest");
-    flush_all(&mut stores);
-
-    // Dead runs: a 171-wide cluster crossing the 128 edge, a 201-wide cluster crossing
-    // the 256 AND 384 edges — both starting inside the first ~80 live candidates so the
-    // heap-fill walk enters each AT ITS HEAD and must bulk-jump — plus a two-doc sliver
-    // ON the 768 edge and a tail run ending past the last posting. The sliver and the
-    // tail are met mid-run by whole-total sweep landings, exercising the short-run
-    // linear arm on sub-block residuals (by design: linear wins inside one block).
-    let deleted: Vec<u64> = (20..=190)
-        .chain(250..=450)
-        .chain(767..=768)
-        .chain(800..=900)
-        .collect();
-    stores.enqueue_delete(doc_keys(&deleted)).expect("delete");
-    flush_all(&mut stores);
-    let live = 900 - deleted.len();
-    assert_eq!(live, 425);
-
-    // Equivalence with the filtering oracle across truncation widths (search clamps k
-    // at MAX_SEARCH_K=100, so parity runs at that width too).
-    assert_search_parity(&stores, "x", 10);
-    assert_search_parity(&stores, "x", 100);
+    let stats = stores.get_stats();
     assert_eq!(
-        stores.search("x", u32::MAX).expect("search").len(),
-        100,
-        "live postings must still fill the clamped top-100"
+        (stats.segments, stats.tombstoned_docs),
+        (2, 1),
+        "a delete-only step seals no segment"
     );
+    let report = stores.flush_step(u64::MAX);
+    assert_eq!((report.drained_ops, report.done), (1, true));
+    assert_eq!(stores.search("cherry", 10).unwrap().len(), 1);
 
-    // Stored-list baseline for the decomposition report: a bare (unfiltered) fused
-    // sweep visits exactly one posting per stored entry.
-    let term_id = stores.dict_term_id("x").expect("dict");
-    let blob = stores.postings_blob(term_id).expect("postings");
-    let stored_df = stored_reader(&blob).len();
-    let mut bare = stored_reader(&blob);
-    let bare_steps =
-        std::iter::from_fn(|| bare.next_step().expect("stored list decodes")).count() as u32;
-    assert_eq!(
-        bare_steps, stored_df,
-        "bare sweep visits every stored posting"
-    );
-
-    driver_counters::reset();
-    let _ = stores.search("x", u32::MAX).expect("search");
-    let snap = driver_counters::snapshot();
-    println!(
-        "decomposition: bare_steps={stored_df} visible={} dead_linear={} jumps={} filter_tests={}",
-        snap.visible_steps, snap.dead_linear_steps, snap.block_jumps, snap.filter_tests
-    );
-    // Uniform scores (tf=1 everywhere) fill the heap after exactly 100 evaluated
-    // candidates; whole-total pruning sweeps the rest without consuming further ones.
-    assert_eq!(
-        snap.visible_steps, 100,
-        "heap-fill candidates are the only consumed postings"
-    );
-    assert!(
-        snap.block_jumps >= 2,
-        "both block-straddling clusters must jump via the skip trailer"
-    );
-    assert!(
-        snap.dead_linear_steps > 0 && snap.dead_linear_steps <= 103,
-        "edge sliver + reachable tail-run suffix consumed linearly, never the wide clusters"
-    );
-    assert!(
-        u64::from(stored_df) >= snap.filter_tests,
-        "each stored posting may be classified at most once (verdict memoization)"
-    );
-
-    // Physical reclaim collapses the runs; parity must hold through the merge too.
-    while !stores.merge_step(MAX_MERGE_TERMS_PER_STEP).done {}
-    assert_search_parity(&stores, "x", 100);
-}
-
-/// The `next_alive: None` verdict (every remaining docid of a container tombstoned)
-/// must drain the reader to exhaustion instead of looping or resurfacing dead postings.
-#[test]
-fn fully_tombstoned_container_exhausts_without_resurfacing_dead_postings() {
-    let mut stores = TextStores::init(fresh_regions());
+    // Within one step, the last op of each key decides what is sealed.
     stores
-        .enqueue_ingest(vec![doc(1, "z"), doc(2, "z z"), doc(3, "z")])
+        .enqueue_ingest(vec![doc(5, "first"), doc(6, "kept")])
         .expect("ingest");
+    stores
+        .enqueue_ingest(vec![doc(5, "second")])
+        .expect("update");
+    stores.enqueue_delete(vec![6, 3]).expect("delete");
     flush_all(&mut stores);
-
-    // Mark EVERY docid of container 0 tombstoned — a superset of the posted docids.
-    let mut container = Tombstone::default();
-    for docid in 0..65_536u32 {
-        container.set(docid);
-    }
-    if stores.tombstones.is_empty() {
-        stores.tombstones.push(&container);
-    } else {
-        stores.tombstones.set(0, &container);
-    }
-
-    assert!(stores.search("z", 10).expect("search").is_empty());
-    assert_search_parity(&stores, "z", 10);
-}
-
-/// The unscored traversal window (plan 0296 fair-pair bench primitive): first `limit`
-/// live docids with keys, tombstones excluded, unknown terms empty, over-truncation safe.
-#[test]
-fn first_live_docids_matches_first_live_prefix_and_handles_limits() {
-    let mut stores = TextStores::init(fresh_regions());
-    seed_corpus(&mut stores);
-
-    // "fox" posts in five docs; the first three live docids ascend with their keys.
-    let fox = stores.first_live_docids("fox", 3);
+    assert!(stores.search("first", 10).unwrap().is_empty());
+    assert_eq!(keys_of(&stores.search("second", 10).unwrap()), [5]);
+    assert!(stores.search("kept cherry", 10).unwrap().is_empty());
+    let stats = stores.get_stats();
     assert_eq!(
-        fox,
-        vec![(1, 101), (2, 102), (3, 103)],
-        "docid==key here: sequential ingest"
-    );
-    // Over-wide limit truncates at exhaustion; unknown term is empty.
-    assert_eq!(stores.first_live_docids("fox", u32::MAX).len(), 5);
-    assert!(stores.first_live_docids("zzz-not-present", 10).is_empty());
-
-    // Delete two fox docs: they leave the window immediately (tombstone filter), and
-    // the next-live docids slide up without any physical reclaim.
-    stores.enqueue_delete(doc_keys(&[102, 104])).expect("del");
-    flush_all(&mut stores);
-    assert_eq!(
-        stores.first_live_docids("fox", 3),
-        vec![(1, 101), (3, 103), (9, 109)]
+        (stats.segments, stats.ndocs),
+        (4, 2),
+        "keys 2 and 5 are live"
     );
 }
 
 #[test]
-fn first_clear_bit_scans_past_runs_and_reports_container_end() {
-    let mut bits = [0u8; TOMBSTONE_CONTAINER_BYTES];
-    bits[0] = 0b0001_0000; // only bit 4 set
-    assert_eq!(first_clear_bit(&bits, 4), Some(5));
-    // A run of set bits crossing a byte boundary clears right after its end.
-    for b in 6..=12u32 {
-        bits[(b / 8) as usize] |= 1 << (b % 8);
-    }
-    assert_eq!(first_clear_bit(&bits, 6), Some(13));
-    assert_eq!(first_clear_bit(&bits, 12), Some(13));
-    assert!(bits[0] & (1 << 5) == 0, "bit 5 stays clear for the scan");
-
-    // Fully-set container: no live docid remains in range.
-    let full = [0xFFu8; TOMBSTONE_CONTAINER_BYTES];
-    assert_eq!(first_clear_bit(&full, 0), None);
-    assert_eq!(first_clear_bit(&full, 65_535), None);
-    // Clear bit just before the container end is found from any earlier position.
-    let mut almost_full = [0xFFu8; TOMBSTONE_CONTAINER_BYTES];
-    almost_full[TOMBSTONE_CONTAINER_BYTES - 1] = 0b0111_1111; // bit 65535 clear
-    assert_eq!(first_clear_bit(&almost_full, 0), Some(65_535));
-    assert_eq!(first_clear_bit(&almost_full, 65_534), Some(65_535));
-}
-
-#[test]
-fn reingesting_a_key_tombstones_the_previous_incarnation() {
+fn updates_and_deletes_hide_old_copies_and_merges_drop_them() {
     let mut stores = TextStores::init(fresh_regions());
     stores
-        .enqueue_ingest(vec![doc(200, "alpha beta")])
+        .enqueue_ingest(vec![doc(200, "alpha beta"), doc(201, "beta")])
         .expect("v1");
     flush_all(&mut stores);
     stores
         .enqueue_ingest(vec![doc(200, "gamma")])
         .expect("v2 update");
+    stores.enqueue_delete(vec![201]).expect("delete");
     flush_all(&mut stores);
 
     let stats = stores.get_stats();
     assert_eq!(stats.ndocs, 1, "update keeps one live doc");
-    assert_eq!(stats.next_docid, 2, "update allocated a fresh docid");
-    assert_eq!(stats.tombstoned_docs, 1, "old incarnation tombstoned");
+    assert_eq!(
+        stats.tombstoned_docs, 2,
+        "old copy and deleted doc stay until merge"
+    );
+    assert!(stores.search("alpha beta", 10).expect("search").is_empty());
+    assert_eq!(keys_of(&stores.search("gamma", 10).unwrap()), [200]);
 
-    assert!(stores.search("alpha", 10).expect("search").is_empty());
-    assert!(stores.search("beta", 10).expect("search").is_empty());
-    let hits = stores.search("gamma", 10).expect("search");
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].key, 200);
+    // Every document of the first segment is deleted: upkeep rewrites it away.
+    upkeep(&mut stores);
+    let stats = stores.get_stats();
+    assert_eq!(
+        (stats.ndocs, stats.tombstoned_docs, stats.segments),
+        (1, 0, 1)
+    );
+    assert_eq!(stores.index.df("beta"), 0, "merged away, not just hidden");
+    assert_search_parity(&stores, "alpha beta gamma", 10);
 }
 
 #[test]
-fn state_survives_reopen_round_trip_mid_log_and_post_merge() {
-    let regions = fresh_regions();
+fn statistics_count_deleted_documents_until_a_merge_drops_them() {
+    let mut stores = TextStores::init(fresh_regions());
+    stores
+        .enqueue_ingest(vec![doc(1, "one two three"), doc(2, "four five")])
+        .expect("ingest");
+    flush_all(&mut stores);
+    let stats = stores.get_stats();
+    assert_eq!((stats.ndocs, stats.total_units), (2, 5));
+    // An update adds the new copy's length; the old copy's stays until a merge.
+    stores.enqueue_ingest(vec![doc(1, "one")]).expect("update");
+    flush_all(&mut stores);
+    let stats = stores.get_stats();
+    assert_eq!(
+        (stats.ndocs, stats.total_units, stats.tombstoned_docs),
+        (2, 6, 1)
+    );
+    stores.enqueue_delete(vec![2]).expect("delete");
+    flush_all(&mut stores);
+    let stats = stores.get_stats();
+    assert_eq!(
+        (stats.ndocs, stats.total_units, stats.tombstoned_docs),
+        (1, 6, 2)
+    );
+    assert_search_parity(&stores, "one two four", 10);
+    // The merge drops the deleted copies, and their lengths with them.
+    let report = stores.merge_step(MAX_MERGES_PER_STEP);
+    assert_eq!(
+        (report.segments_merged, report.docs_dropped, report.done),
+        (1, 2, true)
+    );
+    let stats = stores.get_stats();
+    assert_eq!(
+        (stats.ndocs, stats.total_units, stats.tombstoned_docs),
+        (1, 1, 0)
+    );
+    assert_search_parity(&stores, "one two four", 10);
+}
 
-    // Phase 1: ingest, flush partially, delete, leave a merge mid-pass.
-    {
+#[test]
+fn a_full_tier_merges_into_one_segment_with_the_same_results() {
+    let mut stores = TextStores::init(fresh_regions());
+    for key in 0..MERGE_FANOUT as u64 {
+        stores
+            .enqueue_ingest(vec![doc(key, &format!("shared word{key} tail{}", key % 3))])
+            .expect("ingest");
+        flush_all(&mut stores);
+    }
+    let queries = ["shared", "word3 tail1", "tail0 tail2", "shared word7"];
+    let before: Vec<Vec<TextHit>> = queries
+        .iter()
+        .map(|query| stores.search(query, 10).expect("search"))
+        .collect();
+    assert_eq!(stores.get_stats().segments, MERGE_FANOUT as u32);
+    assert!(stores.has_background_work(), "a full tier is upkeep work");
+
+    let report = stores.merge_step(1);
+    assert_eq!(
+        (report.segments_merged, report.docs_dropped, report.done),
+        (MERGE_FANOUT as u64, 0, true)
+    );
+    assert_eq!(stores.get_stats().segments, 1);
+    for (query, want) in queries.iter().zip(&before) {
+        assert_eq!(&stores.search(query, 10).unwrap(), want, "{query:?}");
+        assert_search_parity(&stores, query, 10);
+    }
+    assert!(!stores.has_background_work());
+}
+
+#[test]
+fn segments_deletions_and_pending_ops_survive_reopen() {
+    let regions = fresh_regions();
+    let before = {
         let mut stores = reopen(&regions);
         stores
             .enqueue_ingest(vec![doc(1, "red fox"), doc(2, "blue fox")])
             .expect("ingest");
-        stores.flush_step(1); // apply only the first op — reopen mid-log below
-        stores
-            .enqueue_delete(doc_keys(&[2]))
-            .expect("delete enqueued");
         stores
             .enqueue_ingest(vec![doc(3, "red fish")])
-            .expect("third");
-        flush_all(&mut stores);
-        stores.merge_step(1); // partial pass: cursor must persist
-    }
+            .expect("ingest");
+        stores.flush_step(2);
+        stores.enqueue_delete(vec![2]).expect("delete");
+        stores.flush_step(2);
+        // An unflushed op stays in the durable log.
+        stores
+            .enqueue_ingest(vec![doc(4, "blue whale")])
+            .expect("pending");
+        (
+            stores.get_stats(),
+            stores.search("red fox fish", 10).unwrap(),
+        )
+    };
+    let (stats, hits) = before;
+    assert_eq!(
+        (stats.segments, stats.tombstoned_docs, stats.pending_ops),
+        (2, 1, 1)
+    );
 
-    // Phase 2: finish the lifecycle over reopened bytes.
     {
         let mut stores = reopen(&regions);
-        assert_eq!(
-            stores.get_stats().pending_ops,
-            0,
-            "flush_all drained everything before the partial merge"
-        );
-        assert_eq!(
-            stores.get_stats().next_docid,
-            3,
-            "monotonic counters survive reopen"
-        );
-
-        let mut report = stores.merge_step(1);
-        while !report.done {
-            report = stores.merge_step(1);
-        }
-        assert_search_parity(&stores, "red", 10);
-        assert_search_parity(&stores, "fox fish", 10);
-        let after = stores.get_stats();
-        assert_eq!(after.tombstoned_docs, 0);
-        assert_eq!(after.ndocs, 2, "doc 2 deleted, docs 1 and 3 live");
+        assert_eq!(stores.get_stats(), stats, "registry and deletions survive");
+        assert_eq!(stores.search("red fox fish", 10).unwrap(), hits);
+        assert!(stores.search("blue", 10).unwrap().is_empty());
+        flush_all(&mut stores);
+        assert_eq!(keys_of(&stores.search("whale", 10).unwrap()), [4]);
+        upkeep(&mut stores);
     }
 
-    // Phase 3: byte-for-byte observable stability after the completed pass.
-    {
-        let stores = reopen(&regions);
-        let stats = stores.get_stats();
-        assert_eq!(stats.ndocs, 2);
-        assert_eq!(
-            stats.total_units, 4,
-            "red+fox (2) and red+fish (2) are the live documents"
-        );
-        assert_search_parity(&stores, "red fox fish", 10);
-    }
+    // The converged state reopens identically.
+    let stores = reopen(&regions);
+    let stats = stores.get_stats();
+    assert_eq!(
+        (stats.ndocs, stats.tombstoned_docs, stats.pending_ops),
+        (3, 0, 0)
+    );
+    assert_eq!(keys_of(&stores.search("blue", 10).unwrap()), [4]);
+    assert_search_parity(&stores, "red fox fish whale", 10);
 }
 
 #[test]
-fn resumable_merge_converges_to_the_single_pass_result() {
-    let build = |regions: &TestMemories| {
-        let mut stores = reopen(regions);
-        stores
-            .enqueue_ingest(vec![
-                doc(1, "shared alpha"),
-                doc(2, "shared beta"),
-                doc(3, "shared gamma"),
-                doc(4, "shared delta"),
-                doc(5, "shared epsilon"),
-                doc(6, "solo"),
-            ])
-            .expect("ingest");
-        flush_all(&mut stores);
-        stores.enqueue_delete(doc_keys(&[1, 3])).expect("delete");
-        flush_all(&mut stores);
-        stores
+fn rewritten_segments_return_their_pages_for_reuse() {
+    let regions = fresh_regions();
+    let mut stores = reopen(&regions);
+    let cycle = |stores: &mut TestStores, round: u64| {
+        let docs = (0..40)
+            .map(|key| {
+                doc(
+                    key,
+                    &format!("round{} filler text for key {key}", round % 2),
+                )
+            })
+            .collect();
+        stores.enqueue_ingest(docs).expect("ingest");
+        upkeep(stores);
     };
+    for round in 0..4 {
+        cycle(&mut stores, round);
+    }
+    let grown = regions.segments.pages.size();
+    for round in 4..20 {
+        cycle(&mut stores, round);
+    }
+    assert_eq!(
+        regions.segments.pages.size(),
+        grown,
+        "steady rewrites reuse freed pages instead of growing the region"
+    );
+    assert_eq!(stores.get_stats().ndocs, 40);
+}
 
-    let stepped_regions = fresh_regions();
-    {
-        let mut stores = build(&stepped_regions);
-        let mut report = stores.merge_step(1);
-        while !report.done {
-            report = stores.merge_step(1);
+/// A deterministic linear congruential generator, so failures reproduce.
+struct Lcg(u64);
+
+impl Lcg {
+    fn below(&mut self, bound: u64) -> u64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) % bound
+    }
+}
+
+/// Random ingests, deletes, bounded flushes, merges and reopens, checked after every step
+/// against a model of which text each key holds.
+#[test]
+fn random_operations_match_a_model() {
+    const WORDS: [&str; 8] = [
+        "amber", "birch", "cedar", "delta", "ember", "fjord", "grove", "heath",
+    ];
+    let regions = fresh_regions();
+    let mut stores = reopen(&regions);
+    let mut rng = Lcg(0x5eed);
+    // What search sees, and the ops still pending in order (`None` deletes).
+    let mut applied: HeapMap<u64, String> = HeapMap::new();
+    let mut pending: std::collections::VecDeque<(u64, Option<String>)> =
+        std::collections::VecDeque::new();
+
+    for step in 0..400 {
+        match rng.below(10) {
+            0..=3 => {
+                let docs: Vec<TextDoc> = (0..1 + rng.below(6))
+                    .map(|_| {
+                        let key = rng.below(48);
+                        let text: Vec<&str> = (0..1 + rng.below(5))
+                            .map(|_| WORDS[rng.below(WORDS.len() as u64) as usize])
+                            .collect();
+                        doc(key, &text.join(" "))
+                    })
+                    .collect();
+                pending.extend(docs.iter().map(|d| (d.key, Some(d.text.clone()))));
+                stores.enqueue_ingest(docs).expect("ingest");
+            }
+            4 | 5 => {
+                let keys: Vec<u64> = (0..1 + rng.below(4)).map(|_| rng.below(48)).collect();
+                pending.extend(keys.iter().map(|&key| (key, None)));
+                stores.enqueue_delete(keys).expect("delete");
+            }
+            6 | 7 => {
+                let max_ops = 1 + rng.below(4);
+                let report = stores.flush_step(max_ops);
+                for _ in 0..report.drained_ops {
+                    match pending.pop_front().expect("model has the op") {
+                        (key, Some(text)) => applied.insert(key, text),
+                        (key, None) => applied.remove(&key),
+                    };
+                }
+            }
+            8 => {
+                stores.merge_step(1 + rng.below(3) as u32);
+            }
+            _ => stores = reopen(&regions),
         }
-    }
 
-    let single_regions = fresh_regions();
-    {
-        let mut stores = build(&single_regions);
-        let report = stores.merge_step(MAX_MERGE_TERMS_PER_STEP);
-        assert!(report.done);
-    }
-
-    let stepped = reopen(&stepped_regions);
-    let single = reopen(&single_regions);
-    assert_eq!(stepped.get_stats(), single.get_stats());
-    for query in ["shared", "shared solo", "alpha beta gamma"] {
+        let stats = stores.get_stats();
+        assert_eq!(stats.ndocs, applied.len() as u64, "step {step}");
+        assert_eq!(stats.pending_ops, pending.len() as u64, "step {step}");
+        for word in WORDS {
+            let all = brute_force(&stores, word, u32::MAX);
+            let mut found = keys_of(&all);
+            found.sort_unstable();
+            let want: Vec<u64> = applied
+                .iter()
+                .filter(|(_, text)| text.split(' ').any(|w| w == word))
+                .map(|(&key, _)| key)
+                .collect();
+            assert_eq!(found, want, "step {step}, {word:?}");
+            let mut walked = stores.first_live_keys(word, usize::MAX);
+            walked.sort_unstable();
+            assert_eq!(walked, want, "unscored walk, step {step}, {word:?}");
+            assert_eq!(
+                stores.first_live_keys(word, 2).len(),
+                want.len().min(2),
+                "the walk stops at its limit"
+            );
+        }
+        let query = format!(
+            "{} {}",
+            WORDS[rng.below(WORDS.len() as u64) as usize],
+            WORDS[rng.below(WORDS.len() as u64) as usize]
+        );
+        assert_search_parity(&stores, &query, 1 + rng.below(12) as u32);
+        let candidates: Vec<u64> = (0..48).filter(|_| rng.below(3) == 0).collect();
         assert_eq!(
-            stepped.search(query, 10).expect("stepped search"),
-            single.search(query, 10).expect("single-pass search"),
-            "resume must converge: {query}"
+            stores.search_candidates(&query, &candidates).unwrap(),
+            brute_force_candidates(&stores, &query, &candidates),
+            "step {step}, {query:?}"
         );
     }
+
+    flush_all(&mut stores);
+    upkeep(&mut stores);
+    assert_eq!(
+        stores.get_stats().tombstoned_docs,
+        0,
+        "upkeep drops what it can"
+    );
 }
 
 #[test]
@@ -700,39 +557,6 @@ fn search_guards_fail_closed() {
 }
 
 #[test]
-fn impact_bounds_bound_every_lazy_contribution() {
-    // Lazy-scoring consistency gate (plan 0295): each posting block's bound, scored from its
-    // impact with the query's statistics, must bound every posting's BM25 contribution in
-    // that block — tombstone filtering can only lower realized contributions, so the
-    // stored-posting level is the tightest check.
-    let mut stores = TextStores::init(fresh_regions());
-    seed_corpus(&mut stores);
-    let bm25 = stores.bm25();
-
-    for term_id in 0..stores.meta.get().next_term_id {
-        let Some(blob) = stores.postings_blob(term_id) else {
-            continue;
-        };
-        let table = stores.load_impacts(term_id);
-        let df = stored_postings(&blob).len() as u64;
-        let mut scorer = bm25.term(
-            df,
-            Norms::new(&stores.norms),
-            Impacts::new(&table).expect("whole blocks"),
-        );
-        for (position, posting) in (0u32..).zip(stored_postings(&blob)) {
-            let realized = scorer.score(posting);
-            let bound = scorer.block_bound(posting_block(position));
-            assert!(
-                bound >= realized,
-                "term {term_id}: bound {bound} < realized {realized} at docid {}",
-                posting.docid()
-            );
-        }
-    }
-}
-
-#[test]
 fn applied_pending_ops_return_their_runs_to_the_arena() {
     // Each enqueued op takes an arena run; once applied it is freed and the next op reuses it,
     // so a log that keeps cycling leaves the arena where the first cycle took it.
@@ -750,45 +574,6 @@ fn applied_pending_ops_return_their_runs_to_the_arena() {
         cycle(&mut stores);
     }
     assert_eq!(stores.arena.high_water(), high_water);
-}
-
-#[test]
-fn appended_impact_tables_equal_a_full_rebuild() {
-    // Appends widen the last entry or add one after it; the table must stay exactly the one a
-    // rebuild over the stored postings gives: one entry per block of 128 postings, each the
-    // block's largest tf and smallest norm.
-    let mut stores = TextStores::init(fresh_regions());
-    seed_corpus(&mut stores);
-    // A falling tf and a shorter document inside one block (the impact must keep the larger
-    // tf and the smaller norm), then postings hundreds of docids later, still in the same
-    // block of the list.
-    let mut docs = vec![
-        doc(201, "kiwi kiwi kiwi"),
-        doc(202, "kiwi pad pad pad pad pad pad"),
-        doc(203, "kiwi"),
-    ];
-    docs.extend((0..300).map(|i| doc(300 + i, "pad")));
-    docs.extend([doc(700, "kiwi kiwi"), doc(701, "kiwi")]);
-    stores.enqueue_ingest(docs).expect("block-spanning ingest");
-    flush_all(&mut stores);
-    for term_id in 0..stores.meta.get().next_term_id {
-        let Some(blob) = stores.postings_blob(term_id) else {
-            continue;
-        };
-        let mut rebuilt = ImpactsBuf::new();
-        for (position, posting) in (0u32..).zip(stored_postings(&blob)) {
-            let slot = stores
-                .key_by_docid
-                .get(TestStores::doc_key_index(posting.docid()))
-                .expect("posted docid has a slot");
-            rebuilt.record(position, posting.tf(), slot.norm());
-        }
-        assert_eq!(
-            stores.load_impacts(term_id),
-            rebuilt.as_bytes(),
-            "term {term_id}"
-        );
-    }
 }
 
 #[test]
@@ -942,285 +727,6 @@ fn dict_relay_caller_round_trip_and_anonymous_sentinel() {
     assert_eq!(stores.dict_relay_caller(), Principal::anonymous());
 }
 
-// -- Slice 11a (plan 0295 `structures-swap`): swapped-structure contracts ------------------
-
-#[test]
-fn dictionary_verification_rejects_forced_digest_collisions() {
-    let mut stores = TextStores::init(fresh_regions());
-    let shared_digest = 42u128;
-
-    // Intern "alpha" through a forced digest pair; it occupies the first probe slot.
-    let alpha_id = stores.dict_intern_digests("alpha", &[shared_digest, 7]);
-    assert_eq!(alpha_id, 0, "interning allocates dense ids in order");
-
-    // A verified probe hit matches by canonical string, not digest alone.
-    assert_eq!(
-        stores
-            .dict_lookup_digests("alpha", &[shared_digest, 7])
-            .map(|(term_id, _)| term_id),
-        Some(0)
-    );
-    // Same primary digest, different string ⇒ digest collision degrades to a miss
-    // (no false accept).
-    assert_eq!(
-        stores.dict_lookup_digests("beta", &[shared_digest, 7]),
-        None,
-        "hash-hit verification must reject foreign canonical strings"
-    );
-
-    // "beta" interns through its second probe because the first is occupied.
-    let beta_id = stores.dict_intern_digests("beta", &[shared_digest, 9]);
-    assert_eq!(beta_id, 1, "collision probing places at the absent digest");
-
-    // A third term colliding on BOTH of beta's probes fails closed.
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        stores.dict_intern_digests("gamma", &[shared_digest, 9]);
-    }));
-    assert!(result.is_err(), "exhausted probe space must fail closed");
-
-    // Forced-digest placements stay resolvable through THOSE digests (the natural
-    // digests of these terms were never used, so they must miss).
-    assert_eq!(
-        stores
-            .dict_lookup_digests("alpha", &[shared_digest, 7])
-            .map(|(term_id, _)| term_id),
-        Some(0)
-    );
-    assert_eq!(stores.dict_term_id("alpha"), None);
-    assert_eq!(stores.dict_term_id("beta"), None);
-}
-
-#[test]
-fn pending_log_drains_in_strict_fifo_order() {
-    let mut stores = TextStores::init(fresh_regions());
-    stores.enqueue_ingest(vec![doc(1, "apple")]).expect("op0");
-    stores.enqueue_ingest(vec![doc(2, "bread")]).expect("op1");
-    stores.enqueue_delete(doc_keys(&[1])).expect("op2");
-    stores.enqueue_ingest(vec![doc(3, "cherry")]).expect("op3");
-    assert_eq!(stores.get_stats().pending_ops, 4);
-
-    // One op per step exposes the exact application order.
-    let report = stores.flush_step(1);
-    assert_eq!((report.drained_ops, report.done), (1, false));
-    assert_eq!(stores.search("apple", 10).unwrap().len(), 1, "op0 first");
-    assert_eq!(stores.get_stats().next_docid, 1);
-
-    stores.flush_step(1);
-    assert_eq!(stores.search("bread", 10).unwrap().len(), 1);
-    assert_eq!(stores.get_stats().next_docid, 2);
-
-    stores.flush_step(1);
-    assert!(
-        stores.search("apple", 10).unwrap().is_empty(),
-        "op2 deletes k1 exactly when reached"
-    );
-    assert_eq!(
-        stores.get_stats().next_docid,
-        2,
-        "delete allocates no docid"
-    );
-
-    let report = stores.flush_step(u64::MAX);
-    assert!(report.done);
-    assert_eq!(report.drained_ops, 1, "only op3 remained");
-    assert_eq!(stores.search("cherry", 10).unwrap().len(), 1);
-    assert_eq!(stores.get_stats().next_docid, 3);
-
-    // Term ids follow application order across the deque, not sorted insertion.
-    assert_eq!(stores.dict_term_id("apple"), Some(0));
-    assert_eq!(stores.dict_term_id("bread"), Some(1));
-    assert_eq!(stores.dict_term_id("cherry"), Some(2));
-}
-
-#[test]
-fn multi_chunk_posting_lists_stay_exact_across_growth_and_reclaim() {
-    let mut stores = TextStores::init(fresh_regions());
-    // Three capped batches put "dense" into 3000 docs: its posting list (~6 KiB of
-    // varints) spans multiple arena chunks, forcing growth relocations along the way.
-    for batch in 0..3u64 {
-        let docs: Vec<TextDoc> = (0..MAX_DOCS_PER_INGEST as u64)
-            .map(|i| {
-                let n = batch * MAX_DOCS_PER_INGEST as u64 + i;
-                doc(n + 1, &format!("dense filler{n} dense"))
-            })
-            .collect();
-        stores.enqueue_ingest(docs).expect("batch ingest");
-        flush_all(&mut stores);
-    }
-    let dense_tid = stores.dict_term_id("dense").expect("interned");
-    let blob_len = stores.postings_blob(dense_tid).expect("posted").len();
-    assert!(
-        blob_len > 256,
-        "fixture must take a large slot (len {blob_len})"
-    );
-    assert_search_parity(&stores, "dense", 10);
-    assert_search_parity(&stores, "dense filler5", 10);
-
-    // Deleting every other doc forces reclaim-time shrink relocation of the big list.
-    let victims: Vec<u64> = (1..=3 * MAX_DOCS_PER_INGEST as u64)
-        .filter(|key| key % 2 == 0)
-        .collect();
-    stores
-        .enqueue_delete(victims[..victims.len() / 2].to_vec())
-        .expect("delete batch a");
-    stores
-        .enqueue_delete(victims[victims.len() / 2..].to_vec())
-        .expect("delete batch b");
-    flush_all(&mut stores);
-    // ~3 k unique terms ⇒ several budgeted steps (MAX_MERGE_TERMS_PER_STEP per call).
-    let mut report = stores.merge_step(MAX_MERGE_TERMS_PER_STEP);
-    while !report.done {
-        report = stores.merge_step(MAX_MERGE_TERMS_PER_STEP);
-    }
-    assert_eq!(stores.get_stats().ndocs, 1500, "half the corpus survives");
-
-    let shrunk_len = stores.postings_blob(dense_tid).expect("still posted").len();
-    assert!(
-        shrunk_len < blob_len && shrunk_len > 0,
-        "reclaim must shrink the list ({blob_len} -> {shrunk_len})"
-    );
-    assert_search_parity(&stores, "dense", 10);
-    // All top-10 slots serve live survivors; the full count was asserted via stats.
-    assert_eq!(stores.search("dense", 10).unwrap().len(), 10);
-}
-
-#[test]
-fn dense_index_bounds_behave() {
-    let mut stores = TextStores::init(fresh_regions());
-
-    // Empty-state bounds: absent containers/refs/slots read as clean misses, never traps.
-    assert!(
-        !stores.is_tombstoned((1 << 16) + 5),
-        "container ordinal beyond extent means no tombstones"
-    );
-    assert_eq!(
-        stores.postings_blob(999),
-        None,
-        "term id beyond ref extent has no blob"
-    );
-    assert_eq!(stores.dict_term_id("ghost"), None);
-    assert_eq!(stores.key_of_docid(3), None, "absent doc key slot");
-    assert_eq!(stores.load_impacts(77), Vec::<u8>::new());
-
-    seed_corpus(&mut stores);
-    let doc_104_docid = stores.docid_of_key(104).expect("mapped");
-    stores.enqueue_delete(doc_keys(&[104])).expect("delete");
-    flush_all(&mut stores);
-
-    // Cleared slots stay cleared: projections and reverse addressing agree.
-    assert_eq!(stores.key_of_docid(doc_104_docid), None, "cleared slot");
-    assert_eq!(stores.docid_of_key(104), None, "reverse map dropped too");
-    assert!(stores.is_tombstoned(doc_104_docid));
-    assert!(
-        stores
-            .search("fox", 10)
-            .expect("search")
-            .iter()
-            .all(|hit| hit.key != 104),
-        "projection serves live slots only"
-    );
-}
-
-#[test]
-fn every_swapped_structure_survives_reopen_round_trip() {
-    let regions = fresh_regions();
-    let (red_tid_pre, red_blob_pre, red_bounds_pre) = {
-        let mut stores = reopen(&regions);
-        stores
-            .enqueue_ingest(vec![
-                doc(1, "red fox"),
-                doc(2, "blue fox"),
-                doc(3, "red fish"),
-            ])
-            .expect("ingest");
-        stores.flush_step(2); // op3 ("red fish") stays pending for now
-        stores.enqueue_delete(doc_keys(&[2])).expect("real delete");
-        flush_all(&mut stores); // applies red fish, then tombstones doc 2
-        let partial = stores.merge_step(1); // reclaims fox@doc2; cursor persists
-        assert_eq!((partial.terms_processed, partial.done), (1, false));
-
-        // Enqueue an unflushed op so region 9's deque continuity is exercised too.
-        stores
-            .enqueue_ingest(vec![doc(4, "blue whale")])
-            .expect("op pending");
-
-        let red_tid = stores.dict_term_id("red").expect("interned");
-        (
-            red_tid,
-            stores.postings_blob(red_tid),
-            stores.load_impacts(red_tid),
-        )
-    };
-
-    {
-        let mut stores = reopen(&regions);
-
-        // Region 2/13 dictionary: verified probes resolve identically post-reopen.
-        assert_eq!(stores.dict_term_id("red"), Some(red_tid_pre));
-        assert_eq!(stores.dict_term_id("missing-term"), None);
-        assert_eq!(
-            stores.get_stats().total_units,
-            4,
-            "docs 1 and 3 stay live with two units each; doc 2 left with its delete"
-        );
-
-        // Regions 3/4 blobs are byte-identical across the reopen.
-        assert_eq!(
-            stores.postings_blob(red_tid_pre),
-            red_blob_pre,
-            "posting blob bytes survive"
-        );
-        assert_eq!(
-            stores.load_impacts(red_tid_pre),
-            red_bounds_pre,
-            "block-max table survives"
-        );
-
-        // Region 6/5 key addressing works in both directions for live docs.
-        let red_docid = stores.docid_of_key(1).expect("doc 1 mapped");
-        assert_eq!(stores.key_of_docid(red_docid), Some(1));
-
-        // Region 7 tombstone bit set before the pass completed survives…
-        assert_eq!(stores.docid_of_key(2), None, "deleted key left the map");
-        assert!(stores.is_tombstoned(2), "bit persists across reopen");
-
-        // …and the resumed pass finishes over reopened state, removing the emptied term.
-        let report = stores.merge_step(MAX_MERGE_TERMS_PER_STEP);
-        assert!(report.done, "resumed pass completes within one budget");
-        assert_eq!(
-            report.units_reclaimed, 1,
-            "only 'blue's remaining posting was still tombstoned"
-        );
-        assert!(!stores.is_tombstoned(2), "pass completion clears bits");
-        assert_eq!(
-            stores.dict_term_id("blue"),
-            None,
-            "emptied term left the dictionary"
-        );
-        assert_eq!(stores.get_stats().tombstoned_docs, 0);
-
-        // Region 9 deque continues FIFO application after reopen.
-        assert_eq!(stores.get_stats().pending_ops, 1, "op4 still pending");
-        flush_all(&mut stores);
-        let hits = stores.search("whale", 10).expect("search");
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].key, 4, "post-reopen op applied last, in order");
-        assert_eq!(stores.get_stats().next_docid, 4);
-
-        assert_search_parity(&stores, "red fox fish whale", 10);
-    }
-
-    // Final reopen sees the converged state.
-    let stores = reopen(&regions);
-    let stats = stores.get_stats();
-    assert_eq!(stats.ndocs, 3);
-    assert_eq!(stats.tombstoned_docs, 0);
-    assert_eq!(
-        stats.total_units, 6,
-        "fox + red×2 + fish + blue (re-interned by whale) + whale = 2+2+2"
-    );
-}
-
 // -- Analyzer-2 dictionary lifecycle (plan 0331) ---------------------------------------------
 
 /// The MPD container bytes (the region-16 payload; the digest is over THESE
@@ -1256,25 +762,7 @@ fn analyzer2_dict_upload_finalize_and_gates() {
         return;
     };
     let regions = fresh_regions();
-    let clone_regions = || TestMemories {
-        meta: regions.meta.clone(),
-        segments: regions.segments.clone(),
-        dict: regions.dict.clone(),
-        postings: regions.postings.clone(),
-        impacts: regions.impacts.clone(),
-        key_by_docid: regions.key_by_docid.clone(),
-        docid_by_key: regions.docid_by_key.clone(),
-        tombstones: regions.tombstones.clone(),
-        stats: regions.stats.clone(),
-        pending: regions.pending.clone(),
-        merge_cursor: regions.merge_cursor.clone(),
-        controller: regions.controller.clone(),
-        arena: regions.arena.clone(),
-        term_entries: regions.term_entries.clone(),
-        dict_blob: regions.dict_blob.clone(),
-        dict_relay_caller: regions.dict_relay_caller.clone(),
-        writer_shards: regions.writer_shards.clone(),
-    };
+    let clone_regions = || regions.clone();
     let mut stores = TextStores::init_with_analyzer(
         clone_regions(),
         Some(ANALYZER_MECAB),
@@ -1393,25 +881,7 @@ fn analyzer0_dict_gates_and_composite_recall() {
         return;
     };
     let regions = fresh_regions();
-    let clone_regions = || TestMemories {
-        meta: regions.meta.clone(),
-        segments: regions.segments.clone(),
-        dict: regions.dict.clone(),
-        postings: regions.postings.clone(),
-        impacts: regions.impacts.clone(),
-        key_by_docid: regions.key_by_docid.clone(),
-        docid_by_key: regions.docid_by_key.clone(),
-        tombstones: regions.tombstones.clone(),
-        stats: regions.stats.clone(),
-        pending: regions.pending.clone(),
-        merge_cursor: regions.merge_cursor.clone(),
-        controller: regions.controller.clone(),
-        arena: regions.arena.clone(),
-        term_entries: regions.term_entries.clone(),
-        dict_blob: regions.dict_blob.clone(),
-        dict_relay_caller: regions.dict_relay_caller.clone(),
-        writer_shards: regions.writer_shards.clone(),
-    };
+    let clone_regions = || regions.clone();
     let mut stores = TextStores::init_with_analyzer(
         clone_regions(),
         Some(ANALYZER_MULTILINGUAL),

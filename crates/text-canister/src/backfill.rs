@@ -1379,8 +1379,8 @@ mod tests {
 
     #[test]
     fn replayed_doc_keys_dedupe_through_the_engine_upsert_path() {
-        // The replay-safety backstop: even if the same page were enqueued twice, the
-        // docid_by_key delete+insert upsert collapses duplicate keys into one live doc.
+        // The replay-safety backstop: even if the same page were enqueued twice, the last op
+        // per key wins when the log is sealed, so duplicate keys collapse into one live doc.
         let mut engine = engine();
         engine
             .enqueue_ingest(vec![TextDoc {
@@ -1401,8 +1401,9 @@ mod tests {
             "duplicate keys must collapse to one live doc"
         );
         assert_eq!(
-            stats.next_docid, 2,
-            "the replay allocated a fresh docid, tombstoning the old one"
+            (stats.segments, stats.tombstoned_docs),
+            (1, 0),
+            "both copies sealed in one step, so only the replay was written"
         );
     }
 

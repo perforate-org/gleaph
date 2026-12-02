@@ -66,13 +66,11 @@ pub struct TextDoc {
 }
 
 /// One ranked hit. Ordering of the returned vector is the deterministic contract:
-/// score descending, then docid ascending among equal scores.
+/// score descending, then key ascending among equal scores.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextHit {
-    /// Caller-owned key this docid was ingested under.
+    /// Caller-owned key the document was ingested under.
     pub key: u64,
-    /// Internal dense docid (monotonic per ingest; exposes the tie-break order).
-    pub docid: u32,
     /// BM25 score in fixed point with
     /// [`TEXT_SCORE_FRACTION_BITS`](gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS)
     /// fractional bits.
@@ -84,33 +82,30 @@ pub use gleaph_graph_kernel::text_wire::FlushReport;
 /// Bounded merge-step outcome; repeat until `done`.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MergeStepReport {
-    /// Terms whose postings were examined this step.
-    pub terms_processed: u64,
-    /// Physically reclaimed (tombstoned) posting units this step.
-    pub units_reclaimed: u64,
-    /// True when every term has been reclaimed and tombstones cleared.
+    /// Segments merged this step (the inputs of every merge run).
+    pub segments_merged: u64,
+    /// Deleted documents the merges dropped from the index.
+    pub docs_dropped: u64,
+    /// True when the merge policy has nothing left to merge.
     pub done: bool,
 }
 
-/// Global stats record (mirrors the stable `TextStats` cell plus meta counters).
+/// Index totals over every segment and the pending log.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct TextIndexStats {
     /// Registered analyzer pipeline id ([`ANALYZER_ID`] for v0).
     pub analyzer_id: u32,
-    /// Live (non-tombstoned) documents.
+    /// Live (not deleted) documents.
     pub ndocs: u64,
-    /// Analyzed units of the live documents, summed: with `ndocs`, BM25's collection
-    /// statistics.
+    /// Analyzed units of every document in the segments, deleted ones included until a merge
+    /// drops them: BM25's collection length.
     pub total_units: u64,
-    /// Tombstoned docids awaiting physical reclaim (transiently includes inert bits
-    /// mid-merge-pass).
+    /// Deleted documents a merge has not dropped yet.
     pub tombstoned_docs: u64,
-    /// Pending ops not yet applied by `admin_flush`.
+    /// Pending ops not yet sealed by a flush.
     pub pending_ops: u64,
-    /// Segment registry size (1 in v0: one active segment).
+    /// Live segments.
     pub segments: u32,
-    /// Next docid to allocate (monotonic; equals docs ever ingested).
-    pub next_docid: u32,
 }
 
 /// Init accepts the candid-encoded [`TextCanisterInitArgs`]; EMPTY argument bytes (as
@@ -134,7 +129,6 @@ fn init() {
     // Plan 0343: the kinds selection rides alongside; empty = no dictionary.
     state::set_init_analyzer(args.as_ref().and_then(|a| a.analyzer_id));
     state::set_init_kinds(args.as_ref().map(|a| a.kinds.clone()));
-    state::set_init_hash_map_seed(args.as_ref().and_then(|a| a.hash_map_seed));
     state::with_stores(|stores| {
         stores.set_controller(args.as_ref().and_then(|a| a.controller));
         // Plan 0335 §5-2: the Provision relay caller rides the init args; `None`/anonymous
@@ -148,19 +142,19 @@ fn init() {
 #[post_upgrade]
 fn post_upgrade() {
     state::with_stores(|_| {});
-    // Timers do not survive upgrades; re-arm when the pending log still has work.
-    let pending = state::with_stores(|stores| stores.get_stats().pending_ops);
-    if pending > 0 {
+    // Timers do not survive upgrades; re-arm when a flush or merge is still owed.
+    if state::with_stores(|stores| stores.has_background_work()) {
         arm_flush_timer();
     }
 }
 
-// -- Self-driven flush timer -------------------------------------------------------------
+// -- Self-driven upkeep timer ------------------------------------------------------------
 //
-// The canister owns its pending log, so it also owns convergence: enqueueing arms a one-shot
-// timer whose bounded flush steps re-arm until the log drains. This keeps postings fresh in the
-// background without a Router-side timer or per-tick controller calls, and costs nothing while
-// the log is empty. Timers do not survive upgrades, so `post_upgrade` re-arms if work remains.
+// The canister owns its pending log and its segments, so it also owns convergence: enqueueing
+// arms a one-shot timer whose bounded steps seal the log into segments and then run the merges
+// the policy picks, re-arming until neither is owed. This keeps the index fresh and compact in
+// the background without a Router-side timer or per-tick controller calls, and costs nothing
+// while idle. Timers do not survive upgrades, so `post_upgrade` re-arms if work remains.
 
 #[cfg(target_family = "wasm")]
 thread_local! {
@@ -183,8 +177,7 @@ fn arm_flush_timer() {}
 
 #[cfg(target_family = "wasm")]
 async fn flush_tick() {
-    let report = state::with_stores(|stores| stores.flush_step(state::FLUSH_OPS_BUDGET));
-    if report.done || report.remaining_ops == 0 {
+    if !state::with_stores(|stores| stores.background_step()) {
         FLUSH_TIMER_ARMED.with(|armed| armed.set(false));
         return;
     }
@@ -216,7 +209,7 @@ fn delete_docs(keys: Vec<u64>) -> Result<(), String> {
     result
 }
 
-/// Read-only ranked search over flushed live postings minus tombstones. `k` clamps to
+/// Read-only ranked search over the sealed segments minus deleted documents. `k` clamps to
 /// `MAX_SEARCH_K`; an empty/unknown-term query returns an empty result rather than an
 /// error.
 #[query(guard = "guards::guard_controller")]
@@ -225,7 +218,7 @@ fn search(query: String, k: u32) -> Result<Vec<TextHit>, String> {
 }
 
 /// Candidate-scoped ranked retrieval (plan 0344): scores only the caller-supplied
-/// document keys and returns every match ordered `(score desc, docid asc)`. Wasm
+/// document keys and returns every match ordered `(score desc, key asc)`. Wasm
 /// enforces the stored-controller guard; unmatched or unknown keys yield no hit.
 /// Rejects oversized queries, oversized or non-ascending key sets before any work.
 #[query(guard = "guards::guard_controller")]
@@ -233,9 +226,9 @@ fn search_candidates(query: String, keys: Vec<u64>) -> Result<Vec<TextHit>, Stri
     state::with_stores(|stores| stores.search_candidates(&query, &keys))
 }
 
-/// Controller-guarded bounded tombstone-reclaim step (physical exactness after deletes).
-/// `budget = 0` is rejected fail-closed; larger budgets clamp to
-/// `MAX_MERGE_TERMS_PER_STEP`. Repeat until `done`.
+/// Controller-guarded merge step: runs up to `budget` merges the merge policy picks (the
+/// upkeep timer runs them too), dropping deleted documents. `budget = 0` is rejected
+/// fail-closed; larger budgets clamp to `MAX_MERGES_PER_STEP`. Repeat until `done`.
 #[update(guard = "guards::guard_controller")]
 fn admin_merge_step(budget: u32) -> Result<MergeStepReport, String> {
     if budget == 0 {
@@ -302,7 +295,7 @@ fn admin_get_dict_status() -> DictStatus {
     state::with_stores(|stores| stores.dict_status())
 }
 
-/// Controller-guarded bounded flush step: applies pending ops FIFO into the active
+/// Controller-guarded bounded flush step: seals a FIFO prefix of the pending ops as one new
 /// segment. Repeat until `done` to make ingested documents searchable.
 #[update(guard = "guards::guard_controller")]
 fn admin_flush() -> FlushReport {

@@ -1,22 +1,18 @@
-//! Dense variable-length byte store backing the swapped regions (plan 0295).
+//! Variable-length byte store for the durable pending log (plan 0295).
 //!
 //! `ic_stable_structures::vec::Vec` reserves a full `max_size` slot per element, so
 //! variable-size blobs cannot live in a stable vector directly without capping their
-//! length or wasting space on every slot. This module owns the one canonical dense
+//! length or wasting space on every slot. This module owns the one canonical
 //! alternative: a slot arena ([`BlobArena`]) addressed by fixed-size [`BlobRef`] records that
-//! themselves live in plain dense vectors indexed by `term_id` / deque slot.
+//! live in the pending-op deque.
 //!
-//! A blob of up to [`HELD_MAX`] bytes takes no slot: its ref holds it. Most term strings and the
-//! posting lists of rare terms are that short, and in a slot of their own each took a 256-byte
-//! chunk, most of the arena on a Zipf corpus.
+//! A blob of up to [`HELD_MAX`] bytes takes no slot: its ref holds it.
 //!
 //! Allocation: a longer blob takes a slot of a size class, four to a doubling from 16 bytes, so
-//! a slot is at most a quarter larger than its blob past the smallest. A blob keeps its slot
-//! while it fits, so a rewrite that grows or shrinks within the slot stays **in place** and a
-//! list growing by appends moves only when it passes its slot. A slot a blob leaves (outgrowing
-//! it, or dropped by its owner through [`BlobArena::free`]) joins its class's free list and is
-//! handed to the next blob of that class before the arena grows. The ref keeps the blob's length,
-//! so a slot holds only its bytes.
+//! a slot is at most a quarter larger than its blob past the smallest. A slot a blob leaves
+//! (dropped by its owner through [`BlobArena::free`]) joins its class's free list and is handed
+//! to the next blob of that class before the arena grows. The ref keeps the blob's length, so a
+//! slot holds only its bytes.
 //!
 //! Layout: [`MAGIC`], the bump offset (`u64`), the head of each class's free list (`u64`, `0` for
 //! none), then from [`DATA_START`] the slots. A free slot keeps the next free slot of its class
@@ -264,21 +260,6 @@ impl<M: Memory> BlobArena<M> {
         BlobRef::stored(at, bytes.len(), class)
     }
 
-    /// Stores `bytes` in `old`'s slot while they fit it; otherwise frees that slot and stores
-    /// them anew. Readers stop at the ref's length, so only the bytes are written.
-    pub(crate) fn write_over(&mut self, old: BlobRef, bytes: &[u8]) -> BlobRef {
-        if old.is_stored()
-            && bytes.len() > HELD_MAX
-            && bytes.len() as u64 <= class_bytes(old.class())
-        {
-            self.check_extent(old);
-            self.memory.write(old.at(), bytes);
-            return BlobRef::stored(old.at(), bytes.len(), old.class());
-        }
-        self.free(old);
-        self.put(bytes)
-    }
-
     /// Reads back the bytes addressed by `r` (empty for [`BlobRef::EMPTY`]).
     pub(crate) fn read(&self, r: BlobRef) -> Vec<u8> {
         if let Some(bytes) = r.held_bytes() {
@@ -291,31 +272,6 @@ impl<M: Memory> BlobArena<M> {
         let mut out = vec![0u8; r.len()];
         self.memory.read(r.at(), &mut out);
         out
-    }
-
-    /// Whether `r` holds exactly `bytes`, reading only when the lengths agree.
-    pub(crate) fn matches(&self, r: BlobRef, bytes: &[u8]) -> bool {
-        if r.len() != bytes.len() {
-            return false;
-        }
-        if let Some(held) = r.held_bytes() {
-            return held == bytes;
-        }
-        if r.is_empty() {
-            return true;
-        }
-        self.check_extent(r);
-        let mut stack = [0u8; 64];
-        let mut heap = Vec::new();
-        let buf = match stack.get_mut(..bytes.len()) {
-            Some(buf) => buf,
-            None => {
-                heap.resize(bytes.len(), 0);
-                &mut heap[..]
-            }
-        };
-        self.memory.read(r.at(), buf);
-        buf == bytes
     }
 }
 
@@ -365,7 +321,6 @@ mod tests {
             assert_eq!(r.len(), len);
             assert_eq!(r.is_empty(), len == 0);
             assert_eq!(a.read(r), blob);
-            assert!(a.matches(r, &blob));
             assert_eq!(BlobRef::from(BlobRefSlot::from(r)), r);
             // Zero bytes are kept too: the length is in the tag.
             let zeros = vec![0; len];
@@ -389,61 +344,7 @@ mod tests {
         }
         for (r, blob) in &refs {
             assert_eq!(&a.read(*r), blob);
-            assert!(a.matches(*r, blob));
-            let mut other = blob.clone();
-            other[0] ^= 1;
-            assert!(!a.matches(*r, &other));
-            assert!(!a.matches(*r, &blob[1..]));
         }
-    }
-
-    #[test]
-    fn a_blob_keeps_its_slot_while_it_fits() {
-        let mut a = arena();
-        let first = a.put(&bytes(40, 1));
-        // Shrinking or growing within the slot stays in place.
-        let second = a.write_over(first, &bytes(17, 2));
-        assert_eq!(second.at(), first.at(), "in place");
-        assert_eq!(a.read(second), bytes(17, 2));
-        let third = a.write_over(second, &bytes(40, 3));
-        assert_eq!(third.at(), first.at());
-        // Growth past the slot moves the blob and frees the slot.
-        let fourth = a.write_over(third, &bytes(41, 4));
-        assert_ne!(fourth.at(), first.at());
-        assert_eq!(a.read(fourth), bytes(41, 4));
-        assert_eq!(
-            a.put(&bytes(33, 5)).at(),
-            first.at(),
-            "the freed slot is reused"
-        );
-        // Shrinking to fifteen bytes or fewer moves the blob into its ref.
-        let held = a.write_over(fourth, &bytes(15, 6));
-        assert!(!held.is_stored());
-        assert_eq!(a.read(held), bytes(15, 6));
-        assert_eq!(a.put(&bytes(48, 7)).at(), fourth.at());
-        // Shrinking to nothing detaches entirely.
-        let empty = a.write_over(held, b"");
-        assert!(empty.is_empty());
-    }
-
-    #[test]
-    fn a_growing_blob_moves_once_a_size_class() {
-        let mut a = arena();
-        let mut r = a.put(&[1u8; 1]);
-        let mut moves = 0;
-        let mut blob = Vec::new();
-        for len in 1..=4096usize {
-            blob.push((len % 251) as u8);
-            let next = a.write_over(r, &blob);
-            if next.is_stored() && (!r.is_stored() || next.at() != r.at()) {
-                moves += 1;
-            }
-            r = next;
-        }
-        assert_eq!(a.read(r), blob);
-        // Into a slot once, then once a class from 16 bytes to 4096: four a doubling over
-        // eight doublings.
-        assert_eq!(moves, 1 + 4 * 8);
     }
 
     #[test]

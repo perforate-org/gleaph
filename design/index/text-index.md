@@ -1,6 +1,6 @@
 # Text index
 
-Last updated: 2026-11-22 (`DROP TEXT INDEX` deletes the text canister, ADR 0037)
+Last updated: 2026-12-02 (immutable `concorde-segment` segments in stable memory, ADR 0077 amendment)
 Status: **Implemented (v1)** — engine accepted ([ADR 0077](../adr/0077-text-index-engine.md));
 canister wired and lifecycle-verified on PocketIC (plan 0294, 2026-08-24); density-matched hot
 stores + whole-path term-search bench (plan 0295); driver economics closed (plan 0296). Plan
@@ -9,9 +9,11 @@ Router catalog/admission, migration-driven backfill (cursor-resumable across Rou
 seal gates on scan-done AND flushed watermark; PocketIC-proven), graph-shard DML pending sync
 (≤2 MiB acked batches), planner `TextScan` lowering (top-k and threshold modes) executed through
 same-subnet composite queries. Recorded v1 limitations are listed under implementation notes
-below; fuzzy/phrase/trigram stay in Non-goals. The production physical kernels (freq-varint posting
-lists with the bi-level skip trailer, docid blocks, the DAAT/block-max top-k driver) live in the
-external `concorde-index` crate (perforate-org/concorde, extracted from `ic-stable-text-postings`
+below; fuzzy/phrase/trigram stay in Non-goals. Since 2026-12-02 the index is a set of immutable
+segment images in the shared `concorde-segment` format (perforate-org/concorde, also used by
+Oleaph), stored in stable-memory pages and read a range at a time. The physical kernels inside
+them (freq-varint posting lists with the bi-level skip trailer, docid blocks, the DAAT/block-max
+top-k driver) live in the external `concorde-index` crate (perforate-org/concorde, extracted from `ic-stable-text-postings`
 with the wire layout unchanged); `ic-stable-text-postings` stays the encoding PoC and benchmark
 corpus. The Japanese/Korean analyzer engine is the external `morph-dict` crate
 (perforate-org/morph-dict).
@@ -22,24 +24,32 @@ docs-sync unless noted):
 - Pending ops are an `ic-stable-vec-deque` FIFO of arena locators (plan 0295); op payloads are
   candid-encoded in the shared blob arena. The former `StableBTreeMap<u64 seq, Op>` is gone
   (`StableLog` had no bounded drain; the deque makes bounded drain natural).
-- (plan 0295): posting codecs carry an inline bi-level skip trailer and hot-path
-  regions moved off stable B-trees — fresh state required
-- v0 keeps one active segment plus a registry marker; multi-segment levels land with merge
-  scheduling work.
+- Segments (2026-12-02, ADR 0077 amendment): a flush step seals a bounded FIFO prefix of the
+  pending log into one immutable `concorde-segment` image. The last op of each key in the prefix
+  wins, and every such key's live copy in an older segment is marked deleted first, so a key is
+  live in at most one segment. Images live in 64 KiB stable pages with a free list; the heap
+  keeps only each segment's term and key indexes and norms, and a query reads the dictionary
+  blocks, posting lists and key blocks it needs. Docids are per segment, in key order.
+- Merges (2026-12-02): segments fall in size tiers by live documents (powers of 8). Eight
+  segments of one tier merge into one; otherwise a segment more than a quarter deleted is
+  rewritten alone, without its deleted documents. One merge runs within one message, so its
+  inputs are capped at 16 MiB of images until merges become resumable. The upkeep timer armed
+  by `ingest_text`/`delete_docs` flushes while ops are pending and then runs the merges the
+  policy picks; `admin_merge_step(budget)` runs up to `min(budget, 4)` of them on demand.
 - Scoring is BM25 (`concorde-rank`, k1 = 1.2, b = 0.75) in 16.16 fixed point; the Router divides
-  by `TEXT_SCORE_FRACTION_BITS` (`graph-kernel::text_wire`) so GQL sees fractional scores. Each
-  docid's analyzed length lives in its doc-key slot (region 5) and is the one stored source of its
-  one-byte norm (a heap mirror rebuilt at open) and of the live `total_units`; region 4 holds per
-  docid block impacts (max tf, min norm) instead of max-tf bounds, scored with the query's own
-  statistics so pruning stays exact as documents come and go. Scoring stays lazy (tf and norm read
-  per candidate, no eager list decode). A term's df counts tombstoned postings until merge
-  reclaims them, so a completed merge can shift scores through idf; hits never include deleted
-  docs. Real-data evaluation (concorde-eval, 2026-12-01): mean nDCG@10 0.463 vs 0.116 for the
-  former tf-sum. Per-field k1/b and other models wait for the definition catalog.
+  by `TEXT_SCORE_FRACTION_BITS` (`graph-kernel::text_wire`) so GQL sees fractional scores. Every
+  fact a query reads lives in the images: one-byte norms, per-block impacts (max tf, min norm,
+  stored for lists over 128 postings and built at query time for shorter ones), document
+  frequencies, document counts and total lengths. Statistics are summed over the segments
+  **including deleted documents** until a merge drops them, so no counter changes on each write
+  and a merge can shift scores; hits never include deleted docs, and ties break by key
+  ascending. Real-data evaluation (concorde-eval, 2026-12-01): mean nDCG@10 0.463 vs 0.116 for
+  the former tf-sum. Per-field k1/b and other models wait for the definition catalog.
 - Production target is wasm32 (root `.cargo/config.toml`; SIMD enabled), matching canbench.
-- E2E cycle observations (PocketIC, single calls): ingest of 1 doc ≈ 8.3 M cycles (fixed overhead
-  dominated — do not extrapolate linearly), flush-to-done ≈ 9.0 M, merge-to-done ≈ 26 M on the
-  M=242 lifecycle fixture.
+- E2E cycle observations (PocketIC, single calls, measured on the former single mutable segment;
+  to be remeasured on segments): ingest of 1 doc ≈ 8.3 M cycles (fixed overhead dominated — do
+  not extrapolate linearly), flush-to-done ≈ 9.0 M, merge-to-done ≈ 26 M on the M=242 lifecycle
+  fixture.
 - (plan 0297 backfill-pull): adds durable regions 14/15 — the backfill
   registration cell + resumable cursor cell, bound by the backfill module through the shared
   `state::region()` accessor.
@@ -107,15 +117,12 @@ docs-sync unless noted):
 - Known v1 limitations: multi-shard fan-out is deferred (single home shard).
 - Candidate endpoint (plan 0344): `search_candidates(query, keys)` (stored-controller
   guard only, never the provision relay guard) accepts a strictly ascending key slice of
-  at most 256 entries and returns **all** matching scores — `topk_disjunctive(allowed.len())`
-  completeness over a `CandidateReader` skip wrapper that preserves block-max soundness —
-  ordered `(score DESC, docid ASC)`, tombstones excluded, unknown keys skipped, scoring
+  at most 256 entries and returns **all** matching scores — a top-`keys.len()` search in which
+  each segment treats every docid outside the candidates' docids as deleted — ordered
+  `(score DESC, key ASC)`, deleted documents excluded, unknown keys skipped, scoring
   unchanged. Focused canbench arm `bench_query_term_candidates_capped` (same dense
-  fixture as the top-100 arm, first 256 live keys): 2.79M instructions vs 4.00M for the
-  global top-100 whole-path — the restricted set short-circuits the full-list walk.
-  Baseline persisted to `canbench_results.yml` (2,792,076 instructions, heap/stable
-  delta 0); the unfiltered `--persist` remeasurement left the four existing arms
-  unchanged (sub-significance noise reverted, new-arm addition only).
+  fixture as the top-100 arm, first 256 live keys); its 2.79M-instruction baseline was measured
+  on the former single mutable segment and is re-persisted with the segment engine.
 - Compound lowering (plan 0329): a combined `WHERE text_score(v.prop, $q) cmp t` +
   `ORDER BY text_score(v.prop, $q) DESC LIMIT k` predicate fuses into ONE
   `TextScan { mode: ThresholdTopK }` when both halves reference the same
@@ -144,33 +151,31 @@ document records the steady-state contract those imply.
 | Index definitions, analyzer identity, activation/readiness | Router (catalog), mirroring Property/Vector patterns |
 | Canonical property values | Graph shards (unchanged; text index is derived state) |
 | Tokenization + normalization (analyzer) | Text canister (analyzer module; pluggable identity registered in the definition) |
-| Segments, dictionary, postings, tombstones, stats, merges | Text canister |
+| Segments, deletions, merges | Text canister |
 | Scoring formula + weights | Text canister ranks by BM25 with default parameters; per-index parameters move to the definition catalog when it owns them |
 | Fan-out orchestration and result merge | Router (same-subnet composite queries; cross-subnet falls back to parallel updates) |
 
 `gleaph-gql` / `gleaph-gql-planner` never contain engine or analyzer logic.
 
-## Engine shape (fixed by ADR 0077)
+## Engine shape (fixed by ADR 0077, amended 2026-12-02)
 
-- Immutable **segments** (level 0..n) written by timer-driven flushes; readers merge across
-  segments, newest wins over tombstones — mid-merge state stays searchable.
-- Per-segment dictionary resolves expanded units → dense `u32 term_id` through a two-choice
-  linear hash map keyed on dual xxh3_128 digests of the term, with a dense entry array holding
-  the canonical string (arena locator) + df for verified-on-hit lookups (plan 0295;
-  SplitFstReader deferred until fuzzy/regex requirements land).
-- Postings: delta-varint docid sets; interleaved (delta-docid varint + u8 tf capped 255) variant
-  where scoring needs frequencies. Impact tables (max tf + min norm, two bytes) aligned to
-  128-doc logical blocks, stored only for lists of 128+ encoded bytes and built at query time
-  for shorter ones.
-- Global stats record (live ndocs, their total units) updated incrementally as flush applies and
-  retires docids; merge leaves it alone.
-- Tombstones: bitset containers; document update = delete + insert; physical reclaim happens in
-  merges.
-- Query execution: DAAT disjunctive top-k with whole-total block-max skipping, allocation-free
-  driver, integer fixed-point scores, deterministic tie-break (score desc, docid asc). Pruning
-  structure reference-ported from RISE (MIT; see investigation D1 note ²).
+- Immutable **segments** in the shared `concorde-segment` format: header, field table, sections
+  and an xxh3 footer; front-coded term blocks (about 4 KiB) and key blocks (256 keys); docids in
+  key order; per-document one-byte norms; impact tables (max tf + min norm) aligned to 128-doc
+  blocks for lists longer than 128 postings. Flushes write them; merges replace them.
+- Images live in raw 64 KiB stable pages (a page belongs to one segment or to the free list)
+  and are read by range through the `Source` trait; only term and key indexes and norms stay on
+  the heap.
+- Deletions: per-segment bitset containers (64 Ki docids each). A document update is a delete
+  of its live copy plus an insert in the new segment; merges drop deleted documents.
+- Statistics: summed over the segments as written, deleted documents included until a merge
+  drops them; no global stats record.
+- Query execution: DAAT disjunctive top-k with whole-total block-max skipping per segment,
+  allocation-free driver, integer fixed-point scores, deterministic tie-break (score desc, key
+  asc). Pruning structure reference-ported from RISE (MIT; see investigation D1 note ²).
 - All replicated paths (flushes, merges) are fully deterministic: no hash-order iteration, sort
-  keys include ids; timers are consensus-executed.
+  keys include ids; a replica given the same op sequence writes byte-identical images; timers
+  are consensus-executed.
 
 ## Analyzers
 
@@ -439,8 +444,8 @@ Engineering Blog 2022-09-20; all numbers native, mecab-ipadic 2.7.0):
 |---|---|---|
 | DML on indexed text property | Op staged during the mutation (catalog-gated) and persisted as a durable outbox row (MemoryId 46) at commit; drains ship deterministic ≤2 MiB batches to `ingest_text`/`delete_docs`; a row is removed only after confirmed delivery; key-based idempotent replay; survives Graph upgrades | Under-posted until delivery completes |
 | Backfill (`CREATE TEXT INDEX` on existing data) | Migration-driven bounded Register/Build steps over frozen canonical export scopes per [ADR 0059 §Text build kind](../adr/0059-create-index-migration-backfill.md) (implemented 2026-08-26, plan 0297); cursor-resumable across Router upgrades; seal gates on scan-done AND flushed watermark; readiness flips exactly once | Invisible to queries (`Backfilling`) until convergence |
-| Merge | Level merges run as resumable steps; mid-merge reads see old+new with tombstone arbitration (newer wins) | Over-posted transiently possible; no silent drops |
-| Delete/update | Tombstone bitset entry; reclaim deferred to merge | Over-posted until merge |
+| Merge | Tiered merges run whole within one update (inputs capped at 16 MiB); a query sees either the inputs or the output | No lag: results are unchanged except through the statistics |
+| Delete/update | Deletion bit on the live copy, set when the op is sealed; the document leaves the statistics when a merge drops it | Hidden from results at flush; statistics over-count until merge |
 | `DROP TEXT INDEX` | Definition `Dropping` (invisible) → shards retire the definition and discard its rows → Provision deletes the canister → row removed | Invisible from the first step; no query reaches the canister |
 
 Reads are query calls (free, 5 B instructions, 1 GiB stable reads) and therefore eventually
@@ -450,23 +455,28 @@ rows for TEXT are recorded.
 
 ## Region map (MemoryId plan, ratified at wiring time)
 
-One `MemoryManager` in the text canister; ≤255 ids; one structure per id. Concrete 16-region
-numbering (plan 0331) lives in `crates/text-canister/src/state.rs` next to the manager:
-meta cell · segment registry map · dictionary probes (linear hash map `u128→u32`) · dense term
-entries (canonical string arena ref + df) · postings blob refs · impact-table blob refs · dense
-doc-key slots (key + analyzed length) · doc-key→docid linear hash map (`u64→u32`) · tombstone container vector · stats
-cell · pending-ops FIFO deque (payloads in the shared blob arena) · merge-cursor cell ·
-controller cell · shared fixed-chunk blob arena · term-entry vector — plus the plan 0297 additions:
-backfill registration cell + resumable cursor cell (MemoryIds 14/15, bound by the backfill
-module through `state::region()`) — plus the 0331 addition: the analyzer-2 dictionary blob (MemoryId 16, RAW contiguous appends
-or FRAMED per-frame decode — plan 0342; upload/finalize contract in the analyzer section) and
-the provision relay caller cell (MemoryId 18, `Cell<Principal>`; the second authorized
-principal on the two relay endpoints) — plus the attached Graph shard writer map (MemoryId 19,
-`BTreeMap<Principal, u32>` shard canister → shard id; the callers `ingest_text`/`delete_docs`
-accept besides the controller; written by `admin_attach_shard_canister` and
-`admin_detach_shard_canister`). Plan 0342 DELETED the compressed MPD staging region
-(MemoryId 17, plan 0335) — compressed bytes are never persisted; each relay frame is decoded
-immediately into region 16.
+One `MemoryManager` in the text canister; ≤255 ids; one structure per id. The numbering lives in
+`crates/text-canister/src/state.rs` next to the manager:
+
+| MemoryId | Content |
+|---|---|
+| 0 | meta cell: layout header, analyzer id and kinds, dictionary lifecycle |
+| 1 | segment registry `BTreeMap<SegmentId, SegmentRow>`: each live segment's pages, byte length, documents and deleted documents |
+| 7 | deletions `BTreeMap<(SegmentId, u32), DeletedBits>`: 64 Ki docids per container |
+| 9 | pending-ops FIFO deque (payloads in the shared blob arena) |
+| 11 | controller cell |
+| 12 | shared slot blob arena (pending op payloads) |
+| 14, 15 | backfill registration cell and resumable cursor cell (plan 0297, bound by the backfill module through `state::region()`) |
+| 16 | analyzer-2 dictionary blob (RAW contiguous appends or FRAMED per-frame decode — plan 0342; upload/finalize contract in the analyzer section) |
+| 18 | provision relay caller cell (`Cell<Principal>`; the second authorized principal on the two relay endpoints) |
+| 19 | attached Graph shard writers (`BTreeMap<Principal, u32>` shard canister → shard id; written by `admin_attach_shard_canister` and `admin_detach_shard_canister`) |
+| 20 | segment image pages (raw 64 KiB pages) |
+| 21 | free page list (stable `Vec<u32>`) |
+
+Regions 2–6, 8, 10 and 13 held the former single mutable segment (term dictionary, posting and
+impact blobs, docid ↔ key maps, live statistics, merge cursor, term strings) and are unused since
+2026-12-02. Region 17 (plan 0335 compressed MPD staging) was deleted by plan 0342: compressed
+bytes are never persisted; each relay frame is decoded immediately into region 16.
 
 ## Budgets and capacity
 
