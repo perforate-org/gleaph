@@ -35,6 +35,7 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap as HeapMap;
+use std::ops::RangeInclusive;
 
 use concorde_rank::{Bm25Params, CollectionStats};
 use concorde_segment::{
@@ -233,6 +234,24 @@ impl DeletedBits {
         self.0[byte] & mask != 0
     }
 
+    /// The first bit from `docid`'s on that is `set`, as a bit of the container; `None` when
+    /// there is none.
+    fn next_with(&self, docid: u32, set: bool) -> Option<u32> {
+        let (start, mask) = Self::locate(docid);
+        let wanted = |byte: u8| if set { byte } else { !byte };
+        // The first byte without the bits before `docid`'s.
+        let first = wanted(self.0[start]) & !(mask - 1);
+        if first != 0 {
+            return Some(start as u32 * 8 + first.trailing_zeros());
+        }
+        let at = self.0[start + 1..]
+            .iter()
+            .position(|&byte| wanted(byte) != 0)?
+            + start
+            + 1;
+        Some(at as u32 * 8 + wanted(self.0[at]).trailing_zeros())
+    }
+
     /// Sets `docid`'s bit; false when it was already set.
     fn insert(&mut self, docid: u32) -> bool {
         let (byte, mask) = Self::locate(docid);
@@ -292,19 +311,48 @@ impl<'a, M: Memory> SegmentDeletions<'a, M> {
     }
 }
 
-impl<M: Memory> Deletions for SegmentDeletions<'_, M> {
-    fn is_deleted(&self, docid: u32) -> bool {
-        if !self.any {
-            return false;
-        }
+impl<M: Memory> SegmentDeletions<'_, M> {
+    /// Runs `read` over the container holding `docid`, `None` when it has no deletion.
+    fn with_container<T>(&self, docid: u32, read: impl FnOnce(Option<&DeletedBits>) -> T) -> T {
         let container = docid / DELETION_BITS;
         let mut last = self.last.borrow_mut();
         if last.as_ref().is_none_or(|(at, _)| *at != container) {
             *last = Some((container, self.map.get(&(self.segment, container))));
         }
-        last.as_ref()
-            .and_then(|(_, bits)| bits.as_ref())
-            .is_some_and(|bits| bits.contains(docid))
+        read(last.as_ref().and_then(|(_, bits)| bits.as_ref()))
+    }
+}
+
+impl<M: Memory> Deletions for SegmentDeletions<'_, M> {
+    fn live_run(&self, docid: u32) -> Option<RangeInclusive<u32>> {
+        if !self.any {
+            return Some(docid..=u32::MAX);
+        }
+        let mut at = docid;
+        loop {
+            let base = at - at % DELETION_BITS;
+            let last = base + (DELETION_BITS - 1);
+            // The run within the container, ending at its end at the latest.
+            let run = self.with_container(at, |bits| match bits {
+                None => Some((at - base, last - base)),
+                Some(bits) => {
+                    let start = bits.next_with(at, false)?;
+                    let end = bits
+                        .next_with(base + start, true)
+                        .map_or(DELETION_BITS - 1, |deleted| deleted - 1);
+                    Some((start, end))
+                }
+            });
+            match run {
+                Some((start, end)) => return Some(base + start..=base + end),
+                // Every docid left in the container is deleted: on to the next one.
+                None => at = last.checked_add(1)?,
+            }
+        }
+    }
+
+    fn is_deleted(&self, docid: u32) -> bool {
+        self.any && self.with_container(docid, |bits| bits.is_some_and(|bits| bits.contains(docid)))
     }
 }
 
@@ -315,6 +363,21 @@ struct Only<'a, M: Memory> {
 }
 
 impl<M: Memory> Deletions for Only<'_, M> {
+    /// Readers jump from candidate to candidate.
+    fn live_run(&self, docid: u32) -> Option<RangeInclusive<u32>> {
+        let mut at = docid;
+        loop {
+            let candidate = *self
+                .allowed
+                .get(self.allowed.partition_point(|&allowed| allowed < at))?;
+            let run = self.deleted.live_run(candidate)?;
+            if *run.start() == candidate {
+                return Some(candidate..=candidate);
+            }
+            at = *run.start();
+        }
+    }
+
     fn is_deleted(&self, docid: u32) -> bool {
         self.allowed.binary_search(&docid).is_err() || self.deleted.is_deleted(docid)
     }
@@ -680,21 +743,19 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             };
             let deleted = SegmentDeletions::new(&self.deleted, id);
             let mut reader = postings.reader().expect("stored lists open");
-            while keys.len() < limit {
+            let mut docids = Vec::new();
+            while keys.len() + docids.len() < limit {
                 let Some(posting) = concorde_index::PostingReader::next_step(&mut reader)
                     .expect("stored lists decode")
                 else {
                     break;
                 };
-                if deleted.is_deleted(posting.docid()) {
-                    continue;
+                if !deleted.is_deleted(posting.docid()) {
+                    docids.push(posting.docid());
                 }
-                let key = segment
-                    .key(posting.docid())
-                    .expect("stored key blocks decode")
-                    .expect("a posting's docid has a key");
-                keys.push(key_of(&key));
             }
+            let found = segment.keys_of(&docids).expect("stored key blocks decode");
+            keys.extend(found.iter().map(|key| key_of(key)));
         }
         keys
     }
@@ -717,12 +778,12 @@ fn tier(live: u32) -> u32 {
 
 /// The docids of `keys` (ascending) present in `segment`, ascending.
 fn docids_of<S: Source>(segment: &Segment<S>, keys: &[u64]) -> Vec<u32> {
-    keys.iter()
-        .filter_map(|key| {
-            segment
-                .docid(&key.to_be_bytes())
-                .expect("stored key blocks decode")
-        })
+    let keys: Vec<[u8; 8]> = keys.iter().map(|key| key.to_be_bytes()).collect();
+    segment
+        .docids_of(&keys)
+        .expect("stored key blocks decode")
+        .into_iter()
+        .flatten()
         .collect()
 }
 
@@ -796,6 +857,43 @@ mod tests {
         index.delete(3);
         let totals = index.totals();
         assert_eq!((totals.docs, totals.deleted, totals.units), (5, 1, 10));
+    }
+
+    #[test]
+    fn deletions_answer_live_runs_across_containers() {
+        let mut bits = DeletedBits::default();
+        for docid in [0, 1, 2, 9, 70_000] {
+            bits.insert(docid % DELETION_BITS);
+        }
+        assert_eq!(bits.next_with(0, false), Some(3));
+        assert_eq!(bits.next_with(3, true), Some(9));
+        assert_eq!(bits.next_with(10, true), Some(70_000 % DELETION_BITS));
+        let mut full = DeletedBits([u8::MAX; DELETION_BYTES]);
+        assert_eq!(full.next_with(5, false), None);
+        full.0[DELETION_BYTES - 1] = 0x7F;
+        assert_eq!(full.next_with(5, false), Some(DELETION_BITS - 1));
+
+        let mut map: DeletedMap<VectorMemory> = BTreeMap::init(VectorMemory::default());
+        let segment = SegmentId(1);
+        // The first container: all deleted but docid 9; the second: none.
+        let mut first = DeletedBits([u8::MAX; DELETION_BYTES]);
+        first.0[1] = !0b10;
+        map.insert((segment, 0), first);
+        let deletions = SegmentDeletions::new(&map, segment);
+        assert_eq!(deletions.live_run(0), Some(9..=9));
+        assert_eq!(
+            deletions.live_run(10),
+            Some(DELETION_BITS..=2 * DELETION_BITS - 1)
+        );
+        assert!(deletions.is_deleted(8) && !deletions.is_deleted(9));
+        let only = Only {
+            deleted: SegmentDeletions::new(&map, segment),
+            allowed: vec![4, 9, 70_000],
+        };
+        assert_eq!(only.live_run(0), Some(9..=9));
+        assert_eq!(only.live_run(10), Some(70_000..=70_000));
+        assert_eq!(only.live_run(70_001), None);
+        assert!(only.is_deleted(4) && !only.is_deleted(9));
     }
 
     #[test]
