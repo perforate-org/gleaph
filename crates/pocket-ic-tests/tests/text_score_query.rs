@@ -590,6 +590,16 @@ fn with_positions_backfills_phrase_search_into_the_provisioned_canister() {
         provision,
         fed: finish_provision_wired_single_shard_federation(wired),
     };
+    // The ascending leg seeds candidates from a label-anchored scan, which pages through the
+    // Router-side index attach (see `seed_candidate_fixture`).
+    gleaph_pocket_ic_tests::attach_index_canister_to_shard(
+        &env.fed.pic,
+        env.fed.admin,
+        env.fed.router,
+        gleaph_pocket_ic_tests::GRAPH_NAME,
+        gleaph_pocket_ic_tests::SOURCE_SHARD,
+        env.fed.index,
+    );
     gleaph_pocket_ic_tests::ensure_vertex_label(&env.fed, LABEL);
     gleaph_pocket_ic_tests::ensure_property(&env.fed, PROPERTY);
     for bio in [
@@ -665,6 +675,19 @@ fn with_positions_backfills_phrase_search_into_the_provisioned_canister() {
     let terms =
         gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("quick brown", 10));
     assert_eq!(terms.row_count, 2, "text_score ignores order");
+    // Quotes inside a `text_score` query make the run a required phrase; the words around
+    // it only add to the score.
+    let quoted = |query: &str| {
+        gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params(query, 10)).row_count
+    };
+    assert_eq!(quoted("\"quick brown\""), 1, "only the in-order document");
+    assert_eq!(
+        quoted("\"quick brown\" fox"),
+        1,
+        "other words never widen the match"
+    );
+    assert_eq!(quoted("\"fox brown\" quick"), 0);
+    assert_eq!(quoted("\"検索の位置\""), 1, "bigrams keep their order");
 
     // The ascending form ranks candidates after the scan prefix, through the canister's
     // candidate-scoped phrase search.

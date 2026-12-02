@@ -56,9 +56,9 @@ use std::ops::RangeInclusive;
 
 use concorde_rank::{Bm25Params, CollectionStats};
 use concorde_segment::{
-    Analyzer, Deletions, Document, FieldId, FieldSpec, FieldStats, Found, Merge, Phrase, Positions,
-    Progress, Schema, Segment, SegmentWriter, Source, Spool, SpoolError, Stream, View, search,
-    search_phrase,
+    Analyzer, Deletions, Document, FieldId, FieldSpec, FieldStats, Found, Merge, PhraseQuery,
+    Positions, Progress, Schema, Segment, SegmentWriter, Source, Spool, SpoolError, Stream, View,
+    search, search_phrase,
 };
 use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 
@@ -742,21 +742,20 @@ impl<M: Memory + Clone> SegmentIndex<M> {
         })
     }
 
-    /// The `k` live documents holding `phrase` (each unit at its position), ranked with BM25
-    /// over its terms, best first; with `candidates` (ascending), only those keys rank.
-    /// `None` when the index keeps no positions.
+    /// The `k` live documents holding every phrase of `query` (each unit at its position),
+    /// ranked with BM25 over its terms they hold, best first; with `candidates` (ascending),
+    /// only those keys rank. `None` when the index keeps no positions.
     pub(crate) fn search_phrase(
         &self,
-        phrase: &[(u32, &str)],
+        query: &PhraseQuery,
         k: usize,
         candidates: Option<&[u64]>,
     ) -> Option<Vec<KeyScore>> {
         if self.schema.fields().first()?.positions() != Positions::Kept {
             return None;
         }
-        let phrase = Phrase::new(phrase.iter().copied());
         Some(self.with_views(candidates, |views| {
-            search_phrase(views, BODY, &phrase, Bm25Params::default(), k)
+            search_phrase(views, BODY, query, Bm25Params::default(), k)
                 .expect("stored segments decode and keep positions")
         }))
     }
@@ -1392,9 +1391,9 @@ mod tests {
             phrase,
             TextPositions::Kept,
         );
-        let units: Vec<(u32, &str)> = analyzed.surface().collect();
+        let query = concorde_segment::Phrase::new(analyzed.surface()).into();
         let mut keys: Vec<u64> = index
-            .search_phrase(&units, 1000, None)
+            .search_phrase(&query, 1000, None)
             .expect("the index keeps positions")
             .into_iter()
             .map(|hit| hit.0)
@@ -1472,7 +1471,8 @@ mod tests {
     fn phrases_need_an_index_with_positions() {
         let mut index = index();
         index.seal(HeapMap::from([(1, units("a b"))]));
-        assert_eq!(index.search_phrase(&[(0, "a"), (1, "b")], 10, None), None);
+        let query = concorde_segment::Phrase::consecutive(["a", "b"]).into();
+        assert_eq!(index.search_phrase(&query, 10, None), None);
     }
 
     #[test]

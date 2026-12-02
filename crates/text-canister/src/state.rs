@@ -85,6 +85,7 @@
 #![deny(clippy::wildcard_enum_match_arm, clippy::let_underscore_must_use)]
 
 mod arena;
+mod quoted;
 mod segments;
 
 use std::collections::BTreeMap as HeapMap;
@@ -93,7 +94,7 @@ use crate::DictState;
 use std::cell::RefCell;
 
 use candid::Principal;
-use concorde_segment::Analyzer;
+use concorde_segment::{Analyzer, Phrase, PhraseQuery};
 use gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS;
 use ic_stable_memory_backend::DefaultMemoryImpl;
 use ic_stable_structures::memory_manager::MemoryId;
@@ -115,6 +116,7 @@ use gleaph_graph_kernel::provisioning::dictionary::{
 use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 
 use arena::{BlobArena, BlobRef};
+use quoted::Quoted;
 #[cfg(any(test, feature = "canbench"))]
 pub(crate) use segments::MERGE_FANOUT;
 use segments::{MergeStep, SegmentIndex, SegmentMemories};
@@ -1042,29 +1044,30 @@ where
     /// documents included, and hits order by score descending, then key ascending.
     ///
     /// Query terms analyze through the production analyzer; duplicates collapse (each
-    /// matched term contributes once). Unflushed documents are not yet searchable (the
-    /// documented under-posted-until-flush lag).
+    /// matched term contributes once). Double-quoted runs are phrases (see [`Quoted`]): when
+    /// the query has one, only documents holding every phrase match, and the words outside
+    /// the quotes add to their scores; that needs positions. Unflushed documents are not yet
+    /// searchable (the documented under-posted-until-flush lag).
     pub fn search(&self, query: &str, k: u32) -> Result<Vec<TextHit>, String> {
         check_query_len(query)?;
         let k = k.min(MAX_SEARCH_K);
         if k == 0 {
             return Ok(Vec::new());
         }
-        let terms = self.query_terms(query)?;
-        Ok(text_hits(self.index.search(&terms, k as usize, None)))
+        self.hits(self.scored(query)?, k as usize, None)
     }
 
     /// The `k` live documents holding `query` as a phrase, ranked with BM25 over its terms
     /// (score descending, then key ascending). The phrase is the query's surface units at
     /// their positions (the analyzer's "Positions"): words and CJK bigrams, not stems or
-    /// lemmas. Fails when the index keeps no positions.
+    /// lemmas; quotes are punctuation here. Fails when the index keeps no positions.
     pub fn search_phrase(&self, query: &str, k: u32) -> Result<Vec<TextHit>, String> {
         check_query_len(query)?;
         let k = k.min(MAX_SEARCH_K);
         if k == 0 {
             return Ok(Vec::new());
         }
-        self.phrase_hits(query, k as usize, None)
+        self.hits(self.phrased(query)?, k as usize, None)
     }
 
     /// Candidate-scoped ranked retrieval (plan 0344): the exact [`Self::search`]
@@ -1081,10 +1084,9 @@ where
         if keys.is_empty() {
             return Ok(Vec::new());
         }
-        let terms = self.query_terms(query)?;
         // Completeness: matches are a subset of `keys`, so ranking the top `keys.len()`
         // returns every match.
-        Ok(text_hits(self.index.search(&terms, keys.len(), Some(keys))))
+        self.hits(self.scored(query)?, keys.len(), Some(keys))
     }
 
     /// [`Self::search_candidates`] for a phrase: the [`Self::search_phrase`] matching and
@@ -1100,25 +1102,51 @@ where
             return Ok(Vec::new());
         }
         // Completeness as in `search_candidates`.
-        self.phrase_hits(query, keys.len(), Some(keys))
+        self.hits(self.phrased(query)?, keys.len(), Some(keys))
     }
 
-    /// The phrase matching both phrase searches share.
-    fn phrase_hits(
-        &self,
-        query: &str,
-        k: usize,
-        candidates: Option<&[u64]>,
-    ) -> Result<Vec<TextHit>, String> {
+    /// What `text_score` asks for `query`: its terms, or, when a quoted run analyzes to
+    /// something, its phrases with the words outside the quotes scoring.
+    fn scored(&self, query: &str) -> Result<Ask, String> {
+        let quoted = Quoted::parse(query);
+        let phrases: Vec<Phrase> = quoted
+            .phrases()
+            .iter()
+            .map(|phrase| self.phrase(phrase))
+            .collect::<Result<_, _>>()?;
+        if phrases.iter().all(Phrase::is_empty) {
+            // Quotes around nothing are punctuation, as an unclosed one is.
+            return Ok(Ask::Terms(self.query_terms(query)?));
+        }
+        let terms = self.query_terms(quoted.free())?;
+        Ok(Ask::Phrases(PhraseQuery::new(phrases, terms)))
+    }
+
+    /// What `text_phrase_score` asks for `query`: the whole of it as one phrase.
+    fn phrased(&self, query: &str) -> Result<Ask, String> {
+        Ok(Ask::Phrases(self.phrase(query)?.into()))
+    }
+
+    /// `text` as a phrase: its surface units at their positions. Fails closed while a
+    /// required dictionary is not finalized.
+    fn phrase(&self, text: &str) -> Result<Phrase, String> {
         self.check_dictionary()?;
-        let analyzed = analyze_positioned(self.meta.get().analyzer_id, query, TextPositions::Kept);
-        let phrase: Vec<(u32, &str)> = analyzed.surface().collect();
-        self.index
-            .search_phrase(&phrase, k, candidates)
-            .map(text_hits)
-            .ok_or_else(|| {
-                "the index keeps no positions; phrase queries need WITH POSITIONS".to_string()
-            })
+        let analyzed = analyze_positioned(self.meta.get().analyzer_id, text, TextPositions::Kept);
+        Ok(Phrase::new(analyzed.surface()))
+    }
+
+    /// The `k` best live documents for `ask`, among `candidates` when given.
+    fn hits(&self, ask: Ask, k: usize, candidates: Option<&[u64]>) -> Result<Vec<TextHit>, String> {
+        match ask {
+            Ask::Terms(terms) => Ok(text_hits(self.index.search(&terms, k, candidates))),
+            Ask::Phrases(query) => self
+                .index
+                .search_phrase(&query, k, candidates)
+                .map(text_hits)
+                .ok_or_else(|| {
+                    "the index keeps no positions; phrase queries need WITH POSITIONS".to_string()
+                }),
+        }
     }
 
     /// Exhaustive BM25 over every live posting, without the ranking driver or impact tables:
@@ -1289,6 +1317,14 @@ fn check_query_len(query: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// What a query asks the index for.
+enum Ask {
+    /// Documents holding any of these terms.
+    Terms(Vec<String>),
+    /// Documents holding every phrase, scored with the other terms too.
+    Phrases(PhraseQuery),
 }
 
 /// The key contract of a candidate-scoped search: a bounded query and at most

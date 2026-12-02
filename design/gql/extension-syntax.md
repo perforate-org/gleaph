@@ -1235,8 +1235,31 @@ Contract:
 - The Router calls the definition canister's `search_phrase` (leading) or
   `search_phrase_candidates` (candidate-scoped); both share the key and size admission of
   their term twins.
-- Quoted phrases inside a `text_score` query string (`'"quick brown" fox'`) are not parsed;
-  quotes are punctuation there.
+- Inside a `text_score` query string, double-quoted runs are phrases (below);
+  `text_phrase_score` takes its whole query as one phrase, so quotes are punctuation there.
+
+### Quoted phrases in TEXT_SCORE (2026-12-02)
+
+```gql
+MATCH (d:Document)
+RETURN d, text_score(d.body, '"quick brown" fox') AS score
+ORDER BY score DESC LIMIT 20
+```
+
+Contract:
+
+- An ASCII double-quoted run of a `text_score` query is a phrase. When the query holds one,
+  a document matches only if it holds every phrase; the words outside the quotes filter
+  nothing and add to the score of the documents that hold them. Without a quoted run the
+  query is unchanged: documents holding any of its words.
+- The score is BM25 over the phrases' surface units and the other words' analyzed terms
+  (stems, lemmas, bigrams), each distinct term once.
+- An unclosed quote, and quotes around text that analyzes to nothing, are punctuation, as
+  every quote was before: text typed into a search box never fails to parse.
+- A quoted phrase needs positions: over an index created without `WITH POSITIONS`, a query
+  with one fails in the definition canister (`phrase queries need WITH POSITIONS`).
+- Parsing lives in the definition canister alone (`state::quoted`); the planner and the
+  Router pass the query string through, so every `text_score` shape accepts it.
 
 Property equality/range lookup should usually remain ordinary GQL (`MATCH` pattern predicates and
 `WHERE`) rather than being forced into `SEARCH`. A future `PROPERTY INDEX` provider must justify why
