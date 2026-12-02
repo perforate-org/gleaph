@@ -9,7 +9,9 @@
 //! Orderings and clocks are the core's: an older stamp is ignored, a newer one applies, a same
 //! stamp with different content is a conflict that leaves the subject as it was. A remove of a
 //! subject the index has never seen still records its clock. Deleted clocks are collected once
-//! both the graph's acknowledged stamp and the Router's frontier for their shard pass them.
+//! both the graph's acknowledged stamp and the Router's frontier for their shard pass them. That
+//! is sound because a shard never reissues a vertex id (lara-graph node ids are not reused, and a
+//! test there holds it): no later subject can share a collected clock's key.
 
 use candid::{CandidType, Decode, Deserialize, Encode, Principal};
 use gleaph_graph_kernel::entry::GraphId;
