@@ -545,6 +545,16 @@ fn text_score_ranks_through_gql_after_ready_and_fails_closed_before() {
     assert_eq!(zebra.row_count, 1);
     let zebra_rows = scored_rows(&zebra);
     assert!(zebra_rows[0].1 > 0.0);
+
+    // An index without positions refuses phrase queries before any TEXT call, rather than
+    // answering them as term queries.
+    let phrase_err = raw_gql_query(&env, PHRASE_QUERY, scored_query_params("wombat", 10))
+        .expect_err("a phrase query needs WITH POSITIONS");
+    let message = phrase_err.to_string();
+    assert!(
+        message.contains("WITH POSITIONS"),
+        "unexpected phrase error: {message}"
+    );
 }
 
 // -- Phrase search on an index declared WITH POSITIONS ----------------------------------------
@@ -629,7 +639,58 @@ fn with_positions_backfills_phrase_search_into_the_provisioned_canister() {
         .expect("decode search")
         .expect("search ok");
     assert_eq!(bag.len(), 2, "bag-of-words search ignores order");
+
+    // Through GQL: `text_phrase_score` ranks on the leading phrase scan, while
+    // `text_score` over the same index keeps matching either order.
+    let phrase_rows = |query: &str| {
+        scored_rows(&gql_query_with_params_as_admin(
+            &env.fed,
+            PHRASE_QUERY,
+            scored_query_params(query, 10),
+        ))
+    };
+    assert_eq!(
+        phrase_rows("quick brown").len(),
+        1,
+        "only the in-order document"
+    );
+    assert!(phrase_rows("quick brown")[0].1 > 0.0);
+    assert_eq!(phrase_rows("fox brown").len(), 0);
+    assert_eq!(
+        phrase_rows("検索の位置").len(),
+        1,
+        "bigrams keep their order"
+    );
+    assert_eq!(phrase_rows("全文検索").len(), 2);
+    let terms =
+        gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("quick brown", 10));
+    assert_eq!(terms.row_count, 2, "text_score ignores order");
+
+    // The ascending form ranks candidates after the scan prefix, through the canister's
+    // candidate-scoped phrase search.
+    let ascending = gql_query_with_params_as_admin(
+        &env.fed,
+        PHRASE_ASC_QUERY,
+        scored_query_params("全文検索", 10),
+    );
+    assert_eq!(ascending.row_count, 2);
+    let ascending = scored_rows(&ascending);
+    assert!(ascending[0].1 <= ascending[1].1, "scores arrive ascending");
+    let ascending = gql_query_with_params_as_admin(
+        &env.fed,
+        PHRASE_ASC_QUERY,
+        scored_query_params("fox brown", 10),
+    );
+    assert_eq!(ascending.row_count, 0);
 }
+
+const PHRASE_QUERY: &str = "MATCH (d:Document) \
+     RETURN ELEMENT_ID(d) AS d_id, text_phrase_score(d.bio, $query) AS score \
+     ORDER BY text_phrase_score(d.bio, $query) DESC LIMIT 10";
+
+const PHRASE_ASC_QUERY: &str = "MATCH (d:Document) \
+     RETURN ELEMENT_ID(d) AS d_id, text_phrase_score(d.bio, $query) AS score \
+     ORDER BY score ASC LIMIT 10";
 
 // -- Durable text delivery across a Graph upgrade ---------------------------------------------
 

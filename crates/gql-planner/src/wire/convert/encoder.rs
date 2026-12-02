@@ -102,7 +102,8 @@ impl Encoder {
                 variable: variable.to_string(),
                 label: label.to_string(),
                 property: property.to_string(),
-                query: encode_scan_value(query)?,
+                query: encode_scan_value(query.text())?,
+                matching: encode_text_match(query.matching()),
                 mode: match mode {
                     crate::plan::TextScanMode::Threshold { cmp, bound } => {
                         crate::wire::convert::types::TextScanModeWire::Threshold {
@@ -595,6 +596,14 @@ fn opt_expr_id(enc: &mut Encoder, expr: Option<&Expr>) -> Result<Option<u32>, St
 
 fn opt_label_expr_id(enc: &mut Encoder, expr: Option<&LabelExpr>) -> Result<Option<u32>, String> {
     expr.map(|e| enc.intern_label_expr(e)).transpose()
+}
+
+fn encode_text_match(matching: crate::plan::TextMatch) -> super::types::TextMatchWire {
+    use super::types::TextMatchWire;
+    match matching {
+        crate::plan::TextMatch::Terms => TextMatchWire::Terms,
+        crate::plan::TextMatch::Phrase => TextMatchWire::Phrase,
+    }
 }
 
 fn encode_topk_rank(rank: &crate::plan::TextTopkRank) -> super::types::TextTopkRankWire {

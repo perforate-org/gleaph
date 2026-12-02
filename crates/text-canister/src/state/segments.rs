@@ -56,7 +56,7 @@ use std::ops::RangeInclusive;
 
 use concorde_rank::{Bm25Params, CollectionStats};
 use concorde_segment::{
-    Analyzer, Deletions, Document, FieldId, FieldSpec, FieldStats, Merge, Phrase, Positions,
+    Analyzer, Deletions, Document, FieldId, FieldSpec, FieldStats, Found, Merge, Phrase, Positions,
     Progress, Schema, Segment, SegmentWriter, Source, Spool, SpoolError, Stream, View, search,
     search_phrase,
 };
@@ -736,6 +736,38 @@ impl<M: Memory + Clone> SegmentIndex<M> {
         k: usize,
         candidates: Option<&[u64]>,
     ) -> Vec<KeyScore> {
+        let terms: Vec<&[u8]> = terms.iter().map(String::as_bytes).collect();
+        self.with_views(candidates, |views| {
+            search(views, BODY, &terms, Bm25Params::default(), k).expect("stored segments decode")
+        })
+    }
+
+    /// The `k` live documents holding `phrase` (each unit at its position), ranked with BM25
+    /// over its terms, best first; with `candidates` (ascending), only those keys rank.
+    /// `None` when the index keeps no positions.
+    pub(crate) fn search_phrase(
+        &self,
+        phrase: &[(u32, &str)],
+        k: usize,
+        candidates: Option<&[u64]>,
+    ) -> Option<Vec<KeyScore>> {
+        if self.schema.fields().first()?.positions() != Positions::Kept {
+            return None;
+        }
+        let phrase = Phrase::new(phrase.iter().copied());
+        Some(self.with_views(candidates, |views| {
+            search_phrase(views, BODY, &phrase, Bm25Params::default(), k)
+                .expect("stored segments decode and keep positions")
+        }))
+    }
+
+    /// Runs `rank` over a view of every segment that hides deleted documents and, with
+    /// `candidates` (ascending), every document whose key is not among them.
+    fn with_views(
+        &self,
+        candidates: Option<&[u64]>,
+        rank: impl FnOnce(&[View<'_, PagedImage<M>>]) -> Vec<Found>,
+    ) -> Vec<KeyScore> {
         let deletions: Vec<Box<dyn Deletions + '_>> = self
             .opened
             .iter()
@@ -756,39 +788,10 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             .zip(&deletions)
             .map(|(segment, deleted)| View::new(segment, deleted.as_ref()))
             .collect();
-        let terms: Vec<&[u8]> = terms.iter().map(String::as_bytes).collect();
-        search(&views, BODY, &terms, Bm25Params::default(), k)
-            .expect("stored segments decode")
+        rank(&views)
             .into_iter()
             .map(|found| (key_of(found.key()), found.score()))
             .collect()
-    }
-
-    /// The `k` live documents holding `phrase` (each unit at its position), ranked with BM25
-    /// over its terms, best first; `None` when the index keeps no positions.
-    pub(crate) fn search_phrase(&self, phrase: &[(u32, &str)], k: usize) -> Option<Vec<KeyScore>> {
-        if self.schema.fields().first()?.positions() != Positions::Kept {
-            return None;
-        }
-        let deletions: Vec<SegmentDeletions<'_, M>> = self
-            .opened
-            .keys()
-            .map(|&id| SegmentDeletions::new(&self.deleted, id))
-            .collect();
-        let views: Vec<View<'_, PagedImage<M>>> = self
-            .opened
-            .values()
-            .zip(&deletions)
-            .map(|(segment, deleted)| View::new(segment, deleted))
-            .collect();
-        let phrase = Phrase::new(phrase.iter().copied());
-        Some(
-            search_phrase(&views, BODY, &phrase, Bm25Params::default(), k)
-                .expect("stored segments decode and keep positions")
-                .into_iter()
-                .map(|found| (key_of(found.key()), found.score()))
-                .collect(),
-        )
     }
 
     /// Goes on with the running merge, or starts the one the policy picks, until `go_on` says
@@ -1097,6 +1100,13 @@ impl<M: Memory + Clone> SegmentIndex<M> {
     }
 
     #[cfg(test)]
+    /// The bytes of every live segment image (measurement only).
+    #[cfg(test)]
+    pub(crate) fn image_bytes(&self) -> u64 {
+        self.rows.iter().map(|entry| entry.value().len).sum()
+    }
+
+    #[cfg(test)]
     pub(crate) fn free_pages(&self) -> u64 {
         self.pages.free_count()
     }
@@ -1384,7 +1394,7 @@ mod tests {
         );
         let units: Vec<(u32, &str)> = analyzed.surface().collect();
         let mut keys: Vec<u64> = index
-            .search_phrase(&units, 1000)
+            .search_phrase(&units, 1000, None)
             .expect("the index keeps positions")
             .into_iter()
             .map(|hit| hit.0)
@@ -1462,7 +1472,7 @@ mod tests {
     fn phrases_need_an_index_with_positions() {
         let mut index = index();
         index.seal(HeapMap::from([(1, units("a b"))]));
-        assert_eq!(index.search_phrase(&[(0, "a"), (1, "b")], 10), None);
+        assert_eq!(index.search_phrase(&[(0, "a"), (1, "b")], 10, None), None);
     }
 
     #[test]

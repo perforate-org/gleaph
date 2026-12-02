@@ -593,10 +593,32 @@ fn phrase_search_needs_positions_and_survives_reopen() {
     let reopened = TextStores::init_with_options(regions, None, Vec::new(), None);
     assert_eq!(phrase(&reopened, "Quick brown"), [1]);
 
+    // Candidates restrict which documents rank, under the same key contract as terms.
+    let candidates = |keys: &[u64]| {
+        let mut keys = keys_of(
+            &stores
+                .search_phrase_candidates("全文検索", keys)
+                .expect("candidate phrase search"),
+        );
+        keys.sort_unstable();
+        keys
+    };
+    assert_eq!(candidates(&[1, 4, 9]), [4]);
+    assert_eq!(candidates(&[]), Vec::<u64>::new());
+    assert!(
+        stores
+            .search_phrase_candidates("全文検索", &[4, 3])
+            .is_err()
+    );
+
     let mut plain = TextStores::init(fresh_regions());
     seed_corpus(&mut plain);
     let err = plain
         .search_phrase("quick brown", 10)
+        .expect_err("no positions");
+    assert!(err.contains("WITH POSITIONS"), "{err}");
+    let err = plain
+        .search_phrase_candidates("quick brown", &[1])
         .expect_err("no positions");
     assert!(err.contains("WITH POSITIONS"), "{err}");
 }

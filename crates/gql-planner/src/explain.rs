@@ -323,11 +323,12 @@ fn format_op(op: &PlanOp) -> String {
                 }
             };
             format!(
-                "TextScan({}, label={}, text_score({}) query={} {}){}",
+                "TextScan({}, label={}, {}({}) query={} {}){}",
                 variable,
                 label,
+                query.matching().function_name(),
                 property,
-                format_scan_value(query),
+                format_scan_value(query.text()),
                 mode_text,
                 format_property_projection(property_projection.as_deref()),
             )

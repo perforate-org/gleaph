@@ -109,13 +109,17 @@ impl<'a> Decoder<'a> {
                 label,
                 property,
                 query,
+                matching,
                 mode,
                 property_projection,
             } => PlanOp::TextScan {
                 variable: rc_str(variable),
                 label: crate::plan::NodeLabelRef::from(label.as_str()),
                 property: rc_str(property),
-                query: decode_scan_value(query)?,
+                query: crate::plan::TextQuery::new(
+                    decode_scan_value(query)?,
+                    decode_text_match(matching),
+                ),
                 mode: match mode {
                     crate::wire::convert::types::TextScanModeWire::Threshold { cmp, bound } => {
                         crate::plan::TextScanMode::Threshold {
@@ -620,6 +624,14 @@ impl<'a> Decoder<'a> {
 
 fn decode_opt_label_expr(dec: &Decoder<'_>, id: Option<u32>) -> Result<Option<LabelExpr>, String> {
     id.map(|i| dec.label_expr(i)).transpose()
+}
+
+fn decode_text_match(matching: &super::types::TextMatchWire) -> crate::plan::TextMatch {
+    use super::types::TextMatchWire;
+    match matching {
+        TextMatchWire::Terms => crate::plan::TextMatch::Terms,
+        TextMatchWire::Phrase => crate::plan::TextMatch::Phrase,
+    }
 }
 
 fn decode_topk_rank(rank: &super::types::TextTopkRankWire) -> crate::plan::TextTopkRank {

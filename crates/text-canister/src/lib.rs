@@ -235,6 +235,13 @@ fn search_candidates(query: String, keys: Vec<u64>) -> Result<Vec<TextHit>, Stri
     state::with_stores(|stores| stores.search_candidates(&query, &keys))
 }
 
+/// Candidate-scoped phrase search: [`search_candidates`] matching `query` as a phrase, as
+/// [`search_phrase`] does. Rejects an index created without `WITH POSITIONS`.
+#[query(guard = "guards::guard_controller")]
+fn search_phrase_candidates(query: String, keys: Vec<u64>) -> Result<Vec<TextHit>, String> {
+    state::with_stores(|stores| stores.search_phrase_candidates(&query, &keys))
+}
+
 /// Controller-guarded merge step: runs up to `budget` merges the merge policy picks (the
 /// upkeep timer runs them too), dropping deleted documents. `budget = 0` is rejected
 /// fail-closed; larger budgets clamp to `MAX_MERGES_PER_STEP`. Repeat until `done`.

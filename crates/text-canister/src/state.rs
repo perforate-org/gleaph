@@ -1060,19 +1060,11 @@ where
     /// lemmas. Fails when the index keeps no positions.
     pub fn search_phrase(&self, query: &str, k: u32) -> Result<Vec<TextHit>, String> {
         check_query_len(query)?;
-        self.check_dictionary()?;
         let k = k.min(MAX_SEARCH_K);
         if k == 0 {
             return Ok(Vec::new());
         }
-        let analyzed = analyze_positioned(self.meta.get().analyzer_id, query, TextPositions::Kept);
-        let phrase: Vec<(u32, &str)> = analyzed.surface().collect();
-        self.index
-            .search_phrase(&phrase, k as usize)
-            .map(text_hits)
-            .ok_or_else(|| {
-                "the index keeps no positions; phrase queries need WITH POSITIONS".to_string()
-            })
+        self.phrase_hits(query, k as usize, None)
     }
 
     /// Candidate-scoped ranked retrieval (plan 0344): the exact [`Self::search`]
@@ -1085,16 +1077,7 @@ where
     /// member of `keys`. Scoring is unchanged by membership: BM25 over the whole
     /// collection's statistics, ordered `(score desc, key asc)`.
     pub fn search_candidates(&self, query: &str, keys: &[u64]) -> Result<Vec<TextHit>, String> {
-        check_query_len(query)?;
-        if keys.len() > MAX_CANDIDATE_KEYS {
-            return Err(format!(
-                "{} candidate keys exceed MAX_CANDIDATE_KEYS ({MAX_CANDIDATE_KEYS})",
-                keys.len()
-            ));
-        }
-        if keys.windows(2).any(|w| w[0] >= w[1]) {
-            return Err("candidate keys must be strictly ascending".to_string());
-        }
+        check_candidates(query, keys)?;
         if keys.is_empty() {
             return Ok(Vec::new());
         }
@@ -1102,6 +1085,40 @@ where
         // Completeness: matches are a subset of `keys`, so ranking the top `keys.len()`
         // returns every match.
         Ok(text_hits(self.index.search(&terms, keys.len(), Some(keys))))
+    }
+
+    /// [`Self::search_candidates`] for a phrase: the [`Self::search_phrase`] matching and
+    /// scoring over only the live documents whose key is in `keys`, under the same key
+    /// contract. Fails when the index keeps no positions.
+    pub fn search_phrase_candidates(
+        &self,
+        query: &str,
+        keys: &[u64],
+    ) -> Result<Vec<TextHit>, String> {
+        check_candidates(query, keys)?;
+        if keys.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Completeness as in `search_candidates`.
+        self.phrase_hits(query, keys.len(), Some(keys))
+    }
+
+    /// The phrase matching both phrase searches share.
+    fn phrase_hits(
+        &self,
+        query: &str,
+        k: usize,
+        candidates: Option<&[u64]>,
+    ) -> Result<Vec<TextHit>, String> {
+        self.check_dictionary()?;
+        let analyzed = analyze_positioned(self.meta.get().analyzer_id, query, TextPositions::Kept);
+        let phrase: Vec<(u32, &str)> = analyzed.surface().collect();
+        self.index
+            .search_phrase(&phrase, k, candidates)
+            .map(text_hits)
+            .ok_or_else(|| {
+                "the index keeps no positions; phrase queries need WITH POSITIONS".to_string()
+            })
     }
 
     /// Exhaustive BM25 over every live posting, without the ranking driver or impact tables:
@@ -1274,6 +1291,22 @@ fn check_query_len(query: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// The key contract of a candidate-scoped search: a bounded query and at most
+/// [`MAX_CANDIDATE_KEYS`] strictly ascending keys.
+fn check_candidates(query: &str, keys: &[u64]) -> Result<(), String> {
+    check_query_len(query)?;
+    if keys.len() > MAX_CANDIDATE_KEYS {
+        return Err(format!(
+            "{} candidate keys exceed MAX_CANDIDATE_KEYS ({MAX_CANDIDATE_KEYS})",
+            keys.len()
+        ));
+    }
+    if keys.windows(2).any(|w| w[0] >= w[1]) {
+        return Err("candidate keys must be strictly ascending".to_string());
+    }
+    Ok(())
+}
+
 // -- Process-wide store binding ------------------------------------------------------------
 
 thread_local! {
@@ -1354,5 +1387,7 @@ pub(crate) fn fresh_vector_memories() -> TextMemories<ic_stable_structures::Vect
     }
 }
 
+#[cfg(test)]
+mod positions_cost;
 #[cfg(test)]
 mod tests;

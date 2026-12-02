@@ -43,6 +43,7 @@ pub enum PlanOpWire {
         label: String,
         property: String,
         query: ScanValueWire,
+        matching: TextMatchWire,
         mode: TextScanModeWire,
         property_projection: Option<Vec<String>>,
     },
@@ -310,6 +311,13 @@ pub enum ScanValueWire {
     /// `omit_bounds` treatment breaks the recursion through the boxed inner
     /// bound.
     TextPrefix(#[rkyv(omit_bounds)] Box<ScanValueWire>),
+}
+
+/// Wire form of [`crate::plan::TextMatch`].
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+pub enum TextMatchWire {
+    Terms,
+    Phrase,
 }
 
 /// Wire form of [`crate::plan::TextTopkRank`]: the barrier ranking contract.

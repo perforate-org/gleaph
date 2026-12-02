@@ -23,40 +23,52 @@ use gleaph_gql::types::LabelExpr;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::expr_children::for_each_immediate_child_expr;
-use crate::plan::{PlanOp, ScanValue, TextScanMode, TextSeedInfo, TextTopkRank};
+use crate::plan::{
+    PlanOp, ScanValue, TextMatch, TextQuery, TextScanMode, TextSeedInfo, TextTopkRank,
+};
 use crate::stats::GraphStats;
 
-/// One resolved `text_score(variable.property, query)` reference.
+/// One resolved `text_score(variable.property, query)` reference (or any other scoring
+/// function [`TextMatch`] names).
 #[derive(Clone, Debug)]
 pub(crate) struct TextScoreRef {
     pub variable: String,
     pub property: String,
-    /// The query expression: Text literal or parameter.
-    pub query: ScanValue,
+    /// The query: its text (Text literal or parameter) and how documents match it.
+    pub query: TextQuery,
 }
 
-/// Whether this expression is exactly `text_score(...)` (case-insensitive, unqualified).
-pub fn is_text_score_call(expr: &Expr) -> bool {
+/// The kind of match this expression scores when it is a call of a text scoring function
+/// (`text_score`, `text_phrase_score`; case-insensitive, unqualified).
+pub fn text_score_call_match(expr: &Expr) -> Option<TextMatch> {
     let ExprKind::FunctionCall { name, .. } = &expr.kind else {
-        return false;
+        return None;
     };
-    name.parts.len() == 1 && name.parts[0].eq_ignore_ascii_case("text_score")
+    TextMatch::of_function(name)
 }
 
-/// Resolve `text_score(v.prop, Q)` into its variable/property/query parts.
+/// Whether this expression is a call of a text scoring function: `text_score(...)` or
+/// `text_phrase_score(...)` (case-insensitive, unqualified).
+pub fn is_text_score_call(expr: &Expr) -> bool {
+    text_score_call_match(expr).is_some()
+}
+
+/// Resolve `text_score(v.prop, Q)` (or `text_phrase_score`) into its
+/// variable/property/query parts.
 ///
 /// The first argument must be a property access rooted at a plain variable; the second
 /// must bind a query at plan time (Text literal or parameter). Anything else returns
 /// `None` and stays unfused.
 fn resolve_text_score_call(expr: &Expr) -> Option<TextScoreRef> {
+    let matching = text_score_call_match(expr)?;
     let ExprKind::FunctionCall { args, .. } = &expr.kind else {
         return None;
     };
-    if !is_text_score_call(expr) || args.len() != 2 {
+    if args.len() != 2 {
         return None;
     }
     let (variable, property) = crate::anchor::extract_property_access(&args[0])?;
-    let query = match &args[1].kind {
+    let text = match &args[1].kind {
         ExprKind::Literal(gleaph_gql::Value::Text(_)) => anchor_scan_value(&args[1])?,
         ExprKind::Parameter(_) => anchor_scan_value(&args[1])?,
         _ => return None,
@@ -64,7 +76,7 @@ fn resolve_text_score_call(expr: &Expr) -> Option<TextScoreRef> {
     Some(TextScoreRef {
         variable,
         property,
-        query,
+        query: TextQuery::new(text, matching),
     })
 }
 
