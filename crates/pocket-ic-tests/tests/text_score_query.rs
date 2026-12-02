@@ -547,6 +547,90 @@ fn text_score_ranks_through_gql_after_ready_and_fails_closed_before() {
     assert!(zebra_rows[0].1 > 0.0);
 }
 
+// -- Phrase search on an index declared WITH POSITIONS ----------------------------------------
+
+/// Calls the provisioned text canister's `search_phrase` as its controller (the Router).
+fn search_phrase_on(
+    env: &Env,
+    canister: Principal,
+    query: &str,
+) -> Result<Vec<text_canister::TextHit>, String> {
+    let bytes = env
+        .fed
+        .pic
+        .query_call(
+            canister,
+            env.fed.router,
+            "search_phrase",
+            Encode!(&query.to_string(), &10u32).expect("encode"),
+        )
+        .unwrap_or_else(|e| panic!("search_phrase: {e:?}"));
+    Decode!(&bytes, Result<Vec<text_canister::TextHit>, String>).expect("decode search_phrase")
+}
+
+/// `WITH POSITIONS` reaches the provisioned canister: after backfill, phrases match only where
+/// their words (and CJK bigrams) stand in order, while bag-of-words search still matches both
+/// orders.
+#[test]
+fn with_positions_backfills_phrase_search_into_the_provisioned_canister() {
+    const PHRASE_INDEX: &str = "text_phrase_idx";
+    let wired = bootstrap_with_active_release();
+    let provision = wired.provision;
+    let env = Env {
+        provision,
+        fed: finish_provision_wired_single_shard_federation(wired),
+    };
+    gleaph_pocket_ic_tests::ensure_vertex_label(&env.fed, LABEL);
+    gleaph_pocket_ic_tests::ensure_property(&env.fed, PROPERTY);
+    for bio in [
+        "the quick brown fox",
+        "brown quick the fox",
+        "全文検索の位置情報",
+        "位置情報の全文検索",
+    ] {
+        seed_text_vertex(&env, bio);
+    }
+
+    let statement = format!(
+        "CREATE TEXT INDEX {PHRASE_INDEX} FOR (v:{LABEL}) ON (v.{PROPERTY}) WITH POSITIONS"
+    );
+    gleaph_pocket_ic_tests::gql_mutate_as_admin(&env.fed, &statement, "text-ddl");
+    let canister = get_text_index_named(&env, PHRASE_INDEX)
+        .canister
+        .expect("provisioned canister attached");
+    env.fed.pic.add_cycles(canister, 20_000_000_000_000);
+    env.fed
+        .pic
+        .add_cycles(env.fed.graph_source, 20_000_000_000_000);
+    let args = migration_args("000104_text_phrase", &statement);
+    drive_to_ready_for(&env, &args, PHRASE_INDEX);
+    flush_until_done_for(&env, PHRASE_INDEX);
+
+    let count = |query: &str| {
+        search_phrase_on(&env, canister, query)
+            .expect("phrase")
+            .len()
+    };
+    assert_eq!(count("quick brown"), 1, "only the in-order document");
+    assert_eq!(count("fox brown"), 0);
+    assert_eq!(count("検索の位置"), 1, "bigrams keep their order");
+    assert_eq!(count("全文検索"), 2);
+    let bag = env
+        .fed
+        .pic
+        .query_call(
+            canister,
+            env.fed.router,
+            "search",
+            Encode!(&"quick brown".to_string(), &10u32).expect("encode"),
+        )
+        .expect("search");
+    let bag = Decode!(&bag, Result<Vec<text_canister::TextHit>, String>)
+        .expect("decode search")
+        .expect("search ok");
+    assert_eq!(bag.len(), 2, "bag-of-words search ignores order");
+}
+
 // -- Durable text delivery across a Graph upgrade ---------------------------------------------
 
 /// A text op committed while its text canister is unreachable is durable Graph state: it
