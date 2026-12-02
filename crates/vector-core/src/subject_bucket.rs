@@ -136,20 +136,17 @@ impl Bucket {
                 }
                 Some((l1, j, v))
             },
-            None => match Lines::find(blocks, m, b, l2, k) {
-                Some(j) => {
-                    let v = Lines::val(blocks, m, b, l2, j);
-                    proof {
-                        lemma_bget_present(s, l2 as int, j as int);
-                    }
-                    Some((l2, j, v))
-                },
-                None => {
-                    proof {
-                        lemma_bget_absent(s, k);
-                    }
-                    None
-                },
+            None => if let Some(j) = Lines::find(blocks, m, b, l2, k) {
+                let v = Lines::val(blocks, m, b, l2, j);
+                proof {
+                    lemma_bget_present(s, l2 as int, j as int);
+                }
+                Some((l2, j, v))
+            } else {
+                proof {
+                    lemma_bget_absent(s, k);
+                }
+                None
             },
         }
     }

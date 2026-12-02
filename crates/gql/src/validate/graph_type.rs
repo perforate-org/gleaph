@@ -22,16 +22,13 @@ pub(super) fn validate_graph_type_definition(def: &GraphTypeDefinition) -> VResu
                 if let Some(name) = &node.name {
                     validate_graph_type_identifier(name).map_err(|e| verr(&e.to_string()))?;
                     if !node_names.insert(name.clone()) {
-                        return Err(verr(&format!("duplicate graph type node name '{}'", name)));
+                        return Err(verr(&format!("duplicate graph type node name '{name}'")));
                     }
                 }
                 if let Some(alias) = &node.alias {
                     validate_graph_type_identifier(alias).map_err(|e| verr(&e.to_string()))?;
                     if !node_aliases.insert(alias.clone()) {
-                        return Err(verr(&format!(
-                            "duplicate graph type node alias '{}'",
-                            alias
-                        )));
+                        return Err(verr(&format!("duplicate graph type node alias '{alias}'")));
                     }
                 }
                 if let Some(name) = &node.name {
@@ -55,7 +52,7 @@ pub(super) fn validate_graph_type_definition(def: &GraphTypeDefinition) -> VResu
                 if let Some(name) = &edge.name {
                     validate_graph_type_identifier(name).map_err(|e| verr(&e.to_string()))?;
                     if !edge_names.insert(name.clone()) {
-                        return Err(verr(&format!("duplicate graph type edge name '{}'", name)));
+                        return Err(verr(&format!("duplicate graph type edge name '{name}'")));
                     }
                 }
                 if let Some(ref ls) = edge.label_set {
@@ -135,14 +132,12 @@ fn validate_graph_type_endpoint(
 
     if !node_refs.contains(reference) {
         return Err(verr(&format!(
-            "graph type {role} endpoint '{}' does not match any node name, alias, or label in the same definition",
-            reference
+            "graph type {role} endpoint '{reference}' does not match any node name, alias, or label in the same definition"
         )));
     }
     if node_ref_counts.get(reference).copied().unwrap_or(0) > 1 {
         return Err(verr(&format!(
-            "graph type {role} endpoint '{}' is ambiguous across multiple node names, aliases, or labels",
-            reference
+            "graph type {role} endpoint '{reference}' is ambiguous across multiple node names, aliases, or labels"
         )));
     }
 

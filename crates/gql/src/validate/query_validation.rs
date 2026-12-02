@@ -310,7 +310,7 @@ fn validate_procedure_bindings(
             ProcedureBindingInitializer::Expr(expr) => validate_expr(expr, scope, graph_scope)?,
             ProcedureBindingInitializer::Object(_) => {}
             ProcedureBindingInitializer::Query(query) => {
-                validate_composite_query(query, scope, graph_scope)?
+                validate_composite_query(query, scope, graph_scope)?;
             }
         }
         if matches!(binding.kind, ProcedureBindingKind::Graph) {
@@ -1408,7 +1408,7 @@ fn collect_path_primary_bindings_with_order(
             }
         }
         PathPrimary::Parenthesized { expr, .. } => {
-            collect_path_expr_bindings_with_order(expr, scope, order)?
+            collect_path_expr_bindings_with_order(expr, scope, order)?;
         }
         PathPrimary::Simplified(_) => {}
     }

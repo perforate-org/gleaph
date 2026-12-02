@@ -1392,7 +1392,7 @@ mod tests {
         // An upgrade wipes heap state; model that by clearing the set. Outstanding
         // inter-canister calls do not resume across an upgrade, so this cannot drop a
         // genuinely live claim.
-        INFLIGHT_BACKFILL.with_borrow_mut(|s| s.clear());
+        INFLIGHT_BACKFILL.with_borrow_mut(std::collections::BTreeSet::clear);
 
         let result = futures::executor::block_on(store.admin_label_backfill_step(
             admin,

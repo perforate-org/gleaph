@@ -1,3 +1,14 @@
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        missing_docs,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql::Value;
 use gleaph_gql_ic::{IcExtensionBinaryDecode, Principal, PrincipalValue};
 use serde_json::Value as JsonValue;

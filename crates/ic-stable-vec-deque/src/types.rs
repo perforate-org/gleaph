@@ -73,13 +73,13 @@ impl From<usize> for Bytes {
 
 impl From<u32> for Bytes {
     fn from(bytes: u32) -> Self {
-        Self(bytes as u64)
+        Self(u64::from(bytes))
     }
 }
 
 impl From<u16> for Bytes {
     fn from(bytes: u16) -> Self {
-        Self(bytes as u64)
+        Self(u64::from(bytes))
     }
 }
 

@@ -141,7 +141,7 @@ pub fn execute_call_procedure(
 
 fn format_procedure_name(name: &[Str]) -> String {
     name.iter()
-        .map(|part| part.as_ref())
+        .map(std::convert::AsRef::as_ref)
         .collect::<Vec<_>>()
         .join(".")
 }
@@ -200,8 +200,7 @@ fn populate_finalize_yields(
         let key = column
             .alias
             .as_ref()
-            .map(|alias| alias.to_string())
-            .unwrap_or_else(|| column.name.to_string());
+            .map_or_else(|| column.name.to_string(), std::string::ToString::to_string);
         bindings.procedure_yields.insert(key, value.clone());
     }
 }

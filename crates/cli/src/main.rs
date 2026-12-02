@@ -1,5 +1,17 @@
 //! The top-level Gleaph command-line interface.
 
+#![expect(
+    clippy::doc_markdown,
+    clippy::fn_params_excessive_bools,
+    clippy::missing_errors_doc,
+    clippy::needless_pass_by_value,
+    clippy::struct_excessive_bools,
+    clippy::too_many_lines,
+    clippy::wildcard_enum_match_arm,
+    unused_qualifications,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use clap::{CommandFactory, Parser, Subcommand};
 use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
@@ -492,8 +504,7 @@ fn dispatch(
                     report
                         .info
                         .canister
-                        .map(|principal| principal.to_text())
-                        .unwrap_or_else(|| "none".to_owned())
+                        .map_or_else(|| "none".to_owned(), |principal| principal.to_text())
                 );
                 match report.stats {
                     Some(stats) => println!(
@@ -602,13 +613,13 @@ fn dispatch(
             let outcome = load::execute(&args, project_root.as_deref())?;
             match outcome {
                 load::LoadOutcome::Loaded { job } => {
-                    println!("bulk load completed (job: {})", load::format_job(job))
+                    println!("bulk load completed (job: {})", load::format_job(job));
                 }
                 load::LoadOutcome::Skipped { job } => {
                     println!(
                         "bulk load already completed; skipped (job: {})",
                         load::format_job(job)
-                    )
+                    );
                 }
             }
             Ok(())
@@ -988,17 +999,16 @@ fn execute_signup(
     })?;
     // Use the explicit identity, else resolve the session's signing source (PEM path or
     // icp-cli identity, depending on icp.yaml presence).
-    let identity = match args.identity.as_deref() {
-        Some(path) => Some(path.to_owned()),
-        None => {
-            let session = auth::load_session();
-            let has_icp_yaml = loaded.path.parent().is_some_and(identity::has_icp_yaml);
-            session
-                .as_ref()
-                .map(|s| identity::session_pem(s, has_icp_yaml))
-                .transpose()
-                .map_err(CliError::Message)?
-        }
+    let identity = if let Some(path) = args.identity.as_deref() {
+        Some(path.to_owned())
+    } else {
+        let session = auth::load_session();
+        let has_icp_yaml = loaded.path.parent().is_some_and(identity::has_icp_yaml);
+        session
+            .as_ref()
+            .map(|s| identity::session_pem(s, has_icp_yaml))
+            .transpose()
+            .map_err(CliError::Message)?
     };
     let transport = remote::RemoteTransport::connect(
         account_canister,
@@ -1020,7 +1030,7 @@ fn execute_signup(
     match result {
         Ok(_) => println!("registered account for {principal}"),
         Err(gleaph_account::types::AccountError::AlreadyExists) => {
-            println!("account already registered for {principal}")
+            println!("account already registered for {principal}");
         }
         Err(e) => return Err(CliError::Message(format!("create_account: {e:?}"))),
     }
@@ -1108,24 +1118,24 @@ fn resolve_router_from_account(
     .map_err(CliError::Message)?;
 
     // Lazy Router issuance: if the Router is not yet issued, auto-issue it on demand.
-    let router = match remote::resolve_router_id(&transport, &account_principal, router_name)
-        .map_err(CliError::Message)?
+    let router = if let Some(router) =
+        remote::resolve_router_id(&transport, &account_principal, router_name)
+            .map_err(CliError::Message)?
     {
-        Some(router) => router,
-        None => {
-            let provision_canister = mapping.get("provision").ok_or_else(|| {
-                CliError::Message(
-                    "no provision canister in .gleaph/data/mappings; run `gleaph network start` first"
-                        .into(),
-                )
-            })?;
-            issue_router_lazy(
-                &transport,
-                &account_principal,
-                router_name,
-                provision_canister,
-            )?
-        }
+        router
+    } else {
+        let provision_canister = mapping.get("provision").ok_or_else(|| {
+            CliError::Message(
+                "no provision canister in .gleaph/data/mappings; run `gleaph network start` first"
+                    .into(),
+            )
+        })?;
+        issue_router_lazy(
+            &transport,
+            &account_principal,
+            router_name,
+            provision_canister,
+        )?
     };
     let router_text = router.to_text();
     config::write_router_cache(loaded, &environment, &router_text);

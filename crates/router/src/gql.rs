@@ -49,7 +49,7 @@ fn log_router_dispatch_phase(phase: &str, cost: u64) {
 
 #[cfg(not(feature = "batch-instr-log"))]
 #[inline]
-#[allow(
+#[expect(
     dead_code,
     reason = "one of a cfg-paired seam: this variant exists so callers compile unchanged in every feature/target combination"
 )]
@@ -79,7 +79,7 @@ fn log_router_preflight(kind: &str, cost: u64) {
 
 #[cfg(not(feature = "batch-instr-log"))]
 #[inline]
-#[allow(
+#[expect(
     dead_code,
     reason = "one of a cfg-paired seam: this variant exists so callers compile unchanged in every feature/target combination"
 )]
@@ -857,8 +857,7 @@ impl PreflightContext {
                     let next_pos = mutation_ids[cursor + returned..]
                         .iter()
                         .position(|id| *id == next_id)
-                        .map(|p| cursor + returned + p)
-                        .unwrap_or_else(|| cursor + returned);
+                        .map_or_else(|| cursor + returned, |p| cursor + returned + p);
                     cursor = next_pos;
                 } else {
                     cursor = chunk_end;
@@ -867,7 +866,7 @@ impl PreflightContext {
         }
 
         let mut out = Vec::with_capacity(targets.len());
-        for (canister, mutation_id) in targets.iter() {
+        for (canister, mutation_id) in targets {
             let key = (*canister, *mutation_id);
             if let Some(entry) = cached.get(&key).or_else(|| fetched.get(&key)).cloned() {
                 out.push(entry);
@@ -1055,7 +1054,7 @@ fn intersect_posting_hits(mut hit_sets: Vec<Vec<PostingHit>>) -> Vec<PostingHit>
                 .collect()
         })
         .collect();
-    sets.sort_by_key(|set| set.len());
+    sets.sort_by_key(std::collections::HashSet::len);
     let mut intersection = sets[0].clone();
     for set in sets.iter().skip(1) {
         intersection = intersection.intersection(set).copied().collect();
@@ -1146,7 +1145,7 @@ async fn lookup_anchor_hits<I: IndexLookup + ?Sized>(
     index: &I,
     anchor: &IndexAnchor,
     shard_ids: &[ShardId],
-    #[cfg_attr(not(feature = "batch-instr-log"), allow(unused_variables))]
+    #[cfg_attr(not(feature = "batch-instr-log"), expect(unused_variables))]
     metrics: &mut SeedResolutionMetrics,
 ) -> Result<SeedHits, String> {
     #[cfg(feature = "batch-instr-log")]
@@ -1383,7 +1382,7 @@ pub(crate) async fn resolve_seed_hits_from_anchors<I: IndexLookup + ?Sized>(
     } else {
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            allow(clippy::default_constructed_unit_structs)
+            expect(clippy::default_constructed_unit_structs)
         )]
         let mut _lookup_metrics = SeedResolutionMetrics::default();
         lookup_anchor_hits(index, &anchors[0], shard_ids, &mut _lookup_metrics).await?
@@ -1403,7 +1402,7 @@ pub(crate) async fn resolve_seed_hits_from_anchors<I: IndexLookup + ?Sized>(
                 } else {
                     #[cfg_attr(
                         not(feature = "batch-instr-log"),
-                        allow(clippy::default_constructed_unit_structs)
+                        expect(clippy::default_constructed_unit_structs)
                     )]
                     let mut _lookup_metrics = SeedResolutionMetrics::default();
                     lookup_anchor_hits(index, anchor, shard_ids, &mut _lookup_metrics).await?
@@ -1481,7 +1480,7 @@ async fn lookup_hits_for_anchor<I: IndexLookup + ?Sized>(
 ) -> Result<SeedHits, String> {
     #[cfg_attr(
         not(feature = "batch-instr-log"),
-        allow(clippy::default_constructed_unit_structs)
+        expect(clippy::default_constructed_unit_structs)
     )]
     let mut _metrics = SeedResolutionMetrics::default();
     lookup_anchor_hits(index, anchor, &[], &mut _metrics).await
@@ -1527,7 +1526,7 @@ async fn resolve_fast_path_vertex_filter<I: IndexLookup + ?Sized>(
             .collect();
         sets.push(set);
     }
-    sets.sort_by_key(|set| set.len());
+    sets.sort_by_key(std::collections::HashSet::len);
     let mut intersection = sets[0].clone();
     for set in sets.iter().skip(1) {
         intersection = intersection.intersection(set).copied().collect();
@@ -1554,7 +1553,7 @@ async fn execute_grouped_aggregate_fast_path<I: IndexLookup + ?Sized>(
     fast_path: &AggregateIndexFastPath,
 ) -> Result<Option<Vec<ValuePostingCount>>, String> {
     let (label_id, property_anchors) = split_label_and_property_anchors(&fast_path.index_anchors)
-        .map_err(|_| "invalid fast path anchor mix".to_string())?;
+        .map_err(|()| "invalid fast path anchor mix".to_string())?;
 
     let counts = match (label_id, property_anchors.as_slice()) {
         (None, []) => {
@@ -1712,7 +1711,7 @@ fn exact_edge_receipt_from_journal(
     mutation_id: MutationId,
     target: &RouterOrderedEdgeBatchTargetV1,
 ) -> Result<GraphOrderedEdgeBatchReceiptV1, String> {
-    entry.validate().map_err(|error| error.to_string())?;
+    entry.validate().map_err(std::string::ToString::to_string)?;
     let expected_count =
         u32::try_from(target.request.items.len()).map_err(|_| "edge item count exceeds u32")?;
     let GraphMutationRequestIdentityV1::OrderedEdgeBatch {
@@ -1744,7 +1743,9 @@ fn exact_edge_receipt_from_journal(
         emitted_delta_last_seq: entry.emitted_delta_last_seq(),
         hot_forward_vertices: entry.hot_forward_vertices().to_vec().into(),
     };
-    receipt.validate().map_err(|error| error.to_string())?;
+    receipt
+        .validate()
+        .map_err(std::string::ToString::to_string)?;
     if receipt.logical_edge_count != u64::from(expected_count) {
         return Err("edge receipt count does not match the stored target".into());
     }
@@ -1756,7 +1757,7 @@ fn exact_vertex_receipt_from_journal(
     mutation_id: MutationId,
     target: &RouterOrderedVertexBatchTargetV1,
 ) -> Result<GraphOrderedVertexBatchReceiptV1, String> {
-    entry.validate().map_err(|error| error.to_string())?;
+    entry.validate().map_err(std::string::ToString::to_string)?;
     let expected_count =
         u32::try_from(target.request.items.len()).map_err(|_| "vertex item count exceeds u32")?;
     let GraphMutationRequestIdentityV1::OrderedVertexBatch {
@@ -1790,7 +1791,9 @@ fn exact_vertex_receipt_from_journal(
             .to_vec()
             .into(),
     };
-    receipt.validate().map_err(|error| error.to_string())?;
+    receipt
+        .validate()
+        .map_err(std::string::ToString::to_string)?;
     if receipt.logical_vertex_count != u64::from(expected_count)
         || receipt.allocated_vertex_ids.len() != expected_count as usize
     {
@@ -1827,7 +1830,7 @@ fn exact_mixed_receipt_from_journal(
     mutation_id: MutationId,
     target: &RouterOrderedMixedBatchTargetV1,
 ) -> Result<GraphOrderedMixedBatchReceiptV1, String> {
-    entry.validate().map_err(|error| error.to_string())?;
+    entry.validate().map_err(std::string::ToString::to_string)?;
     let (expected_operations, expected_vertices, expected_edges) = mixed_target_counts(target)?;
     let GraphMutationRequestIdentityV1::OrderedMixedBatch {
         canonical_encoding_version,
@@ -1866,7 +1869,9 @@ fn exact_mixed_receipt_from_journal(
             .to_vec()
             .into(),
     };
-    receipt.validate().map_err(|error| error.to_string())?;
+    receipt
+        .validate()
+        .map_err(std::string::ToString::to_string)?;
     if receipt.logical_operation_count != u64::from(expected_operations)
         || receipt.allocated_vertex_ids.len() != expected_vertices as usize
     {
@@ -1883,7 +1888,9 @@ fn exact_edge_receipt_from_result(
     else {
         return Err("ordered edge redispatch did not return a completed receipt".into());
     };
-    receipt.validate().map_err(|error| error.to_string())?;
+    receipt
+        .validate()
+        .map_err(std::string::ToString::to_string)?;
     if receipt.logical_edge_count != u64::from(expected_count) {
         return Err("ordered edge redispatch receipt count mismatch".into());
     }
@@ -1899,7 +1906,9 @@ fn exact_vertex_receipt_from_result(
     else {
         return Err("ordered vertex redispatch did not return a completed receipt".into());
     };
-    receipt.validate().map_err(|error| error.to_string())?;
+    receipt
+        .validate()
+        .map_err(std::string::ToString::to_string)?;
     if receipt.logical_vertex_count != u64::from(expected_count)
         || receipt.allocated_vertex_ids.len() != expected_count as usize
     {
@@ -1919,7 +1928,9 @@ fn exact_mixed_receipt_from_result(
     else {
         return Err("ordered mixed redispatch did not return a completed receipt".into());
     };
-    receipt.validate().map_err(|error| error.to_string())?;
+    receipt
+        .validate()
+        .map_err(std::string::ToString::to_string)?;
     if receipt.logical_operation_count != u64::from(expected_operations)
         || receipt.logical_vertex_count != u64::from(expected_vertices)
         || receipt.logical_edge_count != u64::from(expected_edges)
@@ -3428,12 +3439,7 @@ where
             }
         }
         ParsedIndexDdl::Ordinary(Ok(statements)) => {
-            if statements.len() != 1 {
-                Err(RouterError::InvalidArgument(
-                    "ordinary CREATE INDEX GQL accepts exactly one statement; use a schema migration for multiple indexes"
-                        .into(),
-                ))
-            } else {
+            if statements.len() == 1 {
                 let stmt = statements
                     .into_iter()
                     .next()
@@ -3442,6 +3448,11 @@ where
                     Ok(()) => Ok(GqlQueryResult::row_count_only(0)),
                     Err(error) => Err(error),
                 }
+            } else {
+                Err(RouterError::InvalidArgument(
+                    "ordinary CREATE INDEX GQL accepts exactly one statement; use a schema migration for multiple indexes"
+                        .into(),
+                ))
             }
         }
         ParsedIndexDdl::Constraint(Ok(crate::constraint_ddl::ConstraintDdlStatement::Create {
@@ -4758,7 +4769,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             Some(set) => {
                 #[cfg_attr(
                     not(feature = "batch-instr-log"),
-                    allow(clippy::default_constructed_unit_structs)
+                    expect(clippy::default_constructed_unit_structs)
                 )]
                 let mut _scalar_seed_metrics = SeedResolutionMetrics::default();
                 let hits = match resolve_seed_hits_from_anchors(
@@ -5165,10 +5176,10 @@ async fn dispatch_plan_group(
             let args = build_args(&dispatch);
             match gate(&dispatch, &args)? {
                 Some(ScalarDispatchGate::Completed(count)) => {
-                    results.push((dispatch, PlanDispatchOutcome::Completed(count)))
+                    results.push((dispatch, PlanDispatchOutcome::Completed(count)));
                 }
                 Some(ScalarDispatchGate::Reconcile) => {
-                    results.push((dispatch, PlanDispatchOutcome::Captured))
+                    results.push((dispatch, PlanDispatchOutcome::Captured));
                 }
                 Some(ScalarDispatchGate::Dispatch) | None => {
                     chunk.push(dispatch);
@@ -10130,8 +10141,9 @@ mod tests {
                 ("release", Err("paused index failure".into())),
             ] {
                 // Share catalogs, but isolate each completed schedule's mutation records.
-                crate::facade::stable::ROUTER_MUTATION_BY_CLIENT_KEY
-                    .with_borrow_mut(|map| map.clear_new());
+                crate::facade::stable::ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(
+                    super::super::facade::stable::mutation_journal::MutationJournal::clear_new,
+                );
                 let graph_id = tenant_main_graph_id();
                 let key = crate::facade::store::test_mutation_key(
                     Principal::anonymous(),
@@ -10618,7 +10630,7 @@ mod tests {
         let fake = compound_seed_fake_index();
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            allow(clippy::default_constructed_unit_structs)
+            expect(clippy::default_constructed_unit_structs)
         )]
         let mut _test_metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::resolve_seed_hits_from_anchors(
@@ -11808,7 +11820,7 @@ mod tests {
             let anchor = range_probe_anchor(bound_value.clone(), bound);
             #[cfg_attr(
                 not(feature = "batch-instr-log"),
-                allow(clippy::default_constructed_unit_structs)
+                expect(clippy::default_constructed_unit_structs)
             )]
             let mut metrics = super::SeedResolutionMetrics::default();
             let hits = futures::executor::block_on(super::lookup_anchor_hits(
@@ -11842,7 +11854,7 @@ mod tests {
         );
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            allow(clippy::default_constructed_unit_structs)
+            expect(clippy::default_constructed_unit_structs)
         )]
         let mut metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::lookup_anchor_hits(
@@ -11872,7 +11884,7 @@ mod tests {
         });
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            allow(clippy::default_constructed_unit_structs)
+            expect(clippy::default_constructed_unit_structs)
         )]
         let mut metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::lookup_anchor_hits(
@@ -11922,7 +11934,7 @@ mod tests {
         });
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            allow(clippy::default_constructed_unit_structs)
+            expect(clippy::default_constructed_unit_structs)
         )]
         let mut metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::lookup_anchor_hits(
@@ -11982,7 +11994,7 @@ mod tests {
         });
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            allow(clippy::default_constructed_unit_structs)
+            expect(clippy::default_constructed_unit_structs)
         )]
         let mut metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::lookup_anchor_hits(
@@ -12020,7 +12032,7 @@ mod tests {
         });
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            allow(clippy::default_constructed_unit_structs)
+            expect(clippy::default_constructed_unit_structs)
         )]
         let mut metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::lookup_anchor_hits(

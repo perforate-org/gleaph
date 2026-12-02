@@ -119,7 +119,7 @@ thread_local! {
 pub(crate) fn arm_if_needed() {
     #[cfg(any(target_family = "wasm", test))]
     {
-        let schedule = RETENTION_SCHEDULER.with_borrow_mut(|scheduler| scheduler.request_arm());
+        let schedule = RETENTION_SCHEDULER.with_borrow_mut(RetentionSchedulerState::request_arm);
         if schedule {
             #[cfg(target_family = "wasm")]
             {

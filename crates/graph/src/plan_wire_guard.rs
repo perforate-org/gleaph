@@ -18,7 +18,7 @@ impl std::error::Error for PlanWireGuardError {}
 
 /// Whether any statement plan in the bundle contains a DML operator.
 pub fn bundle_contains_dml(plans: &[PhysicalPlan]) -> bool {
-    plans.iter().any(|p| p.has_dml())
+    plans.iter().any(gleaph_gql_planner::PhysicalPlan::has_dml)
 }
 
 /// `GPL` bundle `requires_write_path` header must match actual plan operators.

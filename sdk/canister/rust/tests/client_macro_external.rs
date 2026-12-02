@@ -1,6 +1,15 @@
 //! Cross-crate usability of the `gql!` macro and `GleaphClient` through the `gleaph-cdk`
 //! facade. Compiled as a separate crate, like a downstream application canister.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::items_after_statements,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::Principal;
 use gleaph_cdk::gql;
 use gleaph_cdk::{CallError, GleaphClient, GqlQueryResult, GqlValue, ReadMode};

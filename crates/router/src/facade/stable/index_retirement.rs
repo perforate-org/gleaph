@@ -184,5 +184,5 @@ pub(crate) fn persist_pending(
 
 #[cfg(test)]
 pub(crate) fn clear_for_test() {
-    ROUTER_INDEX_RETIRED.with_borrow_mut(|map| map.clear_new());
+    ROUTER_INDEX_RETIRED.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
 }

@@ -91,7 +91,7 @@ pub(crate) fn infer_expr(env: &TypeEnv<'_>, expr: &Expr) -> Type {
 
         // Function call
         ExprKind::FunctionCall { name, args, .. } => {
-            let fn_name = name.parts.first().map(String::as_str).unwrap_or("");
+            let fn_name = name.parts.first().map_or("", String::as_str);
             infer_function_call(fn_name, env, args)
         }
 
@@ -315,8 +315,7 @@ fn infer_property_access(env: &TypeEnv<'_>, target: &Expr, property: &str) -> Ty
         Type::Record(fields) => fields
             .iter()
             .find(|(k, _)| k == property)
-            .map(|(_, t)| t.clone())
-            .unwrap_or(Type::Unknown),
+            .map_or(Type::Unknown, |(_, t)| t.clone()),
         Type::Union(variants) => {
             let prop_types: Vec<Type> = variants
                 .iter()
@@ -334,8 +333,7 @@ fn infer_property_access(env: &TypeEnv<'_>, target: &Expr, property: &str) -> Ty
                     Type::Record(fields) => fields
                         .iter()
                         .find(|(k, _)| k == property)
-                        .map(|(_, t)| t.clone())
-                        .unwrap_or(Type::Unknown),
+                        .map_or(Type::Unknown, |(_, t)| t.clone()),
                     _ => Type::Unknown,
                 })
                 .collect();
@@ -417,7 +415,7 @@ fn property_from_list(props: &[(String, ValueType, bool)], property: &str) -> Ty
     props
         .iter()
         .find(|(name, _, _)| name == property)
-        .map(|(_, vt, required)| {
+        .map_or(Type::Unknown, |(_, vt, required)| {
             let base = Type::Scalar(vt.clone());
             if *required {
                 Type::NonNull(Box::new(base))
@@ -425,7 +423,6 @@ fn property_from_list(props: &[(String, ValueType, bool)], property: &str) -> Ty
                 base
             }
         })
-        .unwrap_or(Type::Unknown)
 }
 
 // ── Binary operations ──
@@ -516,7 +513,7 @@ fn infer_aggregate(env: &TypeEnv<'_>, func: AggregateFunc, arg: Option<&Expr>) -
             keyword: Keyword::new("INT64"),
         }),
         AggregateFunc::Sum => {
-            let inner = arg.map(|e| infer_expr(env, e)).unwrap_or(Type::Unknown);
+            let inner = arg.map_or(Type::Unknown, |e| infer_expr(env, e));
             match &inner {
                 Type::Scalar(vt) if types::is_unsigned_vt(vt) => Type::Scalar(ValueType::Uint64 {
                     keyword: Keyword::new("UINT64"),
@@ -536,7 +533,7 @@ fn infer_aggregate(env: &TypeEnv<'_>, func: AggregateFunc, arg: Option<&Expr>) -
             }
         }
         AggregateFunc::Min | AggregateFunc::Max => {
-            arg.map(|e| infer_expr(env, e)).unwrap_or(Type::Unknown)
+            arg.map_or(Type::Unknown, |e| infer_expr(env, e))
         }
         AggregateFunc::Avg | AggregateFunc::PercentileCont | AggregateFunc::PercentileDisc => {
             Type::Scalar(ValueType::Float64 {
@@ -544,7 +541,7 @@ fn infer_aggregate(env: &TypeEnv<'_>, func: AggregateFunc, arg: Option<&Expr>) -
             })
         }
         AggregateFunc::Collect => {
-            let elem = arg.map(|e| infer_expr(env, e)).unwrap_or(Type::Unknown);
+            let elem = arg.map_or(Type::Unknown, |e| infer_expr(env, e));
             Type::TypedList(Box::new(elem))
         }
         AggregateFunc::StddevSamp | AggregateFunc::StddevPop => Type::Scalar(ValueType::Float64 {
@@ -570,7 +567,10 @@ fn infer_function_call(name: &str, _env: &TypeEnv<'_>, _args: &[Expr]) -> Type {
             {
                 return infer_cypher_function(&lower, _env, _args);
             }
-            #[allow(unreachable_code)]
+            #[cfg_attr(
+                feature = "cypher",
+                expect(unreachable_code, reason = "the Cypher arm above returns")
+            )]
             Type::Unknown
         }
     }
@@ -783,15 +783,13 @@ fn infer_value_subquery_type(env: &TypeEnv<'_>, cq: &CompositeQueryExpr) -> Type
         Some(ResultStatement::Return(ret)) => match &ret.body {
             ReturnBody::Items { items, .. } => items
                 .first()
-                .map(|item| infer_expr(&forked, &item.expr))
-                .unwrap_or(Type::Unknown),
+                .map_or(Type::Unknown, |item| infer_expr(&forked, &item.expr)),
             _ => Type::Unknown,
         },
         Some(ResultStatement::Select(sel)) => match &sel.body {
             SelectBody::Items { items, .. } => items
                 .first()
-                .map(|item| infer_expr(&forked, &item.expr))
-                .unwrap_or(Type::Unknown),
+                .map_or(Type::Unknown, |item| infer_expr(&forked, &item.expr)),
             _ => Type::Unknown,
         },
         _ => Type::Unknown,

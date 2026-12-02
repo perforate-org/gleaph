@@ -26,6 +26,20 @@
 //! mirroring the `adr0087_operator_ingestion` escape hatch. The paths may be supplied via
 //! `PROVISION_WASM` / `ACCOUNT_WASM`.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        clippy::too_many_lines,
+        clippy::unnecessary_trailing_comma,
+        clippy::unused_async_trait_impl,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_artifact_api::types::{
     ArtifactError, ArtifactId, ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload,

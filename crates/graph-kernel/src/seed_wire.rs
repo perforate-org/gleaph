@@ -92,7 +92,7 @@ fn put_relation(out: &mut Vec<u8>, seeds: &SeedRelationWire) {
 /// The seeds of a `seed_bindings_blob`.
 pub fn decode_seed_bindings(bytes: &[u8]) -> Result<SeedBindingsWire, String> {
     let mut reader = Reader { bytes, at: 0 };
-    let seeds = reader.seeds().map_err(|error| error.to_string())?;
+    let seeds = reader.seeds().map_err(std::string::ToString::to_string)?;
     if reader.at != bytes.len() {
         return Err(format!(
             "seed bindings: {} trailing bytes",

@@ -110,7 +110,7 @@ pub(crate) struct ConstrainedDispatchSplit {
 impl ConstrainedDispatchSplit {
     #[cfg_attr(
         not(test),
-        allow(dead_code, reason = "exercised by the dispatch-split unit tests")
+        expect(dead_code, reason = "exercised by the dispatch-split unit tests")
     )]
     pub(crate) fn is_empty(&self) -> bool {
         self.federated.is_empty() && self.local.is_empty()

@@ -195,7 +195,7 @@ fn next_call_before_insert_reuses_matched_vertex() {
         .position(|op| matches!(
             op,
             PlanOp::CallProcedure { name, args, .. }
-                if name.iter().map(|part| part.as_ref()).eq(["GLEAPH", "FINALIZE_FORWARD_EDGE_SPAN"])
+                if name.iter().map(std::convert::AsRef::as_ref).eq(["GLEAPH", "FINALIZE_FORWARD_EDGE_SPAN"])
                     && matches!(args.as_slice(), [gleaph_gql::ast::Expr { kind: gleaph_gql::ast::ExprKind::Variable(variable), .. }] if variable == "a")
         ))
         .expect("plan must finalize the matched vertex");
@@ -277,8 +277,7 @@ fn disconnected_three_match_paths_use_cartesian_product() {
         found.contains(&("a".to_string(), "Post".to_string()))
             && found.contains(&("b".to_string(), "Topic".to_string()))
             && found.contains(&("c".to_string(), "Tag".to_string())),
-        "CartesianProduct must contain NodeScan for a:Post, b:Topic, c:Tag: {:?}",
-        found
+        "CartesianProduct must contain NodeScan for a:Post, b:Topic, c:Tag: {found:?}"
     );
 }
 

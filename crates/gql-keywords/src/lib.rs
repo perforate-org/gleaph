@@ -4,6 +4,11 @@
 //! spellings the standard classifies as prereserved (they may become reserved in a
 //! future edition).
 
+#![expect(
+    clippy::too_many_lines,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 /// GQL reserved keywords (ISO/IEC 39075 §21.3).
 ///
 /// This is the full set from GQL. Non-reserved words (like GRAPH, EDGE, etc.)

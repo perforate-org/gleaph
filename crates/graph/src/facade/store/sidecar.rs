@@ -172,8 +172,7 @@ impl GraphStore {
         for (index, &moved) in moves.iter().enumerate() {
             let values = inline_values
                 .as_mut()
-                .map(|values| core::mem::take(&mut values[index]))
-                .unwrap_or_default();
+                .map_or_default(|values| core::mem::take(&mut values[index]));
             store.relocate_edge_properties_for_move(
                 owner_vertex_id,
                 moved,

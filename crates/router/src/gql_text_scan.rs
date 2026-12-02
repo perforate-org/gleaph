@@ -1878,14 +1878,12 @@ fn build_text_scan_seeds(
                 local_vertex_id: vertex_id,
                 required_vertex_label_ids: required_label_ids.iter().map(|l| l.raw()).collect(),
             }],
-            float64_bindings: alias
-                .map(|name| {
-                    vec![SeedFloat64Binding {
-                        variable: name.to_string(),
-                        value: text_score_value(hit.score),
-                    }]
-                })
-                .unwrap_or_default(),
+            float64_bindings: alias.map_or_default(|name| {
+                vec![SeedFloat64Binding {
+                    variable: name.to_string(),
+                    value: text_score_value(hit.score),
+                }]
+            }),
         });
     }
     let mut by_shard = BTreeMap::new();

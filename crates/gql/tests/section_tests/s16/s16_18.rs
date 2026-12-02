@@ -41,13 +41,10 @@ mod limit_clause {
             Statement::Query(cq) => {
                 let result = cq.left.result.as_ref().expect("expected result statement");
                 if let ResultStatement::Return(ret) = result {
-                    match &ret.body {
-                        ReturnBody::Items { limit, .. } => {
-                            assert!(limit.is_none(), "expected limit to be None");
-                        }
-                        _ => {
-                            // Star body has no limit field to check in the same way
-                        }
+                    if let ReturnBody::Items { limit, .. } = &ret.body {
+                        assert!(limit.is_none(), "expected limit to be None");
+                    } else {
+                        // Star body has no limit field to check in the same way
                     }
                 }
             }

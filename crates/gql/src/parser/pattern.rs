@@ -191,12 +191,11 @@ impl Parser<'_> {
 
     fn try_parse_path_pattern_extension_start(&mut self) -> bool {
         let save = self.save();
-        let name = match self.parse_object_name() {
-            Ok(n) => n,
-            Err(_) => {
-                self.restore(save);
-                return false;
-            }
+        let name = if let Ok(n) = self.parse_object_name() {
+            n
+        } else {
+            self.restore(save);
+            return false;
         };
         if !self.at_keyword("BY") {
             self.restore(save);
@@ -651,14 +650,16 @@ impl Parser<'_> {
         // Don't consume if next is `:`, `IS`, `WHERE`, `{`, `)`, `]`, or a
         // closing bracket token — those indicate no variable is present.
         match self.peek() {
-            Some(Token::Colon)
-            | Some(Token::LBrace)
-            | Some(Token::RParen)
-            | Some(Token::RBracket)
-            | Some(Token::RightBracketMinus)
-            | Some(Token::BracketRightArrow)
-            | Some(Token::RightBracketTilde)
-            | Some(Token::BracketTildeRightArrow) => return None,
+            Some(
+                Token::Colon
+                | Token::LBrace
+                | Token::RParen
+                | Token::RBracket
+                | Token::RightBracketMinus
+                | Token::BracketRightArrow
+                | Token::RightBracketTilde
+                | Token::BracketTildeRightArrow,
+            ) => return None,
             Some(Token::Ident(s)) if s.eq_ignore_ascii_case("IS") => return None,
             Some(Token::Ident(s)) if s.eq_ignore_ascii_case("WHERE") => return None,
             _ => {}
@@ -782,8 +783,7 @@ impl Parser<'_> {
                 Ok(EdgeDirection::AnyDirection)
             }
             _ => Err(GqlError::Parse(format!(
-                "invalid edge bracket combination: {:?} … {:?}",
-                opening, closing
+                "invalid edge bracket combination: {opening:?} … {closing:?}"
             ))),
         }
     }
@@ -945,7 +945,7 @@ impl Parser<'_> {
 
     /// Parses an insert graph pattern: comma-separated insert path patterns.
     pub fn parse_insert_graph_pattern(&mut self) -> Result<Vec<InsertPathPattern>, GqlError> {
-        self.comma_list(|p| p.parse_insert_path_pattern())
+        self.comma_list(super::helpers::Parser::parse_insert_path_pattern)
     }
 
     /// Parses an insert path pattern: `nodePattern (edgePattern nodePattern)*`
@@ -1053,8 +1053,7 @@ impl Parser<'_> {
             (Token::TildeLeftBracket, Token::RightBracketTilde) => EdgeDirection::Undirected,
             _ => {
                 return Err(GqlError::Parse(format!(
-                    "invalid insert edge direction: {:?} … {:?}",
-                    opening, closing
+                    "invalid insert edge direction: {opening:?} … {closing:?}"
                 )));
             }
         };
@@ -1135,8 +1134,7 @@ impl Parser<'_> {
             (Token::LeftTildeSlash, Token::SlashTildeRight) => EdgeDirection::AnyDirection,
             _ => {
                 return Err(GqlError::Parse(format!(
-                    "invalid simplified path direction: {:?} … {:?}",
-                    opening, closing
+                    "invalid simplified path direction: {opening:?} … {closing:?}"
                 )));
             }
         };

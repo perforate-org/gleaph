@@ -10,6 +10,16 @@
 //!   2. migration path — the same DDL through `apply_schema_migration` records `Applied` in the
 //!      ledger and the provisioned graph is the resolvable home graph.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql_ic::graph_registry::{GraphRegistryEntry, GraphStatus};
 use gleaph_graph_kernel::federation::{RouterError, ShardId, ShardRegistryEntry};

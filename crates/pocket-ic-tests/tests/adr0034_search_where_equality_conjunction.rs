@@ -9,6 +9,21 @@
 //! - A vertex matching only one arm cannot consume a top-k position, even if it is globally nearer.
 //! - Slice 13 extends pure equality conjunctions from two to up to eight arms.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::indexing_slicing,
+        clippy::needless_pass_by_value,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;

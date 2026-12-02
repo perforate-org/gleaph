@@ -78,7 +78,7 @@ impl<'a> SearchBindingChain<'a> {
                             let Some(label_id) = execution.resolved_vertex_label_id(&label) else {
                                 return Err(PlanQueryError::MissingResolvedLabel {
                                     namespace: "node",
-                                    name: label.to_string(),
+                                    name: label.clone(),
                                 });
                             };
                             required_labels.push(label_id);
@@ -204,8 +204,7 @@ pub(crate) async fn evaluate_search_chain_survivors(
     let chain = SearchBindingChain::collect(&ops[..search_idx], binding, &ctx.execution)?;
     let shard_id = store
         .federation_routing()
-        .map(|routing| routing.shard_id.raw())
-        .unwrap_or(0);
+        .map_or(0, |routing| routing.shard_id.raw());
     let mut dispatched: u64 = 0;
     let mut chain_survivors: u64 = 0;
     for hit in &wire.vertex_hits {

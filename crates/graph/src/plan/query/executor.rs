@@ -188,7 +188,7 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
     // `execution` (see `execute_plan_query`).
     let (ops, initial_rows) = start.into_parts();
     let ctx = ExecuteCtx::new(store, parameters, index, execution);
-    super::arena::QueryArena::with(|arena| arena.reset());
+    super::arena::QueryArena::with(super::arena::QueryArena::reset);
     #[cfg(all(feature = "canbench", target_family = "wasm"))]
     let _scope = bench_scope("plan_query_execute_ops");
     let rows = execute_ops_from(&ctx, &ops, initial_rows).await?;

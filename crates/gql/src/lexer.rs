@@ -773,7 +773,7 @@ impl<'a> Lexer<'a> {
             self.pos += 1;
             let digit =
                 hex_val(b).ok_or_else(|| self.err("invalid hex digit in unicode escape"))?;
-            val = val * 16 + digit as u32;
+            val = val * 16 + u32::from(digit);
         }
         Ok(val)
     }
@@ -916,19 +916,19 @@ impl<'a> Lexer<'a> {
                 }
                 b'F' | b'f' => {
                     // Check it's not followed by ident chars (e.g. `42FROM`).
-                    if !self.is_followed_by_ident_continue() {
+                    if self.is_followed_by_ident_continue() {
+                        None
+                    } else {
                         self.pos += 1;
                         Some('F')
-                    } else {
-                        None
                     }
                 }
                 b'D' | b'd' => {
-                    if !self.is_followed_by_ident_continue() {
+                    if self.is_followed_by_ident_continue() {
+                        None
+                    } else {
                         self.pos += 1;
                         Some('D')
-                    } else {
-                        None
                     }
                 }
                 _ => None,
@@ -1343,7 +1343,7 @@ mod tests {
     #[test]
     fn float_literal() {
         // The literal is the lexer's input, not a numeric constant.
-        #[allow(
+        #[expect(
             clippy::approx_constant,
             reason = "3.14 is the source text the lexer must produce a Float token for"
         )]
@@ -1379,7 +1379,7 @@ mod tests {
     #[test]
     fn approximate_d_suffix() {
         // The literal is the lexer's input, not a numeric constant.
-        #[allow(
+        #[expect(
             clippy::approx_constant,
             reason = "3.14 is the source text the lexer must produce a Float token for"
         )]

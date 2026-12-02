@@ -4,6 +4,16 @@
 //! tokenizer (ADR 0116). It executes the query-only general route over a Router-supplied graph
 //! context; all routing state lives in the Router.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::indexing_slicing,
+    clippy::match_wildcard_for_single_variants,
+    clippy::needless_pass_by_value,
+    clippy::single_match_else,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use candid::Encode;
 use glev_general_router::{
     RoutingContext, SlotLiteral,
@@ -123,7 +133,7 @@ fn route_text(
         .map(|(_, probability)| probability as f32)
         .collect::<Vec<_>>();
     let abstain_rule = rule_abstain(text);
-    let abstain_threshold = context.abstain_threshold as f64;
+    let abstain_threshold = f64::from(context.abstain_threshold);
     let abstain_by_threshold = maximum <= abstain_threshold;
     let selected = if abstain_rule || abstain_by_threshold {
         None

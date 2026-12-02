@@ -36,10 +36,7 @@ impl IndexedTextSpec {
     /// definition's own text canister. Catalog entries carry exactly one label today.
     pub(crate) fn target(&self) -> (u16, u32) {
         (
-            self.labels
-                .first()
-                .map(|label| label.raw())
-                .unwrap_or_default(),
+            self.labels.first().map_or_default(|label| label.raw()),
             self.property_id.raw(),
         )
     }
@@ -104,16 +101,13 @@ pub(crate) fn all_specs() -> Vec<IndexedTextSpec> {
 /// current labels.
 pub(crate) fn specs_for_property(property_id: PropertyId) -> Vec<IndexedTextSpec> {
     CURRENT.with(|c| {
-        c.borrow()
-            .as_ref()
-            .map(|specs| {
-                specs
-                    .iter()
-                    .filter(|spec| spec.property_id == property_id)
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
+        c.borrow().as_ref().map_or_default(|specs| {
+            specs
+                .iter()
+                .filter(|spec| spec.property_id == property_id)
+                .cloned()
+                .collect()
+        })
     })
 }
 
@@ -130,7 +124,7 @@ pub(crate) fn has_spec_for_property(property_id: PropertyId) -> bool {
 /// delete op covers every indexed property of the vertex (the doc key is the vertex identity).
 // Its only production caller is the vertex-delete hook awaiting wiring in
 // `crate::facade::store::vertex_delete`.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn has_specs() -> bool {
     CURRENT.with(|c| c.borrow().as_ref().is_some_and(|specs| !specs.is_empty()))
 }

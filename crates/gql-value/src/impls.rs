@@ -360,7 +360,7 @@ impl<'a> BinaryCursor<'a> {
     fn read_string(&mut self) -> Result<String, ValueBinaryError> {
         let bytes = self.read_len_prefixed_bytes()?;
         str::from_utf8(bytes)
-            .map(|s| s.to_owned())
+            .map(std::borrow::ToOwned::to_owned)
             .map_err(|_| ValueBinaryError::InvalidUtf8)
     }
 }
@@ -874,9 +874,9 @@ impl Value {
     /// Extract value as i64 (works for Int8 through Int64; Int128/Int256 if in range).
     pub fn as_i64(&self) -> Option<i64> {
         match self {
-            Self::Int8(v) => Some(*v as i64),
-            Self::Int16(v) => Some(*v as i64),
-            Self::Int32(v) => Some(*v as i64),
+            Self::Int8(v) => Some(i64::from(*v)),
+            Self::Int16(v) => Some(i64::from(*v)),
+            Self::Int32(v) => Some(i64::from(*v)),
             Self::Int64(v) => Some(*v),
             Self::Int128(v) => i64::try_from(*v).ok(),
             #[cfg(feature = "i256")]
@@ -888,10 +888,10 @@ impl Value {
     /// Extract value as i128 (works for Int8 through Int128).
     pub fn as_i128(&self) -> Option<i128> {
         match self {
-            Self::Int8(v) => Some(*v as i128),
-            Self::Int16(v) => Some(*v as i128),
-            Self::Int32(v) => Some(*v as i128),
-            Self::Int64(v) => Some(*v as i128),
+            Self::Int8(v) => Some(i128::from(*v)),
+            Self::Int16(v) => Some(i128::from(*v)),
+            Self::Int32(v) => Some(i128::from(*v)),
+            Self::Int64(v) => Some(i128::from(*v)),
             Self::Int128(v) => Some(*v),
             _ => None,
         }
@@ -900,10 +900,10 @@ impl Value {
     /// Extract value as u128 (works for Uint8 through Uint128).
     pub fn as_u128(&self) -> Option<u128> {
         match self {
-            Self::Uint8(v) => Some(*v as u128),
-            Self::Uint16(v) => Some(*v as u128),
-            Self::Uint32(v) => Some(*v as u128),
-            Self::Uint64(v) => Some(*v as u128),
+            Self::Uint8(v) => Some(u128::from(*v)),
+            Self::Uint16(v) => Some(u128::from(*v)),
+            Self::Uint32(v) => Some(u128::from(*v)),
+            Self::Uint64(v) => Some(u128::from(*v)),
             Self::Uint128(v) => Some(*v),
             _ => None,
         }
@@ -1080,23 +1080,23 @@ impl Value {
     /// Convert any numeric variant to f64.
     pub fn as_f64(&self) -> Option<f64> {
         match self {
-            Self::Int8(v) => Some(*v as f64),
-            Self::Int16(v) => Some(*v as f64),
-            Self::Int32(v) => Some(*v as f64),
+            Self::Int8(v) => Some(f64::from(*v)),
+            Self::Int16(v) => Some(f64::from(*v)),
+            Self::Int32(v) => Some(f64::from(*v)),
             Self::Int64(v) => Some(*v as f64),
             Self::Int128(v) => Some(*v as f64),
             #[cfg(feature = "i256")]
             Self::Int256(v) => Some(v.0.as_f64()),
-            Self::Uint8(v) => Some(*v as f64),
-            Self::Uint16(v) => Some(*v as f64),
-            Self::Uint32(v) => Some(*v as f64),
+            Self::Uint8(v) => Some(f64::from(*v)),
+            Self::Uint16(v) => Some(f64::from(*v)),
+            Self::Uint32(v) => Some(f64::from(*v)),
             Self::Uint64(v) => Some(*v as f64),
             Self::Uint128(v) => Some(*v as f64),
             #[cfg(feature = "u256")]
             Self::Uint256(v) => Some(v.0.as_f64()),
             #[cfg(feature = "f16")]
             Self::Float16(v) => Some(v.to_f64()),
-            Self::Float32(v) => Some(*v as f64),
+            Self::Float32(v) => Some(f64::from(*v)),
             Self::Float64(v) => Some(*v),
             #[cfg(feature = "f128")]
             Self::Float128(v) => Some(*v as f64),
@@ -1655,7 +1655,7 @@ mod tests {
     #[test]
     fn display_list_multiple_items() {
         let list = Value::List(vec![Value::Int64(1), Value::Int64(2), Value::Int64(3)]);
-        assert_eq!(format!("{}", list), "[1, 2, 3]");
+        assert_eq!(format!("{list}"), "[1, 2, 3]");
     }
 
     #[test]
@@ -1664,7 +1664,7 @@ mod tests {
             ("a".into(), Value::Int64(1)),
             ("b".into(), Value::Text("hello".into())),
         ]);
-        assert_eq!(format!("{}", rec), "{a: 1, b: hello}");
+        assert_eq!(format!("{rec}"), "{a: 1, b: hello}");
     }
 
     #[test]
@@ -1869,12 +1869,12 @@ mod tests {
     #[test]
     fn display_256_variants() {
         let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
-        assert_eq!(format!("{}", v), "42");
-        assert!(format!("{:?}", v).contains("Int256"));
+        assert_eq!(format!("{v}"), "42");
+        assert!(format!("{v:?}").contains("Int256"));
 
         let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(99)));
-        assert_eq!(format!("{}", u), "99");
-        assert!(format!("{:?}", u).contains("Uint256"));
+        assert_eq!(format!("{u}"), "99");
+        assert!(format!("{u:?}").contains("Uint256"));
     }
 
     #[cfg(all(feature = "i256", feature = "u256"))]
@@ -1894,7 +1894,7 @@ mod tests {
             PathElement::Edge(vec![1, 2].into()),
             PathElement::Vertex(vec![2].into()),
         ]);
-        let s = format!("{}", p);
+        let s = format!("{p}");
         assert!(s.contains("path"));
         assert!(s.contains("3"));
     }
@@ -2159,9 +2159,9 @@ mod tests {
         let ext3 = Value::Extension(Box::new(MockExt("world".into())));
         assert_ne!(ext, ext3);
 
-        assert_eq!(format!("{}", ext), "MockExt(hello)");
-        assert!(format!("{:?}", ext).contains("Extension"));
-        assert!(format!("{:?}", ext).contains("MockExt"));
+        assert_eq!(format!("{ext}"), "MockExt(hello)");
+        assert!(format!("{ext:?}").contains("Extension"));
+        assert!(format!("{ext:?}").contains("MockExt"));
     }
 
     #[test]

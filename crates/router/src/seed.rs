@@ -212,8 +212,7 @@ impl SeedAnchorSet {
                     .all(|variable| all_anchors_label_only(&variable.anchors));
             let single_shard = store
                 .list_live_shards_for_graph_id(graph_id)
-                .map(|shards| shards.len() == 1)
-                .unwrap_or(false);
+                .is_ok_and(|shards| shards.len() == 1);
             if !single_shard || !(label_only_prefix || leading_index_then_labels) {
                 return Ok(None);
             }
@@ -395,16 +394,18 @@ impl SeedProbe {
         Ok(
             match IndexAnchor::from_plans(plans, parameters, store, graph_id)? {
                 Some(IndexAnchor::Equal(probe)) => Some(probe),
-                Some(IndexAnchor::EqualUnion { .. })
-                | Some(IndexAnchor::Range(_))
-                | Some(IndexAnchor::Prefix(_))
-                | Some(IndexAnchor::Intersection { .. })
-                | Some(IndexAnchor::EdgeEqual(_))
-                | Some(IndexAnchor::EdgeEqualUnion { .. })
-                | Some(IndexAnchor::EdgeRange(_))
-                | Some(IndexAnchor::EdgePrefix(_))
-                | Some(IndexAnchor::Label { .. })
-                | Some(IndexAnchor::LabelIntersection { .. })
+                Some(
+                    IndexAnchor::EqualUnion { .. }
+                    | IndexAnchor::Range(_)
+                    | IndexAnchor::Prefix(_)
+                    | IndexAnchor::Intersection { .. }
+                    | IndexAnchor::EdgeEqual(_)
+                    | IndexAnchor::EdgeEqualUnion { .. }
+                    | IndexAnchor::EdgeRange(_)
+                    | IndexAnchor::EdgePrefix(_)
+                    | IndexAnchor::Label { .. }
+                    | IndexAnchor::LabelIntersection { .. },
+                )
                 | None => None,
             },
         )
@@ -433,7 +434,7 @@ pub(crate) fn index_anchor_from_prefix_ops(
                 label, direction, ..
             },
         ] => {
-            let edge_label = label.as_ref().map(|l| l.as_ref());
+            let edge_label = label.as_ref().map(std::convert::AsRef::as_ref);
             let query_direction = Some(*direction);
             // The prefix arm must precede the equality arm: a TextPrefix bound
             // rides `cmp = Eq` and would otherwise reach `resolve_scan_value`
@@ -548,7 +549,7 @@ fn resolve_edge_equal_seed_context(
         .transpose()?;
     let physical_index_id = indexed_catalog::active_edge_physical_index(
         graph_id,
-        edge_label_catalog.map(|id| id.raw()),
+        edge_label_catalog.map(gleaph_graph_kernel::entry::EdgeLabelId::raw),
         PropertyId::from_raw(property_id),
         query_direction,
     )?;
@@ -726,13 +727,13 @@ fn edge_range_anchor(
     }
     let property_id = store
         .lookup_property_id(graph_id, property)
-        .map_err(|_| RouterError::NotFound(format!("property {}", property)))?
+        .map_err(|_| RouterError::NotFound(format!("property {property}")))?
         .raw();
     let edge_label_id = edge_label
         .map(|label| {
             store
                 .lookup_edge_label_id(graph_id, label)
-                .map(|id| id.raw())
+                .map(gleaph_graph_kernel::entry::EdgeLabelId::raw)
                 .map_err(|_| RouterError::NotFound(format!("edge label {label}")))
         })
         .transpose()?;

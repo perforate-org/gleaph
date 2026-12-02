@@ -18,6 +18,17 @@
 //!   each maintenance-drained), 1 gql_query probe per test (no prepared op, no grants:
 //!   bootstrap admin runs the probe).
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::wildcard_enum_match_arm,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
 use gleaph_graph_kernel::federation::RouterError;

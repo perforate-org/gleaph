@@ -592,9 +592,7 @@ mod type_check_invalid {
         let warnings = type_check_with_schema(&program, schema);
         assert!(
             warnings.iter().any(|w| w.kind == expected),
-            "expected {:?} warning for: {input}\ngot: {:?}",
-            expected,
-            warnings,
+            "expected {expected:?} warning for: {input}\ngot: {warnings:?}",
         );
     }
 
@@ -604,9 +602,7 @@ mod type_check_invalid {
         let warnings = type_check_with_schema(&program, schema);
         assert!(
             !warnings.iter().any(|w| w.kind == not_expected),
-            "did not expect {:?} warning for: {input}\ngot: {:?}",
-            not_expected,
-            warnings,
+            "did not expect {not_expected:?} warning for: {input}\ngot: {warnings:?}",
         );
     }
 

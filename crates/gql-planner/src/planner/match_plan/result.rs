@@ -46,7 +46,7 @@ fn plan_select_source(
     let incoming: BTreeSet<String> = crate::binding_layout::derive_binding_layout(ops)
         .names()
         .iter()
-        .map(|name| name.to_string())
+        .map(std::string::ToString::to_string)
         .collect();
 
     // The rewrite starts from the enclosing rows, so the body is planned with the incoming names

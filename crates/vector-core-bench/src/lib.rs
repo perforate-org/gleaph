@@ -5,6 +5,17 @@
 //! canister's benches where a comparison is meaningful: 1,024 rows at d128 for writes, 4,096
 //! clustered rows at d1536 for search.
 
+#![expect(
+    clippy::allow_attributes_without_reason,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::needless_pass_by_value,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use canbench_rs::{BenchResult, bench, bench_fn};
 use gleaph_vector_core::ann::Ann;
 use gleaph_vector_core::blocks::Blocks;
@@ -66,7 +77,7 @@ fn fixture(dims: usize, n: usize, clusters: usize, rows: u64, maxb: u64, split_a
     )
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn fixture_with(
     encoding: Encoding,
     metric: Metric,

@@ -8,4 +8,11 @@
 //!
 //! `gleaph_gql` and `gleaph_gql_planner` remain portable and gain no Router/Graph/ICP concepts.
 
+#![expect(
+    clippy::exhaustive_structs,
+    clippy::indexing_slicing,
+    clippy::wildcard_enum_match_arm,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 pub mod path_extension;

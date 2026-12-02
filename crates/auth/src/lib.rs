@@ -19,6 +19,23 @@
 //! [ADR 0074]: https://github.com/gleaph/gleaph/blob/main/design/adr/0074-data-plane-authorization-core.md
 //! [ADR 0075]: https://github.com/gleaph/gleaph/blob/main/design/adr/0075-conditional-policies-constant-pushdown.md
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::nonminimal_bool,
+    clippy::struct_excessive_bools,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::unwrap_used,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use candid::{CandidType, Principal};
 use ic_stable_structures::{Memory, StableBTreeMap, Storable, storable::Bound};
 use std::borrow::Cow;
@@ -198,9 +215,9 @@ impl<M: Memory> AuthState<M> {
         if *p == Principal::anonymous() {
             return AdminCaps::empty();
         }
-        self.get_record(p)
-            .map(|r| AdminCaps::from_bits_truncate(r.caps))
-            .unwrap_or(AdminCaps::empty())
+        self.get_record(p).map_or(AdminCaps::empty(), |r| {
+            AdminCaps::from_bits_truncate(r.caps)
+        })
     }
 
     /// Whether `p` holds `cap`.
@@ -533,7 +550,7 @@ impl Privilege {
                     GraphOperation::Delete => 6,
                 });
                 if let GraphOperation::Traverse(direction) = operation {
-                    v.push(direction.map(Direction::discriminant).unwrap_or(0));
+                    v.push(direction.map_or(0, Direction::discriminant));
                 }
                 v.push(graph_privilege.resource.kind());
                 v.extend_from_slice(&graph_privilege.resource.payload_bytes());

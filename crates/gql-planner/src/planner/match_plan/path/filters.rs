@@ -920,7 +920,7 @@ pub(super) fn emit_scan_for_node(
                             .as_ref()
                             .and_then(|w| find_equality_value_in_where(var, property, w))
                     })
-                    .unwrap_or(ScanValue::Parameter(format!("${}", property).into()));
+                    .unwrap_or(ScanValue::Parameter(format!("${property}").into()));
 
                 ops.push(PlanOp::IndexScan {
                     variable: Str::from(var),

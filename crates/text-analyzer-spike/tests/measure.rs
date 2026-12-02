@@ -6,6 +6,16 @@
 //! Run one candidate per invocation: `cargo test -p text-analyzer-spike --features X
 //! --test measure -- --nocapture`.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        unsafe_code,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::alloc::{GlobalAlloc, Layout};
 use std::sync::atomic::{AtomicUsize, Ordering};
 

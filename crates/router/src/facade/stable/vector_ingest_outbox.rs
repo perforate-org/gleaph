@@ -42,7 +42,7 @@ pub(crate) const MAX_VECTOR_INGEST_OUTBOX_ROW_BYTES: usize =
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, CandidType, Serialize, Deserialize,
 )]
-#[allow(
+#[expect(
     clippy::enum_variant_names,
     reason = "the Awaiting prefix is part of the persisted outbox phase vocabulary"
 )]
@@ -545,8 +545,7 @@ pub(crate) fn admit_awaiting_graph(
             .ok_or_else(|| "vector-ingest outbox row count overflow".to_string())?;
         if final_len > MAX_VECTOR_INGEST_OUTBOX_ROWS {
             return Err(format!(
-                "vector-ingest outbox capacity {} exceeded by {} rows",
-                MAX_VECTOR_INGEST_OUTBOX_ROWS, final_len
+                "vector-ingest outbox capacity {MAX_VECTOR_INGEST_OUTBOX_ROWS} exceeded by {final_len} rows"
             ));
         }
         for (key, _) in &prepared_entries {
@@ -586,8 +585,7 @@ pub(crate) fn insert_intents_for_test(rows: &[VectorIngestOutboxState]) -> Resul
             .ok_or_else(|| "vector-ingest outbox row count overflow".to_string())?;
         if final_len > MAX_VECTOR_INGEST_OUTBOX_ROWS {
             return Err(format!(
-                "vector-ingest outbox capacity {} exceeded by {} rows",
-                MAX_VECTOR_INGEST_OUTBOX_ROWS, final_len
+                "vector-ingest outbox capacity {MAX_VECTOR_INGEST_OUTBOX_ROWS} exceeded by {final_len} rows"
             ));
         }
         for (key, _) in &prepared_entries {
@@ -1063,14 +1061,14 @@ pub(crate) fn apply_outcome(
 
 #[cfg(test)]
 pub(crate) fn total_len() -> u64 {
-    ROUTER_VECTOR_INGEST_OUTBOX.with_borrow(|table| table.len())
+    ROUTER_VECTOR_INGEST_OUTBOX.with_borrow(ic_stable_structures::BTreeMap::len)
 }
 
 #[cfg(test)]
 pub(crate) fn clear_for_test() {
-    ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(|table| table.clear_new());
+    ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     FRONTIER_CATALOG_CURSOR.with_borrow_mut(|cursor| *cursor = None);
-    FRONTIER_LANE_PROGRESS.with_borrow_mut(|progress| progress.clear());
+    FRONTIER_LANE_PROGRESS.with_borrow_mut(std::collections::BTreeMap::clear);
     FRONTIER_LAP_NEEDS_RETRY.with(|retry| retry.set(false));
 }
 
@@ -1094,15 +1092,14 @@ async fn run_catalog_frontier_pass() -> bool {
     if start_after.is_none() {
         FRONTIER_LAP_NEEDS_RETRY.with(|retry| retry.set(false));
     }
-    let page = match graph_catalog::scan_attached_vector_lane(start_after) {
-        Ok(page) => page,
-        Err(_) => {
-            // Fail closed on catalog corruption and retry from the canonical first key on the
-            // next timer pass. Keeping the scheduler alive makes the failure observable/retryable
-            // after an operator repairs the catalog.
-            FRONTIER_CATALOG_CURSOR.with_borrow_mut(|cursor| *cursor = None);
-            return true;
-        }
+    let page = if let Ok(page) = graph_catalog::scan_attached_vector_lane(start_after) {
+        page
+    } else {
+        // Fail closed on catalog corruption and retry from the canonical first key on the
+        // next timer pass. Keeping the scheduler alive makes the failure observable/retryable
+        // after an operator repairs the catalog.
+        FRONTIER_CATALOG_CURSOR.with_borrow_mut(|cursor| *cursor = None);
+        return true;
     };
 
     // This is deliberately before the remote call. A failing lane therefore cannot monopolize
@@ -1292,7 +1289,7 @@ mod tests {
                 graph_target: target(9),
                 vector_target: target(1),
                 shard_id: ShardId::new(2),
-                local_vertex_id: LocalVertexId::from(value as u32),
+                local_vertex_id: LocalVertexId::from(u32::from(value)),
                 spec: spec(),
                 bytes: vec![value, 0, 0, 0],
             },
@@ -1395,11 +1392,11 @@ mod tests {
     }
 
     fn clear_production_rows() {
-        ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(|table| table.clear_new());
+        ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     }
 
     fn attach_catalog_lanes(lanes: &[(Principal, ShardId)]) {
-        ROUTER_SHARDS.with_borrow_mut(|shards| shards.clear_new());
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         for (index, (vector_target, shard_id)) in lanes.iter().enumerate() {
             let graph_id = GraphId::from_raw(100 + index as u32);
             let key = GraphShardKey::new(graph_id, *shard_id);
@@ -2292,7 +2289,7 @@ mod tests {
     fn recovery_catalog_terminates_after_exactly_64_incomplete_rows() {
         let _guard = test_lock();
         clear_for_test();
-        ROUTER_SHARDS.with_borrow_mut(|shards| shards.clear_new());
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         let vector_target = target(8);
         for graph_raw in 1..=64 {
             let graph_id = GraphId::from_raw(graph_raw);
@@ -2348,7 +2345,7 @@ mod tests {
         );
         assert!(calls.borrow().is_empty());
 
-        ROUTER_SHARDS.with_borrow_mut(|shards| shards.clear_new());
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         clear_for_test();
     }
 
@@ -2440,12 +2437,12 @@ mod tests {
         // Upgrade loses the hint and cursor. Catalog rediscovery retries safely; Vector's
         // monotonic endpoint makes the duplicate application idempotent.
         FRONTIER_CATALOG_CURSOR.with_borrow_mut(|cursor| *cursor = None);
-        FRONTIER_LANE_PROGRESS.with_borrow_mut(|progress| progress.clear());
+        FRONTIER_LANE_PROGRESS.with_borrow_mut(std::collections::BTreeMap::clear);
         futures::executor::block_on(run_recovery_pass(None, 8));
         assert_eq!(calls.borrow().len(), 3);
 
         // Detach removes the canonical catalog lane. A stale heap state cannot publish to it.
-        ROUTER_SHARDS.with_borrow_mut(|shards| shards.clear_new());
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         FRONTIER_CATALOG_CURSOR.with_borrow_mut(|cursor| *cursor = None);
         futures::executor::block_on(run_recovery_pass(None, 8));
         assert_eq!(calls.borrow().len(), 3);

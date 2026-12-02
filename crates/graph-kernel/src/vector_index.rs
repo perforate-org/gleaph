@@ -242,7 +242,7 @@ pub fn decode_i8_to_f32(bytes: &[u8], scale: f32, dims: usize) -> Vec<f32> {
     bytes
         .iter()
         .take(dims)
-        .map(|b| (*b as i8 as f32) * scale / 127.0)
+        .map(|b| f32::from(*b as i8) * scale / 127.0)
         .collect()
 }
 
@@ -305,7 +305,7 @@ pub fn decode_u8_to_f32(bytes: &[u8], scale: f32, dims: usize) -> Vec<f32> {
     bytes
         .iter()
         .take(dims)
-        .map(|b| ((*b as i16 - 128) as f32) * scale / 127.0)
+        .map(|b| f32::from(i16::from(*b) - 128) * scale / 127.0)
         .collect()
 }
 

@@ -804,7 +804,7 @@ pub(crate) fn execute_ops_from<'a>(
                     // bindings keep their values; the pattern's other variables are dropped so
                     // later parts and the emitted row cannot see them.
                     let keep: std::collections::BTreeSet<&str> =
-                        bindings.iter().map(|name| name.as_ref()).collect();
+                        bindings.iter().map(std::convert::AsRef::as_ref).collect();
                     rows.into_iter()
                         .map(|row| {
                             let mut kept = row.into_btree_map();
@@ -895,7 +895,7 @@ pub(crate) fn execute_ops_from<'a>(
                                 })
                             }
                             Some(_) => Some(Err(PlanQueryError::InvalidExpressionValue {
-                                expression: format!("SEARCH binding '{}' is not a vertex", binding),
+                                expression: format!("SEARCH binding '{binding}' is not a vertex"),
                             })),
                         })
                         .collect::<Result<Vec<_>, _>>()?

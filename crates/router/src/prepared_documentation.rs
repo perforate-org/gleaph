@@ -873,15 +873,17 @@ mod tests {
             .as_ref()
             .and_then(|activity| activity.body.as_ref())
             .and_then(|body| body.next.last())
-            .map(|next| &next.statement)
-            .unwrap_or_else(|| {
-                program
-                    .transaction_activity
-                    .as_ref()
-                    .and_then(|activity| activity.body.as_ref())
-                    .map(|body| &body.first)
-                    .expect("body")
-            });
+            .map_or_else(
+                || {
+                    program
+                        .transaction_activity
+                        .as_ref()
+                        .and_then(|activity| activity.body.as_ref())
+                        .map(|body| &body.first)
+                        .expect("body")
+                },
+                |next| &next.statement,
+            );
         let gleaph_gql::ast::Statement::CreateGraphType(create) = statement else {
             panic!("expected CREATE GRAPH TYPE");
         };

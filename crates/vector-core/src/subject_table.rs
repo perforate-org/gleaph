@@ -357,7 +357,7 @@ impl SubjectTable {
             r == bucket_of(m.words(), d, k),
             slot_ok(blocks, m.words(), d, r),
     {
-        let g = BlockIo::read(blocks, m, d, 0) as u64;
+        let g = u64::from(BlockIo::read(blocks, m, d, 0));
         let h = hash(k);
         proof {
             lemma_slot_bound(h, g);
@@ -390,33 +390,27 @@ impl SubjectTable {
     {
         let ghost w0 = m.words();
         let ghost b0 = *blocks;
-        let d = match blocks.alloc(m) {
-            Some(d) => d,
-            None => {
-                proof {
-                    assert forall|c: u32| #![trigger bw(m.words(), c)] b0.owned(c) implies blocks.owned(c) && bw(m.words(), c) == bw(w0, c) by {
-                        lemma_base_monotone_le(b0.high_water, blocks.high_water);
-                        crate::bucket::lemma_bw_unchanged(b0, w0, m.words(), c);
-                    }
+        let d = if let Some(d) = blocks.alloc(m) { d } else {
+            proof {
+                assert forall|c: u32| #![trigger bw(m.words(), c)] b0.owned(c) implies blocks.owned(c) && bw(m.words(), c) == bw(w0, c) by {
+                    lemma_base_monotone_le(b0.high_water, blocks.high_water);
+                    crate::bucket::lemma_bw_unchanged(b0, w0, m.words(), c);
                 }
-                return None;
-            },
+            }
+            return None;
         };
         let ghost w1 = m.words();
         let ghost b1 = *blocks;
-        let b = match blocks.alloc(m) {
-            Some(b) => b,
-            None => {
-                proof {
-                    assert forall|c: u32| #![trigger bw(m.words(), c)] b0.owned(c) implies blocks.owned(c) && bw(m.words(), c) == bw(w0, c) by {
-                        lemma_base_monotone_le(b0.high_water, b1.high_water);
-                        lemma_base_monotone_le(b1.high_water, blocks.high_water);
-                        crate::bucket::lemma_bw_unchanged(b0, w0, w1, c);
-                        crate::bucket::lemma_bw_unchanged(b1, w1, m.words(), c);
-                    }
+        let b = if let Some(b) = blocks.alloc(m) { b } else {
+            proof {
+                assert forall|c: u32| #![trigger bw(m.words(), c)] b0.owned(c) implies blocks.owned(c) && bw(m.words(), c) == bw(w0, c) by {
+                    lemma_base_monotone_le(b0.high_water, b1.high_water);
+                    lemma_base_monotone_le(b1.high_water, blocks.high_water);
+                    crate::bucket::lemma_bw_unchanged(b0, w0, w1, c);
+                    crate::bucket::lemma_bw_unchanged(b1, w1, m.words(), c);
                 }
-                return None;
-            },
+            }
+            return None;
         };
         let ghost w2 = m.words();
         let ghost b2 = *blocks;
@@ -448,7 +442,7 @@ impl SubjectTable {
     }
 
     /// The bucket, position and value of `k`, if present.
-    #[allow(clippy::manual_map)]
+    #[expect(clippy::manual_map)]
     pub fn get<M: Mem>(blocks: &Blocks, m: &M, d: u32, k: Key) -> (r: Option<(u32, u64, u64, Val)>)
         requires
             table_wf(blocks, m.words(), d),
@@ -472,7 +466,7 @@ impl SubjectTable {
 
     /// Replaces the value of a present key at the position [`SubjectTable::get`] returned.
     // `d` and `k` name the table and key for the contract only.
-    #[allow(unused_variables, clippy::too_many_arguments)]
+    #[expect(unused_variables, clippy::too_many_arguments)]
     pub fn set<M: Mem>(blocks: &Blocks, m: &mut M, d: u32, k: Key, b: u32, l: u64, j: u64, v: Val)
         requires
             table_wf(blocks, old(m).words(), d),
@@ -572,7 +566,7 @@ impl SubjectTable {
             forall|c: u32| #[trigger] in_table(final(m).words(), d, c) == in_table(old(m).words(), d, c),
     {
         let ghost w0 = m.words();
-        let g = BlockIo::read(blocks, m, d, 0) as u64;
+        let g = u64::from(BlockIo::read(blocks, m, d, 0));
         proof {
             lemma_slot_bound(0, g);
             lemma_double_slot(0, g);
@@ -720,8 +714,8 @@ impl SubjectTable {
         let ghost w0 = m.words();
         let ghost b0 = *blocks;
         let b = Self::locate(blocks, m, d, k);
-        let ld = BlockIo::read(blocks, m, b, 0) as u64;
-        let g0 = BlockIo::read(blocks, m, d, 0) as u64;
+        let ld = u64::from(BlockIo::read(blocks, m, b, 0));
+        let g0 = u64::from(BlockIo::read(blocks, m, d, 0));
         if ld >= g0 {
             if g0 >= MAX_DEPTH {
                 proof {
@@ -752,23 +746,20 @@ impl SubjectTable {
                 lemma_double_slot(spec_hash(k), g0);
             }
         }
-        let g = BlockIo::read(blocks, m, d, 0) as u64;
-        let nb = match blocks.alloc(m) {
-            Some(nb) => nb,
-            None => {
-                proof {
-                    Self::lemma_alloc_keeps(b0, *blocks, w1, m.words(), d);
-                    let wf = m.words();
-                    assert(outside_kept(b0, w1, *blocks, wf, d)) by {
-                        reveal(outside_kept);
-                        assert forall|c: u32|
-                            #![trigger in_table(w1, d, c)]
-                            b0.owned(c) && !in_table(w1, d, c) implies blocks.owned(c) && !in_table(wf, d, c) && bw(wf, c) == bw(w1, c) by {}
-                    }
-                    lemma_outside_trans(b0, w0, b0, w1, *blocks, wf, d);
+        let g = u64::from(BlockIo::read(blocks, m, d, 0));
+        let nb = if let Some(nb) = blocks.alloc(m) { nb } else {
+            proof {
+                Self::lemma_alloc_keeps(b0, *blocks, w1, m.words(), d);
+                let wf = m.words();
+                assert(outside_kept(b0, w1, *blocks, wf, d)) by {
+                    reveal(outside_kept);
+                    assert forall|c: u32|
+                        #![trigger in_table(w1, d, c)]
+                        b0.owned(c) && !in_table(w1, d, c) implies blocks.owned(c) && !in_table(wf, d, c) && bw(wf, c) == bw(w1, c) by {}
                 }
-                return false;
-            },
+                lemma_outside_trans(b0, w0, b0, w1, *blocks, wf, d);
+            }
+            return false;
         };
         let ghost w2 = m.words();
         let ghost b2 = *blocks;
@@ -1029,7 +1020,7 @@ impl SubjectTable {
     }
 
     /// The clock the table holds for `k`: its stamp and whether it has a live row.
-    #[allow(clippy::manual_map)]
+    #[expect(clippy::manual_map)]
     pub fn clock_of<M: Mem>(blocks: &Blocks, m: &M, d: u32, k: Key) -> (r: Option<Clock>)
         requires
             table_wf(blocks, m.words(), d),
@@ -1052,7 +1043,7 @@ impl SubjectTable {
         ensures
             r == nslots(depth(m.words(), d)),
     {
-        let g = BlockIo::read(blocks, m, d, 0) as u64;
+        let g = u64::from(BlockIo::read(blocks, m, d, 0));
         proof {
             assert(1u64 << g <= 8192u64) by (bit_vector)
                 requires
@@ -1077,7 +1068,7 @@ impl SubjectTable {
         proof {
             assert(slot_ok(blocks, m.words(), d, dir_at(m.words(), d, x as int)));
         }
-        let ld = BlockIo::read(blocks, m, b, 0) as u64;
+        let ld = u64::from(BlockIo::read(blocks, m, b, 0));
         let mut out: Vec<(Key, Val)> = Vec::new();
         if ld < 64 && x >= (1u64 << ld) {
             return out;

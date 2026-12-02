@@ -12,6 +12,22 @@
 //! Extents and policies are powers of two pages, so locating an offset's extent is a bit scan and
 //! shifts. Extents are append-only: once allocated, an extent is never reclaimed.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::large_stack_arrays,
+    clippy::manual_let_else,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::unwrap_used,
+    missing_docs,
+    unsafe_code,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use ic_stable_structures::{Memory, memory_manager::MemoryId};
 use std::{
     cell::{Cell, RefCell},
@@ -195,7 +211,7 @@ impl<M: Memory> Memory for VirtualMemory<M> {
     fn read(&self, offset: u64, dst: &mut [u8]) {
         self.memory_manager
             .borrow()
-            .read(self.memory_index, offset, dst, &self.cache)
+            .read(self.memory_index, offset, dst, &self.cache);
     }
     unsafe fn read_unsafe(&self, offset: u64, dst: *mut u8, count: usize) {
         unsafe {
@@ -205,13 +221,13 @@ impl<M: Memory> Memory for VirtualMemory<M> {
                 dst,
                 count,
                 &self.cache,
-            )
+            );
         }
     }
     fn write(&self, offset: u64, src: &[u8]) {
         self.memory_manager
             .borrow()
-            .write(self.memory_index, offset, src, &self.cache)
+            .write(self.memory_index, offset, src, &self.cache);
     }
 }
 
@@ -287,7 +303,7 @@ impl<M: Memory> Inner<M> {
             "default first extent changed"
         );
         assert!(
-            (allocated_extents as u64) <= MAX_EXTENTS,
+            u64::from(allocated_extents) <= MAX_EXTENTS,
             "extent count exceeds manager limit"
         );
         let mut owners = vec![UNALLOCATED; allocated_extents as usize];
@@ -371,12 +387,12 @@ impl<M: Memory> Inner<M> {
             Some(value) => value,
             None => return -1,
         };
-        let first = self.policies[i] as u64;
+        let first = u64::from(self.policies[i]);
         assert_ne!(first, 0, "memory policy was not registered");
         let old_extents = extents_for(first, old_size);
         let new_extents = extents_for(first, new_size);
         let additional = new_extents - old_extents;
-        let total_extents = self.allocated_extents as u64 + additional;
+        let total_extents = u64::from(self.allocated_extents) + additional;
         if total_extents > MAX_EXTENTS {
             return -1;
         }
@@ -401,7 +417,7 @@ impl<M: Memory> Inner<M> {
             self.owner_buffer.resize(added, i as u8);
             self.owner_buffer.fill(i as u8);
             self.memory.write(
-                EXTENT_OWNER_OFFSET + self.allocated_extents as u64,
+                EXTENT_OWNER_OFFSET + u64::from(self.allocated_extents),
                 &self.owner_buffer,
             );
         }
@@ -728,11 +744,11 @@ mod tests {
         }
 
         fn read(&self, offset: u64, dst: &mut [u8]) {
-            self.inner.read(offset, dst)
+            self.inner.read(offset, dst);
         }
 
         fn write(&self, offset: u64, src: &[u8]) {
-            self.inner.write(offset, src)
+            self.inner.write(offset, src);
         }
     }
 

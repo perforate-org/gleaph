@@ -4,6 +4,15 @@
 //! correctness test. It records request bytes, canister wasm memory, and the first rejection/trap
 //! so a fixed seed-row bound is not chosen from a host-only allocation estimate.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql::ast::CmpOp;

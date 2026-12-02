@@ -27,7 +27,7 @@ impl VertexState {
 
 /// How many vertices the store holds, deleted ones included: ids below it exist.
 pub(crate) fn count() -> u32 {
-    with_graph(|graph| graph.node_count())
+    with_graph(lara_graph::Graph::node_count)
 }
 
 /// Fails when `count` more vertices would pass [`VERTEX_LIMIT`].

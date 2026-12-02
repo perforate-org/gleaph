@@ -33,7 +33,7 @@ impl BindingLayout {
     }
 
     pub fn name_at(&self, index: usize) -> Option<&str> {
-        self.names.get(index).map(|s| s.as_ref())
+        self.names.get(index).map(std::convert::AsRef::as_ref)
     }
 
     pub fn single(name: Str) -> Self {

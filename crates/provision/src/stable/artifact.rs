@@ -40,16 +40,16 @@ thread_local! {
 /// Test-only helper to clear only the artifact audit log.
 #[cfg(test)]
 pub(crate) fn reset_artifact_audit_log() {
-    ARTIFACT_AUDIT_LOG.with_borrow_mut(|map| map.clear_new());
+    ARTIFACT_AUDIT_LOG.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
 }
 
 /// Test-only helper to clear the four artifact stable maps. Must be called at the start of any
 /// test that mutates artifact state to avoid thread-local interference.
 #[cfg(test)]
 pub(crate) fn reset_artifact_maps() {
-    ARTIFACT_CATALOG.with_borrow_mut(|map| map.clear_new());
-    ARTIFACT_UPLOAD.with_borrow_mut(|map| map.clear_new());
-    ARTIFACT_CHUNKS.with_borrow_mut(|map| map.clear_new());
+    ARTIFACT_CATALOG.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    ARTIFACT_UPLOAD.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    ARTIFACT_CHUNKS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     ARTIFACT_STORAGE_ID.with_borrow_mut(|cell| {
         cell.set(0);
     });
@@ -121,8 +121,7 @@ impl ProvisionArtifactStore {
     pub fn is_verified(&self, artifact_id: &ArtifactId) -> bool {
         ARTIFACT_CATALOG
             .with_borrow(|map| map.get(artifact_id))
-            .map(|m| m.verified)
-            .unwrap_or(false)
+            .is_some_and(|m| m.verified)
     }
 
     /// Persist the verified flag on an existing metadata row. No-op if absent.
@@ -227,8 +226,7 @@ impl ProvisionArtifactStore {
             let end = (principal, u64::MAX);
             map.range((principal, 0u64)..=end)
                 .last()
-                .map(|e| e.key().1.saturating_add(1))
-                .unwrap_or(0)
+                .map_or(0, |e| e.key().1.saturating_add(1))
         })
     }
 

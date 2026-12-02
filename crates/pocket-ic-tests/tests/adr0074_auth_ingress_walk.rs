@@ -16,6 +16,18 @@
 //!    registration doubles as the success path.
 //! 6. Index DDL (`CREATE INDEX` via `gql_mutate`) — anonymous denied; admin succeeds.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::default_trait_access,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::items_after_statements,
+        clippy::needless_pass_by_value,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::{GqlQueryResult, ReadMode};

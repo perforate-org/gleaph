@@ -74,14 +74,13 @@ impl MutationSessionState {
     /// Adopt a freshly opened session unless one was adopted meanwhile (a concurrent open);
     /// returns the session now in use.
     pub fn install(&mut self, session: u64) -> u64 {
-        match self.session {
-            Some(current) => current,
-            None => {
-                self.session = Some(session);
-                self.next_seq = 0;
-                self.outstanding.clear();
-                session
-            }
+        if let Some(current) = self.session {
+            current
+        } else {
+            self.session = Some(session);
+            self.next_seq = 0;
+            self.outstanding.clear();
+            session
         }
     }
 

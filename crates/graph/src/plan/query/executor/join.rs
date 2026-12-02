@@ -100,7 +100,7 @@ fn merge_rows_with_known_join_keys(
     match join_keys {
         [only] => left.try_merge_skip_one(right, only.as_ref()),
         keys => {
-            let skip: Vec<&str> = keys.iter().map(|k| k.as_ref()).collect();
+            let skip: Vec<&str> = keys.iter().map(std::convert::AsRef::as_ref).collect();
             left.try_merge(right, &skip)
         }
     }

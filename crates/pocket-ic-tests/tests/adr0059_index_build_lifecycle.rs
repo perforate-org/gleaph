@@ -95,6 +95,18 @@
 //!   across the upgrade boundary rather than partial-page watermark resumption,
 //!   which remains covered by graph-index worker units.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        clippy::match_wildcard_for_single_variants,
+        clippy::too_many_lines,
+        clippy::wildcard_enum_match_arm,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode};
 use gleaph_gql::{Value, value_to_index_key_bytes};
 use gleaph_gql_ic::GqlWireRows;
@@ -622,7 +634,7 @@ fn create_index_migration_converges_active_with_complete_postings() {
 
     // Equality completeness across both shards, including multiplicity.
     let mut eq30 = int_column(&env, "MATCH (n:Person) WHERE n.age = 30 RETURN n.age AS v");
-    eq30.sort();
+    eq30.sort_unstable();
     assert_eq!(
         eq30,
         vec![30, 30],
@@ -634,14 +646,14 @@ fn create_index_migration_converges_active_with_complete_postings() {
         &env,
         "MATCH (n:Person) WHERE n.age >= 10 AND n.age < 40 RETURN n.age AS v",
     );
-    range.sort();
+    range.sort_unstable();
     assert_eq!(range, vec![10, 15, 20, 25, 30, 30, 35]);
 
     // Active projection: the previously anchorless read is now served through
     // the equality anchor. The non-Person decoy carrying age 30 must stay
     // excluded because postings are label-scoped.
     let mut anchorless = int_column(&env, "MATCH (n) WHERE n.age = 30 RETURN n.age AS v");
-    anchorless.sort();
+    anchorless.sort_unstable();
     assert_eq!(
         anchorless,
         vec![30, 30],
@@ -696,7 +708,7 @@ fn label_transition_fence_holds_at_e2e_building_and_sealing() {
     );
     assert_eq!(gain_rows, 0, "RETURN-less mutations report zero rows");
     let mut gained = int_column(&env, "MATCH (n:Person) RETURN n.age AS v");
-    gained.sort();
+    gained.sort_unstable();
     assert_eq!(
         gained,
         vec![10, 15, 20, 30, 99],
@@ -716,7 +728,7 @@ fn label_transition_fence_holds_at_e2e_building_and_sealing() {
         "adr0059_scalar_c",
     );
     let mut changed = int_column(&env, "MATCH (n:Person) RETURN n.age AS v");
-    changed.sort();
+    changed.sort_unstable();
     assert_eq!(changed, vec![12, 15, 20, 30, 99]);
 
     // Drive into Sealing.
@@ -756,7 +768,7 @@ fn label_transition_fence_holds_at_e2e_building_and_sealing() {
 
     // The five Person vertices retain their canonical labels and values after rejection.
     let mut persons = int_column(&env, "MATCH (n:Person) RETURN n.age AS v");
-    persons.sort();
+    persons.sort_unstable();
     assert_eq!(
         persons,
         vec![12, 15, 20, 30, 99],
@@ -786,10 +798,10 @@ fn label_transition_fence_holds_at_e2e_building_and_sealing() {
     // The gained vertex's pre-existing value is served by the index; the
     // rejected removal did not lose either 30.
     let mut eq30 = int_column(&env, "MATCH (n:Person) WHERE n.age = 30 RETURN n.age AS v");
-    eq30.sort();
+    eq30.sort_unstable();
     assert_eq!(eq30, vec![30]);
     let mut eq99 = int_column(&env, "MATCH (n:Person) WHERE n.age = 99 RETURN n.age AS v");
-    eq99.sort();
+    eq99.sort_unstable();
     assert_eq!(
         eq99,
         vec![99],
@@ -935,21 +947,21 @@ fn same_wasm_upgrade_mid_build_resumes_and_converges() {
         &env,
         "MATCH (n:Person) WHERE n.age >= 0 AND n.age < 200 RETURN n.age AS v",
     );
-    full.sort();
+    full.sort_unstable();
     let expected: Vec<i64> = (0..20).chain(100..120).collect();
     let mut expected_twice: Vec<i64> = expected
         .iter()
         .copied()
         .chain(expected.iter().copied())
         .collect();
-    expected_twice.sort();
+    expected_twice.sort_unstable();
     assert_eq!(
         full, expected_twice,
         "every pre-existing value from both shards is visible"
     );
 
     let mut eq115 = int_column(&env, "MATCH (n:Person) WHERE n.age = 115 RETURN n.age AS v");
-    eq115.sort();
+    eq115.sort_unstable();
     assert_eq!(eq115, vec![115, 115]);
 }
 
@@ -1100,7 +1112,7 @@ fn edge_inline_create_index_migration_converges_active_with_complete_postings() 
         &env,
         "MATCH ()-[e:ROAD]->() WHERE e.distance = 30 RETURN e.distance AS v",
     );
-    eq30.sort();
+    eq30.sort_unstable();
     assert_eq!(
         eq30,
         vec![30, 30],
@@ -1113,7 +1125,7 @@ fn edge_inline_create_index_migration_converges_active_with_complete_postings() 
         &env,
         "MATCH ()-[e:ROAD]->() WHERE e.distance >= 10 AND e.distance < 40 RETURN e.distance AS v",
     );
-    range.sort();
+    range.sort_unstable();
     assert_eq!(range, vec![10, 15, 20, 25, 30, 30, 35]);
 
     // Undirected reads observe each pair exactly once post-Active.
@@ -1130,7 +1142,7 @@ fn edge_inline_create_index_migration_converges_active_with_complete_postings() 
         &env,
         "MATCH ()~[e:LINK]~() WHERE e.link_distance >= 0 AND e.link_distance < 1000 RETURN e.link_distance AS v",
     );
-    undirected_range.sort();
+    undirected_range.sort_unstable();
     assert_eq!(undirected_range, vec![12, 28]);
 }
 
@@ -1222,14 +1234,14 @@ fn edge_inline_same_wasm_upgrade_mid_build_resumes_and_converges() {
         &env,
         "MATCH ()-[e:ROAD]->() WHERE e.distance >= 0 AND e.distance < 200 RETURN e.distance AS v",
     );
-    full.sort();
+    full.sort_unstable();
     let expected: Vec<i64> = (0..12).chain(100..112).collect();
     let mut expected_twice: Vec<i64> = expected
         .iter()
         .copied()
         .chain(expected.iter().copied())
         .collect();
-    expected_twice.sort();
+    expected_twice.sort_unstable();
     assert_eq!(
         full, expected_twice,
         "every pre-existing inline value from both shards is visible"
@@ -1239,7 +1251,7 @@ fn edge_inline_same_wasm_upgrade_mid_build_resumes_and_converges() {
         &env,
         "MATCH ()-[e:ROAD]->() WHERE e.distance = 105 RETURN e.distance AS v",
     );
-    eq105.sort();
+    eq105.sort_unstable();
     assert_eq!(eq105, vec![105, 105]);
 
     // The undirected pair resumed across the upgrade boundary too.

@@ -942,8 +942,7 @@ impl RouterStore {
             })?;
         if definition_target != vector_canister {
             return Err(RouterError::Conflict(format!(
-                "vector shard attach target {requested} does not match immutable definition target {definition_target}",
-                requested = vector_canister
+                "vector shard attach target {vector_canister} does not match immutable definition target {definition_target}"
             )));
         }
         for shard in list_live_shards_for_graph_id(graph_id)? {

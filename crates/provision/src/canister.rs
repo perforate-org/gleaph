@@ -511,7 +511,9 @@ pub(crate) fn deployment_jobs_with_caller(
             completed_effect_count: record.completed_effect_count,
             resource_count: record.resources.len() as u32,
             graph_name: record.graph_name.clone(),
-            reserved_graph_id: record.reserved_graph_id.map(|id| id.raw()),
+            reserved_graph_id: record
+                .reserved_graph_id
+                .map(gleaph_graph_kernel::entry::GraphId::raw),
             created_at_ns: record.created_at_ns,
             last_transition_ns: record.last_transition_ns,
         })
@@ -1542,9 +1544,9 @@ thread_local! {
 
 #[cfg(test)]
 pub(crate) fn reset_update_settings_test_state() {
-    UPDATE_SETTINGS_CALLS.with_borrow_mut(|calls| calls.clear());
-    UPDATE_SETTINGS_FAILURES.with_borrow_mut(|failures| failures.clear());
-    UPDATE_SETTINGS_FAIL_ON_CALLS.with_borrow_mut(|calls| calls.clear());
+    UPDATE_SETTINGS_CALLS.with_borrow_mut(std::vec::Vec::clear);
+    UPDATE_SETTINGS_FAILURES.with_borrow_mut(std::collections::BTreeSet::clear);
+    UPDATE_SETTINGS_FAIL_ON_CALLS.with_borrow_mut(std::collections::BTreeSet::clear);
     UPDATE_SETTINGS_CALL_INDEX.with(|index| index.set(0));
 }
 
@@ -1808,7 +1810,7 @@ async fn delete_canister_call(canister_id: Principal) -> Result<(), String> {
 async fn delete_canister_call(_canister_id: Principal) -> Result<(), String> {
     #[cfg(test)]
     {
-        if FORCE_CLEANUP_ERROR.with(|flag| flag.get()) {
+        if FORCE_CLEANUP_ERROR.with(std::cell::Cell::get) {
             return Err("forced cleanup failure".to_string());
         }
         DELETED_CANISTERS.with_borrow_mut(|deleted| deleted.push(_canister_id));
@@ -1891,18 +1893,17 @@ async fn deploy_job_resources(
         // Install the release artifact for this kind.
         advance_job_state(store, &key, JobState::InstallPending, Some(index), now_ns)?;
         let install_result = install_resource(kind, canister_id, &req.install_args[index]).await;
-        let artifact_hash = match install_result {
-            Ok(hash) => hash,
-            Err(_) => {
-                fail_job_with_cleanup(
-                    store,
-                    &key,
-                    format!("install failed for resource {index}"),
-                    now_ns,
-                )
-                .await?;
-                return Ok(Vec::new());
-            }
+        let artifact_hash = if let Ok(hash) = install_result {
+            hash
+        } else {
+            fail_job_with_cleanup(
+                store,
+                &key,
+                format!("install failed for resource {index}"),
+                now_ns,
+            )
+            .await?;
+            return Ok(Vec::new());
         };
 
         store.set_resource_artifact_hash(&key, index, artifact_hash);
@@ -2000,14 +2001,14 @@ pub(crate) fn script_dict_relay_call(reply: Option<Vec<u8>>) {
 /// Test-only: ordered log of issued relay seam calls.
 #[cfg(all(not(target_family = "wasm"), test))]
 pub(crate) fn dict_relay_call_log_for_test() -> Vec<DictRelayCall> {
-    DICT_RELAY_CALL_LOG.with_borrow(|log| log.clone())
+    DICT_RELAY_CALL_LOG.with_borrow(std::clone::Clone::clone)
 }
 
 /// Test-only: clear the relay script and call log.
 #[cfg(all(not(target_family = "wasm"), test))]
 pub(crate) fn reset_dict_relay_script_for_test() {
-    DICT_RELAY_CALL_SCRIPT.with_borrow_mut(|script| script.clear());
-    DICT_RELAY_CALL_LOG.with_borrow_mut(|log| log.clear());
+    DICT_RELAY_CALL_SCRIPT.with_borrow_mut(std::vec::Vec::clear);
+    DICT_RELAY_CALL_LOG.with_borrow_mut(std::vec::Vec::clear);
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -2069,7 +2070,7 @@ async fn dict_relay_upload_chunk_call(
     DICT_RELAY_CALL_LOG.with_borrow_mut(|log| {
         log.push(DictRelayCall::Upload {
             bytes: bytes.clone(),
-        })
+        });
     });
     match pop_dict_relay_call_script() {
         Some(bytes) => {
@@ -2381,37 +2382,34 @@ pub(crate) async fn delete_resource_with_caller(
         }
     }
 
-    match store.resource_deletion(&req.canister_id) {
-        Some(existing) => {
-            if !existing.matches(req.deployment_id, req.logical_resource) {
-                return Err(ResourceDeletionError::Conflict);
-            }
-            if matches!(existing.state, ResourceDeletionState::Deleted { .. }) {
-                return Ok(ResourceDeletionResponse::Replay);
-            }
+    if let Some(existing) = store.resource_deletion(&req.canister_id) {
+        if !existing.matches(req.deployment_id, req.logical_resource) {
+            return Err(ResourceDeletionError::Conflict);
         }
-        None => {
-            let jobs = store.jobs_issuing(req.deployment_id, req.logical_resource);
-            if jobs.is_empty() {
-                return Err(ResourceDeletionError::NotFound);
-            }
-            let job = jobs
-                .into_iter()
-                .find_map(|(job, canister)| (canister == Some(req.canister_id)).then_some(job))
-                .ok_or(ResourceDeletionError::Conflict)?;
-            if !matches!(
-                job.current_state,
-                JobState::RouterRegistrationPending | JobState::Completed
-            ) {
-                return Err(ResourceDeletionError::InvalidState);
-            }
-            store.begin_resource_deletion(
-                req.canister_id,
-                req.deployment_id,
-                req.logical_resource,
-                now_ns,
-            );
+        if matches!(existing.state, ResourceDeletionState::Deleted { .. }) {
+            return Ok(ResourceDeletionResponse::Replay);
         }
+    } else {
+        let jobs = store.jobs_issuing(req.deployment_id, req.logical_resource);
+        if jobs.is_empty() {
+            return Err(ResourceDeletionError::NotFound);
+        }
+        let job = jobs
+            .into_iter()
+            .find_map(|(job, canister)| (canister == Some(req.canister_id)).then_some(job))
+            .ok_or(ResourceDeletionError::Conflict)?;
+        if !matches!(
+            job.current_state,
+            JobState::RouterRegistrationPending | JobState::Completed
+        ) {
+            return Err(ResourceDeletionError::InvalidState);
+        }
+        store.begin_resource_deletion(
+            req.canister_id,
+            req.deployment_id,
+            req.logical_resource,
+            now_ns,
+        );
     }
 
     let exists = canister_exists_call(req.canister_id)
@@ -2447,18 +2445,17 @@ pub(crate) fn upsert_deployment_grant_with_caller(
     let deployment_store = DeploymentGrantStore::new();
 
     // The authority must be seeded; only the governance principal may upsert grants.
-    let authority = match auth_store.get_authority() {
-        Some(record) => record,
-        None => {
-            let entry = BootstrapAuthEntry {
-                caller,
-                deployment_id: Some(args.issuer.to_text()),
-                action: BootstrapAuthAction::RejectNotSeeded,
-                timestamp_ns: now_ns,
-            };
-            auth_store.put_record(caller, entry);
-            return Err(ProvisionAdminError::NoBootstrapAuthority);
-        }
+    let authority = if let Some(record) = auth_store.get_authority() {
+        record
+    } else {
+        let entry = BootstrapAuthEntry {
+            caller,
+            deployment_id: Some(args.issuer.to_text()),
+            action: BootstrapAuthAction::RejectNotSeeded,
+            timestamp_ns: now_ns,
+        };
+        auth_store.put_record(caller, entry);
+        return Err(ProvisionAdminError::NoBootstrapAuthority);
     };
     if caller != authority.governance_principal || args.issuer == Principal::anonymous() {
         let entry = BootstrapAuthEntry {
@@ -2600,23 +2597,22 @@ pub(crate) fn artifact_upload_chunk_with_caller(
     use crate::stable::bootstrap_auth::ProvisionBootstrapAuthStore;
 
     let auth_store = ProvisionBootstrapAuthStore::new();
-    let authority = match auth_store.get_authority() {
-        Some(record) => record.governance_principal,
-        None => {
-            append_artifact_audit(
-                caller,
-                ArtifactAuditRow {
-                    action: ArtifactAuditAction::UploadChunk,
-                    artifact_id: Some(args.artifact_id.clone()),
-                    release_id: None,
-                    target_canister: None,
-                    outcome: ArtifactAuditOutcome::Rejected,
-                    reason: Some("bootstrap authority not seeded".to_owned()),
-                },
-                now_ns,
-            );
-            return Err(ArtifactError::Unauthorized);
-        }
+    let authority = if let Some(record) = auth_store.get_authority() {
+        record.governance_principal
+    } else {
+        append_artifact_audit(
+            caller,
+            ArtifactAuditRow {
+                action: ArtifactAuditAction::UploadChunk,
+                artifact_id: Some(args.artifact_id.clone()),
+                release_id: None,
+                target_canister: None,
+                outcome: ArtifactAuditOutcome::Rejected,
+                reason: Some("bootstrap authority not seeded".to_owned()),
+            },
+            now_ns,
+        );
+        return Err(ArtifactError::Unauthorized);
     };
     if caller != authority {
         append_artifact_audit(
@@ -2635,25 +2631,24 @@ pub(crate) fn artifact_upload_chunk_with_caller(
     }
 
     let artifact_store = ProvisionArtifactStore::new();
-    let metadata = match artifact_store.get_metadata(&args.artifact_id) {
-        Some(m) => m,
-        None => {
-            append_artifact_audit(
-                caller,
-                ArtifactAuditRow {
-                    action: ArtifactAuditAction::UploadChunk,
-                    artifact_id: Some(args.artifact_id.clone()),
-                    release_id: None,
-                    target_canister: None,
-                    outcome: ArtifactAuditOutcome::Rejected,
-                    reason: Some("artifact metadata not found".to_owned()),
-                },
-                now_ns,
-            );
-            return Err(ArtifactError::UnknownArtifact(Box::new(
-                args.artifact_id.clone(),
-            )));
-        }
+    let metadata = if let Some(m) = artifact_store.get_metadata(&args.artifact_id) {
+        m
+    } else {
+        append_artifact_audit(
+            caller,
+            ArtifactAuditRow {
+                action: ArtifactAuditAction::UploadChunk,
+                artifact_id: Some(args.artifact_id.clone()),
+                release_id: None,
+                target_canister: None,
+                outcome: ArtifactAuditOutcome::Rejected,
+                reason: Some("artifact metadata not found".to_owned()),
+            },
+            now_ns,
+        );
+        return Err(ArtifactError::UnknownArtifact(Box::new(
+            args.artifact_id.clone(),
+        )));
     };
 
     let chunk_count = metadata.chunk_hashes.len() as u32;
@@ -2768,12 +2763,11 @@ pub(crate) fn artifact_upload_chunk_with_caller(
             storage_id: metadata.storage_id,
             chunk_index: i,
         };
-        match artifact_store.get_chunk(&key) {
-            Some(chunk) => hasher.update(&chunk.bytes),
-            None => {
-                stream_ok = false;
-                break;
-            }
+        if let Some(chunk) = artifact_store.get_chunk(&key) {
+            hasher.update(&chunk.bytes)
+        } else {
+            stream_ok = false;
+            break;
         }
     }
     if !stream_ok {
@@ -3174,19 +3168,18 @@ pub(crate) fn admin_finalize_dict_catalog_with_caller(
     }
 
     let store = ProvisionDictCatalogStore::new();
-    let entry = match store.get_entry(&args.key) {
-        Some(entry) => entry,
-        None => {
-            append_dict_catalog_audit(
-                caller,
-                DictCatalogAuditAction::Finalize,
-                Some(args.key.clone()),
-                crate::types::ArtifactAuditOutcome::Rejected,
-                Some("catalog entry not found".to_owned()),
-                now_ns,
-            );
-            return Err(DictCatalogError::NotFound(args.key));
-        }
+    let entry = if let Some(entry) = store.get_entry(&args.key) {
+        entry
+    } else {
+        append_dict_catalog_audit(
+            caller,
+            DictCatalogAuditAction::Finalize,
+            Some(args.key.clone()),
+            crate::types::ArtifactAuditOutcome::Rejected,
+            Some("catalog entry not found".to_owned()),
+            now_ns,
+        );
+        return Err(DictCatalogError::NotFound(args.key));
     };
 
     if matches!(entry.state, crate::types::DictCatalogState::Finalized) {
@@ -3316,7 +3309,7 @@ fn build_release_manifest(
                 by_kind
                     .get(kind)
                     .cloned()
-                    .unwrap_or_else(|| ArtifactId::new(*kind, "".to_owned(), [0u8; 32])),
+                    .unwrap_or_else(|| ArtifactId::new(*kind, String::new(), [0u8; 32])),
             );
         }
     }
@@ -3439,23 +3432,22 @@ pub(crate) fn release_activate_with_caller(
     }
 
     let release_store = ProvisionReleaseStore::new();
-    let manifest = match release_store.get_manifest(&args.release_id) {
-        Some(m) => m,
-        None => {
-            append_artifact_audit(
-                caller,
-                ArtifactAuditRow {
-                    action: ArtifactAuditAction::ActivateRelease,
-                    artifact_id: None,
-                    release_id: Some(args.release_id.clone()),
-                    target_canister: None,
-                    outcome: ArtifactAuditOutcome::Rejected,
-                    reason: Some("release manifest not found".to_owned()),
-                },
-                now_ns,
-            );
-            return Err(ReleaseError::UnknownRelease(args.release_id.clone()));
-        }
+    let manifest = if let Some(m) = release_store.get_manifest(&args.release_id) {
+        m
+    } else {
+        append_artifact_audit(
+            caller,
+            ArtifactAuditRow {
+                action: ArtifactAuditAction::ActivateRelease,
+                artifact_id: None,
+                release_id: Some(args.release_id.clone()),
+                target_canister: None,
+                outcome: ArtifactAuditOutcome::Rejected,
+                reason: Some("release manifest not found".to_owned()),
+            },
+            now_ns,
+        );
+        return Err(ReleaseError::UnknownRelease(args.release_id.clone()));
     };
 
     // Re-validate every referenced artifact against the derived verified predicate.
@@ -3733,8 +3725,7 @@ async fn install_upload_chunk(
 ) -> Result<Vec<u8>, InstallError> {
     if chunk_bytes.len() > MAX_INSTALL_CHUNK_BYTES {
         return Err(InstallError::ManagementCanisterCallFailed(format!(
-            "chunk exceeds {} bytes",
-            MAX_INSTALL_CHUNK_BYTES
+            "chunk exceeds {MAX_INSTALL_CHUNK_BYTES} bytes"
         )));
     }
     Ok(sha256(&chunk_bytes).to_vec())
@@ -3791,23 +3782,22 @@ pub(crate) async fn release_install_with_caller(
     let artifact_store = ProvisionArtifactStore::new();
     let release_store = ProvisionReleaseStore::new();
 
-    let authority = match ProvisionBootstrapAuthStore::new().get_authority() {
-        Some(record) => record.governance_principal,
-        None => {
-            append_artifact_audit(
-                caller,
-                ArtifactAuditRow {
-                    action: ArtifactAuditAction::InstallRelease,
-                    artifact_id: None,
-                    release_id: None,
-                    target_canister: None,
-                    outcome: ArtifactAuditOutcome::Rejected,
-                    reason: Some("bootstrap authority not seeded".to_owned()),
-                },
-                now_ns,
-            );
-            return Err(InstallError::NoBootstrapAuthority);
-        }
+    let authority = if let Some(record) = ProvisionBootstrapAuthStore::new().get_authority() {
+        record.governance_principal
+    } else {
+        append_artifact_audit(
+            caller,
+            ArtifactAuditRow {
+                action: ArtifactAuditAction::InstallRelease,
+                artifact_id: None,
+                release_id: None,
+                target_canister: None,
+                outcome: ArtifactAuditOutcome::Rejected,
+                reason: Some("bootstrap authority not seeded".to_owned()),
+            },
+            now_ns,
+        );
+        return Err(InstallError::NoBootstrapAuthority);
     };
     if caller != authority {
         append_artifact_audit(
@@ -3854,63 +3844,60 @@ pub(crate) async fn release_install_with_caller(
         ));
     }
 
-    let target_canister_id = match args.target_canister_id {
-        Some(id) => id,
-        None => {
-            append_artifact_audit(
-                caller,
-                ArtifactAuditRow {
-                    action: ArtifactAuditAction::InstallRelease,
-                    artifact_id: None,
-                    release_id: None,
-                    target_canister: None,
-                    outcome: ArtifactAuditOutcome::Rejected,
-                    reason: Some("target_canister_id must be provided explicitly".to_owned()),
-                },
-                now_ns,
-            );
-            return Err(InstallError::ManagementCanisterCallFailed(
-                "target_canister_id is required".to_owned(),
-            ));
-        }
+    let target_canister_id = if let Some(id) = args.target_canister_id {
+        id
+    } else {
+        append_artifact_audit(
+            caller,
+            ArtifactAuditRow {
+                action: ArtifactAuditAction::InstallRelease,
+                artifact_id: None,
+                release_id: None,
+                target_canister: None,
+                outcome: ArtifactAuditOutcome::Rejected,
+                reason: Some("target_canister_id must be provided explicitly".to_owned()),
+            },
+            now_ns,
+        );
+        return Err(InstallError::ManagementCanisterCallFailed(
+            "target_canister_id is required".to_owned(),
+        ));
     };
 
-    let active_release_id = match release_store.get_active() {
-        Some(id) => id,
-        None => {
-            append_artifact_audit(
-                caller,
-                ArtifactAuditRow {
-                    action: ArtifactAuditAction::InstallRelease,
-                    artifact_id: None,
-                    release_id: None,
-                    target_canister: None,
-                    outcome: ArtifactAuditOutcome::Failed,
-                    reason: Some("no active release".to_owned()),
-                },
-                now_ns,
-            );
-            return Err(InstallError::NoActiveRelease);
-        }
+    let active_release_id = if let Some(id) = release_store.get_active() {
+        id
+    } else {
+        append_artifact_audit(
+            caller,
+            ArtifactAuditRow {
+                action: ArtifactAuditAction::InstallRelease,
+                artifact_id: None,
+                release_id: None,
+                target_canister: None,
+                outcome: ArtifactAuditOutcome::Failed,
+                reason: Some("no active release".to_owned()),
+            },
+            now_ns,
+        );
+        return Err(InstallError::NoActiveRelease);
     };
 
-    let manifest = match release_store.get_manifest(&active_release_id) {
-        Some(m) => m,
-        None => {
-            append_artifact_audit(
-                caller,
-                ArtifactAuditRow {
-                    action: ArtifactAuditAction::InstallRelease,
-                    artifact_id: None,
-                    release_id: Some(active_release_id.clone()),
-                    target_canister: None,
-                    outcome: ArtifactAuditOutcome::Failed,
-                    reason: Some("active release manifest not found".to_owned()),
-                },
-                now_ns,
-            );
-            return Err(InstallError::NoActiveRelease);
-        }
+    let manifest = if let Some(m) = release_store.get_manifest(&active_release_id) {
+        m
+    } else {
+        append_artifact_audit(
+            caller,
+            ArtifactAuditRow {
+                action: ArtifactAuditAction::InstallRelease,
+                artifact_id: None,
+                release_id: Some(active_release_id.clone()),
+                target_canister: None,
+                outcome: ArtifactAuditOutcome::Failed,
+                reason: Some("active release manifest not found".to_owned()),
+            },
+            now_ns,
+        );
+        return Err(InstallError::NoActiveRelease);
     };
 
     let artifact_id = match args.target_canister_kind {
@@ -3922,23 +3909,22 @@ pub(crate) async fn release_install_with_caller(
         CanisterKind::Inference => &manifest.inference_artifact,
     };
 
-    let metadata = match artifact_store.get_metadata(artifact_id) {
-        Some(m) => m,
-        None => {
-            append_artifact_audit(
-                caller,
-                ArtifactAuditRow {
-                    action: ArtifactAuditAction::InstallRelease,
-                    artifact_id: Some(artifact_id.clone()),
-                    release_id: Some(manifest.release_id.clone()),
-                    target_canister: Some(target_canister_id),
-                    outcome: ArtifactAuditOutcome::Failed,
-                    reason: Some("artifact metadata not found".to_owned()),
-                },
-                now_ns,
-            );
-            return Err(InstallError::ArtifactNotFound(artifact_id.clone()));
-        }
+    let metadata = if let Some(m) = artifact_store.get_metadata(artifact_id) {
+        m
+    } else {
+        append_artifact_audit(
+            caller,
+            ArtifactAuditRow {
+                action: ArtifactAuditAction::InstallRelease,
+                artifact_id: Some(artifact_id.clone()),
+                release_id: Some(manifest.release_id.clone()),
+                target_canister: Some(target_canister_id),
+                outcome: ArtifactAuditOutcome::Failed,
+                reason: Some("artifact metadata not found".to_owned()),
+            },
+            now_ns,
+        );
+        return Err(InstallError::ArtifactNotFound(artifact_id.clone()));
     };
 
     // Re-validate via the durable verified flag (set once on the final upload chunk). This is O(1)
@@ -3965,26 +3951,25 @@ pub(crate) async fn release_install_with_caller(
     let chunk_count = metadata.chunk_hashes.len() as u32;
     let mut chunk_hashes = Vec::with_capacity(chunk_count as usize);
     for i in 0..chunk_count {
-        let chunk = match artifact_store.get_chunk(&ArtifactChunkKey {
+        let chunk = if let Some(c) = artifact_store.get_chunk(&ArtifactChunkKey {
             storage_id: metadata.storage_id,
             chunk_index: i,
         }) {
-            Some(c) => c,
-            None => {
-                append_artifact_audit(
-                    caller,
-                    ArtifactAuditRow {
-                        action: ArtifactAuditAction::InstallRelease,
-                        artifact_id: Some(artifact_id.clone()),
-                        release_id: Some(manifest.release_id.clone()),
-                        target_canister: Some(target_canister_id),
-                        outcome: ArtifactAuditOutcome::Failed,
-                        reason: Some("artifact chunks missing or incomplete".to_owned()),
-                    },
-                    now_ns,
-                );
-                return Err(InstallError::ArtifactNotVerified(artifact_id.clone()));
-            }
+            c
+        } else {
+            append_artifact_audit(
+                caller,
+                ArtifactAuditRow {
+                    action: ArtifactAuditAction::InstallRelease,
+                    artifact_id: Some(artifact_id.clone()),
+                    release_id: Some(manifest.release_id.clone()),
+                    target_canister: Some(target_canister_id),
+                    outcome: ArtifactAuditOutcome::Failed,
+                    reason: Some("artifact chunks missing or incomplete".to_owned()),
+                },
+                now_ns,
+            );
+            return Err(InstallError::ArtifactNotVerified(artifact_id.clone()));
         };
         let hash = match install_upload_chunk(target_canister_id, chunk.bytes).await {
             Ok(h) => h,
@@ -4053,7 +4038,7 @@ pub(crate) async fn release_install_with_caller(
 }
 
 fn hex_string(bytes: &[u8; 32]) -> String {
-    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[cfg(test)]

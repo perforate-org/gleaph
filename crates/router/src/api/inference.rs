@@ -70,23 +70,20 @@ async fn enable_ask(graph_name: String) -> Result<Principal, RouterError> {
     let graph_id = graph_catalog::lookup_graph_id(&graph_name)
         .ok_or_else(|| RouterError::NotFound(graph_name.clone()))?;
 
-    let canister = match router_config::inference_canister() {
-        Some(canister) => {
-            // Finish an issuance whose ACK failed after the binding was recorded.
-            crate::provisioning::graph::complete_pending_registration(
-                gleaph_graph_kernel::provisioning::LogicalResource::Inference,
-            )
-            .await?;
-            canister
-        }
-        None => {
-            let (canister, issuance) = provision_inference_canister(caller).await?;
-            verify_inference_canister(canister).await?;
-            router_config::update(|config| config.inference_canister = Some(canister));
-            // The deployment binding now owns the canister: complete the issuance.
-            issuance.complete().await?;
-            canister
-        }
+    let canister = if let Some(canister) = router_config::inference_canister() {
+        // Finish an issuance whose ACK failed after the binding was recorded.
+        crate::provisioning::graph::complete_pending_registration(
+            gleaph_graph_kernel::provisioning::LogicalResource::Inference,
+        )
+        .await?;
+        canister
+    } else {
+        let (canister, issuance) = provision_inference_canister(caller).await?;
+        verify_inference_canister(canister).await?;
+        router_config::update(|config| config.inference_canister = Some(canister));
+        // The deployment binding now owns the canister: complete the issuance.
+        issuance.complete().await?;
+        canister
     };
     graph_catalog::set_graph_inference_enabled(graph_id, true)?;
     Ok(canister)

@@ -106,7 +106,7 @@ impl WordBytes {
     pub fn new(bytes: &[u8]) -> &Self {
         // SAFETY: `WordBytes` is `repr(transparent)` over `[u8]`, so the two references share
         // layout and metadata, and the lifetime carries over unchanged.
-        unsafe { &*(bytes as *const [u8] as *const Self) }
+        unsafe { &*(std::ptr::from_ref::<[u8]>(bytes) as *const Self) }
     }
 
     pub fn as_bytes(&self) -> &[u8] {

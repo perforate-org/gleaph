@@ -184,7 +184,7 @@ fn project_column_name(column: &ProjectColumn) -> Option<String> {
     column
         .alias
         .as_ref()
-        .map(|alias| alias.to_string())
+        .map(std::string::ToString::to_string)
         .or_else(|| match &column.expr.kind {
             ExprKind::Variable(var) => Some(var.clone()),
             _ => None,

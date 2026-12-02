@@ -5,6 +5,24 @@
 //! whole frame. Each benchmark measures a single function on a representative
 //! input, matching the sizes used in `paint_bench`.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::collections::HashMap;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
@@ -128,7 +146,7 @@ fn bench_density(c: &mut Criterion) {
         let grid = DensityGrid::new(&midpoints, DENSITY_RADIUS);
         let all: Vec<usize> = (0..midpoints.len()).collect();
         group.bench_with_input(
-            BenchmarkId::new("grid_all", format!("{}x{}", side, side)),
+            BenchmarkId::new("grid_all", format!("{side}x{side}")),
             &(&midpoints, &normals, &grid, &all),
             |b, (m, n, grid, all)| b.iter(|| signed_densities_for(grid, m, n, DENSITY_RADIUS, all)),
         );
@@ -180,7 +198,7 @@ fn bench_control_point(c: &mut Criterion) {
         let source = g.positions[&s];
         let target = g.positions[&t];
         group.bench_with_input(
-            BenchmarkId::new("with_obstacles", format!("{}x{}", side, side)),
+            BenchmarkId::new("with_obstacles", format!("{side}x{side}")),
             &(source, target, &ctx),
             |b, (s, t, ctx)| b.iter(|| edge_control_point(*s, *t, ctx, None)),
         );
@@ -197,7 +215,7 @@ fn bench_control_point(c: &mut Criterion) {
             self_loop_has_node_label: false,
         };
         group.bench_with_input(
-            BenchmarkId::new("no_obstacles", format!("{}x{}", side, side)),
+            BenchmarkId::new("no_obstacles", format!("{side}x{side}")),
             &(source, target, &ctx_empty),
             |b, (s, t, ctx)| b.iter(|| edge_control_point(*s, *t, ctx, None)),
         );
@@ -232,7 +250,7 @@ fn bench_node_avoidance(c: &mut Criterion) {
         let source = g.positions[&s];
         let target = g.positions[&t];
         group.bench_with_input(
-            BenchmarkId::new("grid", format!("{}x{}", side, side)),
+            BenchmarkId::new("grid", format!("{side}x{side}")),
             &(source, target, &ctx),
             |b, (s, t, ctx)| {
                 b.iter(|| {
@@ -240,7 +258,7 @@ fn bench_node_avoidance(c: &mut Criterion) {
                     let mut control = (*s + *t) * 0.5;
                     apply_node_avoidance(&mut control, *s, *t, ctx);
                     control
-                })
+                });
             },
         );
     }
@@ -300,7 +318,7 @@ fn bench_edge_path(c: &mut Criterion) {
             self_loop_has_node_label: false,
         };
         group.bench_with_input(
-            BenchmarkId::new("grid", format!("{}x{}", side, side)),
+            BenchmarkId::new("grid", format!("{side}x{side}")),
             &(first_edge, &ctx, &graph, &g.positions, &vp, &style),
             |b, (edge, ctx, graph, positions, vp, style)| {
                 b.iter(|| {
@@ -313,7 +331,7 @@ fn bench_edge_path(c: &mut Criterion) {
                         vp,
                         style,
                     )
-                })
+                });
             },
         );
     }
@@ -331,7 +349,7 @@ fn bench_trim(c: &mut Criterion) {
         let target = g.positions[&t];
         let control = (source + target) * 0.5;
         group.bench_with_input(
-            BenchmarkId::new("grid", format!("{}x{}", side, side)),
+            BenchmarkId::new("grid", format!("{side}x{side}")),
             &(source, control, target),
             |b, (s, c, t)| b.iter(|| trim_curve_to_node_boundary(*s, *c, *t, 6.0)),
         );
@@ -379,7 +397,7 @@ fn bench_stroke_build(c: &mut Criterion) {
                         }
                     }
                     std::hint::black_box((total, count))
-                })
+                });
             },
         );
 
@@ -394,7 +412,7 @@ fn bench_stroke_build(c: &mut Criterion) {
                         builder.curve_to(point(px(p2.x), px(p2.y)), point(px(p1.x), px(p1.y)));
                     }
                     builder.build().map(|p| p.vertices.len()).ok()
-                })
+                });
             },
         );
     }

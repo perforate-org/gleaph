@@ -1365,7 +1365,7 @@ impl MutationStatus {
                     .iter()
                     .find(|shard| !shard.projection_advanced())
             })
-            .map(|shard| shard.shard_id());
+            .map(super::facade::stable::label_stats::RouterMutationShardV1::shard_id);
         let next_action = Self::next_action_for_phase(phase).to_string();
         Self {
             mutation_id: record.as_v1().mutation_id,
@@ -2254,7 +2254,7 @@ mod tests {
         // the runtime instruction budget decides the committed prefix, and the payload bound
         // bounds the candidate size.
         let chunk = BulkLoadChunkV1::Vertices(
-            (0..MAX_ATOMIC_INSERT_OPERATIONS + 1)
+            (0..=MAX_ATOMIC_INSERT_OPERATIONS)
                 .map(|_| AtomicInsertVertexV1 {
                     vertex_labels: vec!["Person".to_owned()],
                     initial_properties: Vec::new(),
@@ -2282,7 +2282,7 @@ mod tests {
                 ack_below: 0,
             },
             graph_name: Some("tenant.main".into()),
-            operations: (0..MAX_ATOMIC_INSERT_OPERATIONS + 1)
+            operations: (0..=MAX_ATOMIC_INSERT_OPERATIONS)
                 .map(|_| AtomicInsertOperationV1::Vertex(vertex()))
                 .collect(),
         });

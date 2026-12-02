@@ -295,10 +295,7 @@ impl IndexStore {
                     Some(source) => {
                         source.ancestor_property_id.raw() == 0
                             || source.field_tail.is_empty()
-                            || source
-                                .field_tail
-                                .split('.')
-                                .any(|segment| segment.is_empty())
+                            || source.field_tail.split('.').any(str::is_empty)
                             || source.ancestor_property_id == *property_id
                     }
                 };

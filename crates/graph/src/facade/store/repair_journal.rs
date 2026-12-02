@@ -15,11 +15,12 @@ impl GraphStore {
     }
 
     pub(crate) fn repair_journal_is_empty(&self) -> bool {
-        INDEX_REPAIR_JOURNAL.with_borrow(|journal| journal.is_empty())
+        INDEX_REPAIR_JOURNAL
+            .with_borrow(super::super::stable::repair_journal::RepairJournal::is_empty)
     }
 
     pub(crate) fn repair_journal_len(&self) -> u64 {
-        INDEX_REPAIR_JOURNAL.with_borrow(|journal| journal.len())
+        INDEX_REPAIR_JOURNAL.with_borrow(super::super::stable::repair_journal::RepairJournal::len)
     }
 
     pub(crate) fn repair_journal_peek(&self, limit: usize) -> Vec<(u64, RepairPostingOp)> {

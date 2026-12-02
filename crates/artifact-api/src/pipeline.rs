@@ -85,9 +85,8 @@ pub fn plan_artifact<'a>(
     canister_kind: CanisterKind,
     semantic_version: &str,
 ) -> Result<ArtifactPlan<'a>, ArtifactError> {
-    let chunk_count = u64::try_from(bytes.len())
-        .map(|len| len.div_ceil(MAX_CHUNK_BYTES as u64))
-        .unwrap_or(u64::MAX);
+    let chunk_count =
+        u64::try_from(bytes.len()).map_or(u64::MAX, |len| len.div_ceil(MAX_CHUNK_BYTES as u64));
     let chunk_count = u32::try_from(chunk_count).unwrap_or(u32::MAX);
     validate_bounds(bytes.len() as u64, semantic_version.len(), chunk_count)?;
 

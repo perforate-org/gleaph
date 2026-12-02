@@ -42,51 +42,48 @@ pub(crate) fn complete(
             continue;
         }
         let existing = slots.iter().position(|slot| slot.name == parameter.name);
-        match existing {
-            Some(index) => {
-                let existing_value = match &slots[index].value {
-                    GeneralSlotLiteral::Text(value) => value.clone(),
-                    // A domain is a string contract. Any other literal is invalid for this
-                    // parameter and must not survive completion.
-                    _ => {
-                        slots.remove(index);
-                        continue;
-                    }
-                };
-                let Some(canonical) = canonicalize(&existing_value, &parameter.domain) else {
+        if let Some(index) = existing {
+            let existing_value = match &slots[index].value {
+                GeneralSlotLiteral::Text(value) => value.clone(),
+                // A domain is a string contract. Any other literal is invalid for this
+                // parameter and must not survive completion.
+                _ => {
                     slots.remove(index);
                     continue;
-                };
-                slots[index].value = GeneralSlotLiteral::Text(canonical.clone());
-                applied.push(Completion {
-                    parameter: parameter.name.clone(),
-                    canonical,
-                    surface: slots[index].surface.clone(),
-                    start: slots[index].start as usize,
-                    end: slots[index].end as usize,
-                });
-            }
-            None => {
-                let Some(found) = best_match(&chars, &parameter.domain) else {
-                    continue;
-                };
-                let surface: String = chars[found.start..found.end].iter().collect();
-                slots.push(GeneralSlot {
-                    name: parameter.name.clone(),
-                    value: GeneralSlotLiteral::Text(found.canonical.clone()),
-                    surface: surface.clone(),
-                    start: found.start as u32,
-                    end: found.end as u32,
-                    rule: "domain".to_owned(),
-                });
-                applied.push(Completion {
-                    parameter: parameter.name.clone(),
-                    canonical: found.canonical,
-                    surface,
-                    start: found.start,
-                    end: found.end,
-                });
-            }
+                }
+            };
+            let Some(canonical) = canonicalize(&existing_value, &parameter.domain) else {
+                slots.remove(index);
+                continue;
+            };
+            slots[index].value = GeneralSlotLiteral::Text(canonical.clone());
+            applied.push(Completion {
+                parameter: parameter.name.clone(),
+                canonical,
+                surface: slots[index].surface.clone(),
+                start: slots[index].start as usize,
+                end: slots[index].end as usize,
+            });
+        } else {
+            let Some(found) = best_match(&chars, &parameter.domain) else {
+                continue;
+            };
+            let surface: String = chars[found.start..found.end].iter().collect();
+            slots.push(GeneralSlot {
+                name: parameter.name.clone(),
+                value: GeneralSlotLiteral::Text(found.canonical.clone()),
+                surface: surface.clone(),
+                start: found.start as u32,
+                end: found.end as u32,
+                rule: "domain".to_owned(),
+            });
+            applied.push(Completion {
+                parameter: parameter.name.clone(),
+                canonical: found.canonical,
+                surface,
+                start: found.start,
+                end: found.end,
+            });
         }
     }
     applied
@@ -230,8 +227,8 @@ fn find_window(text: &[char], needle: &[char]) -> Option<usize> {
 
 /// ASCII tokens need a boundary; ideographic and kana text has no word separator to enforce one.
 fn boundary_ok(text: &[char], start: usize, length: usize, needle: &[char]) -> bool {
-    let ascii_edge = needle.first().is_some_and(|c| c.is_ascii_alphanumeric())
-        || needle.last().is_some_and(|c| c.is_ascii_alphanumeric());
+    let ascii_edge = needle.first().is_some_and(char::is_ascii_alphanumeric)
+        || needle.last().is_some_and(char::is_ascii_alphanumeric);
     if !ascii_edge {
         return true;
     }

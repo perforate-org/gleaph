@@ -57,7 +57,7 @@ use gleaph_graph_kernel::entry::{ConstraintNameId, GraphId};
 /// set is drained across laps rather than in one message.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -69,7 +69,7 @@ const PURGE_PAGE: usize = 32;
 /// rows is still walked in full across laps.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -80,7 +80,7 @@ const PROBE_ROW_PAGE: usize = 32;
 /// maximum, so this is an upper bound; a short page is not EOF, only an empty page is.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -91,7 +91,7 @@ const EFFECT_PROBE_PAGE: u32 = 256;
 /// owning shard clamps to its own bound; a constraint with a large local value set drains across laps.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -116,7 +116,7 @@ thread_local! {
 /// One constraint's in-progress pending-effect probe lap.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -133,7 +133,7 @@ struct ProbeLap {
 /// Whether processing one `Dropping` constraint left work that should be retried on a later lap.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -151,7 +151,7 @@ enum DrainOutcome {
 /// Whether one pending-effect row could carry the constraint being dropped.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -212,7 +212,7 @@ fn terminal_gate(mutation_terminal: Option<bool>) -> TerminalGate {
 /// carries this `constraint_id`. An unreachable shard cannot prove cleanliness, so it holds.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -263,7 +263,7 @@ async fn probe_row(
 /// there is no lap in progress or the generation has already moved since the lap began.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -290,7 +290,7 @@ fn load_probe_lap(
 /// Persist the advanced row cursor for an in-progress lap.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -305,7 +305,7 @@ fn store_probe_cursor(graph_id: GraphId, constraint_id: ConstraintNameId, lap: P
 /// fresh complete lap.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -320,7 +320,7 @@ fn clear_probe_lap(graph_id: GraphId, constraint_id: ConstraintNameId) {
 /// gate (one pending-effect row slice per call).
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -423,7 +423,7 @@ async fn drain_constraint(store: &RouterStore, dc: DroppingConstraint) -> DrainO
 /// `Removed` while local values may still exist.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )
@@ -456,7 +456,7 @@ async fn drain_shard_local_constraint(
 /// constraint still needs a later lap.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer (drop-drain lane)"
     )

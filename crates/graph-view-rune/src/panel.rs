@@ -292,7 +292,7 @@ impl GraphPanel {
             &self.viewport,
             &self.style,
             Vec2::new(point[0], point[1]),
-            &|_, _: &()| None,
+            &|_, (): &()| None,
             self.splats.is_empty(),
         );
         let hover = Hover {
@@ -315,7 +315,7 @@ impl GraphPanel {
             &self.viewport,
             &self.style,
             Vec2::new(point[0], point[1]),
-            &|_, _: &()| None,
+            &|_, (): &()| None,
             self.splats.is_empty(),
         );
         let selection = Selection {
@@ -354,7 +354,7 @@ impl GraphPanel {
             &self.viewport,
             &self.style,
             Vec2::new(point[0], point[1]),
-            &|_, _: &()| None,
+            &|_, (): &()| None,
             self.splats.is_empty(),
         );
         if let Some(node) = result.node {
@@ -466,7 +466,7 @@ impl GraphPanel {
         };
         let frame = build_indexed_paint_frame(graph_view_core::IndexedPaintFrameInput {
             synced: &synced,
-            node_label: &|id, _: &()| {
+            node_label: &|id, (): &()| {
                 self.node_keys.get(&id).map(|key| {
                     let extras = labels_for(*key, node_label_count).len().saturating_sub(1);
                     if extras > 0 {
@@ -476,7 +476,7 @@ impl GraphPanel {
                     }
                 })
             },
-            edge_label: &|_, _: &()| None,
+            edge_label: &|_, (): &()| None,
             viewport: &self.viewport,
             style: &style,
             selection: &self.selection,
@@ -752,13 +752,12 @@ impl GraphPanel {
             .nodes
             .first()
             .and_then(|id| self.node_keys.get(id))
-            .map(|key| {
+            .map_or_default(|key| {
                 self.labels_of(*key)
                     .into_iter()
                     .map(|index| self.node_label(index))
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     /// The keyboard cursor node (`None` until an arrow key is pressed).
@@ -773,11 +772,11 @@ impl GraphPanel {
         if nodes.is_empty() {
             return false;
         }
-        let target = match self
+        let target = if let Some(at) = self
             .cursor
             .and_then(|id| nodes.iter().find(|(node, _)| *node == id).map(|(_, p)| *p))
         {
-            Some(at) => nodes
+            nodes
                 .iter()
                 .filter(|(_, p)| {
                     let (vx, vy) = (p[0] - at[0], p[1] - at[1]);
@@ -793,18 +792,17 @@ impl GraphPanel {
                     };
                     score(a).total_cmp(&score(b))
                 })
-                .map(|(id, _)| *id),
-            None => {
-                let centre = [self.viewport.size().x * 0.5, self.viewport.size().y * 0.5];
-                nodes
-                    .iter()
-                    .min_by(|(_, a), (_, b)| {
-                        let da = (a[0] - centre[0]).hypot(a[1] - centre[1]);
-                        let db = (b[0] - centre[0]).hypot(b[1] - centre[1]);
-                        da.total_cmp(&db)
-                    })
-                    .map(|(id, _)| *id)
-            }
+                .map(|(id, _)| *id)
+        } else {
+            let centre = [self.viewport.size().x * 0.5, self.viewport.size().y * 0.5];
+            nodes
+                .iter()
+                .min_by(|(_, a), (_, b)| {
+                    let da = (a[0] - centre[0]).hypot(a[1] - centre[1]);
+                    let db = (b[0] - centre[0]).hypot(b[1] - centre[1]);
+                    da.total_cmp(&db)
+                })
+                .map(|(id, _)| *id)
         };
         let Some(target) = target else {
             return false;
@@ -976,8 +974,7 @@ impl GraphPanel {
                     let label = self
                         .edge_keys
                         .get(&edge.id)
-                        .map(|key| self.edge_label_of(*key))
-                        .unwrap_or(usize::MAX);
+                        .map_or(usize::MAX, |key| self.edge_label_of(*key));
                     self.edge_categories.index(label)
                 } else {
                     edge_color(&self.style, edge.selected, edge.hovered, edge.overlay)
@@ -1000,8 +997,7 @@ impl GraphPanel {
             let label_ring = self.node_keys.get(&node.id).map(|key| self.labels_of(*key));
             let label_extras = label_ring
                 .as_ref()
-                .map(|labels| labels.len().saturating_sub(1))
-                .unwrap_or(0);
+                .map_or(0, |labels| labels.len().saturating_sub(1));
             if node.selected {
                 // The selection ring floats off whatever it encircles: its own gap, then its own
                 // width, so neither the marker nor the label ring touches it. `base_outer` is the
@@ -1057,11 +1053,9 @@ impl GraphPanel {
                     self.ring_gap,
                 );
             }
-            let category = self
-                .node_keys
-                .get(&node.id)
-                .map(|key| self.labels_of(*key).first().copied().unwrap_or(usize::MAX))
-                .unwrap_or(usize::MAX);
+            let category = self.node_keys.get(&node.id).map_or(usize::MAX, |key| {
+                self.labels_of(*key).first().copied().unwrap_or(usize::MAX)
+            });
             let accent = opaque(self.style.node_fill);
             let base = match self.color_by {
                 ColorBy::NodeLabel => self.categories.index(category),
@@ -1268,7 +1262,7 @@ fn core_color(color: Color) -> graph_view_core::Color {
     let (r, g, b) = (encode(color.r), encode(color.g), encode(color.b));
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
-    let lightness = (max + min) * 0.5;
+    let lightness = f32::midpoint(max, min);
     let delta = max - min;
     let saturation = if delta <= f32::EPSILON {
         0.0

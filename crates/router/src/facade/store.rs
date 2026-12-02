@@ -82,35 +82,52 @@ impl RouterStore {
     }
 
     pub fn init_from_args(&self, _args: &RouterInitArgs) {
-        ROUTER_GRAPHS.with_borrow_mut(|g| g.clear_new());
-        ROUTER_SHARDS.with_borrow_mut(|s| s.clear_new());
-        ROUTER_SHARD_BY_GRAPH.with_borrow_mut(|m| m.clear_new());
-        ROUTER_SHARDS_BY_GRAPH_ID.with_borrow_mut(|m| m.clear_new());
+        ROUTER_GRAPHS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_SHARD_BY_GRAPH.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_SHARDS_BY_GRAPH_ID.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         ROUTER_MUTATION_COUNTER.with_borrow_mut(|c| {
             c.set(0);
         });
-        ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(|m| m.clear_new());
-        ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.clear_new());
-        super::stable::ROUTER_MUTATION_SESSIONS.with_borrow_mut(|m| m.clear_new());
-        ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|m| m.clear_new());
-        ROUTER_SCHEMA_MIGRATIONS.with_borrow_mut(|m| m.clear_new());
-        ROUTER_GRAPH_CATALOG.with_borrow_mut(|c| c.clear_new());
-        ROUTER_GRAPH_TYPE_CATALOG.with_borrow_mut(|c| c.clear_new());
-        ROUTER_INDEX_NAME_CATALOG.with_borrow_mut(|c| c.clear_new());
-        ROUTER_CONSTRAINT_NAME_CATALOG.with_borrow_mut(|c| c.clear_new());
-        ROUTER_UNIQUE_CONSTRAINTS.with_borrow_mut(|m| m.clear_new());
-        ROUTER_UNIQUE_RESERVATIONS.with_borrow_mut(|m| m.clear_new());
-        ROUTER_VERTEX_LABEL_CATALOG.with_borrow_mut(|m| m.clear_new());
-        ROUTER_EDGE_LABEL_CATALOG.with_borrow_mut(|m| m.clear_new());
-        ROUTER_PROPERTY_CATALOG.with_borrow_mut(|m| m.clear_new());
-        ROUTER_VERTEX_LABEL_STATS.with_borrow_mut(|m| m.clear_new());
-        ROUTER_EDGE_LABEL_STATS.with_borrow_mut(|m| m.clear_new());
-        ROUTER_VERTEX_LABEL_LIVE_BY_SHARD.with_borrow_mut(|m| m.clear_new());
-        ROUTER_EDGE_LABEL_LIVE_BY_SHARD.with_borrow_mut(|m| m.clear_new());
+        ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_MUTATION_BY_CLIENT_KEY
+            .with_borrow_mut(super::stable::mutation_journal::MutationJournal::clear_new);
+        super::stable::ROUTER_MUTATION_SESSIONS
+            .with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_SCHEMA_MIGRATIONS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_GRAPH_CATALOG.with_borrow_mut(
+            gleaph_graph_kernel::bidirectional_catalog::BidirectionalCatalog::clear_new,
+        );
+        ROUTER_GRAPH_TYPE_CATALOG.with_borrow_mut(
+            gleaph_graph_kernel::bidirectional_catalog::BidirectionalCatalog::clear_new,
+        );
+        ROUTER_INDEX_NAME_CATALOG.with_borrow_mut(
+            gleaph_graph_kernel::scoped_name_catalog::GraphScopedNameCatalog::clear_new,
+        );
+        ROUTER_CONSTRAINT_NAME_CATALOG.with_borrow_mut(
+            gleaph_graph_kernel::scoped_name_catalog::GraphScopedNameCatalog::clear_new,
+        );
+        ROUTER_UNIQUE_CONSTRAINTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_UNIQUE_RESERVATIONS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_VERTEX_LABEL_CATALOG.with_borrow_mut(
+            gleaph_graph_kernel::scoped_name_catalog::GraphScopedNameCatalog::clear_new,
+        );
+        ROUTER_EDGE_LABEL_CATALOG.with_borrow_mut(
+            gleaph_graph_kernel::scoped_name_catalog::GraphScopedNameCatalog::clear_new,
+        );
+        ROUTER_PROPERTY_CATALOG.with_borrow_mut(
+            gleaph_graph_kernel::scoped_name_catalog::GraphScopedNameCatalog::clear_new,
+        );
+        ROUTER_VERTEX_LABEL_STATS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_EDGE_LABEL_STATS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_VERTEX_LABEL_LIVE_BY_SHARD
+            .with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_EDGE_LABEL_LIVE_BY_SHARD.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         ROUTER_LABEL_STATS_PROJECTION.replace(super::stable::memory::init_label_stats_projection());
-        ROUTER_PROVISIONING_REQUESTS.with_borrow_mut(|m| m.clear_new());
-        ROUTER_PROVISIONING_BY_GRAPH.with_borrow_mut(|m| m.clear_new());
-        ROUTER_PROVISIONING_INTENT_LOCK.with_borrow_mut(|m| m.clear_new());
+        ROUTER_PROVISIONING_REQUESTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_PROVISIONING_BY_GRAPH.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_PROVISIONING_INTENT_LOCK.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     }
 }
 

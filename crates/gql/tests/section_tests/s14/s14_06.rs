@@ -21,9 +21,8 @@ mod filter_statement {
                 }
             }
             panic!("no Filter found in parts: {:?}", q.left.parts);
-        } else {
-            panic!("expected Statement::Query, got {:?}", b.first);
         }
+        panic!("expected Statement::Query, got {:?}", b.first);
     }
 
     /// FILTER WHERE n.age > 30 — with WHERE keyword, condition is comparison.

@@ -166,20 +166,66 @@ web-time = "1.1"
 # Integrity"). Thresholds live in clippy.toml. Every member opts in with `[lints] workspace = true`;
 # Cargo does not allow a member to add its own `[lints]` entries next to that, so a crate-specific
 # exemption is an attribute in that crate's source.
+# Workspace lints; every crate opts in with `[lints] workspace = true`.
+#
+# Each rule enforces one of these:
+#   [types]   behaviour is carried by types (enums, newtypes, checked conversions), not by raw
+#             integers, casts or flags
+#   [encap]   nothing internal leaks; every public item is deliberate
+#   [raii]    a guard's drop is its contract
+#   [explain] every exception is local, visible and has a reason
+#
+# A crate not yet clean of a rule names it in a `#![expect(..., reason = "...")]` at its root.
+# The expectation fails once the crate is clean, so it is removed then and never comes back.
 [workspace.lints.rust]
 # `cargo verus verify` sets `verus_keep_ghost`; specification-only imports are gated on it.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
+# [explain] Only the modules that need `unsafe` use it, each under its own `#[expect]`.
+unsafe_code = "deny"
+missing_docs = "deny"                  # [encap]
+unreachable_pub = "deny"               # [encap] `pub` only where it is actually exported
+unused_qualifications = "deny"
+rust_2018_idioms = { level = "deny", priority = -1 }
 
 [workspace.lints.clippy]
-# Behaviour is specified by types: several `bool`s in one signature or struct are an unnamed enum.
+pedantic = { level = "deny", priority = -1 }
+# [types] Raw numeric casts lose or reinterpret values silently; convert with checked methods.
+as_conversions = "deny"
+cast_possible_truncation = "deny"
+cast_sign_loss = "deny"
+cast_possible_wrap = "deny"
+# [types] A `bool` parameter or field is an enum without names (thresholds in clippy.toml).
 fn_params_excessive_bools = "deny"
 struct_excessive_bools = "deny"
-# Encapsulation: a field is public or it is not; a leading underscore on a public one says both.
+# [types] A new enum variant must be handled deliberately at every match.
+wildcard_enum_match_arm = "deny"
+match_wildcard_for_single_variants = "deny"
+# [types] Failures are typed errors, not panics hidden in `unwrap`.
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+# [encap] A module is one file named after it, never `mod.rs`.
+mod_module_files = "deny"
+# [encap] Public structs keep private fields and are built through their API.
 pub_underscore_fields = "deny"
-# Paired operations are scoped by a value: a guard must run its drop, and must not span an await.
+exhaustive_structs = "deny"
+partial_pub_fields = "deny"
+# [raii] A guard must run its drop, and must not span an await.
 mem_forget = "deny"
 await_holding_lock = "deny"
 await_holding_refcell_ref = "deny"
+# [explain] `#[expect(..., reason = "...")]` instead of a silent `#[allow]`.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+# `unreachable_pub` already governs visibility; `pub(crate)` would contradict it.
+redundant_pub_crate = "allow"
+module_name_repetitions = "allow"
+# `assert!(x.is_empty())` says what is meant; the form this asks for needs a cast to name the
+# element type of an empty array (`assert_eq!(x, [] as [T; 0])`).
+assert_is_empty = "allow"
+# Names are words: `shown` and `shows`, or `changes` and `changed`, say different things, and
+# respelling one to keep them apart would say neither.
+similar_names = "allow"
 # Storage and planner signatures carry nested generic types by design.
 type_complexity = "allow"
 

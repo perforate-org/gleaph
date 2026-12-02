@@ -6,6 +6,23 @@
 //! both SDKs share one definition. Both `gleaph-sdk` (Rust application client) and `gleaph-cdk`
 //! (Rust canister helpers) depend on this crate so the wire contract has a single source of truth.
 
+#![expect(
+    clippy::allow_attributes,
+    clippy::exhaustive_structs,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    clippy::struct_excessive_bools,
+    clippy::too_many_lines,
+    clippy::wildcard_enum_match_arm,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::fn_params_excessive_bools,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
 #![warn(missing_docs)]
 #![cfg_attr(feature = "nightly-f128", feature(f128))]
 

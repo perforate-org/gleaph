@@ -4,6 +4,22 @@
 //! window — so these measure exactly the per-frame work `GraphView` performs
 //! in its prepaint and paint closures.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    clippy::indexing_slicing,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::indexing_slicing,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::time::Duration;
 
 use std::hint::black_box;
@@ -186,8 +202,8 @@ impl PaintBench {
         let synced = self.scene.sync_runtime(runtime);
         build_indexed_paint_frame(IndexedPaintFrameInput {
             synced: &synced,
-            node_label: &|_, _| Some("Node".to_string()),
-            edge_label: &|_, _| None,
+            node_label: &|_, ()| Some("Node".to_string()),
+            edge_label: &|_, ()| None,
             viewport: &self.viewport,
             style: &self.style,
             selection: &self.selection,
@@ -223,7 +239,7 @@ fn bench_paint_frame(c: &mut Criterion) {
             b.iter(|| {
                 let frame = bench.build_frame(&mut runtime);
                 black_box((frame.nodes.len(), frame.edges.len()))
-            })
+            });
         });
     }
     group.finish();

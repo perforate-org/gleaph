@@ -488,104 +488,99 @@ mod tests {
     struct NoCalls;
 
     impl GleaphTransport for NoCalls {
-        fn gql_query<'a>(
-            &'a self,
+        fn gql_query(
+            &self,
             query: String,
             params: Vec<u8>,
             read_mode: gleaph_sdk::types::ReadMode,
-        ) -> BoxFuture<'a, Result<GqlQueryResult, gleaph_sdk::CallError>> {
+        ) -> BoxFuture<'_, Result<GqlQueryResult, gleaph_sdk::CallError>> {
             let _ = (query, params, read_mode);
             Box::pin(async { panic!("no Router call expected: gql_query") })
         }
 
-        fn open_mutation_session<'a>(
-            &'a self,
-        ) -> BoxFuture<'a, Result<u64, gleaph_sdk::CallError>> {
+        fn open_mutation_session(&self) -> BoxFuture<'_, Result<u64, gleaph_sdk::CallError>> {
             Box::pin(async { panic!("no Router call expected: open_mutation_session") })
         }
 
-        fn gql_mutate<'a>(
-            &'a self,
+        fn gql_mutate(
+            &self,
             query: String,
             params: Vec<u8>,
             request: gleaph_sdk::types::MutationRequest,
-        ) -> BoxFuture<'a, Result<GqlQueryResult, gleaph_sdk::CallError>> {
+        ) -> BoxFuture<'_, Result<GqlQueryResult, gleaph_sdk::CallError>> {
             let _ = (query, params, request);
             Box::pin(async { panic!("no Router call expected: gql_mutate") })
         }
 
-        fn prepared_query<'a>(
-            &'a self,
+        fn prepared_query(
+            &self,
             name: String,
             params: Vec<u8>,
             sort: Option<Vec<gleaph_sdk::types::PreparedSortSpec>>,
             read_mode: gleaph_sdk::types::ReadMode,
-        ) -> BoxFuture<'a, Result<GqlQueryResult, gleaph_sdk::CallError>> {
+        ) -> BoxFuture<'_, Result<GqlQueryResult, gleaph_sdk::CallError>> {
             let _ = (name, params, sort, read_mode);
             Box::pin(async { panic!("no Router call expected: prepared_query") })
         }
 
-        fn prepared_mutate<'a>(
-            &'a self,
+        fn prepared_mutate(
+            &self,
             name: String,
             params: Vec<u8>,
             request: gleaph_sdk::types::MutationRequest,
-        ) -> BoxFuture<'a, Result<GqlQueryResult, gleaph_sdk::CallError>> {
+        ) -> BoxFuture<'_, Result<GqlQueryResult, gleaph_sdk::CallError>> {
             let _ = (name, params, request);
             Box::pin(async { panic!("no Router call expected: prepared_mutate") })
         }
 
-        fn mutation_status<'a>(
-            &'a self,
+        fn mutation_status(
+            &self,
             graph_name: Option<String>,
             session: u64,
             seq: u64,
-        ) -> BoxFuture<'a, Result<gleaph_sdk::MutationStatus, gleaph_sdk::CallError>> {
+        ) -> BoxFuture<'_, Result<gleaph_sdk::MutationStatus, gleaph_sdk::CallError>> {
             let _ = (graph_name, session, seq);
             Box::pin(async { panic!("no Router call expected: mutation_status") })
         }
 
-        fn bulk_load<'a>(
-            &'a self,
+        fn bulk_load(
+            &self,
             command: gleaph_sdk::types::BulkLoadCommand,
-        ) -> BoxFuture<'a, Result<gleaph_sdk::types::BulkLoadResponse, gleaph_sdk::CallError>>
+        ) -> BoxFuture<'_, Result<gleaph_sdk::types::BulkLoadResponse, gleaph_sdk::CallError>>
         {
             let _ = command;
             Box::pin(async { panic!("no Router call expected: bulk_load") })
         }
 
-        fn bulk_load_status<'a>(
-            &'a self,
+        fn bulk_load_status(
+            &self,
             graph_name: Option<String>,
             job: gleaph_sdk::types::BulkLoadJobId,
             receipt_cursor: Option<u32>,
             max_receipts: u32,
-        ) -> BoxFuture<'a, Result<gleaph_sdk::types::BulkLoadStatusPage, gleaph_sdk::CallError>>
+        ) -> BoxFuture<'_, Result<gleaph_sdk::types::BulkLoadStatusPage, gleaph_sdk::CallError>>
         {
             let _ = (graph_name, job, receipt_cursor, max_receipts);
             Box::pin(async { panic!("no Router call expected: bulk_load_status") })
         }
 
-        fn prepare<'a>(
-            &'a self,
+        fn prepare(
+            &self,
             operations: Vec<gleaph_sdk::types::PreparedRegistration>,
-        ) -> BoxFuture<'a, Result<(), gleaph_sdk::CallError>> {
+        ) -> BoxFuture<'_, Result<(), gleaph_sdk::CallError>> {
             let _ = operations;
             Box::pin(async { panic!("no Router call expected: prepare") })
         }
 
-        fn drop_prepared<'a>(
-            &'a self,
-            name: String,
-        ) -> BoxFuture<'a, Result<(), gleaph_sdk::CallError>> {
+        fn drop_prepared(&self, name: String) -> BoxFuture<'_, Result<(), gleaph_sdk::CallError>> {
             let _ = name;
             Box::pin(async { panic!("no Router call expected: drop_prepared") })
         }
 
-        fn list_prepared<'a>(
-            &'a self,
+        fn list_prepared(
+            &self,
             graph_name: Option<String>,
-        ) -> BoxFuture<'a, Result<gleaph_sdk::types::PreparedManifest, gleaph_sdk::CallError>>
+        ) -> BoxFuture<'_, Result<gleaph_sdk::types::PreparedManifest, gleaph_sdk::CallError>>
         {
             let _ = graph_name;
             Box::pin(async { panic!("no Router call expected: list_prepared") })

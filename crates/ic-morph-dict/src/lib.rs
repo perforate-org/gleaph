@@ -19,6 +19,18 @@
 //! [`StableImage`], where the (rare) output-path reads pay one syscall + the same page
 //! charges they would pay from the heap.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::exhaustive_structs,
+    clippy::indexing_slicing,
+    clippy::missing_panics_doc,
+    clippy::unwrap_used,
+    missing_docs,
+    unsafe_code,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
 

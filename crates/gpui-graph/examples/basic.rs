@@ -4,6 +4,16 @@
 //! merging a batch, a shared scene with a ForceAtlas2 layout, a view state, and
 //! a composable `GraphView` rendered inside ordinary GPUI layout.
 
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::doc_markdown,
+        clippy::unwrap_used,
+        elided_lifetimes_in_paths,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gpui::{
     App, Bounds, Context, Entity, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px,
     size,

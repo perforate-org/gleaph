@@ -93,8 +93,7 @@ fn edge_schema_keys(edge: &EdgeTypeDef) -> Vec<String> {
     let mut keys = edge
         .label_set
         .as_ref()
-        .map(|labels| labels.labels.clone())
-        .unwrap_or_default();
+        .map_or_default(|labels| labels.labels.clone());
     if keys.is_empty()
         && let Some(name) = &edge.name
     {

@@ -1,5 +1,14 @@
 //! Tests for the static type checking module.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql::ast::{Keyword, ValueType};
 use gleaph_gql::parser;
 use gleaph_gql::type_check::schema::PropertySchema;
@@ -274,11 +283,11 @@ fn no_warnings_cast() {
 
 #[test]
 fn full_pipeline_complex_query() {
-    let input = r#"
+    let input = r"
         MATCH (a:Person)-[e:KNOWS]->(b:Person)
         WHERE a.age > 18 AND b.age > 18
         RETURN a.name, b.name, e.since
-    "#;
+    ";
     let warnings = parse_and_check_with_schema(input, &TestSchema);
     assert!(warnings.is_empty(), "got: {warnings:?}");
 }
@@ -702,11 +711,11 @@ fn next_yield_propagates_types() {
     // Comparing name > age should produce ComparisonMismatch.
     // Skip validation because the validator doesn't understand cross-NEXT bindings.
     let program = parser::parse(
-        r#"
+        r"
         MATCH (n:Person) RETURN n.name AS name, n.age AS age
         NEXT
         MATCH (m) WHERE name > age RETURN m
-    "#,
+    ",
     )
     .unwrap();
     let warnings = type_check_with_schema(&program, &TestSchema);
@@ -723,11 +732,11 @@ fn next_yield_clean_usage() {
     // name is String in both statements; comparing strings is fine.
     // Skip validation because the validator doesn't understand cross-NEXT bindings.
     let program = parser::parse(
-        r#"
+        r"
         MATCH (n:Person) RETURN n.name AS name
         NEXT
         MATCH (m) WHERE name = 'Alice' RETURN m
-    "#,
+    ",
     )
     .unwrap();
     let warnings = type_check_with_schema(&program, &TestSchema);
@@ -826,7 +835,7 @@ fn edge_label_narrowing_resolves_properties() {
     // Within a single WHERE, the AND left side narrows e to KNOWS,
     // so the right side sees e.since (Date) > 'hello' (String) → ComparisonMismatch.
     let warnings = parse_and_check_with_schema(
-        r#"MATCH (a)-[e]->(b) WHERE type(e) = 'KNOWS' AND e.since > 'hello' RETURN a, b"#,
+        r"MATCH (a)-[e]->(b) WHERE type(e) = 'KNOWS' AND e.since > 'hello' RETURN a, b",
         &ExtendedSchema,
     );
     assert!(

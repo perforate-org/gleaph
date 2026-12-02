@@ -12,6 +12,14 @@
 //!     name becomes reusable (the slice-10 drain branch gates `Removed` on local-table empty);
 //!   - the local table is canonical stable memory: enforcement and release survive a canister upgrade.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::Encode;
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_pocket_ic_tests::CanisterWasm;

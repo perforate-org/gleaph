@@ -23,6 +23,23 @@
 //! unfinished can be retried under their old `(session, seq)`: unfinished work replays past the
 //! session's lease. A session lives 24 hours past its last request.
 
+#![expect(
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::match_same_arms,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{CandidType, Deserialize, Principal};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -213,7 +230,7 @@ impl<Prepared> GleaphClient<Prepared> {
     /// request holds the session's acknowledgement mark back.
     pub fn release_mutation_request(&self, request: MutationRequest) {
         with_session(self.canister_id, |state| {
-            state.settle(request.session, request.seq)
+            state.settle(request.session, request.seq);
         });
     }
 
@@ -254,7 +271,7 @@ impl<Prepared> GleaphClient<Prepared> {
             };
         if session::outcome_received(&result) {
             with_session(self.canister_id, |state| {
-                state.settle(stamped.session, stamped.seq)
+                state.settle(stamped.session, stamped.seq);
             });
         }
         result
@@ -463,10 +480,10 @@ where
             message: error.to_string(),
         }),
         Err(CallFailed::CallRejected(rejected)) => Err(CallError::Reject {
-            code: rejected
-                .reject_code()
-                .map(|code| format!("{code:?}"))
-                .unwrap_or_else(|_| rejected.raw_reject_code().to_string()),
+            code: rejected.reject_code().map_or_else(
+                |_| rejected.raw_reject_code().to_string(),
+                |code| format!("{code:?}"),
+            ),
             message: rejected.reject_message().to_string(),
         }),
         Err(other) => Err(CallError::Reject {

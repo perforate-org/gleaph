@@ -33,9 +33,10 @@ impl RemoteVertexId {
     /// than aliasing to a different handle.
     #[inline]
     pub const fn from_raw(raw: u32) -> Self {
-        if raw > REMOTE_VERTEX_ID_MASK {
-            panic!("remote vertex id exceeds the 30-bit edge-row payload ceiling");
-        }
+        assert!(
+            raw <= REMOTE_VERTEX_ID_MASK,
+            "remote vertex id exceeds the 30-bit edge-row payload ceiling"
+        );
         Self(raw)
     }
 

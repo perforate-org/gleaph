@@ -150,7 +150,7 @@ impl PlanCatalogView for RouterCatalogView<'_> {
         self.store
             .lookup_property_id(graph, name)
             .ok()
-            .map(|id| id.raw())
+            .map(gleaph_graph_kernel::entry::PropertyId::raw)
     }
 
     fn vector_index_source(&self, graph: GraphId, index_name: &str) -> Option<VectorIndexSource> {
@@ -476,7 +476,7 @@ fn property_access_root(expr: &Expr) -> Option<String> {
 fn access_chain_root(expr: &Expr) -> Option<String> {
     match &expr.kind {
         ExprKind::PropertyAccess { expr: inner, .. } => access_chain_root(inner),
-        ExprKind::Variable(variable) => Some(variable.to_string()),
+        ExprKind::Variable(variable) => Some(variable.clone()),
         _ => None,
     }
 }
@@ -490,7 +490,7 @@ fn col_has_vertex_hydration(col: &gleaph_gql_planner::plan::ProjectColumn) -> bo
 
 fn project_column_var(col: &gleaph_gql_planner::plan::ProjectColumn) -> Option<String> {
     match &col.expr.kind {
-        ExprKind::Variable(v) => Some(v.to_string()),
+        ExprKind::Variable(v) => Some(v.clone()),
         _ => None,
     }
 }
@@ -787,7 +787,7 @@ fn require_traversal(
 ) {
     match (label, label_expr) {
         (Some(label), _) => {
-            require_edge_traversal_for_label(reqs, graph, catalog, label, direction)
+            require_edge_traversal_for_label(reqs, graph, catalog, label, direction);
         }
         (None, Some(label_expr)) => {
             require_edge_traversal_for_expr(reqs, graph, catalog, label_expr, direction);
@@ -1328,7 +1328,7 @@ fn walk_op(
             let SearchProviderPlan::VectorIndex { index_name, .. } = provider;
             let index_name = index_name
                 .iter()
-                .map(|part| part.as_ref())
+                .map(std::convert::AsRef::as_ref)
                 .collect::<Vec<_>>()
                 .join(".");
             require_vector_search_rows(reqs, scope, catalog, binding.as_ref(), &index_name);
@@ -1457,7 +1457,7 @@ fn walk_op(
         // op cannot reference a dropped binding (the planner validates scope).
         PlanOp::KeepBindings { bindings } => {
             let keep: std::collections::BTreeSet<&str> =
-                bindings.iter().map(|binding| binding.as_ref()).collect();
+                bindings.iter().map(std::convert::AsRef::as_ref).collect();
             scope
                 .var_labels
                 .retain(|variable, _| keep.contains(variable.as_ref()));

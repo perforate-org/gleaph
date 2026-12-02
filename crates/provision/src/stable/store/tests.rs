@@ -208,8 +208,7 @@ fn test_advance_state_full_machine() {
             store
                 .advance_state(&key, step.clone(), Some(i), now)
                 .is_ok(),
-            "failed at step {:?}",
-            step
+            "failed at step {step:?}"
         );
     }
     let final_record = store.get_by_request_key(&key).unwrap();
@@ -875,8 +874,7 @@ fn artifact_publish_metadata_replaces_unverified_but_not_verified() {
     let err = store.publish_metadata(third).unwrap_err();
     assert!(
         matches!(err, crate::types::ArtifactError::ConflictingMetadata { ref existing, ref requested } if **existing == id && **requested == id),
-        "expected ConflictingMetadata, got {:?}",
-        err
+        "expected ConflictingMetadata, got {err:?}"
     );
 }
 
@@ -975,8 +973,7 @@ fn artifact_upload_chunk_promotes_to_verified_on_full_match() {
     );
     assert!(
         matches!(post_verify, Err(ArtifactError::ConflictingMetadata { .. })),
-        "expected ConflictingMetadata after verify, got {:?}",
-        post_verify
+        "expected ConflictingMetadata after verify, got {post_verify:?}"
     );
     // Region 7 remains absent and region 8 unchanged.
     assert_eq!(artifact_store.get_upload(&id), None);
@@ -1050,8 +1047,7 @@ fn artifact_upload_chunk_full_sha256_mismatch_returns_error_and_preserves_state(
     .unwrap_err();
     assert!(
         matches!(err, ArtifactError::FullSha256Mismatch { artifact_id: ref aid, .. } if **aid == id),
-        "expected FullSha256Mismatch, got {:?}",
-        err
+        "expected FullSha256Mismatch, got {err:?}"
     );
 
     let artifact_store = ProvisionArtifactStore::new();
@@ -1313,8 +1309,7 @@ fn release_publish_rejects_conflicting_publish() {
             ReleaseError::ConflictingRelease { ref existing, ref requested }
             if *existing == r && *requested == r
         ),
-        "expected ConflictingRelease, got {:?}",
-        second
+        "expected ConflictingRelease, got {second:?}"
     );
 }
 
@@ -1343,8 +1338,7 @@ fn release_publish_rejects_incomplete_manifest() {
 
     assert!(
         matches!(err, ReleaseError::IncompleteManifest { release_id: ref rid, .. } if *rid == r),
-        "expected IncompleteManifest, got {:?}",
-        err
+        "expected IncompleteManifest, got {err:?}"
     );
 }
 
@@ -1389,8 +1383,7 @@ fn release_publish_rejects_non_unique_per_kind() {
             }
             if *rid == r && conflicting.len() == 2
         ),
-        "expected NotUniquePerKind Router, got {:?}",
-        err
+        "expected NotUniquePerKind Router, got {err:?}"
     );
 }
 
@@ -1422,8 +1415,7 @@ fn release_publish_rejects_unknown_artifact() {
 
     assert!(
         matches!(err, ReleaseError::ArtifactNotFound(ref aid) if *aid == unknown),
-        "expected ArtifactNotFound, got {:?}",
-        err
+        "expected ArtifactNotFound, got {err:?}"
     );
 }
 
@@ -1554,8 +1546,7 @@ fn release_activate_rejects_unverified_artifact() {
 
     assert!(
         matches!(err, ReleaseError::ArtifactNotVerified(ref aid) if *aid == unverified),
-        "expected ArtifactNotVerified, got {:?}",
-        err
+        "expected ArtifactNotVerified, got {err:?}"
     );
     assert_eq!(ProvisionReleaseStore::new().get_active(), None);
 }
@@ -1688,7 +1679,7 @@ fn artifact_audit_cap_enforces_eviction() {
             caller: p,
             action: ArtifactAuditAction::PublishRelease,
             artifact_id: None,
-            release_id: Some(ReleaseId(format!("r-{}", i))),
+            release_id: Some(ReleaseId(format!("r-{i}"))),
             deployment_id: None,
             target_canister: None,
             timestamp_ns: 300 + i as u64,
@@ -1701,7 +1692,7 @@ fn artifact_audit_cap_enforces_eviction() {
     assert_eq!(history[0].release_id, Some(ReleaseId("r-1".to_owned())));
     assert_eq!(
         history[cap - 1].release_id,
-        Some(ReleaseId(format!("r-{}", cap)))
+        Some(ReleaseId(format!("r-{cap}")))
     );
 }
 
@@ -1887,7 +1878,7 @@ fn artifact_publish_metadata_rejects_empty_or_excessive_chunk_count() {
     assert!(matches!(
         many,
         crate::types::ArtifactError::TooManyChunks { declared, max }
-            if declared as u64 == MAX_ARTIFACT_CHUNKS as u64 + 1 && max == MAX_ARTIFACT_CHUNKS
+            if u64::from(declared) == u64::from(MAX_ARTIFACT_CHUNKS) + 1 && max == MAX_ARTIFACT_CHUNKS
     ));
 }
 
@@ -2023,7 +2014,7 @@ fn dict_upload_chunk_digest(
             frame_digest,
             bytes,
         },
-        10 + chunk_index as u64,
+        10 + u64::from(chunk_index),
     )
 }
 
@@ -2770,7 +2761,7 @@ fn singleton_issuance_rebuild_recovers_an_erased_ledger() {
     let first = router_record("req-a", "dep-a", "fp-a");
     store.insert_with_intent_locks(first.clone(), 1).unwrap();
     mark_completed(&store, &first);
-    super::SINGLETON_ISSUANCE.with_borrow_mut(|map| map.clear_new());
+    super::SINGLETON_ISSUANCE.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     assert_eq!(store.singleton_issuance_count(), 0);
 
     assert_eq!(

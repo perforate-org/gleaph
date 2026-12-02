@@ -204,7 +204,7 @@ impl IndexStore {
             });
             sets.push(set);
         }
-        sets.sort_by_key(|set| set.len());
+        sets.sort_by_key(std::collections::HashSet::len);
         let mut intersection = sets[0].clone();
         for set in sets.iter().skip(1) {
             intersection = intersection.intersection(set).copied().collect();

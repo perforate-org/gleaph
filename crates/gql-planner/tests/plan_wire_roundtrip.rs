@@ -1,5 +1,13 @@
 //! `GPL` plan bundle roundtrip for representative queries.
 
+#![cfg_attr(
+    test,
+    expect(
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql::parser;
 use gleaph_gql::type_check::NoSchema;
 use gleaph_gql_planner::NoStats;
@@ -155,7 +163,10 @@ fn search_plan_roundtrips() {
             index_name, limit, ..
         } => {
             assert_eq!(
-                index_name.iter().map(|s| s.as_ref()).collect::<Vec<_>>(),
+                index_name
+                    .iter()
+                    .map(std::convert::AsRef::as_ref)
+                    .collect::<Vec<_>>(),
                 vec!["document_embedding"]
             );
             assert!(

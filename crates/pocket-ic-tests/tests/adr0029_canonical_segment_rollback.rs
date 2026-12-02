@@ -19,6 +19,14 @@
 //!
 //! Together they show the empty-after result is rollback, not a write that never happened.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;

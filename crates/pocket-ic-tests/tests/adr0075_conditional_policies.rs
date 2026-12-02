@@ -32,6 +32,18 @@
 //!   anonymous `["ap","bp"]`, alice `["ap","ar","bp"]`, bob `["ap","bp","br"]`,
 //!   stranger → NotFound.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::items_after_statements,
+        clippy::needless_pass_by_value,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;
@@ -142,7 +154,7 @@ fn seed_social_graph(env: &FederationEnv) {
                 env.admin,
                 "gql_mutate",
                 Encode!(
-                    &query.to_string(),
+                    &query.clone(),
                     &params,
                     &gleaph_pocket_ic_tests::mutation_request_as(
                         env,
@@ -255,7 +267,10 @@ fn tags(result: &GqlQueryResult) -> Vec<String> {
 
 fn assert_tags(result: &GqlQueryResult, expected: &[&str]) {
     let got = tags(result);
-    let expected: Vec<String> = expected.iter().map(|s| s.to_string()).collect();
+    let expected: Vec<String> = expected
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect();
     assert_eq!(got, expected, "policy-filtered row set mismatch");
 }
 

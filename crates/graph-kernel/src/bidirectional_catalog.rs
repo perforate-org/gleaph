@@ -230,7 +230,7 @@ impl<Id: CatalogId> CatalogAllocationPolicy<Id> for DenseIndexNamePolicy {
     }
 
     fn max_id() -> Option<Id> {
-        Id::from_raw_u32(crate::entry::INDEX_NAME_CATALOG_MAX as u32)
+        Id::from_raw_u32(u32::from(crate::entry::INDEX_NAME_CATALOG_MAX))
     }
 
     fn next_raw_id(existing: impl Iterator<Item = u32>) -> Result<u32, CatalogError<Id>> {
@@ -247,7 +247,7 @@ impl<Id: CatalogId> CatalogAllocationPolicy<Id> for DenseConstraintNamePolicy {
     }
 
     fn max_id() -> Option<Id> {
-        Id::from_raw_u32(crate::entry::CONSTRAINT_NAME_CATALOG_MAX as u32)
+        Id::from_raw_u32(u32::from(crate::entry::CONSTRAINT_NAME_CATALOG_MAX))
     }
 
     fn next_raw_id(existing: impl Iterator<Item = u32>) -> Result<u32, CatalogError<Id>> {
@@ -264,7 +264,7 @@ impl<Id: CatalogId> CatalogAllocationPolicy<Id> for DenseEmbeddingNamePolicy {
     }
 
     fn max_id() -> Option<Id> {
-        Id::from_raw_u32(crate::entry::EMBEDDING_NAME_CATALOG_MAX as u32)
+        Id::from_raw_u32(u32::from(crate::entry::EMBEDDING_NAME_CATALOG_MAX))
     }
 
     fn next_raw_id(existing: impl Iterator<Item = u32>) -> Result<u32, CatalogError<Id>> {
@@ -281,7 +281,7 @@ impl<Id: CatalogId> CatalogAllocationPolicy<Id> for DenseEdgeLabelPolicy {
     }
 
     fn max_id() -> Option<Id> {
-        Id::from_raw_u32(crate::entry::EDGE_LABEL_CATALOG_MAX as u32)
+        Id::from_raw_u32(u32::from(crate::entry::EDGE_LABEL_CATALOG_MAX))
     }
 
     fn next_raw_id(existing: impl Iterator<Item = u32>) -> Result<u32, CatalogError<Id>> {

@@ -336,7 +336,7 @@ impl Lines {
         proof {
             lemma_line_range(l as int, 0);
         }
-        BlockIo::read(blocks, m, b, HDR_WORDS + l * LINE_WORDS) as u64
+        u64::from(BlockIo::read(blocks, m, b, HDR_WORDS + l * LINE_WORDS))
     }
 
     pub fn key<M: Mem>(blocks: &Blocks, m: &M, b: u32, l: u64, j: u64) -> (r: Key)
@@ -372,7 +372,7 @@ impl Lines {
         let hi = BlockIo::read(blocks, m, b, at + 1);
         let part = BlockIo::read(blocks, m, b, at + 2);
         let slot = BlockIo::read(blocks, m, b, at + 3);
-        Val { stamp: (lo as u64) | ((hi as u64) << 32u64), part, slot }
+        Val { stamp: u64::from(lo) | (u64::from(hi) << 32u64), part, slot }
     }
 
     /// The position of `key` in line `l`, if present.

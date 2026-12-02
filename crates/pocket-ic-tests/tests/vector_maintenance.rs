@@ -2,6 +2,19 @@
 //! vector canister's own timer, the Router forwards status and a manual step to the activated
 //! target, and an upgrade keeps the split index searchable.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::unwrap_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
@@ -220,7 +233,7 @@ fn the_timer_splits_oversized_partitions_and_the_router_forwards_maintenance() {
         env.pic.tick();
     }
     let s = shape(&env);
-    assert_eq!(s.live_rows, ROWS as u64);
+    assert_eq!(s.live_rows, u64::from(ROWS));
     assert_eq!((s.partitions, s.oversized_partitions), (2, 0), "{s:?}");
     assert!(s.largest_partition_rows < s.split_at);
 

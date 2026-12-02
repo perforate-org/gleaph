@@ -266,38 +266,35 @@ fn declared_parameters(source: &str) -> Vec<String> {
     let mut chars = source.chars().peekable();
     let mut quote: Option<char> = None;
     while let Some(character) = chars.next() {
-        match quote {
-            Some(active) => {
-                if character == '\\' {
-                    chars.next();
-                } else if character == active {
-                    quote = None;
-                }
+        if let Some(active) = quote {
+            if character == '\\' {
+                chars.next();
+            } else if character == active {
+                quote = None;
             }
-            None => {
-                if character == '\'' || character == '"' {
-                    quote = Some(character);
-                    continue;
+        } else {
+            if character == '\'' || character == '"' {
+                quote = Some(character);
+                continue;
+            }
+            if character != '$' {
+                continue;
+            }
+            let mut name = String::new();
+            while let Some(next) = chars.peek().copied() {
+                let allowed = next.is_ascii_alphanumeric() || next == '_';
+                if !allowed {
+                    break;
                 }
-                if character != '$' {
-                    continue;
-                }
-                let mut name = String::new();
-                while let Some(next) = chars.peek().copied() {
-                    let allowed = next.is_ascii_alphanumeric() || next == '_';
-                    if !allowed {
-                        break;
-                    }
-                    name.push(next);
-                    chars.next();
-                }
-                let mut first = name.chars().next();
-                if first.is_some_and(|c| c.is_ascii_digit()) {
-                    first = None;
-                }
-                if first.is_some() && !parameters.contains(&name) {
-                    parameters.push(name);
-                }
+                name.push(next);
+                chars.next();
+            }
+            let mut first = name.chars().next();
+            if first.is_some_and(|c| c.is_ascii_digit()) {
+                first = None;
+            }
+            if first.is_some() && !parameters.contains(&name) {
+                parameters.push(name);
             }
         }
     }
@@ -665,37 +662,34 @@ fn record_outcome(report: &mut EvalReport, item: &GoldenItem, routing: &Routing)
     let lang = item.lang.clone().unwrap_or_else(|| "unknown".into());
     let slice = report.per_lang.entry(lang).or_default();
     slice.items += 1;
-    match &item.expected_op {
-        Some(expected) => {
-            report.routed_items += 1;
-            let op = report.per_op.entry(expected.clone()).or_default();
-            op.items += 1;
-            if outcome_matches(item, routing) {
-                report.routed_correct += 1;
-                op.correct += 1;
-                slice.correct += 1;
-            } else {
-                report.errors.push(EvalError {
-                    question: item.question.clone(),
-                    expected: Some(expected.clone()),
-                    got,
-                    abstained: routing.abstained,
-                });
-            }
+    if let Some(expected) = &item.expected_op {
+        report.routed_items += 1;
+        let op = report.per_op.entry(expected.clone()).or_default();
+        op.items += 1;
+        if outcome_matches(item, routing) {
+            report.routed_correct += 1;
+            op.correct += 1;
+            slice.correct += 1;
+        } else {
+            report.errors.push(EvalError {
+                question: item.question.clone(),
+                expected: Some(expected.clone()),
+                got,
+                abstained: routing.abstained,
+            });
         }
-        None => {
-            report.abstain_items += 1;
-            if routing.abstained {
-                report.abstain_correct += 1;
-                slice.correct += 1;
-            } else {
-                report.errors.push(EvalError {
-                    question: item.question.clone(),
-                    expected: None,
-                    got,
-                    abstained: routing.abstained,
-                });
-            }
+    } else {
+        report.abstain_items += 1;
+        if routing.abstained {
+            report.abstain_correct += 1;
+            slice.correct += 1;
+        } else {
+            report.errors.push(EvalError {
+                question: item.question.clone(),
+                expected: None,
+                got,
+                abstained: routing.abstained,
+            });
         }
     }
 }
@@ -872,8 +866,7 @@ fn append_shadow_eval(
     let record = serde_json::json!({
         "ts_unix": SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_secs())
-            .unwrap_or_default(),
+            .map_or_default(|duration| duration.as_secs()),
         "question": item.question,
         "expected_op": item.expected_op,
         "expect_abstain": item.expect_abstain,
@@ -1271,17 +1264,17 @@ fn recommend_threshold(
     thresholds.dedup();
     let mut best: Option<(u32, f64, f64, f64, bool)> = None;
     for bps in thresholds {
-        let threshold = bps as f64 / 10_000.0;
+        let threshold = f64::from(bps) / 10_000.0;
         let mut covered = 0usize;
         let mut correct = 0usize;
         let mut abstained = 0usize;
         for row in rows {
             let abstain = row.rule_abstain || row.max_probability <= threshold;
             if row.oos {
-                abstained += abstain as usize;
+                abstained += usize::from(abstain);
             } else if !abstain {
                 covered += 1;
-                correct += (row.operation.as_deref() == row.expected_op.as_deref()) as usize;
+                correct += usize::from(row.operation.as_deref() == row.expected_op.as_deref());
             }
         }
         let coverage = covered as f64 / in_domain.max(1) as f64;
@@ -1343,7 +1336,8 @@ fn calibrate(
             .debug_interpret_batch(&questions)
             .map_err(|error| AskError::Inference(error.to_string()))?;
         for (item, route) in chunk.iter().zip(routes) {
-            let max_probability = route.probabilities.iter().copied().fold(0.0f32, f32::max) as f64;
+            let max_probability =
+                f64::from(route.probabilities.iter().copied().fold(0.0f32, f32::max));
             let oos = item.expected_op.is_none() || item.expect_abstain;
             rows.push(CalibrationRow {
                 expected_op: item.expected_op.clone(),
@@ -1724,64 +1718,58 @@ pub fn execute(
         print_routing(question, &routing, args.json);
     }
     if mode == AskMode::Interpret {
-        match &model_client {
-            Some(client) => {
-                let started = std::time::Instant::now();
-                let route = client
-                    .interpret(question)
-                    .map_err(|error| AskError::Inference(error.to_string()))?;
-                let elapsed = started.elapsed();
-                let decision = (route.status
-                    == gleaph_sdk::routing::InterpretationStatus::Answered)
-                    .then_some(route.operation.as_deref())
-                    .flatten();
-                routing_log.record_interpretation(question, &route, decision, elapsed);
-                if args.json {
-                    let json = interpretation_json(&route)?;
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&json)
-                            .map_err(|error| AskError::Answer(error.to_string()))?
-                    );
-                } else {
-                    match (route.status, route.operation.as_deref()) {
-                        (gleaph_sdk::routing::InterpretationStatus::Unsupported, _) => {
-                            println!("interpretation: unsupported")
-                        }
-                        (
-                            gleaph_sdk::routing::InterpretationStatus::NeedsInput,
-                            Some(operation),
-                        ) => {
-                            println!(
-                                "interpretation: {operation} (missing: {})",
-                                route.missing.join(", ")
-                            );
-                        }
-                        (_, Some(operation)) => {
-                            println!(
-                                "interpretation: {operation} {}",
-                                interpretation_display(&route)
-                            );
-                        }
-                        (_, None) => println!("interpretation: unsupported"),
+        if let Some(client) = &model_client {
+            let started = std::time::Instant::now();
+            let route = client
+                .interpret(question)
+                .map_err(|error| AskError::Inference(error.to_string()))?;
+            let elapsed = started.elapsed();
+            let decision = (route.status == gleaph_sdk::routing::InterpretationStatus::Answered)
+                .then_some(route.operation.as_deref())
+                .flatten();
+            routing_log.record_interpretation(question, &route, decision, elapsed);
+            if args.json {
+                let json = interpretation_json(&route)?;
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&json)
+                        .map_err(|error| AskError::Answer(error.to_string()))?
+                );
+            } else {
+                match (route.status, route.operation.as_deref()) {
+                    (gleaph_sdk::routing::InterpretationStatus::Unsupported, _) => {
+                        println!("interpretation: unsupported");
                     }
+                    (gleaph_sdk::routing::InterpretationStatus::NeedsInput, Some(operation)) => {
+                        println!(
+                            "interpretation: {operation} (missing: {})",
+                            route.missing.join(", ")
+                        );
+                    }
+                    (_, Some(operation)) => {
+                        println!(
+                            "interpretation: {operation} {}",
+                            interpretation_display(&route)
+                        );
+                    }
+                    (_, None) => println!("interpretation: unsupported"),
                 }
             }
-            None => {
-                let entities_path = args.entities.as_ref().ok_or_else(|| {
-                    AskError::Slots("gleaph interpret requires --entities".into())
-                })?;
-                let vocab = slots::EntityVocab::load(entities_path)
-                    .map_err(|error| AskError::Slots(error.to_string()))?;
-                match routing.best() {
-                    None => println!("interpretation: unsupported"),
-                    Some(best) => match slots::extract(question, &best.name, &vocab) {
-                        Ok(bindings) => println!("interpretation: {} {}", best.name, bindings),
-                        Err(error) => {
-                            println!("interpretation: {} (slots unavailable: {error})", best.name)
-                        }
-                    },
-                }
+        } else {
+            let entities_path = args
+                .entities
+                .as_ref()
+                .ok_or_else(|| AskError::Slots("gleaph interpret requires --entities".into()))?;
+            let vocab = slots::EntityVocab::load(entities_path)
+                .map_err(|error| AskError::Slots(error.to_string()))?;
+            match routing.best() {
+                None => println!("interpretation: unsupported"),
+                Some(best) => match slots::extract(question, &best.name, &vocab) {
+                    Ok(bindings) => println!("interpretation: {} {}", best.name, bindings),
+                    Err(error) => {
+                        println!("interpretation: {} (slots unavailable: {error})", best.name);
+                    }
+                },
             }
         }
     }
@@ -1864,8 +1852,7 @@ fn routing_from_judgements(
             description: candidates
                 .iter()
                 .find(|candidate| candidate.name == judgement.name)
-                .map(|candidate| candidate.description.clone())
-                .unwrap_or_default(),
+                .map_or_default(|candidate| candidate.description.clone()),
             name: judgement.name,
             score: judgement.noul,
         })
@@ -1889,8 +1876,7 @@ fn append_shadow(
     let record = serde_json::json!({
         "ts_unix": SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_secs())
-            .unwrap_or_default(),
+            .map_or_default(|duration| duration.as_secs()),
         "question": question,
         "candidates": candidates.iter().map(|candidate| candidate.name.clone()).collect::<Vec<_>>(),
         "lexical": {
@@ -1965,59 +1951,56 @@ fn evaluate_general_route(
         let lang = item.lang.clone().unwrap_or_else(|| "unknown".into());
         let slice = report.per_lang.entry(lang).or_default();
         slice.items += 1;
-        match &item.expected_op {
-            Some(expected) => {
-                let op = report.per_op.entry(expected.clone()).or_default();
-                op.items += 1;
-                let routed = got.as_deref() == Some(expected.as_str());
-                if item.expect_incomplete {
-                    report.incomplete_expected_items += 1;
-                    if routed {
-                        report.incomplete_correct += 1;
-                        op.correct += 1;
-                        slice.correct += 1;
-                    } else {
-                        report.errors.push(EvalError {
-                            question: item.question.clone(),
-                            expected: Some(expected.clone()),
-                            got,
-                            abstained: route.operation.is_none(),
-                        });
-                    }
-                } else {
-                    report.routed_items += 1;
-                    let executed = routed
-                        && route.status == gleaph_sdk::routing::InterpretationStatus::Answered;
-                    if executed {
-                        report.routed_correct += 1;
-                        op.correct += 1;
-                        slice.correct += 1;
-                    } else {
-                        if route.status == gleaph_sdk::routing::InterpretationStatus::NeedsInput {
-                            report.incomplete_items += 1;
-                        }
-                        report.errors.push(EvalError {
-                            question: item.question.clone(),
-                            expected: Some(expected.clone()),
-                            got,
-                            abstained: route.operation.is_none(),
-                        });
-                    }
-                }
-            }
-            None => {
-                report.abstain_items += 1;
-                if route.operation.is_none() {
-                    report.abstain_correct += 1;
+        if let Some(expected) = &item.expected_op {
+            let op = report.per_op.entry(expected.clone()).or_default();
+            op.items += 1;
+            let routed = got.as_deref() == Some(expected.as_str());
+            if item.expect_incomplete {
+                report.incomplete_expected_items += 1;
+                if routed {
+                    report.incomplete_correct += 1;
+                    op.correct += 1;
                     slice.correct += 1;
                 } else {
                     report.errors.push(EvalError {
                         question: item.question.clone(),
-                        expected: None,
+                        expected: Some(expected.clone()),
                         got,
-                        abstained: false,
+                        abstained: route.operation.is_none(),
                     });
                 }
+            } else {
+                report.routed_items += 1;
+                let executed =
+                    routed && route.status == gleaph_sdk::routing::InterpretationStatus::Answered;
+                if executed {
+                    report.routed_correct += 1;
+                    op.correct += 1;
+                    slice.correct += 1;
+                } else {
+                    if route.status == gleaph_sdk::routing::InterpretationStatus::NeedsInput {
+                        report.incomplete_items += 1;
+                    }
+                    report.errors.push(EvalError {
+                        question: item.question.clone(),
+                        expected: Some(expected.clone()),
+                        got,
+                        abstained: route.operation.is_none(),
+                    });
+                }
+            }
+        } else {
+            report.abstain_items += 1;
+            if route.operation.is_none() {
+                report.abstain_correct += 1;
+                slice.correct += 1;
+            } else {
+                report.errors.push(EvalError {
+                    question: item.question.clone(),
+                    expected: None,
+                    got,
+                    abstained: false,
+                });
             }
         }
     }
@@ -2788,8 +2771,7 @@ mod tests {
                 } else {
                     let question_count = body["questions"]
                         .as_object()
-                        .map(|map| map.len())
-                        .unwrap_or(0);
+                        .map_or(0, serde_json::Map::len);
                     let mut answers = serde_json::Map::new();
                     for index in 0..question_count {
                         let noul = if state.contains("weather") {

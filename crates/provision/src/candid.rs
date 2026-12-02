@@ -19,8 +19,7 @@ mod tests {
         let names: Vec<&str> = methods.iter().map(|(n, _)| n.as_str()).collect();
         assert!(
             names.contains(&"upsert_deployment_grant"),
-            "upsert_deployment_grant must be in the public ingress surface in this slice; got {:?}",
-            names
+            "upsert_deployment_grant must be in the public ingress surface in this slice; got {names:?}"
         );
         for required in [
             "accept_envelope",
@@ -29,9 +28,7 @@ mod tests {
         ] {
             assert!(
                 names.contains(&required),
-                "missing method {} in provision.did; got {:?}",
-                required,
-                names
+                "missing method {required} in provision.did; got {names:?}"
             );
         }
 
@@ -88,9 +85,7 @@ mod tests {
         ] {
             assert!(
                 names.contains(&required),
-                "missing method {} in provision.did; got {:?}",
-                required,
-                names
+                "missing method {required} in provision.did; got {names:?}"
             );
         }
 
@@ -98,17 +93,15 @@ mod tests {
             let method = methods
                 .iter()
                 .find(|(n, _)| n == method_name)
-                .map(|(_, ty)| ty.clone())
-                .unwrap_or_else(|| panic!("{} method type", method_name));
+                .map_or_else(|| panic!("{method_name} method type"), |(_, ty)| ty.clone());
             let rets = match method.as_ref() {
                 candid::types::TypeInner::Func(func) => &func.rets,
-                _ => panic!("{} must be a function", method_name),
+                _ => panic!("{method_name} must be a function"),
             };
             assert_eq!(
                 rets.len(),
                 1,
-                "{} must return exactly one variant",
-                method_name
+                "{method_name} must return exactly one variant"
             );
             let ret = &rets[0];
             let is_null_result = matches!(ret.as_ref(), candid::types::TypeInner::Var(name) if {
@@ -128,8 +121,7 @@ mod tests {
             });
             assert!(
                 !is_null_result,
-                "{} must not return Result<Null, ArtifactError>",
-                method_name
+                "{method_name} must not return Result<Null, ArtifactError>"
             );
         }
 
@@ -137,17 +129,15 @@ mod tests {
             let method = methods
                 .iter()
                 .find(|(n, _)| n == method_name)
-                .map(|(_, ty)| ty.clone())
-                .unwrap_or_else(|| panic!("{} method type", method_name));
+                .map_or_else(|| panic!("{method_name} method type"), |(_, ty)| ty.clone());
             let rets = match method.as_ref() {
                 candid::types::TypeInner::Func(func) => &func.rets,
-                _ => panic!("{} must be a function", method_name),
+                _ => panic!("{method_name} must be a function"),
             };
             assert_eq!(
                 rets.len(),
                 1,
-                "{} must return exactly one variant",
-                method_name
+                "{method_name} must return exactly one variant"
             );
             let ret = &rets[0];
             let is_null_result = matches!(ret.as_ref(), candid::types::TypeInner::Var(name) if {
@@ -167,12 +157,11 @@ mod tests {
             });
             assert!(
                 !is_null_result,
-                "{} must not return Result<Null, Error>",
-                method_name
+                "{method_name} must not return Result<Null, Error>"
             );
         }
 
-        let declared_types: Vec<&str> = env.0.keys().map(|name| name.as_str()).collect();
+        let declared_types: Vec<&str> = env.0.keys().map(std::string::String::as_str).collect();
         for required_type in [
             "ProvisioningIntentKey",
             "ProvisionIngressError",
@@ -210,9 +199,7 @@ mod tests {
         ] {
             assert!(
                 declared_types.contains(&required_type),
-                "missing type {} in provision.did; got {:?}",
-                required_type,
-                declared_types
+                "missing type {required_type} in provision.did; got {declared_types:?}"
             );
         }
     }

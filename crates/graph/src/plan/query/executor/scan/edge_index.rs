@@ -28,7 +28,7 @@ fn property_id_for_scan(
 ) -> Result<u32, PlanQueryError> {
     execution
         .resolved_property_id(property_name)
-        .map(|p| p.raw())
+        .map(gleaph_graph_kernel::entry::PropertyId::raw)
         .ok_or_else(|| PlanQueryError::MissingResolvedProperty {
             name: property_name.to_owned(),
         })

@@ -126,9 +126,12 @@ impl ShardCanisterCatalog {
     /// Whether `canister` is registered as a shard for some shard id.
     ///
     /// Called from the wasm-only caller guard, so a native build sees the method as unused.
-    #[allow(
-        dead_code,
-        reason = "called from the wasm-only caller guard in `guards.rs`; a native build cannot see that use"
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        expect(
+            dead_code,
+            reason = "called from the wasm-only caller guard in `guards.rs`; a native build cannot see that use"
+        )
     )]
     pub(crate) fn is_attached_shard_canister(&self, canister: Principal) -> bool {
         self.by_canister.contains_key(&canister)

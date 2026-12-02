@@ -18,6 +18,22 @@
 //!   (one per `#[test]` below) while keeping every contract boundary, adversary, and failure diagnostic
 //!   independently diagnosable.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_wrap,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::indexing_slicing,
+        clippy::needless_pass_by_value,
+        clippy::too_many_lines,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
@@ -313,7 +329,7 @@ fn assert_aggregate_count(case: &str, result: GqlQueryResult, expected: i64) {
         .unwrap_or_else(|| panic!("{case}: count column"))
     {
         gleaph_gql_ic::GqlWireValue::Int64(v) => {
-            assert_eq!(*v, expected, "{case}: count mismatch")
+            assert_eq!(*v, expected, "{case}: count mismatch");
         }
         other => panic!("{case}: count must be Int64, got {other:?}"),
     }

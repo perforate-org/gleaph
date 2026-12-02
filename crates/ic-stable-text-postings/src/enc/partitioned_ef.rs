@@ -86,25 +86,26 @@ impl<'a> PefReader<'a> {
     /// # Panics
     /// Panics when the header or offsets are truncated or inconsistent with `count`.
     pub fn new(data: &'a [u8]) -> Self {
-        if data.len() < 12 {
-            panic!("corrupt postings: pef header truncated");
-        }
+        assert!(data.len() >= 12, "corrupt postings: pef header truncated");
         let count = read_u32(data, 0);
         let part_size = read_u32(data, 4);
         let meta_len = read_u32(data, 8) as usize;
-        if part_size != PEF_PARTITION_SIZE || count == 0 || data.len() < 12 + meta_len {
-            panic!("corrupt postings: pef header inconsistent");
-        }
+        assert!(
+            !(part_size != PEF_PARTITION_SIZE || count == 0 || data.len() < 12 + meta_len),
+            "corrupt postings: pef header inconsistent"
+        );
         let meta = EfReader::new(&data[12..12 + meta_len]);
-        if meta.len() != count.div_ceil(part_size) {
-            panic!("corrupt postings: pef partition count mismatch");
-        }
+        assert!(
+            meta.len() == count.div_ceil(part_size),
+            "corrupt postings: pef partition count mismatch"
+        );
         let offs_start = 12 + meta_len;
         let offs_len = (meta.len() as usize + 1) * 4;
         let parts_start = offs_start + offs_len;
-        if data.len() < parts_start {
-            panic!("corrupt postings: pef offsets truncated");
-        }
+        assert!(
+            data.len() >= parts_start,
+            "corrupt postings: pef offsets truncated"
+        );
         let mut part_offsets = Vec::with_capacity(meta.len() as usize + 1);
         for b in 0..=meta.len() as usize {
             part_offsets.push(read_u32(data, offs_start + b * 4));
@@ -143,7 +144,7 @@ impl<'a> PefReader<'a> {
     }
 }
 
-impl<'a> super::PostingReader for PefReader<'a> {
+impl super::PostingReader for PefReader<'_> {
     fn len(&self) -> u32 {
         self.count
     }

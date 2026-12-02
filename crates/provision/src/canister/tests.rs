@@ -407,7 +407,7 @@ fn test_provision_accept_idempotent_replay_returns_existing() {
             assert_eq!(job_view.deployment_id, test_deployment_id(&dep_id()));
             assert_eq!(job_view.state, "Reserved");
         }
-        _ => panic!("expected Replay, got {:?}", replay),
+        _ => panic!("expected Replay, got {replay:?}"),
     }
     let record = store
         .get_by_request(&test_request_id("req-a"), test_deployment_id(&dep_id()))
@@ -586,8 +586,7 @@ fn test_provision_accept_duplicate_resources_rejected() {
             result,
             Err(ProvisionIngressError::InvalidResources { ref reason }) if reason.contains("duplicate")
         ),
-        "expected duplicate resource error, got {:?}",
-        result
+        "expected duplicate resource error, got {result:?}"
     );
 }
 
@@ -1269,8 +1268,7 @@ fn test_provision_wrong_impl_returning_failed_for_admission_would_fail() {
     .unwrap();
     assert!(
         matches!(result, ProvisionAcceptResponse::Accepted { .. }),
-        "admission must never return a fabricated terminal result; got {:?}",
-        result
+        "admission must never return a fabricated terminal result; got {result:?}"
     );
 }
 
@@ -2016,8 +2014,7 @@ fn artifact_upload_chunk_validates_chunk_hash() {
     .unwrap_err();
     assert!(
         matches!(err, ArtifactError::ChunkHashMismatch { artifact_id: ref aid, chunk_index: 0 } if **aid == id),
-        "expected ChunkHashMismatch, got {:?}",
-        err
+        "expected ChunkHashMismatch, got {err:?}"
     );
 
     // Region 7 stays Receiving (no upload entry created because no chunk was staged).
@@ -2044,8 +2041,7 @@ fn artifact_upload_chunk_rejects_out_of_range_index() {
     .unwrap_err();
     assert!(
         matches!(err, ArtifactError::ChunkOutOfRange { artifact_id: ref aid, chunk_index: 5, declared: 1 } if **aid == id),
-        "expected ChunkOutOfRange, got {:?}",
-        err
+        "expected ChunkOutOfRange, got {err:?}"
     );
 }
 
@@ -2649,7 +2645,7 @@ fn seed_finalized_catalog_with_key(key: &DictCatalogKey, chunks: &[&[u8]]) -> (u
 /// Tests needing non-canonical kinds use `text_install_args_with_kinds`.
 fn text_install_args(analyzer_id: Option<u32>) -> Vec<u8> {
     let kinds = match analyzer_id {
-        Some(0) | Some(2) => vec![DictKind::Japanese],
+        Some(0 | 2) => vec![DictKind::Japanese],
         Some(3) => vec![DictKind::Korean],
         _ => Vec::new(),
     };
@@ -2795,7 +2791,7 @@ fn dict_relay_streams_one_call_per_catalog_frame() {
             r.to_vec()
         })
         .collect();
-    let refs: Vec<&[u8]> = chunks.iter().map(|c| c.as_slice()).collect();
+    let refs: Vec<&[u8]> = chunks.iter().map(std::vec::Vec::as_slice).collect();
     let (raw_digest, raw_len) = seed_finalized_catalog(&refs);
     seed_active_release();
 

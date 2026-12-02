@@ -3,6 +3,12 @@
 //! This crate owns the language-neutral manifest contract. Router implementations publish these
 //! values, while code-generation profiles consume them without depending on Router internals.
 
+#![expect(
+    clippy::doc_markdown,
+    clippy::exhaustive_structs,
+    clippy::struct_excessive_bools,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
 #![warn(missing_docs)]
 
 use candid::CandidType;

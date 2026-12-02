@@ -239,7 +239,7 @@ where
     pub(crate) runtime: &'a GraphRuntime<S>,
 }
 
-impl<'a, NK, EK, N, E, S> SyncedGraphRuntime<'a, NK, EK, N, E, S>
+impl<NK, EK, N, E, S> SyncedGraphRuntime<'_, NK, EK, N, E, S>
 where
     S: BuildHasher + Default + Clone,
 {
@@ -400,8 +400,9 @@ where
         prep.target.push(target);
         let dir = target - source;
         let normal = finite_chord_length(source, target)
-            .map(|len| glam::Vec2::new(-dir.y, dir.x) / len)
-            .unwrap_or(glam::Vec2::new(0.0, -1.0));
+            .map_or(glam::Vec2::new(0.0, -1.0), |len| {
+                glam::Vec2::new(-dir.y, dir.x) / len
+            });
         prep.midpoints.push((source + target) * 0.5);
         prep.normals.push(normal);
         groups
@@ -696,14 +697,13 @@ where
             dedup.stamps.resize(self.edges.edge_ids.len(), 0);
             dedup.generation = 0;
         }
-        dedup.generation = match dedup.generation.checked_add(1) {
-            Some(generation) => generation,
-            None => {
-                // The counter wrapped: stale stamps could alias the new
-                // generation, so zero them and start over.
-                dedup.stamps.fill(0);
-                1
-            }
+        dedup.generation = if let Some(generation) = dedup.generation.checked_add(1) {
+            generation
+        } else {
+            // The counter wrapped: stale stamps could alias the new
+            // generation, so zero them and start over.
+            dedup.stamps.fill(0);
+            1
         };
         let generation = dedup.generation;
         let slack = margin + EDGE_INDEX_SLACK;
@@ -1333,8 +1333,8 @@ mod tests {
             graph,
             node_position: &positions,
             node_cluster_center: &|id| scene.node_cluster_center(id),
-            node_label: &|_, _| None,
-            edge_label: &|_, _| None,
+            node_label: &|_, ()| None,
+            edge_label: &|_, ()| None,
             viewport: &viewport,
             style: &style,
             selection: &selection,
@@ -1344,8 +1344,8 @@ mod tests {
         });
         let frame = crate::paint::build_indexed_paint_frame(crate::paint::IndexedPaintFrameInput {
             synced: &synced,
-            node_label: &|_, _| None,
-            edge_label: &|_, _| None,
+            node_label: &|_, ()| None,
+            edge_label: &|_, ()| None,
             viewport: &viewport,
             style: &style,
             selection: &selection,
@@ -1717,13 +1717,11 @@ mod tests {
             );
             assert!(
                 (densities[0] - 0.5).abs() < 1e-5,
-                "{name} signed density must count the neighbor once: {:?}",
-                densities
+                "{name} signed density must count the neighbor once: {densities:?}"
             );
             assert!(
                 (densities[1] + 0.5).abs() < 1e-5,
-                "{name} reverse signed density must preserve orientation: {:?}",
-                densities
+                "{name} reverse signed density must preserve orientation: {densities:?}"
             );
         }
     }

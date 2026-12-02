@@ -86,7 +86,7 @@ impl<'a> PlainReader<'a> {
     }
 }
 
-impl<'a> PostingReader for PlainReader<'a> {
+impl PostingReader for PlainReader<'_> {
     fn len(&self) -> u32 {
         self.docs.len() as u32
     }
@@ -133,7 +133,7 @@ pub enum AnyPostingReader<'a> {
     Pef(PefReader<'a>),
 }
 
-impl<'a> PostingReader for AnyPostingReader<'a> {
+impl PostingReader for AnyPostingReader<'_> {
     fn len(&self) -> u32 {
         match self {
             Self::Plain(r) => r.len(),

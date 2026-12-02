@@ -32,6 +32,23 @@
 //! - search_where_nine_arm_heterogeneous_disjunction_is_rejected                  -> Family C: seventeen_arm_is_rejected
 //! - non_leading_search_where_heterogeneous_disjunction_unions_values             -> Family D: non_leading_unions_values
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::indexing_slicing,
+        clippy::items_after_statements,
+        clippy::needless_pass_by_value,
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
@@ -276,7 +293,7 @@ fn extract_rows(
 }
 
 fn distance_for_vec_value(value: f32) -> f64 {
-    (value as f64).powi(2) * DIMS as f64
+    f64::from(value).powi(2) * f64::from(DIMS)
 }
 
 fn assert_rows(
@@ -336,7 +353,7 @@ fn assert_aggregate_count(case: &str, result: GqlQueryResult, expected: i64) {
         .unwrap_or_else(|| panic!("{case}: count column"))
     {
         gleaph_gql_ic::GqlWireValue::Int64(v) => {
-            assert_eq!(*v, expected, "{case}: count mismatch")
+            assert_eq!(*v, expected, "{case}: count mismatch");
         }
         other => panic!("{case}: count must be Int64, got {other:?}"),
     }
@@ -577,7 +594,7 @@ impl EightArmBoundaryFixture {
         for i in 0..8 {
             let doc = e2e_insert_vertex_with_label(&env, env.graph_source, doc_label);
             for (j, &id) in eq_ids.iter().enumerate() {
-                let value = if i == j { 1 } else { 0 };
+                let value = i64::from(i == j);
                 e2e_set_vertex_property(
                     &env,
                     env.graph_source,

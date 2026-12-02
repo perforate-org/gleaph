@@ -130,7 +130,7 @@ pub(crate) fn maybe_trap_after_bulk_start_parent() {
 /// application. This is intentionally persistent; only `test_arm_fault(0)` clears it.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "the decoded inter-canister reply seam runs on wasm"
     )

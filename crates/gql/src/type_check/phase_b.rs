@@ -126,8 +126,7 @@ pub fn infer_statement_block_binding_kinds_with_schema(
                 let ty = prev_output_types
                     .iter()
                     .find(|(name, _)| name == &yi.name)
-                    .map(|(_, t)| t.clone())
-                    .unwrap_or(Type::Unknown);
+                    .map_or(Type::Unknown, |(_, t)| t.clone());
                 env.bind(binding_name.to_string(), ty);
             }
         } else {

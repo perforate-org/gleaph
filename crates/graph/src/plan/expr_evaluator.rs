@@ -375,11 +375,11 @@ pub(crate) fn eval_atan_expr(value: Value) -> Result<Value, ExprEvaluationError>
 }
 
 pub(crate) fn eval_degrees_expr(value: Value) -> Result<Value, ExprEvaluationError> {
-    numeric_unary_f32(value, |v| v.to_degrees())
+    numeric_unary_f32(value, f64::to_degrees)
 }
 
 pub(crate) fn eval_radians_expr(value: Value) -> Result<Value, ExprEvaluationError> {
-    numeric_unary_f32(value, |v| v.to_radians())
+    numeric_unary_f32(value, f64::to_radians)
 }
 
 pub(crate) fn eval_cot_expr(value: Value) -> Result<Value, ExprEvaluationError> {

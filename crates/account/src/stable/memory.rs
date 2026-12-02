@@ -31,5 +31,5 @@ thread_local! {
 /// thread-local interference between tests on the same thread.
 #[cfg(test)]
 pub(crate) fn reset_all() {
-    ACCOUNTS.with_borrow_mut(|map| map.clear_new());
+    ACCOUNTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
 }

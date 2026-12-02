@@ -1,5 +1,13 @@
 //! PocketIC: ADR 0019 multi-graph index-cluster isolation.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::ShardId;

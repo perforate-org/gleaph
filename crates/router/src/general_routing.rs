@@ -135,8 +135,7 @@ fn endpoint_labels(
         .type_name
         .as_ref()
         .and_then(|name| node_labels.get(name))
-        .map(|labels| labels.iter().cloned().collect())
-        .unwrap_or_default()
+        .map_or_default(|labels| labels.iter().cloned().collect())
 }
 
 /// Convert a GQL graph type into the bounded schema summary the router sees. Unknown endpoint
@@ -148,11 +147,10 @@ pub(crate) fn schema_from_definition(
     let mut label_properties: BTreeMap<String, BTreeMap<String, &'static str>> = BTreeMap::new();
     for element in &definition.elements {
         if let GraphTypeElement::Node(node) = element {
-            let labels: Vec<String> = node
-                .label_set
-                .as_ref()
-                .map(|set| set.labels.clone())
-                .unwrap_or_else(|| node.name.clone().into_iter().collect());
+            let labels: Vec<String> = node.label_set.as_ref().map_or_else(
+                || node.name.clone().into_iter().collect(),
+                |set| set.labels.clone(),
+            );
             if labels.is_empty() {
                 continue;
             }
@@ -193,11 +191,10 @@ pub(crate) fn schema_from_definition(
         let GraphTypeElement::Edge(edge) = element else {
             continue;
         };
-        let edge_labels: Vec<&str> = edge
-            .label_set
-            .as_ref()
-            .map(|set| set.labels.iter().map(String::as_str).collect())
-            .unwrap_or_else(|| edge.name.as_deref().into_iter().collect());
+        let edge_labels: Vec<&str> = edge.label_set.as_ref().map_or_else(
+            || edge.name.as_deref().into_iter().collect(),
+            |set| set.labels.iter().map(String::as_str).collect(),
+        );
         let from_labels = endpoint_labels(&edge.source, &node_labels);
         let to_labels = endpoint_labels(&edge.destination, &node_labels);
         for edge_label in edge_labels {

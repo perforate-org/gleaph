@@ -228,7 +228,7 @@ fn expand_matching_edge_vector_threshold_combined_batch(
             out.reserve(matches.len());
         }
         let width = predicate.kernel.byte_width();
-        for idx in matches.iter().cloned() {
+        for idx in matches.iter().copied() {
             let Some(edge) = batch.edges.get(idx).cloned() else {
                 continue;
             };
@@ -415,7 +415,7 @@ fn expand_vector_dst_only_rows_combined_batch(
         if !matches.is_empty() {
             out.reserve(matches.len());
         }
-        for idx in matches.iter().cloned() {
+        for idx in matches.iter().copied() {
             let Some(edge) = batch.edges.get(idx).cloned() else {
                 continue;
             };
@@ -953,14 +953,14 @@ fn expand_candidates_via_equality_index(
             None,
             property_id,
             &expected_any[0],
-            edge_label_id.map(|id| id.raw()),
+            edge_label_id.map(gleaph_graph_kernel::entry::EdgeLabelId::raw),
         )?
     } else {
         edge_lookup::lookup_edge_equal_union_local(
             None,
             property_id,
             &expected_any,
-            edge_label_id.map(|id| id.raw()),
+            edge_label_id.map(gleaph_graph_kernel::entry::EdgeLabelId::raw),
         )?
     };
     if postings.is_empty() {
@@ -990,9 +990,9 @@ fn expand_candidates_via_equality_index(
             let posted: BTreeSet<(u16, u32)> = out_slots
                 .iter()
                 .filter(|(label_id, _)| {
-                    edge_label_id
-                        .map(|label| label.pack(EdgeDirectedness::Directed).raw() == *label_id)
-                        .unwrap_or(true)
+                    edge_label_id.is_none_or(|label| {
+                        label.pack(EdgeDirectedness::Directed).raw() == *label_id
+                    })
                 })
                 .map(|(label_id, position)| (*label_id, position.raw()))
                 .collect();

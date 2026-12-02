@@ -72,6 +72,6 @@ fn jiff_time_to_nanos(time: civil::Time) -> u64 {
 
 pub(crate) fn current_local_time_value() -> Value {
     let (seconds, nanos) = split_ic_now_ns();
-    let nanos_since_midnight = ((seconds % 86_400) as u64) * 1_000_000_000 + nanos as u64;
+    let nanos_since_midnight = ((seconds % 86_400) as u64) * 1_000_000_000 + u64::from(nanos);
     Value::LocalTime(nanos_since_midnight)
 }

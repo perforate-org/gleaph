@@ -10,6 +10,14 @@
 //! router in place, and requires the oracle to still pass — any stable-layout or
 //! Storable skew in the registry regions would surface as a divergence here.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_pocket_ic_tests::CanisterWasm;

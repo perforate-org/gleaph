@@ -586,7 +586,7 @@ impl GqlExtensionInput {
         };
 
         let prefix_const = Ident::new(
-            &format!("GQL_EXTENSION_{}_PREFIX", prefix_upper),
+            &format!("GQL_EXTENSION_{prefix_upper}_PREFIX"),
             proc_macro2::Span::call_site(),
         );
 
@@ -611,25 +611,23 @@ fn expand_type_entry(t: &TypeSpec, extension_prefix_lit: &LitStr) -> Result<Toke
     let decoder = &t.decoder;
     let decoder_attrs = &t.attrs;
 
-    let (type_name_body, decode_names): (TokenStream2, Vec<Expr>) = match type_name_field {
-        Expr::Lit(ExprLit {
-            lit: Lit::Str(short),
-            ..
-        }) => {
-            let qualified = format!("{}.{}", extension_prefix_lit.value(), short.value());
-            let qualified_lit = LitStr::new(&qualified, short.span());
-            let mut decode_names = vec![Expr::Lit(ExprLit {
-                attrs: Vec::new(),
-                lit: Lit::Str(qualified_lit.clone()),
-            })];
-            decode_names.extend(t.alias.iter().cloned());
-            (quote! { #qualified_lit }, decode_names)
-        }
-        _ => {
-            let mut decode_names = vec![type_name_field.clone()];
-            decode_names.extend(t.alias.iter().cloned());
-            (quote! { #type_name_field }, decode_names)
-        }
+    let (type_name_body, decode_names): (TokenStream2, Vec<Expr>) = if let Expr::Lit(ExprLit {
+        lit: Lit::Str(short),
+        ..
+    }) = type_name_field
+    {
+        let qualified = format!("{}.{}", extension_prefix_lit.value(), short.value());
+        let qualified_lit = LitStr::new(&qualified, short.span());
+        let mut decode_names = vec![Expr::Lit(ExprLit {
+            attrs: Vec::new(),
+            lit: Lit::Str(qualified_lit.clone()),
+        })];
+        decode_names.extend(t.alias.iter().cloned());
+        (quote! { #qualified_lit }, decode_names)
+    } else {
+        let mut decode_names = vec![type_name_field.clone()];
+        decode_names.extend(t.alias.iter().cloned());
+        (quote! { #type_name_field }, decode_names)
     };
 
     let cmp_impl = t.cmp.as_ref().map(|cmp| {

@@ -14,6 +14,14 @@
 //! The constraint is declared via the `pocket-ic-e2e` seam (`CREATE CONSTRAINT` stays publicly
 //! `NotImplemented`).
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;

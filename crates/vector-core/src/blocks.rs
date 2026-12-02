@@ -172,7 +172,7 @@ impl Blocks {
                 assert(1 <= b < self.high_water);
                 lemma_base_monotone(b, self.high_water);
             }
-            let next = m.read(b as u64 * BLOCK_WORDS);
+            let next = m.read(u64::from(b) * BLOCK_WORDS);
             self.free_head = next;
             self.free_len -= 1;
             self.free = Ghost(old_free.drop_first());
@@ -267,7 +267,7 @@ impl Blocks {
         proof {
             lemma_base_monotone(b, self.high_water);
         }
-        m.write(b as u64 * BLOCK_WORDS, self.free_head);
+        m.write(u64::from(b) * BLOCK_WORDS, self.free_head);
         proof {
             // The free stack holds distinct blocks in 1..high_water, so it cannot overflow.
             lemma_distinct_bounded_len(old_free, self.high_water);
@@ -410,7 +410,7 @@ impl Blocks {
             lemma_base_monotone(b, self.high_water);
         }
         let ghost before = m.words();
-        m.write(b as u64 * BLOCK_WORDS + k, v);
+        m.write(u64::from(b) * BLOCK_WORDS + k, v);
         proof {
             let free = self.free@;
             assert forall|i: int| #![trigger free[i]] 0 <= i < free.len() implies m.words()[base(
@@ -447,7 +447,7 @@ impl Blocks {
             lemma_base_monotone(b, self.high_water);
         }
         let ghost before = m.words();
-        m.write_words(b as u64 * BLOCK_WORDS + k, src);
+        m.write_words(u64::from(b) * BLOCK_WORDS + k, src);
         proof {
             lemma_splice(before, base(b) + k, src@, m.words());
             self.lemma_wf_block_write(before, m.words(), b);
@@ -494,7 +494,7 @@ impl Blocks {
         proof {
             lemma_base_monotone(b, self.high_water);
         }
-        m.read_words_into(b as u64 * BLOCK_WORDS + k, dst);
+        m.read_words_into(u64::from(b) * BLOCK_WORDS + k, dst);
     }
 
     /// Reads one word inside a block below the high water mark.
@@ -509,7 +509,7 @@ impl Blocks {
         proof {
             lemma_base_monotone(b, self.high_water);
         }
-        m.read(b as u64 * BLOCK_WORDS + k)
+        m.read(u64::from(b) * BLOCK_WORDS + k)
     }
 }
 

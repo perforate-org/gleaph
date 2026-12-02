@@ -104,7 +104,7 @@ fn classify_proof_responses(
 /// [`classify_proof_responses`]). An errored read becomes a `None` (unreachable) response.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer; resolvers are unit-tested"
     )
@@ -229,7 +229,7 @@ pub(crate) fn resolve_committed_pending(
 /// commit/re-ack resulted) ack the effect and clear its pending marker.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(
+    expect(
         dead_code,
         reason = "driven by the wasm recovery timer; resolvers are unit-tested"
     )
@@ -286,7 +286,7 @@ async fn reconcile_candidate(store: &RouterStore, candidate: ReclaimCandidate) {
 /// keyspace was exhausted, i.e. start a fresh lap) and whether any candidate was found this sweep.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(dead_code, reason = "driven by the wasm recovery timer")
+    expect(dead_code, reason = "driven by the wasm recovery timer")
 )]
 pub(crate) async fn run_reclaim_pass(
     cursor: Option<UniqueReservationKey>,

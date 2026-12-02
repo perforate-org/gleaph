@@ -198,7 +198,7 @@ impl<K: Clone> LaneCursor<K> {
 /// rather than reaching for its separate fields.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(dead_code, reason = "the recovery lanes are wasm-only thread-locals")
+    expect(dead_code, reason = "the recovery lanes are wasm-only thread-locals")
 )]
 trait LaneCursorKey<K> {
     fn start(&'static self) -> Option<K>;
@@ -215,10 +215,10 @@ impl<K: Clone + 'static> LaneCursorKey<K> for std::thread::LocalKey<LaneCursor<K
         self.with(LaneCursor::start)
     }
     fn mark_found(&'static self) {
-        self.with(LaneCursor::mark_found)
+        self.with(LaneCursor::mark_found);
     }
     fn set_next(&'static self, next: Option<K>) {
-        self.with(|lane| lane.set_next(next))
+        self.with(|lane| lane.set_next(next));
     }
     fn pending(&'static self) -> bool {
         self.with(LaneCursor::pending)
@@ -227,7 +227,7 @@ impl<K: Clone + 'static> LaneCursorKey<K> for std::thread::LocalKey<LaneCursor<K
         self.with(LaneCursor::found)
     }
     fn note_wake(&'static self, wake_ns: u64) {
-        self.with(|lane| lane.note_wake(wake_ns))
+        self.with(|lane| lane.note_wake(wake_ns));
     }
     fn wake(&'static self) -> Option<u64> {
         self.with(LaneCursor::wake)
@@ -291,7 +291,7 @@ pub(crate) fn arm_if_needed() {
             return;
         }
 
-        let action = RECOVERY_SCHEDULER.with_borrow_mut(|scheduler| scheduler.request_arm());
+        let action = RECOVERY_SCHEDULER.with_borrow_mut(RecoverySchedulerState::request_arm);
         if action == RecoveryArmAction::Schedule {
             #[cfg(target_family = "wasm")]
             {

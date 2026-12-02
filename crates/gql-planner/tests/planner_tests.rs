@@ -1,3 +1,20 @@
+#![cfg_attr(
+    test,
+    expect(
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::float_cmp,
+        clippy::indexing_slicing,
+        clippy::items_after_statements,
+        clippy::match_same_arms,
+        clippy::option_option,
+        clippy::wildcard_enum_match_arm,
+        missing_docs,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql::Value;
 use gleaph_gql::ast::*;
 use gleaph_gql::parser;
@@ -271,7 +288,10 @@ fn test_search_vector_score_as_emits_plan_op() {
             filter,
         } => {
             assert_eq!(
-                index_name.iter().map(|s| s.as_ref()).collect::<Vec<_>>(),
+                index_name
+                    .iter()
+                    .map(std::convert::AsRef::as_ref)
+                    .collect::<Vec<_>>(),
                 vec!["document_embedding"]
             );
             assert!(matches!(
@@ -713,13 +733,12 @@ fn test_search_where_two_equalities_plus_two_sided_range_accepted_by_planner() {
     );
     let filter = search_filter_from_plan(&plan)
         .expect("two equalities plus two-sided range must remain a filtered search");
-    let filter_text = format!("{:?}", filter);
+    let filter_text = format!("{filter:?}");
     assert!(
         filter_text.contains("category")
             && filter_text.contains("tenant")
             && filter_text.contains("price"),
-        "filter must keep all four predicates: {}",
-        filter_text
+        "filter must keep all four predicates: {filter_text}"
     );
 }
 
@@ -1108,13 +1127,11 @@ fn test_explain_simple() {
     );
     assert!(
         output.contains("NodeScan"),
-        "explain should mention NodeScan: {}",
-        output
+        "explain should mention NodeScan: {output}"
     );
     assert!(
         output.contains("Project"),
-        "explain should mention Project: {}",
-        output
+        "explain should mention Project: {output}"
     );
 }
 
@@ -1125,8 +1142,7 @@ fn test_explain_with_anchor() {
 
     assert!(
         output.contains("Anchor:"),
-        "explain should show anchor info: {}",
-        output
+        "explain should show anchor info: {output}"
     );
 }
 
@@ -1161,9 +1177,7 @@ fn test_index_scan_cheaper_than_full_scan() {
 
     assert!(
         index_cost < full_cost,
-        "index scan ({}) should be cheaper than full scan ({})",
-        index_cost,
-        full_cost
+        "index scan ({index_cost}) should be cheaper than full scan ({full_cost})"
     );
 }
 
@@ -1217,9 +1231,7 @@ fn test_limit_pushdown_simple() {
     if let (Some(lp), Some(pp)) = (limit_pos, project_pos) {
         assert!(
             lp <= pp,
-            "LIMIT (pos={}) should be at or before Project (pos={})",
-            lp,
-            pp
+            "LIMIT (pos={lp}) should be at or before Project (pos={pp})"
         );
     }
 }
@@ -1248,8 +1260,7 @@ fn test_edge_dst_resolved_correctly() {
         if let PlanOp::Expand { dst, .. } = op {
             assert!(
                 !dst.starts_with("__pending_dst_"),
-                "Expand dst should be resolved, got: {}",
-                dst
+                "Expand dst should be resolved, got: {dst}"
             );
             assert_eq!(&**dst, "b");
         }
@@ -1388,7 +1399,7 @@ fn test_multi_hop_edge_dst_resolved() {
         })
         .collect();
 
-    assert_eq!(expands.len(), 2, "expected 2 Expands, got: {:?}", expands);
+    assert_eq!(expands.len(), 2, "expected 2 Expands, got: {expands:?}");
     assert_eq!(&*expands[0].0, "a");
     assert_eq!(&*expands[0].1, "b");
     assert_eq!(expands[0].2.as_deref(), Some("KNOWS"));
@@ -1425,7 +1436,7 @@ fn test_indexed_edge_equality_inline_property_with_stats() {
     assert_eq!(prop.as_ref(), "weight");
     match sv {
         ScanValue::Literal(v) => assert!(matches!(v, gleaph_gql::Value::Int64(5))),
-        other => panic!("expected Literal(Int64(5)), got {:?}", other),
+        other => panic!("expected Literal(Int64(5)), got {other:?}"),
     }
 
     // Source label must still be enforced because the NodeScan was replaced.
@@ -1679,13 +1690,13 @@ fn edge_bind_endpoint_for_filtered_search_keeps_full_vertex_binding() {
     stats.indexed_edge_properties.insert("weight".to_owned());
 
     let plan = plan_query_with_stats(
-        r#"MATCH ()-[e:REL {weight: 7}]->(d:Document)
+        r"MATCH ()-[e:REL {weight: 7}]->(d:Document)
          SEARCH d IN (
            VECTOR INDEX doc_embedding FOR $query
            WHERE d.category = 1
            LIMIT 10
          ) DISTANCE AS distance
-         RETURN d, distance"#,
+         RETURN d, distance",
         &stats,
     );
 
@@ -1704,8 +1715,7 @@ fn edge_bind_endpoint_for_filtered_search_keeps_full_vertex_binding() {
         .expect("EdgeBindEndpoints binding d must exist");
     assert!(
         ebind.is_none(),
-        "filtered SEARCH binding d must keep full vertex binding, got projection {:?}",
-        ebind
+        "filtered SEARCH binding d must keep full vertex binding, got projection {ebind:?}"
     );
 }
 
@@ -1718,13 +1728,13 @@ fn edge_bind_endpoint_source_label_preserved_for_filtered_search() {
     stats.indexed_edge_properties.insert("weight".to_owned());
 
     let plan = plan_query_with_stats(
-        r#"MATCH (d:Document)-[e:REL {weight: 7}]->()
+        r"MATCH (d:Document)-[e:REL {weight: 7}]->()
          SEARCH d IN (
            VECTOR INDEX doc_embedding FOR $query
            WHERE d.category = 1
            LIMIT 10
          ) DISTANCE AS distance
-         RETURN d, distance"#,
+         RETURN d, distance",
         &stats,
     );
 
@@ -1764,8 +1774,7 @@ fn edge_bind_endpoint_source_label_preserved_for_filtered_search() {
         .expect("EdgeBindEndpoints binding d must exist");
     assert!(
         ebind.is_none(),
-        "filtered SEARCH binding d must keep full vertex binding, got projection {:?}",
-        ebind
+        "filtered SEARCH binding d must keep full vertex binding, got projection {ebind:?}"
     );
 }
 
@@ -2293,8 +2302,7 @@ fn test_explain_shows_expressions() {
     // The improved explain should show property access expressions.
     assert!(
         output.contains("NodeScan(n, label=User)"),
-        "expected labeled NodeScan in explain: {}",
-        output
+        "expected labeled NodeScan in explain: {output}"
     );
 }
 
@@ -2305,13 +2313,11 @@ fn test_explain_edge_expansion() {
 
     assert!(
         output.contains("Expand"),
-        "expected Expand in explain: {}",
-        output
+        "expected Expand in explain: {output}"
     );
     assert!(
         output.contains("KNOWS"),
-        "expected KNOWS label in explain: {}",
-        output
+        "expected KNOWS label in explain: {output}"
     );
 }
 
@@ -2369,7 +2375,7 @@ fn test_semantic_property_accesses() {
         .iter()
         .filter_map(|c| match c {
             semantic::SemanticConstraint::PropertyAccess { var, property, .. } => {
-                Some(format!("{}.{}", var, property))
+                Some(format!("{var}.{property}"))
             }
             _ => None,
         })
@@ -2377,8 +2383,7 @@ fn test_semantic_property_accesses() {
 
     assert!(
         prop_accesses.contains(&"n.age".to_string()),
-        "should detect n.age access: {:?}",
-        prop_accesses
+        "should detect n.age access: {prop_accesses:?}"
     );
 }
 
@@ -2392,7 +2397,7 @@ fn test_semantic_equality_predicate() {
         .iter()
         .filter_map(|c| match c {
             semantic::SemanticConstraint::WhereEqualityPredicate { var, property, .. } => {
-                Some(format!("{}.{}", var, property))
+                Some(format!("{var}.{property}"))
             }
             _ => None,
         })
@@ -2400,8 +2405,7 @@ fn test_semantic_equality_predicate() {
 
     assert!(
         eq_preds.contains(&"n.uid".to_string()),
-        "should detect n.uid equality predicate: {:?}",
-        eq_preds
+        "should detect n.uid equality predicate: {eq_preds:?}"
     );
 }
 
@@ -2416,7 +2420,7 @@ fn test_semantic_range_predicate() {
         .filter_map(|c| match c {
             semantic::SemanticConstraint::WhereRangePredicate {
                 var, property, op, ..
-            } => Some((format!("{}.{}", var, property), *op)),
+            } => Some((format!("{var}.{property}"), *op)),
             _ => None,
         })
         .collect();
@@ -2425,8 +2429,7 @@ fn test_semantic_range_predicate() {
         range_preds
             .iter()
             .any(|(k, op)| k == "n.age" && *op == CmpOp::Gt),
-        "should detect n.age > range predicate: {:?}",
-        range_preds
+        "should detect n.age > range predicate: {range_preds:?}"
     );
 }
 
@@ -2440,7 +2443,7 @@ fn test_semantic_narrowing_facts() {
         .iter()
         .filter_map(|f| match f {
             semantic::NarrowingFact::PropertyNonNull { var, property } => {
-                Some(format!("{}.{}", var, property))
+                Some(format!("{var}.{property}"))
             }
             _ => None,
         })
@@ -2448,8 +2451,7 @@ fn test_semantic_narrowing_facts() {
 
     assert!(
         narrowing.contains(&"n.name".to_string()),
-        "should detect PropertyNonNull for n.name: {:?}",
-        narrowing
+        "should detect PropertyNonNull for n.name: {narrowing:?}"
     );
 }
 
@@ -4303,8 +4305,7 @@ fn test_optional_match_explain() {
 
     assert!(
         output.contains("OptionalMatch"),
-        "explain should mention OptionalMatch: {}",
-        output
+        "explain should mention OptionalMatch: {output}"
     );
 }
 
@@ -4323,8 +4324,7 @@ fn test_explain_indexable_properties() {
 
     assert!(
         output.contains("Indexable properties"),
-        "explain should show indexable properties: {}",
-        output
+        "explain should show indexable properties: {output}"
     );
 }
 
@@ -4386,8 +4386,7 @@ fn test_explain_inline_anchor() {
 
     assert!(
         output.contains("inline-property-equality"),
-        "explain should show inline anchor source: {}",
-        output
+        "explain should show inline anchor source: {output}"
     );
 }
 
@@ -4427,8 +4426,7 @@ fn test_ev_fusion_multi_predicate() {
             dst_filter
                 .iter()
                 .any(|p| matches!(p.kind, ExprKind::IsLabeled { negated: false, .. })),
-            "destination label must be enforced in ExpandFilter: {:?}",
-            dst_filter
+            "destination label must be enforced in ExpandFilter: {dst_filter:?}"
         );
     }
     let has_residual_property_filter = plan.ops().iter().any(|op| {
@@ -4600,8 +4598,7 @@ fn test_cyclic_pattern_explain() {
 
     assert!(
         output.contains("Cyclic pattern"),
-        "explain should show cyclic pattern: {}",
-        output
+        "explain should show cyclic pattern: {output}"
     );
 }
 
@@ -4624,9 +4621,7 @@ fn test_predicate_selectivity_with_stats() {
     // With selectivity stats, the cost should differ from the default.
     assert!(
         (cost_with - cost_without).abs() > 0.01,
-        "costs should differ: with={}, without={}",
-        cost_with,
-        cost_without
+        "costs should differ: with={cost_with}, without={cost_without}"
     );
 }
 
@@ -4735,8 +4730,7 @@ fn test_insert_path() {
     assert_eq!(
         type_seq,
         vec!["vertex", "vertex", "edge"],
-        "expected vertex-vertex-edge, got: {:?}",
-        type_seq
+        "expected vertex-vertex-edge, got: {type_seq:?}"
     );
 }
 
@@ -4764,8 +4758,7 @@ fn test_set_label() {
             items
                 .iter()
                 .any(|i| matches!(i, SetPlanItem::Label { label, .. } if &**label == "Admin")),
-            "expected Label item for Admin, got: {:?}",
-            items
+            "expected Label item for Admin, got: {items:?}"
         );
     } else {
         panic!("expected SetProperties");
@@ -4796,8 +4789,7 @@ fn test_remove_label() {
             items
                 .iter()
                 .any(|i| matches!(i, RemovePlanItem::Label { label, .. } if &**label == "Admin")),
-            "expected Label removal for Admin, got: {:?}",
-            items
+            "expected Label removal for Admin, got: {items:?}"
         );
     } else {
         panic!("expected RemoveProperties");
@@ -4996,22 +4988,19 @@ fn test_explain_includes_dml_warnings() {
     assert!(
         output
             .contains("DML error [DML002] at 0..0: SET property target `x` is inferred as a value"),
-        "expected explain to include DML error, got: {}",
-        output
+        "expected explain to include DML error, got: {output}"
     );
     assert!(
         output.contains(
             "DML warning [DML004] at 0..0: DELETE target `y` could not be typed statically"
         ),
-        "expected explain to include DML warning, got: {}",
-        output
+        "expected explain to include DML warning, got: {output}"
     );
     assert!(
         output.contains(
             "Type warning [TYPE] at 0..0: LIMIT expects a numeric expression, got String"
         ),
-        "expected explain to include type warning, got: {}",
-        output
+        "expected explain to include type warning, got: {output}"
     );
 }
 
@@ -5057,13 +5046,11 @@ fn test_dml_explain_output() {
     let output = explain_plan(&plan);
     assert!(
         output.contains("SetProperties"),
-        "explain should show SetProperties: {}",
-        output
+        "explain should show SetProperties: {output}"
     );
     assert!(
         output.contains("Data modification: yes"),
-        "explain should show data modification: {}",
-        output
+        "explain should show data modification: {output}"
     );
 }
 
@@ -5114,8 +5101,7 @@ fn test_next_explain() {
     let output = explain_plan(&plan);
     assert!(
         output.contains("Materialize"),
-        "explain should show Materialize: {}",
-        output
+        "explain should show Materialize: {output}"
     );
 }
 
@@ -5209,7 +5195,7 @@ fn test_simplified_path_union_label_one_expand() {
             assert!(matches!(a.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "KNOWS"));
             assert!(matches!(b.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "LIKES"));
         }
-        other => panic!("expected Or(KNOWS, LIKES) in label_expr, got {:?}", other),
+        other => panic!("expected Or(KNOWS, LIKES) in label_expr, got {other:?}"),
     }
 }
 
@@ -5246,7 +5232,7 @@ fn test_simplified_path_multiset_label_one_expand() {
             assert!(matches!(a.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "KNOWS"));
             assert!(matches!(b.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "LIKES"));
         }
-        other => panic!("expected Or(KNOWS, LIKES) in label_expr, got {:?}", other),
+        other => panic!("expected Or(KNOWS, LIKES) in label_expr, got {other:?}"),
     }
 }
 
@@ -5341,8 +5327,7 @@ fn test_triangle_explain_shows_wcoj() {
     let output = explain_plan(&plan);
     assert!(
         output.contains("WCOJ"),
-        "explain should show WCOJ for triangle: {}",
-        output
+        "explain should show WCOJ for triangle: {output}"
     );
 }
 
@@ -5368,8 +5353,7 @@ fn test_triangle_where_on_mid_node_carries_dst_filter_in_wcoj() {
         .expect("cycle should include hop into `b`");
     assert!(
         !b_hop.dst_filter.is_empty(),
-        "WHERE b.age > 18 should become dst_filter on a→b hop, edges={:?}",
-        edges
+        "WHERE b.age > 18 should become dst_filter on a→b hop, edges={edges:?}"
     );
 }
 
@@ -5395,8 +5379,7 @@ fn test_triangle_with_bounded_var_len_hop_uses_wcoj() {
         .expect("WCOJ");
     assert!(
         wcoj.iter().any(|e| e.var_len.is_some()),
-        "at least one WcojEdge should carry var_len, got: {:?}",
-        wcoj
+        "at least one WcojEdge should carry var_len, got: {wcoj:?}"
     );
 }
 
@@ -5424,8 +5407,7 @@ fn test_triangle_with_indexed_edge_hop_preserves_index_in_wcoj() {
         .expect("edge variable e1");
     assert!(
         e1.indexed_edge_equality.is_some(),
-        "indexed edge equality should survive WCOJ fusion, edge={:?}",
-        e1
+        "indexed edge equality should survive WCOJ fusion, edge={e1:?}"
     );
     assert!(
         e1.var_len.is_none(),
@@ -5490,8 +5472,7 @@ fn test_topk_explain() {
     let output = explain_plan(&plan);
     assert!(
         output.contains("TopK"),
-        "explain should show TopK: {}",
-        output
+        "explain should show TopK: {output}"
     );
 }
 
@@ -5525,9 +5506,7 @@ fn test_histogram_range_selectivity() {
 
     assert!(
         (cost_with - cost_default).abs() > 0.01,
-        "histogram should produce different cost: with={}, default={}",
-        cost_with,
-        cost_default
+        "histogram should produce different cost: with={cost_with}, default={cost_default}"
     );
 }
 
@@ -5544,8 +5523,7 @@ fn test_histogram_equality_selectivity() {
     let sel = hist.equality_selectivity();
     assert!(
         sel > 0.0 && sel < 1.0,
-        "equality selectivity should be reasonable: {}",
-        sel
+        "equality selectivity should be reasonable: {sel}"
     );
 }
 
@@ -5603,8 +5581,7 @@ fn test_index_intersection_explain() {
     let output = explain_plan(&plan);
     assert!(
         output.contains("IndexIntersection"),
-        "explain should show IndexIntersection: {}",
-        output
+        "explain should show IndexIntersection: {output}"
     );
 }
 
@@ -5903,7 +5880,7 @@ fn shortest_path_plans_compound_simplified_edge_labels() {
             assert!(matches!(a.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "KNOWS"));
             assert!(matches!(b.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "LIKES"));
         }
-        other => panic!("expected Or(KNOWS, LIKES) in label_expr, got {:?}", other),
+        other => panic!("expected Or(KNOWS, LIKES) in label_expr, got {other:?}"),
     }
 }
 
@@ -6051,7 +6028,7 @@ fn count_node_scans(plan: &PhysicalPlan, variable: &str) -> usize {
                     walk(right, variable, count);
                 }
                 PlanOp::InlineProcedureCall { sub_plan, .. } => {
-                    walk(sub_plan.ops(), variable, count)
+                    walk(sub_plan.ops(), variable, count);
                 }
                 PlanOp::SetOperation { right, .. } => walk(right.ops(), variable, count),
                 PlanOp::UseGraph {
@@ -6443,8 +6420,7 @@ fn compat_join_order_annotation() {
     // Hop 1 is b→c (Rare dest), which should come first.
     assert_eq!(
         order[0], 1,
-        "should start with Rare-endpoint hop, got: {:?}",
-        order
+        "should start with Rare-endpoint hop, got: {order:?}"
     );
 }
 
@@ -6501,8 +6477,7 @@ fn compat_label_scan_without_selectivity() {
     let first = plan.ops().first().unwrap();
     assert!(
         matches!(first, PlanOp::NodeScan { .. } | PlanOp::IndexScan { .. }),
-        "should use NodeScan or IndexScan: {:?}",
-        first
+        "should use NodeScan or IndexScan: {first:?}"
     );
 }
 
@@ -6525,9 +6500,7 @@ fn compat_cost_avg_degree_affects_expand() {
     let cost_high = plan_high.annotations().optimizer.estimated_cost.unwrap();
     assert!(
         cost_high > cost_low,
-        "high degree should cost more: low={}, high={}",
-        cost_low,
-        cost_high
+        "high degree should cost more: low={cost_low}, high={cost_high}"
     );
 }
 
@@ -6541,8 +6514,7 @@ fn compat_cost_multi_hop_multiplies_rows() {
     // 100 * 4 * 4 = 1600 (may differ slightly due to filter selectivity)
     assert!(
         est_rows > 1000.0,
-        "multi-hop should multiply rows: got {}",
-        est_rows
+        "multi-hop should multiply rows: got {est_rows}"
     );
 }
 
@@ -6553,7 +6525,7 @@ fn compat_cost_limit_caps_rows() {
     stats.avg_degree = 4.0;
     let plan = plan_query_with_stats("MATCH (a:User)-[:X]->(b) RETURN b LIMIT 5", &stats);
     let est_rows = plan.annotations().optimizer.estimated_rows.unwrap();
-    assert!(est_rows <= 5.0, "limit should cap rows: got {}", est_rows);
+    assert!(est_rows <= 5.0, "limit should cap rows: got {est_rows}");
     assert!(plan.annotations().optimizer.limit_pushdown_applied);
 }
 
@@ -6569,11 +6541,7 @@ fn compat_cost_aggregate_caps_rows() {
     // If aggregate is emitted, rows should be capped.
     // If not (aggregate inside Project), rows may be large but plan is still valid.
     let est_rows = plan.annotations().optimizer.estimated_rows.unwrap();
-    assert!(
-        est_rows > 0.0,
-        "should have positive rows: got {}",
-        est_rows
-    );
+    assert!(est_rows > 0.0, "should have positive rows: got {est_rows}");
 }
 
 #[test]
@@ -6597,9 +6565,7 @@ fn compat_cost_sort_limit_cheaper_than_sort_only() {
         .unwrap();
     assert!(
         cost_limit < cost_no_limit,
-        "ORDER BY + LIMIT should be cheaper: with={}, without={}",
-        cost_limit,
-        cost_no_limit
+        "ORDER BY + LIMIT should be cheaper: with={cost_limit}, without={cost_no_limit}"
     );
 }
 
@@ -6942,8 +6908,7 @@ fn compat_no_range_scan_without_range_index() {
     let first = plan.ops().first().unwrap();
     assert!(
         !matches!(first, PlanOp::IndexScan { cmp, .. } if *cmp != CmpOp::Eq),
-        "without range index, should not use range scan: {:?}",
-        first
+        "without range index, should not use range scan: {first:?}"
     );
 }
 
@@ -7002,7 +6967,10 @@ fn test_for_with_offset_sets_offset_keyword() {
     else {
         panic!("expected For, got: {:?}", plan.ops());
     };
-    assert_eq!(ordinality.as_ref().map(|s| s.as_ref()), Some("o"));
+    assert_eq!(
+        ordinality.as_ref().map(std::convert::AsRef::as_ref),
+        Some("o")
+    );
     assert!(*offset_keyword);
     let output = explain_plan(&plan);
     assert!(
@@ -7071,8 +7039,7 @@ fn test_call_procedure_explain() {
     let output = explain_plan(&plan);
     assert!(
         output.contains("CallProcedure(db.labels"),
-        "explain should show procedure name: {}",
-        output
+        "explain should show procedure name: {output}"
     );
 }
 
@@ -7147,7 +7114,7 @@ fn test_inline_procedure_call_preserves_explicit_scope_vars() {
     assert!(matches!(
         scope,
         gleaph_gql_planner::plan::InlineProcedureScope::Explicit(vars)
-            if vars.iter().map(|v| v.as_ref()).collect::<Vec<_>>() == ["n"]
+            if vars.iter().map(std::convert::AsRef::as_ref).collect::<Vec<_>>() == ["n"]
     ));
 }
 
@@ -7195,13 +7162,11 @@ fn test_use_graph_explain() {
     let output = explain_plan(&plan);
     assert!(
         output.contains("UseGraph(myGraph)"),
-        "explain should show UseGraph: {}",
-        output
+        "explain should show UseGraph: {output}"
     );
     assert!(
         output.contains("Remote USE GRAPH pushdown: myGraph = supported"),
-        "explain should show pushdown support: {}",
-        output
+        "explain should show pushdown support: {output}"
     );
 }
 
@@ -7211,13 +7176,11 @@ fn test_use_graph_explain_reports_pushdown_unsupported_reason() {
     let output = explain_plan(&plan);
     assert!(
         output.contains("Remote USE GRAPH pushdown: myGraph = unsupported"),
-        "explain should show pushdown unsupported: {}",
-        output
+        "explain should show pushdown unsupported: {output}"
     );
     assert!(
         output.contains("SHORTEST PATH") || output.contains("unsupported remote USE GRAPH"),
-        "explain should include unsupported reason: {}",
-        output
+        "explain should include unsupported reason: {output}"
     );
 }
 
@@ -7287,8 +7250,7 @@ fn test_cse_detects_repeated_property() {
     if let Some(cses) = &plan.annotations().optimizer.common_subexpressions {
         assert!(
             cses.iter().any(|s| s.contains("name")),
-            "should detect n.name as common: {:?}",
-            cses
+            "should detect n.name as common: {cses:?}"
         );
     }
     // Note: CSE detection depends on whether the planner emits the same expression
@@ -7403,8 +7365,7 @@ fn test_cartesian_product_explain() {
     let output = explain_plan(&plan);
     assert!(
         output.contains("CartesianProduct"),
-        "explain should show CartesianProduct: {}",
-        output
+        "explain should show CartesianProduct: {output}"
     );
 }
 
@@ -7418,8 +7379,7 @@ fn test_cartesian_product_cost() {
     // 100 * 200 = 20000 (cartesian product).
     assert!(
         est_rows > 1000.0,
-        "cartesian product should multiply rows: got {}",
-        est_rows
+        "cartesian product should multiply rows: got {est_rows}"
     );
 }
 
@@ -7492,7 +7452,7 @@ fn expand_projects_only_dst_uid_when_return_property_access() {
         .find(|(_, d)| d.as_ref().is_some_and(|v| v.contains(&"uid".to_string())))
         .expect("expected Expand with dst projection including uid");
     assert_eq!(
-        dst_p.as_ref().map(|v| v.as_slice()),
+        dst_p.as_ref().map(std::vec::Vec::as_slice),
         Some(&["uid".to_string()][..]),
         "dst should project only uid, got dst={dst_p:?} edge={edge_p:?}"
     );
@@ -7528,7 +7488,7 @@ fn expand_full_edge_when_return_whole_edge_var() {
         "edge e used as value => full edge, got {edge_p:?}"
     );
     assert_eq!(
-        dst_p.as_ref().map(|v| v.as_slice()),
+        dst_p.as_ref().map(std::vec::Vec::as_slice),
         Some(&["uid".to_string()][..])
     );
 }
@@ -8634,8 +8594,7 @@ fn candidate_text_threshold_lowers_to_barrier_scan() {
                 ..
             }
         ),
-        "scored variable must keep its vertex binding, got: {:?}",
-        bound_d
+        "scored variable must keep its vertex binding, got: {bound_d:?}"
     );
 }
 
@@ -8664,8 +8623,7 @@ fn candidate_text_topk_restores_vertex_binding_without_element_id() {
                 ..
             }
         ),
-        "scored variable must keep its vertex binding, got: {:?}",
-        bound_d
+        "scored variable must keep its vertex binding, got: {bound_d:?}"
     );
 }
 
@@ -9099,8 +9057,7 @@ fn candidate_text_compound_fuses_into_single_barrier_scan() {
                 ..
             }
         ),
-        "scored variable must keep its vertex binding, got: {:?}",
-        bound_d
+        "scored variable must keep its vertex binding, got: {bound_d:?}"
     );
 }
 
@@ -9364,7 +9321,7 @@ fn ops_without_spans(plan: &PhysicalPlan) -> String {
         let Some(end) = text[start..].find('}') else {
             break;
         };
-        text.replace_range(start..start + end + 1, "span: <span>");
+        text.replace_range(start..=(start + end), "span: <span>");
     }
     // `BindingLayout` stores its name index in a `HashMap`, whose `Debug` order varies between
     // builds; the layout itself is what matters, not the order it prints in.
@@ -9372,7 +9329,7 @@ fn ops_without_spans(plan: &PhysicalPlan) -> String {
         let Some(end) = text[start..].find('}') else {
             break;
         };
-        text.replace_range(start..start + end + 1, "index: <map>");
+        text.replace_range(start..=(start + end), "index: <map>");
     }
     text
 }
@@ -9429,7 +9386,7 @@ fn select_from_graph_nested_query_plans_inside_a_graph_scope() {
     assert_eq!(
         graph_name
             .iter()
-            .map(|part| part.to_string())
+            .map(std::string::ToString::to_string)
             .collect::<Vec<_>>(),
         vec!["g".to_string()]
     );
@@ -9465,7 +9422,7 @@ fn select_from_two_graph_matches_plans_like_the_iso_rewrite() {
             .binding_layout()
             .names()
             .iter()
-            .map(|name| name.to_string())
+            .map(std::string::ToString::to_string)
             .collect::<Vec<_>>(),
         vec!["a".to_string(), "b".to_string()]
     );
@@ -9519,7 +9476,7 @@ fn select_from_source_after_parts_plans_like_the_iso_rewrite() {
     };
     assert!(
         matches!(scope, gleaph_gql_planner::plan::InlineProcedureScope::Explicit(vars)
-            if vars.iter().map(|name| name.to_string()).collect::<Vec<_>>() == vec!["a".to_string()]),
+            if vars.iter().map(std::string::ToString::to_string).collect::<Vec<_>>() == vec!["a".to_string()]),
         "the scope must name the incoming binding"
     );
 }
@@ -9537,7 +9494,7 @@ fn select_from_correlated_source_constrains_the_incoming_binding() {
     };
     assert!(
         matches!(scope, gleaph_gql_planner::plan::InlineProcedureScope::Explicit(vars)
-            if vars.iter().map(|name| name.to_string()).collect::<Vec<_>>() == vec!["a".to_string()]),
+            if vars.iter().map(std::string::ToString::to_string).collect::<Vec<_>>() == vec!["a".to_string()]),
         "the scope must name the incoming binding"
     );
     let PlanOp::UseGraph {
@@ -9682,7 +9639,7 @@ fn call_body_is_seeded_with_its_scope() {
     };
     assert!(
         matches!(scope, gleaph_gql_planner::plan::InlineProcedureScope::Explicit(vars)
-            if vars.iter().map(|name| name.to_string()).collect::<Vec<_>>() == vec!["a".to_string()]),
+            if vars.iter().map(std::string::ToString::to_string).collect::<Vec<_>>() == vec!["a".to_string()]),
         "the scope must name the seeded binding"
     );
     let PlanOp::UseGraph {

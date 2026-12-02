@@ -10,6 +10,25 @@
 //! may return `Some` (possibly empty). For an open graph with no stored schema, use
 //! `CREATE GRAPH g ANY` or omit a graph type per the parser.
 
+#![expect(
+    clippy::expect_used,
+    clippy::match_same_arms,
+    clippy::missing_errors_doc,
+    clippy::missing_fields_in_debug,
+    clippy::must_use_candidate,
+    clippy::unnecessary_wraps,
+    clippy::wildcard_enum_match_arm,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::doc_markdown,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 #[macro_use(concat_string)]
 extern crate concat_string;
 
@@ -239,7 +258,7 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
                     None => {
                         self.binding_map.remove(&graph_id);
                     }
-                };
+                }
                 self.binding_cache.borrow_mut().remove(&graph_id);
                 return Ok(());
             }

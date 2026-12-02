@@ -418,13 +418,14 @@ pub fn like_literal_prefix(pattern: &str, escape: Option<char>) -> std::borrow::
                 raw_end = i;
                 break;
             }
-            c if c == esc => match chars.next() {
-                Some((j, escaped)) => raw_end = j + escaped.len_utf8(),
-                None => {
+            c if c == esc => {
+                if let Some((j, escaped)) = chars.next() {
+                    raw_end = j + escaped.len_utf8()
+                } else {
                     raw_end = i + 1;
                     break;
                 }
-            },
+            }
             _ => raw_end = i + c.len_utf8(),
         }
     }

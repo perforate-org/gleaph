@@ -268,7 +268,7 @@ pub(crate) async fn apply_mutation_ops_async(
                     bindings,
                     Some(mutation_id),
                 ))
-                .await?
+                .await?;
             }
             PlanOp::SetProperties { items } => {
                 let mut at = 0;
@@ -355,7 +355,7 @@ pub(crate) async fn apply_mutation_ops_async(
                 bindings.edges.remove(variable.as_ref());
             }
             PlanOp::Project { columns, .. } | PlanOp::Materialize { columns, .. } => {
-                project_procedure_yields(columns, bindings)?
+                project_procedure_yields(columns, bindings)?;
             }
             PlanOp::CallProcedure {
                 name,
@@ -942,11 +942,7 @@ fn project_procedure_yields(
     } else {
         for column in columns {
             let (default_name, value) = procedure_yield_projection_value(&column.expr, bindings)?;
-            let name = column
-                .alias
-                .as_ref()
-                .map(Str::to_string)
-                .unwrap_or(default_name);
+            let name = column.alias.as_ref().map_or(default_name, Str::to_string);
             row.insert(name, value);
         }
     }
@@ -1138,12 +1134,14 @@ fn capture_constrained_release(
     let owner = owner_cache.get_or_insert_with(|| {
         store
             .path_vertex_element_id(element_id_key, vertex_id)
-            .map(|id| id.to_bytes().to_vec())
-            .unwrap_or_else(|| {
-                unique_release_trap(
-                    "owner element id unavailable for a constrained vertex being modified",
-                )
-            })
+            .map_or_else(
+                || {
+                    unique_release_trap(
+                        "owner element id unavailable for a constrained vertex being modified",
+                    )
+                },
+                |id| id.to_bytes().to_vec(),
+            )
     });
     out.push(PendingUniqueRelease {
         constraint_id: entry.constraint_id,
@@ -1404,8 +1402,7 @@ fn encode_inline_edge_property(
         ResolvedInlineSchema::Struct { fields, .. } => {
             let relative = property_path
                 .split_once('.')
-                .map(|(_, relative)| relative)
-                .unwrap_or("");
+                .map_or("", |(_, relative)| relative);
             let struct_value = if relative.is_empty() {
                 value.clone()
             } else {

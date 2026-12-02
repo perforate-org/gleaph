@@ -2,6 +2,24 @@
 //!
 //! Measures plan generation time across various query patterns and scales.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::doc_markdown,
+    clippy::expect_used,
+    clippy::format_push_string,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::as_conversions,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::format_push_string,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use gleaph_gql::parser;
 use gleaph_gql_planner::stats::TableStats;
@@ -63,14 +81,14 @@ fn make_stats() -> TableStats {
 fn gen_simple_filter(n_predicates: usize) -> String {
     let mut where_parts = Vec::new();
     for i in 0..n_predicates {
-        where_parts.push(format!("n.prop{} = {}", i, i));
+        where_parts.push(format!("n.prop{i} = {i}"));
     }
     let where_clause = if where_parts.is_empty() {
         String::new()
     } else {
         format!(" WHERE {}", where_parts.join(" AND "))
     };
-    format!("MATCH (n:Person){} RETURN n", where_clause)
+    format!("MATCH (n:Person){where_clause} RETURN n")
 }
 
 /// Chain: (a)-[]->(b)-[]->(c)-[]->... of length `hops`
@@ -79,7 +97,7 @@ fn gen_chain(hops: usize) -> String {
     for i in 0..hops {
         pattern.push_str(&format!("-[e{}:KNOWS]->(n{}:Person)", i, i + 1));
     }
-    let returns: Vec<String> = (0..=hops).map(|i| format!("n{}", i)).collect();
+    let returns: Vec<String> = (0..=hops).map(|i| format!("n{i}")).collect();
     format!("MATCH {} RETURN {}", pattern, returns.join(", "))
 }
 
@@ -88,8 +106,8 @@ fn gen_star(branches: usize) -> String {
     let mut patterns = Vec::new();
     let mut returns = vec!["center".to_string()];
     for i in 0..branches {
-        patterns.push(format!("(center:Person)-[e{0}:KNOWS]->(leaf{0}:Person)", i));
-        returns.push(format!("leaf{}", i));
+        patterns.push(format!("(center:Person)-[e{i}:KNOWS]->(leaf{i}:Person)"));
+        returns.push(format!("leaf{i}"));
     }
     format!(
         "MATCH {} RETURN {}",
@@ -109,7 +127,7 @@ fn gen_chain_filtered(hops: usize) -> String {
             i * 10
         ));
     }
-    let returns: Vec<String> = (0..=hops).map(|i| format!("n{}", i)).collect();
+    let returns: Vec<String> = (0..=hops).map(|i| format!("n{i}")).collect();
     format!("MATCH {} RETURN {}", pattern, returns.join(", "))
 }
 
@@ -134,7 +152,7 @@ fn gen_triangle() -> String {
 
 /// Aggregation: GROUP BY with multiple keys
 fn gen_aggregation(group_keys: usize) -> String {
-    let keys: Vec<String> = (0..group_keys).map(|i| format!("n.key{}", i)).collect();
+    let keys: Vec<String> = (0..group_keys).map(|i| format!("n.key{i}")).collect();
     format!(
         "MATCH (n:Person) RETURN {}, COUNT(*) AS cnt",
         keys.join(", ")

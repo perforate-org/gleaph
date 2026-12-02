@@ -1577,7 +1577,7 @@ impl Index {
     #[verifier::spinoff_prover]
     #[verifier::rlimit(60)]
     // `ig` shapes the contract only.
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     pub fn create<M: Mem>(blocks: &mut Blocks, m: &mut M, ig: IGeom) -> (r: Option<Ix>)
         requires
             old(blocks).wf(old(m).words()),
@@ -1686,7 +1686,7 @@ impl Index {
             ;
             lemma_same_bij(w0, w0, ix, ig);
         }
-        let n = BlockIo::read(blocks, m, ix.root, 0) as u64;
+        let n = u64::from(BlockIo::read(blocks, m, ix.root, 0));
         if n >= ig.k * (BLOCK_WORDS - 1) {
             return None;
         }
@@ -1704,19 +1704,16 @@ impl Index {
             lemma_record_range(ig, n as int, n as int);
         }
         let rb = if n % ig.k == 0 {
-            match blocks.alloc(m) {
-                Some(fresh) => {
-                    proof {
-                        lemma_index_alloc_keeps(b0, w0, *blocks, m.words(), ix, ig);
-                    }
-                    fresh
-                },
-                None => {
-                    proof {
-                        lemma_index_alloc_keeps(b0, w0, *blocks, m.words(), ix, ig);
-                    }
-                    return None;
-                },
+            if let Some(fresh) = blocks.alloc(m) {
+                proof {
+                    lemma_index_alloc_keeps(b0, w0, *blocks, m.words(), ix, ig);
+                }
+                fresh
+            } else {
+                proof {
+                    lemma_index_alloc_keeps(b0, w0, *blocks, m.words(), ix, ig);
+                }
+                return None;
             }
         } else {
             BlockIo::read(blocks, m, ix.root, 1 + j)
@@ -1810,7 +1807,7 @@ impl Index {
     /// a cutoff no later delivery for `key` can be at or below (see
     /// [`crate::clock::lemma_gc_deleted_unobservable`]); a live row or a newer clock stays.
     // `ig` shapes the contract only.
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     pub fn collect<M: Mem>(blocks: &mut Blocks, m: &mut M, ix: Ix, ig: IGeom, key: Key, cutoff: u64) -> (r: bool)
         requires
             index_wf(&*old(blocks), old(m).words(), ix, ig),
@@ -1861,120 +1858,117 @@ impl Index {
         let ghost w0 = m.words();
         let ghost b0 = *blocks;
         let deleted = Val { stamp, part: DELETED, slot: 0 };
-        match SubjectTable::get(blocks, m, ix.d, key) {
-            Some((tb, l, j, v)) => {
-                let cur = crate::clock::Clock { stamp: v.stamp, live: v.part != DELETED };
-                match crate::clock::decide(Some(cur), stamp, v.part == DELETED) {
-                    crate::clock::Decision::Ignore => {
-                        return Outcome::Ignored;
-                    },
-                    crate::clock::Decision::Conflict => {
-                        return Outcome::Conflict;
-                    },
-                    crate::clock::Decision::Apply => {},
+        if let Some((tb, l, j, v)) = SubjectTable::get(blocks, m, ix.d, key) {
+            let cur = crate::clock::Clock { stamp: v.stamp, live: v.part != DELETED };
+            match crate::clock::decide(Some(cur), stamp, v.part == DELETED) {
+                crate::clock::Decision::Ignore => {
+                    return Outcome::Ignored;
+                },
+                crate::clock::Decision::Conflict => {
+                    return Outcome::Conflict;
+                },
+                crate::clock::Decision::Apply => {},
+            }
+            if v.part != DELETED {
+                proof {
+                    reveal(table_to_rows);
+                    assert(tget(w0, ix.d, key) == Some(v));
+                }
+                let pr = Self::pref_of(blocks, m, ix, ig, u64::from(v.part));
+                Partition::kill(blocks, m, pr, ig.pg, u64::from(v.slot));
+                proof {
+                    let w1 = m.words();
+                    assert forall|c: u32| #[trigger] in_seg(w1, pr, c) == in_seg(w0, pr, c) by {
+                        if in_seg(w0, pr, c) {
+                            let i = choose|i: int| 0 <= i < pnb(w0, pr) && #[trigger] pblk(w0, pr, i) == c;
+                            assert(pblk(w1, pr, i) == c);
+                        }
+                        if in_seg(w1, pr, c) {
+                            let i = choose|i: int| 0 <= i < pnb(w1, pr) && #[trigger] pblk(w1, pr, i) == c;
+                            assert(pblk(w0, pr, i) == c);
+                        }
+                    }
+                    lemma_part_op_keeps(*blocks, w0, w1, ix, ig, v.part as int);
+                    assert(bw(w1, ix.d) == bw(w0, ix.d)) by {
+                        assert(in_table(w0, ix.d, ix.d));
+                    }
+                    assert(bw(w1, tb) == bw(w0, tb)) by {
+                        crate::subject_table::lemma_slot_bound(crate::table_spec::spec_hash(key), crate::subject_table::depth(w0, ix.d));
+                        let x = crate::subject_table::slot(crate::table_spec::spec_hash(key), crate::subject_table::depth(w0, ix.d)) as int;
+                        assert(in_table(w0, ix.d, crate::subject_table::dir_at(w0, ix.d, x)));
+                    }
+                }
+            }
+            let ghost w1 = m.words();
+            proof {
+                // Facts about w1 relative to w0, in either case.
+                assert(table_wf(&*blocks, w1, ix.d));
+                assert(layout_ok(&*blocks, w1, ix, ig));
+                assert(npart(w1, ix) == npart(w0, ix));
+            }
+            SubjectTable::set(blocks, m, ix.d, key, tb, l, j, deleted);
+            proof {
+                let w2 = m.words();
+                lemma_table_op_keeps(*blocks, w1, *blocks, w2, ix, ig);
+                assert forall|q: int| 0 <= q < npart(w0, ix) implies #[trigger] pref(w2, ix, ig, q) == pref(w0, ix, ig, q) by {
+                    assert(pref(w1, ix, ig, q) == pref(w0, ix, ig, q));
+                    assert(pref(w2, ix, ig, q) == pref(w1, ix, ig, q));
+                }
+                assert forall|q: int|
+                    #![trigger pref(w0, ix, ig, q)]
+                    0 <= q < npart(w0, ix) && (v.part == DELETED || q != v.part) implies prows(w2, pref(w0, ix, ig, q), ig.pg)
+                        == prows(w0, pref(w0, ix, ig, q), ig.pg) by {
+                    assert(pref(w1, ix, ig, q) == pref(w0, ix, ig, q));
+                    assert(pref(w2, ix, ig, q) == pref(w1, ix, ig, q));
                 }
                 if v.part != DELETED {
-                    proof {
-                        reveal(table_to_rows);
-                        assert(tget(w0, ix.d, key) == Some(v));
-                    }
-                    let pr = Self::pref_of(blocks, m, ix, ig, v.part as u64);
-                    Partition::kill(blocks, m, pr, ig.pg, v.slot as u64);
-                    proof {
-                        let w1 = m.words();
-                        assert forall|c: u32| #[trigger] in_seg(w1, pr, c) == in_seg(w0, pr, c) by {
-                            if in_seg(w0, pr, c) {
-                                let i = choose|i: int| 0 <= i < pnb(w0, pr) && #[trigger] pblk(w0, pr, i) == c;
-                                assert(pblk(w1, pr, i) == c);
-                            }
-                            if in_seg(w1, pr, c) {
-                                let i = choose|i: int| 0 <= i < pnb(w1, pr) && #[trigger] pblk(w1, pr, i) == c;
-                                assert(pblk(w0, pr, i) == c);
-                            }
-                        }
-                        lemma_part_op_keeps(*blocks, w0, w1, ix, ig, v.part as int);
-                        assert(bw(w1, ix.d) == bw(w0, ix.d)) by {
-                            assert(in_table(w0, ix.d, ix.d));
-                        }
-                        assert(bw(w1, tb) == bw(w0, tb)) by {
-                            crate::subject_table::lemma_slot_bound(crate::table_spec::spec_hash(key), crate::subject_table::depth(w0, ix.d));
-                            let x = crate::subject_table::slot(crate::table_spec::spec_hash(key), crate::subject_table::depth(w0, ix.d)) as int;
-                            assert(in_table(w0, ix.d, crate::subject_table::dir_at(w0, ix.d, x)));
-                        }
-                    }
+                    let q = v.part as int;
+                    assert(pref(w1, ix, ig, q) == pref(w0, ix, ig, q));
+                    assert(pref(w2, ix, ig, q) == pref(w1, ix, ig, q));
+                    assert(prows(w2, pref(w0, ix, ig, q), ig.pg) == prows(w1, pref(w0, ix, ig, q), ig.pg));
                 }
-                let ghost w1 = m.words();
-                proof {
-                    // Facts about w1 relative to w0, in either case.
-                    assert(table_wf(&*blocks, w1, ix.d));
-                    assert(layout_ok(&*blocks, w1, ix, ig));
-                    assert(npart(w1, ix) == npart(w0, ix));
+                reveal(layout_ok);
+                assert(npart(w0, ix) < DELETED) by {
+                    assert(ig.k * (BLOCK_WORDS - 1) < DELETED) by (nonlinear_arith)
+                        requires
+                            ig.k * rw(ig) <= BLOCK_WORDS,
+                            rw(ig) >= 4,
+                    ;
                 }
-                SubjectTable::set(blocks, m, ix.d, key, tb, l, j, deleted);
-                proof {
-                    let w2 = m.words();
-                    lemma_table_op_keeps(*blocks, w1, *blocks, w2, ix, ig);
-                    assert forall|q: int| 0 <= q < npart(w0, ix) implies #[trigger] pref(w2, ix, ig, q) == pref(w0, ix, ig, q) by {
-                        assert(pref(w1, ix, ig, q) == pref(w0, ix, ig, q));
-                        assert(pref(w2, ix, ig, q) == pref(w1, ix, ig, q));
-                    }
-                    assert forall|q: int|
-                        #![trigger pref(w0, ix, ig, q)]
-                        0 <= q < npart(w0, ix) && (v.part == DELETED || q != v.part) implies prows(w2, pref(w0, ix, ig, q), ig.pg)
-                            == prows(w0, pref(w0, ix, ig, q), ig.pg) by {
-                        assert(pref(w1, ix, ig, q) == pref(w0, ix, ig, q));
-                        assert(pref(w2, ix, ig, q) == pref(w1, ix, ig, q));
-                    }
-                    if v.part != DELETED {
-                        let q = v.part as int;
-                        assert(pref(w1, ix, ig, q) == pref(w0, ix, ig, q));
-                        assert(pref(w2, ix, ig, q) == pref(w1, ix, ig, q));
-                        assert(prows(w2, pref(w0, ix, ig, q), ig.pg) == prows(w1, pref(w0, ix, ig, q), ig.pg));
-                    }
-                    reveal(layout_ok);
-                    assert(npart(w0, ix) < DELETED) by {
-                        assert(ig.k * (BLOCK_WORDS - 1) < DELETED) by (nonlinear_arith)
-                            requires
-                                ig.k * rw(ig) <= BLOCK_WORDS,
-                                rw(ig) >= 4,
-                        ;
-                    }
-                    lemma_remove_bij(w0, w2, ix, ig, key, stamp);
+                lemma_remove_bij(w0, w2, ix, ig, key, stamp);
+            }
+            Outcome::Applied
+        } else {
+            let ok = SubjectTable::insert(blocks, m, ix.d, key, deleted);
+            proof {
+                let w2 = m.words();
+                lemma_table_op_keeps(b0, w0, *blocks, w2, ix, ig);
+                assert forall|q: int| 0 <= q < npart(w0, ix) implies #[trigger] pref(w2, ix, ig, q) == pref(w0, ix, ig, q) by {}
+                assert forall|q: int|
+                    #![trigger pref(w0, ix, ig, q)]
+                    0 <= q < npart(w0, ix) implies prows(w2, pref(w0, ix, ig, q), ig.pg) == prows(w0, pref(w0, ix, ig, q), ig.pg) by {
+                    assert(pref(w2, ix, ig, q) == pref(w0, ix, ig, q));
                 }
-                Outcome::Applied
-            },
-            None => {
-                let ok = SubjectTable::insert(blocks, m, ix.d, key, deleted);
-                proof {
-                    let w2 = m.words();
-                    lemma_table_op_keeps(b0, w0, *blocks, w2, ix, ig);
-                    assert forall|q: int| 0 <= q < npart(w0, ix) implies #[trigger] pref(w2, ix, ig, q) == pref(w0, ix, ig, q) by {}
-                    assert forall|q: int|
-                        #![trigger pref(w0, ix, ig, q)]
-                        0 <= q < npart(w0, ix) implies prows(w2, pref(w0, ix, ig, q), ig.pg) == prows(w0, pref(w0, ix, ig, q), ig.pg) by {
-                        assert(pref(w2, ix, ig, q) == pref(w0, ix, ig, q));
-                    }
-                    reveal(layout_ok);
-                    assert(npart(w0, ix) < DELETED) by {
-                        assert(ig.k * (BLOCK_WORDS - 1) < DELETED) by (nonlinear_arith)
-                            requires
-                                ig.k * rw(ig) <= BLOCK_WORDS,
-                                rw(ig) >= 4,
-                        ;
-                    }
-                    if ok {
-                        lemma_remove_bij(w0, w2, ix, ig, key, stamp);
-                    } else {
-                        assert(tget(w2, ix.d, key) is None);
-                        lemma_same_bij(w0, w2, ix, ig);
-                    }
+                reveal(layout_ok);
+                assert(npart(w0, ix) < DELETED) by {
+                    assert(ig.k * (BLOCK_WORDS - 1) < DELETED) by (nonlinear_arith)
+                        requires
+                            ig.k * rw(ig) <= BLOCK_WORDS,
+                            rw(ig) >= 4,
+                    ;
                 }
                 if ok {
-                    Outcome::Applied
+                    lemma_remove_bij(w0, w2, ix, ig, key, stamp);
                 } else {
-                    Outcome::Full
+                    assert(tget(w2, ix.d, key) is None);
+                    lemma_same_bij(w0, w2, ix, ig);
                 }
-            },
+            }
+            if ok {
+                Outcome::Applied
+            } else {
+                Outcome::Full
+            }
         }
     }
 
@@ -1983,7 +1977,7 @@ impl Index {
     /// `Full` (with every view unchanged) when the partition or the table cannot grow.
     #[verifier::spinoff_prover]
     #[verifier::rlimit(400)]
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn place<M: Mem>(
         blocks: &mut Blocks,
         m: &mut M,
@@ -2033,21 +2027,18 @@ impl Index {
         proof {
             crate::partition::lemma_part_len_bound(*blocks, w0, pr, ig.pg);
         }
-        let sn = match Partition::append(blocks, m, pr, ig.pg, key, payload) {
-            Some(sn) => sn,
-            None => {
-                proof {
-                    let w1 = m.words();
-                    lemma_part_grow_keeps(b0, w0, *blocks, w1, ix, ig, p as int);
-                    assert forall|q: int|
-                        #![trigger pref(w1, ix, ig, q)]
-                        0 <= q < npart(w0, ix) implies pref(w1, ix, ig, q) == pref(w0, ix, ig, q) && prows(w1, pref(w1, ix, ig, q), ig.pg)
-                            == prows(w0, pref(w0, ix, ig, q), ig.pg) by {
-                    }
-                    lemma_same_bij(w0, w1, ix, ig);
+        let sn = if let Some(sn) = Partition::append(blocks, m, pr, ig.pg, key, payload) { sn } else {
+            proof {
+                let w1 = m.words();
+                lemma_part_grow_keeps(b0, w0, *blocks, w1, ix, ig, p as int);
+                assert forall|q: int|
+                    #![trigger pref(w1, ix, ig, q)]
+                    0 <= q < npart(w0, ix) implies pref(w1, ix, ig, q) == pref(w0, ix, ig, q) && prows(w1, pref(w1, ix, ig, q), ig.pg)
+                        == prows(w0, pref(w0, ix, ig, q), ig.pg) by {
                 }
-                return Outcome::Full;
-            },
+                lemma_same_bij(w0, w1, ix, ig);
+            }
+            return Outcome::Full;
         };
         let ghost w1 = m.words();
         let ghost b1 = *blocks;
@@ -2060,7 +2051,7 @@ impl Index {
         };
         if had {
             let v = cur.unwrap().3;
-            let pr0 = Self::pref_of(blocks, m, ix, ig, v.part as u64);
+            let pr0 = Self::pref_of(blocks, m, ix, ig, u64::from(v.part));
             proof {
                 assert(tget(w0, ix.d, key) == Some(v));
                 assert(pref(w1, ix, ig, v.part as int) == pref(w0, ix, ig, v.part as int));
@@ -2068,7 +2059,7 @@ impl Index {
                     assert(prows(w1, pr0, ig.pg) == prows(w0, pr0, ig.pg));
                 }
             }
-            Partition::kill(blocks, m, pr0, ig.pg, v.slot as u64);
+            Partition::kill(blocks, m, pr0, ig.pg, u64::from(v.slot));
             proof {
                 let w2 = m.words();
                 assert forall|c: u32| #[trigger] in_seg(w2, pr0, c) == in_seg(w1, pr0, c) by {
@@ -2221,7 +2212,7 @@ impl Index {
             crate::partition::lemma_live_zero(prows(w0, pr, ig.pg));
             reveal(layout_ok);
         }
-        let nb = BlockIo::read(blocks, m, pr.rb, pr.ro + 2) as u64;
+        let nb = u64::from(BlockIo::read(blocks, m, pr.rb, pr.ro + 2));
         let mut segs: Vec<u32> = Vec::new();
         let mut i: u64 = 0;
         while i < nb
@@ -2356,7 +2347,7 @@ impl Index {
 
     /// The number of partitions.
     // `ig` shapes the contract only.
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     pub fn count<M: Mem>(blocks: &Blocks, m: &M, ix: Ix, ig: IGeom) -> (r: u64)
         requires
             index_wf(blocks, m.words(), ix, ig),
@@ -2366,7 +2357,7 @@ impl Index {
         proof {
             reveal(layout_ok);
         }
-        BlockIo::read(blocks, m, ix.root, 0) as u64
+        u64::from(BlockIo::read(blocks, m, ix.root, 0))
     }
 
     /// Reads partition `p`'s centroid into `dst`.
@@ -2467,7 +2458,7 @@ impl Index {
     #[verifier::spinoff_prover]
     #[verifier::rlimit(400)]
     // Verus needs the clock built by hand from each arm, so the matches stay explicit.
-    #[allow(clippy::too_many_arguments, clippy::collapsible_match, clippy::manual_map)]
+    #[expect(clippy::too_many_arguments, clippy::collapsible_match, clippy::manual_map)]
     pub fn apply_upsert<M: Mem>(
         blocks: &mut Blocks,
         m: &mut M,
@@ -2510,8 +2501,8 @@ impl Index {
         let same = match cur {
             Some((_, _, _, v)) => {
                 if v.stamp == stamp && v.part != DELETED {
-                    let pr0 = Self::pref_of(blocks, m, ix, ig, v.part as u64);
-                    Self::payload_eq(blocks, m, pr0, ig.pg, v.slot as u64, payload)
+                    let pr0 = Self::pref_of(blocks, m, ix, ig, u64::from(v.part));
+                    Self::payload_eq(blocks, m, pr0, ig.pg, u64::from(v.slot), payload)
                 } else {
                     false
                 }
@@ -2772,11 +2763,11 @@ mod tests {
         if v.part == DELETED {
             return Some((v.stamp, None));
         }
-        let pr = Index::pref_of(blocks, m, ix, ig, v.part as u64);
+        let pr = Index::pref_of(blocks, m, ix, ig, u64::from(v.part));
         let mut buf = vec![0u32; ig.pg.seg.pw as usize];
-        Partition::payload_into(blocks, m, pr, ig.pg, v.slot as u64, &mut buf);
-        assert!(!Partition::is_dead(blocks, m, pr, ig.pg, v.slot as u64));
-        assert_eq!(Partition::key(blocks, m, pr, ig.pg, v.slot as u64), key);
+        Partition::payload_into(blocks, m, pr, ig.pg, u64::from(v.slot), &mut buf);
+        assert!(!Partition::is_dead(blocks, m, pr, ig.pg, u64::from(v.slot)));
+        assert_eq!(Partition::key(blocks, m, pr, ig.pg, u64::from(v.slot)), key);
         Some((v.stamp, Some(buf)))
     }
 

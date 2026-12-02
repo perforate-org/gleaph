@@ -1228,7 +1228,7 @@ fn extract_search_filter(
             })
             .collect();
         validate_search_filter_ranges(&ranges)
-            .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
+            .map_err(|e| RouterError::InvalidArgument(e.clone()))?;
         Ok(SearchFilter::Range(ranges))
     } else if equality_count >= 1
         && (1..=2).contains(&range_count)
@@ -1257,7 +1257,7 @@ fn extract_search_filter(
         }
         validate_pure_equality_arms(&arms)?;
         validate_search_filter_ranges(&ranges)
-            .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
+            .map_err(|e| RouterError::InvalidArgument(e.clone()))?;
         let range_property = ranges[0].property_name.clone();
         if arms.iter().any(|arm| arm.property_name == range_property) {
             return Err(RouterError::InvalidArgument(
@@ -1876,9 +1876,9 @@ fn resolve_limit_u32(
         Value::Int16(v) if v > 0 => v as u64,
         Value::Int32(v) if v > 0 => v as u64,
         Value::Int64(v) if v > 0 => v as u64,
-        Value::Uint8(v) if v > 0 => v as u64,
-        Value::Uint16(v) if v > 0 => v as u64,
-        Value::Uint32(v) if v > 0 => v as u64,
+        Value::Uint8(v) if v > 0 => u64::from(v),
+        Value::Uint16(v) if v > 0 => u64::from(v),
+        Value::Uint32(v) if v > 0 => u64::from(v),
         Value::Uint64(v) if v > 0 => v,
         _ => {
             return Err(RouterError::InvalidArgument(
@@ -1886,7 +1886,7 @@ fn resolve_limit_u32(
             ));
         }
     };
-    if n > u32::MAX as u64 {
+    if n > u64::from(u32::MAX) {
         return Err(RouterError::InvalidArgument(
             "SEARCH LIMIT exceeds u32::MAX".into(),
         ));
@@ -2278,7 +2278,7 @@ async fn collect_bounded_candidates_range_intersection(
             low: low.clone(),
             high: high.clone(),
             equal_specs,
-            vertex_label_id: label_id.raw() as u32,
+            vertex_label_id: u32::from(label_id.raw()),
             after,
             limit: VECTOR_FILTER_PAGE_LIMIT,
         };
@@ -2580,7 +2580,7 @@ async fn collect_bounded_candidates_union_inner<L: DisjunctionLookup>(
                             *physical_index_id,
                             *property_id,
                             value.clone(),
-                            label_id.raw() as u32,
+                            u32::from(label_id.raw()),
                             after,
                             VECTOR_FILTER_PAGE_LIMIT,
                         )
@@ -2601,7 +2601,7 @@ async fn collect_bounded_candidates_union_inner<L: DisjunctionLookup>(
                                 *physical_index_id,
                                 *property_id,
                                 range,
-                                label_id.raw() as u32,
+                                u32::from(label_id.raw()),
                                 after,
                                 VECTOR_FILTER_PAGE_LIMIT,
                             )
@@ -2617,7 +2617,7 @@ async fn collect_bounded_candidates_union_inner<L: DisjunctionLookup>(
                     page.hits
                 } else {
                     client
-                        .filter_hits_by_label(label_id.raw() as u32, page.hits)
+                        .filter_hits_by_label(u32::from(label_id.raw()), page.hits)
                         .await
                         .map_err(|e| {
                             RouterError::InvalidArgument(format!(
@@ -2875,7 +2875,7 @@ async fn collect_bounded_candidates_equal(
                         physical_index_id,
                         property_id: property_id.raw(),
                         value,
-                        vertex_label_id: label_id.raw() as u32,
+                        vertex_label_id: u32::from(label_id.raw()),
                         after,
                         limit: VECTOR_FILTER_PAGE_LIMIT,
                     },
@@ -2901,7 +2901,7 @@ async fn collect_bounded_candidates_intersection(
             client
                 .lookup_intersection_page_for_label(LookupIntersectionPageForLabelRequest {
                     specs: value.clone(),
-                    vertex_label_id: label_id.raw() as u32,
+                    vertex_label_id: u32::from(label_id.raw()),
                     after,
                     limit: VECTOR_FILTER_PAGE_LIMIT,
                 })
@@ -2935,7 +2935,7 @@ async fn collect_bounded_candidates_range(
                         physical_index_id,
                         property_id: property_id.raw(),
                         range,
-                        vertex_label_id: label_id.raw() as u32,
+                        vertex_label_id: u32::from(label_id.raw()),
                         after,
                         limit: VECTOR_FILTER_PAGE_LIMIT,
                     },
@@ -3201,7 +3201,7 @@ where
             RouterError::InvalidArgument(format!("property-index lookup failed: {e}"))
         })?;
 
-        let label_hits = filter_hits(client, label_id.raw() as u32, page.hits)
+        let label_hits = filter_hits(client, u32::from(label_id.raw()), page.hits)
             .await
             .map_err(|e| {
                 RouterError::InvalidArgument(format!("property-index label filter failed: {e}"))
@@ -3381,7 +3381,7 @@ mod tests {
         assert_eq!(
             anchor_projection
                 .iter()
-                .map(|property| property.as_ref())
+                .map(std::convert::AsRef::as_ref)
                 .collect::<Vec<_>>(),
             vec!["qid"],
             "the virtual embedding field is not a Graph property"
@@ -3612,7 +3612,7 @@ mod tests {
         for exhausted in [false, true] {
             for allowed in [false, true] {
                 assert_eq!(
-                    deepening_stop(K as u64, K, exhausted, allowed),
+                    deepening_stop(u64::from(K), K, exhausted, allowed),
                     Some(DeepeningStop::Converged),
                     "rows == k must converge (exhausted={exhausted}, allowed={allowed})"
                 );
@@ -3624,16 +3624,16 @@ mod tests {
         }
         // k-1 authorized rows with the budget spent: partial + truncated (budget reason).
         assert_eq!(
-            deepening_stop((K - 1) as u64, K, false, false),
+            deepening_stop(u64::from(K - 1), K, false, false),
             Some(DeepeningStop::BudgetExhausted)
         );
         // k-1 authorized rows with candidates gone: partial + truncated (exhaustion).
         assert_eq!(
-            deepening_stop((K - 1) as u64, K, true, true),
+            deepening_stop(u64::from(K - 1), K, true, true),
             Some(DeepeningStop::CandidatesExhausted)
         );
         // k-1 rows with room left: keep deepening.
-        assert_eq!(deepening_stop((K - 1) as u64, K, false, true), None);
+        assert_eq!(deepening_stop(u64::from(K - 1), K, false, true), None);
         // Zero rows behave like any other shortage.
         assert_eq!(deepening_stop(0, K, false, true), None);
         assert_eq!(
@@ -7547,8 +7547,14 @@ mod tests {
         // must track the current target and advance only after that target's iterator is empty,
         // because a target may contribute more than one page.
         let target_idx = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let mut page_iters: Vec<_> = pages.into_iter().map(|p| p.into_iter()).collect();
-        let mut filter_iters: Vec<_> = filtered_hits.into_iter().map(|p| p.into_iter()).collect();
+        let mut page_iters: Vec<_> = pages
+            .into_iter()
+            .map(std::iter::IntoIterator::into_iter)
+            .collect();
+        let mut filter_iters: Vec<_> = filtered_hits
+            .into_iter()
+            .map(std::iter::IntoIterator::into_iter)
+            .collect();
         pollster::block_on(collect_bounded_candidates_inner(
             graph_id,
             store,
@@ -9078,7 +9084,7 @@ mod tests {
             .collect();
         assert_eq!(cursors.len(), 2, "one call per source");
         assert!(
-            cursors.iter().all(|a| a.is_none()),
+            cursors.iter().all(std::option::Option::is_none),
             "each source must start with a fresh cursor"
         );
     }

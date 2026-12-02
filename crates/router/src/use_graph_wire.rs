@@ -150,8 +150,7 @@ pub fn apply_project_wire(
             let alias = column
                 .alias
                 .as_ref()
-                .map(|a| a.to_string())
-                .unwrap_or_else(|| name.to_string());
+                .map_or_else(|| name.clone(), std::string::ToString::to_string);
             projected.push((alias, (*wire).clone()));
         }
         rows.push(GqlWireRow { columns: projected });

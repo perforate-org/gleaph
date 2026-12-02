@@ -36,12 +36,11 @@ pub fn label_shard_posting_bucket(
     };
     let high = shard_id
         .checked_add(1)
-        .map(|next_shard| LabelPostingKey {
+        .map_or(label_high, |next_shard| LabelPostingKey {
             vertex_label_id,
             shard_id: next_shard,
             vertex_id: 0,
-        })
-        .unwrap_or(label_high);
+        });
     if low >= high {
         return None;
     }

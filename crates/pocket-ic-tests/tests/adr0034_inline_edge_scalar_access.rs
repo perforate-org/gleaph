@@ -10,6 +10,15 @@
 //! constraint, and each scenario scopes its rows through a unique `distance` value band
 //! instead of ad-hoc source labels.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;
 use gleaph_pocket_ic_tests::{

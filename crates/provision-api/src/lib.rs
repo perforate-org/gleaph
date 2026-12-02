@@ -4,6 +4,16 @@
 //! bootstrap authority surfaces. Provision, the ingress client, and the CLI must encode the
 //! same field and variant names; defining them once removes the three hand-maintained mirrors.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::doc_markdown,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::struct_excessive_bools,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use candid::{CandidType, Principal};
 use serde::{Deserialize, Serialize};
 

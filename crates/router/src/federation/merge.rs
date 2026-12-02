@@ -23,9 +23,7 @@ use super::aggregate_merge::{FederatedMergeMode, merge_optional_aggregate_blobs}
     )
 )]
 pub fn merge_row_counts(shard_row_counts: impl IntoIterator<Item = u64>) -> u64 {
-    shard_row_counts
-        .into_iter()
-        .fold(0u64, |total, rows| total.saturating_add(rows))
+    shard_row_counts.into_iter().fold(0u64, u64::saturating_add)
 }
 
 /// Accumulate one shard's row count into a running total.

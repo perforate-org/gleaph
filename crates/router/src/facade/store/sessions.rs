@@ -270,15 +270,14 @@ pub(crate) fn test_mutation_request(
     let held = SESSIONS
         .with_borrow(|sessions| sessions.get(&caller).copied())
         .filter(|id| ROUTER_MUTATION_SESSIONS.with_borrow(|sessions| sessions.contains_key(id)));
-    let session = match held {
-        Some(id) => id,
-        None => {
-            let id = RouterStore::new()
-                .open_mutation_session_at(caller, 0)
-                .expect("open test mutation session");
-            SESSIONS.with_borrow_mut(|sessions| sessions.insert(caller, id));
-            id
-        }
+    let session = if let Some(id) = held {
+        id
+    } else {
+        let id = RouterStore::new()
+            .open_mutation_session_at(caller, 0)
+            .expect("open test mutation session");
+        SESSIONS.with_borrow_mut(|sessions| sessions.insert(caller, id));
+        id
     };
     let seq = SEQS.with_borrow_mut(|seqs| {
         let next = seqs.keys().filter(|(id, _)| *id == session).count() as u64;

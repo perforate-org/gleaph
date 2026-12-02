@@ -3,6 +3,21 @@
 //! This crate intentionally contains no graph-kernel or planner dependency. It is suitable for
 //! SDK and canister runtimes that need to decode Router response blobs.
 
+#![expect(
+    clippy::allow_attributes_without_reason,
+    clippy::as_conversions,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    clippy::exhaustive_structs,
+    clippy::indexing_slicing,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    clippy::too_many_lines,
+    clippy::wildcard_enum_match_arm,
+    missing_docs,
+    unused_qualifications,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
 #![cfg_attr(feature = "nightly-f128", feature(f128))]
 
 use std::borrow::Cow;
@@ -219,7 +234,7 @@ impl GqlWireRow {
         row: &std::collections::BTreeMap<String, Value>,
     ) -> Result<Self, GqlWireDecodeError> {
         let mut columns = Vec::with_capacity(row.len());
-        for (k, v) in row.iter() {
+        for (k, v) in row {
             columns.push((k.clone(), GqlWireValue::try_from_value(v)?));
         }
         Ok(Self { columns })
@@ -1041,7 +1056,7 @@ impl GqlWireValue {
             // `gleaph-gql`'s numeric variants are gated per crate, and feature unification can
             // enable one here that this crate's own features do not (any consumer building gql with
             // its default features does). Reject it explicitly instead of failing to compile.
-            #[allow(unreachable_patterns)]
+            #[expect(unreachable_patterns)]
             _ => {
                 return Err(GqlWireDecodeError::UnsupportedValue(
                     "value variant enabled by another crate's features",

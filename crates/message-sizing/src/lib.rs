@@ -1,3 +1,12 @@
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::exhaustive_structs,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
 #![no_std]
 
 //! Adaptive sizing for prefix-shaped encoded messages.

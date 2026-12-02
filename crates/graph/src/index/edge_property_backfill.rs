@@ -313,15 +313,12 @@ async fn inline_phase(
             }
         }
     }
-    match resume {
-        Some((wire, owner)) => {
-            flush_posting_batch(index, shard_id, index_batch).await?;
-            Ok(BackfillCursor::InlineResume(wire, owner))
-        }
-        None => {
-            flush_posting_batch(index, shard_id, index_batch).await?;
-            Ok(BackfillCursor::InlineDone)
-        }
+    if let Some((wire, owner)) = resume {
+        flush_posting_batch(index, shard_id, index_batch).await?;
+        Ok(BackfillCursor::InlineResume(wire, owner))
+    } else {
+        flush_posting_batch(index, shard_id, index_batch).await?;
+        Ok(BackfillCursor::InlineDone)
     }
 }
 

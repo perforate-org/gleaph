@@ -115,9 +115,12 @@ impl RouterProvisioningRequestStore {
 
     #[cfg(test)]
     pub(crate) fn map_lengths_for_test(&self) -> (u64, u64, u64) {
-        let requests = ROUTER_PROVISIONING_REQUESTS.with_borrow(|map| map.len());
-        let by_graph = ROUTER_PROVISIONING_BY_GRAPH.with_borrow(|map| map.len());
-        let intent_locks = ROUTER_PROVISIONING_INTENT_LOCK.with_borrow(|map| map.len());
+        let requests =
+            ROUTER_PROVISIONING_REQUESTS.with_borrow(ic_stable_structures::BTreeMap::len);
+        let by_graph =
+            ROUTER_PROVISIONING_BY_GRAPH.with_borrow(ic_stable_structures::BTreeMap::len);
+        let intent_locks =
+            ROUTER_PROVISIONING_INTENT_LOCK.with_borrow(ic_stable_structures::BTreeMap::len);
         (requests, by_graph, intent_locks)
     }
 

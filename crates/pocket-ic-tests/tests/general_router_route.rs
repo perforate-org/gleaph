@@ -1,6 +1,15 @@
 //! PocketIC E2E for ADR 0114: the Router builds a caller-visible context from the graph
 //! type + prepared metadata and routes through the inference canister's general route.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        clippy::too_many_lines,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Deserialize, Encode, Principal};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_pocket_ic_tests::{
@@ -20,12 +29,13 @@ fn workspace_root() -> std::path::PathBuf {
 }
 
 fn inference_wasm() -> Option<Vec<u8>> {
-    let path = std::env::var("INFERENCE_WASM")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|_| {
+    let path = std::env::var("INFERENCE_WASM").map_or_else(
+        |_| {
             workspace_root()
                 .join("target/wasm32-unknown-unknown/release/gleaph_routing_canister.wasm")
-        });
+        },
+        std::path::PathBuf::from,
+    );
     path.exists()
         .then(|| std::fs::read(path).expect("read inference wasm"))
 }

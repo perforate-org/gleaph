@@ -297,7 +297,7 @@ mod tests {
         assert_eq!(compare_values(&a, &c), Some(Ordering::Equal));
 
         // Empty vs non-empty
-        let empty = Value::Text("".into());
+        let empty = Value::Text(String::new());
         assert_eq!(compare_values(&empty, &a), Some(Ordering::Less));
     }
 
@@ -569,7 +569,7 @@ mod tests {
         assert_eq!(compare_values(&d, &f64v), Some(Ordering::Equal));
 
         // The value only has to be a non-integer float below `d`; it is not a numeric constant.
-        #[allow(
+        #[expect(
             clippy::approx_constant,
             reason = "a sample float value below the compared decimal, not an approximation of pi"
         )]

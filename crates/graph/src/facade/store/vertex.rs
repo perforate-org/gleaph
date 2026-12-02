@@ -40,8 +40,7 @@ impl GraphStore {
         let local = federation_routing::local_vertex_id_raw(vertex_id);
         let shard_id = self
             .federation_routing()
-            .map(|r| r.shard_id)
-            .unwrap_or(ShardId::new(0));
+            .map_or(ShardId::new(0), |r| r.shard_id);
         Some(GlobalVertexId::new(shard_id, local))
     }
 
@@ -61,8 +60,7 @@ impl GraphStore {
     pub(crate) fn resolve_local_vertex(&self, global: GlobalVertexId) -> Option<VertexId> {
         let home_shard = self
             .federation_routing()
-            .map(|r| r.shard_id)
-            .unwrap_or(ShardId::new(0));
+            .map_or(ShardId::new(0), |r| r.shard_id);
         if global.shard_id != home_shard {
             return None;
         }

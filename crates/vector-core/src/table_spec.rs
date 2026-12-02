@@ -33,17 +33,17 @@ pub fn hash(k: Key) -> (h: u64)
     ensures
         h == spec_hash(k),
 {
-    let x = ((k.shard as u64) << 32u64) | (k.vertex as u64);
+    let x = (u64::from(k.shard) << 32u64) | u64::from(k.vertex);
     let a = x ^ (x >> 30u64);
     proof {
         assert(a as u128 * MIX1 as u128 <= u128::MAX) by (nonlinear_arith);
     }
-    let b = (a as u128 * MIX1 as u128) as u64;
+    let b = (u128::from(a) * u128::from(MIX1)) as u64;
     let c = b ^ (b >> 27u64);
     proof {
         assert(c as u128 * MIX2 as u128 <= u128::MAX) by (nonlinear_arith);
     }
-    let d = (c as u128 * MIX2 as u128) as u64;
+    let d = (u128::from(c) * u128::from(MIX2)) as u64;
     d ^ (d >> 31u64)
 }
 

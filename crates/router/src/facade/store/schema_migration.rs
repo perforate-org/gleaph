@@ -137,8 +137,7 @@ impl RouterStore {
                     })?;
                 if sequence <= parent_sequence {
                     return Err(RouterError::Conflict(format!(
-                        "schema migration sequence {:06} must be greater than parent sequence {:06}",
-                        sequence, parent_sequence
+                        "schema migration sequence {sequence:06} must be greater than parent sequence {parent_sequence:06}"
                     )));
                 }
             }
@@ -516,13 +515,15 @@ fn parse_and_validate_statement(source: &str) -> Result<StatementBlock, RouterEr
                     }) => {
                         validate_simple_name(name, "graph type reference")?;
                     }
-                    Some(GraphTypeSpec::Typed {
-                        typed_keyword: false,
-                        ..
-                    })
-                    | Some(GraphTypeSpec::Inline(_))
-                    | Some(GraphTypeSpec::Any { .. })
-                    | Some(GraphTypeSpec::Like(_))
+                    Some(
+                        GraphTypeSpec::Typed {
+                            typed_keyword: false,
+                            ..
+                        }
+                        | GraphTypeSpec::Inline(_)
+                        | GraphTypeSpec::Any { .. }
+                        | GraphTypeSpec::Like(_),
+                    )
                     | None => {
                         return Err(RouterError::InvalidArgument(
                             "schema migrations require literal TYPED graph schema".into(),
@@ -878,7 +879,7 @@ mod tests {
             Err(RouterError::InvalidArgument(_))
         ));
         assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len()),
+            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
             2
         );
 
@@ -889,7 +890,7 @@ mod tests {
             store.admin_apply_schema_migration(admin, catalog_conflict),
             Err(RouterError::Conflict(_))
         ));
-        let count = ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len());
+        let count = ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len);
         assert_eq!(count, 2);
 
         let first_page = store
@@ -966,7 +967,8 @@ mod tests {
         store.init_from_args(&test_init_args());
         let admin = Principal::self_authenticating([16; 32]);
         auth::grant_admin(admin);
-        let initial_catalog_len = ROUTER_GRAPH_TYPE_CATALOG.with_borrow(|catalog| catalog.len());
+        let initial_catalog_len = ROUTER_GRAPH_TYPE_CATALOG
+            .with_borrow(gleaph_graph_kernel::bidirectional_catalog::BidirectionalCatalog::len);
 
         for (id, type_name, statement, expected) in [
             (
@@ -995,12 +997,14 @@ mod tests {
                 "expected {expected:?} in {message:?}"
             );
             assert_eq!(
-                ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len()),
+                ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
                 0,
                 "rejected migration must not append a ledger record"
             );
             assert_eq!(
-                ROUTER_GRAPH_TYPE_CATALOG.with_borrow(|catalog| catalog.len()),
+                ROUTER_GRAPH_TYPE_CATALOG.with_borrow(
+                    gleaph_graph_kernel::bidirectional_catalog::BidirectionalCatalog::len
+                ),
                 initial_catalog_len,
                 "rejected migration must not allocate a graph type id"
             );
@@ -1033,7 +1037,7 @@ mod tests {
             Err(RouterError::NotAuthorized)
         ));
         assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len()),
+            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
             0
         );
 
@@ -1042,7 +1046,7 @@ mod tests {
             .admin_apply_schema_migration(admin, args)
             .expect("admin migration applies");
         assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len()),
+            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
             1
         );
     }
@@ -1094,7 +1098,7 @@ mod tests {
                 .is_some()
         );
         assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len()),
+            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
             2
         );
     }
@@ -1145,7 +1149,7 @@ mod tests {
                 .is_some()
         );
         assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len()),
+            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
             1
         );
     }
@@ -1193,7 +1197,7 @@ mod tests {
             "expected NotImplemented provisioner error, got {error:?}"
         );
         assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len()),
+            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
             0,
             "rejected migration must not append a ledger record"
         );
@@ -1218,7 +1222,7 @@ mod tests {
                 if message.contains("named graph selectors")
         ));
         assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len()),
+            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
             0
         );
         assert!(
@@ -1244,7 +1248,7 @@ mod tests {
                 if message.contains("backfill lifecycle")
         ));
         assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len()),
+            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
             0
         );
         assert!(
@@ -1493,7 +1497,7 @@ mod tests {
             Err(RouterError::InvalidArgument(_))
         ));
         assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| ledger.len()),
+            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
             0
         );
     }

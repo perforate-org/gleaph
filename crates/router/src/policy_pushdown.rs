@@ -423,7 +423,7 @@ fn resolve_constant(
 /// Catalog access needed by index-seed eligibility checks.
 pub(crate) struct LoweringContext<'a> {
     graph: GraphId,
-    #[allow(dead_code, reason = "retained for catalog-aware seed decisions")]
+    #[expect(dead_code, reason = "retained for catalog-aware seed decisions")]
     store: &'a RouterStore,
 }
 
@@ -1220,8 +1220,7 @@ fn semi_apply_parts(
     let terminal_variable = chain
         .hops
         .last()
-        .map(|hop| hop.dst_variable.as_str())
-        .unwrap_or(source);
+        .map_or(source, |hop| hop.dst_variable.as_str());
     let terminal_predicates: Vec<Expr> = chain
         .terminal
         .iter()
@@ -1371,7 +1370,7 @@ use std::cell::RefCell;
 
 /// Removes every cached lowered prepared plan. Called from the grant write facade.
 pub(crate) fn invalidate_lowered_plan_cache() {
-    LOWERED_PREPARED_CACHE.with_borrow_mut(|cache| cache.clear());
+    LOWERED_PREPARED_CACHE.with_borrow_mut(gleaph_graph_kernel::heap_cache::HeapLruCache::clear);
 }
 
 /// Looks up a lowered prepared plan by exact fingerprint.
@@ -1655,8 +1654,7 @@ mod tests {
             "MATCH (u:User)-[:POSTED]->(p:Post) RETURN p.tag AS tag",
             principal(9),
         )
-        .map(|(plan, _, _)| plan)
-        .unwrap_or_else(|e| panic!("plan failed: {e:?}"));
+        .map_or_else(|e| panic!("plan failed: {e:?}"), |(plan, _, _)| plan);
         assert!(
             parsed
                 .ops()

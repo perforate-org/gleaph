@@ -392,7 +392,10 @@ where
     /// the open; a finalized dictionary eagerly decompresses + builds the pinned tokenizer.
     /// [`init_with_analyzer`](Self::init_with_analyzer) with the default unicode-bigram
     /// pipeline; production binds the install arg instead.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg_attr(
+        not(any(test, target_family = "wasm")),
+        expect(dead_code, reason = "production binds the install argument instead")
+    )]
     pub fn init(memories: TextMemories<M>) -> Self {
         Self::init_with_analyzer(memories, None, Vec::new())
     }
@@ -773,8 +776,7 @@ where
                 let digest = self.stream_hash_region(&self.dict_region, meta.dict_len);
                 if digest != expected_digest {
                     return Err(format!(
-                        "dictionary digest mismatch: region hashes {:#032x}, expected {:#032x}",
-                        digest, expected_digest
+                        "dictionary digest mismatch: region hashes {digest:#032x}, expected {expected_digest:#032x}"
                     ));
                 }
                 // Structural validation + resident-set materialization FIRST; a corrupt
@@ -846,8 +848,7 @@ where
         if digest != expected_digest {
             self.reset_framed_progress();
             return Err(format!(
-                "accumulated raw digest mismatch: region hashes {:#032x}, expected {:#032x}",
-                digest, expected_digest
+                "accumulated raw digest mismatch: region hashes {digest:#032x}, expected {expected_digest:#032x}"
             ));
         }
         // Structural validation + resident-set materialization over the durable region —
@@ -1024,10 +1025,10 @@ where
         expect(dead_code, reason = "the upkeep timer runs on wasm only")
     )]
     pub(crate) fn background_step(&mut self) -> bool {
-        if !self.pending.is_empty() {
-            self.flush_step(FLUSH_OPS_BUDGET);
-        } else {
+        if self.pending.is_empty() {
             self.index.merge_step(within_merge_budget());
+        } else {
+            self.flush_step(FLUSH_OPS_BUDGET);
         }
         self.has_background_work()
     }
@@ -1235,7 +1236,7 @@ where
 
     /// Configured controller principal. The wasm admin guard reads it; native builds
     /// only reach it from tests, so the accessor stays allow-listed there.
-    #[cfg_attr(not(any(target_family = "wasm", test)), allow(dead_code))]
+    #[cfg_attr(not(any(target_family = "wasm", test)), expect(dead_code))]
     pub fn controller(&self) -> Principal {
         *self.controller.get()
     }
@@ -1250,7 +1251,7 @@ where
 
     /// Configured provision relay caller. The wasm relay guard reads it; native builds
     /// only reach it from tests, so the accessor stays allow-listed there.
-    #[cfg_attr(not(any(target_family = "wasm", test)), allow(dead_code))]
+    #[cfg_attr(not(any(target_family = "wasm", test)), expect(dead_code))]
     pub fn dict_relay_caller(&self) -> Principal {
         *self.dict_relay_caller.get()
     }
@@ -1295,7 +1296,7 @@ where
     }
 
     /// `true` when `caller` is an attached Graph shard writer.
-    #[cfg_attr(not(any(target_family = "wasm", test)), allow(dead_code))]
+    #[cfg_attr(not(any(target_family = "wasm", test)), expect(dead_code))]
     pub fn is_writer_shard(&self, caller: &Principal) -> bool {
         self.writer_shards.contains_key(caller)
     }

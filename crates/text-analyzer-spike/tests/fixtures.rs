@@ -4,6 +4,14 @@
 //! candidates, so each measurement run enables exactly one candidate feature
 //! (see build_wasm.sh / the plan's Audit section for the matrix).
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::doc_markdown,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use text_analyzer_spike::harness::candidates;
 
 // -- Fixtures --------------------------------------------------------------------------

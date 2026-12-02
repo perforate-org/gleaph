@@ -25,7 +25,7 @@ pub fn push(_line: String) {}
 
 #[cfg(not(feature = "batch-instr-log"))]
 #[inline]
-#[allow(
+#[expect(
     dead_code,
     reason = "one of a cfg-paired seam: this variant exists so callers compile unchanged in every feature/target combination"
 )]
@@ -47,7 +47,7 @@ pub fn dump() -> Vec<String> {
 
 #[cfg(not(feature = "batch-instr-log"))]
 #[inline]
-#[allow(
+#[expect(
     dead_code,
     reason = "one of a cfg-paired seam: this variant exists so callers compile unchanged in every feature/target combination"
 )]

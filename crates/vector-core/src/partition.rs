@@ -352,7 +352,7 @@ pub struct Partition;
 impl Partition {
     /// Writes an empty record at `pr`: no rows, no segments.
     // `pg` shapes the contract only.
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     pub fn init<M: Mem>(blocks: &Blocks, m: &mut M, pr: PRef, pg: PGeom)
         requires
             blocks.wf(old(m).words()),
@@ -379,25 +379,25 @@ impl Partition {
     }
 
     // `pg` shapes the contract only.
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     pub fn len<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom) -> (r: u64)
         requires
             part_wf(blocks, m.words(), pr, pg),
         ensures
             r == prows(m.words(), pr, pg).len(),
     {
-        BlockIo::read(blocks, m, pr.rb, pr.ro) as u64
+        u64::from(BlockIo::read(blocks, m, pr.rb, pr.ro))
     }
 
     // `pg` shapes the contract only.
-    #[allow(unused_variables)]
+    #[expect(unused_variables)]
     pub fn live<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom) -> (r: u64)
         requires
             part_wf(blocks, m.words(), pr, pg),
         ensures
             r == live_count(prows(m.words(), pr, pg)),
     {
-        BlockIo::read(blocks, m, pr.rb, pr.ro + 1) as u64
+        u64::from(BlockIo::read(blocks, m, pr.rb, pr.ro + 1))
     }
 
     /// The segment and in-segment row of partition row `s`: the block and row that
@@ -560,8 +560,8 @@ impl Partition {
         let ghost w0 = m.words();
         let ghost b0 = *blocks;
         let ghost rows0 = prows(w0, pr, pg);
-        let n = BlockIo::read(blocks, m, pr.rb, pr.ro) as u64;
-        let nb = BlockIo::read(blocks, m, pr.rb, pr.ro + 2) as u64;
+        let n = u64::from(BlockIo::read(blocks, m, pr.rb, pr.ro));
+        let nb = u64::from(BlockIo::read(blocks, m, pr.rb, pr.ro + 2));
         let r = pg.seg.rows;
         proof {
             assert(nb * r <= pg.maxb * r) by (nonlinear_arith)
@@ -581,20 +581,17 @@ impl Partition {
                 }
                 return None;
             }
-            let fresh = match blocks.alloc(m) {
-                Some(b) => b,
-                None => {
-                    proof {
-                        Self::lemma_alloc_keeps_part(b0, *blocks, w0, m.words(), pr, pg);
-                        let wf = m.words();
-                        assert(bw(wf, pr.rb) == bw(w0, pr.rb));
-                        assert forall|c: u32| #[trigger] in_seg(wf, pr, c) implies in_seg(w0, pr, c) || !b0.owned(c) by {
-                            let i = choose|i: int| 0 <= i < pnb(wf, pr) && #[trigger] pblk(wf, pr, i) == c;
-                            assert(pblk(w0, pr, i) == c);
-                        }
+            let fresh = if let Some(b) = blocks.alloc(m) { b } else {
+                proof {
+                    Self::lemma_alloc_keeps_part(b0, *blocks, w0, m.words(), pr, pg);
+                    let wf = m.words();
+                    assert(bw(wf, pr.rb) == bw(w0, pr.rb));
+                    assert forall|c: u32| #[trigger] in_seg(wf, pr, c) implies in_seg(w0, pr, c) || !b0.owned(c) by {
+                        let i = choose|i: int| 0 <= i < pnb(wf, pr) && #[trigger] pblk(wf, pr, i) == c;
+                        assert(pblk(w0, pr, i) == c);
                     }
-                    return None;
-                },
+                }
+                return None;
             };
             proof {
                 Self::lemma_alloc_keeps_part(b0, *blocks, w0, m.words(), pr, pg);
@@ -893,11 +890,11 @@ mod tests {
             let payload = vec![s, s ^ 0xFFFF, s.wrapping_mul(31)];
             assert_eq!(
                 Partition::append(&mut blocks, &mut m, pr, pg, key, &payload),
-                Some(s as u64)
+                Some(u64::from(s))
             );
             model.push((key, false, payload));
             if s % 5 == 0 {
-                let victim = (s / 2) as u64;
+                let victim = u64::from(s / 2);
                 Partition::kill(&blocks, &mut m, pr, pg, victim);
                 model[victim as usize].1 = true;
             }

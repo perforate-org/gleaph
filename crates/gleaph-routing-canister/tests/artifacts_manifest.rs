@@ -1,5 +1,13 @@
 //! The pinned Glev manifest must agree with the canister's runtime revision and wire version.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::filter_map_next,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 const MANIFEST: &str = include_str!("../artifacts.toml");
 
 fn line_value<'a>(text: &'a str, key: &str) -> &'a str {

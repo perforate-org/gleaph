@@ -49,7 +49,7 @@ pub fn encode_elias_fano(docs: &[u32]) -> Vec<u8> {
     // l = floor(log2(last / n)), defined as 0 when last < n (ilog2 rejects 0).
     let l = last
         .checked_div(n as u32)
-        .and_then(|quotient| quotient.checked_ilog2())
+        .and_then(u32::checked_ilog2)
         .unwrap_or(0)
         .min(31) as u8;
     let h_max = (last >> l) as usize;
@@ -102,16 +102,15 @@ impl<'a> EfReader<'a> {
     /// # Panics
     /// Panics when the header is truncated or inconsistent.
     pub fn new(data: &'a [u8]) -> Self {
-        if data.len() < 13 {
-            panic!("corrupt postings: ef header truncated");
-        }
+        assert!(data.len() >= 13, "corrupt postings: ef header truncated");
         let count = read_u32(data, 0);
         let l = data[4];
         let _last = read_u32(data, 5); // layout position reserved; not needed by reads
         let word_count = read_u32(data, 9) as usize;
-        if l > 31 || count == 0 || data.len() < 13 + word_count * 8 {
-            panic!("corrupt postings: ef header inconsistent");
-        }
+        assert!(
+            !(l > 31 || count == 0 || data.len() < 13 + word_count * 8),
+            "corrupt postings: ef header inconsistent"
+        );
         Self {
             data,
             words_start: 13,
@@ -171,9 +170,10 @@ impl<'a> EfReader<'a> {
     /// Buffers the high part of `index` (and therefore everything before it).
     fn buffer_through(&mut self, index: u32) {
         while self.scan_done <= index {
-            if self.scan_done >= self.count {
-                panic!("corrupt postings: ef unary index out of range");
-            }
+            assert!(
+                self.scan_done < self.count,
+                "corrupt postings: ef unary index out of range"
+            );
             let high = self.scan_one();
             self.highs.push(high);
             self.scan_done += 1;
@@ -193,9 +193,7 @@ impl<'a> EfReader<'a> {
                 let mut rest = word;
                 loop {
                     let tz = rest.trailing_zeros();
-                    if tz == 64 {
-                        panic!("corrupt postings: ef unary index out of range");
-                    }
+                    assert!(tz != 64, "corrupt postings: ef unary index out of range");
                     if remaining == 0 {
                         let bit_pos = wi * 64 + tz as usize;
                         let high = bit_pos as u32 - index;
@@ -211,7 +209,7 @@ impl<'a> EfReader<'a> {
     }
 }
 
-impl<'a> PostingReader for EfReader<'a> {
+impl PostingReader for EfReader<'_> {
     fn len(&self) -> u32 {
         self.count
     }

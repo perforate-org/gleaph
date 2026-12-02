@@ -169,8 +169,8 @@ impl Storable for PendingEffectRecord {
 
 /// One discovered pending-effect row: which shard (by `key`) and its recovery record.
 #[cfg_attr(
-    not(test),
-    allow(
+    not(any(test, target_family = "wasm")),
+    expect(
         dead_code,
         reason = "consumed by Driver 2's effect recovery (next commit)"
     )
@@ -224,8 +224,8 @@ pub(crate) fn register(
 /// its evidence are kept — never acked — but parked so recovery does not hot-loop it. A missing row
 /// is a no-op (a concurrent drain removed it).
 #[cfg_attr(
-    not(test),
-    allow(
+    not(any(test, target_family = "wasm")),
+    expect(
         dead_code,
         reason = "consumed by Driver 2's effect recovery (next commit)"
     )
@@ -253,8 +253,8 @@ pub(crate) fn quarantine(
 /// Remove one discovery row. Driver 2 calls this only after proving the shard has no remaining
 /// un-acked effects for the mutation (a fresh `cursor=None` enumeration came back empty).
 #[cfg_attr(
-    not(test),
-    allow(
+    not(any(test, target_family = "wasm")),
+    expect(
         dead_code,
         reason = "consumed by Driver 2's effect recovery (next commit)"
     )
@@ -272,7 +272,7 @@ pub(crate) fn remove(graph_id: GraphId, mutation_id: MutationId, shard_id: Shard
 /// The recovery record for one discovery row, if present.
 #[cfg_attr(
     not(test),
-    allow(
+    expect(
         dead_code,
         reason = "consumed by Driver 2's effect recovery (next commit)"
     )
@@ -311,8 +311,8 @@ pub(crate) fn pending_effect_pinned(graph_id: GraphId, mutation_id: MutationId) 
 /// Bounded, cursor-based work discovery for Driver 2: up to `budget` rows after `start_after`, plus
 /// the last key examined (the next cursor) and the count scanned. Read-only.
 #[cfg_attr(
-    not(test),
-    allow(
+    not(any(test, target_family = "wasm")),
+    expect(
         dead_code,
         reason = "consumed by Driver 2's effect recovery (next commit)"
     )

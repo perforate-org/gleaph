@@ -524,7 +524,7 @@ fn deploy_plan(request: &DeployRequest, wasm_sha256: &str, chunk_count: usize) -
                 request
                     .controllers
                     .iter()
-                    .map(|p| p.to_text())
+                    .map(candid::Principal::to_text)
                     .collect::<Vec<_>>()
                     .join(", "),
                 request.cycles
@@ -554,9 +554,7 @@ fn upgrade_plan(
             request.kind.name(),
             request.target,
             request.wasm.len(),
-            current_module_hash
-                .map(short_sha)
-                .unwrap_or_else(|| "none".to_owned()),
+            current_module_hash.map_or_else(|| "none".to_owned(), short_sha),
         ),
         steps: vec![
             Step("stop_canister".to_owned()),
@@ -575,7 +573,7 @@ fn upgrade_plan(
 }
 
 fn print_hash_comparison(label: &str, local_sha256: &str, module_hash: Option<&[u8]>) {
-    let remote = module_hash.map(to_hex).unwrap_or_else(|| "none".to_owned());
+    let remote = module_hash.map_or_else(|| "none".to_owned(), to_hex);
     println!("{label}:");
     println!("  local wasm sha256: {local_sha256}");
     println!("  module_hash:       {remote}");
@@ -788,22 +786,19 @@ pub async fn execute_status<T: ManagementTransport + Sync>(
         status.status.name(),
         status
             .version
-            .map(|v| v.to_string())
-            .unwrap_or_else(|| "unknown".to_owned())
+            .map_or_else(|| "unknown".to_owned(), |v| v.to_string())
     );
     println!(
         "module_hash={}",
         status
             .module_hash
             .as_deref()
-            .map(to_hex)
-            .unwrap_or_else(|| "none".to_owned())
+            .map_or_else(|| "none".to_owned(), to_hex)
     );
     let nat_text = |value: &Option<candid::Nat>| {
         value
             .as_ref()
-            .map(|nat| nat.to_string())
-            .unwrap_or_else(|| "unknown".to_owned())
+            .map_or_else(|| "unknown".to_owned(), std::string::ToString::to_string)
     };
     println!(
         "cycles={} reserved_cycles={}",
@@ -820,8 +815,7 @@ pub async fn execute_status<T: ManagementTransport + Sync>(
             .settings
             .as_ref()
             .and_then(|settings| settings.controllers.as_ref())
-            .map(|controllers| controllers.len())
-            .unwrap_or(0),
+            .map_or(0, std::vec::Vec::len),
         nat_text(&status.memory_size)
     );
     Ok(())

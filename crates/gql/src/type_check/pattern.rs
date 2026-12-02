@@ -126,10 +126,10 @@ fn bind_node(env: &mut TypeEnv<'_>, node: &NodePattern, optional: bool, group: b
     if optional {
         env.optional_vars.insert(var.clone());
     }
-    let properties = if !labels.is_empty() {
-        env.schema.node_property_types(&labels)
-    } else {
+    let properties = if labels.is_empty() {
         Vec::new()
+    } else {
+        env.schema.node_property_types(&labels)
     };
     let label_sets = if labels.is_empty() {
         Vec::new()

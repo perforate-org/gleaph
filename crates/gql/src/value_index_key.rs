@@ -180,7 +180,7 @@ fn encode_value_key(value: &Value, out: &mut Vec<u8>) -> Result<(), ValueIndexKe
         }
         Value::ZonedTime(nanos, tz_seconds) => {
             out.extend_from_slice(&[INDEX_KEY_TEMPORAL, 7]);
-            let utc = (*nanos as i64 - (*tz_seconds as i64) * 1_000_000_000)
+            let utc = (*nanos as i64 - i64::from(*tz_seconds) * 1_000_000_000)
                 .rem_euclid(86_400_000_000_000);
             out.extend_from_slice(&(utc as u64).to_be_bytes());
         }
@@ -1423,7 +1423,7 @@ mod tests {
         assert_eq!(low, vec![INDEX_KEY_TEXT, b'a', b'b']);
         assert_eq!(high, vec![INDEX_KEY_TEXT, b'a', b'b', 255]);
 
-        let (low, high) = text_prefix_range_bounds(&Value::Text("".into())).unwrap();
+        let (low, high) = text_prefix_range_bounds(&Value::Text(String::new())).unwrap();
         assert_eq!(low, vec![INDEX_KEY_TEXT]);
         assert_eq!(high, vec![INDEX_KEY_TEXT + 1], "empty pattern spans TEXT");
 

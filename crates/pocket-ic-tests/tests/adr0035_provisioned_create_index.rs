@@ -8,6 +8,16 @@
 //! `index_cluster`, and retrofit-attaches the shard. Dev mode (no `provision_canister`) is covered
 //! by the router unit tests.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
 use gleaph_graph_kernel::federation::{RouterError, ShardId};

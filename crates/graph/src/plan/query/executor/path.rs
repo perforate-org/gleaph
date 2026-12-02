@@ -206,7 +206,7 @@ pub(crate) async fn execute_shortest_path(
         let ShortestPathSearchResult { states, found } = paths;
         let edge_key = emit_edge_binding.then(|| edge.to_string());
         let path_key = emit_path_binding
-            .then(|| path_var.as_ref().map(|path_var| path_var.to_string()))
+            .then(|| path_var.as_ref().map(std::string::ToString::to_string))
             .flatten();
         let path_states = Arc::new(states);
         let path_only_rows = path_key.as_ref().is_some_and(|path_key| {

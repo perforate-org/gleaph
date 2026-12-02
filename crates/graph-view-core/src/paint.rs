@@ -693,7 +693,7 @@ where
         let pad = Vec2::splat(reach);
         let mut u_min = Vec2::splat(f32::INFINITY);
         let mut u_max = Vec2::splat(f32::NEG_INFINITY);
-        for (index, _, edge, _, _, is_straight) in candidates.iter() {
+        for (index, _, edge, _, _, is_straight) in &candidates {
             if *is_straight || edge.source == edge.target {
                 continue;
             }
@@ -726,7 +726,7 @@ where
     let mut overlays: Vec<OverlayCategory> = Vec::with_capacity(candidates.len());
     let mut selected_flags: Vec<bool> = Vec::with_capacity(candidates.len());
     let mut hovered_flags: Vec<bool> = Vec::with_capacity(candidates.len());
-    for (_, id, edge, _, _, _) in candidates.iter() {
+    for (_, id, edge, _, _, _) in &candidates {
         label_texts.push(edge_label(*id, &edge.data));
         overlays.push(edge_overlay(*id));
         selected_flags.push(selection.contains_edge(*id));
@@ -1154,8 +1154,8 @@ impl ObstacleField {
             }
             cell *= 1.1;
         }
-        let cols = cols.min(u32::MAX as u64) as u32;
-        let rows = rows.min(u32::MAX as u64) as u32;
+        let cols = cols.min(u64::from(u32::MAX)) as u32;
+        let rows = rows.min(u64::from(u32::MAX)) as u32;
         let mut field = Self {
             origin,
             cols,
@@ -1172,13 +1172,13 @@ impl ObstacleField {
     /// Accumulate this point's kernel into every cell center within range.
     fn splat(&mut self, point: Vec2, radius: f32) {
         let lo_x = (((point.x - radius - self.origin.x) / self.cell).floor() as i64)
-            .clamp(0, self.cols as i64 - 1);
+            .clamp(0, i64::from(self.cols) - 1);
         let hi_x = (((point.x + radius - self.origin.x) / self.cell).floor() as i64)
-            .clamp(0, self.cols as i64 - 1);
+            .clamp(0, i64::from(self.cols) - 1);
         let lo_y = (((point.y - radius - self.origin.y) / self.cell).floor() as i64)
-            .clamp(0, self.rows as i64 - 1);
+            .clamp(0, i64::from(self.rows) - 1);
         let hi_y = (((point.y + radius - self.origin.y) / self.cell).floor() as i64)
-            .clamp(0, self.rows as i64 - 1);
+            .clamp(0, i64::from(self.rows) - 1);
         for row in lo_y..=hi_y {
             for col in lo_x..=hi_x {
                 let center = Vec2::new(
@@ -1217,8 +1217,8 @@ impl ObstacleField {
                 let row = yi + dy;
                 if col >= 0
                     && row >= 0
-                    && (col as u64) < self.cols as u64
-                    && (row as u64) < self.rows as u64
+                    && (col as u64) < u64::from(self.cols)
+                    && (row as u64) < u64::from(self.rows)
                 {
                     value += wx * wy * self.data[row as usize * self.cols as usize + col as usize];
                 }
@@ -1247,8 +1247,8 @@ impl ObstacleField {
                 let row = yi + dy;
                 if col < 0
                     || row < 0
-                    || (col as u64) >= self.cols as u64
-                    || (row as u64) >= self.rows as u64
+                    || (col as u64) >= u64::from(self.cols)
+                    || (row as u64) >= u64::from(self.rows)
                 {
                     continue;
                 }
@@ -1485,7 +1485,7 @@ pub fn edge_control_point(
         let d2 = v2.length().max(f32::EPSILON);
         let cos_angle = (v1.dot(v2) / (d1 * d2)).clamp(-1.0, 1.0);
         // Distance from the center to the chord's midpoint: radius * cos(dθ/2).
-        let chord_dist = radius * ((1.0 + cos_angle) * 0.5).sqrt();
+        let chord_dist = radius * f32::midpoint(1.0, cos_angle).sqrt();
         // How close each node is to the circle. The bow fades as a node is
         // dragged off the circle, so edges to it do not become extreme or
         // U-turn when the node is far from the cluster.
@@ -1948,7 +1948,7 @@ fn boundary_t(p0: Vec2, p1: Vec2, p2: Vec2, center: Vec2, gap: f32, leaving: boo
     // 20 iterations give a parameter precision of ~1e-6, far below a pixel at
     // any zoom, so the result stays smooth while halving the per-edge cost.
     for _ in 0..20 {
-        let mid = (lo + hi) * 0.5;
+        let mid = f32::midpoint(lo, hi);
         let p = bezier_point(p0, p1, p2, mid);
         // Compare squared distances to avoid a sqrt per iteration. Both sides
         // are non-negative, so this is equivalent to `length() >= gap`.
@@ -1969,7 +1969,7 @@ fn boundary_t(p0: Vec2, p1: Vec2, p2: Vec2, center: Vec2, gap: f32, leaving: boo
             }
         }
     }
-    (lo + hi) * 0.5
+    f32::midpoint(lo, hi)
 }
 
 /// A point on a quadratic Bézier at parameter `t`.
@@ -2091,7 +2091,7 @@ pub(crate) fn self_loop_path<N, E>(
             angles.push(core::f32::consts::FRAC_PI_2);
         }
         if !angles.is_empty() {
-            angles.sort_by(|a, b| a.total_cmp(b));
+            angles.sort_by(f32::total_cmp);
             let n = angles.len();
             let mut best_gap = -1.0f32;
             let mut best_mid = -core::f32::consts::FRAC_PI_2;
@@ -2821,8 +2821,8 @@ mod tests {
             },
             0.0,
         );
-        let labels = |_: NodeId, _: &()| None::<String>;
-        let edges = |_: EdgeId, _: &()| None::<String>;
+        let labels = |_: NodeId, (): &()| None::<String>;
+        let edges = |_: EdgeId, (): &()| None::<String>;
 
         let build = |threshold: Option<usize>| {
             let style = GraphStyle {
@@ -4734,7 +4734,7 @@ mod tests {
         // point bbox plus index slack remains hundreds of world units away,
         // while the actual curve midpoint is inside the screen.
         let view_center = Vec2::new(
-            (source_world.x + target_world.x) * 0.5,
+            f32::midpoint(source_world.x, target_world.x),
             world_control.y * 0.5,
         );
         let half_extent = Vec2::splat(0.00005);
@@ -4798,7 +4798,7 @@ mod tests {
             let mut lo = 0.0;
             let mut hi = 0.5;
             for _ in 0..32 {
-                let t = (lo + hi) * 0.5;
+                let t = f32::midpoint(lo, hi);
                 if bezier_point(*p0, *p1, *p2, t).y < screen_bounds.min.y {
                     lo = t;
                 } else {
@@ -4806,7 +4806,7 @@ mod tests {
                 }
             }
             point_in_bounds(
-                bezier_point(*p0, *p1, *p2, (lo + hi) * 0.5),
+                bezier_point(*p0, *p1, *p2, f32::midpoint(lo, hi)),
                 &screen_bounds,
                 0.0,
             )
@@ -5239,7 +5239,7 @@ mod tests {
         hover: &Hover,
         overlay: Option<&NodeOverlay>,
     ) -> Vec<String> {
-        let node_label = |id: NodeId, _: &()| {
+        let node_label = |id: NodeId, (): &()| {
             ids.iter()
                 .position(|&candidate| candidate == id)
                 .map(|i| format!("n{i}"))
@@ -5378,7 +5378,7 @@ mod tests {
         let second = g
             .add_edge(b, c, EdgeDirection::Directed, ())
             .expect("second edge");
-        let edge_label = move |id: EdgeId, _: &()| {
+        let edge_label = move |id: EdgeId, (): &()| {
             if id == first {
                 Some("first".to_string())
             } else if id == second {
@@ -5563,8 +5563,7 @@ mod density_approximation_study {
             }
             let correlation = cov / (va.sqrt() * vb.sqrt()).max(f32::EPSILON);
             println!(
-                "cell_size {:>4}x radius: {approx_us} us | mean |diff| {mean:.3} | p95 {p95:.3} | max {max:.3} | correlation {correlation:.4}",
-                factor
+                "cell_size {factor:>4}x radius: {approx_us} us | mean |diff| {mean:.3} | p95 {p95:.3} | max {max:.3} | correlation {correlation:.4}"
             );
         }
     }

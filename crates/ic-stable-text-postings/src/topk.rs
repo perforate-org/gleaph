@@ -178,7 +178,7 @@ pub fn topk_disjunctive<R: PostingReader>(lists: &mut [QueryList<'_, R>], k: usi
         // Compaction: drop exhausted cursors (they sort first, so a prefix sweep ends at
         // the first live entry).
         if frontiers[0].is_none() {
-            let live = frontiers.partition_point(|f| f.is_none());
+            let live = frontiers.partition_point(std::option::Option::is_none);
             order.drain(..live);
             frontiers.drain(..live);
             if order.is_empty() {
@@ -324,13 +324,12 @@ mod tests {
             .iter()
             .flat_map(|(postings, _)| postings.iter().map(|p| p.0))
             .max()
-            .map(|max_docid| (max_docid / LOGICAL_BLOCK_SIZE + 1) as usize)
-            .unwrap_or(1);
+            .map_or(1, |max_docid| (max_docid / LOGICAL_BLOCK_SIZE + 1) as usize);
         let all_bounds: Vec<Vec<u32>> = lists
             .iter()
             .map(|(postings, weight)| {
                 let mut bounds = vec![0u32; n_blocks];
-                for &(docid, tf) in postings.iter() {
+                for &(docid, tf) in *postings {
                     let entry = &mut bounds[(docid / LOGICAL_BLOCK_SIZE) as usize];
                     *entry = (*entry).max(weight + tf);
                 }
@@ -355,7 +354,7 @@ mod tests {
     }
 
     fn skip_rounds() -> usize {
-        SKIP_ROUNDS.with(|c| c.get())
+        SKIP_ROUNDS.with(std::cell::Cell::get)
     }
 
     /// Worst-case prune-path gate: a dense high-scoring lead list fills the heap early,

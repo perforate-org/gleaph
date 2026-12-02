@@ -1,5 +1,13 @@
 //! SIMD kernels for fixed-width f32 edge vectors.
 
+#![cfg_attr(
+    all(target_family = "wasm", target_feature = "simd128"),
+    expect(
+        unsafe_code,
+        reason = "wasm SIMD loads read 16 bytes from a slice the caller has bounds-checked"
+    )
+)]
+
 #[cfg(all(
     target_family = "wasm",
     target_arch = "wasm32",

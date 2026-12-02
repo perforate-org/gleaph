@@ -22,7 +22,7 @@ pub(super) fn rc_str(s: &str) -> Str {
 }
 
 pub(super) fn opt_str_opt(s: &Option<Str>) -> Option<String> {
-    s.as_ref().map(|x| x.to_string())
+    s.as_ref().map(std::string::ToString::to_string)
 }
 
 pub(super) fn opt_rc_str(s: &Option<String>) -> Option<Str> {
@@ -30,11 +30,11 @@ pub(super) fn opt_rc_str(s: &Option<String>) -> Option<Str> {
 }
 
 pub(super) fn opt_node_label_str(s: &Option<NodeLabelRef>) -> Option<String> {
-    s.as_ref().map(|x| x.to_string())
+    s.as_ref().map(std::string::ToString::to_string)
 }
 
 pub(super) fn opt_edge_label_str(s: &Option<EdgeLabelRef>) -> Option<String> {
-    s.as_ref().map(|x| x.to_string())
+    s.as_ref().map(std::string::ToString::to_string)
 }
 
 pub(super) fn opt_node_label(s: &Option<String>) -> Option<NodeLabelRef> {
@@ -46,7 +46,7 @@ pub(super) fn opt_edge_label(s: &Option<String>) -> Option<EdgeLabelRef> {
 }
 
 pub(super) fn vec_str(v: &[Str]) -> Vec<String> {
-    v.iter().map(|s| s.to_string()).collect()
+    v.iter().map(std::string::ToString::to_string).collect()
 }
 
 pub(super) fn vec_rc_str(v: &[String]) -> Vec<Str> {
@@ -54,11 +54,11 @@ pub(super) fn vec_rc_str(v: &[String]) -> Vec<Str> {
 }
 
 pub(super) fn vec_node_labels(v: &[NodeLabelRef]) -> Vec<String> {
-    v.iter().map(|s| s.to_string()).collect()
+    v.iter().map(std::string::ToString::to_string).collect()
 }
 
 pub(super) fn vec_edge_labels(v: &[EdgeLabelRef]) -> Vec<String> {
-    v.iter().map(|s| s.to_string()).collect()
+    v.iter().map(std::string::ToString::to_string).collect()
 }
 
 pub(super) fn decode_node_labels(v: &[String]) -> Vec<NodeLabelRef> {
@@ -71,7 +71,7 @@ pub(super) fn decode_edge_labels(v: &[String]) -> Vec<EdgeLabelRef> {
 
 pub(super) fn opt_str_slice(s: &Option<Rc<[Str]>>) -> Option<Vec<String>> {
     s.as_ref()
-        .map(|rc| rc.iter().map(|x| x.to_string()).collect())
+        .map(|rc| rc.iter().map(std::string::ToString::to_string).collect())
 }
 
 pub(super) fn decode_str_slice(s: &Option<Vec<String>>) -> Option<Rc<[Str]>> {
@@ -216,7 +216,7 @@ pub(super) fn cmp_op_from_wire(op: u8) -> Result<CmpOp, String> {
 
 pub(super) fn rkyv_encode_value(value: &Value) -> Result<Vec<u8>, String> {
     rkyv::to_bytes::<rancor::Error>(value)
-        .map(|b| b.into_vec())
+        .map(rkyv::util::AlignedVec::into_vec)
         .map_err(|e| e.to_string())
 }
 

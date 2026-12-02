@@ -31,6 +31,22 @@
 //! - search_where_equality_disjunction_rejects_missing_exact_index -> Family C: rejects_missing_exact_index
 //! - non_leading_search_where_equality_disjunction_unions_values -> Family D: non_leading_unions_values
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::indexing_slicing,
+        clippy::needless_pass_by_value,
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
@@ -276,7 +292,7 @@ fn extract_rows(
 }
 
 fn distance_for_vec_value(value: f32) -> f64 {
-    (value as f64).powi(2) * DIMS as f64
+    f64::from(value).powi(2) * f64::from(DIMS)
 }
 
 fn assert_rows(
@@ -352,7 +368,7 @@ fn assert_aggregate_count(case: &str, result: GqlQueryResult, expected: i64) {
         .unwrap_or_else(|| panic!("{case}: count column"))
     {
         gleaph_gql_ic::GqlWireValue::Int64(v) => {
-            assert_eq!(*v, expected, "{case}: count mismatch")
+            assert_eq!(*v, expected, "{case}: count mismatch");
         }
         other => panic!("{case}: count must be Int64, got {other:?}"),
     }
@@ -546,7 +562,7 @@ impl EightArmBoundaryFixture {
                 env.graph_source,
                 doc_label,
                 cat_id,
-                i as i64,
+                i64::from(i),
             );
             seed_embedding(
                 &env,

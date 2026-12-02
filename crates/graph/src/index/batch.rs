@@ -27,7 +27,7 @@ pub(crate) fn posting_batch_chunk_end(
         });
     match result {
         Ok(Some(fitted)) => start + fitted.entry_count,
-        Ok(None) | Err(FitError::Measure(_)) | Err(FitError::NoEntryFits { .. }) => {
+        Ok(None) | Err(FitError::Measure(_) | FitError::NoEntryFits { .. }) => {
             // Preserve the queue's forward-progress contract. The downstream canister remains
             // authoritative for a pathological single-entry rejection, and the caller journals
             // that suffix on the normal call error path.

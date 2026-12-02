@@ -197,7 +197,7 @@ impl GraphStore {
             logical_edge_count: entry.row_count(),
             emitted_delta_first_seq: entry.emitted_delta_first_seq(),
             emitted_delta_last_seq: entry.emitted_delta_last_seq(),
-            hot_forward_vertices: entry.hot_forward_vertices().to_vec().into(),
+            hot_forward_vertices: entry.hot_forward_vertices().clone().into(),
         };
         receipt.validate()?;
         Ok(receipt)
@@ -284,7 +284,7 @@ impl GraphStore {
             logical_vertex_count: entry.row_count(),
             emitted_delta_first_seq: entry.emitted_delta_first_seq(),
             emitted_delta_last_seq: entry.emitted_delta_last_seq(),
-            hot_forward_vertices: entry.hot_forward_vertices().to_vec().into(),
+            hot_forward_vertices: entry.hot_forward_vertices().clone().into(),
             allocated_vertex_ids: entry
                 .allocated_vertex_ids()
                 .ok_or("ordered vertex journal entry missing allocated vertex ids")?
@@ -394,7 +394,7 @@ impl GraphStore {
                     logical_edge_count: u64::from(*logical_edge_count),
                     emitted_delta_first_seq: entry.emitted_delta_first_seq(),
                     emitted_delta_last_seq: entry.emitted_delta_last_seq(),
-                    hot_forward_vertices: entry.hot_forward_vertices().to_vec().into(),
+                    hot_forward_vertices: entry.hot_forward_vertices().clone().into(),
                     allocated_vertex_ids: entry
                         .allocated_vertex_ids()
                         .ok_or("ordered mixed journal entry missing allocated vertex ids")?
@@ -819,7 +819,7 @@ impl GraphStore {
                 logical_edge_count: u64::from(*logical_edge_count),
                 emitted_delta_first_seq: entry.emitted_delta_first_seq(),
                 emitted_delta_last_seq: entry.emitted_delta_last_seq(),
-                hot_forward_vertices: entry.hot_forward_vertices().to_vec().into(),
+                hot_forward_vertices: entry.hot_forward_vertices().clone().into(),
                 allocated_vertex_ids: entry
                     .allocated_vertex_ids()
                     .ok_or("ordered mixed journal entry missing allocated vertex ids")?

@@ -61,7 +61,7 @@ impl Mem for StableWords {
 
     fn grow_page(&mut self) -> (ok: bool) {
         let pages = self.mem.pages();
-        if pages as u128 + 1 > (u64::MAX / 65536) as u128 {
+        if u128::from(pages) + 1 > u128::from(u64::MAX / 65536) {
             return false;
         }
         let ghost before = self.mem@;
@@ -97,7 +97,7 @@ mod tests {
     fn blocks_persist_across_guards_on_stable_memory() {
         let _serial = super::NATIVE_MEMORY
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         verus_ic::bridge::reset_native_memory(0);
         {
             let mut m = StableWords::open();
@@ -132,7 +132,7 @@ mod word_slice_tests {
     fn word_slices_round_trip_on_stable_memory() {
         let _serial = super::NATIVE_MEMORY
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         verus_ic::bridge::reset_native_memory(0);
         let mut m = StableWords::open();
         assert!(m.grow_page());

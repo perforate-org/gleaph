@@ -492,7 +492,7 @@ fn decode_mutation_journal_state(bytes: &[u8], offset: &mut usize) -> MutationJo
     match decode_u8(bytes, offset) {
         0 => MutationJournalState::Incomplete,
         1 => MutationJournalState::Completed,
-        tag => panic!("unknown MutationJournalState tag {}", tag),
+        tag => panic!("unknown MutationJournalState tag {tag}"),
     }
 }
 
@@ -579,7 +579,7 @@ fn decode_request_identity(bytes: &[u8], offset: &mut usize) -> GraphMutationReq
                 logical_edge_count,
             }
         }
-        tag => panic!("unknown graph request identity tag {}", tag),
+        tag => panic!("unknown graph request identity tag {tag}"),
     }
 }
 
@@ -601,7 +601,7 @@ fn decode_retirement(bytes: &[u8], offset: &mut usize) -> GraphMutationRetiremen
         2 => GraphMutationRetirementV1::Retired {
             at_ns: decode_u64_le(bytes, offset),
         },
-        tag => panic!("unknown graph mutation retirement tag {}", tag),
+        tag => panic!("unknown graph mutation retirement tag {tag}"),
     }
 }
 
@@ -678,7 +678,7 @@ fn encode_journal_v1(v1: &GraphMutationJournalEntryV1) -> Vec<u8> {
 
     if !v1.hot_forward_vertices.is_empty() {
         assert!(
-            v1.hot_forward_vertices.len() <= u32::MAX as usize,
+            u32::try_from(v1.hot_forward_vertices.len()).is_ok(),
             "hot_forward_vertices count exceeds u32"
         );
         let count = v1.hot_forward_vertices.len() as u32;
@@ -690,7 +690,7 @@ fn encode_journal_v1(v1: &GraphMutationJournalEntryV1) -> Vec<u8> {
 
     if let Some(GraphBulkMutationProgress::V1(progress)) = &v1.bulk_progress {
         assert!(
-            progress.operation_row_counts.len() <= u32::MAX as usize,
+            u32::try_from(progress.operation_row_counts.len()).is_ok(),
             "bulk operation row count exceeds u32"
         );
         let row_count_len = progress.operation_row_counts.len() as u32;
@@ -716,7 +716,7 @@ fn encode_journal_v1(v1: &GraphMutationJournalEntryV1) -> Vec<u8> {
     }
     if let Some(allocated_vertex_ids) = &v1.allocated_vertex_ids {
         assert!(
-            allocated_vertex_ids.len() <= u32::MAX as usize,
+            u32::try_from(allocated_vertex_ids.len()).is_ok(),
             "allocated vertex id count exceeds u32"
         );
         encode_u32_le(&mut buf, allocated_vertex_ids.len() as u32);
@@ -748,8 +748,7 @@ fn decode_journal_v1(bytes: &[u8]) -> GraphMutationJournalEntryV1 {
     let version = decode_u8(bytes, &mut offset);
     assert_eq!(
         version, JOURNAL_LAYOUT_VERSION,
-        "unknown journal layout version {}",
-        version
+        "unknown journal layout version {version}"
     );
 
     let mutation_id = decode_u64_le(bytes, &mut offset);
@@ -885,8 +884,7 @@ fn decode_journal_v1(bytes: &[u8]) -> GraphMutationJournalEntryV1 {
 
     assert_eq!(
         appendix_offset, appendix_end,
-        "journal appendix did not consume exactly {} bytes",
-        appendix_len
+        "journal appendix did not consume exactly {appendix_len} bytes"
     );
 
     let entry = GraphMutationJournalEntryV1 {
@@ -985,7 +983,7 @@ fn encode_label_stats_delta_event(event: &LabelStatsDeltaEventWire) -> Vec<u8> {
 
     let vertex = &event.label_stats_delta.vertex;
     assert!(
-        vertex.len() <= u32::MAX as usize,
+        u32::try_from(vertex.len()).is_ok(),
         "vertex label delta count exceeds u32"
     );
     let vertex_count = vertex.len() as u32;
@@ -997,7 +995,7 @@ fn encode_label_stats_delta_event(event: &LabelStatsDeltaEventWire) -> Vec<u8> {
 
     let edge = &event.label_stats_delta.edge;
     assert!(
-        edge.len() <= u32::MAX as usize,
+        u32::try_from(edge.len()).is_ok(),
         "edge label delta count exceeds u32"
     );
     let edge_count = edge.len() as u32;
@@ -1029,8 +1027,7 @@ fn decode_label_stats_delta_event(bytes: &[u8]) -> LabelStatsDeltaEventWire {
     let version = decode_u8(bytes, &mut offset);
     assert_eq!(
         version, LABEL_DELTA_LAYOUT_VERSION,
-        "unknown label delta layout version {}",
-        version
+        "unknown label delta layout version {version}"
     );
 
     let mutation_id = decode_u64_le(bytes, &mut offset);
@@ -1079,8 +1076,7 @@ fn decode_label_stats_delta_event(bytes: &[u8]) -> LabelStatsDeltaEventWire {
 
     assert_eq!(
         offset, appendix_end,
-        "label delta appendix did not consume exactly {} bytes",
-        appendix_len
+        "label delta appendix did not consume exactly {appendix_len} bytes"
     );
 
     LabelStatsDeltaEventWire {

@@ -71,7 +71,7 @@ impl GlobalEdgeId {
         // uniqueness ADR 0090 relies on.
         let label_word = u32::from_le_bytes(label);
         assert!(
-            label_word <= u32::from(u16::MAX),
+            u16::try_from(label_word).is_ok(),
             "global edge id label word has nonzero high 16 bits"
         );
         let label_raw = label_word as u16;

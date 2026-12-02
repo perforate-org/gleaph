@@ -148,8 +148,8 @@ pub(crate) fn extract_topk_order(order_by: &OrderByClause) -> Option<(TextScoreR
         return None;
     };
     let descending = match first.direction {
-        Some(SortDirection::Desc) | Some(SortDirection::Descending) => true,
-        Some(SortDirection::Asc) | Some(SortDirection::Ascending) => false,
+        Some(SortDirection::Desc | SortDirection::Descending) => true,
+        Some(SortDirection::Asc | SortDirection::Ascending) => false,
         // A bare `ORDER BY score` parses without a direction; the decided
         // contract only lowers explicit directions, so direction-free stays
         // residual and fails closed rather than guessing a default.

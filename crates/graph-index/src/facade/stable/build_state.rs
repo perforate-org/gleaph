@@ -143,9 +143,7 @@ impl IndexBuildState {
 
     #[inline]
     pub(crate) fn done(&self) -> bool {
-        usize::try_from(self.next_shard_index)
-            .map(|index| index == self.shards.len())
-            .unwrap_or(false)
+        usize::try_from(self.next_shard_index).is_ok_and(|index| index == self.shards.len())
     }
 
     pub(crate) fn progress(&self) -> IndexBuildProgress {

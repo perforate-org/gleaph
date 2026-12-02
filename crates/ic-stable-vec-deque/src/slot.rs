@@ -21,10 +21,10 @@ pub(crate) fn write_entry_size<M: Memory, T: Storable>(
 
     if t_bounds.is_fixed_size {
         Ok(offset)
-    } else if t_bounds.max_size <= u8::MAX as u32 {
+    } else if u8::try_from(t_bounds.max_size).is_ok() {
         safe_write(memory, offset, &[size as u8; 1])?;
         Ok(offset + 1)
-    } else if t_bounds.max_size <= u16::MAX as u32 {
+    } else if u16::try_from(t_bounds.max_size).is_ok() {
         safe_write(memory, offset, &(size as u16).to_le_bytes())?;
         Ok(offset + 2)
     } else {
@@ -37,11 +37,11 @@ pub(crate) fn read_entry_size<M: Memory, T: Storable>(memory: &M, offset: u64) -
     let t_bounds = bounds::<T>();
     if t_bounds.is_fixed_size {
         (offset, t_bounds.max_size as usize)
-    } else if t_bounds.max_size <= u8::MAX as u32 {
+    } else if u8::try_from(t_bounds.max_size).is_ok() {
         let mut size = [0u8; 1];
         memory.read(offset, &mut size);
         (offset + 1, size[0] as usize)
-    } else if t_bounds.max_size <= u16::MAX as u32 {
+    } else if u16::try_from(t_bounds.max_size).is_ok() {
         let mut size = [0u8; 2];
         memory.read(offset, &mut size);
         (offset + 2, u16::from_le_bytes(size) as usize)

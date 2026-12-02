@@ -15,6 +15,27 @@
 //! The Candid wire value enum and row containers are single-sourced in `gleaph-gql-ic-wire` and
 //! re-exported from this crate root.
 
+#![expect(
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::match_same_arms,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    clippy::struct_excessive_bools,
+    clippy::wildcard_enum_match_arm,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::unnecessary_literal_bound,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 pub use candid::Principal;
 pub mod graph_registry;
 pub mod unique_key;

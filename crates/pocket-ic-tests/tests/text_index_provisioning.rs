@@ -25,6 +25,21 @@
 //! `text_index_lifecycle` escape hatch. Artifact paths may be supplied via
 //! `ROUTER_WASM` / `PROVISION_WASM` / `TEXT_INDEX_WASM`.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::match_wildcard_for_single_variants,
+        clippy::too_many_lines,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
 use gleaph_graph_kernel::federation::{RouterError, ShardId};

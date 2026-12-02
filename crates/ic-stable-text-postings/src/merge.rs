@@ -49,9 +49,7 @@ impl MergeCursor {
     /// Panics on truncated or malformed input with a `corrupt merge cursor:` message;
     /// length mismatches are rejected like any other skew.
     pub fn from_bytes(bytes: &[u8]) -> Self {
-        if bytes.len() < 4 {
-            panic!("corrupt merge cursor: header truncated");
-        }
+        assert!(bytes.len() >= 4, "corrupt merge cursor: header truncated");
         let k = u32::from_le_bytes(bytes[..4].try_into().expect("fixed-size header")) as usize;
         let tag_pos = 4 + k * 4;
         let total_len = match bytes.get(tag_pos).copied() {
@@ -59,9 +57,10 @@ impl MergeCursor {
             Some(1) => tag_pos + 5,
             _ => panic!("corrupt merge cursor: unknown presence tag"),
         };
-        if bytes.len() != total_len {
-            panic!("corrupt merge cursor: length mismatch");
-        }
+        assert!(
+            bytes.len() == total_len,
+            "corrupt merge cursor: length mismatch"
+        );
         let mut positions = Vec::with_capacity(k);
         for i in 0..k {
             let start = 4 + i * 4;
@@ -164,7 +163,11 @@ impl<R: PostingReader> MergeState<R> {
     /// Snapshot of the resumable position.
     pub fn cursor(&self) -> MergeCursor {
         MergeCursor {
-            positions: self.runs.iter().map(|run| run.pos()).collect(),
+            positions: self
+                .runs
+                .iter()
+                .map(super::enc::PostingReader::pos)
+                .collect(),
             last_emitted: self.last_emitted,
         }
     }

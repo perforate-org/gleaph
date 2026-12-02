@@ -10,6 +10,32 @@
 //! caller against the shard catalog: the Router may write any shard, an attached graph shard
 //! only its own.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::fn_params_excessive_bools,
+    clippy::indexing_slicing,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::needless_pass_by_value,
+    clippy::unnecessary_wraps,
+    missing_docs,
+    unreachable_pub,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::cast_precision_loss,
+        clippy::too_many_lines,
+        clippy::unwrap_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 pub mod init;
 pub mod state;
 pub mod store;

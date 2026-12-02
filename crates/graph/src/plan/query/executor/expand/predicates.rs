@@ -89,7 +89,7 @@ impl PreparedEdgeInlineVectorThreshold {
                     self.threshold,
                     false,
                     out,
-                )
+                );
             }
             (KernelEdgeVectorMetric::L2Squared, CmpOp::Le) => {
                 self.kernel.collect_l2_squared_upper_bound_indices(
@@ -98,7 +98,7 @@ impl PreparedEdgeInlineVectorThreshold {
                     self.threshold,
                     true,
                     out,
-                )
+                );
             }
             _ => self.kernel.collect_matching_indices(
                 inline_property_bytes,
@@ -303,7 +303,9 @@ fn f32_from_value(value: &Value) -> Result<f32, PlanQueryError> {
     match value {
         Value::Float16(v) => Ok(v.to_f32()),
         Value::Float32(v) => Ok(*v),
-        Value::Float64(v) if *v >= f32::MIN as f64 && *v <= f32::MAX as f64 => Ok(*v as f32),
+        Value::Float64(v) if *v >= f64::from(f32::MIN) && *v <= f64::from(f32::MAX) => {
+            Ok(*v as f32)
+        }
         _ => Err(PlanQueryError::InvalidExpressionValue {
             expression: "f32 edge inline property bytes predicate literal".into(),
         }),

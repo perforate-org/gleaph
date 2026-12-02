@@ -9,6 +9,14 @@
 //! fresh PocketIC fixture. Unauthorized and conflicting DDL attempts happen before any inline property bytes work,
 //! proving the canonical schema stays fail-closed.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::{
     EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId,

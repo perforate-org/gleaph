@@ -19,7 +19,7 @@ use rune_kit::Kit;
 fn hex(s: &str) -> Option<Color> {
     let h = s.strip_prefix('#')?;
     let byte = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
-    let expand = |n: u8| n as f32 / 255.0;
+    let expand = |n: u8| f32::from(n) / 255.0;
     let decode = |c: f32| {
         if c <= 0.040_45 {
             c / 12.92
@@ -29,7 +29,7 @@ fn hex(s: &str) -> Option<Color> {
     };
     let (r, g, b, a) = match h.len() {
         3 => {
-            let nibble = |i: usize| u8::from_str_radix(&h[i..i + 1], 16).ok().map(|v| v * 17);
+            let nibble = |i: usize| u8::from_str_radix(&h[i..=i], 16).ok().map(|v| v * 17);
             (nibble(0)?, nibble(1)?, nibble(2)?, 255)
         }
         6 => (byte(0)?, byte(2)?, byte(4)?, 255),
@@ -188,7 +188,7 @@ pub fn ink_for_surfaces(surfaces: &[Color], tint: Color, target: f32) -> Color {
     }
     let (mut low, mut high) = (0.0f32, 1.0f32);
     for _ in 0..24 {
-        let mid = (low + high) * 0.5;
+        let mid = f32::midpoint(low, high);
         if reach(mid) >= target {
             high = mid;
         } else {

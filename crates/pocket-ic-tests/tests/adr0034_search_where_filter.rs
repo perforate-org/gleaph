@@ -7,6 +7,19 @@
 //! - The filter is resolved through the label-scoped Property Index before vector ranking.
 //! - A globally nearer vertex outside the requested category is excluded.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::needless_pass_by_value,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;

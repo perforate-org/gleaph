@@ -56,7 +56,7 @@ impl BlockMaxTable {
         *self
             .values
             .get(block as usize)
-            .unwrap_or_else(|| panic!("block-max index {} out of range", block))
+            .unwrap_or_else(|| panic!("block-max index {block} out of range"))
     }
 
     /// The raw stored maxima.

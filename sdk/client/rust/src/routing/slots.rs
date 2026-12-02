@@ -255,7 +255,7 @@ fn numbers(question: &str) -> Vec<(u32, usize)> {
             while index < bytes.len() && bytes[index].is_ascii_digit() {
                 value = value
                     .saturating_mul(10)
-                    .saturating_add((bytes[index] - b'0') as u32);
+                    .saturating_add(u32::from(bytes[index] - b'0'));
                 index += 1;
             }
             found.push((value, start));

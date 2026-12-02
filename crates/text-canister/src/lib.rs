@@ -20,6 +20,40 @@
 //! whole call before any mutation. Router fan-out wiring is a later slice: DML/read
 //! endpoints are intentionally unguarded at this stage.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::cast_precision_loss,
+        clippy::default_trait_access,
+        clippy::unreadable_literal,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+#![expect(
+    clippy::allow_attributes_without_reason,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::doc_markdown,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::fn_params_excessive_bools,
+    clippy::indexing_slicing,
+    clippy::manual_ilog2,
+    clippy::manual_let_else,
+    clippy::must_use_candidate,
+    clippy::needless_pass_by_value,
+    clippy::single_char_pattern,
+    clippy::struct_excessive_bools,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::unnecessary_wraps,
+    clippy::unused_self,
+    clippy::wildcard_enum_match_arm,
+    missing_docs,
+    unreachable_pub,
+    unsafe_code,
+    unused_qualifications,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]
 
 pub mod analyzer;
@@ -37,7 +71,7 @@ use candid::{CandidType, Principal};
 use ic_cdk_macros::{init, post_upgrade, query, update};
 use serde::{Deserialize, Serialize};
 
-#[allow(deprecated)] // deprecated alias kept for the v1 test references across the workspace
+#[expect(deprecated)] // deprecated alias kept for the v1 test references across the workspace
 pub use analyzer::{
     ANALYZER_ID, ANALYZER_KOREAN, ANALYZER_MECAB, ANALYZER_MULTILINGUAL, ANALYZER_UNICODE_BIGRAM,
 };

@@ -1061,25 +1061,19 @@ where
                                 ) {
                                     continue;
                                 }
-                                match fills.iter_mut().find(|(c, _)| c == color) {
-                                    Some((_, builder)) => {
-                                        append_triangle_arrow(
-                                            builder,
-                                            &arrow,
-                                            &style,
-                                            &label_rects,
-                                        );
-                                    }
-                                    None => {
-                                        let mut builder = triangle_fill_builder();
-                                        append_triangle_arrow(
-                                            &mut builder,
-                                            &arrow,
-                                            &style,
-                                            &label_rects,
-                                        );
-                                        fills.push((*color, builder));
-                                    }
+                                if let Some((_, builder)) =
+                                    fills.iter_mut().find(|(c, _)| c == color)
+                                {
+                                    append_triangle_arrow(builder, &arrow, &style, &label_rects);
+                                } else {
+                                    let mut builder = triangle_fill_builder();
+                                    append_triangle_arrow(
+                                        &mut builder,
+                                        &arrow,
+                                        &style,
+                                        &label_rects,
+                                    );
+                                    fills.push((*color, builder));
                                 }
                             }
                             for (color, builder) in fills {
@@ -1492,13 +1486,13 @@ fn viewport_intervals(
     for value in [min.y, max.y] {
         ts.extend(bezier_roots(p0, p1, p2, value, 1));
     }
-    ts.sort_by(|a, b| a.total_cmp(b));
+    ts.sort_by(f32::total_cmp);
     ts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
 
     let mut keep = Vec::new();
     for window in ts.windows(2) {
         let (t0, t1) = (window[0], window[1]);
-        let p = bezier_point(p0, p1, p2, (t0 + t1) * 0.5);
+        let p = bezier_point(p0, p1, p2, f32::midpoint(t0, t1));
         if p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y {
             keep.push((t0, t1));
         }
@@ -1539,14 +1533,14 @@ fn masked_intervals(p0: Vec2, p1: Vec2, p2: Vec2, rect: &RoundedRect) -> Vec<(f3
     for value in [rect.min.y, rect.max.y] {
         ts.extend(bezier_roots(p0, p1, p2, value, 1));
     }
-    ts.sort_by(|a, b| a.total_cmp(b));
+    ts.sort_by(f32::total_cmp);
     ts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
 
     // An interval is masked if its midpoint lies inside the rounded rectangle.
     let mut masked = Vec::new();
     for window in ts.windows(2) {
         let (t0, t1) = (window[0], window[1]);
-        let p = bezier_point(p0, p1, p2, (t0 + t1) * 0.5);
+        let p = bezier_point(p0, p1, p2, f32::midpoint(t0, t1));
         if rect.contains(p) {
             masked.push((t0, t1));
         }
@@ -2727,7 +2721,7 @@ mod tests {
     ) -> &'a mut VisualTestContext {
         let cx = cx.add_empty_window();
         draw_graph_view(cx, view, Vec2::ZERO, canvas_size);
-        cx.update_entity(view, |state, cx| state.fit_all(cx));
+        cx.update_entity(view, super::GraphViewState::fit_all);
         cx
     }
 
@@ -2739,7 +2733,7 @@ mod tests {
             let mut ids = Vec::new();
             for y in 0..side {
                 for x in 0..side {
-                    let id = format!("{}x{}", x, y).leak() as &'static str;
+                    let id = format!("{x}x{y}").leak() as &'static str;
                     batch = batch.node(id, ());
                     ids.push(id);
                 }
@@ -2750,12 +2744,12 @@ mod tests {
                 for x in 0..side {
                     let id = at(x, y);
                     if x + 1 < side {
-                        let key = format!("e{}", ek).leak() as &'static str;
+                        let key = format!("e{ek}").leak() as &'static str;
                         batch = batch.edge(key, id, at(x + 1, y), EdgeDirection::Directed, ());
                         ek += 1;
                     }
                     if y + 1 < side {
-                        let key = format!("e{}", ek).leak() as &'static str;
+                        let key = format!("e{ek}").leak() as &'static str;
                         batch = batch.edge(key, id, at(x, y + 1), EdgeDirection::Directed, ());
                         ek += 1;
                     }
@@ -4932,7 +4926,7 @@ mod tests {
 
             // Moving off the graph clears the hover.
             view.update(cx, |vs, cx| {
-                vs.handle_mouse_move(Vec2::new(60.0, 120.0), cx)
+                vs.handle_mouse_move(Vec2::new(60.0, 120.0), cx);
             });
             assert_eq!(view.read(cx).hover.node, None);
 

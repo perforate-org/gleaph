@@ -49,7 +49,7 @@ impl<M: Memory> MutationJournal<M> {
         self.records.contains_key(key)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "canbench"))]
     pub(crate) fn len(&self) -> u64 {
         self.records.len()
     }

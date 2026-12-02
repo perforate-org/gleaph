@@ -18,6 +18,17 @@
 //! Generated `*Row` structs derive [`CandidType`] and serde, so a canister can return them
 //! directly over its candid interface without hand-written mapping types.
 
+#![expect(
+    clippy::allow_attributes_without_reason,
+    clippy::doc_markdown,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::missing_errors_doc,
+    clippy::needless_continue,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use candid::Principal;
 use gleaph_cdk::{CallError, GleaphClient, GqlQueryResult, MutationToken, ReadMode, gql};
 use ic_cdk_macros::{query, update};

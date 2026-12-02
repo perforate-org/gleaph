@@ -73,7 +73,7 @@ pub fn resolve_graph_reference_for_plan(
 /// Parse and resolve graph context from a query string.
 #[cfg_attr(
     not(test),
-    allow(dead_code, reason = "used by integration tests and future ingress")
+    expect(dead_code, reason = "used by integration tests and future ingress")
 )]
 pub fn resolve_graph_context_from_query(
     store: &RouterStore,

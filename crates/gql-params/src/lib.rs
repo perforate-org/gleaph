@@ -21,6 +21,13 @@
 //! `From` conversions `gleaph-gql-value` provides, and keep the `Principal` special case
 //! conflict-free.
 
+#![expect(
+    clippy::exhaustive_structs,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
 #![cfg_attr(feature = "f128", feature(f128))]
 
 use candid::{CandidType, Deserialize, Principal};

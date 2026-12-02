@@ -46,7 +46,6 @@ fn router_stable_reopen_round() {
     black_box(memory::init_next_vector_index_id());
     black_box(memory::init_vector_ingest_outbox());
     black_box(memory::init_vector_dispatch_activation());
-    black_box(memory::init_vector_maintenance_policies());
     // provisioning
     black_box(memory::init_provisioning_requests());
     black_box(memory::init_provisioning_by_graph());

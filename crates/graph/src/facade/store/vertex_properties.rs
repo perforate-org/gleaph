@@ -92,7 +92,9 @@ impl GraphStore {
 
     /// Whether the vertex property store is deep enough for reading ahead to pay at all.
     pub(crate) fn vertex_properties_deep_enough_to_sweep(&self) -> bool {
-        VERTEX_PROPERTIES.with_borrow(|properties| properties.deep_enough_to_sweep())
+        VERTEX_PROPERTIES.with_borrow(
+            super::super::stable::vertex_properties::VertexPropertyStore::deep_enough_to_sweep,
+        )
     }
 
     /// Whether reading `count` vertices from `first` to `last` ahead in one sweep pays.

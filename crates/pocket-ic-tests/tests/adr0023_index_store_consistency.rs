@@ -14,6 +14,17 @@
 //! carry a router-sourced catalog. It is RED today and becomes the GREEN target
 //! once the registry is replaced by the ephemeral per-operation catalog.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::items_after_statements,
+        clippy::too_many_lines,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode};
 use gleaph_gql::{Value, value_to_index_key_bytes};
 use gleaph_gql_ic::GqlWireRows;

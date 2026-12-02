@@ -69,13 +69,12 @@ fn build() -> ExpandedCorpus {
         }
         for unit in crate::corpus::expand_bigrams(term) {
             let next = units.len() as u32;
-            let id = match unit_ids.get(unit.as_str()) {
-                Some(&id) => id,
-                None => {
-                    unit_ids.insert(unit.clone(), next);
-                    units.push(unit);
-                    next
-                }
+            let id = if let Some(&id) = unit_ids.get(unit.as_str()) {
+                id
+            } else {
+                unit_ids.insert(unit.clone(), next);
+                units.push(unit);
+                next
             };
             term_units[slot].push(id);
         }
@@ -361,7 +360,7 @@ mod tests {
         // Flat-layout dictionary assumption: unit strings verbatim plus 8 B key +
         // 8 B value per entry; no B-tree node or page overhead is modeled.
         let dict_bytes: usize =
-            fx.units.iter().map(|unit| unit.len()).sum::<usize>() + 8 * unit_count;
+            fx.units.iter().map(std::string::String::len).sum::<usize>() + 8 * unit_count;
         // One u32 block-max entry per 128-docid logical block per unit.
         let blockmax_bytes: usize = inverted
             .iter()

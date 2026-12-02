@@ -6,6 +6,14 @@
 //! exact claim about the captured outcome, and an entry goes only once the Router's retired watermark passes it - once
 //! it and every lower mutation are settled - however much time goes by.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::Principal;
 use gleaph_graph_kernel::plan_exec::MutationId;
 use gleaph_graph_kernel::plan_exec::{

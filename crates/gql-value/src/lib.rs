@@ -14,6 +14,47 @@
 //! - tag 31: `Float128` bits (see `f128::to_bits()`) (16 bytes)
 //! - tag 32: `Float256` little-endian bytes (32 bytes)
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::doc_markdown,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::float_cmp,
+    clippy::fn_params_excessive_bools,
+    clippy::format_push_string,
+    clippy::indexing_slicing,
+    clippy::many_single_char_names,
+    clippy::match_same_arms,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::needless_pass_by_value,
+    clippy::return_self_not_must_use,
+    clippy::struct_excessive_bools,
+    clippy::too_many_lines,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::unreadable_literal,
+    clippy::unwrap_used,
+    clippy::wildcard_enum_match_arm,
+    missing_docs,
+    unused_qualifications,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::allow_attributes,
+        clippy::allow_attributes_without_reason,
+        clippy::items_after_statements,
+        clippy::single_char_pattern,
+        clippy::unnecessary_literal_bound,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
 #![cfg_attr(feature = "f128", feature(f128))]
 #![cfg_attr(feature = "rkyv", feature(trivial_bounds))]
 

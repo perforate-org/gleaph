@@ -6,15 +6,19 @@ use super::GraphStore;
 
 impl GraphStore {
     pub(crate) fn derived_index_outbox_is_empty(&self) -> bool {
-        DERIVED_INDEX_OUTBOX.with_borrow(|outbox| outbox.is_empty())
+        DERIVED_INDEX_OUTBOX
+            .with_borrow(super::super::stable::derived_index_outbox::DerivedIndexOutbox::is_empty)
     }
 
     pub(crate) fn derived_index_outbox_pending_is_empty(&self) -> bool {
-        DERIVED_INDEX_OUTBOX.with_borrow(|outbox| outbox.pending_is_empty())
+        DERIVED_INDEX_OUTBOX.with_borrow(
+            super::super::stable::derived_index_outbox::DerivedIndexOutbox::pending_is_empty,
+        )
     }
 
     pub(crate) fn derived_index_outbox_len(&self) -> u64 {
-        DERIVED_INDEX_OUTBOX.with_borrow(|outbox| outbox.len())
+        DERIVED_INDEX_OUTBOX
+            .with_borrow(super::super::stable::derived_index_outbox::DerivedIndexOutbox::len)
     }
 
     pub(crate) fn derived_index_outbox_peek(
@@ -34,11 +38,13 @@ impl GraphStore {
     }
 
     pub(crate) fn derived_index_outbox_ordered_pending_is_empty(&self) -> bool {
-        DERIVED_INDEX_OUTBOX.with_borrow(|outbox| outbox.ordered_pending_is_empty())
+        DERIVED_INDEX_OUTBOX.with_borrow(super::super::stable::derived_index_outbox::DerivedIndexOutbox::ordered_pending_is_empty)
     }
 
     pub(crate) fn derived_index_outbox_pending_text(&self) -> Vec<(u64, TextDocumentOp)> {
-        DERIVED_INDEX_OUTBOX.with_borrow(|outbox| outbox.pending_text())
+        DERIVED_INDEX_OUTBOX.with_borrow(
+            super::super::stable::derived_index_outbox::DerivedIndexOutbox::pending_text,
+        )
     }
 
     pub(crate) fn derived_index_outbox_has_deliverable(

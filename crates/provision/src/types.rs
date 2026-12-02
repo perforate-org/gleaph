@@ -379,7 +379,7 @@ impl Storable for BillingGrantKey {
     fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
         let bytes = bytes.as_ref();
         let principal_len = bytes[0] as usize;
-        let principal = Principal::from_slice(&bytes[1..1 + principal_len]);
+        let principal = Principal::from_slice(&bytes[1..=principal_len]);
         let mut idempotency_key = [0u8; 32];
         idempotency_key.copy_from_slice(&bytes[1 + principal_len..1 + principal_len + 32]);
         Self {
@@ -677,8 +677,7 @@ pub(crate) fn is_legal_transition(from: &JobState, to: &JobState) -> bool {
     matches!(
         (from, to),
         (Submitted, Reserved)
-            | (Reserved, CreatePending)
-            | (Installed, CreatePending)
+            | (Reserved | Installed, CreatePending)
             | (CreatePending, CanisterCreated)
             | (CanisterCreated, InstallPending)
             | (InstallPending, Installed)

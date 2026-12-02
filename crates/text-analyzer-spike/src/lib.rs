@@ -23,6 +23,18 @@
 //! idempotence/overmatch) and `tests/measure.rs` (heap + throughput + wasm sizes printed
 //! from `build_wasm.sh` runs).
 
+#![expect(
+    clippy::allow_attributes,
+    clippy::allow_attributes_without_reason,
+    clippy::as_conversions,
+    clippy::doc_markdown,
+    clippy::manual_let_else,
+    clippy::must_use_candidate,
+    missing_docs,
+    unsafe_code,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 pub mod harness;
 #[cfg(feature = "lindera")]
 pub mod lindera_candidate;
@@ -47,7 +59,7 @@ pub fn prepass(text: &str) -> String {
 /// True for characters eligible for CJK-run bigram expansion (same classes as v1
 /// analyzer.rs): Hiragana U+3041..=U+3096, Katakana U+30A1..=U+30FF, and CJK Unified
 /// Ideographs U+4E00..=U+9FFF.
-#[cfg_attr(not(feature = "rule"), allow(dead_code))]
+#[cfg_attr(not(feature = "rule"), expect(dead_code))]
 pub(crate) fn is_cjk_char(c: char) -> bool {
     matches!(
         c,
@@ -56,7 +68,7 @@ pub(crate) fn is_cjk_char(c: char) -> bool {
 }
 
 /// Fold a katakana character to hiragana (v1-parity 表記ゆれ aid for the rule candidate).
-#[cfg_attr(not(feature = "rule"), allow(dead_code))]
+#[cfg_attr(not(feature = "rule"), expect(dead_code))]
 pub(crate) fn katakana_to_hiragana(c: char) -> char {
     if ('\u{30A1}'..='\u{30F6}').contains(&c) {
         char::from_u32(c as u32 - 0x60).unwrap_or(c)

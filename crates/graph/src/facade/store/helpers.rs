@@ -122,8 +122,10 @@ pub(super) fn validate_edge_inline_property_bytes_for_label(
 ) -> Result<(), GraphStoreError> {
     validate_edge_inline_property_bytes(inline_property_bytes)?;
     let expected_width = catalog_label
-        .map(crate::edge_inline_property_schema::lookup_edge_inline_property_profile)
-        .unwrap_or_else(EdgeInlinePropertyProfile::no_inline_property)
+        .map_or_else(
+            EdgeInlinePropertyProfile::no_inline_property,
+            crate::edge_inline_property_schema::lookup_edge_inline_property_profile,
+        )
         .required_byte_width();
     let expected = usize::from(expected_width);
     let actual = inline_property_bytes.len();

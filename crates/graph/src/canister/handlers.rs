@@ -560,7 +560,7 @@ async fn execute_ordered_edge_batch_resumable(
     ));
     let _catalog = crate::index::catalog_context::enter(args.indexed_property_catalog.clone());
     let committed = resumable_prefix_len(request.items.len(), instruction_source, |index| {
-        store.execute_ordered_scalar_edges(&edges[index..index + 1], args.mutation_id);
+        store.execute_ordered_scalar_edges(&edges[index..=index], args.mutation_id);
     });
     crate::edge_inline_property_schema::clear_execution_resolved_labels();
     let logical_item_count = u32::try_from(committed)
@@ -1052,7 +1052,7 @@ pub async fn execute_plan_update_batch(
 /// is dead on a native build that still calls the seam.
 #[cfg_attr(
     not(all(feature = "batch-instr-log", target_family = "wasm")),
-    allow(dead_code)
+    expect(dead_code)
 )]
 struct BatchSummary<'a> {
     entrypoint: &'a str,
@@ -1140,7 +1140,7 @@ fn log_batch_phase(_entrypoint: &str, _phase: &str, _cost: u64) {}
 
 #[cfg(not(feature = "batch-instr-log"))]
 #[inline]
-#[allow(
+#[expect(
     dead_code,
     reason = "one of a cfg-paired seam: this variant exists so callers compile unchanged in every feature/target combination"
 )]
@@ -1276,7 +1276,7 @@ async fn execute_plan_batch_internal(
                     row_count: journal.row_count(),
                     emitted_delta_first_seq: journal.emitted_delta_first_seq(),
                     emitted_delta_last_seq: journal.emitted_delta_last_seq(),
-                    hot_forward_vertices: journal.hot_forward_vertices().to_vec(),
+                    hot_forward_vertices: journal.hot_forward_vertices().clone(),
                     operation_row_counts: progress.operation_row_counts().to_vec(),
                 })
             } else {
@@ -1363,7 +1363,7 @@ async fn execute_plan_batch_internal(
             let result_for_caller = raw_result
                 .as_ref()
                 .map(|(r, _first, _last)| r.clone())
-                .map_err(|e| e.clone());
+                .map_err(std::clone::Clone::clone);
             if raw_result.is_err() {
                 errors += 1;
             }
@@ -1458,7 +1458,7 @@ async fn execute_plan_batch_internal(
         // operations in this batch. If the drain cannot complete now, the entries
         // remain in the durable derived-index outbox and the maintenance timer will
         // converge the index asynchronously.
-        if results.iter().all(|r| r.is_ok()) && next_index.is_none() {
+        if results.iter().all(std::result::Result::is_ok) && next_index.is_none() {
             let _drain_before = current_instruction_counter();
             if let Err(e) = sync_drain_derived_index_outbox().await {
                 return Err(format!("{entrypoint}: synchronous index drain failed: {e}"));
@@ -1822,7 +1822,7 @@ pub fn get_mutation_journal_entries(
     let store = GraphStore::new();
     let mut entries = Vec::with_capacity(args.mutation_ids.len());
     let mut next = None;
-    for mutation_id in args.mutation_ids.into_iter() {
+    for mutation_id in args.mutation_ids {
         if message_instruction_counter() >= gleaph_graph_kernel::MAX_QUERY_CALL_INSTRUCTIONS {
             next = Some(mutation_id);
             break;

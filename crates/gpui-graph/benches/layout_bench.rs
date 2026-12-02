@@ -17,6 +17,30 @@
 //! each sample measures identical work: an unsettled configuration under a
 //! fixed iteration budget, rather than progress toward convergence.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::doc_markdown,
+    clippy::fn_params_excessive_bools,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::doc_markdown,
+        clippy::fn_params_excessive_bools,
+        clippy::indexing_slicing,
+        clippy::unwrap_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::collections::HashMap;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
@@ -161,7 +185,7 @@ fn step_bench(
                     max_duration: None,
                 },
             ));
-        })
+        });
     });
 }
 
@@ -177,7 +201,7 @@ fn bench_force_atlas2_step(c: &mut Criterion) {
     for side in [20usize, 40usize] {
         step_bench(
             &mut group,
-            BenchmarkId::new("grid", format!("{}x{}", side, side)),
+            BenchmarkId::new("grid", format!("{side}x{side}")),
             &default_engine,
             &BenchCase::grid(side),
         );
@@ -265,7 +289,7 @@ fn settle_bench(
                 iters += 1;
             }
             std::hint::black_box(iters);
-        })
+        });
     });
 }
 
@@ -315,7 +339,7 @@ fn bench_force_atlas2_dynamic(c: &mut Criterion) {
                     iters += 1;
                 }
                 std::hint::black_box(iters);
-            })
+            });
         });
     }
 
@@ -352,7 +376,7 @@ fn bench_force_atlas2_dynamic(c: &mut Criterion) {
                     iters += 1;
                 }
                 std::hint::black_box(iters);
-            })
+            });
         });
     }
     group.finish();

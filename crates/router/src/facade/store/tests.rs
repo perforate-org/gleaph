@@ -104,10 +104,10 @@ fn list_shards_for_graph_returns_matching_registrations() {
             AdminRegisterShardArgs {
                 shard_id,
                 graph_canister: graph,
-                logical_graph_name: if graph != graph_b {
-                    "tenant.main".into()
-                } else {
+                logical_graph_name: if graph == graph_b {
                     "other.graph".into()
+                } else {
+                    "tenant.main".into()
                 },
             },
         ))
@@ -115,10 +115,10 @@ fn list_shards_for_graph_returns_matching_registrations() {
         futures::executor::block_on(store.admin_attach_index_shard(
             admin,
             crate::types::AdminAttachIndexShardArgs {
-                logical_graph_name: if graph != graph_b {
-                    "tenant.main".into()
-                } else {
+                logical_graph_name: if graph == graph_b {
                     "other.graph".into()
+                } else {
+                    "tenant.main".into()
                 },
                 shard_id,
                 index_canister: index,
@@ -1194,8 +1194,8 @@ fn exhausted_graph_local_shard_allocator_rejects_without_registry_mutation() {
         error,
         RouterError::IdExhausted(format!("shard for graph {graph_id:?}"))
     );
-    assert!(ROUTER_SHARDS.with_borrow(|rows| rows.is_empty()));
-    assert!(ROUTER_SHARD_BY_GRAPH.with_borrow(|rows| rows.is_empty()));
+    assert!(ROUTER_SHARDS.with_borrow(ic_stable_structures::BTreeMap::is_empty));
+    assert!(ROUTER_SHARD_BY_GRAPH.with_borrow(ic_stable_structures::BTreeMap::is_empty));
     assert!(ROUTER_SHARDS_BY_GRAPH_ID.with_borrow(|rows| rows.get(&graph_id).is_none()));
     assert_eq!(
         ROUTER_GRAPH_RUNTIME_CONFIG.with_borrow(|configs| configs.get(&graph_id)),
@@ -3128,7 +3128,8 @@ fn acknowledge_through(store: &RouterStore, caller: Principal, key: ClientMutati
 }
 
 fn mutation_journal_len() -> u64 {
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| m.len())
+    ROUTER_MUTATION_BY_CLIENT_KEY
+        .with_borrow(super::super::stable::mutation_journal::MutationJournal::len)
 }
 
 #[expect(
@@ -3247,7 +3248,7 @@ fn bulk_load_gc_fixture_row(
         chunk_fingerprint,
         graph_request,
         graph_request_fingerprint,
-        child_mutation_id: MutationId::new(parent_mutation_id) + chunk_index as u64 + 1,
+        child_mutation_id: MutationId::new(parent_mutation_id) + u64::from(chunk_index) + 1,
         progress,
         public_receipt,
         graph_receipt,
@@ -3276,8 +3277,8 @@ fn insert_bulk_load_gc_fixture(
         graph_canister: graph_principal(200),
     };
     let mut coordinator = BulkLoadCoordinatorV1::new(target.clone());
-    coordinator.logical_operation_count = chunk_count as u64;
-    coordinator.logical_vertex_count = chunk_count as u64;
+    coordinator.logical_operation_count = u64::from(chunk_count);
+    coordinator.logical_vertex_count = u64::from(chunk_count);
     coordinator.next_chunk_index = match &lifecycle {
         BulkLoadLifecycleV1::AppendPending { .. } => chunk_count.saturating_sub(1),
         BulkLoadLifecycleV1::Open
@@ -3455,7 +3456,7 @@ fn bulk_load_gc_owner_resumes_bounded_cursor_and_removes_parent_last() {
     store
         .admin_sweep_expired_client_mutation_keys_at(admin, None, 100, now)
         .expect("parent removal sweep");
-    assert!(ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow(|map| map.is_empty()));
+    assert!(ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow(ic_stable_structures::BTreeMap::is_empty));
     assert!(ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|map| map.get(&key).is_none()));
 }
 
@@ -3466,8 +3467,9 @@ fn bulk_load_finalize_step_stops_at_ssot_bound() {
     let admin = Principal::from_slice(&[1; 29]);
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.clear_new());
-    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|map| map.clear_new());
+    ROUTER_MUTATION_BY_CLIENT_KEY
+        .with_borrow_mut(super::super::stable::mutation_journal::MutationJournal::clear_new);
+    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
 
     let caller = graph_principal(214);
     let parent_id = 9_700_401;
@@ -3495,7 +3497,7 @@ fn bulk_load_finalize_step_stops_at_ssot_bound() {
             BulkLoadLifecycleV1::FinalizePending { cursor, .. } if cursor == expected_cursor
         ));
         assert!(
-            BULK_LOAD_RECEIPT_ROW_READS.with(|reads| reads.get()) <= page as usize,
+            BULK_LOAD_RECEIPT_ROW_READS.with(std::cell::Cell::get) <= page as usize,
             "Finalize read more than one SSOT page"
         );
     }
@@ -3506,7 +3508,7 @@ fn bulk_load_finalize_step_stops_at_ssot_bound() {
         .expect("final bounded Finalize step");
     assert_eq!(completed.lifecycle, BulkLoadLifecycleV1::Completed);
     assert!(
-        BULK_LOAD_RECEIPT_ROW_READS.with(|reads| reads.get()) <= page as usize,
+        BULK_LOAD_RECEIPT_ROW_READS.with(std::cell::Cell::get) <= page as usize,
         "finalize completion rescanned the full job"
     );
 }
@@ -3521,8 +3523,9 @@ fn bulk_load_finalize_rejects_hole_and_extra_receipt_ranges() {
     let caller = graph_principal(215);
     let page = crate::facade::stable::bulk_load::BULK_LOAD_FINALIZE_SCAN_ROWS_PER_STEP;
 
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.clear_new());
-    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|map| map.clear_new());
+    ROUTER_MUTATION_BY_CLIENT_KEY
+        .with_borrow_mut(super::super::stable::mutation_journal::MutationJournal::clear_new);
+    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     let hole_parent = 9_700_501;
     let hole_key = insert_bulk_load_gc_fixture(
         caller,
@@ -3554,8 +3557,9 @@ fn bulk_load_finalize_rejects_hole_and_extra_receipt_ranges() {
         Err(RouterError::Conflict(message)) if message.contains("contiguous")
     ));
 
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.clear_new());
-    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|map| map.clear_new());
+    ROUTER_MUTATION_BY_CLIENT_KEY
+        .with_borrow_mut(super::super::stable::mutation_journal::MutationJournal::clear_new);
+    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     let extra_parent = 9_700_502;
     let extra_key = insert_bulk_load_gc_fixture(
         caller,
@@ -3595,8 +3599,9 @@ fn bulk_load_receipt_gc_step_deletes_bound_and_persists_cursor() {
     let admin = Principal::from_slice(&[1; 29]);
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.clear_new());
-    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|map| map.clear_new());
+    ROUTER_MUTATION_BY_CLIENT_KEY
+        .with_borrow_mut(super::super::stable::mutation_journal::MutationJournal::clear_new);
+    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
 
     let caller = graph_principal(216);
     let parent_id = 9_700_601;
@@ -3626,7 +3631,7 @@ fn bulk_load_receipt_gc_step_deletes_bound_and_persists_cursor() {
         };
         assert_eq!(coordinator.receipt_gc_cursor, Some(expected_cursor));
         assert!(
-            BULK_LOAD_RECEIPT_ROW_READS.with(|reads| reads.get()) <= page as usize,
+            BULK_LOAD_RECEIPT_ROW_READS.with(std::cell::Cell::get) <= page as usize,
             "receipt GC rescanned beyond its bounded page"
         );
     }
@@ -3645,8 +3650,9 @@ fn bulk_load_receipt_gc_rewinds_stale_cursor_before_parent_removal() {
     let admin = Principal::from_slice(&[1; 29]);
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.clear_new());
-    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|map| map.clear_new());
+    ROUTER_MUTATION_BY_CLIENT_KEY
+        .with_borrow_mut(super::super::stable::mutation_journal::MutationJournal::clear_new);
+    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
 
     let caller = graph_principal(217);
     let parent_id = 9_700_701;
@@ -8005,7 +8011,7 @@ pub(crate) mod graph_type_catalog_vocabulary {
             "duplicate rejection must leave the candidate row unattached"
         );
 
-        ROUTER_SHARDS.with_borrow_mut(|shards| shards.clear_new());
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     }
 
     #[test]
@@ -9002,7 +9008,7 @@ fn inline_struct_schema_record_too_large_leaves_no_catalog_mutation() {
     for i in 0..64 {
         fields.push(
             crate::facade::stable::edge_inline_property_profiles::InlineStructFieldSpec {
-                name: format!("very_long_field_name_to_inflate_record_size_{:03}", i),
+                name: format!("very_long_field_name_to_inflate_record_size_{i:03}"),
                 scalar_type:
                     crate::facade::stable::edge_inline_property_profiles::InlineScalarType::U8,
             },

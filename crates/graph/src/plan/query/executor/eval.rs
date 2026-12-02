@@ -1269,8 +1269,7 @@ pub(crate) fn project_row(
             let name = column
                 .alias
                 .as_ref()
-                .map(Str::to_string)
-                .unwrap_or_else(|| var_name.clone());
+                .map_or_else(|| var_name.clone(), Str::to_string);
             if column.alias.is_none()
                 && row.is_singleton_binding(var_name.as_str())
                 && let Some(layout) = row.shared_layout()
@@ -1290,8 +1289,7 @@ pub(crate) fn project_row(
         let name = column
             .alias
             .as_ref()
-            .map(Str::to_string)
-            .unwrap_or_else(|| expression_name(&column.expr));
+            .map_or_else(|| expression_name(&column.expr), Str::to_string);
         // Preserve typed graph bindings when the column is a plain variable
         // reference.  Converting every projected column to Value would lose
         // vertex/edge identity, which breaks chained DML statements that reuse
@@ -1509,7 +1507,7 @@ fn edge_to_value(
     let (_edge, bucket_label) = store
         .find_outgoing_edge_with_bucket_label(handle)?
         .ok_or_else(|| PlanQueryError::MissingBinding {
-            variable: format!("edge {:?}", handle),
+            variable: format!("edge {handle:?}"),
         })?;
     let storage = TaggedEdgeLabelId::from_raw(bucket_label.raw());
     let catalog_id = EdgeLabelId::from_raw(storage.label_index());
@@ -1585,8 +1583,7 @@ fn record_property(value: &Value, property: &str) -> Value {
         Value::Record(fields) => fields
             .iter()
             .find(|(name, _)| name == property)
-            .map(|(_, value)| value.clone())
-            .unwrap_or(Value::Null),
+            .map_or(Value::Null, |(_, value)| value.clone()),
         _ => Value::Null,
     }
 }
@@ -1669,7 +1666,7 @@ fn temporal_year_month_span(left: &Value, right: &Value) -> Result<i32, PlanQuer
         }
         _ => return Err(invalid()),
     };
-    Ok(span.get_years() as i32 * 12 + span.get_months())
+    Ok(i32::from(span.get_years()) * 12 + span.get_months())
 }
 
 fn temporal_nanos_between(left: &Value, right: &Value) -> Result<i64, PlanQueryError> {
@@ -1708,7 +1705,7 @@ fn temporal_nanos_between(left: &Value, right: &Value) -> Result<i64, PlanQueryE
         }
         _ => return Err(invalid()),
     };
-    Ok(duration.as_secs() * 1_000_000_000 + duration.subsec_nanos() as i64)
+    Ok(duration.as_secs() * 1_000_000_000 + i64::from(duration.subsec_nanos()))
 }
 
 /// Answer one vertex label expression.
@@ -1749,7 +1746,7 @@ fn vertex_matches_label_expr(
             let Some(label_id) = resolved else {
                 return Err(PlanQueryError::MissingResolvedLabel {
                     namespace: "vertex",
-                    name: name.to_string(),
+                    name: name.clone(),
                 });
             };
             Ok(store.vertex_has_label(vertex_id, label_id))

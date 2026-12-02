@@ -9,6 +9,26 @@
 //! an edge midpoint (edge hit), and an empty cell center (miss that still
 //! pays for edge candidate collection).
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    clippy::expect_used,
+    clippy::too_many_lines,
+    unused_qualifications,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::expect_used,
+        clippy::too_many_lines,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use glam::Vec2;
 use gpui_graph::graph::{EdgeDirection, NodeId};
@@ -123,10 +143,10 @@ fn bench_hit_test(c: &mut Criterion) {
                     &case.vp,
                     &style,
                     p,
-                    &|_, _: &()| None,
+                    &|_, (): &()| None,
                     true,
                 ))
-            })
+            });
         });
         group.bench_function(BenchmarkId::new("indexed", format!("edge/{size}")), |b| {
             b.iter(|| {
@@ -136,10 +156,10 @@ fn bench_hit_test(c: &mut Criterion) {
                     &case.vp,
                     &style,
                     p,
-                    &|_, _: &()| None,
+                    &|_, (): &()| None,
                     true,
                 ))
-            })
+            });
         });
         group.bench_function(BenchmarkId::new("indexed", format!("empty/{size}")), |b| {
             b.iter(|| {
@@ -149,16 +169,16 @@ fn bench_hit_test(c: &mut Criterion) {
                     &case.vp,
                     &style,
                     p,
-                    &|_, _: &()| None,
+                    &|_, (): &()| None,
                     true,
                 ))
-            })
+            });
         });
         group.bench_function(BenchmarkId::new("scan", format!("node/{size}")), |b| {
             b.iter(|| {
                 let w = std::hint::black_box(on_node_world);
                 std::hint::black_box(scan_nearest_node(&case.scene, w, style.node_radius))
-            })
+            });
         });
 
         // Sanity: every measured point must exercise the path its name
@@ -168,7 +188,7 @@ fn bench_hit_test(c: &mut Criterion) {
             &case.vp,
             &style,
             on_node_screen,
-            &|_, _: &()| None,
+            &|_, (): &()| None,
             true,
         );
         let scanned = scan_nearest_node(&case.scene, on_node_world, style.node_radius);
@@ -181,7 +201,7 @@ fn bench_hit_test(c: &mut Criterion) {
             &case.vp,
             &style,
             on_edge_screen,
-            &|_, _: &()| None,
+            &|_, (): &()| None,
             true,
         );
         assert!(
@@ -197,7 +217,7 @@ fn bench_hit_test(c: &mut Criterion) {
             &case.vp,
             &style,
             empty_screen,
-            &|_, _: &()| None,
+            &|_, (): &()| None,
             true,
         );
         assert!(

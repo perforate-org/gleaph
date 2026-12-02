@@ -27,6 +27,15 @@
 //! - Regression reruns required alongside: `adr0074_grant_grammar`,
 //!   `adr0074_auth_ingress_walk`, `smoke`.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::doc_markdown,
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;

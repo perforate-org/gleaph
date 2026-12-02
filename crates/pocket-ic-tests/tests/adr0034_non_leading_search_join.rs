@@ -11,6 +11,18 @@
 //! - `L2Squared` emits `DISTANCE AS`; exact-scan `Cosine` emits `SCORE AS`.
 //! - Row multiplicity is preserved: a hit vertex with N incoming graph rows produces N output rows.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
@@ -483,7 +495,7 @@ fn non_leading_search_distance_as_rejected_for_cosine() {
             env.router,
             env.admin,
             "gql_query",
-            Encode!(&query.to_string(), &params, &ReadMode::Eventual).expect("encode gql_query"),
+            Encode!(&query.clone(), &params, &ReadMode::Eventual).expect("encode gql_query"),
         )
         .expect("gql_query call");
     let result: Result<GqlQueryResult, RouterError> =
@@ -525,7 +537,7 @@ fn non_leading_search_rejects_unbound_subject() {
             env.router,
             env.admin,
             "gql_query",
-            Encode!(&query.to_string(), &params, &ReadMode::Eventual).expect("encode gql_query"),
+            Encode!(&query.clone(), &params, &ReadMode::Eventual).expect("encode gql_query"),
         )
         .expect("gql_query call");
     let result: Result<GqlQueryResult, RouterError> =

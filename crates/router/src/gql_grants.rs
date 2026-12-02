@@ -108,10 +108,9 @@ fn composite_contains_authorization(expr: &CompositeQueryExpr) -> bool {
 fn part_is_authorization_only(part: &SimpleQueryStatement) -> bool {
     match part {
         SimpleQueryStatement::Grant(_) | SimpleQueryStatement::Revoke(_) => true,
-        SimpleQueryStatement::Focused { body, .. } => body
-            .as_deref()
-            .map(part_is_authorization_only)
-            .unwrap_or(false),
+        SimpleQueryStatement::Focused { body, .. } => {
+            body.as_deref().is_some_and(part_is_authorization_only)
+        }
         _ => false,
     }
 }
@@ -577,15 +576,13 @@ fn compile_condition(
     // labels absent from the binding keep the open world: any literal kind is accepted.
     use gleaph_gql::type_check::PropertySchema as _;
     let declared: std::collections::BTreeMap<String, ValueType> =
-        try_property_schema_for_graph_id(graph_id)?
-            .map(|schema| {
-                schema
-                    .node_property_types(std::slice::from_ref(&label_name))
-                    .into_iter()
-                    .map(|(name, value_type, _required)| (name, value_type))
-                    .collect()
-            })
-            .unwrap_or_default();
+        try_property_schema_for_graph_id(graph_id)?.map_or_default(|schema| {
+            schema
+                .node_property_types(std::slice::from_ref(&label_name))
+                .into_iter()
+                .map(|(name, value_type, _required)| (name, value_type))
+                .collect()
+        });
 
     let conjunct_count = condition.predicate.conjuncts.len();
     if conjunct_count > MAX_PREDICATE_CONJUNCTS
@@ -731,15 +728,13 @@ fn compile_chain(
         ),
     )?;
     let declared_terminal: std::collections::BTreeMap<String, ValueType> =
-        try_property_schema_for_graph_id(graph_id)?
-            .map(|schema| {
-                schema
-                    .node_property_types(std::slice::from_ref(&terminal_label_name))
-                    .into_iter()
-                    .map(|(name, value_type, _required)| (name, value_type))
-                    .collect()
-            })
-            .unwrap_or_default();
+        try_property_schema_for_graph_id(graph_id)?.map_or_default(|schema| {
+            schema
+                .node_property_types(std::slice::from_ref(&terminal_label_name))
+                .into_iter()
+                .map(|(name, value_type, _required)| (name, value_type))
+                .collect()
+        });
     let terminal_conjuncts = resolve_policy_comparisons(
         store,
         graph_id,
@@ -997,7 +992,7 @@ fn lower_privileges(
                         "edge label is declared UNDIRECTED; TRAVERSE OUTGOING/INCOMING are invalid"
                             .into(),
                     )),
-                    (Some(true), None) | (None, None) => {
+                    (Some(true) | None, None) => {
                         Ok(vec![op(graph, GraphOperation::Traverse(None), res)])
                     }
                     // Undeclared directedness: fail closed rather than guess.
@@ -1045,14 +1040,13 @@ fn apply(action: PlannedAuthorization) {
             privileges,
         } => {
             for privilege in &privileges {
-                if !auth::remove_grant(subject, privilege) {
-                    // Unreachable: the planning phase checked every row exists and no other
-                    // write runs between planning and application within one message.
-                    panic!(
-                        "revoked row vanished mid-transaction: {}",
-                        privilege_key_description(subject, privilege)
-                    );
-                }
+                // Unreachable: the planning phase checked every row exists and no other
+                // write runs between planning and application within one message.
+                assert!(
+                    auth::remove_grant(subject, privilege),
+                    "revoked row vanished mid-transaction: {}",
+                    privilege_key_description(subject, privilege)
+                );
             }
         }
     }

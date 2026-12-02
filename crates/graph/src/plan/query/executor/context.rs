@@ -106,7 +106,7 @@ pub(crate) struct QueryExprEvaluator<'a> {
     pub element_id_key: ElementIdEncodingKey,
 }
 
-impl<'a> QueryExprEvaluator<'a> {
+impl QueryExprEvaluator<'_> {
     pub(crate) fn resolved_property_id(
         &self,
         name: &str,

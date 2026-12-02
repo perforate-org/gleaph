@@ -233,7 +233,7 @@ fn orphan_diagnostic(
 /// Outcome of one bounded effect-recovery sweep.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(dead_code, reason = "driven by the wasm recovery timer (Driver 2)")
+    expect(dead_code, reason = "driven by the wasm recovery timer (Driver 2)")
 )]
 pub(crate) struct EffectPassOutcome {
     /// Next scan cursor (`None` when the keyspace was exhausted — start a fresh lap).
@@ -248,7 +248,7 @@ pub(crate) struct EffectPassOutcome {
 /// Run one bounded effect-recovery sweep starting after `cursor`.
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(dead_code, reason = "driven by the wasm recovery timer (Driver 2)")
+    expect(dead_code, reason = "driven by the wasm recovery timer (Driver 2)")
 )]
 pub(crate) async fn run_effect_recovery_pass(
     cursor: Option<UniqueEffectPendingKey>,

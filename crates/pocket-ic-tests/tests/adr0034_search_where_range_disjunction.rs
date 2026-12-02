@@ -40,6 +40,22 @@
 //! - `search_where_range_disjunction_empty_candidate_set_aggregate` -> `empty_candidate_set_aggregate`
 //! - `non_leading_search_where_range_disjunction_unions_values` -> `non_leading_unions_values`
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::indexing_slicing,
+        clippy::needless_pass_by_value,
+        clippy::too_many_lines,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
@@ -249,7 +265,7 @@ fn seed_embedding(
 }
 
 fn distance_for_vec_value(value: f32) -> f64 {
-    f64::from(value).powi(2) * DIMS as f64
+    f64::from(value).powi(2) * f64::from(DIMS)
 }
 
 fn gql_params(query_value: f32, extra: &[(&str, i64)]) -> Vec<u8> {
@@ -313,7 +329,7 @@ fn assert_aggregate_count(case: &str, result: GqlQueryResult, expected: i64) {
         .unwrap_or_else(|| panic!("{case}: count column"))
     {
         gleaph_gql_ic::GqlWireValue::Int64(v) => {
-            assert_eq!(*v, expected, "{case}: count mismatch")
+            assert_eq!(*v, expected, "{case}: count mismatch");
         }
         other => panic!("{case}: count must be Int64, got {other:?}"),
     }
@@ -722,7 +738,7 @@ fn search_where_eight_way_range_disjunction_scenarios() {
 
     // Eight documents with price values 0, 10, ..., 70 and deterministic vectors.
     for i in 0..8 {
-        fx.insert_doc(i as i64 * 10, i as f32 + 1.0);
+        fx.insert_doc(i64::from(i) * 10, i as f32 + 1.0);
     }
 
     run_case("eight_arm_boundary_and_union_normalization", || {

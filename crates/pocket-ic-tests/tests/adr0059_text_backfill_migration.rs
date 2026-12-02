@@ -11,6 +11,18 @@
 //!
 //! Run: `cargo test -p gleaph-pocket-ic-tests --test adr0059_text_backfill_migration`.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        clippy::too_many_lines,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
 use gleaph_migration_api::{
@@ -59,7 +71,7 @@ fn bootstrap_with_active_release() -> ProvisionWiredRouterEnv {
 /// named package in an isolated target dir (mirrors `text_index_provisioning`).
 fn ensure_wasm(env_var: &str, package: &str, artifact: &str, cache_dir: &str) -> Vec<u8> {
     if let Ok(path) = std::env::var(env_var) {
-        return std::fs::read(&path).unwrap_or_else(|e| panic!("read {env_var} {}: {e}", path));
+        return std::fs::read(&path).unwrap_or_else(|e| panic!("read {env_var} {path}: {e}"));
     }
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir

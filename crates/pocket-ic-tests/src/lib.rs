@@ -1,5 +1,30 @@
 //! Shared helpers for PocketIC federation tests.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::default_trait_access,
+    clippy::doc_markdown,
+    clippy::duration_suboptimal_units,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::fn_params_excessive_bools,
+    clippy::format_collect,
+    clippy::indexing_slicing,
+    clippy::map_unwrap_or,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::needless_pass_by_value,
+    clippy::semicolon_if_nothing_returned,
+    clippy::single_match_else,
+    clippy::struct_excessive_bools,
+    elided_lifetimes_in_paths,
+    missing_docs,
+    unused_qualifications,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use candid::{CandidType, Decode, Deserialize, Encode, Principal};
 
 use gleaph_graph_kernel::entry::GraphId;

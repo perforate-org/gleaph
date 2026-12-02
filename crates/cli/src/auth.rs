@@ -28,7 +28,7 @@ pub fn save_session(session: &Session) -> Result<(), String> {
     }
     let text = match session {
         Session::Pem(path) => format!("pem:{}", path.display()),
-        Session::IcpIdentity(name) => format!("icp:{}", name),
+        Session::IcpIdentity(name) => format!("icp:{name}"),
     };
     std::fs::write(&path, text).map_err(|e| format!("write session {}: {e}", path.display()))
 }
@@ -54,16 +54,14 @@ pub fn resolve_principal(
     identity: Option<&Path>,
     project_root: Option<&Path>,
 ) -> Result<String, String> {
-    match identity {
-        Some(path) => identity::principal_from_pem(path),
-        None => {
-            let session: Session = load_session().ok_or_else(|| {
-                "no identity; pass --identity <PEM>, run `gleaph login`, or set a session"
-                    .to_owned()
-            })?;
-            let has_icp_yaml = project_root.is_some_and(identity::has_icp_yaml);
-            identity::principal_from_session(&session, has_icp_yaml)
-        }
+    if let Some(path) = identity {
+        identity::principal_from_pem(path)
+    } else {
+        let session: Session = load_session().ok_or_else(|| {
+            "no identity; pass --identity <PEM>, run `gleaph login`, or set a session".to_owned()
+        })?;
+        let has_icp_yaml = project_root.is_some_and(identity::has_icp_yaml);
+        identity::principal_from_session(&session, has_icp_yaml)
     }
 }
 

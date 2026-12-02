@@ -3,6 +3,57 @@
 //! Owns durable job/receipt state and the deployment trust binding.
 //! Does not own graph topology, tenancy, or routing catalogs.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::doc_markdown,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::fn_params_excessive_bools,
+    clippy::format_collect,
+    clippy::indexing_slicing,
+    clippy::items_after_statements,
+    clippy::manual_let_else,
+    clippy::match_same_arms,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::needless_continue,
+    clippy::needless_pass_by_value,
+    clippy::struct_excessive_bools,
+    clippy::too_many_lines,
+    clippy::trivially_copy_pass_by_ref,
+    clippy::unused_async,
+    clippy::unused_self,
+    clippy::unwrap_used,
+    clippy::used_underscore_binding,
+    missing_docs,
+    unused_qualifications,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::cast_sign_loss,
+        clippy::default_trait_access,
+        clippy::large_stack_arrays,
+        clippy::match_wildcard_for_single_variants,
+        clippy::ref_option,
+        clippy::should_panic_without_expect,
+        clippy::unnecessary_wraps,
+        clippy::unreadable_literal,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::allow_attributes_without_reason,
+        clippy::enum_glob_use,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
 #![cfg_attr(not(test), allow(dead_code))]
 
 use candid::Principal;

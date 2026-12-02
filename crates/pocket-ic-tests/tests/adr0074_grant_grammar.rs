@@ -12,6 +12,16 @@
 //! marker of the registry owner (ADR 0074), so stored-row counts
 //! are one higher than the stored rows themselves.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::needless_pass_by_value,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::collections::BTreeSet;
 
 use candid::{Decode, Encode, Principal};

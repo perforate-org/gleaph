@@ -697,7 +697,7 @@ mod tests {
         let expected = build_indexed_paint_frame(IndexedPaintFrameInput {
             synced: &synced,
             node_label: &label,
-            edge_label: &|_, _| None,
+            edge_label: &|_, ()| None,
             viewport: &viewport(Vec2::new(800.0, 600.0)),
             style: &GraphStyle::default(),
             selection: &Selection::new(),

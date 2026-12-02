@@ -960,19 +960,16 @@ async fn ingest_vertex_embeddings(
     for (row, original_index) in admitted.into_iter().zip(original_indices) {
         match crate::graph_client::stamp_embedding(row.graph_target, row.graph_args()).await {
             Ok(crate::graph_client::GraphStampOutcome::Accepted(mutation_id)) => {
-                match crate::facade::stable::vector_ingest_outbox::observe_graph_accept(
+                if let Ok(next) = crate::facade::stable::vector_ingest_outbox::observe_graph_accept(
                     &row,
                     mutation_id,
                 ) {
-                    Ok(next) => {
-                        results[original_index] = pending_result(row.mutation_id);
-                        has_pending_intent = true;
-                        vector_rows.push((next, original_index));
-                    }
-                    Err(_) => {
-                        results[original_index] = pending_result(row.mutation_id);
-                        has_pending_intent = true;
-                    }
+                    results[original_index] = pending_result(row.mutation_id);
+                    has_pending_intent = true;
+                    vector_rows.push((next, original_index));
+                } else {
+                    results[original_index] = pending_result(row.mutation_id);
+                    has_pending_intent = true;
                 }
             }
             Ok(crate::graph_client::GraphStampOutcome::Rejected(error)) => {

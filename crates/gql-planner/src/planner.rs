@@ -674,7 +674,7 @@ fn collect_use_graph_pushdown(ops: &[PlanOp], out: &mut Vec<UseGraphPushdownInfo
             } => {
                 let graph_name = graph_name
                     .iter()
-                    .map(|part| part.as_ref())
+                    .map(std::convert::AsRef::as_ref)
                     .collect::<Vec<_>>()
                     .join(".");
                 out.push(analyze_remote_use_graph_pushdown(&graph_name, sub_plan));
@@ -874,7 +874,7 @@ fn populate_semantic_annotations(
                 property,
                 in_where,
             } => {
-                let key: Str = format!("{}.{}", var, property).into();
+                let key: Str = format!("{var}.{property}").into();
                 all_props.push(key.clone());
                 if *in_where {
                     where_props.push(key);
@@ -884,7 +884,7 @@ fn populate_semantic_annotations(
                 if let Some(stats) = stats
                     && stats.is_vertex_property_indexed(property)
                 {
-                    indexable_props.push(format!("{}.{}", var, property).into());
+                    indexable_props.push(format!("{var}.{property}").into());
                 }
             }
             SemanticConstraint::AggregateCall { .. } => {
@@ -955,7 +955,7 @@ fn extend_boundary_projection_with_hidden_variables(
             .iter()
             .filter_map(|col| {
                 if let ExprKind::Variable(var) = &col.expr.kind {
-                    Some(var.to_string())
+                    Some(var.clone())
                 } else {
                     None
                 }

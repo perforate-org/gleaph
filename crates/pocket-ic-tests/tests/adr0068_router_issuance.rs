@@ -5,6 +5,20 @@
 //! artifact + release, installs a Router from it, and the issued Router responds to a query. This
 //! is the production path that replaces the dev-mode manual `gleaph deploy` install.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::manual_let_else,
+        clippy::match_wildcard_for_single_variants,
+        clippy::too_many_lines,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse;
 use gleaph_pocket_ic_tests::CanisterWasm;

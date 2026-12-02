@@ -76,7 +76,7 @@ pub struct PreparedResponse<Row> {{
         ));
     } else {
         out.push_str(
-            r#"/// Result returned by a prepared operation.
+            r"/// Result returned by a prepared operation.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct PreparedResponse<Row> {
     /// Number of rows returned by the Router.
@@ -85,7 +85,7 @@ pub struct PreparedResponse<Row> {
     pub rows: Vec<Row>,
 }
 
-"#,
+",
         );
     }
 
@@ -126,17 +126,16 @@ pub struct PreparedResponse<Row> {
             })
             .collect::<Vec<_>>();
         let one_line = format!("Ok(vec![{}])", entries.join(", "));
-        let params_body = if !super::format::exceeds_width(&one_line, super::format::ARRAY_WIDTH) {
-            format!("        {one_line}\n")
-        } else {
+        let params_body = if super::format::exceeds_width(&one_line, super::format::ARRAY_WIDTH) {
             format!(
                 "        Ok(vec![\n            {},\n        ])\n",
                 entries.join(",\n            ")
             )
+        } else {
+            format!("        {one_line}\n")
         };
         out.push_str(&format!(
-            "impl {}Params {{\n    /// Convert typed parameters to ordered logical GQL parameters.\n    pub fn into_gql_params(self) -> Result<GqlParams, {rt}::CallError> {{\n{params_body}    }}\n}}\n\n",
-            type_name
+            "impl {type_name}Params {{\n    /// Convert typed parameters to ordered logical GQL parameters.\n    pub fn into_gql_params(self) -> Result<GqlParams, {rt}::CallError> {{\n{params_body}    }}\n}}\n\n"
         ));
         let row_derive = if profile.candid_row_derive {
             format!(
@@ -182,7 +181,7 @@ pub struct PreparedResponse<Row> {
     }
 
     out.push_str(&format!(
-        r#"/// Marker enabling generated prepared operations on `{rt}::GleaphClient<Prepared>`.
+        r"/// Marker enabling generated prepared operations on `{rt}::GleaphClient<Prepared>`.
 pub struct Prepared;
 
 /// Prepared operations generated from the manifest, available on
@@ -191,7 +190,7 @@ pub struct Prepared;
 /// Import this trait to call prepared operations on a client created with
 /// `{rt}::GleaphClient::with_prepared::<Prepared>`.
 pub trait PreparedExt {{
-"#,
+",
     ));
     let request_line = format!(",\n        request: {rt}::MutationRequest,");
     let trait_methods = ir

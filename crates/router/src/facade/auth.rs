@@ -223,7 +223,7 @@ pub fn grant_contains(subject: GrantSubject, privilege: &Privilege) -> bool {
 
 /// All stored grant rows decoded in canonical key order (introspection surfaces).
 pub fn grant_rows() -> Vec<GrantRowEntry> {
-    ROUTER_AUTH_GRANTS.with_borrow(|grants| grants.rows())
+    ROUTER_AUTH_GRANTS.with_borrow(gleaph_auth::GrantState::rows)
 }
 
 /// Whether `caller` (or the `PUBLIC` baseline) holds at least one unexpired data-plane

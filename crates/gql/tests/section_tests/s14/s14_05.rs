@@ -27,9 +27,8 @@ mod call_query_statement {
                 }
             }
             panic!("no CallProcedure found in parts: {:?}", q.left.parts);
-        } else {
-            panic!("expected Statement::Query, got {:?}", b.first);
         }
+        panic!("expected Statement::Query, got {:?}", b.first);
     }
 
     /// CALL myProc() YIELD x RETURN x — named call in query context.

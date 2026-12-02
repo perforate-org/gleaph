@@ -123,7 +123,7 @@ impl IndexMeta {
                 maxb: self.maxb,
             },
             k: self.k,
-            cw: self.dims as u64,
+            cw: u64::from(self.dims),
         };
         Ann::open(
             Ix {
@@ -151,7 +151,7 @@ fn codec_of(encoding: VectorEncoding, metric: VectorMetric, dims: u16) -> Codec 
             VectorMetric::L2Squared => Metric::L2,
             VectorMetric::Cosine => Metric::Cosine,
         },
-        dims: dims as u32,
+        dims: u32::from(dims),
     }
 }
 
@@ -190,7 +190,7 @@ fn save(blocks: &Blocks, m: &mut StableWords, meta: &Meta) -> Result<(), MetaFul
     out[0] = MAGIC;
     out[1] = bytes.len() as u32;
     for (i, b) in bytes.iter().enumerate() {
-        out[2 + i / 4] |= (*b as u32) << (8 * (i % 4));
+        out[2 + i / 4] |= u32::from(*b) << (8 * (i % 4));
     }
     blocks.write_words_owned(m, ROOT, 0, &out);
     Ok(())
@@ -394,12 +394,11 @@ pub fn detach_shard_step(
             })
             .flatten();
             examined += 1;
-            match next {
-                Some(x) => s.slot = x,
-                None => {
-                    s.index += 1;
-                    s.slot = 0;
-                }
+            if let Some(x) = next {
+                s.slot = x
+            } else {
+                s.index += 1;
+                s.slot = 0;
             }
         }
         let done = s.index as usize >= indexes.len();
@@ -546,7 +545,7 @@ pub fn retire_index_step(
                         split_at: 0,
                         state: IndexState::Retired,
                         gc_slot: 0,
-                    })
+                    });
                 })
             })
             .map_err(|MetaFull| VectorCanisterError::StableGrowFailed)?;
@@ -812,7 +811,7 @@ fn run_maintenance() -> VectorMaintenanceProgress {
         ANNS.with_borrow_mut(|anns| {
             for ann in anns.values_mut() {
                 if let Some(&p) = ann.oversized(blocks, m).first() {
-                    splits += ann.split(blocks, m, p) as u32;
+                    splits += u32::from(ann.split(blocks, m, p));
                     break;
                 }
             }

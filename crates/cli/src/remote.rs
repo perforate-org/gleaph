@@ -26,7 +26,12 @@ pub fn resolve_router_id(
     let accounts: Vec<candid::Principal> = transport
         .query_plain(account_canister, "resolve_my_accounts", &())
         .map_err(|e| format!("resolve_my_accounts: {e}"))?;
-    let account_id = select_account(&accounts.iter().map(|p| p.to_text()).collect::<Vec<_>>())?;
+    let account_id = select_account(
+        &accounts
+            .iter()
+            .map(candid::Principal::to_text)
+            .collect::<Vec<_>>(),
+    )?;
     // `resolve_router` takes (principal, text): pass the account id as a principal.
     let account = candid::Principal::from_text(&account_id)
         .map_err(|e| format!("invalid account id {account_id}: {e}"))?;
@@ -196,21 +201,20 @@ impl RemoteTransport {
     pub fn next_mutation_request(
         &self,
     ) -> Result<gleaph_graph_kernel::federation::MutationRequest, String> {
-        let (session, seq) = match self.mutation_session.get() {
-            Some(held) => held,
-            None => {
-                let session = match self
-                    .update_args::<u64, gleaph_graph_kernel::federation::RouterError>(
-                        "open_mutation_session",
-                        (),
-                    )? {
-                    Ok(session) => session,
-                    Err(error) => {
-                        return Err(format!("Router rejected open_mutation_session: {error:?}"));
-                    }
-                };
-                (session, 0)
-            }
+        let (session, seq) = if let Some(held) = self.mutation_session.get() {
+            held
+        } else {
+            let session = match self
+                .update_args::<u64, gleaph_graph_kernel::federation::RouterError>(
+                    "open_mutation_session",
+                    (),
+                )? {
+                Ok(session) => session,
+                Err(error) => {
+                    return Err(format!("Router rejected open_mutation_session: {error:?}"));
+                }
+            };
+            (session, 0)
         };
         self.mutation_session.set(Some((session, seq + 1)));
         Ok(gleaph_graph_kernel::federation::MutationRequest {

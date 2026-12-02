@@ -4,6 +4,17 @@
 //! the measured `performance_counter(0)` delta. Grid: 6/10/20/50 operations x 32/96/256-token
 //! questions. Missing wasm/server skips; a present cell over the hard cap fails.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::path::{Path, PathBuf};
 
 use candid::{Decode, Encode, Principal};

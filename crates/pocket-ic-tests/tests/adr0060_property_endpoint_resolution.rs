@@ -5,6 +5,17 @@
 //! the whole candidate chunk before any operation executes when an endpoint is missing or
 //! non-unique.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        clippy::unnecessary_wraps,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql::value::Value;
 use gleaph_gql::value_to_index_key_bytes;
 use gleaph_graph_kernel::federation::RouterError;

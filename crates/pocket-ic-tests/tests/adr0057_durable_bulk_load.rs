@@ -1,5 +1,20 @@
 //! PocketIC contracts for the ADR 0057 durable Router bulk-load boundary.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::duration_suboptimal_units,
+        clippy::expect_used,
+        clippy::needless_pass_by_value,
+        clippy::too_many_lines,
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::time::Duration;
 
 use candid::{Decode, Encode};

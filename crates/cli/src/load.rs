@@ -1301,7 +1301,7 @@ fn send_command(
 ) -> Result<BulkLoadResponse, LoadError> {
     match transport.command(command).map_err(LoadError::Remote)? {
         Ok(response) => Ok(response),
-        Err(RouterError::InvalidArgument(message)) | Err(RouterError::NotFound(message)) => Err(
+        Err(RouterError::InvalidArgument(message) | RouterError::NotFound(message)) => Err(
             LoadError::Operator(format!("Router rejected bulk_load: {message}")),
         ),
         Err(error) => Err(LoadError::Remote(format!(
@@ -1402,7 +1402,7 @@ fn run_load_with_mode(
             .map_err(LoadError::Remote)?
         {
             Ok(()) => {}
-            Err(RouterError::InvalidArgument(message)) | Err(RouterError::NotFound(message)) => {
+            Err(RouterError::InvalidArgument(message) | RouterError::NotFound(message)) => {
                 return Err(LoadError::Operator(format!(
                     "Router rejected ensure_properties: {message}"
                 )));
@@ -1564,8 +1564,7 @@ struct CommittedVertices {
 /// the previously fitted count (steady-state chunk size); without one, a generous initial batch
 /// lets the first estimate extrapolate beyond the 96-row measurement sample.
 fn chunk_accumulation_target(hint: Option<SizeHint>) -> usize {
-    hint.map(|hint| hint.entry_count)
-        .unwrap_or(INITIAL_CHUNK_ROWS)
+    hint.map_or(INITIAL_CHUNK_ROWS, |hint| hint.entry_count)
 }
 
 // ──── progress ────
@@ -1639,7 +1638,7 @@ fn thousands(value: usize) -> String {
 /// Stream vertices into budget-fitted chunks. Rows committed by a prior run are matched to their
 /// recorded ids without re-dispatch; the uncommitted tail of a budget-truncated chunk stays
 /// buffered for the next Append.
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "phase context passed explicitly for testability"
 )]
@@ -1731,7 +1730,7 @@ fn run_vertex_phase(
 
 /// Stream edges into budget-fitted chunks, resolving each endpoint against the vertex ids
 /// allocated during the vertex phase. Rows committed by a prior run are skipped without parsing.
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "phase context passed explicitly for testability"
 )]
@@ -2602,35 +2601,32 @@ mod tests {
                             && self
                                 .update_fail_at
                                 .is_some_and(|(chunks, _)| chunks == job.receipts.len());
-                        let resume_from = match &job.pending_update {
-                            Some(pending) => {
-                                if pending.chunk_index != chunk_index {
-                                    return Err(format!(
-                                        "pending update chunk {} cannot be replaced by {chunk_index}",
-                                        pending.chunk_index
-                                    ));
-                                }
-                                if pending.payload != payload {
-                                    return Err(format!(
-                                        "update chunk {chunk_index} payload conflicts with the pending fingerprint"
-                                    ));
-                                }
-                                pending.applied
+                        let resume_from = if let Some(pending) = &job.pending_update {
+                            if pending.chunk_index != chunk_index {
+                                return Err(format!(
+                                    "pending update chunk {} cannot be replaced by {chunk_index}",
+                                    pending.chunk_index
+                                ));
                             }
-                            None => {
-                                if chunk_index != job.next_chunk_index {
-                                    return Err(format!(
-                                        "chunk_index {chunk_index} != next {}",
-                                        job.next_chunk_index
-                                    ));
-                                }
-                                job.pending_update = Some(FakePendingUpdate {
-                                    chunk_index,
-                                    payload,
-                                    applied: 0,
-                                });
-                                0
+                            if pending.payload != payload {
+                                return Err(format!(
+                                    "update chunk {chunk_index} payload conflicts with the pending fingerprint"
+                                ));
                             }
+                            pending.applied
+                        } else {
+                            if chunk_index != job.next_chunk_index {
+                                return Err(format!(
+                                    "chunk_index {chunk_index} != next {}",
+                                    job.next_chunk_index
+                                ));
+                            }
+                            job.pending_update = Some(FakePendingUpdate {
+                                chunk_index,
+                                payload,
+                                applied: 0,
+                            });
+                            0
                         };
                         let rows = fake_update_rows(&chunk);
                         let failed = fails_here

@@ -10,6 +10,19 @@
 //! form. A value the wire cannot project is shown as `<invalid>` rather than failing the table, and
 //! a column missing from a row is `<missing>` rather than a lie such as `NULL`.
 
+#![expect(
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_sdk::GqlQueryResult;
 
 /// A query result flattened into columns and display strings.
@@ -34,8 +47,7 @@ impl ResultTable {
         let columns: Vec<String> = wire_rows
             .rows
             .first()
-            .map(|row| row.columns.iter().map(|(name, _)| name.clone()).collect())
-            .unwrap_or_default();
+            .map_or_default(|row| row.columns.iter().map(|(name, _)| name.clone()).collect());
         let rows = wire_rows
             .rows
             .into_iter()
@@ -46,8 +58,10 @@ impl ResultTable {
                         row.columns
                             .iter()
                             .find(|(name, _)| name == column)
-                            .map(|(_, value)| display(value.clone()))
-                            .unwrap_or_else(|| "<missing>".to_owned())
+                            .map_or_else(
+                                || "<missing>".to_owned(),
+                                |(_, value)| display(value.clone()),
+                            )
                     })
                     .collect()
             })

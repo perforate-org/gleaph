@@ -189,16 +189,13 @@ impl LayoutSession {
         graph: &LayoutGraph,
         state: &mut LayoutState,
     ) {
-        match self.engine.as_mut() {
-            Some(slot) => {
-                *slot = engine;
-                self.rebuild_engine(graph, state);
-            }
-            None => {
-                self.pending_engine = Some(engine);
-                // The parked engine's step result will be discarded anyway.
-                self.pending_engine_rebuild = true;
-            }
+        if let Some(slot) = self.engine.as_mut() {
+            *slot = engine;
+            self.rebuild_engine(graph, state);
+        } else {
+            self.pending_engine = Some(engine);
+            // The parked engine's step result will be discarded anyway.
+            self.pending_engine_rebuild = true;
         }
         self.controller.reheat();
     }

@@ -75,7 +75,7 @@ where
 {
     struct Flex<T>(PhantomData<T>);
 
-    impl<'de, T> Visitor<'de> for Flex<T>
+    impl<T> Visitor<'_> for Flex<T>
     where
         T: FromStr + Copy,
         T::Err: fmt::Display,
@@ -462,34 +462,34 @@ impl Serialize for Value {
             #[cfg(feature = "f16")]
             Value::Float16(value) => {
                 finite_ser::<S>("Float16", value.is_finite())?;
-                map.serialize_entry("Float16", &value.to_f64())?
+                map.serialize_entry("Float16", &value.to_f64())?;
             }
             Value::Float32(value) => {
                 finite_ser::<S>("Float32", value.is_finite())?;
-                map.serialize_entry("Float32", value)?
+                map.serialize_entry("Float32", value)?;
             }
             Value::Float64(value) => {
                 finite_ser::<S>("Float64", value.is_finite())?;
-                map.serialize_entry("Float64", value)?
+                map.serialize_entry("Float64", value)?;
             }
             #[cfg(feature = "f128")]
             Value::Float128(value) => {
                 finite_ser::<S>("Float128", value.is_finite())?;
                 // `std::f128` has no `Display`; print through `f64` (lossy, like the crate's
                 // own f128 narrowing paths).
-                map.serialize_entry("Float128", &(*value as f64).to_string())?
+                map.serialize_entry("Float128", &(*value as f64).to_string())?;
             }
             #[cfg(feature = "f256")]
             Value::Float256(value) => {
                 finite_ser::<S>("Float256", value.is_finite())?;
-                map.serialize_entry("Float256", &value.to_string())?
+                map.serialize_entry("Float256", &value.to_string())?;
             }
             #[cfg(feature = "decimal")]
             Value::Decimal(value) => map.serialize_entry("Decimal", &value.0.to_string())?,
             Value::Text(value) => map.serialize_entry("Text", value)?,
             Value::Bytes(value) => {
                 let encoded = base64::engine::general_purpose::STANDARD.encode(value);
-                map.serialize_entry("Bytes", &encoded)?
+                map.serialize_entry("Bytes", &encoded)?;
             }
             Value::Date(value) => map.serialize_entry("Date", value)?,
             Value::Time(value) => map.serialize_entry("Time", value)?,
@@ -840,8 +840,8 @@ mod tests {
     fn rejects_unknown_variants_extra_keys_and_empty_objects() {
         assert!(serde_json::from_str::<Value>(r#"{"Bogus":1}"#).is_err());
         assert!(serde_json::from_str::<Value>(r#"{"Text":"a","Int64":1}"#).is_err());
-        assert!(serde_json::from_str::<Value>(r#"{}"#).is_err());
-        assert!(serde_json::from_str::<Value>(r#"[1,2]"#).is_err());
+        assert!(serde_json::from_str::<Value>(r"{}").is_err());
+        assert!(serde_json::from_str::<Value>(r"[1,2]").is_err());
     }
 
     #[test]

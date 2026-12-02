@@ -20,7 +20,7 @@ thread_local! {
 /// Test-only helper to clear the release manifest map and active-release singleton.
 #[cfg(test)]
 pub(crate) fn reset_release_maps() {
-    RELEASE_MANIFEST_MAP.with_borrow_mut(|map| map.clear_new());
+    RELEASE_MANIFEST_MAP.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     ACTIVE_RELEASE_CELL.with_borrow_mut(|cell| {
         cell.set(None);
     });

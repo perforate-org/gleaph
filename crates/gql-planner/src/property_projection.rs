@@ -341,7 +341,8 @@ fn merge_index_property_into_patch(
     match patch {
         ScanProjectionPatch::Unchanged | ScanProjectionPatch::FullProperties => patch,
         ScanProjectionPatch::Projected(rc) => {
-            let mut set: BTreeSet<String> = rc.iter().map(|s| s.to_string()).collect();
+            let mut set: BTreeSet<String> =
+                rc.iter().map(std::string::ToString::to_string).collect();
             set.insert(index_property.to_string());
             ScanProjectionPatch::Projected(names_to_rc(set))
         }
@@ -1148,8 +1149,7 @@ mod tests {
         };
         assert!(
             dst_property_projection.is_none(),
-            "dst 'p' must stay a full vertex because it is used as a later expand source, got {:?}",
-            dst_property_projection
+            "dst 'p' must stay a full vertex because it is used as a later expand source, got {dst_property_projection:?}"
         );
     }
 

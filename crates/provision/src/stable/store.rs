@@ -65,22 +65,22 @@ thread_local! {
 /// that mutates stable state to avoid thread-local interference from other tests on the same thread.
 #[cfg(test)]
 pub(crate) fn reset_all_maps() {
-    DEPLOYMENT_GRANTS.with_borrow_mut(|grants| grants.clear_new());
-    JOB_BY_REQUEST.with_borrow_mut(|map| map.clear_new());
-    JOB_BY_DEPLOYMENT.with_borrow_mut(|map| map.clear_new());
-    INTENT_LOCK.with_borrow_mut(|map| map.clear_new());
-    SINGLETON_ISSUANCE.with_borrow_mut(|map| map.clear_new());
-    DEPLOYMENT_RECORDS.with_borrow_mut(|map| map.clear_new());
+    DEPLOYMENT_GRANTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    JOB_BY_REQUEST.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    JOB_BY_DEPLOYMENT.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    INTENT_LOCK.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    SINGLETON_ISSUANCE.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    DEPLOYMENT_RECORDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     SERVICE_CONFIG.with_borrow_mut(|cell| {
         let _ = cell.set(ServiceConfig::default());
     });
     SERVICE_LEDGER.with_borrow_mut(|cell| {
         let _ = cell.set(ServiceLedger::default());
     });
-    BILLING_GRANTS.with_borrow_mut(|map| map.clear_new());
-    WITHDRAWALS.with_borrow_mut(|map| map.clear_new());
-    TERMINATIONS.with_borrow_mut(|map| map.clear_new());
-    RESOURCE_DELETIONS.with_borrow_mut(|map| map.clear_new());
+    BILLING_GRANTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    WITHDRAWALS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    TERMINATIONS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    RESOURCE_DELETIONS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     reset_bootstrap_auth_maps();
     reset_artifact_maps();
     reset_release_maps();

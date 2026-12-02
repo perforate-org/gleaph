@@ -162,14 +162,16 @@ impl SkipIndex {
         codec: &str,
     ) -> (Self, usize) {
         let total = data.len();
-        if total < 4 + 4 + entry_bytes {
-            panic!("corrupt postings: {codec} skip trailer truncated");
-        }
+        assert!(
+            total >= 4 + 4 + entry_bytes,
+            "corrupt postings: {codec} skip trailer truncated"
+        );
         let raw = read_u32_le(data, total - 4, &format!("{codec} skip count"));
         let max_blocks = count.div_ceil(SKIP_BLOCK_POSTINGS) as usize;
-        if raw as usize > max_blocks {
-            panic!("corrupt postings: {codec} skip block count {raw} exceeds {max_blocks}");
-        }
+        assert!(
+            raw as usize <= max_blocks,
+            "corrupt postings: {codec} skip block count {raw} exceeds {max_blocks}"
+        );
         let skip_count = raw as usize;
         let stride_count = skip_count.div_ceil(SKIP_LEVEL1_STRIDE);
         let l0_bytes = skip_count * entry_bytes;
@@ -177,9 +179,10 @@ impl SkipIndex {
         let Some(payload_end) = total.checked_sub(4 + l0_bytes + l1_bytes) else {
             panic!("corrupt postings: {codec} skip trailer larger than buffer");
         };
-        if payload_end < 4 {
-            panic!("corrupt postings: {codec} skip trailer overlaps payload");
-        }
+        assert!(
+            payload_end >= 4,
+            "corrupt postings: {codec} skip trailer overlaps payload"
+        );
         (
             Self {
                 level0_offset: payload_end,
@@ -236,7 +239,7 @@ impl SkipIndex {
         // Level 1: first stride whose end docid is >= target.
         let (mut lo, mut hi) = (0usize, self.stride_count);
         while lo < hi {
-            let mid = (lo + hi) / 2;
+            let mid = usize::midpoint(lo, hi);
             if self.stride(data, mid, WHAT).0 < target {
                 lo = mid + 1;
             } else {
@@ -252,7 +255,7 @@ impl SkipIndex {
             self.skip_count.min(stride_start + SKIP_LEVEL1_STRIDE),
         );
         while blo < bhi {
-            let mid = (blo + bhi) / 2;
+            let mid = usize::midpoint(blo, bhi);
             if self.block(data, mid, WHAT).0 < target {
                 blo = mid + 1;
             } else {

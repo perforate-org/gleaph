@@ -11,6 +11,25 @@
 //! the same frame the desktop console paints, so culling, LOD and label budgets behave identically
 //! on the page.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_precision_loss,
+    clippy::exhaustive_structs,
+    clippy::indexing_slicing,
+    clippy::must_use_candidate,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use glam::Vec2;
 use graph_view_core::{
     EdgeDirection, ForceAtlas2, GraphBatch, GraphRuntime, GraphScene, GraphStyle, HitTestResult,
@@ -150,13 +169,13 @@ impl Session {
         let label_slots = self.label_slots.clone();
         build_indexed_paint_frame(graph_view_core::IndexedPaintFrameInput {
             synced: &synced,
-            node_label: &|id, _: &()| {
+            node_label: &|id, (): &()| {
                 index_by_id
                     .get(&id)
                     .and_then(|index| label_slots.get(*index))
                     .map(ToString::to_string)
             },
-            edge_label: &|_, _: &()| None,
+            edge_label: &|_, (): &()| None,
             viewport: &self.viewport,
             style: &self.style,
             selection: &Selection::new(),
@@ -219,8 +238,8 @@ impl Session {
             let synced = self.scene.sync_runtime(&mut self.runtime);
             build_indexed_paint_frame(graph_view_core::IndexedPaintFrameInput {
                 synced: &synced,
-                node_label: &|_, _: &()| None,
-                edge_label: &|_, _: &()| None,
+                node_label: &|_, (): &()| None,
+                edge_label: &|_, (): &()| None,
                 viewport: &self.viewport,
                 style: &self.style,
                 selection: &Selection::new(),
@@ -237,10 +256,7 @@ impl Session {
                 .enumerate()
                 .map(|(index, id)| (*id, index))
                 .collect();
-            return index_by_id
-                .get(&id)
-                .map(|index| *index as i32)
-                .unwrap_or(-1);
+            return index_by_id.get(&id).map_or(-1, |index| *index as i32);
         }
         let _ = edge;
         -1

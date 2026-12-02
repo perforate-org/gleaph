@@ -11,6 +11,14 @@
 //! Module map: [`fixture`] holds the shared deterministic fixture (pure Rust, host-testable);
 //! `bench` (wasm32 + `canbench` feature only) holds the measured SQLite workloads.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::doc_markdown,
+    clippy::indexing_slicing,
+    clippy::must_use_candidate,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]
 #![warn(missing_docs)]
 

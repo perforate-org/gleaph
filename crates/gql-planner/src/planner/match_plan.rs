@@ -22,15 +22,13 @@ pub(super) fn detect_conditional_candidates(
         } = constraint
         {
             // Only consider if the property is indexed.
-            let indexed = stats
-                .map(|s| {
-                    if *op == CmpOp::Eq {
-                        s.is_vertex_property_indexed(property)
-                    } else {
-                        s.is_vertex_property_range_indexed(property)
-                    }
-                })
-                .unwrap_or(false);
+            let indexed = stats.is_some_and(|s| {
+                if *op == CmpOp::Eq {
+                    s.is_vertex_property_indexed(property)
+                } else {
+                    s.is_vertex_property_range_indexed(property)
+                }
+            });
             if indexed {
                 candidates.push(ConditionalScanCandidate {
                     param_name: param_name.clone().into(),
@@ -571,8 +569,8 @@ pub(super) fn plan_simple_statement(
             let binding_kind = binding_kinds.get(&s.binding).copied();
             let is_node_or_edge = matches!(
                 binding_kind,
-                Some(gleaph_gql::type_check::BindingKind::Node)
-                    | Some(gleaph_gql::type_check::BindingKind::Edge)
+                Some(gleaph_gql::type_check::BindingKind::Node |
+gleaph_gql::type_check::BindingKind::Edge)
             );
             if !is_node_or_edge {
                 return Err(PlannerError::UnsupportedPattern(format!(
@@ -1409,7 +1407,7 @@ mod tests {
             filter = Expr::new(ExprKind::And(
                 Box::new(cmp(
                     prop("d", &format!("p{i}")),
-                    lit(Value::Int64(i as i64)),
+                    lit(Value::Int64(i64::from(i))),
                 )),
                 Box::new(filter),
             ));
@@ -1434,7 +1432,7 @@ mod tests {
                 format!("p{i}")
             };
             filter = Expr::new(ExprKind::And(
-                Box::new(cmp(prop("d", &name), lit(Value::Int64(i as i64)))),
+                Box::new(cmp(prop("d", &name), lit(Value::Int64(i64::from(i))))),
                 Box::new(filter),
             ));
         }
@@ -1691,12 +1689,12 @@ mod tests {
         let mut filter = cmp(prop("d", "p1"), lit(Value::Int64(1)));
         for i in 2..=8u8 {
             let arm = if i % 2 == 0 {
-                cmp(prop("d", &format!("p{i}")), lit(Value::Int64(i as i64)))
+                cmp(prop("d", &format!("p{i}")), lit(Value::Int64(i64::from(i))))
             } else {
                 cmp_op(
                     prop("d", &format!("p{i}")),
                     gleaph_gql::ast::CmpOp::Ge,
-                    lit(Value::Int64(i as i64)),
+                    lit(Value::Int64(i64::from(i))),
                 )
             };
             filter = or(filter, arm);
@@ -1710,12 +1708,12 @@ mod tests {
         let mut filter = cmp(prop("d", "p1"), lit(Value::Int64(1)));
         for i in 2..=10u8 {
             let arm = if i % 2 == 0 {
-                cmp(prop("d", &format!("p{i}")), lit(Value::Int64(i as i64)))
+                cmp(prop("d", &format!("p{i}")), lit(Value::Int64(i64::from(i))))
             } else {
                 cmp_op(
                     prop("d", &format!("p{i}")),
                     gleaph_gql::ast::CmpOp::Ge,
-                    lit(Value::Int64(i as i64)),
+                    lit(Value::Int64(i64::from(i))),
                 )
             };
             filter = or(filter, arm);

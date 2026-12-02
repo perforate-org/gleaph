@@ -29,6 +29,21 @@
 //! The overlay panel reports the current selection and graph size so the
 //! dynamic topology is visible in text as well as pixels.
 
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::match_same_arms,
+        clippy::struct_excessive_bools,
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm,
+        clippy::zero_sized_map_values,
+        elided_lifetimes_in_paths,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -270,7 +285,7 @@ impl Example {
             scene.apply(GraphPatch::new().node(NodePatch::Remove { key }));
             cx.notify();
         });
-        if self.selected.map(|(name, _)| name == key).unwrap_or(false) {
+        if self.selected.is_some_and(|(name, _)| name == key) {
             self.selected = None;
             self.rebuild_overlay(cx);
         }

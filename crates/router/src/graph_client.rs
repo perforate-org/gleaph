@@ -32,7 +32,7 @@ pub(crate) fn start_plan_call_probe(pause_next_response: bool) {
         *probe = Some(PlanCallProbe {
             pause_next_response,
             ..Default::default()
-        })
+        });
     });
 }
 
@@ -404,7 +404,7 @@ pub async fn admin_set_index_canister(
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[cfg_attr(
     not(target_family = "wasm"),
-    allow(dead_code, reason = "constructed by the Graph canister reply on wasm")
+    expect(dead_code, reason = "constructed by the Graph canister reply on wasm")
 )]
 pub enum GraphStampOutcome {
     Accepted(u64),

@@ -86,8 +86,7 @@ impl ProvisionBootstrapAuthStore {
             let end = (principal, u64::MAX);
             map.range((principal, 0u64)..=end)
                 .last()
-                .map(|e| e.key().1.saturating_add(1))
-                .unwrap_or(0)
+                .map_or(0, |e| e.key().1.saturating_add(1))
         })
     }
 
@@ -141,7 +140,7 @@ pub(crate) fn reset_bootstrap_auth_maps() {
     BOOTSTRAP_AUTH.with_borrow_mut(|cell| {
         cell.set(None);
     });
-    BOOTSTRAP_AUDIT_LOG.with_borrow_mut(|map| map.clear_new());
+    BOOTSTRAP_AUDIT_LOG.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
 }
 
 /// Test-only helper simulating a process restart: rebuild the authority cell through its

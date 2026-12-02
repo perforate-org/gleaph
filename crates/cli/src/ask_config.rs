@@ -214,7 +214,7 @@ fn set_enabled(args: AskEnablementArgs, enable: bool) -> Result<(), ConfigError>
         );
     } else {
         println!("graph: {}", args.graph);
-        println!("enabled: {}", enable);
+        println!("enabled: {enable}");
         if let Some(canister) = inference_canister {
             println!("inference_canister: {canister}");
         }

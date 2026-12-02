@@ -57,7 +57,9 @@ fn preflight_existing_keys(keys: &[IndexPendingFloorKey]) {
 
 impl GraphStore {
     pub(crate) fn index_pending_min_mutation_id(&self) -> Option<u64> {
-        INDEX_PENDING_FLOOR.with_borrow(|floor| floor.min_mutation_id())
+        INDEX_PENDING_FLOOR.with_borrow(
+            super::super::stable::index_pending_floor::IndexPendingFloor::min_mutation_id,
+        )
     }
 
     pub(crate) fn repair_journal_append(

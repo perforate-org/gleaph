@@ -13,6 +13,19 @@
 //! - Empty candidates preserve the global aggregate contract.
 //! - Missing exact index coverage or missing static label proof fail closed.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::needless_pass_by_value,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
@@ -488,7 +501,7 @@ fn non_leading_search_where_empty_candidates_aggregate_returns_one_zero_row() {
     assert_eq!(rows.len(), 1);
     match rows[0].get("n").expect("count column") {
         gleaph_gql_ic::GqlWireValue::Int64(n) => {
-            assert_eq!(*n, 0, "count over empty relation is 0")
+            assert_eq!(*n, 0, "count over empty relation is 0");
         }
         other => panic!("count must be Int64, got {other:?}"),
     }

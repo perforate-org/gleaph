@@ -807,7 +807,7 @@ async fn append_bulk_load_updates(
             });
         }
     }
-    for row in resolved.iter() {
+    for row in &resolved {
         let row_ordinal = row.ordinal;
         match store.bulk_load_update_dispatch_gate(
             client_bulk_key,
@@ -1566,13 +1566,24 @@ async fn abort_bulk_load(
             // is deliberately not persisted (receipt rows stay bounded for status pagination),
             // so Abort cannot itself re-drive the unexecuted suffix. It does not need to: the
             // per-row journal already answers whether any row outside the prefix wrote.
-            if !child.progress.is_completed() {
+            if child.progress.is_completed() {
+                store.complete_bulk_load_update_child(
+                    BulkChildRef {
+                        client_key: client_bulk_key,
+                        parent_mutation_id,
+                        chunk_index: active_chunk,
+                        chunk_fingerprint: child.chunk_fingerprint,
+                    },
+                    child.updated_row_count.unwrap_or(0),
+                    time(),
+                )?;
+            } else {
                 // The authored row count is durable in the retry guard, so Abort can classify
                 // every row by its derived key without the (deliberately unpersisted) payload.
                 let row_count = child
                     .resolved_update_vertex_ids
                     .as_ref()
-                    .map(|identities| identities.len())
+                    .map(std::vec::Vec::len)
                     .ok_or_else(|| {
                         RouterError::Internal(
                             "pending update child lacks its admitted row count".into(),
@@ -1608,17 +1619,6 @@ async fn abort_bulk_load(
                         chunk_fingerprint: child.chunk_fingerprint,
                     },
                     settled as u64,
-                    time(),
-                )?;
-            } else {
-                store.complete_bulk_load_update_child(
-                    BulkChildRef {
-                        client_key: client_bulk_key,
-                        parent_mutation_id,
-                        chunk_index: active_chunk,
-                        chunk_fingerprint: child.chunk_fingerprint,
-                    },
-                    child.updated_row_count.unwrap_or(0),
                     time(),
                 )?;
             }

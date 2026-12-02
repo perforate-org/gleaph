@@ -6,7 +6,7 @@ use gleaph_graph_kernel::federation::ShardId;
 /// Pure router guard: anonymous callers and callers other than the configured router fail.
 #[cfg_attr(
     not(any(test, target_family = "wasm")),
-    allow(
+    expect(
         dead_code,
         reason = "called by the wasm-only canister guards below and by their tests"
     )
@@ -27,7 +27,7 @@ pub(crate) fn router_guard(caller: Principal, router: Principal) -> Result<(), S
 /// Pure shard guard: the caller must be the graph canister registered for `shard_id`.
 #[cfg_attr(
     not(any(test, target_family = "wasm")),
-    allow(
+    expect(
         dead_code,
         reason = "called by the wasm-only canister guards below and by their tests"
     )
@@ -56,7 +56,7 @@ pub(crate) fn shard_guard(
 /// Pure read guard: the router or any shard attached to this graph-dedicated index.
 #[cfg_attr(
     not(any(test, target_family = "wasm")),
-    allow(
+    expect(
         dead_code,
         reason = "called by the wasm-only canister guards below and by their tests"
     )

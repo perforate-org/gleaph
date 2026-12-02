@@ -1310,7 +1310,7 @@ fn scan_simple_part(scan: &mut ProjectionScan, part: &SimpleQueryStatement) {
         SimpleQueryStatement::Limit(limit) => scan_expr(scan, &limit.count),
         SimpleQueryStatement::Offset(offset) => scan_expr(scan, &offset.count),
         SimpleQueryStatement::CallProcedure(call) => {
-            call.args.iter().for_each(|arg| scan_expr(scan, arg))
+            call.args.iter().for_each(|arg| scan_expr(scan, arg));
         }
         SimpleQueryStatement::InlineProcedureCall(inline) => scan_composite(scan, &inline.body),
         SimpleQueryStatement::Focused { body, .. } => {
@@ -1322,7 +1322,7 @@ fn scan_simple_part(scan: &mut ProjectionScan, part: &SimpleQueryStatement) {
         SimpleQueryStatement::Set(set) => scan_set(scan, set),
         SimpleQueryStatement::Remove(_) => {}
         SimpleQueryStatement::Delete(delete) => {
-            delete.items.iter().for_each(|e| scan_expr(scan, e))
+            delete.items.iter().for_each(|e| scan_expr(scan, e));
         }
     }
 }
@@ -1345,7 +1345,7 @@ fn scan_set(scan: &mut ProjectionScan, set: &SetStatement) {
     for item in &set.items {
         match item {
             SetItem::Property { value, .. } | SetItem::AllProperties { value, .. } => {
-                scan_expr(scan, value)
+                scan_expr(scan, value);
             }
             SetItem::Label { .. } => {}
         }
@@ -1368,7 +1368,7 @@ fn scan_path_expr(scan: &mut ProjectionScan, expr: &PathPatternExpr) {
     match expr {
         PathPatternExpr::Term(term) => scan_path_term(scan, term),
         PathPatternExpr::MultisetAlternation(terms) | PathPatternExpr::PatternUnion(terms) => {
-            terms.iter().for_each(|term| scan_path_term(scan, term))
+            terms.iter().for_each(|term| scan_path_term(scan, term));
         }
     }
 }
@@ -1540,7 +1540,7 @@ fn scan_expr(scan: &mut ProjectionScan, expr: &Expr) {
         // Subqueries carry their own patterns and bindings; the canonical child walker
         // stops at their boundary, so descend explicitly.
         ExprKind::ExistsSubquery(query) | ExprKind::ValueSubquery(query) => {
-            scan_composite(scan, query)
+            scan_composite(scan, query);
         }
         ExprKind::ExistsPattern(pattern) => scan_graph_pattern(scan, pattern),
         _ => {}

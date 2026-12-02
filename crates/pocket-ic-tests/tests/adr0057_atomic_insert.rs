@@ -1,5 +1,18 @@
 //! PocketIC: ADR 0049/0057 atomic-insert admission, receipts, and exact-key replay.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::duration_suboptimal_units,
+        clippy::expect_used,
+        clippy::too_many_lines,
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::Encode;
 use gleaph_gql::Value;
 use gleaph_graph_kernel::federation::{

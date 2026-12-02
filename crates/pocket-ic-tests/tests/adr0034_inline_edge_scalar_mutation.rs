@@ -4,6 +4,15 @@
 //! mutation value before writing, encodes it into the fixed-width inline property bytes, updates every physical
 //! mirror of the logical edge, and never writes the matching property to the sidecar store.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;

@@ -18,6 +18,14 @@
 //! reservation / outbox / ack machinery these traps target. A constrained value routes by hash to one
 //! of the two shards, so the fault/outbox/journal probes act on both shards to stay value-agnostic.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::manual_let_else,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_pocket_ic_tests::{
     GRAPH_NAME, advance_past_journal_eviction, arm_graph_unique_ack_fault_all_shards,

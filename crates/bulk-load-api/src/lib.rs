@@ -6,6 +6,17 @@
 //! durable records, response-bound preflight) stays in the Router; this crate holds the wire
 //! shapes and their pure validation.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::exhaustive_structs,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    clippy::struct_excessive_bools,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use std::collections::BTreeSet;
 
 use candid::{CandidType, Encode};
@@ -54,8 +65,7 @@ impl AtomicInsertReceiptV1 {
         for (ordinal, id) in self.allocated_vertex_ids.iter().enumerate() {
             if id.len() != ENCODED_VERTEX_ID_BYTES {
                 return Err(format!(
-                    "atomic insert receipt allocated vertex ID {ordinal} must be exactly {} bytes",
-                    ENCODED_VERTEX_ID_BYTES
+                    "atomic insert receipt allocated vertex ID {ordinal} must be exactly {ENCODED_VERTEX_ID_BYTES} bytes"
                 ));
             }
         }
@@ -519,8 +529,7 @@ fn validate_batch_endpoint(
     match endpoint {
         AtomicInsertEndpointV1::Existing(bytes) if bytes.len() != ENCODED_VERTEX_ID_BYTES => {
             Err(format!(
-                "atomic insert operation {ordinal} {name} must be exactly {} bytes",
-                ENCODED_VERTEX_ID_BYTES
+                "atomic insert operation {ordinal} {name} must be exactly {ENCODED_VERTEX_ID_BYTES} bytes"
             ))
         }
         AtomicInsertEndpointV1::NewVertexOrdinal(vertex_ordinal)

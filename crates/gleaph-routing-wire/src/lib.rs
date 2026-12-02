@@ -6,6 +6,15 @@
 //! after launch it bumps the version. The canister serves `wire_version()` so a client can verify
 //! compatibility.
 
+#![expect(
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::must_use_candidate,
+    clippy::struct_excessive_bools,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use candid::{CandidType, Deserialize};
 use serde::Serialize;
 

@@ -931,12 +931,11 @@ fn drive_detach_to_completion(store: &IndexStore, router: Principal, shard_id: S
             .admin_detach_shard_canister(router, shard_id, resume)
             .expect("detach step");
         removed_total += step.removed;
-        match step.next {
-            Some(cursor) => resume = Some(cursor),
-            None => {
-                assert!(step.done);
-                return removed_total;
-            }
+        if let Some(cursor) = step.next {
+            resume = Some(cursor)
+        } else {
+            assert!(step.done);
+            return removed_total;
         }
     }
 }
@@ -2887,7 +2886,7 @@ fn lookup_edge_range_page_walks_values_across_pages() {
                 EdgePostingKey {
                     physical_index_id: TEST_PHYSICAL_INDEX_ID,
                     property_id: 88,
-                    value: index_key(Value::Int64(n as i64)),
+                    value: index_key(Value::Int64(i64::from(n))),
                     label_id: 3,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: 100 + n,
@@ -3070,7 +3069,7 @@ fn lookup_edge_range_page_between_paginates_across_values_and_resumes() {
                 EdgePostingKey {
                     physical_index_id: TEST_PHYSICAL_INDEX_ID,
                     property_id: 88,
-                    value: index_key(Value::Int64(n as i64)),
+                    value: index_key(Value::Int64(i64::from(n))),
                     label_id: 3,
                     shard_id: ShardId::new(0),
                     owner_vertex_id: 30 + n,
@@ -3412,7 +3411,7 @@ fn lookup_range_page_between_returns_empty_when_cursor_at_or_above_high() {
     attach_shard_canister(&store, router, ShardId::new(0), shard_a);
 
     for vid in 0..5u32 {
-        let key = index_key(Value::Int64(vid as i64));
+        let key = index_key(Value::Int64(i64::from(vid)));
         store
             .test_posting_insert(shard_a, ShardId::new(0), 42, key, vid + 100)
             .expect("insert");
@@ -3482,7 +3481,7 @@ fn lookup_range_page_between_paginates_and_resumes() {
 
     // Insert five numeric values 0..=4 under property 42.
     for vid in 0..5u32 {
-        let key = index_key(Value::Int64(vid as i64));
+        let key = index_key(Value::Int64(i64::from(vid)));
         store
             .test_posting_insert(shard_a, ShardId::new(0), 42, key, vid + 100)
             .expect("insert");

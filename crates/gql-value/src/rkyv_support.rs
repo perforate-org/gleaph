@@ -41,7 +41,7 @@ static RKYV_EXT_DECODE_GLOBAL: OnceLock<&'static (dyn ExtensionBinaryDecode + Sy
 static DENY_RKYV: DenyExtensionBinaryDecode = DenyExtensionBinaryDecode;
 
 fn effective_rkyv_extension_binary_decode() -> &'static (dyn ExtensionBinaryDecode + Sync) {
-    if let Some(d) = RKYV_EXT_DECODE_OVERRIDE.with(|c| c.get()) {
+    if let Some(d) = RKYV_EXT_DECODE_OVERRIDE.with(std::cell::Cell::get) {
         return d;
     }
     RKYV_EXT_DECODE_GLOBAL.get().copied().unwrap_or(&DENY_RKYV)

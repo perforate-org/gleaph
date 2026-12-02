@@ -426,14 +426,13 @@ pub(crate) fn vertex_leaf_projection(
     if !field_path.contains('.') {
         return Some((String::new(), 0));
     }
-    if field_path.split('.').any(|component| component.is_empty()) {
+    if field_path.split('.').any(str::is_empty) {
         return None;
     }
     let top = field_path.split('.').next().unwrap_or_default();
     let ancestor_property_id = RouterStore::new()
         .lookup_property_id(graph_id, top)
-        .map(|id| id.raw())
-        .unwrap_or(0);
+        .map_or(0, gleaph_graph_kernel::entry::PropertyId::raw);
     (ancestor_property_id != 0).then_some((field_path, ancestor_property_id))
 }
 

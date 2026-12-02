@@ -104,11 +104,7 @@ impl<'a> Parser<'a> {
     /// let span = self.span_since(start);
     /// ```
     pub fn span_since(&self, saved_pos: usize) -> Span {
-        let start = self
-            .tokens
-            .get(saved_pos)
-            .map(|s| s.span.start)
-            .unwrap_or(0);
+        let start = self.tokens.get(saved_pos).map_or(0, |s| s.span.start);
         let end = if self.pos > 0 {
             self.tokens[self.pos - 1].span.end
         } else {
@@ -131,18 +127,17 @@ impl<'a> Parser<'a> {
 
     /// Returns the span of the current token, or a zero-width span at the end.
     pub fn current_span(&self) -> Span {
-        self.tokens
-            .get(self.pos)
-            .map(|s| s.span)
-            .unwrap_or_else(|| {
+        self.tokens.get(self.pos).map_or_else(
+            || {
                 self.tokens
                     .last()
-                    .map(|s| Span {
+                    .map_or(Span { start: 0, end: 0 }, |s| Span {
                         start: s.span.end,
                         end: s.span.end,
                     })
-                    .unwrap_or(Span { start: 0, end: 0 })
-            })
+            },
+            |s| s.span,
+        )
     }
 
     // ── Advance ──────────────────────────────────────────────────────────

@@ -4,6 +4,28 @@
 //! independent from Router stable storage and planner internals; a future Router metadata
 //! endpoint can use the same wire shape as local generation snapshots.
 
+#![expect(
+    clippy::doc_markdown,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::fn_params_excessive_bools,
+    clippy::format_push_string,
+    clippy::match_same_arms,
+    clippy::missing_errors_doc,
+    clippy::struct_excessive_bools,
+    clippy::too_many_lines,
+    clippy::unnecessary_wraps,
+    clippy::wildcard_enum_match_arm,
+    unreachable_pub,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
 #![warn(missing_docs)]
 
 mod cli;

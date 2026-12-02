@@ -290,7 +290,7 @@ impl Storable for MutationSession {
         let caller = self.caller.as_slice();
         let mut out = vec![0; MUTATION_SESSION_BYTES];
         out[0] = caller.len() as u8;
-        out[1..1 + caller.len()].copy_from_slice(caller);
+        out[1..=caller.len()].copy_from_slice(caller);
         out[30..38].copy_from_slice(&self.lease_until_ns.to_le_bytes());
         out[38..46].copy_from_slice(&self.ack_below.to_le_bytes());
         out
@@ -301,7 +301,7 @@ impl Storable for MutationSession {
         assert_eq!(bytes.len(), MUTATION_SESSION_BYTES, "MutationSession width");
         let caller_len = usize::from(bytes[0]);
         Self {
-            caller: Principal::from_slice(&bytes[1..1 + caller_len]),
+            caller: Principal::from_slice(&bytes[1..=caller_len]),
             lease_until_ns: u64::from_le_bytes(bytes[30..38].try_into().expect("lease")),
             ack_below: u64::from_le_bytes(bytes[38..46].try_into().expect("ack")),
         }
@@ -723,7 +723,7 @@ impl RouterOrderedEdgeBatchTargetV1 {
     pub(crate) fn validate(&self) -> Result<(), RouterError> {
         let request = OrderedEdgeBatchGraphRequest::V1(self.request.clone());
         let fingerprint = ordered_edge_batch_graph_request_fingerprint(&request)
-            .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
+            .map_err(|error| RouterError::InvalidArgument(error.clone()))?;
         if fingerprint != self.graph_request_fingerprint {
             return Err(RouterError::Conflict(
                 "ordered Graph request fingerprint mismatch in Router replay target".into(),
@@ -800,7 +800,7 @@ impl RouterOrderedVertexBatchTargetV1 {
     pub(crate) fn validate(&self) -> Result<(), RouterError> {
         let request = OrderedVertexBatchGraphRequest::V1(self.request.clone());
         let fingerprint = ordered_vertex_batch_graph_request_fingerprint(&request)
-            .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
+            .map_err(|error| RouterError::InvalidArgument(error.clone()))?;
         if fingerprint != self.graph_request_fingerprint {
             return Err(RouterError::Conflict(
                 "ordered vertex Graph request fingerprint mismatch in Router replay target".into(),
@@ -876,7 +876,7 @@ impl RouterOrderedMixedBatchTargetV1 {
     pub(crate) fn validate(&self) -> Result<(), RouterError> {
         let request = OrderedMixedBatchGraphRequest::V1(self.request.clone());
         let fingerprint = ordered_mixed_batch_graph_request_fingerprint(&request)
-            .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
+            .map_err(|error| RouterError::InvalidArgument(error.clone()))?;
         if fingerprint != self.graph_request_fingerprint {
             return Err(RouterError::Conflict(
                 "ordered mixed Graph request fingerprint mismatch in Router replay target".into(),
@@ -1354,10 +1354,16 @@ impl RouterMutationRecord {
                 return MutationLifecyclePhase::CanonicalPending;
             }
             // Every shard's canonical write is durable from here on.
-            if shards.iter().all(|shard| shard.projection_advanced()) {
+            if shards
+                .iter()
+                .all(RouterMutationShardV1::projection_advanced)
+            {
                 return MutationLifecyclePhase::Completed;
             }
-            if shards.iter().any(|shard| shard.projection_advanced()) {
+            if shards
+                .iter()
+                .any(RouterMutationShardV1::projection_advanced)
+            {
                 return MutationLifecyclePhase::ProjectionPending;
             }
             return MutationLifecyclePhase::CanonicalCommitted;

@@ -9,6 +9,15 @@
 //! canisters to the same wasm, and requires the post-upgrade query to be
 //! byte-for-byte identical — then proves the graph is still writable.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        clippy::items_after_statements,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode};
 use gleaph_codegen::{generate_typescript, parse_manifest};
 use gleaph_gql::Value;

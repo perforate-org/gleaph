@@ -84,7 +84,7 @@ pub struct Scan {
 impl Codec {
     /// Words a stored row's payload takes.
     pub fn payload_words(&self) -> u64 {
-        let d = self.dims as u64;
+        let d = u64::from(self.dims);
         match self.encoding {
             Encoding::F32 => d,
             Encoding::F16 | Encoding::Bf16 => d.div_ceil(2),
@@ -150,7 +150,7 @@ impl Codec {
                     } else {
                         bf16::from_f32(*x).to_bits()
                     };
-                    out[i / 2] |= (h as u32) << (16 * (i % 2));
+                    out[i / 2] |= u32::from(h) << (16 * (i % 2));
                 }
             }
             Encoding::I8 | Encoding::U8 => {
@@ -167,7 +167,7 @@ impl Codec {
                     } else {
                         (q + 128) as u8
                     };
-                    out[1 + i / 4] |= (b as u32) << (8 * (i % 4));
+                    out[1 + i / 4] |= u32::from(b) << (8 * (i % 4));
                 }
             }
             Encoding::Binary => {
@@ -198,9 +198,9 @@ impl Codec {
                 for (i, o) in out[..d].iter_mut().enumerate() {
                     let b = (w[1 + i / 4] >> (8 * (i % 4))) as u8;
                     let q = if signed {
-                        b as i8 as f32
+                        f32::from(b as i8)
                     } else {
-                        b as f32 - 128.0
+                        f32::from(b) - 128.0
                     };
                     *o = q * k;
                 }
@@ -241,7 +241,7 @@ impl Codec {
                 // In f64 each partial sum is within 2^-50 of the true one; the factor covers it.
                 let mut rest = vec![0f64; v.len() + 1];
                 for i in (0..v.len()).rev() {
-                    rest[i] = rest[i + 1] + v[i] as f64 * v[i] as f64;
+                    rest[i] = rest[i + 1] + f64::from(v[i]) * f64::from(v[i]);
                 }
                 rest.iter_mut().for_each(|r| *r *= 1.0 + 1e-9);
                 rest
@@ -333,7 +333,7 @@ impl Codec {
     /// query's, `sqrt(|x|^2 - read squares) * |q[read..]|`. The last terms cover rounding
     /// `1 - dot` and the cast to f32.
     fn cosine_floor(&self, dot: f32, squares: f32, read: usize, q: &Query) -> f32 {
-        let n = self.dims as f64 + 1.0;
+        let n = f64::from(self.dims) + 1.0;
         let u = f64::from(f32::EPSILON) / 2.0;
         let g = n * u / (1.0 - n * u);
         let (rel, abs) = match self.encoding {
@@ -345,8 +345,8 @@ impl Codec {
         let x_norm = unit * (1.0 + rel) + (n * abs * abs).sqrt();
         let x2 = x_norm * x_norm;
         let q_norm = q.rest[0].sqrt();
-        let unread = (x2 - squares as f64 * (1.0 - g)).max(0.0).sqrt() * q.rest[read].sqrt();
-        let ceiling = dot as f64 + 2.0 * g * x_norm * q_norm + unread;
+        let unread = (x2 - f64::from(squares) * (1.0 - g)).max(0.0).sqrt() * q.rest[read].sqrt();
+        let ceiling = f64::from(dot) + 2.0 * g * x_norm * q_norm + unread;
         (1.0 - ceiling - 2.0 * u * (2.0 + ceiling.abs()) - 2f64.powi(-20)) as f32
     }
 
@@ -580,9 +580,9 @@ fn byte_sums<const SIGNED: bool, const SQ: bool>(w: &[u32], q: &[f32]) -> (f32, 
 fn byte_at<const SIGNED: bool>(w: &[u32], i: usize) -> i32 {
     let b = (w[i / 4] >> (8 * (i % 4))) as u8;
     if SIGNED {
-        b as i8 as i32
+        i32::from(b as i8)
     } else {
-        b as i32 - 128
+        i32::from(b) - 128
     }
 }
 
@@ -850,7 +850,7 @@ mod tests {
             let f16 = half::f16::from_bits(h);
             if !f16.is_nan() {
                 assert_eq!(
-                    half_to_f32::<false>(h as u32).to_bits(),
+                    half_to_f32::<false>(u32::from(h)).to_bits(),
                     f16.to_f32().to_bits(),
                     "{h:#x}"
                 );
@@ -858,7 +858,7 @@ mod tests {
             let bf16 = half::bf16::from_bits(h);
             if !bf16.is_nan() {
                 assert_eq!(
-                    half_to_f32::<true>(h as u32).to_bits(),
+                    half_to_f32::<true>(u32::from(h)).to_bits(),
                     bf16.to_f32().to_bits(),
                     "{h:#x}"
                 );
@@ -882,9 +882,13 @@ mod tests {
                 let l2_ref: f64 = x
                     .iter()
                     .zip(&q)
-                    .map(|(a, b)| ((a - b) as f64).powi(2))
+                    .map(|(a, b)| f64::from(a - b).powi(2))
                     .sum();
-                let dot_ref: f64 = x.iter().zip(&q).map(|(a, b)| *a as f64 * *b as f64).sum();
+                let dot_ref: f64 = x
+                    .iter()
+                    .zip(&q)
+                    .map(|(a, b)| f64::from(*a) * f64::from(*b))
+                    .sum();
                 let (l2_got, dot_got) = if bf {
                     (
                         half_sum::<true, false>(&w, &q),
@@ -897,11 +901,11 @@ mod tests {
                     )
                 };
                 assert!(
-                    (l2_got as f64 - l2_ref).abs() <= 1e-4 * (1.0 + l2_ref),
+                    (f64::from(l2_got) - l2_ref).abs() <= 1e-4 * (1.0 + l2_ref),
                     "{encoding:?} {dims}"
                 );
                 assert!(
-                    (dot_got as f64 - dot_ref).abs() <= 1e-4 * (1.0 + dot_ref.abs()),
+                    (f64::from(dot_got) - dot_ref).abs() <= 1e-4 * (1.0 + dot_ref.abs()),
                     "{encoding:?} {dims}"
                 );
             }
@@ -919,12 +923,12 @@ mod tests {
                 let b = |i: usize| -> i64 {
                     let x = (w[i / 4] >> (8 * (i % 4))) as u8;
                     if signed {
-                        x as i8 as i64
+                        i64::from(x as i8)
                     } else {
-                        x as i64 - 128
+                        i64::from(x) - 128
                     }
                 };
-                let dot: f64 = (0..dims).map(|i| b(i) as f64 * q[i] as f64).sum();
+                let dot: f64 = (0..dims).map(|i| b(i) as f64 * f64::from(q[i])).sum();
                 let sq: i64 = (0..dims).map(|i| b(i) * b(i)).sum();
                 let (got, got_sq) = if signed {
                     byte_sums::<true, true>(&w, &q)
@@ -932,7 +936,7 @@ mod tests {
                     byte_sums::<false, true>(&w, &q)
                 };
                 assert!(
-                    (got as f64 - dot).abs() <= 1e-3 * (1.0 + dot.abs()),
+                    (f64::from(got) - dot).abs() <= 1e-3 * (1.0 + dot.abs()),
                     "dims {dims}"
                 );
                 assert_eq!(got_sq, sq as u64, "dims {dims}");

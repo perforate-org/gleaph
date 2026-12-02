@@ -10,6 +10,14 @@
 //! committed chunk drains its accumulated property postings to the index canister, so a batch
 //! with an indexed property exercises both the plan-batch loop and the drain repeatedly.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::format_push_string,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode};
 use gleaph_gql::Value;
 use gleaph_gql::value_to_index_key_bytes;

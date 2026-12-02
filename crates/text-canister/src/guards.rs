@@ -24,7 +24,7 @@ pub fn guard_controller() -> Result<(), String> {
 /// anonymous caller through; reject the caller explicitly before the equality check.
 #[cfg_attr(
     not(any(test, target_family = "wasm")),
-    allow(
+    expect(
         dead_code,
         reason = "called by the wasm-only `guard_controller` and by its tests"
     )
@@ -50,7 +50,7 @@ pub fn authorize_controller(
 /// relay caller, or a third principal all reject. Extracted as a pure function so the
 /// authorization matrix is unit-testable natively (the wasm guard reads the caller and
 /// the two stored principals, then delegates here).
-#[cfg_attr(not(any(target_family = "wasm", test)), allow(dead_code))]
+#[cfg_attr(not(any(target_family = "wasm", test)), expect(dead_code))]
 pub fn authorize_relay(
     caller: candid::Principal,
     controller: candid::Principal,
@@ -73,7 +73,7 @@ pub fn authorize_relay(
 /// Pure authorization decision for the document-write endpoints (`ingest_text`,
 /// `delete_docs`): accepts the stored controller (Router) or an attached Graph shard writer
 /// (text attach handshake). Fail-closed: anonymous and any other principal reject.
-#[cfg_attr(not(any(target_family = "wasm", test)), allow(dead_code))]
+#[cfg_attr(not(any(target_family = "wasm", test)), expect(dead_code))]
 pub fn authorize_writer(
     caller: candid::Principal,
     controller: candid::Principal,

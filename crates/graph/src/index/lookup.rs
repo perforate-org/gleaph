@@ -17,7 +17,7 @@ use gleaph_graph_kernel::index::{
 // The desugared methods carry the trait's whole argument list plus the `'life0` receiver, which the
 // macro adds - there is no signature here to narrow. Reported once per generated method, hence the
 // two reports at this location.
-#[allow(
+#[expect(
     clippy::too_many_arguments,
     reason = "async_trait desugaring adds the receiver lifetimes; the trait's own arity is the contract"
 )]
@@ -63,7 +63,7 @@ pub trait PropertyIndexLookup {
                             value,
                             vertex_id.raw(),
                         )
-                        .await?
+                        .await?;
                     } else {
                         self.posting_insert_at(
                             shard_id,
@@ -72,7 +72,7 @@ pub trait PropertyIndexLookup {
                             value,
                             vertex_id.raw(),
                         )
-                        .await?
+                        .await?;
                     }
                 }
                 IndexPostingMutation::EdgeProperty {
@@ -94,7 +94,7 @@ pub trait PropertyIndexLookup {
                             owner_vertex_id.raw(),
                             slot_index,
                         )
-                        .await?
+                        .await?;
                     } else {
                         self.edge_posting_insert_at(
                             shard_id,
@@ -105,7 +105,7 @@ pub trait PropertyIndexLookup {
                             owner_vertex_id.raw(),
                             slot_index,
                         )
-                        .await?
+                        .await?;
                     }
                 }
                 IndexPostingMutation::EdgePropertyMove {
@@ -136,7 +136,7 @@ pub trait PropertyIndexLookup {
                         owner_vertex_id.raw(),
                         to_slot,
                     )
-                    .await?
+                    .await?;
                 }
                 IndexPostingMutation::Label {
                     remove,
@@ -145,10 +145,10 @@ pub trait PropertyIndexLookup {
                 } => {
                     if remove {
                         self.label_posting_remove_at(shard_id, label_id.raw(), vertex_id.raw())
-                            .await?
+                            .await?;
                     } else {
                         self.label_posting_insert_at(shard_id, label_id.raw(), vertex_id.raw())
-                            .await?
+                            .await?;
                     }
                 }
             }

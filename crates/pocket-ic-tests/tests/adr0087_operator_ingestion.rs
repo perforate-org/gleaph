@@ -12,6 +12,20 @@
 //! this target self-builds the provision wasm in an isolated target dir, mirroring the
 //! `text_index_provisioning` escape hatch. The wasm path may be supplied via `PROVISION_WASM`.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::expect_used,
+        clippy::too_many_lines,
+        clippy::unused_async_trait_impl,
+        clippy::wildcard_enum_match_arm,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_artifact_api::ArtifactTransport;
 use gleaph_artifact_api::driver::{IngestError, IngestOutcome, IngestOutcome::*, ingest_artifact};

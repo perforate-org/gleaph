@@ -2515,7 +2515,10 @@ mod tests {
         let decoded: ExecutePlanResult =
             Decode!(&bytes, ExecutePlanResult).expect("decode shard result");
         assert_eq!(
-            decoded.search_chain_receipt.as_ref().map(|r| r.len()),
+            decoded
+                .search_chain_receipt
+                .as_ref()
+                .map(std::vec::Vec::len),
             Some(1)
         );
     }

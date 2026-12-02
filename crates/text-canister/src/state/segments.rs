@@ -477,13 +477,12 @@ impl<M: Memory + Clone> Spool for MergeSpool<'_, M> {
         while done < bytes.len() {
             let (index, within) = page_of(offset + done as u64);
             let n = (PAGE_BYTES - within).min(bytes.len() - done);
-            let page = match self.streams.get(&(stream.get(), index)) {
-                Some(page) => page,
-                None => {
-                    let page = self.pages.allocate();
-                    self.streams.insert((stream.get(), index), page);
-                    page
-                }
+            let page = if let Some(page) = self.streams.get(&(stream.get(), index)) {
+                page
+            } else {
+                let page = self.pages.allocate();
+                self.streams.insert((stream.get(), index), page);
+                page
             };
             self.pages.write_at(page, within, &bytes[done..done + n]);
             done += n;
@@ -838,16 +837,15 @@ impl<M: Memory + Clone> SegmentIndex<M> {
                 .step(&views, &mut spool, go_on)
                 .expect("stored segments merge")
         };
-        match progress {
-            Progress::Done(len) => MergeStep::Published(self.publish(len)),
-            Progress::Running | _ => {
-                let row = MergeRow {
-                    inputs: running.inputs.iter().map(|id| id.0).collect(),
-                    state: running.job.state(),
-                };
-                self.merge_row.set(Some(row));
-                MergeStep::Running
-            }
+        if let Progress::Done(len) = progress {
+            MergeStep::Published(self.publish(len))
+        } else {
+            let row = MergeRow {
+                inputs: running.inputs.iter().map(|id| id.0).collect(),
+                state: running.job.state(),
+            };
+            self.merge_row.set(Some(row));
+            MergeStep::Running
         }
     }
 

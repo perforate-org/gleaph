@@ -3,6 +3,17 @@
 //! Covers single-shard NodeScan, index-seeded property equality, `ELEMENT_ID` rows, and
 //! multi-shard router index lookup with per-shard `seed_bindings_blob` fan-out.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::items_after_statements,
+        clippy::too_many_lines,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId};
@@ -421,7 +432,7 @@ fn single_shard_vertex_index_match_domain_ranges() {
                 other => panic!("{context}: expected datetime column, got {other:?}"),
             })
             .collect();
-        got.sort();
+        got.sort_unstable();
         assert_eq!(&got, expected_seconds, "{context}");
     };
     let jan = gleaph_gql::temporal::parse_datetime("2024-01-02T03:04:05Z")
@@ -1429,8 +1440,7 @@ fn federated_vertex_index_lifecycle() {
     let hit_result = gql_query_as_admin(
         &env,
         &format!(
-            "MATCH (n {{age: {}}}) RETURN ELEMENT_ID(n) AS id",
-            FEDERATED_VERTEX_LIFECYCLE_HIT_AGE
+            "MATCH (n {{age: {FEDERATED_VERTEX_LIFECYCLE_HIT_AGE}}}) RETURN ELEMENT_ID(n) AS id"
         ),
     );
     assert_eq!(
@@ -1446,8 +1456,7 @@ fn federated_vertex_index_lifecycle() {
     let merge_result = gql_query_as_admin(
         &env,
         &format!(
-            "MATCH (n {{age: {}}}) RETURN ELEMENT_ID(n) AS id",
-            FEDERATED_VERTEX_LIFECYCLE_MERGE_AGE
+            "MATCH (n {{age: {FEDERATED_VERTEX_LIFECYCLE_MERGE_AGE}}}) RETURN ELEMENT_ID(n) AS id"
         ),
     );
     assert_eq!(
@@ -1467,9 +1476,7 @@ fn federated_vertex_index_lifecycle() {
     let intersection_result = gql_query_as_admin(
         &env,
         &format!(
-            "MATCH (n {{age: {}, score: {}}}) RETURN ELEMENT_ID(n) AS id",
-            FEDERATED_VERTEX_LIFECYCLE_INTERSECTION_AGE,
-            FEDERATED_VERTEX_LIFECYCLE_INTERSECTION_SCORE
+            "MATCH (n {{age: {FEDERATED_VERTEX_LIFECYCLE_INTERSECTION_AGE}, score: {FEDERATED_VERTEX_LIFECYCLE_INTERSECTION_SCORE}}}) RETURN ELEMENT_ID(n) AS id"
         ),
     );
     assert_eq!(
@@ -1491,10 +1498,7 @@ fn federated_vertex_index_lifecycle() {
     // from the intersection.
     let sieve_result = gql_query_as_admin(
         &env,
-        &format!(
-            "MATCH (n {{age: {}}}) RETURN n",
-            FEDERATED_VERTEX_LIFECYCLE_INTERSECTION_AGE
-        ),
+        &format!("MATCH (n {{age: {FEDERATED_VERTEX_LIFECYCLE_INTERSECTION_AGE}}}) RETURN n"),
     );
     assert_eq!(
         sieve_result.row_count, 3,
@@ -1512,10 +1516,7 @@ fn federated_vertex_index_lifecycle() {
 
     let err = gql_query_as_admin_expect_err(
         &env,
-        &format!(
-            "MATCH (n {{age: {}}}) RETURN n",
-            FEDERATED_VERTEX_LIFECYCLE_MERGE_AGE
-        ),
+        &format!("MATCH (n {{age: {FEDERATED_VERTEX_LIFECYCLE_MERGE_AGE}}}) RETURN n"),
     );
     assert!(
         err.to_string().contains("no index anchor"),

@@ -87,8 +87,7 @@ pub(crate) fn list_shards_for_graph_id(
     let shard_ids = ROUTER_SHARDS_BY_GRAPH_ID.with_borrow(|index| {
         index
             .get(&graph_id)
-            .map(|list| list.shard_ids.clone())
-            .unwrap_or_default()
+            .map_or_default(|list| list.shard_ids.clone())
     });
 
     let mut indexed_unique = BTreeSet::new();
@@ -376,7 +375,7 @@ mod tests {
     #[test]
     fn attached_vector_lanes_enumerate_exact_ready_target_shard_pairs() {
         let _guard = test_lock();
-        ROUTER_SHARDS.with_borrow_mut(|shards| shards.clear_new());
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         let target_a = Principal::from_slice(&[7; 29]);
         let target_b = Principal::from_slice(&[8; 29]);
         for (key, entry) in [
@@ -436,7 +435,7 @@ mod tests {
         );
 
         // A page made entirely of incomplete rows still advances to a later ready row.
-        ROUTER_SHARDS.with_borrow_mut(|shards| shards.clear_new());
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         for graph_id in 1..=u32::try_from(VECTOR_LANE_CATALOG_PAGE_BUDGET).unwrap() {
             let (key, entry) = shard_entry(graph_id, 0, target_a, false, false);
             ROUTER_SHARDS.with_borrow_mut(|shards| {
@@ -464,13 +463,13 @@ mod tests {
                 shard_id: ShardId::new(3)
             })
         );
-        ROUTER_SHARDS.with_borrow_mut(|shards| shards.clear_new());
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     }
 
     #[test]
     fn attached_vector_lanes_fail_closed_on_duplicate_exact_pair() {
         let _guard = test_lock();
-        ROUTER_SHARDS.with_borrow_mut(|shards| shards.clear_new());
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         let target = Principal::from_slice(&[7; 29]);
         for graph_id in [1, 2] {
             let (key, entry) = shard_entry(graph_id, 4, target, true, true);
@@ -483,6 +482,6 @@ mod tests {
             matches!(error, RouterError::Internal(ref message) if message.contains("duplicate attached vector lane")),
             "unexpected duplicate error: {error:?}"
         );
-        ROUTER_SHARDS.with_borrow_mut(|shards| shards.clear_new());
+        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     }
 }

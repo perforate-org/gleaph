@@ -400,8 +400,7 @@ pub fn merge_remote(
     let has_icp_yaml = loaded
         .as_ref()
         .and_then(|loaded| loaded.path.parent())
-        .map(crate::identity::has_icp_yaml)
-        .unwrap_or(false);
+        .is_some_and(crate::identity::has_icp_yaml);
     let identity = identity_flag
         .map(Path::to_path_buf)
         .or_else(|| env.identity.as_ref().map(PathBuf::from))
@@ -614,7 +613,7 @@ mod tests {
                     assert_eq!(
                         entry, network,
                         "network {network} must reject fetch_root_key"
-                    )
+                    );
                 }
                 other => panic!("expected FetchRootKeyOnNamedNetwork for {network}, got {other:?}"),
             }
@@ -762,7 +761,7 @@ canister = \"config-local\"
         // SAFETY: single-threaded here — the config-home lock is held.
         #[allow(unsafe_op_in_unsafe_fn)]
         unsafe {
-            std::env::set_var("GLEAPH_CONFIG_HOME", &isolated)
+            std::env::set_var("GLEAPH_CONFIG_HOME", &isolated);
         };
         let opts =
             merge_remote(None, None, None, None, &ConfigEnv::default(), None).expect("merge");

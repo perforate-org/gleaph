@@ -6,6 +6,27 @@
 //! tooling consume parsed, Gleaph-specific statements through separate entrypoints at this
 //! boundary.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::fn_params_excessive_bools,
+    clippy::indexing_slicing,
+    clippy::match_same_arms,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::struct_excessive_bools,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::match_wildcard_for_single_variants,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql::types::EdgeDirection;
 use gleaph_graph_kernel::index::IndexedPropertyKind;
 use gleaph_graph_kernel::provisioning::init_args::TextPositions;
@@ -938,7 +959,7 @@ fn reject_slash_edge_pattern(cur: &mut Cursor<'_>) -> Result<(), IndexDdlParseEr
             cur.pos += 1;
             cur.skip_ws();
             match cur.peek() {
-                Some('~') | Some('-') => {
+                Some('~' | '-') => {
                     cur.pos += 1;
                     cur.skip_ws();
                     cur.peek() == Some('/')
@@ -1468,13 +1489,13 @@ mod tests {
     fn parses_neo4j_shaped_index_config_with_similarity_alias_and_single_quoted_values() {
         assert_eq!(
             parse_vector_one(
-                r#"CREATE VECTOR INDEX document_embedding FOR (d:Document) ON d.embedding
+                r"CREATE VECTOR INDEX document_embedding FOR (d:Document) ON d.embedding
                    OPTIONS { indexConfig: {
                      dimensions: 768,
                      similarity_function: 'cosine',
                      encoding: 'i8',
                      algorithm: 'ivf_flat'
-                   } }"#
+                   } }"
             ),
             VectorIndexDdlStatement::Create {
                 index_name: "document_embedding".into(),
@@ -1514,13 +1535,13 @@ mod tests {
     fn vector_index_comment_stripping_preserves_single_quoted_values() {
         assert_eq!(
             try_parse_vector(
-                r#"CREATE VECTOR INDEX document_embedding FOR (d:Document) ON d.embedding
+                r"CREATE VECTOR INDEX document_embedding FOR (d:Document) ON d.embedding
                    OPTIONS {
                      dimensions: 768,
                      metric: 'not--valid',
                      encoding: 'i8',
                      algorithm: 'ivf_flat'
-                   }"#
+                   }"
             )
             .expect("vector index DDL")
             .expect_err("invalid metric"),

@@ -60,9 +60,7 @@ impl<'a> VarintReader<'a> {
     /// # Panics
     /// Panics when the header itself is truncated.
     pub fn new(data: &'a [u8]) -> Self {
-        if data.len() < 4 {
-            panic!("corrupt postings: varint header truncated");
-        }
+        assert!(data.len() >= 4, "corrupt postings: varint header truncated");
         let count = u32::from_le_bytes(data[..4].try_into().expect("fixed-size header"));
         let (skip, payload_end) = SkipIndex::parse(data, count, PLAIN_ENTRY_BYTES, false, "varint");
         Self {
@@ -81,24 +79,24 @@ impl<'a> VarintReader<'a> {
         let mut result: u32 = 0;
         let mut shift: u32 = 0;
         loop {
-            if self.byte_pos >= self.payload_end {
-                panic!("corrupt postings: varint stream truncated");
-            }
+            assert!(
+                self.byte_pos < self.payload_end,
+                "corrupt postings: varint stream truncated"
+            );
             let Some(&byte) = self.data.get(self.byte_pos) else {
                 panic!("corrupt postings: varint stream truncated");
             };
             self.byte_pos += 1;
-            if shift == 28 && byte > 0x0F {
-                panic!("corrupt postings: varint exceeds 32 bits");
-            }
+            assert!(
+                !(shift == 28 && byte > 0x0F),
+                "corrupt postings: varint exceeds 32 bits"
+            );
             result |= u32::from(byte & 0x7F) << shift;
             if byte & 0x80 == 0 {
                 return result;
             }
             shift += 7;
-            if shift >= 32 {
-                panic!("corrupt postings: varint exceeds 32 bits");
-            }
+            assert!(shift < 32, "corrupt postings: varint exceeds 32 bits");
         }
     }
 
@@ -133,7 +131,7 @@ impl<'a> VarintReader<'a> {
     }
 }
 
-impl<'a> super::PostingReader for VarintReader<'a> {
+impl super::PostingReader for VarintReader<'_> {
     fn len(&self) -> u32 {
         self.count
     }

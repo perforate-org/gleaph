@@ -179,12 +179,16 @@ impl IndexStore {
         if args.router_canister == Principal::anonymous() {
             return Err(IndexError::AnonymousRouter);
         }
-        INDEX_SHARD_CANISTER_CATALOG.with_borrow_mut(|catalog| catalog.clear_new());
-        INDEX_VERTEX_POSTINGS.with_borrow_mut(|postings| postings.clear());
-        INDEX_VERTEX_LABEL_POSTINGS.with_borrow_mut(|postings| postings.clear());
-        INDEX_EDGE_POSTINGS.with_borrow_mut(|postings| postings.clear());
-        INDEX_BUILD_STATES.with_borrow_mut(|states| states.clear_new());
-        INDEX_BUILD_TOUCHED_SUBJECTS.with_borrow_mut(|subjects| subjects.clear());
+        INDEX_SHARD_CANISTER_CATALOG
+            .with_borrow_mut(super::super::stable::memory::ShardCanisterCatalog::clear_new);
+        INDEX_VERTEX_POSTINGS
+            .with_borrow_mut(super::super::stable::posting_lists::PostingLists::clear);
+        INDEX_VERTEX_LABEL_POSTINGS
+            .with_borrow_mut(super::super::stable::posting_lists::PostingLists::clear);
+        INDEX_EDGE_POSTINGS
+            .with_borrow_mut(super::super::stable::posting_lists::PostingLists::clear);
+        INDEX_BUILD_STATES.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        INDEX_BUILD_TOUCHED_SUBJECTS.with_borrow_mut(ic_stable_structures::BTreeSet::clear);
         INDEX_ROUTER.with_borrow_mut(|router| {
             router.set(args.router_canister);
         });
@@ -250,27 +254,24 @@ impl IndexStore {
         resume: Option<ShardDetachCursor>,
         budget: u32,
     ) -> Result<ShardDetachStepResult, IndexError> {
-        let (cursor, generation) = match resume {
-            Some(cursor) => {
-                let generation = self.validate_detach_resume(shard_id, cursor.detach_generation)?;
-                (cursor, generation)
-            }
-            None => {
-                let generation = self.begin_or_resume_detach(shard_id)?;
-                // Drop the auth mapping first so the shard canister can no longer
-                // insert postings while the bounded purge runs across steps.
-                INDEX_SHARD_CANISTER_CATALOG.with_borrow_mut(|catalog| {
-                    catalog.remove_shard(shard_id);
-                });
-                (
-                    ShardDetachCursor {
-                        detach_generation: generation,
-                        phase: ShardDetachPhase::Vertex,
-                        resume_key: Vec::new(),
-                    },
-                    generation,
-                )
-            }
+        let (cursor, generation) = if let Some(cursor) = resume {
+            let generation = self.validate_detach_resume(shard_id, cursor.detach_generation)?;
+            (cursor, generation)
+        } else {
+            let generation = self.begin_or_resume_detach(shard_id)?;
+            // Drop the auth mapping first so the shard canister can no longer
+            // insert postings while the bounded purge runs across steps.
+            INDEX_SHARD_CANISTER_CATALOG.with_borrow_mut(|catalog| {
+                catalog.remove_shard(shard_id);
+            });
+            (
+                ShardDetachCursor {
+                    detach_generation: generation,
+                    phase: ShardDetachPhase::Vertex,
+                    resume_key: Vec::new(),
+                },
+                generation,
+            )
         };
 
         let step = match cursor.phase {

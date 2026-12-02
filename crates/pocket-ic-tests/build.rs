@@ -1,5 +1,13 @@
 //! Build graph / router / index WASM for PocketIC tests and fetch the PocketIC server binary.
 
+#![expect(
+    clippy::expect_used,
+    clippy::items_after_statements,
+    clippy::needless_pass_by_value,
+    clippy::too_many_lines,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use flate2::read::GzDecoder;
 use std::fs::{self, File};
 use std::io::copy;
@@ -110,9 +118,8 @@ exec "{}" "$@"
         bin_path.display()
     );
 
-    let needs_write = fs::read_to_string(&launcher_path)
-        .map(|existing| existing != script)
-        .unwrap_or(true);
+    let needs_write =
+        fs::read_to_string(&launcher_path).map_or(true, |existing| existing != script);
     if needs_write {
         fs::write(&launcher_path, script)
             .unwrap_or_else(|e| panic!("write pocket-ic launcher: {e}"));
@@ -301,11 +308,10 @@ fn build_wasm(manifest_dir: &Path) {
         .arg(&postprocess)
         .args(artifacts.iter().map(|a| wasm_dir.join(a)))
         .status()
-        .unwrap_or_else(|e| panic!("run {}: {e}", postprocess));
+        .unwrap_or_else(|e| panic!("run {postprocess}: {e}"));
     assert!(
         status.success(),
-        "canister wasm post-processing failed: {}",
-        postprocess
+        "canister wasm post-processing failed: {postprocess}"
     );
 
     set_wasm_env(

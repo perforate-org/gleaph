@@ -50,9 +50,12 @@ pub(crate) enum TypedCallFailure {
     /// `.await` transport error: reject, timeout, or unknown. The exact envelope stays retryable.
     Transport,
     /// Candid decode failure on a completed reply that is not the expected `Result<T, E>` shape.
-    #[allow(
-        dead_code,
-        reason = "constructed by the wasm call_typed decode-failure path"
+    #[cfg_attr(
+        not(target_family = "wasm"),
+        expect(
+            dead_code,
+            reason = "constructed by the wasm call_typed decode-failure path"
+        )
     )]
     Decode,
 }

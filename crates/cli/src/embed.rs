@@ -261,8 +261,7 @@ fn scan_embeddings(path: &Path) -> Result<(Vec<EmbeddingRow>, String), EmbedErro
             // Reject non-finite input and values that overflow the canonical F32 wire form.
             if !value.is_finite() || !converted.is_finite() {
                 return Err(EmbedError::Artifact(format!(
-                    "embeddings line {} value {index} is not finite",
-                    line_index
+                    "embeddings line {line_index} value {index} is not finite"
                 )));
             }
         }

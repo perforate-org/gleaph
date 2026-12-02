@@ -570,14 +570,14 @@ impl IndexStore {
                     postings
                         .range((Bound::Included(low), high))
                         .filter_map(|key| {
-                            if !labels.contains(&LabelPostingKey {
+                            if labels.contains(&LabelPostingKey {
                                 vertex_label_id,
                                 shard_id: key.shard_id,
                                 vertex_id: key.vertex_id,
                             }) {
-                                None
-                            } else {
                                 Some(key.value.clone())
+                            } else {
+                                None
                             }
                         }),
                     req.min_count,

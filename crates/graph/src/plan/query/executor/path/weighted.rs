@@ -318,10 +318,14 @@ fn compact_weighted_cost_order_key(
 fn compare_weighted_cost_order_key(left: &WeightedCost, right: &WeightedCost) -> Ordering {
     match (&left.order_key, &right.order_key) {
         (WeightedCostOrderKey::Zero, WeightedCostOrderKey::Zero) => Ordering::Equal,
-        (WeightedCostOrderKey::Zero, WeightedCostOrderKey::Uint128(_))
-        | (WeightedCostOrderKey::Zero, WeightedCostOrderKey::Float64(_)) => Ordering::Less,
-        (WeightedCostOrderKey::Uint128(_), WeightedCostOrderKey::Zero)
-        | (WeightedCostOrderKey::Float64(_), WeightedCostOrderKey::Zero) => Ordering::Greater,
+        (
+            WeightedCostOrderKey::Zero,
+            WeightedCostOrderKey::Uint128(_) | WeightedCostOrderKey::Float64(_),
+        ) => Ordering::Less,
+        (
+            WeightedCostOrderKey::Uint128(_) | WeightedCostOrderKey::Float64(_),
+            WeightedCostOrderKey::Zero,
+        ) => Ordering::Greater,
         (WeightedCostOrderKey::Uint128(left), WeightedCostOrderKey::Uint128(right)) => {
             left.cmp(right)
         }

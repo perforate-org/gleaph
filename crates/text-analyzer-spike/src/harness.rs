@@ -32,7 +32,7 @@ pub fn candidates() -> Vec<Candidate> {
     v
 }
 
-#[allow(
+#[expect(
     dead_code,
     reason = "wasm builds never touch the filesystem loaders, so this is unreachable only in the native test build"
 )]

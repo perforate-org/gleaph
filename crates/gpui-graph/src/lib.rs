@@ -11,6 +11,38 @@
 //! that does not draw with GPUI (a Rune console, say) depends on `graph-view-core` directly and
 //! takes none of this crate.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::default_trait_access,
+    clippy::doc_markdown,
+    clippy::expect_used,
+    clippy::fn_params_excessive_bools,
+    clippy::indexing_slicing,
+    clippy::items_after_statements,
+    clippy::manual_let_else,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::needless_pass_by_value,
+    clippy::struct_excessive_bools,
+    clippy::too_many_lines,
+    clippy::trivially_copy_pass_by_ref,
+    elided_lifetimes_in_paths,
+    missing_docs,
+    unused_qualifications,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::many_single_char_names,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 pub use graph_view_core::{
     frame_source, graph, hash, hit_test, interaction, keyed_graph, layout, paint, patch, runtime,
     scene, style, viewport, worker,

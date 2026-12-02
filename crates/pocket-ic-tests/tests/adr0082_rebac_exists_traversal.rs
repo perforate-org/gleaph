@@ -31,6 +31,20 @@
 //! - Test 5: ≤8 schema/seed/GRANT mutates per graph plus 1 shard unregister + 1 graph
 //!   unregister; ≤4 probes.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::items_after_statements,
+        clippy::too_many_lines,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
@@ -216,7 +230,10 @@ fn tags(result: &GqlQueryResult) -> Vec<String> {
 
 fn assert_tags(result: &GqlQueryResult, expected: &[&str]) {
     let got = tags(result);
-    let expected: Vec<String> = expected.iter().map(|s| s.to_string()).collect();
+    let expected: Vec<String> = expected
+        .iter()
+        .map(std::string::ToString::to_string)
+        .collect();
     assert_eq!(got, expected, "chain-filtered row set mismatch");
 }
 
@@ -751,7 +768,7 @@ fn vocabulary_drop_sweeps_stale_chains_while_identical_sibling_ids_survive() {
     assert!(
         matches!(
             &dropped,
-            Err(RouterError::Forbidden) | Err(RouterError::NotFound(_))
+            Err(RouterError::Forbidden | RouterError::NotFound(_))
         ),
         "dropped graph resolves nowhere: {dropped:?}"
     );
@@ -770,7 +787,7 @@ fn scoped_scan(
             caller,
             "gql_query",
             Encode!(
-                &wrapped.to_string(),
+                &wrapped.clone(),
                 &Vec::<u8>::new(),
                 &gleaph_graph_kernel::plan_exec::ReadMode::Eventual
             )

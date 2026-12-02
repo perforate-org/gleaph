@@ -396,7 +396,7 @@ fn collect_aggregate_calls(expr: &Expr, analysis: &mut SemanticAnalysis) {
             analysis
                 .constraints
                 .push(SemanticConstraint::AggregateCall {
-                    func: format!("{:?}", func),
+                    func: format!("{func:?}"),
                 });
         }
         _ => for_each_immediate_child_expr(expr, |child| collect_aggregate_calls(child, analysis)),
@@ -458,7 +458,7 @@ fn collect_expr_property_accesses(expr: &Expr, in_where: bool, analysis: &mut Se
             collect_expr_property_accesses(inner, in_where, analysis);
         }
         _ => for_each_immediate_child_expr(expr, |child| {
-            collect_expr_property_accesses(child, in_where, analysis)
+            collect_expr_property_accesses(child, in_where, analysis);
         }),
     }
 }

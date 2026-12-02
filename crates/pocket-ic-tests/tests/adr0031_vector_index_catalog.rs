@@ -17,6 +17,18 @@
 //!   + `gql_search_distance_as_rejected_for_cosine_index`
 //!     -> `cosine_score_as_is_exact_and_distance_as_rejected_without_poisoning`
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::too_many_lines,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
@@ -1243,7 +1255,7 @@ fn cosine_score_as_is_exact_and_distance_as_rejected_without_poisoning() {
             env.router,
             env.admin,
             "gql_query",
-            Encode!(&distance_query.to_string(), &params, &ReadMode::Eventual)
+            Encode!(&distance_query.clone(), &params, &ReadMode::Eventual)
                 .expect("encode gql_query"),
         )
         .expect("gql_query call");

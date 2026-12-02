@@ -76,7 +76,9 @@ impl Encoder {
                 value: encode_scan_value(value)?,
                 cmp: *cmp,
                 property_projection: opt_str_slice(property_projection),
-                ordered_by_sort: ordered_by_sort.as_ref().map(|p| p.to_string()),
+                ordered_by_sort: ordered_by_sort
+                    .as_ref()
+                    .map(std::string::ToString::to_string),
             },
             PlanOp::EdgeIndexScan {
                 variable,
@@ -321,7 +323,10 @@ impl Encoder {
                         limit,
                         filter,
                     } => SearchProviderWire::VectorIndex {
-                        index_name: index_name.iter().map(|s| s.to_string()).collect(),
+                        index_name: index_name
+                            .iter()
+                            .map(std::string::ToString::to_string)
+                            .collect(),
                         query: self.intern_expr(query)?,
                         limit: self.intern_expr(limit)?,
                         filter: filter.as_ref().map(|e| self.intern_expr(e)).transpose()?,

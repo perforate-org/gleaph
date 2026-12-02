@@ -186,8 +186,8 @@ fn has_job_receipt_at_or_after(
         Bound::Unbounded,
     ))
     .next()
-    .filter(|entry| entry.key().job_mutation_id == job_id)
-    .is_some()
+    .as_ref()
+    .is_some_and(|entry| entry.key().job_mutation_id == job_id)
 }
 
 /// Which bulk-load child one store operation addresses: the caller's client key, the parent mutation it belongs to, and the chunk
@@ -1285,7 +1285,13 @@ impl RouterStore {
         let has_more = ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow(|map| {
             has_job_receipt_at_or_after(map, record.as_v1().mutation_id, next_cursor)
         });
-        if !has_more {
+        if has_more {
+            coordinator.lifecycle = BulkLoadLifecycleV1::FinalizePending {
+                stage: crate::facade::stable::label_stats::BulkLoadFinalizeStageV1::VerifyReceipts,
+                cursor: next_cursor,
+            };
+            *bulk_parent_mut(&mut record)? = coordinator.clone();
+        } else {
             if coordinator.committed_chunk_count != coordinator.completed_chunk_count
                 || coordinator.next_chunk_index != coordinator.completed_chunk_count
                 || next_cursor != coordinator.completed_chunk_count
@@ -1298,12 +1304,6 @@ impl RouterStore {
             coordinator.receipt_gc_cursor = None;
             *bulk_parent_mut(&mut record)? = coordinator.clone();
             record.mark_terminal_at_ns(now);
-        } else {
-            coordinator.lifecycle = BulkLoadLifecycleV1::FinalizePending {
-                stage: crate::facade::stable::label_stats::BulkLoadFinalizeStageV1::VerifyReceipts,
-                cursor: next_cursor,
-            };
-            *bulk_parent_mut(&mut record)? = coordinator.clone();
         }
         coordinator.validate()?;
         ensure_record_bound(&record);

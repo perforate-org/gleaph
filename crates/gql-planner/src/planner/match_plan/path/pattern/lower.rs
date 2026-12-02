@@ -566,7 +566,7 @@ pub(super) fn normalize_path_term(term: &PathTerm) -> Result<PathTerm, PlannerEr
                 for elem in &sp.elements {
                     chunks.push(lower_simplified_element_edges(elem, i, &mut eid)?);
                 }
-                let total_edges: usize = chunks.iter().map(|c| c.len()).sum();
+                let total_edges: usize = chunks.iter().map(std::vec::Vec::len).sum();
                 if factor.quantifier.is_some() && total_edges != 1 {
                     return Err(PlannerError::UnsupportedPattern(
                         "path quantifier on multi-segment simplified edge is not supported".into(),

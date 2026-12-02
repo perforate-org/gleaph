@@ -3,6 +3,28 @@
 //! Owns developer identity/registration and the account↔Router mapping.
 //! Does not own graph topology, graph tenancy, or routing catalogs.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::default_trait_access,
+    clippy::doc_markdown,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::match_same_arms,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    clippy::needless_pass_by_value,
+    clippy::trivially_copy_pass_by_ref,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::allow_attributes_without_reason,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
 #![cfg_attr(not(test), allow(dead_code))]
 
 pub mod canister;

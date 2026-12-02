@@ -21,6 +21,20 @@
 //! passes pre-plan admission through the metadata arm but fails plan-time data-plane
 //! coverage with the uniform `Forbidden`.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::default_trait_access,
+        clippy::doc_markdown,
+        clippy::duration_suboptimal_units,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::needless_pass_by_value,
+        clippy::too_many_lines,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql_ic::graph_registry::GraphRegistryEntry;
 use gleaph_graph_kernel::entry::GraphId;

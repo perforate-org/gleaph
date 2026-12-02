@@ -1248,8 +1248,7 @@ fn order_chain(
         }
         if children.insert(parent, artifact.id()).is_some() {
             return Err(MigrationError::Chain(format!(
-                "migration parent {:?} has more than one child",
-                parent
+                "migration parent {parent:?} has more than one child"
             )));
         }
     }
@@ -1578,14 +1577,12 @@ fn has_explicit_graph_type_body(source: &str, span: gleaph_gql::token::Span) -> 
     let Some(statement_source) = source.get(span.start..span.end) else {
         return false;
     };
-    gleaph_gql::lexer::tokenize_with_comments(statement_source)
-        .map(|lexical| {
-            lexical
-                .tokens
-                .iter()
-                .any(|token| matches!(token.token, Token::LBrace))
-        })
-        .unwrap_or(false)
+    gleaph_gql::lexer::tokenize_with_comments(statement_source).is_ok_and(|lexical| {
+        lexical
+            .tokens
+            .iter()
+            .any(|token| matches!(token.token, Token::LBrace))
+    })
 }
 
 fn graph_selector_for_manifest(
@@ -1684,8 +1681,7 @@ fn hex_digest(bytes: &[u8]) -> String {
 fn temporary_path(root: &Path) -> PathBuf {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_nanos())
-        .unwrap_or_default();
+        .map_or_default(|duration| duration.as_nanos());
     root.join(format!("{TEMP_PREFIX}{}-{nonce}", std::process::id()))
 }
 
@@ -2798,7 +2794,7 @@ mod tests {
                 "checksum" => record.checksum.digest[0] ^= 1,
                 "statement" => record.statement.push_str(" -- drift"),
                 "profile" => {
-                    record.profile = vec![SchemaMigrationStatementProfile::CreateTypedGraph]
+                    record.profile = vec![SchemaMigrationStatementProfile::CreateTypedGraph];
                 }
                 _ => unreachable!(),
             }
@@ -3266,7 +3262,7 @@ mod tests {
                 vec![test_record(&local[0]); count]
             };
             let next = (page_index < MAX_SCHEMA_MIGRATIONS / count)
-                .then(|| records.last().map(record_id).unwrap_or_default().to_owned());
+                .then(|| records.last().map_or_default(record_id).to_owned());
             pages.push(test_page(records, next));
         }
         let mut transport = FakeMigrationTransport::new(pages);

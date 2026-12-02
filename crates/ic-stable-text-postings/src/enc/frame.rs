@@ -90,21 +90,21 @@ impl<'a> ForReader<'a> {
     /// # Panics
     /// Panics when the header, descriptors, or offset table are truncated or inconsistent.
     pub fn new(data: &'a [u8]) -> Self {
-        if data.len() < 8 {
-            panic!("corrupt postings: for header truncated");
-        }
+        assert!(data.len() >= 8, "corrupt postings: for header truncated");
         let count = read_u32(data, 0);
         let block_count = read_u32(data, 4);
-        if block_count == 0 || (block_count as usize - 1) * FOR_BLOCK_SIZE >= count as usize {
-            panic!("corrupt postings: for block count does not cover count");
-        }
+        assert!(
+            !(block_count == 0 || (block_count as usize - 1) * FOR_BLOCK_SIZE >= count as usize),
+            "corrupt postings: for block count does not cover count"
+        );
         let desc_len = block_count as usize * 5;
         let offs_start = 8 + desc_len;
         let offs_len = (block_count as usize + 1) * 4;
         let header_end = offs_start + offs_len;
-        if data.len() < header_end {
-            panic!("corrupt postings: for header truncated");
-        }
+        assert!(
+            data.len() >= header_end,
+            "corrupt postings: for header truncated"
+        );
         let mut bases = Vec::with_capacity(block_count as usize);
         let mut widths = Vec::with_capacity(block_count as usize);
         for b in 0..block_count as usize {
@@ -194,7 +194,7 @@ impl<'a> ForReader<'a> {
     }
 }
 
-impl<'a> super::PostingReader for ForReader<'a> {
+impl super::PostingReader for ForReader<'_> {
     fn len(&self) -> u32 {
         self.count
     }
@@ -221,15 +221,12 @@ impl<'a> super::PostingReader for ForReader<'a> {
     }
 
     fn advance(&mut self, target: u32) -> Option<u32> {
-        match self.locate(target) {
-            Some((abs, value)) => {
-                self.pos = abs;
-                Some(value)
-            }
-            None => {
-                self.pos = self.count;
-                None
-            }
+        if let Some((abs, value)) = self.locate(target) {
+            self.pos = abs;
+            Some(value)
+        } else {
+            self.pos = self.count;
+            None
         }
     }
 }

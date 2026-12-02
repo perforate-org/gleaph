@@ -60,7 +60,7 @@ thread_local! {
 
 /// Runtime read of the deployment configuration. `None` until `init`/`post_upgrade` seeds it.
 pub(crate) fn get() -> Option<RouterRuntimeConfig> {
-    ROUTER_RUNTIME_CONFIG_HEAP.with_borrow(|cell| cell.clone())
+    ROUTER_RUNTIME_CONFIG_HEAP.with_borrow(std::clone::Clone::clone)
 }
 
 /// The configured Provision canister, if any.

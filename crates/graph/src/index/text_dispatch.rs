@@ -85,7 +85,7 @@ pub(crate) fn dispatch_vertex_property_change(change: PropertyValueChange<'_>) {
 /// deterministic no-ops at flush, so over-notifying vertices without text documents is harmless.
 // Awaiting its production call site in `crate::facade::store::vertex_delete` (file owned by
 // another slice's boundary); exercised by unit tests until that wiring lands.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(test), expect(dead_code))]
 pub(crate) fn dispatch_vertex_removes_for_all_indexed(vertex_id: VertexId) {
     if !text_catalog_context::has_specs() {
         return;

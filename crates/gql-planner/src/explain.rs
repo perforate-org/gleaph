@@ -86,11 +86,11 @@ pub fn explain_plan(plan: &PhysicalPlan) -> String {
     }
 
     if let Some(cost) = view.estimated_cost {
-        writeln!(out, "Estimated cost: {:.1}", cost).unwrap();
+        writeln!(out, "Estimated cost: {cost:.1}").unwrap();
     }
 
     if let Some(rows) = view.estimated_rows {
-        writeln!(out, "Estimated rows: ~{:.0}", rows).unwrap();
+        writeln!(out, "Estimated rows: ~{rows:.0}").unwrap();
     }
 
     if view.limit_pushdown_applied {
@@ -107,7 +107,7 @@ pub fn explain_plan(plan: &PhysicalPlan) -> String {
     }
 
     if let Some(order) = view.join_order {
-        writeln!(out, "Join order: {:?}", order).unwrap();
+        writeln!(out, "Join order: {order:?}").unwrap();
     }
 
     if view.has_aggregate {
@@ -204,7 +204,7 @@ pub fn explain_plan(plan: &PhysicalPlan) -> String {
     }
 
     if let Some(reopt) = view.reoptimize_after_rows {
-        writeln!(out, "Reoptimization hint: after {} rows", reopt).unwrap();
+        writeln!(out, "Reoptimization hint: after {reopt} rows").unwrap();
     }
 
     if !view.cardinality_check_points.is_empty() {
@@ -232,7 +232,7 @@ fn format_property_projection(names: Option<&[crate::plan::Str]>) -> String {
         None => String::new(),
         Some([]) => " props=[]".to_owned(),
         Some(s) => {
-            let joined: Vec<&str> = s.iter().map(|x| x.as_ref()).collect();
+            let joined: Vec<&str> = s.iter().map(std::convert::AsRef::as_ref).collect();
             format!(" props=[{}]", joined.join(", "))
         }
     }
@@ -241,7 +241,7 @@ fn format_property_projection(names: Option<&[crate::plan::Str]>) -> String {
 fn format_op(op: &PlanOp) -> String {
     match op {
         PlanOp::KeepBindings { bindings } => {
-            let joined: Vec<&str> = bindings.iter().map(|x| x.as_ref()).collect();
+            let joined: Vec<&str> = bindings.iter().map(std::convert::AsRef::as_ref).collect();
             format!("KeepBindings({})", joined.join(", "))
         }
         PlanOp::NodeScan {
@@ -250,9 +250,9 @@ fn format_op(op: &PlanOp) -> String {
             property_projection,
         } => {
             let base = if let Some(l) = label {
-                format!("NodeScan({}, label={})", variable, l)
+                format!("NodeScan({variable}, label={l})")
             } else {
-                format!("NodeScan({})", variable)
+                format!("NodeScan({variable})")
             };
             format!(
                 "{}{}",
@@ -270,7 +270,7 @@ fn format_op(op: &PlanOp) -> String {
             ordered_by_sort,
         } => {
             let ordered = match ordered_by_sort {
-                Some(prop) => format!(" [ordered asc by {}]", prop),
+                Some(prop) => format!(" [ordered asc by {prop}]"),
                 None => String::new(),
             };
             format!(
@@ -362,15 +362,12 @@ fn format_op(op: &PlanOp) -> String {
             hop_aux_binding,
         } => {
             let arrow = format_direction(direction);
-            let label_str = label
-                .as_ref()
-                .map(|l| format!(":{}", l))
-                .unwrap_or_default();
+            let label_str = label.as_ref().map(|l| format!(":{l}")).unwrap_or_default();
             let near_pp = format_property_projection(near_property_projection.as_deref());
             let far_pp = format_property_projection(far_property_projection.as_deref());
             let hop_aux_pp = hop_aux_binding
                 .as_ref()
-                .map(|s| format!(" hop_aux={}", s))
+                .map(|s| format!(" hop_aux={s}"))
                 .unwrap_or_default();
             format!(
                 "EdgeBindEndpoints({}{} {} near={}{} far={}{}{})",
@@ -421,10 +418,7 @@ fn format_op(op: &PlanOp) -> String {
             ..
         } => {
             let arrow = format_direction(direction);
-            let label_str = label
-                .as_ref()
-                .map(|l| format!(":{}", l))
-                .unwrap_or_default();
+            let label_str = label.as_ref().map(|l| format!(":{l}")).unwrap_or_default();
             let label_expr_str = label_expr
                 .as_ref()
                 .map(|e| format!(" labelExpr={e:?}"))
@@ -440,7 +434,7 @@ fn format_op(op: &PlanOp) -> String {
                 .unwrap_or_default();
             let idx = indexed_edge_equality
                 .as_ref()
-                .map(|(p, _)| format!(" edgeIdx={}", p))
+                .map(|(p, _)| format!(" edgeIdx={p}"))
                 .unwrap_or_default();
             let edge_pp = format_property_projection(edge_property_projection.as_deref());
             let dst_pp = format_property_projection(dst_property_projection.as_deref());
@@ -480,10 +474,7 @@ fn format_op(op: &PlanOp) -> String {
             ..
         } => {
             let arrow = format_direction(direction);
-            let label_str = label
-                .as_ref()
-                .map(|l| format!(":{}", l))
-                .unwrap_or_default();
+            let label_str = label.as_ref().map(|l| format!(":{l}")).unwrap_or_default();
             let label_expr_str = label_expr
                 .as_ref()
                 .map(|e| format!(" labelExpr={e:?}"))
@@ -500,7 +491,7 @@ fn format_op(op: &PlanOp) -> String {
             let fc = dst_filter.len();
             let idx = indexed_edge_equality
                 .as_ref()
-                .map(|(p, _)| format!(" edgeIdx={}", p))
+                .map(|(p, _)| format!(" edgeIdx={p}"))
                 .unwrap_or_default();
             let edge_pp = format_property_projection(edge_property_projection.as_deref());
             let dst_pp = format_property_projection(dst_property_projection.as_deref());
@@ -600,12 +591,12 @@ fn format_op(op: &PlanOp) -> String {
         } => {
             if let Some(ord) = ordinality {
                 if *offset_keyword {
-                    format!("For({} WITH OFFSET {})", variable, ord)
+                    format!("For({variable} WITH OFFSET {ord})")
                 } else {
-                    format!("For({} WITH ORDINALITY {})", variable, ord)
+                    format!("For({variable} WITH ORDINALITY {ord})")
                 }
             } else {
-                format!("For({})", variable)
+                format!("For({variable})")
             }
         }
 
@@ -668,7 +659,7 @@ fn format_op(op: &PlanOp) -> String {
         PlanOp::Project { columns, distinct } => {
             let d = if *distinct { " DISTINCT" } else { "" };
             if columns.is_empty() {
-                format!("Project(*{})", d)
+                format!("Project(*{d})")
             } else {
                 format!(
                     "Project({} column{}{})",
@@ -693,7 +684,7 @@ fn format_op(op: &PlanOp) -> String {
                 .as_ref()
                 .map(|e| format!(" OFFSET {}", format_expr(e)))
                 .unwrap_or_default();
-            format!("Limit({}{})", c, o)
+            format!("Limit({c}{o})")
         }
 
         PlanOp::SetOperation { op, right } => {
@@ -790,7 +781,7 @@ fn format_op(op: &PlanOp) -> String {
         PlanOp::Materialize { columns, distinct } => {
             let dist = if *distinct { " DISTINCT" } else { "" };
             if columns.is_empty() {
-                format!("Materialize(*{})", dist)
+                format!("Materialize(*{dist})")
             } else {
                 format!(
                     "Materialize({} column{}{})",
@@ -878,15 +869,15 @@ fn format_op(op: &PlanOp) -> String {
         }
 
         PlanOp::DeleteVertex { variable } => {
-            format!("DeleteVertex({})", variable)
+            format!("DeleteVertex({variable})")
         }
 
         PlanOp::DetachDeleteVertex { variable } => {
-            format!("DetachDeleteVertex({})", variable)
+            format!("DetachDeleteVertex({variable})")
         }
 
         PlanOp::DeleteEdge { variable } => {
-            format!("DeleteEdge({})", variable)
+            format!("DeleteEdge({variable})")
         }
 
         // ──── Procedure / Context ────
@@ -952,7 +943,7 @@ fn format_op(op: &PlanOp) -> String {
                 let inner: Vec<String> = sub_ops.iter().map(format_op).collect();
                 format!("UseGraph({}) [{}]", name, inner.join(" -> "))
             } else {
-                format!("UseGraph({})", name)
+                format!("UseGraph({name})")
             }
         }
 
@@ -1024,19 +1015,19 @@ fn format_scan_value(val: &ScanValue) -> String {
 fn format_anchor_source(source: &AnchorSource) -> String {
     match source {
         AnchorSource::PropertyEquality { property } => {
-            format!("property-equality on {}", property)
+            format!("property-equality on {property}")
         }
         AnchorSource::InlinePropertyEquality { property } => {
-            format!("inline-property-equality on {}", property)
+            format!("inline-property-equality on {property}")
         }
         AnchorSource::PropertyRange { property, cmp, .. } => {
-            format!("property-range on {} {:?}", property, cmp)
+            format!("property-range on {property} {cmp:?}")
         }
         AnchorSource::PropertyPrefix { property, .. } => {
-            format!("property-prefix on {}", property)
+            format!("property-prefix on {property}")
         }
         AnchorSource::LabelCardinality { label } => {
-            format!("label-cardinality: {}", label)
+            format!("label-cardinality: {label}")
         }
         AnchorSource::SchemaEndpoint => "schema-endpoint".to_string(),
         AnchorSource::FullScan => "full-scan".to_string(),
@@ -1075,8 +1066,8 @@ fn format_expr(expr: &gleaph_gql::ast::Expr) -> String {
     use gleaph_gql::ast::ExprKind;
     match &expr.kind {
         ExprKind::Variable(v) => v.clone(),
-        ExprKind::Parameter(p) => format!("${}", p),
-        ExprKind::Literal(v) => format!("{:?}", v),
+        ExprKind::Parameter(p) => format!("${p}"),
+        ExprKind::Literal(v) => format!("{v:?}"),
         ExprKind::PropertyAccess { expr, property } => {
             format!("{}.{}", format_expr(expr), property)
         }
@@ -1115,9 +1106,8 @@ fn format_expr(expr: &gleaph_gql::ast::Expr) -> String {
             let d = if *distinct { "DISTINCT " } else { "" };
             let arg = agg_expr
                 .as_ref()
-                .map(|e| format_expr(e))
-                .unwrap_or("*".to_string());
-            format!("{:?}({}{})", func, d, arg)
+                .map_or("*".to_string(), |e| format_expr(e));
+            format!("{func:?}({d}{arg})")
         }
         ExprKind::Paren(e) => format!("({})", format_expr(e)),
         ExprKind::UnaryOp { op, expr } => {

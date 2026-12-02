@@ -4,6 +4,15 @@
 //! contains no filesystem discovery, GQL parsing, stable-memory implementation, or transport
 //! policy; those concerns remain with their owning crates.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::exhaustive_structs,
+    clippy::indexing_slicing,
+    clippy::must_use_candidate,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use candid::{CandidType, Principal};
 pub use gleaph_graph_kernel::entry::{GraphId, IndexNameId};
 pub use gleaph_graph_kernel::index::PhysicalIndexId;

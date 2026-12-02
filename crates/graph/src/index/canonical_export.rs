@@ -563,10 +563,7 @@ fn validate_scope(scope: &CanonicalExportScope) -> Result<(), CanonicalExportErr
                 Some(source) => {
                     ensure_property_id(source.ancestor_property_id)?;
                     if source.field_tail.is_empty()
-                        || source
-                            .field_tail
-                            .split('.')
-                            .any(|segment| segment.is_empty())
+                        || source.field_tail.split('.').any(str::is_empty)
                         || source.ancestor_property_id == *property_id
                     {
                         return Err(CanonicalExportError::InvalidScope);
@@ -747,7 +744,7 @@ fn export_vertex_page(
     let mut facts = Vec::new();
     let mut budget = PageByteBudget::default();
     let mut previous = after.vertex_key();
-    for (key, value) in rows.iter() {
+    for (key, value) in &rows {
         let vertex_id = key.vertex_id();
         let has_label = GraphStore::new().vertex_has_label(
             vertex_id,
@@ -816,7 +813,7 @@ fn export_text_page(
     let mut facts = Vec::new();
     let mut budget = PageByteBudget::default();
     let mut previous = after.vertex_key();
-    for (key, value) in rows.iter() {
+    for (key, value) in &rows {
         let vertex_id = key.vertex_id();
         let has_label = GraphStore::new().vertex_has_label(
             vertex_id,
@@ -879,7 +876,7 @@ fn export_edge_sidecar_page(
     let mut facts = Vec::new();
     let mut budget = PageByteBudget::default();
     let mut previous = after.edge_key();
-    for (key, value) in rows.iter() {
+    for (key, value) in &rows {
         if key.property_id() != target_property
             || !catalog_context::edge_posting_matches_registration(
                 key.label_id(),

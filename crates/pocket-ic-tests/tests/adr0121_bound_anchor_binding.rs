@@ -6,6 +6,19 @@
 //! failed with `missing binding`. Keeping the prefix needs the Router to seed the index-anchored
 //! anchor while the shard scans the searched label itself.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::allow_attributes_without_reason,
+        clippy::as_conversions,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::needless_pass_by_value,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
 use gleaph_graph_kernel::entry::GraphId;
@@ -209,7 +222,7 @@ fn extract_rows(result: GqlQueryResult) -> Vec<BTreeMap<String, gleaph_gql_ic::G
         .collect()
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn gql_query_with_params_as_admin_result(
     env: &FederationEnv,
     query: &str,

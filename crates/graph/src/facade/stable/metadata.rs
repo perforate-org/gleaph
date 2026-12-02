@@ -92,7 +92,7 @@ pub enum GraphMetadataError {
 impl fmt::Display for GraphMetadataError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            GraphMetadataError::InvalidLogicalGraphName(error) => write!(f, "{}", error),
+            GraphMetadataError::InvalidLogicalGraphName(error) => write!(f, "{error}"),
             GraphMetadataError::AnonymousFederationPrincipal(field) => write!(
                 f,
                 "federation routing {field} must not be the anonymous principal"

@@ -4,6 +4,15 @@
 //! succeeds. Mirrors `scripts/deploy-demo-local.sh`'s platform half and the CLI `deploy::deploy`
 //! dev-mode flow.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::default_trait_access,
+        clippy::too_many_lines,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_account::types::{Account, AccountError, RouterEntry};
 use gleaph_graph_kernel::federation::RouterError;

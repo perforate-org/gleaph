@@ -240,7 +240,7 @@ pub(crate) mod test_support {
     pub(crate) fn lock_config_home() -> MutexGuard<'static, ()> {
         CONFIG_HOME_LOCK
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 

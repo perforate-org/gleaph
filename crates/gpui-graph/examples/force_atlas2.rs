@@ -11,6 +11,21 @@
 //! something to work with: hubs repel each other while their neighbors are
 //! pulled in, and the whole graph is drawn toward the origin by gravity.
 
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::cast_sign_loss,
+        clippy::indexing_slicing,
+        clippy::struct_excessive_bools,
+        clippy::unwrap_used,
+        elided_lifetimes_in_paths,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gpui::{
     App, Bounds, Context, Entity, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px,
     size,

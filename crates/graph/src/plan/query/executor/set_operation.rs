@@ -117,8 +117,7 @@ fn count_for_row(counts: &[(RowKey, usize)], row: &PlanRow) -> usize {
     counts
         .iter()
         .find(|(r, _)| r == &key)
-        .map(|(_, c)| *c)
-        .unwrap_or(0)
+        .map_or(0, |(_, c)| *c)
 }
 
 /// Multiset EXCEPT ALL: emit each left row unless matched by a right row (one-for-one).
@@ -157,15 +156,12 @@ fn intersect_all(left: Vec<PlanRow>, right: Vec<PlanRow>) -> Vec<PlanRow> {
             continue;
         }
         let key = row_key(&row);
-        let emitted_so_far = match emitted.iter_mut().find(|(r, _)| r == &key) {
-            Some((_, count)) => {
-                *count += 1;
-                *count
-            }
-            None => {
-                emitted.push((key, 1));
-                1
-            }
+        let emitted_so_far = if let Some((_, count)) = emitted.iter_mut().find(|(r, _)| r == &key) {
+            *count += 1;
+            *count
+        } else {
+            emitted.push((key, 1));
+            1
         };
         if emitted_so_far <= max {
             out.push(row);
@@ -175,11 +171,7 @@ fn intersect_all(left: Vec<PlanRow>, right: Vec<PlanRow>) -> Vec<PlanRow> {
 }
 
 fn count_for_key(counts: &[(RowKey, usize)], key: &RowKey) -> usize {
-    counts
-        .iter()
-        .find(|(r, _)| r == key)
-        .map(|(_, c)| *c)
-        .unwrap_or(0)
+    counts.iter().find(|(r, _)| r == key).map_or(0, |(_, c)| *c)
 }
 
 #[cfg(test)]

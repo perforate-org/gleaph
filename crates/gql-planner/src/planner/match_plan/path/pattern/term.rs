@@ -73,7 +73,7 @@ pub(super) fn plan_path_term(
                 let var = node
                     .variable
                     .clone()
-                    .unwrap_or_else(|| format!("__anon_n{}", i));
+                    .unwrap_or_else(|| format!("__anon_n{i}"));
                 PathElement::Node {
                     var,
                     node: node.clone(),
@@ -83,7 +83,7 @@ pub(super) fn plan_path_term(
                 let var = edge
                     .variable
                     .clone()
-                    .unwrap_or_else(|| format!("__anon_e{}", i));
+                    .unwrap_or_else(|| format!("__anon_e{i}"));
                 PathElement::Edge {
                     var,
                     edge: edge.clone(),
@@ -191,7 +191,7 @@ pub(super) fn plan_path_term(
                             PathElement::Node { var, node } => Some((var.clone(), Some(node))),
                             _ => None,
                         })
-                        .unwrap_or_else(|| (format!("__anon_dst_{}", idx), None));
+                        .unwrap_or_else(|| (format!("__anon_dst_{idx}"), None));
 
                     let var_len = quantifier.as_ref().and_then(quantifier_to_var_len);
 
@@ -485,7 +485,7 @@ pub(super) fn plan_path_term(
                             PathElement::Node { var, node } => Some((var.clone(), Some(node))),
                             _ => None,
                         })
-                        .unwrap_or_else(|| (format!("__anon_dst_{}", idx), None));
+                        .unwrap_or_else(|| (format!("__anon_dst_{idx}"), None));
 
                     let (label_str, label_expr) = plan_edge_expand_labels(&hop.edge);
                     let dst_filters = dst_node
@@ -518,7 +518,31 @@ pub(super) fn plan_path_term(
                     let (path_var_binding, emit_path_binding) =
                         var_len_path_var_fields(path_var, hop_var_len);
 
-                    if !dst_filters.is_empty() {
+                    if dst_filters.is_empty() {
+                        ops.push(PlanOp::Expand {
+                            src: src_str,
+                            edge: edge_str,
+                            dst: dst_str.clone(),
+                            direction: hop.edge.direction,
+                            label: label_str,
+                            label_expr,
+                            var_len: Some(hop.var_len),
+                            indexed_edge_equality,
+                            edge_inline_property_predicate,
+                            edge_inline_vector_predicate,
+                            edge_property_projection: None,
+                            dst_property_projection: None,
+                            hop_aux_binding: hop_aux_binding_for_edge_if_referenced(
+                                &hop.edge_var,
+                                referenced_vars,
+                            ),
+                            emit_edge_binding: true,
+                            near_group_var: Some(near_group_var),
+                            far_group_var: Some(far_group_var),
+                            path_var: path_var_binding,
+                            emit_path_binding,
+                        });
+                    } else {
                         ops.push(PlanOp::ExpandFilter {
                             src: src_str,
                             edge: edge_str,
@@ -544,30 +568,6 @@ pub(super) fn plan_path_term(
                             emit_path_binding,
                         });
                         fused_nodes.insert(dst_var.clone());
-                    } else {
-                        ops.push(PlanOp::Expand {
-                            src: src_str,
-                            edge: edge_str,
-                            dst: dst_str.clone(),
-                            direction: hop.edge.direction,
-                            label: label_str,
-                            label_expr,
-                            var_len: Some(hop.var_len),
-                            indexed_edge_equality,
-                            edge_inline_property_predicate,
-                            edge_inline_vector_predicate,
-                            edge_property_projection: None,
-                            dst_property_projection: None,
-                            hop_aux_binding: hop_aux_binding_for_edge_if_referenced(
-                                &hop.edge_var,
-                                referenced_vars,
-                            ),
-                            emit_edge_binding: true,
-                            near_group_var: Some(near_group_var),
-                            far_group_var: Some(far_group_var),
-                            path_var: path_var_binding,
-                            emit_path_binding,
-                        });
                     }
                     bound_node_vars.insert(dst_var.clone());
                     path_bound_node_vars.insert(dst_var.clone());

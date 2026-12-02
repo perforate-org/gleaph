@@ -26,78 +26,78 @@ pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + 'a>>;
 #[cfg(not(target_family = "wasm"))]
 pub trait GleaphTransport: Send + Sync {
     /// Execute a dynamic GQL query with explicit read consistency.
-    fn gql_query<'a>(
-        &'a self,
+    fn gql_query(
+        &self,
         query: String,
         params: Vec<u8>,
         read_mode: types::ReadMode,
-    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
 
     /// Open a Router mutation session for the caller (`open_mutation_session`).
-    fn open_mutation_session<'a>(&'a self) -> BoxFuture<'a, Result<u64, crate::CallError>>;
+    fn open_mutation_session(&self) -> BoxFuture<'_, Result<u64, crate::CallError>>;
 
     /// Execute an idempotent dynamic GQL mutation under one session request.
-    fn gql_mutate<'a>(
-        &'a self,
+    fn gql_mutate(
+        &self,
         query: String,
         params: Vec<u8>,
         request: types::MutationRequest,
-    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
 
     /// Execute a named prepared query.
-    fn prepared_query<'a>(
-        &'a self,
+    fn prepared_query(
+        &self,
         name: String,
         params: Vec<u8>,
         sort: Option<Vec<types::PreparedSortSpec>>,
         read_mode: types::ReadMode,
-    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
 
     /// Execute an idempotent named prepared mutation under one session request.
-    fn prepared_mutate<'a>(
-        &'a self,
+    fn prepared_mutate(
+        &self,
         name: String,
         params: Vec<u8>,
         request: types::MutationRequest,
-    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
 
     /// Pull-based status of request `seq` of the caller's mutation `session`.
-    fn mutation_status<'a>(
-        &'a self,
+    fn mutation_status(
+        &self,
         graph_name: Option<String>,
         session: u64,
         seq: u64,
-    ) -> BoxFuture<'a, Result<crate::MutationStatus, crate::CallError>>;
+    ) -> BoxFuture<'_, Result<crate::MutationStatus, crate::CallError>>;
 
     /// Execute one durable Router bulk-load command.
-    fn bulk_load<'a>(
-        &'a self,
+    fn bulk_load(
+        &self,
         command: types::BulkLoadCommand,
-    ) -> BoxFuture<'a, Result<types::BulkLoadResponse, crate::CallError>>;
+    ) -> BoxFuture<'_, Result<types::BulkLoadResponse, crate::CallError>>;
 
     /// Read one bounded page of durable Router bulk-load status.
-    fn bulk_load_status<'a>(
-        &'a self,
+    fn bulk_load_status(
+        &self,
         graph_name: Option<String>,
         job: types::BulkLoadJobId,
         receipt_cursor: Option<u32>,
         max_receipts: u32,
-    ) -> BoxFuture<'a, Result<types::BulkLoadStatusPage, crate::CallError>>;
+    ) -> BoxFuture<'_, Result<types::BulkLoadStatusPage, crate::CallError>>;
 
     /// Register or replace named prepared operations in one atomic batch.
-    fn prepare<'a>(
-        &'a self,
+    fn prepare(
+        &self,
         operations: Vec<types::PreparedRegistration>,
-    ) -> BoxFuture<'a, Result<(), crate::CallError>>;
+    ) -> BoxFuture<'_, Result<(), crate::CallError>>;
 
     /// Remove one named prepared operation.
-    fn drop_prepared<'a>(&'a self, name: String) -> BoxFuture<'a, Result<(), crate::CallError>>;
+    fn drop_prepared(&self, name: String) -> BoxFuture<'_, Result<(), crate::CallError>>;
 
     /// The full prepared-operation manifest for one graph.
-    fn list_prepared<'a>(
-        &'a self,
+    fn list_prepared(
+        &self,
         graph_name: Option<String>,
-    ) -> BoxFuture<'a, Result<types::PreparedManifest, crate::CallError>>;
+    ) -> BoxFuture<'_, Result<types::PreparedManifest, crate::CallError>>;
 
     /// The caller principal of the underlying identity, when known.
     fn caller(&self) -> Result<Principal, String> {
@@ -318,71 +318,71 @@ where
 }
 
 impl GleaphTransport for IcAgentTransport {
-    fn gql_query<'a>(
-        &'a self,
+    fn gql_query(
+        &self,
         query: String,
         params: Vec<u8>,
         read_mode: types::ReadMode,
-    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>> {
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>> {
         let args = candid::utils::encode_args((query, params, read_mode))
             .expect("Candid encode gql_query arguments");
         self.query("gql_query", args)
     }
 
-    fn open_mutation_session<'a>(&'a self) -> BoxFuture<'a, Result<u64, crate::CallError>> {
+    fn open_mutation_session(&self) -> BoxFuture<'_, Result<u64, crate::CallError>> {
         let args = candid::utils::encode_args(()).expect("Candid encode open_mutation_session");
         self.update("open_mutation_session", args)
     }
 
-    fn gql_mutate<'a>(
-        &'a self,
+    fn gql_mutate(
+        &self,
         query: String,
         params: Vec<u8>,
         request: types::MutationRequest,
-    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>> {
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>> {
         let args = candid::utils::encode_args((query, params, request))
             .expect("Candid encode gql_mutate arguments");
         self.update("gql_mutate", args)
     }
 
-    fn prepared_query<'a>(
-        &'a self,
+    fn prepared_query(
+        &self,
         name: String,
         params: Vec<u8>,
         sort: Option<Vec<types::PreparedSortSpec>>,
         read_mode: types::ReadMode,
-    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>> {
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>> {
         let args = candid::utils::encode_args((name, params, sort, read_mode))
             .expect("Candid encode prepared_query arguments");
         self.query("prepared_query", args)
     }
 
-    fn prepared_mutate<'a>(
-        &'a self,
+    fn prepared_mutate(
+        &self,
         name: String,
         params: Vec<u8>,
         request: types::MutationRequest,
-    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>> {
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>> {
         let args = candid::utils::encode_args((name, params, request))
             .expect("Candid encode prepared_mutate arguments");
         self.update("prepared_mutate", args)
     }
 
-    fn mutation_status<'a>(
-        &'a self,
+    fn mutation_status(
+        &self,
         graph_name: Option<String>,
         session: u64,
         seq: u64,
-    ) -> BoxFuture<'a, Result<crate::MutationStatus, crate::CallError>> {
+    ) -> BoxFuture<'_, Result<crate::MutationStatus, crate::CallError>> {
         let args = candid::utils::encode_args((graph_name, session, seq))
             .expect("Candid encode mutation_status arguments");
         self.query("mutation_status", args)
     }
 
-    fn bulk_load<'a>(
-        &'a self,
+    fn bulk_load(
+        &self,
         command: types::BulkLoadCommand,
-    ) -> BoxFuture<'a, Result<types::BulkLoadResponse, crate::CallError>> {
+    ) -> BoxFuture<'_, Result<types::BulkLoadResponse, crate::CallError>> {
         Box::pin(async move {
             let args =
                 candid::utils::encode_args((command,)).expect("Candid encode bulk_load arguments");
@@ -400,13 +400,13 @@ impl GleaphTransport for IcAgentTransport {
         })
     }
 
-    fn bulk_load_status<'a>(
-        &'a self,
+    fn bulk_load_status(
+        &self,
         graph_name: Option<String>,
         job: types::BulkLoadJobId,
         receipt_cursor: Option<u32>,
         max_receipts: u32,
-    ) -> BoxFuture<'a, Result<types::BulkLoadStatusPage, crate::CallError>> {
+    ) -> BoxFuture<'_, Result<types::BulkLoadStatusPage, crate::CallError>> {
         Box::pin(async move {
             let args = candid::utils::encode_args((graph_name, job, receipt_cursor, max_receipts))
                 .expect("Candid encode bulk_load_status arguments");
@@ -424,10 +424,10 @@ impl GleaphTransport for IcAgentTransport {
         })
     }
 
-    fn prepare<'a>(
-        &'a self,
+    fn prepare(
+        &self,
         operations: Vec<types::PreparedRegistration>,
-    ) -> BoxFuture<'a, Result<(), crate::CallError>> {
+    ) -> BoxFuture<'_, Result<(), crate::CallError>> {
         Box::pin(async move {
             let args =
                 candid::utils::encode_args((operations,)).expect("Candid encode prepare arguments");
@@ -445,7 +445,7 @@ impl GleaphTransport for IcAgentTransport {
         })
     }
 
-    fn drop_prepared<'a>(&'a self, name: String) -> BoxFuture<'a, Result<(), crate::CallError>> {
+    fn drop_prepared(&self, name: String) -> BoxFuture<'_, Result<(), crate::CallError>> {
         Box::pin(async move {
             let args =
                 candid::utils::encode_args((name,)).expect("Candid encode drop_prepared arguments");
@@ -463,10 +463,10 @@ impl GleaphTransport for IcAgentTransport {
         })
     }
 
-    fn list_prepared<'a>(
-        &'a self,
+    fn list_prepared(
+        &self,
         graph_name: Option<String>,
-    ) -> BoxFuture<'a, Result<types::PreparedManifest, crate::CallError>> {
+    ) -> BoxFuture<'_, Result<types::PreparedManifest, crate::CallError>> {
         Box::pin(async move {
             let args = candid::utils::encode_args((graph_name,))
                 .expect("Candid encode list_prepared arguments");

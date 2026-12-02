@@ -5,6 +5,13 @@
 //! record for the current canister instance; it deliberately does not expose
 //! a stable-memory catalog or persist an AST.
 
+#![expect(
+    clippy::exhaustive_structs,
+    clippy::missing_errors_doc,
+    clippy::struct_excessive_bools,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use gleaph_gql::ast::GqlProgram;
 use gleaph_gql::parser;
 use gleaph_gql::program_modification::classify_program;

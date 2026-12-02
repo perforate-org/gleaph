@@ -310,8 +310,8 @@ impl IndexStore {
     ) -> Result<EdgePostingHitPage, IndexError> {
         ensure_posting_range_request(&req.range)?;
         let limit = clamp_posting_page_limit(req.limit);
-        let segments: Vec<PageSegment> = match req.label_id {
-            Some(catalog) => wire_packings(catalog)
+        let segments: Vec<PageSegment> = if let Some(catalog) = req.label_id {
+            wire_packings(catalog)
                 .into_iter()
                 .map(|wire| {
                     let (low, high) = edge_posting_key_half_open_range(
@@ -324,16 +324,15 @@ impl IndexStore {
                     // each segment sieves on its exact packing during iteration.
                     (Bound::Included(low), high, Some(wire))
                 })
-                .collect(),
-            None => {
-                let (low, high) = edge_posting_key_half_open_range(
-                    req.physical_index_id,
-                    req.property_id,
-                    &req.range,
-                    None,
-                );
-                vec![(Bound::Included(low), high, None)]
-            }
+                .collect()
+        } else {
+            let (low, high) = edge_posting_key_half_open_range(
+                req.physical_index_id,
+                req.property_id,
+                &req.range,
+                None,
+            );
+            vec![(Bound::Included(low), high, None)]
         };
         self.page_edge_segments(
             req.physical_index_id,

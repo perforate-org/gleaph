@@ -506,8 +506,9 @@ impl<M: Memory> EdgeInlinePropertyProfileStore<M> {
     #[cfg(test)]
     pub fn get_profile(&self, graph_id: GraphId, label: EdgeLabelId) -> EdgeInlinePropertyProfile {
         self.get_record(graph_id, label)
-            .map(|record| record.profile())
-            .unwrap_or_else(EdgeInlinePropertyProfile::no_inline_property)
+            .map_or_else(EdgeInlinePropertyProfile::no_inline_property, |record| {
+                record.profile()
+            })
     }
 
     /// Router-derived projection of the canonical record into the physical wire shape Graph needs.
@@ -521,10 +522,10 @@ impl<M: Memory> EdgeInlinePropertyProfileStore<M> {
         label: EdgeLabelId,
     ) -> (EdgeInlinePropertyProfile, Option<ResolvedInlineSchema>) {
         let record = self.get_record(graph_id, label);
-        let profile = record
-            .as_ref()
-            .map(EdgeInlinePropertySchemaRecord::profile)
-            .unwrap_or_else(EdgeInlinePropertyProfile::no_inline_property);
+        let profile = record.as_ref().map_or_else(
+            EdgeInlinePropertyProfile::no_inline_property,
+            EdgeInlinePropertySchemaRecord::profile,
+        );
         let schema = record.and_then(|record| match record {
             EdgeInlinePropertySchemaRecord::UnnamedProfile { .. } => None,
             EdgeInlinePropertySchemaRecord::InlineScalar { property_id, .. } => {
@@ -1199,7 +1200,7 @@ mod tests {
         // possible property id. The preflight is therefore exact, not merely an upper bound.
         let mut declared = Vec::new();
         for i in 0..30 {
-            declared.push((format!("field_{:03}", i), InlineScalarType::U64));
+            declared.push((format!("field_{i:03}"), InlineScalarType::U64));
         }
         let layout = InlineStructLayout::from_fields(declared.clone()).expect("layout ok");
         let small_id_size = {
@@ -1225,7 +1226,7 @@ mod tests {
         for i in 0..64 {
             // Each name ~60 bytes x 64 fields plus scalar overhead exceeds 1024.
             declared.push((
-                format!("very_long_field_name_to_inflate_record_size_{:03}", i),
+                format!("very_long_field_name_to_inflate_record_size_{i:03}"),
                 InlineScalarType::U8,
             ));
         }
@@ -1456,7 +1457,7 @@ mod tests {
         let mut declared = Vec::new();
         for i in 0..64 {
             declared.push((
-                format!("very_long_field_name_to_inflate_record_size_{:03}", i),
+                format!("very_long_field_name_to_inflate_record_size_{i:03}"),
                 InlineScalarType::U8,
             ));
         }

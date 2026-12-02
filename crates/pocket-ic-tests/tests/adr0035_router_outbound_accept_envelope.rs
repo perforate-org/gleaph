@@ -9,6 +9,18 @@
 //!   3. post-upgrade durable binding: upgrade the Router with `provision_canister: None`
 //!      and assert the durable stable binding still routes the next outbound call.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::needless_pass_by_value,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::provisioning::LogicalResource;

@@ -219,11 +219,11 @@ mod tests {
         plan_cost_with_extension(expr, cost_extension())
     }
 
-    fn ctx<'a>(
-        extensions: &'a [PathPatternExtension],
+    fn ctx(
+        extensions: &[PathPatternExtension],
         shortest_mode: Option<ShortestMode>,
         single_edge: Option<SingleEdgePathInfo>,
-    ) -> PathPatternExtensionContext<'a> {
+    ) -> PathPatternExtensionContext<'_> {
         PathPatternExtensionContext {
             prefix: Some(&PathPatternPrefix::Search(SearchPrefix::AnyShortest {
                 mode: None,

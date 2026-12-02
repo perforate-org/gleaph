@@ -19,6 +19,22 @@
 //!   graph's vector canister through bounded `admin_retire_vector_index` steps; the canister
 //!   stays and holds no page of the index afterwards.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::format_push_string,
+        clippy::indexing_slicing,
+        clippy::too_many_lines,
+        clippy::wildcard_enum_match_arm,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::path::Path;
 
 use candid::{Decode, Encode};
@@ -300,7 +316,7 @@ fn write_embeddings_fixture(path: &Path) {
     for (source_id, seed) in [("d1", 0u8), ("d2", 1), ("d3", 2)] {
         let values = embedding_values(seed)
             .iter()
-            .map(|value| value.to_string())
+            .map(std::string::ToString::to_string)
             .collect::<Vec<_>>()
             .join(",");
         body.push_str(&format!(

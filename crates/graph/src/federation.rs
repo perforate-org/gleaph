@@ -50,8 +50,7 @@ impl StandaloneFederation {
         Self {
             local_shard_id: store
                 .federation_routing()
-                .map(|routing| routing.shard_id)
-                .unwrap_or(ShardId::new(0)),
+                .map_or(ShardId::new(0), |routing| routing.shard_id),
         }
     }
 

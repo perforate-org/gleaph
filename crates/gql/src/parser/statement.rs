@@ -49,15 +49,15 @@ impl Parser<'_> {
         }
 
         // Optional transaction activity.
-        let transaction_activity = if !self.at_end() {
+        let transaction_activity = if self.at_end() {
+            None
+        } else {
             // Check for SESSION CLOSE (which is not part of transaction activity).
             if self.at_keyword("SESSION") && self.at_keyword_ahead(1, "CLOSE") {
                 None
             } else {
                 Some(self.parse_transaction_activity()?)
             }
-        } else {
-            None
         };
 
         // Optional trailing SESSION CLOSE.
@@ -379,7 +379,7 @@ impl Parser<'_> {
                 Some(Token::LBrace) if matches!(kind, ProcedureBindingKind::Table) => {
                     ProcedureBindingInitializer::Query(Box::new(self.parse_nested_query_block()?))
                 }
-                Some(Token::SubstitutedParam(_)) | Some(Token::Slash) | Some(Token::Ident(_)) => {
+                Some(Token::SubstitutedParam(_) | Token::Slash | Token::Ident(_)) => {
                     ProcedureBindingInitializer::Object(self.parse_object_name()?)
                 }
                 _ => ProcedureBindingInitializer::Expr(self.parse_expr()?),
@@ -943,7 +943,7 @@ impl Parser<'_> {
     pub fn parse_search_statement(&mut self) -> Result<SearchStatement, GqlError> {
         let start = self.save();
         self.expect_keyword("SEARCH")?;
-        let binding = self.expect_ident()?.to_owned();
+        let binding = self.expect_ident()?.clone();
         self.expect_keyword("IN")?;
         self.expect_token(&Token::LParen)?;
         let provider = self.parse_search_provider()?;
@@ -989,7 +989,7 @@ impl Parser<'_> {
             return Err(self.expected("SCORE AS or DISTANCE AS"));
         };
         self.expect_keyword("AS")?;
-        let alias = self.expect_ident()?.to_owned();
+        let alias = self.expect_ident()?.clone();
         Ok(SearchOutputBinding { kind, alias })
     }
 
@@ -1198,9 +1198,9 @@ impl Parser<'_> {
             self.expect_edge_bracket_tail()?;
             return Ok(GrantConditionSelector::Edge { variable, label });
         }
-        let variable = self.expect_ident()?.to_owned();
+        let variable = self.expect_ident()?.clone();
         self.expect_token(&Token::Colon)?;
-        let label = self.expect_ident()?.to_owned();
+        let label = self.expect_ident()?.clone();
         self.expect_token(&Token::RParen)?;
         Ok(GrantConditionSelector::Vertex { variable, label })
     }
@@ -1223,9 +1223,9 @@ impl Parser<'_> {
     /// Parses the `e : L` interior of an edge pattern bracket.
     #[cfg(feature = "gleaph")]
     fn parse_edge_pattern_body(&mut self) -> Result<(String, String), GqlError> {
-        let variable = self.expect_ident()?.to_owned();
+        let variable = self.expect_ident()?.clone();
         self.expect_token(&Token::Colon)?;
-        let label = self.expect_ident()?.to_owned();
+        let label = self.expect_ident()?.clone();
         Ok((variable, label))
     }
     /// Parses the metadata elevation scope after `READ_METADATA ON`: either
@@ -1279,7 +1279,7 @@ impl Parser<'_> {
     ) -> Result<GrantResourceSelector, GqlError> {
         if self.eat_keyword("EDGES") {
             return Ok(GrantResourceSelector::Edge {
-                label: self.expect_ident()?.to_owned(),
+                label: self.expect_ident()?.clone(),
             });
         }
         if !self.at_keyword("NODES") && !self.at_keyword("VERTICES") {
@@ -1292,7 +1292,7 @@ impl Parser<'_> {
         if self.eat_token(&Token::Star) {
             return Ok(GrantResourceSelector::AllVertexLabels);
         }
-        let label = self.expect_ident()?.to_owned();
+        let label = self.expect_ident()?.clone();
         if matches!(self.peek(), Some(Token::LBrace)) {
             if !matches!(privilege, GrantPrivilege::Read { .. }) {
                 return Err(self.expected("`{...}` property lists require the READ privilege"));
@@ -1300,7 +1300,7 @@ impl Parser<'_> {
             self.advance();
             let mut properties = Vec::new();
             loop {
-                properties.push(self.expect_ident()?.to_owned());
+                properties.push(self.expect_ident()?.clone());
                 if !self.eat_token(&Token::Comma) {
                     break;
                 }
@@ -1605,7 +1605,7 @@ impl Parser<'_> {
         self.expect_keyword("DELETE")?;
 
         // Comma-separated list of delete items (GQL §13.5: valueExpression).
-        let items = self.comma_list(|p| p.parse_expr())?;
+        let items = self.comma_list(super::helpers::Parser::parse_expr)?;
 
         Ok(DeleteStatement {
             span: self.span_since(start),
@@ -1627,7 +1627,7 @@ impl Parser<'_> {
             let vars = if self.at_token(&Token::RParen) {
                 vec![]
             } else {
-                self.comma_list(|p| p.expect_ident())?
+                self.comma_list(super::helpers::Parser::expect_ident)?
             };
             self.expect_token(&Token::RParen)?;
             InlineProcedureScope::Explicit(vars)
@@ -1660,7 +1660,7 @@ impl Parser<'_> {
                 self.advance();
                 vec![]
             } else {
-                let args = self.comma_list(|p| p.parse_expr())?;
+                let args = self.comma_list(super::helpers::Parser::parse_expr)?;
                 self.expect_token(&Token::RParen)?;
                 args
             }

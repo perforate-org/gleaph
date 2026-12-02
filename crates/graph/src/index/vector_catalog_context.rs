@@ -48,8 +48,7 @@ pub(crate) fn specs_for_label(
     CURRENT.with(|c| {
         c.borrow()
             .as_ref()
-            .map(|catalog| catalog.specs_for_label(label_id))
-            .unwrap_or_default()
+            .map_or_default(|catalog| catalog.specs_for_label(label_id))
     })
 }
 
@@ -58,8 +57,7 @@ pub(crate) fn specs() -> Vec<IndexedEmbeddingSpec> {
     CURRENT.with(|c| {
         c.borrow()
             .as_ref()
-            .map(|catalog| catalog.embeddings.clone())
-            .unwrap_or_default()
+            .map_or_default(|catalog| catalog.embeddings.clone())
     })
 }
 

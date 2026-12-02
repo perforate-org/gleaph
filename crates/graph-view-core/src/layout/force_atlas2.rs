@@ -152,7 +152,7 @@ fn algebraic_mul_scalar(v: Vec2, s: f32) -> Vec2 {
 /// Packs a cell coordinate into one sortable key. Negative components wrap to
 /// a fixed order via `as u32`; only injectivity matters, not numeric order.
 fn cell_key(cx: i32, cy: i32) -> u64 {
-    ((cx as u32 as u64) << 32) | cy as u32 as u64
+    (u64::from(cx as u32) << 32) | u64::from(cy as u32)
 }
 
 /// Neighbor offsets that visit each adjacent cell pair exactly once: together
@@ -312,7 +312,7 @@ impl RepulsionGrid {
     fn candidate_pairs(&self) -> u64 {
         let mut total = 0u64;
         for ci in 0..self.cells.len() {
-            let occ = (self.offsets[ci + 1] - self.offsets[ci]) as u64;
+            let occ = u64::from(self.offsets[ci + 1] - self.offsets[ci]);
             total += occ * (occ.saturating_sub(1)) / 2;
             let cx = (self.cells[ci] >> 32) as u32 as i32;
             let cy = self.cells[ci] as u32 as i32;

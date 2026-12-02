@@ -1054,7 +1054,8 @@ mod tests {
             pending_before,
             "a rejected target assignment must preserve pending outbox state"
         );
-        super::super::ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(|table| table.clear_new());
+        super::super::ROUTER_VECTOR_INGEST_OUTBOX
+            .with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     }
 
     #[test]
@@ -1270,7 +1271,8 @@ mod tests {
             .expect_err("pending vector work must block catalog purge");
         assert!(matches!(err, RouterError::Conflict(_)), "{err:?}");
         assert_eq!(list_vector_indexes(graph), before);
-        super::super::ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(|table| table.clear_new());
+        super::super::ROUTER_VECTOR_INGEST_OUTBOX
+            .with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     }
 
     #[test]

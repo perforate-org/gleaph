@@ -31,9 +31,9 @@ thread_local! {
 /// any test that mutates dict state to avoid thread-local interference.
 #[cfg(test)]
 pub(crate) fn reset_dict_catalog_maps() {
-    DICT_CATALOG.with_borrow_mut(|map| map.clear_new());
-    DICT_CHUNKS.with_borrow_mut(|map| map.clear_new());
-    DICT_AUDIT_LOG.with_borrow_mut(|map| map.clear_new());
+    DICT_CATALOG.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    DICT_CHUNKS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+    DICT_AUDIT_LOG.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
 }
 
 /// Test-only: re-open the dict catalog maps over their existing stable memories, mirroring
@@ -91,8 +91,7 @@ impl ProvisionDictCatalogStore {
             let end = (principal, u64::MAX);
             map.range((principal, 0u64)..=end)
                 .last()
-                .map(|e| e.key().1.saturating_add(1))
-                .unwrap_or(0)
+                .map_or(0, |e| e.key().1.saturating_add(1))
         })
     }
 

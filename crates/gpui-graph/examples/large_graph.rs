@@ -6,6 +6,19 @@
 //! keeping nodes sparse and label-free isolates the per-frame culling,
 //! avoidance, and tessellation costs from text shaping.
 
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::unwrap_used,
+        elided_lifetimes_in_paths,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use glam::Vec2;
 use gpui::{
     App, Bounds, Context, Entity, Render, Window, WindowBounds, WindowOptions, div, prelude::*, px,

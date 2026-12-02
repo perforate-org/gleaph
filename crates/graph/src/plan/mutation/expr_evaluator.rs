@@ -169,7 +169,7 @@ impl<'a> MutationPropertyExprEvaluator<'a> {
     }
 }
 
-impl<'a> MutationPropertyExprEvaluation for MutationPropertyExprEvaluator<'a> {
+impl MutationPropertyExprEvaluation for MutationPropertyExprEvaluator<'_> {
     fn eval(&self, property: &str, expr: &Expr) -> Result<Value, PlanMutationError> {
         MutationPropertyExprEvaluator::eval(self, property, expr)
     }

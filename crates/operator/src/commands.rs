@@ -712,7 +712,7 @@ async fn run_deployment_reconcile(
         "expected_controllers: {}",
         expected
             .iter()
-            .map(|p| p.to_text())
+            .map(candid::Principal::to_text)
             .collect::<Vec<_>>()
             .join(",")
     );
@@ -888,8 +888,7 @@ async fn run_deployment_jobs(
             job.resource_count,
             job.graph_name,
             job.reserved_graph_id
-                .map(|id| id.to_string())
-                .unwrap_or_else(|| "none".into()),
+                .map_or_else(|| "none".into(), |id| id.to_string()),
             job.created_at_ns,
             job.last_transition_ns,
         );
@@ -922,8 +921,7 @@ async fn run_deployment_job(
     println!(
         "reserved_graph: {}",
         job.reserved_graph_id
-            .map(|id| id.to_string())
-            .unwrap_or_else(|| "none".into())
+            .map_or_else(|| "none".into(), |id| id.to_string())
     );
     println!("active_resource_index: {}", job.active_resource_index);
     println!("completed_effect_count: {}", job.completed_effect_count);
@@ -935,12 +933,10 @@ async fn run_deployment_job(
             resource.logical_resource,
             resource
                 .canister_id
-                .map(|id| id.to_string())
-                .unwrap_or_else(|| "none".into()),
+                .map_or_else(|| "none".into(), |id| id.to_string()),
             resource
                 .artifact_hash
-                .map(|hash| to_hex(&hash))
-                .unwrap_or_else(|| "none".into()),
+                .map_or_else(|| "none".into(), |hash| to_hex(&hash)),
         );
     }
     Ok(())
@@ -1090,8 +1086,7 @@ fn print_billing_grant(grant: &BillingGrantView) {
         grant.credited_at_ns,
         grant
             .reversed_at_ns
-            .map(|ns| ns.to_string())
-            .unwrap_or_else(|| "none".into()),
+            .map_or_else(|| "none".into(), |ns| ns.to_string()),
     );
 }
 
@@ -1182,8 +1177,7 @@ fn print_termination(record: &ProvisionDeploymentTermination) {
         "cancelled_at_ns: {}",
         record
             .cancelled_at_ns
-            .map(|value| value.to_string())
-            .unwrap_or_else(|| "none".into())
+            .map_or_else(|| "none".into(), |value| value.to_string())
     );
     println!("canisters: {}", record.canisters.len());
     println!("pending_canisters: {}", record.pending_canisters.len());
@@ -1307,8 +1301,7 @@ async fn run_deployment_show(
         "operator: {}",
         record
             .operator
-            .map(|p| p.to_text())
-            .unwrap_or_else(|| "none".into())
+            .map_or_else(|| "none".into(), |p| p.to_text())
     );
     println!("credit_cycles: {}", record.credit_cycles);
     Ok(())

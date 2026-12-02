@@ -47,6 +47,19 @@
 //! batch, a shared scene with a manual `FixedLayout`, a view state, and a
 //! composable `GraphView` — plus a self-contained Tarjan SCC decomposition.
 
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::expect_used,
+        clippy::format_push_string,
+        clippy::indexing_slicing,
+        clippy::items_after_statements,
+        clippy::unwrap_used,
+        elided_lifetimes_in_paths,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::collections::HashMap;
 
 use gpui::{

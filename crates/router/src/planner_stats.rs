@@ -245,31 +245,28 @@ impl GraphStats for RouterGraphStats {
         property: &str,
         direction: EdgeDirection,
     ) -> bool {
-        match label {
-            Some(label) => {
-                let Some(property_id) = ROUTER_PROPERTY_CATALOG
-                    .with_borrow(|catalog| catalog.get_id(self.graph_id, property))
-                else {
-                    return false;
-                };
-                if self.is_inline_struct_property_for(label, property_id) {
-                    return false;
-                }
-                self.is_edge_indexed_for(label, property, direction)
+        if let Some(label) = label {
+            let Some(property_id) = ROUTER_PROPERTY_CATALOG
+                .with_borrow(|catalog| catalog.get_id(self.graph_id, property))
+            else {
+                return false;
+            };
+            if self.is_inline_struct_property_for(label, property_id) {
+                return false;
             }
-            None => {
-                let Some(property_id) = ROUTER_PROPERTY_CATALOG
-                    .with_borrow(|catalog| catalog.get_id(self.graph_id, property))
-                else {
-                    return false;
-                };
-                if ROUTER_EDGE_INLINE_PROPERTY_PROFILES.with_borrow(|profiles| {
-                    profiles.has_inline_property(self.graph_id, property_id)
-                }) {
-                    return false;
-                }
-                self.is_edge_property_indexed(property)
+            self.is_edge_indexed_for(label, property, direction)
+        } else {
+            let Some(property_id) = ROUTER_PROPERTY_CATALOG
+                .with_borrow(|catalog| catalog.get_id(self.graph_id, property))
+            else {
+                return false;
+            };
+            if ROUTER_EDGE_INLINE_PROPERTY_PROFILES
+                .with_borrow(|profiles| profiles.has_inline_property(self.graph_id, property_id))
+            {
+                return false;
             }
+            self.is_edge_property_indexed(property)
         }
     }
 

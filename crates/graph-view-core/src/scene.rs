@@ -218,7 +218,7 @@ where
 
     /// Whether a node is pinned.
     pub fn is_pinned(&self, node: NodeId) -> bool {
-        self.node_scene.get(node).map(|s| s.pinned).unwrap_or(false)
+        self.node_scene.get(node).is_some_and(|s| s.pinned)
     }
 
     /// Pin a node.

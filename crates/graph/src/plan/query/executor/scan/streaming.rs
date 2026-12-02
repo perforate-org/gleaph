@@ -438,7 +438,7 @@ fn stream_expand(
     };
     let dst_only_prefilter = dst_filter_is_dst_vertex_only(dst_filter, dst.as_ref());
     let edge_key = emit_edge_binding.then(|| edge.to_string());
-    let hop_aux_key = hop_aux_binding.map(|name| name.as_ref());
+    let hop_aux_key = hop_aux_binding.map(std::convert::AsRef::as_ref);
     let dst_key = dst.to_string();
     let csr_expand_fast_path = (edge_inline_property_predicate.is_none()
         && edge_inline_vector_predicate.is_none())
@@ -451,7 +451,7 @@ fn stream_expand(
         && dst_filter.is_empty()
         && !matches!(
             row.get(dst.as_ref()),
-            Some(PlanBinding::Vertex(_)) | Some(PlanBinding::RemoteVertex(_))
+            Some(PlanBinding::Vertex(_) | PlanBinding::RemoteVertex(_))
         )
         && streaming_ops_preserve_row_cardinality_after(at.ops, at.op_idx + 1))
     .then_some(csr_expand_fast_path)
@@ -515,7 +515,7 @@ fn stream_expand(
             execution,
             indexed_edge_equality,
             parameters,
-            label_id.map(|id| id.raw()),
+            label_id.map(gleaph_graph_kernel::entry::EdgeLabelId::raw),
         )?;
         if matches!(edge_equality_filter, EdgeEqualityStreamFilter::NoMatches) {
             return Ok(false);

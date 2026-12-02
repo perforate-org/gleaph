@@ -6,6 +6,10 @@
 //! reach the IC stable64 API. `wasm32-unknown-unknown` retains the upstream IC
 //! implementation, while native and WASI builds use the upstream vector memory.
 
+#![expect(
+    clippy::must_use_candidate,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
 #![deny(unsafe_code)]
 
 #[cfg(all(target_family = "wasm", target_os = "unknown", target_arch = "wasm32"))]

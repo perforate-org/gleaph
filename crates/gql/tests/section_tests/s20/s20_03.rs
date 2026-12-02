@@ -58,7 +58,7 @@ mod literals {
             ExprKind::Compare { right, .. } => match &right.as_ref().kind {
                 ExprKind::Literal(Value::Float64(v)) => {
                     // The literal under test is the one in the query text above, not an approximation of pi.
-                    #[allow(
+                    #[expect(
                         clippy::approx_constant,
                         reason = "3.14 is the float literal the query under test contains"
                     )]

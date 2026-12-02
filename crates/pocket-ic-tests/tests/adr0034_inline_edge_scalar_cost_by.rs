@@ -5,6 +5,15 @@
 //! ordering, and accumulation. The legacy `GLEAPH.COST BY GLEAPH.WEIGHT(e)` compatibility
 //! surface has been removed.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;

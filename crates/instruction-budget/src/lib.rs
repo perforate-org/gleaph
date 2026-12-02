@@ -7,6 +7,15 @@
 //! feature so that pure-kernel consumers such as `gleaph-graph-kernel` can reference the
 //! constants and predicates with `default-features = false`.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 /// ICP's per-message instruction ceiling for update calls, heartbeats, and timers.
 pub const MAX_UPDATE_CALL_INSTRUCTIONS: u64 = 40_000_000_000;
 

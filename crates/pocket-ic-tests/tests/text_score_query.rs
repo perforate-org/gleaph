@@ -14,6 +14,30 @@
 //! `scripts/text-dictionary-e2e.sh`. The full-container cycle budget leg is additionally opt-in
 //! with `TEXT_DICT_BUDGET=1`.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_precision_loss,
+        clippy::cast_sign_loss,
+        clippy::default_trait_access,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::float_cmp,
+        clippy::format_collect,
+        clippy::indexing_slicing,
+        clippy::items_after_statements,
+        clippy::needless_pass_by_value,
+        clippy::too_many_lines,
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_gql_ic::wire::encode_gql_params_blob;
@@ -55,7 +79,7 @@ struct Env {
 
 fn ensure_wasm(env_var: &str, package: &str, artifact: &str, cache_dir: &str) -> Vec<u8> {
     if let Ok(path) = std::env::var(env_var) {
-        return std::fs::read(&path).unwrap_or_else(|e| panic!("read {env_var} {}: {e}", path));
+        return std::fs::read(&path).unwrap_or_else(|e| panic!("read {env_var} {path}: {e}"));
     }
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir
@@ -332,7 +356,7 @@ fn apply_retrying_busy(
 
 /// Drives the migration to `Applied` within the bounded-step budget.
 fn drive_to_ready(env: &Env, args: &ApplySchemaMigrationArgs) {
-    drive_to_ready_for(env, args, INDEX_NAME)
+    drive_to_ready_for(env, args, INDEX_NAME);
 }
 
 fn drive_to_ready_for(env: &Env, args: &ApplySchemaMigrationArgs, index_name: &str) {
@@ -359,7 +383,7 @@ fn drive_to_ready_for(env: &Env, args: &ApplySchemaMigrationArgs, index_name: &s
 
 /// Flushes the canister pending log until done so ingested docs become searchable.
 fn flush_until_done(env: &Env) {
-    flush_until_done_for(env, INDEX_NAME)
+    flush_until_done_for(env, INDEX_NAME);
 }
 
 fn flush_until_done_for(env: &Env, index_name: &str) {
@@ -1020,7 +1044,7 @@ fn text_score_compound_threshold_topk_lowers_and_ranks() {
     // LEG 2 — threshold enforcement: a $min above the weakest plain top-k score returns
     // strictly fewer rows than the plain top-k, and every remaining score > $min.
     // Midway between the two: BM25 scores are fractional, so a fixed offset could pass both.
-    let strict_min = (weakest + plain_rows[0].1) / 2.0;
+    let strict_min = f64::midpoint(weakest, plain_rows[0].1);
     let strict = gql_query_with_params_as_admin(
         &env.fed,
         COMBINED_QUERY,
@@ -1181,7 +1205,7 @@ fn get_dict_status(env: &Env, canister: candid::Principal) -> text_canister::Dic
 /// The (raw, frames) pair MUST be computed BEFORE the PocketIC server boots (the zstd-19
 /// framing takes ~85 s, longer than the server idle TTL) and passed in here.
 fn seed_dictionary_catalog(env: &Env, raw: &[u8], frames: &[Vec<u8>]) {
-    seed_dictionary_catalog_for(env, "ipadic", "2.7.0", raw, frames)
+    seed_dictionary_catalog_for(env, "ipadic", "2.7.0", raw, frames);
 }
 
 /// Plan 0341 todo 3: key-parameterized catalog seeding — the korean leg pins the
@@ -1629,7 +1653,7 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
     // before the server boots.
     let raw = fetch_ko_container();
     let frames = gleaph_pocket_ic_tests::framed_container_cached(&raw, "korean");
-    let framed_total: usize = frames.iter().map(|frame| frame.len()).sum();
+    let framed_total: usize = frames.iter().map(std::vec::Vec::len).sum();
     println!(
         "plan-0341 ko-dic container: raw {} B ({:.1} MB) -> zstd-19 {} frames, {} B total ({:.1}%)",
         raw.len(),
@@ -2848,7 +2872,7 @@ fn candidate_scenario_threshold(fixture: &CandidateFixture) {
     // Boundary calibration from the observed frame (engine scores are exact
     // integer-valued floats): split at an interior distinct score.
     let mut distinct: Vec<f64> = rows.iter().map(|(_, score)| *score).collect();
-    distinct.sort_by(|a, b| a.total_cmp(b));
+    distinct.sort_by(f64::total_cmp);
     distinct.dedup();
     assert!(distinct.len() >= 2, "frame must span scores");
     let bound = distinct[(distinct.len() - 1) / 2];
@@ -3005,7 +3029,7 @@ fn candidate_scenario_offset(fixture: &CandidateFixture) {
     // frame. The interior bound from the threshold lifecycle leaves 20+ rows
     // above it, so rows 3..8 exist.
     let mut distinct: Vec<f64> = frame.iter().map(|(_, score)| *score).collect();
-    distinct.sort_by(|a, b| a.total_cmp(b));
+    distinct.sort_by(f64::total_cmp);
     distinct.dedup();
     let bound = distinct[(distinct.len() - 1) / 2];
     let filtered: Vec<(i64, f64)> = frame
@@ -3176,7 +3200,7 @@ fn candidate_scenario_distinct(fixture: &CandidateFixture) {
     // dedup → take. The interior bound splits the frame, so a compound path
     // that ignores the distinct flag returns the uncollapsed filtered count.
     let mut ordered_bounds: Vec<f64> = frame.iter().map(|(_, score)| *score).collect();
-    ordered_bounds.sort_by(|a, b| a.total_cmp(b));
+    ordered_bounds.sort_by(f64::total_cmp);
     ordered_bounds.dedup();
     let bound = ordered_bounds[(ordered_bounds.len() - 1) / 2];
     let mut filtered_deduped: Vec<(i64, f64)> = Vec::new();
@@ -3251,7 +3275,7 @@ fn candidate_scenario_compound(fixture: &CandidateFixture) {
     ));
     assert_eq!(frame.len(), 42, "full candidate frame");
     let mut distinct: Vec<f64> = frame.iter().map(|(_, score)| *score).collect();
-    distinct.sort_by(|a, b| a.total_cmp(b));
+    distinct.sort_by(f64::total_cmp);
     distinct.dedup();
     let bound = distinct[(distinct.len() - 1) / 2];
     let expected: Vec<(i64, f64)> = frame
@@ -4418,7 +4442,7 @@ fn nested_scenario_nested_compound(fixture: &CandidateFixture) {
     ));
     assert_eq!(frame.len(), 42, "full candidate frame");
     let mut distinct: Vec<f64> = frame.iter().map(|(_, score)| *score).collect();
-    distinct.sort_by(|a, b| a.total_cmp(b));
+    distinct.sort_by(f64::total_cmp);
     distinct.dedup();
     let bound = distinct[(distinct.len() - 1) / 2];
 

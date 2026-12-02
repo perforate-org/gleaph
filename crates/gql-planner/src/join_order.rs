@@ -36,7 +36,7 @@ pub fn extract_hops(term: &PathTerm) -> Vec<PathHop> {
             let edge_var = edge
                 .variable
                 .clone()
-                .unwrap_or_else(|| format!("__anon_e{}", i));
+                .unwrap_or_else(|| format!("__anon_e{i}"));
 
             // Look ahead for the destination node.
             let (dst_node, dst_var) = if i + 1 < term.factors.len() {
@@ -139,10 +139,10 @@ fn hop_score(hop: &PathHop, stats: Option<&dyn GraphStats>) -> f64 {
     };
 
     // Edge property selectivity bonus.
-    let prop_bonus = if !hop.edge.properties.is_empty() {
-        0.5 // Having edge property constraints helps selectivity.
-    } else {
+    let prop_bonus = if hop.edge.properties.is_empty() {
         1.0
+    } else {
+        0.5 // Having edge property constraints helps selectivity.
     };
 
     label_card * len_penalty * dir_penalty * prop_bonus
@@ -171,7 +171,10 @@ pub fn detect_cyclic_patterns(
     // Check if any dst_var matches an earlier node_var (creating a cycle).
     for (i, hop) in hops.iter().enumerate() {
         // Variables seen before this hop's destination.
-        let earlier_vars: Vec<&str> = node_vars[..=i].iter().map(|s| s.as_str()).collect();
+        let earlier_vars: Vec<&str> = node_vars[..=i]
+            .iter()
+            .map(std::string::String::as_str)
+            .collect();
         if earlier_vars.contains(&hop.dst_var.as_str()) {
             // Found a cycle. Collect the variables in the cycle.
             let cycle_start_idx = earlier_vars.iter().position(|v| *v == hop.dst_var).unwrap();

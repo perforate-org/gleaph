@@ -110,7 +110,7 @@ thread_local! {
 /// exposed without `msg_caller` so unit tests can drive it with an explicit principal.
 #[cfg_attr(
     not(test),
-    allow(dead_code, reason = "retained as the explicit test planning seam")
+    expect(dead_code, reason = "retained as the explicit test planning seam")
 )]
 pub(crate) fn plan_prepared_query(
     query: &str,
@@ -522,8 +522,7 @@ fn validate_prepared_metadata(
     }
     if metadata.kind != expected_kind {
         return Err(RouterError::InvalidArgument(format!(
-            "prepared metadata kind for {:?} does not match the planned execution path",
-            name
+            "prepared metadata kind for {name:?} does not match the planned execution path"
         )));
     }
     Ok(())
@@ -618,8 +617,8 @@ pub(crate) fn live_requirements_for_explanation(
 /// does not abort the upgrade; the next execution retries the failed entry lazily. The bounded
 /// pass prevents a large catalog from exhausting the post-upgrade instruction budget.
 pub(crate) fn rebuild_prepared_caches_after_upgrade() {
-    PREPARED_QUERY_CACHE.with_borrow_mut(|cache| cache.clear());
-    PREPARED_SORTED_CACHE.with_borrow_mut(|sorted| sorted.clear());
+    PREPARED_QUERY_CACHE.with_borrow_mut(std::collections::BTreeMap::clear);
+    PREPARED_SORTED_CACHE.with_borrow_mut(gleaph_graph_kernel::heap_cache::HeapLruCache::clear);
     let records = ROUTER_PREPARED_PLANS.with_borrow(|plans| {
         plans
             .iter()
@@ -630,8 +629,7 @@ pub(crate) fn rebuild_prepared_caches_after_upgrade() {
 
     for (key, record) in records {
         let caller = graph_catalog::graph_entry(record.graph_id)
-            .map(|entry| entry.owner)
-            .unwrap_or_else(Principal::anonymous);
+            .map_or_else(Principal::anonymous, |entry| entry.owner);
         match build_prepared_cache(&record.query, caller, Some(record.graph_id)) {
             Ok((cache, graph_id)) if graph_id == record.graph_id => {
                 insert_prepared_cache(key, PreparedCacheEntry::Ready(Box::new(cache)));
@@ -1358,13 +1356,13 @@ mod tests {
         ));
         match super::batch_op_error("op", RouterError::Conflict("bound elsewhere".into())) {
             RouterError::Conflict(message) => {
-                assert_eq!(message, "prepared op 'op': bound elsewhere")
+                assert_eq!(message, "prepared op 'op': bound elsewhere");
             }
             other => panic!("conflict must keep its variant: {other:?}"),
         }
         match super::batch_op_error("op", RouterError::NotFound("graph".into())) {
             RouterError::InvalidArgument(message) => {
-                assert!(message.starts_with("prepared op 'op': "), "{message}")
+                assert!(message.starts_with("prepared op 'op': "), "{message}");
             }
             other => panic!("content failures name the operation: {other:?}"),
         }
@@ -2162,7 +2160,10 @@ mod sorted_variant_cache_tests {
                 .admin_intern_edge_label(admin, graph_name, label)
                 .expect("intern edge label");
         }
-        let owned: Vec<String> = properties.iter().map(|p| p.to_string()).collect();
+        let owned: Vec<String> = properties
+            .iter()
+            .map(std::string::ToString::to_string)
+            .collect();
         store
             .admin_intern_properties(admin, graph_name, &owned)
             .expect("intern properties");

@@ -402,7 +402,7 @@ fn directory_find(directory: &[u8], rest: &[u8]) -> Result<usize, usize> {
     let count = directory.len() / width;
     let (mut low, mut high) = (0, count);
     while low < high {
-        let middle = (low + high) / 2;
+        let middle = usize::midpoint(low, high);
         match directory[middle * width..middle * width + rest.len()].cmp(rest) {
             std::cmp::Ordering::Less => low = middle + 1,
             std::cmp::Ordering::Greater => high = middle,
@@ -697,20 +697,17 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
     /// Keeps `bytes` out of line as `key`'s value; the bytes it replaced, if any.
     fn large_put(&mut self, key: K, bytes: &[u8]) -> Option<Vec<u8>> {
         let tree_key = large_key(key);
-        match self.tree.get(&tree_key) {
-            Some(slot) => {
-                let old = self.arena.read(slot);
-                let moved = self.arena.replace(slot, bytes);
-                if moved != slot {
-                    self.tree.insert(tree_key, moved);
-                }
-                Some(old)
+        if let Some(slot) = self.tree.get(&tree_key) {
+            let old = self.arena.read(slot);
+            let moved = self.arena.replace(slot, bytes);
+            if moved != slot {
+                self.tree.insert(tree_key, moved);
             }
-            None => {
-                let slot = self.arena.put(bytes);
-                self.tree.insert(tree_key, slot);
-                None
-            }
+            Some(old)
+        } else {
+            let slot = self.arena.put(bytes);
+            self.tree.insert(tree_key, slot);
+            None
         }
     }
 
@@ -731,10 +728,10 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             let rest_len = K::BUCKET_LEN - 4;
             self.arena.table_walk(0, |_, slot| {
                 let record = self.arena.read(slot);
-                buckets += if record[0] != DIRECTORY_TAG {
-                    1
-                } else {
+                buckets += if record[0] == DIRECTORY_TAG {
                     ((record.len() - 1) / (rest_len + WORD)) as u64
+                } else {
+                    1
                 };
                 false
             });

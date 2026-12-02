@@ -935,7 +935,7 @@ fn collect_label_uses_in_expr(expr: &Expr, uses: &mut PlanLabelUses) {
         collect_label_uses_in_label_expr(label, uses);
     }
     crate::expr_children::for_each_immediate_child_expr(expr, |child| {
-        collect_label_uses_in_expr(child, uses)
+        collect_label_uses_in_expr(child, uses);
     });
 }
 

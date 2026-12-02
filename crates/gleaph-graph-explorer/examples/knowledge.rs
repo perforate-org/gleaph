@@ -39,6 +39,23 @@
 //! and the **parameter definitions** from the Router's prepared manifest. A preset with no
 //! parameters says so; the panel is what a parameterised console form will bind against.
 
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::as_conversions,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::format_push_string,
+        clippy::indexing_slicing,
+        clippy::needless_pass_by_value,
+        clippy::struct_excessive_bools,
+        clippy::too_many_lines,
+        clippy::unwrap_used,
+        elided_lifetimes_in_paths,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -153,10 +170,7 @@ fn load_router_principal() -> Result<candid::Principal, String> {
         return parse_principal(&text);
     }
     let raw = std::fs::read_to_string(ROUTER_CACHE).map_err(|e| {
-        format!(
-            "read {}: {e}; run `gleaph network start` + `migration apply` first",
-            ROUTER_CACHE
-        )
+        format!("read {ROUTER_CACHE}: {e}; run `gleaph network start` + `migration apply` first")
     })?;
     parse_principal(raw.trim().trim_matches('"'))
 }
@@ -223,7 +237,7 @@ fn launcher_gateway_port() -> Option<u32> {
     let colon = text[idx..].find(':')?;
     text[idx + colon + 1..]
         .chars()
-        .take_while(|c| c.is_ascii_digit())
+        .take_while(char::is_ascii_digit)
         .collect::<String>()
         .parse()
         .ok()
@@ -610,8 +624,7 @@ impl Explorer {
                     .map(|row_index| {
                         let cells: Vec<SharedString> = table
                             .row(row_index)
-                            .map(|row| row.iter().map(|c| c.clone().into()).collect())
-                            .unwrap_or_default();
+                            .map_or_default(|row| row.iter().map(|c| c.clone().into()).collect());
                         let mut row = div().flex().flex_row().w_full().gap_2().py_0p5();
                         for cell in cells {
                             row = row.child(
@@ -747,8 +760,7 @@ impl Render for Explorer {
         let title = SharedString::from(title);
         let description = SharedString::from(description);
         let counts = SharedString::from(format!(
-            "emphasized: {} nodes / {} edges — auto-cycles every {}s",
-            emphasized_nodes, emphasized_edges, CYCLE_SECONDS
+            "emphasized: {emphasized_nodes} nodes / {emphasized_edges} edges — auto-cycles every {CYCLE_SECONDS}s"
         ));
         let status = SharedString::from(match &self.status {
             LiveStatus::Idle => "run: idle".to_owned(),

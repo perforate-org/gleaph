@@ -31,9 +31,8 @@ mod match_statement {
                 }
             }
             panic!("no Match found in parts: {:?}", q.left.parts);
-        } else {
-            panic!("expected Statement::Query, got {:?}", b.first);
         }
+        panic!("expected Statement::Query, got {:?}", b.first);
     }
 
     /// MATCH (n) RETURN n — optional=false

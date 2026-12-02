@@ -19,7 +19,7 @@ pub(super) fn plan_insert(
                     i,
                     node.variable
                         .clone()
-                        .unwrap_or_else(|| format!("__insert_n{}", i)),
+                        .unwrap_or_else(|| format!("__insert_n{i}")),
                 )),
                 InsertElement::Edge(_) => None,
             })
@@ -30,7 +30,7 @@ pub(super) fn plan_insert(
                 let var = node
                     .variable
                     .clone()
-                    .unwrap_or_else(|| format!("__insert_n{}", i));
+                    .unwrap_or_else(|| format!("__insert_n{i}"));
                 // A node variable that is already bound from a prior statement in the
                 // same NEXT chain is an endpoint reference, not a new vertex to create.
                 // Skipping InsertVertex preserves vertex identity for edge endpoints.
@@ -67,7 +67,7 @@ pub(super) fn plan_insert(
                 let var = edge
                     .variable
                     .clone()
-                    .unwrap_or_else(|| format!("__insert_e{}", i));
+                    .unwrap_or_else(|| format!("__insert_e{i}"));
                 let src = node_vars
                     .iter()
                     .rev()
@@ -78,7 +78,7 @@ pub(super) fn plan_insert(
                     .iter()
                     .find_map(|(node_index, node_var)| (*node_index > i).then_some(node_var))
                     .cloned()
-                    .unwrap_or_else(|| format!("__insert_dst_{}", i));
+                    .unwrap_or_else(|| format!("__insert_dst_{i}"));
                 let props: Vec<PropertyAssignment> = edge
                     .properties
                     .iter()

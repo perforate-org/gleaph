@@ -49,8 +49,7 @@ fn estimate_op_cost(op: &PlanOp, input_rows: f64, stats: Option<&dyn GraphStats>
             let rows = if let Some(label) = label {
                 stats
                     .and_then(|s| stats::label_cardinality_with_id(s, label))
-                    .map(|c| c as f64)
-                    .unwrap_or(1000.0)
+                    .map_or(1000.0, |c| c as f64)
             } else {
                 10000.0
             };
@@ -136,7 +135,9 @@ fn estimate_op_cost(op: &PlanOp, input_rows: f64, stats: Option<&dyn GraphStats>
             indexed_edge_equality,
             ..
         } => {
-            let degree = stats.and_then(|s| s.avg_degree()).unwrap_or(10.0);
+            let degree = stats
+                .and_then(super::stats::GraphStats::avg_degree)
+                .unwrap_or(10.0);
             let multiplier = var_len_multiplier(var_len.as_ref(), degree);
             let idx_sel = indexed_edge_equality
                 .as_ref()
@@ -155,7 +156,9 @@ fn estimate_op_cost(op: &PlanOp, input_rows: f64, stats: Option<&dyn GraphStats>
             dst_filter,
             ..
         } => {
-            let degree = stats.and_then(|s| s.avg_degree()).unwrap_or(10.0);
+            let degree = stats
+                .and_then(super::stats::GraphStats::avg_degree)
+                .unwrap_or(10.0);
             let multiplier = var_len_multiplier(var_len.as_ref(), degree);
             let idx_sel = indexed_edge_equality
                 .as_ref()
@@ -201,8 +204,7 @@ fn estimate_op_cost(op: &PlanOp, input_rows: f64, stats: Option<&dyn GraphStats>
             let limit_rows = count
                 .as_ref()
                 .and_then(extract_literal_u64)
-                .map(|n| (n as f64).min(input_rows))
-                .unwrap_or(input_rows);
+                .map_or(input_rows, |n| (n as f64).min(input_rows));
             (limit_rows * stats::COST_LIMIT_PER_ROW, limit_rows)
         }
 
@@ -249,7 +251,9 @@ fn estimate_op_cost(op: &PlanOp, input_rows: f64, stats: Option<&dyn GraphStats>
         }
 
         PlanOp::WorstCaseOptimalJoin { edges, .. } => {
-            let degree = stats.and_then(|s| s.avg_degree()).unwrap_or(10.0);
+            let degree = stats
+                .and_then(super::stats::GraphStats::avg_degree)
+                .unwrap_or(10.0);
             let cycle_len = edges.len() as f64;
             let multiplier = degree.powf(cycle_len - 1.0) * stats::COST_WCOJ_FRACTION;
             let output_rows = input_rows * multiplier;
@@ -415,11 +419,11 @@ fn extract_literal_f64(expr: &gleaph_gql::ast::Expr) -> Option<f64> {
     use gleaph_gql::Value;
     if let gleaph_gql::ast::ExprKind::Literal(v) = &expr.kind {
         match v {
-            Value::Int32(n) => Some(*n as f64),
+            Value::Int32(n) => Some(f64::from(*n)),
             Value::Int64(n) => Some(*n as f64),
-            Value::Uint32(n) => Some(*n as f64),
+            Value::Uint32(n) => Some(f64::from(*n)),
             Value::Uint64(n) => Some(*n as f64),
-            Value::Float32(n) => Some(*n as f64),
+            Value::Float32(n) => Some(f64::from(*n)),
             Value::Float64(n) => Some(*n),
             _ => None,
         }
@@ -435,7 +439,7 @@ fn extract_literal_u64(expr: &gleaph_gql::ast::Expr) -> Option<u64> {
         match v {
             Value::Int32(n) => Some(*n as u64),
             Value::Int64(n) => Some(*n as u64),
-            Value::Uint32(n) => Some(*n as u64),
+            Value::Uint32(n) => Some(u64::from(*n)),
             Value::Uint64(n) => Some(*n),
             _ => None,
         }

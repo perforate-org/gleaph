@@ -6,6 +6,16 @@
 //! [`PaymentGateway`] implementation and a [`CreditGateway`] implementation (the Provision
 //! `grant_credit` / `reverse_credit` calls), then persists the [`Order`] snapshot.
 
+#![expect(
+    clippy::exhaustive_structs,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    clippy::struct_excessive_bools,
+    clippy::wildcard_enum_match_arm,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fmt;

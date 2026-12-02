@@ -9,6 +9,22 @@
 //! [`connect`] (accepts a [`GleaphClientOptions`] carrying an `ic_agent::Identity`) or with a
 //! custom [`GleaphTransport`] via [`create_gleaph_client`].
 
+#![expect(
+    clippy::default_trait_access,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::match_same_arms,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::needless_pass_by_value,
+    clippy::struct_excessive_bools,
+    clippy::too_many_lines,
+    clippy::wildcard_enum_match_arm,
+    unused_qualifications,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
 #![warn(missing_docs)]
 
 use candid::{CandidType, Deserialize, Principal};

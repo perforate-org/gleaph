@@ -59,7 +59,7 @@ impl Ann {
         maxb: u64,
         split_at: u64,
     ) -> Option<Self> {
-        let dims = codec.dims as u64;
+        let dims = u64::from(codec.dims);
         let pg = PGeom {
             seg: Geom {
                 rows,
@@ -93,7 +93,7 @@ impl Ann {
             .rev()
             .find(|r| 2 * r + r.div_ceil(32) + r * pw <= BLOCK_WORDS)?;
         let maxb = 2 * split_at / rows + 2;
-        let rw = 3 + maxb + codec.dims as u64;
+        let rw = 3 + maxb + u64::from(codec.dims);
         (rw <= BLOCK_WORDS).then_some((rows, maxb))
     }
 
@@ -320,9 +320,9 @@ impl Ann {
         if v.part == DELETED {
             return None;
         }
-        let pr = Index::pref_of(blocks, m, self.ix, self.ig, v.part as u64);
+        let pr = Index::pref_of(blocks, m, self.ix, self.ig, u64::from(v.part));
         let mut buf = vec![0u32; self.ig.pg.seg.pw as usize];
-        Partition::payload_into(blocks, m, pr, self.ig.pg, v.slot as u64, &mut buf);
+        Partition::payload_into(blocks, m, pr, self.ig.pg, u64::from(v.slot), &mut buf);
         Some(buf)
     }
 
@@ -361,7 +361,7 @@ impl Ann {
         let n = Index::count(blocks, m, self.ix, self.ig);
         if c < n {
             let pr = Index::pref_of(blocks, m, self.ix, self.ig, c);
-            let nb = blocks.read_block(m, pr.rb, pr.ro + 2) as u64;
+            let nb = u64::from(blocks.read_block(m, pr.rb, pr.ro + 2));
             let segs: Vec<u32> = (0..nb)
                 .map(|i| blocks.read_block(m, pr.rb, pr.ro + 3 + i))
                 .collect();
@@ -470,30 +470,27 @@ impl Ann {
                     .codec
                     .scan_part_words()
                     .filter(|_| bound < f32::INFINITY);
-                let d = match part {
-                    Some(part) => {
-                        let (b, i) = Partition::locate(blocks, m, pr, pg, s);
-                        let mut scan = Scan::default();
-                        let mut at = 0;
-                        // Parts double: a far row stops after the first, a near one is read
-                        // in few calls.
-                        let mut part = part;
-                        loop {
-                            let n = part.min(pw - at);
-                            part *= 2;
-                            let w = &mut buf[..n];
-                            Segment::payload_part_into(blocks, m, b, pg.seg, i, at as u64, w);
-                            let floor = self.codec.scan(&mut scan, w, at, &q);
-                            at += n;
-                            if floor > bound || at == pw {
-                                break floor;
-                            }
+                let d = if let Some(part) = part {
+                    let (b, i) = Partition::locate(blocks, m, pr, pg, s);
+                    let mut scan = Scan::default();
+                    let mut at = 0;
+                    // Parts double: a far row stops after the first, a near one is read
+                    // in few calls.
+                    let mut part = part;
+                    loop {
+                        let n = part.min(pw - at);
+                        part *= 2;
+                        let w = &mut buf[..n];
+                        Segment::payload_part_into(blocks, m, b, pg.seg, i, at as u64, w);
+                        let floor = self.codec.scan(&mut scan, w, at, &q);
+                        at += n;
+                        if floor > bound || at == pw {
+                            break floor;
                         }
                     }
-                    None => {
-                        Partition::payload_into(blocks, m, pr, pg, s, &mut buf);
-                        self.codec.distance(&buf, &q)
-                    }
+                } else {
+                    Partition::payload_into(blocks, m, pr, pg, s, &mut buf);
+                    self.codec.distance(&buf, &q)
                 };
                 if d <= bound {
                     top.offer(Partition::key(blocks, m, pr, pg, s), d);
@@ -843,8 +840,8 @@ mod tests {
         rebuilt.refresh(&blocks, &m);
         let mut a = ann.cache.iter().map(|(p, _)| *p).collect::<Vec<_>>();
         let mut b = rebuilt.cache.iter().map(|(p, _)| *p).collect::<Vec<_>>();
-        a.sort();
-        b.sort();
+        a.sort_unstable();
+        b.sort_unstable();
         assert_eq!(a, b);
         assert_eq!(
             rebuilt.search(&blocks, &m, &points[9], 10, 4).unwrap(),
@@ -1029,7 +1026,7 @@ mod tests {
             let deleted = i >= 6000 || i % 2 == 0;
             let stamp = if i >= 6000 || i % 4 == 0 { 20 } else { 40 };
             let gone = deleted && stamp <= cutoff(k.shard);
-            want += gone as u64;
+            want += u64::from(gone);
             let clock = SubjectTable::clock_of(&blocks, &m, ann.ix.d, k);
             match (deleted, gone) {
                 (_, true) => assert_eq!(clock, None, "{i}"),

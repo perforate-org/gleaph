@@ -572,10 +572,14 @@ fn emit_unique_acquires(
     };
     let owner_element_id = store
         .path_vertex_element_id(element_id_key, owner_vertex)
-        .map(|id| id.to_bytes().to_vec())
-        .unwrap_or_else(|| {
-            unique_acquire_trap("owner element id unavailable after insert (no global vertex id)")
-        });
+        .map_or_else(
+            || {
+                unique_acquire_trap(
+                    "owner element id unavailable after insert (no global vertex id)",
+                )
+            },
+            |id| id.to_bytes().to_vec(),
+        );
     for claim in claims {
         store.emit_unique_effect(UniqueEffectReceipt {
             effect_id: EffectId::new(mutation_id, claim.claim_ordinal),
@@ -636,10 +640,14 @@ fn apply_local_unique_acquires(
     };
     let owner_element_id = store
         .path_vertex_element_id(element_id_key, owner_vertex)
-        .map(|id| id.to_bytes().to_vec())
-        .unwrap_or_else(|| {
-            unique_acquire_trap("owner element id unavailable after insert (no global vertex id)")
-        });
+        .map_or_else(
+            || {
+                unique_acquire_trap(
+                    "owner element id unavailable after insert (no global vertex id)",
+                )
+            },
+            |id| id.to_bytes().to_vec(),
+        );
     for claim in claims {
         store.local_unique_insert(
             claim.constraint_id,

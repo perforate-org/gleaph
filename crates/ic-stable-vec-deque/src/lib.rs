@@ -26,6 +26,32 @@
 //! All mutation uses `&self` and [`Memory`](ic_stable_structures::Memory); avoid aliasing the same
 //! byte range with another mutating wrapper while an iterator is alive.
 
+#![expect(
+    clippy::allow_attributes_without_reason,
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::doc_markdown,
+    clippy::exhaustive_structs,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::iter_without_into_iter,
+    clippy::must_use_candidate,
+    clippy::struct_excessive_bools,
+    clippy::trivially_copy_pass_by_ref,
+    missing_docs,
+    unreachable_pub,
+    unsafe_code,
+    unused_qualifications,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::large_stack_arrays,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 mod memory;
 
 pub use memory::GrowFailed;

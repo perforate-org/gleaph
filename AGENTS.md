@@ -101,10 +101,12 @@ The lint levels in `[workspace.lints]` ([Cargo.toml](Cargo.toml)) and the thresh
 [clippy.toml](clippy.toml) are the single definition of what is machine-enforced; do not restate lint names
 here or in skills. Every workspace member inherits them with `[lints] workspace = true`.
 
-- Silence a lint only at the narrowest item, with `#[expect(<lint>, reason = "...")]`. `expect` reports when
-  the suppression is no longer needed, so a fixed site drops its own exemption.
-- A lint that still has existing violations is ratcheted: the existing sites carry `#[expect]`, new code gets
-  none.
+- Silence a lint at the narrowest item, with `#[expect(<lint>, reason = "...")]`, never `#[allow]`.
+  `expect` reports when the suppression is no longer needed, so a fixed site drops its own exemption.
+- A crate not yet clean of a lint names it in the `#![expect(..., reason = "existing violations; ...")]`
+  ratchet at its root (under `cfg_attr(test)`, `cfg_attr(not(test))` or `cfg_attr(target_family = "wasm")`
+  when only that build raises it). Remove a lint from the ratchet as soon as the crate is clean of it (the
+  expectation then reports itself unfulfilled), and never add one: new code meets every rule.
 - Lints do not see duplicated knowledge, a string that should be an enum, or a public field that should be
   private on a type with an invariant. Those stay review items under the rules above.
 

@@ -33,9 +33,8 @@ impl RoutingLog {
                 raw_questions: false,
             };
         };
-        let raw_questions = std::env::var("GLEAPH_ROUTING_LOG_QUESTIONS")
-            .map(|value| value == "1")
-            .unwrap_or(false);
+        let raw_questions =
+            std::env::var("GLEAPH_ROUTING_LOG_QUESTIONS").is_ok_and(|value| value == "1");
         match OpenOptions::new().create(true).append(true).open(&path) {
             Ok(file) => Self {
                 file: Some(file),
@@ -68,8 +67,7 @@ impl RoutingLog {
         };
         let timestamp_ms = SystemTime::now()
             .duration_since(UNIX_EPOCH)
-            .map(|duration| duration.as_millis() as u64)
-            .unwrap_or(0);
+            .map_or(0, |duration| duration.as_millis() as u64);
         let digest = Sha256::digest(question.as_bytes());
         let digest_hex: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
         let parameters: Vec<Value> = interpretation

@@ -31,7 +31,7 @@ impl GraphStore {
     /// All pinned effects of a mutation, in `effect_ordinal` order (recovery / audit).
     #[cfg_attr(
         not(test),
-        allow(dead_code, reason = "consumed by the recovery reconciler in ADR 0030")
+        expect(dead_code, reason = "consumed by the recovery reconciler in ADR 0030")
     )]
     pub(crate) fn unique_effects_for_mutation(
         &self,

@@ -101,11 +101,11 @@ impl Storable for LogicalResource {
         match self {
             LogicalResource::GraphShard(shard) => out.extend_from_slice(&shard.to_le_bytes()),
             LogicalResource::PropertyIndex(cluster) => {
-                out.extend_from_slice(&cluster.to_le_bytes())
+                out.extend_from_slice(&cluster.to_le_bytes());
             }
             LogicalResource::VectorIndex(vector) => out.extend_from_slice(&vector.to_le_bytes()),
             LogicalResource::Router | LogicalResource::Inference => {
-                out.extend_from_slice(&[0u8; 4])
+                out.extend_from_slice(&[0u8; 4]);
             }
             LogicalResource::TextIndex(text) => out.extend_from_slice(&text.to_le_bytes()),
         }
@@ -214,7 +214,7 @@ impl Storable for DeploymentId {
     fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
         let bytes = bytes.as_ref();
         let len = bytes[0] as usize;
-        Self(Principal::from_slice(&bytes[1..1 + len]))
+        Self(Principal::from_slice(&bytes[1..=len]))
     }
 }
 

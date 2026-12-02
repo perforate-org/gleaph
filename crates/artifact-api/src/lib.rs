@@ -14,6 +14,17 @@
 //! Like the rest of the neutral `gleaph-*-api` family, the base crate depends only on `candid`,
 //! `serde`, and `sha2`; it never depends on `gleaph-provision` or an IC runtime.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::doc_markdown,
+    clippy::exhaustive_structs,
+    clippy::indexing_slicing,
+    clippy::missing_errors_doc,
+    clippy::must_use_candidate,
+    clippy::struct_excessive_bools,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
 #![warn(missing_docs)]
 
 #[cfg(feature = "stable")]

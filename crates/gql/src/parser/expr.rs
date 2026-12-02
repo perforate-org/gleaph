@@ -350,13 +350,13 @@ impl Parser<'_> {
                     let items = if self.at_token(&Token::RBracket) {
                         vec![]
                     } else {
-                        self.comma_list(|p| p.parse_expr())?
+                        self.comma_list(super::helpers::Parser::parse_expr)?
                     };
                     self.expect_token(&Token::RBracket)?;
                     items
                 } else {
                     self.expect_token(&Token::LParen)?;
-                    let items = self.comma_list(|p| p.parse_expr())?;
+                    let items = self.comma_list(super::helpers::Parser::parse_expr)?;
                     self.expect_token(&Token::RParen)?;
                     items
                 };
@@ -593,7 +593,7 @@ impl Parser<'_> {
                 let items = if self.at_token(&Token::RBracket) {
                     vec![]
                 } else {
-                    self.comma_list(|p| p.parse_expr())?
+                    self.comma_list(super::helpers::Parser::parse_expr)?
                 };
                 self.expect_token(&Token::RBracket)?;
                 Ok(Expr { span: self.span_since(start), kind: ExprKind::ListLiteral(items) })
@@ -603,7 +603,7 @@ impl Parser<'_> {
             Some(Token::LBrace) => self.parse_record_literal(start, false),
 
             // ── Keyword-initiated expressions ────────────────────────────
-            Some(Token::Ident(_)) | Some(Token::QuotedIdent(_)) => {
+            Some(Token::Ident(_) | Token::QuotedIdent(_)) => {
                 self.parse_keyword_or_var_primary(start)
             }
 
@@ -656,7 +656,7 @@ impl Parser<'_> {
             let items = if self.at_token(&Token::RBracket) {
                 vec![]
             } else {
-                self.comma_list(|p| p.parse_expr())?
+                self.comma_list(super::helpers::Parser::parse_expr)?
             };
             self.expect_token(&Token::RBracket)?;
             return Ok(Expr {
@@ -678,7 +678,7 @@ impl Parser<'_> {
             let items = if self.at_token(&Token::RBracket) {
                 vec![]
             } else {
-                self.comma_list(|p| p.parse_expr())?
+                self.comma_list(super::helpers::Parser::parse_expr)?
             };
             self.expect_token(&Token::RBracket)?;
             if items.is_empty() || items.len() % 2 == 0 {
@@ -706,7 +706,7 @@ impl Parser<'_> {
         if self.at_keyword("COALESCE") {
             self.advance();
             self.expect_token(&Token::LParen)?;
-            let args = self.comma_list(|p| p.parse_expr())?;
+            let args = self.comma_list(super::helpers::Parser::parse_expr)?;
             self.expect_token(&Token::RParen)?;
             return Ok(Expr {
                 span: self.span_since(start),
@@ -939,7 +939,7 @@ impl Parser<'_> {
         if self.at_keyword("ALL_DIFFERENT") {
             self.advance();
             self.expect_token(&Token::LParen)?;
-            let args = self.comma_list(|p| p.parse_expr())?;
+            let args = self.comma_list(super::helpers::Parser::parse_expr)?;
             self.expect_token(&Token::RParen)?;
             return Ok(Expr {
                 span: self.span_since(start),
@@ -951,7 +951,7 @@ impl Parser<'_> {
         if self.at_keyword("SAME") {
             self.advance();
             self.expect_token(&Token::LParen)?;
-            let args = self.comma_list(|p| p.parse_expr())?;
+            let args = self.comma_list(super::helpers::Parser::parse_expr)?;
             self.expect_token(&Token::RParen)?;
             return Ok(Expr {
                 span: self.span_since(start),
@@ -1301,7 +1301,7 @@ impl Parser<'_> {
         let args = if self.at_token(&Token::RParen) {
             vec![]
         } else {
-            self.comma_list(|p| p.parse_expr())?
+            self.comma_list(super::helpers::Parser::parse_expr)?
         };
         self.expect_token(&Token::RParen)?;
         Ok(Expr {

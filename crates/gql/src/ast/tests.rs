@@ -284,7 +284,7 @@ fn keyword_equality_ignores_content() {
 #[test]
 fn keyword_debug() {
     let k = Keyword::new("BIGINT");
-    let dbg = format!("{:?}", k);
+    let dbg = format!("{k:?}");
     assert!(dbg.contains("BIGINT"));
 }
 

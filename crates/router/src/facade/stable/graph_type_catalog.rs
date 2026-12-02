@@ -314,7 +314,7 @@ fn collect_edge_labels<'a>(definition: &'a GraphTypeDefinition, out: &mut BTreeS
         let Some(label_set) = edge.label_set.as_ref() else {
             continue;
         };
-        out.extend(label_set.labels.iter().map(|label| label.as_str()));
+        out.extend(label_set.labels.iter().map(std::string::String::as_str));
     }
 }
 

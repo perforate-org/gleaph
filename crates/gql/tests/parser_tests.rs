@@ -3,6 +3,17 @@
 //! These test cases cover the full range of GQL syntax supported by the parser,
 //! adapted from the old gleaph test suite and extended for GQL compliance.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        clippy::match_wildcard_for_single_variants,
+        clippy::wildcard_enum_match_arm,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_gql::ast::{
     BindingTypeAnnotation, CompositeQueryExpr, DurationQualifier, ExprKind, GraphTypeElement,
     GraphTypeSpec, Keyword, ResultStatement, ReturnBody, SchemaReference, SelectQuerySpecification,

@@ -11,6 +11,21 @@
 //! cargo test -p gleaph-pocket-ic-tests --test lara_reverse_mirror_share_probe -- --ignored --nocapture
 //! ```
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_precision_loss,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::too_many_lines,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode};
 use gleaph_gql::Value;
 use gleaph_graph_kernel::stable_layout::{GRAPH_STABLE_LAYOUT, ProductionCompat};

@@ -8,6 +8,27 @@
 //! CONSOLE_THEME=light graph-console     # snapshot override; otherwise the OS appearance decides
 //! ```
 
+#![expect(
+    clippy::as_conversions,
+    clippy::assigning_clones,
+    clippy::cast_precision_loss,
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::too_many_lines,
+    clippy::wildcard_enum_match_arm,
+    unreachable_pub,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    test,
+    expect(
+        clippy::ignore_without_reason,
+        clippy::struct_excessive_bools,
+        unused_qualifications,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use gleaph_result_table::ResultTable;
 use graph_view_rune::{panel, theme};
 
@@ -223,8 +244,7 @@ impl State {
         let elapsed = self
             .running_since
             .take()
-            .map(|started| started.elapsed().as_secs_f32() * 1000.0)
-            .unwrap_or_default();
+            .map_or_default(|started| started.elapsed().as_secs_f32() * 1000.0);
         self.last_run_ms = Some(elapsed);
         self.table.clear_selection();
         let parsed = gleaph_gql::parser::parse(&self.query.text);
@@ -843,7 +863,7 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
     // nodes and labels. No per-cell geometry is drawn.
     if let Some((image, us)) = graph_state.panel.density() {
         if env_u32("CONSOLE_DENSITY_LOG", 0) == 1 {
-            eprintln!("density: image {} us", us);
+            eprintln!("density: image {us} us");
         }
         graph = graph.child(el().absolute(0.0, 0.0).size(W, H).pixels(image));
     }
@@ -1062,13 +1082,10 @@ fn view(state: &State, cx: &mut Cx<State>) -> El {
         )
         .child(
             text(state.selected.clone().unwrap_or_else(|| {
-                state
-                    .graph
-                    .borrow()
-                    .panel
-                    .cursor_label()
-                    .map(|node| format!("cursor {node} · Enter selects"))
-                    .unwrap_or_else(|| "click a node or edge".to_owned())
+                state.graph.borrow().panel.cursor_label().map_or_else(
+                    || "click a node or edge".to_owned(),
+                    |node| format!("cursor {node} · Enter selects"),
+                )
             }))
             .font(TextStyle::new(12.0, 400.0))
             .color(p.text_muted),
@@ -1709,8 +1726,7 @@ mod disclosure_motion {
             rt.elements()
                 .into_iter()
                 .find(|e| e.key.as_deref() == Some("results-section"))
-                .map(|e| e.rect[3])
-                .unwrap_or_default()
+                .map_or_default(|e| e.rect[3])
         };
         let open = section_height(&rt);
         assert!((open - 342.0).abs() < 2.0, "open section at rest: {open}");
@@ -1764,8 +1780,7 @@ mod disclosure_motion {
             rt.elements()
                 .into_iter()
                 .find(|e| e.key.as_deref() == Some(key))
-                .map(|e| e.rect)
-                .unwrap_or_default()
+                .map_or_default(|e| e.rect)
         };
         let fill_open = rect(&rt, "fill")[3];
         assert!(

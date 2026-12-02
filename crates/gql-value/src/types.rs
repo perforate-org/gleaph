@@ -664,7 +664,10 @@ mod tests {
     fn int256_wrong_literal_is_not_min() {
         let wrong = Int256::parse("-170141183460469231731687303715884105728");
         assert_ne!(wrong, Some(Int256::new(ethnum::I256::MIN)));
-        assert_eq!(wrong.map(|v| v.unsigned_decimal_digit_count()), Some(39));
+        assert_eq!(
+            wrong.map(super::Int256::unsigned_decimal_digit_count),
+            Some(39)
+        );
     }
 
     #[test]

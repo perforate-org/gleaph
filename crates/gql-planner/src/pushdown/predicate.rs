@@ -12,14 +12,14 @@ pub fn apply_predicate_reordering(
         {
             // Capture original order by pointer identity.
             let original_ptrs: Vec<*const gleaph_gql::ast::Expr> =
-                predicates.iter().map(|p| p as *const _).collect();
+                predicates.iter().map(std::ptr::from_ref).collect();
             predicates.sort_by(|a, b| {
                 let sa = crate::cost::estimate_predicate_selectivity(a, stats);
                 let sb = crate::cost::estimate_predicate_selectivity(b, stats);
                 sa.partial_cmp(&sb).unwrap_or(std::cmp::Ordering::Equal)
             });
             let new_ptrs: Vec<*const gleaph_gql::ast::Expr> =
-                predicates.iter().map(|p| p as *const _).collect();
+                predicates.iter().map(std::ptr::from_ref).collect();
             if original_ptrs != new_ptrs {
                 reordered = true;
             }

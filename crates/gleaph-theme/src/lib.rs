@@ -2,6 +2,13 @@
 // Source: design-tokens/primitive.json, semantic-light.json, semantic-dark.json
 // Do not edit manually — regenerate with: node scripts/generate-gpui-theme.js
 
+#![expect(
+    clippy::exhaustive_structs,
+    clippy::must_use_candidate,
+    missing_docs,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+
 use gpui::hsla;
 use gpui_graph::{Color, GraphStyle, LabelStyle};
 

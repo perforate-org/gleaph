@@ -4,6 +4,15 @@
 //! three planes (`nodes`, `edges`, `labels`) a preset canvas renderer consumes, so the JavaScript
 //! side can be developed and diffed against a native render of the same session.
 
+#![cfg_attr(
+    not(test),
+    expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use graph_view_web::Session;
 
 fn main() {

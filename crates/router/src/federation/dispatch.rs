@@ -147,13 +147,13 @@ pub fn resolve_seed_routings_multi(
             SeedHits::Vertices(hits) => SeedHits::Vertices(
                 hits.iter()
                     .filter(|h| h.shard_id == shard_id)
-                    .cloned()
+                    .copied()
                     .collect(),
             ),
             SeedHits::Edges(hits) => SeedHits::Edges(
                 hits.iter()
                     .filter(|h| h.shard_id == shard_id)
-                    .cloned()
+                    .copied()
                     .collect(),
             ),
         };

@@ -53,7 +53,7 @@ impl fmt::Display for MacroRankExt {
 
 /// The short-blob decoder handed to `define_gql_extension!`; the macro's expansion is the only reference, so a direct-use analysis
 /// cannot see it.
-#[allow(
+#[expect(
     dead_code,
     reason = "referenced only from the `define_gql_extension!` expansion, which the dead-code pass does not follow"
 )]

@@ -37,6 +37,22 @@
 //!   ≤8 vertex inserts each with one embedding upsert and ≤1 property patch, ≤2 edge
 //!   inserts for the edge-subject probes, ≤6 GRANT mutates, and ≤7 probe queries.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::doc_markdown,
+        clippy::expect_used,
+        clippy::fn_params_excessive_bools,
+        clippy::items_after_statements,
+        clippy::needless_pass_by_value,
+        clippy::struct_excessive_bools,
+        clippy::struct_field_names,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::GraphId;

@@ -637,7 +637,7 @@ impl RouterStore {
     /// drop their journal entries below it.
     pub fn retired_watermark(&self) -> MutationId {
         ROUTER_MUTATION_BY_CLIENT_KEY
-            .with_borrow(|journal| journal.lowest_unsettled())
+            .with_borrow(super::super::stable::mutation_journal::MutationJournal::lowest_unsettled)
             .unwrap_or_else(|| {
                 MutationId::new(
                     ROUTER_MUTATION_COUNTER

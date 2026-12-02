@@ -1,3 +1,10 @@
+#![cfg_attr(
+    test,
+    expect(
+        missing_docs,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
 #![cfg(feature = "format")]
 
 use gleaph_gql::{

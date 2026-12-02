@@ -18,6 +18,21 @@
 //! `POCKET_IC_SKIP_FEDERATION_WASM=1` may be used to skip the shared federation wasm
 //! build when those sources are mid-change.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::default_trait_access,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::items_after_statements,
+        clippy::needless_pass_by_value,
+        elided_lifetimes_in_paths,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeTo;
 use std::path::PathBuf;
@@ -44,8 +59,7 @@ use text_canister::{FlushReport, MergeStepReport, TextDoc, TextHit, TextIndexSta
 /// An existing artifact path may be supplied via `TEXT_INDEX_WASM` to skip the build.
 fn ensure_text_wasm() -> Vec<u8> {
     if let Ok(path) = std::env::var("TEXT_INDEX_WASM") {
-        return std::fs::read(&path)
-            .unwrap_or_else(|e| panic!("read TEXT_INDEX_WASM {}: {e}", path));
+        return std::fs::read(&path).unwrap_or_else(|e| panic!("read TEXT_INDEX_WASM {path}: {e}"));
     }
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir
@@ -440,7 +454,7 @@ fn assert_parity(
     for (query, k) in QUERIES {
         let got: Vec<(u64, u64)> = search(ctx, query, k)
             .iter()
-            .map(|hit| (hit.key, hit.score as u64))
+            .map(|hit| (hit.key, u64::from(hit.score)))
             .collect();
         let want = expected_hits(corpus, tfs, query, k, visible.end, deleted, dropped);
         assert_eq!(

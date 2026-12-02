@@ -11,7 +11,7 @@ pub(crate) fn lookup_constraint_name_id(graph_id: GraphId, name: &str) -> Option
     ROUTER_CONSTRAINT_NAME_CATALOG.with_borrow(|catalog| catalog.get_id(graph_id, name))
 }
 
-#[allow(
+#[expect(
     dead_code,
     reason = "reverse lookup reserved for constraint admin tooling"
 )]

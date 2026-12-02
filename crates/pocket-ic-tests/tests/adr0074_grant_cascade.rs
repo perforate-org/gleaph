@@ -25,6 +25,15 @@
 //!   unregister.
 //! - Query-call budget: ≤10 (grant listings, prepared execution, ad-hoc reads).
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        clippy::too_many_lines,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;

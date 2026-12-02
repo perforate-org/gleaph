@@ -2,6 +2,18 @@
 //! issue a singleton `LogicalResource::Inference` through Provision, install the inference wasm
 //! from the active release and bind it. Skips when the inference wasm is absent.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::default_trait_access,
+        clippy::expect_used,
+        clippy::too_many_lines,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{CandidType, Decode, Principal};
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
 use gleaph_graph_kernel::provisioning::LogicalResource;

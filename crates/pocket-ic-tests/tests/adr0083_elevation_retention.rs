@@ -43,6 +43,17 @@
 //! never swept; the rule's genericity over `expires_at` on every expiring row shape
 //! (including evidence-free metadata rows) is pinned by the gleaph-auth unit matrix.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::as_conversions,
+        clippy::cast_possible_truncation,
+        clippy::duration_suboptimal_units,
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_gql_ic::graph_registry::GraphRegistryEntry;
 use gleaph_graph_kernel::federation::RouterError;

@@ -236,8 +236,7 @@ fn check_statement_block(env: &mut TypeEnv<'_>, block: &StatementBlock) {
                 let ty = prev_output_types
                     .iter()
                     .find(|(name, _)| name == &yi.name)
-                    .map(|(_, t)| t.clone())
-                    .unwrap_or(Type::Unknown);
+                    .map_or(Type::Unknown, |(_, t)| t.clone());
                 next_scope.insert(binding_name.to_string(), ty);
             }
         } else {
@@ -740,7 +739,7 @@ fn check_select(env: &mut TypeEnv<'_>, sel: &SelectStatement) {
             SelectSource::QuerySpecification(spec) => match spec {
                 SelectQuerySpecification::Nested(cq) => check_composite_query(env, cq),
                 SelectQuerySpecification::GraphNested { query, .. } => {
-                    check_composite_query(env, query)
+                    check_composite_query(env, query);
                 }
             },
         }
@@ -822,10 +821,10 @@ fn check_insert(env: &mut TypeEnv<'_>, ins: &InsertStatement) {
         for element in &path_pattern.elements {
             match element {
                 InsertElement::Node(node) => {
-                    let schema_props = if !node.labels.is_empty() {
-                        env.schema.node_property_types(&node.labels)
-                    } else {
+                    let schema_props = if node.labels.is_empty() {
                         Vec::new()
+                    } else {
+                        env.schema.node_property_types(&node.labels)
                     };
                     for prop in &node.properties {
                         check_expr_constraints(env, &prop.value);
@@ -1027,8 +1026,7 @@ fn check_call_procedure(env: &mut TypeEnv<'_>, cp: &CallProcedureStatement) {
                     .yields
                     .iter()
                     .find(|(name, _)| name == &item.name)
-                    .map(|(_, vt)| Type::from_value_type(vt))
-                    .unwrap_or(Type::Unknown);
+                    .map_or(Type::Unknown, |(_, vt)| Type::from_value_type(vt));
                 let bind_name = item.alias.as_deref().unwrap_or(&item.name);
                 env.bind(bind_name.to_string(), yield_type);
             }
@@ -1165,7 +1163,7 @@ fn check_expr_constraints(env: &mut TypeEnv<'_>, expr: &Expr) {
             for arg in args {
                 check_expr_constraints(env, arg);
             }
-            let fn_name = name.parts.first().map(String::as_str).unwrap_or("");
+            let fn_name = name.parts.first().map_or("", String::as_str);
             check_function_args(env, fn_name, args, expr.span);
         }
         ExprKind::Aggregate {
@@ -1578,8 +1576,7 @@ mod element_id_group_projection_tests {
             inferred
                 .iter()
                 .find(|(n, _)| n == name)
-                .map(|(_, ty)| ty.clone())
-                .unwrap_or_else(|| panic!("no inferred column {name}"))
+                .map_or_else(|| panic!("no inferred column {name}"), |(_, ty)| ty.clone())
         };
 
         // The quantified edge variable binds the hop trail (a list of edges), so its

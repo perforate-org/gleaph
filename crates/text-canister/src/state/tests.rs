@@ -430,10 +430,10 @@ fn random_operations_match_a_model() {
     for step in 0..400 {
         match rng.below(10) {
             0..=3 => {
-                let docs: Vec<TextDoc> = (0..1 + rng.below(6))
+                let docs: Vec<TextDoc> = (0..=rng.below(6))
                     .map(|_| {
                         let key = rng.below(48);
-                        let text: Vec<&str> = (0..1 + rng.below(5))
+                        let text: Vec<&str> = (0..=rng.below(5))
                             .map(|_| WORDS[rng.below(WORDS.len() as u64) as usize])
                             .collect();
                         doc(key, &text.join(" "))
@@ -443,7 +443,7 @@ fn random_operations_match_a_model() {
                 stores.enqueue_ingest(docs).expect("ingest");
             }
             4 | 5 => {
-                let keys: Vec<u64> = (0..1 + rng.below(4)).map(|_| rng.below(48)).collect();
+                let keys: Vec<u64> = (0..=rng.below(4)).map(|_| rng.below(48)).collect();
                 pending.extend(keys.iter().map(|&key| (key, None)));
                 stores.enqueue_delete(keys).expect("delete");
             }
@@ -1646,8 +1646,7 @@ fn framed_upload_decode_heap_peak() {
     // the 0331 675 MB eager-decode peak and the old single-finalize spike.
     assert!(
         decode_transient < 32 * 1024 * 1024,
-        "per-frame decode transient {} bytes must stay bounded",
-        decode_transient
+        "per-frame decode transient {decode_transient} bytes must stay bounded"
     );
 
     // Post-measurement sanity: the end state still byte-equals the raw container.
@@ -1670,7 +1669,7 @@ fn framed_artifact_size_delta_on_real_container() {
         eprintln!("SKIPPED (ipadic dictionary not fetched; see pocket-ic-tests resources)");
         return;
     };
-    let framed_total: usize = frames.iter().map(|f| f.len()).sum();
+    let framed_total: usize = frames.iter().map(std::vec::Vec::len).sum();
     let single = zstd::stream::encode_all(&raw[..], 19).expect("zstd level-19 single-frame encode");
     let delta = framed_total as f64 / single.len() as f64 - 1.0;
     println!(
@@ -1679,7 +1678,7 @@ fn framed_artifact_size_delta_on_real_container() {
         single.len(),
         framed_total,
         frames.len(),
-        frames.iter().map(|f| f.len()).collect::<Vec<_>>(),
+        frames.iter().map(std::vec::Vec::len).collect::<Vec<_>>(),
         delta * 100.0,
     );
     assert!(

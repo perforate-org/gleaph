@@ -130,7 +130,7 @@ pub fn load_dictionary_from_heap(kind: DictKind, image: Arc<dyn ByteImage>) -> R
 /// Whether the pinned analyzer is resident. Open-time validation guarantees it is
 /// loaded exactly when meta pins analyzer 2 AND the dictionary is finalized, so this
 /// is diagnostic-only.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(test), expect(dead_code))]
 pub fn dictionary_loaded() -> bool {
     ANALYZER.with(|slot| slot.borrow().is_some())
 }

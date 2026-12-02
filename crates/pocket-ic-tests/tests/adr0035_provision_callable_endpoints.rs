@@ -4,6 +4,15 @@
 //! scenarios; one fresh canister covers upgrade durability. The seven named scenario
 //! contracts from Plan 0057 are preserved as assertion labels.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        clippy::wildcard_enum_match_arm,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::provisioning::LogicalResource;

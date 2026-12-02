@@ -263,7 +263,7 @@ fn intersect_u64_sets(mut sets: Vec<IntSet<u64>>) -> Vec<PostingHit> {
     if sets.is_empty() {
         return Vec::new();
     }
-    sets.sort_by_key(|set| set.len());
+    sets.sort_by_key(std::collections::HashSet::len);
     let mut intersection = sets[0].clone();
     for set in sets.iter().skip(1) {
         intersection = intersection.intersection(set).copied().collect();
@@ -284,7 +284,7 @@ fn intersect_u128_sets(mut sets: Vec<RapidHashSet<u128>>) -> RapidHashSet<u128> 
     if sets.is_empty() {
         return RapidHashSet::default();
     }
-    sets.sort_by_key(|set| set.len());
+    sets.sort_by_key(std::collections::HashSet::len);
     let mut intersection = sets[0].clone();
     for set in sets.iter().skip(1) {
         intersection = intersection.intersection(set).copied().collect();

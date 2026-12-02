@@ -26,6 +26,14 @@
 //!   publication/revoke mutates, ≤1 `admin_grant_caps`, ≤3 `prepare` batches, ≤1 upgrade
 //!   triple, and ≤10 probe query/update calls.
 
+#![cfg_attr(
+    test,
+    expect(
+        clippy::expect_used,
+        reason = "existing violations; remove each lint as the crate becomes clean of it"
+    )
+)]
+
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::{GqlQueryResult, ReadMode};
@@ -50,8 +58,7 @@ fn bind_typed_schema(env: &FederationEnv) {
     let ddl = format!(
         "CREATE GRAPH TYPE gt {{ NODE Person {{ name STRING }}, \
          DIRECTED EDGE KNOWS LABEL KNOWS CONNECTING (Person -> Person) }} \
-         NEXT CREATE GRAPH {} TYPED gt",
-        GRAPH_NAME
+         NEXT CREATE GRAPH {GRAPH_NAME} TYPED gt"
     );
     gql_mutate_as_admin(env, &ddl, "publication-bind-schema");
 }

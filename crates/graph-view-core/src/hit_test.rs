@@ -322,7 +322,7 @@ mod tests {
             vp,
             &GraphStyle::default(),
             vp.world_to_screen(world),
-            &|_, _: &()| -> Option<String> { None },
+            &|_, (): &()| -> Option<String> { None },
             true,
         )
     }
@@ -476,7 +476,7 @@ mod tests {
             &vp,
             &GraphStyle::default(),
             screen,
-            &|_, _: &()| -> Option<String> { None },
+            &|_, (): &()| -> Option<String> { None },
             true,
         );
         assert!(
@@ -497,8 +497,8 @@ mod tests {
         let synced = scene.sync_runtime(&mut runtime);
         let frame = crate::paint::build_indexed_paint_frame(crate::paint::IndexedPaintFrameInput {
             synced: &synced,
-            node_label: &|_, _: &()| -> Option<String> { None },
-            edge_label: &|_, _: &()| -> Option<String> { None },
+            node_label: &|_, (): &()| -> Option<String> { None },
+            edge_label: &|_, (): &()| -> Option<String> { None },
             viewport: vp,
             style: &style,
             selection: &Selection::new(),
@@ -538,8 +538,8 @@ mod tests {
         let synced = scene.sync_runtime(&mut runtime);
         let frame = crate::paint::build_indexed_paint_frame(crate::paint::IndexedPaintFrameInput {
             synced: &synced,
-            node_label: &|_, _: &()| -> Option<String> { None },
-            edge_label: &|_, _: &()| -> Option<String> { None },
+            node_label: &|_, (): &()| -> Option<String> { None },
+            edge_label: &|_, (): &()| -> Option<String> { None },
             viewport: &vp,
             style: &style,
             selection: &Selection::new(),
@@ -562,7 +562,7 @@ mod tests {
                 &vp,
                 &style,
                 mid,
-                &|_, _: &()| -> Option<String> { None },
+                &|_, (): &()| -> Option<String> { None },
                 true
             ),
         );
@@ -588,7 +588,7 @@ mod tests {
             &vp,
             &style,
             node_screen,
-            &|_, _: &()| -> Option<String> { None },
+            &|_, (): &()| -> Option<String> { None },
             false,
         );
         assert!(
@@ -607,7 +607,7 @@ mod tests {
             &vp,
             &style,
             vp.world_to_screen(Vec2::new(20.0, 0.0)),
-            &|_, _: &()| -> Option<String> { None },
+            &|_, (): &()| -> Option<String> { None },
             true,
         );
         if edge_hit.edge.is_some() {
@@ -616,7 +616,7 @@ mod tests {
                 &vp,
                 &style,
                 vp.world_to_screen(Vec2::new(20.0, 0.0)),
-                &|_, _: &()| -> Option<String> { None },
+                &|_, (): &()| -> Option<String> { None },
                 false,
             );
             assert!(
