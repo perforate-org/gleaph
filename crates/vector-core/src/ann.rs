@@ -165,8 +165,8 @@ impl Ann {
             .or_else(|| Index::add_partition(blocks, m, self.ix, self.ig))
     }
 
-    /// The cached partition with the nearest centroid; the first of equals. A centroid stops
-    /// being scored once it is farther than the best so far.
+    /// The cached partition with the nearest centroid; the first of equals. [`Ann::nearest_n`]
+    /// for one, without its list.
     fn nearest(&self, v: &[f32]) -> Option<u64> {
         let mut best: Option<(u64, f32)> = None;
         for (p, c) in &self.cache {
@@ -178,6 +178,28 @@ impl Ann {
             }
         }
         best.map(|(p, _)| p)
+    }
+
+    /// The `n` cached partitions with the nearest centroids, nearest first; equals keep cache
+    /// order. A centroid stops being scored once it is farther than the `n`th best so far.
+    fn nearest_n(&self, v: &[f32], n: usize) -> Vec<u64> {
+        let n = n.min(self.cache.len());
+        if n == 0 {
+            return Vec::new();
+        }
+        let mut best: Vec<(u64, f32)> = Vec::with_capacity(n + 1);
+        for (p, c) in &self.cache {
+            let full = best.len() == n;
+            let bound = if full { best[n - 1].1 } else { f32::INFINITY };
+            if let Some(d) = l2_within(c, v, bound)
+                && (!full || d < bound)
+            {
+                let at = best.partition_point(|(_, e)| *e <= d);
+                best.insert(at, (*p, d));
+                best.truncate(n);
+            }
+        }
+        best.into_iter().map(|(p, _)| p).collect()
     }
 
     /// Records `v` for `key` at `stamp`, in the partition with the nearest centroid.
@@ -429,14 +451,12 @@ impl Ann {
         nprobe: usize,
     ) -> Result<Vec<(Key, f32)>, CodecError> {
         let q = self.codec.query(query)?;
-        let mut parts: Vec<(u64, f32)> =
-            self.cache.iter().map(|(p, c)| (*p, l2(c, &q.v))).collect();
-        parts.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let parts = self.nearest_n(&q.v, nprobe);
         let pg = self.ig.pg;
         let mut hits: Vec<(Key, f32)> = Vec::new();
         let mut buf = vec![0u32; pg.seg.pw as usize];
         let mut scratch = vec![0f32; self.codec.dims as usize];
-        for (p, _) in parts.into_iter().take(nprobe) {
+        for p in parts {
             let pr = Index::pref_of(blocks, m, self.ix, self.ig, p);
             for s in 0..Partition::len(blocks, m, pr, pg) {
                 if Partition::is_dead(blocks, m, pr, pg, s) {
@@ -511,7 +531,7 @@ mod tests {
     use super::Ann;
     use crate::blocks::Blocks;
     use crate::bucket::Key;
-    use crate::codec::{Codec, Encoding, Metric, l2};
+    use crate::codec::{Codec, Encoding, Metric, l2, l2_within};
     use crate::index::Outcome;
     use crate::mem::VecMem;
     use crate::subject_table::SubjectTable;
@@ -564,6 +584,37 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn bounded_ranking_matches_a_full_sort() {
+        let dims = 300;
+        let mut rng = Rng(0x0BAD_5EED_1234_5678);
+        let mut m = VecMem::new();
+        let mut blocks = Blocks::format(&mut m).expect("format");
+        let mut ann = Ann::create(&mut blocks, &mut m, f32_l2(dims), 32, 16, 256).expect("create");
+        let centres = data(&mut rng, 40, dims, 8);
+        ann.cache = centres
+            .iter()
+            .enumerate()
+            .map(|(p, c)| (p as u64, c.clone()))
+            .collect();
+        // Equal centroids, to pin the order of equals.
+        ann.cache.push((40, centres[5].clone()));
+        ann.cache.push((41, centres[5].clone()));
+        for q in data(&mut rng, 20, dims, 8).iter().chain([&centres[5]]) {
+            let mut all: Vec<(u64, f32)> = ann
+                .cache
+                .iter()
+                .map(|(p, c)| (*p, l2_within(c, q, f32::INFINITY).expect("unbounded")))
+                .collect();
+            all.sort_by(|a, b| a.1.total_cmp(&b.1));
+            for n in [0, 1, 3, 8, 42, 100] {
+                let want: Vec<u64> = all.iter().take(n).map(|(p, _)| *p).collect();
+                assert_eq!(ann.nearest_n(q, n), want, "n = {n}");
+            }
+            assert_eq!(ann.nearest(q), all.first().map(|(p, _)| *p));
+        }
     }
 
     #[test]

@@ -333,17 +333,38 @@ pub fn l2(a: &[f32], b: &[f32]) -> f32 {
     sum
 }
 
-/// [`l2`], or `None` once the running sum passes `bound`. It sums 128 components at a time, so a
-/// far vector stops after a few blocks.
+/// [`l2`], or `None` once the running sum passes `bound`. The sum is [`l2`]'s, in the same
+/// order, checked every 128 components, so a far vector stops after a few checks.
 pub fn l2_within(a: &[f32], b: &[f32], bound: f32) -> Option<f32> {
-    let mut sum = 0f32;
-    for (x, y) in a.chunks(128).zip(b[..a.len()].chunks(128)) {
-        sum += l2(x, y);
-        if sum > bound {
+    const L2_BLOCK: usize = 128;
+    let mut acc = [0f32; 8];
+    let (ah, at) = a.as_chunks::<L2_BLOCK>();
+    let (bh, bt) = b[..a.len()].as_chunks::<L2_BLOCK>();
+    for (j, (xs, ys)) in ah.iter().zip(bh).enumerate() {
+        // Checked before a block, never after the last: the final sum decides that one.
+        if j > 0 && acc.iter().sum::<f32>() > bound {
             return None;
         }
+        for (x, y) in xs.as_chunks::<8>().0.iter().zip(ys.as_chunks::<8>().0) {
+            for i in 0..8 {
+                let d = x[i] - y[i];
+                acc[i] += d * d;
+            }
+        }
     }
-    Some(sum)
+    let (ah, at) = at.as_chunks::<8>();
+    let (bh, bt) = bt.as_chunks::<8>();
+    for (x, y) in ah.iter().zip(bh) {
+        for i in 0..8 {
+            let d = x[i] - y[i];
+            acc[i] += d * d;
+        }
+    }
+    let mut sum: f32 = acc.iter().sum();
+    for (x, y) in at.iter().zip(bt) {
+        sum += (x - y) * (x - y);
+    }
+    (sum <= bound).then_some(sum)
 }
 
 /// Dot product, vectorized like [`l2`].
@@ -424,7 +445,7 @@ mod tests {
         let b = vec![0.0f32; 300];
         let full = l2(&a, &b);
         let d = l2_within(&a, &b, f32::INFINITY).expect("unbounded");
-        assert!((d - full).abs() <= full * 1e-6);
+        assert_eq!(d, full);
         assert_eq!(l2_within(&a, &b, d), Some(d));
         assert_eq!(l2_within(&a, &b, full * 0.5), None);
     }
