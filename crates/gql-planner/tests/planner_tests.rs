@@ -7693,14 +7693,15 @@ fn text_threshold_predicate_lowers_to_text_scan_and_drops_residual() {
             PlanOp::TextScan {
                 label,
                 property,
-                query: ScanValue::Literal(gleaph_gql::Value::Text(q)),
+                query,
                 mode:
                     TextScanMode::Threshold {
                         cmp: CmpOp::Gt,
                         bound: ScanValue::Literal(gleaph_gql::Value::Float64(_)),
                     },
                 ..
-            } if &**label == "Document" && &**property == "body" && q == "index"
+            } if &**label == "Document" && &**property == "body"
+                && *query == text_query("index", TextMatch::Terms)
         )),
         "expected a threshold TextScan seed, got: {:?}",
         plan.ops()
@@ -7829,7 +7830,7 @@ fn text_scan_wire_round_trip_preserves_mode_and_target() {
             variable,
             label,
             property,
-            query: ScanValue::Literal(gleaph_gql::Value::Text(q)),
+            query,
             mode:
                 TextScanMode::Threshold {
                     cmp: CmpOp::Ge,
@@ -7839,12 +7840,19 @@ fn text_scan_wire_round_trip_preserves_mode_and_target() {
         } if &**variable == "n"
             && &**label == "Document"
             && &**property == "body"
-            && q == "index"
+            && *query == text_query("index", TextMatch::Terms)
             && *bound == 0.25
     )));
 }
 
 // Local helpers kept private to this module.
+fn text_query(text: &str, matching: TextMatch) -> TextQuery {
+    TextQuery::new(
+        ScanValue::Literal(gleaph_gql::Value::Text(text.into())),
+        matching,
+    )
+}
+
 fn contains_text_score_call(expr: &gleaph_gql::ast::Expr) -> bool {
     use gleaph_gql_planner::expr_children::for_each_immediate_child_expr;
     if is_text_score_expr(expr) {
@@ -8025,6 +8033,81 @@ fn text_scan_wire_round_trip_preserves_compound_mode() {
             && &**property == "body"
             && *bound == 0.25
     )));
+}
+
+#[test]
+fn text_phrase_topk_lowers_to_phrase_scan_and_round_trips() {
+    use gleaph_gql_planner::wire::{decode_plan_bundle, encode_block_plans};
+
+    let stats = text_coverage_stats();
+    let plan = plan_query_with_stats(
+        "MATCH (n:Document) RETURN n, text_phrase_score(n.body, 'full text') AS score ORDER BY TEXT_PHRASE_SCORE(n.body, 'full text') DESC LIMIT 3",
+        &stats,
+    );
+    let phrase_scan = |op: Option<&PlanOp>| {
+        matches!(
+            op,
+            Some(PlanOp::TextScan {
+                query,
+                mode: TextScanMode::TopK { .. },
+                ..
+            }) if *query == text_query("full text", TextMatch::Phrase)
+        )
+    };
+    assert!(phrase_scan(plan.ops().first()), "got: {:?}", plan.ops());
+    let bytes = encode_block_plans(std::slice::from_ref(&plan), false).expect("encode");
+    let (_, plans) = decode_plan_bundle(&bytes).expect("decode");
+    assert!(
+        phrase_scan(plans[0].ops().first()),
+        "got: {:?}",
+        plans[0].ops()
+    );
+}
+
+#[test]
+fn text_combined_mismatched_match_kind_stays_unfused_fail_closed() {
+    // Same property and query text, different functions: the threshold matches terms and
+    // the ranking matches the phrase, so the halves name different scans and never fuse.
+    let stats = text_coverage_stats();
+    let plan = plan_query_with_stats(
+        "MATCH (n:Document) WHERE text_score(n.body, 'index') > 0.5 RETURN n ORDER BY text_phrase_score(n.body, 'index') DESC LIMIT 3",
+        &stats,
+    );
+    assert!(matches!(
+        plan.ops().first(),
+        Some(PlanOp::TextScan {
+            query,
+            mode: TextScanMode::Threshold { .. },
+            ..
+        }) if *query == text_query("index", TextMatch::Terms)
+    ));
+    assert!(
+        plan.ops()
+            .iter()
+            .any(|op| matches!(op, PlanOp::TopK { .. })),
+        "the unfused phrase TopK must stay residual for the Router's fail-closed check, got: {:?}",
+        plan.ops()
+    );
+}
+
+#[test]
+fn candidate_text_phrase_topk_lowers_to_phrase_barrier_scan() {
+    let plan = plan_query_with_stats(
+        "MATCH (u:User {id:$user_id})-[:MEMBER_OF]->(p:Project) MATCH (p)-[:HAS_DOCUMENT]->(d:Document) RETURN d.title, text_phrase_score(d.body,'hello world') AS score ORDER BY score DESC LIMIT 20",
+        &text_coverage_stats(),
+    );
+    assert!(
+        plan.ops().iter().skip(1).any(|op| matches!(
+            op,
+            PlanOp::TextScan {
+                query,
+                mode: TextScanMode::TopK { .. },
+                ..
+            } if *query == text_query("hello world", TextMatch::Phrase)
+        )),
+        "expected a phrase candidate barrier scan, got: {:?}",
+        plan.ops()
+    );
 }
 
 // ════════════════════════════════════════════════════════════════════════════════

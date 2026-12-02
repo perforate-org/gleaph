@@ -1038,7 +1038,7 @@ ORDER BY score DESC LIMIT 20
 ```
 
 The TEXT definition itself is declared with the vendor DDL
-`CREATE TEXT INDEX [IF NOT EXISTS] <name> FOR (<var>:<Label>) ON (<same var>.<prop>) [ ANALYZER <ident> ]`
+`CREATE TEXT INDEX [IF NOT EXISTS] <name> FOR (<var>:<Label>) ON (<same var>.<prop>) [ ANALYZER <ident> [ WITH DICTIONARY <ident> ] ] [ WITH POSITIONS ]`
 and removed with `DROP TEXT INDEX <name> [IF EXISTS]`.
 
 ### ANALYZER clause (plan 0331, default promotion plan 0332)
@@ -1201,6 +1201,42 @@ Contract:
   seeds (same-subnet composite query to the definition canister), and any unlowered
   residual mention is rejected fail-closed by the Router before dispatch instead of
   reaching the graph executor.
+
+### TEXT_PHRASE_SCORE and WITH POSITIONS (2026-12-02)
+
+`text_phrase_score(v.<prop>, <query>)` is `text_score` for a phrase: a document matches only
+when it holds the query's words next to each other and in order. It takes the same arguments
+and lowers into every shape `text_score` lowers into (leading top-k, threshold and compound;
+candidate-scoped top-k, threshold and compound; same- and two-variable dual scores). The
+planner carries the difference as `TextQuery::matching` (`TextMatch::Terms` or
+`TextMatch::Phrase`) on the `TextScan`, so a threshold, an ordering and a projected score fuse
+only when they call the same function; a `text_score` half and a `text_phrase_score` half over
+the same property and query stay unfused and fail closed.
+
+```gql
+CREATE TEXT INDEX doc_body FOR (d:Document) ON (d.body) WITH POSITIONS
+
+MATCH (d:Document)
+RETURN d, text_phrase_score(d.body, $phrase) AS score
+ORDER BY text_phrase_score(d.body, $phrase) DESC
+LIMIT 20
+```
+
+Contract:
+
+- Phrases need positions, which an index keeps only when created `WITH POSITIONS`
+  (creation-fixed like the analyzer; the default keeps none). Over an index without them the
+  Router rejects the query before any TEXT call, naming `WITH POSITIONS`; it never answers a
+  phrase query as a term query.
+- `text_score` over a positional index is unchanged.
+- The phrase is the query's surface units: words (not stems or lemmas) and CJK bigrams. A
+  query of one unit matches like `text_score`. Scores are BM25 over the phrase's terms, so a
+  phrase score and a term score are comparable only as numbers, not as meanings.
+- The Router calls the definition canister's `search_phrase` (leading) or
+  `search_phrase_candidates` (candidate-scoped); both share the key and size admission of
+  their term twins.
+- Quoted phrases inside a `text_score` query string (`'"quick brown" fox'`) are not parsed;
+  quotes are punctuation there.
 
 Property equality/range lookup should usually remain ordinary GQL (`MATCH` pattern predicates and
 `WHERE`) rather than being forced into `SEARCH`. A future `PROPERTY INDEX` provider must justify why

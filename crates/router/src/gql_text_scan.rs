@@ -22,11 +22,13 @@ use std::collections::{BTreeMap, HashSet};
 
 use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
 use gleaph_gql_planner::plan::{
-    NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, ScanValue, TextScanMode, TextTopkRank,
+    NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, ScanValue, TextMatch, TextQuery,
+    TextScanMode, TextTopkRank,
 };
 pub(crate) use gleaph_gql_planner::text_scan::plan_mentions_text_score;
 use gleaph_gql_planner::text_scan::{
     contains_text_scan, expr_mentions_text_score, is_text_score_call, op_mentions_text_score,
+    text_score_call_match,
 };
 use gleaph_graph_kernel::entry::{GraphId, VertexLabelId};
 use gleaph_graph_kernel::federation::ShardId;
@@ -34,6 +36,7 @@ use gleaph_graph_kernel::plan_exec::{
     GqlExecutionMode, GqlQueryResult, SeedFloat64Binding, SeedRelationWire, SeedRowWire,
     SeedVertexBinding,
 };
+use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 use gleaph_graph_kernel::text_wire::text_score_value;
 
 use candid::Encode;
@@ -44,14 +47,26 @@ use crate::gql_search::cap_result_rows;
 use crate::planner_stats::RouterGraphStats;
 use crate::state::RouterError;
 
-/// Method name on the text canister (`#[query] fn search(query: String, k: u32)`).
+/// The text canister's ranked search for `matching`: `#[query] fn search(query: String,
+/// k: u32)` or its phrase twin `search_phrase`, same arguments and hits.
 #[cfg(target_family = "wasm")]
-const TEXT_SEARCH_METHOD: &str = "search";
+fn text_search_method(matching: TextMatch) -> &'static str {
+    match matching {
+        TextMatch::Terms => "search",
+        TextMatch::Phrase => "search_phrase",
+    }
+}
 
-/// Method name on the text canister (`#[query] fn search_candidates(query, keys)`).
+/// The text canister's candidate-scoped search for `matching`: `#[query] fn
+/// search_candidates(query, keys)` or its phrase twin `search_phrase_candidates`.
 /// Controller-guarded on wasm; the native stub fails closed (plan 0344).
 #[cfg(target_family = "wasm")]
-const TEXT_SEARCH_CANDIDATES_METHOD: &str = "search_candidates";
+fn text_search_candidates_method(matching: TextMatch) -> &'static str {
+    match matching {
+        TextMatch::Terms => "search_candidates",
+        TextMatch::Phrase => "search_phrase_candidates",
+    }
+}
 
 /// Admission cap on authorized prefix rows admitted into candidate scoring (R=1024;
 /// the probe row 1025 is rejected). Distinct from the TEXT-side candidate key cap.
@@ -135,11 +150,12 @@ pub(crate) async fn try_execute_gql_text_scan(
     let params = gleaph_gql_ic::wire::decode_gql_params_blob(params_blob).map_err(|e| {
         RouterError::InvalidArgument(format!("failed to decode GQL parameters: {e}"))
     })?;
-    let query = resolve_scan_query(&shape.query, &params)?;
+    let query = resolve_scan_query(shape.query.text(), &params)?;
+    let matching = shape.query.matching();
 
     // Planning-visible definitions are always `Ready` with an attached canister; anything
     // else is absent by contract, which resolves as "function unknown" fail-closed.
-    let def = resolve_text_index(graph_id, shape.label_id, shape.property_id)?;
+    let def = resolve_text_index(graph_id, shape.label_id, shape.property_id, matching)?;
     let target = def
         .target
         .expect("planning-visible text definitions always carry a target");
@@ -156,7 +172,7 @@ pub(crate) async fn try_execute_gql_text_scan(
 
     // Fetch candidates inside the bounded canister window, then apply the mode.
     let _ = crate::text_sync::admin_flush_text_canister(target).await;
-    let mut hits = text_canister_search(target, query.clone(), MAX_TEXT_SEARCH_K)
+    let mut hits = text_canister_search(target, matching, query.clone(), MAX_TEXT_SEARCH_K)
         .await
         .map_err(RouterError::Internal)?;
     sort_hits_deterministically(&mut hits);
@@ -168,14 +184,15 @@ pub(crate) async fn try_execute_gql_text_scan(
     if let Some(properties) = fusion {
         let extras = resolve_fusion_properties(properties, &shape, graph_id, store)?;
         for property_id in extras {
-            let extra_def = resolve_text_index(graph_id, shape.label_id, property_id)?;
+            let extra_def = resolve_text_index(graph_id, shape.label_id, property_id, matching)?;
             let extra_target = extra_def
                 .target
                 .expect("planning-visible text definitions always carry a target");
             let _ = crate::text_sync::admin_flush_text_canister(extra_target).await;
-            let extra_hits = text_canister_search(extra_target, query.clone(), MAX_TEXT_SEARCH_K)
-                .await
-                .map_err(RouterError::Internal)?;
+            let extra_hits =
+                text_canister_search(extra_target, matching, query.clone(), MAX_TEXT_SEARCH_K)
+                    .await
+                    .map_err(RouterError::Internal)?;
             truncated |= extra_hits.len() == MAX_TEXT_SEARCH_K as usize;
             merge_fused_hits(&mut hits, extra_hits);
             raw_window = raw_window.max(hits.len());
@@ -291,8 +308,8 @@ struct SecondBarrierScore {
     label: String,
     /// Second scored property name (resolved to an id by the caller).
     property: String,
-    /// Second scored query (literal or `$param`, resolved per call).
-    query: ScanValue,
+    /// Second scored query (literal or `$param`, resolved per call) and its match kind.
+    query: TextQuery,
     /// Trailing-`Project` column index holding the second residual call.
     score_col_idx: usize,
 }
@@ -307,8 +324,8 @@ struct CandidateBarrierShape {
     /// Scan label / property names (resolved to ids by the caller).
     label: String,
     property: String,
-    /// Scan query (literal or `$param`).
-    query: ScanValue,
+    /// Scan query (literal or `$param`) and its match kind.
+    query: TextQuery,
     /// Ranking mode: row-capped top-k, or uncapped threshold filtering.
     mode: CandidateBarrierMode,
     /// Rows to skip after ranking (a fused OFFSET parked as a trailing pure
@@ -614,16 +631,12 @@ fn analyze_candidate_barrier_shape(
 /// Resolve a bare `text_score(v.prop, Q)` column expression into its triple.
 /// Returns `None` for wrapped or malformed calls (rejected by the shape gate).
 /// Pure: unit-tested without I/O.
-fn resolve_residual_call(expr: &Expr) -> Option<(String, String, ScanValue)> {
-    let ExprKind::FunctionCall {
-        name,
-        args,
-        distinct,
-    } = &expr.kind
-    else {
+fn resolve_residual_call(expr: &Expr) -> Option<(String, String, TextQuery)> {
+    let matching = text_score_call_match(expr)?;
+    let ExprKind::FunctionCall { args, distinct, .. } = &expr.kind else {
         return None;
     };
-    if *distinct || name.parts.len() != 1 || !name.parts[0].eq_ignore_ascii_case("text_score") {
+    if *distinct {
         return None;
     }
     let [target, query_arg] = args.as_slice() else {
@@ -642,21 +655,25 @@ fn resolve_residual_call(expr: &Expr) -> Option<(String, String, ScanValue)> {
         ExprKind::Parameter(name) => ScanValue::Parameter(name.as_str().into()),
         _ => return None,
     };
-    Some((variable.clone(), property.clone(), query))
+    Some((
+        variable.clone(),
+        property.clone(),
+        TextQuery::new(query, matching),
+    ))
 }
 
 fn residual_call_matches_scan(
     expr: &Expr,
     variable: &str,
     property: &str,
-    query: &ScanValue,
+    query: &TextQuery,
 ) -> bool {
-    let ExprKind::FunctionCall { name, args, .. } = &expr.kind else {
-        return false;
-    };
-    if name.parts.len() != 1 || !name.parts[0].eq_ignore_ascii_case("text_score") {
+    if text_score_call_match(expr) != Some(query.matching()) {
         return false;
     }
+    let ExprKind::FunctionCall { args, .. } = &expr.kind else {
+        return false;
+    };
     let [target, query_arg] = args.as_slice() else {
         return false;
     };
@@ -670,7 +687,7 @@ fn residual_call_matches_scan(
     if prop != property || !matches!(&expr.kind, ExprKind::Variable(v) if v == variable) {
         return false;
     }
-    match (query, &query_arg.kind) {
+    match (query.text(), &query_arg.kind) {
         (ScanValue::Literal(want), ExprKind::Literal(got)) => want == got,
         (ScanValue::Parameter(want), ExprKind::Parameter(got)) => {
             want.strip_prefix('$').unwrap_or(want.as_ref())
@@ -795,7 +812,7 @@ async fn try_execute_candidate_text_scan(
         RouterError::InvalidArgument(format!("failed to decode GQL parameters: {e}"))
     })?;
     let barrier = analyze_candidate_barrier_shape(plan, &params)?;
-    let query = resolve_scan_query(&barrier.query, &params)?;
+    let query = resolve_scan_query(barrier.query.text(), &params)?;
 
     let label_id = store
         .lookup_vertex_label_id(graph_id, &barrier.label)
@@ -809,7 +826,7 @@ async fn try_execute_candidate_text_scan(
         })?;
     // Planning-visible definitions are always `Ready` with an attached canister;
     // anything else resolves as "function unknown" fail-closed.
-    let def = resolve_text_index(graph_id, label_id, property_id)?;
+    let def = resolve_text_index(graph_id, label_id, property_id, barrier.query.matching())?;
     let target = def
         .target
         .expect("planning-visible text definitions always carry a target");
@@ -827,7 +844,12 @@ async fn try_execute_candidate_text_scan(
             .map_err(|e| {
                 RouterError::NotFound(format!("candidate text property {}: {e}", second.property))
             })?;
-        let second_def = resolve_text_index(graph_id, second_label_id, second_property_id)?;
+        let second_def = resolve_text_index(
+            graph_id,
+            second_label_id,
+            second_property_id,
+            second.query.matching(),
+        )?;
         Some(
             second_def
                 .target
@@ -1067,9 +1089,10 @@ async fn try_execute_candidate_text_scan(
                 args.len()
             )));
         }
-        let mut hits = text_canister_search_candidates(target, query, keys.clone())
-            .await
-            .map_err(RouterError::Internal)?;
+        let mut hits =
+            text_canister_search_candidates(target, barrier.query.matching(), query, keys.clone())
+                .await
+                .map_err(RouterError::Internal)?;
         // Threshold and compound modes filter here, on the complete candidate hit
         // set: TEXT returns every candidate match, so retention is exact (never
         // a window). Compound truncates after ranking below.
@@ -1123,7 +1146,7 @@ async fn try_execute_candidate_text_scan(
                 second_keys.len()
             )));
         }
-        let second_query = resolve_scan_query(&second.query, &params)?;
+        let second_query = resolve_scan_query(second.query.text(), &params)?;
         let second_args = Encode!(&(&second_query, &second_keys)).map_err(|e| {
             RouterError::Internal(format!("candidate second text call encode failed: {e}"))
         })?;
@@ -1133,10 +1156,14 @@ async fn try_execute_candidate_text_scan(
                 second_args.len()
             )));
         }
-        let second_hits =
-            text_canister_search_candidates(second_target, second_query, second_keys.clone())
-                .await
-                .map_err(RouterError::Internal)?;
+        let second_hits = text_canister_search_candidates(
+            second_target,
+            second.query.matching(),
+            second_query,
+            second_keys.clone(),
+        )
+        .await
+        .map_err(RouterError::Internal)?;
         let mut second_seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
         for hit in second_hits {
             if !second_seen.insert(hit.key) {
@@ -1352,8 +1379,8 @@ struct TextScanShape {
     property_id: gleaph_graph_kernel::entry::PropertyId,
     /// Structured scan mode from the planner (`TopK` / `Threshold` / `ThresholdTopK`).
     mode: TextScanMode,
-    /// Scan query: a TEXT literal or `$param` reference.
-    query: ScanValue,
+    /// Scan query: a TEXT literal or `$param` reference, and its match kind.
+    query: TextQuery,
     /// User-visible alias of a residual projected call, bound by the seed.
     alias: Option<String>,
     /// Index (in `plan.ops()`) of the `Project` carrying the residual call, if any.
@@ -1435,6 +1462,12 @@ fn analyze_text_scan_shape(
             if call_var != variable.as_ref() || call_property != property.as_ref() {
                 return Err(RouterError::InvalidArgument(format!(
                     "residual text_score must reference the scanned `{variable}.{property}`"
+                )));
+            }
+            let scanned = query.matching().function_name();
+            if text_score_call_match(&col.expr) != Some(query.matching()) {
+                return Err(RouterError::InvalidArgument(format!(
+                    "residual score must call `{scanned}`, the function the scan ranks by"
                 )));
             }
             alias = Some(col_alias.to_string());
@@ -1691,10 +1724,14 @@ fn retain_threshold(hits: &mut Vec<TextHitWire>, cmp: CmpOp, bound: f64) {
 // Catalog resolution (fail-closed absent semantics)
 // ════════════════════════════════════════════════════════════════════════════════
 
+/// The planning-visible TEXT definition that serves `matching` over `(label_id,
+/// property_id)`. A phrase query over a definition that keeps no positions fails here,
+/// before any TEXT I/O, rather than degrading to a term search.
 fn resolve_text_index(
     graph_id: GraphId,
     label_id: VertexLabelId,
     property_id: gleaph_graph_kernel::entry::PropertyId,
+    matching: TextMatch,
 ) -> Result<TextIndexDefRecord, RouterError> {
     // Planning-visible = `Ready` + attached canister; everything else is absent by contract,
     // so an unmatched (label, property) pair reports the function itself as unknown instead
@@ -1705,13 +1742,22 @@ fn resolve_text_index(
             .filter(|def| def.label_id == label_id && def.property_id == property_id)
             .collect();
     candidates.sort_by_key(|def| def.text_index_id);
-    candidates.into_iter().next().ok_or_else(|| {
+    let def = candidates.into_iter().next().ok_or_else(|| {
         RouterError::NotFound(format!(
-            "no ready TEXT index covers text_score over label id {} property id {} for this graph",
+            "no ready TEXT index covers {} over label id {} property id {} for this graph",
+            matching.function_name(),
             label_id.raw(),
             property_id.raw()
         ))
-    })
+    })?;
+    match (matching, def.positions) {
+        (TextMatch::Terms, _) | (TextMatch::Phrase, TextPositions::Kept) => Ok(def),
+        (TextMatch::Phrase, TextPositions::Omitted) => Err(RouterError::InvalidArgument(format!(
+            "{} needs a TEXT index created WITH POSITIONS; the index on property id {} keeps none",
+            matching.function_name(),
+            property_id.raw()
+        ))),
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -1728,47 +1774,53 @@ pub(crate) struct TextHitWire {
 #[cfg(target_family = "wasm")]
 async fn text_canister_search(
     target: candid::Principal,
+    matching: TextMatch,
     query: String,
     k: u32,
 ) -> Result<Vec<TextHitWire>, String> {
     use ic_cdk::call::Call;
 
-    Call::bounded_wait(target, TEXT_SEARCH_METHOD)
+    let method = text_search_method(matching);
+    Call::bounded_wait(target, method)
         .with_args(&(query, k))
         .await
-        .map_err(|e| format!("text {TEXT_SEARCH_METHOD} call failed: {e}"))?
+        .map_err(|e| format!("text {method} call failed: {e}"))?
         .candid::<Result<Vec<TextHitWire>, String>>()
-        .map_err(|_| format!("text {TEXT_SEARCH_METHOD} decode failed"))?
-        .map_err(|detail| format!("text {TEXT_SEARCH_METHOD} rejected: {detail}"))
+        .map_err(|_| format!("text {method} decode failed"))?
+        .map_err(|detail| format!("text {method} rejected: {detail}"))
 }
 
 #[cfg(not(target_family = "wasm"))]
 async fn text_canister_search(
     _target: candid::Principal,
+    _matching: TextMatch,
     _query: String,
     _k: u32,
 ) -> Result<Vec<TextHitWire>, String> {
     Ok(Vec::new())
 }
 
-/// Candidate-scoped retrieval over the text canister's `search_candidates` endpoint.
-/// The argument payload is pre-measured so the 32KiB admission cap holds on every
-/// transport; every hit is validated against the requested key set by the caller.
+/// Candidate-scoped retrieval over the text canister's `search_candidates` endpoint (or
+/// `search_phrase_candidates` for a phrase). The argument payload is pre-measured so the
+/// 32KiB admission cap holds on every transport; every hit is validated against the
+/// requested key set by the caller.
 #[cfg(target_family = "wasm")]
 async fn text_canister_search_candidates(
     target: candid::Principal,
+    matching: TextMatch,
     query: String,
     keys: Vec<u64>,
 ) -> Result<Vec<TextHitWire>, String> {
     use ic_cdk::call::Call;
 
-    Call::bounded_wait(target, TEXT_SEARCH_CANDIDATES_METHOD)
+    let method = text_search_candidates_method(matching);
+    Call::bounded_wait(target, method)
         .with_args(&(&query, &keys))
         .await
-        .map_err(|e| format!("text {TEXT_SEARCH_CANDIDATES_METHOD} call failed: {e}"))?
+        .map_err(|e| format!("text {method} call failed: {e}"))?
         .candid::<Result<Vec<TextHitWire>, String>>()
-        .map_err(|_| format!("text {TEXT_SEARCH_CANDIDATES_METHOD} decode failed"))?
-        .map_err(|detail| format!("text {TEXT_SEARCH_CANDIDATES_METHOD} rejected: {detail}"))
+        .map_err(|_| format!("text {method} decode failed"))?
+        .map_err(|detail| format!("text {method} rejected: {detail}"))
 }
 
 /// Native transports cannot reach a text canister: fail closed instead of scoring
@@ -1776,6 +1828,7 @@ async fn text_canister_search_candidates(
 #[cfg(not(target_family = "wasm"))]
 async fn text_canister_search_candidates(
     _target: candid::Principal,
+    _matching: TextMatch,
     _query: String,
     _keys: Vec<u64>,
 ) -> Result<Vec<TextHitWire>, String> {
@@ -1926,7 +1979,10 @@ mod tests {
             variable: "n".into(),
             label: NodeLabelRef::from("Document"),
             property: "body".into(),
-            query: ScanValue::Literal(gleaph_gql::Value::Text("index".into())),
+            query: TextQuery::new(
+                ScanValue::Literal(gleaph_gql::Value::Text("index".into())),
+                TextMatch::Terms,
+            ),
             mode: TextScanMode::Threshold {
                 cmp: CmpOp::Gt,
                 bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
@@ -2252,7 +2308,10 @@ mod tests {
             variable: "n".into(),
             label: NodeLabelRef::from("Document"),
             property: "body".into(),
-            query: ScanValue::Literal(gleaph_gql::Value::Text("index".into())),
+            query: TextQuery::new(
+                ScanValue::Literal(gleaph_gql::Value::Text("index".into())),
+                TextMatch::Terms,
+            ),
             mode: TextScanMode::ThresholdTopK {
                 cmp: CmpOp::Gt,
                 bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
@@ -2306,6 +2365,50 @@ mod tests {
             shape.mode,
             TextScanMode::ThresholdTopK { cmp: CmpOp::Gt, .. }
         ));
+        assert_eq!(shape.alias.as_deref(), Some("score"));
+    }
+
+    #[test]
+    fn shape_analysis_requires_the_residual_call_to_match_the_scan_kind() {
+        let (store, graph_id) = analyzed_store();
+        let PlanOp::TextScan {
+            variable,
+            label,
+            property,
+            query,
+            mode,
+            property_projection,
+        } = compound_text_scan_op()
+        else {
+            unreachable!("compound_text_scan_op builds a TextScan");
+        };
+        let phrase_scan = PlanOp::TextScan {
+            variable,
+            label,
+            property,
+            query: TextQuery::new(query.text().clone(), TextMatch::Phrase),
+            mode,
+            property_projection,
+        };
+        // A `text_score` column over a phrase scan would label phrase scores as term scores.
+        let plan = PhysicalPlan::from_ops(vec![phrase_scan.clone(), project_call_op("score")]);
+        let err = analyze_text_scan_shape(&plan, graph_id, &store).expect_err("kind mismatch");
+        assert!(err.to_string().contains("text_phrase_score"), "{err}");
+
+        let PlanOp::Project {
+            mut columns,
+            distinct,
+        } = project_call_op("score")
+        else {
+            unreachable!("project_call_op builds a Project");
+        };
+        let ExprKind::FunctionCall { name, .. } = &mut columns[0].expr.kind else {
+            unreachable!("project_call_op projects a call");
+        };
+        *name = gleaph_gql::ast::ObjectName::simple("text_phrase_score");
+        let plan = PhysicalPlan::from_ops(vec![phrase_scan, PlanOp::Project { columns, distinct }]);
+        let shape = analyze_text_scan_shape(&plan, graph_id, &store).expect("phrase shape");
+        assert_eq!(shape.query.matching(), TextMatch::Phrase);
         assert_eq!(shape.alias.as_deref(), Some("score"));
     }
 
@@ -2385,7 +2488,7 @@ mod tests {
         let raw_id = text_index_catalog::allocate_text_index_id().expect("allocate");
 
         // Absent: nothing registered yet.
-        assert!(resolve_text_index(graph_id, label_id, property_id).is_err());
+        assert!(resolve_text_index(graph_id, label_id, property_id, TextMatch::Terms).is_err());
 
         // Provisioned definitions are born `Backfilling`: planner-INVISIBLE even though
         // a row exists, closing the empty-but-visible false-negative window.
@@ -2405,15 +2508,57 @@ mod tests {
         )
         .expect("register provisioned definition");
         assert!(
-            resolve_text_index(graph_id, label_id, property_id).is_err(),
+            resolve_text_index(graph_id, label_id, property_id, TextMatch::Terms).is_err(),
             "Backfilling definitions must stay invisible to text execution"
         );
 
         // Convergence flips `Backfilling -> Ready`: only now does the resolver bind.
         text_index_catalog::complete_text_backfill(graph_id, raw_id).expect("converge backfill");
-        let resolved =
-            resolve_text_index(graph_id, label_id, property_id).expect("Ready definition resolves");
+        let resolved = resolve_text_index(graph_id, label_id, property_id, TextMatch::Terms)
+            .expect("Ready definition resolves");
         assert_eq!(resolved.text_index_id, raw_id);
+
+        // A phrase needs positions: the definition above keeps none, so it fails before
+        // any TEXT I/O instead of degrading to a term search.
+        let err = resolve_text_index(graph_id, label_id, property_id, TextMatch::Phrase)
+            .expect_err("no positions");
+        assert!(err.to_string().contains("WITH POSITIONS"), "{err}");
+
+        // A definition created WITH POSITIONS serves both kinds.
+        let title_id = crate::facade::store::catalog_test_support::intern_property(
+            &store,
+            admin,
+            "tenant.text.exec",
+            "title",
+        );
+        let title_name_id = crate::facade::stable::index_name_catalog::intern_index_name(
+            graph_id,
+            "doc_title_text_idx",
+        )
+        .expect("intern name");
+        let title_raw_id = text_index_catalog::allocate_text_index_id().expect("allocate");
+        text_index_catalog::register_text_index(
+            graph_id,
+            crate::facade::stable::text_index_catalog::TextIndexDefinition {
+                text_index_id: title_raw_id,
+                index_name_id: title_name_id,
+                label_id,
+                property_id: title_id,
+                analyzer_id: crate::index_catalog::TEXT_INDEX_ANALYZER_V0,
+                kinds: vec![],
+                positions: TextPositions::Kept,
+                target: Some(candid::Principal::management_canister()),
+            },
+            false,
+        )
+        .expect("register provisioned definition");
+        text_index_catalog::complete_text_backfill(graph_id, title_raw_id)
+            .expect("converge backfill");
+        for matching in [TextMatch::Terms, TextMatch::Phrase] {
+            let resolved = resolve_text_index(graph_id, label_id, title_id, matching)
+                .expect("a positional definition serves every kind");
+            assert_eq!(resolved.text_index_id, title_raw_id);
+        }
     }
 }
 
@@ -2448,7 +2593,10 @@ mod candidate_barrier_tests {
             variable: "d".into(),
             label: NodeLabelRef::from("Document"),
             property: "body".into(),
-            query: ScanValue::Literal(gleaph_gql::Value::Text("hello".into())),
+            query: TextQuery::new(
+                ScanValue::Literal(gleaph_gql::Value::Text("hello".into())),
+                TextMatch::Terms,
+            ),
             mode: TextScanMode::TopK {
                 limit: ScanValue::Literal(gleaph_gql::Value::Int64(limit)),
                 rank,
@@ -2476,7 +2624,10 @@ mod candidate_barrier_tests {
             variable: "d".into(),
             label: NodeLabelRef::from("Document"),
             property: "body".into(),
-            query: ScanValue::Literal(gleaph_gql::Value::Text("hello".into())),
+            query: TextQuery::new(
+                ScanValue::Literal(gleaph_gql::Value::Text("hello".into())),
+                TextMatch::Terms,
+            ),
             mode: TextScanMode::Threshold {
                 cmp: CmpOp::Gt,
                 bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
@@ -2490,7 +2641,10 @@ mod candidate_barrier_tests {
             variable: "d".into(),
             label: NodeLabelRef::from("Document"),
             property: "body".into(),
-            query: ScanValue::Literal(gleaph_gql::Value::Text("hello".into())),
+            query: TextQuery::new(
+                ScanValue::Literal(gleaph_gql::Value::Text("hello".into())),
+                TextMatch::Terms,
+            ),
             mode: TextScanMode::ThresholdTopK {
                 cmp: CmpOp::Gt,
                 bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
@@ -2604,6 +2758,59 @@ mod candidate_barrier_tests {
         ));
         assert_eq!(shape.score_col_idx, Some(1));
         assert_eq!(shape.user_col_count, 1);
+    }
+
+    #[test]
+    fn barrier_shape_pairs_the_residual_call_with_the_scan_kind() {
+        let phrase = |op: PlanOp| {
+            let PlanOp::TextScan {
+                variable,
+                label,
+                property,
+                query,
+                mode,
+                property_projection,
+            } = op
+            else {
+                unreachable!("a TextScan");
+            };
+            PlanOp::TextScan {
+                variable,
+                label,
+                property,
+                query: TextQuery::new(query.text().clone(), TextMatch::Phrase),
+                mode,
+                property_projection,
+            }
+        };
+        let phrase_tail = || {
+            let PlanOp::Project {
+                mut columns,
+                distinct,
+            } = tail_project()
+            else {
+                unreachable!("a Project");
+            };
+            let ExprKind::FunctionCall { name, .. } = &mut columns[1].expr.kind else {
+                unreachable!("the score column is a call");
+            };
+            *name = gleaph_gql::ast::ObjectName::simple("text_phrase_score");
+            PlanOp::Project { columns, distinct }
+        };
+        let plan = test_plan(vec![node_scan_d(), phrase(barrier_scan(20)), phrase_tail()]);
+        let shape = analyze_candidate_barrier_shape(&plan, &params()).expect("phrase shape");
+        assert_eq!(shape.query.matching(), TextMatch::Phrase);
+        assert_eq!(shape.score_col_idx, Some(1));
+        // A `text_score` column over a phrase barrier is not the scanned call; as a second
+        // call on the same property it fails closed.
+        let plan = test_plan(vec![
+            node_scan_d(),
+            phrase(barrier_scan(20)),
+            tail_project(),
+        ]);
+        assert!(analyze_candidate_barrier_shape(&plan, &params()).is_err());
+        let plan = test_plan(vec![node_scan_d(), barrier_scan(20), phrase_tail()]);
+        assert!(analyze_candidate_barrier_shape(&plan, &params()).is_err());
     }
 
     #[test]
@@ -3666,9 +3873,10 @@ mod candidate_barrier_tests {
         assert_eq!(var, "d");
         assert_eq!(prop, "blurb");
         assert!(matches!(
-            query,
+            query.text(),
             ScanValue::Literal(gleaph_gql::Value::Text(_))
         ));
+        assert_eq!(query.matching(), TextMatch::Terms);
         // A wrapped call (score arithmetic) is not a joinable residual.
         let wrapped = Expr::new(ExprKind::BinaryOp {
             op: gleaph_gql::ast::BinaryOp::Add,

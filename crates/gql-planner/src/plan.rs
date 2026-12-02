@@ -530,8 +530,8 @@ pub enum PlanOp {
         label: NodeLabelRef,
         /// The TEXT-indexed vertex property.
         property: Str,
-        /// The query expression: a Text literal or a parameter.
-        query: ScanValue,
+        /// The query: its text (a Text literal or a parameter) and how documents match it.
+        query: TextQuery,
         mode: TextScanMode,
         /// When set, only these property keys are hydrated on each bound vertex record.
         property_projection: Option<Rc<[Str]>>,
@@ -1656,6 +1656,66 @@ pub enum TextTopkRank {
     ScoreAscNullsFirst,
 }
 
+/// How a [`PlanOp::TextScan`] matches documents to its query text. Each kind is named by
+/// the scoring function a query writes, so a scan and a residual call agree on the kind
+/// exactly when they agree on the function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextMatch {
+    /// `text_score`: documents holding any of the query's terms.
+    Terms,
+    /// `text_phrase_score`: documents holding the query's words in order, next to each
+    /// other. Needs a TEXT index created `WITH POSITIONS`.
+    Phrase,
+}
+
+impl TextMatch {
+    const ALL: [Self; 2] = [Self::Terms, Self::Phrase];
+
+    /// The scoring function that asks for this kind of match.
+    pub fn function_name(self) -> &'static str {
+        match self {
+            Self::Terms => "text_score",
+            Self::Phrase => "text_phrase_score",
+        }
+    }
+
+    /// The kind a scoring function call asks for: `name` is one unqualified part naming a
+    /// scoring function, compared case-insensitively. `None` for any other function.
+    pub fn of_function(name: &gleaph_gql::ast::ObjectName) -> Option<Self> {
+        let [part] = name.parts.as_slice() else {
+            return None;
+        };
+        Self::ALL
+            .into_iter()
+            .find(|kind| part.eq_ignore_ascii_case(kind.function_name()))
+    }
+}
+
+/// The query of a [`PlanOp::TextScan`]: its text and how documents match it. Two scoring
+/// calls name the same scan only when both parts agree.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextQuery {
+    text: ScanValue,
+    matching: TextMatch,
+}
+
+impl TextQuery {
+    /// A query whose `text` is a Text literal or a parameter.
+    pub fn new(text: ScanValue, matching: TextMatch) -> Self {
+        Self { text, matching }
+    }
+
+    /// The query text: a Text literal or a parameter.
+    pub fn text(&self) -> &ScanValue {
+        &self.text
+    }
+
+    /// How documents match the text.
+    pub fn matching(&self) -> TextMatch {
+        self.matching
+    }
+}
+
 /// Delivery mode of [`PlanOp::TextScan`].
 #[derive(Clone, Debug)]
 pub enum TextScanMode {
@@ -1728,7 +1788,7 @@ pub struct TextSeedInfo {
     pub variable: Str,
     pub label: NodeLabelRef,
     pub property: Str,
-    pub query: ScanValue,
+    pub query: TextQuery,
     pub cmp: CmpOp,
     pub bound: ScanValue,
 }
