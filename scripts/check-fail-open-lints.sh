@@ -17,7 +17,6 @@ cargo clippy \
   -p gleaph-router \
   -p gleaph-provision \
   -p text-canister \
-  -p ic-stable-lara \
   -p gleaph-account \
   -p gleaph-gql-planner \
   --lib

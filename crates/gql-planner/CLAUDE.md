@@ -84,4 +84,4 @@ Rust edition 2024, MSRV 1.88. Depends on `gleaph-gql` (path dependency at `../gq
 
 The "inline-property-equality" anchor/source naming in this crate refers to vertex pattern literals
 such as `(n:Label {prop: value})`. It is unrelated to edge `INLINE` property bytes storage, which is
-owned by `gleaph-graph-kernel` / `ic-stable-lara` and is named `EdgeInlinePropertyBytes` per ADR 0051.
+owned by `gleaph-graph-kernel` and is named `EdgeInlinePropertyBytes` per ADR 0051.

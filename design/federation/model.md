@@ -82,7 +82,7 @@ Property and label **names** resolve to numeric ids on the **router** catalog on
 
 ## LARA boundary
 
-`ic-stable-lara` provides CSR storage and “external/remote” edge insertion APIs. It does **not** interpret `GlobalVertexId` or routing. All federation semantics are enforced in `gleaph-graph` and `gleaph-router`.
+`lara-graph`, behind `gleaph-graph`'s `facade::topology` (ADR 0136), stores shard-local vertices and edges. It does **not** interpret `GlobalVertexId` or routing. All federation semantics are enforced in `gleaph-graph` and `gleaph-router`.
 
 ## Related documents
 

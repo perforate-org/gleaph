@@ -1,5 +1,9 @@
 # Storage: LARA and graph facade
 
+> **Superseded (2026-12-02).** This document describes `ic-stable-lara`, which ADR 0136 replaced with
+> `lara-graph` and which has been removed from the workspace. It is kept as a record; the shard's
+> topology now lives behind `crates/graph/src/facade/topology`.
+
 **Status:** Implemented (facade); Partially Implemented (LARA labeled physical layer — see [lara-dgap-contract.md](./lara-dgap-contract.md)). Failure-atomic stable mutations for `EdgeStore::grow_segment_tree_to` and `LabeledLaraGraph::promote_bypass_to_bucket_mode` are implemented.
 
 Last updated: 2026-07-25

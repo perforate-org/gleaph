@@ -36,7 +36,6 @@ members = [
     "crates/vector-canister",
     "crates/vector-core",
     "crates/vector-core-bench",
-    "crates/ic-stable-lara",
     "crates/ic-stable-paged-ordered-map",
     "crates/ic-stable-memory-backend",
     "crates/ic-stable-variable-memory-manager",
@@ -120,7 +119,6 @@ gleaph-vector-core = { path = "crates/vector-core" }
 gleaph-router = { path = "crates/router" }
 gleaph-router-wire = { path = "crates/router-wire" }
 gleaph-sdk = { path = "sdk/client/rust" }
-ic-stable-lara = { path = "crates/ic-stable-lara" }
 lara-graph = { git = "https://github.com/perforate-org/lara", rev = "a0cf483fcacedb2f7381f7fadf08164ba55e20e0", features = ["ic-stable-structures"] }
 morph-dict = { git = "https://github.com/perforate-org/morph-dict", rev = "831067c9ae6f6979450f158b07f4850f04dda318" }
 concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "cfba3f3881456761ae991687c79bc292394dac21" }

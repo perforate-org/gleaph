@@ -79,7 +79,7 @@ From `AGENTS.md`:
 | `gleaph-graph-kernel` | Shared wire types: federation, `ExecutePlanArgs`, index hits |
 | `gleaph-graph` | Storage facade, plan **executor**, federation expand |
 | `gleaph-router` | Control plane + dispatch |
-| `ic-stable-lara` | CSR/LARA primitives — **no** `GlobalVertexId` |
+| `lara-graph` (external, perforate-org/lara) | The shard's topology store, used only by `gleaph-graph`'s `facade::topology` — **no** `GlobalVertexId` |
 
 IC extensions (`IC.PRINCIPAL`, `MSG_CALLER()`) are implemented in the GQL/IC bridge and executor, not in the portable parser crate.
 

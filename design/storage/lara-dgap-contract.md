@@ -1,5 +1,9 @@
 # LARA storage contract (DGAP alignment)
 
+> **Superseded (2026-12-02).** This document describes `ic-stable-lara`, which ADR 0136 replaced with
+> `lara-graph` and which has been removed from the workspace. It is kept as a record; the shard's
+> topology now lives behind `crates/graph/src/facade/topology`.
+
 **Status:** Partially Implemented (core contract: [lara.md](./lara.md) accepted)  
 **Last updated:** 2026-11-09\
 **Anchor timestamp:** 2026-11-09 18:48:00 UTC +0900\

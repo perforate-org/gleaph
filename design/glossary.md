@@ -52,7 +52,7 @@ Distinct from federation **property graph** registration ([ADR 0011](adr/0011-gq
 
 | Term | Meaning |
 |------|---------|
-| **LARA** | Localized Adjacency Relocation Array; CSR-based adjacency in `ic-stable-lara`. |
+| **LARA** | Localized Adjacency Relocation Array; the shard's vertices, edges and inline edge values in `lara-graph`, reached only through `crates/graph/src/facade/topology` (ADR 0136). |
 | **Forward-to-remote index** | — | **Removed**; was `REMOTE_FORWARD_IN` |
 | **Authoritative shard** | Shard holding the vertex’s primary CSR record (graph shard for that `shard_id`). |
 

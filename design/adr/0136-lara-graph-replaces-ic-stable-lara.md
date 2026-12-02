@@ -1,9 +1,8 @@
 # 0136. lara-graph replaces ic-stable-lara as the Graph shard's edge store
 
 Date: 2026-11-25
-Status: proposed
-Last revised: 2026-11-26 (Decision 11, step 4: the backend swap, and the decisions it made;
-Decision 1: only `crates/graph` depends on lara-graph)
+Status: accepted
+Last revised: 2026-12-02 (Decision 11, step 5: ic-stable-lara removed; the cutover is complete)
 Anchor timestamp: 2026-11-25 14:40:22 UTC +0900
 
 ## Context
@@ -357,6 +356,11 @@ install for a layout change, with no migration.
            leaving canonical sidecars in place). `scripts/check-dependency-direction.sh` keeps
            `lara_graph` (and `ic_stable_lara`) inside `topology`, with no exception left.
     5. **Removal.** `crates/ic-stable-lara` and its MemoryIds go.
+       - *Done (2026-12-02).* The crate is deleted with its Lean model (`formal/`, the `Lar` entry of
+         `lean-verify.yml`) and its canbench suite; the workspace, the PocketIC build script, the
+         lint and dependency-direction scripts and the Lean workflows no longer name it. MemoryIds
+         0–30 stay reserved holes (Decision 9). Design documents that describe it
+         (`design/storage/lara*.md`) are marked superseded and kept as records.
 
     Rejected: a trait with an ic-stable-lara and a lara-graph implementation side by side. Nothing
     selects a backend at run time, and the format break of step 4 leaves no state for both to

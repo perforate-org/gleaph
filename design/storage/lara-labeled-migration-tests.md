@@ -1,5 +1,9 @@
 # Labeled LARA migration: test plan
 
+> **Superseded (2026-12-02).** This document describes `ic-stable-lara`, which ADR 0136 replaced with
+> `lara-graph` and which has been removed from the workspace. It is kept as a record; the shard's
+> topology now lives behind `crates/graph/src/facade/topology`.
+
 **Status:** accepted  
 **ADR:** [0001-labeled-segment-slide.md](../adr/0001-labeled-segment-slide.md)  
 **Contract:** [lara.md](./lara.md)  

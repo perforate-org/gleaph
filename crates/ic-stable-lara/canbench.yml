@@ -1,4 +1,0 @@
-# Dedicated CARGO_TARGET_DIR (../../target/canbench) so the canbench wasm never clobbers the
-# pocket-ic-e2e artifacts under ../../target (see crates/router/canbench.yml).
-build_cmd: "sh -c 'CARGO_TARGET_DIR=../../target/canbench cargo build --release --target wasm32-unknown-unknown --features canbench'"
-wasm_path: "../../target/canbench/wasm32-unknown-unknown/release/ic_stable_lara.wasm"

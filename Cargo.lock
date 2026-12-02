@@ -5217,21 +5217,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ic-stable-lara"
-version = "0.1.0"
-dependencies = [
- "canbench-rs",
- "candid",
- "derive_more",
- "gleaph-instruction-budget",
- "ic-cdk",
- "ic-stable-paged-ordered-map",
- "ic-stable-roaring",
- "ic-stable-structures",
- "ic-stable-vec-deque",
-]
-
-[[package]]
 name = "ic-stable-linear-hash-map"
 version = "0.1.0"
 dependencies = [

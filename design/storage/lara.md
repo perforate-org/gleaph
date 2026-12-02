@@ -1,5 +1,9 @@
 # LARA: Localized Adjacency Relocation Array
 
+> **Superseded (2026-12-02).** This document describes `ic-stable-lara`, which ADR 0136 replaced with
+> `lara-graph` and which has been removed from the workspace. It is kept as a record; the shard's
+> topology now lives behind `crates/graph/src/facade/topology`.
+
 **Status:** Partially Implemented — allocator and bucket-segment ready publication implemented; W2 leaf/Graph first-write admission remains planned
 
 **Crate:** `ic-stable-lara`  

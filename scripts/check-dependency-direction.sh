@@ -53,8 +53,8 @@ if [[ $status -eq 0 ]]; then
 fi
 
 # Topology seam (ADR 0136, Decisions 1 and 11): the Graph shard reaches its store, lara-graph, only
-# through `crates/graph/src/facade/topology`: no other file imports `lara_graph` (or the replaced
-# `ic_stable_lara`), and graph-kernel names neither store.
+# through `crates/graph/src/facade/topology`: no other file imports `lara_graph`, and graph-kernel
+# does not depend on it.
 seam_status=0
 while read -r file; do
   case "$file" in
@@ -62,9 +62,9 @@ while read -r file; do
   esac
   echo "error: $file reaches the topology store outside facade::topology (ADR 0136, Decision 11)" >&2
   seam_status=1
-done < <(grep -rlE --include='*.rs' '\b(lara_graph|ic_stable_lara)\b' crates/graph/src crates/graph-kernel/src | sort)
-if grep -qE '^(lara-graph|ic-stable-lara)' crates/graph-kernel/Cargo.toml; then
-  echo "error: crates/graph-kernel depends on a topology store (ADR 0136, Decision 11)" >&2
+done < <(grep -rlE --include='*.rs' '\blara_graph\b' crates/graph/src crates/graph-kernel/src | sort)
+if grep -qE '^lara-graph' crates/graph-kernel/Cargo.toml; then
+  echo "error: crates/graph-kernel depends on the topology store (ADR 0136, Decision 11)" >&2
   seam_status=1
 fi
 if [[ $seam_status -eq 0 ]]; then
