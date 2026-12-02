@@ -40,7 +40,7 @@ fn gql_mutate_expect_segment_trap(env: &FederationEnv, query: &str, client_mutat
         Encode!(
             &query.to_string(),
             &Vec::<u8>::new(),
-            &gleaph_pocket_ic_tests::mutation_request_as(&env, env.admin, &client_mutation_key)
+            &gleaph_pocket_ic_tests::mutation_request_as(env, env.admin, client_mutation_key)
         )
         .expect("encode gql_mutate"),
     );

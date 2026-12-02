@@ -98,7 +98,7 @@ fn plan_ops_include_gleaph_finalize(ops: &[PlanOp]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql_planner::plan::{PlanDiagnostics, YieldColumn};
+    use gleaph_gql_planner::plan::YieldColumn;
 
     #[test]
     fn detects_finalize_call_nested_under_semi_apply() {

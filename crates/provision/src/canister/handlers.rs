@@ -82,12 +82,9 @@ pub async fn accept_envelope_handler(req: ProvisionRequest) -> ProvisionIngressR
             if attached_cycles > 0 {
                 let accepted = ic_cdk::api::msg_cycles_accept(attached_cycles);
                 if accepted < attached_cycles {
-                    drop(
-                        store.debit_deployment(
-                            deployment_id,
-                            attached_cycles.saturating_sub(accepted),
-                        ),
-                    );
+                    store
+                        .debit_deployment(deployment_id, attached_cycles.saturating_sub(accepted))
+                        .ok();
                 }
             }
             ProvisionIngressResult::Ok(v)

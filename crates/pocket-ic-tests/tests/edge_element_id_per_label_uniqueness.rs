@@ -54,7 +54,7 @@ fn gql_mutate_as_admin(env: &FederationEnv, query: &str, key: &str) -> GqlQueryR
             Encode!(
                 &query.to_string(),
                 &Vec::<u8>::new(),
-                &gleaph_pocket_ic_tests::mutation_request_as(&env, env.admin, &key)
+                &gleaph_pocket_ic_tests::mutation_request_as(env, env.admin, key)
             )
             .expect("encode gql_mutate"),
         )

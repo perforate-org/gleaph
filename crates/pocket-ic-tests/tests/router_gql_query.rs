@@ -303,7 +303,7 @@ fn gql_mutate_with_params_as_admin(
             candid::Encode!(
                 &query.to_string(),
                 &params_blob,
-                &gleaph_pocket_ic_tests::mutation_request_as(&env, env.admin, &client_mutation_key)
+                &gleaph_pocket_ic_tests::mutation_request_as(env, env.admin, client_mutation_key)
             )
             .expect("encode gql_mutate"),
         )

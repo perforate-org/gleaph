@@ -38,7 +38,7 @@ fn optional_artifact(env_var: &str, fallback: &str) -> Option<Vec<u8>> {
     Some(std::fs::read(path).expect("read artifact"))
 }
 
-fn call_with_error<'de, T, E, A>(
+fn call_with_error<T, E, A>(
     pic: &pocket_ic::PocketIc,
     canister: Principal,
     caller: Principal,
@@ -108,7 +108,7 @@ fn publish_artifact(
     let full_sha = sha256(wasm);
     let chunks: Vec<&[u8]> = wasm.chunks(PUBLISH_CHUNK).collect();
     let chunk_hashes: Vec<[u8; 32]> = chunks.iter().map(|chunk| sha256(chunk)).collect();
-    let id = ArtifactId::new(kind.clone(), version.to_owned(), full_sha);
+    let id = ArtifactId::new(kind, version.to_owned(), full_sha);
     let _: gleaph_provision::types::ArtifactMetadata = call_provision_artifact(
         pic,
         provision,

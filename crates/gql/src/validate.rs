@@ -32,7 +32,7 @@ use ddl::{
 };
 use dml::{validate_delete, validate_insert, validate_remove_items, validate_set_items};
 
-use crate::type_check::{self, PropertySchema, WarningKind};
+use crate::type_check::{self, PropertySchema};
 
 /// Result alias for validation.
 type VResult = Result<(), GqlError>;

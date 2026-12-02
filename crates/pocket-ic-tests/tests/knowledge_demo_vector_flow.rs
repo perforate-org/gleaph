@@ -33,9 +33,9 @@ use gleaph_gql::Value;
 use gleaph_gql_ic::{GqlWireRows, wire::encode_gql_params_blob};
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
 use gleaph_pocket_ic_tests::{
-    FederationEnv, GRAPH_NAME, bulk_load_as_admin, bulk_load_status_as_admin, ensure_vertex_label,
-    gql_mutate_as_admin, gql_query_with_params_as_admin, install_single_shard_federation,
-    install_vector_canister, prepare_batch_as_admin, prepared_query_with_params_as,
+    FederationEnv, GRAPH_NAME, bulk_load_as_admin, ensure_vertex_label, gql_mutate_as_admin,
+    gql_query_with_params_as_admin, install_single_shard_federation, install_vector_canister,
+    prepare_batch_as_admin, prepared_query_with_params_as,
 };
 use gleaph_prepared_api::PreparedRegistration;
 use gleaph_router::types::AdminAttachVectorIndexShardArgs;
@@ -361,7 +361,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         &env,
         BulkLoadCommand::Start {
             graph_name: Some(GRAPH_NAME.into()),
-            request: gleaph_pocket_ic_tests::named_request(&BULK_KEY),
+            request: gleaph_pocket_ic_tests::named_request(BULK_KEY),
         },
     )
     .expect("start");
@@ -369,7 +369,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         &env,
         BulkLoadCommand::Append {
             graph_name: Some(GRAPH_NAME.into()),
-            job: gleaph_pocket_ic_tests::named_job(&BULK_KEY),
+            job: gleaph_pocket_ic_tests::named_job(BULK_KEY),
             chunk_index: 0,
             chunk: seed_vertices(),
         },
@@ -391,7 +391,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         &env,
         BulkLoadCommand::Append {
             graph_name: Some(GRAPH_NAME.into()),
-            job: gleaph_pocket_ic_tests::named_job(&BULK_KEY),
+            job: gleaph_pocket_ic_tests::named_job(BULK_KEY),
             chunk_index: 1,
             chunk: seed_edges(edge_ids),
         },
@@ -401,7 +401,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         &env,
         BulkLoadCommand::Finalize {
             graph_name: Some(GRAPH_NAME.into()),
-            job: gleaph_pocket_ic_tests::named_job(&BULK_KEY),
+            job: gleaph_pocket_ic_tests::named_job(BULK_KEY),
         },
     )
     .expect("finalize");

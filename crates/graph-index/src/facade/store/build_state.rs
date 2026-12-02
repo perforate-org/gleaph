@@ -174,7 +174,7 @@ fn prepare_subject_posting(
             physical_index_id,
             property_id,
             value,
-            shard_id: shard_id.into(),
+            shard_id,
             vertex_id,
         })),
         (
@@ -190,7 +190,7 @@ fn prepare_subject_posting(
             property_id,
             value,
             label_id,
-            shard_id: shard_id.into(),
+            shard_id,
             owner_vertex_id,
             slot_index,
         })),
@@ -334,7 +334,7 @@ impl IndexStore {
             request
                 .target_shard_ids
                 .iter()
-                .all(|shard_id| catalog.shard_canister((*shard_id).into()).is_some())
+                .all(|shard_id| catalog.shard_canister(*shard_id).is_some())
         });
         if !all_attached {
             return Err(IndexError::InvalidIndexBuildTargetShards);

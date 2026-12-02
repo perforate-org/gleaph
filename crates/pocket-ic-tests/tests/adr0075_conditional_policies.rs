@@ -96,7 +96,7 @@ fn seed_post(env: &FederationEnv, owner: Principal, vis: &str, tag: &str) {
                 &query.to_string(),
                 &params,
                 &gleaph_pocket_ic_tests::mutation_request_as(
-                    &env,
+                    env,
                     env.admin,
                     &format!("adr0075-post-{tag}")
                 )
@@ -145,7 +145,7 @@ fn seed_social_graph(env: &FederationEnv) {
                     &query.to_string(),
                     &params,
                     &gleaph_pocket_ic_tests::mutation_request_as(
-                        &env,
+                        env,
                         env.admin,
                         &format!("adr0075-edge-{user}-{tag}")
                     )
@@ -224,7 +224,7 @@ fn authorization_verdict(
             Encode!(
                 &statement,
                 &Vec::<u8>::new(),
-                &gleaph_pocket_ic_tests::mutation_request_as(&env, caller, &mutation_key)
+                &gleaph_pocket_ic_tests::mutation_request_as(env, caller, mutation_key)
             )
             .expect("encode gql_mutate"),
         )

@@ -104,6 +104,10 @@ impl GraphStore {
     /// Vertex allocation and all endpoint resolution happen at the caller boundary. This
     /// method owns only the existing ordered edge placement, sidecars, label delta, and
     /// mixed journal completion after the edge phase has started.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the mixed batch's edge phase takes the caller's already-resolved request, plan and receipts as they are"
+    )]
     pub(crate) fn execute_ordered_edge_phase_for_mixed(
         &self,
         mutation_id: MutationId,

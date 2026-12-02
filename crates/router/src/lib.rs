@@ -51,13 +51,6 @@ pub(crate) mod instr_log;
 mod instr_log;
 mod label_backfill;
 mod label_stats_projection;
-#[cfg_attr(
-    not(target_family = "wasm"),
-    expect(
-        dead_code,
-        reason = "peer sync hooks run on wasm registry lifecycle paths"
-    )
-)]
 mod plan_subplans;
 mod planner_stats;
 mod policy_pushdown;
@@ -86,7 +79,6 @@ pub use state::RouterError;
 #[cfg(test)]
 use candid::Decode;
 use candid::Principal;
-use gleaph_routing_wire::GeneralRouteResult;
 use ic_cdk_macros::{init, post_upgrade};
 
 use crate::facade::auth;

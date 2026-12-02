@@ -22,7 +22,7 @@ use gleaph_router::types::{
 
 fn ordered_vertex_request(key: &str) -> AtomicInsertRequest {
     AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        mutation_request: gleaph_pocket_ic_tests::named_request(&key),
+        mutation_request: gleaph_pocket_ic_tests::named_request(key),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![
             AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
@@ -61,7 +61,7 @@ fn ordered_mixed_request(env: &FederationEnv, key: &str) -> AtomicInsertRequest 
     let target = e2e_insert_vertex(env, env.graph_source).global_vertex_id;
     let encoding_key = ElementIdEncodingKey(federation_graph_element_id_encoding_key_bytes(env));
     AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        mutation_request: gleaph_pocket_ic_tests::named_request(&key),
+        mutation_request: gleaph_pocket_ic_tests::named_request(key),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![
             AtomicInsertOperationV1::Vertex(AtomicInsertVertexV1 {
@@ -84,7 +84,7 @@ fn ordered_mixed_request(env: &FederationEnv, key: &str) -> AtomicInsertRequest 
 
 fn ordered_edge_request(key: &str, source: Vec<u8>, target: Vec<u8>) -> AtomicInsertRequest {
     AtomicInsertRequest::V1(AtomicInsertRequestV1 {
-        mutation_request: gleaph_pocket_ic_tests::named_request(&key),
+        mutation_request: gleaph_pocket_ic_tests::named_request(key),
         graph_name: Some(gleaph_pocket_ic_tests::GRAPH_NAME.into()),
         operations: vec![AtomicInsertOperationV1::Edge(AtomicInsertEdgeV1 {
             source: AtomicInsertEndpointV1::Existing(source),

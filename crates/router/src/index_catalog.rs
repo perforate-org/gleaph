@@ -15,8 +15,7 @@ use crate::facade::stable::index_name_catalog::{
     intern_index_name, lookup_index_name_id, preflight_index_name,
 };
 use crate::facade::stable::indexed_catalog::{
-    PreparedCatalogEpoch, TopologyEpoch, create_named_index, drop_named_index, get_named_index,
-    load_graph_stats,
+    create_named_index, drop_named_index, get_named_index, load_graph_stats,
 };
 use crate::facade::stable::vector_index_catalog;
 use crate::facade::store::RouterStore;
@@ -1307,6 +1306,7 @@ fn validate_target_labels(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::facade::stable::indexed_catalog::{PreparedCatalogEpoch, TopologyEpoch};
 
     #[test]
     fn container_classification_rejects_unknown_types() {

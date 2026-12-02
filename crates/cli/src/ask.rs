@@ -1566,8 +1566,6 @@ fn print_answer(
                         gleaph_sdk::routing::AskFailureKind::ResponseTooLarge => {
                             "response_too_large"
                         }
-                        gleaph_sdk::routing::AskFailureKind::ResponseTooLarge =>
-                            "response_too_large",
                     }
                 );
                 println!("  message: {}", failure.message);
@@ -1735,7 +1733,7 @@ pub fn execute(
                 let elapsed = started.elapsed();
                 let decision = (route.status
                     == gleaph_sdk::routing::InterpretationStatus::Answered)
-                    .then(|| route.operation.as_deref())
+                    .then_some(route.operation.as_deref())
                     .flatten();
                 routing_log.record_interpretation(question, &route, decision, elapsed);
                 if args.json {
@@ -1795,7 +1793,7 @@ pub fn execute(
                 .map_err(|error| AskError::Inference(error.to_string()))?;
             let elapsed = started.elapsed();
             let decision = (answer.status == gleaph_sdk::routing::AskStatus::Answered)
-                .then(|| answer.interpretation.operation.as_deref())
+                .then_some(answer.interpretation.operation.as_deref())
                 .flatten();
             routing_log.record_interpretation(question, &answer.interpretation, decision, elapsed);
             print_answer(question, &answer, args.json)?;
@@ -2923,7 +2921,6 @@ mod tests {
 
     #[test]
     fn general_bindings_map_typed_route_slots() {
-        use gleaph_router_wire::AskParameterValue;
         use gleaph_sdk::routing::{DebugInterpretation, DebugSlot};
         let route = DebugInterpretation {
             operation: Some("citation-reach".into()),
@@ -3086,8 +3083,10 @@ mod tests {
 
     #[test]
     fn execution_plan_selects_movie_synopsis_and_cast_operations() {
-        let mut bindings = slots::SlotBindings::default();
-        bindings.topic = Some("time travel".to_owned());
+        let mut bindings = slots::SlotBindings {
+            topic: Some("time travel".to_owned()),
+            ..slots::SlotBindings::default()
+        };
         let (name, params) =
             execution_plan("synopsis-search", &bindings, None).expect("synopsis plan");
         assert_eq!(name, "synopsis-search");

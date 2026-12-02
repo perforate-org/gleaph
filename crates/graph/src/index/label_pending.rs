@@ -40,16 +40,16 @@ pub(crate) fn to_repair_op(op: &PendingLabelOp) -> RepairPostingOp {
             vertex_id,
         } => RepairPostingOp::Label {
             remove: false,
-            label_id: (*label_id).into(),
-            vertex_id: (*vertex_id).into(),
+            label_id: (*label_id),
+            vertex_id: (*vertex_id),
         },
         PendingLabelOp::Remove {
             label_id,
             vertex_id,
         } => RepairPostingOp::Label {
             remove: true,
-            label_id: (*label_id).into(),
-            vertex_id: (*vertex_id).into(),
+            label_id: (*label_id),
+            vertex_id: (*vertex_id),
         },
     }
 }

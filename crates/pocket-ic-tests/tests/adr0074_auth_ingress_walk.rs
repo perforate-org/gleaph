@@ -136,7 +136,7 @@ fn gql_mutate_err(env: &FederationEnv, caller: Principal, query: &str) -> Router
             Encode!(
                 &query.to_string(),
                 &Vec::<u8>::new(),
-                &gleaph_pocket_ic_tests::mutation_request_as(&env, caller, "walk-deny-key")
+                &gleaph_pocket_ic_tests::mutation_request_as(env, caller, "walk-deny-key")
             )
             .expect("encode gql_mutate"),
         )

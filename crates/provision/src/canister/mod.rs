@@ -6,13 +6,12 @@
 
 #![deny(clippy::wildcard_enum_match_arm, clippy::let_underscore_must_use)]
 
-use candid::{CandidType, Decode, Encode, Principal};
+use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::provisioning::dictionary::{
     CompressedDictFinalize, CompressedDictUpload, DictKind, DictState, DictStatus,
     MAX_DICT_COMPRESSED_CHUNK_BYTES, dict_required,
 };
 use gleaph_graph_kernel::provisioning::init_args::TextCanisterInitArgs;
-use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::collections::{BTreeSet, HashSet};
 
@@ -176,10 +175,12 @@ fn rollback_admission_credit(
     reserved: bool,
 ) {
     if reserved {
-        drop(store.release_reservation(deployment_id, admission_charge));
+        store
+            .release_reservation(deployment_id, admission_charge)
+            .ok();
     }
     if attached_cycles > 0 {
-        drop(store.debit_deployment(deployment_id, attached_cycles));
+        store.debit_deployment(deployment_id, attached_cycles).ok();
     }
 }
 
@@ -203,7 +204,7 @@ fn refund_admission_if_no_canister(
         .all(|resource| resource.canister_id.is_none())
     {
         let key = ProvisionJobRequestKey::new(&req.request_id, req.deployment_id);
-        drop(store.refund_admission(&key, admission_charge));
+        store.refund_admission(&key, admission_charge).ok();
     }
 }
 
@@ -318,7 +319,7 @@ pub(crate) fn record_to_result(
 pub(crate) fn build_job_summary(record: &ProvisionJobRecord) -> ProvisionJobSummary {
     ProvisionJobSummary {
         request_id: record.request_id,
-        deployment_id: record.deployment_id.clone(),
+        deployment_id: record.deployment_id,
         state: state_name(&record.current_state).to_owned(),
         active_resource_index: record.active_resource_index as u32,
         completed_effect_count: record.completed_effect_count,
@@ -328,7 +329,7 @@ pub(crate) fn build_job_summary(record: &ProvisionJobRecord) -> ProvisionJobSumm
 fn build_job_view(record: &ProvisionJobRecord, caller: Principal) -> ProvisionJobView {
     ProvisionJobView {
         request_id: record.request_id,
-        deployment_id: record.deployment_id.clone(),
+        deployment_id: record.deployment_id,
         reserved_graph_id: record.reserved_graph_id,
         graph_name: record.graph_name.clone(),
         state_name: state_name(&record.current_state).to_owned(),
@@ -541,10 +542,8 @@ pub(crate) fn billing_grant_status_with_caller(
 ) -> Result<Option<BillingGrantView>, DeploymentQueryError> {
     let configured = store.service_config().billing_authority;
     let governance = authority_governance() == Some(caller);
-    if !governance {
-        if configured != Some(caller) || authority != caller {
-            return Err(DeploymentQueryError::Unauthorized);
-        }
+    if !governance && (configured != Some(caller) || authority != caller) {
+        return Err(DeploymentQueryError::Unauthorized);
     }
     let key = BillingGrantKey {
         authority,
@@ -644,7 +643,7 @@ pub(crate) async fn request_deployment_termination_with_caller(
     };
     store.put_deployment_termination(termination.clone());
     while let Some(canister) = pending.first().copied() {
-        if let Err(reason) = stop_canister_call(canister).await {
+        if let Err(_reason) = stop_canister_call(canister).await {
             termination.pending_canisters = pending;
             store.put_deployment_termination(termination);
             return Err(DeploymentTerminationError::ManagementCallFailed {
@@ -758,7 +757,7 @@ pub(crate) async fn delete_deployment_canisters_with_caller(
         match canister_exists_call(canister).await {
             Ok(false) => {}
             Ok(true) => {
-                if let Err(reason) = delete_canister_call(canister).await {
+                if let Err(_reason) = delete_canister_call(canister).await {
                     termination.pending_canisters = pending;
                     store.put_deployment_termination(termination);
                     return Err(DeploymentTerminationError::ManagementCallFailed {
@@ -766,7 +765,7 @@ pub(crate) async fn delete_deployment_canisters_with_caller(
                     });
                 }
             }
-            Err(reason) => {
+            Err(_reason) => {
                 termination.pending_canisters = pending;
                 store.put_deployment_termination(termination);
                 return Err(DeploymentTerminationError::ManagementCallFailed {
@@ -1016,10 +1015,10 @@ pub(crate) async fn accept_envelope_with_caller_and_cycles(
     // keys on, the intent it locks, and the user it attributes the job to. The relay/own split
     // itself is the grant set's trust boundary; a relay grant must not be issued to a
     // deployment that is meant to act only for itself.
-    if let Some(termination) = store.deployment_termination(req.deployment_id) {
-        if !matches!(termination.state, DeploymentTerminationState::Cancelled) {
-            return Err(ProvisionIngressError::DeploymentSuspended);
-        }
+    if let Some(termination) = store.deployment_termination(req.deployment_id)
+        && !matches!(termination.state, DeploymentTerminationState::Cancelled)
+    {
+        return Err(ProvisionIngressError::DeploymentSuspended);
     }
     if req.authorized_caller == Principal::anonymous() {
         return Err(ProvisionIngressError::NotAuthorized);
@@ -1128,14 +1127,18 @@ pub(crate) async fn accept_envelope_with_caller_and_cycles(
                 let available = store
                     .deployment_record(req.deployment_id)
                     .map_or(0, |record| record.credit_cycles);
-                drop(store.debit_deployment(req.deployment_id, attached_cycles));
+                store
+                    .debit_deployment(req.deployment_id, attached_cycles)
+                    .ok();
                 return Err(ProvisionIngressError::InsufficientCycles {
                     required,
                     available,
                 });
             }
             Err(_) => {
-                drop(store.debit_deployment(req.deployment_id, attached_cycles));
+                store
+                    .debit_deployment(req.deployment_id, attached_cycles)
+                    .ok();
                 return Err(ProvisionIngressError::InvalidState);
             }
         }
@@ -1176,7 +1179,9 @@ pub(crate) async fn accept_envelope_with_caller_and_cycles(
             // A replay does not consume a new admission; restore the debit but keep any attached
             // prepayment as available credit for a later job.
             if reserved {
-                drop(store.release_reservation(req.deployment_id, admission_charge));
+                store
+                    .release_reservation(req.deployment_id, admission_charge)
+                    .ok();
             }
             // A replay is also the cleanup retry entry: if the previous attempt stopped at
             // CleanupPending, resume stop/delete before reporting the job view.
@@ -3287,12 +3292,10 @@ fn build_release_manifest(
         if artifact_store.get_metadata(artifact_id).is_none() {
             return Err(ReleaseError::ArtifactNotFound(artifact_id.clone()));
         }
-        if let Some(existing) =
-            by_kind.insert(artifact_id.canister_kind.clone(), artifact_id.clone())
-        {
+        if let Some(existing) = by_kind.insert(artifact_id.canister_kind, artifact_id.clone()) {
             return Err(ReleaseError::NotUniquePerKind {
                 release_id: release_id.clone(),
-                kind: artifact_id.canister_kind.clone(),
+                kind: artifact_id.canister_kind,
                 conflicting: vec![existing, artifact_id.clone()],
             });
         }
@@ -3313,7 +3316,7 @@ fn build_release_manifest(
                 by_kind
                     .get(kind)
                     .cloned()
-                    .unwrap_or_else(|| ArtifactId::new(kind.clone(), "".to_owned(), [0u8; 32])),
+                    .unwrap_or_else(|| ArtifactId::new(*kind, "".to_owned(), [0u8; 32])),
             );
         }
     }

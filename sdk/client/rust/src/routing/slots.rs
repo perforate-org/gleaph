@@ -1076,8 +1076,10 @@ mod tests {
 
     #[test]
     fn spans_fail_closed_on_ambiguity_and_range() {
-        let mut borderline = EntityVocab::default();
-        borderline.concepts = vec!["Alpha beta".into(), "Alpha zeta".into()];
+        let borderline = EntityVocab {
+            concepts: vec!["Alpha beta".into(), "Alpha zeta".into()],
+            ..EntityVocab::default()
+        };
         let question = "Alpha reach";
         let offsets = token_offsets(question, &["Alpha", "reach"]);
         let error = bind_spans(

@@ -1598,7 +1598,7 @@ fn replay_wire_plan(
 }
 
 /// Run pre-decoded wire plans from the router (no parse/plan on graph).
-pub async fn run_wire_plans_last_read_row_count(
+pub(crate) async fn run_wire_plans_last_read_row_count(
     run: WirePlanRun<'_>,
     plans: &[gleaph_gql_planner::PhysicalPlan],
     bundle_requires_write: bool,
@@ -2059,7 +2059,7 @@ mod tests {
                 store.commit_record_completed_mutation_journal_at(
                     123,
                     crate::facade::JournalDelta {
-                        mutation_id: id.into(),
+                        mutation_id: id,
                         row_count: count,
                         emitted_delta_first_seq: None,
                         emitted_delta_last_seq: None,

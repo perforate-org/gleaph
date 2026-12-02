@@ -32,7 +32,7 @@ use crate::types::{
 };
 use candid::Principal;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 #[cfg(test)]
 mod tests;
@@ -279,7 +279,7 @@ impl ProvisionJobStore {
         JOB_BY_DEPLOYMENT.with_borrow_mut(|map| {
             for resource in &record.resources {
                 let intent_key = ProvisioningIntentKey {
-                    deployment_id: record.deployment_id.clone(),
+                    deployment_id: record.deployment_id,
                     logical_resource: resource.logical_resource,
                 };
                 map.insert(
@@ -316,7 +316,7 @@ impl ProvisionJobStore {
         check_singleton_issuance(&record)?;
         for resource in &record.resources {
             let intent_key = ProvisioningIntentKey {
-                deployment_id: record.deployment_id.clone(),
+                deployment_id: record.deployment_id,
                 logical_resource: resource.logical_resource,
             };
             if JOB_BY_DEPLOYMENT.with_borrow(|map| map.contains_key(&intent_key))
@@ -333,7 +333,7 @@ impl ProvisionJobStore {
         JOB_BY_DEPLOYMENT.with_borrow_mut(|map| {
             for resource in &record.resources {
                 let intent_key = ProvisioningIntentKey {
-                    deployment_id: record.deployment_id.clone(),
+                    deployment_id: record.deployment_id,
                     logical_resource: resource.logical_resource,
                 };
                 map.insert(intent_key, key.clone());
@@ -342,7 +342,7 @@ impl ProvisionJobStore {
         INTENT_LOCK.with_borrow_mut(|map| {
             for resource in &record.resources {
                 let intent_key = ProvisioningIntentKey {
-                    deployment_id: record.deployment_id.clone(),
+                    deployment_id: record.deployment_id,
                     logical_resource: resource.logical_resource,
                 };
                 map.insert(intent_key, ProvisionIntentLockMarker);
@@ -610,7 +610,7 @@ impl ProvisionJobStore {
             let mut acquired = Vec::with_capacity(record.resources.len());
             for resource in &record.resources {
                 let lock_key = ProvisioningIntentKey {
-                    deployment_id: record.deployment_id.clone(),
+                    deployment_id: record.deployment_id,
                     logical_resource: resource.logical_resource,
                 };
                 if map.contains_key(&lock_key) {
@@ -633,7 +633,7 @@ impl ProvisionJobStore {
             let mut count = 0usize;
             for resource in &record.resources {
                 let lock_key = ProvisioningIntentKey {
-                    deployment_id: record.deployment_id.clone(),
+                    deployment_id: record.deployment_id,
                     logical_resource: resource.logical_resource,
                 };
                 if map.remove(&lock_key).is_some() {
@@ -652,7 +652,7 @@ impl ProvisionJobStore {
         JOB_BY_DEPLOYMENT.with_borrow_mut(|map| {
             for resource in &record.resources {
                 map.remove(&ProvisioningIntentKey {
-                    deployment_id: record.deployment_id.clone(),
+                    deployment_id: record.deployment_id,
                     logical_resource: resource.logical_resource,
                 });
             }
@@ -675,7 +675,7 @@ impl ProvisionJobStore {
             JOB_BY_DEPLOYMENT.with_borrow_mut(|map| {
                 for resource in &record.resources {
                     let intent_key = ProvisioningIntentKey {
-                        deployment_id: record.deployment_id.clone(),
+                        deployment_id: record.deployment_id,
                         logical_resource: resource.logical_resource,
                     };
                     map.remove(&intent_key);
@@ -982,7 +982,7 @@ impl ProvisionJobStore {
 
     /// Reserve `amount` from one ledger pool and record a `Pending` withdrawal. This is the
     /// atomic no-await step: a concurrent withdrawal can never observe the same ledger cycles.
-    pub fn reserve_withdrawal(
+    pub(crate) fn reserve_withdrawal(
         &self,
         key: WithdrawalKey,
         kind: WithdrawalKind,
@@ -1040,7 +1040,10 @@ impl ProvisionJobStore {
     }
 
     /// Finalize a successful transfer. Idempotent: a `Completed` record returns without a write.
-    pub fn complete_withdrawal(&self, key: &WithdrawalKey) -> Result<(), WithdrawalStoreError> {
+    pub(crate) fn complete_withdrawal(
+        &self,
+        key: &WithdrawalKey,
+    ) -> Result<(), WithdrawalStoreError> {
         WITHDRAWALS.with_borrow_mut(|map| {
             let mut record = map
                 .get(key)
@@ -1058,7 +1061,7 @@ impl ProvisionJobStore {
     }
 
     /// Release a failed transfer back to its ledger pool and record the failure.
-    pub fn fail_withdrawal(
+    pub(crate) fn fail_withdrawal(
         &self,
         key: &WithdrawalKey,
         error: String,
@@ -1424,7 +1427,7 @@ impl ProvisionJobStore {
                 .iter()
                 .filter(|resource| {
                     let intent_key = ProvisioningIntentKey {
-                        deployment_id: record.deployment_id.clone(),
+                        deployment_id: record.deployment_id,
                         logical_resource: resource.logical_resource,
                     };
                     map.contains_key(&intent_key)
@@ -1458,7 +1461,7 @@ impl ProvisionJobStore {
             .resources
             .iter()
             .map(|resource| ProvisioningIntentKey {
-                deployment_id: record.deployment_id.clone(),
+                deployment_id: record.deployment_id,
                 logical_resource: resource.logical_resource,
             })
             .collect();

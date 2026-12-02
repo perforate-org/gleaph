@@ -2119,7 +2119,7 @@ fn publish_verified_artifact_for_release(
     let full: Vec<u8> = chunks.iter().flat_map(|c| c.iter().copied()).collect();
     let full_sha = sha256(&full);
     let chunk_hashes: Vec<[u8; 32]> = chunks.iter().map(|c| sha256(c)).collect();
-    let id = artifact_id_for_kind(kind.clone(), version, full_sha);
+    let id = artifact_id_for_kind(kind, version, full_sha);
 
     artifact_publish_metadata_with_caller(
         gov(),
@@ -3015,7 +3015,7 @@ fn dict_relay_failure_cleans_up_and_returns_no_created() {
         vec![vec![], text_install_args(Some(2))],
     );
     let request_id = req.request_id;
-    let deployment_id = req.deployment_id.clone();
+    let deployment_id = req.deployment_id;
     let result = block_on(accept_envelope_with_caller(
         router_principal(),
         &store,
@@ -3994,7 +3994,7 @@ fn a_completed_replay_does_not_require_a_fresh_balance() {
 #[test]
 fn a_created_canister_blocks_the_no_effect_refund() {
     reset_all_maps();
-    let (deployment_store, store) = init_and_grant(deployment_issuer());
+    let (_deployment_store, store) = init_and_grant(deployment_issuer());
     let deployment_id = test_deployment_id(&dep_id());
     let req = test_request(
         deployment_id,
@@ -4128,7 +4128,7 @@ fn take_ownership_rejects_unknown_and_already_self_custody() {
 #[test]
 fn deployment_canisters_are_collected_across_jobs() {
     reset_all_maps();
-    let (deployment_store, store) = init_and_grant(deployment_issuer());
+    let (_deployment_store, store) = init_and_grant(deployment_issuer());
     let deployment_id = test_deployment_id(&dep_id());
     let req = test_request(
         deployment_id,

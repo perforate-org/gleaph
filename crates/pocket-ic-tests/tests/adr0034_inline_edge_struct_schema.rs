@@ -35,7 +35,7 @@ fn scenario_unauthorized_ddl_is_forbidden_before_creation(env: &FederationEnv) {
                 &query.to_string(),
                 &params,
                 &gleaph_pocket_ic_tests::mutation_request_as(
-                    &env,
+                    env,
                     Principal::anonymous(),
                     &mutation_key
                 )

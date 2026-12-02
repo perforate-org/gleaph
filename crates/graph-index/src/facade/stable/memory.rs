@@ -236,7 +236,7 @@ pub(crate) fn init_index_build_touched_subjects() -> StableIndexBuildTouchedSet 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ic_stable_structures::{Storable, VectorMemory};
+    use ic_stable_structures::VectorMemory;
 
     #[test]
     fn active_detach_state_survives_ownership_cell_reopen() {

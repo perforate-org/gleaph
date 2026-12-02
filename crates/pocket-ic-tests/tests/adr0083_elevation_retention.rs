@@ -229,7 +229,7 @@ fn mutate_err(env: &FederationEnv, caller: Principal, query: &str) -> RouterErro
             Encode!(
                 &query.to_string(),
                 &Vec::<u8>::new(),
-                &gleaph_pocket_ic_tests::mutation_request_as(&env, caller, "adr0083-adversarial")
+                &gleaph_pocket_ic_tests::mutation_request_as(env, caller, "adr0083-adversarial")
             )
             .expect("encode gql_mutate"),
         )

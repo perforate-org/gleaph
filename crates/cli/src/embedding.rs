@@ -57,7 +57,9 @@ mod tests {
         let bytes = query_vector_bytes("GraphRAG retrieval");
         assert_eq!(bytes.len(), EMBEDDING_DIMS * 4);
         let values: Vec<f32> = bytes
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|chunk| f32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]))
             .collect();
         // Golden values from `unitVectorFromDigest(sha256(SEED_PREFIX + "GraphRAG retrieval"))`.

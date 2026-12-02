@@ -3646,7 +3646,7 @@ mod tests {
         let fingerprint =
             ordered_mixed_batch_graph_request_fingerprint(&request).expect("fingerprint");
         let args = OrderedMixedBatchGraphArgs::V1(OrderedMixedBatchGraphArgsV1 {
-            mutation_id: mutation_id.into(),
+            mutation_id,
             graph_request_fingerprint: fingerprint,
             execution_mode: OrderedBatchExecutionModeV1::Atomic,
             indexed_property_catalog: gleaph_graph_kernel::index::IndexedPropertyCatalog::default(),
@@ -4069,7 +4069,7 @@ mod tests {
             let args = ExecutePlanArgs {
                 target_shard_id: TEST_SHARD_ID,
                 element_id_encoding_key: TEST_ELEMENT_ID_ENCODING_KEY,
-                mutation_id: Some(mutation_id.into()),
+                mutation_id: Some(mutation_id),
                 caller: candid::Principal::anonymous(),
                 plan_blob: encode_block_plans(&[plan], true).unwrap(),
                 params_blob: encode_gql_params_blob(vec![]).unwrap(),
@@ -4135,7 +4135,7 @@ mod tests {
         let args = ExecutePlanArgs {
             target_shard_id: TEST_SHARD_ID,
             element_id_encoding_key: TEST_ELEMENT_ID_ENCODING_KEY,
-            mutation_id: Some(id.into()),
+            mutation_id: Some(id),
             caller: candid::Principal::anonymous(),
             // Replay must precede mutable decoding/execution, so neither blob is executable.
             plan_blob: vec![0],
@@ -4158,7 +4158,7 @@ mod tests {
         };
         store.commit_record_bulk_mutation_journal(
             crate::facade::JournalDelta {
-                mutation_id: id.into(),
+                mutation_id: id,
                 row_count: 3,
                 emitted_delta_first_seq: Some(7.into()),
                 emitted_delta_last_seq: Some(8.into()),
@@ -4207,7 +4207,7 @@ mod tests {
         store.commit_record_completed_mutation_journal_at(
             123,
             crate::facade::JournalDelta {
-                mutation_id: id.into(),
+                mutation_id: id,
                 row_count: 3,
                 emitted_delta_first_seq: None,
                 emitted_delta_last_seq: None,
@@ -4699,7 +4699,7 @@ mod tests {
         let fingerprint =
             ordered_edge_batch_graph_request_fingerprint(&request).expect("fingerprint");
         let args = OrderedEdgeBatchGraphArgs::V1(OrderedEdgeBatchGraphArgsV1 {
-            mutation_id: mutation_id.into(),
+            mutation_id,
             graph_request_fingerprint: fingerprint,
             execution_mode: OrderedBatchExecutionModeV1::Atomic,
             indexed_property_catalog: gleaph_graph_kernel::index::IndexedPropertyCatalog::default(),
@@ -4756,7 +4756,7 @@ mod tests {
         let fingerprint =
             ordered_edge_batch_graph_request_fingerprint(&request).expect("fingerprint");
         let args = OrderedEdgeBatchGraphArgs::V1(OrderedEdgeBatchGraphArgsV1 {
-            mutation_id: mutation_id.into(),
+            mutation_id,
             graph_request_fingerprint: fingerprint,
             execution_mode: OrderedBatchExecutionModeV1::Atomic,
             indexed_property_catalog: gleaph_graph_kernel::index::IndexedPropertyCatalog::default(),
@@ -4914,7 +4914,7 @@ mod tests {
         let fingerprint =
             ordered_edge_batch_graph_request_fingerprint(&request).expect("fingerprint");
         let args = OrderedEdgeBatchGraphArgs::V1(OrderedEdgeBatchGraphArgsV1 {
-            mutation_id: mutation_id.into(),
+            mutation_id,
             graph_request_fingerprint: fingerprint,
             execution_mode: OrderedBatchExecutionModeV1::Resumable,
             indexed_property_catalog: gleaph_graph_kernel::index::IndexedPropertyCatalog::default(),

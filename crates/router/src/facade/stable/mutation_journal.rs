@@ -44,10 +44,12 @@ impl<M: Memory> MutationJournal<M> {
         self.records.get(key)
     }
 
+    #[cfg(test)]
     pub(crate) fn contains_key(&self, key: &ClientMutationKey) -> bool {
         self.records.contains_key(key)
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> u64 {
         self.records.len()
     }

@@ -410,13 +410,7 @@ impl CommonHeterogeneousFixture {
                 price_id,
                 price,
             );
-            seed_embedding(
-                &env,
-                vector,
-                env.graph_source,
-                doc.local_vertex_id.into(),
-                vec,
-            );
+            seed_embedding(&env, vector, env.graph_source, doc.local_vertex_id, vec);
         }
 
         Self { env }
@@ -509,13 +503,7 @@ impl MissingRangeIndexFixture {
             price_id,
             5,
         );
-        seed_embedding(
-            &env,
-            vector,
-            env.graph_source,
-            doc.local_vertex_id.into(),
-            1.0,
-        );
+        seed_embedding(&env, vector, env.graph_source, doc.local_vertex_id, 1.0);
 
         Self { env }
     }
@@ -612,7 +600,7 @@ impl EightArmBoundaryFixture {
                 &env,
                 vector,
                 env.graph_source,
-                doc.local_vertex_id.into(),
+                doc.local_vertex_id,
                 i as f32 + 1.0,
             );
         }

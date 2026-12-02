@@ -1137,7 +1137,7 @@ mod tests {
             store.commit_record_completed_mutation_journal_at(
                 11,
                 JournalDelta {
-                    mutation_id: id.into(),
+                    mutation_id: id,
                     row_count: count,
                     emitted_delta_first_seq: Some(7.into()),
                     emitted_delta_last_seq: Some(8.into()),
@@ -1334,7 +1334,7 @@ mod tests {
                 store.commit_record_completed_ordered_edge_batch_journal_at(
                     11,
                     crate::facade::JournalDelta {
-                        mutation_id: id.into(),
+                        mutation_id: id,
                         row_count: 1,
                         emitted_delta_first_seq: None,
                         emitted_delta_last_seq: None,
@@ -1544,7 +1544,7 @@ mod tests {
         store.commit_record_completed_mutation_journal_at(
             10,
             JournalDelta {
-                mutation_id: mutation_id.into(),
+                mutation_id,
                 row_count: 2,
                 emitted_delta_first_seq: Some(1.into()),
                 emitted_delta_last_seq: Some(1.into()),
@@ -1587,7 +1587,7 @@ mod tests {
         store.commit_record_completed_mutation_journal_at(
             10,
             JournalDelta {
-                mutation_id: mutation_id.into(),
+                mutation_id,
                 row_count: 3,
                 emitted_delta_first_seq: Some(7.into()),
                 emitted_delta_last_seq: Some(9.into()),
@@ -1683,7 +1683,7 @@ mod tests {
         store.commit_record_completed_mutation_journal_at(
             10,
             JournalDelta {
-                mutation_id: mutation_id.into(),
+                mutation_id,
                 row_count: 2,
                 emitted_delta_first_seq: Some(1.into()),
                 emitted_delta_last_seq: Some(1.into()),

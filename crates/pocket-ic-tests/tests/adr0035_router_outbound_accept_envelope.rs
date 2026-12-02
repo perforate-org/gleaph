@@ -386,7 +386,7 @@ fn publish_verified_artifact(
         .iter()
         .map(|c| gleaph_provision::types::sha256(c))
         .collect();
-    let id = gleaph_provision::types::ArtifactId::new(kind.clone(), version.to_owned(), full_sha);
+    let id = gleaph_provision::types::ArtifactId::new(kind, version.to_owned(), full_sha);
 
     call_artifact_publish(
         env,
@@ -602,7 +602,7 @@ fn publish_valid_artifact(
     let wasm = minimal_canister_wasm();
     let full_sha = gleaph_provision::types::sha256(&wasm);
     let chunk_hash = gleaph_provision::types::sha256(&wasm);
-    let id = gleaph_provision::types::ArtifactId::new(kind.clone(), version.to_owned(), full_sha);
+    let id = gleaph_provision::types::ArtifactId::new(kind, version.to_owned(), full_sha);
     call_artifact_publish(
         env,
         env.admin,

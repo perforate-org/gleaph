@@ -258,7 +258,7 @@ fn publish_verified_artifact(
         wasm.chunks(PUBLISH_CHUNK_BYTES).collect()
     };
     let chunk_hashes: Vec<[u8; 32]> = chunks.iter().map(|c| sha256(c)).collect();
-    let id = ArtifactId::new(kind.clone(), version.to_owned(), full_sha);
+    let id = ArtifactId::new(kind, version.to_owned(), full_sha);
     let _: gleaph_provision::types::ArtifactMetadata =
         call_on_provision::<_, gleaph_provision::types::ArtifactError>(
             env,

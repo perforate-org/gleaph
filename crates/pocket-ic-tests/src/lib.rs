@@ -3777,7 +3777,7 @@ pub fn gql_mutate_as_admin_expect_err(
 
     let query = query.to_string();
     let params: Vec<u8> = Vec::new();
-    let mutation_key = client_mutation_key.to_string();
+    let _mutation_key = client_mutation_key.to_string();
     let bytes = env
         .pic
         .update_call(

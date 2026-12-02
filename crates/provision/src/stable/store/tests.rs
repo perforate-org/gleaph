@@ -1199,7 +1199,7 @@ fn publish_verified_artifact(kind: CanisterKind, version: &str, chunks: Vec<&[u8
     let full: Vec<u8> = chunks.iter().flat_map(|c| c.iter().copied()).collect();
     let full_sha = sha256(&full);
     let chunk_hashes: Vec<[u8; 32]> = chunks.iter().map(|c| sha256(c)).collect();
-    let id = mk_artifact_id(kind.clone(), version, full_sha);
+    let id = mk_artifact_id(kind, version, full_sha);
 
     artifact_publish_metadata_with_caller(
         release_test_principal(),

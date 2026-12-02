@@ -28,7 +28,7 @@ use crate::facade::stable::index_name_catalog::{intern_index_name, lookup_index_
 use crate::facade::stable::indexed_catalog::{
     self, IndexBuildMetadata, IndexDefRecord, IndexLifecycleState, IndexLifecycleTarget,
     IndexLifecycleTargetState, IndexShardWatermark, LifecycleCatalogEpoch,
-    PrepareIndexLifecycleArgs, PreparedCatalogEpoch, TopologyEpoch,
+    PrepareIndexLifecycleArgs, TopologyEpoch,
 };
 use crate::facade::stable::schema_migration::StableSchemaMigrationRecord;
 use crate::facade::stable::{ROUTER_SCHEMA_MIGRATIONS, graph_catalog};

@@ -30,10 +30,9 @@ use crate::manifest::load_release_manifest;
 use crate::transport::{IcIngress, ProvisionClient};
 use crate::wire::{
     ArtifactAuditAction, ArtifactAuditOutcome, BillingGrantView, CleanupSweepOutcome,
-    DeploymentGrantScope, FailedCanisterRepair, GrantCreditArgs, GrantCreditError,
-    ProvisionDeploymentTermination, ReleaseInstallArgs, ReverseCreditArgs, ReverseCreditError,
-    UpsertDeploymentGrantArgs, WithdrawArgs as WireWithdrawArgs, WithdrawError, WithdrawalKind,
-    WithdrawalStatus,
+    DeploymentGrantScope, GrantCreditArgs, GrantCreditError, ProvisionDeploymentTermination,
+    ReleaseInstallArgs, ReverseCreditArgs, ReverseCreditError, UpsertDeploymentGrantArgs,
+    WithdrawArgs as WireWithdrawArgs, WithdrawError, WithdrawalKind, WithdrawalStatus,
 };
 
 /// How many times `artifact ingest` polls a still-verifying artifact before handing control

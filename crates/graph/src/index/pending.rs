@@ -98,9 +98,9 @@ pub(crate) fn to_repair_op(op: &PendingPostingOp) -> RepairPostingOp {
             catalog_epoch: *catalog_epoch,
             phase: *phase,
             remove: false,
-            property_id: (*property_id).into(),
+            property_id: (*property_id),
             payload_bytes: payload_bytes.clone(),
-            vertex_id: (*vertex_id).into(),
+            vertex_id: (*vertex_id),
         },
         PendingPostingOp::Remove {
             physical_index_id,
@@ -114,9 +114,9 @@ pub(crate) fn to_repair_op(op: &PendingPostingOp) -> RepairPostingOp {
             catalog_epoch: *catalog_epoch,
             phase: *phase,
             remove: true,
-            property_id: (*property_id).into(),
+            property_id: (*property_id),
             payload_bytes: payload_bytes.clone(),
-            vertex_id: (*vertex_id).into(),
+            vertex_id: (*vertex_id),
         },
     }
 }
