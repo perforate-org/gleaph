@@ -261,14 +261,24 @@ impl Codec {
             (Encoding::I8 | Encoding::U8, metric) => {
                 // With x = k * b: dot = k * sum(b q), and l2 = k^2 sum(b^2) - 2 dot + |q|^2.
                 let k = f32::from_bits(w[0]) / 127.0;
-                let (bq, bb) = if self.encoding == Encoding::I8 {
-                    byte_sums::<true>(&w[1..], &q.v)
-                } else {
-                    byte_sums::<false>(&w[1..], &q.v)
-                };
+                let signed = self.encoding == Encoding::I8;
                 match metric {
-                    Metric::L2 => (k * k * bb - 2.0 * k * bq + q.sq).max(0.0),
-                    Metric::Cosine => 1.0 - k * bq,
+                    Metric::L2 => {
+                        let (bq, bb) = if signed {
+                            byte_sums::<true, true>(&w[1..], &q.v)
+                        } else {
+                            byte_sums::<false, true>(&w[1..], &q.v)
+                        };
+                        (k * k * bb as f32 - 2.0 * k * bq + q.sq).max(0.0)
+                    }
+                    Metric::Cosine => {
+                        let (bq, _) = if signed {
+                            byte_sums::<true, false>(&w[1..], &q.v)
+                        } else {
+                            byte_sums::<false, false>(&w[1..], &q.v)
+                        };
+                        1.0 - k * bq
+                    }
                 }
             }
             (_, metric) => {
@@ -283,35 +293,108 @@ impl Codec {
     }
 }
 
-/// `(sum(b_i q_i), sum(b_i^2))` over the bytes packed four to a word (lowest first), read as
-/// `i8` when `SIGNED`, else as `u8 - 128`; eight accumulators, as in [`l2`].
-fn byte_sums<const SIGNED: bool>(w: &[u32], q: &[f32]) -> (f32, f32) {
-    let byte = |x: u32, i: usize| -> f32 {
-        let b = (x >> (8 * i)) as u8;
+/// Over packed bytes `b` (signed, or unsigned less 128) and the query `q`: `sum(b q)` and, when
+/// `SQ`, `sum(b^2)` exactly. Sixteen lanes each sum the components congruent to them mod 16, in
+/// order, then add up lane by lane: wasm SIMD and the scalar fallback round alike, so host tests
+/// hold for the canister build. `sum(b^2)` stays exact while `dims < 2^17`.
+fn byte_sums<const SIGNED: bool, const SQ: bool>(w: &[u32], q: &[f32]) -> (f32, u64) {
+    let n = q.len().min(w.len() * 4) / 16;
+    let (lanes, sq) = byte_lanes::<SIGNED, SQ>(&w[..n * 4], &q[..n * 16]);
+    let mut dot = 0f32;
+    for l in lanes {
+        dot += l;
+    }
+    let mut sq = sq;
+    for (i, y) in q.iter().enumerate().skip(n * 16) {
+        let b = byte_at::<SIGNED>(w, i);
+        dot += b as f32 * y;
+        if SQ {
+            sq += (b * b) as u64;
+        }
+    }
+    (dot, sq)
+}
+
+/// Component `i` of packed bytes, as an integer.
+fn byte_at<const SIGNED: bool>(w: &[u32], i: usize) -> i32 {
+    let b = (w[i / 4] >> (8 * (i % 4))) as u8;
+    if SIGNED {
+        b as i8 as i32
+    } else {
+        b as i32 - 128
+    }
+}
+
+/// The sixteen lanes of [`byte_sums`] over whole blocks of sixteen components.
+#[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+fn byte_lanes<const SIGNED: bool, const SQ: bool>(w: &[u32], q: &[f32]) -> ([f32; 16], u64) {
+    use core::arch::wasm32::*;
+    let widen = |x: v128| -> (v128, v128) {
         if SIGNED {
-            b as i8 as f32
+            (i16x8_extend_low_i8x16(x), i16x8_extend_high_i8x16(x))
         } else {
-            b as f32 - 128.0
+            let off = i16x8_splat(128);
+            (
+                i16x8_sub(u16x8_extend_low_u8x16(x), off),
+                i16x8_sub(u16x8_extend_high_u8x16(x), off),
+            )
         }
     };
-    let (mut bq, mut bb) = ([0f32; 8], [0f32; 8]);
-    let (wh, _) = w.as_chunks::<2>();
-    let (qh, _) = q.as_chunks::<8>();
-    let n = wh.len().min(qh.len());
-    for (x, y) in wh[..n].iter().zip(&qh[..n]) {
-        for i in 0..8 {
-            let b = byte(x[i / 4], i % 4);
-            bq[i] += b * y[i];
-            bb[i] += b * b;
+    let mut acc = [f32x4_splat(0.0); 4];
+    let mut sq = i32x4_splat(0);
+    for (x, y) in w.as_chunks::<4>().0.iter().zip(q.as_chunks::<16>().0) {
+        let (lo, hi) = widen(u32x4(x[0], x[1], x[2], x[3]));
+        let parts = [
+            i32x4_extend_low_i16x8(lo),
+            i32x4_extend_high_i16x8(lo),
+            i32x4_extend_low_i16x8(hi),
+            i32x4_extend_high_i16x8(hi),
+        ];
+        for (a, (p, ys)) in acc.iter_mut().zip(parts.iter().zip(y.as_chunks::<4>().0)) {
+            let b = f32x4_convert_i32x4(*p);
+            *a = f32x4_add(*a, f32x4_mul(b, f32x4(ys[0], ys[1], ys[2], ys[3])));
+        }
+        if SQ {
+            sq = i32x4_add(
+                sq,
+                i32x4_add(i32x4_dot_i16x8(lo, lo), i32x4_dot_i16x8(hi, hi)),
+            );
         }
     }
-    let (mut sq, mut sb): (f32, f32) = (bq.iter().sum(), bb.iter().sum());
-    for (i, y) in q.iter().enumerate().skip(n * 8) {
-        let b = byte(w[i / 4], i % 4);
-        sq += b * y;
-        sb += b * b;
+    let mut lanes = [0f32; 16];
+    for (k, a) in acc.iter().enumerate() {
+        lanes[4 * k] = f32x4_extract_lane::<0>(*a);
+        lanes[4 * k + 1] = f32x4_extract_lane::<1>(*a);
+        lanes[4 * k + 2] = f32x4_extract_lane::<2>(*a);
+        lanes[4 * k + 3] = f32x4_extract_lane::<3>(*a);
     }
-    (sq, sb)
+    let sq = [
+        i32x4_extract_lane::<0>(sq),
+        i32x4_extract_lane::<1>(sq),
+        i32x4_extract_lane::<2>(sq),
+        i32x4_extract_lane::<3>(sq),
+    ]
+    .iter()
+    .map(|&x| x as u32 as u64)
+    .sum();
+    (lanes, sq)
+}
+
+/// The sixteen lanes of [`byte_sums`] over whole blocks of sixteen components.
+#[cfg(not(all(target_family = "wasm", target_feature = "simd128")))]
+fn byte_lanes<const SIGNED: bool, const SQ: bool>(w: &[u32], q: &[f32]) -> ([f32; 16], u64) {
+    let mut lanes = [0f32; 16];
+    let mut sq = 0u64;
+    for (j, ys) in q.as_chunks::<16>().0.iter().enumerate() {
+        for (l, y) in ys.iter().enumerate() {
+            let b = byte_at::<SIGNED>(w, 16 * j + l);
+            lanes[l] += b as f32 * y;
+            if SQ {
+                sq += (b * b) as u64;
+            }
+        }
+    }
+    (lanes, sq)
 }
 
 /// Squared Euclidean distance. Eight independent accumulators let the compiler vectorize the
@@ -422,7 +505,7 @@ pub fn dot_words(w: &[u32], b: &[f32]) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Codec, CodecError, Encoding, Metric, dot, l2, l2_within};
+    use super::{Codec, CodecError, Encoding, Metric, byte_sums, dot, l2, l2_within};
 
     const ALL: [Encoding; 6] = [
         Encoding::F32,
@@ -437,6 +520,44 @@ mod tests {
         (0..dims)
             .map(|i| (((i as u32).wrapping_mul(2654435761u32) ^ seed) % 2001) as f32 / 1000.0 - 1.0)
             .collect()
+    }
+
+    #[test]
+    fn byte_sums_match_a_plain_sum() {
+        for dims in [3usize, 16, 17, 40, 300] {
+            let w: Vec<u32> = (0..dims.div_ceil(4) as u32)
+                .map(|i| i.wrapping_mul(2654435761) ^ 0x80ff_017f)
+                .collect();
+            let q = vector(dims, dims as u32);
+            for signed in [true, false] {
+                let b = |i: usize| -> i64 {
+                    let x = (w[i / 4] >> (8 * (i % 4))) as u8;
+                    if signed {
+                        x as i8 as i64
+                    } else {
+                        x as i64 - 128
+                    }
+                };
+                let dot: f64 = (0..dims).map(|i| b(i) as f64 * q[i] as f64).sum();
+                let sq: i64 = (0..dims).map(|i| b(i) * b(i)).sum();
+                let (got, got_sq) = if signed {
+                    byte_sums::<true, true>(&w, &q)
+                } else {
+                    byte_sums::<false, true>(&w, &q)
+                };
+                assert!(
+                    (got as f64 - dot).abs() <= 1e-3 * (1.0 + dot.abs()),
+                    "dims {dims}"
+                );
+                assert_eq!(got_sq, sq as u64, "dims {dims}");
+                let (dot_only, _) = if signed {
+                    byte_sums::<true, false>(&w, &q)
+                } else {
+                    byte_sums::<false, false>(&w, &q)
+                };
+                assert_eq!(dot_only, got);
+            }
+        }
     }
 
     #[test]
