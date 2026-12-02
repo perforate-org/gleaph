@@ -747,6 +747,11 @@ impl<M: Memory + Clone> SegmentIndex<M> {
     pub(crate) fn first_live_keys(&self, term: &str, limit: usize) -> Vec<u64> {
         let mut keys = Vec::new();
         for (&id, segment) in &self.opened {
+            // A full window needs nothing from the remaining segments: skip their dictionary
+            // and posting list reads.
+            if keys.len() >= limit {
+                break;
+            }
             let Some(postings) = segment
                 .term(BODY, term.as_bytes())
                 .expect("stored dictionaries decode")
