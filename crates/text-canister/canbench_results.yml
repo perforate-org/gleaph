@@ -2,52 +2,59 @@ benches:
   bench_analyze_bigram_per_doc:
     total:
       calls: 1
-      instructions: 57891
+      instructions: 57951
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_analyze_composite_per_doc:
     total:
       calls: 1
-      instructions: 89484
+      instructions: 89549
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_ingest_256_docs:
     total:
       calls: 1
-      instructions: 154596825
+      instructions: 130898698
       heap_increase: 0
-      stable_memory_increase: 1
+      stable_memory_increase: 0
     scopes:
       enqueue:
         calls: 1
-        instructions: 59080654
+        instructions: 59243443
         heap_increase: 0
         stable_memory_increase: 0
       flush:
         calls: 1
-        instructions: 95514281
+        instructions: 71653471
         heap_increase: 0
-        stable_memory_increase: 1
+        stable_memory_increase: 0
+  bench_merge_one_tier:
+    total:
+      calls: 1
+      instructions: 540904800
+      heap_increase: 29
+      stable_memory_increase: 0
+    scopes: {}
   bench_query_term_candidates_capped:
     total:
       calls: 1
-      instructions: 2455795
+      instructions: 10996034
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100:
     total:
       calls: 1
-      instructions: 3145627
+      instructions: 7643965
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100_unscored:
     total:
       calls: 1
-      instructions: 129932
+      instructions: 970617
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
