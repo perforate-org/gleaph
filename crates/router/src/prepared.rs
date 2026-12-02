@@ -454,10 +454,10 @@ pub(crate) fn prepare_batch_core(
     for (key, record, cache) in committed {
         revoke_stale_publication_rows(&key.name);
         insert_prepared_plan(key.clone(), record);
-        insert_prepared_cache(key.clone(), PreparedCacheEntry::Ready(Box::new(cache)));
-        // The source and metadata were just replaced: derived sorted plans of
-        // the previous generation must not survive.
-        invalidate_prepared_sorted_variants(&key);
+        // The source and metadata were just replaced: plans derived from the previous
+        // generation must not survive. The new base plan is cached after the invalidation.
+        invalidate_prepared_caches(&key);
+        insert_prepared_cache(key, PreparedCacheEntry::Ready(Box::new(cache)));
     }
     Ok(())
 }
@@ -701,7 +701,7 @@ fn drop_prepared_core(name: &str) -> Result<(), RouterError> {
     // re-registering the name must not inherit publications issued against a
     // superseded requirement set.
     revoke_stale_publication_rows(name);
-    invalidate_prepared_sorted_variants(&key);
+    invalidate_prepared_caches(&key);
     Ok(())
 }
 
@@ -1084,10 +1084,11 @@ fn insert_prepared_sorted_cache(
     });
 }
 
-/// Drop every derived sorted plan for one operation. Called when an upsert
-/// replaces the underlying source or the operation is removed, so a stale
-/// derived plan can never outlive its base record.
-fn invalidate_prepared_sorted_variants(plan_key: &PreparedPlanKey) {
+/// Drop every heap plan derived from one operation's record: its base cache entry and all of
+/// its sorted variants. Called when an upsert replaces the record (before the new base entry is
+/// cached) or `drop_prepared` removes it, so no derived plan outlives the record it came from.
+fn invalidate_prepared_caches(plan_key: &PreparedPlanKey) {
+    PREPARED_QUERY_CACHE.with_borrow_mut(|cache| cache.remove(plan_key));
     PREPARED_SORTED_CACHE.with_borrow_mut(|sorted| sorted.retain(|(key, _)| key != plan_key));
 }
 
@@ -1993,16 +1994,25 @@ mod sorted_variant_cache_tests {
     }
 
     #[test]
-    fn drop_prepared_purges_sorted_variants() {
+    fn drop_prepared_purges_the_base_plan_and_sorted_variants() {
         let (owner, graph_id, key, metadata, base) =
             sorted_variant_fixture("drop", 4104, "MATCH (n:DropLabel) RETURN n", &["n"]);
+        insert_prepared_cache(
+            key.clone(),
+            PreparedCacheEntry::Ready(Box::new(base.clone())),
+        );
         let specs = vec![spec("n", "asc")];
         prepared_sorted_cache_for_execution(&base, &key, Some(&metadata), &specs, owner, graph_id)
             .expect("seed variant");
+        assert!(cached_prepared_cache(&key).is_some());
         assert_eq!(sorted_cache_len_for(&key), 1);
 
         drop_prepared_core("drop").expect("drop");
         assert!(get_prepared_plan(&key).is_none());
+        assert!(
+            PREPARED_QUERY_CACHE.with_borrow(|cache| !cache.contains_key(&key)),
+            "a dropped operation must not keep its base plan in the heap cache"
+        );
         assert_eq!(sorted_cache_len_for(&key), 0);
     }
 
