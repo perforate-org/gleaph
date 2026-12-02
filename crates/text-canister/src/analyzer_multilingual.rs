@@ -12,13 +12,17 @@
 //! 3. Per-segment script-run classification (deterministic codepoint-range dispatch,
 //!    NO statistical language detection — the determinism contract);
 //! 4. Per-run layer dispatch:
-//!    - `{kanji ∪ kana}` runs (Japanese: Han + Hiragana + Katakana, the v1 CJK classes)
-//!      go to the mecab layer over the `morph-dict` engine with the Japanese
-//!      `DictionaryProfile` (the 0334 module). The layer needs the dictionary
-//!      resident, exactly like id 2.
-//!    - Pure Han runs (only CJK Unified Ideographs, no kana) get v1 bigram expansion
-//!      (the fundamental zh/ja ambiguity: bigram is correct for both; dual-emission
-//!      of mecab+bigram units is the quality option recorded for later, not landed).
+//!    - Every CJK run (Han + Hiragana + Katakana, the v1 CJK classes) emits its
+//!      character bigrams (a lone character stays a unigram) behind [`BIGRAM_FIELD`],
+//!      so they are terms of their own, as if they lived in a second field whose
+//!      scores add: a bigram never adds to the frequency of a lemma it happens to spell.
+//!    - A CJK run that contains kana is Japanese: with the Japanese dictionary resident
+//!      it ALSO goes whole to the mecab layer over the `morph-dict` engine with the
+//!      Japanese `DictionaryProfile` (the 0334 module), which emits its lemmas. The
+//!      bigrams find what the dictionary segments differently in a query and in a
+//!      document (an unknown compound, a name split another way); measured on
+//!      MIRACL-ja and MLDR-ja, lemmas plus bigrams beat either alone. A pure-Han run
+//!      gets bigrams only (the fundamental zh/ja ambiguity: bigram is correct for both).
 //!    - Hangul (Hangul Syllables U+AC00..=U+D7A3 + Hangul Jamo U+1100..=U+11FF +
 //!      compatibility U+3130..=U+318F) runs go through the 조사/어미 suffix strip
 //!      (closed-class tables with 받침 allomorphy, enumerated ㄷ/ㅂ/르 irregulars).
@@ -33,6 +37,11 @@
 //! of the run; the space-joined surface reproduces the same run-shape input).
 
 use unicode_segmentation::UnicodeSegmentation;
+
+/// The prefix of every CJK bigram unit: a control character no other unit contains
+/// (the pre-pass keeps it, but no layer emits it and the mecab layer drops it as a
+/// symbol), so a bigram and a lemma with the same characters stay different terms.
+pub const BIGRAM_FIELD: char = '\u{1F}';
 
 // -- Pre-pass + UAX #29 segmentation -------------------------------------------------------
 
@@ -76,16 +85,17 @@ fn is_word_char(c: char) -> bool {
 
 /// Per-segment run classification, the dispatch unit of the composite. A run is the
 /// maximal contiguous span of characters that all belong to the same dispatch class.
-/// CJK (kanji+kana) absorbs the katakana fold for the Japanese mecab layer; pure Han
-/// stays a separate class for the bigram fallback; Hangul is one class; Latin is
-/// one class; everything else (digits, symbols, mixed scripts within one segment)
+/// CJK (kanji+kana) is one class, so a Japanese word that mixes kanji and kana
+/// (走った, 東京都に) reaches the mecab layer whole; [`classify_run`] then tells a
+/// pure-Han run from a Japanese one. Hangul is one class; Latin is one class; everything else (digits, symbols, mixed scripts within one segment)
 /// falls into `Other` and is emitted whole (matching the v1 analyzer's
 /// non-CJK-pass contract).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScriptClass {
-    /// Han + Hiragana + Katakana → the mecab layer (the Japanese layer).
+    /// Han + Hiragana + Katakana: the class of every CJK character, and of a run that
+    /// holds kana → bigrams, plus the mecab layer's lemmas (the Japanese layer).
     Japanese,
-    /// Pure Han (CJK Unified Ideographs only) → v1 bigram fallback.
+    /// A run of CJK Unified Ideographs only → bigrams alone.
     HanOnly,
     /// Hangul → 조사/어미 suffix strip.
     Hangul,
@@ -97,14 +107,9 @@ enum ScriptClass {
 
 fn classify(c: char) -> ScriptClass {
     if is_cjk_char(c) {
-        if ('\u{4E00}'..='\u{9FFF}').contains(&c) {
-            // CJK Unified Ideographs: pure Han in the run if the run is only these.
-            // The Japanese class covers mixed Han+kana; the per-run classification
-            // resolves that below by inspecting the whole run.
-            ScriptClass::HanOnly
-        } else {
-            ScriptClass::Japanese
-        }
+        // Kanji and kana share one run; `classify_run` decides pure Han by inspecting
+        // the whole run.
+        ScriptClass::Japanese
     } else if is_hangul(c) {
         ScriptClass::Hangul
     } else if is_latin(c) {
@@ -171,74 +176,37 @@ fn classify_run(run: &str) -> ScriptClass {
 
 // -- Layer dispatch ------------------------------------------------------------------------
 
-/// Analyzes a maximal CJK run (`Japanese` or `HanOnly`) — splits the run at
-/// `{kanji∪kana}` vs pure-Han boundaries, dispatches each piece to the right layer,
-/// and concatenates the units preserving input order. The mecab layer handles
-/// `{kanji∪kana}` pieces; the pure-Han pieces go to v1 bigram expansion.
-fn layer_japanese_or_han(run: &str, out: &mut Vec<String>) {
-    // Per-character walk: accumulate a CJK run; flush it to the mecab layer when the
-    // next character is not a CJK character (any gap, even a digit, ends the run).
-    // Pure-Han segments inside the CJK run still go to the mecab layer (Japanese
-    // text routinely mixes kanji+kana runs with pure-Han content words and the
-    // dictionary-aware segmentation handles them as one).
-    let mut cjk_run = String::new();
-    for c in run.chars() {
-        if is_cjk_char(c) {
-            cjk_run.push(c);
-        } else {
-            flush_cjk_to_layers(&mut cjk_run, out);
-        }
-    }
-    flush_cjk_to_layers(&mut cjk_run, out);
-}
-
-/// Splits one CJK run at pure-Han boundaries and dispatches: each sub-run that
-/// contains kana (or that is mixed Han+kana, which is every typical Japanese
-/// sentence) goes to the mecab layer; pure-Han-only sub-runs go to v1 bigram.
-fn flush_cjk_to_layers(cjk_run: &mut String, out: &mut Vec<String>) {
-    if cjk_run.is_empty() {
-        return;
-    }
-    // The mecab layer is one whole-text Viterbi over the whole Japanese run — the
-    // dictionary segmentation decides word boundaries. For maximal accuracy we hand
-    // the entire CJK run to the mecab layer when it contains kana OR mixed Han+kana
-    // (the common Japanese case); for a pure-Han run we use the v1 bigram fallback
-    // directly (the mecab layer has no lemma advantage on a pure-Han chunk and the
-    // bigram keeps the index tight).
-    let has_kana = cjk_run
-        .chars()
-        .any(|c| matches!(c, '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FF}'));
-    if has_kana {
-        // Hand the whole CJK run to the mecab layer (one whole-text Viterbi call).
-        // The layer is the same id-2 analyzer, so its emission is the documented
-        // Japanese DictionaryProfile lemma set.
-        // Plan 0343: the Japanese path needs the Japanese dictionary. Without it
-        // the run falls back to v1 bigram expansion (deterministic per the bigram
-        // contract) — dict-less koine is a supported configuration, so the old
-        // fail-closed panic is gone.
-        if crate::analyzer_mecab::loaded_kind()
+/// Analyzes a maximal CJK run: when it is `Japanese` (it holds kana) and the Japanese
+/// dictionary is resident, the mecab layer's lemmas over the whole run (one Viterbi
+/// call; the dictionary decides word boundaries); then, for every run, its bigrams.
+fn layer_cjk(run: &str, class: ScriptClass, out: &mut Vec<String>) {
+    // Plan 0343: dict-less koine is a supported configuration, so without the Japanese
+    // dictionary a Japanese run gets its bigrams alone (deterministic per the bigram
+    // contract) instead of failing closed.
+    if class == ScriptClass::Japanese
+        && crate::analyzer_mecab::loaded_kind()
             == Some(gleaph_graph_kernel::provisioning::dictionary::DictKind::Japanese)
-        {
-            out.extend(crate::analyzer_mecab::analyze(cjk_run));
-        } else {
-            emit_bigrams(cjk_run, out);
-        }
-    } else {
-        // Pure-Han run: v1 bigram expansion (the fundamental zh/ja ambiguity:
-        // bigram is correct for both; dual-emission of mecab+bigram units is the
-        // quality option recorded for later, not landed).
-        emit_bigrams(cjk_run, out);
+    {
+        out.extend(crate::analyzer_mecab::analyze(run));
     }
-    cjk_run.clear();
+    emit_bigrams(run, out);
 }
 
-/// Expands one contiguous pure-Han run into overlapping character bigrams; a lone
-/// character stays a unigram (the v1 contract).
+/// Expands one CJK run into overlapping character bigrams, a lone character staying a
+/// unigram (the v1 contract), each behind [`BIGRAM_FIELD`]. The bigrams form over the
+/// kana counter-variant fold (ヶ/ヵ → ケ), like id 1's, so 3ヶ月 and 3ケ月 share them; the
+/// fold never reaches the mecab layer's input (dictionary fidelity, plan 0339).
 fn emit_bigrams(run: &str, out: &mut Vec<String>) {
-    let chars: Vec<char> = run.chars().collect();
+    let mut folded = run.to_owned();
+    morph_dict::normalize::fold_unit(&mut folded);
+    let chars: Vec<char> = folded.chars().collect();
     match chars.as_slice() {
-        [c] => out.push(c.to_string()),
-        _ => out.extend(chars.windows(2).map(|pair| pair.iter().collect())),
+        [c] => out.push([BIGRAM_FIELD, *c].iter().collect()),
+        _ => out.extend(
+            chars
+                .windows(2)
+                .map(|pair| core::iter::once(&BIGRAM_FIELD).chain(pair).collect()),
+        ),
     }
 }
 
@@ -922,12 +890,12 @@ fn flush_run(run: &mut String, run_class: &mut Option<ScriptClass>, out: &mut Ve
         return;
     }
     let class = classify_run(run);
-    // Dispatch: pure-Han + Japanese both feed layer_japanese_or_han (the per-class
-    // split inside the CJK run decides mecab vs bigram); Hangul and Latin each go
-    // to their dedicated layer; Other emits the run whole.
+    // Dispatch: pure-Han + Japanese both feed the CJK layer (bigrams, plus lemmas for
+    // a Japanese run); Hangul and Latin each go to their dedicated layer; Other emits
+    // the run whole.
     match class {
         ScriptClass::Japanese | ScriptClass::HanOnly => {
-            layer_japanese_or_han(run, out);
+            layer_cjk(run, class, out);
         }
         ScriptClass::Hangul => {
             layer_hangul(run, out);
@@ -947,6 +915,30 @@ fn flush_run(run: &mut String, run_class: &mut Option<ScriptClass>, out: &mut Ve
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `units` as bigram-field units.
+    fn bigrams<const N: usize>(units: [&str; N]) -> Vec<String> {
+        units
+            .iter()
+            .map(|unit| format!("{BIGRAM_FIELD}{unit}"))
+            .collect()
+    }
+
+    /// Loads the ipadic container built from the MeCab-format images under
+    /// `pocket-ic-tests/resources/mecrab/` (gitignored, fetched by the plan 0334 E2E);
+    /// `None` when they are absent, so the suite stays runnable without the download.
+    fn with_ipadic_if_present() -> Option<()> {
+        let dir = std::path::Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../pocket-ic-tests/resources/mecrab"
+        ));
+        let mut images: Vec<(String, Vec<u8>)> = Vec::new();
+        for name in ["sys.dic", "unk.dic", "matrix.bin", "char.bin"] {
+            images.push((name.to_string(), std::fs::read(dir.join(name)).ok()?));
+        }
+        let container = morph_dict::container::build(&images).ok()?;
+        crate::analyzer_mecab::load_dictionary_bytes(&container).ok()
+    }
 
     #[test]
     fn porter_basic_english_stemming() {
@@ -999,17 +991,31 @@ mod tests {
         // back to v1 bigram expansion (deterministic per the bigram contract).
         // Pure-Han text never needed the dictionary.
         crate::analyzer_mecab::reset();
-        let pure_han = analyze("\u{6570}\u{636e}\u{5e93}");
-        assert_eq!(pure_han, vec!["\u{6570}\u{636e}", "\u{636e}\u{5e93}"]);
+        assert_eq!(analyze("数据库"), bigrams(["数据", "据库"]));
+        // Kana-bearing run without a loaded dictionary: bigrams alone. Kanji and kana
+        // share one run, so the bigrams cross the script change (語は).
+        assert_eq!(analyze("日本語は"), bigrams(["日本", "本語", "語は"]));
+    }
 
-        // Kana-bearing run without a loaded dictionary: bigram fallback. Note the
-        // run segmenter splits kana out of the CJK run (は = U+306F is its own
-        // single-char run), so 日本語 bigrams and は stays a unigram.
-        let kana = analyze("\u{65e5}\u{672c}\u{8a9e}\u{306f}");
-        assert_eq!(
-            kana,
-            vec!["\u{65e5}\u{672c}", "\u{672c}\u{8a9e}", "\u{306f}"]
-        );
+    #[test]
+    fn japanese_runs_emit_lemmas_then_bigrams() {
+        if with_ipadic_if_present().is_none() {
+            eprintln!("ipadic images absent under pocket-ic-tests/resources/mecrab: skipped");
+            return;
+        }
+        // The whole kanji+kana run reaches the dictionary: 走った lemmatizes to 走る
+        // (the auxiliary た is dropped), and 東京都 segments as 東京 + 都.
+        let mut expected: Vec<String> = ["走る"].map(str::to_owned).to_vec();
+        expected.extend(bigrams(["走っ", "った"]));
+        assert_eq!(analyze("走った"), expected);
+        let mut expected: Vec<String> = ["東京", "都", "住む", "いる"].map(str::to_owned).to_vec();
+        expected.extend(bigrams([
+            "東京", "京都", "都に", "に住", "住ん", "んで", "でい", "いる",
+        ]));
+        assert_eq!(analyze("東京都に住んでいる"), expected);
+        // A pure-Han run gets bigrams alone, dictionary or not.
+        assert_eq!(analyze("東京都"), bigrams(["東京", "京都"]));
+        crate::analyzer_mecab::reset();
     }
 
     #[test]
@@ -1021,8 +1027,9 @@ mod tests {
 
     #[test]
     fn pure_han_falls_back_to_bigram() {
-        assert_eq!(analyze("数据库"), vec!["数据", "据库"]);
-        assert_eq!(analyze("你好世界"), vec!["你好", "好世", "世界"]);
+        assert_eq!(analyze("数据库"), bigrams(["数据", "据库"]));
+        assert_eq!(analyze("你好世界"), bigrams(["你好", "好世", "世界"]));
+        assert_eq!(analyze("数"), bigrams(["数"]));
     }
 
     #[test]
@@ -1038,7 +1045,7 @@ mod tests {
         assert!(units.iter().any(|u| u == "학교에서"));
         assert!(units.iter().any(|u| u == "학교"));
         // The pure-Han 数据 is a single bigram (no kana → HanOnly path).
-        assert!(units.iter().any(|u| u == "数据"));
+        assert!(units.contains(&format!("{BIGRAM_FIELD}数据")));
     }
 
     #[test]
@@ -1081,7 +1088,7 @@ mod tests {
     fn script_class_classifier_matches_expected_ranges() {
         assert_eq!(classify('あ'), ScriptClass::Japanese);
         assert_eq!(classify('ア'), ScriptClass::Japanese);
-        assert_eq!(classify('東'), ScriptClass::HanOnly);
+        assert_eq!(classify('東'), ScriptClass::Japanese);
         assert_eq!(classify('학'), ScriptClass::Hangul);
         assert_eq!(classify('a'), ScriptClass::Latin);
         assert_eq!(classify('7'), ScriptClass::Other);

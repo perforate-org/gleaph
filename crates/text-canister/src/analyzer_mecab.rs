@@ -410,37 +410,30 @@ mod tests {
     /// Koine parity (plan 0339 todo 2): the multilingual composite (id 0) routes its
     /// {kanji∪kana} runs through the mecab layer, so the kana counter-variant fold
     /// applies there too. The digit 3 is a separate UAX #29 segment, so the composite
-    /// hands only the run ヶ月 to mecab; the ipadic 助数詞 suffix cannot match at BOS
-    /// and splits into ケ+月 — the fold still unifies 3ヶ月 and ３ケ月 to the SAME
-    /// emitted units, and the hiragana counter 3か月 stays distinct (v1 boundary).
-    /// (The plan's [3][ケ月] bigram shape is the id-1 analyzer.rs contract, asserted
-    /// in `analyzer::tests::kana_counter_variants_fold_before_bigram_formation`.)
+    /// hands only the run ヶ月 to mecab, which reads it as the counter ケ月; its bigram
+    /// forms over the same fold. 3ヶ月 and ３ケ月 unify to the SAME emitted units, and
+    /// the hiragana counter 3か月 stays distinct (v1 boundary).
     #[test]
     fn koine_composite_folds_kana_counter_variants() {
         let Some(()) = with_container_if_present() else {
             eprintln!("SKIPPED (mecab dictionary not fetched; see pocket-ic-tests resources)");
             return;
         };
+        let bigram = |unit: &str| format!("{}{unit}", crate::analyzer_multilingual::BIGRAM_FIELD);
         assert_eq!(
             crate::analyzer_multilingual::analyze("3ヶ月"),
-            vec!["3", "ケ", "月"],
-            "koine folds the ヶ counter through its mecab layer"
-        );
-        assert_eq!(
-            crate::analyzer_multilingual::analyze("３ケ月"),
-            vec!["3", "ケ", "月"],
-            "fullwidth NFKC + fold chain composes on the composite"
+            vec!["3".to_owned(), "ケ月".to_owned(), bigram("ケ月")],
+            "koine folds the ヶ counter through its mecab layer and its bigrams"
         );
         assert_eq!(
             crate::analyzer_multilingual::analyze("3ヶ月"),
             crate::analyzer_multilingual::analyze("３ケ月"),
-            "3ヶ月 and ３ケ月 unify on the composite"
+            "fullwidth NFKC + fold chain composes on the composite: 3ヶ月 and ３ケ月 unify"
         );
-        // The v1 boundary survives the composite: か is the particle か (dropped by the
-        // mecab layer), never folded to ケ — 3か月 emits no ケ unit at all.
+        // The v1 boundary survives the composite: か is never folded to ケ.
         assert_eq!(
             crate::analyzer_multilingual::analyze("3か月"),
-            vec!["3", "月"],
+            vec!["3".to_owned(), "か月".to_owned(), bigram("か月")],
             "hiragana counter stays distinct (v1 boundary)"
         );
         // The composite's own pre-pass now routes through the shared module, so it
