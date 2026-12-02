@@ -1,0 +1,9 @@
+# Gleaph CLI project configuration (ADR 0062) for the `assistant` routing gate graph type.
+# The Router principal is deployment-specific, supplied via GLEAPH_CANISTER or --canister.
+
+format_version = 1
+default_network = "local"
+
+[dirs]
+migrations = "migrations"
+prepared = "prepared"

@@ -140,3 +140,98 @@ Secondary reports (primary pages not reachable):
 Repository: `demo/movies/scripts/collect-real-queries.py`,
 `design/investigations/2026-11-12-movie-real-query-gate.md`, `demo/social/prepared/`,
 `glev: experiments/general_routing/generate.py`.
+
+## Measurement (2026-11-16): Spider query shapes against the ADR 0125 grammar
+
+Decisions taken after the survey: question text is stored in the repository with a per-row licence
+and citation; `demo/social` is left out, so the gate has five graph types; the gate lives in
+`gates/routing/` with the same layout as a demo; labels come from an annotator that sees only the
+catalog and the question, with a second annotator on at least 30%.
+
+Spider's public train and validation rows (8,034 questions, 160 databases; the hidden test split is
+not published) were fetched and each query classified by the smallest grammar tier that expresses
+it. Reproduce with `gates/routing/scripts/fetch-spider.py` and `analyze-spider-shapes.py`. The
+classifier works on Spider's value-abstracted tokens, not on a parsed tree, so the tiers are
+approximate at their edges; joins are relational joins, which overcount graph steps wherever a
+junction table stands for one edge.
+
+| Tier | Questions | Share | Cumulative |
+| --- | ---: | ---: | ---: |
+| base: one `SELECT`, at most two joins, AND of comparisons, optional `ORDER BY` / `LIMIT` | 3,084 | 38.4% | 38.4% |
+| base with `LIKE` | 140 | 1.7% | 40.1% |
+| `COUNT` only, no grouping | 918 | 11.4% | 51.6% |
+| another single aggregate, no grouping | 463 | 5.8% | 57.3% |
+| `OR`, negation or `IN` | 233 | 2.9% | 60.2% |
+| more than two joins | 54 | 0.7% | 60.9% |
+| `GROUP BY`, `HAVING` or ordering by an aggregate | 1,964 | 24.4% | 85.3% |
+| nested `SELECT` or a set operation | 1,178 | 14.7% | 100.0% |
+
+The validation split alone gives the same picture (35.1% base, 48.9% with `COUNT`).
+
+Per database: the median database has 41.5 questions over 23 distinct query templates, and its ten
+most frequent templates cover 45% of its questions. The best case among databases with 40 or more
+questions is 60%; the large ones are far lower (`college_1`: 164 questions, 81 templates, 13%).
+Spider pairs roughly two questions with each query, so no template gathers more than a few.
+
+What this decides:
+
+1. **Spider does not fit a prepared-routing gate.** A ten-operation catalog would have about two
+   questions per operation and leave more than half of a database's questions out of scope. Spider
+   and BIRD move to the ADR 0125 gate, which scores composed queries; the ADR 0124 gate has to rest
+   on sources whose requests repeat a shape (MultiWOZ, Schema-Guided Dialogue, MASSIVE, filtered
+   Natural Questions, TyDi QA and MIRACL).
+2. **The ADR 0125 first grammar expresses about 40% of Spider.** That is the ceiling on in-scope
+   questions before any scorer error.
+3. **`COUNT` without grouping is the cheapest extension**: 11.4 points, more than every other
+   single-step extension combined except grouping. Grouping is the largest remaining block (24.4%)
+   and is a different kind of query, not a small extension.
+
+BIRD was not fetched or measured.
+
+## Measurement (2026-11-16): request shapes in the dialogue corpora and MASSIVE
+
+Fetched: Schema-Guided Dialogue dev and test (6,683 dialogues), MultiWOZ 2.2 dev and test (2,000
+dialogues), MASSIVE 1.1 en-US and ja-JP (16,521 utterances each, all partitions). Reproduce with
+`gates/routing/scripts/fetch-dialogue-sources.py` and `analyze-dialogue-sources.py`. For the two
+dialogue corpora only the first user turn of each dialogue is counted, because later turns depend
+on context. A shape is the (service, intent) the source labels the request with.
+
+| | SGD | MultiWOZ 2.2 | MASSIVE |
+| --- | ---: | ---: | ---: |
+| Requests counted | 6,683 | 2,000 | 16,521 per locale |
+| Services or scenarios | 31 | 6 | 18 |
+| Shapes | 42 | 9 | 60 |
+| Requests per shape, median | 138 | 113 | 275 |
+| Shapes per service, largest | 2 | 2 | 9 |
+| Unique utterances | 89.3% | 97.2% | 99.5% en, 94.6% ja |
+| Length, median | 10 tokens | 12 tokens | 6 tokens en, 14 characters ja |
+| Read requests | 88.1% non-transactional | 99.6% | 43.0% query-like intents |
+| First turn carries a slot value | 50.9% | 90.2% | not measured |
+
+MASSIVE en-US and ja-JP are aligned row for row: all 16,521 ids carry the same intent in both.
+
+What this decides:
+
+1. **The problem is the reverse of Spider's.** Shapes repeat more than a hundred times, but a
+   service has one or two intents (27 of SGD's 31 services have one read intent). A catalog built
+   from one service has nothing to choose between.
+2. **A gate graph type therefore has to combine services.** MultiWOZ is already one multi-domain
+   catalog (`find_restaurant`, `find_train`, `find_hotel`, `find_attraction`, `find_taxi`). SGD
+   needs composing, and the useful compositions are the ones that put near-identical operations in
+   one catalog: one-way against round-trip flights (`Flights_4`), films in theatres against films
+   to stream (`Movies_*` against `Media_*`), events against films.
+3. **Out-of-scope requests come with the data.** Transactional first turns are 11.9% of SGD
+   (buying tickets, reserving, paying), and 57% of MASSIVE is commands. MASSIVE scenarios pair a
+   query with its commands (`calendar_query` beside `calendar_set` and `calendar_remove`), which is
+   a near-miss negative nobody had to write.
+4. **Half of SGD's first turns name no slot value** ("I'd like to find a restaurant"), so they are
+   `expect_incomplete` rows; MultiWOZ's mostly carry one.
+5. **Headroom is not established.** Operations that differ by a domain noun (hotel against train)
+   may already be separated by the current label-overlap features. Whether a gate built this way
+   leaves room for an improvement is known only after the pinned artifact has been run on it; the
+   near-identical pairs in item 2 are where room is most likely.
+
+Revised assignment (supersedes the table in §2): the ADR 0124 gate draws on MultiWOZ, composed SGD
+catalogs, MASSIVE (English and Japanese on one catalog) and the encyclopedic sources; Spider and
+BIRD supply the ADR 0125 gate. Natural Questions, TyDi QA and MIRACL have not been fetched or
+measured.

@@ -1,0 +1,5 @@
+/// The most recently received emails, newest first.
+MATCH (m:Email)
+RETURN m.subject AS subject, m.received_at AS received_at
+ORDER BY received_at DESC
+LIMIT 10

@@ -1,0 +1,6 @@
+/// The single upcoming calendar event that starts soonest.
+MATCH (e:Event)
+WHERE e.is_upcoming = TRUE
+RETURN e.title AS title, e.day AS day, e.starts_at AS starts_at
+ORDER BY starts_at ASC
+LIMIT 1

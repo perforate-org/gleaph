@@ -1,0 +1,6 @@
+/// Calendar events that take place on the day $day, earliest first.
+MATCH (e:Event)
+WHERE e.day = $day
+RETURN e.title AS title, e.starts_at AS starts_at
+ORDER BY starts_at ASC
+LIMIT 20

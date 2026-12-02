@@ -1,0 +1,6 @@
+/// Emails sent by the contact named $contact, newest first.
+MATCH (m:Email)-[:SENT_BY]->(c:Contact)
+WHERE c.name CONTAINS $contact
+RETURN m.subject AS subject, m.received_at AS received_at
+ORDER BY received_at DESC
+LIMIT 10

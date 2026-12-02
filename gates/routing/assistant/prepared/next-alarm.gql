@@ -1,0 +1,6 @@
+/// The single switched-on alarm that rings soonest.
+MATCH (a:Alarm)
+WHERE a.enabled = TRUE
+RETURN a.name AS name, a.rings_at AS rings_at
+ORDER BY rings_at ASC
+LIMIT 1

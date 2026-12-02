@@ -1,0 +1,6 @@
+/// Emails whose subject mentions $topic, newest first.
+MATCH (m:Email)
+WHERE m.subject CONTAINS $topic
+RETURN m.subject AS subject, m.received_at AS received_at
+ORDER BY received_at DESC
+LIMIT 10

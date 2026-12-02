@@ -1,0 +1,6 @@
+/// Emails from the contact named $contact that are replies to an earlier email, newest first.
+MATCH (c:Contact)<-[:SENT_BY]-(r:Email)-[:REPLY_TO]->(m:Email)
+WHERE c.name CONTAINS $contact
+RETURN r.subject AS subject, r.received_at AS received_at, m.subject AS in_reply_to
+ORDER BY received_at DESC
+LIMIT 10

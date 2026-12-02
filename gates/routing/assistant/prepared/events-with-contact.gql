@@ -1,0 +1,6 @@
+/// Calendar events that the contact named $contact attends.
+MATCH (c:Contact)-[:ATTENDS]->(e:Event)
+WHERE c.name CONTAINS $contact
+RETURN e.title AS title, e.day AS day, e.starts_at AS starts_at
+ORDER BY starts_at ASC
+LIMIT 20
