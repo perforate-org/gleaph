@@ -2398,6 +2398,7 @@ mod tests {
                 property_id,
                 analyzer_id: crate::index_catalog::TEXT_INDEX_ANALYZER_V0,
                 kinds: vec![],
+                positions: Default::default(),
                 target: Some(candid::Principal::management_canister()),
             },
             false,

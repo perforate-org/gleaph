@@ -104,12 +104,15 @@ use serde::{Deserialize, Serialize};
 use std::io::Read as _;
 use xxhash_rust::xxh3::xxh3_128;
 
-use crate::analyzer::{ANALYZER_UNICODE_BIGRAM, analyze_pinned, dict_required};
+use crate::analyzer::{
+    ANALYZER_UNICODE_BIGRAM, Analyzed, analyze_pinned, analyze_positioned, dict_required,
+};
 use crate::{FlushReport, MergeStepReport, TextDoc, TextHit, TextIndexStats};
 use gleaph_graph_kernel::provisioning::dictionary::{
     CompressedDictFinalize, CompressedDictUpload, DictKind, DictStatus,
     MAX_DICT_COMPRESSED_CHUNK_BYTES,
 };
+use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 
 use arena::{BlobArena, BlobRef};
 #[cfg(any(test, feature = "canbench"))]
@@ -307,6 +310,9 @@ struct TextMeta {
     /// on CJK paths). Recorded alongside `analyzer_id`; every `dict_required` gate
     /// reads this pair. Layout changes require fresh state (pre-production).
     kinds: Vec<DictKind>,
+    /// Whether the index keeps positions for phrase queries, pinned at creation like the
+    /// analyzer.
+    positions: TextPositions,
     /// Analyzer-2 dictionary identity: xxh3_128 over the concatenated region-16 chunk
     /// bytes, pinned at finalize (0 while absent/uploading).
     dict_digest: u128,
@@ -328,6 +334,7 @@ impl Default for TextMeta {
             layout_version: LAYOUT_VERSION,
             analyzer_id: ANALYZER_UNICODE_BIGRAM,
             kinds: Vec::new(),
+            positions: TextPositions::Omitted,
             dict_digest: 0,
             dict_len: 0,
             dict_state: DictState::Absent,
@@ -343,7 +350,7 @@ gleaph_graph_kernel::bincode_storable!(TextMeta, "TextMeta");
 /// the shared blob arena; the FIFO deque holds only the locator.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 enum PendingOp {
-    Upsert { key: u64, units: Vec<String> },
+    Upsert { key: u64, units: Analyzed },
     Delete { key: u64 },
 }
 
@@ -404,6 +411,18 @@ where
         init_analyzer: Option<u32>,
         init_kinds: Vec<DictKind>,
     ) -> Self {
+        Self::init_with_options(memories, init_analyzer, init_kinds, None)
+    }
+
+    /// [`init_with_analyzer`](Self::init_with_analyzer) with the install-arg positions
+    /// option: `None` keeps the persisted choice (a reopen), `Some` is recorded into fresh
+    /// meta and must match it on a reopen, like the analyzer id.
+    pub fn init_with_options(
+        memories: TextMemories<M>,
+        init_analyzer: Option<u32>,
+        init_kinds: Vec<DictKind>,
+        init_positions: Option<TextPositions>,
+    ) -> Self {
         let mut kinds = init_kinds;
         kinds.sort();
         kinds.dedup();
@@ -414,6 +433,7 @@ where
             TextMeta {
                 analyzer_id: init_analyzer.unwrap_or(ANALYZER_UNICODE_BIGRAM),
                 kinds,
+                positions: init_positions.unwrap_or_default(),
                 ..TextMeta::default()
             },
         );
@@ -435,6 +455,14 @@ where
                 "init analyzer {} does not match the persisted meta analyzer {}",
                 requested,
                 header.analyzer_id
+            );
+        }
+        if let Some(requested) = init_positions {
+            assert!(
+                requested == header.positions,
+                "init positions {:?} do not match the persisted meta positions {:?}",
+                requested,
+                header.positions
             );
         }
         // Plan 0343: the pinned kinds are creation-fixed like the analyzer id — a
@@ -472,7 +500,11 @@ where
         }
 
         let stores = Self {
-            index: SegmentIndex::init(memories.segments, Analyzer::new(header.analyzer_id, 0)),
+            index: SegmentIndex::init(
+                memories.segments,
+                Analyzer::new(header.analyzer_id, 0),
+                header.positions,
+            ),
             meta,
             pending: StableVecDeque::init(memories.pending).expect("bind pending log"),
             controller: Cell::init(memories.controller, Principal::anonymous()),
@@ -906,13 +938,13 @@ where
                     doc.key
                 ));
             }
-            let units = analyze_pinned(self.meta.get().analyzer_id, &doc.text);
-            if units.len() > MAX_UNITS_PER_DOC {
+            let units = analyze_positioned(meta.analyzer_id, &doc.text, meta.positions).stored();
+            if units.units().len() > MAX_UNITS_PER_DOC {
                 return Err(format!(
                     "doc key {} expands to {} units, exceeding MAX_UNITS_PER_DOC \
                      ({MAX_UNITS_PER_DOC})",
                     doc.key,
-                    units.len()
+                    units.units().len()
                 ));
             }
             prepared.push(PendingOp::Upsert {
@@ -957,7 +989,7 @@ where
     /// enqueue order.
     pub fn flush_step(&mut self, max_ops: u64) -> FlushReport {
         let mut drained = 0u64;
-        let mut batch: HeapMap<u64, Option<Vec<String>>> = HeapMap::new();
+        let mut batch: HeapMap<u64, Option<Analyzed>> = HeapMap::new();
         while drained < max_ops {
             let Some(locator) = self.pending.pop_front() else {
                 break;
@@ -1022,6 +1054,27 @@ where
         Ok(text_hits(self.index.search(&terms, k as usize, None)))
     }
 
+    /// The `k` live documents holding `query` as a phrase, ranked with BM25 over its terms
+    /// (score descending, then key ascending). The phrase is the query's surface units at
+    /// their positions (the analyzer's "Positions"): words and CJK bigrams, not stems or
+    /// lemmas. Fails when the index keeps no positions.
+    pub fn search_phrase(&self, query: &str, k: u32) -> Result<Vec<TextHit>, String> {
+        check_query_len(query)?;
+        self.check_dictionary()?;
+        let k = k.min(MAX_SEARCH_K);
+        if k == 0 {
+            return Ok(Vec::new());
+        }
+        let analyzed = analyze_positioned(self.meta.get().analyzer_id, query, TextPositions::Kept);
+        let phrase: Vec<(u32, &str)> = analyzed.surface().collect();
+        self.index
+            .search_phrase(&phrase, k as usize)
+            .map(text_hits)
+            .ok_or_else(|| {
+                "the index keeps no positions; phrase queries need WITH POSITIONS".to_string()
+            })
+    }
+
     /// Candidate-scoped ranked retrieval (plan 0344): the exact [`Self::search`]
     /// analysis + scoring pipeline, but only the live documents whose key is in `keys` rank.
     ///
@@ -1068,16 +1121,22 @@ where
         self.index.first_live_keys(term, limit)
     }
 
-    /// The distinct analyzed terms of `query`. Fails closed while a required dictionary is
-    /// not finalized.
-    fn query_terms(&self, query: &str) -> Result<Vec<String>, String> {
-        // Dictionary-carrying gate (plan 0331, plan 0332 widening to id 0): no
-        // query analysis without a finalized dictionary. The `DICT_REQUIRED` gate
-        // is the single source of truth (ids {0, 2} both carry the dictionary).
+    /// Dictionary-carrying gate (plan 0331, plan 0332 widening to id 0): no query analysis
+    /// without a finalized dictionary. The `DICT_REQUIRED` gate is the single source of truth
+    /// (ids {0, 2} both carry the dictionary).
+    fn check_dictionary(&self) -> Result<(), String> {
         let meta = self.meta.get();
         if dict_required(meta.analyzer_id, &meta.kinds) && meta.dict_state != DictState::Finalized {
             return Err("dictionary is not finalized; the index cannot serve queries".to_string());
         }
+        Ok(())
+    }
+
+    /// The distinct analyzed terms of `query`. Fails closed while a required dictionary is
+    /// not finalized.
+    fn query_terms(&self, query: &str) -> Result<Vec<String>, String> {
+        self.check_dictionary()?;
+        let meta = self.meta.get();
         let terms: std::collections::BTreeSet<String> = analyze_pinned(meta.analyzer_id, query)
             .into_iter()
             .collect();
@@ -1227,6 +1286,9 @@ thread_local! {
     /// `INIT_ANALYZER` (plan 0343): `None` = no install args captured (reopen);
     /// `Some([])` = no dictionary.
     static INIT_KINDS: RefCell<Option<Vec<DictKind>>> = const { RefCell::new(None) };
+    /// Install-arg positions option recorded by the init handler alongside
+    /// `INIT_ANALYZER`: `None` = no install args captured (reopen).
+    static INIT_POSITIONS: RefCell<Option<TextPositions>> = const { RefCell::new(None) };
 }
 
 /// Records the install-arg analyzer id for the first open (the init handler must call
@@ -1241,16 +1303,28 @@ pub(crate) fn set_init_kinds(kinds: Option<Vec<DictKind>>) {
     INIT_KINDS.with(|slot| *slot.borrow_mut() = kinds);
 }
 
+/// Records the install-arg positions option for the first open (the init handler must call
+/// it before any `with_stores`).
+pub(crate) fn set_init_positions(positions: Option<TextPositions>) {
+    INIT_POSITIONS.with(|slot| *slot.borrow_mut() = positions);
+}
+
 /// Runs `f` against the lazily-opened production store. First use performs the one
 /// `MemoryManager::init` and the layout validation; upgrade reopen reuses the same path
 /// (the persisted meta stays the pinned analyzer SSOT on reopen).
 pub(crate) fn with_stores<R>(f: impl FnOnce(&mut TextStores<Memory>) -> R) -> R {
     let init_analyzer = INIT_ANALYZER.with(|slot| *slot.borrow());
     let init_kinds = INIT_KINDS.with(|slot| slot.borrow().clone().unwrap_or_default());
+    let init_positions = INIT_POSITIONS.with(|slot| *slot.borrow());
     STORES.with(|slot| {
         let mut slot = slot.borrow_mut();
         let stores = slot.get_or_insert_with(|| {
-            TextStores::init_with_analyzer(TextMemories::production(), init_analyzer, init_kinds)
+            TextStores::init_with_options(
+                TextMemories::production(),
+                init_analyzer,
+                init_kinds,
+                init_positions,
+            )
         });
         f(stores)
     })

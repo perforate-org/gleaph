@@ -329,6 +329,7 @@ async fn provision_vector_canister(
         admins: std::collections::BTreeSet::new(),
         text_analyzer_id: 0, // plan 0332: koine (0) is the default; this flow carries no TextIndex resource
         text_kinds: Vec::new(),
+        text_positions: Default::default(),
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canister = match issuance.response() {
@@ -436,6 +437,7 @@ pub(crate) async fn execute_text_index_ddl_for_graph(
             property,
             analyzer,
             dictionaries,
+            positions,
         } => {
             execute_create_text_index(
                 graph_id,
@@ -443,8 +445,11 @@ pub(crate) async fn execute_text_index_ddl_for_graph(
                 &label,
                 &property,
                 if_not_exists,
-                analyzer.as_deref(),
-                &dictionaries,
+                TextIndexAnalysis {
+                    analyzer: analyzer.as_deref(),
+                    dictionaries: &dictionaries,
+                    positions,
+                },
             )
             .await
         }
@@ -453,6 +458,18 @@ pub(crate) async fn execute_text_index_ddl_for_graph(
             if_exists,
         } => drop_text_index(graph_id, &index_name, if_exists).await,
     }
+}
+
+/// How a `CREATE TEXT INDEX` analyzes and stores its text, as the DDL declared it; the default
+/// is the default analyzer, no dictionary and no positions.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct TextIndexAnalysis<'a> {
+    /// `ANALYZER <name>`; `None` is the default analyzer.
+    pub(crate) analyzer: Option<&'a str>,
+    /// `WITH DICTIONARY <lang>, ...` in declaration order.
+    pub(crate) dictionaries: &'a [String],
+    /// `WITH POSITIONS`.
+    pub(crate) positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
 }
 
 /// Execute Router-owned TEXT index admission (plan 0297).
@@ -474,9 +491,13 @@ pub(crate) async fn execute_create_text_index(
     vertex_label: &str,
     property: &str,
     if_not_exists: bool,
-    analyzer: Option<&str>,
-    dictionaries: &[String],
+    analysis: TextIndexAnalysis<'_>,
 ) -> Result<(), RouterError> {
+    let TextIndexAnalysis {
+        analyzer,
+        dictionaries,
+        positions,
+    } = analysis;
     use crate::facade::stable::text_index_catalog;
     use gleaph_graph_kernel::federation::TextIndexId;
 
@@ -535,7 +556,8 @@ pub(crate) async fn execute_create_text_index(
             let exact = existing.label_id == label_id
                 && existing.property_id == property_id
                 && existing.analyzer_id == analyzer_id
-                && existing.kinds == kinds;
+                && existing.kinds == kinds
+                && existing.positions == positions;
             if !exact {
                 return Err(RouterError::Conflict(format!(
                     "text index already exists with a different declaration: {index_name}"
@@ -578,8 +600,14 @@ pub(crate) async fn execute_create_text_index(
 
     let issued = if crate::facade::stable::router_config::provision_canister().is_some() {
         Some(
-            provision_text_canister(graph_id, TextIndexId::new(raw_id), analyzer_id, &kinds)
-                .await?,
+            provision_text_canister(
+                graph_id,
+                TextIndexId::new(raw_id),
+                analyzer_id,
+                &kinds,
+                positions,
+            )
+            .await?,
         )
     } else {
         None
@@ -595,6 +623,7 @@ pub(crate) async fn execute_create_text_index(
             property_id,
             analyzer_id,
             kinds,
+            positions,
             target,
         },
         if_not_exists,
@@ -740,6 +769,7 @@ async fn provision_text_canister(
     text_index_id: gleaph_graph_kernel::federation::TextIndexId,
     analyzer_id: u32,
     kinds: &[gleaph_graph_kernel::provisioning::dictionary::DictKind],
+    positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
 ) -> Result<
     (
         candid::Principal,
@@ -768,6 +798,7 @@ async fn provision_text_canister(
         // args into the canister init; empty means the dict-less default and the relay
         // streams zero calls.
         text_kinds: kinds.to_vec(),
+        text_positions: positions,
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canister = match issuance.response() {
@@ -1181,6 +1212,7 @@ async fn provision_index_canisters(
         admins: std::collections::BTreeSet::new(),
         text_analyzer_id: 0, // plan 0332: koine (0) is the default; this flow carries no TextIndex resource
         text_kinds: Vec::new(),
+        text_positions: Default::default(),
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canisters = match issuance.response() {
@@ -1673,6 +1705,7 @@ mod tests {
                 property_id,
                 analyzer_id: 7,
                 kinds: vec![],
+                positions: Default::default(),
                 target: None,
             },
             false,
@@ -1713,8 +1746,7 @@ mod tests {
             "Document",
             "title",
             false,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect("create text index");
         let info =
@@ -1732,8 +1764,7 @@ mod tests {
             "Document",
             "title",
             false,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect("exact replay");
         assert_eq!(
@@ -1754,10 +1785,23 @@ mod tests {
             "Document",
             "body",
             false,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect_err("differing re-declaration must conflict");
+        assert!(matches!(err, RouterError::Conflict(_)));
+        // So does the same declaration asking for positions: they are pinned at creation.
+        let err = futures::executor::block_on(execute_create_text_index(
+            graph_id,
+            "doc_title_text_idx",
+            "Document",
+            "title",
+            false,
+            TextIndexAnalysis {
+                positions: gleaph_graph_kernel::provisioning::init_args::TextPositions::Kept,
+                ..TextIndexAnalysis::default()
+            },
+        ))
+        .expect_err("a positions change must conflict");
         assert!(matches!(err, RouterError::Conflict(_)));
         assert_eq!(
             text_index_info_by_name(graph_id, "doc_title_text_idx").expect("original survives"),
@@ -1784,8 +1828,7 @@ mod tests {
             "MissingLabel",
             "title",
             false,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect_err("unknown label must fail closed");
         assert!(matches!(unknown_label, RouterError::NotFound(_)));
@@ -1811,8 +1854,7 @@ mod tests {
             "Document",
             "title",
             false,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect_err("property-index-owned name must conflict");
         assert!(matches!(err, RouterError::Conflict(_)));
@@ -1839,8 +1881,7 @@ mod tests {
             "Document",
             "title",
             false,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect("create first text index");
         let cursor_before =
@@ -1853,8 +1894,7 @@ mod tests {
                 "Document",
                 "title",
                 if_not_exists,
-                None,
-                &[],
+                TextIndexAnalysis::default(),
             ))
             .expect_err("a covered (label, property) must conflict");
             assert!(matches!(err, RouterError::Conflict(_)), "{err:?}");
@@ -1906,6 +1946,7 @@ mod tests {
                 property_id,
                 analyzer_id: 1,
                 kinds: Vec::new(),
+                positions: Default::default(),
                 target: Some(candid::Principal::from_slice(&[63; 29])),
             },
             false,
@@ -1925,8 +1966,7 @@ mod tests {
             "Document",
             "bio",
             false,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect_err("a dropping definition still claims its (label, property)");
         assert!(matches!(err, RouterError::Conflict(_)), "{err:?}");
@@ -1964,6 +2004,7 @@ mod tests {
             property: property.into(),
             analyzer: None,
             dictionaries: Vec::new(),
+            positions: Default::default(),
         };
 
         futures::executor::block_on(execute_text_index_ddl_for_graph(
@@ -2026,8 +2067,7 @@ mod tests {
             "Document",
             "bio",
             false,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect("create");
         let cursor_before =
@@ -2091,8 +2131,7 @@ mod tests {
             "Document",
             "bio",
             false,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect("create");
         let name_id = lookup_index_name_id(graph_id, "doc_gate_text_idx").expect("name interned");
@@ -2188,6 +2227,7 @@ mod tests {
                 property_id,
                 analyzer_id: 1,
                 kinds: Vec::new(),
+                positions: Default::default(),
                 target: Some(canister),
             },
             false,
@@ -2236,8 +2276,7 @@ mod tests {
             "Document",
             "bio",
             true,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect_err("a dropping definition is not re-attached");
         assert!(matches!(recreate, RouterError::Conflict(_)), "{recreate:?}");
@@ -2365,8 +2404,7 @@ mod tests {
             "Document",
             "bio",
             false,
-            None,
-            &[],
+            TextIndexAnalysis::default(),
         ))
         .expect("create text index");
         let text_name_id =

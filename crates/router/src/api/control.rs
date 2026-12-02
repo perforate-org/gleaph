@@ -474,6 +474,7 @@ async fn register_provisioned_graph(
         // Canisters provisioning vector-only resources never consult this field.
         text_analyzer_id: 0,
         text_kinds: Vec::new(),
+        text_positions: Default::default(),
     };
     let response = crate::provisioning::graph::provision_graph_flow(caller, provision_args).await?;
     // Accepted (fresh), Replay (already admitted), and Completed (already acked) all mean the
@@ -563,9 +564,8 @@ async fn create_text_index(
         // This endpoint takes no analyzer clause: the default is the multilingual
         // composite (id 0). The `ANALYZER <name>` clause flows through the GQL DDL
         // surface (execute_text_index_ddl_for_graph). No `WITH DICTIONARY` clause
-        // (plan 0343) means dict-less koine.
-        None,
-        &[],
+        // (plan 0343) means dict-less koine, and no `WITH POSITIONS` means no positions.
+        crate::index_catalog::TextIndexAnalysis::default(),
     )
     .await?;
     crate::index_catalog::text_index_info_by_name(graph_id, &index_name)

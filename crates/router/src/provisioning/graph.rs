@@ -340,6 +340,7 @@ pub(crate) async fn create_graph_admission(
         admins: std::collections::BTreeSet::new(),
         text_analyzer_id: 0, // plan 0332: koine (0) is the default; this flow carries no TextIndex resource
         text_kinds: Vec::new(),
+        text_positions: Default::default(),
     };
     create_graph_admission_with(
         caller,
@@ -746,6 +747,7 @@ fn build_install_args_with_router(
                     // name per the landed kernel `init_args.rs`). Empty means no
                     // dictionary (the default): the relay streams zero calls.
                     kinds: args.text_kinds.clone(),
+                    positions: args.text_positions,
                 };
                 Encode!(&init).expect("encode TextCanisterInitArgs")
             }
@@ -865,6 +867,7 @@ mod tests {
             admins: Default::default(),
             text_analyzer_id: 1,
             text_kinds: Vec::new(),
+            text_positions: Default::default(),
         }
     }
 
@@ -981,11 +984,11 @@ mod tests {
     }
 
     #[test]
-    fn text_index_install_args_carry_kinds() {
+    fn text_index_install_args_carry_kinds_and_positions() {
         use candid::Decode;
         use gleaph_graph_kernel::federation::TextIndexId;
         use gleaph_graph_kernel::provisioning::dictionary::DictKind;
-        use gleaph_graph_kernel::provisioning::init_args::TextCanisterInitArgs;
+        use gleaph_graph_kernel::provisioning::init_args::{TextCanisterInitArgs, TextPositions};
 
         let router = Principal::from_slice(&[0x41; 29]);
         let provision = Principal::from_slice(&[0x42; 29]);
@@ -999,6 +1002,7 @@ mod tests {
         let args = crate::types::ProvisionGraphArgs {
             text_analyzer_id: 2,
             text_kinds: vec![DictKind::Japanese],
+            text_positions: TextPositions::Kept,
             ..base
         };
         let install_args =
@@ -1012,6 +1016,7 @@ mod tests {
             vec![DictKind::Japanese],
             "admission-resolved kinds ride the install args"
         );
+        assert_eq!(init.positions, TextPositions::Kept, "so do positions");
     }
 
     #[test]
@@ -1784,6 +1789,7 @@ mod tests {
                 admins: BTreeSet::new(),
                 text_analyzer_id: 1,
                 text_kinds: Vec::new(),
+                text_positions: Default::default(),
             };
             let graph_canister = Principal::from_slice(&[0x50; 29]);
             let created = vec![CreatedResource {

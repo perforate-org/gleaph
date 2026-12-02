@@ -20,6 +20,8 @@
 //! pipeline identity is recorded as [`ANALYZER_ID`] in the index meta cell so index
 //! definitions can pin the exact analyzer that produced their postings.
 
+use gleaph_graph_kernel::provisioning::init_args::TextPositions;
+use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Registered identity of the script-dispatched multilingual composite (plan 0332,
@@ -66,6 +68,174 @@ pub fn analyze_pinned(id: u32, text: &str) -> Vec<String> {
         other => unreachable!(
             "unregistered analyzer id {other} passed open validation — broken invariant"
         ),
+    }
+}
+
+/// [`analyze_pinned`] with each unit's position and role: what a positional index stores
+/// and what a phrase query matches.
+pub fn analyze_positioned(id: u32, text: &str, kept: TextPositions) -> Positioned {
+    match id {
+        ANALYZER_MULTILINGUAL => crate::analyzer_multilingual::analyze_positioned(text, kept),
+        // These pipelines emit one unit per slot, in order.
+        ANALYZER_UNICODE_BIGRAM | ANALYZER_MECAB | ANALYZER_KOREAN => {
+            Positioned::consecutive(analyze_pinned(id, text), kept)
+        }
+        other => unreachable!(
+            "unregistered analyzer id {other} passed open validation — broken invariant"
+        ),
+    }
+}
+
+/// What a unit is to its text, for phrase queries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    /// The text as written (a word, a CJK bigram, a lemma of a dictionary-segmented run):
+    /// a phrase matches on these.
+    Surface,
+    /// Another form at a surface unit's position (a stem, a CJK run's lemma beside its
+    /// bigrams), for recall only: the dictionary may segment a run differently in a query
+    /// and in a document, so a phrase never requires one.
+    Expansion,
+}
+
+/// How the units a layer just emitted stand: the layout of one run's slots.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Placing {
+    /// One slot: the first unit is the surface, the rest expand it (word + stem).
+    OneSlot,
+    /// A slot each, every unit a surface (dictionary-segmented words).
+    SlotEach,
+    /// A CJK run: its first `lemmas` units expand the run at its first slot, the bigrams
+    /// after them take a slot each.
+    Cjk { lemmas: usize },
+}
+
+/// Analyzed text: the units in order and, when its positions are kept, each one's position
+/// (slot) and role. Several units may share a slot; slots never go back.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Positioned {
+    units: Vec<String>,
+    /// Whether `places` is kept: placing every unit costs the analysis an index without
+    /// positions does not pay.
+    kept: TextPositions,
+    places: Vec<(u32, Role)>,
+    /// The slot the next run starts at.
+    next: u32,
+}
+
+impl Positioned {
+    /// No units yet, placing the coming ones when `kept` says so.
+    pub fn new(kept: TextPositions) -> Self {
+        Self {
+            kept,
+            ..Self::default()
+        }
+    }
+
+    /// `units` at consecutive slots, every one a surface.
+    pub fn consecutive(units: Vec<String>, kept: TextPositions) -> Self {
+        let mut positioned = Self {
+            units,
+            ..Self::new(kept)
+        };
+        positioned.place_from(0, Placing::SlotEach);
+        positioned
+    }
+
+    /// Where a layer emits its units; [`Self::place_from`] places them after.
+    pub(crate) fn units_mut(&mut self) -> &mut Vec<String> {
+        &mut self.units
+    }
+
+    /// Places the units emitted since the first `from` as `placing` says, from the next
+    /// free slot on.
+    pub(crate) fn place_from(&mut self, from: usize, placing: Placing) {
+        let emitted = self.units.len().saturating_sub(from);
+        if emitted == 0 || self.kept == TextPositions::Omitted {
+            return;
+        }
+        let at = self.next;
+        let slot = |offset: usize| at.saturating_add(u32::try_from(offset).unwrap_or(u32::MAX));
+        let used = match placing {
+            Placing::OneSlot => {
+                self.places.push((at, Role::Surface));
+                self.places
+                    .extend((1..emitted).map(|_| (at, Role::Expansion)));
+                1
+            }
+            Placing::SlotEach => {
+                self.places
+                    .extend((0..emitted).map(|n| (slot(n), Role::Surface)));
+                emitted
+            }
+            Placing::Cjk { lemmas } => {
+                let lemmas = lemmas.min(emitted);
+                let bigrams = emitted - lemmas;
+                self.places
+                    .extend((0..lemmas).map(|_| (at, Role::Expansion)));
+                self.places
+                    .extend((0..bigrams).map(|n| (slot(n), Role::Surface)));
+                bigrams.max(1)
+            }
+        };
+        self.next = slot(used);
+    }
+
+    /// The units, in order.
+    pub fn units(&self) -> &[String] {
+        &self.units
+    }
+
+    /// The units, without their places.
+    pub fn into_units(self) -> Vec<String> {
+        self.units
+    }
+
+    /// The surface units and their positions: what a phrase query must find. Empty unless
+    /// positions are kept.
+    pub fn surface(&self) -> impl Iterator<Item = (u32, &str)> {
+        self.units
+            .iter()
+            .zip(&self.places)
+            .filter(|(_, (_, role))| *role == Role::Surface)
+            .map(|(unit, (position, _))| (*position, unit.as_str()))
+    }
+
+    /// The units as the pending log carries them: with their positions when kept.
+    pub fn stored(self) -> Analyzed {
+        Analyzed {
+            units: self.units,
+            positions: self.places.iter().map(|(position, _)| *position).collect(),
+        }
+    }
+}
+
+/// A document's units as the pending log carries them to a seal: the units in order and,
+/// for an index that keeps positions, each one's position (empty otherwise).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Analyzed {
+    units: Vec<String>,
+    positions: Vec<u32>,
+}
+
+impl Analyzed {
+    /// Units at no positions: for an index that keeps none.
+    pub fn without_positions(units: Vec<String>) -> Self {
+        Self {
+            units,
+            positions: Vec::new(),
+        }
+    }
+
+    /// The units, in order.
+    pub fn units(&self) -> &[String] {
+        &self.units
+    }
+
+    /// Each unit with its position, or `None` when the index keeps no positions.
+    pub fn positioned(&self) -> Option<impl Iterator<Item = (u32, &String)>> {
+        (self.positions.len() == self.units.len() && !self.positions.is_empty())
+            .then(|| self.positions.iter().copied().zip(&self.units))
     }
 }
 

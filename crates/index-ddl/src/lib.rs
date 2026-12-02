@@ -8,6 +8,7 @@
 
 use gleaph_gql::types::EdgeDirection;
 use gleaph_graph_kernel::index::IndexedPropertyKind;
+use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,7 +29,7 @@ pub enum IndexDdlStatement {
 ///
 /// Grammar (recorded decision, 2026-08-26; analyzer clause per plan 0331; dictionary
 /// clause per plan 0343):
-/// `CREATE TEXT INDEX [IF NOT EXISTS] <name> FOR (<var>:<Label>) ON (<same var>.<prop>) [ ANALYZER <ident> [WITH DICTIONARY <lang>[, ...]] ]`
+/// `CREATE TEXT INDEX [IF NOT EXISTS] <name> FOR (<var>:<Label>) ON (<same var>.<prop>) [ ANALYZER <ident> [WITH DICTIONARY <lang>[, ...]] ] [WITH POSITIONS]`
 /// and `DROP TEXT INDEX <name> [IF EXISTS]`. The optional analyzer clause parses after
 /// the ON group, case-insensitive keyword, identifier token (implementation name, never
 /// a numeric id). An absent clause is `None` = the default analyzer — plan 0332
@@ -58,6 +59,9 @@ pub enum TextIndexDdlStatement {
         /// no implied cost). (Analyzer, kinds) strict-matrix validation is
         /// admission-owned, never parser-owned.
         dictionaries: Vec<String>,
+        /// Whether the index keeps term positions for phrase queries (`WITH POSITIONS`, the
+        /// last clause); omitted by default, since positions grow the index.
+        positions: TextPositions,
     },
     Drop {
         index_name: String,
@@ -281,9 +285,9 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
         } else {
             None
         };
-        let dictionaries = if cur.try_consume_ascii_ci("WITH") {
-            cur.skip_ws();
-            cur.expect_ascii_ci("DICTIONARY")?;
+        // Optional WITH POSITIONS clause: last, after any dictionary clause.
+        let with_dictionary = cur.try_consume_words(&["WITH", "DICTIONARY"]);
+        let dictionaries = if with_dictionary {
             let Some(_) = analyzer else {
                 return Err(TextIndexDdlParseError::DictionaryClauseWithoutAnalyzer);
             };
@@ -308,6 +312,12 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
         } else {
             Vec::new()
         };
+        let positions = if cur.try_consume_ascii_ci("WITH") {
+            cur.expect_ascii_ci("POSITIONS")?;
+            TextPositions::Kept
+        } else {
+            TextPositions::Omitted
+        };
         cur.try_consume(';');
         cur.skip_ws();
         if !cur.is_eof() {
@@ -320,6 +330,7 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
             property,
             analyzer,
             dictionaries,
+            positions,
         })
     } else if cur.consume_ascii_ci("DROP") {
         cur.expect_ascii_ci("TEXT")?;
@@ -1107,6 +1118,17 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    /// Consumes `words` in order, each after optional whitespace, or nothing when one is absent.
+    fn try_consume_words(&mut self, words: &[&str]) -> bool {
+        let saved = self.pos;
+        if words.iter().all(|word| self.consume_ascii_ci(word)) {
+            true
+        } else {
+            self.pos = saved;
+            false
+        }
+    }
+
     fn expect_ascii_ci(&mut self, word: &str) -> Result<(), CursorExpected> {
         if self.consume_ascii_ci(word) {
             Ok(())
@@ -1712,6 +1734,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: None,
                 dictionaries: Vec::new(),
+                positions: TextPositions::Omitted,
             }
         );
         // Case-insensitive keywords, optional semicolon.
@@ -1746,6 +1769,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: None,
                 dictionaries: Vec::new(),
+                positions: TextPositions::Omitted,
             }
         );
     }
@@ -1767,6 +1791,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("japanese".into()),
                 dictionaries: Vec::new(),
+                positions: TextPositions::Omitted,
             }
         );
         // Case-insensitive keyword; case-preserving identifier (admission resolves it).
@@ -1784,6 +1809,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("UNICODE_BIGRAM".into()),
                 dictionaries: Vec::new(),
+                positions: TextPositions::Omitted,
             }
         );
         // Plan 0332: the composite's DDL identifier parses like any other name
@@ -1803,6 +1829,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("multilingual".into()),
                 dictionaries: Vec::new(),
+                positions: TextPositions::Omitted,
             }
         );
         // Plan 0341: the Korean DDL identifier parses like any other name
@@ -1820,6 +1847,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("korean".into()),
                 dictionaries: Vec::new(),
+                positions: TextPositions::Omitted,
             }
         );
     }
@@ -1892,6 +1920,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("japanese".into()),
                 dictionaries: Vec::new(),
+                positions: TextPositions::Omitted,
             }
         );
         // Single kind.
@@ -1909,6 +1938,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("japanese".into()),
                 dictionaries: vec!["japanese".to_string()],
+                positions: TextPositions::Omitted,
             }
         );
         // Multi-kind keeps order of appearance; keywords case-insensitive, kinds
@@ -1927,6 +1957,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("multilingual".into()),
                 dictionaries: vec!["korean".to_string(), "japanese".to_string()],
+                positions: TextPositions::Omitted,
             }
         );
         // Unknown kind => parse error (closed set).
@@ -1958,6 +1989,43 @@ mod tests {
         assert_eq!(
             bare,
             TextIndexDdlParseError::DictionaryClauseWithoutAnalyzer
+        );
+    }
+
+    #[test]
+    fn text_ddl_parses_with_positions_last() {
+        let positions = |query: &str| match try_parse_text(query).expect("text DDL") {
+            Ok(TextIndexDdlStatement::Create {
+                positions,
+                dictionaries,
+                ..
+            }) => Ok((positions, dictionaries)),
+            Ok(other) => panic!("not a create: {other:?}"),
+            Err(error) => Err(error),
+        };
+        assert_eq!(
+            positions("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) WITH POSITIONS"),
+            Ok((TextPositions::Kept, Vec::new()))
+        );
+        assert_eq!(
+            positions(
+                "create text index docs for (v:Person) on (v.bio) analyzer multilingual\n  with\tdictionary japanese with positions;"
+            ),
+            Ok((TextPositions::Kept, vec!["japanese".to_string()]))
+        );
+        assert_eq!(
+            positions("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) ANALYZER koine"),
+            Ok((TextPositions::Omitted, Vec::new()))
+        );
+        assert_eq!(
+            positions("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) WITH OFFSETS"),
+            Err(TextIndexDdlParseError::Expected("POSITIONS".into()))
+        );
+        assert_eq!(
+            positions(
+                "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) ANALYZER koine WITH POSITIONS WITH DICTIONARY japanese"
+            ),
+            Err(TextIndexDdlParseError::TrailingInput)
         );
     }
 }

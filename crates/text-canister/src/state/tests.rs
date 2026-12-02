@@ -562,6 +562,46 @@ fn search_guards_fail_closed() {
 }
 
 #[test]
+fn phrase_search_needs_positions_and_survives_reopen() {
+    let regions = fresh_regions();
+    let mut stores = TextStores::init_with_options(
+        regions.clone(),
+        Some(ANALYZER_MULTILINGUAL),
+        Vec::new(),
+        Some(TextPositions::Kept),
+    );
+    stores
+        .enqueue_ingest(vec![
+            doc(1, "the quick brown fox"),
+            doc(2, "brown quick the fox"),
+            doc(3, "全文検索の位置情報"),
+            doc(4, "位置情報の全文検索"),
+        ])
+        .expect("ingest");
+    flush_all(&mut stores);
+    let phrase = |stores: &TestStores, query: &str| {
+        let mut keys = keys_of(&stores.search_phrase(query, 10).expect("phrase search"));
+        keys.sort_unstable();
+        keys
+    };
+    assert_eq!(phrase(&stores, "Quick brown"), [1]);
+    assert_eq!(phrase(&stores, "検索の位置"), [3]);
+    assert_eq!(phrase(&stores, "全文検索"), [3, 4]);
+    assert_eq!(phrase(&stores, "fox brown"), Vec::<u64>::new());
+    assert_eq!(stores.search_phrase("quick", 0), Ok(Vec::new()));
+
+    let reopened = TextStores::init_with_options(regions, None, Vec::new(), None);
+    assert_eq!(phrase(&reopened, "Quick brown"), [1]);
+
+    let mut plain = TextStores::init(fresh_regions());
+    seed_corpus(&mut plain);
+    let err = plain
+        .search_phrase("quick brown", 10)
+        .expect_err("no positions");
+    assert!(err.contains("WITH POSITIONS"), "{err}");
+}
+
+#[test]
 fn applied_pending_ops_return_their_runs_to_the_arena() {
     // Each enqueued op takes an arena run; once applied it is freed and the next op reuses it,
     // so a log that keeps cycling leaves the arena where the first cycle took it.

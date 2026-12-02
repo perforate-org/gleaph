@@ -28,6 +28,7 @@ use std::ops::Bound;
 use candid::{CandidType, Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::{GraphId, IndexNameId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::index::PhysicalIndexId;
+use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 use ic_stable_structures::storable::{Bound as StorableBound, Storable};
 use serde::{Deserialize, Serialize};
 
@@ -79,6 +80,9 @@ pub(crate) struct TextIndexDefRecord {
     /// `DictKind` vec, empty = no dictionary (the default). Validated against the
     /// (analyzer, kinds) strict matrix at registration; replay equality covers it.
     pub kinds: Vec<DictKind>,
+    /// Whether the index keeps term positions for phrase queries, pinned at creation
+    /// (`WITH POSITIONS`); replay equality covers it.
+    pub positions: TextPositions,
     /// `None` while `Registered`; always non-anonymous when set.
     pub target: Option<Principal>,
     pub status: TextIndexStatus,
@@ -251,6 +255,7 @@ pub(crate) struct TextIndexDefinition {
     pub(crate) property_id: PropertyId,
     pub(crate) analyzer_id: u32,
     pub(crate) kinds: Vec<DictKind>,
+    pub(crate) positions: TextPositions,
     pub(crate) target: Option<Principal>,
 }
 
@@ -273,6 +278,7 @@ pub(crate) fn register_text_index(
         property_id,
         analyzer_id,
         kinds,
+        positions,
         target,
     } = definition;
     if target.is_some_and(|target| target == Principal::anonymous()) {
@@ -337,6 +343,7 @@ pub(crate) fn register_text_index(
         property_id,
         analyzer_id,
         kinds,
+        positions,
         target,
         status: resolve_status(target.is_some()),
     };
@@ -717,6 +724,7 @@ mod tests {
                 property_id: PropertyId::from_raw(property),
                 analyzer_id: 1,
                 kinds: Vec::new(),
+                positions: TextPositions::Omitted,
                 target,
             },
             false,
@@ -736,6 +744,7 @@ mod tests {
             property_id: PropertyId::from_raw(6),
             analyzer_id: 1,
             kinds: Vec::new(),
+            positions: TextPositions::Omitted,
             target: Some(Principal::management_canister()),
             status: TextIndexStatus::Ready,
         };
@@ -754,6 +763,7 @@ mod tests {
             property_id: PropertyId::from_raw(7),
             analyzer_id: 2,
             kinds: Vec::new(),
+            positions: TextPositions::Omitted,
             target: None,
             status: TextIndexStatus::Registered,
         };
@@ -903,6 +913,7 @@ mod tests {
                     property_id: PropertyId::from_raw(11),
                     analyzer_id: 1,
                     kinds: Vec::new(),
+                    positions: TextPositions::Omitted,
                     target: Some(Principal::management_canister()),
                 },
                 false
@@ -929,6 +940,7 @@ mod tests {
                 property_id: PropertyId::from_raw(10),
                 analyzer_id: 1,
                 kinds: Vec::new(),
+                positions: TextPositions::Omitted,
                 target: Some(Principal::anonymous()),
             },
             false,
@@ -952,6 +964,7 @@ mod tests {
                     property_id: PropertyId::from_raw(10),
                     analyzer_id: 3,
                     kinds: vec![DictKind::Korean],
+                    positions: TextPositions::Omitted,
                     target: None,
                 },
                 false
@@ -973,6 +986,7 @@ mod tests {
                 property_id: PropertyId::from_raw(11),
                 analyzer_id: 4,
                 kinds: Vec::new(),
+                positions: TextPositions::Omitted,
                 target: None,
             },
             false,
@@ -997,6 +1011,7 @@ mod tests {
                 property_id: PropertyId::from_raw(10),
                 analyzer_id: 1,
                 kinds: Vec::new(),
+                positions: TextPositions::Omitted,
                 target: None,
             },
             false,
@@ -1023,6 +1038,7 @@ mod tests {
                     property_id: PropertyId::from_raw(10),
                     analyzer_id: 1,
                     kinds: Vec::new(),
+                    positions: TextPositions::Omitted,
                     target: None,
                 },
                 false
@@ -1039,6 +1055,7 @@ mod tests {
                     property_id: PropertyId::from_raw(11),
                     analyzer_id: 1,
                     kinds: Vec::new(),
+                    positions: TextPositions::Omitted,
                     target: None,
                 },
                 false
@@ -1056,6 +1073,7 @@ mod tests {
                     property_id: PropertyId::from_raw(11),
                     analyzer_id: 1,
                     kinds: Vec::new(),
+                    positions: TextPositions::Omitted,
                     target: None,
                 },
                 true
@@ -1083,6 +1101,7 @@ mod tests {
                 property_id: PropertyId::from_raw(10),
                 analyzer_id: 1,
                 kinds: Vec::new(),
+                positions: TextPositions::Omitted,
                 target: None,
             },
             false,
@@ -1132,6 +1151,7 @@ mod tests {
                 property_id: PropertyId::from_raw(10),
                 analyzer_id: 1,
                 kinds: Vec::new(),
+                positions: TextPositions::Omitted,
                 target: None,
             },
             false,
