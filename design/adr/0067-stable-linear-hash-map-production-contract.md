@@ -1,7 +1,8 @@
 # ADR 0067: stable linear hash map V1 production contract
 
 Date: 2026-08-14
-Status: **Implemented for pre-release use**
+Status: **Retired (2026-12-02)** — the crate was removed with its Lean model once the vector and text
+canisters stopped using it; this record is kept for history
 Anchor timestamp: 2026-08-14 21:52:20 UTC +0000
 
 ## Decision

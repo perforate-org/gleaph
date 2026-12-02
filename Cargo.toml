@@ -36,11 +36,9 @@ members = [
     "crates/vector-canister",
     "crates/vector-core",
     "crates/vector-core-bench",
-    "crates/ic-stable-paged-ordered-map",
     "crates/ic-stable-memory-backend",
     "crates/ic-stable-variable-memory-manager",
     "crates/ic-stable-vec-deque",
-    "crates/ic-stable-linear-hash-map",
     "crates/ic-morph-dict",
     "crates/ic-stable-text-postings",
     "crates/text-analyzer-spike",
@@ -126,11 +124,9 @@ concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "cfba
 concorde-segment = { git = "https://github.com/perforate-org/concorde", rev = "cfba3f3881456761ae991687c79bc292394dac21" }
 sextant-index = { git = "https://github.com/perforate-org/sextant", rev = "cb07a4d0f6312b8425fa4bebf98cf7d58d22ab28", features = ["ic-stable-structures"] }
 verus-ic = { git = "https://github.com/perforate-org/verus-ic", tag = "v0.1.0" }
-ic-stable-paged-ordered-map = { path = "crates/ic-stable-paged-ordered-map" }
 ic-stable-memory-backend = { path = "crates/ic-stable-memory-backend" }
 ic-stable-variable-memory-manager = { path = "crates/ic-stable-variable-memory-manager" }
 ic-stable-vec-deque = { path = "crates/ic-stable-vec-deque" }
-ic-stable-linear-hash-map = { path = "crates/ic-stable-linear-hash-map" }
 
 base64 = "0.23"
 bincode = { version = "2.0.1", default-features = false, features = ["alloc", "serde"] }

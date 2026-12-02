@@ -8,14 +8,12 @@ on:
     branches: [main]
     paths:
       - "crates/*/formal/**"
-      - "crates/ic-stable-linear-hash-map/src/**"
       - "crates/ic-stable-vec-deque/src/**"
       - "scripts/check-lean-sources.py"
       - ".github/workflows/lean-freshness.yml"
   pull_request:
     paths:
       - "crates/*/formal/**"
-      - "crates/ic-stable-linear-hash-map/src/**"
       - "crates/ic-stable-vec-deque/src/**"
       - "scripts/check-lean-sources.py"
       - ".github/workflows/lean-freshness.yml"
