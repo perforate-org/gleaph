@@ -146,8 +146,6 @@ Consider:
 
 - Migration complexity
 - Compatibility impact
-- Documentation updates
-- Design document updates
 - Testing impact
 - Benchmark impact
 - Operational impact
@@ -202,43 +200,13 @@ Or instead:
 
 ---
 
-## ADR Template
+## Recording the Decision
 
-### Context
-
-Why does the problem exist?
-
-### Problem
-
-What limitation is being addressed?
-
-### Existing Architecture Assessment
-
-Why can the current architecture not reasonably solve the problem?
-
-### Alternatives
-
-List all viable alternatives.
-
-### Decision
-
-Chosen approach.
-
-### Consequences
-
-Positive effects.
-
-### Trade-offs
-
-Negative effects and accepted costs.
-
-### Migration
-
-Required migration steps.
-
-### Design Documentation Impact
-
-Which design documents must be updated?
+The review itself is not an ADR. If the approved decision is hard to reverse, surprising without
+context, and chosen over real alternatives, record it with the `domain-modeling` skill's ADR format: a
+title and a few sentences on why, with Considered Options or Consequences only when they help. If it
+replaces the decision of an existing ADR, the new ADR names the dropped approach and the old ADR is
+deleted. Otherwise write no ADR; the code says what was done.
 
 ---
 
@@ -258,7 +226,6 @@ Reject if:
 - Duplication increases
 - Coupling increases
 - Complexity increases without sufficient benefit
-- Documentation burden outweighs value
 - Migration cost outweighs benefit
 
 ---
@@ -283,6 +250,8 @@ APPROVE / APPROVE WITH CHANGES / REJECT
 
 Encapsulation, separation of concerns, invariants, consistency, and fitness for purpose.
 
-### Required Design Updates
+### ADR
+
+Whether the decision needs an ADR under the `domain-modeling` bar, and which existing ADR it replaces.
 
 ### Migration Considerations

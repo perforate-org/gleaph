@@ -22,6 +22,10 @@ or major refactors, inspect relevant skills before proceeding.
 
 Consult `.agents/skills/INDEX.md` before major changes.
 
+One skill comes from outside this repository: `domain-modeling` from
+[mattpocock/skills](https://github.com/mattpocock/skills), for ADRs and the glossary (see Design
+Documents). Install or update it with the `skills` CLI before writing either.
+
 ## Repository Integrity
 
 Preserve encapsulation, separation of concerns, invariants, consistency, and fitness for purpose.
@@ -128,26 +132,36 @@ changes, or fixing concrete implementation review findings.
 
 ## Design Documents
 
-`design/` holds the **current contracts** and the **dated records that back them**;
-[design/README.md](design/README.md) is the map and marks each document's status.
+The code is the single source of truth for what Gleaph does. `design/` holds only what the code cannot
+say: why a decision was made, the language we use, and dated records.
 
-- Contracts (`adr/`, `architecture/`, `gql/`, `execution/`, `storage/`, `sharding/`, `index/`,
-  `federation/`) describe behaviour that is supposed to hold now. Keep them current; when the code departs
-  from one, either fix the code or record the departure in that document - an ADR amendment is the usual
-  form, and it must say what is decided versus implemented.
-- Records (`evidence/`, `investigations/`, `implementation-gaps.md`) are dated and append-only: what was
-  measured, reproduced or observed, and which contract it fed. Do not "update" them to match later code;
-  add a new record instead.
-- Code must not read from `design/` at build or test time. Evidence that has to execute belongs beside the
-  code it measures.
+Use the [`domain-modeling`](https://github.com/mattpocock/skills/tree/main/skills/engineering/domain-modeling)
+skill (mattpocock/skills) whenever you write or change an ADR or the glossary. In this repository ADRs
+live in `design/adr/` and the glossary is `design/glossary.md`.
 
-When a code change alters a contract that a design document describes (architecture, storage layout, query semantics, public APIs, canister boundaries, indexing behavior, benchmark assumptions, migration requirements, or failure modes), update that document in the same patch. Do not update design documents for changes that do not affect their contracts.
+- An ADR records why one decision was made: hard to reverse, surprising without context, and chosen over
+  real alternatives. It is a title and a few sentences, with Considered Options or Consequences only when
+  they help. It carries no status, dates, progress or implementation detail; the code and git history
+  hold those.
+- When the code moves on from an ADR, write a new ADR for the new decision (its Considered Options name
+  the dropped approach) and delete the old one. Delete an ADR that no longer meets the bar. Git keeps
+  both.
+- Cite an ADR from code only where the comment relies on its reason. When an ADR is deleted, remove its
+  citations and keep, as a one-line comment, any reason the code still needs.
+- The other documents (`architecture/`, `gql/`, `execution/`, `storage/`, `index/`, `security/` and the
+  rest) keep only what a reader cannot get from the code: the why, constraints from outside the code,
+  invariants that span components, and user-facing semantics. No type or field lists, layouts, API
+  inventories, status or progress. Where one disagrees with the code, the code wins: fix or delete the
+  wrong part in the same patch that makes it wrong, and delete a document once nothing is left in it.
+- Records (`investigations/`, `implementation-gaps.md`) are dated accounts of what was measured, tried or
+  found missing. Keep one only while it bears on the current code: delete a gap once it is resolved and a
+  record once the code it describes is gone. Do not rewrite a kept record to match later code; add a new
+  one instead. Measurements and reproductions that have to run belong beside the code they measure.
+- Code must not read from `design/` at build or test time.
 
-If a design document describes planned behavior rather than implemented behavior, mark that status explicitly.
-
-Use the `design-sync` skill for changes that may invalidate, refine, or require status updates in design documents.
-
-Use the `adr-review` skill for major architectural decisions, especially storage layout, persistence format, query semantics, canister boundaries, indexing strategy, migration strategy, or public API changes.
+Use the `adr-review` skill to vet a major architectural change before making it, especially storage
+layout, persistence format, query semantics, canister boundaries, indexing strategy, migration strategy,
+or public API changes.
 
 ## Date Accuracy in Documents
 
@@ -157,7 +171,7 @@ A document's type or incidental words such as `current` and `next` are not trigg
 
 ## Views and Their Tests
 
-A view (a borrowed struct that owns one operation family, per ADR 0100) carries the contract for everything
+A view (a borrowed struct that owns one operation family) carries the contract for everything
 it exposes, so it needs tests for each entry, not only indirect coverage through the graph:
 
 - **Growth and shrink**: make room, release, fold, rebuild, compact.

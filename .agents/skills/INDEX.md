@@ -24,13 +24,10 @@ growth, invalid states, unnecessary abstraction, duplication, bloat, and change 
 
 Review Gleaph-specific boundaries with emphasis on encapsulation, invariant ownership, derived-state consistency, and crate fitness for purpose.
 
-## design-sync
-
-Keep design documents synchronized with implementation and explicit about boundaries, invariants, consistency mechanisms, and abstraction fit.
-
 ## adr-review
 
 Evaluate major architectural changes against encapsulation, separation of concerns, invariants, consistency, and fitness for purpose.
+Record an approved decision with the external `domain-modeling` skill's ADR format.
 
 ## test-contract
 

@@ -89,7 +89,7 @@ matches are better than wildcard arms when a new variant must force a decision.
   accidental success through an older path.
 
 Use the applicability conditions in [AGENTS.md](../../../AGENTS.md) to select specialized
-guidance from `architecture-integrity`, `gleaph-architecture`, `code-quality`, `design-sync`,
+guidance from `architecture-integrity`, `gleaph-architecture`, `code-quality`,
 or `test-contract`. Load only the matching skills, not the whole list.
 
 ## 5. Make tests prove the advertised path
