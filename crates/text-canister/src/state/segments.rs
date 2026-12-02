@@ -747,6 +747,11 @@ impl<M: Memory + Clone> SegmentIndex<M> {
     pub(crate) fn first_live_keys(&self, term: &str, limit: usize) -> Vec<u64> {
         let mut keys = Vec::new();
         for (&id, segment) in &self.opened {
+            // A full window needs nothing from the remaining segments: skip their dictionary
+            // and posting list reads.
+            if keys.len() >= limit {
+                break;
+            }
             let Some(postings) = segment
                 .term(BODY, term.as_bytes())
                 .expect("stored dictionaries decode")
@@ -756,15 +761,22 @@ impl<M: Memory + Clone> SegmentIndex<M> {
             let deleted = SegmentDeletions::new(&self.deleted, id);
             let mut reader = postings.reader().expect("stored lists open");
             let mut docids = Vec::new();
+            // A block at a time, never more than the window still needs.
+            let mut block = [concorde_index::Posting::new(0, 0); 128];
             while keys.len() + docids.len() < limit {
-                let Some(posting) = concorde_index::PostingReader::next_step(&mut reader)
-                    .expect("stored lists decode")
-                else {
+                let want = (limit - keys.len() - docids.len()).min(block.len());
+                let read =
+                    concorde_index::PostingReader::next_block(&mut reader, &mut block[..want])
+                        .expect("stored lists decode");
+                if read == 0 {
                     break;
-                };
-                if !deleted.is_deleted(posting.docid()) {
-                    docids.push(posting.docid());
                 }
+                docids.extend(
+                    block[..read]
+                        .iter()
+                        .map(|posting| posting.docid())
+                        .filter(|&docid| !deleted.is_deleted(docid)),
+                );
             }
             let found = segment.keys_of(&docids).expect("stored key blocks decode");
             keys.extend(found.iter().map(|key| key_of(key)));
