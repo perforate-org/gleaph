@@ -2764,7 +2764,7 @@ pub(crate) fn artifact_upload_chunk_with_caller(
             chunk_index: i,
         };
         if let Some(chunk) = artifact_store.get_chunk(&key) {
-            hasher.update(&chunk.bytes)
+            hasher.update(&chunk.bytes);
         } else {
             stream_ok = false;
             break;

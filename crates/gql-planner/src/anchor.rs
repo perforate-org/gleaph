@@ -420,7 +420,7 @@ pub fn like_literal_prefix(pattern: &str, escape: Option<char>) -> std::borrow::
             }
             c if c == esc => {
                 if let Some((j, escaped)) = chars.next() {
-                    raw_end = j + escaped.len_utf8()
+                    raw_end = j + escaped.len_utf8();
                 } else {
                     raw_end = i + 1;
                     break;

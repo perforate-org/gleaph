@@ -395,7 +395,7 @@ pub fn detach_shard_step(
             .flatten();
             examined += 1;
             if let Some(x) = next {
-                s.slot = x
+                s.slot = x;
             } else {
                 s.index += 1;
                 s.slot = 0;

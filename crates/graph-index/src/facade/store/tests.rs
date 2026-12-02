@@ -932,7 +932,7 @@ fn drive_detach_to_completion(store: &IndexStore, router: Principal, shard_id: S
             .expect("detach step");
         removed_total += step.removed;
         if let Some(cursor) = step.next {
-            resume = Some(cursor)
+            resume = Some(cursor);
         } else {
             assert!(step.done);
             return removed_total;
