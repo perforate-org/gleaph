@@ -180,16 +180,8 @@ impl Codec {
                     *o = f32::from_bits(*x);
                 }
             }
-            Encoding::F16 => {
-                for (i, o) in out[..d].iter_mut().enumerate() {
-                    *o = f16::from_bits((w[i / 2] >> (16 * (i % 2))) as u16).to_f32();
-                }
-            }
-            Encoding::Bf16 => {
-                for (i, o) in out[..d].iter_mut().enumerate() {
-                    *o = bf16::from_bits((w[i / 2] >> (16 * (i % 2))) as u16).to_f32();
-                }
-            }
+            Encoding::F16 => decode_halves::<false>(w, &mut out[..d]),
+            Encoding::Bf16 => decode_halves::<true>(w, &mut out[..d]),
             Encoding::I8 | Encoding::U8 => {
                 let k = f32::from_bits(w[0]) / 127.0;
                 let signed = self.encoding == Encoding::I8;
@@ -242,8 +234,8 @@ impl Codec {
         }
     }
 
-    /// The distance from a stored payload to `q`. `scratch` holds `dims` components.
-    pub fn distance(&self, w: &[u32], q: &Query, scratch: &mut [f32]) -> f32 {
+    /// The distance from a stored payload to `q`, read straight from the packed words.
+    pub fn distance(&self, w: &[u32], q: &Query) -> f32 {
         match (self.encoding, self.metric) {
             (Encoding::F32, Metric::L2) => l2_words(w, &q.v),
             (Encoding::F32, Metric::Cosine) => 1.0 - dot_words(w, &q.v),
@@ -258,6 +250,10 @@ impl Codec {
                     Metric::Cosine => 2.0 * h as f32 / self.dims as f32,
                 }
             }
+            (Encoding::F16, Metric::L2) => half_sum::<false, false>(w, &q.v),
+            (Encoding::F16, Metric::Cosine) => 1.0 - half_sum::<false, true>(w, &q.v),
+            (Encoding::Bf16, Metric::L2) => half_sum::<true, false>(w, &q.v),
+            (Encoding::Bf16, Metric::Cosine) => 1.0 - half_sum::<true, true>(w, &q.v),
             (Encoding::I8 | Encoding::U8, metric) => {
                 // With x = k * b: dot = k * sum(b q), and l2 = k^2 sum(b^2) - 2 dot + |q|^2.
                 let k = f32::from_bits(w[0]) / 127.0;
@@ -281,16 +277,122 @@ impl Codec {
                     }
                 }
             }
-            (_, metric) => {
-                self.decode_into(w, scratch);
-                let s = &scratch[..self.dims as usize];
-                match metric {
-                    Metric::L2 => l2(s, &q.v),
-                    Metric::Cosine => 1.0 - dot(s, &q.v),
-                }
+        }
+    }
+}
+
+/// The f32 a half stands for: `BF` for bfloat16, else IEEE binary16. The binary16 path is the
+/// usual one without tables: shift the exponent and mantissa into place and scale by 2^112, which
+/// is exact for normal and subnormal values alike; an all-ones exponent becomes infinity. It
+/// agrees with `half` on every non-NaN input, and encoding never stores a NaN.
+fn half_to_f32<const BF: bool>(h: u32) -> f32 {
+    if BF {
+        return f32::from_bits(h << 16);
+    }
+    let mag = (h & 0x7fff) << 13;
+    let x = if h & 0x7c00 == 0x7c00 {
+        f32::from_bits(mag | 0x7f80_0000)
+    } else {
+        f32::from_bits(mag) * F16_SCALE
+    };
+    f32::from_bits(x.to_bits() | (h & 0x8000) << 16)
+}
+
+/// 2^112: binary16's exponent bias against binary32's.
+const F16_SCALE: f32 = f32::from_bits((112 + 127) << 23);
+
+/// Halves packed two to a word (lowest first) into `out`.
+fn decode_halves<const BF: bool>(w: &[u32], out: &mut [f32]) {
+    let (pairs, tail) = out.as_chunks_mut::<2>();
+    for (o, x) in pairs.iter_mut().zip(w) {
+        o[0] = half_to_f32::<BF>(x & 0xffff);
+        o[1] = half_to_f32::<BF>(x >> 16);
+    }
+    if let Some(o) = tail.first_mut() {
+        *o = half_to_f32::<BF>(w[pairs.len()] & 0xffff);
+    }
+}
+
+/// Over halves packed two to a word and the query `q`: `sum(x q)` when `COS`, else
+/// `sum((x - q)^2)`. In each block of eight components, lanes 0..4 take the even ones and lanes
+/// 4..8 the odd ones; the lanes then add up in order. wasm SIMD and the scalar fallback round
+/// alike, so host tests hold for the canister build.
+fn half_sum<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> f32 {
+    let n = q.len().min(w.len() * 2) / 8;
+    let lanes = half_lanes::<BF, COS>(&w[..n * 4], &q[..n * 8]);
+    let mut sum = 0f32;
+    for l in lanes {
+        sum += l;
+    }
+    for (i, y) in q.iter().enumerate().skip(n * 8) {
+        let x = half_to_f32::<BF>((w[i / 2] >> (16 * (i % 2))) & 0xffff);
+        sum += if COS { x * y } else { (x - y) * (x - y) };
+    }
+    sum
+}
+
+/// The eight lanes of [`half_sum`] over whole blocks of eight components.
+#[cfg(all(target_family = "wasm", target_feature = "simd128"))]
+fn half_lanes<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> [f32; 8] {
+    use core::arch::wasm32::*;
+    let convert = |h: v128| -> v128 {
+        if BF {
+            return i32x4_shl(h, 16);
+        }
+        let mag = i32x4_shl(v128_and(h, u32x4_splat(0x7fff)), 13);
+        let scaled = f32x4_mul(mag, f32x4_splat(F16_SCALE));
+        let exp = v128_and(h, u32x4_splat(0x7c00));
+        let inf = i32x4_eq(exp, u32x4_splat(0x7c00));
+        let x = v128_bitselect(v128_or(mag, u32x4_splat(0x7f80_0000)), scaled, inf);
+        v128_or(x, i32x4_shl(v128_and(h, u32x4_splat(0x8000)), 16))
+    };
+    let (mut even, mut odd) = (f32x4_splat(0.0), f32x4_splat(0.0));
+    for (x, y) in w.as_chunks::<4>().0.iter().zip(q.as_chunks::<8>().0) {
+        let words = u32x4(x[0], x[1], x[2], x[3]);
+        let xe = convert(v128_and(words, u32x4_splat(0xffff)));
+        let xo = convert(u32x4_shr(words, 16));
+        let q0 = f32x4(y[0], y[1], y[2], y[3]);
+        let q1 = f32x4(y[4], y[5], y[6], y[7]);
+        let qe = i32x4_shuffle::<0, 2, 4, 6>(q0, q1);
+        let qo = i32x4_shuffle::<1, 3, 5, 7>(q0, q1);
+        if COS {
+            even = f32x4_add(even, f32x4_mul(xe, qe));
+            odd = f32x4_add(odd, f32x4_mul(xo, qo));
+        } else {
+            let de = f32x4_sub(xe, qe);
+            let do_ = f32x4_sub(xo, qo);
+            even = f32x4_add(even, f32x4_mul(de, de));
+            odd = f32x4_add(odd, f32x4_mul(do_, do_));
+        }
+    }
+    [
+        f32x4_extract_lane::<0>(even),
+        f32x4_extract_lane::<1>(even),
+        f32x4_extract_lane::<2>(even),
+        f32x4_extract_lane::<3>(even),
+        f32x4_extract_lane::<0>(odd),
+        f32x4_extract_lane::<1>(odd),
+        f32x4_extract_lane::<2>(odd),
+        f32x4_extract_lane::<3>(odd),
+    ]
+}
+
+/// The eight lanes of [`half_sum`] over whole blocks of eight components.
+#[cfg(not(all(target_family = "wasm", target_feature = "simd128")))]
+fn half_lanes<const BF: bool, const COS: bool>(w: &[u32], q: &[f32]) -> [f32; 8] {
+    let mut lanes = [0f32; 8];
+    for (x, y) in w.as_chunks::<4>().0.iter().zip(q.as_chunks::<8>().0) {
+        for l in 0..4 {
+            for (lane, h, qy) in [
+                (l, x[l] & 0xffff, y[2 * l]),
+                (4 + l, x[l] >> 16, y[2 * l + 1]),
+            ] {
+                let v = half_to_f32::<BF>(h);
+                lanes[lane] += if COS { v * qy } else { (v - qy) * (v - qy) };
             }
         }
     }
+    lanes
 }
 
 /// Over packed bytes `b` (signed, or unsigned less 128) and the query `q`: `sum(b q)` and, when
@@ -505,7 +607,9 @@ pub fn dot_words(w: &[u32], b: &[f32]) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{Codec, CodecError, Encoding, Metric, byte_sums, dot, l2, l2_within};
+    use super::{
+        Codec, CodecError, Encoding, Metric, byte_sums, dot, half_sum, half_to_f32, l2, l2_within,
+    };
 
     const ALL: [Encoding; 6] = [
         Encoding::F32,
@@ -520,6 +624,70 @@ mod tests {
         (0..dims)
             .map(|i| (((i as u32).wrapping_mul(2654435761u32) ^ seed) % 2001) as f32 / 1000.0 - 1.0)
             .collect()
+    }
+
+    #[test]
+    fn halves_convert_as_half_does() {
+        for h in 0..=u16::MAX {
+            let f16 = half::f16::from_bits(h);
+            if !f16.is_nan() {
+                assert_eq!(
+                    half_to_f32::<false>(h as u32).to_bits(),
+                    f16.to_f32().to_bits(),
+                    "{h:#x}"
+                );
+            }
+            let bf16 = half::bf16::from_bits(h);
+            if !bf16.is_nan() {
+                assert_eq!(
+                    half_to_f32::<true>(h as u32).to_bits(),
+                    bf16.to_f32().to_bits(),
+                    "{h:#x}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn half_sums_match_a_plain_sum() {
+        for encoding in [Encoding::F16, Encoding::Bf16] {
+            for dims in [3usize, 8, 9, 40, 300] {
+                let c = Codec {
+                    encoding,
+                    metric: Metric::L2,
+                    dims: dims as u32,
+                };
+                let w = c.encode(&vector(dims, 7)).expect("encode");
+                let x = c.decode(&w);
+                let q = vector(dims, 11);
+                let bf = encoding == Encoding::Bf16;
+                let l2_ref: f64 = x
+                    .iter()
+                    .zip(&q)
+                    .map(|(a, b)| ((a - b) as f64).powi(2))
+                    .sum();
+                let dot_ref: f64 = x.iter().zip(&q).map(|(a, b)| *a as f64 * *b as f64).sum();
+                let (l2_got, dot_got) = if bf {
+                    (
+                        half_sum::<true, false>(&w, &q),
+                        half_sum::<true, true>(&w, &q),
+                    )
+                } else {
+                    (
+                        half_sum::<false, false>(&w, &q),
+                        half_sum::<false, true>(&w, &q),
+                    )
+                };
+                assert!(
+                    (l2_got as f64 - l2_ref).abs() <= 1e-4 * (1.0 + l2_ref),
+                    "{encoding:?} {dims}"
+                );
+                assert!(
+                    (dot_got as f64 - dot_ref).abs() <= 1e-4 * (1.0 + dot_ref.abs()),
+                    "{encoding:?} {dims}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -608,7 +776,6 @@ mod tests {
     fn distances_follow_the_decoded_vectors() {
         let dims = 45;
         let (a, b) = (vector(dims, 3), vector(dims, 99));
-        let mut scratch = vec![0f32; dims];
         for enc in ALL {
             for metric in [Metric::L2, Metric::Cosine] {
                 let c = Codec {
@@ -618,7 +785,7 @@ mod tests {
                 };
                 let w = c.encode(&a).unwrap();
                 let q = c.query(&b).unwrap();
-                let got = c.distance(&w, &q, &mut scratch);
+                let got = c.distance(&w, &q);
                 let stored = c.decode(&w);
                 let want = match (enc, metric) {
                     (Encoding::Binary, Metric::Cosine) => 1.0 - dot(&stored, &q.v) / dims as f32,

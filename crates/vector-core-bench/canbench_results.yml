@@ -23,28 +23,42 @@ benches:
   core_search_d1536_n4096_nprobe1:
     total:
       calls: 1
-      instructions: 1415548
+      instructions: 1408837
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   core_search_d1536_n4096_nprobe4:
     total:
       calls: 1
-      instructions: 4529576
+      instructions: 4522865
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  core_search_d1536_n4096_nprobe4_bf16_cosine:
+    total:
+      calls: 1
+      instructions: 4976608
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   core_search_d1536_n4096_nprobe4_binary:
     total:
       calls: 1
-      instructions: 1152703
+      instructions: 1145992
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  core_search_d1536_n4096_nprobe4_f16:
+    total:
+      calls: 1
+      instructions: 7717703
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   core_search_d1536_n4096_nprobe4_i8_cosine:
     total:
       calls: 1
-      instructions: 3029699
+      instructions: 3022995
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}

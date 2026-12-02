@@ -342,12 +342,11 @@ impl Ann {
         top_k: usize,
     ) -> Result<Vec<(Key, f32)>, CodecError> {
         let q = self.codec.query(query)?;
-        let mut scratch = vec![0f32; self.codec.dims as usize];
         let mut hits: Vec<(Key, f32)> = keys
             .iter()
             .filter_map(|k| {
                 let w = self.payload_of(blocks, m, *k)?;
-                Some((*k, self.codec.distance(&w, &q, &mut scratch)))
+                Some((*k, self.codec.distance(&w, &q)))
             })
             .collect();
         sort_hits(&mut hits);
@@ -455,7 +454,6 @@ impl Ann {
         let pg = self.ig.pg;
         let mut hits: Vec<(Key, f32)> = Vec::new();
         let mut buf = vec![0u32; pg.seg.pw as usize];
-        let mut scratch = vec![0f32; self.codec.dims as usize];
         for p in parts {
             let pr = Index::pref_of(blocks, m, self.ix, self.ig, p);
             for s in 0..Partition::len(blocks, m, pr, pg) {
@@ -463,7 +461,7 @@ impl Ann {
                     continue;
                 }
                 Partition::payload_into(blocks, m, pr, pg, s, &mut buf);
-                let d = self.codec.distance(&buf, &q, &mut scratch);
+                let d = self.codec.distance(&buf, &q);
                 hits.push((Partition::key(blocks, m, pr, pg, s), d));
             }
         }
@@ -809,7 +807,6 @@ mod tests {
                 settle(&mut ann, &mut blocks, &mut m);
                 let stored: Vec<Vec<u32>> =
                     points.iter().map(|v| codec.encode(v).unwrap()).collect();
-                let mut scratch = vec![0f32; dims];
                 let mut found = 0;
                 for qi in 0..30 {
                     let query = &points[(qi * 37) % points.len()];
@@ -817,7 +814,7 @@ mod tests {
                     let mut truth: Vec<(u32, f32)> = stored
                         .iter()
                         .enumerate()
-                        .map(|(i, w)| (i as u32, codec.distance(w, &q, &mut scratch)))
+                        .map(|(i, w)| (i as u32, codec.distance(w, &q)))
                         .collect();
                     truth.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
                     let all = ann.search(&blocks, &m, query, 10, usize::MAX).unwrap();
