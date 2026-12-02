@@ -1,0 +1,290 @@
+type Result = variant { Ok; Err : text };
+type Result_1 = variant { Ok : ShardDetachStepResult; Err : text };
+type Result_2 = variant { Ok : VectorIndexRetireStep; Err : text };
+type Result_3 = variant { Ok : VectorIndexStatus; Err : text };
+type Result_4 = variant { Ok : VectorMaintenanceProgress; Err : text };
+type Result_5 = variant { Ok : opt blob; Err : VectorCanisterError };
+type Result_6 = variant { Ok; Err : VectorCanisterError };
+type Result_7 = variant { Ok : VectorSearchResult; Err : VectorCanisterError };
+type Result_8 = variant {
+  Ok : VectorSyncBatchOutcome;
+  Err : VectorSyncBatchUnavailable;
+};
+// Resume point for a bounded shard detach.
+// 
+// A `None` resume starts or restarts the shard's active detach session. The generation is
+// minted by the owner and must match that session before any derived-state read or write.
+type ShardDetachCursor = record {
+  // Encoded last-examined key in `phase`'s set; empty starts the phase.
+  resume_key : blob;
+  phase : ShardDetachPhase;
+  // Owner-issued generation identifying one durable shard-detach session.
+  detach_generation : nat64;
+};
+// Posting set purged during shard detach, processed in this fixed order.
+type ShardDetachPhase = variant { Label; Edge; Vertex };
+// Progress from one bounded shard detach step.
+type ShardDetachStepResult = record {
+  // `true` when the purge is complete (`next` is `None`).
+  done : bool;
+  // Resume point for the next step, or `None` once the purge is complete.
+  next : opt ShardDetachCursor;
+  // Posting keys examined in this step (bounded by the index budget).
+  examined : nat32;
+  // Posting keys removed in this step.
+  removed : nat32;
+};
+// Vector-index canister mutation/sync/admin/search failure.
+// 
+// Single error type for the canister: mutation endpoints return it over the wire; admin endpoints
+// map it to a `String` at the canister boundary (mirroring `graph-index`).
+type VectorCanisterError = variant {
+  // The query vector is non-finite or has zero norm where the metric requires a finite,
+  // non-zero vector.
+  InvalidQueryVector;
+  // The index was retired by `admin_retire_vector_index` (ADR 0037 §Resource deletion): its
+  // rows are purged or being purged, and no upsert may recreate it.
+  IndexRetired;
+  // The bounded active-detach control set is full.
+  TooManyActiveDetaches;
+  // The configured router principal is the anonymous principal.
+  AnonymousRouter;
+  // A legacy cursor or a cursor for another/completed detach session was supplied.
+  LegacyOrStaleDetachCursor;
+  // The op's `remove` flag disagrees with the invoked mutation endpoint (e.g. `vector_upsert`
+  // received `remove = true`).
+  MutationKindMismatch;
+  // The supplied candidate allowlist is malformed, contains a non-vertex subject, contains
+  // duplicates, or exceeds [`MAX_VECTOR_SEARCH_FILTER_CANDIDATES`] (ADR 0034 Slice 6).
+  InvalidSearchCandidates;
+  // `bytes.len()` does not equal `dims * stride` for an upsert.
+  ByteWidthMismatch;
+  // `encoding`/`dims` on an upsert disagree with the index definition.
+  DimensionMismatch;
+  // `subject.shard_id` does not match the caller's attached shard.
+  ShardMismatch;
+  // `top_k` on a vector search is `0` or exceeds [`MAX_VECTOR_SEARCH_TOP_K`].
+  InvalidSearchTopK;
+  // Caller is not the authorized router (admin endpoints).
+  Unauthorized;
+  // A shard-canister principal supplied to attach is anonymous/invalid.
+  InvalidPrincipalInRegistry;
+  // `shard_id` or principal is already attached to a different counterpart.
+  ShardCanisterAlreadyAttached;
+  // Stable memory could not grow, or the canister state outgrew its block.
+  StableGrowFailed;
+  // No index definition for `index_id`.
+  UnknownIndex;
+  // A same-`mutation_id` upsert arrived with a different payload on a live subject.
+  MutationStampConflict;
+  // `shard_id` is outside the attached index group range. Retained for wire compatibility;
+  // vector attach no longer uses property-index group sharding.
+  ShardOutOfRangeForGroup;
+  // Caller is not an attached graph shard for the requested `shard_id`.
+  ShardNotAttached;
+  // A retirement resume cursor was supplied for an index that is not being retired.
+  StaleRetireCursor;
+  // The vector canister is already bound to a different graph (a vector target owns the whole
+  // graph, so attaching a shard of another graph is rejected).
+  GraphOwnershipMismatch;
+  // Invalid index group configuration (e.g. zero group size). Retained for wire compatibility;
+  // vector attach no longer uses property-index group sharding.
+  InvalidIndexGroupConfig;
+  // The global detach generation cannot advance without wrapping.
+  DetachGenerationExhausted;
+  // Caller is not the attached canister for `shard_id`.
+  WrongShardCanister;
+  // A sync op's metric disagrees with the stored lazy `VectorIndexDef.metric`.
+  MetricMismatch;
+  // The shard cannot be attached while its durable detach session is active.
+  DetachInProgress;
+};
+// Candid init args for a Vector canister issued by Provision.
+type VectorCanisterInitArgs = record {
+  // Trusted hash seed persisted by the strict fresh-install subject-map create operation.
+  subject_map_seed : nat64;
+  // Trusted hash seed persisted by the strict fresh-install definition-map create operation.
+  definition_map_seed : nat64;
+  // Router canister allowed to call `admin_attach_shard_canister` / `admin_detach_shard_canister`.
+  router_canister : principal;
+};
+// Graph shard → vector canister: one derived embedding mutation.
+// 
+// `bytes` is REQUIRED for an upsert (`remove = false`) and EMPTY for a remove (`remove = true`);
+// an exact-stamp upsert is idempotent only when its canonical payload matches the retained live
+// payload; a different payload is rejected with [`VectorCanisterError::MutationStampConflict`].
+// `encoding`/`dims` on a remove op are ignored by the canister.
+// 
+// Contract (ADR 0064 §5): `mutation_id` is the graph's per-shard mutation sequence (Router-allocated);
+// an older stamp is a no-op; a same-stamp upsert with the same canonical payload is a no-op and a
+// different payload is rejected; a remove on a missing row writes a deleted subject clock.
+type VectorEmbeddingSyncOp = record {
+  remove : bool;
+  // Graph per-shard mutation sequence (Router-allocated). Orders ingest and DML-driven removes by
+  // a single comparable stamp (ADR 0064 §5).
+  mutation_id : nat64;
+  // Metric of the target index definition.
+  metric : VectorMetric;
+  subject : VectorSubject;
+  encoding : VectorEncoding;
+  dims : nat16;
+  // Routing filter; resolved against the Router catalog at activation (Slice 3+).
+  embedding_name_id : nat16;
+  // REQUIRED for upsert; EMPTY for remove. Same-stamp payload bytes are compared for
+  // idempotency versus conflict.
+  bytes : blob;
+  index_id : nat32;
+};
+// Encoding of a stored vertex embedding.
+// 
+// Only fixed-dimension encodings are supported. All variants are implemented
+// (`F32`/`I8`/`F16`/`Bf16`/`U8`/`Binary`); adding a variant must update every exhaustive
+// `match` on this enum, which is the intended compile-time gate before an
+// `UnsupportedEncoding`-style runtime branch is introduced.
+type VectorEncoding = variant {
+  // Signed `i8` components quantized with a per-row scale (`x_i ≈ i8_i * scale / 127`); the
+  // scale is stored in row-meta aux. Byte width is `dims`.
+  I8;
+  // Unsigned `u8` components quantized with a per-row scale (`x_i ≈ (u8_i - 128) * scale / 127`);
+  // symmetric offset twin of `I8` so signed embeddings round-trip without a zero-point.
+  // The scale is stored in row-meta aux. Byte width is `dims`.
+  U8;
+  // IEEE-754 little-endian `f16` components; byte width is `dims * 2`. No per-row aux.
+  F16;
+  // IEEE-754 little-endian `f32` components; byte width is `dims * 4`.
+  F32;
+  // 1-bit sign sketch (`Signs` convention): bit `i` (LSB-first) is set iff `x_i >= 0.0`.
+  // Byte width is `ceil(dims / 8)`; trailing bits of the last byte are always zero.
+  // No per-row aux. Both metrics score Hamming order (`L2² = 4·H`, cosine distance `= 2·H/d`).
+  Binary;
+  // Brain-float `bf16` components; byte width is `dims * 2`. No per-row aux.
+  Bf16;
+};
+// Resume point of one index's bounded retirement purge on its vector canister (ADR 0037
+// §Resource deletion, shared vector target). The purge removes the index's subjects first, then
+// its pages; a lost cursor restarts from `None`, which repeats only idempotent removals.
+type VectorIndexRetireCursor = variant {
+  // Encoded subject-map scan cursor of the subject sub-stage.
+  Subjects : record { resume_key : blob };
+  // Page-store cursor of the page sub-stage (`None` starts it).
+  Pages : record { resume_key : opt blob };
+};
+// Progress from one bounded retirement step: `next` is `None` once the index is fully retired.
+type VectorIndexRetireStep = record { next : opt VectorIndexRetireCursor };
+// Size and shape of one vector index on its canister.
+// 
+// Rows are grouped in partitions around centroids; a partition that reaches `split_at` rows
+// (dead ones included) is oversized until maintenance splits it.
+type VectorIndexStatus = record {
+  largest_partition_rows : nat64;
+  oversized_partitions : nat64;
+  partitions : nat64;
+  split_at : nat64;
+  // The index was retired; it holds nothing and accepts no upsert.
+  retired : bool;
+  live_rows : nat64;
+};
+// What one maintenance step did: the partitions it split, and how many stay oversized.
+type VectorMaintenanceProgress = record {
+  oversized_partitions : nat64;
+  splits : nat32;
+};
+// Distance/similarity metric for vector scoring.
+type VectorMetric = variant {
+  // Squared Euclidean distance (no square root); smaller is nearer.
+  L2Squared;
+  // Cosine similarity expressed internally as `1 - similarity`; smaller is nearer.
+  // User-facing score is `1 - raw`; this metric has no natural distance.
+  Cosine;
+};
+// One scored search result. `distance` is the metric-specific internal raw value (smaller is
+// nearer), not necessarily a public distance. For `L2Squared` it is the squared Euclidean distance;
+// for `Cosine` it is `1 - cosine_similarity`. The Router converts this raw value to the
+// user-facing scalar requested by `SCORE AS` or `DISTANCE AS`.
+type VectorSearchHit = record { subject : VectorSubject; distance : float32 };
+// Read-only exact top-k vector search over a derived `ivf_flat` index (ADR 0031 Slice 5).
+// 
+// `query` carries canonical F32 components (`dims * 4` bytes), independent of the stored index
+// `encoding`; the vector canister applies any required quantization internally.
+// Slice 5 is the degenerate exact baseline: `encoding == F32`, `metric == L2Squared`, single
+// partition, exact scoring; centroid pruning / `nprobe` arrive in Slice 6+.
+type VectorSearchRequest = record {
+  metric : VectorMetric;
+  // Number of nearest neighbors to return; `0 < top_k <= MAX_VECTOR_SEARCH_TOP_K`.
+  top_k : nat32;
+  encoding : VectorEncoding;
+  // Optional bounded candidate allowlist (ADR 0034 Slice 6). When `Some`, the result is the
+  // exact top-k over only these subjects resolved against current live vector slots. `None`
+  // keeps the existing unrestricted search semantics. `Some([])` returns no hits.
+  candidate_subjects : opt vec VectorSubject;
+  dims : nat16;
+  // `dims * 4` bytes of a canonical F32 query vector, independent of the stored `encoding`.
+  "query" : blob;
+  index_id : nat32;
+};
+// Top-k search result, ordered by `(distance ascending, subject ascending)` as a deterministic
+// tie-breaker.
+type VectorSearchResult = record { hits : vec VectorSearchHit };
+// What a stored vector refers to.
+// 
+// Slice 2 supports only graph vertices. `shard_id` is carried inside the subject so the
+// subject-map key is `(index_id, subject)` with no separate `shard_id` field; the canister
+// validates `shard_id` against the caller's attached shard. `VectorSubject::Edge` is deferred.
+type VectorSubject = variant {
+  // A graph vertex identified by its owning shard and shard-local id.
+  Vertex : record { vertex_id : nat32; shard_id : nat32 };
+};
+// A bounded vector-index synchronization result with either a committed prefix or one terminal
+// definition-table admission failure.
+// 
+// The caller must validate this decoded wire value against the submitted operation count before
+// changing its outbox. `Terminal` acknowledges exactly the prefix before `failed_index`; it does
+// not acknowledge the failed item or any suffix.
+type VectorSyncBatchOutcome = variant {
+  // A non-terminal committed prefix. `applied` may equal the submitted operation count.
+  Progress : record { applied : nat32 };
+  // One terminal definition-table admission failure after an exact committed prefix.
+  Terminal : record {
+    applied : nat32;
+    failed_index : nat32;
+    error : VectorSyncTerminalError;
+  };
+};
+// Out-of-band availability source for the additive vector synchronization endpoint.
+type VectorSyncBatchUnavailable = variant {
+  SubjectStoreUnavailable;
+  IndexDefinitionStoreUnavailable;
+};
+// Terminal admission source for one vector synchronization item.
+type VectorSyncTerminalError = variant {
+  IndexDefinitionTablePressure;
+  SubjectTablePressure;
+};
+service : (VectorCanisterInitArgs) -> {
+  // Records the Router's contiguous frontier for one attached shard and runs one bounded
+  // collection step of deleted clocks.
+  admin_advance_router_frontier : (nat32, nat64) -> (Result);
+  admin_attach_shard_canister : (nat32, nat32, principal) -> (Result);
+  // One bounded step of detaching a shard: drops its authorization, then purges its subjects.
+  admin_detach_shard_canister : (nat32, opt ShardDetachCursor) -> (Result_1);
+  // One bounded step of an index's retirement (ADR 0037 §Resource deletion); the Router repeats
+  // until `next` is `None`. A retired index never comes back.
+  admin_retire_vector_index : (nat32, opt VectorIndexRetireCursor) -> (
+      Result_2,
+    );
+  // Size and shape of one index.
+  admin_vector_index_status : (nat32) -> (Result_3) query;
+  // Splits one oversized partition now. A timer does the same on its own while any partition is
+  // oversized; this lets an operator drive or observe it.
+  admin_vector_maintenance_step : () -> (Result_4);
+  // One live subject's vector as little-endian `f32` bytes, for `SEARCH ... FOR $anchor.embedding`.
+  vector_embedding : (nat32, VectorSubject) -> (Result_5) query;
+  vector_remove : (VectorEmbeddingSyncOp) -> (Result_6);
+  // Top-k search: the nearest partitions' rows scored exactly, or exactly the given candidates.
+  // Router-guarded: the Router is the activation-gated public surface.
+  vector_search : (VectorSearchRequest) -> (Result_7) query;
+  vector_sync_batch_outcome : (vec VectorEmbeddingSyncOp) -> (Result_8);
+  vector_upsert : (VectorEmbeddingSyncOp) -> (Result_6);
+  // The contract version this canister speaks; the Router checks it before attaching a shard.
+  wire_version : () -> (nat32) query;
+}

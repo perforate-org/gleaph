@@ -760,6 +760,11 @@ impl RouterStore {
         // The durable shard claim is made by `admin_attach_vector_index_shard` before entering this
         // async handshake. This call only updates the graph-local route and then performs the
         // remote attach; a failed await therefore leaves an exact, retryable target claim.
+        // Step 0: refuse a vector canister that speaks a different contract version, before the
+        // graph shard is pointed at it.
+        vector_sync::verify_vector_wire_version(claim.vector_canister)
+            .await
+            .map_err(RouterError::InvalidArgument)?;
         // Step 1: make the shard's *local* routing carry the target before anything observes it as
         // ready.
         vector_sync::admin_set_graph_vector_canister(graph_canister, claim.vector_canister)

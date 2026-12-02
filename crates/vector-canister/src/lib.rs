@@ -159,6 +159,12 @@ fn admin_vector_index_status(index_id: u32) -> Result<VectorIndexStatus, String>
     store::index_status(msg_caller(), index_id).map_err(|e| e.to_string())
 }
 
+/// The contract version this canister speaks; the Router checks it before attaching a shard.
+#[query]
+fn wire_version() -> u32 {
+    gleaph_graph_kernel::vector_index::VECTOR_WIRE_VERSION
+}
+
 /// Top-k search: the nearest partitions' rows scored exactly, or exactly the given candidates.
 /// Router-guarded: the Router is the activation-gated public surface.
 #[query(guard = "guard_router_canister")]
@@ -176,3 +182,24 @@ fn vector_embedding(
 }
 
 ic_cdk::export_candid!();
+
+// The e2e build adds test seams to the interface; the committed file is the production one.
+#[cfg(all(test, not(feature = "pocket-ic-e2e")))]
+mod candid_interface {
+    /// The committed `vector.did` is the generated interface; a contract change shows up as a
+    /// diff here. Regenerate with `UPDATE_VECTOR_DID=1 cargo test -p gleaph-vector-canister`.
+    #[test]
+    fn committed_did_matches_the_service() {
+        let generated = super::__export_service();
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/vector.did");
+        if std::env::var_os("UPDATE_VECTOR_DID").is_some() {
+            std::fs::write(path, &generated).expect("write vector.did");
+        }
+        let committed = std::fs::read_to_string(path).expect("read vector.did");
+        assert_eq!(
+            committed, generated,
+            "vector.did is stale: the Candid interface changed. If intended, regenerate it and \
+             decide whether VECTOR_WIRE_VERSION must change"
+        );
+    }
+}
