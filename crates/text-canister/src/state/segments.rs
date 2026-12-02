@@ -272,14 +272,21 @@ type DeletedMap<M> = BTreeMap<(SegmentId, u32), DeletedBits, M>;
 struct SegmentDeletions<'a, M: Memory> {
     map: &'a DeletedMap<M>,
     segment: SegmentId,
+    /// Whether the segment has any deletion: most postings of a query are checked against none.
+    any: bool,
     last: RefCell<Option<(u32, Option<DeletedBits>)>>,
 }
 
 impl<'a, M: Memory> SegmentDeletions<'a, M> {
     fn new(map: &'a DeletedMap<M>, segment: SegmentId) -> Self {
+        let any = map
+            .range((segment, 0)..=(segment, u32::MAX))
+            .next()
+            .is_some();
         Self {
             map,
             segment,
+            any,
             last: RefCell::new(None),
         }
     }
@@ -287,6 +294,9 @@ impl<'a, M: Memory> SegmentDeletions<'a, M> {
 
 impl<M: Memory> Deletions for SegmentDeletions<'_, M> {
     fn is_deleted(&self, docid: u32) -> bool {
+        if !self.any {
+            return false;
+        }
         let container = docid / DELETION_BITS;
         let mut last = self.last.borrow_mut();
         if last.as_ref().is_none_or(|(at, _)| *at != container) {
