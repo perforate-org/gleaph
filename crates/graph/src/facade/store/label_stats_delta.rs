@@ -34,7 +34,7 @@ pub(crate) struct JournalDelta {
     pub(crate) hot_forward_vertices: Vec<LocalVertexId>,
 }
 
-/// How long one PlanExecution attempt may stay suspended before its continuation is refused.
+/// How long one `PlanExecution` attempt may stay suspended before its continuation is refused.
 /// A bound on a single attempt only: the journal's lifetime is the Router's retired watermark,
 /// not time.
 const PLAN_ATTEMPT_SUSPENSION_LIMIT_NS: u64 = 9 * 24 * 60 * 60 * 1_000_000_000;
@@ -124,7 +124,7 @@ impl GraphStore {
         Ok(Some(entry))
     }
 
-    /// Fence an already-admitted PlanExecution future at actual poll re-entry.
+    /// Fence an already-admitted `PlanExecution` future at actual poll re-entry.
     ///
     /// The caller performs its initial journal-first replay check in the first poll. Every
     /// subsequent poll validates the state observed when this future last suspended. Its
@@ -226,7 +226,7 @@ impl GraphStore {
         )?))
     }
 
-    /// Resumable ordered-edge replay (ADR 0060): addressed by mutation_id and the stable request
+    /// Resumable ordered-edge replay (ADR 0060): addressed by `mutation_id` and the stable request
     /// fingerprint. The committed prefix length in the stored identity is a result of execution,
     /// not an input, so it is deliberately excluded from the comparison; the Router pins one child
     /// mutation per committed chunk and its durable receipt pins the exact request.
@@ -318,7 +318,7 @@ impl GraphStore {
         )?))
     }
 
-    /// Resumable ordered-vertex replay (ADR 0060): addressed by mutation_id and the stable request
+    /// Resumable ordered-vertex replay (ADR 0060): addressed by `mutation_id` and the stable request
     /// fingerprint; see [`Self::ordered_edge_batch_resumable_replay_result`] for the rationale.
     pub(crate) fn ordered_vertex_batch_resumable_replay_result(
         &self,
@@ -625,7 +625,7 @@ impl GraphStore {
     }
 
     /// Atomically record the completed identity and receipt fields for an ordered edge batch.
-    /// Ordered batches never use the PlanExecution continuation state.
+    /// Ordered batches never use the `PlanExecution` continuation state.
     pub(crate) fn commit_record_completed_ordered_edge_batch_journal_at(
         &self,
         now_ns: u64,

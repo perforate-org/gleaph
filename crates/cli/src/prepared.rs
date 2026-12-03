@@ -841,7 +841,7 @@ pub fn drop<T: PreparedTransport>(name: &str, transport: &mut T) -> Result<(), P
 ///
 /// The op name is emitted as a double-quoted identifier. Prepared-op names are kebab-case and
 /// the bare lexer splits them at `-`, which rejected every real demo op live
-/// (GAP-2026-08-24-005); the quoted form rides `expect_ident`'s QuotedIdent arm and parses
+/// (GAP-2026-08-24-005); the quoted form rides `expect_ident`'s `QuotedIdent` arm and parses
 /// identically for hyphen-free names.
 fn publication_statement(name: &str, publish: bool) -> Result<String, PreparedError> {
     validate_name(name)?;
@@ -1201,7 +1201,7 @@ fn edge_element_id_warning(op: &str, vars: &BTreeSet<String>) -> String {
 }
 
 /// Edge variables whose value the source projects via `ELEMENT_ID(...)`: the intersection of
-/// MATCH-bound edge variables with ELEMENT_ID arguments anywhere in the program. Empty when
+/// MATCH-bound edge variables with `ELEMENT_ID` arguments anywhere in the program. Empty when
 /// the source cannot be parsed (validation owns that failure).
 fn projected_edge_element_ids(source: &str) -> BTreeSet<String> {
     let Ok(parsed) = parse_prepared_source(source) else {

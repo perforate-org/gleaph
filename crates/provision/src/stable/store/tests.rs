@@ -839,7 +839,7 @@ fn artifact_metadata(
     }
 }
 
-/// (a) artifact_publish_metadata installs an immutable record.
+/// (a) `artifact_publish_metadata` installs an immutable record.
 #[test]
 fn artifact_publish_metadata_installs_immutable_record() {
     super::reset_all_maps();
@@ -853,7 +853,7 @@ fn artifact_publish_metadata_installs_immutable_record() {
     assert_eq!(store.get_metadata(&id).unwrap().artifact_id, id);
 }
 
-/// (b) artifact_publish_metadata replaces an unverified attempt but not a verified artifact.
+/// (b) `artifact_publish_metadata` replaces an unverified attempt but not a verified artifact.
 #[test]
 fn artifact_publish_metadata_replaces_unverified_but_not_verified() {
     super::reset_all_maps();
@@ -878,7 +878,7 @@ fn artifact_publish_metadata_replaces_unverified_but_not_verified() {
     );
 }
 
-/// (e) artifact_upload_chunk promotes to Verified on full SHA-256 match and rejects post-verify uploads.
+/// (e) `artifact_upload_chunk` promotes to Verified on full SHA-256 match and rejects post-verify uploads.
 #[test]
 fn artifact_upload_chunk_promotes_to_verified_on_full_match() {
     super::reset_all_maps();
@@ -989,7 +989,7 @@ fn artifact_upload_chunk_promotes_to_verified_on_full_match() {
     );
 }
 
-/// (f) artifact_upload_chunk full SHA-256 mismatch returns error, preserves Failed state, cleans chunks.
+/// (f) `artifact_upload_chunk` full SHA-256 mismatch returns error, preserves Failed state, cleans chunks.
 #[test]
 fn artifact_upload_chunk_full_sha256_mismatch_returns_error_and_preserves_state() {
     super::reset_all_maps();
@@ -1071,7 +1071,7 @@ fn artifact_upload_chunk_full_sha256_mismatch_returns_error_and_preserves_state(
     );
 }
 
-/// (i) artifact stable layout uses separate MemoryIds for catalog, upload, and chunks.
+/// (i) artifact stable layout uses separate `MemoryIds` for catalog, upload, and chunks.
 #[test]
 fn artifact_stable_layout_uses_separate_memory_ids() {
     super::reset_all_maps();
@@ -1229,7 +1229,7 @@ fn mk_release_id(name: &str) -> ReleaseId {
     ReleaseId(name.to_owned())
 }
 
-/// (a) release_publish installs an immutable manifest.
+/// (a) `release_publish` installs an immutable manifest.
 #[test]
 fn release_publish_installs_immutable_manifest() {
     super::reset_all_maps();
@@ -1267,7 +1267,7 @@ fn release_publish_installs_immutable_manifest() {
     assert_eq!(stored.router_artifact, ids[0]);
 }
 
-/// (b) release_publish rejects a conflicting publish of the same ReleaseId.
+/// (b) `release_publish` rejects a conflicting publish of the same `ReleaseId`.
 #[test]
 fn release_publish_rejects_conflicting_publish() {
     super::reset_all_maps();
@@ -1313,7 +1313,7 @@ fn release_publish_rejects_conflicting_publish() {
     );
 }
 
-/// (c) release_publish rejects an incomplete manifest (not exactly 5 ArtifactIds).
+/// (c) `release_publish` rejects an incomplete manifest (not exactly 5 `ArtifactIds`).
 #[test]
 fn release_publish_rejects_incomplete_manifest() {
     super::reset_all_maps();
@@ -1342,7 +1342,7 @@ fn release_publish_rejects_incomplete_manifest() {
     );
 }
 
-/// (d) release_publish rejects non-unique per kind.
+/// (d) `release_publish` rejects non-unique per kind.
 #[test]
 fn release_publish_rejects_non_unique_per_kind() {
     super::reset_all_maps();
@@ -1387,7 +1387,7 @@ fn release_publish_rejects_non_unique_per_kind() {
     );
 }
 
-/// (e) release_publish rejects an unknown artifact reference.
+/// (e) `release_publish` rejects an unknown artifact reference.
 #[test]
 fn release_publish_rejects_unknown_artifact() {
     super::reset_all_maps();
@@ -1419,7 +1419,7 @@ fn release_publish_rejects_unknown_artifact() {
     );
 }
 
-/// (f) release_activate atomically swaps the active pointer and preserves existing jobs.
+/// (f) `release_activate` atomically swaps the active pointer and preserves existing jobs.
 #[test]
 fn release_activate_atomically_swaps_pointer_and_preserves_jobs() {
     super::reset_all_maps();
@@ -1497,7 +1497,7 @@ fn release_activate_atomically_swaps_pointer_and_preserves_jobs() {
     );
 }
 
-/// (g) release_activate rejects an unverified artifact and leaves the active pointer unchanged.
+/// (g) `release_activate` rejects an unverified artifact and leaves the active pointer unchanged.
 #[test]
 fn release_activate_rejects_unverified_artifact() {
     super::reset_all_maps();
@@ -1569,7 +1569,7 @@ fn active_release_constructor_rerun_preserves_active_release() {
     );
 }
 
-/// (j) release stable layout uses separate MemoryIds for manifest and active pointer.
+/// (j) release stable layout uses separate `MemoryIds` for manifest and active pointer.
 #[test]
 fn release_stable_layout_uses_separate_memory_ids() {
     super::reset_all_maps();
@@ -1882,7 +1882,7 @@ fn artifact_publish_metadata_rejects_empty_or_excessive_chunk_count() {
     ));
 }
 
-/// (i) artifact audit stable layout uses separate MemoryId 11 (R1 carryover).
+/// (i) artifact audit stable layout uses separate `MemoryId` 11 (R1 carryover).
 #[test]
 fn artifact_audit_stable_layout_uses_separate_memory_id() {
     super::reset_all_maps();

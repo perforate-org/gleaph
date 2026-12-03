@@ -4,7 +4,6 @@
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::default_trait_access,
-    clippy::doc_markdown,
     clippy::duration_suboptimal_units,
     clippy::exhaustive_structs,
     clippy::expect_used,
@@ -1113,7 +1112,7 @@ fn lookup_graph_id(
 /// Requesting a `GraphShard` resource at registration makes issuance create a fresh, empty
 /// canister and the router records THAT principal as the shard's graph target (the declared
 /// `shards` entries are ignored in provisioned mode). Tests must therefore install
-/// GRAPH_WASM on the issued canister instead of a locally pre-created one — journal reads
+/// `GRAPH_WASM` on the issued canister instead of a locally pre-created one — journal reads
 /// dial whatever the registry recorded (ADR 0059).
 fn issued_shard_canister(
     pic: &PocketIc,
@@ -4010,7 +4009,7 @@ fn fixture_cache_root() -> PathBuf {
 
 /// Frame a dictionary once and cache the frames under [`fixture_cache_root`].
 ///
-/// zstd level 19 takes ~85 s per container and both MeCab and Korean tests need the same
+/// zstd level 19 takes ~85 s per container and both `MeCab` and Korean tests need the same
 /// bytes before PocketIC boots. The cache key is the raw SHA-256 plus the relay frame cap
 /// and level, and every cached frame is verified against its manifest digest before use.
 pub fn framed_container_cached(raw: &[u8], namespace: &str) -> Vec<Vec<u8>> {

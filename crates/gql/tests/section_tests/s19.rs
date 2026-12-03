@@ -185,7 +185,7 @@ mod value_type_predicate {
 
     /// s19.6-value-type-predicate-double-colon — `::` is the other spelling of
     /// the `typed` prefix (§19.6 `typed = DOUBLE_COLON | TYPED`), and it
-    /// reaches the same IsTyped variant as `IS TYPED`.
+    /// reaches the same `IsTyped` variant as `IS TYPED`.
     #[test]
     fn is_typed_double_colon() {
         let prog = p("MATCH (n) WHERE n.x IS :: INT64 RETURN n");

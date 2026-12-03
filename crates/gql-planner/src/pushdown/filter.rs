@@ -338,7 +338,7 @@ mod tests {
 
     /// Regression: with a residual one-sided range predicate present, two moves in
     /// one pass applied sequentially used stale indices and dragged `IsLabeled(b)`
-    /// ahead of the `EdgeBindEndpoints` that binds `b`. Every PropertyFilter must
+    /// ahead of the `EdgeBindEndpoints` that binds `b`. Every `PropertyFilter` must
     /// sit after every op that produces each variable it references.
     #[test]
     fn filter_pushdown_never_moves_filters_before_their_producer() {

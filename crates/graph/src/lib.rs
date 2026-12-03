@@ -27,7 +27,6 @@
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::default_trait_access,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::float_cmp,

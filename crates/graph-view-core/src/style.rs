@@ -24,7 +24,7 @@ pub enum ArrowShape {
 pub struct GraphStyle {
     /// Node radius in world units; the on-screen radius scales with zoom.
     /// The canonical default of 3 keeps an isolated connected pair resting at
-    /// one node diameter under the default ForceAtlas2 calibration (§15.1).
+    /// one node diameter under the default `ForceAtlas2` calibration (§15.1).
     pub node_radius: f32,
     /// On-screen diameter in pixels below which a node renders simplified (fill
     /// only, no stroke).

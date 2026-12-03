@@ -17,7 +17,6 @@
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::default_trait_access,
-    clippy::doc_markdown,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::indexing_slicing,

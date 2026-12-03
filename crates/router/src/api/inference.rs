@@ -1,7 +1,7 @@
 //! Router-owned inference control plane (ADR 0111).
 //!
 //! One inference canister per Router deployment. The deployment config keeps its principal
-//! (MemoryId 48); each graph opts in through `GraphRuntimeConfig.inference_enabled` (MemoryId 5).
+//! (`MemoryId` 48); each graph opts in through `GraphRuntimeConfig.inference_enabled` (`MemoryId` 5).
 //! Provisioning goes through the existing Provision flow with the singleton
 //! `LogicalResource::Inference`; the Router is the governance controller of the created canister.
 

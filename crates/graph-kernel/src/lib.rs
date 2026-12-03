@@ -5,7 +5,6 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::checked_conversions,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,

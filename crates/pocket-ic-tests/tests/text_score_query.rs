@@ -23,7 +23,6 @@
         clippy::cast_precision_loss,
         clippy::cast_sign_loss,
         clippy::default_trait_access,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::float_cmp,
         clippy::format_collect,
@@ -1112,7 +1111,7 @@ fn text_score_compound_threshold_topk_lowers_and_ranks() {
 
 // -- Plan 0331: ANALYZER japanese (ANALYZER_ID=2, plan 0343 rename mecab -> japanese) + stable-resident ipadic dictionary -----
 
-/// The pinned ipadic artifact source (plan 0334): the immutable PyPI `ipadic 1.0.0`
+/// The pinned ipadic artifact source (plan 0334): the immutable `PyPI` `ipadic 1.0.0`
 /// sdist — the compiled MeCab-format 2.7.0 utf8 four-image set. (The Debian snapshot
 /// `mecab-ipadic-utf8` .deb was evaluated first per the plan and REJECTED: it is an
 /// install-time stub — the binary images are built by the package postinst on the
@@ -2034,7 +2033,7 @@ const COMPOSITE_MIGRATION_ID: &str = "000105_text_score_composite";
 /// - Chinese 数据库 doc ⇄ 数据 query (the pure-Han bigram fallback).
 ///
 /// The dict-not-finalized hold applies to the id-0 index exactly like id 2 (the
-/// DICT_REQUIRED gate is shared).
+/// `DICT_REQUIRED` gate is shared).
 #[test]
 #[ignore = "dictionary E2E: run with scripts/text-dictionary-e2e.sh"]
 fn multilingual_composite_default_recalls_across_languages() {
@@ -3585,7 +3584,7 @@ fn non_leading_text_candidate_dual_score_lifecycle() {
 
 /// Live dual-score contract: the second triple resolves BEFORE any TEXT I/O, so
 /// a dual query whose second property has no Ready index fails closed with the
-/// function-unknown NotFound — never a partial single-score frame, never a hang.
+/// function-unknown `NotFound` — never a partial single-score frame, never a hang.
 #[test]
 fn non_leading_text_candidate_dual_score_unready_lifecycle() {
     let fixture = seed_candidate_fixture();
@@ -4128,7 +4127,7 @@ fn nested_scenario_nested_asc_nulls_first(fixture: &CandidateFixture) {
 }
 
 /// No barrier honors null-first ranking: the mention stays residual and the
-/// Router rejects the surviving TopK tail fail-closed.
+/// Router rejects the surviving `TopK` tail fail-closed.
 fn nested_scenario_nested_nulls_first_rejected(fixture: &CandidateFixture) {
     let env = &fixture.env;
     let err = raw_gql_query(

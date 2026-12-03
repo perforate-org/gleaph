@@ -180,7 +180,7 @@ impl<'a> ProvisionClient<'a> {
             .await
     }
 
-    /// Managed -> SelfCustody controller handover by the deployment owner.
+    /// Managed -> `SelfCustody` controller handover by the deployment owner.
     pub async fn take_ownership(
         &self,
         deployment_id: candid::Principal,
@@ -190,7 +190,7 @@ impl<'a> ProvisionClient<'a> {
             .await
     }
 
-    /// Governance transfer of a SelfCustody deployment's owner.
+    /// Governance transfer of a `SelfCustody` deployment's owner.
     pub async fn transfer_self_custody(
         &self,
         deployment_id: candid::Principal,

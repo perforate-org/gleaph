@@ -98,7 +98,7 @@ pub trait GraphMutationExecutor {
 
     /// Insert a directed edge with validated inline property bytes plus optional sidecar properties.
     ///
-    /// Used by ordinary DML for an `InlineScalar` edge label: the inline_property_bytes is the canonical value
+    /// Used by ordinary DML for an `InlineScalar` edge label: the `inline_property_bytes` is the canonical value
     /// for the inline property, and `properties` carries only non-inline sidecar assignments.
     fn insert_directed_edge_with_inline_property_bytes(
         &self,

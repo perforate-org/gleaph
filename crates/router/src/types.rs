@@ -1940,7 +1940,7 @@ pub struct AdminIngestVertexEmbeddingBatchArgs {
 
 // === ADR 0035 provisioning types ==============================================
 
-/// Stable-memory key for Map 45: RouterProvisioningRequest by (request_id, deployment_id).
+/// Stable-memory key for Map 45: `RouterProvisioningRequest` by (`request_id`, `deployment_id`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct ProvisioningRequestKey {
     pub request_id: [u8; 32],
@@ -1984,7 +1984,7 @@ impl Storable for ProvisioningRequestKey {
     }
 }
 
-/// Secondary index key for Map 46: (deployment_id, graph_name, request_id) → ProvisioningRequestKey.
+/// Secondary index key for Map 46: (`deployment_id`, `graph_name`, `request_id`) → `ProvisioningRequestKey`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct ProvisioningByGraphKey {
     pub deployment_id: DeploymentId,

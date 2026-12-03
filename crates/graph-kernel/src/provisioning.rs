@@ -218,7 +218,7 @@ impl Storable for DeploymentId {
     }
 }
 
-/// Intent lock key for Map 47: (deployment_id, logical_resource) → marker.
+/// Intent lock key for Map 47: (`deployment_id`, `logical_resource`) → marker.
 ///
 /// This key is used by Router Map 47 and by Provision Maps 2/3. The stable byte encoding is
 /// preserved exactly across both canisters.

@@ -1483,8 +1483,8 @@ mod publication_tests {
 
     /// The exact citation-reach demand multiset: `Match(Document)` + `Read(Document)` +
     /// `Traverse(None, CITES)` + `ReadProperty(Document, title)`×2. The two duplicate
-    /// ReadProperty rows are the point: src and dst both attribute their `title` read
-    /// through the Document label fact, while ELEMENT_ID projections add no row at all.
+    /// `ReadProperty` rows are the point: src and dst both attribute their `title` read
+    /// through the Document label fact, while `ELEMENT_ID` projections add no row at all.
     fn citation_reach_expected_rows(store: &RouterStore, graph: GraphId) -> Vec<Privilege> {
         let g = graph.raw();
         // Catalog ids are u16 in the Router catalogs and widen to the grant-row u32.
@@ -1547,7 +1547,7 @@ mod publication_tests {
         assert!(actual.is_empty(), "unexpected extra demand rows {actual:?}");
     }
 
-    /// Plan 0306 / closes GAP-2026-08-24-008 residual follow-up (a): an ELEMENT_ID
+    /// Plan 0306 / closes GAP-2026-08-24-008 residual follow-up (a): an `ELEMENT_ID`
     /// projection on a MATCH-bound edge variable demands nothing beyond the traversal row
     /// its label facts already cover — symmetric with vertex element-id reads; pinned
     /// against regression to an unattributed fallback.
@@ -1652,11 +1652,11 @@ mod publication_tests {
     /// Live-diagnosis regression (2026-08-24 demo network, index present): an index-
     /// anchored citation-reach (Document.title actively indexed, the demo's exact shape)
     /// previously extracted an UNATTRIBUTED demand — the `IndexScan` arm deferred the
-    /// anchor's property read without noting any label fact, and no later NodeScan ever
+    /// anchor's property read without noting any label fact, and no later `NodeScan` ever
     /// supplied one, so every non-tenant was denied Forbidden despite holding the PUBLIC
     /// grant surface. The index-anchored shape must extract the SAME multiset as the
     /// indexless shape above: the unique active vertex index on the anchor property pins
-    /// the scan's bound label, so the anchor attributes like a labeled NodeScan.
+    /// the scan's bound label, so the anchor attributes like a labeled `NodeScan`.
     #[test]
     fn index_anchored_citation_reach_demands_match_the_indexless_shape() {
         let owner = Principal::from_slice(&[7; 29]);
@@ -1787,7 +1787,7 @@ mod publication_tests {
         graph_catalog::lookup_graph_id(graph_name).expect("interned graph id")
     }
 
-    /// Interns the vocabulary the publication fixtures demand (MANAGE_CATALOG surface).
+    /// Interns the vocabulary the publication fixtures demand (`MANAGE_CATALOG` surface).
     pub(crate) fn intern_vocabulary(graph_name: &str) {
         let admin = principal(u8::MAX);
         let store = RouterStore::new();

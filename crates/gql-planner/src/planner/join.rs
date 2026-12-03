@@ -97,7 +97,7 @@ impl UnionFind {
     }
 }
 
-/// Collect all pattern variables from a GraphPattern.
+/// Collect all pattern variables from a `GraphPattern`.
 fn collect_pattern_variables(
     pattern: &GraphPattern,
     vars: &mut std::collections::BTreeSet<String>,

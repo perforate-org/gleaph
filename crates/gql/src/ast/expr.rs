@@ -201,11 +201,11 @@ pub enum ExprKind {
     },
     /// IS DIRECTED
     IsDirected { expr: Box<Expr>, negated: bool },
-    /// ALL_DIFFERENT( expr1, expr2, ... )
+    /// `ALL_DIFFERENT`( expr1, expr2, ... )
     AllDifferent(Vec<Expr>),
     /// SAME( expr1, expr2, ... )
     Same(Vec<Expr>),
-    /// PROPERTY_EXISTS( expr, property )
+    /// `PROPERTY_EXISTS`( expr, property )
     PropertyExists { expr: Box<Expr>, property: String },
 
     // ── Existential subquery (§20.14) ──
@@ -234,7 +234,7 @@ pub enum ExprKind {
     Concat(Box<Expr>, Box<Expr>),
 
     // ── CAST (§20.17) ──
-    /// CAST( expr AS value_type )
+    /// CAST( expr AS `value_type` )
     Cast { expr: Box<Expr>, target: ValueType },
 
     // ── Function call (§20.18) ──
@@ -250,7 +250,7 @@ pub enum ExprKind {
     Aggregate {
         func: AggregateFunc,
         expr: Option<Box<Expr>>,
-        /// Second argument for binary set functions (PERCENTILE_CONT/DISC).
+        /// Second argument for binary set functions (`PERCENTILE_CONT/DISC`).
         expr2: Option<Box<Expr>>,
         distinct: bool,
         order_by: Option<OrderByClause>,
@@ -297,25 +297,25 @@ pub enum ExprKind {
     RecordConstructor(Vec<(String, Expr)>),
     /// PATH constructor (construct a path from elements).
     PathConstructor { elements: Vec<Expr> },
-    /// PATH_LENGTH( path-expr )
+    /// `PATH_LENGTH`( path-expr )
     PathLength(Box<Expr>),
 
     // ── Session/datetime functions (§20.23) ──
-    /// SESSION_USER
+    /// `SESSION_USER`
     SessionUser,
-    /// CURRENT_DATE
+    /// `CURRENT_DATE`
     CurrentDate,
-    /// CURRENT_TIME
+    /// `CURRENT_TIME`
     CurrentTime,
-    /// CURRENT_TIMESTAMP
+    /// `CURRENT_TIMESTAMP`
     CurrentTimestamp,
-    /// LOCAL_TIME
+    /// `LOCAL_TIME`
     CurrentLocalTime,
-    /// LOCAL_TIMESTAMP / LOCAL_DATETIME
+    /// `LOCAL_TIMESTAMP` / `LOCAL_DATETIME`
     CurrentLocalTimestamp,
 
     // ── Element ID (§20.24) ──
-    /// ELEMENT_ID( expr )
+    /// `ELEMENT_ID`( expr )
     ElementId(Box<Expr>),
 
     // ── Datetime constructors (§20.25) ──
@@ -325,25 +325,25 @@ pub enum ExprKind {
     DateFunction(Vec<Expr>),
     /// TIME 'string' — §20.25 timeLiteral (not a function; no parens form)
     TimeLiteral(Vec<Expr>),
-    /// TIME( args... ) — alias for LOCAL_TIME(...)
+    /// TIME( args... ) — alias for `LOCAL_TIME`(...)
     TimeFunction(Vec<Expr>),
     /// DATETIME 'string' — §20.25 datetimeLiteral
     DatetimeLiteral(Vec<Expr>),
     /// TIMESTAMP 'string' — §20.25 datetimeLiteral
     TimestampLiteral(Vec<Expr>),
-    /// ZONED_TIME( args... ) — §20.25 timeFunction
+    /// `ZONED_TIME`( args... ) — §20.25 timeFunction
     ZonedTimeFunction(Vec<Expr>),
-    /// ZONED_DATETIME( args... ) — §20.25 datetimeFunction
+    /// `ZONED_DATETIME`( args... ) — §20.25 datetimeFunction
     ZonedDatetimeFunction(Vec<Expr>),
-    /// LOCAL_TIME( args... ) — §20.25 localtimeFunction
+    /// `LOCAL_TIME`( args... ) — §20.25 localtimeFunction
     LocalTimeFunction(Vec<Expr>),
-    /// LOCAL_DATETIME( args... ) — §20.25 localdatetimeFunction
+    /// `LOCAL_DATETIME`( args... ) — §20.25 localdatetimeFunction
     LocalDatetimeFunction(Vec<Expr>),
     /// DURATION 'string' — §20.25 durationLiteral
     DurationLiteral(Vec<Expr>),
     /// DURATION( args... ) — §20.25 durationFunction
     DurationFunction(Vec<Expr>),
-    /// DURATION_BETWEEN( expr, expr )
+    /// `DURATION_BETWEEN`( expr, expr )
     DurationBetween {
         left: Box<Expr>,
         right: Box<Expr>,
@@ -377,9 +377,9 @@ pub enum ExprKind {
     },
 
     // ── Length functions (§20.27) ──
-    /// CHAR_LENGTH( expr ) / CHARACTER_LENGTH( expr )
+    /// `CHAR_LENGTH`( expr ) / `CHARACTER_LENGTH`( expr )
     CharLength { keyword: Keyword, expr: Box<Expr> },
-    /// BYTE_LENGTH( expr ) / OCTET_LENGTH( expr )
+    /// `BYTE_LENGTH`( expr ) / `OCTET_LENGTH`( expr )
     ByteLength { keyword: Keyword, expr: Box<Expr> },
     /// CARDINALITY( expr ) / SIZE( expr )
     Cardinality { keyword: Keyword, expr: Box<Expr> },

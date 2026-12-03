@@ -1,4 +1,4 @@
-//! GraphStore `vertex_properties` implementation.
+//! `GraphStore` `vertex_properties` implementation.
 
 use super::super::stable::VERTEX_PROPERTIES;
 use super::super::stable::vertex_properties::VertexPropertyKey;

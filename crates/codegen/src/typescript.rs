@@ -10,7 +10,7 @@ use crate::common::{
 use crate::ir::normalize_manifest;
 use crate::{CodegenIr, ManifestError, OperationKind, PreparedManifest, SemanticType};
 
-/// Generate a TypeScript prepared adapter over the existing SDK GleaphClient.
+/// Generate a TypeScript prepared adapter over the existing SDK `GleaphClient`.
 pub fn generate_typescript(manifest: &PreparedManifest) -> Result<String, ManifestError> {
     let ir = normalize_manifest(manifest)?;
     validate_runtime_features(&ir)?;

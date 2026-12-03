@@ -6,7 +6,7 @@
 //! One `MemoryManager`; concrete numbering ratified at wiring time (plan 0294 slice 9) per
 //! design/index/text-index.md ("Region map") and recorded here next to the manager:
 //!
-//! | MemoryId | Structure | Content |
+//! | `MemoryId` | Structure | Content |
 //! |---|---|---|
 //! | 0 | `Cell<TextMeta>` | magic/layout version, analyzer id and kinds, dictionary lifecycle |
 //! | 1 | `BTreeMap<SegmentId, SegmentRow>` | segment registry: each live segment's pages, length, documents and deleted documents ([`segments`]) |
@@ -39,7 +39,7 @@
 //! len, sha256} + the four MeCab-format images: sys.dic + unk.dic + matrix.bin +
 //! char.bin, 52,930,923 bytes for ipadic 2.7.0 utf8), appended in controller-supplied
 //! chunks (`MAX_DICT_CHUNK_BYTES` per call, raw appends at the running offset). The
-//! identity is a single xxh3_128 over the container bytes, computed from a full region
+//! identity is a single `xxh3_128` over the container bytes, computed from a full region
 //! re-read at `admin_finalize_dict_upload` (a ~53 MB transient copy at finalize ONLY)
 //! and pinned in [`TextMeta`] with the declared length. States: `Absent` (fresh open),
 //! `Uploading` (append-only, interrupted uploads fail the open loudly), `Finalized`.
@@ -251,7 +251,7 @@ const TEXT_MERGE_SPOOL: MemoryId = MemoryId::new(23);
 const TEXT_MERGE_LATE_DELETES: MemoryId = MemoryId::new(24);
 
 /// Binds one production region through the single `MemoryManager`; exposed so the
-/// sibling [`crate::backfill`] module can bind its own cells on dedicated MemoryIds.
+/// sibling [`crate::backfill`] module can bind its own cells on dedicated `MemoryIds`.
 pub(crate) fn region(id: MemoryId) -> Memory {
     MEMORY_MANAGER.with(|manager| manager.borrow().get(id))
 }
@@ -315,7 +315,7 @@ struct TextMeta {
     positions: TextPositions,
     /// The language whose stems the composite adds, pinned at creation like the analyzer.
     language: TextLanguage,
-    /// Analyzer-2 dictionary identity: xxh3_128 over the concatenated region-16 chunk
+    /// Analyzer-2 dictionary identity: `xxh3_128` over the concatenated region-16 chunk
     /// bytes, pinned at finalize (0 while absent/uploading).
     dict_digest: u128,
     /// Dictionary blob byte length (0 while absent/uploading; pinned at finalize).
@@ -429,7 +429,7 @@ where
 
     /// [`init`](Self::init) with the install-arg analyzer id (validated ∈ {0, 1, 2, 3};
     /// plan 0332 widens the registered set to include the multilingual composite
-    /// ANALYZER_ID=0 — the DEFAULT for any absent `ANALYZER` clause. The init default
+    /// `ANALYZER_ID=0` — the DEFAULT for any absent `ANALYZER` clause. The init default
     /// stays `ANALYZER_UNICODE_BIGRAM` for the bare-wasm-install path (canbench +
     /// diagnostics) — the production default is set by the Router's `register_provisioned_graph`
     /// install-arg, NOT by an open-time fallback here.
@@ -578,7 +578,7 @@ where
         ic_morph_dict::CanisterStableImage::new(self.dict_region.clone(), self.meta.get().dict_len)
     }
 
-    /// Streaming xxh3_128 over a stable region in bounded windows (no full materialization).
+    /// Streaming `xxh3_128` over a stable region in bounded windows (no full materialization).
     /// The single streaming-hash helper (plan 0342): used by raw finalize (replacing the old
     /// full-container `dict_blob_bytes` heap copy) and by framed upload to accumulate the raw
     /// digest over the received region-16 prefix.
@@ -600,7 +600,7 @@ where
     /// the frame bytes — self-contained, no cross-call decoder state (the plan-0342 rejected
     /// alternative is binding). Bounded heap: one read window + ruzstd's internal decode
     /// window (no full materialization — the 0331 675 MB peak must NOT return). `max_total`
-    /// bounds the cumulative raw length fail-closed (bomb overrun guard; the declared raw_len
+    /// bounds the cumulative raw length fail-closed (bomb overrun guard; the declared `raw_len`
     /// is only known at finalize, so the per-call guard is the runaway bound). Returns the
     /// number of raw bytes appended.
     fn decode_frame_append(
@@ -748,23 +748,23 @@ where
     /// RAW mode byte-identically, `Some` the compressed mode). The leading digest argument
     /// keeps one uniform meaning in both modes: the expected RAW container identity.
     ///
-    /// RAW mode: re-reads the full region, hashes the concatenated bytes (xxh3_128) and
+    /// RAW mode: re-reads the full region, hashes the concatenated bytes (`xxh3_128`) and
     /// compares against `expected_digest`; idempotent no-op on an exact Finalized match;
     /// a mismatch rejects WITHOUT touching state.
     /// Relay-guarded finalize (plan 0335 wire: `(digest, opt mode)`; `None` selects the
     /// RAW mode byte-identically, `Some` the framed mode). The leading digest argument
     /// keeps one uniform meaning in both modes: the expected RAW container identity.
     ///
-    /// RAW mode: streams one xxh3_128 over region 16 (bounded windows — no full-container
+    /// RAW mode: streams one `xxh3_128` over region 16 (bounded windows — no full-container
     /// heap copy) and compares against `expected_digest`; idempotent no-op on an exact
     /// Finalized match; a mismatch rejects WITHOUT touching state.
     ///
     /// FRAMED mode (plan 0342): the frames were decoded into region 16 on arrival, so this
-    /// call verifies the total raw length against the declared raw_len (the final truncation
+    /// call verifies the total raw length against the declared `raw_len` (the final truncation
     /// gate), then verifies the raw digest via a ONE-PASS streaming hash over the whole
     /// region 16 (案A: the per-call accumulated re-hash is removed), then runs the existing
     /// structural MPD validation + resident-set materialization. Every failure path leaves
-    /// TextMeta non-Finalized and RESETS the framed progress (region 16 + frame counter) so
+    /// `TextMeta` non-Finalized and RESETS the framed progress (region 16 + frame counter) so
     /// a retry re-streams from frame 0. A Finalized exact replay (same raw digest) is an
     /// idempotent no-op in both modes. NO deactivate step — region 17 no longer exists.
     pub fn finalize_dict_upload(

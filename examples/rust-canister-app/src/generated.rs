@@ -42,10 +42,10 @@ impl FindUsersParams {
 #[candid_path("gleaph_cdk::candid")]
 #[serde(crate = "gleaph_cdk::serde")]
 pub struct FindUsersRow {
-    /// Wire column user_name.
+    /// Wire column `user_name`.
     #[serde(rename = "user_name")]
     pub user_name: String,
-    /// Wire column user_id.
+    /// Wire column `user_id`.
     #[serde(rename = "user_id")]
     pub user_id: u64,
 }

@@ -57,7 +57,7 @@ mod graph_expression {
 mod current_graph {
     use super::*;
 
-    /// CURRENT_GRAPH in USE clause
+    /// `CURRENT_GRAPH` in USE clause
     #[test]
     fn current_graph_in_use() {
         let prog = p("USE CURRENT_GRAPH MATCH (n) RETURN n");
@@ -74,7 +74,7 @@ mod current_graph {
         }
     }
 
-    /// CURRENT_PROPERTY_GRAPH in USE clause
+    /// `CURRENT_PROPERTY_GRAPH` in USE clause
     #[test]
     fn current_property_graph_in_use() {
         let prog = p("USE CURRENT_PROPERTY_GRAPH MATCH (n) RETURN n");
@@ -91,7 +91,7 @@ mod current_graph {
         }
     }
 
-    /// HOME_GRAPH in USE clause
+    /// `HOME_GRAPH` in USE clause
     #[test]
     fn home_graph_in_use() {
         let prog = p("USE HOME_GRAPH MATCH (n) RETURN n");
@@ -108,7 +108,7 @@ mod current_graph {
         }
     }
 
-    /// HOME_PROPERTY_GRAPH in USE clause
+    /// `HOME_PROPERTY_GRAPH` in USE clause
     #[test]
     fn home_property_graph_in_use() {
         let prog = p("USE HOME_PROPERTY_GRAPH MATCH (n) RETURN n");
@@ -125,7 +125,7 @@ mod current_graph {
         }
     }
 
-    /// CURRENT_GRAPH in SESSION SET GRAPH
+    /// `CURRENT_GRAPH` in SESSION SET GRAPH
     #[test]
     fn current_graph_in_session_set() {
         let prog = p("SESSION SET GRAPH CURRENT_GRAPH");
@@ -138,7 +138,7 @@ mod current_graph {
         }
     }
 
-    /// HOME_GRAPH in SESSION SET GRAPH
+    /// `HOME_GRAPH` in SESSION SET GRAPH
     #[test]
     fn home_graph_in_session_set() {
         let prog = p("SESSION SET GRAPH HOME_GRAPH");

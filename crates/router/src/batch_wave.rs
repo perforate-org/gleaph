@@ -30,7 +30,7 @@ pub(crate) struct PreparedMutation {
         Option<Vec<gleaph_graph_kernel::plan_exec::ConstrainedPropertyDispatch>>,
     /// Graph canisters carrying release effects.
     pub unique_release_targets: Vec<Principal>,
-    /// Local unique claims for ShardLocalGlobal fast path.
+    /// Local unique claims for `ShardLocalGlobal` fast path.
     pub local_unique_claims: Option<Vec<gleaph_graph_kernel::plan_exec::UniqueClaimDispatch>>,
     /// Local constrained properties.
     pub local_constrained_properties:

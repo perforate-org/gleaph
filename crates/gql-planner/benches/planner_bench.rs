@@ -4,7 +4,6 @@
 
 #![expect(
     clippy::as_conversions,
-    clippy::doc_markdown,
     clippy::expect_used,
     clippy::format_push_string,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -13,7 +12,6 @@
     not(test),
     expect(
         clippy::as_conversions,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::format_push_string,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -131,7 +129,7 @@ fn gen_chain_filtered(hops: usize) -> String {
     format!("MATCH {} RETURN {}", pattern, returns.join(", "))
 }
 
-/// MATCH with WHERE having many predicates + ORDER BY + LIMIT (TopK candidate)
+/// MATCH with WHERE having many predicates + ORDER BY + LIMIT (`TopK` candidate)
 fn gen_topk(n_predicates: usize) -> String {
     let mut where_parts = Vec::new();
     for i in 0..n_predicates {

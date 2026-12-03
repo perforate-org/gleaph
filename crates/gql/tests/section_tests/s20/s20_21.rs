@@ -91,7 +91,7 @@ mod string_functions {
         }
     }
 
-    /// CHAR_LENGTH(n.name)
+    /// `CHAR_LENGTH(n.name)`
     #[test]
     fn char_length() {
         let prog = p("MATCH (n) RETURN CHAR_LENGTH(n.name)");
@@ -101,7 +101,7 @@ mod string_functions {
         }
     }
 
-    /// BYTE_LENGTH(n.data)
+    /// `BYTE_LENGTH(n.data)`
     #[test]
     fn byte_length() {
         let prog = p("MATCH (n) RETURN BYTE_LENGTH(n.data)");

@@ -75,7 +75,7 @@ pub fn apply_ev_fusion(ops: &mut Vec<PlanOp>, annotations: &mut PlanAnnotations)
     }
 }
 
-/// LateProject: ensure Project appears after all Filter/ExpandFilter/Sort/TopK ops.
+/// `LateProject`: ensure Project appears after all Filter/ExpandFilter/Sort/TopK ops.
 /// If Project is found before any of those ops, move it after the last one.
 /// This keeps sort keys (e.g. `ORDER BY p.order_index`) resolvable on graph
 /// bindings rather than projected values that may have been dropped.

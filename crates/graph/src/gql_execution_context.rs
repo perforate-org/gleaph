@@ -28,7 +28,7 @@ pub struct GqlExecutionContext {
     pub resolved_labels: Option<ResolvedLabelTable>,
     /// Router-resolved property names for this execution.
     pub resolved_properties: Option<ResolvedPropertyTable>,
-    /// Router-issued per-graph key for ELEMENT_ID and path element encoding.
+    /// Router-issued per-graph key for `ELEMENT_ID` and path element encoding.
     pub element_id_encoding_key: Option<[u8; 16]>,
     /// Cross-shard uniqueness claims the canonical segment must `Acquire` for the element it creates
     /// (ADR 0030). Empty for non-constrained operations.

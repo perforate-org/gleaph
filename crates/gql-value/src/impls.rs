@@ -330,7 +330,7 @@ impl<'a> BinaryCursor<'a> {
     /// Clamps an untrusted element count to a capacity safe to pre-allocate.
     ///
     /// A length prefix is attacker-controlled, so pre-allocating
-    /// `Vec::with_capacity(len)` directly is a memory-amplification DoS: a tiny
+    /// `Vec::with_capacity(len)` directly is a memory-amplification `DoS`: a tiny
     /// input can declare billions of elements and abort the canister with an
     /// out-of-memory trap before any element is read. Every element consumes at
     /// least one byte, so the number of bytes still in the buffer is a sound

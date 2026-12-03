@@ -32,8 +32,8 @@ pub fn apply_limit_pushdown(ops: &mut Vec<PlanOp>, annotations: &mut PlanAnnotat
     }
 }
 
-/// TopK fusion: when Sort is immediately followed by Limit (possibly with
-/// a Project in between), fuse them into a single TopK operator.
+/// `TopK` fusion: when Sort is immediately followed by Limit (possibly with
+/// a Project in between), fuse them into a single `TopK` operator.
 pub fn apply_topk_fusion(ops: &mut Vec<PlanOp>, annotations: &mut PlanAnnotations) {
     // Look for Sort followed by Limit (with optional Project in between).
     let sort_idx = ops.iter().rposition(|op| matches!(op, PlanOp::Sort { .. }));

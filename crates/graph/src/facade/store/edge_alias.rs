@@ -1,4 +1,4 @@
-//! GraphStore edge lookup by label/neighbor.
+//! `GraphStore` edge lookup by label/neighbor.
 //!
 //! Counterpart and canonical-handle resolution moved to [`super::counterpart`], which owns that
 //! pairing; this file only finds rows.

@@ -26,7 +26,6 @@
 
 #![expect(
     clippy::assigning_clones,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::missing_errors_doc,
     clippy::must_use_candidate,

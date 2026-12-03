@@ -13,7 +13,6 @@
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::doc_link_with_quotes,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::float_cmp,

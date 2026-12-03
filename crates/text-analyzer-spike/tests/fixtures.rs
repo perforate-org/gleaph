@@ -2,15 +2,7 @@
 //!
 //! Runs per enabled candidate feature; `candidates()` only sees compiled-in
 //! candidates, so each measurement run enables exactly one candidate feature
-//! (see build_wasm.sh / the plan's Audit section for the matrix).
-
-#![cfg_attr(
-    test,
-    expect(
-        clippy::doc_markdown,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
-)]
+//! (see `build_wasm.sh` / the plan's Audit section for the matrix).
 
 use text_analyzer_spike::harness::candidates;
 
@@ -133,7 +125,7 @@ fn rule_candidate_overmatch_table() {
     println!("overmatch-table[rule]: unrelated 走行-class docs unmatched, inflected forms matched");
 }
 
-/// Unit-count sanity (MAX_UNITS_PER_DOC scale): a long document produces a bounded,
+/// Unit-count sanity (`MAX_UNITS_PER_DOC` scale): a long document produces a bounded,
 /// order-of-magnitude sane unit count (no combinatorial blowup).
 #[test]
 fn unit_count_sanity_no_blowup() {

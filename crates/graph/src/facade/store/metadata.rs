@@ -1,4 +1,4 @@
-//! GraphStore `metadata` implementation.
+//! `GraphStore` `metadata` implementation.
 
 use super::super::stable::METADATA;
 use super::super::stable::metadata::{TextTarget, TextTargetEntry};

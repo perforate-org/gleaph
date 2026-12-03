@@ -1,6 +1,6 @@
 //! PocketIC: the knowledge-demo vector ingestion flow end to end.
 //!
-//! Proves the demo's GraphRAG scenario on the real canister boundary: a typed graph with a
+//! Proves the demo's `GraphRAG` scenario on the real canister boundary: a typed graph with a
 //! `Document` label and a small-dimension `document_embedding` vector index (created through
 //! the GQL DDL path), vertices + edges committed by a durable bulk load, and then — through
 //! exactly the CLI code path (`gleaph_cli::embed::run_with_transport`) — the receipt-walk id
@@ -23,7 +23,6 @@
     test,
     expect(
         clippy::as_conversions,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::format_push_string,

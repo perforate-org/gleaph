@@ -172,7 +172,7 @@ pub(crate) fn vertex_posting_transitions<'a>(
 /// Pure admission planning for one property transition (the preflight half of the fence).
 ///
 /// Resolves the exact catalog memberships maintained for the change and delegates to the common
-/// GraphStore admission owner. Any Sealing membership rejects with `RetryableSealing` and any
+/// `GraphStore` admission owner. Any Sealing membership rejects with `RetryableSealing` and any
 /// Building scope failure rejects before any canonical write; no sequence is reserved. Returns
 /// the planned Building envelopes; the caller must bind the exact canonical subject and run
 /// [`commit_property_index_ops`] before the first canonical store mutation.

@@ -5,7 +5,7 @@
 use crate::section_tests::{body, p};
 use gleaph_gql::ast::*;
 
-/// Helper to extract the first PathPattern from a MATCH query.
+/// Helper to extract the first `PathPattern` from a MATCH query.
 fn first_path(input: &str) -> PathPattern {
     let prog = p(input);
     let b = body(&prog);

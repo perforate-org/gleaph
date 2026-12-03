@@ -11,7 +11,6 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
@@ -69,7 +68,7 @@ fn mutate_as_admin(env: &FederationEnv, query: &str, key: &str) -> GqlQueryResul
 }
 
 /// Set up a single-shard federation with a Person label, a Document label, and a
-/// RELATED_TO directed edge. Two Person and two Document vertices are inserted, with
+/// `RELATED_TO` directed edge. Two Person and two Document vertices are inserted, with
 /// edges between every (Person, Person), (Document, Document), and cross-label pair.
 fn setup_env() -> FederationEnv {
     let env = install_single_shard_federation();

@@ -137,7 +137,7 @@ pub(crate) fn safe_write<M: Memory>(
     Ok(())
 }
 
-/// Like [safe_write], but panics if the memory.grow fails.
+/// Like [`safe_write`], but panics if the memory.grow fails.
 pub(crate) fn write<M: Memory>(memory: &M, offset: u64, bytes: &[u8]) {
     if let Err(GrowFailed {
         current_size,

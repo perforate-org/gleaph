@@ -77,7 +77,7 @@ where
     /// off by at most one round trip of camera motion (ADR 0076).
     /// `None` until the first delivery.
     delivered_frame_viewport: Option<Viewport>,
-    /// The viewport of the most recent FrameState posted toward the worker,
+    /// The viewport of the most recent `FrameState` posted toward the worker,
     /// consumed by `deliver_worker_frame` to anchor the arriving frame.
     last_snapshot_viewport: Option<Viewport>,
     node_label: NodeLabelResolver<N>,

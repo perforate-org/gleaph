@@ -1191,7 +1191,7 @@ fn framed_container(raw: &[u8]) -> Vec<Vec<u8>> {
 }
 
 /// Uploads `frames` (each an independent zstd frame) through the framed path, returning the
-/// final raw offset. Each frame's digest is computed as xxh3_128 over its bytes.
+/// final raw offset. Each frame's digest is computed as `xxh3_128` over its bytes.
 fn upload_frames(stores: &mut TestStores, frames: &[Vec<u8>], raw_len: u64) -> u64 {
     let mut received = 0u64;
     for frame in frames {
@@ -1469,7 +1469,7 @@ fn truncated_frame_sequence_rejected_at_finalize() {
 }
 
 /// A bomb overrun ACROSS frames: the total decoded size across all frames exceeds the
-/// declared raw_len, rejected at finalize by the raw-length gate.
+/// declared `raw_len`, rejected at finalize by the raw-length gate.
 #[test]
 fn bomb_overrun_across_frames_rejected() {
     let Some((raw, frames)) = dict_fixture() else {
@@ -1663,7 +1663,7 @@ static MEASURE_GLOBAL: Counting = Counting;
 ///
 /// The printed decomposition separates the PRODUCTION-relevant transient (one frame's
 /// decode window + the received frame arg) from the test-harness region backing
-/// (VectorMemory keeps regions on the heap; production region 16 is stable memory).
+/// (`VectorMemory` keeps regions on the heap; production region 16 is stable memory).
 #[test]
 #[ignore = "heap-peak measurement: run alone via --ignored --test-threads=1 (global counting allocator)"]
 fn framed_upload_decode_heap_peak() {

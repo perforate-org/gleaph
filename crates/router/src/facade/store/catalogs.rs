@@ -301,7 +301,7 @@ impl RouterStore {
     /// Read-only preflight for graph-type vocabulary and named inline schemas. Existing catalog
     /// ids are inspected without interning; missing names are safe because the commit will create
     /// their first profile. This prevents an inline schema conflict from being discovered only
-    /// after the GraphCatalog binding has been inserted.
+    /// after the `GraphCatalog` binding has been inserted.
     pub(crate) fn preflight_graph_type_vocabulary(
         graph_id: GraphId,
         def: &GraphTypeDefinition,

@@ -10,7 +10,7 @@ mod sort_specification {
     use super::*;
 
     /// MATCH (n) RETURN n ORDER BY n.name ASC NULLS FIRST
-    /// → null_order is Some(NullOrder::First)
+    /// → `null_order` is `Some(NullOrder::First)`
     #[test]
     fn nulls_first() {
         let prog = p("MATCH (n) RETURN n ORDER BY n.name ASC NULLS FIRST");
@@ -38,7 +38,7 @@ mod sort_specification {
     }
 
     /// MATCH (n) RETURN n ORDER BY n.name DESC NULLS LAST
-    /// → null_order is Some(NullOrder::Last)
+    /// → `null_order` is `Some(NullOrder::Last)`
     #[test]
     fn nulls_last() {
         let prog = p("MATCH (n) RETURN n ORDER BY n.name DESC NULLS LAST");

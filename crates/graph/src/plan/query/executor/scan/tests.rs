@@ -86,7 +86,7 @@ fn index_scan_skips_foreign_shard_hits_in_standalone_mode() {
 }
 
 /// Seed the mock with per-key equality hits for `uid` and build an IN-list
-/// IndexScan plan projecting the bound vertex's `uid`.
+/// `IndexScan` plan projecting the bound vertex's `uid`.
 fn inlist_scan_fixture(
     store: &GraphStore,
     elements: Vec<ScanValue>,
@@ -748,7 +748,7 @@ fn executes_text_range_index_scan_with_domain_clamped_between() {
     );
 }
 
-/// Seed `name` postings for STARTS WITH scans and build a TextPrefix IndexScan plan.
+/// Seed `name` postings for STARTS WITH scans and build a `TextPrefix` `IndexScan` plan.
 fn prefix_scan_fixture(pattern: ScanValue) -> (MockPropertyIndex, PhysicalPlan, u32) {
     let pid = crate::test_labels::property_id_for_name("name").raw();
     let index = MockPropertyIndex::default();
@@ -4843,7 +4843,7 @@ fn seeded_skip_leading_label_intersection_plan_uses_seed_only() {
 /// Regression for the filter-pushdown stale-index defect found while landing edge
 /// STARTS WITH: with a residual one-sided range predicate present, two moves in one
 /// pass used to drag `IsLabeled(b)` ahead of the `EdgeBindEndpoints` that binds it,
-/// failing execution with MissingBinding { variable: "b" }. The same query shape
+/// failing execution with `MissingBinding` { variable: "b" }. The same query shape
 /// anchors through EdgeIndexScan{Ge}, so it guards the shared leading-edge path.
 #[test]
 fn parsed_edge_range_path_level_where_binds_projected_rows() {
@@ -4900,7 +4900,7 @@ fn ordered_delivery_fixture(min_score: i64) -> (GraphStore, MockPropertyIndex) {
 }
 
 /// E2E: the task's canonical shape. The planner elides nothing here because LIMIT is
-/// present, so TopK carries the ordering; execution must return globally ascending
+/// present, so `TopK` carries the ordering; execution must return globally ascending
 /// scores truncated to the limit, deterministically across runs.
 #[test]
 fn ordered_delivery_range_limit_rows_ascending_and_deterministic() {
@@ -5015,7 +5015,7 @@ fn scan_intent_of(plan: &PhysicalPlan) -> Option<String> {
 }
 
 /// Red proof: disabling eligibility (planning without index statistics) yields the same
-/// ROW SET through the residual NodeScan + full-sort path. Order equality is only
+/// ROW SET through the residual `NodeScan` + full-sort path. Order equality is only
 /// claimed for the tie-free deterministic runs above, not across access paths.
 #[test]
 fn ordered_delivery_row_set_matches_residual_path() {
@@ -5251,7 +5251,7 @@ fn topk_ordered_does_not_stop_inside_a_tie_group() {
     );
 }
 
-/// Residual filter + TopK early exit must deliver exactly the first `k` rows of the
+/// Residual filter + `TopK` early exit must deliver exactly the first `k` rows of the
 /// fully sorted survivor stream — including duplicate keys and a tie group that
 /// straddles the truncation boundary.
 #[test]
@@ -5367,9 +5367,9 @@ fn ordered_delivery_topk_residual_filter_equals_full_sort_prefix() {
     );
 }
 
-/// `MATCH (a:Film {title: ..}) MATCH (f:Film)` is planned as a leading CartesianProduct. The Router
+/// `MATCH (a:Film {title: ..}) MATCH (f:Film)` is planned as a leading `CartesianProduct`. The Router
 /// seeds only the index-anchored `a`, so the shard must drop that
-/// arm's IndexScan - it has no index client - and still scan `f` itself.
+/// arm's `IndexScan` - it has no index client - and still scan `f` itself.
 #[test]
 fn seeded_anchor_in_a_leading_cartesian_arm_is_skipped_and_the_other_arm_scans() {
     let store = GraphStore::new();

@@ -1,13 +1,12 @@
 //! A minimal `gpui-graph` example.
 //!
 //! Demonstrates the four-layer public API (§27): a logical graph populated by
-//! merging a batch, a shared scene with a ForceAtlas2 layout, a view state, and
+//! merging a batch, a shared scene with a `ForceAtlas2` layout, a view state, and
 //! a composable `GraphView` rendered inside ordinary GPUI layout.
 
 #![cfg_attr(
     not(test),
     expect(
-        clippy::doc_markdown,
         clippy::unwrap_used,
         elided_lifetimes_in_paths,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

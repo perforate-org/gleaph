@@ -585,7 +585,7 @@ pub fn save_choice(choice: ThemeChoice) {
 
 /// Eight categorical hues for vertex labels, plus the fold-to-grey bucket.
 ///
-/// The hues are the accent's own hue rotated in OKLab, so the categories look like members of one
+/// The hues are the accent's own hue rotated in `OKLab`, so the categories look like members of one
 /// family rather than a toy palette; lightness is then lifted until each colour reaches the
 /// non-text contrast level against the graph canvas, which is what makes small markers readable.
 #[derive(Debug, Clone, Copy)]
@@ -646,7 +646,7 @@ pub struct GraphColors {
     pub hovered: Color,
 }
 
-/// Rotate a colour's hue in OKLab by `turn` of a full turn, keeping its lightness and chroma.
+/// Rotate a colour's hue in `OKLab` by `turn` of a full turn, keeping its lightness and chroma.
 fn rotate_hue(color: Color, turn: f32) -> Color {
     let [l, a, b, alpha] = color.to_oklab();
     let chroma = (a * a + b * b).sqrt();
@@ -654,7 +654,7 @@ fn rotate_hue(color: Color, turn: f32) -> Color {
     Color::from_oklab([l, chroma * angle.cos(), chroma * angle.sin(), alpha])
 }
 
-/// Lift `color`'s OKLab lightness until it reaches `target` Lc against `background`.
+/// Lift `color`'s `OKLab` lightness until it reaches `target` Lc against `background`.
 fn lift_for_contrast(color: Color, background: Color, target: f32) -> Color {
     let [l, a, b, alpha] = color.to_oklab();
     let towards_light = background.to_oklab()[0] < 0.5;
@@ -863,7 +863,7 @@ mod tests {
     }
 
     /// Every categorical colour must read against the graph canvas, and stay distinguishable from
-    /// its neighbours: contrast handles "can I see it", OKLab distance handles "can I tell them
+    /// its neighbours: contrast handles "can I see it", `OKLab` distance handles "can I tell them
     /// apart".
     #[test]
     fn the_categorical_colours_are_readable_and_distinct() {

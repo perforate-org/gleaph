@@ -39,8 +39,8 @@ impl AccountStore {
         memory::ACCOUNTS.with_borrow_mut(|map| map.remove(account_id))
     }
 
-    /// Apply a membership change to an existing Org account. Returns NotFound / NotAuthorized /
-    /// InvalidRole as appropriate.
+    /// Apply a membership change to an existing Org account. Returns `NotFound` / `NotAuthorized` /
+    /// `InvalidRole` as appropriate.
     pub fn upsert_member(
         &self,
         account_id: &Principal,
@@ -116,7 +116,7 @@ impl AccountStore {
         })
     }
 
-    /// Register a Router under an account. Owner/admin only. Returns AlreadyExists if the
+    /// Register a Router under an account. Owner/admin only. Returns `AlreadyExists` if the
     /// `router_id` is taken.
     pub fn register_router(
         &self,
@@ -180,7 +180,7 @@ impl AccountStore {
         })
     }
 
-    /// Resolve a Router's canister id. Any member. Returns NotFound if the Router is not issued.
+    /// Resolve a Router's canister id. Any member. Returns `NotFound` if the Router is not issued.
     pub fn resolve_router(
         &self,
         account_id: &Principal,

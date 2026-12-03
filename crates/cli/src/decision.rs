@@ -3,7 +3,7 @@
 //! The wire shape is the System One request (`POST /v1/systemone`): one shared `state` plus typed
 //! questions, answered in a single forward pass. `gleaph ask` uses parallel `noul` (yes/no)
 //! questions — one per prepared-query candidate — so the returned probabilities are directly
-//! comparable, the arrangement DecisionRAG measured as better than independent scoring.
+//! comparable, the arrangement `DecisionRAG` measured as better than independent scoring.
 //!
 //! No model is required to use the CLI: this client is only constructed when `--model-url` is
 //! given. It performs no authorization and sees only the candidate descriptions that `gleaph ask`
@@ -35,7 +35,7 @@ pub enum ModelError {
 ///
 /// Decision models are trained on specific primitives. `Choice` normalises across a declared option
 /// set and is the right shape for routing a question onto a small catalog; `Noul` (one yes/no
-/// question per candidate) is the shape DecisionRAG uses for large candidate levels where a
+/// question per candidate) is the shape `DecisionRAG` uses for large candidate levels where a
 /// multiple-choice request would exceed the option cap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum JudgeMode {

@@ -141,11 +141,11 @@ pub enum StableMemoryClass {
     /// 2026-06-12; edge profiles are `EDGE_INLINE_PROPERTY_PROFILES` only).
     Compatibility,
 
-    /// A numbered registry slot that intentionally backs no stable collection (a retired MemoryId
+    /// A numbered registry slot that intentionally backs no stable collection (a retired `MemoryId`
     /// kept as an explicit hole so the registry stays consecutive and `validate_layout` passes).
     ///
     /// **Meaning:** Not a store. It has no stable-memory class, no rebuild path, and is excluded
-    /// from allocated-store counts (`allocated_region_count`). Kept so MemoryIds 9/10/12/13/14 stay
+    /// from allocated-store counts (`allocated_region_count`). Kept so `MemoryIds` 9/10/12/13/14 stay
     /// stable without a repack.
     Unallocated,
 }

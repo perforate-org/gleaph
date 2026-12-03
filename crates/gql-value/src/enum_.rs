@@ -75,13 +75,13 @@ pub enum Value {
     Time(u64),
     /// Nanoseconds since midnight (local time, no timezone).
     LocalTime(u64),
-    /// (unix_seconds, subsec_nanos) — UTC datetime.
+    /// (`unix_seconds`, `subsec_nanos`) — UTC datetime.
     DateTime(i64, u32),
-    /// (unix_seconds, subsec_nanos) — local datetime (no timezone).
+    /// (`unix_seconds`, `subsec_nanos`) — local datetime (no timezone).
     LocalDateTime(i64, u32),
-    /// (unix_seconds, subsec_nanos, tz_offset_seconds) — datetime with timezone.
+    /// (`unix_seconds`, `subsec_nanos`, `tz_offset_seconds`) — datetime with timezone.
     ZonedDateTime(i64, u32, i32),
-    /// (nanos_since_midnight, tz_offset_seconds) — time with timezone.
+    /// (`nanos_since_midnight`, `tz_offset_seconds`) — time with timezone.
     ZonedTime(u64, i32),
 
     // temporalDurationType

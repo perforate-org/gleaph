@@ -1,4 +1,4 @@
-//! Plan 0330 scratch spike crate: native measurement harness for the ANALYZER_ID=2
+//! Plan 0330 scratch spike crate: native measurement harness for the `ANALYZER_ID=2`
 //! Japanese lemmatization analyzer candidates. NOT wired into any canister or the
 //! pocket-ic build; this crate exists to record measurements in plan 0330 and is
 //! deleted (or parked) once plan 0331 lands the winner.
@@ -13,7 +13,7 @@
 //!   inflectable words, CJK bigrams (v1 parity) otherwise.
 //! - `vibrato` (B): vibrato 0.5.2 + ipadic-mecab compiled dictionary loaded from bytes.
 //! - `sudachi` (C): sudachi.rs 0.6.11 (suiko-sudachi crates.io redistribution) +
-//!   SudachiDict small loaded from bytes.
+//!   `SudachiDict` small loaded from bytes.
 //! - `lindera` (D): lindera 6.0 + ipadic embedded dictionary (bytes-loading of the system
 //!   dictionary does not exist in lindera 6.0 — `Dictionary::load_from_path` is
 //!   path-only; recorded in plan 0330 as "D is wasm-embedded-only").
@@ -27,7 +27,6 @@
     clippy::allow_attributes,
     clippy::allow_attributes_without_reason,
     clippy::as_conversions,
-    clippy::doc_markdown,
     clippy::manual_let_else,
     clippy::must_use_candidate,
     missing_docs,

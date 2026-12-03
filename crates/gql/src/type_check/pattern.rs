@@ -209,7 +209,7 @@ fn bind_edge(
     );
 }
 
-/// Extract concrete label names from a LabelExpr.
+/// Extract concrete label names from a `LabelExpr`.
 /// For simple Name labels and AND combinations, returns the label strings.
 /// For complex expressions (OR, NOT, Wildcard), returns empty.
 pub(super) fn extract_label_names(label_expr: Option<&LabelExpr>) -> Vec<String> {

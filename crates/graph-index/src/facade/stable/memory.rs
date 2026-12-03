@@ -1,7 +1,7 @@
 //! Graph-index canister stable-memory layout — see `facade/stable/layout.rs` and the typed
 //! registry `gleaph_graph_kernel::stable_layout` (ADR 0007).
 //!
-//! MemoryIds: router authorization → shard catalog → ownership config → derived postings.
+//! `MemoryIds`: router authorization → shard catalog → ownership config → derived postings.
 
 use candid::{CandidType, Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::GraphId;

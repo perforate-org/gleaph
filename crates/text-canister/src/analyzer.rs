@@ -14,7 +14,7 @@
 //! deterministic function of the input, and analysis is idempotent:
 //! `analyze(&units.join(" ")) == analyze(analyze_input)` holds for every fixture.
 //!
-//! This module supersedes the PoC corpus fixture helpers
+//! This module supersedes the `PoC` corpus fixture helpers
 //! (`ic_stable_text_postings::corpus::{is_cjk_token, expand_bigrams}`) for production:
 //! those exist only to synthesize benchmark corpora and must not be reused here. The
 //! pipeline identity is recorded as [`ANALYZER_ID`] in the index meta cell so index
@@ -288,7 +288,7 @@ pub use gleaph_graph_kernel::provisioning::dictionary::dict_required;
 
 /// True for characters eligible for CJK-run bigram expansion: Hiragana
 /// U+3041..=U+3096, Katakana U+30A1..=U+30FF, and CJK Unified Ideographs
-/// U+4E00..=U+9FFF — the same classes the PoC corpus fixtures model.
+/// U+4E00..=U+9FFF — the same classes the `PoC` corpus fixtures model.
 fn is_cjk_char(c: char) -> bool {
     matches!(
         c,
@@ -297,7 +297,7 @@ fn is_cjk_char(c: char) -> bool {
 }
 
 /// True for characters kept inside a word token: alphanumeric characters plus the
-/// connecting underscore (UAX #29 ExtendNumLet).
+/// connecting underscore (UAX #29 `ExtendNumLet`).
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }

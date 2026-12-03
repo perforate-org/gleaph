@@ -41,7 +41,7 @@ impl EdgeIdentity {
 /// once when the graph is loaded and must not be reconstructed for overlay-only
 /// changes.
 ///
-/// The hasher `S` backs both identity maps; it defaults to SipHash
+/// The hasher `S` backs both identity maps; it defaults to `SipHash`
 /// ([`std::collections::hash_map::RandomState`]).
 #[derive(Debug, Default, Clone)]
 pub struct GraphIdentityMap<S = std::collections::hash_map::RandomState> {

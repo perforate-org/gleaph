@@ -17,7 +17,6 @@
 #![expect(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::indexing_slicing,
     clippy::missing_errors_doc,

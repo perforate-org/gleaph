@@ -1,4 +1,4 @@
-//! GraphStore property helpers and edge orientation.
+//! `GraphStore` property helpers and edge orientation.
 
 use super::super::PropertyCatalogError;
 use super::super::stable::GRAPH_DEFAULT_EDGE_LABEL;

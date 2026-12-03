@@ -9,7 +9,6 @@
     test,
     expect(
         clippy::as_conversions,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::indexing_slicing,
         clippy::manual_let_else,
@@ -686,8 +685,8 @@ fn account_first_router_pays_the_quoted_admission() {
     );
 }
 
-/// ADR 0068 / ownership: a Managed deployment can move to SelfCustody by its owner, then a
-/// governance transfer changes the SelfCustody owner. A separate Managed deployment exercises the
+/// ADR 0068 / ownership: a Managed deployment can move to `SelfCustody` by its owner, then a
+/// governance transfer changes the `SelfCustody` owner. A separate Managed deployment exercises the
 /// record-only `set_deployment_owner` path. Controller handover itself is covered by the
 /// Provision unit tests; this E2E proves the public endpoints, auth, and state transitions.
 #[test]
@@ -938,7 +937,7 @@ fn billing_grant_reads_are_scoped() {
 }
 
 /// Ownership handover with a real canister: a Managed Router is issued directly by the relay,
-/// the owner takes the controllers, then governance transfers the SelfCustody owner. Every
+/// the owner takes the controllers, then governance transfers the `SelfCustody` owner. Every
 /// transition is checked through `canister_status`, not only the record.
 #[test]
 fn ownership_handover_moves_real_canister_controllers() {

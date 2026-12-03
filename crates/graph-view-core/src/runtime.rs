@@ -153,7 +153,7 @@ where
     cells: HashMap<DensityCell, Vec<usize>, S>,
 }
 
-/// A uniform grid over edge midpoints using the default SipHash hasher.
+/// A uniform grid over edge midpoints using the default `SipHash` hasher.
 impl DensityGrid {
     /// Bucket the given midpoints into cells of size `radius`.
     pub fn new(midpoints: &[glam::Vec2], radius: f32) -> Self {
@@ -500,7 +500,7 @@ where
     edges: EdgePrep<S>,
 }
 
-/// An empty runtime using the default SipHash hasher.
+/// An empty runtime using the default `SipHash` hasher.
 impl GraphRuntime {
     /// Create an empty runtime.
     pub fn new() -> Self {

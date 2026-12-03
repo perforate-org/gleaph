@@ -318,7 +318,7 @@ pub(crate) struct ShortestExpandOptions<'a> {
 }
 
 /// Holds a catalog [`EdgeLabelId`] per shortest-path search; expansion uses directed/undirected
-/// GraphStore APIs so wire MSB packing stays internal.
+/// `GraphStore` APIs so wire MSB packing stays internal.
 #[derive(Clone, Copy)]
 pub(crate) enum ShortestFixedLabelExpand {
     Forward { label: EdgeLabelId },

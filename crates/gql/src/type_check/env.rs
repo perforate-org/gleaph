@@ -86,7 +86,7 @@ pub(crate) struct TypeEnv<'a> {
     pub bindings: RapidHashMap<String, Type>,
     pub warnings: Vec<TypeWarning>,
     pub schema: &'a dyn PropertySchema,
-    /// Variables introduced by OPTIONAL MATCH — property access strips NonNull.
+    /// Variables introduced by OPTIONAL MATCH — property access strips `NonNull`.
     pub optional_vars: RapidHashSet<String>,
     /// `(var, property)` pairs narrowed to non-null by flow-sensitive WHERE analysis.
     pub narrowed_nonnull: RapidHashSet<(String, String)>,

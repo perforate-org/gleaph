@@ -10,7 +10,7 @@
 //! Determinism: the only ordering key is the docid itself; ties advance every cursor at
 //! the minimum in one step. No hashing, no floats. Restore cost is proportional to the
 //! skipped prefix of each run (positions are replayed through the readers) — acceptable
-//! at PoC scale and honest about the stable-store future, where positions become stored
+//! at `PoC` scale and honest about the stable-store future, where positions become stored
 //! cursors instead of replays.
 
 use crate::enc::PostingReader;

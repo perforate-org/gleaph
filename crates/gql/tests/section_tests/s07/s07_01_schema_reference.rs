@@ -49,7 +49,7 @@ mod absolute_catalog_schema_reference {
 mod predefined_schema_reference {
     use super::*;
 
-    /// s07.1-session-schema-reference — `HOME_SCHEMA` → Current("HOME_SCHEMA")
+    /// s07.1-session-schema-reference — `HOME_SCHEMA` → `Current("HOME_SCHEMA")`
     #[test]
     fn home_schema() {
         assert_eq!(
@@ -58,7 +58,7 @@ mod predefined_schema_reference {
         );
     }
 
-    /// s07.1-session-schema-reference — `CURRENT_SCHEMA` → Current("CURRENT_SCHEMA")
+    /// s07.1-session-schema-reference — `CURRENT_SCHEMA` → `Current("CURRENT_SCHEMA")`
     #[test]
     fn current_schema() {
         assert_eq!(

@@ -5,13 +5,13 @@
 //!
 //! DML stages each derived op in a heap buffer while the mutation runs ([`push_text_op`]). When
 //! the mutation commits — and before any read inside the same program that must see it — the
-//! staged ops move to the durable derived-index outbox (MemoryId 46) as
+//! staged ops move to the durable derived-index outbox (`MemoryId` 46) as
 //! [`DerivedIndexOutboxOp::TextDocument`](crate::facade::stable::derived_index_outbox::DerivedIndexOutboxOp)
 //! rows ([`persist_pending`]). Delivery reads only those durable rows ([`drain_text_outbox`]) and
 //! removes a row only after its canister accepted it, so unconfirmed text work survives traps,
 //! retries, and canister upgrades.
 //!
-//! Text rows are outbox-only: they never enter the failure-only repair journal (MemoryId 41) or
+//! Text rows are outbox-only: they never enter the failure-only repair journal (`MemoryId` 41) or
 //! the mutation-linked index pending floor, and the head-ordered property/vector drain skips them.
 //! They are ordered per TEXT definition only, so a definition whose canister is down or refuses
 //! this shard never holds up property, vector, or other text work.

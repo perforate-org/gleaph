@@ -46,7 +46,7 @@ pub enum GraphStoreError {
         vertex_ordinal: usize,
         property_id: PropertyId,
     },
-    /// CounterpartScan failed to resolve the canonical edge occurrence.
+    /// `CounterpartScan` failed to resolve the canonical edge occurrence.
     CounterpartLookup(CounterpartLookupError),
     /// A Building/Sealing index DML failed its Graph-owned phase, epoch, namespace, or capacity
     /// admission before canonical storage mutation.

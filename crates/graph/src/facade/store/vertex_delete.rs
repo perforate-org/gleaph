@@ -185,7 +185,7 @@ impl GraphStore {
     /// Enumerates the canonical incident-edge references that the purge will remove.
     ///
     /// Directed out-edges are already canonical (forward row at `vertex_id`); directed in-edges
-    /// and undirected rows are resolved through CounterpartScan because per-store bucket slots
+    /// and undirected rows are resolved through `CounterpartScan` because per-store bucket slots
     /// are independent (a forward-only compaction moves one half but not the other). This mirrors
     /// [`apply_maintenance_change`], which clears sidecars at the same canonical handles.
     ///

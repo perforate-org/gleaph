@@ -33,7 +33,6 @@
     clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::cast_possible_truncation,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
@@ -324,7 +323,7 @@ fn admin_upload_dict_chunk(
 }
 
 /// Relay-guarded dictionary finalize (trailing `opt` mode per plan 0335). RAW mode:
-/// verifies the streaming identity (xxh3_128 over the concatenated region) against
+/// verifies the streaming identity (`xxh3_128` over the concatenated region) against
 /// `expected_digest`, then structurally validates + materializes the resident set
 /// (plan 0334 rebind: validate + resident memcpy, NO decode). FRAMED mode (plan 0342):
 /// verifies the ACCUMULATED raw digest (streamed over region 16 during upload) + the total

@@ -1,4 +1,4 @@
-//! GraphStore `vertex` implementation.
+//! `GraphStore` `vertex` implementation.
 use crate::facade::topology::vertex::VertexState;
 use crate::index::federation_routing;
 use gleaph_graph_kernel::entry::VertexId;
@@ -20,7 +20,7 @@ impl GraphStore {
         crate::facade::topology::vertex::add().map_err(GraphStoreError::from)
     }
 
-    /// Adds `count` vertices under one GraphStore mutation boundary and returns their ids in
+    /// Adds `count` vertices under one `GraphStore` mutation boundary and returns their ids in
     /// order. Labels, properties and indexes are separate phases.
     pub(crate) fn insert_vertices(&self, count: u32) -> Result<Vec<VertexId>, GraphStoreError> {
         crate::facade::topology::vertex::add_many(count).map_err(GraphStoreError::from)

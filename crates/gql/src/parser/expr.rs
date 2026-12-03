@@ -1020,7 +1020,7 @@ impl Parser<'_> {
     // Helpers
     // ════════════════════════════════════════════════════════════════════════
 
-    /// Parse a BigInt literal string into the smallest integer type that fits.
+    /// Parse a `BigInt` literal string into the smallest integer type that fits.
     fn parse_bigint_literal(&self, start: usize, s: &str) -> Result<Expr, GqlError> {
         // Try i128 first
         if let Ok(v) = s.parse::<i128>() {
@@ -1152,7 +1152,7 @@ impl Parser<'_> {
         }
     }
 
-    /// Parse CAST(expr AS value_type).
+    /// Parse CAST(expr AS `value_type`).
     fn parse_cast_expr(&mut self, start: usize) -> Result<Expr, GqlError> {
         self.expect_keyword("CAST")?;
         self.expect_token(&Token::LParen)?;

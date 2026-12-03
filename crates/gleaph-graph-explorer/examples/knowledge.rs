@@ -43,7 +43,6 @@
     not(test),
     expect(
         clippy::as_conversions,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::format_push_string,
         clippy::indexing_slicing,
@@ -82,7 +81,7 @@ use gpui_graph::{
     LayoutProgress,
 };
 
-/// The demo directory, resolved from CARGO_MANIFEST_DIR so this works regardless
+/// The demo directory, resolved from `CARGO_MANIFEST_DIR` so this works regardless
 /// of the current working directory.
 const DEMO_ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../demo/knowledge");
 /// The lazy-issuance Router cache `gleaph network start` + a remote CLI command
@@ -92,7 +91,7 @@ const ROUTER_CACHE: &str = concat!(
     "/../../demo/knowledge/.gleaph/cache/account/local.router.json"
 );
 
-/// Per-frame layout work for the ForceAtlas2 relaxation. Small enough not to
+/// Per-frame layout work for the `ForceAtlas2` relaxation. Small enough not to
 /// blow the frame; iteration-bounded so a tiny graph settles in a few frames.
 const LAYOUT_BUDGET: LayoutBudget = LayoutBudget {
     max_iterations: 600,

@@ -3,7 +3,7 @@
 //! Three-level nesting mirrors GQL exactly:
 //!
 //!   mod s06 {                        // section
-//!       mod gql_program {            //   rule name
+//!       mod `gql_program` {            //   rule name
 //!           fn alternative_..() {}   //     each production alternative
 //!       }
 //!   }

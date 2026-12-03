@@ -263,7 +263,7 @@ impl ProvisionJobStore {
         (jobs, owners, markers)
     }
 
-    /// Insert a job record idempotently. Same request_id returns the existing record.
+    /// Insert a job record idempotently. Same `request_id` returns the existing record.
     pub fn insert_or_idempotent(
         &self,
         record: ProvisionJobRecord,
@@ -294,7 +294,7 @@ impl ProvisionJobStore {
 
     /// Preflight all lock conflicts, then in one block co-write Map 1, Map 2, and Map 3.
     /// Same-key returns the existing record without any write. Any held intent returns
-    /// IntentLockHeld before any canonical or derived mutation.
+    /// `IntentLockHeld` before any canonical or derived mutation.
     pub fn insert_with_intent_locks(
         &self,
         record: ProvisionJobRecord,
@@ -802,7 +802,7 @@ impl ProvisionJobStore {
             .collect()
     }
 
-    /// Governance repair for a Managed deployment's owner. SelfCustody is rejected because its
+    /// Governance repair for a Managed deployment's owner. `SelfCustody` is rejected because its
     /// owner also controls the canisters and must go through a controller handover.
     pub fn set_deployment_owner(
         &self,
@@ -825,7 +825,7 @@ impl ProvisionJobStore {
         })
     }
 
-    /// Commit a SelfCustody owner change. The caller moves the canister controllers first.
+    /// Commit a `SelfCustody` owner change. The caller moves the canister controllers first.
     pub fn set_self_custody_owner(
         &self,
         deployment_id: DeploymentId,

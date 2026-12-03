@@ -1,4 +1,4 @@
-//! The client mutation journal (MemoryId 7) and its index of unsettled mutations (MemoryId 60).
+//! The client mutation journal (`MemoryId` 7) and its index of unsettled mutations (`MemoryId` 60).
 //!
 //! A mutation is *unsettled* while the Router may still dispatch it to a Graph or owe the Graph
 //! its retirement: its record is not terminal, or it is terminal but still owes a scalar

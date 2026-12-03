@@ -91,9 +91,9 @@ pub enum DeploymentCommand {
     Job(DeploymentJobArgs),
     /// Governance repair of a Managed deployment's owner.
     SetOwner(DeploymentSetOwnerArgs),
-    /// Managed -> SelfCustody handover by the deployment owner.
+    /// Managed -> `SelfCustody` handover by the deployment owner.
     TakeOwnership(DeploymentTakeOwnershipArgs),
-    /// Governance transfer of a SelfCustody deployment's owner.
+    /// Governance transfer of a `SelfCustody` deployment's owner.
     TransferSelfCustody(DeploymentTransferSelfCustodyArgs),
     /// Read-only check of every recorded canister against `canister_status`.
     Reconcile(DeploymentReconcileArgs),
@@ -163,7 +163,7 @@ pub struct DeploymentTakeOwnershipArgs {
 /// Arguments of `deployment transfer-self-custody`.
 #[derive(Debug, clap::Args)]
 pub struct DeploymentTransferSelfCustodyArgs {
-    /// SelfCustody deployment whose owner is replaced.
+    /// `SelfCustody` deployment whose owner is replaced.
     #[arg(long, value_name = "PRINCIPAL")]
     pub deployment: String,
     /// New owner principal.
@@ -420,7 +420,7 @@ pub struct BootstrapInitArgs {
     #[arg(long, value_name = "HEX", group = "init-args")]
     pub init_args_hex: Option<String>,
     /// Init argument as JSON, built through the typed mirror (`provision` only;
-    /// schema: crate::bootstrap::ProvisionInitArgsInput).
+    /// schema: `crate::bootstrap::ProvisionInitArgsInput`).
     #[arg(long, value_name = "JSON", group = "init-args")]
     pub init_args: Option<String>,
 }
@@ -438,7 +438,7 @@ pub struct BootstrapDeployArgs {
     #[command(flatten)]
     pub init_args: BootstrapInitArgs,
     /// Cycles attached to `create_canister`. Defaults to the same amount Provision's
-    /// issuance attaches to freshly created canisters (INITIAL_CANISTER_CYCLES,
+    /// issuance attaches to freshly created canisters (`INITIAL_CANISTER_CYCLES`,
     /// crates/provision/src/canister/mod.rs).
     #[arg(long, value_name = "CYCLES")]
     pub cycles: Option<u128>,
@@ -503,7 +503,7 @@ pub enum ArtifactCommand {
 pub struct ArtifactIngestArgs {
     /// Path to the wasm file to ingest.
     pub wasm: PathBuf,
-    /// Target canister kind (Router | Graph | PropertyIndex | VectorCanister | TextCanister | Inference).
+    /// Target canister kind (Router | Graph | `PropertyIndex` | `VectorCanister` | `TextCanister` | Inference).
     #[arg(long, value_name = "KIND")]
     pub kind: String,
     /// Semantic version to publish under.
@@ -539,7 +539,7 @@ pub enum ReleaseCommand {
 /// Arguments of `release publish`.
 #[derive(Debug, clap::Args)]
 pub struct ReleasePublishCliArgs {
-    /// JSON manifest path; see crate::manifest for the schema.
+    /// JSON manifest path; see `crate::manifest` for the schema.
     #[arg(long, value_name = "PATH")]
     pub manifest: PathBuf,
 }

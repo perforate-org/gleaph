@@ -74,7 +74,7 @@ pub struct LoadArgs {
     /// One YAML/JSON artifact, or the vertices and edges NDJSON files.
     #[arg(value_name = "ARTIFACT")]
     pub artifacts: Vec<PathBuf>,
-    /// Router canister principal (required unless supplied by GLEAPH_CANISTER or `gleaph.toml`).
+    /// Router canister principal (required unless supplied by `GLEAPH_CANISTER` or `gleaph.toml`).
     #[arg(long, value_name = "PRINCIPAL")]
     pub canister: Option<String>,
     /// Logical graph name; omitted for the caller's default (HOME) graph.

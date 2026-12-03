@@ -593,7 +593,7 @@ impl IndexStore {
     /// For each hit this performs one `BTreeSet::contains` lookup for the exact
     /// `(property_id, value, shard_id, vertex_id)` posting. Work is therefore proportional to the
     /// page size and safe for range-walk pages whose hits may be scattered across arbitrary
-    /// `(shard_id, vertex_id) intervals. Used by `Self::lookup_range_intersection_page`; callers
+    /// `(shard_id, vertex_id)` intervals. Used by `Self::lookup_range_intersection_page`; callers
     /// that know their hits are densely packed in `(shard_id, vertex_id)` order can use
     /// `Self::filter_hits_by_equal` instead.
     fn filter_hits_by_equal_point_lookup(

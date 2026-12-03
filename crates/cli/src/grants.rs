@@ -37,7 +37,7 @@ pub struct GrantsApplyArgs {
     /// Apply a single policy file instead of the whole directory.
     #[arg(long, value_name = "PATH", conflicts_with = "dir")]
     pub file: Option<PathBuf>,
-    /// Router canister principal (required unless supplied by GLEAPH_CANISTER or `gleaph.toml`).
+    /// Router canister principal (required unless supplied by `GLEAPH_CANISTER` or `gleaph.toml`).
     #[arg(long, value_name = "PRINCIPAL")]
     pub canister: Option<String>,
     /// Network name (ic/local) or an HTTP(S) endpoint URL.

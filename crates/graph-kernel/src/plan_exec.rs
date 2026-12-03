@@ -273,7 +273,7 @@ impl GqlExecutionMode {
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct ExecutePlanArgs {
     pub target_shard_id: ShardId,
-    /// Per-graph key for ELEMENT_ID/path id encoding.
+    /// Per-graph key for `ELEMENT_ID/path` id encoding.
     pub element_id_encoding_key: [u8; 16],
     /// Router-issued idempotency key for update/DML execution.
     pub mutation_id: Option<MutationId>,
@@ -1257,7 +1257,7 @@ pub struct GqlQueryResult {
 ///
 /// Candid shape: `record { shard_id : nat32; dispatched : nat64; chain_survivors : nat64 }`.
 /// A dispatched candidate survives iff its searched-binding vertex passes the lowered
-/// authorization chain (grant coverage, ReBAC exists traversal, policy predicates, label
+/// authorization chain (grant coverage, `ReBAC` exists traversal, policy predicates, label
 /// membership) — survival is independent of the prefix join. The graph fills one entry
 /// per SEARCH-bearing execution; the Router aggregates the per-shard entries across the
 /// deepening rounds.
@@ -1431,7 +1431,7 @@ pub enum GraphMutationRetirementWireV1 {
 
 /// Validate the request-kind-specific combinations allowed in the Graph journal.
 ///
-/// PlanExecution retains the scalar state machine. Ordered mutation families are completed
+/// `PlanExecution` retains the scalar state machine. Ordered mutation families are completed
 /// requests and therefore cannot carry partial-progress state.
 pub fn validate_graph_mutation_journal_fields(
     identity: &GraphMutationRequestIdentityV1,
@@ -1836,7 +1836,7 @@ pub struct OrderedMutationRetirementArgsV1 {
     pub retired_below: MutationId,
 }
 
-/// Arguments for scalar (PlanExecution) mutation retirement.
+/// Arguments for scalar (`PlanExecution`) mutation retirement.
 ///
 /// A scalar mutation has no request fingerprint: its journal identity is the family itself
 /// (`GraphMutationRequestIdentityV1::PlanExecution`), so the receipt a retirement confirms is what the Router actually
@@ -2921,7 +2921,7 @@ mod tests {
 
     /// A scalar entry may carry the exact-retirement lifecycle.
     ///
-    /// The rule used to forbid it, which forced every PlanExecution entry to `NotApplicable` - the state the Graph GC is
+    /// The rule used to forbid it, which forced every `PlanExecution` entry to `NotApplicable` - the state the Graph GC is
     /// allowed to age out - while the Router could still re-dispatch the mutation. The three wire states are now all
     /// accepted; `Active` is what makes "evidence retained until the owner retires it" expressible.
     #[test]

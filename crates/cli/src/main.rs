@@ -1,7 +1,6 @@
 //! The top-level Gleaph command-line interface.
 
 #![expect(
-    clippy::doc_markdown,
     clippy::fn_params_excessive_bools,
     clippy::missing_errors_doc,
     clippy::needless_pass_by_value,
@@ -154,8 +153,8 @@ struct NetworkStartArgs {
     #[arg(long, value_name = "PATH")]
     provision_wasm: Option<PathBuf>,
     /// Directory holding the platform wasm artifacts under their conventional names
-    /// (gleaph_account.wasm, gleaph_provision.wasm, gleaph_router.wasm, gleaph_graph.wasm,
-    /// gleaph_graph_index.wasm, gleaph_vector_canister.wasm, text_canister.wasm). When omitted,
+    /// (`gleaph_account.wasm`, `gleaph_provision.wasm`, `gleaph_router.wasm`, `gleaph_graph.wasm`,
+    /// `gleaph_graph_index.wasm`, `gleaph_vector_canister.wasm`, `text_canister.wasm`). When omitted,
     /// `network start` auto-discovers it by walking up from the project root looking for
     /// `target/platform-wasm/wasm32-unknown-unknown/release` (a repo-checkout build). When
     /// found, `network start` seeds the Provision artifact catalog and activates release
@@ -282,7 +281,7 @@ enum PreparedCommand {
 struct RemoteMigrationArgs {
     #[command(flatten)]
     dir: MigrationDirArgs,
-    /// Router canister principal (required unless supplied by GLEAPH_CANISTER or `gleaph.toml`).
+    /// Router canister principal (required unless supplied by `GLEAPH_CANISTER` or `gleaph.toml`).
     #[arg(long, value_name = "PRINCIPAL")]
     canister: Option<String>,
     /// Network name (ic/local) or an HTTP(S) endpoint URL.
@@ -300,7 +299,7 @@ struct RemoteMigrationArgs {
 struct RemotePreparedArgs {
     #[command(flatten)]
     dir: PreparedDirArgs,
-    /// Router canister principal (required unless supplied by GLEAPH_CANISTER or `gleaph.toml`).
+    /// Router canister principal (required unless supplied by `GLEAPH_CANISTER` or `gleaph.toml`).
     #[arg(long, value_name = "PRINCIPAL")]
     canister: Option<String>,
     /// Network name (ic/local) or an HTTP(S) endpoint URL.

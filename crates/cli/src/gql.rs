@@ -29,7 +29,7 @@ pub struct GqlArgs {
     /// Parameter binding `NAME=VALUE` where VALUE is a JSON scalar or array; repeatable.
     #[arg(long = "param", value_name = "NAME=VALUE")]
     pub param: Vec<String>,
-    /// Binary parameter binding `NAME=BASE64`; repeatable. Used for encoded ELEMENT_ID anchors.
+    /// Binary parameter binding `NAME=BASE64`; repeatable. Used for encoded `ELEMENT_ID` anchors.
     #[arg(long = "param-bytes", value_name = "NAME=BASE64")]
     pub param_bytes: Vec<String>,
     /// Router canister principal.

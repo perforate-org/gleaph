@@ -33,14 +33,14 @@ fn node_label(input: &str) -> LabelExpr {
 mod label_expression {
     use super::*;
 
-    /// MATCH (n:Person) RETURN n → LabelExpr::Name("Person")
+    /// MATCH (n:Person) RETURN n → `LabelExpr::Name("Person")`
     #[test]
     fn single_label() {
         let label = node_label("MATCH (n:Person) RETURN n");
         assert_eq!(label, LabelExpr::Name("Person".to_string()));
     }
 
-    /// MATCH (n:Person&Employee) RETURN n → LabelExpr::And
+    /// MATCH (n:Person&Employee) RETURN n → `LabelExpr::And`
     #[test]
     fn conjunction() {
         let label = node_label("MATCH (n:Person&Employee) RETURN n");
@@ -53,7 +53,7 @@ mod label_expression {
         }
     }
 
-    /// MATCH (n:Person|Company) RETURN n → LabelExpr::Or
+    /// MATCH (n:Person|Company) RETURN n → `LabelExpr::Or`
     #[test]
     fn disjunction() {
         let label = node_label("MATCH (n:Person|Company) RETURN n");
@@ -66,7 +66,7 @@ mod label_expression {
         }
     }
 
-    /// MATCH (n:!Person) RETURN n → LabelExpr::Not
+    /// MATCH (n:!Person) RETURN n → `LabelExpr::Not`
     #[test]
     fn negation() {
         let label = node_label("MATCH (n:!Person) RETURN n");
@@ -78,7 +78,7 @@ mod label_expression {
         }
     }
 
-    /// MATCH (n:%) RETURN n → LabelExpr::Wildcard
+    /// MATCH (n:%) RETURN n → `LabelExpr::Wildcard`
     #[test]
     fn wildcard() {
         let label = node_label("MATCH (n:%) RETURN n");

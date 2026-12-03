@@ -1649,7 +1649,7 @@ mod tests {
     }
 
     /// Full drain over a mixed fixture: every vertex whose label AND property match emits
-    /// exactly one VertexText fact carrying the raw value, in deterministic key order;
+    /// exactly one `VertexText` fact carrying the raw value, in deterministic key order;
     /// a non-matching label, a non-matching property, and a non-text stored value are all
     /// excluded.
     #[test]

@@ -175,7 +175,7 @@ pub const KNOWLEDGE_PRESETS: &[&QueryPreset] = &[
     &TEAM_READABLE_DOCUMENTS_PRESET,
 ];
 
-/// Citation reach: Documents reachable from the GraphRAG paper through `CITES`
+/// Citation reach: Documents reachable from the `GraphRAG` paper through `CITES`
 /// up to depth 3; the trail edges are returned as a hop list.
 pub const CITATION_REACH_PRESET: QueryPreset = QueryPreset {
     id: "citation-reach",

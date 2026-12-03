@@ -363,7 +363,7 @@ fn deepening_may_start_round(next_round: u32) -> bool {
         )
 }
 
-/// Why a deepening search stopped after a finished round (ADR 0078; NonLeading per ADR 0092).
+/// Why a deepening search stopped after a finished round (ADR 0078; `NonLeading` per ADR 0092).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DeepeningStop {
     /// At least k authorized rows were observed; not truncated.
@@ -371,7 +371,7 @@ enum DeepeningStop {
     /// The vector index returned fewer candidates than requested: the candidate universe
     /// holds fewer than k authorized rows.
     CandidatesExhausted,
-    /// ADR 0092 (NonLeading only): cumulative `chain_survivors == cumulative dispatched`
+    /// ADR 0092 (`NonLeading` only): cumulative `chain_survivors == cumulative dispatched`
     /// and both below k — the global top-k was consumed with no chain loss, so the join was
     /// sparse. Complete, non-truncated answer (ADR 0034).
     Sparsity,
@@ -436,7 +436,7 @@ fn deepening_stop(
     None
 }
 
-/// Classify one finished round for a **NonLeading** SEARCH on the ADR 0092 receipt
+/// Classify one finished round for a **`NonLeading`** SEARCH on the ADR 0092 receipt
 /// criterion, cumulative across rounds (per shard aggregated to sums by the caller). The
 /// graph executor reports per shard how many dispatched candidates passed the lowered
 /// authorization/policy chain at the SEARCH binding, so the classifier can distinguish the
@@ -453,7 +453,7 @@ fn deepening_stop(
 ///   globally-nearest hit that legitimately joins to nothing yields an empty,
 ///   non-truncated answer).
 /// - candidate exhaustion with survivors < k → `CandidatesExhausted`: the fully-consumed
-///   candidate universe is a **complete, non-truncated** answer for NonLeading receipts;
+///   candidate universe is a **complete, non-truncated** answer for `NonLeading` receipts;
 ///   only budget exhaustion truncates (ADR 0092 exhaustion rule).
 /// - budget exhaustion with survivors < k → `BudgetExhausted`: truncated — more candidates
 ///   exist beyond the budget bound.

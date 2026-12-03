@@ -386,7 +386,7 @@ use rayon::prelude::*;
 
 /// Candidate count at or above which the per-edge geometry map runs on rayon
 /// workers instead of the serial driver. Wasm-family builds link no rayon and
-/// always take the serial driver (same policy as the ForceAtlas2 phases).
+/// always take the serial driver (same policy as the `ForceAtlas2` phases).
 #[cfg(not(target_family = "wasm"))]
 const PAR_MIN_EDGES: usize = 1024;
 

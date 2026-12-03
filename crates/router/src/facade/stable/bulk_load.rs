@@ -172,7 +172,7 @@ impl BulkLoadGraphReceiptV1 {
     }
 }
 
-/// Immutable normalized public chunk envelope retained in MemoryId 49.  It deliberately mirrors
+/// Immutable normalized public chunk envelope retained in `MemoryId` 49.  It deliberately mirrors
 /// the public vertex/edge variants without widening the public API; conversion back to
 /// [`BulkLoadChunkV1`] delegates fingerprinting and validation to that single public SSOT.
 #[derive(Clone, Debug, PartialEq, CandidType, Deserialize)]

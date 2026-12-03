@@ -1,4 +1,4 @@
-//! GraphStore `edge_insert` implementation.
+//! `GraphStore` `edge_insert` implementation.
 
 use crate::facade::topology::insert::{EdgeEnds, Placement};
 use gleaph_gql::Value;

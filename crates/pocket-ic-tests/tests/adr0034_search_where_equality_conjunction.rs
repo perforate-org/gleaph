@@ -1,9 +1,9 @@
 //! PocketIC coverage for ADR 0034: `SEARCH ... WHERE` equality conjunction.
 //!
 //! Semantics under test:
-//!   C_i = property_index_equal(Document, property_i, value_i)
-//!   C   = INTERSECT_i C_i  (bounded by MAX_EQUALITY_INTERSECTION_ARMS)
-//!   result = vector_top_k(document_embedding, subjects = C, limit)
+//!   `C_i` = `property_index_equal(Document, property_i, value_i)`
+//!   C   = `INTERSECT_i` `C_i`  (bounded by `MAX_EQUALITY_INTERSECTION_ARMS`)
+//!   result = `vector_top_k(document_embedding, subjects = C, limit)`
 //!
 //! - Candidate membership is the exact label-scoped Property Index intersection before vector ranking.
 //! - A vertex matching only one arm cannot consume a top-k position, even if it is globally nearer.
@@ -14,7 +14,6 @@
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::indexing_slicing,

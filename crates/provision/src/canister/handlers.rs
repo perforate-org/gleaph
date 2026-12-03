@@ -93,7 +93,7 @@ pub async fn accept_envelope_handler(req: ProvisionRequest) -> ProvisionIngressR
     }
 }
 
-/// Authorize an explicit Managed -> SelfCustody handover.
+/// Authorize an explicit Managed -> `SelfCustody` handover.
 pub async fn take_ownership_handler(
     deployment_id: DeploymentId,
 ) -> Result<DeploymentRecord, TakeOwnershipError> {
@@ -112,7 +112,7 @@ pub fn set_deployment_owner_handler(
     set_deployment_owner_with_caller(caller, &store, deployment_id, new_owner)
 }
 
-/// Authorize a governance-only SelfCustody owner transfer and forward to the controller handover.
+/// Authorize a governance-only `SelfCustody` owner transfer and forward to the controller handover.
 pub async fn transfer_self_custody_handler(
     deployment_id: DeploymentId,
     new_owner: Principal,
@@ -307,7 +307,7 @@ pub fn quote_admission_handler(resource_count: u32) -> Result<AdmissionQuote, Ad
 /// Authorize `query_job` from the IC runtime and map all errors to `None`.
 ///
 /// The wire surface returns `opt ProvisionJobView` per `provision.did`; callers do not
-/// distinguish NotAuthorized from NotFound. The auth check still runs inside
+/// distinguish `NotAuthorized` from `NotFound`. The auth check still runs inside
 /// `query_job_with_caller` before the mapping.
 pub fn query_job_handler(
     request_id: [u8; 32],

@@ -2,7 +2,6 @@
     test,
     expect(
         clippy::doc_link_with_quotes,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::indexing_slicing,
         clippy::match_same_arms,

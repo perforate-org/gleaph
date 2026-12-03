@@ -288,7 +288,7 @@ fn retirement_appendix_len(retirement: &GraphMutationRetirementV1) -> usize {
     }
 }
 
-/// Compute the exact encoded MemoryId 39 journal record size from one canonical entry shape.
+/// Compute the exact encoded `MemoryId` 39 journal record size from one canonical entry shape.
 ///
 /// The encoder and the ordered-handler admission both call this helper. The latter supplies
 /// cardinalities before allocation, while the former supplies the cardinalities of the actual

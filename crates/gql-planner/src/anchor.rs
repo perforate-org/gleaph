@@ -225,7 +225,7 @@ fn extract_where_equality_props(var: &str, expr: &Expr) -> Vec<String> {
     props
 }
 
-/// Extract a simple label name from a LabelExpr (only handles single labels).
+/// Extract a simple label name from a `LabelExpr` (only handles single labels).
 pub fn extract_simple_label(label: &Option<LabelExpr>) -> Option<String> {
     match label {
         Some(LabelExpr::Name(name)) => Some(name.clone()),
@@ -597,7 +597,7 @@ fn extract_range_predicate(expr: &Expr) -> Option<(String, String, ScanValue, Cm
     None
 }
 
-/// Extract `(variable_name, property_path)` from a PropertyAccess expression.
+/// Extract `(variable_name, property_path)` from a `PropertyAccess` expression.
 ///
 /// A nested chain such as `v.stats.score` yields the canonical dotted path
 /// `"stats.score"` so indexed nested leaves share one property-name form with the
@@ -626,7 +626,7 @@ pub(crate) fn extract_property_access(expr: &Expr) -> Option<(String, String)> {
 
 /// Check if a value expression is something we can use in an index scan.
 /// Check if a variable has multiple indexed equality predicates in the WHERE clause,
-/// which would benefit from an IndexIntersection scan.
+/// which would benefit from an `IndexIntersection` scan.
 pub fn find_index_intersection(
     variable: &str,
     where_expr: &Expr,

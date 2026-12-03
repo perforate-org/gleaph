@@ -1,7 +1,7 @@
-//! Client mutation sessions (MemoryId 59), after RIFL's exactly-once RPCs.
+//! Client mutation sessions (`MemoryId` 59), after RIFL's exactly-once RPCs.
 //!
 //! A client numbers its mutation requests in a session it opened and reports, with each, the
-//! sequence number below which it has every outcome. The client mutation journal (MemoryId 7)
+//! sequence number below which it has every outcome. The client mutation journal (`MemoryId` 7)
 //! keys a request by its session and sequence number, and a terminal record goes once its
 //! session acknowledged it or its session's lease ran out, unless an obligation pins it: the
 //! journal holds what clients may still retry, not every request of a retention window.
@@ -338,7 +338,7 @@ mod tests {
         Finished,
         /// Routing released before any dispatch envelope was written: it never reached a Graph.
         Pristine,
-        /// Dispatched to a shard whose outcome is still unknown (CanonicalPending).
+        /// Dispatched to a shard whose outcome is still unknown (`CanonicalPending`).
         Dispatched,
     }
 

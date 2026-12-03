@@ -2,19 +2,19 @@
 //!
 //! `DROP INDEX` removes the catalog row before the postings it owned are purged from
 //! graph-index. The purge obligation therefore cannot live in the catalog row or in an
-//! active call: this collection is the sole durable identity of "this PhysicalIndexId's
+//! active call: this collection is the sole durable identity of "this `PhysicalIndexId`'s
 //! postings must be purged until every frozen drain target confirms completion".
 //!
 //! Ownership boundaries:
 //! - Router owns this record set (catalog SSOT); graph-index owns posting state and
 //!   validates every resume cursor against the purge request identity.
-//! - One record per PhysicalIndexId. Allocation is monotonic and never reused, so a
+//! - One record per `PhysicalIndexId`. Allocation is monotonic and never reused, so a
 //!   deleted record can never be resurrected by a later CREATE INDEX.
 //! - Drain targets are frozen at retirement time (`graph_index_lookup_targets` resolved
 //!   BEFORE the destructive catalog mutation), so shard attach/detach between attempts
 //!   can neither add nor drop purge work.
 //! - A record is deleted exactly when its last pending target confirms `done`. There are
-//!   no terminal tombstones; PhysicalIndexId non-reuse makes them unnecessary.
+//!   no terminal tombstones; `PhysicalIndexId` non-reuse makes them unnecessary.
 
 use candid::{CandidType, Principal, decode_one, encode_one};
 use ic_stable_structures::storable::{Bound, Storable};
@@ -126,7 +126,7 @@ pub(crate) fn lookup_retirement(physical_index_id: PhysicalIndexId) -> Option<Re
 }
 
 /// Scans up to `budget` records with key strictly greater than `after`, ascending.
-/// Returns `(rows, last_examined_key)` where rows carry their raw PhysicalIndexId keys.
+/// Returns `(rows, last_examined_key)` where rows carry their raw `PhysicalIndexId` keys.
 #[cfg_attr(
     not(target_family = "wasm"),
     allow(dead_code, reason = "driven by the retirement-drain lane and tests")

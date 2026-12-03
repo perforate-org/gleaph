@@ -14,7 +14,7 @@
 //!   the previous attempt stopped, with no caller in the loop.
 //!
 //! Completion contract: a record is deleted only when its last frozen target confirms
-//! `done`. PhysicalIndexId allocation is monotonic and never reused, so deletion cannot
+//! `done`. `PhysicalIndexId` allocation is monotonic and never reused, so deletion cannot
 //! be resurrected by a later CREATE INDEX.
 
 use candid::Principal;

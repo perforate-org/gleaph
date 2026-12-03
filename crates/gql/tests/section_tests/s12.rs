@@ -384,7 +384,7 @@ mod create_graph_type_statement {
         ));
     }
 
-    /// CREATE GRAPH TYPE gt COPY OF otherType — with copy_of source
+    /// CREATE GRAPH TYPE gt COPY OF otherType — with `copy_of` source
     #[test]
     fn copy_of() {
         let prog = p("CREATE GRAPH TYPE gt COPY OF otherType");

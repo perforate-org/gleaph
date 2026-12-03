@@ -640,7 +640,7 @@ fn infer_cypher_function(name: &str, _env: &TypeEnv<'_>, _args: &[Expr]) -> Type
 
 // ── Expression checking (emits warnings) ──
 
-/// Check an expression in boolean context, emitting NonBooleanCondition if not boolean.
+/// Check an expression in boolean context, emitting `NonBooleanCondition` if not boolean.
 pub(crate) fn check_boolean_context(env: &mut TypeEnv<'_>, expr: &Expr) {
     let ty = infer_expr(env, expr);
     let unwrapped = unwrap_nonnull(&ty);
@@ -721,7 +721,7 @@ pub(crate) fn check_arithmetic(env: &mut TypeEnv<'_>, op: BinaryOp, left: &Expr,
     }
 }
 
-/// Check IS NULL / IS NOT NULL on NonNull properties.
+/// Check IS NULL / IS NOT NULL on `NonNull` properties.
 pub(crate) fn check_null_test(env: &mut TypeEnv<'_>, expr: &Expr, negated: bool) {
     let ty = infer_expr(env, expr);
     if matches!(&ty, Type::NonNull(_)) {

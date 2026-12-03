@@ -4,7 +4,6 @@
 //! values, while code-generation profiles consume them without depending on Router internals.
 
 #![expect(
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::struct_excessive_bools,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -78,7 +77,7 @@ pub struct PreparedOperation {
     /// Sort keys accepted by the operation.
     #[serde(default)]
     pub allowed_sorts: Vec<SortKey>,
-    /// Cross-index TEXT score fusion: property names whose text_index contributions are summed
+    /// Cross-index TEXT score fusion: property names whose `text_index` contributions are summed
     /// into the scanned property's score. `None` = single-index behaviour. The first entry names
     /// the scanned property; the Router verifies it matches the plan's `TextScan` property.
     #[serde(default)]

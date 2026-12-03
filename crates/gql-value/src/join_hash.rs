@@ -1,4 +1,4 @@
-//! Stable hashing for join-key bucketing (HashJoin, DISTINCT seeds, etc.).
+//! Stable hashing for join-key bucketing (`HashJoin`, DISTINCT seeds, etc.).
 //!
 //! Feed into any [`std::hash::Hasher`]. Not a Rust `Hash` impl on [`Value`]:
 //! equality is [`PartialEq`] only; this mixes discriminants and payloads so that **when two

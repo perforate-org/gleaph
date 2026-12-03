@@ -15,7 +15,7 @@ use gleaph_gql::ast::*;
 mod select_statement {
     use super::*;
 
-    /// SELECT * FROM g MATCH (n) — star, source is GraphMatchList
+    /// SELECT * FROM g MATCH (n) — star, source is `GraphMatchList`
     #[test]
     fn select_star_from_graph_match() {
         let prog = p("SELECT * FROM g MATCH (n)");

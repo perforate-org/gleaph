@@ -1,8 +1,8 @@
 //! Provision canister dictionary catalog facade (plan 0335 todo 1).
 //!
 //! Wraps two dedicated stable regions:
-//! - `PROVISION_DICT_CATALOG` (MemoryId 13): `DictCatalogKey -> DictCatalogEntry`.
-//! - `PROVISION_DICT_CHUNKS` (MemoryId 14): append-oriented `DictChunkKey -> DictChunk`
+//! - `PROVISION_DICT_CATALOG` (`MemoryId` 13): `DictCatalogKey -> DictCatalogEntry`.
+//! - `PROVISION_DICT_CHUNKS` (`MemoryId` 14): append-oriented `DictChunkKey -> DictChunk`
 //!   holding the ≤1 MiB compressed chunks (ADR 0087 chunk-store shape).
 //!
 //! The facade is a regular struct (not a singleton) so handlers instantiate it per call,

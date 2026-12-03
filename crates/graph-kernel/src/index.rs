@@ -16,7 +16,7 @@ pub const MAX_INDEX_VALUE_KEY_BYTES: usize = 4096;
 ///
 /// `MAX_EQUALITY_INTERSECTION_ARMS` is the execution limit, not a GQL syntax limit. The planner is
 /// free to accept longer pure equality conjunctions; the Router lowers 1 arm to a single equality
-/// lookup and 2..=MAX_EQUALITY_INTERSECTION_ARMS arms to the bounded intersection. Requests that
+/// lookup and `2..=MAX_EQUALITY_INTERSECTION_ARMS` arms to the bounded intersection. Requests that
 /// resolve to more arms are rejected with a provider-specific error before any index canister call.
 pub const MAX_EQUALITY_INTERSECTION_ARMS: usize = 16;
 

@@ -1,4 +1,4 @@
-//! Expand and ExpandFilter execution (CSR traversal, federation, equality index).
+//! Expand and `ExpandFilter` execution (CSR traversal, federation, equality index).
 
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -217,7 +217,7 @@ fn canonical_forward_owner_for_expand(
 }
 
 /// Builds the orientation-aware physical occurrence for an expanded edge before
-/// CounterpartScan canonicalization.
+/// `CounterpartScan` canonicalization.
 fn canonical_edge_occurrence_for_expand(
     probe_vertex_id: VertexId,
     direction: EdgeDirection,

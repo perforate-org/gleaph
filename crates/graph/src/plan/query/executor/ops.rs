@@ -2541,7 +2541,7 @@ mod tests {
     }
 
     /// Fixture names → returned vertex ids: `d1` matches through `ax1`; `d2` has no
-    /// GRANTED_TO edge; `d3` matches through two accounts (`ax2`, `ax3`); `d4`'s only
+    /// `GRANTED_TO` edge; `d3` matches through two accounts (`ax2`, `ax3`); `d4`'s only
     /// grant points at an account failing the terminal predicate.
     fn semi_fixture(store: &GraphStore) -> (VertexId, VertexId, VertexId, VertexId) {
         let doc = |name: &str| {

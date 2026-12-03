@@ -1983,7 +1983,7 @@ fn publish_args(
     )
 }
 
-/// (c) artifact_publish_metadata rejects non-bootstrap caller.
+/// (c) `artifact_publish_metadata` rejects non-bootstrap caller.
 #[test]
 fn artifact_publish_metadata_rejects_non_bootstrap_caller() {
     reset_all_maps();
@@ -1994,7 +1994,7 @@ fn artifact_publish_metadata_rejects_non_bootstrap_caller() {
     assert!(ProvisionArtifactStore::new().get_metadata(&id).is_none());
 }
 
-/// (d) artifact_upload_chunk validates chunk hash.
+/// (d) `artifact_upload_chunk` validates chunk hash.
 #[test]
 fn artifact_upload_chunk_validates_chunk_hash() {
     reset_all_maps();
@@ -2021,7 +2021,7 @@ fn artifact_upload_chunk_validates_chunk_hash() {
     assert!(ProvisionArtifactStore::new().get_upload(&id).is_none());
 }
 
-/// (g) artifact_upload_chunk rejects out-of-range chunk index.
+/// (g) `artifact_upload_chunk` rejects out-of-range chunk index.
 #[test]
 fn artifact_upload_chunk_rejects_out_of_range_index() {
     reset_all_maps();
@@ -2045,7 +2045,7 @@ fn artifact_upload_chunk_rejects_out_of_range_index() {
     );
 }
 
-/// (h) artifact_get_status returns None for verified artifact (and after rejected post-verify attempt).
+/// (h) `artifact_get_status` returns None for verified artifact (and after rejected post-verify attempt).
 #[test]
 fn artifact_get_status_returns_none_for_verified_artifact() {
     reset_all_maps();
@@ -2165,7 +2165,7 @@ fn publish_compatible_release(r: ReleaseId) {
     .unwrap();
 }
 
-/// (h) release_activate rejects a non-bootstrap caller and leaves the active pointer unchanged.
+/// (h) `release_activate` rejects a non-bootstrap caller and leaves the active pointer unchanged.
 #[test]
 fn release_activate_rejects_non_bootstrap_caller() {
     reset_all_maps();
@@ -2185,7 +2185,7 @@ fn release_activate_rejects_non_bootstrap_caller() {
     assert!(release_get_active().is_none());
 }
 
-/// (i) release_get_active returns None initially and Some after activation with sentinel fields.
+/// (i) `release_get_active` returns None initially and Some after activation with sentinel fields.
 #[test]
 fn release_get_active_returns_none_when_no_release() {
     reset_all_maps();
@@ -2225,7 +2225,7 @@ fn install_target() -> Principal {
     Principal::from_slice(&[0xDD; 29])
 }
 
-/// (e) release_install rejects no active release and writes audit entry (R4).
+/// (e) `release_install` rejects no active release and writes audit entry (R4).
 #[test]
 fn release_install_rejects_no_active_release() {
     reset_all_maps();
@@ -2250,7 +2250,7 @@ fn release_install_rejects_no_active_release() {
     );
 }
 
-/// (f) release_install rejects unauthorized caller and writes audit entry (R4).
+/// (f) `release_install` rejects unauthorized caller and writes audit entry (R4).
 #[test]
 fn release_install_rejects_unauthorized_caller() {
     reset_all_maps();
@@ -2276,7 +2276,7 @@ fn release_install_rejects_unauthorized_caller() {
     );
 }
 
-/// (g) release_install rejects unverified artifact and writes audit entry (R4).
+/// (g) `release_install` rejects unverified artifact and writes audit entry (R4).
 #[test]
 fn release_install_rejects_unverified_artifact() {
     reset_all_maps();
@@ -2344,7 +2344,7 @@ fn release_install_rejects_unverified_artifact() {
     assert_eq!(install.artifact_id, Some(vector));
 }
 
-/// (h) release_install audit log survives successful handler return.
+/// (h) `release_install` audit log survives successful handler return.
 #[test]
 fn release_install_audit_log_survives_handler_return() {
     reset_all_maps();
@@ -2602,7 +2602,7 @@ fn korean_catalog_key() -> DictCatalogKey {
 }
 
 /// Seed a Finalized dictionary catalog entry holding `chunks` (one independent frame per
-/// row, each digest-verified on upload); returns (raw_digest, raw_len).
+/// row, each digest-verified on upload); returns (`raw_digest`, `raw_len`).
 fn seed_finalized_catalog(chunks: &[&[u8]]) -> (u128, u64) {
     seed_finalized_catalog_with_key(&relay_catalog_key(), chunks)
 }

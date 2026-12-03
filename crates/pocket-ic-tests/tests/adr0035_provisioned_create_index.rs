@@ -2,9 +2,9 @@
 //! canisters and assigns them to `index_cluster` + attaches the graph's shards.
 //!
 //! Flow: install Router + Provision with a bootstrap binding, publish a release containing a
-//! PropertyIndex artifact, register a graph via the provisioned `register_graph` fold (creating an
+//! `PropertyIndex` artifact, register a graph via the provisioned `register_graph` fold (creating an
 //! indexless shard), then issue `index_vertex_property` (the admin DDL that routes through
-//! `create_index`). The on-demand provision path provisions a PropertyIndex canister, assigns it to
+//! `create_index`). The on-demand provision path provisions a `PropertyIndex` canister, assigns it to
 //! `index_cluster`, and retrofit-attaches the shard. Dev mode (no `provision_canister`) is covered
 //! by the router unit tests.
 
@@ -12,7 +12,6 @@
     test,
     expect(
         clippy::as_conversions,
-        clippy::doc_markdown,
         clippy::expect_used,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
@@ -203,7 +202,7 @@ fn publish_valid_artifact(env: &Env, kind: CanisterKind, version: &str) -> Artif
 }
 
 /// Publish all five release kinds and activate the release so the Provision canister can install a
-/// PropertyIndex canister on demand.
+/// `PropertyIndex` canister on demand.
 fn activate_release(env: &Env, release_id: &str) {
     let ids = vec![
         publish_valid_artifact(env, CanisterKind::Router, "0.1.0"),
@@ -232,8 +231,8 @@ fn activate_release(env: &Env, release_id: &str) {
     .expect("release_activate");
 }
 
-/// Register a graph through the provisioned `register_graph` fold, requesting a single GraphShard.
-/// The created shard is indexless (no PropertyIndex in the batch).
+/// Register a graph through the provisioned `register_graph` fold, requesting a single `GraphShard`.
+/// The created shard is indexless (no `PropertyIndex` in the batch).
 fn register_graph(env: &Env, graph_name: &str) {
     let intent = RegisterGraphArgs {
         graph_name: graph_name.to_owned(),

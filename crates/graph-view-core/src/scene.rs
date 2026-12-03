@@ -88,7 +88,7 @@ where
     style_revision: u64,
 }
 
-/// A scene using the default SipHash hasher.
+/// A scene using the default `SipHash` hasher.
 impl<NK, EK, N, E> GraphScene<NK, EK, N, E>
 where
     NK: Eq + std::hash::Hash,
@@ -684,7 +684,7 @@ mod tests {
     /// the engine must keep stepping and settle with finite positions.
     #[gpui::test]
     /// The demo drivers pace relaxation with a small per-frame iteration
-    /// count plus a wall-clock ceiling (see FRAME_LAYOUT_BUDGET in the
+    /// count plus a wall-clock ceiling (see `FRAME_LAYOUT_BUDGET` in the
     /// examples). The pacing contract: convergence must take visibly many
     /// frames — a budget that converges inside the first frame collapses the
     /// animation into a single jump.

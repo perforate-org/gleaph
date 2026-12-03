@@ -7,7 +7,7 @@ use crate::section_tests::{body, p};
 use gleaph_gql::ast::*;
 use gleaph_gql::types::EdgeDirection;
 
-/// Helper to extract the MatchStatement from a query string.
+/// Helper to extract the `MatchStatement` from a query string.
 fn ms(input: &str) -> MatchStatement {
     let prog = p(input);
     let b = body(&prog);
@@ -37,7 +37,7 @@ fn factors(input: &str) -> Vec<PathFactor> {
 mod node_pattern {
     use super::*;
 
-    /// MATCH (n) RETURN n — single NodePattern factor
+    /// MATCH (n) RETURN n — single `NodePattern` factor
     #[test]
     fn single_node() {
         let fs = factors("MATCH (n) RETURN n");
@@ -98,7 +98,7 @@ mod node_pattern {
 mod edge_pattern {
     use super::*;
 
-    /// MATCH (a)-[e]->(b) RETURN a — PointingRight
+    /// MATCH (a)-[e]->(b) RETURN a — `PointingRight`
     #[test]
     fn edge_right() {
         let fs = factors("MATCH (a)-[e]->(b) RETURN a");
@@ -113,7 +113,7 @@ mod edge_pattern {
         }
     }
 
-    /// MATCH (a)<-[e]-(b) RETURN a — PointingLeft
+    /// MATCH (a)<-[e]-(b) RETURN a — `PointingLeft`
     #[test]
     fn edge_left() {
         let fs = factors("MATCH (a)<-[e]-(b) RETURN a");
@@ -137,7 +137,7 @@ mod edge_pattern {
         }
     }
 
-    /// MATCH (a)-[e]-(b) RETURN a — AnyDirection
+    /// MATCH (a)-[e]-(b) RETURN a — `AnyDirection`
     #[test]
     fn edge_any_direction() {
         let fs = factors("MATCH (a)-[e]-(b) RETURN a");
@@ -149,7 +149,7 @@ mod edge_pattern {
         }
     }
 
-    /// MATCH (a)<~[e]~(b) RETURN a — LeftOrUndirected
+    /// MATCH (a)<~[e]~(b) RETURN a — `LeftOrUndirected`
     #[test]
     fn edge_left_or_undirected() {
         let fs = factors("MATCH (a)<~[e]~(b) RETURN a");
@@ -161,7 +161,7 @@ mod edge_pattern {
         }
     }
 
-    /// MATCH (a)~[e]~>(b) RETURN a — UndirectedOrRight
+    /// MATCH (a)~[e]~>(b) RETURN a — `UndirectedOrRight`
     #[test]
     fn edge_undirected_or_right() {
         let fs = factors("MATCH (a)~[e]~>(b) RETURN a");
@@ -173,7 +173,7 @@ mod edge_pattern {
         }
     }
 
-    /// MATCH (a)<-[e]->(b) RETURN a — LeftOrRight
+    /// MATCH (a)<-[e]->(b) RETURN a — `LeftOrRight`
     #[test]
     fn edge_left_or_right() {
         let fs = factors("MATCH (a)<-[e]->(b) RETURN a");
@@ -185,7 +185,7 @@ mod edge_pattern {
         }
     }
 
-    /// MATCH (a)<~[e]~>(b) RETURN a — AnyDirection alias
+    /// MATCH (a)<~[e]~>(b) RETURN a — `AnyDirection` alias
     #[test]
     fn edge_tilde_both_is_any_direction() {
         let fs = factors("MATCH (a)<~[e]~>(b) RETURN a");
@@ -218,7 +218,7 @@ mod path_variable {
 mod parenthesized_path {
     use super::*;
 
-    /// MATCH ((a)-[e]->(b)) RETURN a — PathPrimary::Parenthesized
+    /// MATCH ((a)-[e]->(b)) RETURN a — `PathPrimary::Parenthesized`
     #[test]
     fn parenthesized_basic() {
         let fs = factors("MATCH ((a)-[e]->(b)) RETURN a");
@@ -256,7 +256,7 @@ mod path_pattern_union {
     use super::*;
 
     /// MATCH (a)(()-[:A]->() | ()-[:B]->())(b) RETURN a, b
-    /// → MultisetAlternation or PatternUnion
+    /// → `MultisetAlternation` or `PatternUnion`
     #[test]
     fn multiset_alternation_or_union() {
         let m = ms("MATCH (a)(()-[:A]->() | ()-[:B]->())(b) RETURN a, b");

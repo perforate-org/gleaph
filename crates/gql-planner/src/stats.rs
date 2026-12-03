@@ -99,7 +99,7 @@ pub trait GraphStats {
         false
     }
 
-    /// Given an edge label, return the possible (source_labels, destination_labels).
+    /// Given an edge label, return the possible (`source_labels`, `destination_labels`).
     /// Used for schema-aware endpoint inference when a node has no explicit label.
     fn edge_endpoint_labels(&self, edge_label: &str) -> Option<(Vec<String>, Vec<String>)> {
         let _ = edge_label;

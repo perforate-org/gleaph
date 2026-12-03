@@ -1,7 +1,7 @@
 //! Router canister stable-memory layout — see `facade/stable/layout.rs` and the typed registry
 //! `gleaph_graph_kernel::stable_layout` (ADR 0007).
 //!
-//! MemoryIds are grouped by [`StableMemoryClass`] / owner domain:
+//! `MemoryIds` are grouped by [`StableMemoryClass`] / owner domain:
 //! auth → registry → runtime config → idempotency → catalog → telemetry → maintenance.
 
 use super::edge_inline_property_profiles::EdgeInlinePropertyProfileStore;
@@ -143,7 +143,7 @@ pub(crate) const ROUTER_VECTOR_INGEST_OUTBOX: MemoryId = MemoryId::new(53);
 pub(crate) const ROUTER_INDEX_RETIRED: MemoryId = MemoryId::new(54);
 
 // --- catalog: TEXT index definition catalog (plan 0297 / ADR 0054) ---
-/// `(graph_id, text_index_id) → TextIndexDefRecord`. Sole MemoryId 56 owner; layout version is
+/// `(graph_id, text_index_id) → TextIndexDefRecord`. Sole `MemoryId` 56 owner; layout version is
 /// the record's `TextIndexDefStableRecord::V1` envelope (the only variant; fresh-state installs
 /// only).
 const ROUTER_TEXT_INDEXES: MemoryId = MemoryId::new(56);
@@ -151,15 +151,15 @@ const ROUTER_TEXT_INDEXES: MemoryId = MemoryId::new(56);
 const ROUTER_NEXT_TEXT_INDEX_ID: MemoryId = MemoryId::new(57);
 
 // --- catalog: TEXT backfill build lifecycle (plan 0297 backfill-pull / ADR 0059) ---
-/// `(graph_id, text_index_id) → TextBackfillBuildRecord`. Sole MemoryId 58 owner; layout version
+/// `(graph_id, text_index_id) → TextBackfillBuildRecord`. Sole `MemoryId` 58 owner; layout version
 /// is the record's `TextBackfillBuildStableRecord::V1` envelope (fresh-state installs only).
 const ROUTER_TEXT_BACKFILL_BUILDS: MemoryId = MemoryId::new(58);
 
 // --- idempotency: client mutation sessions ---
 /// `session id → MutationSession`: owner, lease end and acknowledgement mark of each live
-/// client mutation session; the client mutation journal (MemoryId 7) keys requests by session.
+/// client mutation session; the client mutation journal (`MemoryId` 7) keys requests by session.
 const ROUTER_MUTATION_SESSIONS: MemoryId = MemoryId::new(59);
-/// `MutationId → ()`: the unsettled mutations of the client mutation journal (MemoryId 7), kept
+/// `MutationId → ()`: the unsettled mutations of the client mutation journal (`MemoryId` 7), kept
 /// by the journal itself; the lowest is the retired watermark Graphs prune their journals to.
 const ROUTER_UNSETTLED_MUTATIONS: MemoryId = MemoryId::new(60);
 
@@ -874,8 +874,8 @@ mod tests {
     }
 
     /// Plan 0287 regression guard (closes the Plan 0286 P2 finding): the auth principal
-    /// records (MemoryId 0) and the data-plane grant rows (MemoryId 55) must be wired to
-    /// **distinct** memories. If both maps ever share one MemoryId, the second map's
+    /// records (`MemoryId` 0) and the data-plane grant rows (`MemoryId` 55) must be wired to
+    /// **distinct** memories. If both maps ever share one `MemoryId`, the second map's
     /// metadata overwrites the first's in place and this reopen test fails loudly instead
     /// of silently corrupting one of the collections.
     #[test]

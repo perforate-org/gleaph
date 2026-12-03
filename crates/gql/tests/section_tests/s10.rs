@@ -8,7 +8,7 @@
 use crate::section_tests::{body, p};
 use gleaph_gql::ast::*;
 
-/// Helper: extract prefix_bindings from a parsed program.
+/// Helper: extract `prefix_bindings` from a parsed program.
 fn bindings(input: &str) -> Vec<ProcedureBindingDefinition> {
     let prog = p(input);
     let b = body(&prog);

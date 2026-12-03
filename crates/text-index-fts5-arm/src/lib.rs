@@ -1,6 +1,6 @@
 //! FTS5-on-VFS comparison arm for decision point D1 (plan 0293).
 //!
-//! **Boundary.** PoC comparison harness only, never production. This crate puts real
+//! **Boundary.** `PoC` comparison harness only, never production. This crate puts real
 //! canbench instruction / stable-memory numbers for SQLite FTS5 (via `ic-sqlite-vfs`) next
 //! to the custom posting kernels of `ic-stable-text-postings`. It depends on
 //! [`ic_stable_text_postings`] **for the corpus fixture only** (single source of fixture
@@ -14,7 +14,6 @@
 #![expect(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
-    clippy::doc_markdown,
     clippy::indexing_slicing,
     clippy::must_use_candidate,
     reason = "existing violations; remove each lint as the crate becomes clean of it"

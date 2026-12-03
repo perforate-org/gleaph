@@ -1,7 +1,7 @@
 //! What keeping positions costs on a real corpus: image bytes, build time, and the time of
 //! term and phrase queries, with and without `WITH POSITIONS`.
 //!
-//! Ignored by default; it needs a corpus and the MeCab dictionary images. Run from the
+//! Ignored by default; it needs a corpus and the `MeCab` dictionary images. Run from the
 //! workspace root:
 //!
 //! ```sh

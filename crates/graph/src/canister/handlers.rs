@@ -1762,7 +1762,7 @@ pub fn retire_ordered_mutation(
     Ok(ack)
 }
 
-/// Router → graph: retire an exact scalar (PlanExecution) outcome once its replay permission is over.
+/// Router → graph: retire an exact scalar (`PlanExecution`) outcome once its replay permission is over.
 ///
 /// The caller passes the receipt it captured, so a retirement can never mark evidence for a different result; the
 /// entry goes once the Router's retired watermark passes it.

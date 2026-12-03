@@ -508,7 +508,7 @@ struct Scope {
     pending: Vec<PendingRead>,
     /// Vertex variables whose physical properties are read by some downstream
     /// expression ([ADR 0089]). Variables NOT in this set are topology-only consumers:
-    /// they need only identity (element_id, traversal source, count, label predicates),
+    /// they need only identity (`element_id`, traversal source, count, label predicates),
     /// not the full property map. The unconstrained scan that binds such a variable takes
     /// the marker + per-bucket path; scans that bind a property-reading variable stay
     /// tenancy-only.
@@ -4637,7 +4637,7 @@ mod tests {
         ));
     }
 
-    /// ADR 0082: a SemiApply chain is policy machinery — its internal traversals and
+    /// ADR 0082: a `SemiApply` chain is policy machinery — its internal traversals and
     /// terminal property reads add no requirement, so a plan's demand set is identical
     /// with and without the op.
     #[test]

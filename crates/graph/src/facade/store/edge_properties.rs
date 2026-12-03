@@ -1,4 +1,4 @@
-//! GraphStore `edge_properties` implementation.
+//! `GraphStore` `edge_properties` implementation.
 
 use super::super::stable::EDGE_PROPERTIES;
 use super::super::stable::edge_properties::EdgePropertyKey;
@@ -11,7 +11,7 @@ use super::GraphStore;
 
 impl GraphStore {
     /// Reads a sidecar entry for a handle already known to be canonical.
-    /// Hot query paths use this to avoid repeating CounterpartScan.
+    /// Hot query paths use this to avoid repeating `CounterpartScan`.
     pub(crate) fn edge_property_at_canonical_handle(
         &self,
         handle: super::handle::EdgeHandle,

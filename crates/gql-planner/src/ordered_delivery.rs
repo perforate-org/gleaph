@@ -136,7 +136,7 @@ pub fn mark_leading_index_scan_ordered(ops: &mut [PlanOp], property: Str) -> boo
 /// ascending key order.
 ///
 /// Eligible pipelines record the intent on the leading scan. When a `LIMIT`/`OFFSET`
-/// follows (`limited`), the `Sort` op is still pushed so the existing Sort+Limit → TopK
+/// follows (`limited`), the `Sort` op is still pushed so the existing Sort+Limit → `TopK`
 /// fusion forms and execution can stop at its tie-group boundary; without a limit the
 /// `Sort` op is elided outright because the rows already arrive sorted. Ineligible
 /// pipelines keep the unconditional `Sort` and no intent is recorded, so they compile

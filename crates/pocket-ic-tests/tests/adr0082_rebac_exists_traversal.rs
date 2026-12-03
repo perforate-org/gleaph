@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0082 — ReBAC conditional policies with bounded EXISTS traversal.
+//! PocketIC: ADR 0082 — `ReBAC` conditional policies with bounded EXISTS traversal.
 //!
 //! One suite proves the relationship-based visibility contract end to end:
 //!
@@ -36,7 +36,6 @@
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::items_after_statements,
         clippy::too_many_lines,

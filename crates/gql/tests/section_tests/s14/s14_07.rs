@@ -191,7 +191,7 @@ mod value_variable_definition {
         &l.bindings
     }
 
-    /// s14.7-let-value — LET VALUE x = 1 reaches the existing LetBinding.
+    /// s14.7-let-value — LET VALUE x = 1 reaches the existing `LetBinding`.
     #[test]
     fn value_prefixed_binding() {
         let prog = p("MATCH (n) LET VALUE x = 1 RETURN x");

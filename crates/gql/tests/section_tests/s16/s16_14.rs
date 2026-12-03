@@ -5,7 +5,7 @@
 use crate::section_tests::{body, p};
 use gleaph_gql::ast::*;
 
-/// Helper to extract the MatchStatement from a query string.
+/// Helper to extract the `MatchStatement` from a query string.
 fn ms(input: &str) -> MatchStatement {
     let prog = p(input);
     let b = body(&prog);
@@ -26,7 +26,7 @@ fn ms(input: &str) -> MatchStatement {
 mod yield_clause {
     use super::*;
 
-    /// MATCH (n) YIELD n RETURN n — yield_items is Some with 1 item
+    /// MATCH (n) YIELD n RETURN n — `yield_items` is Some with 1 item
     #[test]
     fn yield_on_match() {
         let m = ms("MATCH (n) YIELD n RETURN n");
@@ -36,7 +36,7 @@ mod yield_clause {
         assert_eq!(names.as_slice(), ["n"]);
     }
 
-    /// MATCH (a)-[e]->(b) YIELD a, b RETURN a — yield_items has 2 items
+    /// MATCH (a)-[e]->(b) YIELD a, b RETURN a — `yield_items` has 2 items
     #[test]
     fn yield_multiple() {
         let m = ms("MATCH (a)-[e]->(b) YIELD a, b RETURN a");
@@ -64,7 +64,7 @@ mod yield_clause {
         );
     }
 
-    /// MATCH (n) RETURN n — no YIELD, yield_items is None
+    /// MATCH (n) RETURN n — no YIELD, `yield_items` is None
     #[test]
     fn no_yield() {
         let m = ms("MATCH (n) RETURN n");

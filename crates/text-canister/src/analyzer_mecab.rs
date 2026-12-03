@@ -10,7 +10,7 @@
 //! applied to the whole text so word adjacency survives for the dictionary; the strip is
 //! safe pre-tokenization because no ipadic surface contains a variation selector, pinned
 //! by the dictionary field-scan test below), then per-line Viterbi tokenization, emitting
-//! the Japanese DictionaryProfile lemma (ipadic 基本形, feature column 6) for content
+//! the Japanese `DictionaryProfile` lemma (ipadic 基本形, feature column 6) for content
 //! words. 助詞/助動詞/記号/接頭辞/接尾辞/フィラー tokens are dropped; a token whose lemma is the
 //! unassigned marker `*` emits its surface. The kana counter-variant fold (ヶ/ヵ → ケ,
 //! plan 0339) applies to the EMITTED units only — never to the pre-tokenization input,

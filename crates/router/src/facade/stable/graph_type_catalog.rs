@@ -198,7 +198,7 @@ pub(crate) fn edge_ordering_policy_in_definition(
 }
 
 /// ADR 0052: rejects a per-label ordering-policy change when the label has
-/// live edges (aggregated `ROUTER_EDGE_LABEL_STATS` live_count > 0).
+/// live edges (aggregated `ROUTER_EDGE_LABEL_STATS` `live_count` > 0).
 /// ADR 0034: rejects a conflicting inline-schema re-declaration — a
 /// `CREATE GRAPH TYPE IF NOT EXISTS` / `OR REPLACE` (or a graph-level re-binding)
 /// whose named inline schema differs from the stored record returns `Conflict`

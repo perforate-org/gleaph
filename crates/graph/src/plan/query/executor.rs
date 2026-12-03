@@ -407,7 +407,7 @@ pub(crate) fn sort_rows(
     Ok(keyed_rows.into_iter().map(|(_, row)| row).collect())
 }
 
-/// TopK over input verified ascending by its single sort key.
+/// `TopK` over input verified ascending by its single sort key.
 ///
 /// Survivors are the first `offset + k` rows of the ascending stream, and consumption
 /// stops at the first tuple whose key is **strictly greater** than the boundary

@@ -57,7 +57,7 @@ pub fn parse_local_time(s: &str) -> Option<u64> {
     parse_time(s)
 }
 
-/// Parse "YYYY-MM-DDTHH:MM:SS[.frac][Z|+HH:MM|-HH:MM]" -> (unix_seconds, subsec_nanos).
+/// Parse "YYYY-MM-DDTHH:MM:SS[.frac][Z|+HH:MM|-HH:MM]" -> (`unix_seconds`, `subsec_nanos`).
 ///
 /// Returns UTC-normalized seconds. For local datetimes (no timezone suffix),
 /// the result is treated as UTC.
@@ -83,7 +83,7 @@ pub fn parse_datetime(s: &str) -> Option<(i64, u32)> {
 }
 
 /// Parse "YYYY-MM-DDTHH:MM:SS[.frac]" as a local datetime (no timezone conversion).
-/// Returns (unix_seconds_as_if_utc, subsec_nanos).
+/// Returns (`unix_seconds_as_if_utc`, `subsec_nanos`).
 pub fn parse_local_datetime(s: &str) -> Option<(i64, u32)> {
     if s.len() < 19 {
         return None;
@@ -102,7 +102,7 @@ pub fn parse_local_datetime(s: &str) -> Option<(i64, u32)> {
 }
 
 /// Parse "YYYY-MM-DDTHH:MM:SS[.frac][+HH:MM|-HH:MM|Z]" as a zoned datetime.
-/// Returns (unix_seconds_utc, subsec_nanos, tz_offset_seconds).
+/// Returns (`unix_seconds_utc`, `subsec_nanos`, `tz_offset_seconds`).
 pub fn parse_zoned_datetime(s: &str) -> Option<(i64, u32, i32)> {
     if s.len() < 19 {
         return None;
@@ -124,7 +124,7 @@ pub fn parse_zoned_datetime(s: &str) -> Option<(i64, u32, i32)> {
 }
 
 /// Parse "HH:MM:SS[.frac][+HH:MM|-HH:MM|Z]" as a zoned time.
-/// Returns (nanos_since_midnight_local, tz_offset_seconds).
+/// Returns (`nanos_since_midnight_local`, `tz_offset_seconds`).
 pub fn parse_zoned_time(s: &str) -> Option<(u64, i32)> {
     let (time_str, tz_str) = split_time_tz(s)?;
     let nanos = parse_time(time_str)?;
@@ -221,7 +221,7 @@ pub fn format_time(nanos: u64) -> String {
     }
 }
 
-/// Format (unix_seconds, subsec_nanos) -> "YYYY-MM-DDTHH:MM:SSZ" or with fractional seconds.
+/// Format (`unix_seconds`, `subsec_nanos`) -> "YYYY-MM-DDTHH:MM:SSZ" or with fractional seconds.
 pub fn format_datetime(secs: i64, sub: u32) -> String {
     let day_secs = secs.rem_euclid(86400);
     let days = ((secs - day_secs) / 86400) as i32;
@@ -230,7 +230,7 @@ pub fn format_datetime(secs: i64, sub: u32) -> String {
     format!("{date}T{time}Z")
 }
 
-/// Format (unix_seconds, subsec_nanos) -> "YYYY-MM-DDTHH:MM:SS" (no timezone suffix).
+/// Format (`unix_seconds`, `subsec_nanos`) -> "YYYY-MM-DDTHH:MM:SS" (no timezone suffix).
 pub fn format_local_datetime(secs: i64, sub: u32) -> String {
     let day_secs = secs.rem_euclid(86400);
     let days = ((secs - day_secs) / 86400) as i32;

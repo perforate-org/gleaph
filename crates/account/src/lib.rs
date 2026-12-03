@@ -6,7 +6,6 @@
 #![expect(
     clippy::as_conversions,
     clippy::default_trait_access,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::indexing_slicing,

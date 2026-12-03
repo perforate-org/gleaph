@@ -1,4 +1,4 @@
-//! GraphStore access to the pinned unique-effect outbox (ADR 0030).
+//! `GraphStore` access to the pinned unique-effect outbox (ADR 0030).
 //!
 //! The emit path ([`emit_unique_effect`](GraphStore::emit_unique_effect)) is appended *inside* the
 //! canonical write segment by the INSERT/DELETE write path (wired in slice 5). The read/ack paths

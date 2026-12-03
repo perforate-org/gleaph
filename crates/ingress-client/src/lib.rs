@@ -40,7 +40,6 @@
 
 #![expect(
     clippy::allow_attributes_without_reason,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::fn_params_excessive_bools,
     clippy::missing_errors_doc,

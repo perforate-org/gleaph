@@ -11,7 +11,7 @@ use gleaph_gql::ast::*;
 mod session_parameter_specification {
     use super::*;
 
-    /// GENERAL_PARAMETER_REFERENCE ($name) in SET context
+    /// `GENERAL_PARAMETER_REFERENCE` ($name) in SET context
     #[test]
     fn param_ref_in_set() {
         let prog = p("SESSION SET VALUE $myParam = 99");
@@ -23,7 +23,7 @@ mod session_parameter_specification {
         }
     }
 
-    /// GENERAL_PARAMETER_REFERENCE ($name) in RESET context
+    /// `GENERAL_PARAMETER_REFERENCE` ($name) in RESET context
     #[test]
     fn param_ref_in_reset() {
         let prog = p("SESSION RESET $myParam");

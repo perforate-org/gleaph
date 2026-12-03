@@ -5,7 +5,6 @@
 //! endpoint can use the same wire shape as local generation snapshots.
 
 #![expect(
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,

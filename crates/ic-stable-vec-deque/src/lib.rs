@@ -31,7 +31,6 @@
     clippy::as_conversions,
     clippy::bool_to_int_with_if,
     clippy::cast_possible_truncation,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::if_not_else,

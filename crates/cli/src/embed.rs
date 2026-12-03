@@ -39,10 +39,10 @@ pub struct EmbedIngestArgs {
     /// NDJSON vertices file in the same row order used for the completed bulk load.
     #[arg(long, value_name = "FILE")]
     pub vertices: PathBuf,
-    /// NDJSON embeddings rows: {"source_id": "...", "values": [<number>...]}.
+    /// NDJSON embeddings rows: `{"source_id": "...", "values": [<number>...]}`.
     #[arg(long, value_name = "FILE")]
     pub embeddings: PathBuf,
-    /// Router canister principal (required unless supplied by GLEAPH_CANISTER or `gleaph.toml`).
+    /// Router canister principal (required unless supplied by `GLEAPH_CANISTER` or `gleaph.toml`).
     #[arg(long, value_name = "PRINCIPAL")]
     pub canister: Option<String>,
     /// Logical graph name holding the registered vector index.

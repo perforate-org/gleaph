@@ -1,4 +1,4 @@
-//! GraphStore `vertex_labels` implementation.
+//! `GraphStore` `vertex_labels` implementation.
 
 use super::super::stable::vertex_labels::VertexLabelStore;
 use super::error::GraphStoreError;

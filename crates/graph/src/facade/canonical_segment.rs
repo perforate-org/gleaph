@@ -2,8 +2,8 @@
 //!
 //! The canonical segment commits canonical graph state and projection intent in
 //! one IC message segment with no inter-canister call/commit point (ADR 0029).
-//! Before this guard existed, the only enforcement was "apply_canonical_mutation_segment
-//! takes no PropertyIndexLookup handle and runs CALL procedures synchronously" — a
+//! Before this guard existed, the only enforcement was "`apply_canonical_mutation_segment`
+//! takes no `PropertyIndexLookup` handle and runs CALL procedures synchronously" — a
 //! structural but not path-independent guarantee. A new inter-canister chokepoint
 //! (peer-shard client, additional subgraph client, etc.) added inside the segment
 //! would silently extend the critical section across a commit point.

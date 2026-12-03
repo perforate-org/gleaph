@@ -1,7 +1,7 @@
 //! Registry denormalization invariants across six stable regions.
 //!
 //! At every commit boundary the following must hold:
-//! - `ROUTER_GRAPH_CATALOG` ↔ `ROUTER_GRAPHS` (name ↔ `GraphId`, entry.graph_id matches key)
+//! - `ROUTER_GRAPH_CATALOG` ↔ `ROUTER_GRAPHS` (name ↔ `GraphId`, `entry.graph_id` matches key)
 //! - `ROUTER_SHARDS` ↔ `ROUTER_SHARD_BY_GRAPH` (`graph_canister` ↔ `GraphShardKey`)
 //! - `ROUTER_SHARDS` ↔ `ROUTER_SHARDS_BY_GRAPH_ID` (`graph_id` ↔ shard list)
 //! - every shard `graph_id` exists in `ROUTER_GRAPHS`

@@ -2283,7 +2283,7 @@ mod tests {
         );
     }
 
-    /// ELEMENT_ID over a quantified-path edge group lists one id per hop, in traversal
+    /// `ELEMENT_ID` over a quantified-path edge group lists one id per hop, in traversal
     /// order, each byte-identical to the singleton-edge encoding of that hop.
     #[test]
     fn element_id_on_edge_group_lists_hop_ids_in_traversal_order() {
@@ -2357,7 +2357,7 @@ mod tests {
         );
     }
 
-    /// ELEMENT_ID over a group node variable preserves group order; an empty group yields an
+    /// `ELEMENT_ID` over a group node variable preserves group order; an empty group yields an
     /// empty list (not NULL, not an error).
     #[test]
     fn element_id_on_vertex_group_preserves_order_and_empty_group_yields_empty_list() {

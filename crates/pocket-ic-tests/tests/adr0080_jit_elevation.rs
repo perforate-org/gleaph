@@ -7,7 +7,7 @@
 //!
 //! Expected observable counts, stated before running:
 //! - fresh install: `list_elevations` = 0 rows (bootstrap grants caps only; no initial
-//!   ControlPlane windows exist outside the loop);
+//!   `ControlPlane` windows exist outside the loop);
 //! - a request alone persists nothing: still 0 rows;
 //! - after one approved 4h elevation: exactly 1 row, `active = true`, evidence complete
 //!   (requester, approver, justification, window, emergency = false);
@@ -25,7 +25,6 @@
     test,
     expect(
         clippy::default_trait_access,
-        clippy::doc_markdown,
         clippy::duration_suboptimal_units,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
@@ -48,7 +47,7 @@ use gleaph_router::types::{
     GrantSubjectView, RegisterGraphShard,
 };
 
-/// Capability bits (`gleaph_auth::AdminCaps`): MANAGE_AUTHORIZATION, EMERGENCY_ELEVATE.
+/// Capability bits (`gleaph_auth::AdminCaps`): `MANAGE_AUTHORIZATION`, `EMERGENCY_ELEVATE`.
 const MANAGE_AUTHORIZATION_BITS: u64 = 1 << 6;
 const EMERGENCY_ELEVATE_BITS: u64 = 1 << 7;
 
@@ -69,7 +68,7 @@ fn emergency_op() -> Principal {
     Principal::from_slice(&[0xE0; 29])
 }
 
-/// Holds EMERGENCY_ELEVATE only: proves the bit alone cannot run the *normal*
+/// Holds `EMERGENCY_ELEVATE` only: proves the bit alone cannot run the *normal*
 /// approval path.
 fn emergency_only() -> Principal {
     Principal::from_slice(&[0xE1; 29])

@@ -790,7 +790,7 @@ fn finish_frontier_snapshots(
 }
 
 /// Derive one exact safe publication snapshot for every marked `(Vector target, shard)` lane.
-/// Production recovery streams MemoryId 53 once and retains only lane state plus marker keys;
+/// Production recovery streams `MemoryId` 53 once and retains only lane state plus marker keys;
 /// it never materializes all rows or copies their payloads into a heap projection.
 /// `AwaitingGraph` and `AwaitingVector` are unresolved replay work; `AwaitingFrontier` rows are
 /// eligible markers and do not block their own lane.
@@ -825,7 +825,7 @@ pub(crate) fn derive_frontier_snapshots() -> Result<Vec<VectorFrontierSnapshot>,
 ///
 /// Unlike [`derive_frontier_snapshots`], this returns a snapshot even when the lane has no
 /// `AwaitingFrontier` marker. The catalog is the caller's lane-discovery source; this bounded
-/// MemoryId 53 scan supplies only the exact-lane unresolved floor and captured marker keys.
+/// `MemoryId` 53 scan supplies only the exact-lane unresolved floor and captured marker keys.
 /// Marker keys may therefore be empty for a Graph-only lane or for a retry whose markers are
 /// above the current safe frontier.
 pub(crate) fn derive_frontier_snapshot_for_lane(

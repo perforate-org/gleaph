@@ -1,10 +1,10 @@
 //! Provision canister artifact catalog facade (ADR 0036).
 //!
 //! Wraps four dedicated stable regions:
-//! - `PROVISION_ARTIFACT_CATALOG` (MemoryId 6): immutable `ArtifactId -> ArtifactMetadata`.
-//! - `PROVISION_ARTIFACT_UPLOAD` (MemoryId 7): mutable `ArtifactId -> ArtifactUpload` scratch state.
-//! - `PROVISION_ARTIFACT_CHUNKS` (MemoryId 8): verified canonical `ArtifactChunkKey -> ArtifactChunk`.
-//! - `PROVISION_ARTIFACT_AUDIT_LOG` (MemoryId 11): append-oriented `(Principal, u64) -> ArtifactAuditEntry`.
+//! - `PROVISION_ARTIFACT_CATALOG` (`MemoryId` 6): immutable `ArtifactId -> ArtifactMetadata`.
+//! - `PROVISION_ARTIFACT_UPLOAD` (`MemoryId` 7): mutable `ArtifactId -> ArtifactUpload` scratch state.
+//! - `PROVISION_ARTIFACT_CHUNKS` (`MemoryId` 8): verified canonical `ArtifactChunkKey -> ArtifactChunk`.
+//! - `PROVISION_ARTIFACT_AUDIT_LOG` (`MemoryId` 11): append-oriented `(Principal, u64) -> ArtifactAuditEntry`.
 //!
 //! The facade is a regular struct (not a singleton) so handlers instantiate it per call.
 //! Bootstrap authority checks live in the handler, not on this facade.

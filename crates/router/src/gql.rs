@@ -318,10 +318,10 @@ pub(crate) fn specialize_plan_for_caller(
 }
 
 /// Replace every unconstrained `NodeScan { label: None }` in `ops` with a cartesian
-/// product of per-label NodeScan variants, one combination per output sub-plan. The
+/// product of per-label `NodeScan` variants, one combination per output sub-plan. The
 /// combinations are combined via `SetOperation { op: UnionAll, right: ... }`.
 ///
-/// `unconstrained_vars` lists the variable names of every unconstrained NodeScan.
+/// `unconstrained_vars` lists the variable names of every unconstrained `NodeScan`.
 /// `granted_names` lists the caller's grantable label names.
 ///
 /// The output `ops` is a sequence: optional `UnionAll` wrappers followed by the
@@ -597,7 +597,7 @@ fn take_test_mixed_dispatch(
 pub(crate) struct CachedPlanDispatch {
     /// The graph on which the cached plan executes.
     dispatch_graph_id: GraphId,
-    /// The Router dispatch decision (EffectiveGraph or Single only for now).
+    /// The Router dispatch decision (`EffectiveGraph` or Single only for now).
     dispatch: crate::use_graph::UseGraphV2Dispatch,
     /// The encoded plan blob ready to send to a Graph shard.
     plan_blob: Vec<u8>,
@@ -779,7 +779,7 @@ impl PreflightContext {
         Ok(hits)
     }
 
-    /// Read mutation journal entries for the given (graph_canister, mutation_id) pairs,
+    /// Read mutation journal entries for the given (`graph_canister`, `mutation_id`) pairs,
     /// issuing at most one Graph canister call per target canister and per Candid payload limit.
     /// Results are cached and returned in the same order as the input pairs. The Graph canister
     /// may stop early when it nears its instruction budget; this helper pages forward transparently.
@@ -4364,7 +4364,7 @@ pub(crate) fn attach_mutation_phase(
 /// identity equals each claim's recorded `owning_shard`. Any other topology — no live shard, a
 /// second shard, or the same `shard_id` re-homed on a different canister — means the owning shard's
 /// local table can no longer prove graph-wide uniqueness, so the mutation must be rejected. The
-/// caller never falls back to FederatedTcc (which cannot see the local values). Factored out of the
+/// caller never falls back to `FederatedTcc` (which cannot see the local values). Factored out of the
 /// dispatch path so this safety-critical decision is unit-testable without the dispatch machinery.
 fn local_claims_enforceable(
     live_shards: &[ShardRegistryEntry],
@@ -4401,7 +4401,7 @@ pub(crate) enum PrepareOutcome {
 }
 
 /// Bind an already-resolved vertex without consulting a mutable index. The Graph revalidates
-/// the NodeScan label and residual policy predicates against this one canonical vertex.
+/// the `NodeScan` label and residual policy predicates against this one canonical vertex.
 fn bound_vertex_dispatch(
     target: GlobalVertexId,
     plans: &[PhysicalPlan],
@@ -7041,7 +7041,7 @@ mod tests {
 
     /// ADR 0030 fail-closed gate: a `ShardLocalGlobal` mutation may only proceed when the
     /// graph still has exactly one live shard whose `(shard_id, graph_canister)` identity matches the
-    /// claim's recorded owning shard. Every other topology must be rejected (never FederatedTcc
+    /// claim's recorded owning shard. Every other topology must be rejected (never `FederatedTcc`
     /// fallback), so this proves `local_claims_enforceable` returns the safe decision in each shape.
     #[test]
     fn local_claims_enforceable_only_when_sole_live_shard_matches_owner() {

@@ -15,13 +15,12 @@
 //!   (`install_single_shard_federation`: 3 funded creations + 3 canister installs per
 //!   environment).
 //! - Per environment: 1 schema bind mutate, 4 seeded INSERTs (one per node + three edges,
-//!   each maintenance-drained), 1 gql_query probe per test (no prepared op, no grants:
+//!   each maintenance-drained), 1 `gql_query` probe per test (no prepared op, no grants:
 //!   bootstrap admin runs the probe).
 
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::wildcard_enum_match_arm,
         unused_qualifications,

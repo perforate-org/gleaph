@@ -206,7 +206,7 @@ pub(crate) struct BulkChildRef {
 
 impl RouterStore {
     /// Test-feature-only fixture setup: expand one real, publicly completed chunk into exactly 65
-    /// valid completed receipt rows at the actual MemoryId 49 owner. Public Start/Append/Finalize
+    /// valid completed receipt rows at the actual `MemoryId` 49 owner. Public Start/Append/Finalize
     /// establish the parent, placement, and template receipt before this seam is used; only the
     /// otherwise expensive repeated Graph chunks are synthesized.
     #[cfg(feature = "pocket-ic-e2e")]
@@ -1045,7 +1045,7 @@ impl RouterStore {
         )
     }
 
-    /// Mark a child fully retired and advance the parent's committed prefix.  AbortPending enters
+    /// Mark a child fully retired and advance the parent's committed prefix.  `AbortPending` enters
     /// terminal Aborted only in this transition, after exact child quiescence is proven.
     pub(crate) fn complete_bulk_load_child(
         &self,

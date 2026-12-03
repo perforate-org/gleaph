@@ -1,14 +1,14 @@
 //! Provision canister durable bootstrap authority + audit-log facade (ADR 0035).
 //!
-//! Two independent stable structures on two dedicated MemoryIds:
-//! - `PROVISION_BOOTSTRAP_AUTH` (MemoryId 4): `StableCell<Option<BootstrapAuthorityRecord>>` singleton.
-//! - `PROVISION_BOOTSTRAP_AUDIT_LOG` (MemoryId 5): append-oriented `(Principal, u64) -> BootstrapAuthEntry`.
+//! Two independent stable structures on two dedicated `MemoryIds`:
+//! - `PROVISION_BOOTSTRAP_AUTH` (`MemoryId` 4): `StableCell<Option<BootstrapAuthorityRecord>>` singleton.
+//! - `PROVISION_BOOTSTRAP_AUDIT_LOG` (`MemoryId` 5): append-oriented `(Principal, u64) -> BootstrapAuthEntry`.
 //!
 //! The audit log uses `(Principal, sequence) -> Entry` keys (matching the artifact audit log) so
 //! each append is O(1) rather than the old read-modify-write of an unbounded `Vec`, and enforces a
 //! per-principal cap by evicting the oldest rows.
 //!
-//! Placing both structures on the same MemoryId would corrupt them at runtime because each
+//! Placing both structures on the same `MemoryId` would corrupt them at runtime because each
 //! `ic_stable_structures` collection writes at offset 0 of its own `MemoryId`.
 
 use crate::stable::memory::{
@@ -144,7 +144,7 @@ pub(crate) fn reset_bootstrap_auth_maps() {
 }
 
 /// Test-only helper simulating a process restart: rebuild the authority cell through its
-/// constructor over the same durable MemoryId without clearing any persisted value.
+/// constructor over the same durable `MemoryId` without clearing any persisted value.
 #[cfg(test)]
 pub(crate) fn reopen_bootstrap_auth_cell_for_test() {
     BOOTSTRAP_AUTH.with(|slot| slot.replace(init_bootstrap_auth_cell()));

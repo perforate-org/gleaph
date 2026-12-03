@@ -1,8 +1,8 @@
 //! PocketIC E2E for plan 0297 slice 1: `CREATE TEXT INDEX` provisioning through the ADR 0035
-//! issuance protocol (standalone `TextIndex` resource, no GraphShard in the request).
+//! issuance protocol (standalone `TextIndex` resource, no `GraphShard` in the request).
 //!
 //! Flow: install Router + Provision with a bootstrap grant, publish a release containing all
-//! five artifacts (the TextCanister artifact is the REAL `text-canister` wasm so the install
+//! five artifacts (the `TextCanister` artifact is the REAL `text-canister` wasm so the install
 //! exercises its init-args contract), register a graph with a provision-issued shard (the real
 //! graph + index wasms are reinstalled on the issued canisters), then issue the admin TEXT
 //! DDL endpoint. The on-demand path provisions a text canister with the Router wired as its
@@ -30,7 +30,6 @@
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::indexing_slicing,
         clippy::match_wildcard_for_single_variants,

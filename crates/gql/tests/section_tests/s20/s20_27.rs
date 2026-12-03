@@ -26,7 +26,7 @@ fn ret_expr(prog: &GqlProgram) -> &Expr {
 mod current_datetime_functions {
     use super::*;
 
-    /// CURRENT_DATE
+    /// `CURRENT_DATE`
     #[test]
     fn current_date() {
         let prog = p("MATCH (n) RETURN CURRENT_DATE");
@@ -36,7 +36,7 @@ mod current_datetime_functions {
         }
     }
 
-    /// CURRENT_TIME
+    /// `CURRENT_TIME`
     #[test]
     fn current_time() {
         let prog = p("MATCH (n) RETURN CURRENT_TIME");
@@ -46,7 +46,7 @@ mod current_datetime_functions {
         }
     }
 
-    /// CURRENT_TIMESTAMP
+    /// `CURRENT_TIMESTAMP`
     #[test]
     fn current_timestamp() {
         let prog = p("MATCH (n) RETURN CURRENT_TIMESTAMP");
@@ -56,7 +56,7 @@ mod current_datetime_functions {
         }
     }
 
-    /// LOCAL_TIME
+    /// `LOCAL_TIME`
     #[test]
     fn local_time() {
         let prog = p("MATCH (n) RETURN LOCAL_TIME");
@@ -66,7 +66,7 @@ mod current_datetime_functions {
         }
     }
 
-    /// LOCAL_TIMESTAMP
+    /// `LOCAL_TIMESTAMP`
     #[test]
     fn local_timestamp() {
         let prog = p("MATCH (n) RETURN LOCAL_TIMESTAMP");
@@ -120,7 +120,7 @@ mod datetime_constructors {
         }
     }
 
-    /// DURATION_BETWEEN(n.start, n.end) — duration between function
+    /// `DURATION_BETWEEN(n.start, n.end)` — duration between function
     #[test]
     fn duration_between() {
         let prog = p("MATCH (n) RETURN DURATION_BETWEEN(n.start, n.end)");

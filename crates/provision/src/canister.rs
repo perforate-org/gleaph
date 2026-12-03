@@ -68,7 +68,7 @@ pub(super) struct ArtifactAuditRow {
     pub(super) reason: Option<String>,
 }
 
-/// Append one artifact/release audit row to PROVISION_ARTIFACT_AUDIT_LOG (MemoryId 11).
+/// Append one artifact/release audit row to `PROVISION_ARTIFACT_AUDIT_LOG` (`MemoryId` 11).
 fn append_artifact_audit(caller: Principal, row: ArtifactAuditRow, timestamp_ns: u64) {
     let ArtifactAuditRow {
         action,
@@ -1274,7 +1274,7 @@ pub(crate) async fn accept_envelope_with_caller_and_cycles(
     Ok(outcome)
 }
 
-/// Governance repair for a Managed deployment's owner. SelfCustody is intentionally excluded:
+/// Governance repair for a Managed deployment's owner. `SelfCustody` is intentionally excluded:
 /// its owner is also a controller, so the change needs a controller handover, not a record edit.
 pub(crate) fn set_deployment_owner_with_caller(
     caller: Principal,
@@ -1317,7 +1317,7 @@ pub(crate) fn set_deployment_owner_with_caller(
 }
 
 /// Pre-register a deployment so a billing authority can grant credit before the first job. The
-/// caller must be the owner, a Relay grant holder, or an OwnDeployment issuer naming itself.
+/// caller must be the owner, a Relay grant holder, or an `OwnDeployment` issuer naming itself.
 pub(crate) fn initialize_deployment_with_caller(
     caller: Principal,
     store: &ProvisionJobStore,
@@ -1432,7 +1432,7 @@ pub(crate) async fn take_ownership_with_caller(
     }
 }
 
-/// Governance transfers a SelfCustody deployment to a new owner. The canister controllers move
+/// Governance transfers a `SelfCustody` deployment to a new owner. The canister controllers move
 /// first; the record changes only after every update succeeded, and a record failure rolls the
 /// controllers back to the previous owner.
 pub(crate) async fn transfer_self_custody_with_caller(
@@ -2349,7 +2349,7 @@ pub(crate) fn complete_graph_registration_with_caller(
 // === delete_resource (ADR 0138) =======================================
 
 /// Stop and delete one add-on canister that this deployment's issuance job installed. The
-/// deletion is recorded (MemoryId 23) before the first management call and resumes from that
+/// deletion is recorded (`MemoryId` 23) before the first management call and resumes from that
 /// record on retry; an already-absent canister counts as deleted. Finishing releases the
 /// deleted intent's Map 2/3 rows and removes the canister from every deployment scan.
 ///
@@ -2915,7 +2915,7 @@ fn dict_catalog_status(entry: &DictCatalogEntry) -> DictCatalogStatus {
 
 /// Append one compressed zstd frame to a dictionary catalog entry. Governance-only.
 /// Append-only semantics: frames must arrive in order; each frame is digest-verified on
-/// arrival (xxh3_128 over the bytes must equal `args.frame_digest` — plan 0342 per-frame
+/// arrival (`xxh3_128` over the bytes must equal `args.frame_digest` — plan 0342 per-frame
 /// verification), so finalize never re-hashes the stream. A replay of an already-received
 /// frame is idempotent only when the bytes match the stored row exactly.
 pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
@@ -3133,7 +3133,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
 
 /// Finalize a dictionary catalog entry. The former whole-stream compressed re-hash is gone
 /// (plan 0342): every frame was digest-verified at upload time, so finalize only checks the
-/// entry invariant (per-frame digest count == chunks_received) and pins the uploader-supplied
+/// entry invariant (per-frame digest count == `chunks_received`) and pins the uploader-supplied
 /// raw metadata, flipping Uploading -> Finalized. Exact replay of an already-finalized entry
 /// with identical metadata is idempotent; any mismatch is fail-closed with no state change.
 /// Provision never decompresses: the raw digest is pinned as metadata only.
@@ -3626,7 +3626,7 @@ const fn initial_canister_cycles() -> u128 {
 }
 
 /// The controller a deployment record contributes to every provisioned canister. Managed uses the
-/// operator snapshot; SelfCustody uses the owner. The singleton invariant is checked by the store;
+/// operator snapshot; `SelfCustody` uses the owner. The singleton invariant is checked by the store;
 /// a record that violates it is rejected here rather than producing a governance-controlled child.
 fn deployment_controller(record: &DeploymentRecord) -> Option<Principal> {
     match record.controller_mode {
@@ -3771,7 +3771,7 @@ async fn install_chunked_code_call(
 }
 
 /// Install the artifact matching `args.target_canister_kind` into `args.target_canister_id`.
-/// Governance-only. Cross-canister upload_chunk + install_chunked_code.
+/// Governance-only. Cross-canister `upload_chunk` + `install_chunked_code`.
 pub(crate) async fn release_install_with_caller(
     caller: Principal,
     args: ReleaseInstallArgs,

@@ -128,7 +128,7 @@ pub(crate) fn camel_case(name: &str) -> String {
     }
 }
 
-/// SCREAMING_SNAKE_CASE identifier from a wire name ("find-users" -> "FIND_USERS").
+/// `SCREAMING_SNAKE_CASE` identifier from a wire name ("find-users" -> "`FIND_USERS`").
 pub(crate) fn screaming_snake_case(name: &str) -> String {
     let mut result = String::new();
     let mut prev_lower_or_digit = false;

@@ -13,7 +13,7 @@ use crate::config::LoadedConfig;
 /// CLI arguments for `gleaph vector activate` / `deactivate`.
 #[derive(Debug, clap::Args)]
 pub struct VectorActivateArgs {
-    /// Router canister principal (required unless supplied by GLEAPH_CANISTER or `gleaph.toml`).
+    /// Router canister principal (required unless supplied by `GLEAPH_CANISTER` or `gleaph.toml`).
     #[arg(long, value_name = "PRINCIPAL")]
     pub canister: Option<String>,
     /// Network name (ic/local) or an HTTP(S) endpoint URL.
@@ -30,7 +30,7 @@ pub struct VectorActivateArgs {
 /// `gleaph vector` subcommands.
 #[derive(Debug, clap::Subcommand)]
 pub enum VectorCommand {
-    /// Enable global vector dispatch (requires MANAGE_FEDERATION).
+    /// Enable global vector dispatch (requires `MANAGE_FEDERATION`).
     Activate(VectorActivateArgs),
     /// Disable global vector dispatch (fail-closed across all graphs).
     Deactivate(VectorActivateArgs),

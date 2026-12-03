@@ -11,7 +11,7 @@
 //! linearized into structure-of-arrays planes, one flat buffer per primitive
 //! field. `encode` then `decode` restores the exact frame, field-for-field,
 //! order preserved. [`Self::to_wire_bytes`] and [`Self::from_wire_bytes`] are
-//! the ArrayBuffer form of those planes for the web worker transport
+//! the `ArrayBuffer` form of those planes for the web worker transport
 //! (ADR 0076): decoding validates every plane before constructing the
 //! wire, so the canonical-bytes invariant `decode` relies on holds no matter
 //! who produced the bytes.

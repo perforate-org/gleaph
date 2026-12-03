@@ -3,12 +3,11 @@
 //! Pins the planner-side eligibility matrix, the wire-visible intent on the vertex
 //! scan op, and the explain surface: eligible pipelines record
 //! `IndexScan { ordered_by_sort }` and either elide `Sort` (no limit) or keep it for
-//! TopK fusion (limit); ineligible pipelines compile exactly as before.
+//! `TopK` fusion (limit); ineligible pipelines compile exactly as before.
 
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::option_option,
         clippy::wildcard_enum_match_arm,

@@ -5,7 +5,7 @@
 use crate::section_tests::{body, p};
 use gleaph_gql::ast::*;
 
-/// Helper to extract the MatchStatement from a query string.
+/// Helper to extract the `MatchStatement` from a query string.
 fn ms(input: &str) -> MatchStatement {
     let prog = p(input);
     let b = body(&prog);
@@ -26,7 +26,7 @@ fn ms(input: &str) -> MatchStatement {
 mod where_clause {
     use super::*;
 
-    /// MATCH (n) WHERE n.age > 30 RETURN n — pattern.where_clause is Some
+    /// MATCH (n) WHERE n.age > 30 RETURN n — `pattern.where_clause` is Some
     #[test]
     fn where_in_match() {
         let m = ms("MATCH (n) WHERE n.age > 30 RETURN n");
@@ -36,7 +36,7 @@ mod where_clause {
         );
     }
 
-    /// MATCH (n WHERE n.age > 30) RETURN n — NodePattern.where_clause is Some
+    /// MATCH (n WHERE n.age > 30) RETURN n — `NodePattern.where_clause` is Some
     #[test]
     fn where_in_node_pattern() {
         let m = ms("MATCH (n WHERE n.age > 30) RETURN n");

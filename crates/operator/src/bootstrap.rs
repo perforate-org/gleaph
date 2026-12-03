@@ -71,7 +71,7 @@ use crate::transport::IcIngress;
 use crate::wire::{CanisterStatusReply, ManagementStatusKind};
 
 /// Cycles attached to `create_canister` when `--cycles` is omitted. Matches the amount
-/// Provision's issuance attaches to freshly created canisters (INITIAL_CANISTER_CYCLES,
+/// Provision's issuance attaches to freshly created canisters (`INITIAL_CANISTER_CYCLES`,
 /// `crates/provision/src/canister/mod.rs`). The amount is intentionally bounded to first
 /// memory growth and install; there is no durable per-step cycle reservation.
 const DEFAULT_CREATE_CYCLES: u128 = 1_000_000_000_000;
@@ -336,7 +336,7 @@ impl ManagementTransport for ManagementClient<'_> {
 /// JSON input form of Provision's init argument.
 ///
 /// Schema mirror of `ProvisionInitArgs`; source of truth:
-/// `crates/provision/provision.did` (ProvisionInitArgs),
+/// `crates/provision/provision.did` (`ProvisionInitArgs`),
 /// `crates/provision/src/canister/init.rs` (server types). Principals appear as
 /// text on the command line and are parsed before encoding.
 ///

@@ -34,7 +34,7 @@ mod use_graph_clause {
         }
     }
 
-    /// USE myGraph { MATCH (n) RETURN n } — nested: InlineProcedureCall with use_graph
+    /// USE myGraph { MATCH (n) RETURN n } — nested: `InlineProcedureCall` with `use_graph`
     #[test]
     fn use_graph_nested() {
         let prog = p("USE myGraph { MATCH (n) RETURN n }");

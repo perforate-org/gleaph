@@ -6,7 +6,7 @@ use crate::section_tests::{body, p};
 use gleaph_gql::ast::*;
 use gleaph_gql::types::EdgeDirection;
 
-/// Helper to extract the InsertStatement from a top-level INSERT statement.
+/// Helper to extract the `InsertStatement` from a top-level INSERT statement.
 fn ins(input: &str) -> InsertStatement {
     let prog = p(input);
     let b = body(&prog);

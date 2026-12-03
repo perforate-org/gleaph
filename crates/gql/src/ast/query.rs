@@ -274,7 +274,7 @@ pub enum SetOp {
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
 )]
 pub enum SchemaReference {
-    /// HOME_SCHEMA or CURRENT_SCHEMA keyword.
+    /// `HOME_SCHEMA` or `CURRENT_SCHEMA` keyword.
     Current(String),
     /// Absolute catalog path: `/`, `/foo`, `/foo/bar`.
     Absolute(Vec<String>),
@@ -454,7 +454,7 @@ pub enum ResultStatement {
 
 // ──── MATCH (§14.1) ────
 
-/// MATCH [OPTIONAL] <graph_pattern> [ON <graph_name>]
+/// MATCH [OPTIONAL] <`graph_pattern`> [ON <`graph_name`>]
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(
     feature = "ast-rkyv-no-span",

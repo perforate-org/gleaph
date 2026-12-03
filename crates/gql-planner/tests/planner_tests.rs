@@ -1,7 +1,6 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::float_cmp,
         clippy::indexing_slicing,
@@ -3996,7 +3995,7 @@ fn is_dotted_property_on(expr: &Expr, var: &str, property: &str) -> bool {
     }
 }
 
-/// True when a residual PropertyFilter carries `var.<property> <op> <anything>` (either operand order).
+/// True when a residual `PropertyFilter` carries `var.<property> <op> <anything>` (either operand order).
 fn has_residual_predicate(ops: &[PlanOp], var: &str, property: &str, op: CmpOp) -> bool {
     ops.iter().any(|o| match o {
         PlanOp::PropertyFilter { predicates, .. } => predicates.iter().any(|p| match &p.kind {

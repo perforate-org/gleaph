@@ -32,7 +32,6 @@
 #![cfg_attr(
     not(test),
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::match_same_arms,
         clippy::struct_excessive_bools,
@@ -241,7 +240,7 @@ impl Example {
     }
 
     /// Expand `key` and its catalog neighbors into the scene. Adding new nodes
-    /// bumps the topology revision, which reheats the ForceAtlas2 layout so it
+    /// bumps the topology revision, which reheats the `ForceAtlas2` layout so it
     /// relaxes around the freshly grown graph.
     fn expand(&mut self, key: &'static str, cx: &mut Context<Self>) {
         self.collapsed.remove(key);

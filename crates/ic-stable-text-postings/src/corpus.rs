@@ -12,7 +12,7 @@ pub struct CorpusConfig {
     pub seed: u64,
     /// Number of documents (must be >= 1).
     pub docs: u32,
-    /// Mean tokens per document; individual lengths jitter within ±avg_len/4 and are
+    /// Mean tokens per document; individual lengths jitter within ±`avg_len/4` and are
     /// clamped to >= 1.
     pub avg_len: u32,
     /// Vocabulary size upper bound (must be >= 1).
@@ -112,7 +112,7 @@ fn sample_index(cumulative: &[f64], state: &mut u64) -> u32 {
         .min(cumulative.len() - 1) as u32
 }
 
-/// Document length: `avg_len` jittered uniformly within ±avg_len/4, clamped to >= 1.
+/// Document length: `avg_len` jittered uniformly within ±`avg_len/4`, clamped to >= 1.
 fn doc_len(avg_len: u32, state: &mut u64) -> u32 {
     let quarter = i64::from(avg_len / 4);
     let jitter = (next_rand(state) % (2 * quarter as u64 + 1)) as i64 - quarter;

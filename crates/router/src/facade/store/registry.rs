@@ -55,7 +55,7 @@ fn entry_names_tenant(entry: &GraphRegistryEntry, caller: Principal) -> bool {
 ///
 /// The former global-admin superuser arm is deleted ([ADR 0080]): administrative
 /// capabilities confer no metadata access, so caps holders without an elevation receive
-/// identical treatment to strangers (ADR 0028 NotFound non-disclosure). Time-boxed,
+/// identical treatment to strangers (ADR 0028 `NotFound` non-disclosure). Time-boxed,
 /// approval-backed grants are the only elevation.
 fn caller_may_access_graph(
     entry: &GraphRegistryEntry,
@@ -601,7 +601,7 @@ impl RouterStore {
 
     /// Retrofit an existing (indexless) shard onto a newly provisioned index canister (ADR 0035,
     /// ADR 0054 indexless bootstrap). Non-e2e: the graph leg runs first (re-point the
-    /// shard's local FederationRouting away from the anonymous index sentinel), then the index-side
+    /// shard's local `FederationRouting` away from the anonymous index sentinel), then the index-side
     /// attach, then the durable registry commit — every leg is idempotent, so any failure leaves
     /// the ROUTER's registry indexless and the whole handshake can be retried exactly. A failed
     /// remote attach does NOT unregister the shard. E2E: the harness manages remote shard/canister

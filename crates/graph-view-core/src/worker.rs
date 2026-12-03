@@ -497,7 +497,7 @@ mod tests {
     type TestBackend = WorkerBackend<&'static str, &'static str, (), ()>;
     type TestRequest = ToWorker<&'static str, &'static str, (), ()>;
 
-    /// A two-node scene under FixedLayout so positions are exactly whatever
+    /// A two-node scene under `FixedLayout` so positions are exactly whatever
     /// the test sets — layout stepping cannot move them between builds.
     fn test_scene() -> TestScene {
         let mut scene = TestScene::new();

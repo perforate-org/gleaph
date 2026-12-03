@@ -523,9 +523,9 @@ fn skip_limit_op(skip: i64) -> PlanOp {
     }
 }
 
-/// Find the compound partner for a candidate TopK: exactly one single-predicate
+/// Find the compound partner for a candidate `TopK`: exactly one single-predicate
 /// `PropertyFilter` in the prefix whose predicate extracts as a threshold on the
-/// same (variable, property, query) triple as the TopK score. Returns the filter
+/// same (variable, property, query) triple as the `TopK` score. Returns the filter
 /// index, comparison, and bound. Zero partners, two partners, a mismatched triple,
 /// or a multi-predicate filter yields `None`, so both halves stay residual and
 /// fail closed at validation.
@@ -713,16 +713,16 @@ pub(crate) fn apply_candidate_text_topk_lowering(
 }
 
 /// Compound-over-optional hoist: fuse a subplan-trailing single-predicate
-/// threshold filter with the top-level TopK into ONE `ThresholdTopK` barrier
+/// threshold filter with the top-level `TopK` into ONE `ThresholdTopK` barrier
 /// evaluated after optional padding.
 ///
 /// The tail must be exactly `[.., OptionalMatch, TopK, Project]` on the same
-/// (variable, property, query) triple. The TopK carries no OFFSET (skip +
+/// (variable, property, query) triple. The `TopK` carries no OFFSET (skip +
 /// compound + optional stays rejected and unlowered); exactly one optional
 /// level exists; siblings are score-free; the prefix has no scan or row cap;
 /// the label proves and coverage confirms — the same guards as the top-level
 /// fusion, with the filter sourced from the subplan instead of the top level.
-/// Commit drops the filter from the subplan and swaps the TopK for the fused
+/// Commit drops the filter from the subplan and swaps the `TopK` for the fused
 /// barrier in place, so the plan length is unchanged.
 fn try_optional_hoisted_compound_barrier(
     ops: &mut [PlanOp],

@@ -1,9 +1,9 @@
 //! PocketIC coverage for ADR 0034: non-leading `SEARCH ... WHERE` equality filter.
 //!
 //! Semantics under test:
-//!   C = property_index_equal(Document, category, value)
-//!   H = vector_top_k(document_embedding, subjects = C, limit)
-//!   output = prefix_rows INNER JOIN H ON prefix_rows[d] = H.subject
+//!   C = `property_index_equal(Document, category, value)`
+//!   H = `vector_top_k(document_embedding, subjects = C, limit)`
+//!   output = `prefix_rows` INNER JOIN H ON `prefix_rows`[d] = H.subject
 //!
 //! - The filtered relation H is one global top-k computed before the prefix join.
 //! - A wrong-category vertex cannot consume a qualifying top-k position.
@@ -17,7 +17,6 @@
     test,
     expect(
         clippy::as_conversions,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::needless_pass_by_value,

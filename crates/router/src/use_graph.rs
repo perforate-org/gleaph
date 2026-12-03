@@ -1,4 +1,4 @@
-//! UseGraph ingress routing (ADR 0011).
+//! `UseGraph` ingress routing (ADR 0011).
 
 use candid::Principal;
 use gleaph_gql::ast::{

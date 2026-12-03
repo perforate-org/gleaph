@@ -2,10 +2,10 @@
 //! equality/range disjunction.
 //!
 //! Semantics under test:
-//!   E_i = property_index_equal(Document, property_i, value_i)
-//!   R_j = property_index_numeric_range(Document, property_j, OP_j, value_j)
-//!   C   = UNION_i E_i UNION UNION_j R_j  (bounded by MAX_SEARCH_FILTER_DISJUNCTION_ARMS, currently 8)
-//!   result = vector_top_k(document_embedding, subjects = C, limit)
+//!   `E_i` = `property_index_equal(Document, property_i, value_i)`
+//!   `R_j` = `property_index_numeric_range(Document, property_j, OP_j, value_j)`
+//!   C   = `UNION_i` `E_i` UNION `UNION_j` `R_j`  (bounded by `MAX_SEARCH_FILTER_DISJUNCTION_ARMS`, currently 8)
+//!   result = `vector_top_k(document_embedding, subjects = C, limit)`
 //!
 //! - Candidate membership is the label-scoped union of postings from equality and range arms before
 //!   vector ranking.
@@ -23,21 +23,20 @@
 //!   keeping every contract boundary, adversary, and failure diagnostic independently diagnosable.
 //!
 //! Former test names -> retained scenario families:
-//! - search_where_heterogeneous_disjunction_unions_equality_and_range_arms          -> Family A: unions_equality_and_range_arms
-//! - search_where_heterogeneous_disjunction_dedupes_both_arm_document              -> Family A: dedupes_both_arm_document
-//! - search_where_heterogeneous_disjunction_parameterized_and_reversed_operands  -> Family A: parameterized_and_reversed_operands
-//! - search_where_heterogeneous_disjunction_empty_result_aggregate                 -> Family A: empty_result_aggregate
-//! - search_where_heterogeneous_disjunction_rejects_missing_range_index            -> Family B: rejects_missing_range_index
-//! - search_where_eight_way_heterogeneous_disjunction_unions_all_values            -> Family C: eight_arm_boundary_and_independent_sources
-//! - search_where_nine_arm_heterogeneous_disjunction_is_rejected                  -> Family C: seventeen_arm_is_rejected
-//! - non_leading_search_where_heterogeneous_disjunction_unions_values             -> Family D: non_leading_unions_values
+//! - `search_where_heterogeneous_disjunction_unions_equality_and_range_arms`          -> Family A: `unions_equality_and_range_arms`
+//! - `search_where_heterogeneous_disjunction_dedupes_both_arm_document`              -> Family A: `dedupes_both_arm_document`
+//! - `search_where_heterogeneous_disjunction_parameterized_and_reversed_operands`  -> Family A: `parameterized_and_reversed_operands`
+//! - `search_where_heterogeneous_disjunction_empty_result_aggregate`                 -> Family A: `empty_result_aggregate`
+//! - `search_where_heterogeneous_disjunction_rejects_missing_range_index`            -> Family B: `rejects_missing_range_index`
+//! - `search_where_eight_way_heterogeneous_disjunction_unions_all_values`            -> Family C: `eight_arm_boundary_and_independent_sources`
+//! - `search_where_nine_arm_heterogeneous_disjunction_is_rejected`                  -> Family C: `seventeen_arm_is_rejected`
+//! - `non_leading_search_where_heterogeneous_disjunction_unions_values`             -> Family D: `non_leading_unions_values`
 
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::indexing_slicing,

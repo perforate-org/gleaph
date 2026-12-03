@@ -1,8 +1,8 @@
 //! Provision canister release manifest + active-release pointer facade (ADR 0036).
 //!
-//! Two independent stable structures on two dedicated MemoryIds:
-//! - `PROVISION_RELEASE_MANIFEST` (MemoryId 9): `StableBTreeMap<ReleaseId, ReleaseManifest>`.
-//! - `PROVISION_ACTIVE_RELEASE` (MemoryId 10): `StableCell<Option<ReleaseId>>` singleton.
+//! Two independent stable structures on two dedicated `MemoryIds`:
+//! - `PROVISION_RELEASE_MANIFEST` (`MemoryId` 9): `StableBTreeMap<ReleaseId, ReleaseManifest>`.
+//! - `PROVISION_ACTIVE_RELEASE` (`MemoryId` 10): `StableCell<Option<ReleaseId>>` singleton.
 
 use super::memory::{
     StableActiveReleaseCell, StableReleaseManifestMap, init_active_release, init_release_manifest,
@@ -27,7 +27,7 @@ pub(crate) fn reset_release_maps() {
 }
 
 /// Test-only helper simulating a process restart: rebuild the active-release cell through its
-/// constructor over the same durable MemoryId without clearing any persisted value.
+/// constructor over the same durable `MemoryId` without clearing any persisted value.
 #[cfg(test)]
 pub(crate) fn reopen_active_release_cell_for_test() {
     ACTIVE_RELEASE_CELL.with(|slot| slot.replace(init_active_release()));

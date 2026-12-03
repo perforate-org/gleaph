@@ -517,7 +517,7 @@ pub enum PlanOp {
     ///
     /// Binds `variable` to vertices of `label` whose `property` matches the text `query`.
     /// Rows arrive in deterministic `(score DESC, element-key ASC)` order — explicit sort
-    /// keys, never HashMap iteration — so replicated merges are reproducible. Coverage of
+    /// keys, never `HashMap` iteration — so replicated merges are reproducible. Coverage of
     /// `(label, property)` by a query-visible TEXT index must be confirmed through
     /// [`crate::stats::GraphStats`] before this op is emitted; there is deliberately no
     /// sequential-scan fallback. A lowered `text_score(…)` conjunct never stays residual:
@@ -585,7 +585,7 @@ pub enum PlanOp {
         emit_path_binding: bool,
     },
 
-    /// Fused Expand + property filter on the destination node (EVFusion).
+    /// Fused Expand + property filter on the destination node (`EVFusion`).
     /// Avoids materializing intermediate rows that would be discarded.
     ExpandFilter {
         src: Str,
@@ -664,7 +664,7 @@ pub enum PlanOp {
     },
 
     // ──── Procedure calls ────
-    /// External procedure call: CALL proc_name(args) [YIELD columns].
+    /// External procedure call: CALL `proc_name(args)` [YIELD columns].
     CallProcedure {
         name: Vec<Str>,
         args: Vec<Expr>,
@@ -772,8 +772,8 @@ pub enum PlanOp {
         edges: Vec<WcojEdge>,
     },
 
-    /// TopK: fused Sort + Limit. Uses a heap instead of full sort
-    /// when ORDER BY ... LIMIT N and k << input_rows.
+    /// `TopK`: fused Sort + Limit. Uses a heap instead of full sort
+    /// when ORDER BY ... LIMIT N and k << `input_rows`.
     TopK {
         order_by: OrderByClause,
         k: Expr,
@@ -1588,9 +1588,9 @@ pub struct OptimizerPlanAnnotations {
     pub statically_contradictory: bool,
     /// Recommended hop execution order (indices into the hops array).
     pub join_order: Option<Vec<usize>>,
-    /// Whether EVFusion (Expand-Vertex filter fusion) was applied.
+    /// Whether `EVFusion` (Expand-Vertex filter fusion) was applied.
     pub ev_fusion_applied: bool,
-    /// Whether TopK fusion (Sort+Limit → TopK) was applied.
+    /// Whether `TopK` fusion (Sort+Limit → `TopK`) was applied.
     pub topk_applied: bool,
     /// Whether predicate reordering by selectivity was applied.
     pub predicate_reordering_applied: bool,
@@ -1638,7 +1638,7 @@ pub struct IndexScanSpec {
     pub cmp: CmpOp,
 }
 
-/// Ranking contract of a text_score TopK barrier: score direction plus null
+/// Ranking contract of a `text_score` `TopK` barrier: score direction plus null
 /// placement. Only three of the six `ORDER BY` spellings lower — an explicit
 /// `DESC NULLS FIRST` never fuses and fails closed at validation, while a bare
 /// `DESC` lowers with the nulls-last barrier contract (a deliberate deviation
@@ -1735,7 +1735,7 @@ pub enum TextScanMode {
     /// Keep only the vertices whose relevance score satisfies `cmp bound` (literal or
     /// parameter), then deliver the `limit` survivors under the `rank` contract with
     /// the deterministic key-ascending tie-break. `limit` is an Int64 literal
-    /// (parity with the TopK lowering); the bound may be a literal or a parameter
+    /// (parity with the `TopK` lowering); the bound may be a literal or a parameter
     /// (parity with `Threshold`).
     ThresholdTopK {
         cmp: CmpOp,

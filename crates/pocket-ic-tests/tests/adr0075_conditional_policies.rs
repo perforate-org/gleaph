@@ -30,12 +30,11 @@
 //! - Seeded graph: 2 users × 2 posts = 4 posts (`ap`=public/alice, `ar`=private/alice,
 //!   `bp`=public/bob, `br`=private/bob). Expected visibility sets are asserted inline:
 //!   anonymous `["ap","bp"]`, alice `["ap","ar","bp"]`, bob `["ap","bp","br"]`,
-//!   stranger → NotFound.
+//!   stranger → `NotFound`.
 
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::items_after_statements,
         clippy::needless_pass_by_value,

@@ -6,7 +6,7 @@
 //! every invalid variant (directional modifier on an undirected label, unknown label,
 //! unknown property, non-owner caller, anonymous subject, mixed statement block) fails
 //! closed with its distinct error before any stable write; stored rows survive a canister
-//! upgrade together with the principal-record collection (MemoryId 0 vs MemoryId 55 stay
+//! upgrade together with the principal-record collection (`MemoryId` 0 vs `MemoryId` 55 stay
 //! independently readable across a reopen); and open-schema graphs accept only the
 //! unoriented traversal form. Every listing leads with the synthesized implicit-root
 //! marker of the registry owner (ADR 0074), so stored-row counts
@@ -15,7 +15,6 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::needless_pass_by_value,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

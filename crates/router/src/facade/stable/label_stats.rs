@@ -261,7 +261,7 @@ impl Storable for ClientMutationKey {
     }
 }
 
-/// A client's mutation session (MemoryId 59): who owns it, until when it lives without use, and
+/// A client's mutation session (`MemoryId` 59): who owns it, until when it lives without use, and
 /// the sequence number below which the client has acknowledged every outcome, so the router
 /// keeps no completion record for those. A session spans graphs: a request's graph is resolved
 /// from the request and kept in its key.
@@ -960,7 +960,7 @@ pub struct ScalarRetirementOwed {
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum RouterMutationPayloadV1 {
     /// Durable graph-scoped Router bulk-load coordinator (ADR 0057). Chunk envelopes live in the
-    /// dedicated MemoryId 49 receipt map; this payload owns only lifecycle and aggregate state.
+    /// dedicated `MemoryId` 49 receipt map; this payload owns only lifecycle and aggregate state.
     BulkLoadCoordinator(Box<BulkLoadCoordinatorV1>),
     /// Single-operation or multi-shard DML with one encoded seed relation per shard.
     ///

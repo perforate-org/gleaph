@@ -44,7 +44,7 @@ where
     }
 }
 
-/// A keyed graph using the default SipHash hasher.
+/// A keyed graph using the default `SipHash` hasher.
 impl<NK, EK, N, E> KeyedGraph<NK, EK, N, E>
 where
     NK: Eq + std::hash::Hash,

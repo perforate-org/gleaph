@@ -447,7 +447,7 @@ fn signed_int_vt(width: u16) -> ValueType {
     }
 }
 
-/// Given two integer ValueTypes, return the narrowest integer that holds both.
+/// Given two integer `ValueTypes`, return the narrowest integer that holds both.
 ///
 /// Wider alone is not enough: `INT8 + UINT8` needs a signed 16-bit result, not either
 /// operand's type. Mixed signs widen to the next signed width at or above the unsigned
@@ -470,7 +470,7 @@ pub fn wider_int_vt(a: &ValueType, b: &ValueType) -> ValueType {
     signed_int_vt(needed)
 }
 
-/// Strip any NonNull wrapper.
+/// Strip any `NonNull` wrapper.
 pub fn strip_nonnull(t: Type) -> Type {
     match t {
         Type::NonNull(inner) => *inner,
@@ -478,7 +478,7 @@ pub fn strip_nonnull(t: Type) -> Type {
     }
 }
 
-/// Ensure a type is wrapped in NonNull.
+/// Ensure a type is wrapped in `NonNull`.
 pub fn ensure_nonnull(t: Type) -> Type {
     match &t {
         Type::NonNull(_) | Type::Unknown | Type::Never => t,
@@ -486,7 +486,7 @@ pub fn ensure_nonnull(t: Type) -> Type {
     }
 }
 
-/// Unwrap NonNull for comparison/inspection purposes (by reference).
+/// Unwrap `NonNull` for comparison/inspection purposes (by reference).
 pub fn unwrap_nonnull(t: &Type) -> &Type {
     match t {
         Type::NonNull(inner) => unwrap_nonnull(inner),
@@ -593,7 +593,7 @@ pub fn types_broadly_same_category(a: &Type, b: &Type) -> bool {
 }
 
 /// Structural equality for types — used to detect variable redefinition.
-/// Ignores keyword metadata on ValueType variants.
+/// Ignores keyword metadata on `ValueType` variants.
 pub fn types_structurally_eq(a: &Type, b: &Type) -> bool {
     match (a, b) {
         (Type::Unknown, Type::Unknown) => true,

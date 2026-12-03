@@ -120,7 +120,7 @@ pub enum SessionSetCommand {
     },
     /// SESSION SET TIME ZONE <value>
     TimeZone(Box<Expr>),
-    /// SESSION SET VALUE [IF NOT EXISTS] $name [TYPED|:: type] = <value>
+    /// `SESSION SET VALUE [IF NOT EXISTS] $name [TYPED|:: type] = <value>`
     Parameter {
         if_not_exists: bool,
         name: String,
@@ -128,7 +128,7 @@ pub enum SessionSetCommand {
         type_annotation: Option<BindingTypeAnnotation>,
         value: Box<Expr>,
     },
-    /// SESSION SET [PROPERTY] GRAPH [IF NOT EXISTS] $name [TYPED|:: type] = <graph-expr>
+    /// `SESSION SET [PROPERTY] GRAPH [IF NOT EXISTS] $name [TYPED|:: type] = <graph-expr>`
     GraphParameter {
         property_keyword: bool,
         if_not_exists: bool,
@@ -137,7 +137,7 @@ pub enum SessionSetCommand {
         type_annotation: Option<BindingTypeAnnotation>,
         value: Box<Expr>,
     },
-    /// SESSION SET [BINDING] TABLE [IF NOT EXISTS] $name [TYPED|:: type] = <table-expr>
+    /// `SESSION SET [BINDING] TABLE [IF NOT EXISTS] $name [TYPED|:: type] = <table-expr>`
     BindingTableParameter {
         binding_keyword: bool,
         if_not_exists: bool,

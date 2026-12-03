@@ -1,4 +1,4 @@
-//! GraphStore maintenance: driving the topology work list (ADR 0136).
+//! `GraphStore` maintenance: driving the topology work list (ADR 0136).
 //!
 //! The work list holds the buckets to compact and the vertices to detach; each step is one
 //! bounded store call that hands back what it changed. This module takes steps until the
