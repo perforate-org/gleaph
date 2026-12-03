@@ -65,11 +65,13 @@ pub struct GrowFailed {
 
 impl GrowFailed {
     /// Stable memory size in pages when grow was attempted.
+    #[must_use]
     pub fn current_size_pages(&self) -> u64 {
         self.current_size
     }
 
     /// Number of pages the grow tried to add.
+    #[must_use]
     pub fn delta_pages(&self) -> u64 {
         self.delta
     }

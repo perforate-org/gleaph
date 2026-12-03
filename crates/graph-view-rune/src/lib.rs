@@ -22,8 +22,6 @@
     clippy::items_after_statements,
     clippy::many_single_char_names,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
-    clippy::return_self_not_must_use,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     missing_docs,

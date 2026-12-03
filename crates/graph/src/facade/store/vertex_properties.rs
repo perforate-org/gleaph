@@ -11,6 +11,7 @@ use ic_stable_structures::Storable;
 use super::GraphStore;
 
 impl GraphStore {
+    #[must_use]
     pub fn vertex_property(&self, vertex_id: VertexId, property_id: PropertyId) -> Option<Value> {
         VERTEX_PROPERTIES.with_borrow(|properties| properties.get(vertex_id, property_id))
     }
@@ -62,6 +63,7 @@ impl GraphStore {
         self.commit_vertex_property_remove(vertex_id, property_id, mutation_id)
     }
 
+    #[must_use]
     pub fn vertex_properties(&self, vertex_id: VertexId) -> Vec<(PropertyId, Value)> {
         VERTEX_PROPERTIES.with_borrow(|properties| properties.properties_for(vertex_id))
     }

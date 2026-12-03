@@ -6,6 +6,7 @@
 use std::io::{self, Write};
 
 /// A 20-column progress bar for a fill percent in `0..=100`.
+#[must_use]
 pub fn bar(fill_percent: u8) -> String {
     const BAR_WIDTH: usize = 20;
     let filled = (fill_percent as usize * BAR_WIDTH) / 100;
@@ -36,6 +37,7 @@ pub struct ProgressLine {
 }
 
 impl ProgressLine {
+    #[must_use]
     pub fn new(tty: bool) -> Self {
         Self {
             tty,

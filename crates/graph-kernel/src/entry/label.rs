@@ -33,29 +33,34 @@ impl TaggedEdgeLabelId {
     pub const UNLABELED_UNDIRECTED: Self = Self(0);
 
     #[inline]
+    #[must_use]
     pub const fn from_raw(raw: u16) -> Self {
         Self(raw)
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u16 {
         self.0
     }
 
     /// The directed key of catalog label index `label_index` (low 15 bits).
     #[inline]
+    #[must_use]
     pub const fn directed_from_index(label_index: u16) -> Self {
         Self((label_index & EDGE_LABEL_CATALOG_MAX) | EDGE_LABEL_DIRECTED_BIT)
     }
 
     /// The undirected key of catalog label index `label_index` (low 15 bits).
     #[inline]
+    #[must_use]
     pub const fn undirected_from_index(label_index: u16) -> Self {
         Self(label_index & EDGE_LABEL_CATALOG_MAX)
     }
 
     /// The key of `label_index` with `directedness`.
     #[inline]
+    #[must_use]
     pub const fn new_from_index(label_index: u16, directedness: EdgeDirectedness) -> Self {
         match directedness {
             EdgeDirectedness::Undirected => Self::undirected_from_index(label_index),
@@ -65,21 +70,25 @@ impl TaggedEdgeLabelId {
 
     /// The catalog label index (low 15 bits).
     #[inline]
+    #[must_use]
     pub const fn label_index(self) -> u16 {
         self.0 & EDGE_LABEL_CATALOG_MAX
     }
 
     #[inline]
+    #[must_use]
     pub const fn is_undirected(self) -> bool {
         self.0 & EDGE_LABEL_DIRECTED_BIT == 0
     }
 
     #[inline]
+    #[must_use]
     pub const fn is_directed(self) -> bool {
         !self.is_undirected()
     }
 
     #[inline]
+    #[must_use]
     pub const fn directedness(self) -> EdgeDirectedness {
         if self.is_undirected() {
             EdgeDirectedness::Undirected
@@ -89,11 +98,13 @@ impl TaggedEdgeLabelId {
     }
 
     #[inline]
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 2] {
         self.0.to_le_bytes()
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 2]) -> Self {
         Self(u16::from_le_bytes(bytes))
     }
@@ -166,26 +177,31 @@ pub enum EdgeDirectedness {
 
 impl VertexLabelId {
     #[inline]
+    #[must_use]
     pub const fn from_raw(raw: u16) -> Self {
         Self(raw)
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u16 {
         self.0
     }
 
     #[inline]
+    #[must_use]
     pub const fn is_reserved(self) -> bool {
         self.0 == 0
     }
 
     #[inline]
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 2] {
         self.0.to_le_bytes()
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 2]) -> Self {
         Self(u16::from_le_bytes(bytes))
     }
@@ -194,38 +210,45 @@ impl VertexLabelId {
 impl EdgeLabelId {
     /// Catalog label index (lower 15 bits; directed MSB cleared).
     #[inline]
+    #[must_use]
     pub const fn label_index(self) -> u16 {
         self.0 & EDGE_LABEL_CATALOG_MAX
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_raw(raw: u16) -> Self {
         Self(raw & EDGE_LABEL_CATALOG_MAX)
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u16 {
         self.0
     }
 
     /// Packs this catalog id with a directedness bit into a LARA / bucket wire key.
     #[inline]
+    #[must_use]
     pub const fn pack(self, directedness: EdgeDirectedness) -> TaggedEdgeLabelId {
         TaggedEdgeLabelId::new_from_index(self.label_index(), directedness)
     }
 
     /// `true` when this id may be stored in the edge label catalog (MSB clear, non-zero).
     #[inline]
+    #[must_use]
     pub const fn is_catalog_allocatable(self) -> bool {
         self.0 != 0 && (self.0 & EDGE_LABEL_DIRECTED_BIT) == 0 && self.0 <= EDGE_LABEL_CATALOG_MAX
     }
 
     #[inline]
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 2] {
         self.0.to_le_bytes()
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 2]) -> Self {
         Self(u16::from_le_bytes(bytes))
     }

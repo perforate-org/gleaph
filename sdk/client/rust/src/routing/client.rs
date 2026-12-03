@@ -11,6 +11,7 @@ pub struct AskClient {
 
 impl AskClient {
     /// Prepare a client over a Router transport.
+    #[must_use]
     pub fn new_text_only(transport: Box<dyn AskTransport>) -> Self {
         Self { transport }
     }

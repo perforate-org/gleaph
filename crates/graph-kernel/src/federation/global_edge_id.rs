@@ -29,6 +29,7 @@ pub struct GlobalEdgeId {
 
 impl GlobalEdgeId {
     #[inline]
+    #[must_use]
     pub const fn new(
         shard_id: ShardId,
         owner_vertex_id: LocalVertexId,
@@ -44,6 +45,7 @@ impl GlobalEdgeId {
     }
 
     #[inline]
+    #[must_use]
     pub fn to_le_bytes(self) -> [u8; GLOBAL_EDGE_ID_BYTES] {
         let mut out = [0u8; GLOBAL_EDGE_ID_BYTES];
         out[0..4].copy_from_slice(&self.shard_id.to_le_bytes());
@@ -56,6 +58,7 @@ impl GlobalEdgeId {
     }
 
     #[inline]
+    #[must_use]
     pub fn from_le_bytes(bytes: [u8; GLOBAL_EDGE_ID_BYTES]) -> Self {
         let mut shard = [0; 4];
         let mut owner = [0; 4];
@@ -84,6 +87,7 @@ impl GlobalEdgeId {
     }
 
     #[inline]
+    #[must_use]
     pub fn owner_vertex(self) -> VertexId {
         VertexId::from(self.owner_vertex_id.raw())
     }

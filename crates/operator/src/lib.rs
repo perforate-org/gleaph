@@ -35,7 +35,6 @@
     clippy::format_collect,
     clippy::format_push_string,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::needless_continue,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,

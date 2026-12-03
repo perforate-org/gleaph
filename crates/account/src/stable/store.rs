@@ -11,10 +11,12 @@ use candid::Principal;
 pub struct AccountStore;
 
 impl AccountStore {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
 
+    #[must_use]
     pub fn get(&self, account_id: &Principal) -> Option<Account> {
         memory::ACCOUNTS.with_borrow(|map| map.get(account_id))
     }
@@ -35,6 +37,10 @@ impl AccountStore {
         Ok(())
     }
 
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "writes stable memory, a side effect clippy cannot see; callers may ignore the result"
+    )]
     pub fn remove(&self, account_id: &Principal) -> Option<Account> {
         memory::ACCOUNTS.with_borrow_mut(|map| map.remove(account_id))
     }
@@ -107,6 +113,7 @@ impl AccountStore {
     }
 
     /// List account ids whose member set contains `caller` (owner/admin/member).
+    #[must_use]
     pub fn accounts_of(&self, caller: Principal) -> Vec<Principal> {
         memory::ACCOUNTS.with_borrow(|map| {
             map.iter()

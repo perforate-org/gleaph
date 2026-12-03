@@ -159,6 +159,7 @@ impl RouterStore {
     }
 
     /// The session `session_id`, when it is still held.
+    #[must_use]
     pub fn mutation_session(&self, session_id: u64) -> Option<MutationSession> {
         ROUTER_MUTATION_SESSIONS.with_borrow(|sessions| sessions.get(&session_id))
     }

@@ -27,6 +27,7 @@ pub struct MergeCursor {
 impl MergeCursor {
     /// Serializes to little-endian bytes: `k`, then `k` positions, then a presence tag
     /// and the last emitted id when present.
+    #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(4 + self.positions.len() * 4 + 5);
         out.extend_from_slice(&(self.positions.len() as u32).to_le_bytes());
@@ -48,6 +49,7 @@ impl MergeCursor {
     /// # Panics
     /// Panics on truncated or malformed input with a `corrupt merge cursor:` message;
     /// length mismatches are rejected like any other skew.
+    #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Self {
         assert!(bytes.len() >= 4, "corrupt merge cursor: header truncated");
         let k = u32::from_le_bytes(bytes[..4].try_into().expect("fixed-size header")) as usize;
@@ -95,6 +97,7 @@ pub struct MergeState<R: PostingReader> {
 
 impl<R: PostingReader> MergeState<R> {
     /// Starts a fresh merge over `runs`.
+    #[must_use]
     pub fn new(runs: Vec<R>) -> Self {
         Self {
             runs,
@@ -107,6 +110,7 @@ impl<R: PostingReader> MergeState<R> {
     /// # Panics
     /// Panics when the cursor's run count differs or a stored position exceeds a run's
     /// length (`corrupt merge cursor:` family).
+    #[must_use]
     pub fn restore(mut runs: Vec<R>, cursor: &MergeCursor) -> Self {
         assert_eq!(
             runs.len(),
@@ -343,7 +347,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "corrupt merge cursor")]
     fn truncated_cursor_panics() {
-        MergeCursor::from_bytes(&[3, 0, 0]);
+        let _ = MergeCursor::from_bytes(&[3, 0, 0]);
     }
 
     #[test]
@@ -355,7 +359,7 @@ mod tests {
         bytes.extend_from_slice(&0u32.to_le_bytes());
         bytes.push(9);
         bytes.extend_from_slice(&[0u8; 4]);
-        MergeCursor::from_bytes(&bytes);
+        let _ = MergeCursor::from_bytes(&bytes);
     }
 
     #[test]
@@ -365,6 +369,6 @@ mod tests {
             positions: vec![0, 0],
             last_emitted: None,
         };
-        MergeState::restore(Vec::<AnyPostingReader<'static>>::new(), &cursor);
+        let _ = MergeState::restore(Vec::<AnyPostingReader<'static>>::new(), &cursor);
     }
 }

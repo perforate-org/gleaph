@@ -8,12 +8,14 @@ use std::marker::PhantomData;
 pub trait CatalogId: Copy + Ord + Storable + Default {
     fn raw_u32(self) -> u32;
     fn from_raw_u32(raw: u32) -> Option<Self>;
+    #[must_use]
     fn saturating_add_one(self) -> Self;
 }
 
 /// Chooses the next catalog id for [`BidirectionalCatalog::get_or_insert`].
 pub trait CatalogAllocationPolicy<Id: CatalogId> {
     fn reserved_id() -> Id;
+    #[must_use]
     fn max_id() -> Option<Id> {
         None
     }

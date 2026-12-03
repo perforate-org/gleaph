@@ -39,6 +39,7 @@ pub struct MutationPropertyExprEvaluator<'a> {
 }
 
 impl<'a> MutationPropertyExprEvaluator<'a> {
+    #[must_use]
     pub fn new(parameters: &'a BTreeMap<String, Value>, caller: Option<Principal>) -> Self {
         Self { parameters, caller }
     }

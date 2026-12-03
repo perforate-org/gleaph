@@ -623,6 +623,7 @@ fn build_platform_wasm_hint() -> String {
 /// developer/consumer boundary — a consumer whose installed CLI has no source tree must not
 /// be asked to run cargo (there is nothing to build; platform wasms reach them as released
 /// artifacts, not as a local build).
+#[must_use]
 pub fn find_platform_workspace(project_root: &Path) -> Option<PathBuf> {
     let mut cursor = Some(project_root);
     while let Some(dir) = cursor {

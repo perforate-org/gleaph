@@ -42,6 +42,7 @@ impl VertexRef {
     /// canonical mutation on every edge-insert path, so the trap leaves stored
     /// state untouched.
     #[inline]
+    #[must_use]
     pub fn local(vid: VertexId) -> Self {
         let raw = u32::from(vid);
         assert!(
@@ -54,30 +55,35 @@ impl VertexRef {
 
     /// Constructs a remote CSR endpoint via a shard-local [`RemoteVertexId`].
     #[inline]
+    #[must_use]
     pub fn remote_vertex(id: RemoteVertexId) -> Self {
         Self(id.raw() | REMOTE_BIT)
     }
 
     /// Constructs a tombstone reference. Tombstones do not identify a live neighbor.
     #[inline]
+    #[must_use]
     pub const fn tombstone() -> Self {
         Self(TOMBSTONE_BIT)
     }
 
     /// Returns `true` when this slot has been logically deleted.
     #[inline]
+    #[must_use]
     pub const fn is_tombstone(self) -> bool {
         self.0 & TOMBSTONE_BIT != 0
     }
 
     /// Returns `true` when the target lives outside the local partition.
     #[inline]
+    #[must_use]
     pub const fn is_remote(self) -> bool {
         self.0 & REMOTE_BIT != 0
     }
 
     /// Returns the local vertex id bits when this is a local target.
     #[inline]
+    #[must_use]
     pub fn local_id(self) -> VertexId {
         debug_assert!(!self.is_remote(), "local_id on remote VertexRef");
         VertexId::from(self.0 & PAYLOAD_MASK)
@@ -85,6 +91,7 @@ impl VertexRef {
 
     /// Returns the shard-local remote vertex id when this is a remote target.
     #[inline]
+    #[must_use]
     pub fn remote_vertex_id(self) -> RemoteVertexId {
         debug_assert!(self.is_remote(), "remote_vertex_id on local VertexRef");
         RemoteVertexId::from_raw(self.0 & PAYLOAD_MASK)
@@ -92,6 +99,7 @@ impl VertexRef {
 
     /// Decodes this reference as an [`EdgeTarget`].
     #[inline]
+    #[must_use]
     pub fn edge_target(self) -> Option<EdgeTarget> {
         if self.is_tombstone() {
             return None;
@@ -105,6 +113,7 @@ impl VertexRef {
 
     /// Returns the raw encoded value.
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u32 {
         self.0
     }
@@ -116,18 +125,21 @@ impl VertexRef {
     /// ids into the payload domain goes through [`Self::local`] /
     /// [`Self::remote_vertex`], which enforce the ceiling.
     #[inline]
+    #[must_use]
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }
 
     /// Returns the little-endian wire encoding.
     #[inline]
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 4] {
         self.0.to_le_bytes()
     }
 
     /// Decodes a little-endian wire value (decode-side; accepts any stored bytes).
     #[inline]
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 4]) -> Self {
         Self(u32::from_le_bytes(bytes))
     }

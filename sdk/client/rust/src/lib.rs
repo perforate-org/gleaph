@@ -17,7 +17,6 @@
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
@@ -289,6 +288,7 @@ impl<Prepared> GleaphClient<Prepared> {
     }
 
     /// A snapshot of the session bookkeeping (session id, next seq, outstanding requests).
+    #[must_use]
     pub fn mutation_session(&self) -> session::MutationSessionState {
         self.session_state().clone()
     }

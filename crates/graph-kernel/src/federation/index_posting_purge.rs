@@ -65,6 +65,7 @@ pub struct IndexPostingPurgeStepResult {
 
 impl IndexPostingPurgeStepResult {
     /// The purge is complete when there is no next cursor. One derivation, not a second field.
+    #[must_use]
     pub fn done(&self) -> bool {
         self.next.is_none()
     }

@@ -73,6 +73,7 @@ impl TypeWarning {
     /// Validation-stage fatality: a pattern the schema says cannot match is rejected at
     /// ingress. DML diagnostic severity is a separate executor policy (see
     /// `dml_diagnostic_from_warning`), because planning may still lower a warning form.
+    #[must_use]
     pub fn is_fatal_for_validation(&self) -> bool {
         matches!(
             self.kind,

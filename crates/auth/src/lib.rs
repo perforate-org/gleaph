@@ -27,7 +27,6 @@
     clippy::indexing_slicing,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::nonminimal_bool,
     clippy::struct_excessive_bools,
     clippy::trivially_copy_pass_by_ref,
@@ -88,6 +87,7 @@ impl AdminCaps {
     ];
 
     /// Names of the set bits, in bit order.
+    #[must_use]
     pub fn names(self) -> Vec<&'static str> {
         Self::NAMES
             .iter()
@@ -311,6 +311,7 @@ impl PreparedQueryName {
     }
 
     /// The name as a string slice.
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -653,6 +654,7 @@ impl GrantSubject {
     /// Canonical subject of an evaluation for caller `p`: the principal itself, except that
     /// the anonymous principal evaluates as `Public` (it cannot hold stored rows, so its only
     /// reachable grants are the PUBLIC baseline).
+    #[must_use]
     pub fn effective_for(p: &Principal) -> Self {
         if *p == Principal::anonymous() {
             GrantSubject::Public
@@ -670,6 +672,7 @@ impl GrantSubject {
 pub struct GrantKey(Vec<u8>);
 
 impl GrantKey {
+    #[must_use]
     pub fn new(privilege: &Privilege, subject: &GrantSubject) -> Self {
         let resource = privilege.resource_bytes();
         let principal = subject.principal_bytes();
@@ -699,6 +702,7 @@ impl GrantKey {
     ///
     /// Total for keys produced by [`Self::new`]; malformed encodings trap (corrupt stable
     /// state is not recoverable input).
+    #[must_use]
     pub fn decode(&self) -> (Privilege, GrantSubject) {
         let b = &self.0;
         assert!(

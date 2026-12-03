@@ -61,10 +61,12 @@ impl Storable for EdgePostingKey {
 
 impl EdgePostingKey {
     /// Length of [`Self::encode`]'s output.
+    #[must_use]
     pub fn encoded_len(&self) -> usize {
         1 + 8 + 4 + 4 + self.value.len() + 2 + 4 + 4 + 4
     }
 
+    #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.encoded_len());
         out.push(EDGE_POSTING_KEY_MAGIC);
@@ -84,6 +86,7 @@ impl EdgePostingKey {
         out
     }
 
+    #[must_use]
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.first().copied()? != EDGE_POSTING_KEY_MAGIC {
             return None;
@@ -116,6 +119,7 @@ impl EdgePostingKey {
         })
     }
 
+    #[must_use]
     pub fn prefix_lower(
         physical_index_id: PhysicalIndexId,
         property_id: u32,
@@ -132,6 +136,7 @@ impl EdgePostingKey {
         }
     }
 
+    #[must_use]
     pub fn prefix_upper(
         physical_index_id: PhysicalIndexId,
         property_id: u32,
@@ -148,6 +153,7 @@ impl EdgePostingKey {
         }
     }
 
+    #[must_use]
     pub fn prefix_lower_labeled(
         physical_index_id: PhysicalIndexId,
         property_id: u32,
@@ -165,6 +171,7 @@ impl EdgePostingKey {
         }
     }
 
+    #[must_use]
     pub fn prefix_upper_labeled(
         physical_index_id: PhysicalIndexId,
         property_id: u32,

@@ -17,6 +17,7 @@ pub const EMBEDDING_DIMS: usize = 768;
 pub const SEED_PREFIX: &str = "gleaph-knowledge-demo-embedding-v1:";
 
 /// Derive the 768-dimensional unit vector for `text` as 6144 little-endian f32 bytes.
+#[must_use]
 pub fn query_vector_bytes(text: &str) -> Vec<u8> {
     let mut hasher = Sha256::new();
     hasher.update(SEED_PREFIX.as_bytes());

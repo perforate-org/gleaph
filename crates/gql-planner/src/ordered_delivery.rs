@@ -29,6 +29,7 @@ use crate::plan::{PlanOp, ScanValue, Str};
 /// True when executing `op` cannot reorder rows bound by the operators before it:
 /// row-local reshaping only. Any operator not classified here must fail the ordered-
 /// delivery proof, so newly added variants are conservatively excluded.
+#[must_use]
 pub fn op_preserves_leading_row_order(op: &PlanOp) -> bool {
     matches!(
         op,
@@ -104,6 +105,7 @@ pub fn index_ordered_delivery_candidate(
 /// to a `Sort`/`TopK` site): the candidate proof plus the recorded intent on the leading
 /// scan. Router-seeded executions skip the annotated anchor op entirely, so this gate
 /// fails closed there and consumers fall back to full sorting regardless of seed order.
+#[must_use]
 pub fn index_ordered_delivery_active(
     ops: &[PlanOp],
     order_by: &OrderByClause,

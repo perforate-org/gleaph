@@ -28,14 +28,17 @@ pub struct Int256(pub ethnum::I256);
 
 #[cfg(feature = "i256")]
 impl Int256 {
+    #[must_use]
     pub fn new(v: ethnum::I256) -> Self {
         Self(v)
     }
 
+    #[must_use]
     pub fn is_zero(self) -> bool {
         self.0 == ethnum::I256::ZERO
     }
 
+    #[must_use]
     pub fn unsigned_decimal_digit_count(self) -> u64 {
         if self.is_zero() {
             return 1;
@@ -72,14 +75,17 @@ pub struct Uint256(pub ethnum::U256);
 
 #[cfg(feature = "u256")]
 impl Uint256 {
+    #[must_use]
     pub fn new(v: ethnum::U256) -> Self {
         Self(v)
     }
 
+    #[must_use]
     pub fn is_zero(self) -> bool {
         self.0 == ethnum::U256::ZERO
     }
 
+    #[must_use]
     pub fn unsigned_decimal_digit_count(self) -> u64 {
         if self.is_zero() {
             return 1;
@@ -117,6 +123,7 @@ pub struct Decimal(pub rust_decimal::Decimal);
 
 #[cfg(feature = "decimal")]
 impl Decimal {
+    #[must_use]
     pub fn new(d: rust_decimal::Decimal) -> Self {
         Self(d)
     }
@@ -125,23 +132,28 @@ impl Decimal {
         rust_decimal::Decimal::from_str_exact(s).ok().map(Decimal)
     }
 
+    #[must_use]
     pub fn to_f64(&self) -> Option<f64> {
         use rust_decimal::prelude::ToPrimitive;
         self.0.to_f64()
     }
 
+    #[must_use]
     pub fn from_i64(v: i64) -> Self {
         Self(rust_decimal::Decimal::from(v))
     }
 
+    #[must_use]
     pub fn from_u64(v: u64) -> Self {
         Self(rust_decimal::Decimal::from(v))
     }
 
+    #[must_use]
     pub fn from_i128(v: i128) -> Self {
         Self(rust_decimal::Decimal::from(v))
     }
 
+    #[must_use]
     pub fn from_u128(v: u128) -> Self {
         Self(rust_decimal::Decimal::from(v))
     }
@@ -154,11 +166,13 @@ impl Decimal {
         rust_decimal::Decimal::from_f64(v).map(Decimal)
     }
 
+    #[must_use]
     pub fn trunc_to_i128(self) -> Option<i128> {
         use rust_decimal::prelude::ToPrimitive;
         self.0.trunc().to_i128()
     }
 
+    #[must_use]
     pub fn trunc_to_u128(self) -> Option<u128> {
         use rust_decimal::prelude::ToPrimitive;
         let truncated = self.0.trunc();
@@ -168,15 +182,18 @@ impl Decimal {
         truncated.to_u128()
     }
 
+    #[must_use]
     pub fn normalize(&self) -> Self {
         Self(self.0.normalize())
     }
 
+    #[must_use]
     pub fn round_to_scale(self, scale: u32) -> Self {
         Self(self.0.round_dp(scale))
     }
 
     /// Whether this value fits `DECIMAL(precision, scale)` / `FLOAT(precision, scale)` digit rules.
+    #[must_use]
     pub fn fits_sql_precision_scale(self, precision: u64, scale: u64) -> bool {
         if precision == 0 {
             return self.0.is_zero();
@@ -267,6 +284,7 @@ pub enum LabelExpr {
 ///
 /// An edge has exactly one label (or none). For `And`, both sides must accept
 /// that same label. `Wildcard` accepts any `Some(_)` label.
+#[must_use]
 pub fn matches_edge_label(expr: &LabelExpr, edge_label: Option<&str>) -> bool {
     match expr {
         LabelExpr::Name(name) => edge_label.is_some_and(|l| l == name),
@@ -305,6 +323,7 @@ pub enum EntityType {
 pub struct PathElementId(Box<[u8]>);
 
 impl PathElementId {
+    #[must_use]
     pub fn into_vec(self) -> Vec<u8> {
         self.0.into_vec()
     }

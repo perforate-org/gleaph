@@ -12,6 +12,7 @@ use crate::provisioning::{ControllerMode, DeploymentId, LogicalResource, Provisi
 /// is not the request's full semantic identity: Router Map 45 compares caller, owner, canonical
 /// admins, the exact Provision target, and the byte-exact resolved envelope before replay. The
 /// fixed-width hash replaces the former `graph_name + "-" + request_fingerprint` string key.
+#[must_use]
 pub fn provisioning_request_id(
     graph_name: &str,
     requested_resources: &[ProvisionableResource],

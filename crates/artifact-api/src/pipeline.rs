@@ -28,11 +28,13 @@ pub struct ArtifactPlan<'a> {
 
 impl ArtifactPlan<'_> {
     /// Number of declared chunks (equal to `publish_args.chunk_hashes.len()`).
+    #[must_use]
     pub fn chunk_count(&self) -> u32 {
         self.chunks.len() as u32
     }
 
     /// Total declared byte length.
+    #[must_use]
     pub fn byte_length(&self) -> u64 {
         self.publish_args.byte_length
     }

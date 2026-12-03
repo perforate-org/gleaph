@@ -99,18 +99,21 @@ impl IcIngress {
 
     /// The principal this connection signs as (the governance/recovery principal when a PEM
     /// was given). Bootstrap-tier deploy uses it as the created canister's controller.
+    #[must_use]
     pub fn principal(&self) -> candid::Principal {
         self.sender
     }
 
     /// The local network's default effective canister id, used as the effective canister id
     /// for `provisional_create_canister_with_cycles` (see GAP-2026-08-24-006(a)).
+    #[must_use]
     pub fn default_effective_canister_id(&self) -> Option<candid::Principal> {
         self.default_effective_canister_id
     }
 
     /// Whether this connection targets the mainnet (`ic`) selector, where the standard
     /// `create_canister` management method applies and provisional methods are unavailable.
+    #[must_use]
     pub fn is_mainnet(&self) -> bool {
         self.mainnet
     }

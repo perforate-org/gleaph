@@ -18,22 +18,26 @@ impl EdgeInlinePropertyBytes {
     pub const EMPTY: Self = Self(Vec::new());
 
     #[inline]
+    #[must_use]
     pub fn from_slice(bytes: &[u8]) -> Self {
         Self(bytes.to_vec())
     }
 
     #[inline]
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
     /// Active inline property bytes bytes as a slice.
     #[inline]
+    #[must_use]
     pub fn as_slice(&self) -> &[u8] {
         &self.0
     }
 
     #[inline]
+    #[must_use]
     pub fn len(&self) -> usize {
         self.0.len()
     }
@@ -140,6 +144,7 @@ pub enum EdgeInlinePropertyProfileError {
 }
 
 impl EdgeInlinePropertyProfile {
+    #[must_use]
     pub const fn no_inline_property() -> Self {
         Self {
             byte_width: 0,
@@ -148,6 +153,7 @@ impl EdgeInlinePropertyProfile {
     }
 
     /// Opaque profile with an arbitrary positive physical width.
+    #[must_use]
     pub const fn opaque_bytes(byte_width: u16) -> Self {
         assert!(
             byte_width > 0,
@@ -159,6 +165,7 @@ impl EdgeInlinePropertyProfile {
         }
     }
 
+    #[must_use]
     pub const fn required_byte_width(&self) -> u16 {
         self.byte_width
     }

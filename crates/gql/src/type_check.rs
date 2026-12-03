@@ -55,6 +55,7 @@ use pattern::{
 };
 
 /// Run static type checking on a parsed program. Returns warnings.
+#[must_use]
 pub fn type_check(program: &GqlProgram) -> Vec<TypeWarning> {
     type_check_with_schema(program, &NoSchema)
 }
@@ -69,6 +70,7 @@ pub fn type_check_with_schema(
     env.warnings
 }
 
+#[must_use]
 pub fn type_check_statement(stmt: &Statement) -> Vec<TypeWarning> {
     type_check_statement_with_schema(stmt, &NoSchema)
 }
@@ -82,6 +84,7 @@ pub fn type_check_statement_with_schema(
     env.warnings
 }
 
+#[must_use]
 pub fn type_check_statement_block(block: &StatementBlock) -> Vec<TypeWarning> {
     type_check_statement_block_with_schema(block, &NoSchema)
 }
@@ -115,6 +118,7 @@ pub fn infer_statement_block_output_types_with_schema(
     )
 }
 
+#[must_use]
 pub fn type_check_linear_query(query: &LinearQueryStatement) -> Vec<TypeWarning> {
     type_check_linear_query_with_schema(query, &NoSchema)
 }
@@ -128,6 +132,7 @@ pub fn type_check_linear_query_with_schema(
     env.warnings
 }
 
+#[must_use]
 pub fn type_check_composite_query(query: &CompositeQueryExpr) -> Vec<TypeWarning> {
     type_check_composite_query_with_schema(query, &NoSchema)
 }

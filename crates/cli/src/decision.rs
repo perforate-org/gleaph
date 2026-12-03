@@ -59,6 +59,7 @@ pub enum ResolvedJudgeMode {
 
 impl JudgeMode {
     /// Resolve `Auto` against the candidate count.
+    #[must_use]
     pub fn resolve(self, candidate_count: usize) -> ResolvedJudgeMode {
         match self {
             JudgeMode::Auto if candidate_count <= MAX_CHOICE_OPTIONS => ResolvedJudgeMode::Choice,
@@ -92,6 +93,7 @@ pub struct DecisionModelClient {
 
 impl DecisionModelClient {
     /// Create a client. `endpoint` is the full System One URL.
+    #[must_use]
     pub fn new(
         endpoint: String,
         model: String,

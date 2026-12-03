@@ -78,6 +78,7 @@ pub struct Rng {
 
 impl Rng {
     /// Create a new RNG from a seed.
+    #[must_use]
     pub fn new(seed: u64) -> Self {
         Self {
             state: if seed == 0 { 0x9E3779B97F4A7C15 } else { seed },

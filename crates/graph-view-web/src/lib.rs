@@ -18,7 +18,6 @@
     clippy::cast_precision_loss,
     clippy::exhaustive_structs,
     clippy::indexing_slicing,
-    clippy::must_use_candidate,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -65,6 +64,7 @@ impl Session {
     ///
     /// `positions` are world-space `[x, y]` pairs (the preset's starting layout), `edges` are
     /// `[source, target]` index pairs, and `label_slots[i]` is the colour/label class of node `i`.
+    #[must_use]
     pub fn new(
         positions: &[f32],
         edges: &[u32],

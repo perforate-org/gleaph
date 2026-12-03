@@ -264,6 +264,7 @@ pub fn post_upgrade() {
     arm_maintenance();
 }
 
+#[must_use]
 pub fn router() -> Option<Principal> {
     META.with_borrow(|meta| meta.router)
 }
@@ -971,6 +972,7 @@ pub fn frontier_probe(
 
 /// A live subject's vector as little-endian `f32` bytes, as stored (normalized for cosine,
 /// rounded by the encoding).
+#[must_use]
 pub fn embedding(index_id: u32, subject: VectorSubject) -> Option<Vec<u8>> {
     with_ann(index_id, |ann| {
         let words = with_mem(|blocks, m| ann.payload_of(blocks, m, key_of(subject)))?;

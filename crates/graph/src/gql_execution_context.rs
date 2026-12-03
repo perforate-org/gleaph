@@ -72,6 +72,7 @@ impl Default for GqlExecutionContext {
 }
 
 impl GqlExecutionContext {
+    #[must_use]
     pub fn resolved_vertex_label_id(&self, name: &str) -> Option<VertexLabelId> {
         if let Some(labels) = &self.resolved_labels {
             return labels
@@ -90,6 +91,7 @@ impl GqlExecutionContext {
         }
     }
 
+    #[must_use]
     pub fn resolved_edge_label_id(&self, name: &str) -> Option<EdgeLabelId> {
         if let Some(labels) = &self.resolved_labels {
             return labels
@@ -108,6 +110,7 @@ impl GqlExecutionContext {
         }
     }
 
+    #[must_use]
     pub fn resolved_edge_label_name(&self, id: EdgeLabelId) -> Option<String> {
         if let Some(labels) = &self.resolved_labels {
             return labels
@@ -126,6 +129,7 @@ impl GqlExecutionContext {
         }
     }
 
+    #[must_use]
     pub fn resolved_edge_label_ordering(&self, name: &str) -> Option<EdgeOrderingPolicy> {
         // No host-test fallback: the ordering policy is projected by the Router from the Graph
         // Type declaration (ADR 0052), so an unknown label must read as `None` (and fail
@@ -139,10 +143,12 @@ impl GqlExecutionContext {
         })
     }
 
+    #[must_use]
     pub fn requires_resolved_labels(&self) -> bool {
         self.resolved_labels.is_some()
     }
 
+    #[must_use]
     pub fn resolved_edge_inline_property_profile(
         &self,
         id: EdgeLabelId,
@@ -159,6 +165,7 @@ impl GqlExecutionContext {
     /// schema for this concrete label. Struct inline schemas are excluded so that struct mutation
     /// attempts fail closed rather than falling through to scalar encoding / sidecar behavior.
     /// Graph must not infer this from the value or from any other source.
+    #[must_use]
     pub fn resolved_edge_label_inline_property(
         &self,
         label_id: EdgeLabelId,
@@ -196,6 +203,7 @@ impl GqlExecutionContext {
     /// Returns `None` when the label has no named inline slot. Callers that must fail closed on
     /// struct mutation attempts use this instead of `resolved_edge_label_inline_property`, which
     /// intentionally exposes only scalar projections.
+    #[must_use]
     pub fn resolved_edge_label_inline_schema(
         &self,
         label_id: EdgeLabelId,
@@ -218,6 +226,7 @@ impl GqlExecutionContext {
         }
     }
 
+    #[must_use]
     pub fn resolved_property_id(&self, name: &str) -> Option<PropertyId> {
         if let Some(properties) = &self.resolved_properties {
             return properties
@@ -236,6 +245,7 @@ impl GqlExecutionContext {
         }
     }
 
+    #[must_use]
     pub fn requires_resolved_properties(&self) -> bool {
         self.resolved_properties.is_some()
     }
@@ -248,6 +258,7 @@ impl GqlExecutionContext {
 #[cfg(any(test, feature = "canbench"))]
 impl GqlExecutionContext {
     /// Host graph tests without router registration (ADR 0019 `host_test_fixture` key).
+    #[must_use]
     pub fn with_host_test_element_id_key() -> Self {
         Self {
             element_id_encoding_key: Some(ElementIdEncodingKey::host_test_fixture().0),

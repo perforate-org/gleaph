@@ -18,6 +18,7 @@ impl Span {
     pub const DUMMY: Span = Span { start: 0, end: 0 };
 
     /// Merges two spans into the smallest span that covers both.
+    #[must_use]
     pub fn merge(self, other: Span) -> Span {
         Span {
             start: self.start.min(other.start),
@@ -242,6 +243,7 @@ pub enum Token {
 
 impl Token {
     /// Returns `true` if this token is an identifier (quoted or unquoted).
+    #[must_use]
     pub fn is_ident(&self) -> bool {
         matches!(self, Token::Ident(_) | Token::QuotedIdent(_))
     }
@@ -249,6 +251,7 @@ impl Token {
     /// If this token is an [`Ident`](Token::Ident), checks whether it matches
     /// the given keyword (case-insensitive). Returns `false` for all other
     /// token variants.
+    #[must_use]
     pub fn is_keyword(&self, kw: &str) -> bool {
         match self {
             Token::Ident(s) => s.eq_ignore_ascii_case(kw),
@@ -257,6 +260,7 @@ impl Token {
     }
 
     /// Returns the identifier string if this is an `Ident` or `QuotedIdent`.
+    #[must_use]
     pub fn as_ident_str(&self) -> Option<&str> {
         match self {
             Token::Ident(s) | Token::QuotedIdent(s) => Some(s),

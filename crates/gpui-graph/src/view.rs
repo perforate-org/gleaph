@@ -813,6 +813,7 @@ where
     S: std::hash::BuildHasher + Default + Clone + 'static + Sync,
 {
     /// Create a graph view over the given view state.
+    #[must_use]
     pub fn new(view: Entity<GraphViewState<NK, EK, N, E, S>>) -> Self {
         let canvas_coordinates = Rc::new(Cell::new(CanvasCoordinates::default()));
         let coordinates_move = Rc::clone(&canvas_coordinates);

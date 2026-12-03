@@ -13,7 +13,6 @@
     clippy::map_unwrap_or,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::semicolon_if_nothing_returned,
     clippy::single_match_else,
@@ -22,6 +21,11 @@
     missing_docs,
     unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![expect(
+    clippy::must_use_candidate,
+    reason = "the helpers drive a PocketIC instance through `&PocketIc`, a side effect clippy cannot \
+              see, and tests call many of them only for that effect"
 )]
 
 use candid::{CandidType, Decode, Deserialize, Encode, Principal};

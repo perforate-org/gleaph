@@ -152,6 +152,7 @@ pub enum StableMemoryClass {
 
 impl StableMemoryClass {
     /// Lowercase name of the class.
+    #[must_use]
     pub const fn inventory_name(self) -> &'static str {
         match self {
             Self::Canonical => "canonical",
@@ -198,6 +199,7 @@ pub enum RebuildPath {
 
 impl RebuildPath {
     /// The named rebuild/backfill entry point or explicit recovery contract, if declared.
+    #[must_use]
     pub const fn named(self) -> Option<&'static str> {
         match self {
             Self::Named(name) => Some(name),
@@ -264,11 +266,13 @@ pub struct StableCanisterLayout {
 }
 
 impl StableCanisterLayout {
+    #[must_use]
     pub const fn region_count(&self) -> usize {
         self.regions.len()
     }
 
     /// Number of regions that back an allocated stable collection (excludes `Unallocated` holes).
+    #[must_use]
     pub const fn allocated_region_count(&self) -> usize {
         let mut count = 0usize;
         let mut i = 0usize;
@@ -281,6 +285,7 @@ impl StableCanisterLayout {
         count
     }
 
+    #[must_use]
     pub const fn max_memory_id(&self) -> Option<u8> {
         if self.regions.is_empty() {
             return None;

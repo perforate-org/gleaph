@@ -55,6 +55,7 @@ pub enum DictKind {
 /// In particular (0, []) is false: a dictionary-less koine index provisions with zero
 /// dict calls and stays Ready on the bigram fallback. Unknown ids are NOT treated as
 /// dictionary-carrying; admission validation of the analyzer id set stays with the Router.
+#[must_use]
 pub const fn dict_required(analyzer_id: u32, kinds: &[DictKind]) -> bool {
     match analyzer_id {
         1 => false,

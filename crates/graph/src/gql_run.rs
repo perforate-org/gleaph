@@ -87,6 +87,7 @@ macro_rules! bench_scope_end {
     };
 }
 
+#[must_use]
 pub fn kernel_execution_mode(mode: KernelGqlExecutionMode) -> GqlCanisterExecutionMode {
     match mode {
         KernelGqlExecutionMode::Query => GqlCanisterExecutionMode::CompositeQuery,

@@ -39,7 +39,6 @@
     clippy::indexing_slicing,
     clippy::manual_ilog2,
     clippy::manual_let_else,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     clippy::trivially_copy_pass_by_ref,

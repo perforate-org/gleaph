@@ -61,32 +61,38 @@ where
 
 impl PhysicalIndexId {
     #[inline]
+    #[must_use]
     pub const fn new(raw: u64) -> Option<Self> {
         if raw == 0 { None } else { Some(Self(raw)) }
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u64 {
         self.0
     }
 
     #[inline]
+    #[must_use]
     pub const fn is_reserved(self) -> bool {
         self.0 == 0
     }
 
     #[inline]
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 8] {
         self.0.to_le_bytes()
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 8]) -> Option<Self> {
         Self::new(u64::from_le_bytes(bytes))
     }
 
     /// Allocate the next monotonic namespace without reuse or overflow.
     #[inline]
+    #[must_use]
     pub const fn checked_next(self) -> Option<Self> {
         match self.0.checked_add(1) {
             Some(next) => Self::new(next),
@@ -145,6 +151,7 @@ pub enum IndexMaintenancePhase {
 
 impl IndexMaintenancePhase {
     #[inline]
+    #[must_use]
     pub const fn is_active(self) -> bool {
         matches!(self, Self::Active)
     }
@@ -177,11 +184,13 @@ impl From<u32> for IndexVertexId {
 
 impl IndexVertexId {
     #[inline]
+    #[must_use]
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u32 {
         self.0
     }
@@ -214,11 +223,13 @@ impl From<u16> for IndexEdgeLabelId {
 
 impl IndexEdgeLabelId {
     #[inline]
+    #[must_use]
     pub const fn from_raw(raw: u16) -> Self {
         Self(raw)
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u16 {
         self.0
     }
@@ -250,11 +261,13 @@ impl From<u32> for IndexVertexLabelId {
 
 impl IndexVertexLabelId {
     #[inline]
+    #[must_use]
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u32 {
         self.0
     }
@@ -379,6 +392,7 @@ pub enum IndexBuildStoreError {
 
 impl IndexBuildStoreError {
     #[inline]
+    #[must_use]
     pub const fn is_retryable(self) -> bool {
         matches!(
             self,
@@ -399,6 +413,7 @@ pub enum IndexBuildError {
 
 impl IndexBuildError {
     #[inline]
+    #[must_use]
     pub const fn is_retryable(self) -> bool {
         match self {
             Self::Store(error) => error.is_retryable(),
@@ -446,6 +461,7 @@ pub enum IndexBuildTarget {
 
 impl IndexBuildTarget {
     #[inline]
+    #[must_use]
     pub const fn property_id(&self) -> crate::entry::PropertyId {
         match self {
             Self::Vertex { property_id, .. }
@@ -506,6 +522,7 @@ pub enum IndexBuildSubject {
 
 impl IndexBuildSubject {
     #[inline]
+    #[must_use]
     pub const fn shard_id(self) -> ShardId {
         match self {
             Self::Vertex { shard_id, .. } | Self::Edge { shard_id, .. } => shard_id,
@@ -749,6 +766,7 @@ pub struct IndexEqualSpec {
 }
 
 impl IndexEqualSpec {
+    #[must_use]
     pub fn vertex(physical_index_id: PhysicalIndexId, property_id: u32, value: Vec<u8>) -> Self {
         Self {
             physical_index_id,
@@ -758,6 +776,7 @@ impl IndexEqualSpec {
         }
     }
 
+    #[must_use]
     pub fn edge(
         physical_index_id: PhysicalIndexId,
         property_id: u32,
@@ -1168,6 +1187,7 @@ pub enum EdgeIndexDirection {
 
 impl EdgeIndexDirection {
     #[inline]
+    #[must_use]
     pub const fn includes_directed(self) -> bool {
         matches!(
             self,
@@ -1181,6 +1201,7 @@ impl EdgeIndexDirection {
     }
 
     #[inline]
+    #[must_use]
     pub const fn includes_undirected(self) -> bool {
         matches!(
             self,
@@ -1273,6 +1294,7 @@ pub struct IndexedPropertyCatalog {
 }
 
 impl IndexedPropertyCatalog {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.vertex_indexes.is_empty() && self.edge_indexes.is_empty()
     }

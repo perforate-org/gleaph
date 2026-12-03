@@ -18,21 +18,25 @@ pub struct Selection {
 
 impl Selection {
     /// Create an empty selection.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Whether the selection is empty.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty() && self.edges.is_empty()
     }
 
     /// Whether a node is selected.
+    #[must_use]
     pub fn contains_node(&self, node: NodeId) -> bool {
         self.nodes.contains(&node)
     }
 
     /// Whether an edge is selected.
+    #[must_use]
     pub fn contains_edge(&self, edge: EdgeId) -> bool {
         self.edges.contains(&edge)
     }

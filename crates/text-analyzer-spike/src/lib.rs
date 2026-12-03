@@ -28,7 +28,6 @@
     clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::manual_let_else,
-    clippy::must_use_candidate,
     missing_docs,
     unsafe_code,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -50,6 +49,7 @@ pub mod vibrato_candidate;
 /// order (NFKC + Unicode lowercase). Applied to the WHOLE text (the v1 analyzer applies
 /// it per UAX #29 segment; whole-text NFKC is equivalent for the spike and preserves
 /// word adjacency so dictionary analyzers see natural text).
+#[must_use]
 pub fn prepass(text: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     text.nfkc().collect::<String>().to_lowercase()

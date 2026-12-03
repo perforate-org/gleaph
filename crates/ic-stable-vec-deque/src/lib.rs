@@ -36,7 +36,6 @@
     clippy::if_not_else,
     clippy::indexing_slicing,
     clippy::iter_without_into_iter,
-    clippy::must_use_candidate,
     clippy::struct_excessive_bools,
     clippy::trivially_copy_pass_by_ref,
     missing_docs,

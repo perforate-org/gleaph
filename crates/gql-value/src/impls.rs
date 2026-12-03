@@ -507,6 +507,7 @@ impl<T: Into<Value>> From<Option<T>> for Value {
 
 /// Returns whether an `f128` is finite, using IEEE 754 binary128 exponent bits.
 #[cfg(feature = "f128")]
+#[must_use]
 pub fn f128_is_finite(v: f128) -> bool {
     const EXPONENT_MASK: u128 = 0x7FFF << 112;
     (v.to_bits() & EXPONENT_MASK) != EXPONENT_MASK
@@ -872,6 +873,7 @@ impl Value {
     }
 
     /// Extract value as i64 (works for Int8 through Int64; Int128/Int256 if in range).
+    #[must_use]
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             Self::Int8(v) => Some(i64::from(*v)),
@@ -886,6 +888,7 @@ impl Value {
     }
 
     /// Extract value as i128 (works for Int8 through Int128).
+    #[must_use]
     pub fn as_i128(&self) -> Option<i128> {
         match self {
             Self::Int8(v) => Some(i128::from(*v)),
@@ -898,6 +901,7 @@ impl Value {
     }
 
     /// Extract value as u128 (works for Uint8 through Uint128).
+    #[must_use]
     pub fn as_u128(&self) -> Option<u128> {
         match self {
             Self::Uint8(v) => Some(u128::from(*v)),
@@ -1001,6 +1005,7 @@ impl Value {
 
     /// Convert numeric values to f128 when the `f128` feature is enabled.
     #[cfg(feature = "f128")]
+    #[must_use]
     pub fn as_f128(&self) -> Option<f128> {
         match self {
             Self::Float128(v) => Some(*v),
@@ -1036,6 +1041,7 @@ impl Value {
 
     /// Convert numeric values to f256 when the `f256` feature is enabled.
     #[cfg(feature = "f256")]
+    #[must_use]
     pub fn as_f256(&self) -> Option<f256::f256> {
         match self {
             Self::Float256(v) => Some(*v),
@@ -1078,6 +1084,7 @@ impl Value {
     }
 
     /// Convert any numeric variant to f64.
+    #[must_use]
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             Self::Int8(v) => Some(f64::from(*v)),
@@ -1112,6 +1119,7 @@ impl Value {
     }
 
     /// Returns true for Int8..Int256.
+    #[must_use]
     pub fn is_signed_int(&self) -> bool {
         matches!(
             self,
@@ -1127,6 +1135,7 @@ impl Value {
     }
 
     /// Returns true for Uint8..Uint256.
+    #[must_use]
     pub fn is_unsigned_int(&self) -> bool {
         matches!(
             self,
@@ -1142,11 +1151,13 @@ impl Value {
     }
 
     /// Returns true for any integer variant.
+    #[must_use]
     pub fn is_any_int(&self) -> bool {
         self.is_signed_int() || self.is_unsigned_int()
     }
 
     /// Returns the bit width for integer variants (8, 16, 32, 64, 128, 256).
+    #[must_use]
     pub fn int_width(&self) -> Option<u16> {
         match self {
             Self::Int8(_) | Self::Uint8(_) => Some(8),
@@ -1161,6 +1172,7 @@ impl Value {
     }
 
     /// Returns true for any float variant (Float16, Float32, Float64, Float128, Float256).
+    #[must_use]
     pub fn is_float(&self) -> bool {
         matches!(self, Self::Float32(_) | Self::Float64(_))
             || {
@@ -1190,6 +1202,7 @@ impl Value {
     }
 
     /// Returns true for any numeric variant (integer, float, or decimal).
+    #[must_use]
     pub fn is_numeric(&self) -> bool {
         self.is_any_int() || self.is_float() || {
             #[cfg(feature = "decimal")]

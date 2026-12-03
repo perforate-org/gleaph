@@ -12,6 +12,7 @@ use super::helpers::canonical_undirected_owner;
 
 impl GraphStore {
     /// How many vertices the shard holds, deleted ones included: ids below it exist.
+    #[must_use]
     pub fn vertex_count(&self) -> u32 {
         crate::facade::topology::vertex::count()
     }
@@ -32,10 +33,12 @@ impl GraphStore {
     }
 
     /// Whether a vertex has this id, deleted or not.
+    #[must_use]
     pub fn vertex_exists(&self, vertex_id: VertexId) -> bool {
         u32::from(vertex_id) < self.vertex_count()
     }
 
+    #[must_use]
     pub fn global_vertex_id(&self, vertex_id: VertexId) -> Option<GlobalVertexId> {
         let local = federation_routing::local_vertex_id_raw(vertex_id);
         let shard_id = self
@@ -46,6 +49,7 @@ impl GraphStore {
 
     /// Deprecated alias for migration in call sites.
     #[inline]
+    #[must_use]
     pub fn logical_vertex_id(&self, vertex_id: VertexId) -> Option<GlobalVertexId> {
         self.global_vertex_id(vertex_id)
     }
@@ -95,6 +99,7 @@ impl GraphStore {
         }
     }
 
+    #[must_use]
     pub fn edge_target(&self, edge: &Edge) -> Option<EdgeTarget> {
         edge.edge_target()
     }

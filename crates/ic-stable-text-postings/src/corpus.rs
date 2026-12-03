@@ -125,6 +125,7 @@ fn doc_len(avg_len: u32, state: &mut u64) -> u32 {
 ///
 /// Panics when `docs`, `vocab_size`, or `avg_len` is zero: the fixture contract requires
 /// at least one document, one vocabulary slot, and document length >= 1.
+#[must_use]
 pub fn generate(config: CorpusConfig) -> Corpus {
     assert!(config.docs >= 1, "docs must be >= 1");
     assert!(config.vocab_size >= 1, "vocab_size must be >= 1");
@@ -162,6 +163,7 @@ pub fn is_cjk_token(token: &str) -> bool {
 /// run (a lone CJK character survives as a unigram), whole segments otherwise.
 ///
 /// `"あいうえ"` → `["あい", "いう", "うえ"]`; `"hello"` → `["hello"]`.
+#[must_use]
 pub fn expand_bigrams(token: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut run_start = 0usize;
@@ -203,6 +205,7 @@ fn push_run(out: &mut Vec<String>, run: &str, is_cjk: bool) {
 
 /// FNV-1a 64-bit (offset basis 0xcbf29ce484222325, prime 0x100000001b3). Stable across
 /// Rust releases, unlike `DefaultHasher`, whose algorithm may change between versions.
+#[must_use]
 pub fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in bytes {

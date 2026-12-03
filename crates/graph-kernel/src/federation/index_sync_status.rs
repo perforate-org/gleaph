@@ -22,6 +22,7 @@ pub struct IndexSyncStatus {
 }
 
 impl IndexSyncStatus {
+    #[must_use]
     pub fn new(derived_index_outbox_len: u64, repair_journal_len: u64) -> Self {
         Self {
             derived_index_outbox_len,

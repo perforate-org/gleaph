@@ -61,16 +61,19 @@ pub(crate) fn reset_artifact_maps() {
 pub struct ProvisionArtifactStore;
 
 impl ProvisionArtifactStore {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
 
     /// Return the immutable metadata for `artifact_id`, if published.
+    #[must_use]
     pub fn get_metadata(&self, artifact_id: &ArtifactId) -> Option<ArtifactMetadata> {
         ARTIFACT_CATALOG.with_borrow(|map| map.get(artifact_id))
     }
 
     /// Return the internal storage id for `artifact_id`, if published.
+    #[must_use]
     pub fn storage_id_of(&self, artifact_id: &ArtifactId) -> Option<ArtifactStorageId> {
         self.get_metadata(artifact_id).map(|m| m.storage_id)
     }
@@ -118,6 +121,7 @@ impl ProvisionArtifactStore {
     /// Return `true` if the artifact has been durably marked verified (chunks present and full
     /// SHA-256 matched). The flag is persisted on the metadata row, so this is O(1) and does not
     /// re-scan or re-hash the chunk store.
+    #[must_use]
     pub fn is_verified(&self, artifact_id: &ArtifactId) -> bool {
         ARTIFACT_CATALOG
             .with_borrow(|map| map.get(artifact_id))
@@ -135,11 +139,13 @@ impl ProvisionArtifactStore {
     }
 
     /// Return the current mutable upload state, if any.
+    #[must_use]
     pub fn get_upload(&self, artifact_id: &ArtifactId) -> Option<ArtifactUpload> {
         ARTIFACT_UPLOAD.with_borrow(|map| map.get(artifact_id))
     }
 
     /// Return an existing upload record or create a fresh `Receiving` entry.
+    #[must_use]
     pub fn get_or_create_upload(&self, artifact_id: &ArtifactId, now_ns: u64) -> ArtifactUpload {
         ARTIFACT_UPLOAD.with_borrow_mut(|map| {
             if let Some(existing) = map.get(artifact_id) {
@@ -188,6 +194,7 @@ impl ProvisionArtifactStore {
     }
 
     /// Return one chunk, if present.
+    #[must_use]
     pub fn get_chunk(&self, key: &ArtifactChunkKey) -> Option<ArtifactChunk> {
         ARTIFACT_CHUNKS.with_borrow(|map| map.get(key))
     }
@@ -221,6 +228,7 @@ impl ProvisionArtifactStore {
     }
 
     /// Return the next monotonic sequence number for `principal` in the audit log.
+    #[must_use]
     pub fn next_sequence(&self, principal: Principal) -> u64 {
         ARTIFACT_AUDIT_LOG.with_borrow(|map| {
             let end = (principal, u64::MAX);
@@ -257,6 +265,7 @@ impl ProvisionArtifactStore {
     }
 
     /// Return the bounded audit history for `principal` in sequence order.
+    #[must_use]
     pub fn audit_history(&self, principal: Principal) -> Vec<ArtifactAuditEntry> {
         ARTIFACT_AUDIT_LOG.with_borrow(|map| {
             let start = (principal, 0u64);
@@ -266,6 +275,7 @@ impl ProvisionArtifactStore {
     }
 
     /// Return the latest audit entry for `principal`, if any.
+    #[must_use]
     pub fn latest_audit_entry(&self, principal: Principal) -> Option<ArtifactAuditEntry> {
         ARTIFACT_AUDIT_LOG.with_borrow(|map| {
             let end = (principal, u64::MAX);

@@ -19,7 +19,6 @@
     clippy::indexing_slicing,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::unnecessary_wraps,
     missing_docs,

@@ -29,11 +29,13 @@ pub struct Presentation {
 
 impl Presentation {
     /// Whether the presentation emphasizes nothing.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.emphasized_nodes.is_empty() && self.emphasized_edges.is_empty()
     }
 
     /// Resolve the overlay category for a node.
+    #[must_use]
     pub fn node_category(&self, node: NodeId) -> OverlayCategory {
         if self.emphasized_nodes.contains(&node) {
             OverlayCategory::Emphasized
@@ -43,6 +45,7 @@ impl Presentation {
     }
 
     /// Resolve the overlay category for an edge.
+    #[must_use]
     pub fn edge_category(&self, edge: EdgeId) -> OverlayCategory {
         if self.emphasized_edges.contains(&edge) {
             OverlayCategory::Emphasized
@@ -58,6 +61,7 @@ impl Presentation {
 /// rendered element and marked emphasized. When the result is empty, the
 /// presentation is empty (the caller may choose to keep the base style rather
 /// than dim everything).
+#[must_use]
 pub fn build_presentation(
     map: &GraphIdentityMap,
     vertices: &[VertexIdentity],

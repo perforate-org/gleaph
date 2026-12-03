@@ -27,15 +27,18 @@ pub struct EdgeBinding {
 
 impl EdgeBinding {
     #[inline]
+    #[must_use]
     pub fn inline_property_bytes_slice(&self) -> &[u8] {
         self.inline_property.as_slice()
     }
 
     #[inline]
+    #[must_use]
     pub fn inline_property_len(&self) -> usize {
         self.inline_property.len()
     }
 
+    #[must_use]
     pub fn from_edge(handle: EdgeHandle, edge: Edge) -> Self {
         Self {
             handle,
@@ -61,6 +64,7 @@ impl EdgeBinding {
     }
 
     /// Edge binding from a federated wire hit on another shard (no local CSR hydration).
+    #[must_use]
     pub fn from_federated_neighbor_hit(hit: &FederatedExpandNeighbor) -> Self {
         let handle = edge_handle_from_federated_hit_wire(hit);
         Self {

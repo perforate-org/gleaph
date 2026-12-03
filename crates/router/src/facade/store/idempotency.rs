@@ -647,6 +647,7 @@ impl RouterStore {
             })
     }
 
+    #[must_use]
     pub fn router_mutation_record(&self, key: &ClientMutationKey) -> Option<RouterMutationRecord> {
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| m.get(key))
     }
@@ -856,6 +857,7 @@ impl RouterStore {
     /// have a persisted dispatch envelope and are not currently held by an active routing
     /// lease (ADR 0029). Returns `(recoverable_keys, last_examined, scanned)`; the
     /// caller advances a round-robin cursor with `last_examined`.
+    #[must_use]
     pub fn scan_recoverable_mutations(
         &self,
         start_after: Option<&ClientMutationKey>,
@@ -2451,6 +2453,7 @@ impl RouterStore {
         Ok(())
     }
 
+    #[must_use]
     pub fn router_mutation_completed_row_count(&self, key: &ClientMutationKey) -> Option<u64> {
         let record = self.router_mutation_record(key)?;
         if let Some(row_count) = record.as_v1().completed_row_count {

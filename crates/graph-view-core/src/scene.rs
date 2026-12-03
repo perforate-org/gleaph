@@ -95,6 +95,7 @@ where
     EK: Eq + std::hash::Hash,
 {
     /// Create an empty scene with a fixed layout.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_hasher(crate::hash::DefaultBuildHasher::default())
     }
@@ -131,12 +132,14 @@ where
     }
 
     /// Set the layout engine (builder form).
+    #[must_use]
     pub fn with_layout(mut self, engine: Box<dyn LayoutEngine>) -> Self {
         self.set_layout(engine);
         self
     }
 
     /// Set the initial placement policy for newly introduced nodes.
+    #[must_use]
     pub fn with_placement(mut self, placement: Placement) -> Self {
         self.placement = placement;
         self

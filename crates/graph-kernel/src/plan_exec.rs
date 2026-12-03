@@ -42,18 +42,22 @@ impl MutationId {
     /// The reserved "no mutation" value.
     pub const ZERO: Self = Self(0);
     /// Builds an id from its wire/stable representation.
+    #[must_use]
     pub const fn new(raw: u64) -> Self {
         Self(raw)
     }
     /// The wire/stable representation.
+    #[must_use]
     pub const fn raw(self) -> u64 {
         self.0
     }
     /// Wire encoding used by stable maps.
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 8] {
         self.0.to_le_bytes()
     }
     /// Wire decoding used by stable maps.
+    #[must_use]
     pub fn from_le_bytes(bytes: [u8; 8]) -> Self {
         Self(u64::from_le_bytes(bytes))
     }
@@ -62,10 +66,12 @@ impl MutationId {
         self.0.checked_add(rhs).map(Self)
     }
     /// Saturating increment.
+    #[must_use]
     pub fn saturating_add(self, rhs: u64) -> Self {
         Self(self.0.saturating_add(rhs))
     }
     /// Wrapping increment.
+    #[must_use]
     pub fn wrapping_add(self, rhs: u64) -> Self {
         Self(self.0.wrapping_add(rhs))
     }
@@ -159,21 +165,25 @@ impl ShardEventSeq {
     pub const ZERO: Self = Self(0);
 
     /// Builds a sequence from its wire/stable representation.
+    #[must_use]
     pub const fn new(raw: u64) -> Self {
         Self(raw)
     }
 
     /// The wire/stable representation.
+    #[must_use]
     pub const fn raw(self) -> u64 {
         self.0
     }
 
     /// Wire encoding used by the stable maps.
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 8] {
         self.0.to_le_bytes()
     }
 
     /// Wire decoding used by the stable maps.
+    #[must_use]
     pub fn from_le_bytes(bytes: [u8; 8]) -> Self {
         Self(u64::from_le_bytes(bytes))
     }
@@ -261,6 +271,7 @@ pub enum GqlExecutionMode {
 impl GqlExecutionMode {
     /// The reply-size class of the canister entrypoint this mode selects: a query or composite
     /// query replies under the non-replicated ceiling, an update under the replicated one.
+    #[must_use]
     pub const fn reply_execution(self) -> gleaph_message_sizing::ReplyExecution {
         match self {
             Self::Query => gleaph_message_sizing::ReplyExecution::NonReplicated,
@@ -1269,6 +1280,7 @@ pub struct SearchChainReceiptRecord {
 }
 
 impl GqlQueryResult {
+    #[must_use]
     pub fn from_merged(merged: &ExecutePlanResult) -> Self {
         Self {
             row_count: merged.row_count,
@@ -1280,6 +1292,7 @@ impl GqlQueryResult {
         }
     }
 
+    #[must_use]
     pub fn row_count_only(row_count: u64) -> Self {
         Self {
             row_count,
@@ -1955,6 +1968,7 @@ pub struct GraphBulkMutationProgressV1 {
 }
 
 impl GraphMutationJournalEntryWire {
+    #[must_use]
     pub fn new(
         mutation_id: MutationId,
         state: MutationJournalState,
@@ -1990,38 +2004,49 @@ impl GraphMutationJournalEntryWire {
         }
     }
 
+    #[must_use]
     pub fn mutation_id(&self) -> MutationId {
         self.as_v1().mutation_id
     }
+    #[must_use]
     pub fn state(&self) -> MutationJournalState {
         self.as_v1().state
     }
+    #[must_use]
     pub fn row_count(&self) -> u64 {
         self.as_v1().row_count
     }
+    #[must_use]
     pub fn emitted_delta_first_seq(&self) -> Option<ShardEventSeq> {
         self.as_v1().emitted_delta_first_seq
     }
+    #[must_use]
     pub fn emitted_delta_last_seq(&self) -> Option<ShardEventSeq> {
         self.as_v1().emitted_delta_last_seq
     }
+    #[must_use]
     pub fn hot_forward_vertices(&self) -> &[crate::federation::LocalVertexId] {
         &self.as_v1().hot_forward_vertices
     }
+    #[must_use]
     pub fn allocated_vertex_ids(&self) -> Option<&[crate::federation::LocalVertexId]> {
         self.as_v1().allocated_vertex_ids.as_deref()
     }
+    #[must_use]
     pub fn next_index(&self) -> Option<u32> {
         self.as_v1().next_index
     }
+    #[must_use]
     pub fn bulk_progress(&self) -> &Option<GraphBulkMutationProgress> {
         &self.as_v1().bulk_progress
     }
+    #[must_use]
     pub fn request_identity(&self) -> &GraphMutationRequestIdentityV1 {
         self.validate()
             .expect("invalid graph mutation journal wire entry");
         &self.as_v1().request_identity
     }
+    #[must_use]
     pub fn retirement(&self) -> GraphMutationRetirementWireV1 {
         self.validate()
             .expect("invalid graph mutation journal wire entry");
@@ -2080,6 +2105,7 @@ impl GraphMutationJournalEntryWire {
 }
 
 impl GraphBulkMutationProgress {
+    #[must_use]
     pub fn new(operation_count: u32, completed_count: u32, operation_row_counts: Vec<u64>) -> Self {
         Self::V1(GraphBulkMutationProgressV1 {
             operation_count,
@@ -2088,18 +2114,21 @@ impl GraphBulkMutationProgress {
         })
     }
 
+    #[must_use]
     pub fn operation_count(&self) -> u32 {
         match self {
             Self::V1(v1) => v1.operation_count,
         }
     }
 
+    #[must_use]
     pub fn completed_count(&self) -> u32 {
         match self {
             Self::V1(v1) => v1.completed_count,
         }
     }
 
+    #[must_use]
     pub fn operation_row_counts(&self) -> &[u64] {
         match self {
             Self::V1(v1) => &v1.operation_row_counts,
@@ -2168,6 +2197,7 @@ pub enum ResolvedInlineSchema {
 impl ResolvedInlineSchema {
     /// The inline property identity for this schema, regardless of scalar or struct shape.
     #[inline]
+    #[must_use]
     pub fn property_id(&self) -> PropertyId {
         match self {
             Self::Scalar { property_id } | Self::Struct { property_id, .. } => *property_id,
@@ -2176,12 +2206,14 @@ impl ResolvedInlineSchema {
 
     /// True when this resolved schema is a struct projection.
     #[inline]
+    #[must_use]
     pub fn is_struct(&self) -> bool {
         matches!(self, Self::Struct { .. })
     }
 
     /// True when this resolved schema is a scalar projection.
     #[inline]
+    #[must_use]
     pub fn is_scalar(&self) -> bool {
         matches!(self, Self::Scalar { .. })
     }
@@ -2214,6 +2246,7 @@ pub enum EdgeOrderingPolicy {
 }
 
 impl EdgeOrderingPolicy {
+    #[must_use]
     pub fn is_insertion(self) -> bool {
         matches!(self, Self::Insertion)
     }
@@ -2244,6 +2277,7 @@ impl ResolvedEdgeLabel {
     }
 
     /// Sets the resolved ordering policy (ADR 0052).
+    #[must_use]
     pub fn with_ordering(mut self, ordering: EdgeOrderingPolicy) -> Self {
         self.ordering = ordering;
         self
@@ -2271,12 +2305,14 @@ impl ResolvedEdgeLabel {
 
     /// The resolved inline schema projection, if any.
     #[inline]
+    #[must_use]
     pub fn inline_schema(&self) -> Option<&ResolvedInlineSchema> {
         self.inline_schema.as_ref()
     }
 }
 
 impl ResolvedLabelTable {
+    #[must_use]
     pub fn edge_inline_property_profile(
         &self,
         id: EdgeLabelId,
@@ -2287,10 +2323,12 @@ impl ResolvedLabelTable {
             .map(|entry| &entry.inline_property_profile)
     }
 
+    #[must_use]
     pub fn resolved_edge_label(&self, id: EdgeLabelId) -> Option<&ResolvedEdgeLabel> {
         self.edge.iter().find(|entry| entry.id == id)
     }
 
+    #[must_use]
     pub fn edge_label_ids_with_nonzero_inline_property_bytes(&self) -> Vec<EdgeLabelId> {
         self.edge
             .iter()
@@ -2385,6 +2423,7 @@ pub enum SeedBindingsWire {
 impl SeedBindingsWire {
     /// Whether the seed rows stand for the whole read prefix rather than only its leading anchors.
     /// A mutation target always does: the Graph must not widen it with a scan.
+    #[must_use]
     pub fn completes_read_prefix(&self) -> bool {
         match self {
             Self::Relation(relation) => relation.complete_prefix_rows,

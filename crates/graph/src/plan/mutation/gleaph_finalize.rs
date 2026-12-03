@@ -14,6 +14,7 @@ use gleaph_graph_kernel::gql_dialect::{
 use std::collections::BTreeMap;
 
 /// True when `ops` contains a Gleaph finalize `CALL` that must run on the mutation executor.
+#[must_use]
 pub fn plan_contains_gleaph_finalize_call(ops: &[PlanOp]) -> bool {
     ops.iter().any(
         |op| matches!(op, PlanOp::CallProcedure { name, .. } if is_gleaph_finalize_procedure(name)),

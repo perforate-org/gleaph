@@ -52,6 +52,7 @@ pub fn infer_parameter_types_with_schema(
     constraints.parameter_types().clone()
 }
 
+#[must_use]
 pub fn infer_linear_query_binding_kinds(
     query: &LinearQueryStatement,
 ) -> BTreeMap<String, BindingKind> {
@@ -78,6 +79,7 @@ pub fn infer_linear_query_binding_kinds_with_seed(
 
 /// Like [`infer_linear_query_binding_kinds`], but also returns type warnings from the same
 /// `check_linear_query` pass so callers can avoid running it twice.
+#[must_use]
 pub fn infer_linear_query_binding_kinds_and_warnings(
     query: &LinearQueryStatement,
 ) -> (BTreeMap<String, BindingKind>, Vec<super::TypeWarning>) {
@@ -102,6 +104,7 @@ pub fn infer_linear_query_binding_kinds_and_warnings_with_seed(
     (binding_kinds_from_env(&env), env.warnings)
 }
 
+#[must_use]
 pub fn infer_statement_block_binding_kinds(
     block: &StatementBlock,
 ) -> Vec<BTreeMap<String, BindingKind>> {

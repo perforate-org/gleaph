@@ -35,6 +35,7 @@ pub struct EdgeWithInlinePropertyBytes {
 impl EdgeWithInlinePropertyBytes {
     /// Build a topology-only entry with empty inline property bytes.
     #[inline]
+    #[must_use]
     pub fn new(edge: Edge) -> Self {
         Self {
             edge,
@@ -44,6 +45,7 @@ impl EdgeWithInlinePropertyBytes {
 
     /// Build an entry with the given inline property bytes.
     #[inline]
+    #[must_use]
     pub fn with_inline_property_bytes(edge: Edge, bytes: &[u8]) -> Self {
         Self {
             edge,
@@ -53,12 +55,14 @@ impl EdgeWithInlinePropertyBytes {
 
     /// Returns the inline property bytes slice.
     #[inline]
+    #[must_use]
     pub fn inline_property_bytes(&self) -> &[u8] {
         self.inline_property.as_slice()
     }
 
     /// Byte width of the stored inline property bytes.
     #[inline]
+    #[must_use]
     pub fn inline_property_byte_width(&self) -> u16 {
         u16::try_from(self.inline_property.len()).unwrap_or(u16::MAX)
     }

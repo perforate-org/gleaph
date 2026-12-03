@@ -342,6 +342,7 @@ pub enum TreasuryKind {
 
 impl TreasuryKind {
     /// Lowercase command-line name.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::PlatformFees => "platform-fees",
@@ -389,6 +390,7 @@ pub enum BootstrapKind {
 
 impl BootstrapKind {
     /// Lowercase name used on the command line and in output.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Account => "account",

@@ -3,6 +3,7 @@ use gleaph_gql::ast::ExprKind;
 use crate::expr_children::for_each_immediate_child_expr;
 
 /// Collect all variable references in an expression (cloning variant).
+#[must_use]
 pub fn collect_variables(expr: &gleaph_gql::ast::Expr) -> Vec<String> {
     let mut vars = Vec::new();
     collect_variables_ref(expr, &mut |v| vars.push(v.to_string()));

@@ -407,6 +407,7 @@ impl IndexStore {
     ///
     /// When `vertex_filter` is set, only postings whose `(shard_id, vertex_id)` appear in the set
     /// are counted (packed as `(shard_id as u64) << 32 | vertex_id as u64`).
+    #[must_use]
     pub fn count_postings_by_value(
         &self,
         physical_index_id: PhysicalIndexId,
@@ -467,6 +468,7 @@ impl IndexStore {
     }
 
     /// Walk one property bucket and count groups whose postings belong to `vertex_label_id`.
+    #[must_use]
     pub fn count_postings_by_value_for_label(
         &self,
         physical_index_id: PhysicalIndexId,
@@ -529,6 +531,7 @@ impl IndexStore {
         out
     }
 
+    #[must_use]
     pub fn count_postings_by_value_page(
         &self,
         req: &LookupValuePostingCountPageRequest,
@@ -558,6 +561,7 @@ impl IndexStore {
         })
     }
 
+    #[must_use]
     pub fn count_postings_by_value_for_label_page(
         &self,
         req: &LookupValuePostingCountPageRequest,

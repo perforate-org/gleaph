@@ -54,6 +54,7 @@ where
     S: BuildHasher + Default + Clone,
 {
     /// Create an empty map.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_hasher(S::default())
     }

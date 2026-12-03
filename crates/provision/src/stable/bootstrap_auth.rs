@@ -50,11 +50,13 @@ fn init_bootstrap_audit_log_map() -> StableBTreeMap<(Principal, u64), BootstrapA
 pub struct ProvisionBootstrapAuthStore;
 
 impl ProvisionBootstrapAuthStore {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
 
     /// Read the singleton bootstrap authority record, if it has been seeded.
+    #[must_use]
     pub fn get_authority(&self) -> Option<BootstrapAuthorityRecord> {
         BOOTSTRAP_AUTH.with_borrow(|cell| cell.get().clone())
     }
@@ -115,6 +117,7 @@ impl ProvisionBootstrapAuthStore {
     }
 
     /// Return the bounded audit history for a governance principal, in sequence order.
+    #[must_use]
     pub fn history(&self, principal: Principal) -> Vec<BootstrapAuthEntry> {
         BOOTSTRAP_AUDIT_LOG.with_borrow(|map| {
             let start = (principal, 0u64);
@@ -124,6 +127,7 @@ impl ProvisionBootstrapAuthStore {
     }
 
     /// Return the latest audit entry for a governance principal, if any.
+    #[must_use]
     pub fn latest(&self, principal: Principal) -> Option<BootstrapAuthEntry> {
         BOOTSTRAP_AUDIT_LOG.with_borrow(|map| {
             let end = (principal, u64::MAX);

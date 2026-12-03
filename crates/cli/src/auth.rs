@@ -34,6 +34,7 @@ pub fn save_session(session: &Session) -> Result<(), String> {
 }
 
 /// Read the active session, if any.
+#[must_use]
 pub fn load_session() -> Option<Session> {
     let path = session_path().ok()?;
     let text = std::fs::read_to_string(&path).ok()?;

@@ -240,11 +240,13 @@ pub struct PaintFrame {
 
 impl PaintFrame {
     /// Create an empty paint frame.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Whether the frame contains no primitives.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
             && self.edges.is_empty()
@@ -328,6 +330,7 @@ where
 /// a node; nodes without a label produce no label primitive. `edge_label`
 /// resolves an optional label string for an edge; edges without a label produce
 /// no edge-label primitive.
+#[must_use]
 pub fn build_paint_frame<N, E>(input: PaintFrameInput<'_, N, E>) -> PaintFrame
 where
     N: Sync,
@@ -337,6 +340,7 @@ where
 }
 
 /// Build a paint frame using synchronized scene-owned spatial-index state.
+#[must_use]
 pub fn build_indexed_paint_frame<NK, EK, N, E, S>(
     input: IndexedPaintFrameInput<'_, '_, NK, EK, N, E, S>,
 ) -> PaintFrame
@@ -1111,6 +1115,7 @@ const SELF_LOOP_BASE_HALF_WIDTH_R: f32 = 2.4;
 impl ObstacleField {
     /// Build the field over `obstacles` with the given kernel `radius`.
     #[doc(hidden)]
+    #[must_use]
     pub fn new(obstacles: &[Vec2], radius: f32) -> Self {
         let empty = || Self {
             origin: Vec2::ZERO,
@@ -1342,6 +1347,7 @@ impl ObstacleField {
 /// closer edges on the left, so the edge bows right (toward the lower-density
 /// side).
 #[doc(hidden)]
+#[must_use]
 pub fn signed_densities(midpoints: &[Vec2], normals: &[Vec2], radius: f32) -> Vec<f32> {
     let grid = crate::runtime::DensityGrid::new(midpoints, radius);
     let all: Vec<usize> = (0..midpoints.len()).collect();
@@ -1436,6 +1442,7 @@ where
 /// afterwards, in world space, where both coordinate systems are known (see
 /// [`apply_node_avoidance`]).
 #[doc(hidden)]
+#[must_use]
 pub fn edge_control_point(
     source: Vec2,
     target: Vec2,
@@ -1641,6 +1648,7 @@ pub fn shared_cluster_center(
 /// A zero-length chord is returned as a point; graph identity decides whether
 /// the edge is a true self-loop and therefore uses viewport-dependent onigiri
 /// geometry.
+#[must_use]
 pub fn edge_curve_bbox(
     source: Vec2,
     target: Vec2,
@@ -1825,6 +1833,7 @@ pub fn edge_path<N, E>(
 /// length; `0.0` disables the simplification. Self-loops are the caller's
 /// responsibility and are never routed through here.
 #[doc(hidden)]
+#[must_use]
 pub fn straight_edge_applies(source: Vec2, target: Vec2, style: &GraphStyle) -> bool {
     style.edge_straight_threshold > 0.0
         && finite_chord_length(source, target)
@@ -1841,6 +1850,7 @@ pub fn straight_edge_applies(source: Vec2, target: Vec2, style: &GraphStyle) -> 
 /// only consulted for directed edges); this helper is topology-agnostic apart
 /// from the self-loop guard.
 #[doc(hidden)]
+#[must_use]
 pub fn edge_arrow_omitted(
     source: Vec2,
     target: Vec2,
@@ -1861,6 +1871,7 @@ pub fn edge_arrow_omitted(
 /// parameter where it last enters the target node's boundary, found by binary
 /// search on the curve parameter so the result is smooth under zoom.
 #[doc(hidden)]
+#[must_use]
 pub fn trim_curve_to_node_boundary(
     source: Vec2,
     control: Vec2,

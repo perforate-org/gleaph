@@ -697,6 +697,7 @@ pub struct ProvisionJobRequestKey {
 }
 
 impl ProvisionJobRequestKey {
+    #[must_use]
     pub fn new(request_id: &[u8; 32], deployment_id: DeploymentId) -> Self {
         Self {
             request_id: *request_id,
@@ -1061,6 +1062,7 @@ impl Storable for ArtifactChunk {
 }
 
 /// Compute the SHA-256 digest of `bytes`. Used by handlers and tests.
+#[must_use]
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(bytes);

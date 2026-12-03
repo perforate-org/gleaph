@@ -60,6 +60,7 @@ pub struct LayoutFlight {
 impl LayoutFlight {
     /// Run one step on the calling thread. Hosts on an executor call this from
     /// the task; the std-thread driver calls it from its thread.
+    #[must_use]
     pub fn run(mut self) -> CompletedLayoutStep {
         let progress = self.engine.step(&self.graph, &mut self.state, self.budget);
         CompletedLayoutStep {
@@ -103,6 +104,7 @@ impl LayoutSession {
     /// The controller starts settled, as an empty projection has nothing to do;
     /// a host reheats ([`Self::reheat`] or [`Self::notify_topology_changed`])
     /// once it has a projection worth laying out.
+    #[must_use]
     pub fn new(engine: Box<dyn LayoutEngine>) -> Self {
         Self {
             engine: Some(engine),
@@ -115,11 +117,13 @@ impl LayoutSession {
     }
 
     /// The controller's run state.
+    #[must_use]
     pub fn state(&self) -> LayoutRunState {
         self.controller.state()
     }
 
     /// Whether the controller wants a step now.
+    #[must_use]
     pub fn should_step(&self) -> bool {
         self.controller.should_step()
     }
@@ -145,6 +149,7 @@ impl LayoutSession {
     }
 
     /// The driver that steps the layout.
+    #[must_use]
     pub fn source(&self) -> LayoutSource {
         self.source
     }
@@ -157,6 +162,7 @@ impl LayoutSession {
 
     /// The epoch of direct position writes (drags). A completed step whose
     /// snapshot saw a different epoch is stale.
+    #[must_use]
     pub fn write_epoch(&self) -> u64 {
         self.write_epoch
     }
@@ -169,6 +175,7 @@ impl LayoutSession {
     /// Whether an engine is available right now. `false` while a background
     /// step parks it; a host must then either wait for the step or park a
     /// replacement with [`Self::set_engine`].
+    #[must_use]
     pub fn has_engine(&self) -> bool {
         self.engine.is_some()
     }

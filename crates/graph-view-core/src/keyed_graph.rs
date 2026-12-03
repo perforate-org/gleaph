@@ -51,6 +51,7 @@ where
     EK: Eq + std::hash::Hash,
 {
     /// Create an empty keyed graph.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_hasher(crate::hash::DefaultBuildHasher::default())
     }

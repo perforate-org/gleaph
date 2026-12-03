@@ -35,6 +35,7 @@ pub struct ProvisionClient<'a> {
 
 impl<'a> ProvisionClient<'a> {
     /// Build a client against the Provision canister at `provision`.
+    #[must_use]
     pub fn new(ingress: &'a IcIngress, provision: candid::Principal) -> Self {
         Self {
             ingress,

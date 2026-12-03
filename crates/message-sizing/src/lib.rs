@@ -3,7 +3,6 @@
     clippy::cast_possible_truncation,
     clippy::exhaustive_structs,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -53,6 +52,7 @@ pub enum ReplyExecution {
 }
 
 impl ReplyExecution {
+    #[must_use]
     pub const fn max_reply_bytes(self) -> usize {
         match self {
             Self::Replicated => MAX_REPLICATED_REPLY_BYTES,
@@ -71,6 +71,7 @@ pub const INTER_CANISTER_TARGET_PAYLOAD_BYTES: usize =
 pub const INTER_CANISTER_INITIAL_SAMPLE_ENTRIES: usize = 96;
 
 impl SizingPolicy {
+    #[must_use]
     pub const fn new(hard_limit_bytes: usize, target_bytes: usize, sample_entries: usize) -> Self {
         Self {
             hard_limit_bytes,
@@ -81,6 +82,7 @@ impl SizingPolicy {
 
     /// The portable ICP inter-canister policy. Its target is always derived from the current
     /// platform ceiling minus the fixed headroom, so an increased ceiling is used automatically.
+    #[must_use]
     pub const fn inter_canister() -> Self {
         Self::new(
             MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES,
@@ -107,6 +109,7 @@ pub struct SizeHint {
 }
 
 impl SizeHint {
+    #[must_use]
     pub const fn new(entry_count: usize) -> Self {
         Self { entry_count }
     }
@@ -242,11 +245,13 @@ pub struct PageBounds {
 }
 
 impl PageBounds {
+    #[must_use]
     pub const fn new(max_ops: u32, max_bytes: usize) -> Self {
         Self { max_ops, max_bytes }
     }
 
     /// The portable inter-canister ceiling for the byte half, with no entry bound implied.
+    #[must_use]
     pub const fn inter_canister(max_ops: u32) -> Self {
         Self::new(max_ops, INTER_CANISTER_TARGET_PAYLOAD_BYTES)
     }

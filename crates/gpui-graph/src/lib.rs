@@ -23,7 +23,6 @@
     clippy::items_after_statements,
     clippy::manual_let_else,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,

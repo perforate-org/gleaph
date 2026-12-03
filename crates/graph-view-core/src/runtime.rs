@@ -156,6 +156,7 @@ where
 /// A uniform grid over edge midpoints using the default `SipHash` hasher.
 impl DensityGrid {
     /// Bucket the given midpoints into cells of size `radius`.
+    #[must_use]
     pub fn new(midpoints: &[glam::Vec2], radius: f32) -> Self {
         Self::new_with_hasher(
             midpoints,
@@ -248,18 +249,21 @@ where
     /// The proof ties this derived query to the immutable scene snapshot that
     /// supplied the graph, positions, and revisions. Callers that do not hold
     /// this proof must use the linear paint builder instead.
+    #[must_use]
     pub fn visible_nodes(&self, bounds: &WorldBounds, margin: f32) -> Vec<NodeId> {
         self.runtime.visible_nodes(bounds, margin)
     }
 
     /// Edge candidate indices whose conservative curve bound may intersect
     /// `bounds` expanded by `margin`.
+    #[must_use]
     pub fn visible_edge_candidates(&self, bounds: &WorldBounds, margin: f32) -> Vec<usize> {
         self.runtime.visible_edge_candidates(bounds, margin)
     }
 
     /// Borrow the zoom-invariant edge preparation for this synchronized
     /// snapshot. The returned arrays are valid only while this proof lives.
+    #[must_use]
     pub fn edges(&self) -> &EdgePrep<S> {
         self.runtime.edges()
     }
@@ -503,6 +507,7 @@ where
 /// An empty runtime using the default `SipHash` hasher.
 impl GraphRuntime {
     /// Create an empty runtime.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

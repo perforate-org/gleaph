@@ -184,6 +184,7 @@ pub struct Clock {
 /// Decides one delivery against the current clock. `same_content` says whether the delivery
 /// carries exactly the operation already recorded at `current.stamp` (same kind, same bytes);
 /// the caller only computes it when the stamps match.
+#[must_use]
 pub fn decide(current: Option<Clock>, stamp: u64, same_content: bool) -> (d: Decision)
     ensures
         d == Decision::Apply <==> (current is None || stamp > current->0.stamp),

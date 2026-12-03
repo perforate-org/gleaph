@@ -7,6 +7,7 @@ use gleaph_gql_planner::{BindingLayout, PhysicalPlan};
 
 use super::executor::{ExpandDst, PlanBinding};
 
+#[must_use]
 pub fn empty_row_for_plan(plan: &PhysicalPlan) -> PlanRow {
     if plan.binding_layout().is_empty() {
         PlanRow::new()
@@ -85,10 +86,12 @@ pub struct PlanRow {
 }
 
 impl PlanRow {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    #[must_use]
     pub fn with_layout(layout: Rc<BindingLayout>) -> Self {
         let len = layout.len();
         Self {
@@ -105,6 +108,7 @@ impl PlanRow {
         row
     }
 
+    #[must_use]
     pub fn with_layout_and_binding(
         layout: Rc<BindingLayout>,
         name: &str,
@@ -115,6 +119,7 @@ impl PlanRow {
         row
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         if let Some(layout) = &self.layout {
             layout
@@ -125,17 +130,20 @@ impl PlanRow {
         }
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     /// Number of variables currently bound on this row.
+    #[must_use]
     pub fn binding_count(&self) -> usize {
         let slot_count = self.slots.iter().filter(|b| b.is_some()).count();
         slot_count + self.spill.len()
     }
 
     /// True when `name` is the only binding on this row.
+    #[must_use]
     pub fn is_singleton_binding(&self, name: &str) -> bool {
         self.get(name).is_some() && self.binding_count() == 1
     }
@@ -152,10 +160,12 @@ impl PlanRow {
         std::mem::take(&mut self.slots)
     }
 
+    #[must_use]
     pub fn contains_key(&self, name: &str) -> bool {
         self.get(name).is_some()
     }
 
+    #[must_use]
     pub fn get(&self, name: &str) -> Option<&PlanBinding> {
         if let Some(layout) = &self.layout
             && let Some(idx) = layout.index_of(name)
@@ -204,6 +214,7 @@ impl PlanRow {
         }
     }
 
+    #[must_use]
     pub fn iter(&self) -> PlanRowIter<'_> {
         PlanRowIter {
             row: self,
@@ -265,6 +276,7 @@ impl PlanRow {
     /// When both rows share the same [`BindingLayout`], merges dense slots directly
     /// instead of iterating a map. Names in `skip_names` are taken from `self` only
     /// (join-key fast path).
+    #[must_use]
     pub fn try_merge(&self, right: &Self, skip_names: &[&str]) -> Option<Self> {
         match skip_names {
             [only] => self.try_merge_skip_one(right, only),
@@ -273,6 +285,7 @@ impl PlanRow {
     }
 
     /// Hash-join hot path: one join key, no per-merge skip-name allocation.
+    #[must_use]
     pub fn try_merge_skip_one(&self, right: &Self, skip_name: &str) -> Option<Self> {
         if let (Some(left_layout), Some(right_layout)) = (&self.layout, &right.layout)
             && (Rc::ptr_eq(left_layout, right_layout)
@@ -386,6 +399,7 @@ impl PlanRow {
     }
 
     /// Row containing only the listed variables (used after shortest-path narrowing).
+    #[must_use]
     pub fn retain_only(layout: Rc<BindingLayout>, source: &Self, keep: &[&str]) -> Self {
         let mut out = Self::with_layout(layout);
         for name in keep {
@@ -396,6 +410,7 @@ impl PlanRow {
         out
     }
 
+    #[must_use]
     pub fn into_btree_map(self) -> BTreeMap<String, PlanBinding> {
         let mut out = self.spill;
         if let Some(layout) = &self.layout {
@@ -410,6 +425,7 @@ impl PlanRow {
         out
     }
 
+    #[must_use]
     pub fn from_btree_map(map: BTreeMap<String, PlanBinding>) -> Self {
         Self {
             layout: None,

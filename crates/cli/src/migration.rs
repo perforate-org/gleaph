@@ -154,26 +154,31 @@ pub struct MigrationArtifact {
 
 impl MigrationArtifact {
     /// Return the canonical migration id.
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.manifest.id
     }
 
     /// Return the parent id, if this is not the chain root.
+    #[must_use]
     pub fn parent(&self) -> Option<&str> {
         self.manifest.parent.as_deref()
     }
 
     /// Return the immutable Router wire checksum.
+    #[must_use]
     pub fn checksum(&self) -> &SchemaMigrationChecksum {
         &self.checksum
     }
 
     /// Return the lowercase hexadecimal checksum digest.
+    #[must_use]
     pub fn checksum_hex(&self) -> String {
         hex_digest(&self.checksum.digest)
     }
 
     /// Convert the local artifact to the Router apply envelope.
+    #[must_use]
     pub fn apply_args(&self) -> ApplySchemaMigrationArgs {
         ApplySchemaMigrationArgs::V1(ApplySchemaMigrationArgsV1 {
             id: self.manifest.id.clone(),
@@ -847,6 +852,7 @@ pub struct MigrationProgressRenderer {
 }
 
 impl MigrationProgressRenderer {
+    #[must_use]
     pub fn new(tty: bool) -> Self {
         Self {
             line: ProgressLine::new(tty),
@@ -935,6 +941,7 @@ pub struct ApplySummary {
 
 impl ApplySummary {
     /// Count terminal outcomes; progress observations are not terminal and are ignored.
+    #[must_use]
     pub fn from_outcomes(outcomes: &[SchemaMigrationApplyStatus]) -> Self {
         let mut summary = Self::default();
         for status in outcomes {

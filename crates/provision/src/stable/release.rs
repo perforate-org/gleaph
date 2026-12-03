@@ -38,11 +38,13 @@ pub(crate) fn reopen_active_release_cell_for_test() {
 pub struct ProvisionReleaseStore;
 
 impl ProvisionReleaseStore {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
 
     /// Read the immutable manifest for `release_id`, if any.
+    #[must_use]
     pub fn get_manifest(&self, release_id: &ReleaseId) -> Option<ReleaseManifest> {
         RELEASE_MANIFEST_MAP.with_borrow(|map| map.get(release_id))
     }
@@ -66,6 +68,7 @@ impl ProvisionReleaseStore {
     }
 
     /// Read the currently active release id, if any.
+    #[must_use]
     pub fn get_active(&self) -> Option<ReleaseId> {
         ACTIVE_RELEASE_CELL.with_borrow(|cell| cell.get().clone())
     }

@@ -64,6 +64,7 @@ impl CanonicalSegmentGuard {
     /// inter-canister calls.
     ///
     /// Holds the guard until it goes out of scope.
+    #[must_use]
     pub fn enter() -> Self {
         CANONICAL_SEGMENT_DEPTH.with(|depth| {
             let next = depth.get().saturating_add(1);

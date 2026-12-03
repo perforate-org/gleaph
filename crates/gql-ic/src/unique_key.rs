@@ -56,6 +56,7 @@ pub enum UniqueKeyOutcome {
 ///
 /// See the module docs for the full contract. The returned [`UniqueKeyOutcome::Claim`] bytes are a
 /// total, injective function of GQL value equality.
+#[must_use]
 pub fn encode_unique_value(value: &Value) -> UniqueKeyOutcome {
     match value_to_index_key_bytes(value) {
         Ok(None) => UniqueKeyOutcome::NoClaim,

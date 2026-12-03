@@ -21,7 +21,6 @@
     clippy::large_stack_arrays,
     clippy::manual_let_else,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::unwrap_used,
     missing_docs,
     unsafe_code,
@@ -105,6 +104,7 @@ fn locate(first: u64, offset: u64) -> (usize, u64, u64) {
 
 /// Pages of stable memory the extents of a memory of `pages` pages take, when its first extent is
 /// `first_extent_pages`.
+#[must_use]
 pub fn allocated_pages(first_extent_pages: u16, pages: u64) -> u64 {
     let first = u64::from(first_extent_pages);
     capacity(first, extents_for(first, pages))
@@ -165,6 +165,7 @@ impl<M: Memory> MemoryManager<M> {
     }
 
     /// Returns a virtual memory and records its policy if it has not been used before.
+    #[must_use]
     pub fn get(&self, id: MemoryId) -> VirtualMemory<M> {
         let inner = self.inner.borrow();
         let first_extent = inner.policy(id).unwrap_or(inner.default_first_extent_pages);
@@ -173,6 +174,7 @@ impl<M: Memory> MemoryManager<M> {
     }
 
     /// Returns a virtual memory with an explicit persisted first extent, in pages.
+    #[must_use]
     pub fn get_with_first_extent(&self, id: MemoryId, first_extent_pages: u16) -> VirtualMemory<M> {
         assert_policy(first_extent_pages);
         let mut inner = self.inner.borrow_mut();
@@ -187,6 +189,7 @@ impl<M: Memory> MemoryManager<M> {
         }
     }
 
+    #[must_use]
     pub fn into_memory(self) -> Option<M> {
         Rc::into_inner(self.inner).map(|inner| inner.into_inner().memory)
     }

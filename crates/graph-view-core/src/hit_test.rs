@@ -25,6 +25,7 @@ pub struct HitTestResult {
 
 impl HitTestResult {
     /// Whether any primitive was hit.
+    #[must_use]
     pub fn is_hit(&self) -> bool {
         self.node.is_some() || self.edge.is_some()
     }

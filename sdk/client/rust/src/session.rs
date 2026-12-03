@@ -26,6 +26,7 @@ pub struct MutationSessionState {
 
 impl MutationSessionState {
     /// A state with no session; the first [`allocate`](Self::allocate) needs one opened.
+    #[must_use]
     pub const fn new() -> Self {
         Self {
             session: None,
@@ -48,11 +49,13 @@ impl MutationSessionState {
     }
 
     /// The open session's id, if any.
+    #[must_use]
     pub fn session(&self) -> Option<u64> {
         self.session
     }
 
     /// The next sequence number [`allocate`](Self::allocate) hands out.
+    #[must_use]
     pub fn next_seq(&self) -> u64 {
         self.next_seq
     }
@@ -91,6 +94,7 @@ impl MutationSessionState {
     /// The request as it goes on the wire now: a request of the open session carries the
     /// current acknowledgement mark (never above its own `seq`); a request of another session (an
     /// earlier one, kept across a reset or an upgrade) is sent unchanged.
+    #[must_use]
     pub fn stamp(&self, request: MutationRequest) -> MutationRequest {
         if self.session != Some(request.session) {
             return request;

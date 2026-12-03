@@ -82,6 +82,7 @@ pub struct GraphDelta {
 
 impl GraphDelta {
     /// Whether the delta contains no changes.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.added_nodes.is_empty()
             && self.updated_nodes.is_empty()
@@ -135,6 +136,7 @@ impl<N, E> Default for Graph<N, E> {
 
 impl<N, E> Graph<N, E> {
     /// Create an empty graph.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             nodes: DenseSlotMap::with_key(),
@@ -149,16 +151,19 @@ impl<N, E> Graph<N, E> {
     }
 
     /// Number of nodes in the graph.
+    #[must_use]
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }
 
     /// Number of edges in the graph.
+    #[must_use]
     pub fn edge_count(&self) -> usize {
         self.edges.len()
     }
 
     /// Whether the graph contains no nodes and no edges.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty() && self.edges.is_empty()
     }
@@ -199,26 +204,31 @@ impl<N, E> Graph<N, E> {
     }
 
     /// Look up a node by identity.
+    #[must_use]
     pub fn node(&self, id: NodeId) -> Option<&Node<N>> {
         self.nodes.get(id)
     }
 
     /// Look up a node's data by identity.
+    #[must_use]
     pub fn node_data(&self, id: NodeId) -> Option<&N> {
         self.nodes.get(id).map(|n| &n.data)
     }
 
     /// Look up an edge by identity.
+    #[must_use]
     pub fn edge(&self, id: EdgeId) -> Option<&Edge<E>> {
         self.edges.get(id)
     }
 
     /// Look up an edge's data by identity.
+    #[must_use]
     pub fn edge_data(&self, id: EdgeId) -> Option<&E> {
         self.edges.get(id).map(|e| &e.data)
     }
 
     /// The incident edge identifiers of a node, in insertion order.
+    #[must_use]
     pub fn incident_edges(&self, id: NodeId) -> Option<&[EdgeId]> {
         self.nodes.get(id).map(|n| n.incident_edges.as_slice())
     }

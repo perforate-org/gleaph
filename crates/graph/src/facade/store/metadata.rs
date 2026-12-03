@@ -8,6 +8,7 @@ use super::GraphStore;
 use candid::Principal;
 
 impl GraphStore {
+    #[must_use]
     pub const fn new() -> Self {
         Self
     }
@@ -16,6 +17,7 @@ impl GraphStore {
         METADATA.with_borrow_mut(|m| m.set(metadata))
     }
 
+    #[must_use]
     pub fn logical_graph_name(&self) -> Option<String> {
         METADATA.with_borrow(|m| m.get().logical_graph_name())
     }
@@ -31,6 +33,7 @@ impl GraphStore {
         })
     }
 
+    #[must_use]
     pub fn federation_routing(&self) -> Option<FederationRouting> {
         METADATA.with_borrow(|m| m.get().federation_routing())
     }
@@ -46,6 +49,7 @@ impl GraphStore {
         })
     }
 
+    #[must_use]
     pub fn federation_configured(&self) -> bool {
         METADATA.with_borrow(|m| m.get().federation_configured())
     }

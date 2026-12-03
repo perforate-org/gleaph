@@ -541,6 +541,7 @@ impl GraphStore {
         );
     }
 
+    #[must_use]
     pub fn get_mutation_journal_entry(
         &self,
         mutation_id: MutationId,
@@ -1025,6 +1026,7 @@ impl GraphStore {
         });
     }
 
+    #[must_use]
     pub fn pending_label_stats_deltas(
         &self,
         from_seq: ShardEventSeq,

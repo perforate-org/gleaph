@@ -11,7 +11,6 @@
     clippy::cast_possible_truncation,
     clippy::exhaustive_structs,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::struct_excessive_bools,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -305,6 +304,7 @@ impl BulkLoadCommand {
 }
 
 impl BulkLoadChunkV1 {
+    #[must_use]
     pub fn operation_count(&self) -> usize {
         match self {
             Self::Vertices(items) => items.len(),

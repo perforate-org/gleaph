@@ -34,6 +34,7 @@ impl<'a> Parser<'a> {
     pub const MAX_RECURSION_DEPTH: usize = 32;
 
     /// Creates a new parser over the given token stream.
+    #[must_use]
     pub fn new(tokens: &'a [Spanned]) -> Self {
         Self {
             tokens,
@@ -70,11 +71,13 @@ impl<'a> Parser<'a> {
     // ── Position ─────────────────────────────────────────────────────────
 
     /// Returns the current position (token index).
+    #[must_use]
     pub fn pos(&self) -> usize {
         self.pos
     }
 
     /// Saves the current position for backtracking.
+    #[must_use]
     pub fn save(&self) -> usize {
         self.pos
     }
@@ -85,11 +88,13 @@ impl<'a> Parser<'a> {
     }
 
     /// Returns `true` if all tokens have been consumed.
+    #[must_use]
     pub fn at_end(&self) -> bool {
         self.pos >= self.tokens.len()
     }
 
     /// Returns how many tokens remain.
+    #[must_use]
     pub fn remaining(&self) -> usize {
         self.tokens.len().saturating_sub(self.pos)
     }
@@ -103,6 +108,7 @@ impl<'a> Parser<'a> {
     /// // ... parse something ...
     /// let span = self.span_since(start);
     /// ```
+    #[must_use]
     pub fn span_since(&self, saved_pos: usize) -> Span {
         let start = self.tokens.get(saved_pos).map_or(0, |s| s.span.start);
         let end = if self.pos > 0 {
@@ -116,16 +122,19 @@ impl<'a> Parser<'a> {
     // ── Peek ─────────────────────────────────────────────────────────────
 
     /// Returns the current token without advancing, or `None` at end.
+    #[must_use]
     pub fn peek(&self) -> Option<&Token> {
         self.tokens.get(self.pos).map(|s| &s.token)
     }
 
     /// Returns the token at `offset` positions ahead, or `None`.
+    #[must_use]
     pub fn peek_ahead(&self, offset: usize) -> Option<&Token> {
         self.tokens.get(self.pos + offset).map(|s| &s.token)
     }
 
     /// Returns the span of the current token, or a zero-width span at the end.
+    #[must_use]
     pub fn current_span(&self) -> Span {
         self.tokens.get(self.pos).map_or_else(
             || {
@@ -161,11 +170,13 @@ impl<'a> Parser<'a> {
 
     /// Returns `true` if the current token is an identifier matching `kw`
     /// (case-insensitive).
+    #[must_use]
     pub fn at_keyword(&self, kw: &str) -> bool {
         matches!(self.peek(), Some(Token::Ident(s)) if s.eq_ignore_ascii_case(kw))
     }
 
     /// Returns `true` if the token at `offset` ahead is a keyword match.
+    #[must_use]
     pub fn at_keyword_ahead(&self, offset: usize, kw: &str) -> bool {
         matches!(self.peek_ahead(offset), Some(Token::Ident(s)) if s.eq_ignore_ascii_case(kw))
     }
@@ -193,6 +204,7 @@ impl<'a> Parser<'a> {
     // ── Token matching ───────────────────────────────────────────────────
 
     /// Returns `true` if the current token matches exactly.
+    #[must_use]
     pub fn at_token(&self, tok: &Token) -> bool {
         self.peek() == Some(tok)
     }
@@ -219,6 +231,7 @@ impl<'a> Parser<'a> {
     // ── Identifier ───────────────────────────────────────────────────────
 
     /// Returns `true` if the current token is any identifier (including quoted).
+    #[must_use]
     pub fn at_ident(&self) -> bool {
         matches!(self.peek(), Some(Token::Ident(_) | Token::QuotedIdent(_)))
     }
@@ -379,6 +392,7 @@ impl<'a> Parser<'a> {
     // ── Error helpers ────────────────────────────────────────────────────
 
     /// Creates an "expected X" parse error at the current position.
+    #[must_use]
     pub fn expected(&self, what: &str) -> GqlError {
         let got = match self.peek() {
             Some(tok) => format!("'{}'", token_display(tok)),

@@ -7,6 +7,7 @@ use crate::plan::{PlanOp, ScanValue, TextScanMode, VarLenSpec};
 use crate::stats::{self, GraphStats};
 
 /// Estimate the total cost of a plan (arbitrary units).
+#[must_use]
 pub fn estimate_cost(ops: &[PlanOp], stats: Option<&dyn GraphStats>) -> f64 {
     let mut total_cost = 0.0;
     let mut estimated_rows = estimate_initial_rows(ops, stats);
@@ -348,6 +349,7 @@ fn estimate_op_cost(op: &PlanOp, input_rows: f64, stats: Option<&dyn GraphStats>
 }
 
 /// Estimate the final row count after all plan operators.
+#[must_use]
 pub fn estimate_rows(ops: &[PlanOp], stats: Option<&dyn GraphStats>) -> f64 {
     let mut rows = estimate_initial_rows(ops, stats);
     for op in ops {

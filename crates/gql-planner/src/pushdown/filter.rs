@@ -295,6 +295,7 @@ impl ProducedVars {
 
 /// Check if a filter predicate references only variables available at a given
 /// stage. This enables filter pushdown to earlier stages.
+#[must_use]
 pub fn can_push_filter_to_stage(
     predicate: &gleaph_gql::ast::Expr,
     available_vars: &[String],

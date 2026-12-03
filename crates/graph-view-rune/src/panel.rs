@@ -91,6 +91,7 @@ pub struct LabelTables {
 
 impl GraphPanel {
     /// Build a panel over a synthetic graph, and fit the camera to it.
+    #[must_use]
     pub fn new(
         nodes: usize,
         edges: usize,
@@ -1359,6 +1360,7 @@ fn edge_color(
 ///
 /// Colours come from the theme: the label ink is the palette's body ink, and an emphasized label
 /// (selected or hovered) takes the accent so it reads as the active element.
+#[must_use]
 pub fn label_elements(
     labels: &[PlacedLabel],
     label_color: Color,
@@ -1455,6 +1457,7 @@ pub fn labels_for(key: u32, count: usize) -> Vec<usize> {
 }
 
 /// The relationship type of a synthetic edge (deterministic from its key).
+#[must_use]
 pub fn edge_label_for(key: u32, count: usize) -> usize {
     if count == 0 { 0 } else { key as usize % count }
 }

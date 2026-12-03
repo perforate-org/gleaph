@@ -27,6 +27,7 @@ impl ObjectName {
         }
     }
 
+    #[must_use]
     pub fn qualified(parts: Vec<String>) -> Self {
         Self { parts }
     }
@@ -226,6 +227,7 @@ impl CreateGraphTypeStatement {
     /// True when the source names another graph type or graph instead of spelling the definition out.
     ///
     /// The catalog cannot materialise either reference today, so this is what its callers check.
+    #[must_use]
     pub fn source_is_reference(&self) -> bool {
         matches!(
             self.source,
@@ -234,6 +236,7 @@ impl CreateGraphTypeStatement {
     }
 
     /// The nested definition, when the source spells it out.
+    #[must_use]
     pub fn nested_definition(&self) -> Option<&GraphTypeDefinition> {
         match &self.source {
             GraphTypeSource::Nested { definition, .. } => Some(definition),

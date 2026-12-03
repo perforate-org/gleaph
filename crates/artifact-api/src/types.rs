@@ -77,6 +77,7 @@ pub struct ArtifactId {
 
 impl ArtifactId {
     /// Build an id in `(kind, version, sha256)` argument order.
+    #[must_use]
     pub fn new(canister_kind: CanisterKind, semantic_version: String, sha256: [u8; 32]) -> Self {
         Self {
             sha256,

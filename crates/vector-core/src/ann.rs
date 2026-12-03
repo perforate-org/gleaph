@@ -86,6 +86,7 @@ impl Ann {
     /// The segment and partition geometry for `codec` when partitions split at `split_at` rows:
     /// as many rows per segment as one block holds (at most 4096), and room for twice `split_at`
     /// rows plus a segment, so maintenance can lag behind upserts. `None` when a row or a partition record does not fit a block.
+    #[must_use]
     pub fn geometry(codec: Codec, split_at: u64) -> Option<(u64, u64)> {
         let pw = codec.payload_words();
         // 2 key words, a dead bit and the payload per row.
@@ -109,6 +110,7 @@ impl Ann {
     }
 
     /// An index [`Ann::create`] made earlier, with an empty cache: call [`Ann::refresh`].
+    #[must_use]
     pub fn open(ix: Ix, ig: IGeom, codec: Codec, split_at: u64) -> Self {
         Ann {
             ix,
@@ -231,6 +233,7 @@ impl Ann {
     }
 
     /// Rows past which an upsert splits its partition itself: all segments but the last full.
+    #[must_use]
     pub fn hard_cap(&self) -> u64 {
         (self.ig.pg.maxb - 1) * self.ig.pg.seg.rows
     }

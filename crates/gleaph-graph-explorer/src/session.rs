@@ -82,6 +82,7 @@ pub struct GraphExplorerSession {
 
 impl GraphExplorerSession {
     /// Create a session bound to an SDK client.
+    #[must_use]
     pub fn new(client: GleaphClient) -> Self {
         Self {
             client,
@@ -100,6 +101,7 @@ impl GraphExplorerSession {
     }
 
     /// The identity map correlating Gleaph identities to rendered elements.
+    #[must_use]
     pub fn map(&self) -> &GraphIdentityMap {
         &self.map
     }
@@ -125,26 +127,31 @@ impl GraphExplorerSession {
     }
 
     /// The loaded graph batch and identity map, if loading succeeded.
+    #[must_use]
     pub fn graph(&self) -> Option<&GraphLoad> {
         self.graph.as_ref()
     }
 
     /// The active query preset.
+    #[must_use]
     pub fn active_preset(&self) -> Option<&'static QueryPreset> {
         self.active_preset
     }
 
     /// The current presentation.
+    #[must_use]
     pub fn presentation(&self) -> &Presentation {
         &self.presentation
     }
 
     /// The most recent query result, if any.
+    #[must_use]
     pub fn last_result(&self) -> Option<&GqlQueryResult> {
         self.last_result.as_ref()
     }
 
     /// The most recent query result as a console table, if it materialized rows.
+    #[must_use]
     pub fn result_table(&self) -> Option<&ResultTable> {
         self.result_table.as_ref()
     }
@@ -410,11 +417,13 @@ impl GraphExplorerSession {
     }
 
     /// The active preset's parameter definitions, empty until its manifest is loaded.
+    #[must_use]
     pub fn parameter_definitions(&self) -> &[Parameter] {
         &self.parameter_definitions
     }
 
     /// The values bound to the active preset's parameters.
+    #[must_use]
     pub fn parameters(&self) -> &GqlParams {
         &self.parameters
     }

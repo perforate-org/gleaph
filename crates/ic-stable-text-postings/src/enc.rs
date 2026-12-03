@@ -81,6 +81,7 @@ pub struct PlainReader<'a> {
 
 impl<'a> PlainReader<'a> {
     /// Wraps an unencoded strictly increasing slice (may be empty).
+    #[must_use]
     pub fn new(docs: &'a [u32]) -> Self {
         Self { docs, pos: 0 }
     }

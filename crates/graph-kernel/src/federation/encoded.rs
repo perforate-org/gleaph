@@ -14,12 +14,14 @@ impl ElementIdEncodingKey {
     ///
     /// Production graphs use per-graph keys from `ROUTER_GRAPH_RUNTIME_CONFIG` (ADR 0019).
     #[inline]
+    #[must_use]
     pub const fn host_test_fixture() -> Self {
         Self(*b"gleaph-std-key!!")
     }
 
     /// Alias for [`Self::host_test_fixture`]. Prefer `host_test_fixture` in new tests.
     #[inline]
+    #[must_use]
     pub const fn standalone() -> Self {
         Self::host_test_fixture()
     }
@@ -76,12 +78,14 @@ fn key_u32_tail(key: &ElementIdEncodingKey) -> u32 {
     u32::from_le_bytes(key.0[8..12].try_into().expect("4 bytes"))
 }
 
+#[must_use]
 pub fn encode_global_vertex_id(key: &ElementIdEncodingKey, id: GlobalVertexId) -> EncodedVertexId {
     let canonical = u64::from_le_bytes(id.to_le_bytes());
     let encoded = feistel64_encrypt(canonical, key_u64(key), 4);
     EncodedVertexId(encoded.to_le_bytes())
 }
 
+#[must_use]
 pub fn decode_global_vertex_id(
     key: &ElementIdEncodingKey,
     encoded: EncodedVertexId,
@@ -104,6 +108,7 @@ pub fn decode_global_vertex_id(
 /// The composition is bijective on the 16-byte input domain. Two distinct `GlobalEdgeId`
 /// values therefore always produce two distinct `EncodedEdgeId` values; the inverse
 /// recovers the canonical form exactly.
+#[must_use]
 pub fn encode_global_edge_id(key: &ElementIdEncodingKey, id: GlobalEdgeId) -> EncodedEdgeId {
     let mut bytes = id.to_le_bytes();
     let head = u64::from_le_bytes(bytes[0..8].try_into().expect("8 bytes"));
@@ -115,6 +120,7 @@ pub fn encode_global_edge_id(key: &ElementIdEncodingKey, id: GlobalEdgeId) -> En
     EncodedEdgeId(bytes)
 }
 
+#[must_use]
 pub fn decode_global_edge_id(key: &ElementIdEncodingKey, encoded: EncodedEdgeId) -> GlobalEdgeId {
     let mut bytes = encoded.0;
     let head = u64::from_le_bytes(bytes[0..8].try_into().expect("8 bytes"));

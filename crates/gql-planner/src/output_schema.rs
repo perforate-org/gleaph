@@ -42,12 +42,14 @@ pub struct OutputSchema {
 impl OutputSchema {
     /// When true, every binding key in each row is hydrated (legacy `Project` with no columns).
     #[inline]
+    #[must_use]
     pub fn hydrates_all_row_bindings(&self) -> bool {
         self.columns.is_empty()
     }
 }
 
 /// Derive the output schema from the final top-level `Project` / `Materialize` op.
+#[must_use]
 pub fn derive_output_schema(ops: &[PlanOp]) -> OutputSchema {
     let kinds = infer_binding_kinds(ops);
     let Some(project_cols) = final_project_columns(ops) else {

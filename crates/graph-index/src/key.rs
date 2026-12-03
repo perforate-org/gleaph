@@ -54,6 +54,7 @@ impl Storable for PostingKey {
 }
 
 impl PostingKey {
+    #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(1 + 8 + 4 + 4 + self.value.len() + 4 + 4);
         out.push(POSTING_KEY_MAGIC);
@@ -72,10 +73,12 @@ impl PostingKey {
     }
 
     /// Bytes [`Self::encode`] writes.
+    #[must_use]
     pub fn encoded_len(&self) -> usize {
         1 + 8 + 4 + 4 + self.value.len() + 4 + 4
     }
 
+    #[must_use]
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.first().copied()? != POSTING_KEY_MAGIC {
             return None;
@@ -102,6 +105,7 @@ impl PostingKey {
     }
 
     /// Lower bound for postings matching `(physical_index_id, property_id, value)`.
+    #[must_use]
     pub fn prefix_lower(
         physical_index_id: PhysicalIndexId,
         property_id: u32,
@@ -117,6 +121,7 @@ impl PostingKey {
     }
 
     /// Upper bound for postings matching `(physical_index_id, property_id, value)`.
+    #[must_use]
     pub fn prefix_upper(
         physical_index_id: PhysicalIndexId,
         property_id: u32,

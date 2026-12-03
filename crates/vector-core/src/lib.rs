@@ -18,7 +18,6 @@
     clippy::many_single_char_names,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_for_each,
     clippy::partial_pub_fields,
     clippy::struct_excessive_bools,

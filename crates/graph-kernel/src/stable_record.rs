@@ -60,6 +60,7 @@ pub fn encode<T: Serialize>(value: &T, what: &str) -> Vec<u8> {
 /// The one `T` that `bytes` hold. Panics on another layout, malformed or trailing bytes: stable
 /// memory holds only values this module wrote, so each is corruption or a stale layout that
 /// needs fresh state.
+#[must_use]
 pub fn decode<T: DeserializeOwned>(bytes: &[u8], what: &str) -> T {
     let (&layout, body) = bytes
         .split_first()

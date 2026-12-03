@@ -49,11 +49,13 @@ pub(crate) fn reopen_dict_catalog_regions_for_test() {
 pub struct ProvisionDictCatalogStore;
 
 impl ProvisionDictCatalogStore {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
 
     /// Return the entry for `key`, if present.
+    #[must_use]
     pub fn get_entry(&self, key: &DictCatalogKey) -> Option<DictCatalogEntry> {
         DICT_CATALOG.with_borrow(|map| map.get(key))
     }
@@ -66,6 +68,7 @@ impl ProvisionDictCatalogStore {
     }
 
     /// Return one appended chunk, if present.
+    #[must_use]
     pub fn get_chunk(&self, key: &DictChunkKey) -> Option<DictChunk> {
         DICT_CHUNKS.with_borrow(|map| map.get(key))
     }

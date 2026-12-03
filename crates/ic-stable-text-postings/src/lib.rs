@@ -26,7 +26,6 @@
     clippy::fn_params_excessive_bools,
     clippy::indexing_slicing,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     unused_qualifications,

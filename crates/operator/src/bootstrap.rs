@@ -164,6 +164,7 @@ pub struct ManagementClient<'a> {
 
 impl<'a> ManagementClient<'a> {
     /// Build a client issuing ingress calls to the management canister.
+    #[must_use]
     pub fn new(ingress: &'a IcIngress) -> Self {
         Self { ingress }
     }

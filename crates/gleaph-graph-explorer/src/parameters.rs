@@ -11,6 +11,7 @@ use gleaph_sdk::{
 };
 
 /// Find the operation a preset executes in the Router's manifest.
+#[must_use]
 pub fn find_operation<'a>(
     manifest: &'a PreparedManifest,
     name: &str,

@@ -450,6 +450,7 @@ pub fn resolve_network(
 /// Returns `None` when the `icp` command is unavailable, fails, or reports no URL — callers
 /// fall back to [`DEFAULT_LOCAL_URL`] with a warning (a missing/failing `icp` must not turn
 /// every command into a hard error).
+#[must_use]
 pub fn icp_gateway_url(network: &str) -> Option<String> {
     let output = std::process::Command::new("icp")
         .args(["network", "status", network])

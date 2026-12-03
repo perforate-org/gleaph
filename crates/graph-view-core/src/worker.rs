@@ -145,6 +145,7 @@ pub struct InboxDrain<NK, EK, N, E> {
 
 impl<NK, EK, N, E> WorkerInbox<NK, EK, N, E> {
     /// Create an empty inbox.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -172,6 +173,7 @@ impl<NK, EK, N, E> WorkerInbox<NK, EK, N, E> {
     }
 
     /// Whether nothing is queued.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.mutations.is_empty() && self.frame_state.is_none()
     }
@@ -228,24 +230,28 @@ where
     }
 
     /// Resolve node labels with `resolver`.
+    #[must_use]
     pub fn with_node_label(mut self, resolver: NodeLabelFn<N>) -> Self {
         self.node_label = resolver;
         self
     }
 
     /// Resolve edge labels with `resolver`.
+    #[must_use]
     pub fn with_edge_label(mut self, resolver: EdgeLabelFn<E>) -> Self {
         self.edge_label = resolver;
         self
     }
 
     /// Resolve node query-overlay categories with `resolver`.
+    #[must_use]
     pub fn with_node_overlay(mut self, resolver: NodeOverlayFn) -> Self {
         self.node_overlay = resolver;
         self
     }
 
     /// Resolve edge query-overlay categories with `resolver`.
+    #[must_use]
     pub fn with_edge_overlay(mut self, resolver: EdgeOverlayFn) -> Self {
         self.edge_overlay = resolver;
         self

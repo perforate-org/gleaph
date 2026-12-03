@@ -44,11 +44,13 @@ pub struct GqlDate(jiff::civil::Date);
 
 impl GqlDate {
     /// Wrap a jiff civil date.
+    #[must_use]
     pub const fn from_inner(date: jiff::civil::Date) -> Self {
         Self(date)
     }
 
     /// Return the wrapped jiff civil date.
+    #[must_use]
     pub const fn into_inner(self) -> jiff::civil::Date {
         self.0
     }
@@ -115,11 +117,13 @@ pub struct GqlTime(jiff::civil::Time);
 
 impl GqlTime {
     /// Wrap a jiff civil time.
+    #[must_use]
     pub const fn from_inner(time: jiff::civil::Time) -> Self {
         Self(time)
     }
 
     /// Return the wrapped jiff civil time.
+    #[must_use]
     pub const fn into_inner(self) -> jiff::civil::Time {
         self.0
     }
@@ -185,11 +189,13 @@ pub struct GqlLocalTime(jiff::civil::Time);
 
 impl GqlLocalTime {
     /// Wrap a jiff civil time.
+    #[must_use]
     pub const fn from_inner(time: jiff::civil::Time) -> Self {
         Self(time)
     }
 
     /// Return the wrapped jiff civil time.
+    #[must_use]
     pub const fn into_inner(self) -> jiff::civil::Time {
         self.0
     }
@@ -255,11 +261,13 @@ pub struct GqlDateTime(jiff::Timestamp);
 
 impl GqlDateTime {
     /// Wrap a jiff timestamp.
+    #[must_use]
     pub const fn from_inner(timestamp: jiff::Timestamp) -> Self {
         Self(timestamp)
     }
 
     /// Return the wrapped jiff timestamp.
+    #[must_use]
     pub const fn into_inner(self) -> jiff::Timestamp {
         self.0
     }
@@ -336,11 +344,13 @@ pub struct GqlLocalDateTime(jiff::civil::DateTime);
 
 impl GqlLocalDateTime {
     /// Wrap a jiff civil date-time.
+    #[must_use]
     pub const fn from_inner(datetime: jiff::civil::DateTime) -> Self {
         Self(datetime)
     }
 
     /// Return the wrapped jiff civil date-time.
+    #[must_use]
     pub const fn into_inner(self) -> jiff::civil::DateTime {
         self.0
     }
@@ -414,11 +424,13 @@ pub struct GqlZonedDateTime(jiff::Zoned);
 
 impl GqlZonedDateTime {
     /// Wrap a jiff zoned date-time.
+    #[must_use]
     pub fn from_inner(zoned: jiff::Zoned) -> Self {
         Self(zoned)
     }
 
     /// Return the wrapped jiff zoned date-time.
+    #[must_use]
     pub fn into_inner(self) -> jiff::Zoned {
         self.0
     }
@@ -510,11 +522,13 @@ impl Eq for GqlDuration {}
 
 impl GqlDuration {
     /// Wrap a jiff span.
+    #[must_use]
     pub const fn from_inner(span: jiff::Span) -> Self {
         Self(span)
     }
 
     /// Return the wrapped jiff span.
+    #[must_use]
     pub const fn into_inner(self) -> jiff::Span {
         self.0
     }

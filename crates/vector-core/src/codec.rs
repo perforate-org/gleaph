@@ -83,6 +83,7 @@ pub struct Scan {
 
 impl Codec {
     /// Words a stored row's payload takes.
+    #[must_use]
     pub fn payload_words(&self) -> u64 {
         let d = u64::from(self.dims);
         match self.encoding {
@@ -218,6 +219,7 @@ impl Codec {
     }
 
     /// [`Codec::decode_into`] into a new vector.
+    #[must_use]
     pub fn decode(&self, w: &[u32]) -> Vec<f32> {
         let mut out = vec![0f32; self.dims as usize];
         self.decode_into(w, &mut out);
@@ -260,6 +262,7 @@ impl Codec {
     /// Payload words in the first part a search reads when it may stop a row early: 128
     /// components' worth, for `F32`, `F16` and `Bf16`. `None` for the rest, which read whole
     /// rows.
+    #[must_use]
     pub fn scan_part_words(&self) -> Option<usize> {
         match self.encoding {
             Encoding::F32 => Some(128),
@@ -351,6 +354,7 @@ impl Codec {
     }
 
     /// The distance from a stored payload to `q`, read straight from the packed words.
+    #[must_use]
     pub fn distance(&self, w: &[u32], q: &Query) -> f32 {
         match (self.encoding, self.metric) {
             (Encoding::F32, Metric::L2) => l2_words(w, &q.v),
@@ -660,6 +664,7 @@ fn byte_lanes<const SIGNED: bool, const SQ: bool>(w: &[u32], q: &[f32]) -> ([f32
 
 /// Squared Euclidean distance. Eight independent accumulators let the compiler vectorize the
 /// loop (wasm `simd128`); a single running sum would pin the evaluation order.
+#[must_use]
 pub fn l2(a: &[f32], b: &[f32]) -> f32 {
     let mut acc = [0f32; 8];
     let (ah, at) = a.as_chunks::<8>();
@@ -679,6 +684,7 @@ pub fn l2(a: &[f32], b: &[f32]) -> f32 {
 
 /// [`l2`], or `None` once the running sum passes `bound`. The sum is [`l2`]'s, in the same
 /// order, checked every 128 components, so a far vector stops after a few checks.
+#[must_use]
 pub fn l2_within(a: &[f32], b: &[f32], bound: f32) -> Option<f32> {
     const L2_BLOCK: usize = 128;
     let mut acc = [0f32; 8];
@@ -712,6 +718,7 @@ pub fn l2_within(a: &[f32], b: &[f32], bound: f32) -> Option<f32> {
 }
 
 /// Dot product, vectorized like [`l2`].
+#[must_use]
 pub fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut acc = [0f32; 8];
     let (ah, at) = a.as_chunks::<8>();
@@ -729,6 +736,7 @@ pub fn dot(a: &[f32], b: &[f32]) -> f32 {
 }
 
 /// [`l2`] against a vector stored as `f32` bit patterns, without converting it first.
+#[must_use]
 pub fn l2_words(w: &[u32], b: &[f32]) -> f32 {
     let mut acc = [0f32; 8];
     l2_words_from(&mut acc, w, b)
@@ -753,6 +761,7 @@ fn l2_words_from(acc: &mut [f32; 8], w: &[u32], b: &[f32]) -> f32 {
 }
 
 /// [`dot`] against a vector stored as `f32` bit patterns.
+#[must_use]
 pub fn dot_words(w: &[u32], b: &[f32]) -> f32 {
     let (mut acc, mut norm) = ([0f32; 8], [0f32; 8]);
     dot_words_from::<false>(&mut acc, &mut norm, w, b)

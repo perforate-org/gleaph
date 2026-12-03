@@ -102,6 +102,7 @@ pub enum NarrowingFact {
 // ════════════════════════════════════════════════════════════════════════════════
 
 /// Perform semantic analysis on a linear query statement.
+#[must_use]
 pub fn analyze(query: &LinearQueryStatement) -> SemanticAnalysis {
     let mut analysis = SemanticAnalysis::default();
 

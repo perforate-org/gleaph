@@ -11,7 +11,6 @@
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -72,6 +71,7 @@ pub enum Plane {
 ///
 /// Derived from the update-call ceiling minus the shared headroom, so a plane that is also doing
 /// its own bookkeeping in that message still has room to finish and return.
+#[must_use]
 pub const fn plane_budget(_plane: Plane) -> u64 {
     // One derivation: the dynamic update budget already subtracts the shared headroom.
     MAX_DYNAMIC_UPDATE_INSTRUCTIONS
@@ -82,6 +82,7 @@ pub const fn plane_budget(_plane: Plane) -> u64 {
 /// These are **declared ceilings**, not measurements: a page's observed cost replaces them at
 /// runtime, and never exceeds them. Raising one is a claim that the plane's worst case grew, and
 /// that claim belongs in the same review as the code that made it grow.
+#[must_use]
 pub const fn plane_op_estimate(plane: Plane) -> u64 {
     match plane {
         Plane::Index => 320_000_000,
@@ -95,6 +96,7 @@ pub const fn plane_op_estimate(plane: Plane) -> u64 {
 ///
 /// The consumer derives its own constant from this, and a test asserts the quotient, so the page
 /// size is a reviewed number rather than a literal someone guessed.
+#[must_use]
 pub const fn initial_ops_per_page(plane: Plane) -> u32 {
     let ops = plane_budget(plane) / plane_op_estimate(plane);
     if ops > u32::MAX as u64 {
@@ -123,6 +125,7 @@ const _: () = {
 /// This is the single derivation that turns the budget constants into a per-call operation
 /// ceiling. A zero estimate is treated as "each operation costs nothing" and never divides by
 /// zero.
+#[must_use]
 pub fn max_operation_count(estimate_per_operation: u64, safe_budget: u64) -> usize {
     usize::try_from(safe_budget / estimate_per_operation.max(1)).unwrap_or(usize::MAX)
 }
@@ -169,6 +172,7 @@ pub enum BudgetError {
 /// per-operation constant. `response_reserve` and `drain_reserve` cover final bookkeeping and
 /// post-batch derived work that must complete in the same call. The predicate saturates so an
 /// overflowing projection always cuts off.
+#[must_use]
 pub fn should_cutoff(
     ceiling: u64,
     used: u64,
@@ -194,6 +198,7 @@ pub struct OpCostTracker {
 }
 
 impl OpCostTracker {
+    #[must_use]
     pub const fn new(fallback_estimate: u64) -> Self {
         Self {
             fallback_estimate,
@@ -208,11 +213,13 @@ impl OpCostTracker {
 
     /// Conservative estimate for the next operation: the largest measured cost, or the fallback
     /// before any observation.
+    #[must_use]
     pub fn next_op_estimate(&self) -> u64 {
         self.max_seen.max(self.fallback_estimate)
     }
 
     /// Largest measured per-operation cost so far (0 before any observation).
+    #[must_use]
     pub fn max_seen(&self) -> u64 {
         self.max_seen
     }
@@ -222,6 +229,7 @@ impl OpCostTracker {
 ///
 /// Wasm canister builds read `ic_cdk`'s per-message counter; host builds (unit tests) return 0.
 #[cfg(feature = "ic-cdk")]
+#[must_use]
 pub fn instruction_counter() -> u64 {
     #[cfg(target_family = "wasm")]
     {
@@ -237,6 +245,7 @@ pub fn instruction_counter() -> u64 {
 ///
 /// Wasm canister builds read `ic_cdk`'s call-context counter; host builds (unit tests) return 0.
 #[cfg(feature = "ic-cdk")]
+#[must_use]
 pub fn call_context_instruction_counter() -> u64 {
     #[cfg(target_family = "wasm")]
     {

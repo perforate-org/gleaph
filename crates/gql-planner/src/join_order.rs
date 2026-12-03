@@ -27,6 +27,7 @@ pub struct PathHop {
 ///
 /// A path term alternates: Node, Edge, Node, Edge, Node...
 /// Each (Edge, subsequent Node) pair forms a hop.
+#[must_use]
 pub fn extract_hops(term: &PathTerm) -> Vec<PathHop> {
     let mut hops = Vec::new();
     let mut i = 0;
@@ -74,6 +75,7 @@ pub fn extract_hops(term: &PathTerm) -> Vec<PathHop> {
 /// the lowest estimated cost.
 ///
 /// Returns indices into the original hop array in the reordered sequence.
+#[must_use]
 pub fn greedy_join_order(hops: &[PathHop], stats: Option<&dyn GraphStats>) -> Vec<usize> {
     if hops.len() <= 1 {
         return (0..hops.len()).collect();

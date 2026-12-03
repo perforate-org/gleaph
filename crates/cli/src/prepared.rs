@@ -92,6 +92,7 @@ pub struct ExpansionDirective {
 }
 
 /// Concatenate the leading `///` doc comment lines of a prepared source.
+#[must_use]
 pub fn leading_doc_comment(source: &str) -> Option<String> {
     let mut lines = Vec::new();
     for line in source.lines() {
@@ -238,6 +239,7 @@ fn substitute_parameter(source: &str, param: &str, value: u32) -> String {
 }
 
 /// Operation prose without registration directives (`@expand`, `@text-fusion`).
+#[must_use]
 pub fn description_without_directives(source: &str) -> Option<String> {
     leading_doc_comment(&strip_expansion_directives(source))
 }
@@ -612,6 +614,7 @@ pub fn discover(root: &Path) -> Result<Vec<PreparedOperationArtifact>, PreparedE
 /// The envelope **always** carries `metadata: Some(...)`: `list_prepared` (the codegen input)
 /// surfaces metadata-bearing records only, and the Router completes parameters and result
 /// columns.
+#[must_use]
 pub fn build_registration(artifact: &PreparedOperationArtifact) -> PreparedRegistration {
     PreparedRegistration {
         name: artifact.name.clone(),

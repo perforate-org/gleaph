@@ -64,6 +64,7 @@ impl<'a> ExplainView<'a> {
 }
 
 /// Produce a human-readable explanation of a physical plan.
+#[must_use]
 pub fn explain_plan(plan: &PhysicalPlan) -> String {
     let view = ExplainView::from_plan(plan);
     let mut out = String::new();

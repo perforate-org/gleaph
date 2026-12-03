@@ -50,6 +50,7 @@ impl PartialEq for Expr {
 
 impl Expr {
     /// Convenience constructor with a dummy span (for tests and synthetic nodes).
+    #[must_use]
     pub fn new(kind: ExprKind) -> Self {
         Self {
             span: Span::DUMMY,
@@ -741,6 +742,7 @@ impl std::fmt::Display for UnaryOp {
 
 impl Expr {
     /// Create a literal integer expression.
+    #[must_use]
     pub fn int(v: i64) -> Self {
         Self::new(ExprKind::Literal(Value::Int64(v)))
     }
@@ -751,11 +753,13 @@ impl Expr {
     }
 
     /// Create a literal boolean expression.
+    #[must_use]
     pub fn bool(b: bool) -> Self {
         Self::new(ExprKind::Literal(Value::Bool(b)))
     }
 
     /// Create a NULL literal expression.
+    #[must_use]
     pub fn null() -> Self {
         Self::new(ExprKind::Literal(Value::Null))
     }
@@ -768,6 +772,7 @@ impl Expr {
 
 impl NodePattern {
     /// Create a bare node pattern with no variable, label, properties, or where.
+    #[must_use]
     pub fn bare() -> Self {
         Self {
             span: Span::DUMMY,
@@ -782,6 +787,7 @@ impl NodePattern {
 
 impl GraphPattern {
     /// Create a graph pattern with a single path and no modifiers.
+    #[must_use]
     pub fn simple(paths: Vec<PathPattern>) -> Self {
         Self {
             span: Span::DUMMY,

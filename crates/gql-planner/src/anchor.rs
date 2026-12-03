@@ -24,6 +24,7 @@ use crate::stats::{self, GraphStats};
 ///
 /// Examines the graph pattern's node patterns and the WHERE clause to find
 /// the variable with the most selective access path.
+#[must_use]
 pub fn choose_anchor(pattern: &GraphPattern, stats: Option<&dyn GraphStats>) -> Option<AnchorInfo> {
     let mut candidates: Vec<AnchorCandidate> = Vec::new();
 
@@ -226,6 +227,7 @@ fn extract_where_equality_props(var: &str, expr: &Expr) -> Vec<String> {
 }
 
 /// Extract a simple label name from a `LabelExpr` (only handles single labels).
+#[must_use]
 pub fn extract_simple_label(label: &Option<LabelExpr>) -> Option<String> {
     match label {
         Some(LabelExpr::Name(name)) => Some(name.clone()),
@@ -407,6 +409,7 @@ pub(crate) fn string_prefix_pattern_scan_value(pattern: &Expr) -> Option<ScanVal
 /// differential fuzz test ties this extraction to the executor matcher;
 /// planner-internal callers use [`extract_like_prefix_predicate`].
 #[cfg(feature = "cypher")]
+#[must_use]
 pub fn like_literal_prefix(pattern: &str, escape: Option<char>) -> std::borrow::Cow<'_, str> {
     let esc = escape.unwrap_or('\\');
     // Phase 1: byte length of the raw literal run (escapes included).

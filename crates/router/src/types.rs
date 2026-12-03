@@ -1398,6 +1398,7 @@ pub enum ElevationWindow {
 
 impl ElevationWindow {
     /// Window length in nanoseconds, added to the issuance time to form `expires_at`.
+    #[must_use]
     pub fn ns(self) -> u64 {
         const HOUR_NS: u64 = 3_600_000_000_000;
         match self {

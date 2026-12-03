@@ -33,6 +33,7 @@ const COMPLETE_PREFIX_ROWS: u8 = 4;
 const TARGET: u8 = 8;
 
 /// The `seed_bindings_blob` bytes of `seeds`.
+#[must_use]
 pub fn encode_seed_bindings(seeds: &SeedBindingsWire) -> Vec<u8> {
     let mut out = Vec::with_capacity(16);
     match seeds {

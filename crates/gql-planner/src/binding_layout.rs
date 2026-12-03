@@ -16,18 +16,22 @@ pub struct BindingLayout {
 }
 
 impl BindingLayout {
+    #[must_use]
     pub fn len(&self) -> usize {
         self.names.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }
 
+    #[must_use]
     pub fn names(&self) -> &[Str] {
         &self.names
     }
 
+    #[must_use]
     pub fn index_of(&self, name: &str) -> Option<usize> {
         self.index.get(name).map(|&i| i as usize)
     }
@@ -36,6 +40,7 @@ impl BindingLayout {
         self.names.get(index).map(std::convert::AsRef::as_ref)
     }
 
+    #[must_use]
     pub fn single(name: Str) -> Self {
         let mut layout = Self::default();
         layout.insert_name(name);
@@ -54,6 +59,7 @@ impl BindingLayout {
 }
 
 /// Collect variables that may appear on a row during execution of a linear op list.
+#[must_use]
 pub fn derive_binding_layout(ops: &[PlanOp]) -> BindingLayout {
     let mut layout = BindingLayout::default();
     for op in ops {

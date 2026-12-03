@@ -24,11 +24,13 @@ pub struct GraphPathVertexId {
 
 impl GraphPathVertexId {
     #[inline]
+    #[must_use]
     pub const fn from_encoded(encoded: EncodedVertexId) -> Self {
         Self { encoded }
     }
 
     #[inline]
+    #[must_use]
     pub fn from_global(key: &ElementIdEncodingKey, id: GlobalVertexId) -> Self {
         Self {
             encoded: encode_global_vertex_id(key, id),
@@ -36,11 +38,13 @@ impl GraphPathVertexId {
     }
 
     #[inline]
+    #[must_use]
     pub fn to_bytes(self) -> [u8; VERTEX_PATH_ID_BYTES] {
         self.encoded.0
     }
 
     #[inline]
+    #[must_use]
     pub fn from_bytes(bytes: [u8; VERTEX_PATH_ID_BYTES]) -> Self {
         Self {
             encoded: EncodedVertexId(bytes),
@@ -59,6 +63,7 @@ impl GraphPathVertexId {
     }
 
     #[inline]
+    #[must_use]
     pub fn decode_global(self, key: &ElementIdEncodingKey) -> GlobalVertexId {
         decode_global_vertex_id(key, self.encoded)
     }
@@ -71,11 +76,13 @@ pub struct GraphPathEdgeId {
 
 impl GraphPathEdgeId {
     #[inline]
+    #[must_use]
     pub const fn from_encoded(encoded: EncodedEdgeId) -> Self {
         Self { encoded }
     }
 
     #[inline]
+    #[must_use]
     pub fn from_global(key: &ElementIdEncodingKey, id: GlobalEdgeId) -> Self {
         Self {
             encoded: encode_global_edge_id(key, id),
@@ -83,6 +90,7 @@ impl GraphPathEdgeId {
     }
 
     #[inline]
+    #[must_use]
     pub fn new(
         key: &ElementIdEncodingKey,
         shard_id: ShardId,
@@ -104,11 +112,13 @@ impl GraphPathEdgeId {
     }
 
     #[inline]
+    #[must_use]
     pub fn to_bytes(self) -> [u8; EDGE_PATH_ID_BYTES] {
         self.encoded.0
     }
 
     #[inline]
+    #[must_use]
     pub fn from_bytes(bytes: [u8; EDGE_PATH_ID_BYTES]) -> Self {
         Self {
             encoded: EncodedEdgeId(bytes),
@@ -127,6 +137,7 @@ impl GraphPathEdgeId {
     }
 
     #[inline]
+    #[must_use]
     pub fn decode_global(self, key: &ElementIdEncodingKey) -> GlobalEdgeId {
         decode_global_edge_id(key, self.encoded)
     }

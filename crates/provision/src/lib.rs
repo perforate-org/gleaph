@@ -16,7 +16,6 @@
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_continue,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
@@ -354,6 +353,7 @@ fn admin_get_dict_catalog_status(key: crate::types::DictCatalogKey) -> Option<Di
 }
 
 #[cfg(test)]
+#[must_use]
 pub fn export_service_string() -> String {
     __export_service()
 }

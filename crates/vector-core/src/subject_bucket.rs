@@ -32,6 +32,7 @@ pub open spec fn bucket_frame(blocks: &Blocks, before: Seq<u32>, after: Seq<u32>
     &&& bucket_wf(bw(after, b))
 }
 
+#[must_use]
 pub fn lines_of(k: Key) -> (r: (u64, u64))
     ensures
         r.0 == line1(k),

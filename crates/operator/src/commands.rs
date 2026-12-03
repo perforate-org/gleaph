@@ -90,11 +90,13 @@ impl Connection {
     }
 
     /// Network selector or endpoint URL of this invocation.
+    #[must_use]
     pub fn network(&self) -> &str {
         &self.network
     }
 
     /// PEM identity path of this invocation, when given.
+    #[must_use]
     pub fn identity(&self) -> Option<&Path> {
         self.identity.as_deref()
     }

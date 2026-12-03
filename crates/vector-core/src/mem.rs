@@ -69,6 +69,7 @@ pub struct VecMem {
 }
 
 impl VecMem {
+    #[must_use]
     pub fn new() -> (r: Self)
         ensures
             r.words@.len() == 0,

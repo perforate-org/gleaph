@@ -13,12 +13,14 @@ pub struct VertexId(u32);
 impl VertexId {
     /// The id from its little-endian bytes.
     #[inline]
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 4]) -> Self {
         Self(u32::from_le_bytes(bytes))
     }
 
     /// The id's little-endian bytes.
     #[inline]
+    #[must_use]
     pub const fn to_le_bytes(&self) -> [u8; 4] {
         self.0.to_le_bytes()
     }

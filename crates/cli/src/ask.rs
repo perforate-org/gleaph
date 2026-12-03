@@ -221,6 +221,7 @@ pub struct Routing {
 
 impl Routing {
     /// The best candidate, if any.
+    #[must_use]
     pub fn best(&self) -> Option<&RouteHit> {
         self.hits.first()
     }
@@ -404,6 +405,7 @@ const STOPWORDS: &[&str] = &[
 ///
 /// The score is IDF-weighted question coverage: how much of the question's rare vocabulary the
 /// candidate text contains. Candidates are ranked by score then name, so equal scores are stable.
+#[must_use]
 pub fn route(question: &str, candidates: &[Candidate], limit: usize, threshold: f64) -> Routing {
     let limit = limit.max(1);
     let question_tokens = tokenize(question);
@@ -581,16 +583,19 @@ pub struct EvalError {
 
 impl EvalReport {
     /// Fraction of routed items that chose the expected operation.
+    #[must_use]
     pub fn top1_accuracy(&self) -> f64 {
         ratio(self.routed_correct, self.routed_items)
     }
 
     /// Fraction of expected-abstain items where the router abstained.
+    #[must_use]
     pub fn abstain_recall(&self) -> f64 {
         ratio(self.abstain_correct, self.abstain_items)
     }
 
     /// Fraction of all items judged correct.
+    #[must_use]
     pub fn overall_accuracy(&self) -> f64 {
         ratio(
             self.routed_correct + self.incomplete_correct + self.abstain_correct,
@@ -695,6 +700,7 @@ fn record_outcome(report: &mut EvalReport, item: &GoldenItem, routing: &Routing)
 }
 
 /// Route every golden-set item with the lexical baseline and aggregate the result.
+#[must_use]
 pub fn evaluate(
     items: &[GoldenItem],
     candidates: &[Candidate],

@@ -408,6 +408,7 @@ pub struct SeededMutationRow {
 /// Number of leading read-prefix ops in a DML plan: everything before the first op the
 /// mutation executor owns (a mutation op, a Gleaph-finalize `CALL`, or a `USE GRAPH`
 /// sub-plan). Those tail ops must run in the mutation executor, not the read phase.
+#[must_use]
 pub fn read_prefix_len(ops: &[PlanOp]) -> usize {
     ops.iter()
         .position(|op| {

@@ -696,6 +696,7 @@ fn collect_use_graph_pushdown(ops: &[PlanOp], out: &mut Vec<UseGraphPushdownInfo
     }
 }
 
+#[must_use]
 pub fn analyze_remote_use_graph_pushdown(
     graph_name: &str,
     sub_plan: &[PlanOp],

@@ -38,6 +38,7 @@ pub const MAINTENANCE_TIMER_RELAXED_DELAY: core::time::Duration =
 /// inline drain with this budget and arm the maintenance timer to finish the
 /// remainder. Native builds drain fully via `unlimited_lara_maintenance_budget`.
 #[inline]
+#[must_use]
 pub const fn timer_lara_maintenance_budget() -> MaintenanceBudget {
     MaintenanceBudget {
         max_instructions: GRAPH_TIMER_LARA_MAX_INSTRUCTIONS,
@@ -73,6 +74,7 @@ pub const fn bulk_ingest_finalize_maintenance_budget() -> MaintenanceBudget {
 
 #[cfg(not(target_family = "wasm"))]
 #[inline]
+#[must_use]
 pub const fn bulk_ingest_finalize_maintenance_budget() -> MaintenanceBudget {
     unlimited_lara_maintenance_budget()
 }

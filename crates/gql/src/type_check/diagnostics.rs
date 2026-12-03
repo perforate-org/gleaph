@@ -48,6 +48,7 @@ pub struct DmlDiagnostic {
 
 /// The one DML severity table. `DML002`/`DML005` are fatal at planning; the
 /// unknown-target and MATCH-direction diagnostics stay advisory.
+#[must_use]
 pub fn dml_diagnostic_severity(code: &str) -> Option<DmlDiagnosticSeverity> {
     match code {
         "DML001" | "DML002" | "DML003" | "DML005" => Some(DmlDiagnosticSeverity::Fatal),
@@ -56,6 +57,7 @@ pub fn dml_diagnostic_severity(code: &str) -> Option<DmlDiagnosticSeverity> {
     }
 }
 
+#[must_use]
 pub fn dml_diagnostic_from_warning(warning: &TypeWarning) -> Option<DmlDiagnostic> {
     let code = warning.code?;
     if warning.kind != WarningKind::DmlTargetMismatch
@@ -72,6 +74,7 @@ pub fn dml_diagnostic_from_warning(warning: &TypeWarning) -> Option<DmlDiagnosti
     })
 }
 
+#[must_use]
 pub fn type_diagnostic_from_warning(warning: &TypeWarning) -> TypeDiagnostic {
     TypeDiagnostic {
         code: warning.code,
@@ -81,6 +84,7 @@ pub fn type_diagnostic_from_warning(warning: &TypeWarning) -> TypeDiagnostic {
     }
 }
 
+#[must_use]
 pub fn dml_target_value_message(op_name: &str, variable: Option<&str>) -> String {
     format!(
         "{op_name} target{} is inferred as a value, not a node/edge",
@@ -88,6 +92,7 @@ pub fn dml_target_value_message(op_name: &str, variable: Option<&str>) -> String
     )
 }
 
+#[must_use]
 pub fn dml_target_path_message(op_name: &str, variable: Option<&str>) -> String {
     format!(
         "{op_name} target{} is inferred as a path, not a node/edge",
@@ -95,6 +100,7 @@ pub fn dml_target_path_message(op_name: &str, variable: Option<&str>) -> String 
     )
 }
 
+#[must_use]
 pub fn dml_target_unknown_message(op_name: &str, variable: Option<&str>) -> String {
     format!(
         "{op_name} target{} could not be typed statically",

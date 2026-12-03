@@ -19,6 +19,7 @@ pub struct NormalizedNumeric {
 }
 
 impl NormalizedNumeric {
+    #[must_use]
     pub fn cmp_numeric(&self, other: &Self) -> Ordering {
         match (self.negative, other.negative) {
             (true, false) => Ordering::Less,
@@ -123,6 +124,7 @@ pub fn normalized_numeric_parts(
     }
 }
 
+#[must_use]
 pub fn compare_normalized_numeric(left: &Value, right: &Value) -> Option<Ordering> {
     let left = normalized_numeric_parts(left).ok()?;
     let right = normalized_numeric_parts(right).ok()?;

@@ -14,6 +14,7 @@ pub const WORDWISE_MIN: usize = 32;
 
 /// `a` and `b` ordered as byte strings, as `a.cmp(b)` orders them.
 #[inline(always)]
+#[must_use]
 pub fn bytes_cmp(a: &[u8], b: &[u8]) -> Ordering {
     if a.len().min(b.len()) < WORDWISE_MIN {
         a.cmp(b)
@@ -43,6 +44,7 @@ fn bytes_cmp_long(a: &[u8], b: &[u8]) -> Ordering {
 /// It runs [`bytes_cmp`]'s loop: a loop of its own, in native word order, measured slower on the
 /// posting-list insert path that calls both (`bench_index_posting_batch_256_max_values`).
 #[inline(always)]
+#[must_use]
 pub fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() < WORDWISE_MIN {
         a == b
@@ -52,6 +54,7 @@ pub fn bytes_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// The length of the longest common prefix of `a` and `b`.
+#[must_use]
 pub fn shared_prefix(a: &[u8], b: &[u8]) -> usize {
     let len = a.len().min(b.len());
     let mut at = 0;
@@ -73,6 +76,7 @@ pub fn shared_prefix(a: &[u8], b: &[u8]) -> usize {
 ///
 /// Its quality is that of a multiplicative fold: hashers that see only its result (a
 /// `RandomState` map) still mix it, which is all a small in-heap cache needs.
+#[must_use]
 pub fn bytes_hash(bytes: &[u8]) -> u64 {
     const K: u64 = 0x517c_c1b7_2722_0a95;
     let mut hash = bytes.len() as u64;
@@ -103,12 +107,14 @@ fn word_le(bytes: &[u8], at: usize) -> u64 {
 pub struct WordBytes([u8]);
 
 impl WordBytes {
+    #[must_use]
     pub fn new(bytes: &[u8]) -> &Self {
         // SAFETY: `WordBytes` is `repr(transparent)` over `[u8]`, so the two references share
         // layout and metadata, and the lifetime carries over unchanged.
         unsafe { &*(std::ptr::from_ref::<[u8]>(bytes) as *const Self) }
     }
 
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8] {
         &self.0
     }
@@ -134,14 +140,17 @@ impl Hash for WordBytes {
 pub struct WordKey(Vec<u8>);
 
 impl WordKey {
+    #[must_use]
     pub fn new(bytes: Vec<u8>) -> Self {
         Self(bytes)
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

@@ -101,6 +101,7 @@ impl<'a> EfReader<'a> {
     ///
     /// # Panics
     /// Panics when the header is truncated or inconsistent.
+    #[must_use]
     pub fn new(data: &'a [u8]) -> Self {
         assert!(data.len() >= 13, "corrupt postings: ef header truncated");
         let count = read_u32(data, 0);
@@ -182,6 +183,7 @@ impl<'a> EfReader<'a> {
 
     /// Stateless random-access decode of index `index` (monotone in `index`). Probe-only:
     /// the incremental iteration and seek paths never call this.
+    #[must_use]
     pub fn value_at(&self, index: u32) -> u32 {
         // The i-th set bit sits at unary position h_i + i, so h_i = position - i.
         let mut seen: u32 = 0;

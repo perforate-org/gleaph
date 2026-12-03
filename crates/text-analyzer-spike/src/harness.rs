@@ -10,6 +10,7 @@ type Candidate = (&'static str, Box<dyn Fn(&str) -> Vec<String> + Send + Sync>);
     unused_mut,
     reason = "each candidate is pushed behind its own feature flag, so neither a vec! literal nor an always-used `mut` is possible"
 )]
+#[must_use]
 pub fn candidates() -> Vec<Candidate> {
     let mut v: Vec<Candidate> = Vec::new();
     #[cfg(feature = "rule")]

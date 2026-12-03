@@ -35,6 +35,7 @@ pub fn decode_gql_params_blob(bytes: &[u8]) -> Result<BTreeMap<String, Value>, G
 
 /// Decode extension / value compact blobs using the default IC decoder (Principal, …).
 #[inline]
+#[must_use]
 pub fn ic_extension_decode() -> &'static IcExtensionBinaryDecode {
     &IcExtensionBinaryDecode::INSTANCE
 }

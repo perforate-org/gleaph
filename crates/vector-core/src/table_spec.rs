@@ -29,6 +29,7 @@ pub open spec fn spec_hash(k: Key) -> u64 {
     mix(((k.shard as u64) << 32u64) | (k.vertex as u64))
 }
 
+#[must_use]
 pub fn hash(k: Key) -> (h: u64)
     ensures
         h == spec_hash(k),

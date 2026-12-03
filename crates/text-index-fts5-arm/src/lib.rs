@@ -15,7 +15,6 @@
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::indexing_slicing,
-    clippy::must_use_candidate,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]

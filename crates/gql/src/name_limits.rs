@@ -95,6 +95,7 @@ pub fn validate_catalog_name_part(name: &str) -> Result<(), NameLimitError> {
 /// Used to build an **exclusive** end key for
 /// `StableBTreeMap::range` when keys are ordered as `(entity_kind, property_name, …)`
 /// and all `property_name` values respect `max_bytes`.
+#[must_use]
 pub fn lexicographic_successor_within_max_bytes(s: &str, max_bytes: usize) -> Option<String> {
     if s.is_empty() {
         return (max_bytes > 0).then(|| "\0".to_string());

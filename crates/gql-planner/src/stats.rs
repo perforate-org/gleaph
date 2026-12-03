@@ -129,6 +129,7 @@ pub struct PropertyHistogram {
 
 impl PropertyHistogram {
     /// Estimate selectivity for a range predicate.
+    #[must_use]
     pub fn range_selectivity(&self, op: gleaph_gql::ast::CmpOp, value: f64) -> f64 {
         if self.max <= self.min || self.buckets.is_empty() {
             return 0.3; // Fallback.
@@ -144,6 +145,7 @@ impl PropertyHistogram {
     }
 
     /// Estimate selectivity for an equality predicate.
+    #[must_use]
     pub fn equality_selectivity(&self) -> f64 {
         if self.total == 0 || self.buckets.is_empty() {
             return 0.1;

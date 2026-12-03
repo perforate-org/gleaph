@@ -87,6 +87,7 @@ impl From<UpsertDeploymentGrantError> for OperatorError {
 
 /// Render a driver failure. `Server` delegates to the artifact renderer so every catalog
 /// rejection has exactly one presentation.
+#[must_use]
 pub fn describe_ingest_error(error: &IngestError) -> String {
     match error {
         IngestError::Server(inner) => describe_artifact_error(inner),
@@ -101,6 +102,7 @@ pub fn describe_ingest_error(error: &IngestError) -> String {
     clippy::too_many_lines,
     reason = "one arm per wire variant keeps the mapping auditable"
 )]
+#[must_use]
 pub fn describe_artifact_error(error: &ArtifactError) -> String {
     match error {
         ArtifactError::TooManyChunks { max, declared } => format!(
@@ -221,6 +223,7 @@ pub fn describe_release_error(error: &ReleaseError) -> String {
 }
 
 /// Render a release-install failure.
+#[must_use]
 pub fn describe_install_error(error: &InstallError) -> String {
     match error {
         InstallError::ArtifactNotFound(id) => {
@@ -252,6 +255,7 @@ pub fn describe_install_error(error: &InstallError) -> String {
 }
 
 /// Render a grant-upsert failure.
+#[must_use]
 pub fn describe_grant_upsert_error(error: &UpsertDeploymentGrantError) -> String {
     match error {
         UpsertDeploymentGrantError::NoBootstrapAuthority => {

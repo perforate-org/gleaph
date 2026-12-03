@@ -86,21 +86,26 @@ use std::borrow::Cow;
 pub struct LocalVertexId(u32);
 
 impl LocalVertexId {
+    #[must_use]
     pub const fn new(raw: u32) -> Self {
         Self(raw)
     }
+    #[must_use]
     pub const fn raw(self) -> u32 {
         self.0
     }
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 4] {
         self.0.to_le_bytes()
     }
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 4]) -> Self {
         Self(u32::from_le_bytes(bytes))
     }
     pub fn checked_add(self, delta: u32) -> Option<Self> {
         self.0.checked_add(delta).map(Self)
     }
+    #[must_use]
     pub fn saturating_add(self, delta: u32) -> Self {
         Self(self.0.saturating_add(delta))
     }
@@ -168,14 +173,17 @@ impl std::fmt::Display for LocalVertexId {
 pub struct LocalVertexIds(Vec<LocalVertexId>);
 
 impl LocalVertexIds {
+    #[must_use]
     pub const fn new() -> Self {
         Self(Vec::new())
     }
 
+    #[must_use]
     pub fn into_vec(self) -> Vec<LocalVertexId> {
         self.0
     }
 
+    #[must_use]
     pub fn as_slice(&self) -> &[LocalVertexId] {
         &self.0
     }
@@ -269,6 +277,7 @@ pub type PhysicalPlacementKey = GlobalVertexId;
 
 impl GlobalVertexId {
     #[inline]
+    #[must_use]
     pub const fn new(shard_id: ShardId, local_vertex_id: LocalVertexId) -> Self {
         Self {
             shard_id,
@@ -277,11 +286,13 @@ impl GlobalVertexId {
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_posting_hit(shard_id: ShardId, vertex_id: u32) -> Self {
         Self::new(shard_id, LocalVertexId::new(vertex_id))
     }
 
     #[inline]
+    #[must_use]
     pub fn to_le_bytes(self) -> [u8; 8] {
         let mut out = [0u8; 8];
         out[0..4].copy_from_slice(&self.shard_id.to_le_bytes());
@@ -290,6 +301,7 @@ impl GlobalVertexId {
     }
 
     #[inline]
+    #[must_use]
     pub fn from_le_bytes(bytes: [u8; 8]) -> Self {
         let mut shard = [0; 4];
         let mut local = [0; 4];

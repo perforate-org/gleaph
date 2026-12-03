@@ -27,6 +27,7 @@ pub struct AdvanceLabelStatsProjectionResult {
 }
 
 impl RouterStore {
+    #[must_use]
     pub fn label_stats_projection_cursor(
         &self,
         graph_id: gleaph_graph_kernel::entry::GraphId,
@@ -52,6 +53,7 @@ impl RouterStore {
         });
     }
 
+    #[must_use]
     pub fn vertex_label_stats(
         &self,
         graph_id: gleaph_graph_kernel::entry::GraphId,
@@ -62,6 +64,7 @@ impl RouterStore {
             .unwrap_or_default()
     }
 
+    #[must_use]
     pub fn edge_label_stats(
         &self,
         graph_id: gleaph_graph_kernel::entry::GraphId,
@@ -72,6 +75,7 @@ impl RouterStore {
             .unwrap_or_default()
     }
 
+    #[must_use]
     pub fn vertex_label_shard_live_count(
         &self,
         graph_id: gleaph_graph_kernel::entry::GraphId,
@@ -83,6 +87,7 @@ impl RouterStore {
             .unwrap_or(0)
     }
 
+    #[must_use]
     pub fn edge_label_shard_live_count(
         &self,
         graph_id: gleaph_graph_kernel::entry::GraphId,

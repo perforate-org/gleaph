@@ -30,6 +30,7 @@ pub struct ProgramModificationFlags {
 impl ProgramModificationFlags {
     /// [`requires_write_path`] programs may execute only under the host policy's write-capable
     /// admission.
+    #[must_use]
     pub fn requires_write_path(self) -> bool {
         self.has_data_modification
             || self.has_catalog_modification
@@ -39,6 +40,7 @@ impl ProgramModificationFlags {
 }
 
 /// Inspect a parsed program (after successful parse).
+#[must_use]
 pub fn classify_program(program: &GqlProgram) -> ProgramModificationFlags {
     let _ = &program.session_activity;
     if let Some(tx) = &program.transaction_activity
@@ -50,6 +52,7 @@ pub fn classify_program(program: &GqlProgram) -> ProgramModificationFlags {
 }
 
 /// Classify only a transaction [`StatementBlock`] (same rules as [`classify_program`] for typical TX bodies).
+#[must_use]
 pub fn classify_statement_block(block: &StatementBlock) -> ProgramModificationFlags {
     let mut flags = ProgramModificationFlags::default();
     walk_statement_block(block, &mut flags);
@@ -62,6 +65,7 @@ pub fn classify_statement_block(block: &StatementBlock) -> ProgramModificationFl
 /// statement). A single top-level statement counts once regardless of how many DML parts it
 /// contains, e.g. `MATCH (n) SET n.a = 1 SET n.b = 2` is one statement. DDL-only and read-only
 /// statements do not count. Used by the federated multi-DML bundle gate (ADR 0029).
+#[must_use]
 pub fn count_dml_statements(block: &StatementBlock) -> usize {
     block
         .iter_statements()

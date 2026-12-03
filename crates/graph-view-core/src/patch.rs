@@ -36,17 +36,20 @@ impl<NK, EK, N, E> Default for GraphBatch<NK, EK, N, E> {
 
 impl<NK, EK, N, E> GraphBatch<NK, EK, N, E> {
     /// Create an empty batch.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Add a node to the batch.
+    #[must_use]
     pub fn node(mut self, key: NK, data: N) -> Self {
         self.nodes.push((key, data));
         self
     }
 
     /// Add an edge to the batch.
+    #[must_use]
     pub fn edge(
         mut self,
         key: EK,
@@ -104,17 +107,20 @@ impl<NK, EK, N, E> Default for GraphPatch<NK, EK, N, E> {
 
 impl<NK, EK, N, E> GraphPatch<NK, EK, N, E> {
     /// Create an empty patch.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Add a node mutation.
+    #[must_use]
     pub fn node(mut self, patch: NodePatch<NK, N>) -> Self {
         self.nodes.push(patch);
         self
     }
 
     /// Add an edge mutation.
+    #[must_use]
     pub fn edge(mut self, patch: EdgePatch<NK, EK, E>) -> Self {
         self.edges.push(patch);
         self

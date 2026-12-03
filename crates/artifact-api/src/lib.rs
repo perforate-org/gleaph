@@ -20,7 +20,6 @@
     clippy::exhaustive_structs,
     clippy::indexing_slicing,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::struct_excessive_bools,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]

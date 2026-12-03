@@ -84,6 +84,7 @@ pub enum EmbedError {
 }
 
 impl EmbedError {
+    #[must_use]
     pub fn exit_code(&self) -> u8 {
         match self {
             EmbedError::Usage(_) | EmbedError::Artifact(_) => 2,

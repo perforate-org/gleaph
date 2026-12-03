@@ -11,7 +11,6 @@
     clippy::indexing_slicing,
     clippy::match_same_arms,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::trivially_copy_pass_by_ref,
     missing_docs,
@@ -181,6 +180,7 @@ async fn authorize_router_issuance(
 }
 
 #[cfg(test)]
+#[must_use]
 pub fn export_service_string() -> String {
     __export_service()
 }

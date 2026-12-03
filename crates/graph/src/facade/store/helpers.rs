@@ -60,6 +60,7 @@ pub(super) fn wire_catalog_label(
     lara_label(edge_storage_label(label, directedness))
 }
 
+#[must_use]
 pub fn canonical_undirected_owner(a: VertexId, b: VertexId) -> VertexId {
     // One rule, one owner: the undirected canonical endpoint is decided where the
     // counterpart is, so the graph layer does not restate the comparison.
@@ -172,6 +173,7 @@ pub(super) fn edge_matches_remote_target(
     ) && edge_inline_property_bytes_match(edge, inline_property_bytes)
 }
 
+#[must_use]
 pub fn catalog_edge_label_from_wire(label: TaggedEdgeLabelId) -> Option<EdgeLabelId> {
     if label == TaggedEdgeLabelId::UNLABELED_DIRECTED
         || label == TaggedEdgeLabelId::UNLABELED_UNDIRECTED

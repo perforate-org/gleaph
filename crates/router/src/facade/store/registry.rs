@@ -992,6 +992,7 @@ impl RouterStore {
     /// match (not merely a non-anonymous canister) closes the silent-misrouting hole where a shard
     /// attached to one canister could mark a graph ready for a def pointing at another. Fail-closed:
     /// no def target, an empty shard set, or any mismatched/unattached shard yields `false`.
+    #[must_use]
     pub fn graph_vector_dispatch_ready(&self, graph_id: GraphId) -> bool {
         if !super::super::stable::vector_activation::vector_dispatch_globally_enabled() {
             return false;
@@ -1153,6 +1154,7 @@ impl RouterStore {
     /// the graph owner executes without stored grant rows because ownership itself is the
     /// implicit root of data-plane authority — it is evaluated at enforcement time from the
     /// registry and never materialized as rows.
+    #[must_use]
     pub fn is_graph_tenant(&self, graph_id: GraphId, caller: Principal) -> bool {
         ROUTER_GRAPHS
             .with_borrow(|graphs| graphs.get(&graph_id))
@@ -1160,6 +1162,7 @@ impl RouterStore {
     }
 
     /// Whether `caller` is a tenant (owner or graph admin) of at least one registered graph.
+    #[must_use]
     pub fn is_tenant_of_any_graph(&self, caller: Principal) -> bool {
         ROUTER_GRAPHS.with_borrow(|graphs| {
             graphs
@@ -1172,6 +1175,7 @@ impl RouterStore {
     /// `caller` may access `graph_id` under the settled admission arms (tenancy ∪
     /// grant-derived ∪ metadata-elevation ∪ own-shard). Delegates to the same ACL
     /// predicate name resolution uses, so the diagnostic cannot widen visibility.
+    #[must_use]
     pub fn caller_may_access_graph(&self, graph_id: GraphId, caller: Principal) -> bool {
         ROUTER_GRAPHS
             .with_borrow(|graphs| graphs.get(&graph_id))
@@ -1397,6 +1401,7 @@ impl RouterStore {
 
     /// Resolves the shard's index target, or `None` when the shard is indexless (ADR 0054
     /// anonymous sentinel) or has no runtime config.
+    #[must_use]
     pub fn index_target_for_shard(
         &self,
         graph_id: GraphId,

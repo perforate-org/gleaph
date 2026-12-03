@@ -140,6 +140,7 @@ pub enum LoadError {
 }
 
 impl LoadError {
+    #[must_use]
     pub fn exit_code(&self) -> u8 {
         match self {
             LoadError::Usage(_) | LoadError::Artifact(_) => 2,
@@ -157,6 +158,7 @@ pub enum LoadOutcome {
 }
 
 /// A job as the CLI prints and accepts it: `SESSION:SEQ`.
+#[must_use]
 pub fn format_job(job: BulkLoadJobId) -> String {
     format!("{}:{}", job.session, job.seq)
 }

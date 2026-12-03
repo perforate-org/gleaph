@@ -23,6 +23,7 @@ use super::skip::{PLAIN_ENTRY_BYTES, SkipBuilder, SkipIndex};
 ///
 /// # Panics
 /// Panics when `docs` is empty or not strictly increasing.
+#[must_use]
 pub fn encode_varint(docs: &[u32]) -> Vec<u8> {
     assert_strictly_increasing(docs);
     let mut out = Vec::with_capacity(docs.len() * 5 + 4);
@@ -59,6 +60,7 @@ impl<'a> VarintReader<'a> {
     ///
     /// # Panics
     /// Panics when the header itself is truncated.
+    #[must_use]
     pub fn new(data: &'a [u8]) -> Self {
         assert!(data.len() >= 4, "corrupt postings: varint header truncated");
         let count = u32::from_le_bytes(data[..4].try_into().expect("fixed-size header"));

@@ -23,6 +23,7 @@ pub struct ClaimId {
 }
 
 impl ClaimId {
+    #[must_use]
     pub const fn new(mutation_id: MutationId, claim_ordinal: u32) -> Self {
         Self {
             mutation_id,

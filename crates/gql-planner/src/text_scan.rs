@@ -40,6 +40,7 @@ pub(crate) struct TextScoreRef {
 
 /// The kind of match this expression scores when it is a call of a text scoring function
 /// (`text_score`, `text_phrase_score`; case-insensitive, unqualified).
+#[must_use]
 pub fn text_score_call_match(expr: &Expr) -> Option<TextMatch> {
     let ExprKind::FunctionCall { name, .. } = &expr.kind else {
         return None;
@@ -49,6 +50,7 @@ pub fn text_score_call_match(expr: &Expr) -> Option<TextMatch> {
 
 /// Whether this expression is a call of a text scoring function: `text_score(...)` or
 /// `text_phrase_score(...)` (case-insensitive, unqualified).
+#[must_use]
 pub fn is_text_score_call(expr: &Expr) -> bool {
     text_score_call_match(expr).is_some()
 }
@@ -291,6 +293,7 @@ pub(crate) fn apply_text_topk_lowering(
 /// Recursive `text_score(...)` mention check over the canonical immediate-child
 /// traversal, so every expression container (including future ones) is covered by
 /// construction.
+#[must_use]
 pub fn expr_mentions_text_score(expr: &Expr) -> bool {
     if is_text_score_call(expr) {
         return true;
@@ -304,6 +307,7 @@ pub fn expr_mentions_text_score(expr: &Expr) -> bool {
     found
 }
 
+#[must_use]
 pub fn order_mentions_text_score(order_by: &OrderByClause) -> bool {
     order_by
         .items
@@ -384,6 +388,7 @@ pub fn op_mentions_text_score(op: &PlanOp) -> bool {
 }
 
 /// Whether any operator in `ops` is a `TextScan`, including nested sub-plans.
+#[must_use]
 pub fn contains_text_scan(ops: &[PlanOp]) -> bool {
     ops.iter().any(|op| match op {
         PlanOp::TextScan { .. } => true,
@@ -416,6 +421,7 @@ pub fn plan_mentions_text_score(plan: &crate::plan::PhysicalPlan) -> bool {
 /// a two-variable dual-score shape never lowers to a `TextScan`, so the Router
 /// re-derives its label from the barrier-free prefix with this same helper.
 /// Generic plan analysis — no execution or storage assumptions.
+#[must_use]
 pub fn proven_prefix_label(prefix: &[PlanOp], variable: &str) -> Option<String> {
     fn simple_label_expr(label: &LabelExpr) -> Option<String> {
         match label {

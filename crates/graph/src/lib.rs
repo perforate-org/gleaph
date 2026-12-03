@@ -42,7 +42,6 @@
     clippy::match_wildcard_for_single_variants,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_continue,
     clippy::needless_pass_by_value,
     clippy::nonminimal_bool,

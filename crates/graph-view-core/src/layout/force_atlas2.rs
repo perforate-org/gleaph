@@ -716,18 +716,21 @@ impl Default for ForceAtlas2 {
 
 impl ForceAtlas2 {
     /// Set the repulsion scaling factor.
+    #[must_use]
     pub fn with_scaling(mut self, scaling: f32) -> Self {
         self.scaling = scaling;
         self
     }
 
     /// Set the gravity strength.
+    #[must_use]
     pub fn with_gravity(mut self, gravity: f32) -> Self {
         self.gravity = gravity;
         self
     }
 
     /// Enable `log(1 + dist)` attraction.
+    #[must_use]
     pub fn with_lin_log(mut self, lin_log: bool) -> Self {
         self.lin_log = lin_log;
         self
@@ -744,6 +747,7 @@ impl ForceAtlas2 {
     /// scale together, so every value traces the same trajectory to the
     /// same equilibrium — large scales stretch the animation without
     /// freezing it or stopping early.
+    #[must_use]
     pub fn with_time_scale(mut self, time_scale: f32) -> Self {
         debug_assert!(
             time_scale.is_finite() && time_scale > 0.0,
@@ -756,12 +760,14 @@ impl ForceAtlas2 {
     /// Set the repulsion radius: the distance beyond which two nodes no longer
     /// repel each other. A smaller radius makes repulsion cheaper (fewer nearby
     /// nodes per grid cell) at the cost of allowing nodes to pack more tightly.
+    #[must_use]
     pub fn with_repulsion_radius(mut self, radius: f32) -> Self {
         self.repulsion_radius = radius;
         self
     }
 
     /// Set the total-displacement threshold below which the layout settles.
+    #[must_use]
     pub fn with_settled_threshold(mut self, threshold: f32) -> Self {
         self.settled_threshold = threshold;
         self
@@ -774,6 +780,7 @@ impl ForceAtlas2 {
     /// clustered topologies and loses to the cutoff grid on sparse uniform
     /// layouts; the default adaptive policy measures that trade-off per run
     /// instead of guessing from `n` alone.
+    #[must_use]
     pub fn with_barnes_hut_threshold(mut self, threshold: usize) -> Self {
         self.bh_threshold = Some(threshold);
         self
@@ -782,6 +789,7 @@ impl ForceAtlas2 {
     /// Set the Barnes-Hut opening ratio `theta` (accuracy/speed trade-off).
     /// Lower is more accurate; values above ~1.4 may let a cell containing
     /// the query node merge into its own center of mass.
+    #[must_use]
     pub fn with_theta(mut self, theta: f32) -> Self {
         self.theta = theta;
         self

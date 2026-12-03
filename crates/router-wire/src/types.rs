@@ -118,6 +118,7 @@ pub struct GqlQueryResult {
 
 impl GqlQueryResult {
     /// Return the materialized rows blob, if the query produced one.
+    #[must_use]
     pub fn rows_blob(&self) -> Option<&[u8]> {
         self.rows_blob.as_deref()
     }
