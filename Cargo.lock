@@ -9898,6 +9898,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "stop-words"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1ed527ae13a020ac2404e32746ecee62d632aafe64f8e0df2bb3545ae96f6d1"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "strict-num"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10452,6 +10461,7 @@ dependencies = [
  "rust-stemmers",
  "ruzstd",
  "serde",
+ "stop-words",
  "unicode-normalization",
  "unicode-segmentation",
  "xxhash-rust",

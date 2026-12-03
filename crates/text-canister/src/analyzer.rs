@@ -20,7 +20,8 @@
 //! pipeline identity is recorded as [`ANALYZER_ID`] in the index meta cell so index
 //! definitions can pin the exact analyzer that produced their postings.
 
-use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions};
+pub use crate::analyzer_multilingual::Words;
+use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -48,6 +49,10 @@ pub const ANALYZER_KOREAN: u32 = 3;
 #[deprecated(since = "0.1.0", note = "use ANALYZER_UNICODE_BIGRAM or the dispatch")]
 pub const ANALYZER_ID: u32 = ANALYZER_UNICODE_BIGRAM;
 
+/// The bit of a segment analyzer's version that says the index drops its language's stop
+/// words; the bits below it hold the language.
+const STOP_WORDS_DROPPED: u32 = 1 << 16;
+
 /// True for every analyzer id this canister registers. Open, backfill and DDL admission
 /// share this predicate instead of spelling the id list at each gate.
 #[must_use]
@@ -58,27 +63,27 @@ pub const fn is_registered(id: u32) -> bool {
     )
 }
 
-/// The analysis an index pins at creation: the analyzer and, for the composite, the language
-/// whose stems it adds. Every analysis of a document or a query goes through it, so the two
-/// always agree.
+/// The analysis an index pins at creation: the analyzer and, for the composite, what it does
+/// with words (the language whose stems it adds, whether it drops that language's stop
+/// words). Every analysis of a document or a query goes through it, so the two always agree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pipeline {
     id: u32,
-    language: TextLanguage,
+    words: Words,
 }
 
 impl Pipeline {
-    /// Analyzer `id` with `language` (only the composite stems; the others ignore it, and
-    /// admission refuses a language for them).
+    /// Analyzer `id` treating words as `words` says (only the composite does; the others
+    /// ignore it, and admission refuses a language for them).
     #[must_use]
-    pub const fn new(id: u32, language: TextLanguage) -> Self {
-        Self { id, language }
+    pub const fn new(id: u32, words: Words) -> Self {
+        Self { id, words }
     }
 
-    /// Analyzer `id` without a language.
+    /// Analyzer `id` with words as written.
     #[must_use]
     pub const fn of(id: u32) -> Self {
-        Self::new(id, TextLanguage::Unspecified)
+        Self::new(id, Words::plain())
     }
 
     /// The analyzer id.
@@ -87,17 +92,22 @@ impl Pipeline {
         self.id
     }
 
-    /// The analyzer as segments record it: the id, and the language as its version, so
-    /// segments analyzed with different stems never mix.
+    /// The analyzer as segments record it: the id, and as its version the language (its slot
+    /// in [`TextLanguage::NAMED`] plus one, 0 for none) with bit 16 set when its stop words
+    /// are dropped, so segments analyzed differently never mix.
     #[must_use]
     pub fn segment_analyzer(self) -> concorde_segment::Analyzer {
         let language = TextLanguage::NAMED
             .iter()
-            .position(|named| *named == self.language)
+            .position(|named| *named == self.words.language())
             .map_or(0, |slot| {
                 u32::try_from(slot).unwrap_or(u32::MAX).saturating_add(1)
             });
-        concorde_segment::Analyzer::new(self.id, language)
+        let stop_words = match self.words.stop_words() {
+            TextStopWords::Kept => 0,
+            TextStopWords::Dropped => STOP_WORDS_DROPPED,
+        };
+        concorde_segment::Analyzer::new(self.id, language | stop_words)
     }
 
     /// Dispatches one analysis by pinned pipeline id (plan 0331, plan 0332 widening). Ids
@@ -106,7 +116,7 @@ impl Pipeline {
     #[must_use]
     pub fn analyze(self, text: &str) -> Vec<String> {
         match self.id {
-            ANALYZER_MULTILINGUAL => crate::analyzer_multilingual::analyze(text, self.language),
+            ANALYZER_MULTILINGUAL => crate::analyzer_multilingual::analyze(text, self.words),
             ANALYZER_UNICODE_BIGRAM => analyze(text),
             ANALYZER_MECAB | ANALYZER_KOREAN => crate::analyzer_mecab::analyze(text),
             other => unreachable!(
@@ -121,7 +131,7 @@ impl Pipeline {
     pub fn analyze_positioned(self, text: &str, kept: TextPositions) -> Positioned {
         match self.id {
             ANALYZER_MULTILINGUAL => {
-                crate::analyzer_multilingual::analyze_positioned(text, self.language, kept)
+                crate::analyzer_multilingual::analyze_positioned(text, self.words, kept)
             }
             // These pipelines emit one unit per slot, in order.
             ANALYZER_UNICODE_BIGRAM | ANALYZER_MECAB | ANALYZER_KOREAN => {
@@ -156,6 +166,8 @@ pub(crate) enum Placing {
     /// A CJK run: its first `lemmas` units expand the run at its first slot, the bigrams
     /// after them take a slot each.
     Cjk { lemmas: usize },
+    /// A word left out (a dropped stop word): one slot, holding nothing.
+    Empty,
 }
 
 /// Analyzed text: the units in order and, when its positions are kept, each one's position
@@ -201,11 +213,18 @@ impl Positioned {
     /// free slot on.
     pub(crate) fn place_from(&mut self, from: usize, placing: Placing) {
         let emitted = self.units.len().saturating_sub(from);
-        if emitted == 0 || self.kept == TextPositions::Omitted {
+        if self.kept == TextPositions::Omitted {
             return;
         }
         let at = self.next;
         let slot = |offset: usize| at.saturating_add(u32::try_from(offset).unwrap_or(u32::MAX));
+        if placing == Placing::Empty {
+            self.next = slot(1);
+            return;
+        }
+        if emitted == 0 {
+            return;
+        }
         let used = match placing {
             Placing::OneSlot => {
                 self.places.push((at, Role::Surface));
@@ -227,6 +246,7 @@ impl Positioned {
                     .extend((0..bigrams).map(|n| (slot(n), Role::Surface)));
                 bigrams.max(1)
             }
+            Placing::Empty => 1,
         };
         self.next = slot(used);
     }

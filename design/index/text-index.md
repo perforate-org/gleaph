@@ -46,7 +46,7 @@ The engine decision, its alternatives and the measurements behind it are
 ## Analyzers
 
 The analyzer, its dictionaries and its language are fixed when the index is created
-(`ANALYZER <name>`, `WITH DICTIONARY <kind>, ...` and `LANGUAGE <name>`). Index and query text go
+(`ANALYZER <name>`, `WITH DICTIONARY <kind>, ...` and `LANGUAGE <name> [WITHOUT STOP WORDS]`). Index and query text go
 through the same pipeline, so normalization always matches on both sides.
 
 | Analyzer | Dictionary | Use for |
@@ -63,7 +63,18 @@ scores. The names are `arabic`, `danish`, `dutch`, `english`, `finnish`, `french
 `swedish`, `tamil` and `turkish`. Phrases match surface words only. Measured on BEIR, MLDR and
 MIRACL, stem plus surface gained 0.01 to 0.06 nDCG@10 (worst case French, -0.005) at about twice
 the index size, while the stem alone lost on French, Italian and Arabic, so stemming is an opt-in
-rather than the default. Stop words and diacritic folding gave nothing and are not offered.
+rather than the default. Diacritic folding gave nothing and is not offered.
+
+`LANGUAGE <name> WITHOUT STOP WORDS` also leaves out the words of that language's Snowball stop
+list (the lists PostgreSQL and NLTK ship; 179 English words), in documents and queries alike,
+surface and stem. A dropped word still takes its position, so a phrase across it matches any word
+in its place (`"theory of everything"` also finds "theory for everything"), and a query made only
+of stop words finds nothing. Measured over the stem-plus-surface pipeline on 6 BEIR sets, 5 MLDR
+languages and 2 MIRACL languages, nDCG@10 moved by -0.011 to +0.019 (mean +0.0004), query p50 fell
+to about 0.3x and the index to about 0.88x. The much larger Stopwords ISO list (1,298 English words,
+`computer` and `research` among them) lost 0.06 on short questions and is not used. Stop words stay
+kept by default: the measurements do not cover queries such as "The Who" whose meaning lies in
+them.
 
 Script classification is a pure function of code-point ranges, with no statistical language
 detection, so every replica analyzes the same text the same way. Choosing two dictionary kinds is

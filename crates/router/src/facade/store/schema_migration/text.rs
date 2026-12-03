@@ -44,7 +44,7 @@ pub(super) async fn apply_text_index_migration<D: IndexMigrationDriver>(
     auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_CATALOG)?;
     let ApplySchemaMigrationArgs::V1(args) = args;
 
-    let (index_name, label, property, analyzer, dictionaries, positions, language) =
+    let (index_name, label, property, analyzer, dictionaries, positions, language, stop_words) =
         match crate::index_ddl::try_parse_text(&args.statement) {
             Some(Ok(crate::index_ddl::TextIndexDdlStatement::Create {
                 index_name,
@@ -54,6 +54,7 @@ pub(super) async fn apply_text_index_migration<D: IndexMigrationDriver>(
                 dictionaries,
                 positions,
                 language,
+                stop_words,
                 if_not_exists: _,
             })) => (
                 index_name,
@@ -63,6 +64,7 @@ pub(super) async fn apply_text_index_migration<D: IndexMigrationDriver>(
                 dictionaries,
                 positions,
                 language,
+                stop_words,
             ),
             Some(Ok(crate::index_ddl::TextIndexDdlStatement::Drop { .. })) => {
                 return Err(RouterError::InvalidArgument(
@@ -214,6 +216,12 @@ pub(super) async fn apply_text_index_migration<D: IndexMigrationDriver>(
         return Err(RouterError::InvalidArgument(format!(
             "CREATE TEXT INDEX language {language:?} does not match the pinned definition language {:?} (language changes require a new index + re-backfill)",
             def.language
+        )));
+    }
+    if def.stop_words != stop_words {
+        return Err(RouterError::InvalidArgument(format!(
+            "CREATE TEXT INDEX stop words {stop_words:?} do not match the pinned definition stop words {:?} (stop-word changes require a new index + re-backfill)",
+            def.stop_words
         )));
     }
 

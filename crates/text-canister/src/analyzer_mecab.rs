@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(
             crate::analyzer_multilingual::analyze(
                 "3ヶ月",
-                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+                crate::analyzer_multilingual::Words::plain()
             ),
             vec!["3".to_owned(), "ケ月".to_owned(), bigram("ケ月")],
             "koine folds the ヶ counter through its mecab layer and its bigrams"
@@ -439,11 +439,11 @@ mod tests {
         assert_eq!(
             crate::analyzer_multilingual::analyze(
                 "3ヶ月",
-                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+                crate::analyzer_multilingual::Words::plain()
             ),
             crate::analyzer_multilingual::analyze(
                 "３ケ月",
-                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+                crate::analyzer_multilingual::Words::plain()
             ),
             "fullwidth NFKC + fold chain composes on the composite: 3ヶ月 and ３ケ月 unify"
         );
@@ -451,7 +451,7 @@ mod tests {
         assert_eq!(
             crate::analyzer_multilingual::analyze(
                 "3か月",
-                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+                crate::analyzer_multilingual::Words::plain()
             ),
             vec!["3".to_owned(), "か月".to_owned(), bigram("か月")],
             "hiragana counter stays distinct (v1 boundary)"
@@ -462,11 +462,11 @@ mod tests {
         assert_eq!(
             crate::analyzer_multilingual::analyze(
                 "葛\u{E0100}区",
-                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+                crate::analyzer_multilingual::Words::plain()
             ),
             crate::analyzer_multilingual::analyze(
                 "葛区",
-                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+                crate::analyzer_multilingual::Words::plain()
             ),
             "koine strips IVS through the shared pre-pass (parity fix)"
         );

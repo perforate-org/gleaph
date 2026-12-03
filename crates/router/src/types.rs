@@ -2919,6 +2919,9 @@ pub struct ProvisionGraphArgs {
     /// Snowball language of a provisioned TEXT canister (`LANGUAGE <name>`); `Unspecified`
     /// means no stemming. Ignored for other resource kinds.
     pub text_language: gleaph_graph_kernel::provisioning::init_args::TextLanguage,
+    /// Whether a provisioned TEXT canister drops its language's stop words
+    /// (`WITHOUT STOP WORDS`). Ignored for other resource kinds.
+    pub text_stop_words: gleaph_graph_kernel::provisioning::init_args::TextStopWords,
 }
 
 /// Router ingress response for `provision_graph`: a mirror of `ProvisionAcceptResponse`.
@@ -2977,6 +2980,7 @@ mod outbound_tests {
             text_kinds: vec![gleaph_graph_kernel::provisioning::dictionary::DictKind::Japanese],
             text_positions: Default::default(),
             text_language: Default::default(),
+            text_stop_words: Default::default(),
         };
         let bytes = Encode!(&args).expect("encode ProvisionGraphArgs");
         let decoded: ProvisionGraphArgs =

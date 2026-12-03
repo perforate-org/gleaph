@@ -2665,6 +2665,7 @@ fn text_install_args_with_kinds(analyzer_id: Option<u32>, kinds: Vec<DictKind>) 
         kinds,
         positions: Default::default(),
         language: Default::default(),
+        stop_words: Default::default(),
     })
     .expect("encode TextCanisterInitArgs")
 }

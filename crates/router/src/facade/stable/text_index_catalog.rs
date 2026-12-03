@@ -28,7 +28,7 @@ use std::ops::Bound;
 use candid::{CandidType, Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::{GraphId, IndexNameId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::index::PhysicalIndexId;
-use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions};
+use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
 use ic_stable_structures::storable::{Bound as StorableBound, Storable};
 use serde::{Deserialize, Serialize};
 
@@ -86,6 +86,9 @@ pub(crate) struct TextIndexDefRecord {
     /// The language whose stems the index adds, pinned at creation (`LANGUAGE <name>`);
     /// replay equality covers it.
     pub language: TextLanguage,
+    /// Whether the index drops its language's stop words, pinned at creation
+    /// (`WITHOUT STOP WORDS`); replay equality covers it.
+    pub stop_words: TextStopWords,
     /// `None` while `Registered`; always non-anonymous when set.
     pub target: Option<Principal>,
     pub status: TextIndexStatus,
@@ -181,11 +184,18 @@ fn next_available_text_index_id() -> Result<u32, RouterError> {
 }
 
 /// Only the composite (id 0, `multilingual`) stems words, so only it takes a `LANGUAGE`; the
-/// other analyzers refuse one instead of ignoring it.
+/// other analyzers refuse one instead of ignoring it. Stop words are dropped from a language's
+/// list, so dropping them needs a language.
 pub(crate) fn validate_analyzer_language(
     analyzer_id: u32,
     language: TextLanguage,
+    stop_words: TextStopWords,
 ) -> Result<(), RouterError> {
+    if language == TextLanguage::Unspecified && stop_words == TextStopWords::Dropped {
+        return Err(RouterError::InvalidArgument(
+            "WITHOUT STOP WORDS needs a LANGUAGE whose list says which words to drop".to_owned(),
+        ));
+    }
     match (analyzer_id, language) {
         (_, TextLanguage::Unspecified) | (0, _) => Ok(()),
         (other, language) => Err(RouterError::InvalidArgument(format!(
@@ -275,6 +285,7 @@ pub(crate) struct TextIndexDefinition {
     pub(crate) kinds: Vec<DictKind>,
     pub(crate) positions: TextPositions,
     pub(crate) language: TextLanguage,
+    pub(crate) stop_words: TextStopWords,
     pub(crate) target: Option<Principal>,
 }
 
@@ -299,6 +310,7 @@ pub(crate) fn register_text_index(
         kinds,
         positions,
         language,
+        stop_words,
         target,
     } = definition;
     if target.is_some_and(|target| target == Principal::anonymous()) {
@@ -323,7 +335,7 @@ pub(crate) fn register_text_index(
     kinds.sort();
     kinds.dedup();
     validate_analyzer_kinds(analyzer_id, &kinds)?;
-    validate_analyzer_language(analyzer_id, language)?;
+    validate_analyzer_language(analyzer_id, language, stop_words)?;
 
     let key = TextIndexKey::new(graph_id, text_index_id);
     if ROUTER_TEXT_INDEXES.with_borrow(|map| map.contains_key(&key)) {
@@ -366,6 +378,7 @@ pub(crate) fn register_text_index(
         kinds,
         positions,
         language,
+        stop_words,
         target,
         status: resolve_status(target.is_some()),
     };
@@ -748,6 +761,7 @@ mod tests {
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 target,
             },
             false,
@@ -769,6 +783,7 @@ mod tests {
             kinds: Vec::new(),
             positions: TextPositions::Omitted,
             language: TextLanguage::Unspecified,
+            stop_words: TextStopWords::Kept,
             target: Some(Principal::management_canister()),
             status: TextIndexStatus::Ready,
         };
@@ -789,6 +804,7 @@ mod tests {
             kinds: Vec::new(),
             positions: TextPositions::Omitted,
             language: TextLanguage::Unspecified,
+            stop_words: TextStopWords::Kept,
             target: None,
             status: TextIndexStatus::Registered,
         };
@@ -940,6 +956,7 @@ mod tests {
                     kinds: Vec::new(),
                     positions: TextPositions::Omitted,
                     language: TextLanguage::Unspecified,
+                    stop_words: TextStopWords::Kept,
                     target: Some(Principal::management_canister()),
                 },
                 false
@@ -968,6 +985,7 @@ mod tests {
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 target: Some(Principal::anonymous()),
             },
             false,
@@ -993,6 +1011,7 @@ mod tests {
                     kinds: vec![DictKind::Korean],
                     positions: TextPositions::Omitted,
                     language: TextLanguage::Unspecified,
+                    stop_words: TextStopWords::Kept,
                     target: None,
                 },
                 false
@@ -1016,6 +1035,7 @@ mod tests {
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 target: None,
             },
             false,
@@ -1042,6 +1062,7 @@ mod tests {
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 target: None,
             },
             false,
@@ -1070,6 +1091,7 @@ mod tests {
                     kinds: Vec::new(),
                     positions: TextPositions::Omitted,
                     language: TextLanguage::Unspecified,
+                    stop_words: TextStopWords::Kept,
                     target: None,
                 },
                 false
@@ -1088,6 +1110,7 @@ mod tests {
                     kinds: Vec::new(),
                     positions: TextPositions::Omitted,
                     language: TextLanguage::Unspecified,
+                    stop_words: TextStopWords::Kept,
                     target: None,
                 },
                 false
@@ -1107,6 +1130,7 @@ mod tests {
                     kinds: Vec::new(),
                     positions: TextPositions::Omitted,
                     language: TextLanguage::Unspecified,
+                    stop_words: TextStopWords::Kept,
                     target: None,
                 },
                 true
@@ -1136,6 +1160,7 @@ mod tests {
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 target: None,
             },
             false,
@@ -1151,10 +1176,22 @@ mod tests {
     fn analyzer_kinds_strict_matrix() {
         use DictKind::{Japanese, Korean};
         // (1, _) → false: the bigram pipeline is dictionary-free.
-        assert!(validate_analyzer_language(0, TextLanguage::English).is_ok());
-        assert!(validate_analyzer_language(1, TextLanguage::Unspecified).is_ok());
-        assert!(validate_analyzer_language(1, TextLanguage::English).is_err());
-        assert!(validate_analyzer_language(2, TextLanguage::German).is_err());
+        assert!(validate_analyzer_language(0, TextLanguage::English, TextStopWords::Kept).is_ok());
+        assert!(
+            validate_analyzer_language(1, TextLanguage::Unspecified, TextStopWords::Kept).is_ok()
+        );
+        assert!(validate_analyzer_language(1, TextLanguage::English, TextStopWords::Kept).is_err());
+        assert!(validate_analyzer_language(2, TextLanguage::German, TextStopWords::Kept).is_err());
+        assert!(
+            validate_analyzer_language(0, TextLanguage::English, TextStopWords::Dropped).is_ok()
+        );
+        assert!(
+            validate_analyzer_language(0, TextLanguage::Unspecified, TextStopWords::Dropped)
+                .is_err()
+        );
+        assert!(
+            validate_analyzer_language(2, TextLanguage::German, TextStopWords::Dropped).is_err()
+        );
         assert!(validate_analyzer_kinds(1, &[]).is_ok());
         assert!(validate_analyzer_kinds(1, &[Japanese]).is_err());
         // (2, [Japanese]) → true, everything else false.
@@ -1191,6 +1228,7 @@ mod tests {
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 target: None,
             },
             false,

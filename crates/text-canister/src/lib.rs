@@ -159,9 +159,14 @@ fn init() {
     // Plan 0343: the kinds selection rides alongside; empty = no dictionary.
     state::set_init_analyzer(args.as_ref().and_then(|a| a.analyzer_id));
     state::set_init_kinds(args.as_ref().map(|a| a.kinds.clone()));
-    state::set_init_options(args.as_ref().map(|a| state::CreationOptions {
-        positions: a.positions,
-        language: a.language,
+    state::set_init_options(args.as_ref().map(|a| {
+        state::CreationOptions {
+            positions: a.positions,
+            // Admission refuses stop words without a language; install args that carry them
+            // anyway fail the install instead of indexing every word.
+            words: analyzer_multilingual::Words::new(a.language, a.stop_words)
+                .expect("STOP WORDS needs a LANGUAGE whose list says which"),
+        }
     }));
     state::with_stores(|stores| {
         stores.set_controller(args.as_ref().and_then(|a| a.controller));

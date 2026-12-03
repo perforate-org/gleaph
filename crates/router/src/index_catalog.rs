@@ -331,6 +331,7 @@ async fn provision_vector_canister(
         text_kinds: Vec::new(),
         text_positions: Default::default(),
         text_language: Default::default(),
+        text_stop_words: Default::default(),
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canister = match issuance.response() {
@@ -439,6 +440,7 @@ pub(crate) async fn execute_text_index_ddl_for_graph(
             analyzer,
             dictionaries,
             language,
+            stop_words,
             positions,
         } => {
             execute_create_text_index(
@@ -451,6 +453,7 @@ pub(crate) async fn execute_text_index_ddl_for_graph(
                     analyzer: analyzer.as_deref(),
                     dictionaries: &dictionaries,
                     language,
+                    stop_words,
                     positions,
                 },
             )
@@ -473,6 +476,8 @@ pub(crate) struct TextIndexAnalysis<'a> {
     pub(crate) dictionaries: &'a [String],
     /// `LANGUAGE <name>`.
     pub(crate) language: gleaph_graph_kernel::provisioning::init_args::TextLanguage,
+    /// `WITHOUT STOP WORDS` after the language.
+    pub(crate) stop_words: gleaph_graph_kernel::provisioning::init_args::TextStopWords,
     /// `WITH POSITIONS`.
     pub(crate) positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
 }
@@ -502,6 +507,7 @@ pub(crate) async fn execute_create_text_index(
         analyzer,
         dictionaries,
         language,
+        stop_words,
         positions,
     } = analysis;
     use crate::facade::stable::text_index_catalog;
@@ -519,7 +525,7 @@ pub(crate) async fn execute_create_text_index(
         None => TEXT_INDEX_ANALYZER_V0,
         Some(name) => resolve_analyzer_name(name)?,
     };
-    text_index_catalog::validate_analyzer_language(analyzer_id, language)?;
+    text_index_catalog::validate_analyzer_language(analyzer_id, language, stop_words)?;
     // Plan 0343: the kinds selection resolves element-wise (unknown kinds fail
     // closed here); the (analyzer, kinds) strict matrix is enforced inside
     // `register_text_index` before any durable or remote effect. The RESOLVED kinds
@@ -565,7 +571,8 @@ pub(crate) async fn execute_create_text_index(
                 && existing.analyzer_id == analyzer_id
                 && existing.kinds == kinds
                 && existing.positions == positions
-                && existing.language == language;
+                && existing.language == language
+                && existing.stop_words == stop_words;
             if !exact {
                 return Err(RouterError::Conflict(format!(
                     "text index already exists with a different declaration: {index_name}"
@@ -616,6 +623,7 @@ pub(crate) async fn execute_create_text_index(
                 TextCreation {
                     positions,
                     language,
+                    stop_words,
                 },
             )
             .await?,
@@ -636,6 +644,7 @@ pub(crate) async fn execute_create_text_index(
             kinds,
             positions,
             language,
+            stop_words,
             target,
         },
         if_not_exists,
@@ -777,6 +786,7 @@ pub(crate) fn text_index_info_by_name(
 struct TextCreation {
     positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
     language: gleaph_graph_kernel::provisioning::init_args::TextLanguage,
+    stop_words: gleaph_graph_kernel::provisioning::init_args::TextStopWords,
 }
 
 /// Issue one standalone `TextIndex(id)` resource through the shared provisioned add-on admission
@@ -819,6 +829,7 @@ async fn provision_text_canister(
         text_kinds: kinds.to_vec(),
         text_positions: creation.positions,
         text_language: creation.language,
+        text_stop_words: creation.stop_words,
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canister = match issuance.response() {
@@ -1234,6 +1245,7 @@ async fn provision_index_canisters(
         text_kinds: Vec::new(),
         text_positions: Default::default(),
         text_language: Default::default(),
+        text_stop_words: Default::default(),
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canisters = match issuance.response() {
@@ -1728,6 +1740,7 @@ mod tests {
                 kinds: vec![],
                 positions: Default::default(),
                 language: Default::default(),
+                stop_words: Default::default(),
                 target: None,
             },
             false,
@@ -1839,6 +1852,35 @@ mod tests {
         ))
         .expect_err("a language change must conflict");
         assert!(matches!(err, RouterError::Conflict(_)));
+        // Dropping stop words changes the terms too.
+        let err = futures::executor::block_on(execute_create_text_index(
+            graph_id,
+            "doc_title_text_idx",
+            "Document",
+            "title",
+            false,
+            TextIndexAnalysis {
+                stop_words: gleaph_graph_kernel::provisioning::init_args::TextStopWords::Dropped,
+                language: gleaph_graph_kernel::provisioning::init_args::TextLanguage::English,
+                ..TextIndexAnalysis::default()
+            },
+        ))
+        .expect_err("a stop-word change must conflict");
+        assert!(matches!(err, RouterError::Conflict(_)));
+        // Without a language no list says which words to drop.
+        let err = futures::executor::block_on(execute_create_text_index(
+            graph_id,
+            "doc_body_stop_idx",
+            "Document",
+            "body",
+            false,
+            TextIndexAnalysis {
+                stop_words: gleaph_graph_kernel::provisioning::init_args::TextStopWords::Dropped,
+                ..TextIndexAnalysis::default()
+            },
+        ))
+        .expect_err("stop words without a language must be refused");
+        assert!(matches!(err, RouterError::InvalidArgument(_)));
         // An analyzer that does not stem refuses a language instead of ignoring it.
         let err = futures::executor::block_on(execute_create_text_index(
             graph_id,
@@ -2003,6 +2045,7 @@ mod tests {
                 kinds: Vec::new(),
                 positions: Default::default(),
                 language: Default::default(),
+                stop_words: Default::default(),
                 target: Some(candid::Principal::from_slice(&[63; 29])),
             },
             false,
@@ -2062,6 +2105,7 @@ mod tests {
             dictionaries: Vec::new(),
             positions: Default::default(),
             language: Default::default(),
+            stop_words: Default::default(),
         };
 
         futures::executor::block_on(execute_text_index_ddl_for_graph(
@@ -2286,6 +2330,7 @@ mod tests {
                 kinds: Vec::new(),
                 positions: Default::default(),
                 language: Default::default(),
+                stop_words: Default::default(),
                 target: Some(canister),
             },
             false,

@@ -1370,6 +1370,7 @@ fn mecab_analyzer_recalls_lemma_through_gql_and_fails_closed() {
             kinds: vec![gleaph_graph_kernel::provisioning::dictionary::DictKind::Japanese,],
             positions: Default::default(),
             language: Default::default(),
+            stop_words: Default::default(),
         })
         .expect("encode bare init"),
         None,
@@ -1574,6 +1575,7 @@ fn mecab_analyzer_recalls_lemma_through_gql_and_fails_closed() {
             kinds: Vec::new(),
             positions: Default::default(),
             language: Default::default(),
+            stop_words: Default::default(),
         })
         .expect("encode bare id-1 init"),
         None,
@@ -1744,6 +1746,7 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
                 kinds: vec![gleaph_graph_kernel::provisioning::dictionary::DictKind::Korean,],
                 positions: Default::default(),
                 language: Default::default(),
+                stop_words: Default::default(),
             })
             .expect("encode bare id-3 init"),
             None,

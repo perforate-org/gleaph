@@ -168,10 +168,28 @@ impl TextLanguage {
     }
 }
 
+/// Whether a text index drops its language's stop words, pinned at creation
+/// (`LANGUAGE <name> WITHOUT STOP WORDS`).
+///
+/// `Kept` (the default) indexes every word. `Dropped` leaves out the words of the language's
+/// Snowball stop list (`the`, `of`, `und`, ...), in documents and in queries alike: their
+/// postings are the longest, so queries run faster on a smaller index (measured on BEIR, MLDR
+/// and MIRACL: p50 about 0.3x, index about 0.88x, nDCG@10 -0.011 to +0.019), but a query whose
+/// meaning lies in them ("The Who", "to be or not to be") loses it. A dropped word still takes its position, so a phrase across it matches any word
+/// there. Only a named [`TextLanguage`] has a list.
+#[derive(CandidType, Deserialize, serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextStopWords {
+    /// Every word is indexed.
+    #[default]
+    Kept,
+    /// The language's stop words are left out.
+    Dropped,
+}
+
 /// Candid init args for a Text canister issued by Provision (plan 0297; analyzer id per
 /// plan 0331; dictionary kinds per plan 0343). The Candid shape mirrors
 /// `text_canister::TextCanisterInitArgs` exactly (`controller`, `analyzer_id`,
-/// `dict_relay_caller`, `kinds`, `positions`, `language`); this module only fixes the wire shape so Router-built
+/// `dict_relay_caller`, `kinds`, `positions`, `language`, `stop_words`); this module only fixes the wire shape so Router-built
 /// install args decode in the text canister's init handler.
 #[derive(CandidType, Deserialize, serde::Serialize, Clone, Debug, Default)]
 pub struct TextCanisterInitArgs {
@@ -194,6 +212,8 @@ pub struct TextCanisterInitArgs {
     pub positions: TextPositions,
     /// The language whose stems the index adds (`Unspecified` by default).
     pub language: TextLanguage,
+    /// Whether the index drops the language's stop words (`Kept` by default).
+    pub stop_words: TextStopWords,
 }
 
 #[cfg(test)]
@@ -217,6 +237,7 @@ mod tests {
                     kinds: kinds.clone(),
                     positions: TextPositions::Kept,
                     language: TextLanguage::German,
+                    stop_words: TextStopWords::Dropped,
                 };
                 let bytes = encode_args((args.clone(),)).unwrap();
                 let decoded: (TextCanisterInitArgs,) = decode_args(&bytes).unwrap();
@@ -226,6 +247,7 @@ mod tests {
                 assert_eq!(decoded.0.kinds, args.kinds);
                 assert_eq!(decoded.0.positions, args.positions);
                 assert_eq!(decoded.0.language, args.language);
+                assert_eq!(decoded.0.stop_words, args.stop_words);
             }
         }
     }
