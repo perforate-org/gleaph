@@ -1,12 +1,5 @@
 //! Proc macros for `gleaph-gql`.
 
-#![expect(
-    clippy::too_many_lines,
-    clippy::unnecessary_wraps,
-    clippy::wildcard_enum_match_arm,
-    reason = "existing violations; remove each lint as the crate becomes clean of it"
-)]
-
 use proc_macro::TokenStream;
 
 mod gql_extension_impl;

@@ -1,22 +1,18 @@
 //! Build graph / router / index WASM for PocketIC tests and fetch the PocketIC server binary.
 
-#![expect(
-    clippy::expect_used,
-    clippy::items_after_statements,
-    clippy::needless_pass_by_value,
-    clippy::too_many_lines,
-    reason = "existing violations; remove each lint as the crate becomes clean of it"
-)]
-
 use flate2::read::GzDecoder;
 use std::fs::{self, File};
 use std::io::copy;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// PocketIC server binaries exceed ureq's default 10 MiB body limit.
+const POCKET_IC_DOWNLOAD_LIMIT: u64 = 128 * 1024 * 1024;
+
 fn main() {
-    let manifest_dir =
-        PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let manifest_dir = PathBuf::from(
+        std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|e| panic!("CARGO_MANIFEST_DIR: {e}")),
+    );
     println!("cargo:rerun-if-changed=Cargo.toml");
     // Declared so flipping the skip toggle re-runs this script; otherwise
     // skip-mode output cached by one invocation is reused by normal-mode runs.
@@ -68,7 +64,7 @@ fn ensure_pocket_ic_binary(manifest_dir: &Path, version: &str) -> PathBuf {
         return bin_path;
     }
 
-    fs::create_dir_all(&bin_dir).expect("create .pocket-ic directory");
+    fs::create_dir_all(&bin_dir).unwrap_or_else(|e| panic!("create .pocket-ic directory: {e}"));
     let (arch, os) = pocket_ic_platform();
     let url = format!(
         "https://github.com/dfinity/pocketic/releases/download/{version}/pocket-ic-{arch}-{os}.gz"
@@ -78,8 +74,6 @@ fn ensure_pocket_ic_binary(manifest_dir: &Path, version: &str) -> PathBuf {
     let mut response = ureq::get(&url)
         .call()
         .unwrap_or_else(|e| panic!("download PocketIC from {url}: {e}"));
-    // PocketIC server binaries exceed ureq's default 10 MiB body limit.
-    const POCKET_IC_DOWNLOAD_LIMIT: u64 = 128 * 1024 * 1024;
     let gz_bytes = response
         .body_mut()
         .with_config()
@@ -156,7 +150,7 @@ exec "{}" "$@"
 
 fn pocket_ic_version_from_manifest(manifest_dir: &Path) -> String {
     let cargo_toml = fs::read_to_string(manifest_dir.join("Cargo.toml"))
-        .expect("read crates/pocket-ic-tests/Cargo.toml");
+        .unwrap_or_else(|e| panic!("read crates/pocket-ic-tests/Cargo.toml: {e}"));
     for line in cargo_toml.lines() {
         let line = line.trim();
         if let Some(rest) = line.strip_prefix("pocket-ic") {
@@ -222,7 +216,7 @@ fn build_wasm(manifest_dir: &Path) {
     let meta = cargo_metadata::MetadataCommand::new()
         .no_deps()
         .exec()
-        .expect("cargo metadata");
+        .unwrap_or_else(|e| panic!("cargo metadata: {e}"));
     let root = meta.workspace_root;
     // Keep PocketIC wasm builds in their own target directory so a manual
     // `cargo build -p gleaph-router --target wasm32-unknown-unknown` (without
@@ -256,66 +250,40 @@ fn build_wasm(manifest_dir: &Path) {
         "--features",
         "gleaph-router/pocket-ic-e2e,gleaph-graph/pocket-ic-e2e,gleaph-vector-canister/pocket-ic-e2e",
     ];
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir.join("../gql-planner/src").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir.join("../gql-integration/src").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir.join("../graph-kernel/src").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir.join("../graph-catalog/src").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir.join("../router/src").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir.join("../graph/src").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir
-            .join("../ic-stable-memory-backend/src")
-            .display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir.join("../vector-canister/src").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir.join("../provision/src").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir
-            .join("../../scripts/postprocess-canister-wasm.sh")
-            .display()
-    );
+    for source in [
+        "../gql-planner/src",
+        "../gql-integration/src",
+        "../graph-kernel/src",
+        "../graph-catalog/src",
+        "../router/src",
+        "../graph/src",
+        "../ic-stable-memory-backend/src",
+        "../vector-canister/src",
+        "../provision/src",
+        "../../scripts/postprocess-canister-wasm.sh",
+    ] {
+        println!(
+            "cargo:rerun-if-changed={}",
+            manifest_dir.join(source).display()
+        );
+    }
     let status = Command::new("cargo")
         .current_dir(&root)
         .env("CARGO_TARGET_DIR", &target_dir)
         .args(build_args)
         .status()
-        .expect("spawn cargo build");
+        .unwrap_or_else(|e| panic!("spawn cargo build: {e}"));
     assert!(status.success(), "wasm build for pocket-ic tests failed");
 
     let wasm_dir = target_dir.join(wasm_target).join("release");
+    // Each artifact and the variable the tests read its path from.
     let artifacts = [
-        "gleaph_router.wasm",
-        "gleaph_graph_index.wasm",
-        "gleaph_graph.wasm",
-        "gleaph_vector_canister.wasm",
-        "gleaph_provision.wasm",
-        "gleaph_account.wasm",
+        ("ROUTER_WASM", "gleaph_router.wasm"),
+        ("INDEX_WASM", "gleaph_graph_index.wasm"),
+        ("GRAPH_WASM", "gleaph_graph.wasm"),
+        ("VECTOR_INDEX_WASM", "gleaph_vector_canister.wasm"),
+        ("PROVISION_WASM", "gleaph_provision.wasm"),
+        ("ACCOUNT_WASM", "gleaph_account.wasm"),
     ];
     // Every canister artifact goes through the same post-processing as the
     // deployed builds (metadata insertion, candid extraction, ic-wasm shrink
@@ -324,7 +292,7 @@ fn build_wasm(manifest_dir: &Path) {
     let postprocess = root.join("scripts").join("postprocess-canister-wasm.sh");
     let status = Command::new("bash")
         .arg(&postprocess)
-        .args(artifacts.iter().map(|a| wasm_dir.join(a)))
+        .args(artifacts.iter().map(|(_, a)| wasm_dir.join(a)))
         .status()
         .unwrap_or_else(|e| panic!("run {postprocess}: {e}"));
     assert!(
@@ -332,35 +300,12 @@ fn build_wasm(manifest_dir: &Path) {
         "canister wasm post-processing failed: {postprocess}"
     );
 
-    set_wasm_env(
-        "ROUTER_WASM",
-        wasm_dir.join("gleaph_router.wasm").into_std_path_buf(),
-    );
-    set_wasm_env(
-        "INDEX_WASM",
-        wasm_dir.join("gleaph_graph_index.wasm").into_std_path_buf(),
-    );
-    set_wasm_env(
-        "GRAPH_WASM",
-        wasm_dir.join("gleaph_graph.wasm").into_std_path_buf(),
-    );
-    set_wasm_env(
-        "VECTOR_INDEX_WASM",
-        wasm_dir
-            .join("gleaph_vector_canister.wasm")
-            .into_std_path_buf(),
-    );
-    set_wasm_env(
-        "PROVISION_WASM",
-        wasm_dir.join("gleaph_provision.wasm").into_std_path_buf(),
-    );
-    set_wasm_env(
-        "ACCOUNT_WASM",
-        wasm_dir.join("gleaph_account.wasm").into_std_path_buf(),
-    );
+    for (var, artifact) in artifacts {
+        set_wasm_env(var, wasm_dir.join(artifact).as_std_path());
+    }
 }
 
-fn set_wasm_env(var: &str, path: PathBuf) {
+fn set_wasm_env(var: &str, path: &Path) {
     assert!(path.is_file(), "missing wasm artifact: {}", path.display());
     println!("cargo:rustc-env={var}={}", path.display());
     // Intentionally do NOT print cargo:rerun-if-changed for the wasm output.

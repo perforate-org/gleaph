@@ -121,6 +121,35 @@ fn parse_braced_list<T: Parse>(inner: ParseStream<'_>) -> Result<Vec<T>> {
     Ok(out)
 }
 
+/// Fills `slot` from `parse`, rejecting a field given twice.
+fn set_once<T>(slot: &mut Option<T>, key: &Ident, parse: impl FnOnce() -> Result<T>) -> Result<()> {
+    if slot.is_some() {
+        return Err(syn::Error::new(
+            key.span(),
+            format!("`{key}` specified more than once"),
+        ));
+    }
+    *slot = Some(parse()?);
+    Ok(())
+}
+
+/// Parses a `compact` field's braced `kind => handler` entries.
+fn parse_compact(body: ParseStream<'_>) -> Result<Vec<CompactEntry>> {
+    let compact_content;
+    braced!(compact_content in body);
+    let mut entries = Vec::new();
+    while !compact_content.is_empty() {
+        let kind: Pat = Pat::parse_single(&compact_content)?;
+        compact_content.parse::<Token![=>]>()?;
+        let handler: Expr = compact_content.parse()?;
+        entries.push(CompactEntry { kind, handler });
+        if compact_content.peek(Token![,]) {
+            compact_content.parse::<Token![,]>()?;
+        }
+    }
+    Ok(entries)
+}
+
 struct TypeSpec {
     attrs: Vec<Attribute>,
     rust_type: Type,
@@ -160,33 +189,9 @@ impl Parse for TypeSpec {
             let key: Ident = body.parse()?;
             body.parse::<Token![:]>()?;
             match key.to_string().as_str() {
-                "rust_type" => {
-                    if rust_type.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`rust_type` specified more than once",
-                        ));
-                    }
-                    rust_type = Some(body.parse()?);
-                }
-                "type_name" => {
-                    if type_name.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`type_name` specified more than once",
-                        ));
-                    }
-                    type_name = Some(body.parse()?);
-                }
-                "decoder" => {
-                    if decoder.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`decoder` specified more than once",
-                        ));
-                    }
-                    decoder = Some(body.parse()?);
-                }
+                "rust_type" => set_once(&mut rust_type, &key, || body.parse())?,
+                "type_name" => set_once(&mut type_name, &key, || body.parse())?,
+                "decoder" => set_once(&mut decoder, &key, || body.parse())?,
                 "alias" => {
                     let a;
                     bracketed!(a in body);
@@ -194,98 +199,19 @@ impl Parse for TypeSpec {
                         a.parse_terminated(Expr::parse, Token![,])?;
                     alias = parsed.into_iter().collect();
                 }
-                "eq" => {
-                    if eq.is_some() {
-                        return Err(syn::Error::new(key.span(), "`eq` specified more than once"));
-                    }
-                    eq = Some(body.parse()?);
-                }
-                "cmp" => {
-                    if cmp.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`cmp` specified more than once",
-                        ));
-                    }
-                    cmp = Some(body.parse()?);
-                }
-                "sortable_index_key" => {
-                    if sortable_index_key.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`sortable_index_key` specified more than once",
-                        ));
-                    }
+                "eq" => set_once(&mut eq, &key, || body.parse())?,
+                "cmp" => set_once(&mut cmp, &key, || body.parse())?,
+                "sortable_index_key" => set_once(&mut sortable_index_key, &key, || {
                     let kb;
                     braced!(kb in body);
-                    sortable_index_key = Some(kb.parse()?);
-                }
-                "binary_payload" => {
-                    if binary_payload.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`binary_payload` specified more than once",
-                        ));
-                    }
-                    binary_payload = Some(body.parse()?);
-                }
-                "compact_kind" => {
-                    if compact_kind.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`compact_kind` specified more than once",
-                        ));
-                    }
-                    compact_kind = Some(body.parse()?);
-                }
-                "short_blob" => {
-                    if short_blob.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`short_blob` specified more than once",
-                        ));
-                    }
-                    short_blob = Some(body.parse()?);
-                }
-                "hash_join_key" => {
-                    if hash_join_key.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`hash_join_key` specified more than once",
-                        ));
-                    }
-                    hash_join_key = Some(body.parse()?);
-                }
-                "short_blob_decode" => {
-                    if short_blob_decode.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`short_blob_decode` specified more than once",
-                        ));
-                    }
-                    short_blob_decode = Some(body.parse()?);
-                }
-                "compact" => {
-                    if compact.is_some() {
-                        return Err(syn::Error::new(
-                            key.span(),
-                            "`compact` specified more than once",
-                        ));
-                    }
-                    let compact_content;
-                    braced!(compact_content in body);
-                    let mut entries = Vec::new();
-                    while !compact_content.is_empty() {
-                        let kind: Pat = Pat::parse_single(&compact_content)?;
-                        compact_content.parse::<Token![=>]>()?;
-                        let handler: Expr = compact_content.parse()?;
-                        entries.push(CompactEntry { kind, handler });
-                        if compact_content.peek(Token![,]) {
-                            compact_content.parse::<Token![,]>()?;
-                        }
-                    }
-                    compact = Some(entries);
-                }
+                    kb.parse()
+                })?,
+                "binary_payload" => set_once(&mut binary_payload, &key, || body.parse())?,
+                "compact_kind" => set_once(&mut compact_kind, &key, || body.parse())?,
+                "short_blob" => set_once(&mut short_blob, &key, || body.parse())?,
+                "hash_join_key" => set_once(&mut hash_join_key, &key, || body.parse())?,
+                "short_blob_decode" => set_once(&mut short_blob_decode, &key, || body.parse())?,
+                "compact" => set_once(&mut compact, &key, || parse_compact(body))?,
                 _ => {
                     return Err(syn::Error::new(
                         key.span(),
@@ -526,13 +452,13 @@ impl GqlExtensionInput {
         let mut streams = Vec::new();
 
         for t in &self.types {
-            streams.push(expand_type_entry(t, prefix_lit)?);
+            streams.push(expand_type_entry(t, prefix_lit));
         }
 
         let mut fn_meta = Vec::new();
         let mut fn_evals = Vec::new();
         for (i, f) in self.functions.iter().enumerate() {
-            let names = member_names_const(&prefix_upper, "FN", &f.name, i, &f.alias)?;
+            let names = member_names_const(&prefix_upper, "FN", &f.name, i, &f.alias);
             let eval = &f.eval;
             let fn_ident = member_fn_ident(&prefix_upper, f.name.value().as_str(), i);
             fn_meta.push(quote! { #names });
@@ -548,18 +474,16 @@ impl GqlExtensionInput {
         let mut path_meta = Vec::new();
         let mut path_use = Vec::new();
         for (i, p) in self.path_extensions.iter().enumerate() {
-            let names = member_names_const(&prefix_upper, "PATH", &p.name, i, &p.alias)?;
+            let names = member_names_const(&prefix_upper, "PATH", &p.name, i, &p.alias);
             path_meta.push(quote! { #names });
             let plan = &p.validate_plan;
-            let plan_path = match plan {
-                Expr::Path(ep) => ep.path.clone(),
-                _ => {
-                    return Err(syn::Error::new_spanned(
-                        plan.clone(),
-                        "`validate_plan` must be a path (e.g. `crate::plan::my_fn`)",
-                    ));
-                }
+            let Expr::Path(ep) = plan else {
+                return Err(syn::Error::new_spanned(
+                    plan.clone(),
+                    "`validate_plan` must be a path (e.g. `crate::plan::my_fn`)",
+                ));
             };
+            let plan_path = ep.path.clone();
             let alias = use_alias_ident(&prefix_upper, "path_validate", p.name.value().as_str(), i);
             path_use.push(quote! { pub use #plan_path as #alias; });
         }
@@ -604,7 +528,7 @@ impl GqlExtensionInput {
     }
 }
 
-fn expand_type_entry(t: &TypeSpec, extension_prefix_lit: &LitStr) -> Result<TokenStream2> {
+fn expand_type_entry(t: &TypeSpec, extension_prefix_lit: &LitStr) -> TokenStream2 {
     let ty = &t.rust_type;
     let type_name_field = &t.type_name;
     let eq = &t.eq;
@@ -630,6 +554,59 @@ fn expand_type_entry(t: &TypeSpec, extension_prefix_lit: &LitStr) -> Result<Toke
         (quote! { #type_name_field }, decode_names)
     };
 
+    let optional_value_methods = optional_value_methods(t);
+    let decode_methods = decode_methods(t);
+
+    quote! {
+        impl ::gleaph_gql::value::ExtensionValue for #ty {
+            fn type_name(&self) -> &str {
+                #type_name_body
+            }
+
+            fn clone_box(&self) -> Box<dyn ::gleaph_gql::value::ExtensionValue> {
+                Box::new(self.clone())
+            }
+
+            fn eq_ext(&self, other: &dyn ::gleaph_gql::value::ExtensionValue) -> bool {
+                let eq: fn(&#ty, &#ty) -> bool = #eq;
+                other
+                    .as_any()
+                    .downcast_ref::<#ty>()
+                    .is_some_and(|other| eq(self, other))
+            }
+
+            fn as_any(&self) -> &dyn std::any::Any {
+                self
+            }
+
+            #optional_value_methods
+        }
+
+        #(#decoder_attrs)*
+        pub struct #decoder;
+
+        impl #decoder {
+            /// Stable singleton for [`ExtensionBinaryDecode`](::gleaph_gql::value::ExtensionBinaryDecode) call sites (`&#decoder::INSTANCE`).
+            pub const INSTANCE: Self = Self;
+
+            pub const EXTENSION_TYPE_NAMES: &'static [&'static str] = &[#(#decode_names),*];
+
+            pub fn for_each_extension_type(mut f: impl FnMut(&str)) {
+                for name in Self::EXTENSION_TYPE_NAMES {
+                    f(name);
+                }
+            }
+        }
+
+        impl ::gleaph_gql::value::ExtensionBinaryDecode for #decoder {
+            #decode_methods
+        }
+    }
+}
+
+/// The `ExtensionValue` methods a `types` item opts into, each only when its field is given.
+fn optional_value_methods(t: &TypeSpec) -> TokenStream2 {
+    let ty = &t.rust_type;
     let cmp_impl = t.cmp.as_ref().map(|cmp| {
         quote! {
             fn cmp_ext(
@@ -697,6 +674,18 @@ fn expand_type_entry(t: &TypeSpec, extension_prefix_lit: &LitStr) -> Result<Toke
         }
     });
 
+    quote! {
+        #cmp_impl
+        #sortable_index_key_impl
+        #binary_payload_impl
+        #compact_kind_impl
+        #short_blob_impl
+        #hash_join_key_impl
+    }
+}
+
+/// The decoder's `ExtensionBinaryDecode` methods for the item's compact and short-blob forms.
+fn decode_methods(t: &TypeSpec) -> TokenStream2 {
     let compact_arms = t.compact.as_ref().into_iter().flatten().map(|entry| {
         let kind = &entry.kind;
         let handler = &entry.handler;
@@ -732,62 +721,10 @@ fn expand_type_entry(t: &TypeSpec, extension_prefix_lit: &LitStr) -> Result<Toke
         quote! {}
     };
 
-    Ok(quote! {
-        impl ::gleaph_gql::value::ExtensionValue for #ty {
-            fn type_name(&self) -> &str {
-                #type_name_body
-            }
-
-            fn clone_box(&self) -> Box<dyn ::gleaph_gql::value::ExtensionValue> {
-                Box::new(self.clone())
-            }
-
-            fn eq_ext(&self, other: &dyn ::gleaph_gql::value::ExtensionValue) -> bool {
-                let eq: fn(&#ty, &#ty) -> bool = #eq;
-                other
-                    .as_any()
-                    .downcast_ref::<#ty>()
-                    .is_some_and(|other| eq(self, other))
-            }
-
-            #cmp_impl
-
-            #sortable_index_key_impl
-
-            fn as_any(&self) -> &dyn std::any::Any {
-                self
-            }
-
-            #binary_payload_impl
-
-            #compact_kind_impl
-
-            #short_blob_impl
-
-            #hash_join_key_impl
-        }
-
-        #(#decoder_attrs)*
-        pub struct #decoder;
-
-        impl #decoder {
-            /// Stable singleton for [`ExtensionBinaryDecode`](::gleaph_gql::value::ExtensionBinaryDecode) call sites (`&#decoder::INSTANCE`).
-            pub const INSTANCE: Self = Self;
-
-            pub const EXTENSION_TYPE_NAMES: &'static [&'static str] = &[#(#decode_names),*];
-
-            pub fn for_each_extension_type(mut f: impl FnMut(&str)) {
-                for name in Self::EXTENSION_TYPE_NAMES {
-                    f(name);
-                }
-            }
-        }
-
-        impl ::gleaph_gql::value::ExtensionBinaryDecode for #decoder {
-            #decode_compact_impl
-            #decode_short_blob_impl
-        }
-    })
+    quote! {
+        #decode_compact_impl
+        #decode_short_blob_impl
+    }
 }
 
 fn slug_upper(s: &str) -> String {
@@ -808,22 +745,22 @@ fn member_names_const(
     primary: &LitStr,
     idx: usize,
     alias: &[Expr],
-) -> Result<TokenStream2> {
+) -> TokenStream2 {
     let member_slug = slug_upper(primary.value().as_str());
     let ident = Ident::new(
         &format!("GQL_EXTENSION_{prefix_upper}_{kind}_{member_slug}_{idx}_NAMES"),
         proc_macro2::Span::call_site(),
     );
     if alias.is_empty() {
-        return Ok(quote! {
+        return quote! {
             pub const #ident: ::gleaph_gql::vendor_extension::GqlVendorMemberNames =
                 ::gleaph_gql::vendor_extension::GqlVendorMemberNames::new(#primary, &[]);
-        });
+        };
     }
-    Ok(quote! {
+    quote! {
         pub const #ident: ::gleaph_gql::vendor_extension::GqlVendorMemberNames =
             ::gleaph_gql::vendor_extension::GqlVendorMemberNames::new(#primary, &[#(#alias),*]);
-    })
+    }
 }
 
 fn member_fn_ident(prefix_upper: &str, member: &str, idx: usize) -> Ident {

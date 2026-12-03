@@ -7,14 +7,6 @@
 //! feature so that pure-kernel consumers such as `gleaph-graph-kernel` can reference the
 //! constants and predicates with `default-features = false`.
 
-#![expect(
-    clippy::as_conversions,
-    clippy::cast_possible_truncation,
-    clippy::missing_errors_doc,
-    missing_docs,
-    reason = "existing violations; remove each lint as the crate becomes clean of it"
-)]
-
 /// ICP's per-message instruction ceiling for update calls, heartbeats, and timers.
 pub const MAX_UPDATE_CALL_INSTRUCTIONS: u64 = 40_000_000_000;
 
@@ -97,13 +89,8 @@ pub const fn plane_op_estimate(plane: Plane) -> u64 {
 /// The consumer derives its own constant from this, and a test asserts the quotient, so the page
 /// size is a reviewed number rather than a literal someone guessed.
 #[must_use]
-pub const fn initial_ops_per_page(plane: Plane) -> u32 {
-    let ops = plane_budget(plane) / plane_op_estimate(plane);
-    if ops > u32::MAX as u64 {
-        u32::MAX
-    } else {
-        ops as u32
-    }
+pub fn initial_ops_per_page(plane: Plane) -> u32 {
+    u32::try_from(plane_budget(plane) / plane_op_estimate(plane)).unwrap_or(u32::MAX)
 }
 
 /// Conservative per-message cap for Graph's deferred LARA maintenance timer.
@@ -135,6 +122,10 @@ pub fn max_operation_count(estimate_per_operation: u64, safe_budget: u64) -> usi
 /// Returns [`BudgetError::ExceedsBudget`] when `operation_count` exceeds
 /// [`max_operation_count`]. Measured operation cost remains authoritative for continuation
 /// paths; this guard is the conservative pre-dispatch check only.
+///
+/// # Errors
+///
+/// [`BudgetError::ExceedsBudget`] when the batch is larger than the budget allows.
 pub fn preflight_operation_count(
     operation_count: usize,
     estimate_per_operation: u64,
@@ -156,8 +147,11 @@ pub fn preflight_operation_count(
 pub enum BudgetError {
     /// The count times the per-operation estimate exceeds the safe budget.
     ExceedsBudget {
+        /// Operations the batch asked for.
         operation_count: usize,
+        /// Instructions assumed for each operation.
         estimate_per_operation: u64,
+        /// Instructions the batch may spend.
         safe_budget: u64,
     },
 }
@@ -198,6 +192,7 @@ pub struct OpCostTracker {
 }
 
 impl OpCostTracker {
+    /// A tracker with no observation yet, estimating `fallback_estimate` per operation.
     #[must_use]
     pub const fn new(fallback_estimate: u64) -> Self {
         Self {
@@ -278,7 +273,7 @@ mod tests {
             );
             assert_eq!(
                 initial_ops_per_page(plane),
-                (plane_budget(plane) / plane_op_estimate(plane)) as u32,
+                u32::try_from(plane_budget(plane) / plane_op_estimate(plane)).unwrap(),
                 "the page size is the reviewed quotient, not a guessed literal"
             );
         }
@@ -307,7 +302,7 @@ mod tests {
             MAX_DYNAMIC_UPDATE_INSTRUCTIONS,
         );
         assert_eq!(
-            max as u64,
+            u64::try_from(max).unwrap(),
             MAX_DYNAMIC_UPDATE_INSTRUCTIONS / GRAPH_BATCH_INSTRUCTION_ESTIMATE_PER_OPERATION
         );
         assert!(
