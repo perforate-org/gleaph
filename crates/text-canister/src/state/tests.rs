@@ -1106,9 +1106,9 @@ fn analyzer0_dict_gates_and_composite_recall() {
         .enqueue_ingest(vec![doc(3, "数据库 应用")])
         .expect("han ingest");
     flush_all(&mut stores);
-    // Latin Porter stem recall.
-    let hits = stores.search("run", 10).expect("porter recall");
-    assert_eq!(hits.len(), 1, "running doc recalls under run (Porter stem)");
+    // Latin word recall: without an index language a word matches as written.
+    let hits = stores.search("running", 10).expect("word recall");
+    assert_eq!(hits.len(), 1, "running doc recalls under running");
     assert_eq!(hits[0].key, 1);
     // Hangul 조사 recall.
     let hits = stores.search("학교", 10).expect("josa recall");
