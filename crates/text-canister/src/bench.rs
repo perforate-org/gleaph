@@ -45,6 +45,9 @@ const DENSE_DF_MIN: usize = 1_000;
 struct Fixture {
     /// The dense query term (rank-0 vocabulary token), analyzed verbatim.
     query: String,
+    /// The two most frequent terms (stop-word-like) beside two from the Zipf tail: what most
+    /// natural-language queries look like to the driver.
+    mixed_query: String,
     /// Brute-force top-k truth over live stored postings.
     truth: Vec<TextHit>,
 }
@@ -68,6 +71,9 @@ fn build_fixture() -> Fixture {
         zipf_s: CORPUS_ZIPF_S,
     });
     let dense_query = corpus.vocab[0].clone();
+    let mixed_query = [0, 1, 300, 700]
+        .map(|rank| corpus.vocab[rank].as_str())
+        .join(" ");
     let docs: Vec<TextDoc> = corpus
         .docs
         .iter()
@@ -107,8 +113,15 @@ fn build_fixture() -> Fixture {
             "search must equal brute force before measurement"
         );
 
+        assert_eq!(
+            stores.search(&mixed_query, TOP_K).expect("search"),
+            stores.exhaustive_search(&mixed_query, TOP_K as usize),
+            "mixed search must equal brute force before measurement"
+        );
+
         Fixture {
             query: dense_query,
+            mixed_query,
             truth,
         }
     })
@@ -133,6 +146,18 @@ fn bench_query_term_top100() -> canbench_rs::BenchResult {
         let hits = with_stores(|stores| stores.search(&query, TOP_K).expect("search"));
         black_box(hits);
         black_box(truth);
+    })
+}
+
+/// Whole-path search for [`Fixture::mixed_query`]: two frequent terms and two rare ones, where
+/// the driver can leave the frequent terms out of the candidates once they cannot beat the heap.
+#[bench(raw)]
+fn bench_query_terms_mixed_top100() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let query = black_box(f.mixed_query.clone());
+    canbench_rs::bench_fn(move || {
+        let hits = with_stores(|stores| stores.search(&query, TOP_K).expect("search"));
+        black_box(hits);
     })
 }
 

@@ -2,59 +2,66 @@ benches:
   bench_analyze_bigram_per_doc:
     total:
       calls: 1
-      instructions: 57951
+      instructions: 58058
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_analyze_composite_per_doc:
     total:
       calls: 1
-      instructions: 89549
+      instructions: 57685
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_ingest_256_docs:
     total:
       calls: 1
-      instructions: 127475795
+      instructions: 128759611
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       enqueue:
         calls: 1
-        instructions: 59006301
+        instructions: 59820110
         heap_increase: 0
         stable_memory_increase: 0
       flush:
         calls: 1
-        instructions: 68467710
+        instructions: 68937682
         heap_increase: 0
         stable_memory_increase: 0
   bench_merge_one_tier:
     total:
       calls: 1
-      instructions: 186785580
+      instructions: 187237113
       heap_increase: 50
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_candidates_capped:
     total:
       calls: 1
-      instructions: 1545271
+      instructions: 1566029
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100:
     total:
       calls: 1
-      instructions: 2878133
+      instructions: 2885880
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100_unscored:
     total:
       calls: 1
-      instructions: 116724
+      instructions: 117308
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_query_terms_mixed_top100:
+    total:
+      calls: 1
+      instructions: 14707912
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
