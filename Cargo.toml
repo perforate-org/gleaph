@@ -114,7 +114,7 @@ gleaph-vector-core = { path = "crates/vector-core" }
 gleaph-router-wire = { path = "crates/router-wire" }
 gleaph-sdk = { path = "sdk/client/rust" }
 lara-graph = { git = "https://github.com/perforate-org/lara", rev = "a0cf483fcacedb2f7381f7fadf08164ba55e20e0", features = ["ic-stable-structures"] }
-morph-dict = { git = "https://github.com/perforate-org/morph-dict", rev = "5c169501b3075f8044a02bc6023c01fad38e9092" }
+morph-dict = { git = "https://github.com/perforate-org/morph-dict", rev = "52fef14239800a865986d37edd94f1496d7ea045" }
 concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "317665e" }
 concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "317665e" }
 concorde-segment = { git = "https://github.com/perforate-org/concorde", rev = "317665e" }
