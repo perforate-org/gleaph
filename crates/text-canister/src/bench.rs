@@ -48,6 +48,9 @@ struct Fixture {
     /// The two most frequent terms (stop-word-like) beside two from the Zipf tail: what most
     /// natural-language queries look like to the driver.
     mixed_query: String,
+    /// Sixteen terms from the head of the vocabulary to its tail: a long query (a pasted
+    /// sentence, or one cut into CJK bigrams), where most lists stay essential to the driver.
+    long_query: String,
     /// Brute-force top-k truth over live stored postings.
     truth: Vec<TextHit>,
 }
@@ -74,6 +77,12 @@ fn build_fixture() -> Fixture {
     let mixed_query = [0, 1, 300, 700]
         .map(|rank| corpus.vocab[rank].as_str())
         .join(" ");
+    // Even vocabulary slots only: the ASCII ones (the odd slots are synthetic Japanese).
+    let long_query = [
+        0, 2, 4, 8, 16, 32, 64, 128, 256, 300, 512, 700, 1024, 1500, 1800, 2046,
+    ]
+    .map(|rank| corpus.vocab[rank].as_str())
+    .join(" ");
     let docs: Vec<TextDoc> = corpus
         .docs
         .iter()
@@ -118,10 +127,16 @@ fn build_fixture() -> Fixture {
             stores.exhaustive_search(&mixed_query, TOP_K as usize),
             "mixed search must equal brute force before measurement"
         );
+        assert_eq!(
+            stores.search(&long_query, TOP_K).expect("search"),
+            stores.exhaustive_search(&long_query, TOP_K as usize),
+            "long search must equal brute force before measurement"
+        );
 
         Fixture {
             query: dense_query,
             mixed_query,
+            long_query,
             truth,
         }
     })
@@ -155,6 +170,18 @@ fn bench_query_term_top100() -> canbench_rs::BenchResult {
 fn bench_query_terms_mixed_top100() -> canbench_rs::BenchResult {
     let f = black_box(fixture());
     let query = black_box(f.mixed_query.clone());
+    canbench_rs::bench_fn(move || {
+        let hits = with_stores(|stores| stores.search(&query, TOP_K).expect("search"));
+        black_box(hits);
+    })
+}
+
+/// Whole-path search for [`Fixture::long_query`]: sixteen terms, most of them essential to the
+/// driver, which then scores docid windows rather than one candidate at a time.
+#[bench(raw)]
+fn bench_query_terms_long_top100() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let query = black_box(f.long_query.clone());
     canbench_rs::bench_fn(move || {
         let hits = with_stores(|stores| stores.search(&query, TOP_K).expect("search"));
         black_box(hits);
