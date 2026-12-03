@@ -22,6 +22,8 @@ fn main() {
     // skip-mode output cached by one invocation is reused by normal-mode runs.
     println!("cargo:rerun-if-env-changed=POCKET_IC_SKIP_FEDERATION_WASM");
 
+    allow_duplicate_canister_entry_points();
+
     let pocket_ic_version = pocket_ic_version_from_manifest(&manifest_dir);
     let pocket_ic_bin = ensure_pocket_ic_binary(&manifest_dir, &pocket_ic_version);
     let pocket_ic_launcher = ensure_pocket_ic_launcher(&manifest_dir, &pocket_ic_bin);
@@ -41,6 +43,20 @@ fn main() {
     }
 
     build_wasm(&manifest_dir);
+}
+
+/// The test binaries link several canister crates (Router, Provision, Account, the text
+/// canister) as libraries for their wire types. `ic-cdk` gives every canister's entry points the
+/// same unmangled symbols on a host too (`canister_init`, `canister_post_upgrade`,
+/// `get_candid_pointer`), so an ELF linker rejects the second definition it pulls in; Apple's
+/// linker never loaded both and did not notice. Nothing on the host calls these symbols: the
+/// tests drive the wasm builds inside PocketIC. Only `#[no_mangle]`/`export_name` items can
+/// clash in Rust, so allowing duplicates here hides nothing else, and it applies to this
+/// package's test binaries only.
+fn allow_duplicate_canister_entry_points() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rustc-link-arg-tests=-Wl,--allow-multiple-definition");
+    }
 }
 
 fn ensure_pocket_ic_binary(manifest_dir: &Path, version: &str) -> PathBuf {
@@ -97,10 +113,12 @@ fn ensure_pocket_ic_binary(manifest_dir: &Path, version: &str) -> PathBuf {
 fn ensure_pocket_ic_launcher(manifest_dir: &Path, bin_path: &Path) -> PathBuf {
     let launcher_path = manifest_dir.join(".pocket-ic").join("pocket-ic-launcher");
     let script = format!(
-        r#"#!/bin/sh
+        r#"#!/usr/bin/env bash
 # Zed's integrated terminal can leak unrelated app file descriptors into child
 # processes. PocketIC's sandbox launcher inherits those descriptors further, so
 # close everything except stdio before execing the real server binary.
+# bash, not sh: POSIX only requires redirections on descriptors 0-9, and dash
+# (Debian and Ubuntu's /bin/sh) rejects `exec 10>&-`, so the launcher died there.
 i=3
 max=$(ulimit -n 2>/dev/null || echo 256)
 case "$max" in

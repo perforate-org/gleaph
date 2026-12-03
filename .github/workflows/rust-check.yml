@@ -2,12 +2,22 @@ name: Rust
 
 # No Rust gate existed, which is how a stale `ProvisionGraphArgs` literal could stop the whole
 # `gleaph-pocket-ic-tests` target set from compiling without anyone noticing (plans 0331/0343 added two
-# fields and one struct literal did not follow). `--tests` is the point: `cargo check` alone skips test
-# targets, and the breakage lived in one.
+# fields and one struct literal did not follow). Test targets are the point: the breakage lived in one.
 #
-# The runner is Linux. The GUI crates (gpui) type-check and lint there too: this job never links, so
-# their platform libraries are not needed. Hosted macOS runners sat in a queue until the job was
-# cancelled unstarted. Costs are bounded by the cache below.
+# The runner is Linux. The GUI crates (gpui) type-check and lint there too: this workflow never links,
+# so their platform libraries are not needed. Hosted macOS runners sat in a queue until the job was
+# cancelled unstarted.
+#
+# The jobs run in parallel, each on its own runner and cache, so the wall time is the slowest of them
+# rather than their sum:
+#   static    - formatting and the dependency-direction gate; neither compiles anything.
+#   clippy    - `cargo clippy --all-targets`, split in two: the gpui desktop crates, whose dependency
+#               tree (gpui, wgpu, x11, fonts) is about as large as the rest of the workspace's, and
+#               everything else. Clippy type-checks every target it lints, so a separate
+#               `cargo check --tests` pass would only repeat its front half.
+#   features  - feature sets the clippy jobs do not see: the fail-open lint packages without the
+#               feature unification `gleaph-pocket-ic-tests` brings (it turns on `pocket-ic-e2e` in the
+#               router), and the portable GQL crates' non-default features.
 
 on:
   push:
@@ -15,14 +25,21 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: rust-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
+  # Type-checking needs no debug info; build scripts and proc macros still compile to machine code,
+  # and this keeps that part (and the cache) smaller.
+  CARGO_PROFILE_DEV_DEBUG: "0"
   # This workflow type-checks and lints; it never runs a PocketIC test. Without this the
   # gleaph-pocket-ic-tests build script would build every canister wasm in release mode first.
   POCKET_IC_SKIP_FEDERATION_WASM: "1"
 
 jobs:
-  check:
+  static:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -42,15 +59,82 @@ jobs:
         run: |
           rustup toolchain install
           cargo fmt --version
-          cargo clippy --version
-
-      - uses: Swatinem/rust-cache@v2
 
       - name: Formatting
         run: cargo fmt --all -- --check
 
-      - name: Every target compiles, tests included
-        run: cargo check --workspace --tests
+      - name: Portable GQL crates stay free of workspace and Internet Computer dependencies
+        run: scripts/check-dependency-direction.sh
+
+  clippy:
+    name: clippy (${{ matrix.scope }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        scope: [desktop, workspace]
+    env:
+      # The desktop scope lints these crates; the workspace scope lints every other member. A new
+      # member missing from this list lands in the workspace scope, which is slower but still gated.
+      DESKTOP_CRATES: >-
+        gleaph-console gleaph-graph-explorer gleaph-result-table gleaph-theme gpui-graph
+        graph-view-core graph-view-rune graph-view-web
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Authenticate the private Cargo git dependency
+        env:
+          GLEV_RELEASE_TOKEN: ${{ secrets.GLEV_RELEASE_TOKEN }}
+        run: |
+          test -n "$GLEV_RELEASE_TOKEN"
+          git config --global url."https://x-access-token:${GLEV_RELEASE_TOKEN}@github.com/".insteadOf "https://github.com/"
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          cargo clippy --version
+
+      # Pull requests restore main's cache but do not write their own: saving takes a while and a
+      # pull request's cache is visible only to that pull request.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.scope }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # `[workspace.lints]` in Cargo.toml holds the deny-level lints behind the type, encapsulation
+      # and scoped-release rules in AGENTS.md. Warnings are not promoted here: only the lints that
+      # table denies gate the build. Compile errors in any target, tests included, fail it too.
+      - name: Every target compiles and passes the workspace lints
+        env:
+          SCOPE: ${{ matrix.scope }}
+        run: |
+          args=()
+          for crate in $DESKTOP_CRATES; do
+            if [ "$SCOPE" = desktop ]; then args+=(-p "$crate"); else args+=(--exclude "$crate"); fi
+          done
+          if [ "$SCOPE" = workspace ]; then args=(--workspace "${args[@]}"); fi
+          cargo clippy "${args[@]}" --all-targets
+
+  features:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Authenticate the private Cargo git dependency
+        env:
+          GLEV_RELEASE_TOKEN: ${{ secrets.GLEV_RELEASE_TOKEN }}
+        run: |
+          test -n "$GLEV_RELEASE_TOKEN"
+          git config --global url."https://x-access-token:${GLEV_RELEASE_TOKEN}@github.com/".insteadOf "https://github.com/"
+
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          cargo clippy --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Boundary modules opt into `wildcard_enum_match_arm` /
       # `let_underscore_must_use` with module-level deny attributes. Running
@@ -58,16 +142,7 @@ jobs:
       - name: Fail-open lints
         run: scripts/check-fail-open-lints.sh
 
-      # `[workspace.lints]` in Cargo.toml holds the deny-level lints behind the type, encapsulation
-      # and scoped-release rules in AGENTS.md. Warnings are not promoted here: only the lints that
-      # table denies gate the build.
-      - name: Workspace lints
-        run: cargo clippy --workspace --all-targets
-
-      - name: Portable GQL crates stay free of workspace and Internet Computer dependencies
-        run: scripts/check-dependency-direction.sh
-
-      # `--workspace --tests` builds default features only, which is how `gleaph-gql --features format`
+      # The workspace build compiles default features only, which is how `gleaph-gql --features format`
       # rotted after ADR 0089 added a grant resource variant the formatter did not handle
       # (GAP-2026-11-11-001). These crates keep non-default feature surfaces, so compile them too.
       - name: Portable GQL crates compile with their non-default feature surface
