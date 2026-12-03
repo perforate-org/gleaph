@@ -35,7 +35,6 @@
         clippy::too_many_lines,
         clippy::unnecessary_trailing_comma,
         clippy::unused_async_trait_impl,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -463,11 +462,7 @@ fn read_active_release(
             Encode!(&()).expect("encode"),
         )
         .expect("release_get_active");
-    Decode!(
-        &bytes,
-        Option<gleaph_artifact_api::types::ReleaseActivateResult>
-    )
-    .expect("decode release_get_active")
+    Decode!(&bytes, Option<ReleaseActivateResult>).expect("decode release_get_active")
 }
 
 #[test]

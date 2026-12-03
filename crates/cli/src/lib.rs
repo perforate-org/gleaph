@@ -38,7 +38,6 @@
     clippy::wildcard_enum_match_arm,
     missing_docs,
     unsafe_code,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(

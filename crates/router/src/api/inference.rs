@@ -239,15 +239,15 @@ fn set_ask_parameter_values(
         .filter(|entry| !entry.value.is_empty())
         .collect();
     canonical.sort_by(|left, right| left.value.cmp(&right.value));
-    let mut domains = crate::facade::stable::graph_catalog::routing_domains(graph_id)?;
+    let mut domains = graph_catalog::routing_domains(graph_id)?;
     if canonical.is_empty() {
         domains.remove(&parameter);
         general_routing::validate_domains(&domains)?;
-        return crate::facade::stable::graph_catalog::clear_routing_domain(graph_id, &parameter);
+        return graph_catalog::clear_routing_domain(graph_id, &parameter);
     }
     domains.insert(parameter.clone(), canonical.clone());
     general_routing::validate_domains(&domains)?;
-    crate::facade::stable::graph_catalog::set_routing_domain(graph_id, parameter, canonical)
+    graph_catalog::set_routing_domain(graph_id, parameter, canonical)
 }
 
 /// Read the graph's declared parameter domains, sorted by parameter name.
@@ -258,7 +258,7 @@ fn get_ask_parameter_values(
     let graph_id = graph_catalog::lookup_graph_id(&graph_name)
         .ok_or_else(|| RouterError::NotFound(graph_name.clone()))?;
     authorize_graph_routing_authority(&msg_caller(), graph_id)?;
-    let domains = crate::facade::stable::graph_catalog::routing_domains(graph_id)?;
+    let domains = graph_catalog::routing_domains(graph_id)?;
     Ok(domains.into_iter().collect())
 }
 

@@ -369,7 +369,7 @@ mod tests {
         assert!(decoded.federation_configured());
         assert_eq!(
             decoded.federation_routing().unwrap().shard_id,
-            gleaph_graph_kernel::federation::ShardId::new(0)
+            ShardId::new(0)
         );
     }
 }

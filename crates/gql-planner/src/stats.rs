@@ -71,7 +71,7 @@ pub trait GraphStats {
         &self,
         label: Option<&str>,
         property: &str,
-        direction: gleaph_gql::types::EdgeDirection,
+        direction: EdgeDirection,
     ) -> bool {
         let _ = (label, direction);
         self.is_edge_property_indexed(property)
@@ -87,7 +87,7 @@ pub trait GraphStats {
         &self,
         label: Option<&str>,
         property: &str,
-        direction: gleaph_gql::types::EdgeDirection,
+        direction: EdgeDirection,
     ) -> bool {
         let _ = (label, property, direction);
         false

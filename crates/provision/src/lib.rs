@@ -26,7 +26,6 @@
     clippy::unwrap_used,
     clippy::used_underscore_binding,
     missing_docs,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
@@ -85,7 +84,7 @@ use crate::types::{
 use ic_cdk_macros::{init, post_upgrade, query, update};
 
 #[init]
-fn init(args: crate::canister::init::ProvisionInitArgs) {
+fn init(args: canister::init::ProvisionInitArgs) {
     handlers::init_handler(args);
 }
 
@@ -99,9 +98,9 @@ fn admin_set_service_config(
     config: ServiceConfig,
 ) -> Result<ServiceConfig, ServiceConfigUpdateError> {
     let caller = ic_cdk::api::msg_caller();
-    crate::canister::set_service_config_with_caller(
+    canister::set_service_config_with_caller(
         caller,
-        &crate::stable::store::ProvisionJobStore::new(),
+        &stable::store::ProvisionJobStore::new(),
         config,
     )
 }
@@ -164,21 +163,21 @@ fn get_deployment(deployment_id: DeploymentId) -> Result<DeploymentRecord, Deplo
 #[query]
 fn get_deployment_canisters(
     deployment_id: DeploymentId,
-) -> Result<Vec<crate::types::DeploymentCanister>, DeploymentQueryError> {
+) -> Result<Vec<types::DeploymentCanister>, DeploymentQueryError> {
     handlers::deployment_canisters_handler(deployment_id)
 }
 
 #[update]
 async fn repair_failed_deployment_canisters(
     deployment_id: DeploymentId,
-) -> Result<Vec<crate::types::FailedCanisterRepair>, DeploymentQueryError> {
+) -> Result<Vec<types::FailedCanisterRepair>, DeploymentQueryError> {
     handlers::repair_failed_deployment_canisters_handler(deployment_id).await
 }
 
 #[query]
 fn deployment_jobs(
     deployment_id: DeploymentId,
-) -> Result<Vec<crate::types::DeploymentJobSummary>, DeploymentQueryError> {
+) -> Result<Vec<types::DeploymentJobSummary>, DeploymentQueryError> {
     handlers::deployment_jobs_handler(deployment_id)
 }
 
@@ -186,14 +185,14 @@ fn deployment_jobs(
 fn deployment_job(
     deployment_id: DeploymentId,
     request_id: [u8; 32],
-) -> Result<Option<crate::types::ProvisionJobView>, DeploymentQueryError> {
+) -> Result<Option<ProvisionJobView>, DeploymentQueryError> {
     handlers::deployment_job_handler(deployment_id, request_id)
 }
 
 #[query]
 fn billing_grants(
     deployment_id: DeploymentId,
-) -> Result<Vec<crate::types::BillingGrantView>, DeploymentQueryError> {
+) -> Result<Vec<types::BillingGrantView>, DeploymentQueryError> {
     handlers::billing_grants_handler(deployment_id)
 }
 
@@ -201,7 +200,7 @@ fn billing_grants(
 fn billing_grant_status(
     authority: Principal,
     idempotency_key: [u8; 32],
-) -> Result<Option<crate::types::BillingGrantView>, DeploymentQueryError> {
+) -> Result<Option<types::BillingGrantView>, DeploymentQueryError> {
     handlers::billing_grant_status_handler(authority, idempotency_key)
 }
 
@@ -209,21 +208,21 @@ fn billing_grant_status(
 async fn request_deployment_termination(
     deployment_id: DeploymentId,
     reason: String,
-) -> Result<crate::types::DeploymentTermination, crate::types::DeploymentTerminationError> {
+) -> Result<types::DeploymentTermination, types::DeploymentTerminationError> {
     handlers::request_deployment_termination_handler(deployment_id, reason).await
 }
 
 #[update]
 fn expire_deployment_suspensions(
     limit: u32,
-) -> Result<Vec<crate::types::DeploymentTermination>, crate::types::DeploymentTerminationError> {
+) -> Result<Vec<types::DeploymentTermination>, types::DeploymentTerminationError> {
     handlers::expire_deployment_suspensions_handler(limit)
 }
 
 #[update]
 async fn resume_pending_cleanups(
     limit: u32,
-) -> Result<Vec<crate::types::CleanupSweepJob>, crate::types::CleanupSweepError> {
+) -> Result<Vec<types::CleanupSweepJob>, types::CleanupSweepError> {
     handlers::resume_pending_cleanups_handler(limit).await
 }
 
@@ -232,33 +231,33 @@ async fn delete_deployment_canisters(
     deployment_id: DeploymentId,
     confirmation: String,
     force: bool,
-) -> Result<crate::types::DeploymentTermination, crate::types::DeploymentTerminationError> {
+) -> Result<types::DeploymentTermination, types::DeploymentTerminationError> {
     handlers::delete_deployment_canisters_handler(deployment_id, confirmation, force).await
 }
 
 #[update]
 async fn cancel_deployment_termination(
     deployment_id: DeploymentId,
-) -> Result<crate::types::DeploymentTermination, crate::types::DeploymentTerminationError> {
+) -> Result<types::DeploymentTermination, types::DeploymentTerminationError> {
     handlers::cancel_deployment_termination_handler(deployment_id).await
 }
 
 #[query]
 fn deployment_termination(
     deployment_id: DeploymentId,
-) -> Result<Option<crate::types::DeploymentTermination>, DeploymentQueryError> {
+) -> Result<Option<types::DeploymentTermination>, DeploymentQueryError> {
     handlers::deployment_termination_handler(deployment_id)
 }
 
 #[query]
-fn get_service_ledger() -> Result<crate::types::ServiceLedger, WithdrawError> {
+fn get_service_ledger() -> Result<types::ServiceLedger, WithdrawError> {
     handlers::service_ledger_handler()
 }
 
 #[query]
 fn get_withdrawal(
     idempotency_key: [u8; 32],
-) -> Result<Option<crate::types::WithdrawalRecord>, WithdrawError> {
+) -> Result<Option<types::WithdrawalRecord>, WithdrawError> {
     handlers::withdrawal_handler(idempotency_key)
 }
 
@@ -278,9 +277,7 @@ fn complete_graph_registration(ack: RouterRegistrationAck) -> RouterRegistration
 }
 
 #[update]
-async fn delete_resource(
-    req: crate::types::ResourceDeletionRequest,
-) -> crate::types::ResourceDeletionResult {
+async fn delete_resource(req: types::ResourceDeletionRequest) -> types::ResourceDeletionResult {
     handlers::delete_resource_handler(req).await
 }
 
@@ -348,7 +345,7 @@ fn admin_finalize_dict_catalog(
 }
 
 #[query]
-fn admin_get_dict_catalog_status(key: crate::types::DictCatalogKey) -> Option<DictCatalogStatus> {
+fn admin_get_dict_catalog_status(key: types::DictCatalogKey) -> Option<DictCatalogStatus> {
     handlers::admin_get_dict_catalog_status_handler(key)
 }
 

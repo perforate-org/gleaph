@@ -464,7 +464,7 @@ pub(crate) fn execute_ops_from<'a>(
     ctx: &'a ExecuteCtx<'a>,
     ops: &'a [PlanOp],
     initial_rows: Vec<PlanRow>,
-) -> Pin<Box<dyn std::future::Future<Output = Result<Vec<PlanRow>, PlanQueryError>> + 'a>> {
+) -> Pin<Box<dyn Future<Output = Result<Vec<PlanRow>, PlanQueryError>> + 'a>> {
     Box::pin(async move {
         let store = ctx.store;
         let parameters = ctx.parameters;
@@ -803,8 +803,7 @@ pub(crate) fn execute_ops_from<'a>(
                     // ISO/IEC 39075:2024 16.3: the yield clause projects the binding table. Kept
                     // bindings keep their values; the pattern's other variables are dropped so
                     // later parts and the emitted row cannot see them.
-                    let keep: std::collections::BTreeSet<&str> =
-                        bindings.iter().map(std::convert::AsRef::as_ref).collect();
+                    let keep: BTreeSet<&str> = bindings.iter().map(AsRef::as_ref).collect();
                     rows.into_iter()
                         .map(|row| {
                             let mut kept = row.into_btree_map();
@@ -1221,7 +1220,7 @@ mod tests {
                     expr: Box::new(Expr::var("a")),
                     property: "nick".into(),
                 })),
-                op: gleaph_gql::ast::CmpOp::Eq,
+                op: CmpOp::Eq,
                 right: Box::new(Expr::new(ExprKind::Literal(Value::Text(value.into())))),
             })
         };
@@ -1265,7 +1264,7 @@ mod tests {
                 expr: Box::new(Expr::var("a")),
                 property: "nick".into(),
             })),
-            op: gleaph_gql::ast::CmpOp::Eq,
+            op: CmpOp::Eq,
             right: Box::new(Expr::new(ExprKind::Literal(Value::Text("same".into())))),
         });
         let plan = plan(vec![
@@ -2438,14 +2437,14 @@ mod tests {
             (
                 PlanOp::Search {
                     binding: "d".into(),
-                    provider: gleaph_gql_planner::plan::SearchProviderPlan::VectorIndex {
+                    provider: SearchProviderPlan::VectorIndex {
                         index_name: vec!["document_embedding".into()],
-                        query: gleaph_gql::ast::Expr::var("query"),
-                        limit: gleaph_gql::ast::Expr::int(100),
+                        query: Expr::var("query"),
+                        limit: Expr::int(100),
                         filter: None,
                     },
-                    output: gleaph_gql_planner::plan::SearchOutputPlan {
-                        kind: gleaph_gql_planner::plan::SearchOutputKind::Score,
+                    output: SearchOutputPlan {
+                        kind: SearchOutputKind::Score,
                         alias: "similarity".into(),
                     },
                 },
@@ -2474,7 +2473,7 @@ mod tests {
     fn principal_eq(variable: &str) -> Expr {
         Expr::new(ExprKind::Compare {
             left: Box::new(prop(variable, "principal_id")),
-            op: gleaph_gql::ast::CmpOp::Eq,
+            op: CmpOp::Eq,
             right: Box::new(Expr::new(ExprKind::Literal(Value::Text(
                 "caller-x".to_owned(),
             )))),
@@ -2484,7 +2483,7 @@ mod tests {
     fn is_labeled(variable: &str, label: &str) -> Expr {
         Expr::new(ExprKind::IsLabeled {
             expr: Box::new(var(variable)),
-            label: gleaph_gql::types::LabelExpr::Name(label.into()),
+            label: LabelExpr::Name(label.into()),
             negated: false,
         })
     }
@@ -2582,7 +2581,7 @@ mod tests {
         (d1, d2, d3, d4)
     }
 
-    fn semi_doc_names(result: &crate::plan::query::executor::PlanQueryResult) -> Vec<String> {
+    fn semi_doc_names(result: &PlanQueryResult) -> Vec<String> {
         result
             .rows
             .iter()

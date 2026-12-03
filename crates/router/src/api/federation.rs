@@ -195,7 +195,7 @@ fn list_in_doubt_mutations(
     args: types::AdminListInDoubtArgs,
 ) -> Result<types::AdminListInDoubtResult, RouterError> {
     auth::require_cap(&msg_caller(), gleaph_auth::AdminCaps::MANAGE_FEDERATION)?;
-    let store = crate::facade::store::RouterStore::new();
+    let store = RouterStore::new();
     let view = crate::facade::store::InDoubtView::new(&store, crate::facade::store::ic_time_ns());
     let (found, last_examined, scanned) =
         view.scan(args.start_after.as_ref(), args.max_scan as usize);
@@ -220,7 +220,7 @@ async fn resolve_in_doubt_mutation(
     args: types::AdminResolveInDoubtArgs,
 ) -> Result<types::AdminResolveInDoubtResult, RouterError> {
     auth::require_cap(&msg_caller(), gleaph_auth::AdminCaps::MANAGE_FEDERATION)?;
-    let store = crate::facade::store::RouterStore::new();
+    let store = RouterStore::new();
     let view = crate::facade::store::InDoubtView::new(&store, crate::facade::store::ic_time_ns());
     let key = args.key;
     let mutation_id = view.resolve(&key, crate::facade::store::InDoubtResolution::AbortInDoubt)?;
@@ -414,7 +414,7 @@ async fn advance_vector_maintenance(
 async fn provision_graph(
     args: types::ProvisionGraphArgs,
 ) -> Result<types::ProvisionGraphResponse, RouterError> {
-    let caller = ic_cdk::api::msg_caller();
+    let caller = msg_caller();
     auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_FEDERATION)?;
     crate::provisioning::graph::provision_graph_flow(caller, args).await
 }

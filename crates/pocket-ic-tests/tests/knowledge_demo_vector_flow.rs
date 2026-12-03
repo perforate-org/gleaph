@@ -29,7 +29,6 @@
         clippy::indexing_slicing,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -315,7 +314,7 @@ fn write_embeddings_fixture(path: &Path) {
     for (source_id, seed) in [("d1", 0u8), ("d2", 1), ("d3", 2)] {
         let values = embedding_values(seed)
             .iter()
-            .map(std::string::ToString::to_string)
+            .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(",");
         body.push_str(&format!(

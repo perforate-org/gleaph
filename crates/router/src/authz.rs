@@ -150,7 +150,7 @@ impl PlanCatalogView for RouterCatalogView<'_> {
         self.store
             .lookup_property_id(graph, name)
             .ok()
-            .map(gleaph_graph_kernel::entry::PropertyId::raw)
+            .map(PropertyId::raw)
     }
 
     fn vector_index_source(&self, graph: GraphId, index_name: &str) -> Option<VectorIndexSource> {
@@ -339,15 +339,15 @@ fn edge_row(graph: u32, operation: GraphOperation, label_id: u32) -> Privilege {
 /// values, to serve them. Such variables are *topology-only* and the unconstrained
 /// scan that binds them takes the marker + per-bucket path, not the tenancy-only
 /// full-map path.
-fn collect_property_reading_vars(plan: &PhysicalPlan) -> std::collections::BTreeSet<Rc<str>> {
-    let mut out = std::collections::BTreeSet::new();
+fn collect_property_reading_vars(plan: &PhysicalPlan) -> BTreeSet<Rc<str>> {
+    let mut out = BTreeSet::new();
     for op in plan.ops() {
         collect_property_reading_vars_in_op(op, &mut out);
     }
     out
 }
 
-fn collect_property_reading_vars_in_op(op: &PlanOp, out: &mut std::collections::BTreeSet<Rc<str>>) {
+fn collect_property_reading_vars_in_op(op: &PlanOp, out: &mut BTreeSet<Rc<str>>) {
     match op {
         PlanOp::Filter { condition } => {
             if expr_reads_vertex_property(condition) {
@@ -455,7 +455,7 @@ fn expr_contains_property_access(expr: &Expr) -> bool {
 /// property-reading sub-expression. A bare `Variable(v)` reference does NOT
 /// automatically mark `v` here — the caller decides via [`col_has_vertex_hydration`]
 /// for `Project` columns whether the variable is being hydrated as a vertex record.
-fn mark_expr_vars_as_reading(expr: &Expr, out: &mut std::collections::BTreeSet<Rc<str>>) {
+fn mark_expr_vars_as_reading(expr: &Expr, out: &mut BTreeSet<Rc<str>>) {
     if let Some(root) = property_access_root(expr) {
         out.insert(Rc::from(root.as_str()));
     }
@@ -1328,7 +1328,7 @@ fn walk_op(
             let SearchProviderPlan::VectorIndex { index_name, .. } = provider;
             let index_name = index_name
                 .iter()
-                .map(std::convert::AsRef::as_ref)
+                .map(AsRef::as_ref)
                 .collect::<Vec<_>>()
                 .join(".");
             require_vector_search_rows(reqs, scope, catalog, binding.as_ref(), &index_name);
@@ -1456,8 +1456,7 @@ fn walk_op(
         // label facts, deferred reads and property-read demand of every other variable. A later
         // op cannot reference a dropped binding (the planner validates scope).
         PlanOp::KeepBindings { bindings } => {
-            let keep: std::collections::BTreeSet<&str> =
-                bindings.iter().map(std::convert::AsRef::as_ref).collect();
+            let keep: BTreeSet<&str> = bindings.iter().map(AsRef::as_ref).collect();
             scope
                 .var_labels
                 .retain(|variable, _| keep.contains(variable.as_ref()));
@@ -2346,7 +2345,7 @@ struct StoreRequirementNames<'a> {
 
 impl RequirementNames for StoreRequirementNames<'_> {
     fn graph_name(&self, graph_raw: u32) -> Option<String> {
-        crate::facade::stable::graph_catalog::graph_name(GraphId::from_raw(graph_raw))
+        graph_catalog::graph_name(GraphId::from_raw(graph_raw))
     }
 
     fn vertex_label(&self, graph_raw: u32, label_id: u32) -> Option<String> {
@@ -4276,7 +4275,7 @@ mod tests {
             label: node_label_of_edge("KNOWS"),
             label_expr: None,
             var_len: None,
-            cost: gleaph_gql_planner::plan::ShortestPathCost::HopCount,
+            cost: ShortestPathCost::HopCount,
         }]);
         let demands = reqs.graphs.get(&GRAPH_RAW).unwrap();
         assert_eq!(
@@ -4296,7 +4295,7 @@ mod tests {
             label: node_label_of_edge("KNOWS"),
             label_expr: None,
             var_len: None,
-            cost: gleaph_gql_planner::plan::ShortestPathCost::HopCount,
+            cost: ShortestPathCost::HopCount,
         }]);
         assert_eq!(
             reverse.graphs.get(&GRAPH_RAW).unwrap().conjunctive,
@@ -5041,8 +5040,7 @@ mod tests {
         let owner = Principal::from_slice(&[0x0A; 29]);
         crate::facade::auth::grant_admins(&[owner]);
         register_test_graph(&store, owner, "explain.main");
-        let graph_id = crate::facade::stable::graph_catalog::lookup_graph_id("explain.main")
-            .expect("registered graph");
+        let graph_id = graph_catalog::lookup_graph_id("explain.main").expect("registered graph");
 
         // Prepared record with one conjunctive MATCH demand on label 1 of its graph.
         let mut reqs = RequirementSet::default();

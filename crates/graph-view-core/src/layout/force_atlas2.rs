@@ -1502,12 +1502,12 @@ mod tests {
         let mut via_rebuild = ForceAtlas2::default();
         via_rebuild.rebuild(&lg, &mut state_a);
         let mut via_sync = ForceAtlas2::default();
-        let delta = crate::layout::LayoutDelta {
+        let delta = LayoutDelta {
             remap: vec![None, None, None],
         };
         assert_eq!(
             via_sync.apply_delta(&lg, &delta, &mut state_b),
-            crate::layout::LayoutSync::Applied
+            LayoutSync::Applied
         );
 
         assert_eq!(via_rebuild.cooling, via_sync.cooling);
@@ -1552,7 +1552,7 @@ mod tests {
 
         // Remove node 0; node 1 compacts into its slot and a fresh node
         // appears at the end.
-        let delta = crate::layout::LayoutDelta {
+        let delta = LayoutDelta {
             remap: vec![Some(1), Some(2), None],
         };
         let mut next = Graph::new();
@@ -1566,7 +1566,7 @@ mod tests {
         state2.positions[2] = Vec2::new(500.0, 500.0);
         assert_eq!(
             fa.apply_delta(&lg2, &delta, &mut state2),
-            crate::layout::LayoutSync::Applied
+            LayoutSync::Applied
         );
         assert_eq!(fa.convergence[0], carried, "carried factor follows remap");
         assert_eq!(fa.convergence[2], 1.0, "fresh node starts fully adaptive");
@@ -1607,12 +1607,12 @@ mod tests {
         let (lg_grown, mut state_grown) = project(&grown);
         state_grown.positions.copy_from_slice(&state.positions);
 
-        let delta = crate::layout::LayoutDelta {
+        let delta = LayoutDelta {
             remap: vec![Some(0), Some(1), Some(2), Some(3)],
         };
         assert_eq!(
             fa.apply_delta(&lg_grown, &delta, &mut state_grown),
-            crate::layout::LayoutSync::Applied
+            LayoutSync::Applied
         );
 
         // Full rebuild over the same projection must derive identical masses.
@@ -1630,10 +1630,10 @@ mod tests {
         let (lg, mut state) = project(&g);
         let mut fa = ForceAtlas2::default();
         fa.rebuild(&lg, &mut state);
-        let delta = crate::layout::LayoutDelta { remap: vec![None] };
+        let delta = LayoutDelta { remap: vec![None] };
         assert_eq!(
             fa.apply_delta(&lg, &delta, &mut state),
-            crate::layout::LayoutSync::RebuildRequired
+            LayoutSync::RebuildRequired
         );
     }
 

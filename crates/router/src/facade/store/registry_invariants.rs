@@ -79,7 +79,7 @@ pub(super) fn check_registry_invariants() -> Result<(), String> {
             if runtime
                 .index_cluster
                 .iter()
-                .any(|principal| *principal == candid::Principal::anonymous())
+                .any(|principal| *principal == Principal::anonymous())
             {
                 return Err(format!(
                     "ROUTER_GRAPH_RUNTIME_CONFIG[{graph_id:?}] has anonymous index_cluster member"
@@ -138,7 +138,7 @@ pub(super) fn check_registry_invariants() -> Result<(), String> {
             let group_index = usize::try_from(key.shard_id.raw() / runtime.index_group_size)
                 .map_err(|_| format!("ROUTER_SHARDS[{key:?}] group index overflow"))?;
             // An indexless shard (ADR 0054) has no index canister and no index_cluster entry.
-            if entry.index_canister != candid::Principal::anonymous() {
+            if entry.index_canister != Principal::anonymous() {
                 let expected_index_canister = runtime.index_cluster.get(group_index).ok_or_else(|| {
                     format!(
                         "ROUTER_SHARDS[{key:?}] group {group_index} out of runtime index_cluster bounds {}",

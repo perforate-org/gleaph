@@ -917,7 +917,7 @@ fn aggregate_edges<S>(
     viewport: &Viewport,
 ) -> Vec<PaintEdgeSplat>
 where
-    S: std::hash::BuildHasher + Default + Clone,
+    S: BuildHasher + Default + Clone,
 {
     /// Screen-space cell edge, in points: small enough to read as density, large enough that a
     /// viewport holds a few thousand cells at most.
@@ -3693,7 +3693,7 @@ mod tests {
         vp.set_size(Vec2::new(200.0, 200.0));
         // Fit a 200x200 world bounds -> zoom 1.0.
         vp.fit_bounds(
-            crate::viewport::WorldBounds {
+            WorldBounds {
                 min: Vec2::new(-100.0, -100.0),
                 max: Vec2::new(100.0, 100.0),
             },
@@ -3702,7 +3702,7 @@ mod tests {
         let h1 = base_height(&vp);
         // Fit a 100x100 world bounds -> zoom 2.0.
         vp.fit_bounds(
-            crate::viewport::WorldBounds {
+            WorldBounds {
                 min: Vec2::new(-50.0, -50.0),
                 max: Vec2::new(50.0, 50.0),
             },
@@ -3740,7 +3740,7 @@ mod tests {
         let mut vp = Viewport::new();
         vp.set_size(Vec2::new(200.0, 200.0));
         vp.fit_bounds(
-            crate::viewport::WorldBounds {
+            WorldBounds {
                 min: Vec2::new(-10.0, -10.0),
                 max: Vec2::new(110.0, 40.0),
             },
@@ -4057,7 +4057,7 @@ mod tests {
         let mut vp = Viewport::new();
         vp.set_size(Vec2::new(200.0, 200.0));
         vp.fit_bounds(
-            crate::viewport::WorldBounds {
+            WorldBounds {
                 min: Vec2::new(-10.0, -10.0),
                 max: Vec2::new(110.0, 10.0),
             },
@@ -5539,12 +5539,12 @@ mod density_approximation_study {
     #[ignore]
     fn cell_aggregates_track_the_exact_density() {
         let (midpoints, normals) = sample(4000);
-        let radius = crate::paint::DENSITY_RADIUS;
+        let radius = DENSITY_RADIUS;
         let grid = DensityGrid::new(&midpoints, radius);
         let all: Vec<usize> = (0..midpoints.len()).collect();
 
         let started = std::time::Instant::now();
-        let exact = crate::paint::signed_densities_for(&grid, &midpoints, &normals, radius, &all);
+        let exact = signed_densities_for(&grid, &midpoints, &normals, radius, &all);
         let exact_us = started.elapsed().as_micros();
         let energy: f32 = exact.iter().map(|v| v.abs()).sum::<f32>() / all.len() as f32;
         println!("exact: {exact_us} us, mean |density| {energy:.3}");

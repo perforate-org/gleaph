@@ -102,7 +102,6 @@
         clippy::match_wildcard_for_single_variants,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -625,7 +624,7 @@ fn create_index_migration_converges_active_with_complete_postings() {
     let gleaph_migration_api::SchemaMigrationRecord::V1(record_v1) = applied_record;
     assert!(matches!(
         record_v1.state,
-        gleaph_migration_api::SchemaMigrationRecordState::Applied { .. }
+        SchemaMigrationRecordState::Applied { .. }
     ));
     assert!(matches!(
         record_v1.profile.as_slice(),

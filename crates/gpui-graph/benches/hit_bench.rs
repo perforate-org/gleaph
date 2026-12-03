@@ -14,7 +14,6 @@
     clippy::cast_precision_loss,
     clippy::expect_used,
     clippy::too_many_lines,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
@@ -24,7 +23,6 @@
         clippy::cast_precision_loss,
         clippy::expect_used,
         clippy::too_many_lines,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -183,7 +181,7 @@ fn bench_hit_test(c: &mut Criterion) {
 
         // Sanity: every measured point must exercise the path its name
         // claims, and both node paths must agree.
-        let indexed_node = gpui_graph::hit_test(
+        let indexed_node = hit_test(
             &synced,
             &case.vp,
             &style,

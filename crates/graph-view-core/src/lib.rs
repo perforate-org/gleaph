@@ -42,7 +42,6 @@
     clippy::unwrap_used,
     elided_lifetimes_in_paths,
     missing_docs,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(

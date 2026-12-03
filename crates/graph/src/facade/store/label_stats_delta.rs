@@ -133,7 +133,7 @@ impl GraphStore {
     /// time fence, including operations that have not started yet.
     ///
     /// This neither rolls back earlier message segments nor permanently fences a mutation ID.
-    pub(crate) async fn guard_plan_continuation<F: std::future::Future>(
+    pub(crate) async fn guard_plan_continuation<F: Future>(
         &self,
         mutation_id: Option<MutationId>,
         execution: F,
@@ -142,7 +142,7 @@ impl GraphStore {
             .await
     }
 
-    async fn guard_plan_continuation_with_clock<F: std::future::Future>(
+    async fn guard_plan_continuation_with_clock<F: Future>(
         &self,
         mutation_id: Option<MutationId>,
         execution: F,
@@ -529,7 +529,7 @@ impl GraphStore {
         } = delta;
         self.commit_record_completed_ordered_vertex_batch_journal_at(
             ic_time_ns(),
-            crate::facade::JournalDelta {
+            JournalDelta {
                 mutation_id,
                 row_count,
                 emitted_delta_first_seq,
@@ -677,7 +677,7 @@ impl GraphStore {
     ) {
         self.commit_record_completed_ordered_edge_batch_journal_at(
             ic_time_ns(),
-            crate::facade::JournalDelta {
+            JournalDelta {
                 mutation_id,
                 row_count,
                 emitted_delta_first_seq,
@@ -1335,7 +1335,7 @@ mod tests {
             let error = if ordered {
                 store.commit_record_completed_ordered_edge_batch_journal_at(
                     11,
-                    crate::facade::JournalDelta {
+                    JournalDelta {
                         mutation_id: id,
                         row_count: 1,
                         emitted_delta_first_seq: None,
@@ -1503,7 +1503,7 @@ mod tests {
                 },
             )
             .expect("persist delta");
-        store.commit_record_completed_mutation_journal(crate::facade::JournalDelta {
+        store.commit_record_completed_mutation_journal(JournalDelta {
             mutation_id: 11.into(),
             row_count: 5,
             emitted_delta_first_seq: Some(event.shard_event_seq),
@@ -1719,7 +1719,7 @@ mod tests {
         };
         store.commit_record_completed_ordered_edge_batch_journal_at(
             12,
-            crate::facade::JournalDelta {
+            JournalDelta {
                 mutation_id: 12_000.into(),
                 row_count: 2,
                 emitted_delta_first_seq: Some(4.into()),
@@ -1772,7 +1772,7 @@ mod tests {
         };
         store.commit_record_completed_ordered_edge_batch_journal_at(
             12,
-            crate::facade::JournalDelta {
+            JournalDelta {
                 mutation_id: 12_002.into(),
                 row_count: 2,
                 emitted_delta_first_seq: Some(6.into()),

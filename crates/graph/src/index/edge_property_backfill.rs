@@ -613,7 +613,7 @@ mod tests {
     }
 
     fn sortable_f32(v: f32) -> Vec<u8> {
-        crate::property::sortable_index_key(&Value::Float32(v)).expect("sortable key")
+        sortable_index_key(&Value::Float32(v)).expect("sortable key")
     }
 
     #[test]

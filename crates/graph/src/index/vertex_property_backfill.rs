@@ -404,7 +404,7 @@ mod tests {
                 },
                 inline: None,
             },
-            candid::Principal::from_slice(&[0x5E, 0x11]),
+            Principal::from_slice(&[0x5E, 0x11]),
         )
         .expect("register building scope");
         let _catalog = crate::index::catalog_context::enter(IndexedPropertyCatalog {
@@ -610,9 +610,7 @@ mod tests {
 
         assert!(result.done);
         let inserts = index.inserts.lock().unwrap().clone();
-        let key = |v: i64| {
-            crate::property::sortable_index_key(&Value::Int64(v)).expect("int64 indexable")
-        };
+        let key = |v: i64| sortable_index_key(&Value::Int64(v)).expect("int64 indexable");
         let mut posted: Vec<(u64, u32, Vec<u8>)> = inserts
             .into_iter()
             .map(|(_, physical, property_id, payload, _)| (physical.raw(), property_id, payload))

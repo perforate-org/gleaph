@@ -83,7 +83,7 @@ fn output_column_from_project(
     kinds: &HashMap<String, OutputBindingKind>,
 ) -> OutputColumn {
     let (name, source_var) = project_column_name_and_var(col);
-    let kind = match source_var.as_ref().map(std::convert::AsRef::as_ref) {
+    let kind = match source_var.as_ref().map(AsRef::as_ref) {
         Some(var) => kinds
             .get(var)
             .copied()

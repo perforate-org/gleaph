@@ -360,7 +360,7 @@ impl<'a> BinaryCursor<'a> {
     fn read_string(&mut self) -> Result<String, ValueBinaryError> {
         let bytes = self.read_len_prefixed_bytes()?;
         str::from_utf8(bytes)
-            .map(std::borrow::ToOwned::to_owned)
+            .map(ToOwned::to_owned)
             .map_err(|_| ValueBinaryError::InvalidUtf8)
     }
 }
@@ -1732,28 +1732,28 @@ mod tests {
     #[cfg(feature = "i256")]
     #[test]
     fn as_i64_int256() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(42)));
         assert_eq!(v.as_i64(), Some(42));
         // Int256 out of i64 range
-        let big = Value::Int256(crate::types::Int256::new(ethnum::I256::MAX));
+        let big = Value::Int256(Int256::new(ethnum::I256::MAX));
         assert!(big.as_i64().is_none());
     }
 
     #[cfg(all(feature = "i256", feature = "u256"))]
     #[test]
     fn as_f64_int256_uint256() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(100)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(100)));
         assert_eq!(v.as_f64(), Some(100.0));
-        let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(200)));
+        let u = Value::Uint256(Uint256::new(ethnum::U256::new(200)));
         assert_eq!(u.as_f64(), Some(200.0));
     }
 
     #[cfg(all(feature = "i256", feature = "u256"))]
     #[test]
     fn int_width_256() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(0)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(0)));
         assert_eq!(v.int_width(), Some(256));
-        let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(0)));
+        let u = Value::Uint256(Uint256::new(ethnum::U256::new(0)));
         assert_eq!(u.int_width(), Some(256));
         assert_eq!(Value::Uint128(0).int_width(), Some(128));
     }
@@ -1761,7 +1761,7 @@ mod tests {
     #[cfg(feature = "i256")]
     #[test]
     fn is_signed_int_256() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(0)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(0)));
         assert!(v.is_signed_int());
         assert!(v.is_any_int());
         assert!(v.is_numeric());
@@ -1770,7 +1770,7 @@ mod tests {
     #[cfg(feature = "u256")]
     #[test]
     fn is_unsigned_int_256() {
-        let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(0)));
+        let u = Value::Uint256(Uint256::new(ethnum::U256::new(0)));
         assert!(u.is_unsigned_int());
         assert!(u.is_any_int());
         assert!(u.is_numeric());
@@ -1865,15 +1865,15 @@ mod tests {
     #[cfg(all(feature = "i256", feature = "u256"))]
     #[test]
     fn eq_256_variants() {
-        let a = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
-        let b = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
-        let c = Value::Int256(crate::types::Int256::new(ethnum::I256::new(99)));
+        let a = Value::Int256(Int256::new(ethnum::I256::new(42)));
+        let b = Value::Int256(Int256::new(ethnum::I256::new(42)));
+        let c = Value::Int256(Int256::new(ethnum::I256::new(99)));
         assert_eq!(a, b);
         assert_ne!(a, c);
 
-        let ua = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(42)));
-        let ub = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(42)));
-        let uc = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(99)));
+        let ua = Value::Uint256(Uint256::new(ethnum::U256::new(42)));
+        let ub = Value::Uint256(Uint256::new(ethnum::U256::new(42)));
+        let uc = Value::Uint256(Uint256::new(ethnum::U256::new(99)));
         assert_eq!(ua, ub);
         assert_ne!(ua, uc);
     }
@@ -1881,11 +1881,11 @@ mod tests {
     #[cfg(all(feature = "i256", feature = "u256"))]
     #[test]
     fn display_256_variants() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(42)));
         assert_eq!(format!("{v}"), "42");
         assert!(format!("{v:?}").contains("Int256"));
 
-        let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(99)));
+        let u = Value::Uint256(Uint256::new(ethnum::U256::new(99)));
         assert_eq!(format!("{u}"), "99");
         assert!(format!("{u:?}").contains("Uint256"));
     }
@@ -1893,9 +1893,9 @@ mod tests {
     #[cfg(all(feature = "i256", feature = "u256"))]
     #[test]
     fn clone_256_and_temporal() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(42)));
         assert_eq!(v, v.clone());
-        let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(99)));
+        let u = Value::Uint256(Uint256::new(ethnum::U256::new(99)));
         assert_eq!(u, u.clone());
     }
 

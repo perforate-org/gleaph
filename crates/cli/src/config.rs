@@ -767,7 +767,7 @@ canister = \"config-local\"
         let guard = crate::identity::test_support::lock_config_home();
         let isolated =
             std::env::temp_dir().join(format!("gleaph-merge-remote-{}", std::process::id()));
-        std::fs::create_dir_all(&isolated).expect("temp config home");
+        fs::create_dir_all(&isolated).expect("temp config home");
         let prior = std::env::var_os("GLEAPH_CONFIG_HOME");
         // SAFETY: single-threaded here — the config-home lock is held.
         #[allow(unsafe_op_in_unsafe_fn)]
@@ -780,7 +780,7 @@ canister = \"config-local\"
         assert_eq!(opts.network, "ic");
         assert_eq!(opts.identity, None);
         assert!(!opts.fetch_root_key);
-        let _ = std::fs::remove_dir_all(&isolated);
+        let _ = fs::remove_dir_all(&isolated);
         // SAFETY: single-threaded test (config-home lock held); restoring prior state.
         match prior {
             Some(value) => unsafe { std::env::set_var("GLEAPH_CONFIG_HOME", value) },

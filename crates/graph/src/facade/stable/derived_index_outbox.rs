@@ -553,7 +553,7 @@ mod tests {
                 VectorSyncBatchOutcome::Terminal {
                     applied: 2,
                     failed_index: 2,
-                    error: gleaph_graph_kernel::vector_index::VectorSyncTerminalError::IndexDefinitionTablePressure,
+                    error: VectorSyncTerminalError::IndexDefinitionTablePressure,
                 },
             )
             .expect("valid terminal transition");
@@ -612,7 +612,7 @@ mod tests {
                 VectorSyncBatchOutcome::Terminal {
                     applied: 1,
                     failed_index: 1,
-                    error: gleaph_graph_kernel::vector_index::VectorSyncTerminalError::IndexDefinitionTablePressure,
+                    error: VectorSyncTerminalError::IndexDefinitionTablePressure,
                 },
             ),
             Err("submitted vector entries are not the current pending outbox prefix")
@@ -639,7 +639,7 @@ mod tests {
                 VectorSyncBatchOutcome::Terminal {
                     applied: 0,
                     failed_index: 0,
-                    error: gleaph_graph_kernel::vector_index::VectorSyncTerminalError::IndexDefinitionTablePressure,
+                    error: VectorSyncTerminalError::IndexDefinitionTablePressure,
                 },
             )
             .expect("valid terminal transition at zero");
@@ -698,7 +698,7 @@ mod tests {
                     VectorSyncBatchOutcome::Terminal {
                         applied: 1,
                         failed_index: 0,
-                        error: gleaph_graph_kernel::vector_index::VectorSyncTerminalError::IndexDefinitionTablePressure,
+                        error: VectorSyncTerminalError::IndexDefinitionTablePressure,
                     },
                 )
                 .is_err()
@@ -731,7 +731,7 @@ mod tests {
                 VectorSyncBatchOutcome::Terminal {
                     applied: 1,
                     failed_index: 1,
-                        error: gleaph_graph_kernel::vector_index::VectorSyncTerminalError::IndexDefinitionTablePressure,
+                    error: VectorSyncTerminalError::IndexDefinitionTablePressure,
                 },
             ),
             Err("submitted vector entries are not the current pending outbox prefix")

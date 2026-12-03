@@ -57,7 +57,7 @@ struct OrderedBatchTransitionErrors {
 }
 
 struct OrderedBatchTransition {
-    request_identity: crate::facade::stable::label_stats::RouterMutationRequestIdentityV1,
+    request_identity: RouterMutationRequestIdentityV1,
     resolved_labels: ResolvedLabelTable,
     resolved_properties: ResolvedPropertyTable,
     payload: RouterMutationPayloadV1,
@@ -878,15 +878,9 @@ impl RouterStore {
                 let has_dispatch_envelope = !record.shards().unwrap_or_default().is_empty()
                     || matches!(
                         record.payload(),
-                        crate::facade::stable::label_stats::RouterMutationPayloadV1::OrderedEdgeBatch(
-                            _
-                        )
-                        | crate::facade::stable::label_stats::RouterMutationPayloadV1::OrderedVertexBatch(
-                            _
-                        )
-                        | crate::facade::stable::label_stats::RouterMutationPayloadV1::OrderedMixedBatch(
-                            _
-                        )
+                        RouterMutationPayloadV1::OrderedEdgeBatch(_)
+                            | RouterMutationPayloadV1::OrderedVertexBatch(_)
+                            | RouterMutationPayloadV1::OrderedMixedBatch(_)
                     );
                 if !record.as_v1().routing_in_progress
                     && !record.is_terminal()
@@ -1038,7 +1032,7 @@ impl RouterStore {
         &self,
         key: &ClientMutationKey,
         mutation_id: MutationId,
-        request_identity: crate::facade::stable::label_stats::RouterMutationRequestIdentityV1,
+        request_identity: RouterMutationRequestIdentityV1,
         resolved_labels: ResolvedLabelTable,
         resolved_properties: ResolvedPropertyTable,
         target: crate::facade::stable::label_stats::RouterOrderedEdgeBatchTargetV1,
@@ -1101,7 +1095,7 @@ impl RouterStore {
         &self,
         key: &ClientMutationKey,
         mutation_id: MutationId,
-        request_identity: crate::facade::stable::label_stats::RouterMutationRequestIdentityV1,
+        request_identity: RouterMutationRequestIdentityV1,
         resolved_labels: ResolvedLabelTable,
         resolved_properties: ResolvedPropertyTable,
         target: crate::facade::stable::label_stats::RouterOrderedVertexBatchTargetV1,
@@ -1164,7 +1158,7 @@ impl RouterStore {
         &self,
         key: &ClientMutationKey,
         mutation_id: MutationId,
-        request_identity: crate::facade::stable::label_stats::RouterMutationRequestIdentityV1,
+        request_identity: RouterMutationRequestIdentityV1,
         resolved_labels: ResolvedLabelTable,
         resolved_properties: ResolvedPropertyTable,
         target: crate::facade::stable::label_stats::RouterOrderedMixedBatchTargetV1,
@@ -2189,7 +2183,7 @@ impl RouterStore {
         &self,
         start_after: Option<&ClientMutationKey>,
         budget: usize,
-        classify: impl Fn(&crate::facade::stable::label_stats::RouterMutationRecord) -> Option<u64>,
+        classify: impl Fn(&RouterMutationRecord) -> Option<u64>,
     ) -> (
         Vec<(ClientMutationKey, u64)>,
         Option<ClientMutationKey>,
@@ -2229,7 +2223,7 @@ impl RouterStore {
         let mut record = self.scalar_mutation_record(key, mutation_id)?;
         if matches!(
             record.payload(),
-            crate::facade::stable::label_stats::RouterMutationPayloadV1::Scalar {
+            RouterMutationPayloadV1::Scalar {
                 retirement: None,
                 ..
             }
@@ -2250,7 +2244,7 @@ impl RouterStore {
     #[cfg(target_family = "wasm")]
     pub(crate) fn scalar_retirement_receipt(
         &self,
-        record: &crate::facade::stable::label_stats::RouterMutationRecord,
+        record: &RouterMutationRecord,
     ) -> Option<(MutationId, Principal, u64)> {
         let mutation_id = record.as_v1().mutation_id;
         let owed = record.scalar_retirement()?;
@@ -2432,23 +2426,22 @@ impl RouterStore {
         let highest = shards.iter().map(|shard| shard.shard_id).max();
         let mut record = RouterMutationRecord::new(mutation_id, ic_time_ns(), [0; 32]);
         record.as_v1_mut().routing_in_progress = false;
-        record.as_v1_mut().payload =
-            crate::facade::stable::label_stats::RouterMutationPayloadV1::Scalar {
-                // This fixture inserts a saga whose outcome is captured, so its retirement is outstanding: the
-                // production driver is what discharges it, and leaving the flag false models exactly that.
-                retirement: None,
-                shards: shards
-                    .iter()
-                    .map(|shard| {
-                        let mut entry =
-                            RouterMutationShardV1::new(shard.shard_id, shard.graph_canister, None);
-                        entry.set_completed(true);
-                        entry.set_row_count(row_count);
-                        entry.set_projection_advanced(Some(shard.shard_id) != highest);
-                        entry
-                    })
-                    .collect(),
-            };
+        record.as_v1_mut().payload = RouterMutationPayloadV1::Scalar {
+            // This fixture inserts a saga whose outcome is captured, so its retirement is outstanding: the
+            // production driver is what discharges it, and leaving the flag false models exactly that.
+            retirement: None,
+            shards: shards
+                .iter()
+                .map(|shard| {
+                    let mut entry =
+                        RouterMutationShardV1::new(shard.shard_id, shard.graph_canister, None);
+                    entry.set_completed(true);
+                    entry.set_row_count(row_count);
+                    entry.set_projection_advanced(Some(shard.shard_id) != highest);
+                    entry
+                })
+                .collect(),
+        };
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key, record));
         Ok(())
     }

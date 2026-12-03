@@ -167,11 +167,7 @@ impl<R: PostingReader> MergeState<R> {
     /// Snapshot of the resumable position.
     pub fn cursor(&self) -> MergeCursor {
         MergeCursor {
-            positions: self
-                .runs
-                .iter()
-                .map(super::enc::PostingReader::pos)
-                .collect(),
+            positions: self.runs.iter().map(PostingReader::pos).collect(),
             last_emitted: self.last_emitted,
         }
     }

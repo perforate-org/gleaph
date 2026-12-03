@@ -12,12 +12,7 @@ pub(crate) const WASM_PAGE_SIZE: u64 = 65536;
 /// This method is an alternative to `read` which does not require initializing a buffer and may
 /// therefore be faster.
 #[inline]
-pub(crate) fn read_to_vec<M: Memory>(
-    m: &M,
-    addr: Address,
-    dst: &mut std::vec::Vec<u8>,
-    count: usize,
-) {
+pub(crate) fn read_to_vec<M: Memory>(m: &M, addr: Address, dst: &mut Vec<u8>, count: usize) {
     dst.clear();
     dst.reserve_exact(count);
     unsafe {

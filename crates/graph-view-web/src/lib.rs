@@ -21,13 +21,6 @@
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
-#![cfg_attr(
-    test,
-    expect(
-        unused_qualifications,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
-)]
 
 use glam::Vec2;
 use graph_view_core::{
@@ -397,11 +390,7 @@ mod placement_tests {
         let edges = [0u32, 1, 1, 2];
         let mut session = Session::new(&positions, &edges, &[0, 1, 2], 400.0, 300.0);
         let frame = session.paint_frame();
-        let placed = place_labels(
-            &frame,
-            glam::Vec2::new(400.0, 300.0),
-            &LabelMetrics::default(),
-        );
+        let placed = place_labels(&frame, Vec2::new(400.0, 300.0), &LabelMetrics::default());
         assert!(!placed.is_empty(), "the frame has labels to place");
         for label in &placed {
             assert!(

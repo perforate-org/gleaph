@@ -381,18 +381,15 @@ mod tests {
         // phys(20) sorts before phys(21); both records coexist for pagination.
         enqueue_retirement(phys(20), record(&[]));
 
-        let (rows_a, last_a) =
-            crate::facade::stable::index_retirement::scan_retirements_after(None, 1);
+        let (rows_a, last_a) = scan_retirements_after(None, 1);
         assert_eq!(rows_a.iter().map(|(k, _)| *k).collect::<Vec<_>>(), vec![20]);
         assert_eq!(last_a, Some(20));
 
-        let (rows_b, last_b) =
-            crate::facade::stable::index_retirement::scan_retirements_after(last_a, 1);
+        let (rows_b, last_b) = scan_retirements_after(last_a, 1);
         assert_eq!(rows_b.iter().map(|(k, _)| *k).collect::<Vec<_>>(), vec![21]);
         assert_eq!(last_b, Some(21));
 
-        let (rows_c, last_c) =
-            crate::facade::stable::index_retirement::scan_retirements_after(last_b, 1);
+        let (rows_c, last_c) = scan_retirements_after(last_b, 1);
         assert!(rows_c.is_empty());
         assert_eq!(last_c, None);
     }

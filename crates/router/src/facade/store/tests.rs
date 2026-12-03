@@ -595,12 +595,7 @@ fn unregister_graph_cascades_vocabulary_partitions() {
     let vertex = store
         .admin_intern_vertex_label(admin, "tenant.main", "Person")
         .expect("vertex label");
-    crate::facade::store::catalog_test_support::intern_property(
-        &store,
-        admin,
-        "tenant.main",
-        "age",
-    );
+    catalog_test_support::intern_property(&store, admin, "tenant.main", "age");
     store
         .admin_set_edge_label_inline_property_profile(
             admin,
@@ -643,13 +638,7 @@ fn unregister_graph_cascades_vocabulary_partitions() {
         1
     );
     assert_eq!(
-        crate::facade::store::catalog_test_support::intern_property(
-            &store,
-            admin,
-            "tenant.main",
-            "age",
-        )
-        .raw(),
+        catalog_test_support::intern_property(&store, admin, "tenant.main", "age",).raw(),
         1
     );
     assert_eq!(
@@ -2543,12 +2532,7 @@ fn ordered_catalog_resolution_is_read_only_and_deduplicates_names() {
     let edge_id = store
         .admin_intern_edge_label(admin, "tenant.main", "KNOWS")
         .expect("edge label");
-    let property_id = crate::facade::store::catalog_test_support::intern_property(
-        &store,
-        admin,
-        "tenant.main",
-        "weight",
-    );
+    let property_id = catalog_test_support::intern_property(&store, admin, "tenant.main", "weight");
 
     let (labels, properties) = store
         .resolve_ordered_edge_catalogs(
@@ -3058,8 +3042,8 @@ fn client_mutation_key_released_past_session_lease_is_refused() {
         store.admit_mutation_request_at(caller, graph_id, request, past_lease),
         Err(RouterError::Conflict(_))
     ));
-    assert!(super::sessions::mutation_record_released(&key, past_lease));
-    crate::facade::store::idempotency::reset_mutation_gc_cursor_for_test();
+    assert!(sessions::mutation_record_released(&key, past_lease));
+    idempotency::reset_mutation_gc_cursor_for_test();
     store.gc_expired_client_mutation_keys(past_lease);
     assert!(store.router_mutation_record(&key).is_none());
 }
@@ -3125,7 +3109,7 @@ fn acknowledge_through(store: &RouterStore, caller: Principal, key: ClientMutati
             now,
         )
         .expect("admit the acknowledging request");
-    assert!(super::sessions::mutation_record_released(&key, now));
+    assert!(sessions::mutation_record_released(&key, now));
 }
 
 fn mutation_journal_len() -> u64 {
@@ -3157,11 +3141,10 @@ fn insert_mutation_record_with_shards(
         crate::facade::stable::label_stats::test_fingerprint(b"fp"),
     );
     record.as_v1_mut().routing_in_progress = false;
-    record.as_v1_mut().payload =
-        crate::facade::stable::label_stats::RouterMutationPayloadV1::Scalar {
-            shards,
-            retirement: None,
-        };
+    record.as_v1_mut().payload = RouterMutationPayloadV1::Scalar {
+        shards,
+        retirement: None,
+    };
     record.mark_terminal_at_ns(created_at_ns);
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
         m.insert(key, record);
@@ -5487,19 +5470,18 @@ fn gc_pin_retains_a_terminal_scalar_record_until_its_retirement_is_acknowledged(
     );
     record.as_v1_mut().routing_in_progress = false;
     record.as_v1_mut().completed_row_count = Some(3);
-    record.as_v1_mut().payload =
-        crate::facade::stable::label_stats::RouterMutationPayloadV1::Scalar {
-            shards: vec![RouterMutationShardV1::new(
-                ShardId::new(0),
-                Principal::from_slice(&[9; 29]),
-                None,
-            )],
-            retirement: Some(crate::facade::stable::label_stats::ScalarRetirementOwed {
-                graph_canister: Principal::from_slice(&[9; 29]),
-                shard_id: ShardId::new(0),
-                row_count: 3,
-            }),
-        };
+    record.as_v1_mut().payload = RouterMutationPayloadV1::Scalar {
+        shards: vec![RouterMutationShardV1::new(
+            ShardId::new(0),
+            Principal::from_slice(&[9; 29]),
+            None,
+        )],
+        retirement: Some(crate::facade::stable::label_stats::ScalarRetirementOwed {
+            graph_canister: Principal::from_slice(&[9; 29]),
+            shard_id: ShardId::new(0),
+            row_count: 3,
+        }),
+    };
     record.mark_terminal_at_ns(now);
     ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|records| {
         records.insert(key, record);
@@ -5585,13 +5567,11 @@ mod in_doubt_view {
         let mut owing = unsent_record(1_000);
         owing.as_v1_mut().completed_row_count = Some(2);
         owing.as_v1_mut().payload = RouterMutationPayloadV1::Scalar {
-            shards: vec![
-                crate::facade::stable::label_stats::RouterMutationShardV1::new(
-                    ShardId::new(0),
-                    Principal::from_slice(&[4; 29]),
-                    None,
-                ),
-            ],
+            shards: vec![RouterMutationShardV1::new(
+                ShardId::new(0),
+                Principal::from_slice(&[4; 29]),
+                None,
+            )],
             retirement: Some(crate::facade::stable::label_stats::ScalarRetirementOwed {
                 graph_canister: Principal::from_slice(&[4; 29]),
                 shard_id: ShardId::new(0),
@@ -6038,7 +6018,7 @@ fn gc_pin_retains_terminal_record_until_pending_effect_removed() {
     let now = MUTATION_SESSION_LEASE_NS + 1;
     let caller = graph_principal(74);
     let mid: u64 = 9_300_101;
-    let shard = gleaph_graph_kernel::federation::ShardId::new(0);
+    let shard = ShardId::new(0);
     let key = test_mutation_key(caller, tenant_main_graph_id(), "rk-pe");
 
     // Terminal (Failed: no envelope, no canonical write) and well past the TTL window.
@@ -7273,7 +7253,7 @@ fn amortized_gc_evicts_expired_and_keeps_fresh() {
     let admin = Principal::from_slice(&[1; 29]);
     crate::facade::auth::grant_admins(&[admin]);
     register_test_graph(&store, admin, "tenant.main");
-    crate::facade::store::idempotency::reset_mutation_gc_cursor_for_test();
+    idempotency::reset_mutation_gc_cursor_for_test();
 
     // Inside every session's lease: the old records are released by acknowledgement.
     let now = 1_000;
@@ -8140,7 +8120,7 @@ pub(crate) mod graph_type_catalog_vocabulary {
             .expect("one admitted intent");
         let before_rejection = vector_ingest_outbox::scan(None, 16).0;
         let counter_before_rejection =
-            crate::facade::stable::ROUTER_MUTATION_COUNTER.with_borrow(|counter| *counter.get());
+            ROUTER_MUTATION_COUNTER.with_borrow(|counter| *counter.get());
 
         ROUTER_SHARDS.with_borrow_mut(|shards| {
             let mut entry = shards.get(&key).expect("shard row");
@@ -8156,7 +8136,7 @@ pub(crate) mod graph_type_catalog_vocabulary {
             "revalidation rejection must not partially append"
         );
         assert_eq!(
-            crate::facade::stable::ROUTER_MUTATION_COUNTER.with_borrow(|counter| *counter.get()),
+            ROUTER_MUTATION_COUNTER.with_borrow(|counter| *counter.get()),
             counter_before_rejection
         );
 
@@ -8286,7 +8266,7 @@ pub(crate) mod graph_type_catalog_vocabulary {
         });
 
         assert_eq!(
-            crate::facade::stable::ROUTER_MUTATION_COUNTER.with_borrow(|counter| *counter.get()),
+            ROUTER_MUTATION_COUNTER.with_borrow(|counter| *counter.get()),
             counter_before_rejection,
             "every rejected admission must preserve the mutation counter"
         );
@@ -9010,8 +8990,7 @@ fn inline_struct_schema_record_too_large_leaves_no_catalog_mutation() {
         fields.push(
             crate::facade::stable::edge_inline_property_profiles::InlineStructFieldSpec {
                 name: format!("very_long_field_name_to_inflate_record_size_{i:03}"),
-                scalar_type:
-                    crate::facade::stable::edge_inline_property_profiles::InlineScalarType::U8,
+                scalar_type: InlineScalarType::U8,
             },
         );
     }

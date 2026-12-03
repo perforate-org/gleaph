@@ -46,7 +46,7 @@ pub(crate) async fn delete_provisioned_resource_with<Send, SendFuture>(
 ) -> Result<(), RouterError>
 where
     Send: FnOnce(Principal, ResourceDeletionRequest) -> SendFuture,
-    SendFuture: std::future::Future<Output = Result<ResourceDeletionResponse, RouterOutboundError>>,
+    SendFuture: Future<Output = Result<ResourceDeletionResponse, RouterOutboundError>>,
 {
     let deployment_id = DeploymentId::new(router_principal);
     send(

@@ -48,7 +48,6 @@
     missing_docs,
     unreachable_pub,
     unsafe_code,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]

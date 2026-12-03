@@ -35,9 +35,9 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use gleaph_graph_kernel::provisioning::dictionary::DictKind;
-use morph_dict::DictionaryProfile;
 #[cfg(test)]
-use morph_dict::{ByteImage, HeapImage};
+use morph_dict::HeapImage;
+use morph_dict::{ByteImage, DictionaryProfile};
 
 thread_local! {
     /// The pinned analyzer over the finalized MeCab-format container, paired with the
@@ -94,7 +94,7 @@ pub fn load_dictionary_from_image<M>(
 where
     M: ic_stable_structures::Memory + 'static,
 {
-    let image: Arc<dyn morph_dict::ByteImage> = Arc::new(region_image);
+    let image: Arc<dyn ByteImage> = Arc::new(region_image);
     let analyzer = morph_dict::Analyzer::open(&image, profile_for_kind(kind))
         .map_err(|error| format!("mecab dictionary load failed (corrupt artifact): {error:?}"))?;
     ANALYZER.with(|slot| {

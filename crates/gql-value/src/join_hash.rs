@@ -306,8 +306,8 @@ mod tests {
 
     #[test]
     fn path_join_hash_distinguishes_vertex_and_edge_with_same_id() {
-        let vertex = Value::Path(vec![crate::types::PathElement::Vertex(vec![1, 2].into())]);
-        let edge = Value::Path(vec![crate::types::PathElement::Edge(vec![1, 2].into())]);
+        let vertex = Value::Path(vec![PathElement::Vertex(vec![1, 2].into())]);
+        let edge = Value::Path(vec![PathElement::Edge(vec![1, 2].into())]);
         assert_ne!(vertex, edge);
         assert_ne!(hash64(&vertex), hash64(&edge));
     }

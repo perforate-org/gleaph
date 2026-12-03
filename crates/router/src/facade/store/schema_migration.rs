@@ -53,7 +53,7 @@ impl RouterStore {
         // at the newly allocated `GraphId`. Pre-registered names skip provisioning inside the
         // bridge; a replayed migration re-enters the bridge but short-circuits on the registered
         // name without any remote effect.
-        self::preprovision_unregistered_create_graphs(caller, &inner.statement).await?;
+        preprovision_unregistered_create_graphs(caller, &inner.statement).await?;
         self.admin_apply_schema_migration(caller, args)
     }
 
@@ -243,7 +243,7 @@ async fn preprovision_unregistered_create_graphs(
     statement: &str,
 ) -> Result<(), RouterError> {
     // Authorize before any remote side effect; the synchronous co-write re-checks below.
-    crate::facade::auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_CATALOG)?;
+    auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_CATALOG)?;
     let block = parse_and_validate_statement(statement)?;
     for stmt in block.iter_statements() {
         if let Statement::CreateGraph(create) = stmt {
@@ -596,9 +596,7 @@ fn validate_simple_name(name: &gleaph_gql::ast::ObjectName, what: &str) -> Resul
     validate_metadata_name(&name.parts[0])
 }
 
-fn validate_graph_type_definition(
-    definition: &gleaph_gql::ast::GraphTypeDefinition,
-) -> Result<(), RouterError> {
+fn validate_graph_type_definition(definition: &GraphTypeDefinition) -> Result<(), RouterError> {
     graph_type_catalog::validate_edge_ordering_policies(definition)?;
     let _ = GraphTypePropertySchema::try_from_definition(definition)
         .map_err(RouterError::InvalidArgument)?;
@@ -641,10 +639,10 @@ fn preflight_catalog_statement(block: &StatementBlock) -> Result<(), RouterError
             }
             Statement::CreateGraph(statement) => {
                 let graph_name = gleaph_graph_catalog::object_name_key(&statement.name);
-                let graph_id = crate::facade::stable::graph_catalog::lookup_graph_id(&graph_name)
-                    .ok_or_else(|| {
-                    RouterError::NotFound(format!("graph `{graph_name}` is not registered"))
-                })?;
+                let graph_id =
+                    stable::graph_catalog::lookup_graph_id(&graph_name).ok_or_else(|| {
+                        RouterError::NotFound(format!("graph `{graph_name}` is not registered"))
+                    })?;
                 if graph_type_catalog::parsed_graph_type_definition_for_graph_id(graph_id)?
                     .is_some()
                 {
@@ -878,10 +876,7 @@ mod tests {
             ),
             Err(RouterError::InvalidArgument(_))
         ));
-        assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
-            2
-        );
+        assert_eq!(ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len), 2);
 
         // A catalog conflict is preflighted before the ledger insert.
         let catalog_conflict =
@@ -890,7 +885,7 @@ mod tests {
             store.admin_apply_schema_migration(admin, catalog_conflict),
             Err(RouterError::Conflict(_))
         ));
-        let count = ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len);
+        let count = ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len);
         assert_eq!(count, 2);
 
         let first_page = store
@@ -997,7 +992,7 @@ mod tests {
                 "expected {expected:?} in {message:?}"
             );
             assert_eq!(
-                ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
+                ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len),
                 0,
                 "rejected migration must not append a ledger record"
             );
@@ -1036,19 +1031,13 @@ mod tests {
             store.admin_apply_schema_migration(outsider, args.clone()),
             Err(RouterError::NotAuthorized)
         ));
-        assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
-            0
-        );
+        assert_eq!(ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len), 0);
 
         auth::grant_admin(admin);
         store
             .admin_apply_schema_migration(admin, args)
             .expect("admin migration applies");
-        assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
-            1
-        );
+        assert_eq!(ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len), 1);
     }
 
     #[test]
@@ -1097,10 +1086,7 @@ mod tests {
                 .expect("typed graph binding")
                 .is_some()
         );
-        assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
-            2
-        );
+        assert_eq!(ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len), 2);
     }
 
     #[test]
@@ -1148,10 +1134,7 @@ mod tests {
                 .expect("typed graph binding")
                 .is_some()
         );
-        assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
-            1
-        );
+        assert_eq!(ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len), 1);
     }
 
     #[test]
@@ -1163,7 +1146,7 @@ mod tests {
                 _request: index::IndexMigrationStepRequest,
             ) -> std::pin::Pin<
                 Box<
-                    dyn std::future::Future<
+                    dyn Future<
                             Output = Result<
                                 index::IndexMigrationStepResponse,
                                 index::IndexMigrationDriveError,
@@ -1197,7 +1180,7 @@ mod tests {
             "expected NotImplemented provisioner error, got {error:?}"
         );
         assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
+            ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len),
             0,
             "rejected migration must not append a ledger record"
         );
@@ -1221,10 +1204,7 @@ mod tests {
             Err(RouterError::InvalidArgument(message))
                 if message.contains("named graph selectors")
         ));
-        assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
-            0
-        );
+        assert_eq!(ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len), 0);
         assert!(
             ROUTER_GRAPH_TYPE_CATALOG
                 .with_borrow(|catalog| { catalog.get_id("typed_type").is_none() })
@@ -1247,10 +1227,7 @@ mod tests {
             Err(RouterError::InvalidArgument(message))
                 if message.contains("backfill lifecycle")
         ));
-        assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
-            0
-        );
+        assert_eq!(ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len), 0);
         assert!(
             ROUTER_GRAPH_TYPE_CATALOG.with_borrow(|catalog| { catalog.get_id("Person").is_none() })
         );
@@ -1496,10 +1473,7 @@ mod tests {
             store.admin_apply_schema_migration(admin, oversized),
             Err(RouterError::InvalidArgument(_))
         ));
-        assert_eq!(
-            ROUTER_SCHEMA_MIGRATIONS.with_borrow(ic_stable_structures::BTreeMap::len),
-            0
-        );
+        assert_eq!(ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len), 0);
     }
 
     #[test]
@@ -1579,7 +1553,7 @@ mod tests {
                 statement,
                 profile: vec![
                     SchemaMigrationStatementProfile::CreateGraphType;
-                    gleaph_migration_api::MAX_SCHEMA_MIGRATION_STATEMENTS
+                    MAX_SCHEMA_MIGRATION_STATEMENTS
                 ],
                 state: SchemaMigrationRecordState::Applied {
                     applied_at: u64::MAX,
@@ -1596,7 +1570,7 @@ mod tests {
         assert!(!is_fixed_size);
         assert_eq!(
             max_size,
-            crate::facade::stable::schema_migration::MAX_SCHEMA_MIGRATION_RECORD_BYTES
+            stable::schema_migration::MAX_SCHEMA_MIGRATION_RECORD_BYTES
         );
         assert!(
             encoded.len() <= max_size as usize,

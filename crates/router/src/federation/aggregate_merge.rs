@@ -39,9 +39,7 @@ pub struct AggregateMergeColumn {
 }
 
 /// Derive merge mode from physical plans (last plan with a mergeable aggregate wins).
-pub fn federated_merge_mode_from_plans(
-    plans: &[gleaph_gql_planner::plan::PhysicalPlan],
-) -> FederatedMergeMode {
+pub fn federated_merge_mode_from_plans(plans: &[PhysicalPlan]) -> FederatedMergeMode {
     plans
         .iter()
         .rev()
@@ -104,7 +102,7 @@ fn aggregate_sink_after_aggregate(
 }
 
 fn build_aggregate_merge_spec(
-    group_by: &[gleaph_gql::ast::Expr],
+    group_by: &[Expr],
     project_columns: &[ProjectColumn],
     having: Option<Expr>,
 ) -> Option<FederatedAggregateMerge> {
@@ -184,7 +182,7 @@ fn project_column_name(column: &ProjectColumn) -> Option<String> {
     column
         .alias
         .as_ref()
-        .map(std::string::ToString::to_string)
+        .map(ToString::to_string)
         .or_else(|| match &column.expr.kind {
             ExprKind::Variable(var) => Some(var.clone()),
             _ => None,

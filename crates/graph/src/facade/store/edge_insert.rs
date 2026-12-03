@@ -152,7 +152,7 @@ impl GraphStore {
                 source_vertex_id,
                 target_vertex_id,
                 catalog_label,
-                gleaph_graph_kernel::entry::EdgeDirectedness::Directed,
+                EdgeDirectedness::Directed,
                 inline_property_bytes,
                 properties,
             )?
@@ -257,7 +257,7 @@ impl GraphStore {
             endpoint_a,
             endpoint_b,
             catalog_label,
-            gleaph_graph_kernel::entry::EdgeDirectedness::Undirected,
+            EdgeDirectedness::Undirected,
             inline_property_bytes,
             properties,
         )?;

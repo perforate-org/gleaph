@@ -946,12 +946,9 @@ fn priority_byte(priority: LabelPriority) -> u8 {
 /// Reject a label-priority plane byte outside the vocabulary at the wire trust
 /// boundary, so [`PaintFrameWire::decode`] keeps its "never sees a corrupt
 /// plane" guarantee instead of panicking.
-fn reject_unknown_priority(
-    plane: &[u8],
-    field: &'static str,
-) -> Result<(), crate::frame_source::WireFormatError> {
+fn reject_unknown_priority(plane: &[u8], field: &'static str) -> Result<(), WireFormatError> {
     if let Some(&value) = plane.iter().find(|&&byte| byte > 5) {
-        return Err(crate::frame_source::WireFormatError::BadDiscriminant { field, value });
+        return Err(WireFormatError::BadDiscriminant { field, value });
     }
     Ok(())
 }

@@ -14,7 +14,6 @@
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::needless_pass_by_value,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -213,7 +212,7 @@ fn seed_embedding(
     .expect("seed embedding");
 }
 
-fn extract_rows(result: GqlQueryResult) -> Vec<BTreeMap<String, gleaph_gql_ic::GqlWireValue>> {
+fn extract_rows(result: GqlQueryResult) -> Vec<BTreeMap<String, GqlWireValue>> {
     let rows_blob = result.rows_blob.expect("rows blob");
     let wire = GqlWireRows::decode_blob(&rows_blob).expect("decode rows");
     wire.rows

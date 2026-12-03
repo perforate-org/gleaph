@@ -146,7 +146,7 @@ impl<'a> PefReader<'a> {
     }
 }
 
-impl super::PostingReader for PefReader<'_> {
+impl PostingReader for PefReader<'_> {
     fn len(&self) -> u32 {
         self.count
     }

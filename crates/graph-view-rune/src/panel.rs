@@ -336,7 +336,7 @@ impl GraphPanel {
         if self.selection.nodes.is_empty() && self.selection.edges.is_empty() {
             return false;
         }
-        self.selection = graph_view_core::Selection::new();
+        self.selection = Selection::new();
         self.dirty = true;
         true
     }
@@ -821,7 +821,7 @@ impl GraphPanel {
         let Some(id) = self.cursor else {
             return false;
         };
-        let selection = graph_view_core::Selection {
+        let selection = Selection {
             nodes: vec![id].into_iter().collect(),
             edges: Default::default(),
         };
@@ -839,7 +839,7 @@ impl GraphPanel {
             || !self.selection.nodes.is_empty()
             || !self.selection.edges.is_empty();
         self.cursor = None;
-        self.selection = graph_view_core::Selection::new();
+        self.selection = Selection::new();
         if had {
             self.dirty = true;
         }
@@ -970,7 +970,7 @@ impl GraphPanel {
                 let color = if self.color_by == ColorBy::EdgeLabel
                     && !edge.selected
                     && !edge.hovered
-                    && edge.overlay == graph_view_core::OverlayCategory::None
+                    && edge.overlay == OverlayCategory::None
                 {
                     let label = self
                         .edge_keys
@@ -1064,13 +1064,13 @@ impl GraphPanel {
             };
             // Selection is a tint of the element's own colour, not an inversion: inverting reads as
             // "inactive" in the light theme. The ring carries the state; the fill keeps the label.
-            let color = if node.overlay != graph_view_core::OverlayCategory::None {
+            let color = if node.overlay != OverlayCategory::None {
                 node_color(&self.style, node.selected, node.hovered, node.overlay)
             } else if node.selected {
                 base.mix(accent, 0.45)
             } else if node.hovered {
                 base.mix(accent, 0.22)
-            } else if node.overlay == graph_view_core::OverlayCategory::None {
+            } else if node.overlay == OverlayCategory::None {
                 match self.color_by {
                     ColorBy::NodeLabel => self.categories.index(category),
                     ColorBy::EdgeLabel | ColorBy::None => opaque(self.style.node_fill),

@@ -501,7 +501,7 @@ mod tests {
             &self,
             query: String,
             params: Vec<u8>,
-            read_mode: gleaph_sdk::types::ReadMode,
+            read_mode: ReadMode,
         ) -> BoxFuture<'_, Result<GqlQueryResult, gleaph_sdk::CallError>> {
             let _ = (query, params, read_mode);
             Box::pin(async { panic!("no Router call expected: gql_query") })
@@ -526,7 +526,7 @@ mod tests {
             name: String,
             params: Vec<u8>,
             sort: Option<Vec<gleaph_sdk::types::PreparedSortSpec>>,
-            read_mode: gleaph_sdk::types::ReadMode,
+            read_mode: ReadMode,
         ) -> BoxFuture<'_, Result<GqlQueryResult, gleaph_sdk::CallError>> {
             let _ = (name, params, sort, read_mode);
             Box::pin(async { panic!("no Router call expected: prepared_query") })
@@ -670,7 +670,7 @@ mod tests {
     async fn a_run_without_its_required_parameter_fails_before_any_router_call() {
         let mut session = session();
         session.active_preset = Some(&crate::query::TOPIC_PATH_PRESET);
-        session.parameter_definitions = vec![gleaph_sdk::Parameter {
+        session.parameter_definitions = vec![Parameter {
             name: "depth".to_owned(),
             description: None,
             required: true,

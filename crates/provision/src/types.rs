@@ -1070,6 +1070,10 @@ pub fn sha256(bytes: &[u8]) -> [u8; 32] {
 }
 
 #[cfg(test)]
+#[expect(
+    unused_qualifications,
+    reason = "the tests name the shared types to pin that provision re-exports them"
+)]
 mod shared_wire_tests {
     use super::*;
     use candid::{Decode, Encode};

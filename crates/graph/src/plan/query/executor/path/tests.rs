@@ -213,7 +213,7 @@ mod path_test_helpers {
         let label_id = crate::test_labels::edge_label_id_for_name("WgtRoad");
         crate::test_labels::install_test_edge_inline_property_profile(
             label_id,
-            gleaph_graph_kernel::entry::EdgeInlinePropertyProfile {
+            EdgeInlinePropertyProfile {
                 byte_width: 2,
                 encoding: EdgeInlinePropertyEncoding::RawU16,
             },
@@ -1305,7 +1305,7 @@ fn weighted_shortest_union_label_expr_prefers_lower_cost_label() {
     for label_id in [knows, likes] {
         crate::test_labels::install_test_edge_inline_property_profile(
             label_id,
-            gleaph_graph_kernel::entry::EdgeInlinePropertyProfile {
+            EdgeInlinePropertyProfile {
                 byte_width: 2,
                 encoding: EdgeInlinePropertyEncoding::RawU16,
             },
@@ -1407,9 +1407,9 @@ fn weighted_shortest_k_prefers_lower_cost_over_extra_hop_paths() {
     let label_id = crate::test_labels::edge_label_id_for_name("WgtKRoad");
     crate::test_labels::install_test_edge_inline_property_profile(
         label_id,
-        gleaph_graph_kernel::entry::EdgeInlinePropertyProfile {
+        EdgeInlinePropertyProfile {
             byte_width: 2,
-            encoding: gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding::RawU16,
+            encoding: EdgeInlinePropertyEncoding::RawU16,
         },
     );
     let road = catalog_edge_label("WgtKRoad");
@@ -1504,9 +1504,9 @@ fn setup_hop_bound_cheaper_vertex_unusable_graph(store: &GraphStore) -> (VertexI
     let label_id = crate::test_labels::edge_label_id_for_name("WgtRoad");
     crate::test_labels::install_test_edge_inline_property_profile(
         label_id,
-        gleaph_graph_kernel::entry::EdgeInlinePropertyProfile {
+        EdgeInlinePropertyProfile {
             byte_width: 2,
-            encoding: gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding::RawU16,
+            encoding: EdgeInlinePropertyEncoding::RawU16,
         },
     );
     let road = catalog_edge_label("WgtRoad");
@@ -1592,9 +1592,9 @@ fn setup_stale_mid_diamond_graph(store: &GraphStore) -> (VertexId, VertexId) {
     let label_id = crate::test_labels::edge_label_id_for_name("WgtRoad");
     crate::test_labels::install_test_edge_inline_property_profile(
         label_id,
-        gleaph_graph_kernel::entry::EdgeInlinePropertyProfile {
+        EdgeInlinePropertyProfile {
             byte_width: 2,
-            encoding: gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding::RawU16,
+            encoding: EdgeInlinePropertyEncoding::RawU16,
         },
     );
     let road = catalog_edge_label("WgtRoad");

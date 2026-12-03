@@ -1511,11 +1511,7 @@ mod tests {
 
     #[test]
     fn router_mutation_record_round_trips_through_storable() {
-        let record = RouterMutationRecord::new(
-            1.into(),
-            42,
-            crate::facade::stable::label_stats::test_fingerprint(&[9, 8]),
-        );
+        let record = RouterMutationRecord::new(1.into(), 42, test_fingerprint(&[9, 8]));
         let decoded = RouterMutationRecord::from_bytes(Cow::Owned(record.clone().into_bytes()));
         assert_eq!(decoded, record);
         assert_eq!(decoded.as_v1().mutation_id, 1);
@@ -1531,11 +1527,8 @@ mod tests {
             ResolvedEdgeLabel, ResolvedProperty, ResolvedVertexLabel,
         };
         let graph_canister = Principal::from_slice(&[1, 2, 3]);
-        let mut record = RouterMutationRecord::new(
-            9.into(),
-            42,
-            crate::facade::stable::label_stats::test_fingerprint(b"INSERT (:Film)"),
-        );
+        let mut record =
+            RouterMutationRecord::new(9.into(), 42, test_fingerprint(b"INSERT (:Film)"));
         let v1 = record.as_v1_mut();
         v1.resolved_labels = Some(ResolvedLabelTable {
             vertex: vec![ResolvedVertexLabel {
@@ -1577,11 +1570,7 @@ mod tests {
 
     #[test]
     fn ordered_request_identity_round_trips_without_a_payload_variant() {
-        let mut record = RouterMutationRecord::new(
-            2.into(),
-            42,
-            crate::facade::stable::label_stats::test_fingerprint(&[9, 8]),
-        );
+        let mut record = RouterMutationRecord::new(2.into(), 42, test_fingerprint(&[9, 8]));
         record.as_v1_mut().request_identity = RouterMutationRequestIdentityV1::OrderedEdgeBatch {
             public_fingerprint: [7; 32],
             public_item_count: 3,

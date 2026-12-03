@@ -178,7 +178,7 @@ pub fn topk_disjunctive<R: PostingReader>(lists: &mut [QueryList<'_, R>], k: usi
         // Compaction: drop exhausted cursors (they sort first, so a prefix sweep ends at
         // the first live entry).
         if frontiers[0].is_none() {
-            let live = frontiers.partition_point(std::option::Option::is_none);
+            let live = frontiers.partition_point(Option::is_none);
             order.drain(..live);
             frontiers.drain(..live);
             if order.is_empty() {

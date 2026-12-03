@@ -434,7 +434,7 @@ pub(crate) fn index_anchor_from_prefix_ops(
                 label, direction, ..
             },
         ] => {
-            let edge_label = label.as_ref().map(std::convert::AsRef::as_ref);
+            let edge_label = label.as_ref().map(AsRef::as_ref);
             let query_direction = Some(*direction);
             // The prefix arm must precede the equality arm: a TextPrefix bound
             // rides `cmp = Eq` and would otherwise reach `resolve_scan_value`
@@ -835,7 +835,7 @@ pub(crate) fn parse_seed_anchor_prefix_multi(
             let left_vars = parse_seed_anchor_prefix_multi(left, params, store, stats)?;
             let right_vars = parse_seed_anchor_prefix_multi(right, params, store, stats)?;
             if let (Some(left_vars), Some(right_vars)) = (left_vars, right_vars) {
-                let mut seen: std::collections::BTreeSet<String> =
+                let mut seen: BTreeSet<String> =
                     variables.iter().map(|v| v.variable.clone()).collect();
                 let mut added_any = false;
                 // CartesianProduct arms are expected to be variable-disjoint.
@@ -2073,8 +2073,8 @@ mod tests {
                 property_projection: None,
             },
             PlanOp::PropertyFilter {
-                predicates: vec![gleaph_gql::ast::Expr::new(ExprKind::IsLabeled {
-                    expr: Box::new(gleaph_gql::ast::Expr::var("n")),
+                predicates: vec![Expr::new(ExprKind::IsLabeled {
+                    expr: Box::new(Expr::var("n")),
                     label: LabelExpr::Name("Employee".into()),
                     negated: false,
                 })],

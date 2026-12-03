@@ -9,7 +9,7 @@ use gleaph_gql::ast::*;
 
 /// Extract the WHERE condition.
 fn where_expr(prog: &GqlProgram) -> &Expr {
-    let b = crate::section_tests::body(prog);
+    let b = body(prog);
     match &b.first {
         Statement::Query(cq) => match &cq.left.parts[0] {
             SimpleQueryStatement::Match(m) => m.pattern.where_clause.as_ref().unwrap(),
@@ -21,7 +21,7 @@ fn where_expr(prog: &GqlProgram) -> &Expr {
 
 /// Extract the first return item expression.
 fn ret_expr(prog: &GqlProgram) -> &Expr {
-    let b = crate::section_tests::body(prog);
+    let b = body(prog);
     match &b.first {
         Statement::Query(cq) => match cq.left.result.as_ref().unwrap() {
             ResultStatement::Return(ret) => match &ret.body {

@@ -85,10 +85,7 @@ fn plan_ops_include_gleaph_finalize(ops: &[PlanOp]) -> bool {
     ops.iter().any(|op| {
         if let PlanOp::CallProcedure { name, .. } = op {
             return is_gleaph_finalize_procedure_name(
-                &name
-                    .iter()
-                    .map(std::convert::AsRef::as_ref)
-                    .collect::<Vec<_>>(),
+                &name.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
             );
         }
         let mut found = false;

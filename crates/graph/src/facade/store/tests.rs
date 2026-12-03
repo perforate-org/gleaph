@@ -789,16 +789,11 @@ fn inline_edge_inline_propertys_round_trip_on_parallel_out_edges() {
     let _ = dst;
     let mut weights = Vec::new();
     store
-        .for_each_directed_out_edges_for_label(
-            s,
-            label_id,
-            gleaph_graph_kernel::entry::EdgeOrder::Ascending,
-            |edge| {
-                weights.push(u16::from_le_bytes(
-                    edge.edge_inline_property_bytes().try_into().unwrap(),
-                ));
-            },
-        )
+        .for_each_directed_out_edges_for_label(s, label_id, EdgeOrder::Ascending, |edge| {
+            weights.push(u16::from_le_bytes(
+                edge.edge_inline_property_bytes().try_into().unwrap(),
+            ));
+        })
         .expect("out edges");
     weights.sort_unstable();
     assert_eq!(weights, vec![5, 10]);
@@ -834,16 +829,11 @@ fn weighted_road_parallel_out_edges_from_a_round_trip() {
         .expect("a->c");
     let mut weights = Vec::new();
     store
-        .for_each_directed_out_edges_for_label(
-            a,
-            label_id,
-            gleaph_graph_kernel::entry::EdgeOrder::Ascending,
-            |edge| {
-                weights.push(u16::from_le_bytes(
-                    edge.edge_inline_property_bytes().try_into().unwrap(),
-                ));
-            },
-        )
+        .for_each_directed_out_edges_for_label(a, label_id, EdgeOrder::Ascending, |edge| {
+            weights.push(u16::from_le_bytes(
+                edge.edge_inline_property_bytes().try_into().unwrap(),
+            ));
+        })
         .expect("out edges from a");
     weights.sort_unstable();
     assert_eq!(weights, vec![1, 100]);
@@ -1055,17 +1045,12 @@ fn valued_parallel_insert_returns_handles_for_each_value() {
     assert_ne!(first.slot_index.raw(), second.slot_index.raw());
     let mut values_by_slot = BTreeMap::new();
     store
-        .for_each_directed_out_edges_for_label(
-            source,
-            label_id,
-            gleaph_graph_kernel::entry::EdgeOrder::Ascending,
-            |edge| {
-                values_by_slot.insert(
-                    edge.edge_slot_index.raw(),
-                    edge.edge_inline_property_bytes().to_vec(),
-                );
-            },
-        )
+        .for_each_directed_out_edges_for_label(source, label_id, EdgeOrder::Ascending, |edge| {
+            values_by_slot.insert(
+                edge.edge_slot_index.raw(),
+                edge.edge_inline_property_bytes().to_vec(),
+            );
+        })
         .expect("out edges");
     assert_eq!(values_by_slot[&first.slot_index.raw()], vec![1, 0]);
     assert_eq!(values_by_slot[&second.slot_index.raw()], vec![2, 0]);
@@ -2062,7 +2047,7 @@ fn bulk_vertex_insert_derives_text_ops_when_catalog_installed() {
         &store,
         vec![(
             vec![label],
-            vec![(property, gleaph_gql::Value::Text("graph traversal".into()))],
+            vec![(property, Value::Text("graph traversal".into()))],
         )],
         0.into(),
     )
@@ -2403,7 +2388,7 @@ mod compaction {
             },
         );
         crate::test_labels::install_test_edge_inline_property(label, property);
-        let _catalog = super::inline_posting_test_catalog(141, label.raw(), property.raw(), "");
+        let _catalog = inline_posting_test_catalog(141, label.raw(), property.raw(), "");
         let source = store.insert_vertex().expect("source");
         let handles: Vec<_> = (0..8u64)
             .map(|value| {

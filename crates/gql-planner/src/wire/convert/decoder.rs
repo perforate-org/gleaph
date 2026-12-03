@@ -114,26 +114,24 @@ impl<'a> Decoder<'a> {
                 property_projection,
             } => PlanOp::TextScan {
                 variable: rc_str(variable),
-                label: crate::plan::NodeLabelRef::from(label.as_str()),
+                label: NodeLabelRef::from(label.as_str()),
                 property: rc_str(property),
                 query: crate::plan::TextQuery::new(
                     decode_scan_value(query)?,
                     decode_text_match(matching),
                 ),
                 mode: match mode {
-                    crate::wire::convert::types::TextScanModeWire::Threshold { cmp, bound } => {
+                    TextScanModeWire::Threshold { cmp, bound } => {
                         crate::plan::TextScanMode::Threshold {
                             cmp: *cmp,
                             bound: decode_scan_value(bound)?,
                         }
                     }
-                    crate::wire::convert::types::TextScanModeWire::TopK { limit, rank } => {
-                        crate::plan::TextScanMode::TopK {
-                            limit: decode_scan_value(limit)?,
-                            rank: decode_topk_rank(rank),
-                        }
-                    }
-                    crate::wire::convert::types::TextScanModeWire::ThresholdTopK {
+                    TextScanModeWire::TopK { limit, rank } => crate::plan::TextScanMode::TopK {
+                        limit: decode_scan_value(limit)?,
+                        rank: decode_topk_rank(rank),
+                    },
+                    TextScanModeWire::ThresholdTopK {
                         cmp,
                         bound,
                         limit,
@@ -597,7 +595,7 @@ impl<'a> Decoder<'a> {
             },
             SetPlanItemWire::Label { variable, label } => SetPlanItem::Label {
                 variable: rc_str(variable),
-                label: crate::plan::NodeLabelRef::from(label.as_str()),
+                label: NodeLabelRef::from(label.as_str()),
             },
         })
     }
@@ -626,7 +624,7 @@ fn decode_opt_label_expr(dec: &Decoder<'_>, id: Option<u32>) -> Result<Option<La
     id.map(|i| dec.label_expr(i)).transpose()
 }
 
-fn decode_text_match(matching: &super::types::TextMatchWire) -> crate::plan::TextMatch {
+fn decode_text_match(matching: &TextMatchWire) -> crate::plan::TextMatch {
     use super::types::TextMatchWire;
     match matching {
         TextMatchWire::Terms => crate::plan::TextMatch::Terms,
@@ -634,7 +632,7 @@ fn decode_text_match(matching: &super::types::TextMatchWire) -> crate::plan::Tex
     }
 }
 
-fn decode_topk_rank(rank: &super::types::TextTopkRankWire) -> crate::plan::TextTopkRank {
+fn decode_topk_rank(rank: &TextTopkRankWire) -> crate::plan::TextTopkRank {
     use super::types::TextTopkRankWire;
     match rank {
         TextTopkRankWire::DescNullsLast => crate::plan::TextTopkRank::ScoreDescNullsLast,
@@ -654,7 +652,7 @@ fn decode_inline_procedure_scope(scope: &InlineProcedureScopeWire) -> InlineProc
 
 pub(super) fn decode_shortest_path_cost(
     dec: &Decoder<'_>,
-    cost: &super::types::ShortestPathCostWire,
+    cost: &ShortestPathCostWire,
 ) -> Result<ShortestPathCost, String> {
     use super::types::ShortestPathCostWire;
     Ok(match cost {

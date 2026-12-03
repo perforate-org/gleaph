@@ -1208,7 +1208,7 @@ mod tests {
                 property_id: PropertyId::from_raw(0),
                 field_specs: layout.field_specs().to_vec(),
             };
-            ic_stable_structures::Storable::into_bytes(record).len()
+            Storable::into_bytes(record).len()
         };
         let max_id_size = layout.record_size_upper_bound();
         assert_eq!(

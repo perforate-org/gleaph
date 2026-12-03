@@ -23,7 +23,6 @@ use crate::index::router::verify_shard_attachment;
 use crate::index::vector_ic::IcVectorCanisterClient;
 #[cfg(target_family = "wasm")]
 use crate::index::vector_lookup::VectorCanisterLookup;
-#[cfg(target_family = "wasm")]
 use crate::plan::PlanQueryError;
 use crate::plan_wire_guard::ensure_federated_seeds_for_index_anchors;
 use candid::{Decode, Encode};
@@ -490,7 +489,7 @@ async fn execute_ordered_edge_batch_impl(
 /// `posting_batch` call, message-size paging and following the index's instruction budget; a
 /// failure journals the remainder for durable repair (ADR 0023), so a committed chunk never
 /// loses postings. Native (non-wasm) execution has no index client and skips the flush.
-async fn flush_ordered_batch_postings(mutation_id: u64) -> Result<(), crate::plan::PlanQueryError> {
+async fn flush_ordered_batch_postings(mutation_id: u64) -> Result<(), PlanQueryError> {
     // The committed chunk's text ops become durable before the first await of this message.
     crate::index::text_pending::persist_pending(mutation_id);
     #[cfg(target_family = "wasm")]
@@ -1246,7 +1245,7 @@ async fn execute_plan_batch_internal(
             if let Some(journal) = store
                 .mutation_journal_entry_for_replay(
                     mutation_id,
-                    &gleaph_graph_kernel::plan_exec::GraphMutationRequestIdentityV1::PlanExecution,
+                    &GraphMutationRequestIdentityV1::PlanExecution,
                 )
                 .map_err(str::to_owned)?
             {
@@ -1363,7 +1362,7 @@ async fn execute_plan_batch_internal(
             let result_for_caller = raw_result
                 .as_ref()
                 .map(|(r, _first, _last)| r.clone())
-                .map_err(std::clone::Clone::clone);
+                .map_err(Clone::clone);
             if raw_result.is_err() {
                 errors += 1;
             }
@@ -1458,7 +1457,7 @@ async fn execute_plan_batch_internal(
         // operations in this batch. If the drain cannot complete now, the entries
         // remain in the durable derived-index outbox and the maintenance timer will
         // converge the index asynchronously.
-        if results.iter().all(std::result::Result::is_ok) && next_index.is_none() {
+        if results.iter().all(Result::is_ok) && next_index.is_none() {
             let _drain_before = current_instruction_counter();
             if let Err(e) = sync_drain_derived_index_outbox().await {
                 return Err(format!("{entrypoint}: synchronous index drain failed: {e}"));
@@ -1558,7 +1557,7 @@ struct BulkState {
     row_count: u64,
     emitted_delta_first_seq: Option<ShardEventSeq>,
     emitted_delta_last_seq: Option<ShardEventSeq>,
-    hot_forward_vertices: Vec<gleaph_graph_kernel::federation::LocalVertexId>,
+    hot_forward_vertices: Vec<LocalVertexId>,
     operation_row_counts: Vec<u64>,
 }
 
@@ -1728,19 +1727,19 @@ async fn execute_plan_impl(
     Ok((result, emitted_delta_first_seq, emitted_delta_last_seq))
 }
 
-pub fn ack_label_stats_deltas_through(through_seq: gleaph_graph_kernel::plan_exec::ShardEventSeq) {
+pub fn ack_label_stats_deltas_through(through_seq: ShardEventSeq) {
     GraphStore::new().ack_label_stats_deltas_through(through_seq);
 }
 
 pub fn list_pending_label_stats_deltas(
-    from_seq: gleaph_graph_kernel::plan_exec::ShardEventSeq,
+    from_seq: ShardEventSeq,
     limit: u32,
 ) -> Vec<gleaph_graph_kernel::plan_exec::LabelStatsDeltaEventWire> {
     GraphStore::new().pending_label_stats_deltas(from_seq, limit)
 }
 
 pub fn get_mutation_journal_entry(
-    mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
+    mutation_id: MutationId,
 ) -> Option<gleaph_graph_kernel::plan_exec::GraphMutationJournalEntryWire> {
     GraphStore::new().get_mutation_journal_entry(mutation_id)
 }
@@ -1860,7 +1859,7 @@ pub fn read_unique_effect_proof(
 /// differs from the original `Acquire`), so the Router pages through them, reconciles each by owner,
 /// and advances the cursor. Runs as an update so the answer is replicated.
 pub fn read_unique_release_effects(
-    mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
+    mutation_id: MutationId,
     after_ordinal: Option<u32>,
     limit: u32,
 ) -> Vec<gleaph_graph_kernel::federation::UniqueEffectReceipt> {
@@ -1879,7 +1878,7 @@ pub const MAX_RELEASE_EFFECTS_PAGE: usize = 256;
 /// un-acked effect — an orphan `Acquire` no reservation can resolve, as well as `Release`s. An empty
 /// page is the only end-of-stream signal. Runs as an update so the answer is replicated.
 pub fn read_unique_mutation_effects(
-    mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
+    mutation_id: MutationId,
     after_ordinal: Option<u32>,
     limit: u32,
 ) -> Vec<gleaph_graph_kernel::federation::UniqueEffectReceipt> {
@@ -2048,7 +2047,7 @@ pub async fn admin_drain_index_build_outbox(
     {
         let index = wasm_index_client_holder()
             .ok_or(gleaph_graph_kernel::canonical_export::CanonicalExportError::Storage)?;
-        let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+        let ix = &index as &dyn PropertyIndexLookup;
         crate::index::canonical_export::drain_index_build_outbox(ix, request).await
     }
     #[cfg(not(target_family = "wasm"))]
@@ -2143,7 +2142,7 @@ pub fn ack_unique_effects(effect_ids: Vec<gleaph_graph_kernel::federation::Effec
 /// (ADR 0029 watermark). Graph maintains the exact floor in the owner-local stable index;
 /// Router uses it to resolve a mutation token's index barrier, so a read for mutation `M` is
 /// index-satisfied iff the result is `None` or `M < value`.
-pub fn index_pending_min_mutation_id() -> Option<gleaph_graph_kernel::plan_exec::MutationId> {
+pub fn index_pending_min_mutation_id() -> Option<MutationId> {
     GraphStore::new()
         .index_pending_min_mutation_id()
         .map(MutationId::new)
@@ -2220,12 +2219,9 @@ pub async fn e2e_insert_vertex_with_property(
         .set_vertex_property(vertex_id, property_id, Value::Int64(args.value))
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    pending::flush_pending(
-        Some(&index as &dyn crate::index::lookup::PropertyIndexLookup),
-        None,
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    pending::flush_pending(Some(&index as &dyn PropertyIndexLookup), None)
+        .await
+        .map_err(|e| e.to_string())?;
     let global_vertex_id = store
         .global_vertex_id(vertex_id)
         .ok_or_else(|| "global id missing after insert".to_string())?;
@@ -2261,12 +2257,9 @@ pub async fn e2e_insert_vertex_with_two_properties(
         )
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    pending::flush_pending(
-        Some(&index as &dyn crate::index::lookup::PropertyIndexLookup),
-        None,
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    pending::flush_pending(Some(&index as &dyn PropertyIndexLookup), None)
+        .await
+        .map_err(|e| e.to_string())?;
     let global_vertex_id = store
         .global_vertex_id(vertex_id)
         .ok_or_else(|| "global id missing after insert".to_string())?;
@@ -2295,7 +2288,7 @@ pub async fn e2e_insert_vertex_with_label(
         .set_vertex_labels(vertex_id, std::iter::once(label))
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -2335,7 +2328,7 @@ pub async fn e2e_insert_vertex_with_label_and_property(
         .set_vertex_property(vertex_id, property_id, Value::Int64(args.value))
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -2377,12 +2370,9 @@ pub async fn e2e_insert_vertex_with_label_and_text_property(
         .set_vertex_property(vertex_id, property_id, Value::Text(args.value))
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    label_pending::flush_pending(
-        Some(&index as &dyn crate::index::lookup::PropertyIndexLookup),
-        None,
-    )
-    .await
-    .map_err(|e| e.to_string())?;
+    label_pending::flush_pending(Some(&index as &dyn PropertyIndexLookup), None)
+        .await
+        .map_err(|e| e.to_string())?;
     let global_vertex_id = store
         .global_vertex_id(vertex_id)
         .ok_or_else(|| "global id missing after insert".to_string())?;
@@ -2438,7 +2428,7 @@ pub async fn e2e_insert_vertex_with_label_and_record(
         .set_vertex_property(vertex_id, property_id, record)
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -2488,7 +2478,7 @@ pub async fn e2e_insert_vertex_with_label_and_two_properties(
         )
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -2528,7 +2518,7 @@ pub async fn e2e_set_vertex_property(
         )
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -2577,7 +2567,7 @@ pub async fn e2e_set_vertex_record(
         .set_vertex_property(vertex_id, PropertyId::from_raw(args.property_id), record)
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -2599,7 +2589,7 @@ pub async fn e2e_insert_directed_edge_with_label(
         .insert_directed_edge(source, target, Some(label))
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     edge_pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -2642,7 +2632,7 @@ pub async fn e2e_insert_directed_edge_with_inline_property(
     result?;
 
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     edge_pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -2688,7 +2678,7 @@ pub async fn e2e_insert_directed_edge_with_property(
         )
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -2724,7 +2714,7 @@ pub async fn e2e_insert_undirected_edge_with_property(
         )
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -2794,7 +2784,7 @@ pub async fn e2e_delete_directed_edge_with_property(
         .delete_edge_by_handle(handle)
         .map_err(|e| e.to_string())?;
     let index = wasm_index_client_holder().ok_or("federation not configured")?;
-    let ix = &index as &dyn crate::index::lookup::PropertyIndexLookup;
+    let ix = &index as &dyn PropertyIndexLookup;
     pending::flush_pending(Some(ix), None)
         .await
         .map_err(|e| e.to_string())?;
@@ -3293,9 +3283,7 @@ mod tests {
         let pending = GraphStore::new().pending_label_stats_deltas(0.into(), 10);
         let event = pending
             .iter()
-            .find(|event| {
-                event.mutation_id == gleaph_graph_kernel::plan_exec::MutationId::new(72_001)
-            })
+            .find(|event| event.mutation_id == MutationId::new(72_001))
             .expect("vertex batch label delta is pending");
         assert_eq!(
             event.label_stats_delta,
@@ -3811,7 +3799,7 @@ mod tests {
         );
         assert_eq!(
             mixed_delta.label_stats_delta.edge,
-            vec![(gleaph_graph_kernel::entry::EdgeLabelId::from_raw(90), 1)]
+            vec![(EdgeLabelId::from_raw(90), 1)]
         );
         let vertex_pending = crate::index::pending::take_pending();
         let edge_pending = crate::index::edge_pending::take_pending();
@@ -3883,7 +3871,7 @@ mod tests {
             1,
             "mixed edge posting count: {edge_pending:?}"
         );
-        let expected_edge_label_id = gleaph_graph_kernel::entry::EdgeLabelId::from_raw(90)
+        let expected_edge_label_id = EdgeLabelId::from_raw(90)
             .pack(gleaph_graph_kernel::entry::EdgeDirectedness::Directed)
             .raw();
         let source_vertex_id = VertexId::from(receipt.allocated_vertex_ids[0]);
@@ -3956,7 +3944,7 @@ mod tests {
             target_shard_id: TEST_SHARD_ID,
             element_id_encoding_key: TEST_ELEMENT_ID_ENCODING_KEY,
             mutation_id: Some(55.into()),
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             plan_blob,
             params_blob,
             mode: GqlExecutionMode::Update,
@@ -4069,7 +4057,7 @@ mod tests {
                 target_shard_id: TEST_SHARD_ID,
                 element_id_encoding_key: TEST_ELEMENT_ID_ENCODING_KEY,
                 mutation_id: Some(mutation_id),
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
                 plan_blob: encode_block_plans(&[plan], true).unwrap(),
                 params_blob: encode_gql_params_blob(vec![]).unwrap(),
                 mode: GqlExecutionMode::Update,
@@ -4135,7 +4123,7 @@ mod tests {
             target_shard_id: TEST_SHARD_ID,
             element_id_encoding_key: TEST_ELEMENT_ID_ENCODING_KEY,
             mutation_id: Some(id),
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             // Replay must precede mutable decoding/execution, so neither blob is executable.
             plan_blob: vec![0],
             params_blob: vec![0],
@@ -4232,7 +4220,7 @@ mod tests {
             target_shard_id: TEST_SHARD_ID,
             element_id_encoding_key: TEST_ELEMENT_ID_ENCODING_KEY,
             mutation_id: None,
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             plan_blob,
             params_blob,
             mode: GqlExecutionMode::Query,
@@ -4285,8 +4273,8 @@ mod tests {
         let params_blob = encode_gql_params_blob(vec![]).expect("encode params");
 
         for caller in [
-            candid::Principal::from_slice(&[1; 29]),
-            candid::Principal::from_slice(&[2; 29]),
+            Principal::from_slice(&[1; 29]),
+            Principal::from_slice(&[2; 29]),
         ] {
             let args = ExecutePlanArgs {
                 target_shard_id: TEST_SHARD_ID,
@@ -4362,7 +4350,7 @@ mod tests {
             target_shard_id: TEST_SHARD_ID,
             element_id_encoding_key: TEST_ELEMENT_ID_ENCODING_KEY,
             mutation_id: None,
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             plan_blob,
             params_blob,
             mode: GqlExecutionMode::Query,
@@ -4413,7 +4401,7 @@ mod tests {
             target_shard_id: TEST_SHARD_ID,
             element_id_encoding_key: TEST_ELEMENT_ID_ENCODING_KEY,
             mutation_id: None,
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             plan_blob,
             params_blob,
             mode: GqlExecutionMode::Query,
@@ -4450,7 +4438,7 @@ mod tests {
             target_shard_id: ShardId::new(1),
             element_id_encoding_key: TEST_ELEMENT_ID_ENCODING_KEY,
             mutation_id: None,
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             plan_blob,
             params_blob,
             mode: GqlExecutionMode::Query,
@@ -4547,7 +4535,7 @@ mod tests {
                 emitted_delta_last_seq: None,
                 hot_forward_vertices: vec![],
             },
-            gleaph_graph_kernel::plan_exec::GraphMutationRequestIdentityV1::OrderedEdgeBatch {
+            GraphMutationRequestIdentityV1::OrderedEdgeBatch {
                 canonical_encoding_version: 1,
                 graph_request_fingerprint: fingerprint,
                 logical_item_count: 1,
@@ -4556,9 +4544,7 @@ mod tests {
         let replay = pollster::block_on(execute_ordered_edge_batch(args)).expect("journal replay");
         assert!(matches!(
             replay,
-            gleaph_graph_kernel::plan_exec::GraphOrderedEdgeBatchResult::V1(
-                gleaph_graph_kernel::plan_exec::GraphOrderedEdgeBatchResultV1::Completed(_)
-            )
+            GraphOrderedEdgeBatchResult::V1(GraphOrderedEdgeBatchResultV1::Completed(_))
         ));
 
         let mut conflicting = request;

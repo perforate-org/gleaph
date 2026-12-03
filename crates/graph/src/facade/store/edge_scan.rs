@@ -879,7 +879,7 @@ impl GraphStore {
                 } else {
                     // Undirected buckets have no batch visitor; walk their rows directly and
                     // keep only the max-endpoint canonical owner.
-                    let undirected_label = gleaph_graph_kernel::entry::EdgeLabelId::from_raw(wire);
+                    let undirected_label = EdgeLabelId::from_raw(wire);
                     let visit_result = self.for_each_undirected_edges_for_label(
                         VertexId::from(owner),
                         undirected_label,

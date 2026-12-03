@@ -64,8 +64,7 @@ pub(crate) fn apply_catalog_statement_block(
     for stmt in block.iter_statements() {
         match stmt {
             Statement::CreateGraph(create) => {
-                if let Some(gleaph_gql::ast::GraphTypeSpec::Inline(definition)) = &create.graph_type
-                {
+                if let Some(GraphTypeSpec::Inline(definition)) = &create.graph_type {
                     validate_inline_graph_type_schemas(definition)?;
                     validate_edge_ordering_policies(definition)?;
                 }
@@ -109,11 +108,11 @@ pub(crate) fn apply_catalog_statement_block(
 /// before any catalog mutation so an invalid definition fails closed without
 /// partial state.
 pub(crate) fn validate_edge_ordering_policies(
-    definition: &gleaph_gql::ast::GraphTypeDefinition,
+    definition: &GraphTypeDefinition,
 ) -> Result<(), RouterError> {
     let mut declared: BTreeMap<&str, Option<&str>> = BTreeMap::new();
     for element in &definition.elements {
-        let gleaph_gql::ast::GraphTypeElement::Edge(edge) = element else {
+        let GraphTypeElement::Edge(edge) = element else {
             continue;
         };
         let Some(label_set) = edge.label_set.as_ref() else {
@@ -314,7 +313,7 @@ fn collect_edge_labels<'a>(definition: &'a GraphTypeDefinition, out: &mut BTreeS
         let Some(label_set) = edge.label_set.as_ref() else {
             continue;
         };
-        out.extend(label_set.labels.iter().map(std::string::String::as_str));
+        out.extend(label_set.labels.iter().map(String::as_str));
     }
 }
 
@@ -323,7 +322,7 @@ fn collect_edge_labels<'a>(definition: &'a GraphTypeDefinition, out: &mut BTreeS
 /// this is derived state and never a second source of truth.
 pub(crate) fn parsed_graph_type_definition_for_graph_id(
     graph_id: GraphId,
-) -> Result<Option<gleaph_gql::ast::GraphTypeDefinition>, RouterError> {
+) -> Result<Option<GraphTypeDefinition>, RouterError> {
     ROUTER_GQL_GRAPH_CATALOG.with_borrow(|catalog| {
         catalog
             .graph_type_definition_for_graph_id(graph_id)
@@ -335,7 +334,7 @@ pub(crate) fn parsed_graph_type_definition_for_graph_id(
 /// is used by migration preflight before a `CREATE GRAPH ... TYPED` binding is inserted.
 pub(crate) fn parsed_graph_type_definition_for_type_id(
     type_id: gleaph_graph_kernel::entry::GraphTypeId,
-) -> Result<Option<gleaph_gql::ast::GraphTypeDefinition>, RouterError> {
+) -> Result<Option<GraphTypeDefinition>, RouterError> {
     ROUTER_GQL_GRAPH_CATALOG.with_borrow(|catalog| {
         catalog
             .graph_type_definition_for_type_id(type_id)
@@ -343,11 +342,9 @@ pub(crate) fn parsed_graph_type_definition_for_type_id(
     })
 }
 
-fn validate_inline_graph_type_schemas(
-    definition: &gleaph_gql::ast::GraphTypeDefinition,
-) -> Result<(), RouterError> {
+fn validate_inline_graph_type_schemas(definition: &GraphTypeDefinition) -> Result<(), RouterError> {
     for element in &definition.elements {
-        let gleaph_gql::ast::GraphTypeElement::Edge(edge) = element else {
+        let GraphTypeElement::Edge(edge) = element else {
             continue;
         };
         let count = edge

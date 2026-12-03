@@ -76,9 +76,7 @@ impl Encoder {
                 value: encode_scan_value(value)?,
                 cmp: *cmp,
                 property_projection: opt_str_slice(property_projection),
-                ordered_by_sort: ordered_by_sort
-                    .as_ref()
-                    .map(std::string::ToString::to_string),
+                ordered_by_sort: ordered_by_sort.as_ref().map(ToString::to_string),
             },
             PlanOp::EdgeIndexScan {
                 variable,
@@ -108,23 +106,21 @@ impl Encoder {
                 matching: encode_text_match(query.matching()),
                 mode: match mode {
                     crate::plan::TextScanMode::Threshold { cmp, bound } => {
-                        crate::wire::convert::types::TextScanModeWire::Threshold {
+                        TextScanModeWire::Threshold {
                             cmp: *cmp,
                             bound: encode_scan_value(bound)?,
                         }
                     }
-                    crate::plan::TextScanMode::TopK { limit, rank } => {
-                        crate::wire::convert::types::TextScanModeWire::TopK {
-                            limit: encode_scan_value(limit)?,
-                            rank: encode_topk_rank(rank),
-                        }
-                    }
+                    crate::plan::TextScanMode::TopK { limit, rank } => TextScanModeWire::TopK {
+                        limit: encode_scan_value(limit)?,
+                        rank: encode_topk_rank(rank),
+                    },
                     crate::plan::TextScanMode::ThresholdTopK {
                         cmp,
                         bound,
                         limit,
                         rank,
-                    } => crate::wire::convert::types::TextScanModeWire::ThresholdTopK {
+                    } => TextScanModeWire::ThresholdTopK {
                         cmp: *cmp,
                         bound: encode_scan_value(bound)?,
                         limit: encode_scan_value(limit)?,
@@ -323,10 +319,7 @@ impl Encoder {
                         limit,
                         filter,
                     } => SearchProviderWire::VectorIndex {
-                        index_name: index_name
-                            .iter()
-                            .map(std::string::ToString::to_string)
-                            .collect(),
+                        index_name: index_name.iter().map(ToString::to_string).collect(),
                         query: self.intern_expr(query)?,
                         limit: self.intern_expr(limit)?,
                         filter: filter.as_ref().map(|e| self.intern_expr(e)).transpose()?,
@@ -603,7 +596,7 @@ fn opt_label_expr_id(enc: &mut Encoder, expr: Option<&LabelExpr>) -> Result<Opti
     expr.map(|e| enc.intern_label_expr(e)).transpose()
 }
 
-fn encode_text_match(matching: crate::plan::TextMatch) -> super::types::TextMatchWire {
+fn encode_text_match(matching: crate::plan::TextMatch) -> TextMatchWire {
     use super::types::TextMatchWire;
     match matching {
         crate::plan::TextMatch::Terms => TextMatchWire::Terms,
@@ -611,7 +604,7 @@ fn encode_text_match(matching: crate::plan::TextMatch) -> super::types::TextMatc
     }
 }
 
-fn encode_topk_rank(rank: &crate::plan::TextTopkRank) -> super::types::TextTopkRankWire {
+fn encode_topk_rank(rank: &crate::plan::TextTopkRank) -> TextTopkRankWire {
     use super::types::TextTopkRankWire;
     match rank {
         crate::plan::TextTopkRank::ScoreDescNullsLast => TextTopkRankWire::DescNullsLast,
@@ -630,7 +623,7 @@ fn encode_inline_procedure_scope(scope: &InlineProcedureScope) -> InlineProcedur
 pub(super) fn encode_shortest_path_cost(
     enc: &mut Encoder,
     cost: &ShortestPathCost,
-) -> Result<super::types::ShortestPathCostWire, String> {
+) -> Result<ShortestPathCostWire, String> {
     use super::types::ShortestPathCostWire;
     Ok(match cost {
         ShortestPathCost::HopCount => ShortestPathCostWire::HopCount,

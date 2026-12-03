@@ -127,7 +127,7 @@ where
 
 struct FlexSeed<T>(PhantomData<T>);
 
-impl<'de, T> serde::de::DeserializeSeed<'de> for FlexSeed<T>
+impl<'de, T> de::DeserializeSeed<'de> for FlexSeed<T>
 where
     T: FromStr + Copy,
     T::Err: fmt::Display,

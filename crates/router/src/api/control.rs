@@ -669,7 +669,7 @@ fn admin_register_vector_index(args: types::RegisterVectorIndexArgs) -> Result<b
     // algorithm-neutral and the catalog records the only supported shape.
     vector_index_catalog::register_vector_index(
         graph_id,
-        crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+        vector_index_catalog::VectorIndexDefinition {
             index_id: args.index_id,
             index_name_id,
             embedding_name_id,
@@ -754,9 +754,7 @@ async fn deliver_initial_vector_rows<F, Fut>(
     mut publish: F,
 ) where
     F: FnMut(Principal, Vec<gleaph_graph_kernel::vector_index::VectorEmbeddingSyncOp>) -> Fut,
-    Fut: std::future::Future<
-            Output = Result<gleaph_graph_kernel::vector_index::VectorSyncBatchOutcome, String>,
-        >,
+    Fut: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSyncBatchOutcome, String>>,
 {
     for ((vector_target, _shard_id), lane_rows) in group_initial_vector_rows_by_lane(rows) {
         let submitted: Vec<_> = lane_rows.iter().map(|(row, _)| row.clone()).collect();
@@ -796,7 +794,7 @@ async fn deliver_initial_vector_rows<F, Fut>(
 fn prepare_vertex_embedding_items(
     items: Vec<types::AdminIngestVertexEmbeddingBatchItem>,
     graph_id: gleaph_graph_kernel::entry::GraphId,
-    vector_target: candid::Principal,
+    vector_target: Principal,
     key: &gleaph_graph_kernel::federation::ElementIdEncodingKey,
     live_shards: &[gleaph_graph_kernel::federation::ShardRegistryEntry],
     spec: &gleaph_graph_kernel::vector_index::IndexedEmbeddingSpec,
@@ -1507,7 +1505,7 @@ mod vertex_embedding_validation_tests {
         local_vertex_id: u32,
         vector_target: Principal,
         shard_id: ShardId,
-    ) -> crate::facade::stable::vector_ingest_outbox::VectorIngestOutboxState {
+    ) -> vector_ingest_outbox::VectorIngestOutboxState {
         vector_ingest_outbox::intent_for_test(
             vector_ingest_outbox::NewVectorIngestIntent {
                 graph_id: GraphId::from_raw(1),

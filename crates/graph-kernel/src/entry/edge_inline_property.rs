@@ -440,10 +440,10 @@ mod tests {
             encoding: EdgeInlinePropertyEncoding::F16,
         };
         let dec = profile.prepare().expect("prepare");
-        let bytes = half::f16::from_f32(1.5).to_le_bytes();
+        let bytes = f16::from_f32(1.5).to_le_bytes();
         assert_eq!(
             decode_edge_inline_property(&dec, &bytes).expect("decode"),
-            DecodedEdgeInlinePropertyBytes::F16(half::f16::from_f32(1.5))
+            DecodedEdgeInlinePropertyBytes::F16(f16::from_f32(1.5))
         );
     }
 

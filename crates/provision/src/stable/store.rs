@@ -278,8 +278,7 @@ impl ProvisionJobStore {
         if let Some(existing) = existing {
             return Ok(existing);
         }
-        check_singleton_issuance(&record)
-            .map_err(|_| crate::stable::store::JobInsertError::Conflict)?;
+        check_singleton_issuance(&record).map_err(|_| JobInsertError::Conflict)?;
         JOB_BY_REQUEST.with_borrow_mut(|map| map.insert(key, record.clone()));
         JOB_BY_DEPLOYMENT.with_borrow_mut(|map| {
             for resource in &record.resources {
@@ -1420,7 +1419,7 @@ impl ProvisionJobStore {
     pub(crate) fn assert_intent_to_request_for_test(
         &self,
         deployment_id: DeploymentId,
-        logical_resource: crate::types::LogicalResource,
+        logical_resource: LogicalResource,
     ) -> Option<ProvisionJobRequestKey> {
         let intent_key = ProvisioningIntentKey {
             deployment_id,

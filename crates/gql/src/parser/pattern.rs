@@ -945,7 +945,7 @@ impl Parser<'_> {
 
     /// Parses an insert graph pattern: comma-separated insert path patterns.
     pub fn parse_insert_graph_pattern(&mut self) -> Result<Vec<InsertPathPattern>, GqlError> {
-        self.comma_list(super::helpers::Parser::parse_insert_path_pattern)
+        self.comma_list(Parser::parse_insert_path_pattern)
     }
 
     /// Parses an insert path pattern: `nodePattern (edgePattern nodePattern)*`

@@ -173,10 +173,7 @@ pub fn detect_cyclic_patterns(
     // Check if any dst_var matches an earlier node_var (creating a cycle).
     for (i, hop) in hops.iter().enumerate() {
         // Variables seen before this hop's destination.
-        let earlier_vars: Vec<&str> = node_vars[..=i]
-            .iter()
-            .map(std::string::String::as_str)
-            .collect();
+        let earlier_vars: Vec<&str> = node_vars[..=i].iter().map(String::as_str).collect();
         if earlier_vars.contains(&hop.dst_var.as_str()) {
             // Found a cycle. Collect the variables in the cycle.
             let cycle_start_idx = earlier_vars.iter().position(|v| *v == hop.dst_var).unwrap();

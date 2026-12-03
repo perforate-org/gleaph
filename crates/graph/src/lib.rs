@@ -58,7 +58,6 @@
     clippy::wildcard_enum_match_arm,
     missing_docs,
     unreachable_pub,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(test, feature(f128))]

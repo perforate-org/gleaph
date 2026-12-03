@@ -154,11 +154,11 @@ pub(crate) fn collect_var_len_expand_rows(
     let mut head = 0usize;
     let mut candidates = Vec::new();
     let edge_key = emit_edge_binding.then(|| edge.to_string());
-    let hop_aux_key = hop_aux_binding.map(std::string::ToString::to_string);
-    let near_key = near_group_var.map(std::string::ToString::to_string);
-    let far_key = far_group_var.map(std::string::ToString::to_string);
+    let hop_aux_key = hop_aux_binding.map(ToString::to_string);
+    let near_key = near_group_var.map(ToString::to_string);
+    let far_key = far_group_var.map(ToString::to_string);
     let path_key = emit_path_binding
-        .then(|| path_var.map(std::string::ToString::to_string))
+        .then(|| path_var.map(ToString::to_string))
         .flatten();
     let dst_key = dst.to_string();
     let shard_id = local_shard_id(store);

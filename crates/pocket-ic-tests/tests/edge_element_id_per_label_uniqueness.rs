@@ -23,7 +23,6 @@
     expect(
         clippy::expect_used,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -131,7 +130,7 @@ fn setup_three_label_owner() -> FederationEnv {
 /// Extract every element-id column value as 16-byte wire bytes, in row order. The
 /// column may carry a single `GqlWireValue::Bytes` or — for group bindings — a list of
 /// such values; both forms are reduced to the leaf set.
-fn collect_edge_id_bytes(rows: &gleaph_gql_ic::GqlWireRows, column: &str) -> Vec<Vec<u8>> {
+fn collect_edge_id_bytes(rows: &GqlWireRows, column: &str) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     for row in &rows.rows {
         let value = row

@@ -243,7 +243,7 @@ pub(crate) fn build_record_from_request(
         authorized_caller: req.authorized_caller,
         release_id: req.release_id,
         service_config_version,
-        admission_charge: crate::types::AdmissionCharge::default(),
+        admission_charge: AdmissionCharge::default(),
         admission_refunded: false,
         immutable_request_digest,
         resources: req
@@ -415,7 +415,7 @@ pub(crate) fn reverse_credit_with_caller(
         return Err(ReverseCreditError::AnonymousGrantAuthority);
     }
     store.reverse_grant(
-        &crate::types::BillingGrantKey {
+        &BillingGrantKey {
             authority: args.grant_authority,
             idempotency_key: args.idempotency_key,
         },
@@ -1535,18 +1535,18 @@ async fn rollback_controllers(canisters: Vec<Principal>, rollback: &[Principal])
 thread_local! {
     static UPDATE_SETTINGS_CALLS: std::cell::RefCell<Vec<(Principal, Vec<Principal>)>> =
         const { std::cell::RefCell::new(Vec::new()) };
-    static UPDATE_SETTINGS_FAILURES: std::cell::RefCell<std::collections::BTreeSet<Principal>> =
-        const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
-    static UPDATE_SETTINGS_FAIL_ON_CALLS: std::cell::RefCell<std::collections::BTreeSet<usize>> =
-        const { std::cell::RefCell::new(std::collections::BTreeSet::new()) };
+    static UPDATE_SETTINGS_FAILURES: std::cell::RefCell<BTreeSet<Principal>> =
+        const { std::cell::RefCell::new(BTreeSet::new()) };
+    static UPDATE_SETTINGS_FAIL_ON_CALLS: std::cell::RefCell<BTreeSet<usize>> =
+        const { std::cell::RefCell::new(BTreeSet::new()) };
     static UPDATE_SETTINGS_CALL_INDEX: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
 pub(crate) fn reset_update_settings_test_state() {
-    UPDATE_SETTINGS_CALLS.with_borrow_mut(std::vec::Vec::clear);
-    UPDATE_SETTINGS_FAILURES.with_borrow_mut(std::collections::BTreeSet::clear);
-    UPDATE_SETTINGS_FAIL_ON_CALLS.with_borrow_mut(std::collections::BTreeSet::clear);
+    UPDATE_SETTINGS_CALLS.with_borrow_mut(Vec::clear);
+    UPDATE_SETTINGS_FAILURES.with_borrow_mut(BTreeSet::clear);
+    UPDATE_SETTINGS_FAIL_ON_CALLS.with_borrow_mut(BTreeSet::clear);
     UPDATE_SETTINGS_CALL_INDEX.with(|index| index.set(0));
 }
 
@@ -2001,14 +2001,14 @@ pub(crate) fn script_dict_relay_call(reply: Option<Vec<u8>>) {
 /// Test-only: ordered log of issued relay seam calls.
 #[cfg(all(not(target_family = "wasm"), test))]
 pub(crate) fn dict_relay_call_log_for_test() -> Vec<DictRelayCall> {
-    DICT_RELAY_CALL_LOG.with_borrow(std::clone::Clone::clone)
+    DICT_RELAY_CALL_LOG.with_borrow(Clone::clone)
 }
 
 /// Test-only: clear the relay script and call log.
 #[cfg(all(not(target_family = "wasm"), test))]
 pub(crate) fn reset_dict_relay_script_for_test() {
-    DICT_RELAY_CALL_SCRIPT.with_borrow_mut(std::vec::Vec::clear);
-    DICT_RELAY_CALL_LOG.with_borrow_mut(std::vec::Vec::clear);
+    DICT_RELAY_CALL_SCRIPT.with_borrow_mut(Vec::clear);
+    DICT_RELAY_CALL_LOG.with_borrow_mut(Vec::clear);
 }
 
 #[cfg(not(target_family = "wasm"))]
@@ -2886,7 +2886,7 @@ fn append_dict_catalog_audit(
     caller: Principal,
     action: DictCatalogAuditAction,
     key: Option<DictCatalogKey>,
-    outcome: crate::types::ArtifactAuditOutcome,
+    outcome: ArtifactAuditOutcome,
     reason: Option<String>,
     timestamp_ns: u64,
 ) {
@@ -2930,7 +2930,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
             caller,
             DictCatalogAuditAction::UploadChunk,
             Some(args.key.clone()),
-            crate::types::ArtifactAuditOutcome::Rejected,
+            ArtifactAuditOutcome::Rejected,
             Some("caller is not the governance principal".to_owned()),
             now_ns,
         );
@@ -2943,7 +2943,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
             caller,
             DictCatalogAuditAction::UploadChunk,
             Some(args.key.clone()),
-            crate::types::ArtifactAuditOutcome::Rejected,
+            ArtifactAuditOutcome::Rejected,
             Some("catalog identifier too long".to_owned()),
             now_ns,
         );
@@ -2956,7 +2956,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
             caller,
             DictCatalogAuditAction::UploadChunk,
             Some(args.key.clone()),
-            crate::types::ArtifactAuditOutcome::Rejected,
+            ArtifactAuditOutcome::Rejected,
             Some("empty chunk".to_owned()),
             now_ns,
         );
@@ -2968,7 +2968,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
             caller,
             DictCatalogAuditAction::UploadChunk,
             Some(args.key.clone()),
-            crate::types::ArtifactAuditOutcome::Rejected,
+            ArtifactAuditOutcome::Rejected,
             Some("frame exceeds the relay cap".to_owned()),
             now_ns,
         );
@@ -2984,7 +2984,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
             caller,
             DictCatalogAuditAction::UploadChunk,
             Some(args.key.clone()),
-            crate::types::ArtifactAuditOutcome::Rejected,
+            ArtifactAuditOutcome::Rejected,
             Some("frame digest mismatch".to_owned()),
             now_ns,
         );
@@ -3005,7 +3005,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
                     caller,
                     DictCatalogAuditAction::UploadChunk,
                     Some(args.key.clone()),
-                    crate::types::ArtifactAuditOutcome::Rejected,
+                    ArtifactAuditOutcome::Rejected,
                     Some("first chunk must be index 0".to_owned()),
                     now_ns,
                 );
@@ -3019,7 +3019,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
                     caller,
                     DictCatalogAuditAction::UploadChunk,
                     Some(args.key.clone()),
-                    crate::types::ArtifactAuditOutcome::Rejected,
+                    ArtifactAuditOutcome::Rejected,
                     Some("compressed stream exceeds cap".to_owned()),
                     now_ns,
                 );
@@ -3030,7 +3030,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
             }
             let entry = DictCatalogEntry {
                 key: args.key.clone(),
-                state: crate::types::DictCatalogState::Uploading,
+                state: DictCatalogState::Uploading,
                 chunks_received: 1,
                 compressed_len: args.bytes.len() as u64,
                 per_frame_digests: vec![args.frame_digest],
@@ -3046,7 +3046,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
                 caller,
                 DictCatalogAuditAction::UploadChunk,
                 Some(args.key),
-                crate::types::ArtifactAuditOutcome::Success,
+                ArtifactAuditOutcome::Success,
                 None,
                 now_ns,
             );
@@ -3063,7 +3063,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
                     caller,
                     DictCatalogAuditAction::UploadChunk,
                     Some(args.key.clone()),
-                    crate::types::ArtifactAuditOutcome::Rejected,
+                    ArtifactAuditOutcome::Rejected,
                     Some("chunk replay bytes mismatch".to_owned()),
                     now_ns,
                 );
@@ -3076,7 +3076,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
                     caller,
                     DictCatalogAuditAction::UploadChunk,
                     Some(args.key.clone()),
-                    crate::types::ArtifactAuditOutcome::Rejected,
+                    ArtifactAuditOutcome::Rejected,
                     Some("chunk out of order".to_owned()),
                     now_ns,
                 );
@@ -3085,12 +3085,12 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
                     received: args.chunk_index,
                 });
             }
-            if matches!(entry.state, crate::types::DictCatalogState::Finalized) {
+            if matches!(entry.state, DictCatalogState::Finalized) {
                 append_dict_catalog_audit(
                     caller,
                     DictCatalogAuditAction::UploadChunk,
                     Some(args.key.clone()),
-                    crate::types::ArtifactAuditOutcome::Rejected,
+                    ArtifactAuditOutcome::Rejected,
                     Some("entry already finalized".to_owned()),
                     now_ns,
                 );
@@ -3102,7 +3102,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
                     caller,
                     DictCatalogAuditAction::UploadChunk,
                     Some(args.key.clone()),
-                    crate::types::ArtifactAuditOutcome::Rejected,
+                    ArtifactAuditOutcome::Rejected,
                     Some("compressed stream exceeds cap".to_owned()),
                     now_ns,
                 );
@@ -3122,7 +3122,7 @@ pub(crate) fn admin_upload_dict_catalog_chunk_with_caller(
                 caller,
                 DictCatalogAuditAction::UploadChunk,
                 Some(args.key),
-                crate::types::ArtifactAuditOutcome::Success,
+                ArtifactAuditOutcome::Success,
                 None,
                 now_ns,
             );
@@ -3149,7 +3149,7 @@ pub(crate) fn admin_finalize_dict_catalog_with_caller(
             caller,
             DictCatalogAuditAction::Finalize,
             Some(args.key.clone()),
-            crate::types::ArtifactAuditOutcome::Rejected,
+            ArtifactAuditOutcome::Rejected,
             Some("caller is not the governance principal".to_owned()),
             now_ns,
         );
@@ -3160,7 +3160,7 @@ pub(crate) fn admin_finalize_dict_catalog_with_caller(
             caller,
             DictCatalogAuditAction::Finalize,
             Some(args.key.clone()),
-            crate::types::ArtifactAuditOutcome::Rejected,
+            ArtifactAuditOutcome::Rejected,
             Some("raw_len must be non-zero".to_owned()),
             now_ns,
         );
@@ -3175,14 +3175,14 @@ pub(crate) fn admin_finalize_dict_catalog_with_caller(
             caller,
             DictCatalogAuditAction::Finalize,
             Some(args.key.clone()),
-            crate::types::ArtifactAuditOutcome::Rejected,
+            ArtifactAuditOutcome::Rejected,
             Some("catalog entry not found".to_owned()),
             now_ns,
         );
         return Err(DictCatalogError::NotFound(args.key));
     };
 
-    if matches!(entry.state, crate::types::DictCatalogState::Finalized) {
+    if matches!(entry.state, DictCatalogState::Finalized) {
         if entry.raw_digest == Some(args.raw_digest) && entry.raw_len == Some(args.raw_len) {
             return Ok(dict_catalog_status(&entry));
         }
@@ -3190,7 +3190,7 @@ pub(crate) fn admin_finalize_dict_catalog_with_caller(
             caller,
             DictCatalogAuditAction::Finalize,
             Some(args.key.clone()),
-            crate::types::ArtifactAuditOutcome::Rejected,
+            ArtifactAuditOutcome::Rejected,
             Some("finalize replay metadata mismatch".to_owned()),
             now_ns,
         );
@@ -3206,7 +3206,7 @@ pub(crate) fn admin_finalize_dict_catalog_with_caller(
             caller,
             DictCatalogAuditAction::Finalize,
             Some(args.key.clone()),
-            crate::types::ArtifactAuditOutcome::Rejected,
+            ArtifactAuditOutcome::Rejected,
             Some("per-frame digest count mismatch".to_owned()),
             now_ns,
         );
@@ -3214,7 +3214,7 @@ pub(crate) fn admin_finalize_dict_catalog_with_caller(
     }
 
     let mut entry = entry;
-    entry.state = crate::types::DictCatalogState::Finalized;
+    entry.state = DictCatalogState::Finalized;
     entry.raw_digest = Some(args.raw_digest);
     entry.raw_len = Some(args.raw_len);
     entry.finalized_at_ns = Some(now_ns);
@@ -3224,7 +3224,7 @@ pub(crate) fn admin_finalize_dict_catalog_with_caller(
         caller,
         DictCatalogAuditAction::Finalize,
         Some(args.key),
-        crate::types::ArtifactAuditOutcome::Success,
+        ArtifactAuditOutcome::Success,
         None,
         now_ns,
     );

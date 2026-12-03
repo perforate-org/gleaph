@@ -309,7 +309,7 @@ fn validate_text_fusion(
             "@text-fusion requires a leading TextScan".into(),
         ));
     };
-    let gleaph_gql_planner::plan::PlanOp::TextScan {
+    let PlanOp::TextScan {
         label, property, ..
     } = scan
     else {
@@ -317,10 +317,7 @@ fn validate_text_fusion(
             "@text-fusion requires a leading TextScan".into(),
         ));
     };
-    if tail
-        .iter()
-        .any(|op| matches!(op, gleaph_gql_planner::plan::PlanOp::TextScan { .. }))
-    {
+    if tail.iter().any(|op| matches!(op, PlanOp::TextScan { .. })) {
         return Err(RouterError::InvalidArgument(
             "@text-fusion supports exactly one TextScan".into(),
         ));
@@ -617,8 +614,8 @@ pub(crate) fn live_requirements_for_explanation(
 /// does not abort the upgrade; the next execution retries the failed entry lazily. The bounded
 /// pass prevents a large catalog from exhausting the post-upgrade instruction budget.
 pub(crate) fn rebuild_prepared_caches_after_upgrade() {
-    PREPARED_QUERY_CACHE.with_borrow_mut(std::collections::BTreeMap::clear);
-    PREPARED_SORTED_CACHE.with_borrow_mut(gleaph_graph_kernel::heap_cache::HeapLruCache::clear);
+    PREPARED_QUERY_CACHE.with_borrow_mut(BTreeMap::clear);
+    PREPARED_SORTED_CACHE.with_borrow_mut(HeapLruCache::clear);
     let records = ROUTER_PREPARED_PLANS.with_borrow(|plans| {
         plans
             .iter()
@@ -654,7 +651,7 @@ pub fn list_prepared(graph_name: Option<String>) -> Result<PreparedManifest, Rou
     let caller = msg_caller();
     let store = RouterStore::new();
     let graph_id =
-        crate::graph_context::resolve_graph_id_or_default(&store, caller, graph_name.as_deref())?;
+        graph_context::resolve_graph_id_or_default(&store, caller, graph_name.as_deref())?;
     let canonical_name = graph_catalog::graph_name(graph_id);
     let mut operations = ROUTER_PREPARED_PLANS.with_borrow(|plans| {
         plans
@@ -890,12 +887,12 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
             |target, req| async move {
                 vector_sync::vector_search(target, req)
                     .await
-                    .map_err(crate::state::RouterError::Internal)
+                    .map_err(RouterError::Internal)
             },
             |target, index_id, subject| async move {
                 vector_sync::vector_embedding(target, index_id, subject)
                     .await
-                    .map_err(crate::state::RouterError::Internal)
+                    .map_err(RouterError::Internal)
             },
         )
         .await?
@@ -1014,12 +1011,12 @@ fn normalize_prepared_sort(
     metadata: &PreparedOperation,
     sort: &[PreparedSortSpec],
 ) -> Result<(PreparedSortSignature, Vec<gleaph_gql::ast::SortItem>), RouterError> {
-    let allowed: std::collections::BTreeSet<&str> = metadata
+    let allowed: BTreeSet<&str> = metadata
         .allowed_sorts
         .iter()
         .map(|key| key.key.as_str())
         .collect();
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     let mut terms = Vec::with_capacity(sort.len());
     let mut items = Vec::with_capacity(sort.len());
     for spec in sort {
@@ -1816,7 +1813,7 @@ mod sorted_variant_cache_tests {
         PreparedOperation,
         PreparedQueryCache,
     ) {
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         let owner = Principal::from_slice(&[11u8, graph_raw as u8, 0, 0, 0, 0, 0, 0, 0]);
         let graph_id = GraphId::from_raw(graph_raw);
         crate::facade::auth::grant_admins(&[owner]);
@@ -2044,7 +2041,7 @@ mod sorted_variant_cache_tests {
                 descending: i % 2 == 1,
             }])
         };
-        let limit = super::PREPARED_SORTED_CACHE_LIMITS.max_entries();
+        let limit = PREPARED_SORTED_CACHE_LIMITS.max_entries();
         for i in 0..limit {
             insert_prepared_sorted_cache(key.clone(), signature_base(i as u8), base.clone());
         }
@@ -2122,9 +2119,9 @@ mod sorted_variant_cache_tests {
         edge_labels: &[&str],
         properties: &[&str],
         indexed: &[(&str, &str, &str)], // (index name, label, property)
-    ) -> (crate::facade::store::RouterStore, GraphId) {
+    ) -> (RouterStore, GraphId) {
         use gleaph_gql_ic::graph_registry::{GraphRegistryEntry, GraphStatus, ProvisioningState};
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
             issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
@@ -2148,8 +2145,7 @@ mod sorted_variant_cache_tests {
                 graph_name,
             )
             .expect("register graph");
-        let graph_id =
-            crate::facade::stable::graph_catalog::lookup_graph_id(graph_name).expect("graph id");
+        let graph_id = graph_catalog::lookup_graph_id(graph_name).expect("graph id");
         for label in labels {
             store
                 .admin_intern_vertex_label(admin, graph_name, label)
@@ -2160,10 +2156,7 @@ mod sorted_variant_cache_tests {
                 .admin_intern_edge_label(admin, graph_name, label)
                 .expect("intern edge label");
         }
-        let owned: Vec<String> = properties
-            .iter()
-            .map(std::string::ToString::to_string)
-            .collect();
+        let owned: Vec<String> = properties.iter().map(ToString::to_string).collect();
         store
             .admin_intern_properties(admin, graph_name, &owned)
             .expect("intern properties");
@@ -2212,7 +2205,7 @@ mod sorted_variant_cache_tests {
             allowed_sorts: Vec::new(),
             text_fusion: Some(properties),
         };
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         let metadata = fused_metadata(vec!["body".into(), "title".into()]);
         let err = validate_text_fusion(
             &store,

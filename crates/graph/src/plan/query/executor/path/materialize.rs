@@ -50,7 +50,7 @@ pub(crate) fn path_binding_to_value(
 pub(crate) fn materialize_path_from_search_states(
     store: &GraphStore,
     key: &ElementIdEncodingKey,
-    shard_id: gleaph_graph_kernel::federation::ShardId,
+    shard_id: ShardId,
     states: &[PathSearchNode],
     state_idx: usize,
 ) -> Value {
@@ -75,7 +75,7 @@ pub(crate) fn materialize_path_from_search_states(
 fn fill_path_elements_leaf_to_root(
     store: &GraphStore,
     key: &ElementIdEncodingKey,
-    shard_id: gleaph_graph_kernel::federation::ShardId,
+    shard_id: ShardId,
     states: &[PathSearchNode],
     state_idx: usize,
     elements: &mut Vec<PathElement>,
@@ -105,7 +105,7 @@ fn fill_path_elements_leaf_to_root(
     }
 }
 
-pub(crate) fn local_shard_id(store: &GraphStore) -> gleaph_graph_kernel::federation::ShardId {
+pub(crate) fn local_shard_id(store: &GraphStore) -> ShardId {
     store
         .federation_routing()
         .map_or(ShardId::new(0), |r| r.shard_id)
@@ -126,10 +126,10 @@ pub(crate) fn vertex_element_id_bytes(
 
 pub(crate) fn edge_element_id_bytes(
     key: &ElementIdEncodingKey,
-    shard_id: gleaph_graph_kernel::federation::ShardId,
+    shard_id: ShardId,
     owner_vertex_id: VertexId,
-    label_id: gleaph_graph_kernel::entry::EdgeLabelId,
-    edge_slot_index: gleaph_graph_kernel::entry::EdgeSlotIndex,
+    label_id: EdgeLabelId,
+    edge_slot_index: EdgeSlotIndex,
 ) -> Result<Vec<u8>, PlanQueryError> {
     Ok(
         GraphPathEdgeId::new(key, shard_id, owner_vertex_id, label_id, edge_slot_index)
@@ -156,7 +156,7 @@ fn vertex_path_element(
 
 fn edge_path_element(
     key: &ElementIdEncodingKey,
-    shard_id: gleaph_graph_kernel::federation::ShardId,
+    shard_id: ShardId,
     handle: EdgeHandle,
 ) -> PathElement {
     PathElement::Edge({

@@ -24,7 +24,6 @@
     expect(
         clippy::ignore_without_reason,
         clippy::struct_excessive_bools,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -1720,9 +1719,9 @@ mod disclosure_motion {
     /// minimal tests above prove in isolation.
     #[test]
     fn closing_the_results_section_glides_in_the_console_layout() {
-        let mut rt = rune::Runtime::new(build(), view, window_size(), rune::Env::new(true, 1.0));
+        let mut rt = Runtime::new(build(), view, window_size(), rune::Env::new(true, 1.0));
         rt.frame(0.0);
-        let section_height = |rt: &rune::Runtime<State>| {
+        let section_height = |rt: &Runtime<State>| {
             rt.elements()
                 .into_iter()
                 .find(|e| e.key.as_deref() == Some("results-section"))

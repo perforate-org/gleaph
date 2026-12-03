@@ -574,7 +574,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
 
         let graph = graph_principal(1);
@@ -634,7 +634,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
         register_test_graph(&store, admin, "other.graph");
 
@@ -676,7 +676,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
 
         futures::executor::block_on(store.admin_register_shard(
@@ -730,7 +730,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
 
         let graph = graph_principal(1);
@@ -790,7 +790,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
 
         let graph = graph_principal(1);
@@ -840,7 +840,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
         futures::executor::block_on(store.admin_register_shard(
             admin,
@@ -878,7 +878,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
 
         let graph = graph_principal(1);
@@ -941,7 +941,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "graph_a");
         register_test_graph(&store, admin, "graph_b");
 
@@ -1063,7 +1063,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
 
         futures::executor::block_on(store.admin_register_shard(
@@ -1111,7 +1111,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         register_test_graph(&store, admin, "tenant.main");
         futures::executor::block_on(store.admin_register_shard(
             admin,

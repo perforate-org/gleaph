@@ -1083,13 +1083,13 @@ mod tests {
         let nonce = NEXT.fetch_add(1, Ordering::Relaxed);
         let root =
             std::env::temp_dir().join(format!("gleaph-ws-detect-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(root.join("crates/router")).expect("mkdir");
-        std::fs::write(root.join("Cargo.toml"), "[workspace]\n").expect("write");
-        std::fs::write(root.join("crates/router/Cargo.toml"), "").expect("write");
+        fs::create_dir_all(root.join("crates/router")).expect("mkdir");
+        fs::write(root.join("Cargo.toml"), "[workspace]\n").expect("write");
+        fs::write(root.join("crates/router/Cargo.toml"), "").expect("write");
 
         // A nested project inside the workspace resolves up to the workspace root...
         let project = root.join("demo/knowledge");
-        std::fs::create_dir_all(&project).expect("mkdir");
+        fs::create_dir_all(&project).expect("mkdir");
         assert_eq!(
             find_platform_workspace(&project).as_deref(),
             Some(root.as_path()),
@@ -1101,8 +1101,8 @@ mod tests {
         let nonce = NEXT.fetch_add(1, Ordering::Relaxed);
         let plain =
             std::env::temp_dir().join(format!("gleaph-ws-plain-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(&plain).expect("mkdir");
-        std::fs::write(plain.join("Cargo.toml"), "[package]\n").expect("write");
+        fs::create_dir_all(&plain).expect("mkdir");
+        fs::write(plain.join("Cargo.toml"), "[package]\n").expect("write");
         assert_eq!(find_platform_workspace(&plain), None);
         assert_eq!(find_platform_workspace(&plain.join("sub")), None);
 
@@ -1136,7 +1136,7 @@ mod tests {
         let nonce = NEXT.fetch_add(1, Ordering::Relaxed);
         let root =
             std::env::temp_dir().join(format!("gleaph-ws-build-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(root.join("crates/router")).expect("mkdir");
+        fs::create_dir_all(root.join("crates/router")).expect("mkdir");
         // A build failure must be fail-closed: an empty workspace cannot build the canister
         // crates, so the runner surfaces cargo's failure instead of deploying stale wasm.
         let error = build_platform_wasms(&root).expect_err("no canister crates in fake root");
@@ -1153,7 +1153,7 @@ mod tests {
         let nonce = NEXT.fetch_add(1, Ordering::Relaxed);
         let dir =
             std::env::temp_dir().join(format!("gleaph-network-{}-{nonce}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp config home");
+        fs::create_dir_all(&dir).expect("temp config home");
         dir
     }
 
@@ -1191,7 +1191,7 @@ mod tests {
         child.wait().expect("wait child");
 
         let path = pid_file("local");
-        std::fs::write(&path, pid.to_string()).expect("write pid");
+        fs::write(&path, pid.to_string()).expect("write pid");
         assert_eq!(read_alive_pid("local").expect("read"), None);
         assert!(!path.exists(), "stale pid file must be removed");
 
@@ -1203,30 +1203,30 @@ mod tests {
     /// directory.
     fn write_nested_archive(cache_dir: &Path) {
         let versioned = cache_dir.join("icp-cli-network-launcher-arm64-darwin-v15.0.0");
-        std::fs::create_dir_all(&versioned).expect("versioned dir");
-        std::fs::write(
+        fs::create_dir_all(&versioned).expect("versioned dir");
+        fs::write(
             versioned.join("icp-cli-network-launcher"),
             b"launcher-bytes",
         )
         .expect("write launcher");
-        std::fs::write(versioned.join("pocket-ic"), b"pocket-ic-bytes").expect("write pocket-ic");
+        fs::write(versioned.join("pocket-ic"), b"pocket-ic-bytes").expect("write pocket-ic");
     }
 
     #[test]
     fn normalize_stages_nested_launcher_and_companion() {
         let cache_dir = temp_config_home().join("launcher");
-        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+        fs::create_dir_all(&cache_dir).expect("cache dir");
         write_nested_archive(&cache_dir);
         let launcher_path = cache_dir.join("icp-cli-network-launcher");
 
         normalize_extracted_launcher(&cache_dir, &launcher_path).expect("normalize");
 
         assert_eq!(
-            std::fs::read(&launcher_path).expect("launcher staged"),
+            fs::read(&launcher_path).expect("launcher staged"),
             b"launcher-bytes"
         );
         assert_eq!(
-            std::fs::read(cache_dir.join("pocket-ic")).expect("pocket-ic staged"),
+            fs::read(cache_dir.join("pocket-ic")).expect("pocket-ic staged"),
             b"pocket-ic-bytes"
         );
     }
@@ -1234,24 +1234,21 @@ mod tests {
     #[test]
     fn normalize_is_idempotent_when_flat_binary_already_cached() {
         let cache_dir = temp_config_home().join("launcher");
-        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+        fs::create_dir_all(&cache_dir).expect("cache dir");
         let launcher_path = cache_dir.join("icp-cli-network-launcher");
-        std::fs::write(&launcher_path, b"already-staged").expect("pre-staged");
+        fs::write(&launcher_path, b"already-staged").expect("pre-staged");
 
         normalize_extracted_launcher(&cache_dir, &launcher_path).expect("no-op");
 
         // The pre-staged binary is left untouched; nothing else is created.
-        assert_eq!(
-            std::fs::read(&launcher_path).expect("reread"),
-            b"already-staged"
-        );
+        assert_eq!(fs::read(&launcher_path).expect("reread"), b"already-staged");
         assert!(!cache_dir.join("pocket-ic").exists());
     }
 
     #[test]
     fn normalize_fails_closed_when_the_archive_has_no_launcher() {
         let cache_dir = temp_config_home().join("launcher");
-        std::fs::create_dir_all(&cache_dir).expect("cache dir");
+        fs::create_dir_all(&cache_dir).expect("cache dir");
 
         let error =
             normalize_extracted_launcher(&cache_dir, &cache_dir.join("icp-cli-network-launcher"))

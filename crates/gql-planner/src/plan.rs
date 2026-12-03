@@ -1946,7 +1946,7 @@ mod property_uses_tests {
                 src: "a".into(),
                 edge: "e".into(),
                 dst: "b".into(),
-                direction: gleaph_gql::types::EdgeDirection::PointingRight,
+                direction: EdgeDirection::PointingRight,
                 label: Some("AFFINITY".into()),
                 label_expr: None,
                 var_len: None,

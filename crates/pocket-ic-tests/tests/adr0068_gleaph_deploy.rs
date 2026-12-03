@@ -3,14 +3,6 @@
 //! the granted Account (deployment = account principal) issues the first Router, and the
 //! issued Router is auto-granted at install time — there is no bootstrap handover step.
 
-#![cfg_attr(
-    test,
-    expect(
-        unused_qualifications,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
-)]
-
 use candid::{Decode, Encode, Principal};
 use gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse;
 use gleaph_pocket_ic_tests::{
@@ -124,7 +116,7 @@ fn gleaph_deploy_registers_account_and_issues_first_router() {
         matches!(
             result,
             gleaph_graph_kernel::provisioning::wire::ProvisionIngressResult::Ok(
-                gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse::Accepted { .. }
+                ProvisionAcceptResponse::Accepted { .. }
             )
         ),
         "a granted issuer may request a further independent deploy: {result:?}"

@@ -36,7 +36,6 @@
     test,
     expect(
         clippy::as_conversions,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]

@@ -37,8 +37,8 @@ pub enum FederatedExpandInlinePropertyBytesError {
     InlinePropertyBytesBytesTooLong { len: usize, max: u16 },
 }
 
-impl std::fmt::Display for FederatedExpandInlinePropertyBytesError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for FederatedExpandInlinePropertyBytesError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InlinePropertyBytesBytesTooLong { len, max } => {
                 write!(

@@ -131,7 +131,7 @@ fn atomic_insert_status_for(
 async fn atomic_insert(
     request: types::AtomicInsertRequest,
 ) -> Result<types::AtomicInsertResponse, RouterError> {
-    crate::gql::atomic_insert_public(request).await
+    gql::atomic_insert_public(request).await
 }
 
 /// Start, append, finalize, or abort one durable graph-scoped bulk-load job (ADR 0057).

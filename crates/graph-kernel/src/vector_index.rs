@@ -1195,7 +1195,7 @@ mod tests {
                 metric: VectorMetric::L2Squared,
                 encoding: VectorEncoding::F32,
                 dims: 16,
-                labels: vec![crate::entry::VertexLabelId::from_raw(1)],
+                labels: vec![VertexLabelId::from_raw(1)],
             }],
         };
         assert!(!catalog.is_empty());
@@ -1211,8 +1211,8 @@ mod tests {
 
     #[test]
     fn catalog_label_projection_and_spec_for_index() {
-        let l1 = crate::entry::VertexLabelId::from_raw(1);
-        let l2 = crate::entry::VertexLabelId::from_raw(2);
+        let l1 = VertexLabelId::from_raw(1);
+        let l2 = VertexLabelId::from_raw(2);
         let catalog = IndexedEmbeddingCatalog {
             embeddings: vec![
                 IndexedEmbeddingSpec {
@@ -1244,7 +1244,7 @@ mod tests {
         assert_eq!(l2_specs[0].index_id, 12);
         assert!(
             catalog
-                .specs_for_label(crate::entry::VertexLabelId::from_raw(3))
+                .specs_for_label(VertexLabelId::from_raw(3))
                 .is_empty()
         );
     }

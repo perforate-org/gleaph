@@ -953,14 +953,14 @@ fn expand_candidates_via_equality_index(
             None,
             property_id,
             &expected_any[0],
-            edge_label_id.map(gleaph_graph_kernel::entry::EdgeLabelId::raw),
+            edge_label_id.map(EdgeLabelId::raw),
         )?
     } else {
         edge_lookup::lookup_edge_equal_union_local(
             None,
             property_id,
             &expected_any,
-            edge_label_id.map(gleaph_graph_kernel::entry::EdgeLabelId::raw),
+            edge_label_id.map(EdgeLabelId::raw),
         )?
     };
     if postings.is_empty() {

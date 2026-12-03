@@ -2686,7 +2686,7 @@ mod tests {
         )
         .expect("register");
         seal_scope(physical, frozen.clone(), 2).expect("seal");
-        let _catalog = crate::index::catalog_context::enter(IndexedPropertyCatalog {
+        let _catalog = catalog_context::enter(IndexedPropertyCatalog {
             vertex_indexes: vec![build_membership(
                 physical,
                 1,
@@ -2763,7 +2763,7 @@ mod tests {
         )
         .expect("register");
         seal_scope(physical, frozen.clone(), 2).expect("seal");
-        let _catalog = crate::index::catalog_context::enter(IndexedPropertyCatalog {
+        let _catalog = catalog_context::enter(IndexedPropertyCatalog {
             vertex_indexes: vec![build_membership(
                 physical,
                 1,
@@ -2883,7 +2883,7 @@ mod tests {
             candid::Principal::from_slice(&[0x5E, 0x11]),
         )
         .expect("register");
-        let _catalog = crate::index::catalog_context::enter(IndexedPropertyCatalog {
+        let _catalog = catalog_context::enter(IndexedPropertyCatalog {
             vertex_indexes: vec![build_membership(
                 physical,
                 1,
@@ -3031,7 +3031,7 @@ mod tests {
             direction: EdgeIndexDirection::Outgoing,
             field_path: String::new(),
         };
-        let catalog = crate::index::catalog_context::enter(IndexedPropertyCatalog {
+        let catalog = catalog_context::enter(IndexedPropertyCatalog {
             edge_indexes: vec![membership.clone()],
             ..Default::default()
         });
@@ -3105,7 +3105,7 @@ mod tests {
             .unwrap();
         drop(catalog);
         seal_scope(physical, frozen.clone(), 2).unwrap();
-        let _catalog = crate::index::catalog_context::enter(IndexedPropertyCatalog {
+        let _catalog = catalog_context::enter(IndexedPropertyCatalog {
             edge_indexes: vec![IndexedEdgeMembership {
                 phase: IndexMaintenancePhase::Sealing,
                 catalog_epoch: 2,
@@ -3261,7 +3261,7 @@ mod tests {
             candid::Principal::from_slice(&[0x5E, 0x11]),
         )
         .expect("register");
-        let _catalog = crate::index::catalog_context::enter(IndexedPropertyCatalog {
+        let _catalog = catalog_context::enter(IndexedPropertyCatalog {
             vertex_indexes: vec![build_membership(
                 physical,
                 1,

@@ -6,7 +6,7 @@ use ic_agent::Agent;
 use gleaph_router_wire::{Answer, DebugInterpretation, Interpretation, ReadMode};
 
 /// Block a synchronous transport call on an `ic-agent` future.
-fn block_on<F: std::future::Future>(future: F) -> F::Output {
+fn block_on<F: Future>(future: F) -> F::Output {
     match tokio::runtime::Handle::try_current() {
         Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
             tokio::task::block_in_place(|| handle.block_on(future))
@@ -57,7 +57,7 @@ pub trait AskTransport {
     }
 
     /// Enable routing for a graph and return the deployment inference canister (ADR 0111).
-    fn enable_ask(&self, _graph: &str) -> Result<candid::Principal, String> {
+    fn enable_ask(&self, _graph: &str) -> Result<Principal, String> {
         Err("graph inference enablement is not supported by this transport".to_owned())
     }
 

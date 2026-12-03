@@ -348,7 +348,7 @@ pub(crate) fn register_vector_index(
     definition: VectorIndexDefinition,
     if_not_exists: bool,
 ) -> Result<bool, RouterError> {
-    let crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+    let VectorIndexDefinition {
         index_id,
         index_name_id,
         embedding_name_id,
@@ -606,9 +606,9 @@ pub(crate) fn assert_vector_search_dispatch_ready(
     graph_id: GraphId,
     store: &crate::facade::store::RouterStore,
     def: &VectorIndexDefRecord,
-) -> Result<(), crate::state::RouterError> {
+) -> Result<(), RouterError> {
     if def.lifecycle == VectorIndexLifecycle::Dropping {
-        return Err(crate::state::RouterError::Conflict(format!(
+        return Err(RouterError::Conflict(format!(
             "vector index {} is being dropped",
             def.index_id
         )));
@@ -619,9 +619,7 @@ pub(crate) fn assert_vector_search_dispatch_ready(
     if let Some(reason) =
         activation_block_reason(def.activation_state, global_enabled, dispatch_ready)
     {
-        return Err(crate::state::RouterError::VectorDispatchActivationBlocked(
-            reason,
-        ));
+        return Err(RouterError::VectorDispatchActivationBlocked(reason));
     }
     Ok(())
 }
@@ -796,7 +794,7 @@ mod tests {
         // not collapse unrelated test definitions in the same graph.
         register_vector_index(
             graph,
-            crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+            VectorIndexDefinition {
                 index_id,
                 index_name_id: test_index_name_id(graph, index_id),
                 embedding_name_id: test_embedding_name_id(graph, index_id),
@@ -859,7 +857,7 @@ mod tests {
         let occupied = ROUTER_NEXT_VECTOR_INDEX_ID.with_borrow(|cell| *cell.get());
         register_vector_index(
             graph,
-            crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+            VectorIndexDefinition {
                 index_id: occupied,
                 index_name_id: test_index_name_id(graph, occupied),
                 embedding_name_id: test_embedding_name_id(graph, occupied),
@@ -907,7 +905,7 @@ mod tests {
         let graph = GraphId::from_raw(920_901);
         let err = register_vector_index(
             graph,
-            crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+            VectorIndexDefinition {
                 index_id: 1,
                 index_name_id: test_index_name_id(graph, 1),
                 embedding_name_id: EmbeddingNameId::from_raw(777),
@@ -941,7 +939,7 @@ mod tests {
         let graph = GraphId::from_raw(920_300);
         register_vector_index(
             graph,
-            crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+            VectorIndexDefinition {
                 index_id: 3,
                 index_name_id: test_index_name_id(graph, 3),
                 embedding_name_id: test_embedding_name_id(graph, 3),
@@ -1067,7 +1065,7 @@ mod tests {
         assert!(matches!(
             register_vector_index(
                 graph,
-                crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+                VectorIndexDefinition {
                     index_id: 1,
                     index_name_id: test_index_name_id(graph, 1),
                     embedding_name_id: test_embedding_name_id(graph, 1),
@@ -1140,7 +1138,7 @@ mod tests {
         assert!(matches!(
             register_vector_index(
                 graph,
-                crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+                VectorIndexDefinition {
                     index_id: 1,
                     index_name_id: test_index_name_id(graph, 1),
                     embedding_name_id: test_embedding_name_id(graph, 1),
@@ -1159,7 +1157,7 @@ mod tests {
         assert!(
             !register_vector_index(
                 graph,
-                crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+                VectorIndexDefinition {
                     index_id: 1,
                     index_name_id: test_index_name_id(graph, 1),
                     embedding_name_id: test_embedding_name_id(graph, 1),
@@ -1182,7 +1180,7 @@ mod tests {
         assert!(
             register_vector_index(
                 graph,
-                crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+                VectorIndexDefinition {
                     index_id: 1,
                     index_name_id: test_index_name_id(graph, 1),
                     embedding_name_id: test_embedding_name_id(graph, 5),
@@ -1201,7 +1199,7 @@ mod tests {
         assert!(matches!(
             register_vector_index(
                 graph,
-                crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+                VectorIndexDefinition {
                     index_id: 2,
                     index_name_id: test_index_name_id(graph, 2),
                     embedding_name_id: test_embedding_name_id(graph, 5),
@@ -1221,7 +1219,7 @@ mod tests {
         assert!(
             register_vector_index(
                 other,
-                crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+                VectorIndexDefinition {
                     index_id: 2,
                     index_name_id: test_index_name_id(other, 2),
                     embedding_name_id: test_embedding_name_id(other, 5),
@@ -1365,7 +1363,7 @@ mod tests {
         assert!(matches!(
             register_vector_index(
                 graph,
-                crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+                VectorIndexDefinition {
                     index_id: 2,
                     index_name_id: test_index_name_id(graph, 2),
                     embedding_name_id: test_embedding_name_id(graph, 2),

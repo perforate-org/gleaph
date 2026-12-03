@@ -12,7 +12,6 @@ use super::super::stable::{
     ROUTER_PROPERTY_CATALOG, ROUTER_SHARD_BY_GRAPH, ROUTER_SHARDS, ROUTER_SHARDS_BY_GRAPH_ID,
     ROUTER_VERTEX_LABEL_CATALOG, ROUTER_VERTEX_LABEL_LIVE_BY_SHARD, ROUTER_VERTEX_LABEL_STATS,
 };
-#[cfg(test)]
 use super::registry_invariants::check_registry_invariants;
 use crate::facade::auth;
 use crate::facade::stable::constraint_catalog;
@@ -255,10 +254,10 @@ impl RouterStore {
         ROUTER_INDEX_NAME_CATALOG.with_borrow_mut(|catalog| catalog.remove_graph(graph_id));
         ROUTER_EDGE_INLINE_PROPERTY_PROFILES.with_borrow_mut(|store| store.remove_graph(graph_id));
         super::super::stable::indexed_catalog::purge_graph_indexes(graph_id);
-        super::super::stable::constraint_catalog::purge_graph_constraints(graph_id);
+        constraint_catalog::purge_graph_constraints(graph_id);
         super::super::stable::reservation_catalog::purge_graph_reservations(graph_id);
         super::super::stable::unique_effect_pending::purge_graph(graph_id);
-        super::super::stable::vector_index_catalog::purge_graph_vector_indexes(graph_id)?;
+        vector_index_catalog::purge_graph_vector_indexes(graph_id)?;
         super::super::stable::embedding_name_catalog::purge_graph_embedding_names(graph_id);
         super::super::stable::ROUTER_CONSTRAINT_NAME_CATALOG
             .with_borrow_mut(|catalog| catalog.remove_graph(graph_id));
@@ -997,9 +996,7 @@ impl RouterStore {
         if !super::super::stable::vector_activation::vector_dispatch_globally_enabled() {
             return false;
         }
-        let Some(target) =
-            super::super::stable::vector_index_catalog::graph_single_target(graph_id)
-        else {
+        let Some(target) = vector_index_catalog::graph_single_target(graph_id) else {
             return false;
         };
         let Ok(shards) = list_live_shards_for_graph_id(graph_id) else {
@@ -1026,7 +1023,7 @@ impl RouterStore {
     /// so this is the on-demand oracle (admin endpoint) used to confirm registry
     /// consistency at any point, including across a canister upgrade.
     pub(crate) fn check_registry_invariants(&self) -> Result<(), String> {
-        super::registry_invariants::check_registry_invariants()
+        check_registry_invariants()
     }
 
     /// Data-plane gate: a graph whose provisioning is not `None` must not be resolvable for
@@ -1215,7 +1212,7 @@ impl RouterStore {
             let entry = graph_catalog::graph_entry(graph_id).ok_or_else(|| {
                 RouterError::InvalidState(format!("graph {graph_id:?} missing registry entry"))
             })?;
-            let shard_count = graph_catalog::list_shards_for_graph_id(graph_id)?.len() as u32;
+            let shard_count = list_shards_for_graph_id(graph_id)?.len() as u32;
             let graph_name = graph_catalog::graph_name(graph_id).ok_or_else(|| {
                 RouterError::InvalidState(format!("graph {graph_id:?} missing name"))
             })?;

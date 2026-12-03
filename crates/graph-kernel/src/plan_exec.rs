@@ -1131,7 +1131,7 @@ pub struct ExecutePlanResult {
     /// Candid-encoded [`gleaph_gql_ic::GqlWireRows`]; set on query shard execution.
     pub rows_blob: Option<Vec<u8>>,
     /// Forward out-adjacency hubs from a DML batch (router P3 auto-finalize hint).
-    pub hot_forward_vertices: crate::federation::LocalVertexIds,
+    pub hot_forward_vertices: LocalVertexIds,
     /// ADR 0092 chain-survivor receipt: the executing shard's per-round counts when the
     /// executed plan carries a `PlanOp::Search` (`None` otherwise). Ephemeral
     /// deepening-control metadata — never persisted, never client-visible.
@@ -1929,10 +1929,10 @@ pub struct GraphMutationJournalEntryWireV1 {
     pub emitted_delta_first_seq: Option<ShardEventSeq>,
     pub emitted_delta_last_seq: Option<ShardEventSeq>,
     /// Forward hubs observed during DML, persisted so router recovery can still finalize.
-    pub hot_forward_vertices: crate::federation::LocalVertexIds,
+    pub hot_forward_vertices: LocalVertexIds,
     /// Ordered local vertex allocations. `Some` is mandatory for ordered vertex/mixed entries;
     /// edge-only and plan-execution entries must keep this `None` so the appendix remains absent.
-    pub allocated_vertex_ids: Option<crate::federation::LocalVertexIds>,
+    pub allocated_vertex_ids: Option<LocalVertexIds>,
     /// Internal plan-batch cursor: the first unexecuted operation.
     #[serde(default)]
     pub next_index: Option<u32>,
@@ -1975,7 +1975,7 @@ impl GraphMutationJournalEntryWire {
         row_count: u64,
         emitted_delta_first_seq: Option<ShardEventSeq>,
         emitted_delta_last_seq: Option<ShardEventSeq>,
-        hot_forward_vertices: Vec<crate::federation::LocalVertexId>,
+        hot_forward_vertices: Vec<LocalVertexId>,
     ) -> Self {
         Self::V1(GraphMutationJournalEntryWireV1 {
             mutation_id,
@@ -2025,11 +2025,11 @@ impl GraphMutationJournalEntryWire {
         self.as_v1().emitted_delta_last_seq
     }
     #[must_use]
-    pub fn hot_forward_vertices(&self) -> &[crate::federation::LocalVertexId] {
+    pub fn hot_forward_vertices(&self) -> &[LocalVertexId] {
         &self.as_v1().hot_forward_vertices
     }
     #[must_use]
-    pub fn allocated_vertex_ids(&self) -> Option<&[crate::federation::LocalVertexId]> {
+    pub fn allocated_vertex_ids(&self) -> Option<&[LocalVertexId]> {
         self.as_v1().allocated_vertex_ids.as_deref()
     }
     #[must_use]
@@ -2081,13 +2081,10 @@ impl GraphMutationJournalEntryWire {
     pub fn set_emitted_delta_last_seq(&mut self, seq: Option<ShardEventSeq>) {
         self.as_v1_mut().emitted_delta_last_seq = seq;
     }
-    pub fn set_hot_forward_vertices(&mut self, vertices: Vec<crate::federation::LocalVertexId>) {
+    pub fn set_hot_forward_vertices(&mut self, vertices: Vec<LocalVertexId>) {
         self.as_v1_mut().hot_forward_vertices = vertices.into();
     }
-    pub fn set_allocated_vertex_ids(
-        &mut self,
-        allocated_vertex_ids: Option<Vec<crate::federation::LocalVertexId>>,
-    ) {
+    pub fn set_allocated_vertex_ids(&mut self, allocated_vertex_ids: Option<Vec<LocalVertexId>>) {
         self.as_v1_mut().allocated_vertex_ids = allocated_vertex_ids.map(Into::into);
     }
     pub fn set_next_index(&mut self, next_index: Option<u32>) {
@@ -2547,19 +2544,13 @@ mod tests {
         let shard_result = ExecutePlanResult {
             row_count: 0,
             rows_blob: None,
-            hot_forward_vertices: crate::federation::LocalVertexIds::new(),
+            hot_forward_vertices: LocalVertexIds::new(),
             search_chain_receipt: Some(receipt),
         };
         let bytes = Encode!(&shard_result).expect("encode shard result");
         let decoded: ExecutePlanResult =
             Decode!(&bytes, ExecutePlanResult).expect("decode shard result");
-        assert_eq!(
-            decoded
-                .search_chain_receipt
-                .as_ref()
-                .map(std::vec::Vec::len),
-            Some(1)
-        );
+        assert_eq!(decoded.search_chain_receipt.as_ref().map(Vec::len), Some(1));
     }
 
     #[test]
@@ -2990,7 +2981,7 @@ mod tests {
         let result = ExecutePlanResult {
             row_count: 2,
             rows_blob: Some(vec![1, 2, 3]),
-            hot_forward_vertices: crate::federation::LocalVertexIds::new(),
+            hot_forward_vertices: LocalVertexIds::new(),
             search_chain_receipt: None,
         };
         let bytes = Encode!(&result).expect("encode");
@@ -3113,7 +3104,7 @@ mod tests {
             target_shard_id: ShardId::new(0),
             element_id_encoding_key: ElementIdEncodingKey::host_test_fixture().0,
             mutation_id: Some(1.into()),
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             plan_blob: vec![1, 2, 3],
             params_blob: vec![4],
             mode: GqlExecutionMode::Query,
@@ -3165,7 +3156,7 @@ mod tests {
                     metric: crate::vector_index::VectorMetric::L2Squared,
                     encoding: crate::vector_index::VectorEncoding::F32,
                     dims: 16,
-                    labels: vec![crate::entry::VertexLabelId::from_raw(1)],
+                    labels: vec![VertexLabelId::from_raw(1)],
                 }],
             }),
             resolved_search_blob: None,
@@ -3223,7 +3214,7 @@ mod tests {
             target_shard_id: ShardId::new(0),
             element_id_encoding_key: ElementIdEncodingKey::host_test_fixture().0,
             mutation_id: None,
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             plan_blob: vec![1, 2],
             params_blob: vec![3],
             mode: GqlExecutionMode::Query,

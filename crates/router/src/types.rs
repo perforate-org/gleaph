@@ -2927,12 +2927,12 @@ pub enum ProvisionGraphResponse {
     Accepted {
         job_view: gleaph_graph_kernel::provisioning::wire::ProvisionJobSummary,
         intent_lock_count: u32,
-        created_resources: Vec<gleaph_graph_kernel::provisioning::wire::CreatedResource>,
+        created_resources: Vec<CreatedResource>,
     },
     Replay {
         job_view: gleaph_graph_kernel::provisioning::wire::ProvisionJobSummary,
         intent_lock_count: u32,
-        created_resources: Vec<gleaph_graph_kernel::provisioning::wire::CreatedResource>,
+        created_resources: Vec<CreatedResource>,
     },
     /// The request already reached durable `Completed` state on a prior call.
     Completed,
@@ -2972,7 +2972,7 @@ mod outbound_tests {
             authorized_caller: Principal::from_slice(&[0xAB; 29]),
             release_id: "rel-1".to_owned(),
             owner: Principal::from_slice(&[0xAB; 29]),
-            admins: std::collections::BTreeSet::new(),
+            admins: BTreeSet::new(),
             text_analyzer_id: 1,
             text_kinds: vec![gleaph_graph_kernel::provisioning::dictionary::DictKind::Japanese],
             text_positions: Default::default(),

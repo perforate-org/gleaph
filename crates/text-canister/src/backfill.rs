@@ -645,8 +645,7 @@ pub(crate) async fn advance_text_backfill_with<F, Fut>(
 ) -> Result<TextBackfillStatus, String>
 where
     F: FnMut(Principal, CanonicalExportRequest) -> Fut,
-    Fut:
-        std::future::Future<Output = Result<Result<CanonicalExportPage, CanonicalExportError>, ()>>,
+    Fut: Future<Output = Result<Result<CanonicalExportPage, CanonicalExportError>, ()>>,
 {
     if budget == 0 {
         return Err("advance budget must be >= 1".to_string());
@@ -1280,13 +1279,13 @@ mod tests {
                 register_text_backfill(cells, request(TEXT_ID), true, &[]).expect("register");
             });
             assert!(
-                super::advance_text_backfill_with(control, 0, unreachable_fetch)
+                advance_text_backfill_with(control, 0, unreachable_fetch)
                     .await
                     .expect_err("zero budget")
                     .contains("budget")
             );
             let served = std::cell::RefCell::new(Vec::new());
-            let status = super::advance_text_backfill_with(control, 1, |_principal, request| {
+            let status = advance_text_backfill_with(control, 1, |_principal, request| {
                 let cursor = request.cursor.clone();
                 std::future::ready({
                     served.borrow_mut().push(cursor);
@@ -1315,7 +1314,7 @@ mod tests {
             let before = with_cells(|cells| text_backfill_status(cells)).unwrap();
             let failed: Result<Result<CanonicalExportPage, CanonicalExportError>, ()> = Err(());
             assert!(
-                super::advance_text_backfill_with(control, 4, |_p, _r| {
+                advance_text_backfill_with(control, 4, |_p, _r| {
                     std::future::ready(failed.clone())
                 })
                 .await
@@ -1328,17 +1327,16 @@ mod tests {
             // Resume: the SAME page sequence is prepared again and succeeds.
             let requested = std::cell::RefCell::new(Vec::new());
             let expected_canister = request(TEXT_ID).graph_canister;
-            let status =
-                super::advance_text_backfill_with(control, 4, |principal, export_request| {
-                    assert_eq!(principal, expected_canister);
-                    let record = (export_request.cursor.clone(), export_request.limit);
-                    std::future::ready({
-                        requested.borrow_mut().push(record);
-                        page_reply(vec![text_fact(1, "doc")], None, true)
-                    })
+            let status = advance_text_backfill_with(control, 4, |principal, export_request| {
+                assert_eq!(principal, expected_canister);
+                let record = (export_request.cursor.clone(), export_request.limit);
+                std::future::ready({
+                    requested.borrow_mut().push(record);
+                    page_reply(vec![text_fact(1, "doc")], None, true)
                 })
-                .await
-                .expect("resumed advance");
+            })
+            .await
+            .expect("resumed advance");
             assert_eq!(
                 requested.into_inner(),
                 vec![(None, backfill_page_items())],
@@ -1365,7 +1363,7 @@ mod tests {
                 ),
                 page_reply(vec![], None, true),
             ]);
-            let status = super::advance_text_backfill_with(control, 4, |_p, _request| {
+            let status = advance_text_backfill_with(control, 4, |_p, _request| {
                 let reply = remaining.pop_front().expect("bounded fake replies");
                 std::future::ready(reply)
             })
@@ -1417,7 +1415,7 @@ mod tests {
     }
 
     /// Minimal blocking executor for the async advance loop in native tests.
-    fn futures_block_on<R>(future: impl std::future::Future<Output = R>) -> R {
+    fn futures_block_on<R>(future: impl Future<Output = R>) -> R {
         // Each test holds its own thread-local production bindings; a lightweight
         // single-threaded poll loop avoids pulling an executor dependency. The polled
         // futures here only await already-ready fetch replies, so a yield suffices.

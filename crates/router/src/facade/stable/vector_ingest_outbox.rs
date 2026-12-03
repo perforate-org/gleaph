@@ -1068,7 +1068,7 @@ pub(crate) fn total_len() -> u64 {
 pub(crate) fn clear_for_test() {
     ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
     FRONTIER_CATALOG_CURSOR.with_borrow_mut(|cursor| *cursor = None);
-    FRONTIER_LANE_PROGRESS.with_borrow_mut(std::collections::BTreeMap::clear);
+    FRONTIER_LANE_PROGRESS.with_borrow_mut(BTreeMap::clear);
     FRONTIER_LAP_NEEDS_RETRY.with(|retry| retry.set(false));
 }
 
@@ -1392,11 +1392,11 @@ mod tests {
     }
 
     fn clear_production_rows() {
-        ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_VECTOR_INGEST_OUTBOX.with_borrow_mut(BTreeMap::clear_new);
     }
 
     fn attach_catalog_lanes(lanes: &[(Principal, ShardId)]) {
-        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_SHARDS.with_borrow_mut(BTreeMap::clear_new);
         for (index, (vector_target, shard_id)) in lanes.iter().enumerate() {
             let graph_id = GraphId::from_raw(100 + index as u32);
             let key = GraphShardKey::new(graph_id, *shard_id);
@@ -2214,7 +2214,7 @@ mod tests {
         ]);
         ROUTER_MUTATION_COUNTER.with_borrow_mut(|counter| counter.set(63));
 
-        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let calls = std::rc::Rc::new(RefCell::new(Vec::new()));
         let attempts = std::rc::Rc::new(std::cell::Cell::new(0u32));
         let calls_for_publisher = calls.clone();
         let attempts_for_publisher = attempts.clone();
@@ -2289,7 +2289,7 @@ mod tests {
     fn recovery_catalog_terminates_after_exactly_64_incomplete_rows() {
         let _guard = test_lock();
         clear_for_test();
-        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_SHARDS.with_borrow_mut(BTreeMap::clear_new);
         let vector_target = target(8);
         for graph_raw in 1..=64 {
             let graph_id = GraphId::from_raw(graph_raw);
@@ -2312,7 +2312,7 @@ mod tests {
             });
         }
 
-        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let calls = std::rc::Rc::new(RefCell::new(Vec::new()));
         let calls_for_publisher = calls.clone();
         let _publisher = crate::vector_sync::install_frontier_publisher(
             move |vector_target, shard_id, frontier| {
@@ -2345,7 +2345,7 @@ mod tests {
         );
         assert!(calls.borrow().is_empty());
 
-        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_SHARDS.with_borrow_mut(BTreeMap::clear_new);
         clear_for_test();
     }
 
@@ -2392,7 +2392,7 @@ mod tests {
         attach_catalog_lanes(&[(target, shard_id)]);
         ROUTER_MUTATION_COUNTER.with_borrow_mut(|counter| counter.set(10));
 
-        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let calls = std::rc::Rc::new(RefCell::new(Vec::new()));
         let attempts = std::rc::Rc::new(std::cell::Cell::new(0u32));
         let calls_for_publisher = calls.clone();
         let attempts_for_publisher = attempts.clone();
@@ -2442,7 +2442,7 @@ mod tests {
         assert_eq!(calls.borrow().len(), 3);
 
         // Detach removes the canonical catalog lane. A stale heap state cannot publish to it.
-        ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
+        ROUTER_SHARDS.with_borrow_mut(BTreeMap::clear_new);
         FRONTIER_CATALOG_CURSOR.with_borrow_mut(|cursor| *cursor = None);
         futures::executor::block_on(run_recovery_pass(None, 8));
         assert_eq!(calls.borrow().len(), 3);
@@ -2459,7 +2459,7 @@ mod tests {
         attach_catalog_lanes(&[(vector_target, shard_a), (vector_target, shard_b)]);
         ROUTER_MUTATION_COUNTER.with_borrow_mut(|counter| counter.set(10));
 
-        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let calls = std::rc::Rc::new(RefCell::new(Vec::new()));
         let calls_for_publisher = calls.clone();
         let _publisher = crate::vector_sync::install_frontier_publisher(
             move |vector_target, shard_id, frontier| {
@@ -2519,7 +2519,7 @@ mod tests {
         attach_catalog_lanes(&[(vector_target, shard)]);
         ROUTER_MUTATION_COUNTER.with_borrow_mut(|counter| counter.set(10));
 
-        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let calls = std::rc::Rc::new(RefCell::new(Vec::new()));
         let calls_for_publisher = calls.clone();
         let _publisher = crate::vector_sync::install_frontier_publisher(
             move |vector_target, shard_id, frontier| {

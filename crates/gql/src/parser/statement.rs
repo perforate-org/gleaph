@@ -1605,7 +1605,7 @@ impl Parser<'_> {
         self.expect_keyword("DELETE")?;
 
         // Comma-separated list of delete items (GQL §13.5: valueExpression).
-        let items = self.comma_list(super::helpers::Parser::parse_expr)?;
+        let items = self.comma_list(Parser::parse_expr)?;
 
         Ok(DeleteStatement {
             span: self.span_since(start),
@@ -1627,7 +1627,7 @@ impl Parser<'_> {
             let vars = if self.at_token(&Token::RParen) {
                 vec![]
             } else {
-                self.comma_list(super::helpers::Parser::expect_ident)?
+                self.comma_list(Parser::expect_ident)?
             };
             self.expect_token(&Token::RParen)?;
             InlineProcedureScope::Explicit(vars)
@@ -1660,7 +1660,7 @@ impl Parser<'_> {
                 self.advance();
                 vec![]
             } else {
-                let args = self.comma_list(super::helpers::Parser::parse_expr)?;
+                let args = self.comma_list(Parser::parse_expr)?;
                 self.expect_token(&Token::RParen)?;
                 args
             }
@@ -2398,7 +2398,7 @@ mod grant_parser_tests {
     fn parse_valid(input: &str) -> SimpleQueryStatement {
         let part = first_part(input);
         assert!(
-            crate::parser::parse(input).is_ok(),
+            parser::parse(input).is_ok(),
             "round-trip source must stay valid"
         );
         part
@@ -2415,7 +2415,7 @@ mod grant_parser_tests {
             stmt.target,
             GrantTarget::Graph {
                 privilege: GrantPrivilege::Match,
-                graph: crate::ast::ObjectName::simple("social"),
+                graph: ObjectName::simple("social"),
                 resource: GrantResourceSelector::Vertex {
                     label: "Person".to_string()
                 },
@@ -2440,7 +2440,7 @@ mod grant_parser_tests {
             stmt.target,
             GrantTarget::Graph {
                 privilege: GrantPrivilege::Match,
-                graph: crate::ast::ObjectName::simple("social"),
+                graph: ObjectName::simple("social"),
                 resource: GrantResourceSelector::AllVertexLabels,
                 condition: None,
             }
@@ -2980,11 +2980,10 @@ mod grant_parser_tests {
 
         // EXPLAIN shares the production, with and without the BY PRINCIPAL tail.
         assert!(
-            crate::parser::parse("EXPLAIN AUTHORIZATION FOR PREPARED QUERY variable-length-reach")
-                .is_ok()
+            parser::parse("EXPLAIN AUTHORIZATION FOR PREPARED QUERY variable-length-reach").is_ok()
         );
         assert!(
-            crate::parser::parse(
+            parser::parse(
                 "EXPLAIN AUTHORIZATION FOR PREPARED QUERY citation-reach BY PRINCIPAL 'w7x7r'"
             )
             .is_ok()
@@ -3100,7 +3099,7 @@ mod grant_parser_tests {
         assert_eq!(
             graph_stmt.target,
             GrantTarget::Metadata {
-                scope: GrantMetadataScope::Graph(crate::ast::ObjectName::simple("social")),
+                scope: GrantMetadataScope::Graph(ObjectName::simple("social")),
             }
         );
         assert_eq!(
@@ -3132,7 +3131,7 @@ mod grant_parser_tests {
         assert_eq!(
             stmt.target,
             GrantTarget::Metadata {
-                scope: GrantMetadataScope::Graph(crate::ast::ObjectName::simple("g")),
+                scope: GrantMetadataScope::Graph(ObjectName::simple("g")),
             }
         );
         assert_eq!(stmt.subject, GrantSubjectLiteral::Public);

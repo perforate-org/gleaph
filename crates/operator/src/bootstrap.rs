@@ -127,7 +127,7 @@ pub trait ManagementTransport {
     fn upload_chunk(
         &self,
         args: UploadChunkArgs,
-    ) -> impl Future<Output = Result<ic_management_canister_types::ChunkHash, ManagementError>> + Send;
+    ) -> impl Future<Output = Result<ChunkHash, ManagementError>> + Send;
 
     /// Assemble stored chunks and install/upgrade the target's code.
     fn install_chunked_code(
@@ -525,7 +525,7 @@ fn deploy_plan(request: &DeployRequest, wasm_sha256: &str, chunk_count: usize) -
                 request
                     .controllers
                     .iter()
-                    .map(candid::Principal::to_text)
+                    .map(Principal::to_text)
                     .collect::<Vec<_>>()
                     .join(", "),
                 request.cycles
@@ -767,7 +767,7 @@ pub async fn read_canister_status(
     network: &str,
     identity: Option<&std::path::Path>,
     target: Principal,
-) -> Result<crate::wire::CanisterStatusReply, OperatorError> {
+) -> Result<CanisterStatusReply, OperatorError> {
     let ingress = IcIngress::connect(network, identity).await?;
     ManagementClient::new(&ingress)
         .canister_status(target)
@@ -799,7 +799,7 @@ pub async fn execute_status<T: ManagementTransport + Sync>(
     let nat_text = |value: &Option<candid::Nat>| {
         value
             .as_ref()
-            .map_or_else(|| "unknown".to_owned(), std::string::ToString::to_string)
+            .map_or_else(|| "unknown".to_owned(), ToString::to_string)
     };
     println!(
         "cycles={} reserved_cycles={}",
@@ -816,7 +816,7 @@ pub async fn execute_status<T: ManagementTransport + Sync>(
             .settings
             .as_ref()
             .and_then(|settings| settings.controllers.as_ref())
-            .map_or(0, std::vec::Vec::len),
+            .map_or(0, Vec::len),
         nat_text(&status.memory_size)
     );
     Ok(())

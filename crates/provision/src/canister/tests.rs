@@ -1954,12 +1954,10 @@ fn artifact_id_router(version: &str, full_sha: [u8; 32]) -> ArtifactId {
 }
 
 fn seed_bootstrap() {
-    crate::stable::bootstrap_auth::ProvisionBootstrapAuthStore::new().set_authority(
-        BootstrapAuthorityRecord {
-            governance_principal: gov(),
-            seeded_at_ns: 1,
-        },
-    );
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
+        governance_principal: gov(),
+        seeded_at_ns: 1,
+    });
 }
 
 fn publish_args(
@@ -2792,7 +2790,7 @@ fn dict_relay_streams_one_call_per_catalog_frame() {
             r.to_vec()
         })
         .collect();
-    let refs: Vec<&[u8]> = chunks.iter().map(std::vec::Vec::as_slice).collect();
+    let refs: Vec<&[u8]> = chunks.iter().map(Vec::as_slice).collect();
     let (raw_digest, raw_len) = seed_finalized_catalog(&refs);
     seed_active_release();
 
@@ -3958,7 +3956,7 @@ fn a_completed_replay_does_not_require_a_fresh_balance() {
         vec![test_resource(LogicalResource::GraphShard(ShardId::new(0)))],
     );
     let key = ProvisionJobRequestKey::new(&req.request_id, deployment_id);
-    let mut record = super::build_record_from_request(req.clone(), 1, 1);
+    let mut record = build_record_from_request(req.clone(), 1, 1);
     record.current_state = JobState::Completed;
     store.put(&key, record);
     store
@@ -4005,7 +4003,7 @@ fn a_created_canister_blocks_the_no_effect_refund() {
         cost: required,
         ..AdmissionCharge::default()
     };
-    let mut record = super::build_record_from_request(req.clone(), 1, 1);
+    let mut record = build_record_from_request(req.clone(), 1, 1);
     record.current_state = JobState::Failed {
         reason: "synthetic".to_owned(),
     };
@@ -4143,7 +4141,7 @@ fn deployment_canisters_are_collected_across_jobs() {
         )
         .unwrap();
     store
-        .insert_with_intent_locks(super::build_record_from_request(req.clone(), 1, 1), 1)
+        .insert_with_intent_locks(build_record_from_request(req.clone(), 1, 1), 1)
         .unwrap();
     let key = ProvisionJobRequestKey::new(&req.request_id, deployment_id);
     store.set_resource_canister_id(&key, 0, pid(60));
@@ -4162,7 +4160,7 @@ fn deployment_canisters_are_collected_across_jobs() {
 
 fn managed_deployment_with_two_canisters(
     store: &ProvisionJobStore,
-    deployment_id: gleaph_graph_kernel::provisioning::DeploymentId,
+    deployment_id: DeploymentId,
     owner: Principal,
     operator: Principal,
 ) -> (ProvisionJobRequestKey, Principal, Principal) {
@@ -4185,7 +4183,7 @@ fn managed_deployment_with_two_canisters(
         ],
     );
     store
-        .insert_with_intent_locks(super::build_record_from_request(req.clone(), 1, 1), 1)
+        .insert_with_intent_locks(build_record_from_request(req.clone(), 1, 1), 1)
         .unwrap();
     let key = ProvisionJobRequestKey::new(&req.request_id, deployment_id);
     let first = pid(61);
@@ -4377,7 +4375,7 @@ fn owner_repair_requires_governance_and_a_managed_record() {
 
 fn self_custody_deployment_with_two_canisters(
     store: &ProvisionJobStore,
-    deployment_id: gleaph_graph_kernel::provisioning::DeploymentId,
+    deployment_id: DeploymentId,
     owner: Principal,
 ) -> (Principal, Principal) {
     let (_key, first, second) =

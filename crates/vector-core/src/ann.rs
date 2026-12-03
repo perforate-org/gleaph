@@ -67,7 +67,7 @@ impl Ann {
             },
             maxb,
         };
-        let k = crate::blocks::BLOCK_WORDS / (3 + maxb + dims);
+        let k = BLOCK_WORDS / (3 + maxb + dims);
         assert!(
             k >= 1 && split_at < maxb * rows,
             "geometry does not fit a block"

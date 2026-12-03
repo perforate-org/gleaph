@@ -1080,7 +1080,7 @@ fn plan_query_with_table_stats(
         .transaction_activity
         .expect("expected transaction activity");
     let block = tx.body.expect("expected statement block");
-    let gleaph_gql::ast::Statement::Query(composite) = &block.first else {
+    let Statement::Query(composite) = &block.first else {
         panic!("expected query statement");
     };
     assert!(composite.rest.is_empty(), "single statement expected");
@@ -1614,7 +1614,7 @@ fn edge_text_prefix_null_parameter_binds_no_rows_without_range_call() {
     let (store, _) = edge_prefix_store();
     let pattern = ScanValue::TextPrefix(Box::new(ScanValue::Parameter("$pre".into())));
     let plan = edge_prefix_scan_plan(pattern, CmpOp::Eq);
-    let mut params_map = std::collections::BTreeMap::new();
+    let mut params_map = BTreeMap::new();
     params_map.insert("pre".to_string(), Value::Null);
 
     let index = MockPropertyIndex::default();
@@ -1639,7 +1639,7 @@ fn edge_text_prefix_non_text_parameter_falls_back_to_superset_without_range_call
     let (store, _) = edge_prefix_store();
     let pattern = ScanValue::TextPrefix(Box::new(ScanValue::Parameter("$pre".into())));
     let plan = edge_prefix_scan_plan(pattern, CmpOp::Eq);
-    let mut params_map = std::collections::BTreeMap::new();
+    let mut params_map = BTreeMap::new();
     params_map.insert("pre".to_string(), Value::Int64(5));
 
     let index = MockPropertyIndex::default();
@@ -1666,7 +1666,7 @@ fn executes_edge_text_prefix_parameter_pattern_with_exact_between_bytes() {
     let index = MockPropertyIndex::default();
     let pattern = ScanValue::TextPrefix(Box::new(ScanValue::Parameter("$pfx".into())));
     let plan = edge_prefix_scan_plan(pattern, CmpOp::Eq);
-    let mut params_map = std::collections::BTreeMap::new();
+    let mut params_map = BTreeMap::new();
     params_map.insert("pfx".to_string(), Value::Text("Str".into()));
 
     let _catalog = crate::test_labels::enter_indexed_edge_property_named("name");
@@ -1696,8 +1696,8 @@ fn executes_edge_text_prefix_parameter_pattern_with_exact_between_bytes() {
 
 /// True when `expr` is exactly `var.property STARTS WITH <anything>` (mirror of the
 /// planner-side helper for residual assertions on parsed plans).
-fn is_edge_startswith_residual_on(expr: &gleaph_gql::ast::Expr, var: &str, property: &str) -> bool {
-    let gleaph_gql::ast::ExprKind::StringPredicate {
+fn is_edge_startswith_residual_on(expr: &Expr, var: &str, property: &str) -> bool {
+    let ExprKind::StringPredicate {
         expr: lhs,
         kind: gleaph_gql::ast::StringPredicateKind::StartsWith,
         negated: false,
@@ -1706,15 +1706,14 @@ fn is_edge_startswith_residual_on(expr: &gleaph_gql::ast::Expr, var: &str, prope
     else {
         return false;
     };
-    let gleaph_gql::ast::ExprKind::PropertyAccess {
+    let ExprKind::PropertyAccess {
         expr: inner,
         property: prop,
     } = &lhs.kind
     else {
         return false;
     };
-    matches!(&inner.kind, gleaph_gql::ast::ExprKind::Variable(name) if name == var)
-        && prop == property
+    matches!(&inner.kind, ExprKind::Variable(name) if name == var) && prop == property
 }
 
 #[test]
@@ -1807,8 +1806,8 @@ fn plan_with_optional_edge_index_stats(input: &str, indexed_prop: Option<&str>) 
 }
 
 /// True when `expr` is exactly `var.property LIKE <pattern>` (non-negated).
-fn is_edge_like_residual_on(expr: &gleaph_gql::ast::Expr, var: &str, property: &str) -> bool {
-    let gleaph_gql::ast::ExprKind::StringPredicate {
+fn is_edge_like_residual_on(expr: &Expr, var: &str, property: &str) -> bool {
+    let ExprKind::StringPredicate {
         expr: lhs,
         kind: gleaph_gql::ast::StringPredicateKind::Like,
         negated: false,
@@ -1817,15 +1816,14 @@ fn is_edge_like_residual_on(expr: &gleaph_gql::ast::Expr, var: &str, property: &
     else {
         return false;
     };
-    let gleaph_gql::ast::ExprKind::PropertyAccess {
+    let ExprKind::PropertyAccess {
         expr: inner,
         property: prop,
     } = &lhs.kind
     else {
         return false;
     };
-    matches!(&inner.kind, gleaph_gql::ast::ExprKind::Variable(name) if name == var)
-        && prop == property
+    matches!(&inner.kind, ExprKind::Variable(name) if name == var) && prop == property
 }
 
 #[test]
@@ -1839,7 +1837,7 @@ fn executes_cypher_edge_like_prefix_fusion_agrees_with_residual_only_scan() {
     let _guard = crate::test_labels::enter_indexed_edge_property_named("name");
     let (store, _) = edge_prefix_store();
 
-    let bound_b = |result: &crate::plan::query::executor::PlanQueryResult| {
+    let bound_b = |result: &PlanQueryResult| {
         let mut names = text_column(result, "b.name");
         names.sort();
         names
@@ -1908,16 +1906,16 @@ fn executes_cypher_edge_startswith_pushdown_boundary_row_sets() {
     let _guard = crate::test_labels::enter_indexed_edge_property_named("name");
     let (store, _) = edge_prefix_store();
 
-    let mut param_pre = std::collections::BTreeMap::new();
+    let mut param_pre = BTreeMap::new();
     param_pre.insert("pre".to_string(), Value::Text("Appl".into()));
 
-    let bound_b = |result: &crate::plan::query::executor::PlanQueryResult| {
+    let bound_b = |result: &PlanQueryResult| {
         let mut names = text_column(result, "b.name");
         names.sort();
         names
     };
 
-    let run = |input: &str, params_map: &std::collections::BTreeMap<String, Value>| {
+    let run = |input: &str, params_map: &BTreeMap<String, Value>| {
         let plan = plan_with_optional_edge_index_stats(input, Some("name"));
         assert!(
             plan.ops().iter().any(|op| matches!(
@@ -1968,7 +1966,7 @@ fn executes_cypher_edge_startswith_pushdown_boundary_row_sets() {
 
     // Red proof: with no indexed edge property the planner keeps everything
     // residual (no EdgeIndexScan), and the row sets are identical.
-    let run_unindexed = |input: &str, params_map: &std::collections::BTreeMap<String, Value>| {
+    let run_unindexed = |input: &str, params_map: &BTreeMap<String, Value>| {
         let plan = plan_with_optional_edge_index_stats(input, None);
         assert!(
             !plan
@@ -2407,7 +2405,7 @@ fn indexed_edge_inlist_parameter_elements_bind_same_rows_as_literals() {
 
     // Executor parameter maps are keyed by bare names (`param_map_key` strips
     // the `$` sigil), matching the Router wire convention.
-    let mut params_map = std::collections::BTreeMap::new();
+    let mut params_map = BTreeMap::new();
     params_map.insert("lo".to_string(), Value::Int64(5));
     params_map.insert("hi".to_string(), Value::Int64(7));
 
@@ -2416,7 +2414,7 @@ fn indexed_edge_inlist_parameter_elements_bind_same_rows_as_literals() {
          WHERE e.weight IN [5, 7] RETURN b",
     );
 
-    let bound_b = |plan: &PhysicalPlan, params: &std::collections::BTreeMap<String, Value>| {
+    let bound_b = |plan: &PhysicalPlan, params: &BTreeMap<String, Value>| {
         let result = store
             .execute_plan_query(plan, params, GqlExecutionContext::default())
             .unwrap_or_else(|err| panic!("execute edge IN scan with params {params:?}: {err:?}"));

@@ -341,8 +341,7 @@ fn merge_index_property_into_patch(
     match patch {
         ScanProjectionPatch::Unchanged | ScanProjectionPatch::FullProperties => patch,
         ScanProjectionPatch::Projected(rc) => {
-            let mut set: BTreeSet<String> =
-                rc.iter().map(std::string::ToString::to_string).collect();
+            let mut set: BTreeSet<String> = rc.iter().map(ToString::to_string).collect();
             set.insert(index_property.to_string());
             ScanProjectionPatch::Projected(names_to_rc(set))
         }
@@ -1073,7 +1072,7 @@ mod tests {
                 src: "feed".into(),
                 edge: "e1".into(),
                 dst: "p".into(),
-                direction: gleaph_gql::types::EdgeDirection::PointingLeft,
+                direction: EdgeDirection::PointingLeft,
                 label: Some(EdgeLabelRef::new("IN_PUBLIC_FEED")),
                 label_expr: None,
                 var_len: None,
@@ -1098,7 +1097,7 @@ mod tests {
                 src: "p".into(),
                 edge: "e2".into(),
                 dst: "author".into(),
-                direction: gleaph_gql::types::EdgeDirection::PointingLeft,
+                direction: EdgeDirection::PointingLeft,
                 label: Some(EdgeLabelRef::new("POSTED")),
                 label_expr: None,
                 var_len: None,

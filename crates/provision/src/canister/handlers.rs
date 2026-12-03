@@ -105,7 +105,7 @@ pub async fn take_ownership_handler(
 /// Governance-only repair of a Managed deployment's owner.
 pub fn set_deployment_owner_handler(
     deployment_id: DeploymentId,
-    new_owner: candid::Principal,
+    new_owner: Principal,
 ) -> Result<DeploymentRecord, DeploymentOwnerUpdateError> {
     let caller = ic_cdk::api::msg_caller();
     let store = ProvisionJobStore::new();
@@ -178,7 +178,7 @@ pub async fn repair_failed_deployment_canisters_handler(
 pub fn deployment_job_handler(
     deployment_id: DeploymentId,
     request_id: [u8; 32],
-) -> Result<Option<crate::types::ProvisionJobView>, DeploymentQueryError> {
+) -> Result<Option<ProvisionJobView>, DeploymentQueryError> {
     let caller = ic_cdk::api::msg_caller();
     let store = ProvisionJobStore::new();
     deployment_job_with_caller(caller, &store, deployment_id, request_id)

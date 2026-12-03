@@ -95,7 +95,7 @@ fn test_record_with_resources<D: TestDeploymentId>(
         authorized_caller: test_principal(0),
         release_id: "r1".to_owned(),
         service_config_version: 1,
-        admission_charge: crate::types::AdmissionCharge::default(),
+        admission_charge: AdmissionCharge::default(),
         admission_refunded: false,
         immutable_request_digest: sha256(fingerprint.as_bytes()),
         resources: resources
@@ -890,7 +890,7 @@ fn artifact_upload_chunk_promotes_to_verified_on_full_match() {
     use candid::Principal;
 
     let gov = Principal::from_slice(&[1; 29]);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -903,7 +903,7 @@ fn artifact_upload_chunk_promotes_to_verified_on_full_match() {
 
     artifact_publish_metadata_with_caller(
         gov,
-        crate::types::ArtifactPublishMetadataArgs {
+        ArtifactPublishMetadataArgs {
             canister_kind: CanisterKind::Router,
             semantic_version: "0.2.0".to_owned(),
             sha256: full_sha,
@@ -1001,7 +1001,7 @@ fn artifact_upload_chunk_full_sha256_mismatch_returns_error_and_preserves_state(
     use candid::Principal;
 
     let gov = Principal::from_slice(&[1; 29]);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -1013,7 +1013,7 @@ fn artifact_upload_chunk_full_sha256_mismatch_returns_error_and_preserves_state(
 
     artifact_publish_metadata_with_caller(
         gov,
-        crate::types::ArtifactPublishMetadataArgs {
+        ArtifactPublishMetadataArgs {
             canister_kind: CanisterKind::Router,
             semantic_version: "0.3.0".to_owned(),
             sha256: bad_full_sha,
@@ -1179,12 +1179,10 @@ fn release_test_principal() -> Principal {
 }
 
 fn release_seed_bootstrap() {
-    crate::stable::bootstrap_auth::ProvisionBootstrapAuthStore::new().set_authority(
-        crate::types::BootstrapAuthorityRecord {
-            governance_principal: release_test_principal(),
-            seeded_at_ns: 1,
-        },
-    );
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
+        governance_principal: release_test_principal(),
+        seeded_at_ns: 1,
+    });
 }
 
 fn mk_artifact_id(kind: CanisterKind, version: &str, full_sha: [u8; 32]) -> ArtifactId {
@@ -1783,7 +1781,7 @@ fn artifact_publish_metadata_rejects_excessive_version_length() {
     use crate::canister::artifact_publish_metadata_with_caller;
     use crate::types::{ArtifactPublishMetadataArgs, MAX_ARTIFACT_SEMANTIC_VERSION_LEN};
     let gov = test_principal(11);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -1812,7 +1810,7 @@ fn artifact_publish_metadata_rejects_excessive_byte_length() {
     use crate::canister::artifact_publish_metadata_with_caller;
     use crate::types::{ArtifactPublishMetadataArgs, MAX_ARTIFACT_BYTES};
     let gov = test_principal(12);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -1841,7 +1839,7 @@ fn artifact_publish_metadata_rejects_empty_or_excessive_chunk_count() {
     use crate::canister::artifact_publish_metadata_with_caller;
     use crate::types::{ArtifactPublishMetadataArgs, MAX_ARTIFACT_CHUNKS};
     let gov = test_principal(13);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -2468,7 +2466,7 @@ fn failed_verification_restarts_the_same_artifact_id() {
     use candid::Principal;
 
     let gov = Principal::from_slice(&[1; 29]);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -2480,7 +2478,7 @@ fn failed_verification_restarts_the_same_artifact_id() {
     );
     artifact_publish_metadata_with_caller(
         gov,
-        crate::types::ArtifactPublishMetadataArgs {
+        ArtifactPublishMetadataArgs {
             canister_kind: CanisterKind::Router,
             semantic_version: "0.4.0".to_owned(),
             sha256: sha256(&[chunk0.as_slice(), chunk1.as_slice()].concat()),
@@ -2558,7 +2556,7 @@ fn unverified_metadata_can_be_republished_after_failure() {
     use candid::Principal;
 
     let gov = Principal::from_slice(&[1; 29]);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -2569,7 +2567,7 @@ fn unverified_metadata_can_be_republished_after_failure() {
     let publish = || {
         artifact_publish_metadata_with_caller(
             gov,
-            crate::types::ArtifactPublishMetadataArgs {
+            ArtifactPublishMetadataArgs {
                 canister_kind: CanisterKind::Router,
                 semantic_version: "0.5.0".to_owned(),
                 sha256: full,

@@ -773,7 +773,7 @@ mod tests {
         let mut operation = operation();
         complete_result_schema(&program, &schema, &mut operation)
             .expect("typed schema should complete result columns");
-        let by_name: std::collections::BTreeMap<_, _> = operation
+        let by_name: BTreeMap<_, _> = operation
             .result
             .columns
             .iter()
@@ -824,7 +824,7 @@ mod tests {
         let mut operation = operation();
         complete_result_schema(&program, &schema, &mut operation)
             .expect("typed schema should complete result columns");
-        let by_name: std::collections::BTreeMap<_, _> = operation
+        let by_name: BTreeMap<_, _> = operation
             .result
             .columns
             .iter()
@@ -865,9 +865,7 @@ mod tests {
         );
     }
 
-    fn graph_type_schema(
-        program: &gleaph_gql::ast::GqlProgram,
-    ) -> gleaph_gql::type_check::GraphTypePropertySchema {
+    fn graph_type_schema(program: &GqlProgram) -> gleaph_gql::type_check::GraphTypePropertySchema {
         let statement = program
             .transaction_activity
             .as_ref()
@@ -884,7 +882,7 @@ mod tests {
                 },
                 |next| &next.statement,
             );
-        let gleaph_gql::ast::Statement::CreateGraphType(create) = statement else {
+        let Statement::CreateGraphType(create) = statement else {
             panic!("expected CREATE GRAPH TYPE");
         };
         gleaph_gql::type_check::GraphTypePropertySchema::try_from_definition(
@@ -1039,7 +1037,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{name}: parameter completion failed: {error}"));
             complete_result_schema(&program, &schema, &mut operation)
                 .unwrap_or_else(|error| panic!("{name}: result completion failed: {error}"));
-            let by_name: std::collections::BTreeMap<_, _> = operation
+            let by_name: BTreeMap<_, _> = operation
                 .result
                 .columns
                 .iter()

@@ -95,7 +95,7 @@ fn single_hop_candidates(
 
 fn bind_wcoj_hop(
     store: &crate::facade::GraphStore,
-    execution: &crate::gql_execution_context::GqlExecutionContext,
+    execution: &GqlExecutionContext,
     row: &PlanRow,
     edge: &WcojEdge,
     dst_id: VertexId,

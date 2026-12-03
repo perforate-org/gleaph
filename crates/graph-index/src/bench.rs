@@ -586,7 +586,7 @@ const RANGE_BENCH_COUNT: u32 = 4096;
 fn setup_numeric_range_store() -> (IndexStore, Principal) {
     let (store, _router, owner) = setup_index_store();
     for vid in 0..RANGE_BENCH_COUNT {
-        let value = value_to_index_key_bytes(&gleaph_gql::Value::Int64(vid as i64))
+        let value = value_to_index_key_bytes(&Value::Int64(vid as i64))
             .expect("index key")
             .expect("indexable");
         store
@@ -594,7 +594,7 @@ fn setup_numeric_range_store() -> (IndexStore, Principal) {
             .expect("numeric posting insert");
     }
     // Add one later non-numeric posting to exercise encoded-domain isolation.
-    let text_value = value_to_index_key_bytes(&gleaph_gql::Value::Text("zzzz".to_string()))
+    let text_value = value_to_index_key_bytes(&Value::Text("zzzz".to_string()))
         .expect("text index key")
         .expect("indexable");
     store
@@ -610,7 +610,7 @@ fn setup_numeric_range_store() -> (IndexStore, Principal) {
 }
 
 fn numeric_range_bounds(value: i64, op: gleaph_gql::ast::CmpOp) -> (Vec<u8>, Vec<u8>) {
-    gleaph_gql::range_bounds(&gleaph_gql::Value::Int64(value), op).expect("range bounds")
+    gleaph_gql::range_bounds(&Value::Int64(value), op).expect("range bounds")
 }
 
 /// Seed a TEXT posting domain: 1024 `user_%04d` postings plus 4 `sel_*`
@@ -618,7 +618,7 @@ fn numeric_range_bounds(value: i64, op: gleaph_gql::ast::CmpOp) -> (Vec<u8>, Vec
 fn setup_text_prefix_store() -> (IndexStore, Principal) {
     let (store, _router, owner) = setup_index_store();
     for vid in 0..1024u32 {
-        let value = value_to_index_key_bytes(&gleaph_gql::Value::Text(format!("user_{vid:04}")))
+        let value = value_to_index_key_bytes(&Value::Text(format!("user_{vid:04}")))
             .expect("text index key")
             .expect("indexable");
         store
@@ -626,7 +626,7 @@ fn setup_text_prefix_store() -> (IndexStore, Principal) {
             .expect("text posting insert");
     }
     for (i, vid) in (1024..1028u32).enumerate() {
-        let value = value_to_index_key_bytes(&gleaph_gql::Value::Text(format!("sel_{i}")))
+        let value = value_to_index_key_bytes(&Value::Text(format!("sel_{i}")))
             .expect("selective index key")
             .expect("indexable");
         store
@@ -652,9 +652,8 @@ fn text_prefix_lookup_request(low: Vec<u8>, high: Vec<u8>) -> LookupRangePageReq
 #[bench(raw)]
 fn bench_lookup_range_page_text_prefix_selective_first_page() -> canbench_rs::BenchResult {
     let (store, _owner) = setup_text_prefix_store();
-    let (low, high) =
-        gleaph_gql::text_prefix_range_bounds(&gleaph_gql::Value::Text("sel".to_string()))
-            .expect("selective prefix bounds");
+    let (low, high) = gleaph_gql::text_prefix_range_bounds(&Value::Text("sel".to_string()))
+        .expect("selective prefix bounds");
     // Sanity receipt outside the measured closure: the narrow interval hits
     // exactly the 4 selective postings.
     let receipt = store
@@ -678,7 +677,7 @@ fn bench_lookup_range_page_text_prefix_selective_first_page() -> canbench_rs::Be
 #[bench(raw)]
 fn bench_lookup_range_page_text_domain_full_first_page() -> canbench_rs::BenchResult {
     let (store, _owner) = setup_text_prefix_store();
-    let (low, high) = gleaph_gql::text_prefix_range_bounds(&gleaph_gql::Value::Text(String::new()))
+    let (low, high) = gleaph_gql::text_prefix_range_bounds(&Value::Text(String::new()))
         .expect("full-domain prefix bounds");
     let receipt = store
         .lookup_range_page(&text_prefix_lookup_request(low.clone(), high.clone()))
@@ -757,10 +756,10 @@ fn bench_lookup_range_page_between_resumed_page() -> canbench_rs::BenchResult {
 #[bench(raw)]
 fn bench_lookup_range_page_between_sparse_range() -> canbench_rs::BenchResult {
     let (store, _owner) = setup_numeric_range_store();
-    let low = value_to_index_key_bytes(&gleaph_gql::Value::Int64(2345))
+    let low = value_to_index_key_bytes(&Value::Int64(2345))
         .expect("low key")
         .expect("indexable");
-    let high = value_to_index_key_bytes(&gleaph_gql::Value::Int64(2346))
+    let high = value_to_index_key_bytes(&Value::Int64(2346))
         .expect("high key")
         .expect("indexable");
     let req = LookupRangePageRequest {
@@ -812,7 +811,7 @@ fn setup_range_intersection_store(sieve_count: usize) -> (IndexStore, Principal,
     let (store, _router, owner) = setup_index_store();
     let eq_value = index_key("keep");
     for vid in 0..RANGE_INTERSECTION_COUNT {
-        let price = value_to_index_key_bytes(&gleaph_gql::Value::Int64(vid as i64))
+        let price = value_to_index_key_bytes(&Value::Int64(vid as i64))
             .expect("index key")
             .expect("indexable");
         store
@@ -982,10 +981,10 @@ fn bench_lookup_range_intersection_page_full_range_eight_sieves() -> canbench_rs
 #[bench(raw)]
 fn bench_lookup_range_intersection_page_sparse_survivor() -> canbench_rs::BenchResult {
     let (store, _owner, eq_value) = setup_range_intersection_store(1);
-    let low = value_to_index_key_bytes(&gleaph_gql::Value::Int64(1024))
+    let low = value_to_index_key_bytes(&Value::Int64(1024))
         .expect("low key")
         .expect("indexable");
-    let high = value_to_index_key_bytes(&gleaph_gql::Value::Int64(1025))
+    let high = value_to_index_key_bytes(&Value::Int64(1025))
         .expect("high key")
         .expect("indexable");
     let req = LookupRangeIntersectionPageRequest {
@@ -1103,7 +1102,7 @@ fn setup_range_intersection_scattered_store(
     // Insert far-apart range postings. Values are sparse enough that a naive dense scan over the
     // equality bucket between them would be dominated by unrelated postings.
     for vid in SCATTERED_SURVIVORS {
-        let price = value_to_index_key_bytes(&gleaph_gql::Value::Int64(vid as i64))
+        let price = value_to_index_key_bytes(&Value::Int64(vid as i64))
             .expect("index key")
             .expect("indexable");
         store
@@ -1165,7 +1164,7 @@ fn setup_range_intersection_adversarial_store() -> (IndexStore, Principal, Vec<u
     let (store, _router, owner) = setup_index_store();
     let eq_value = index_key("keep");
     for vid in [0u32, ADVERSARIAL_SPAN] {
-        let price = value_to_index_key_bytes(&gleaph_gql::Value::Int64(vid as i64))
+        let price = value_to_index_key_bytes(&Value::Int64(vid as i64))
             .expect("index key")
             .expect("indexable");
         store
@@ -1274,7 +1273,7 @@ fn vertex_build_registration(physical_index_id: PhysicalIndexId) -> RegisterInde
             property_id: BUILD_PROPERTY,
             record_source: None,
         },
-        target_shard_ids: vec![gleaph_graph_kernel::federation::ShardId::new(0)],
+        target_shard_ids: vec![ShardId::new(0)],
     }
 }
 

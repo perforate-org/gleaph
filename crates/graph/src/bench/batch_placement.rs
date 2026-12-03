@@ -332,7 +332,7 @@ fn bench_scalar_two_parallel_per_bucket_128_width_0() -> canbench_rs::BenchResul
     })
 }
 
-fn setup_mate_lookup_fixture() -> (GraphStore, crate::facade::EdgeHandle, VertexId, VertexId) {
+fn setup_mate_lookup_fixture() -> (GraphStore, EdgeHandle, VertexId, VertexId) {
     let store = GraphStore::new();
     let source = store.insert_vertex().expect("source");
     let target = store.insert_vertex().expect("target");

@@ -214,7 +214,7 @@ mod tests {
         crate::index::canonical_export::register_scope(
             physical_index_id,
             scope.clone(),
-            candid::Principal::from_slice(&[0x5E, 0x11]),
+            Principal::from_slice(&[0x5E, 0x11]),
         )
         .expect("register scope");
         scope
@@ -252,12 +252,7 @@ mod tests {
         let vertex_id = store.insert_vertex().expect("vertex");
         if let Some(label_id) = label_id {
             store
-                .set_vertex_labels(
-                    vertex_id,
-                    [gleaph_graph_kernel::entry::VertexLabelId::from_raw(
-                        label_id,
-                    )],
-                )
+                .set_vertex_labels(vertex_id, [VertexLabelId::from_raw(label_id)])
                 .expect("initial label");
         }
         store
@@ -349,7 +344,7 @@ mod tests {
     }
 
     fn assert_single_active_property_op(
-        operations: &[crate::index::pending::PendingPostingOp],
+        operations: &[pending::PendingPostingOp],
         physical_index_id: PhysicalIndexId,
         property_id: PropertyId,
         vertex_id: VertexId,
@@ -366,7 +361,7 @@ mod tests {
         match (remove, &operations[0]) {
             (
                 false,
-                crate::index::pending::PendingPostingOp::Insert {
+                pending::PendingPostingOp::Insert {
                     physical_index_id: actual_physical_index_id,
                     catalog_epoch,
                     phase,
@@ -377,7 +372,7 @@ mod tests {
             )
             | (
                 true,
-                crate::index::pending::PendingPostingOp::Remove {
+                pending::PendingPostingOp::Remove {
                     physical_index_id: actual_physical_index_id,
                     catalog_epoch,
                     phase,
@@ -414,15 +409,11 @@ mod tests {
                 payload_bytes: payload,
             },
         );
-        label_pending::record_vertex_label_set(
-            vertex_id,
-            &[],
-            &[gleaph_graph_kernel::entry::VertexLabelId::from_raw(99)],
-        );
+        label_pending::record_vertex_label_set(vertex_id, &[], &[VertexLabelId::from_raw(99)]);
     }
 
     fn assert_preexisting_rejection_queues(
-        operations: &[crate::index::pending::PendingPostingOp],
+        operations: &[pending::PendingPostingOp],
         labels: &[label_pending::PendingLabelOp],
         vertex_id: VertexId,
     ) {
@@ -432,7 +423,7 @@ mod tests {
         assert_eq!(operations.len(), 1);
         assert!(matches!(
             &operations[0],
-            crate::index::pending::PendingPostingOp::Insert {
+            pending::PendingPostingOp::Insert {
                 physical_index_id,
                 catalog_epoch,
                 phase,
@@ -474,7 +465,7 @@ mod tests {
         store
             .set_vertex_labels_with_mutation_id(
                 vertex_id,
-                [gleaph_graph_kernel::entry::VertexLabelId::from_raw(1)],
+                [VertexLabelId::from_raw(1)],
                 91_001.into(),
             )
             .expect("building label gain");
@@ -529,7 +520,7 @@ mod tests {
         store
             .remove_vertex_label_with_mutation_id(
                 vertex_id,
-                gleaph_graph_kernel::entry::VertexLabelId::from_raw(3),
+                VertexLabelId::from_raw(3),
                 91_011.into(),
             )
             .expect("building label loss");
@@ -591,15 +582,11 @@ mod tests {
                 .unwrap();
         seed_preexisting_rejection_queues(vertex_id);
         let error = store
-            .add_vertex_label_with_mutation_id(
-                vertex_id,
-                gleaph_graph_kernel::entry::VertexLabelId::from_raw(5),
-                91_021.into(),
-            )
+            .add_vertex_label_with_mutation_id(vertex_id, VertexLabelId::from_raw(5), 91_021.into())
             .expect_err("sealing label gain must reject");
         assert!(matches!(
             error,
-            crate::facade::GraphStoreError::IndexBuildAdmission(
+            GraphStoreError::IndexBuildAdmission(
                 gleaph_graph_kernel::canonical_export::CanonicalExportError::RetryableSealing
             )
         ));
@@ -658,13 +645,13 @@ mod tests {
         let error = store
             .remove_vertex_label_with_mutation_id(
                 vertex_id,
-                gleaph_graph_kernel::entry::VertexLabelId::from_raw(7),
+                VertexLabelId::from_raw(7),
                 91_031.into(),
             )
             .expect_err("sealing label loss must reject");
         assert!(matches!(
             error,
-            crate::facade::GraphStoreError::IndexBuildAdmission(
+            GraphStoreError::IndexBuildAdmission(
                 gleaph_graph_kernel::canonical_export::CanonicalExportError::RetryableSealing
             )
         ));

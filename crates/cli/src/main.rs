@@ -7,7 +7,6 @@
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
@@ -379,7 +378,7 @@ struct NewMigrationArgs {
     /// Read the migration payload from this path: a single GQL file or a directory of `*.gql`
     /// fragments scaffolded as `up/`. Without it, a minimal graph-type template is created.
     #[arg(long, value_name = "PATH")]
-    up: Option<std::path::PathBuf>,
+    up: Option<PathBuf>,
 }
 
 /// Run the top-level CLI with argument strings excluding the executable name, without any
@@ -699,10 +698,7 @@ fn execute_network(
                     "no gleaph.toml; `gleaph network start` needs a project config".into(),
                 )
             })?;
-            let project_root = loaded
-                .path
-                .parent()
-                .unwrap_or_else(|| std::path::Path::new("."));
+            let project_root = loaded.path.parent().unwrap_or_else(|| Path::new("."));
             // Resolve the session's signing source (like auto-register): it signs the deploy
             // calls and its principal becomes Provision's governance authority.
             let identity = {
@@ -955,7 +951,7 @@ fn execute_identity(command: IdentityCommand) -> Result<(), CliError> {
 
 /// `gleaph login`: resolve and store the caller's principal.
 fn execute_login(args: LoginArgs, loaded: Option<&LoadedConfig>) -> Result<(), CliError> {
-    let project_root = loaded.map(|l| l.path.parent().unwrap_or_else(|| std::path::Path::new(".")));
+    let project_root = loaded.map(|l| l.path.parent().unwrap_or_else(|| Path::new(".")));
     let (principal, session) = if args.web {
         let principal = auth::login_with_web(&args.name, &args.app).map_err(CliError::Message)?;
         (principal, identity::Session::IcpIdentity(args.name.clone()))
@@ -982,7 +978,7 @@ fn execute_signup(
 ) -> Result<(), CliError> {
     let network =
         config::effective_network(args.network.as_deref(), env, loaded.map(|l| &l.config));
-    let project_root = loaded.map(|l| l.path.parent().unwrap_or_else(|| std::path::Path::new(".")));
+    let project_root = loaded.map(|l| l.path.parent().unwrap_or_else(|| Path::new(".")));
     let principal = auth::resolve_principal(args.identity.as_deref(), project_root)
         .map_err(CliError::Message)?;
     let loaded = loaded.ok_or_else(|| {
@@ -1050,7 +1046,7 @@ struct ResolvedRemote {
 fn required_remote(
     canister_flag: Option<&str>,
     network_flag: Option<&str>,
-    identity_flag: Option<&std::path::Path>,
+    identity_flag: Option<&Path>,
     fetch_root_key_flag: Option<bool>,
     env: &ConfigEnv,
     loaded: Option<&LoadedConfig>,

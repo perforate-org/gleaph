@@ -2087,7 +2087,7 @@ where
             } else {
                 let scene = self.scene.read(cx);
                 let synced = scene.sync_runtime(&mut self.runtime);
-                hit_test::hit_test(
+                hit_test(
                     &synced,
                     &self.viewport,
                     &self.style,
@@ -2112,7 +2112,7 @@ where
         } else {
             let scene = self.scene.read(cx);
             let synced = scene.sync_runtime(&mut self.runtime);
-            hit_test::hit_test(
+            hit_test(
                 &synced,
                 &self.viewport,
                 &self.style,
@@ -2722,7 +2722,7 @@ mod tests {
     ) -> &'a mut VisualTestContext {
         let cx = cx.add_empty_window();
         draw_graph_view(cx, view, Vec2::ZERO, canvas_size);
-        cx.update_entity(view, super::GraphViewState::fit_all);
+        cx.update_entity(view, GraphViewState::fit_all);
         cx
     }
 
@@ -3766,7 +3766,7 @@ mod tests {
         let mut frame = crate::paint::PaintFrame::new();
         frame.edge_labels.push(crate::paint::PaintEdgeLabel {
             priority: crate::paint::LabelPriority::Normal,
-            edge: crate::graph::EdgeId::default(),
+            edge: EdgeId::default(),
             position: Vec2::new(50.0, 0.0),
             offset: Vec2::new(0.0, -1.0),
             text: "alpha".to_string(),
@@ -3775,7 +3775,7 @@ mod tests {
         });
         frame.edge_labels.push(crate::paint::PaintEdgeLabel {
             priority: crate::paint::LabelPriority::Normal,
-            edge: crate::graph::EdgeId::default(),
+            edge: EdgeId::default(),
             position: Vec2::new(50.0, 0.0),
             offset: Vec2::new(0.0, -1.0),
             text: "beta".to_string(),
@@ -3819,7 +3819,7 @@ mod tests {
         let mut frame = crate::paint::PaintFrame::new();
         frame.edge_labels.push(crate::paint::PaintEdgeLabel {
             priority: crate::paint::LabelPriority::Normal,
-            edge: crate::graph::EdgeId::default(),
+            edge: EdgeId::default(),
             position: Vec2::new(50.0, 0.0),
             offset: Vec2::new(0.0, -1.0),
             text: "edge".to_string(),
@@ -3879,7 +3879,7 @@ mod tests {
         let mut frame = crate::paint::PaintFrame::new();
         frame.edge_labels.push(crate::paint::PaintEdgeLabel {
             priority: crate::paint::LabelPriority::Normal,
-            edge: crate::graph::EdgeId::default(),
+            edge: EdgeId::default(),
             position: Vec2::new(0.0, -40.0),
             offset: Vec2::new(0.0, -1.0),
             text: "loop".to_string(),
@@ -3888,7 +3888,7 @@ mod tests {
         });
         frame.edge_labels.push(crate::paint::PaintEdgeLabel {
             priority: crate::paint::LabelPriority::Normal,
-            edge: crate::graph::EdgeId::default(),
+            edge: EdgeId::default(),
             position: Vec2::new(50.0, 0.0),
             offset: Vec2::new(0.0, -1.0),
             text: "long".to_string(),
@@ -3933,7 +3933,7 @@ mod tests {
         });
         frame.edge_labels.push(crate::paint::PaintEdgeLabel {
             priority: crate::paint::LabelPriority::Normal,
-            edge: crate::graph::EdgeId::default(),
+            edge: EdgeId::default(),
             position: Vec2::new(10.0, 0.0),
             offset: Vec2::new(0.0, -1.0),
             text: "edge".to_string(),
@@ -3958,7 +3958,7 @@ mod tests {
         // A far label is kept.
         frame.edge_labels.push(crate::paint::PaintEdgeLabel {
             priority: crate::paint::LabelPriority::Normal,
-            edge: crate::graph::EdgeId::default(),
+            edge: EdgeId::default(),
             position: Vec2::new(50.0, 50.0),
             offset: Vec2::new(0.0, -1.0),
             text: "far".to_string(),
@@ -4228,7 +4228,7 @@ mod tests {
         let mut vp = Viewport::new();
         vp.set_size(Vec2::new(800.0, 300.0));
         vp.fit_bounds(
-            crate::viewport::WorldBounds {
+            WorldBounds {
                 min: Vec2::new(-10.0, -710.0),
                 max: Vec2::new(10.0, 10.0),
             },
@@ -4770,7 +4770,7 @@ mod tests {
 
     /// Drive a fresh worker backend replica from one captured request and
     /// return the frame it ships, exactly as the real transport would.
-    fn backend_frame_for(request: TestRequest) -> crate::frame_source::PaintFrameWire {
+    fn backend_frame_for(request: TestRequest) -> PaintFrameWire {
         let mut backend =
             WorkerBackend::<&'static str, &'static str, (), ()>::new(worker_test_scene());
         backend.receive(request);

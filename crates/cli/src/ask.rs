@@ -2609,14 +2609,14 @@ mod tests {
     #[test]
     fn catalog_overrides_replace_doc_comment_descriptions() {
         let root = std::env::temp_dir().join(format!("gleaph-ask-prepared-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("tempdir");
-        std::fs::write(
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("tempdir");
+        fs::write(
             root.join("citation-reach.gql"),
             "/// Citation reach from the source comments.\nMATCH (n) RETURN n\n",
         )
         .expect("citation source");
-        std::fs::write(
+        fs::write(
             root.join("shortest-path.gql"),
             "/// Shortest path from the source comments.\nMATCH (n) RETURN n\n",
         )
@@ -2643,7 +2643,7 @@ mod tests {
             untouched.description,
             "Shortest path from the source comments."
         );
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -2813,7 +2813,7 @@ mod tests {
     }
 
     fn comparison_client(url: String) -> DecisionModelClient {
-        DecisionModelClient::new(url, "stub".into(), None, std::time::Duration::from_secs(5))
+        DecisionModelClient::new(url, "stub".into(), None, Duration::from_secs(5))
     }
 
     #[test]
@@ -2880,7 +2880,7 @@ mod tests {
             "gleaph-ask-comparison-{}.jsonl",
             std::process::id()
         ));
-        let _ = std::fs::remove_file(&path);
+        let _ = fs::remove_file(&path);
         let comparison = evaluate_comparison(
             &items,
             &demo_candidates(),
@@ -2897,14 +2897,14 @@ mod tests {
         .expect("comparison");
         handle.join().expect("stub");
         assert_eq!(comparison.items, 2);
-        let text = std::fs::read_to_string(&path).expect("shadow");
+        let text = fs::read_to_string(&path).expect("shadow");
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 2);
         let record: serde_json::Value = serde_json::from_str(lines[0]).expect("json line");
         assert_eq!(record["question"], items[0].question);
         assert!(record["lexical"]["hits"].is_array());
         assert!(record["model"]["hits"].is_array());
-        let _ = std::fs::remove_file(&path);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

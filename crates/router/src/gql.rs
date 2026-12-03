@@ -620,8 +620,7 @@ pub(crate) struct GraphCatalogSnapshot {
 #[derive(Clone)]
 pub(crate) struct PreflightContext {
     /// `(anchor, shard_id)` -> resolved seed hits.
-    pub(crate) anchor_hits:
-        Rc<RefCell<std::collections::HashMap<(IndexAnchor, ShardId), SeedHits>>>,
+    pub(crate) anchor_hits: Rc<RefCell<HashMap<(IndexAnchor, ShardId), SeedHits>>>,
     /// `(graph_canister, mutation_id)` -> cached journal entry.
     pub(crate) journal_entries:
         Rc<RefCell<HashMap<(Principal, MutationId), Option<GraphMutationJournalEntryWire>>>>,
@@ -918,7 +917,7 @@ fn journal_batch_chunk_end(
         hint,
         SizingPolicy::inter_canister(),
         |count| {
-            let candidate = gleaph_graph_kernel::plan_exec::GetMutationJournalEntriesArgs {
+            let candidate = GetMutationJournalEntriesArgs {
                 mutation_ids: mutation_ids[offset..offset + count].to_vec(),
             };
             Encode!(&candidate)
@@ -947,7 +946,7 @@ fn journal_batch_chunk_end(
 pub(crate) fn build_router_block_plan(
     block: &gleaph_gql::ast::StatementBlock,
     schema: &dyn gleaph_gql::type_check::PropertySchema,
-    stats: &crate::planner_stats::RouterGraphStats,
+    stats: &RouterGraphStats,
 ) -> Result<PhysicalPlan, RouterError> {
     use gleaph_gql_planner::{PlanBuildOptions, build_block_plan_with_schema_and_options};
     build_block_plan_with_schema_and_options(
@@ -1054,7 +1053,7 @@ fn intersect_posting_hits(mut hit_sets: Vec<Vec<PostingHit>>) -> Vec<PostingHit>
                 .collect()
         })
         .collect();
-    sets.sort_by_key(std::collections::HashSet::len);
+    sets.sort_by_key(HashSet::len);
     let mut intersection = sets[0].clone();
     for set in sets.iter().skip(1) {
         intersection = intersection.intersection(set).copied().collect();
@@ -1526,7 +1525,7 @@ async fn resolve_fast_path_vertex_filter<I: IndexLookup + ?Sized>(
             .collect();
         sets.push(set);
     }
-    sets.sort_by_key(std::collections::HashSet::len);
+    sets.sort_by_key(HashSet::len);
     let mut intersection = sets[0].clone();
     for set in sets.iter().skip(1) {
         intersection = intersection.intersection(set).copied().collect();
@@ -1711,7 +1710,7 @@ fn exact_edge_receipt_from_journal(
     mutation_id: MutationId,
     target: &RouterOrderedEdgeBatchTargetV1,
 ) -> Result<GraphOrderedEdgeBatchReceiptV1, String> {
-    entry.validate().map_err(std::string::ToString::to_string)?;
+    entry.validate().map_err(ToString::to_string)?;
     let expected_count =
         u32::try_from(target.request.items.len()).map_err(|_| "edge item count exceeds u32")?;
     let GraphMutationRequestIdentityV1::OrderedEdgeBatch {
@@ -1743,9 +1742,7 @@ fn exact_edge_receipt_from_journal(
         emitted_delta_last_seq: entry.emitted_delta_last_seq(),
         hot_forward_vertices: entry.hot_forward_vertices().to_vec().into(),
     };
-    receipt
-        .validate()
-        .map_err(std::string::ToString::to_string)?;
+    receipt.validate().map_err(ToString::to_string)?;
     if receipt.logical_edge_count != u64::from(expected_count) {
         return Err("edge receipt count does not match the stored target".into());
     }
@@ -1757,7 +1754,7 @@ fn exact_vertex_receipt_from_journal(
     mutation_id: MutationId,
     target: &RouterOrderedVertexBatchTargetV1,
 ) -> Result<GraphOrderedVertexBatchReceiptV1, String> {
-    entry.validate().map_err(std::string::ToString::to_string)?;
+    entry.validate().map_err(ToString::to_string)?;
     let expected_count =
         u32::try_from(target.request.items.len()).map_err(|_| "vertex item count exceeds u32")?;
     let GraphMutationRequestIdentityV1::OrderedVertexBatch {
@@ -1791,9 +1788,7 @@ fn exact_vertex_receipt_from_journal(
             .to_vec()
             .into(),
     };
-    receipt
-        .validate()
-        .map_err(std::string::ToString::to_string)?;
+    receipt.validate().map_err(ToString::to_string)?;
     if receipt.logical_vertex_count != u64::from(expected_count)
         || receipt.allocated_vertex_ids.len() != expected_count as usize
     {
@@ -1830,7 +1825,7 @@ fn exact_mixed_receipt_from_journal(
     mutation_id: MutationId,
     target: &RouterOrderedMixedBatchTargetV1,
 ) -> Result<GraphOrderedMixedBatchReceiptV1, String> {
-    entry.validate().map_err(std::string::ToString::to_string)?;
+    entry.validate().map_err(ToString::to_string)?;
     let (expected_operations, expected_vertices, expected_edges) = mixed_target_counts(target)?;
     let GraphMutationRequestIdentityV1::OrderedMixedBatch {
         canonical_encoding_version,
@@ -1869,9 +1864,7 @@ fn exact_mixed_receipt_from_journal(
             .to_vec()
             .into(),
     };
-    receipt
-        .validate()
-        .map_err(std::string::ToString::to_string)?;
+    receipt.validate().map_err(ToString::to_string)?;
     if receipt.logical_operation_count != u64::from(expected_operations)
         || receipt.allocated_vertex_ids.len() != expected_vertices as usize
     {
@@ -1888,9 +1881,7 @@ fn exact_edge_receipt_from_result(
     else {
         return Err("ordered edge redispatch did not return a completed receipt".into());
     };
-    receipt
-        .validate()
-        .map_err(std::string::ToString::to_string)?;
+    receipt.validate().map_err(ToString::to_string)?;
     if receipt.logical_edge_count != u64::from(expected_count) {
         return Err("ordered edge redispatch receipt count mismatch".into());
     }
@@ -1906,9 +1897,7 @@ fn exact_vertex_receipt_from_result(
     else {
         return Err("ordered vertex redispatch did not return a completed receipt".into());
     };
-    receipt
-        .validate()
-        .map_err(std::string::ToString::to_string)?;
+    receipt.validate().map_err(ToString::to_string)?;
     if receipt.logical_vertex_count != u64::from(expected_count)
         || receipt.allocated_vertex_ids.len() != expected_count as usize
     {
@@ -1928,9 +1917,7 @@ fn exact_mixed_receipt_from_result(
     else {
         return Err("ordered mixed redispatch did not return a completed receipt".into());
     };
-    receipt
-        .validate()
-        .map_err(std::string::ToString::to_string)?;
+    receipt.validate().map_err(ToString::to_string)?;
     if receipt.logical_operation_count != u64::from(expected_operations)
         || receipt.logical_vertex_count != u64::from(expected_vertices)
         || receipt.logical_edge_count != u64::from(expected_edges)
@@ -2225,7 +2212,7 @@ async fn reconcile_ordered_mixed_canonical_pending(
 async fn reconcile_ordered_canonical_pending(
     store: &RouterStore,
     key: &ClientMutationKey,
-    record: &crate::facade::stable::label_stats::RouterMutationRecord,
+    record: &RouterMutationRecord,
     trigger: CanonicalPendingReconciliationTrigger,
     preflight: Option<&PreflightContext>,
 ) -> Result<(), RouterError> {
@@ -2527,9 +2514,9 @@ async fn execute_ordered_edge_batch_classified(
     .await
     .map_err(RouterError::Internal)?;
     let receipt = match graph_result {
-        gleaph_graph_kernel::plan_exec::GraphOrderedEdgeBatchResult::V1(
-            gleaph_graph_kernel::plan_exec::GraphOrderedEdgeBatchResultV1::Completed(receipt),
-        ) => receipt,
+        GraphOrderedEdgeBatchResult::V1(GraphOrderedEdgeBatchResultV1::Completed(receipt)) => {
+            receipt
+        }
         _ => {
             return Err(RouterError::InvalidArgument(
                 "ordered Graph admission did not return a canonical receipt".into(),
@@ -2565,7 +2552,7 @@ async fn execute_ordered_edge_batch_classified(
         &mutation_key,
         mutation_id,
         graph_request_fingerprint,
-        gleaph_graph_kernel::plan_exec::MutationTokenShard {
+        MutationTokenShard {
             shard_id: target_shard_id,
             label_stats_seq: receipt.emitted_delta_last_seq,
         },
@@ -2580,7 +2567,7 @@ async fn execute_ordered_edge_batch_classified(
         gleaph_graph_kernel::plan_exec::OrderedMutationRetirementArgs::V1(
             gleaph_graph_kernel::plan_exec::OrderedMutationRetirementArgsV1 {
                 mutation_id,
-                retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
+                retired_below: RouterStore::new().retired_watermark(),
                 graph_request_fingerprint,
             },
         ),
@@ -2814,7 +2801,7 @@ async fn execute_ordered_vertex_batch_classified(
         gleaph_graph_kernel::plan_exec::OrderedVertexMutationRetirementArgs::V1(
             gleaph_graph_kernel::plan_exec::OrderedVertexMutationRetirementArgsV1 {
                 mutation_id,
-                retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
+                retired_below: RouterStore::new().retired_watermark(),
                 graph_request_fingerprint,
             },
         ),
@@ -3050,9 +3037,9 @@ async fn execute_ordered_mixed_batch_classified(
     .await
     .map_err(RouterError::Internal)?;
     let receipt = match graph_result {
-        gleaph_graph_kernel::plan_exec::GraphOrderedMixedBatchResult::V1(
-            gleaph_graph_kernel::plan_exec::GraphOrderedMixedBatchResultV1::Completed(receipt),
-        ) => receipt,
+        GraphOrderedMixedBatchResult::V1(GraphOrderedMixedBatchResultV1::Completed(receipt)) => {
+            receipt
+        }
         _ => {
             return Err(RouterError::InvalidArgument(
                 "ordered mixed Graph admission did not return a canonical receipt".into(),
@@ -3103,7 +3090,7 @@ async fn execute_ordered_mixed_batch_classified(
         gleaph_graph_kernel::plan_exec::OrderedMutationRetirementArgs::V1(
             gleaph_graph_kernel::plan_exec::OrderedMutationRetirementArgsV1 {
                 mutation_id,
-                retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
+                retired_below: RouterStore::new().retired_watermark(),
                 graph_request_fingerprint,
             },
         ),
@@ -3249,7 +3236,7 @@ async fn enforce_read_consistency_with_lookup<F, Fut>(
 ) -> Result<(), RouterError>
 where
     F: FnMut(Principal) -> Fut,
-    Fut: std::future::Future<Output = Result<Option<MutationId>, String>>,
+    Fut: Future<Output = Result<Option<MutationId>, String>>,
 {
     let token = match read_mode {
         ReadMode::Eventual => return Ok(()),
@@ -3527,9 +3514,9 @@ fn execute_explain_authorization(
         &subject,
         owner_mode,
     )?;
-    let rows: Vec<BTreeMap<String, gleaph_gql::Value>> = lines
+    let rows: Vec<BTreeMap<String, Value>> = lines
         .into_iter()
-        .map(|line| BTreeMap::from([("explanation".to_string(), gleaph_gql::Value::Text(line))]))
+        .map(|line| BTreeMap::from([("explanation".to_string(), Value::Text(line))]))
         .collect();
     let row_count = rows.len() as u64;
     let blob = GqlWireRows::try_from_value_rows(&rows)
@@ -3858,12 +3845,12 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                 |target, req| async move {
                     crate::vector_sync::vector_search(target, req)
                         .await
-                        .map_err(crate::state::RouterError::Internal)
+                        .map_err(RouterError::Internal)
                 },
                 |target, index_id, subject| async move {
                     crate::vector_sync::vector_embedding(target, index_id, subject)
                         .await
-                        .map_err(crate::state::RouterError::Internal)
+                        .map_err(RouterError::Internal)
                 },
             )
             .await?
@@ -3902,12 +3889,12 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                 |target, req| async move {
                     crate::vector_sync::vector_search(target, req)
                         .await
-                        .map_err(crate::state::RouterError::Internal)
+                        .map_err(RouterError::Internal)
                 },
                 |target, index_id, subject| async move {
                     crate::vector_sync::vector_embedding(target, index_id, subject)
                         .await
-                        .map_err(crate::state::RouterError::Internal)
+                        .map_err(RouterError::Internal)
                 },
             )
             .await?
@@ -4101,7 +4088,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
 /// segment list or the join kind differed. The branch-level `DispatchRequest` is built per segment from this.
 struct UseGraphExecution<'a> {
     requires_write_path: bool,
-    pmap: &'a BTreeMap<String, gleaph_gql::Value>,
+    pmap: &'a BTreeMap<String, Value>,
     params: &'a [u8],
     mode: GqlExecutionMode,
     client_mutation_key: Option<MutationKeyInput>,
@@ -4279,7 +4266,7 @@ pub(crate) struct DispatchRequest<'a> {
     pub(crate) graph_id: GraphId,
     pub(crate) plan_blob: &'a [u8],
     pub(crate) plans: &'a [PhysicalPlan],
-    pub(crate) pmap: &'a BTreeMap<String, gleaph_gql::Value>,
+    pub(crate) pmap: &'a BTreeMap<String, Value>,
     pub(crate) params: &'a [u8],
     pub(crate) mode: GqlExecutionMode,
     pub(crate) client_mutation_key: Option<MutationKeyInput>,
@@ -4288,8 +4275,7 @@ pub(crate) struct DispatchRequest<'a> {
 }
 
 /// A Router-resolved non-leading `SEARCH` relation per dispatched shard (ADR 0034).
-pub(crate) type ResolvedSearch =
-    BTreeMap<ShardId, gleaph_graph_kernel::plan_exec::ResolvedSearchWire>;
+pub(crate) type ResolvedSearch = BTreeMap<ShardId, ResolvedSearchWire>;
 
 /// Dispatches one plan blob with no search relation and no preflight, for the caller the message came from.
 pub async fn dispatch_plan_blob(
@@ -5728,7 +5714,7 @@ fn release_routing_if_owner(
     store: &RouterStore,
     graph_id: GraphId,
     client_mutation_key: Option<MutationKeyInput>,
-    mutation_reservation: Option<crate::facade::store::ClientMutationReservation>,
+    mutation_reservation: Option<ClientMutationReservation>,
 ) -> Result<(), RouterError> {
     if let (Some(key), Some(reservation)) = (client_mutation_key, mutation_reservation)
         && reservation.routing_owner
@@ -6130,8 +6116,8 @@ async fn capture_scalar_mutation_outcome(
 #[cfg(target_family = "wasm")]
 async fn recover_ordered_edge_batch_record(
     store: &RouterStore,
-    key: &crate::facade::stable::label_stats::ClientMutationKey,
-    record: &crate::facade::stable::label_stats::RouterMutationRecord,
+    key: &ClientMutationKey,
+    record: &RouterMutationRecord,
 ) -> Result<(), RouterError> {
     use crate::facade::stable::label_stats::{
         OrderedEdgeBatchTargetProgressV1, RouterMutationPayloadV1,
@@ -6206,7 +6192,7 @@ async fn recover_ordered_edge_batch_record(
             key,
             mutation_id,
             fingerprint,
-            gleaph_graph_kernel::plan_exec::MutationTokenShard {
+            MutationTokenShard {
                 shard_id,
                 label_stats_seq: receipt.emitted_delta_last_seq,
             },
@@ -6231,7 +6217,7 @@ async fn recover_ordered_edge_batch_record(
         graph,
         OrderedMutationRetirementArgs::V1(OrderedMutationRetirementArgsV1 {
             mutation_id,
-            retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
+            retired_below: RouterStore::new().retired_watermark(),
             graph_request_fingerprint: fingerprint,
         }),
     )
@@ -6255,8 +6241,8 @@ async fn recover_ordered_edge_batch_record(
 /// exact completed journal evidence but never redispatches canonical DML from this driver.
 async fn recover_ordered_mixed_batch_record(
     store: &RouterStore,
-    key: &crate::facade::stable::label_stats::ClientMutationKey,
-    record: &crate::facade::stable::label_stats::RouterMutationRecord,
+    key: &ClientMutationKey,
+    record: &RouterMutationRecord,
 ) -> Result<(), RouterError> {
     use crate::facade::stable::label_stats::{
         OrderedMixedBatchTargetProgressV1, RouterMutationPayloadV1,
@@ -6356,7 +6342,7 @@ async fn recover_ordered_mixed_batch_record(
         graph,
         OrderedMutationRetirementArgs::V1(OrderedMutationRetirementArgsV1 {
             mutation_id,
-            retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
+            retired_below: RouterStore::new().retired_watermark(),
             graph_request_fingerprint: fingerprint,
         }),
     )
@@ -6381,8 +6367,8 @@ async fn recover_ordered_mixed_batch_record(
 /// reconstructing public input.
 async fn recover_ordered_vertex_batch_record(
     store: &RouterStore,
-    key: &crate::facade::stable::label_stats::ClientMutationKey,
-    record: &crate::facade::stable::label_stats::RouterMutationRecord,
+    key: &ClientMutationKey,
+    record: &RouterMutationRecord,
 ) -> Result<(), RouterError> {
     use crate::facade::stable::label_stats::{
         OrderedVertexBatchTargetProgressV1, RouterMutationPayloadV1,
@@ -6482,7 +6468,7 @@ async fn recover_ordered_vertex_batch_record(
         graph,
         OrderedVertexMutationRetirementArgs::V1(OrderedVertexMutationRetirementArgsV1 {
             mutation_id,
-            retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
+            retired_below: RouterStore::new().retired_watermark(),
             graph_request_fingerprint: fingerprint,
         }),
     )
@@ -6510,7 +6496,7 @@ async fn recover_ordered_vertex_batch_record(
 pub(crate) async fn retire_scalar_record_for_resolution(
     store: &RouterStore,
     key: &ClientMutationKey,
-    record: &crate::facade::stable::label_stats::RouterMutationRecord,
+    record: &RouterMutationRecord,
 ) -> Result<(), RouterError> {
     retire_scalar_record(store, key, record).await
 }
@@ -6519,7 +6505,7 @@ pub(crate) async fn retire_scalar_record_for_resolution(
 async fn retire_scalar_record(
     store: &RouterStore,
     key: &ClientMutationKey,
-    record: &crate::facade::stable::label_stats::RouterMutationRecord,
+    record: &RouterMutationRecord,
 ) -> Result<(), RouterError> {
     use crate::graph_client::retire_scalar_mutation_on_graph;
     use gleaph_graph_kernel::plan_exec::{
@@ -6535,7 +6521,7 @@ async fn retire_scalar_record(
         graph_canister,
         ScalarMutationRetirementArgs::V1(ScalarMutationRetirementArgsV1 {
             mutation_id,
-            retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
+            retired_below: RouterStore::new().retired_watermark(),
             row_count,
         }),
     )
@@ -6576,7 +6562,7 @@ pub(crate) async fn recover_mutation_record(
 
     if matches!(
         record.payload(),
-        crate::facade::stable::label_stats::RouterMutationPayloadV1::OrderedEdgeBatch(_)
+        RouterMutationPayloadV1::OrderedEdgeBatch(_)
     ) {
         return match recover_ordered_edge_batch_record(store, key, &record).await {
             Ok(()) => Ok(()),
@@ -6589,7 +6575,7 @@ pub(crate) async fn recover_mutation_record(
 
     if matches!(
         record.payload(),
-        crate::facade::stable::label_stats::RouterMutationPayloadV1::OrderedVertexBatch(_)
+        RouterMutationPayloadV1::OrderedVertexBatch(_)
     ) {
         return match recover_ordered_vertex_batch_record(store, key, &record).await {
             Ok(()) => Ok(()),
@@ -6602,7 +6588,7 @@ pub(crate) async fn recover_mutation_record(
 
     if matches!(
         record.payload(),
-        crate::facade::stable::label_stats::RouterMutationPayloadV1::OrderedMixedBatch(_)
+        RouterMutationPayloadV1::OrderedMixedBatch(_)
     ) {
         return match recover_ordered_mixed_batch_record(store, key, &record).await {
             Ok(()) => Ok(()),
@@ -7183,7 +7169,7 @@ mod tests {
 
     fn scalar_dispatch_fixture() -> (
         RouterStore,
-        super::ClientMutationKey,
+        ClientMutationKey,
         u64,
         Vec<super::ShardDispatch>,
     ) {
@@ -7238,7 +7224,7 @@ mod tests {
             target_shard_id: dispatch.shard_id,
             element_id_encoding_key: [0; 16],
             mutation_id: id.map(Into::into),
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             plan_blob: vec![1],
             params_blob: vec![],
             mode: GqlExecutionMode::Update,
@@ -7610,7 +7596,7 @@ mod tests {
                 graph_request_fingerprint: [8; 32],
                 logical_item_count: 1,
             });
-            wrong_family.set_retirement(super::GraphMutationRetirementWireV1::Active);
+            wrong_family.set_retirement(GraphMutationRetirementWireV1::Active);
             for wrong in [wrong_id, wrong_family] {
                 wrong.validate().unwrap();
                 ctx.journal_entries
@@ -7678,13 +7664,11 @@ mod tests {
                 1,
                 |graph, from, limit| async move {
                     assert_eq!((graph, from, limit), (target.graph_canister, watermark, 1));
-                    Ok(vec![
-                        gleaph_graph_kernel::plan_exec::LabelStatsDeltaEventWire {
-                            mutation_id: id.into(),
-                            shard_event_seq: watermark,
-                            label_stats_delta: Default::default(),
-                        },
-                    ])
+                    Ok(vec![LabelStatsDeltaEventWire {
+                        mutation_id: id.into(),
+                        shard_event_seq: watermark,
+                        label_stats_delta: Default::default(),
+                    }])
                 },
                 |graph, seq| async move {
                     assert_eq!((graph, seq), (target.graph_canister, watermark));
@@ -7734,7 +7718,7 @@ mod tests {
         let dispatch = bound_vertex_dispatch(target, std::slice::from_ref(&plan), &shards).unwrap();
         assert_eq!(dispatch.shard_id, target.shard_id);
         assert_eq!(dispatch.graph_canister, graph_principal(4));
-        let gleaph_graph_kernel::plan_exec::SeedBindingsWire::MutationTarget(binding) =
+        let SeedBindingsWire::MutationTarget(binding) =
             gleaph_graph_kernel::seed_wire::decode_seed_bindings(
                 dispatch.seed_bindings_blob.as_ref().unwrap(),
             )
@@ -7755,7 +7739,7 @@ mod tests {
             .unwrap_err(),
             RouterError::ShardNotRegistered
         );
-        let identities: std::collections::BTreeSet<_> = [
+        let identities: BTreeSet<_> = [
             None,
             Some(target),
             Some(GlobalVertexId::new(ShardId::new(0), 42.into())),
@@ -11612,8 +11596,8 @@ mod tests {
         let plan_indexed =
             build_router_block_plan(block, &NoSchema, &stats_indexed).expect("plan indexed");
         let mut params = BTreeMap::new();
-        params.insert("a_demo_id".to_string(), gleaph_gql::Value::Uint64(1));
-        params.insert("b_demo_id".to_string(), gleaph_gql::Value::Uint64(2));
+        params.insert("a_demo_id".to_string(), Value::Uint64(1));
+        params.insert("b_demo_id".to_string(), Value::Uint64(2));
         let indexed_set = SeedAnchorSet::from_plans(
             std::slice::from_ref(&plan_indexed),
             &params,
@@ -11636,10 +11620,9 @@ mod tests {
     /// Records every `lookup_range` request so tests can assert the exact pushed-down shape.
     #[derive(Default)]
     struct RangeRecordingIndex {
-        ranges:
-            std::rc::Rc<std::cell::RefCell<Vec<gleaph_graph_kernel::index::PostingRangeRequest>>>,
-        edge_ranges: std::rc::Rc<
-            std::cell::RefCell<
+        ranges: Rc<RefCell<Vec<gleaph_graph_kernel::index::PostingRangeRequest>>>,
+        edge_ranges: Rc<
+            RefCell<
                 Vec<(
                     u32,
                     gleaph_graph_kernel::index::PostingRangeRequest,
@@ -11647,11 +11630,11 @@ mod tests {
                 )>,
             >,
         >,
-        edge_hits: std::rc::Rc<std::cell::RefCell<Vec<gleaph_graph_kernel::index::EdgePostingHit>>>,
+        edge_hits: Rc<RefCell<Vec<EdgePostingHit>>>,
     }
 
     impl RangeRecordingIndex {
-        fn record_edge_hit(&self, hit: gleaph_graph_kernel::index::EdgePostingHit) {
+        fn record_edge_hit(&self, hit: EdgePostingHit) {
             self.edge_hits.borrow_mut().push(hit);
         }
     }
@@ -11768,11 +11751,8 @@ mod tests {
         }
     }
 
-    fn range_probe_anchor(
-        bound_value: Value,
-        bound: crate::seed::SeedRangeBound,
-    ) -> crate::seed::IndexAnchor {
-        crate::seed::IndexAnchor::Range(crate::seed::RangeSeedProbe {
+    fn range_probe_anchor(bound_value: Value, bound: crate::seed::SeedRangeBound) -> IndexAnchor {
+        IndexAnchor::Range(crate::seed::RangeSeedProbe {
             variable: "n".to_owned(),
             property: "p".to_owned(),
             property_id: 11,
@@ -11873,7 +11853,7 @@ mod tests {
         // The stored pattern key [6] + 'ab' + terminator lowers to the half-open
         // interval [[6,'a','b'], [6,'a','b',0xFF]); no empty-clamp case exists.
         let index = RangeRecordingIndex::default();
-        let anchor = crate::seed::IndexAnchor::Prefix(crate::seed::PrefixSeedProbe {
+        let anchor = IndexAnchor::Prefix(crate::seed::PrefixSeedProbe {
             variable: "n".to_owned(),
             property: "p".to_owned(),
             property_id: 11,
@@ -11923,7 +11903,7 @@ mod tests {
         let bound_bytes = gleaph_gql::value_to_index_key_bytes(&Value::Int64(5))
             .unwrap()
             .unwrap();
-        let anchor = crate::seed::IndexAnchor::EdgeRange(crate::seed::EdgeRangeSeedProbe {
+        let anchor = IndexAnchor::EdgeRange(crate::seed::EdgeRangeSeedProbe {
             variable: "e".into(),
             property: "weight".into(),
             property_id: 9,
@@ -11981,7 +11961,7 @@ mod tests {
     #[test]
     fn edge_range_seed_probe_empty_clamped_interval_issues_no_lookup() {
         let index = RangeRecordingIndex::default();
-        let anchor = crate::seed::IndexAnchor::EdgeRange(crate::seed::EdgeRangeSeedProbe {
+        let anchor = IndexAnchor::EdgeRange(crate::seed::EdgeRangeSeedProbe {
             variable: "e".into(),
             property: "seen_at".into(),
             property_id: 4,
@@ -12022,7 +12002,7 @@ mod tests {
         let pattern_bytes = gleaph_gql::value_to_index_key_bytes(&Value::Text("Str".into()))
             .unwrap()
             .unwrap();
-        let anchor = crate::seed::IndexAnchor::EdgePrefix(crate::seed::EdgePrefixSeedProbe {
+        let anchor = IndexAnchor::EdgePrefix(crate::seed::EdgePrefixSeedProbe {
             variable: "e".into(),
             property: "name".into(),
             property_id: 9,
@@ -12138,7 +12118,7 @@ mod specialize_plan_tests {
         ]);
         let store = RouterStore::new();
         let graph_id = GraphId::from_raw(1);
-        let caller = candid::Principal::from_slice(&[7; 29]);
+        let caller = Principal::from_slice(&[7; 29]);
         let result =
             specialize_plan_for_caller(&plan, &store, graph_id, &caller).expect("specialize");
         assert!(result.is_none(), "labeled plan must not be rewritten");

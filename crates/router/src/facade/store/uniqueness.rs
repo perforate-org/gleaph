@@ -382,7 +382,7 @@ impl RouterStore {
         mutation_id: MutationId,
         shard_id: gleaph_graph_kernel::federation::ShardId,
         canister: candid::Principal,
-        client_key: crate::facade::stable::label_stats::ClientMutationKey,
+        client_key: ClientMutationKey,
     ) {
         crate::facade::stable::unique_effect_pending::register(
             graph_id,

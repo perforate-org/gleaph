@@ -14,7 +14,6 @@
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
     missing_docs,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(feature = "nightly-f128", feature(f128))]
@@ -635,7 +634,7 @@ impl Serialize for GqlDecimal {
     where
         S: serde::Serializer,
     {
-        serde::Serialize::serialize(&self.0, serializer)
+        Serialize::serialize(&self.0, serializer)
     }
 }
 
@@ -645,7 +644,7 @@ impl<'de> Deserialize<'de> for GqlDecimal {
     where
         D: serde::Deserializer<'de>,
     {
-        <rust_decimal::Decimal as serde::Deserialize>::deserialize(deserializer).map(Self)
+        <rust_decimal::Decimal as Deserialize>::deserialize(deserializer).map(Self)
     }
 }
 

@@ -385,10 +385,7 @@ pub(crate) fn lookup_label(vertex_label_id: u32) -> Vec<PostingHit> {
     IndexStore::new().lookup_label(vertex_label_id)
 }
 
-pub(crate) fn lookup_label_for_shard(
-    vertex_label_id: u32,
-    shard_id: gleaph_graph_kernel::federation::ShardId,
-) -> Vec<PostingHit> {
+pub(crate) fn lookup_label_for_shard(vertex_label_id: u32, shard_id: ShardId) -> Vec<PostingHit> {
     IndexStore::new().lookup_label_for_shard(vertex_label_id, shard_id)
 }
 

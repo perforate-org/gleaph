@@ -732,7 +732,7 @@ pub(crate) fn extend_delta_seq_range(
 async fn flush_vector_pending(mutation_id: Option<u64>) -> Result<(), crate::plan::PlanQueryError> {
     #[cfg(target_family = "wasm")]
     {
-        let client = crate::facade::GraphStore::new()
+        let client = GraphStore::new()
             .federation_routing()
             .and_then(|r| r.vector_canister)
             .map(
@@ -1139,7 +1139,7 @@ fn hydrate_seed_row(
 /// Four values plus three `&mut` cursors - the two emitted delta bounds and the release ordinal - so a call site could swap the two
 /// sequence slots (same type) and the journal would record the range backwards.
 struct CanonicalMutationSegment<'a> {
-    mutation_ops: &'a [gleaph_gql_planner::plan::PlanOp],
+    mutation_ops: &'a [PlanOp],
     seed_rows: &'a [SeededMutationRow],
     executed: CanonicalWriteCursors<'a>,
 }
@@ -2110,7 +2110,7 @@ mod tests {
     fn local_claim(constraint: u16, value: &[u8]) -> UniqueClaimDispatch {
         UniqueClaimDispatch {
             claim_ordinal: 0,
-            constraint_id: gleaph_graph_kernel::entry::ConstraintNameId::from_raw(constraint),
+            constraint_id: ConstraintNameId::from_raw(constraint),
             encoded_value: value.to_vec(),
         }
     }
@@ -2139,7 +2139,7 @@ mod tests {
     #[test]
     fn preflight_local_unique_claims_rejects_value_already_present() {
         let store = GraphStore::new();
-        let constraint = gleaph_graph_kernel::entry::ConstraintNameId::from_raw(62);
+        let constraint = ConstraintNameId::from_raw(62);
         store.local_unique_insert(constraint, b"taken".to_vec(), vec![1u8; 8]);
         let claims = vec![local_claim(62, b"taken")];
         assert!(matches!(
@@ -2155,24 +2155,21 @@ mod tests {
             .insert_vertex_named(["AcqOwner"], Vec::<(&str, Value)>::new())
             .expect("create owner vertex");
         let expected_owner = store
-            .path_vertex_element_id(
-                &gleaph_graph_kernel::federation::ElementIdEncodingKey::host_test_fixture(),
-                vid,
-            )
+            .path_vertex_element_id(&ElementIdEncodingKey::host_test_fixture(), vid)
             .expect("owner element id")
             .to_bytes()
             .to_vec();
 
         let claims = vec![UniqueClaimDispatch {
             claim_ordinal: 0,
-            constraint_id: gleaph_graph_kernel::entry::ConstraintNameId::from_raw(3),
+            constraint_id: ConstraintNameId::from_raw(3),
             encoded_value: b"alice".to_vec(),
         }];
         let bindings = PlanMutationBindings::with_created_vertices_for_test(vec![vid]);
 
         emit_unique_acquires(
             &store,
-            &gleaph_graph_kernel::federation::ElementIdEncodingKey::host_test_fixture(),
+            &ElementIdEncodingKey::host_test_fixture(),
             &claims,
             Some(42.into()),
             &bindings,
@@ -2194,12 +2191,12 @@ mod tests {
         let owner = vec![7u8; 8];
         let releases = vec![
             crate::plan::PendingUniqueRelease {
-                constraint_id: gleaph_graph_kernel::entry::ConstraintNameId::from_raw(3),
+                constraint_id: ConstraintNameId::from_raw(3),
                 encoded_value: b"alice".to_vec(),
                 owner_element_id: owner.clone(),
             },
             crate::plan::PendingUniqueRelease {
-                constraint_id: gleaph_graph_kernel::entry::ConstraintNameId::from_raw(4),
+                constraint_id: ConstraintNameId::from_raw(4),
                 encoded_value: b"alias".to_vec(),
                 owner_element_id: owner.clone(),
             },
@@ -2238,14 +2235,14 @@ mod tests {
         let store = GraphStore::new();
         let seg1 = PlanMutationBindings::with_released_unique_values_for_test(vec![
             crate::plan::PendingUniqueRelease {
-                constraint_id: gleaph_graph_kernel::entry::ConstraintNameId::from_raw(3),
+                constraint_id: ConstraintNameId::from_raw(3),
                 encoded_value: b"old-a".to_vec(),
                 owner_element_id: vec![1u8; 8],
             },
         ]);
         let seg2 = PlanMutationBindings::with_released_unique_values_for_test(vec![
             crate::plan::PendingUniqueRelease {
-                constraint_id: gleaph_graph_kernel::entry::ConstraintNameId::from_raw(3),
+                constraint_id: ConstraintNameId::from_raw(3),
                 encoded_value: b"old-b".to_vec(),
                 owner_element_id: vec![2u8; 8],
             },
@@ -2279,13 +2276,13 @@ mod tests {
         let store = GraphStore::new();
         let claims = vec![UniqueClaimDispatch {
             claim_ordinal: 0,
-            constraint_id: gleaph_graph_kernel::entry::ConstraintNameId::from_raw(3),
+            constraint_id: ConstraintNameId::from_raw(3),
             encoded_value: b"alice".to_vec(),
         }];
         let bindings = PlanMutationBindings::with_created_vertices_for_test(vec![]);
         emit_unique_acquires(
             &store,
-            &gleaph_graph_kernel::federation::ElementIdEncodingKey::host_test_fixture(),
+            &ElementIdEncodingKey::host_test_fixture(),
             &claims,
             Some(42.into()),
             &bindings,
@@ -2510,7 +2507,7 @@ mod tests {
     }
 
     // Helpers for the NEXT edge-endpoint binding regressions below.
-    fn plan_block(gql: &str) -> gleaph_gql_planner::PhysicalPlan {
+    fn plan_block(gql: &str) -> PhysicalPlan {
         use gleaph_gql::{parser, type_check::NoSchema};
         use gleaph_gql_planner::build_block_plan_with_schema;
         let program = parser::parse(gql).expect("parse");
@@ -3697,7 +3694,7 @@ mod tests {
         .expect("bindings");
         let from_rows = PlanQueryResult::try_from_plan_rows(
             &store,
-            &gleaph_graph_kernel::federation::ElementIdEncodingKey::host_test_fixture(),
+            &ElementIdEncodingKey::host_test_fixture(),
             &binding_rows,
         )
         .expect("materialize");
@@ -4052,9 +4049,9 @@ mod wave_4_regression_tests {
         .unwrap();
         for demo_id in [284u64, 4284u64] {
             let mut p = BTreeMap::new();
-            p.insert("demo_id".to_string(), gleaph_gql::Value::Uint64(demo_id));
-            p.insert("body".to_string(), gleaph_gql::Value::Text("x".to_string()));
-            p.insert("is_public".to_string(), gleaph_gql::Value::Bool(true));
+            p.insert("demo_id".to_string(), Value::Uint64(demo_id));
+            p.insert("body".to_string(), Value::Text("x".to_string()));
+            p.insert("is_public".to_string(), Value::Bool(true));
             pollster::block_on(run_adhoc_gql(
                 store,
                 "MATCH (a:User {user_id: 'alice', demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:POSTED {demo_edge_id: 'e', demo_kind: 'posted'}]->(b:Post {demo_id: $demo_id, demo_graph: 'social', body: $body, created_at: CURRENT_TIMESTAMP, is_public: $is_public})",
@@ -4066,8 +4063,8 @@ mod wave_4_regression_tests {
             .unwrap();
         }
         let mut p = BTreeMap::new();
-        p.insert("a_demo_id".to_string(), gleaph_gql::Value::Uint64(4284));
-        p.insert("b_demo_id".to_string(), gleaph_gql::Value::Uint64(284));
+        p.insert("a_demo_id".to_string(), Value::Uint64(4284));
+        p.insert("b_demo_id".to_string(), Value::Uint64(284));
         let gql = "MATCH (a:Post {demo_id: $a_demo_id, demo_graph: 'social'}), (b:Post {demo_id: $b_demo_id, demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:REPLY_TO {demo_edge_id: 'r', demo_kind: 'reply'}]->(b)";
         let program = parser::parse(gql).unwrap();
         let block = program
@@ -4108,9 +4105,9 @@ mod wave_4_regression_tests {
         .unwrap();
         for demo_id in [284u64, 4284u64] {
             let mut p = BTreeMap::new();
-            p.insert("demo_id".to_string(), gleaph_gql::Value::Uint64(demo_id));
-            p.insert("body".to_string(), gleaph_gql::Value::Text("x".to_string()));
-            p.insert("is_public".to_string(), gleaph_gql::Value::Bool(true));
+            p.insert("demo_id".to_string(), Value::Uint64(demo_id));
+            p.insert("body".to_string(), Value::Text("x".to_string()));
+            p.insert("is_public".to_string(), Value::Bool(true));
             pollster::block_on(run_adhoc_gql(
                 store,
                 "MATCH (a:User {user_id: 'alice', demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:POSTED {demo_edge_id: 'e', demo_kind: 'posted'}]->(b:Post {demo_id: $demo_id, demo_graph: 'social', body: $body, created_at: CURRENT_TIMESTAMP, is_public: $is_public})",
@@ -4122,8 +4119,8 @@ mod wave_4_regression_tests {
             .unwrap();
         }
         let mut p = BTreeMap::new();
-        p.insert("a_demo_id".to_string(), gleaph_gql::Value::Uint64(4284));
-        p.insert("b_demo_id".to_string(), gleaph_gql::Value::Uint64(284));
+        p.insert("a_demo_id".to_string(), Value::Uint64(4284));
+        p.insert("b_demo_id".to_string(), Value::Uint64(284));
         let gql = "MATCH (a:Post {demo_id: $a_demo_id, demo_graph: 'social'}), (b:Post {demo_id: $b_demo_id, demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:REPLY_TO {demo_edge_id: 'r', demo_kind: 'reply'}]->(b)";
         let program = parser::parse(gql).unwrap();
         let block = program
@@ -4167,8 +4164,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(4284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(4284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post a");
@@ -4176,15 +4173,15 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post b");
 
         let mut p = BTreeMap::new();
-        p.insert("a_demo_id".to_string(), gleaph_gql::Value::Uint64(4284));
-        p.insert("b_demo_id".to_string(), gleaph_gql::Value::Uint64(284));
+        p.insert("a_demo_id".to_string(), Value::Uint64(4284));
+        p.insert("b_demo_id".to_string(), Value::Uint64(284));
         let gql = "MATCH (a:Post {demo_id: $a_demo_id, demo_graph: 'social'}), (b:Post {demo_id: $b_demo_id, demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:REPLY_TO {demo_edge_id: 'r', demo_kind: 'reply'}]->(b)";
         let program = parser::parse(gql).unwrap();
         let block = program
@@ -4253,8 +4250,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(4284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(4284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post a");
@@ -4262,15 +4259,15 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post b");
 
         let mut p = BTreeMap::new();
-        p.insert("a_demo_id".to_string(), gleaph_gql::Value::Uint64(4284));
-        p.insert("b_demo_id".to_string(), gleaph_gql::Value::Uint64(284));
+        p.insert("a_demo_id".to_string(), Value::Uint64(4284));
+        p.insert("b_demo_id".to_string(), Value::Uint64(284));
         let gql = "MATCH (a:Post {demo_id: $a_demo_id, demo_graph: 'social'}), (b:Post {demo_id: $b_demo_id, demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:REPLY_TO {demo_edge_id: 'r', demo_kind: 'reply'}]->(b)";
         let program = parser::parse(gql).unwrap();
         let block = program
@@ -4350,8 +4347,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(4284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(4284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post a");
@@ -4359,8 +4356,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post b");
@@ -4370,13 +4367,13 @@ mod wave_4_regression_tests {
             .set_vertex_property(
                 a_id,
                 crate::test_labels::property_id_for_name("demo_id"),
-                gleaph_gql::Value::Uint64(9999),
+                Value::Uint64(9999),
             )
             .expect("stale demo_id");
 
         let mut p = BTreeMap::new();
-        p.insert("a_demo_id".to_string(), gleaph_gql::Value::Uint64(4284));
-        p.insert("b_demo_id".to_string(), gleaph_gql::Value::Uint64(284));
+        p.insert("a_demo_id".to_string(), Value::Uint64(4284));
+        p.insert("b_demo_id".to_string(), Value::Uint64(284));
         let gql = "MATCH (a:Post {demo_id: $a_demo_id, demo_graph: 'social'}), (b:Post {demo_id: $b_demo_id, demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:REPLY_TO {demo_edge_id: 'r', demo_kind: 'reply'}]->(b)";
         let program = parser::parse(gql).unwrap();
         let block = program
@@ -4444,8 +4441,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(4284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(4284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post a");
@@ -4453,8 +4450,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post b");
@@ -4470,8 +4467,8 @@ mod wave_4_regression_tests {
             .expect("fixture label removal");
 
         let mut p = BTreeMap::new();
-        p.insert("a_demo_id".to_string(), gleaph_gql::Value::Uint64(4284));
-        p.insert("b_demo_id".to_string(), gleaph_gql::Value::Uint64(284));
+        p.insert("a_demo_id".to_string(), Value::Uint64(4284));
+        p.insert("b_demo_id".to_string(), Value::Uint64(284));
         let gql = "MATCH (a:Post {demo_id: $a_demo_id, demo_graph: 'social'}), (b:Post {demo_id: $b_demo_id, demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:REPLY_TO {demo_edge_id: 'r', demo_kind: 'reply'}]->(b)";
         let program = parser::parse(gql).unwrap();
         let block = program
@@ -4536,8 +4533,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(4284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(4284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post a");
@@ -4545,8 +4542,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post b");
@@ -4556,8 +4553,8 @@ mod wave_4_regression_tests {
         store.detach_delete_vertex(a_id).expect("delete a");
 
         let mut p = BTreeMap::new();
-        p.insert("a_demo_id".to_string(), gleaph_gql::Value::Uint64(4284));
-        p.insert("b_demo_id".to_string(), gleaph_gql::Value::Uint64(284));
+        p.insert("a_demo_id".to_string(), Value::Uint64(4284));
+        p.insert("b_demo_id".to_string(), Value::Uint64(284));
         let gql = "MATCH (a:Post {demo_id: $a_demo_id, demo_graph: 'social'}), (b:Post {demo_id: $b_demo_id, demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:REPLY_TO {demo_edge_id: 'r', demo_kind: 'reply'}]->(b)";
         let program = parser::parse(gql).unwrap();
         let block = program
@@ -4622,9 +4619,9 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(4284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
-                    ("topic", gleaph_gql::Value::Text("ic".into())),
+                    ("demo_id", Value::Uint64(4284)),
+                    ("demo_graph", Value::Text("social".into())),
+                    ("topic", Value::Text("ic".into())),
                 ],
             )
             .expect("insert post a");
@@ -4632,8 +4629,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(284)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(284)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert post b");
@@ -4643,14 +4640,14 @@ mod wave_4_regression_tests {
             .set_vertex_property(
                 a_id,
                 crate::test_labels::property_id_for_name("topic"),
-                gleaph_gql::Value::Text("other".into()),
+                Value::Text("other".into()),
             )
             .expect("stale topic");
 
         let mut p = BTreeMap::new();
-        p.insert("a_demo_id".to_string(), gleaph_gql::Value::Uint64(4284));
-        p.insert("a_topic".to_string(), gleaph_gql::Value::Text("ic".into()));
-        p.insert("b_demo_id".to_string(), gleaph_gql::Value::Uint64(284));
+        p.insert("a_demo_id".to_string(), Value::Uint64(4284));
+        p.insert("a_topic".to_string(), Value::Text("ic".into()));
+        p.insert("b_demo_id".to_string(), Value::Uint64(284));
         let gql = "MATCH (a:Post {demo_id: $a_demo_id, topic: $a_topic, demo_graph: 'social'}), (b:Post {demo_id: $b_demo_id, demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:REPLY_TO {demo_edge_id: 'r', demo_kind: 'reply'}]->(b)";
         let program = parser::parse(gql).unwrap();
         let block = program
@@ -4719,8 +4716,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(1)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(1)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert a1");
@@ -4728,8 +4725,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(2)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(2)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert a2");
@@ -4737,8 +4734,8 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(3)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(3)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert b1");
@@ -4746,15 +4743,15 @@ mod wave_4_regression_tests {
             .insert_vertex_named(
                 ["Post"],
                 [
-                    ("demo_id", gleaph_gql::Value::Uint64(4)),
-                    ("demo_graph", gleaph_gql::Value::Text("social".into())),
+                    ("demo_id", Value::Uint64(4)),
+                    ("demo_graph", Value::Text("social".into())),
                 ],
             )
             .expect("insert b2");
 
         let mut p = BTreeMap::new();
-        p.insert("a_demo_id".to_string(), gleaph_gql::Value::Uint64(1));
-        p.insert("b_demo_id".to_string(), gleaph_gql::Value::Uint64(3));
+        p.insert("a_demo_id".to_string(), Value::Uint64(1));
+        p.insert("b_demo_id".to_string(), Value::Uint64(3));
         let gql = "MATCH (a:Post {demo_id: $a_demo_id, demo_graph: 'social'}), (b:Post {demo_id: $b_demo_id, demo_graph: 'social'}) RETURN a NEXT INSERT (a)-[:REPLY_TO {demo_edge_id: 'r', demo_kind: 'reply'}]->(b)";
         let program = parser::parse(gql).unwrap();
         let block = program

@@ -130,7 +130,7 @@ impl RemoteTransport {
     }
 
     /// Clone the underlying agent so another canister transport can share this network/identity.
-    pub fn agent(&self) -> ic_agent::Agent {
+    pub fn agent(&self) -> Agent {
         self.agent.clone()
     }
 
@@ -224,7 +224,7 @@ impl RemoteTransport {
         })
     }
 
-    fn block_on<T>(&self, future: impl std::future::Future<Output = T>) -> T {
+    fn block_on<T>(&self, future: impl Future<Output = T>) -> T {
         self.runtime.block_on(future)
     }
 

@@ -195,7 +195,7 @@ fn next_call_before_insert_reuses_matched_vertex() {
         .position(|op| matches!(
             op,
             PlanOp::CallProcedure { name, args, .. }
-                if name.iter().map(std::convert::AsRef::as_ref).eq(["GLEAPH", "FINALIZE_FORWARD_EDGE_SPAN"])
+                if name.iter().map(AsRef::as_ref).eq(["GLEAPH", "FINALIZE_FORWARD_EDGE_SPAN"])
                     && matches!(args.as_slice(), [gleaph_gql::ast::Expr { kind: gleaph_gql::ast::ExprKind::Variable(variable), .. }] if variable == "a")
         ))
         .expect("plan must finalize the matched vertex");

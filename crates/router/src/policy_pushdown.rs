@@ -1370,7 +1370,7 @@ use std::cell::RefCell;
 
 /// Removes every cached lowered prepared plan. Called from the grant write facade.
 pub(crate) fn invalidate_lowered_plan_cache() {
-    LOWERED_PREPARED_CACHE.with_borrow_mut(gleaph_graph_kernel::heap_cache::HeapLruCache::clear);
+    LOWERED_PREPARED_CACHE.with_borrow_mut(HeapLruCache::clear);
 }
 
 /// Looks up a lowered prepared plan by exact fingerprint.
@@ -1418,7 +1418,7 @@ mod tests {
     /// so every test thread starts from empty state.
     fn fixture() -> (GraphId, u32, Vec<u32>) {
         let admin = principal(u8::MAX);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         let store = RouterStore::new();
         store
             .admin_register_graph(
@@ -1755,7 +1755,7 @@ mod tests {
     /// `GRANTED_TO` edge label, and `[visibility, owner, principal_id]` properties.
     fn chain_fixture() -> (GraphId, u32, u32, u32, Vec<u32>) {
         let admin = principal(u8::MAX);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         let store = RouterStore::new();
         store
             .admin_register_graph(
@@ -1841,7 +1841,7 @@ mod tests {
         PredicateChain {
             hops: vec![PredicateChainHop {
                 edge_label: edge,
-                direction: gleaph_auth::PredicateHopDirection::Outgoing,
+                direction: PredicateHopDirection::Outgoing,
                 dest_label: acct,
             }],
             terminal_conjuncts: vec![caller_equality(terminal_property)],

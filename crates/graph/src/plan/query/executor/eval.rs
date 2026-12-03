@@ -644,7 +644,7 @@ impl QueryExprEvaluator<'_> {
                 if left == Value::Null || right == Value::Null {
                     return Ok(left);
                 }
-                let equal = eval_compare_expr(left.clone(), gleaph_gql::ast::CmpOp::Eq, right)
+                let equal = eval_compare_expr(left.clone(), CmpOp::Eq, right)
                     .map_err(PlanQueryError::from)?;
                 if equal == Value::Bool(true) {
                     Ok(Value::Null)
@@ -2245,12 +2245,10 @@ mod tests {
             .insert_vertex_named(["KeyIsoOwner"], [("k", Value::Int64(1))])
             .expect("insert vertex");
         let parameters = params();
-        let mut row = super::PlanRow::new();
-        row.introduce("n".to_owned(), super::PlanBinding::Vertex(vid))
+        let mut row = PlanRow::new();
+        row.introduce("n".to_owned(), PlanBinding::Vertex(vid))
             .expect("fresh test binding");
-        let element_id_expr = gleaph_gql::ast::Expr::new(gleaph_gql::ast::ExprKind::ElementId(
-            Box::new(gleaph_gql::ast::Expr::var("n")),
-        ));
+        let element_id_expr = Expr::new(ExprKind::ElementId(Box::new(Expr::var("n"))));
 
         let make = |key: gleaph_graph_kernel::federation::ElementIdEncodingKey| {
             crate::plan::query::executor::context::QueryExprEvaluator {
@@ -2329,9 +2327,7 @@ mod tests {
             resolved_properties: None,
             element_id_key: key,
         };
-        let expr = gleaph_gql::ast::Expr::new(gleaph_gql::ast::ExprKind::ElementId(Box::new(
-            gleaph_gql::ast::Expr::var("e"),
-        )));
+        let expr = Expr::new(ExprKind::ElementId(Box::new(Expr::var("e"))));
 
         let value = evaluator
             .eval_expr(&row, &expr)
@@ -2379,9 +2375,7 @@ mod tests {
             resolved_properties: None,
             element_id_key: key,
         };
-        let expr = gleaph_gql::ast::Expr::new(gleaph_gql::ast::ExprKind::ElementId(Box::new(
-            gleaph_gql::ast::Expr::var("g"),
-        )));
+        let expr = Expr::new(ExprKind::ElementId(Box::new(Expr::var("g"))));
 
         let mut populated = PlanRow::new();
         populated
@@ -2390,7 +2384,7 @@ mod tests {
         let value = evaluator
             .eval_expr(&populated, &expr)
             .expect("element id over vertex group");
-        let vertex_id = |vertex: gleaph_graph_kernel::entry::VertexId| {
+        let vertex_id = |vertex: VertexId| {
             Value::Bytes(super::vertex_element_id_bytes(&store, &key, vertex).expect("vertex id"))
         };
         assert_eq!(
@@ -2427,9 +2421,7 @@ mod tests {
             resolved_properties: None,
             element_id_key: key,
         };
-        let expr = gleaph_gql::ast::Expr::new(gleaph_gql::ast::ExprKind::ElementId(Box::new(
-            gleaph_gql::ast::Expr::var("p"),
-        )));
+        let expr = Expr::new(ExprKind::ElementId(Box::new(Expr::var("p"))));
 
         let err = evaluator
             .eval_expr(&row, &expr)
@@ -3624,7 +3616,7 @@ mod tests {
                 offset: Some(Expr::new(ExprKind::Parameter("$offset".into()))),
             },
         ]);
-        let parameters = std::collections::BTreeMap::from([("offset".to_owned(), Value::Int64(1))]);
+        let parameters = BTreeMap::from([("offset".to_owned(), Value::Int64(1))]);
         let result = store
             .execute_plan_query(&plan, &parameters, GqlExecutionContext::default())
             .expect("execute parameterized limit");

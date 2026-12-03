@@ -771,10 +771,7 @@ mod tests {
             cx.run_until_parked();
         }
         scene.update(cx, |s, _| {
-            s.apply(
-                crate::patch::GraphPatch::new()
-                    .node(crate::patch::NodePatch::Remove { key: CHAIN[3] }),
-            );
+            s.apply(GraphPatch::new().node(crate::patch::NodePatch::Remove { key: CHAIN[3] }));
         });
 
         for _ in 0..300 {
@@ -913,12 +910,12 @@ mod tests {
             s.merge(GraphBatch::new().node("a", "A").node("b", "B"));
         });
         let a = scene.update(cx, |s, _| s.node_id(&"a").unwrap());
-        scene.update(cx, |s, _| s.set_position(a, glam::Vec2::new(500.0, 500.0)));
+        scene.update(cx, |s, _| s.set_position(a, Vec2::new(500.0, 500.0)));
 
         let _ = scene.update(cx, |s, cx| s.step_layout_async(LayoutBudget::default(), cx));
         // Simulate a concurrent drag after the snapshot was taken but before
         // completion: bump the write epoch via another direct write.
-        scene.update(cx, |s, _| s.set_position(a, glam::Vec2::new(600.0, 600.0)));
+        scene.update(cx, |s, _| s.set_position(a, Vec2::new(600.0, 600.0)));
         cx.run_until_parked();
 
         // The flight's positions targeted pre-drag state; the drag value must

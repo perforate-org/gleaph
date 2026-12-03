@@ -21,7 +21,7 @@ impl Address {
     }
 
     pub fn size() -> Bytes {
-        assert_eq!(core::mem::size_of::<Address>(), 8);
+        assert_eq!(size_of::<Address>(), 8);
         Bytes::from(8u64)
     }
 }

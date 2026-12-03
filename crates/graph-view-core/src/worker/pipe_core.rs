@@ -207,7 +207,7 @@ mod tests {
 
         fn decode(&self, bytes: &[u8]) -> Result<Mutation, WireFormatError> {
             match bytes {
-                b"merge" => Ok(SceneMutation::Merge(crate::patch::GraphBatch::new())),
+                b"merge" => Ok(SceneMutation::Merge(GraphBatch::new())),
                 b"apply" => Ok(SceneMutation::Apply(crate::patch::GraphPatch::new())),
                 _ => Err(WireFormatError::BadDiscriminant {
                     field: "marker payload",

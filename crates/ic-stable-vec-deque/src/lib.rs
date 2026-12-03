@@ -41,7 +41,6 @@
     missing_docs,
     unreachable_pub,
     unsafe_code,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
@@ -58,6 +57,10 @@ pub use memory::GrowFailed;
 mod slot;
 mod storable;
 mod types;
+#[expect(
+    unused_qualifications,
+    reason = "the Lean model anchors this file's text (formal/SOURCES.sha256)"
+)]
 mod vec_deque;
 
 pub use vec_deque::Iter;

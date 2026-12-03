@@ -141,10 +141,7 @@ pub fn execute_call_procedure(
 }
 
 fn format_procedure_name(name: &[Str]) -> String {
-    name.iter()
-        .map(std::convert::AsRef::as_ref)
-        .collect::<Vec<_>>()
-        .join(".")
+    name.iter().map(AsRef::as_ref).collect::<Vec<_>>().join(".")
 }
 
 fn invalid_args(procedure: &'static str, expected: &'static str) -> PlanMutationError {
@@ -201,7 +198,7 @@ fn populate_finalize_yields(
         let key = column
             .alias
             .as_ref()
-            .map_or_else(|| column.name.to_string(), std::string::ToString::to_string);
+            .map_or_else(|| column.name.to_string(), ToString::to_string);
         bindings.procedure_yields.insert(key, value.clone());
     }
 }

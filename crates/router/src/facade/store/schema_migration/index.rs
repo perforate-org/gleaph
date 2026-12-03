@@ -465,7 +465,7 @@ fn resolve_inline_projection(
     graph_id: GraphId,
     kind: gleaph_graph_kernel::index::IndexedPropertyKind,
     label_id: u16,
-    property_id: gleaph_graph_kernel::entry::PropertyId,
+    property_id: PropertyId,
 ) -> Result<Option<CanonicalInlineProjection>, RouterError> {
     if kind == gleaph_graph_kernel::index::IndexedPropertyKind::Vertex {
         return Ok(None);
@@ -1630,7 +1630,7 @@ mod tests {
 
     #[test]
     fn vertex_export_target_binds_the_resolved_label_before_effects() {
-        let property_id = gleaph_graph_kernel::entry::PropertyId::from_raw(9);
+        let property_id = PropertyId::from_raw(9);
         let exact = canonical_export_target(&IndexBuildTarget::Vertex {
             label_id: 3,
             property_id,
@@ -1659,7 +1659,7 @@ mod tests {
     fn text_export_targets_are_rejected_before_any_effect() {
         let error = canonical_export_target(&IndexBuildTarget::Text {
             label_id: 3,
-            property_id: gleaph_graph_kernel::entry::PropertyId::from_raw(9),
+            property_id: PropertyId::from_raw(9),
             analyzer_id: 1,
         })
         .expect_err("text builds do not flow through the property export path");

@@ -39,12 +39,8 @@ pub(crate) fn edge_storage_label(
     directedness: EdgeDirectedness,
 ) -> TaggedEdgeLabelId {
     match (catalog, directedness) {
-        (None, gleaph_graph_kernel::entry::EdgeDirectedness::Directed) => {
-            TaggedEdgeLabelId::UNLABELED_DIRECTED
-        }
-        (None, gleaph_graph_kernel::entry::EdgeDirectedness::Undirected) => {
-            TaggedEdgeLabelId::UNLABELED_UNDIRECTED
-        }
+        (None, EdgeDirectedness::Directed) => TaggedEdgeLabelId::UNLABELED_DIRECTED,
+        (None, EdgeDirectedness::Undirected) => TaggedEdgeLabelId::UNLABELED_UNDIRECTED,
         (Some(catalog_id), directedness) => catalog_id.pack(directedness),
     }
 }

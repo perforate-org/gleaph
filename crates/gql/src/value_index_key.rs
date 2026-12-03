@@ -588,7 +588,7 @@ mod tests {
     #[test]
     fn public_api_encodes_simple_value() {
         assert!(
-            crate::value_to_index_key_bytes(&Value::Text("hello".into()))
+            value_to_index_key_bytes(&Value::Text("hello".into()))
                 .unwrap()
                 .is_some()
         );
@@ -1216,21 +1216,15 @@ mod tests {
             // The relational answer from GQL must agree.
             let relation_satisfies = match op {
                 CmpOp::Ge => {
-                    compare_values(&probe_value, &bound_value) == Some(std::cmp::Ordering::Greater)
-                        || compare_values(&probe_value, &bound_value)
-                            == Some(std::cmp::Ordering::Equal)
+                    compare_values(&probe_value, &bound_value) == Some(Ordering::Greater)
+                        || compare_values(&probe_value, &bound_value) == Some(Ordering::Equal)
                 }
-                CmpOp::Gt => {
-                    compare_values(&probe_value, &bound_value) == Some(std::cmp::Ordering::Greater)
-                }
+                CmpOp::Gt => compare_values(&probe_value, &bound_value) == Some(Ordering::Greater),
                 CmpOp::Le => {
-                    compare_values(&probe_value, &bound_value) == Some(std::cmp::Ordering::Less)
-                        || compare_values(&probe_value, &bound_value)
-                            == Some(std::cmp::Ordering::Equal)
+                    compare_values(&probe_value, &bound_value) == Some(Ordering::Less)
+                        || compare_values(&probe_value, &bound_value) == Some(Ordering::Equal)
                 }
-                CmpOp::Lt => {
-                    compare_values(&probe_value, &bound_value) == Some(std::cmp::Ordering::Less)
-                }
+                CmpOp::Lt => compare_values(&probe_value, &bound_value) == Some(Ordering::Less),
                 _ => unreachable!(),
             };
             assert_eq!(

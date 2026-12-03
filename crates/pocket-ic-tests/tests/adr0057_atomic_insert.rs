@@ -8,7 +8,6 @@
         clippy::too_many_lines,
         clippy::unwrap_used,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -800,7 +799,7 @@ fn atomic_insert_vertex_commits_replays_and_recovers_after_canonical_receipt_fai
     let error = atomic_insert_as_admin(&env, request.clone()).unwrap_err();
     assert!(matches!(
         error,
-        gleaph_graph_kernel::federation::RouterError::Internal(message)
+        RouterError::Internal(message)
             if message.contains("vertex canonical commit fault")
     ));
 
@@ -841,7 +840,7 @@ fn atomic_insert_vertex_recovers_after_retirement_acknowledgement_loss() {
     let error = atomic_insert_as_admin(&env, request.clone()).unwrap_err();
     assert!(matches!(
         error,
-        gleaph_graph_kernel::federation::RouterError::Internal(message)
+        RouterError::Internal(message)
             if message.contains("vertex retirement acknowledgement fault")
     ));
 

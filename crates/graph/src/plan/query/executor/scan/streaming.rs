@@ -438,7 +438,7 @@ fn stream_expand(
     };
     let dst_only_prefilter = dst_filter_is_dst_vertex_only(dst_filter, dst.as_ref());
     let edge_key = emit_edge_binding.then(|| edge.to_string());
-    let hop_aux_key = hop_aux_binding.map(std::convert::AsRef::as_ref);
+    let hop_aux_key = hop_aux_binding.map(AsRef::as_ref);
     let dst_key = dst.to_string();
     let csr_expand_fast_path = (edge_inline_property_predicate.is_none()
         && edge_inline_vector_predicate.is_none())

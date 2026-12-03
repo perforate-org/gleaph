@@ -1,4 +1,6 @@
 use gleaph_gql::ast::*;
+// Named explicitly: `crate::plan` has its own items of these names.
+use gleaph_gql::ast::{InlineProcedureScope, SearchOutputKind};
 use gleaph_gql::type_check::{BindingKind, PropertySchema};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -80,10 +82,7 @@ pub(super) fn detect_conditional_candidates(
 /// number of equality or range arms (e.g. the eight-arm limit for bounded server-side intersection
 /// or union) is intentionally not enforced here; the Router / Property Index applies that
 /// provider-specific limit.
-fn validate_search_filter(
-    filter: &gleaph_gql::ast::Expr,
-    binding: &str,
-) -> Result<(), PlannerError> {
+fn validate_search_filter(filter: &Expr, binding: &str) -> Result<(), PlannerError> {
     if is_comparison_disjunction(filter, binding) {
         return Ok(());
     }
@@ -157,35 +156,28 @@ fn validate_pure_equality_conjunction(
 /// order. This is the single Planner validation boundary for pure equality, pure range, and
 /// heterogeneous equality/range disjunctions (ADR 0034). The Router owns the 2..=8
 /// execution bound, index coverage per arm, and source normalization later.
-fn is_comparison_disjunction(filter: &gleaph_gql::ast::Expr, binding: &str) -> bool {
-    fn is_bound_property(expr: &gleaph_gql::ast::Expr, binding: &str) -> bool {
+fn is_comparison_disjunction(filter: &Expr, binding: &str) -> bool {
+    fn is_bound_property(expr: &Expr, binding: &str) -> bool {
         match &expr.kind {
-            gleaph_gql::ast::ExprKind::PropertyAccess { expr: base, .. } => {
+            ExprKind::PropertyAccess { expr: base, .. } => {
                 matches!(&base.kind,
-                    gleaph_gql::ast::ExprKind::Variable(name) if name == binding)
+                    ExprKind::Variable(name) if name == binding)
             }
             _ => false,
         }
     }
 
-    fn is_literal_or_parameter(expr: &gleaph_gql::ast::Expr) -> bool {
-        matches!(
-            &expr.kind,
-            gleaph_gql::ast::ExprKind::Literal(_) | gleaph_gql::ast::ExprKind::Parameter(_)
-        )
+    fn is_literal_or_parameter(expr: &Expr) -> bool {
+        matches!(&expr.kind, ExprKind::Literal(_) | ExprKind::Parameter(_))
     }
 
-    fn is_comparison_leaf(leaf: &gleaph_gql::ast::Expr, binding: &str) -> bool {
-        let gleaph_gql::ast::ExprKind::Compare { left, op, right } = &leaf.kind else {
+    fn is_comparison_leaf(leaf: &Expr, binding: &str) -> bool {
+        let ExprKind::Compare { left, op, right } = &leaf.kind else {
             return false;
         };
         if !matches!(
             *op,
-            gleaph_gql::ast::CmpOp::Eq
-                | gleaph_gql::ast::CmpOp::Lt
-                | gleaph_gql::ast::CmpOp::Le
-                | gleaph_gql::ast::CmpOp::Gt
-                | gleaph_gql::ast::CmpOp::Ge
+            CmpOp::Eq | CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge
         ) {
             return false;
         }
@@ -200,14 +192,8 @@ fn is_comparison_disjunction(filter: &gleaph_gql::ast::Expr, binding: &str) -> b
 fn validate_mixed_equality_and_two_sided_range(
     predicates: &[SearchFilterPredicate],
 ) -> Result<(), PlannerError> {
-    fn is_range_op(op: gleaph_gql::ast::CmpOp) -> bool {
-        matches!(
-            op,
-            gleaph_gql::ast::CmpOp::Lt
-                | gleaph_gql::ast::CmpOp::Le
-                | gleaph_gql::ast::CmpOp::Gt
-                | gleaph_gql::ast::CmpOp::Ge
-        )
+    fn is_range_op(op: CmpOp) -> bool {
+        matches!(op, CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge)
     }
 
     let mut equality_properties: std::collections::HashSet<String> =
@@ -259,14 +245,8 @@ fn validate_mixed_equality_and_two_sided_range(
 }
 
 fn validate_mixed_equality_range(predicates: &[SearchFilterPredicate]) -> Result<(), PlannerError> {
-    fn is_range_op(op: gleaph_gql::ast::CmpOp) -> bool {
-        matches!(
-            op,
-            gleaph_gql::ast::CmpOp::Lt
-                | gleaph_gql::ast::CmpOp::Le
-                | gleaph_gql::ast::CmpOp::Gt
-                | gleaph_gql::ast::CmpOp::Ge
-        )
+    fn is_range_op(op: CmpOp) -> bool {
+        matches!(op, CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge)
     }
 
     let mut equality_properties: std::collections::HashSet<String> =
@@ -310,11 +290,11 @@ fn validate_mixed_equality_range(predicates: &[SearchFilterPredicate]) -> Result
 }
 
 fn validate_two_sided_range(predicates: &[SearchFilterPredicate]) -> Result<(), PlannerError> {
-    fn is_lower(op: gleaph_gql::ast::CmpOp) -> bool {
-        matches!(op, gleaph_gql::ast::CmpOp::Gt | gleaph_gql::ast::CmpOp::Ge)
+    fn is_lower(op: CmpOp) -> bool {
+        matches!(op, CmpOp::Gt | CmpOp::Ge)
     }
-    fn is_upper(op: gleaph_gql::ast::CmpOp) -> bool {
-        matches!(op, gleaph_gql::ast::CmpOp::Lt | gleaph_gql::ast::CmpOp::Le)
+    fn is_upper(op: CmpOp) -> bool {
+        matches!(op, CmpOp::Lt | CmpOp::Le)
     }
 
     if predicates.len() != 2 {
@@ -361,8 +341,8 @@ enum SearchFilterPredicate {
     },
     Range {
         property: String,
-        op: gleaph_gql::ast::CmpOp,
-        value: gleaph_gql::ast::Expr,
+        op: CmpOp,
+        value: Expr,
     },
 }
 
@@ -373,17 +353,16 @@ enum SearchFilterPredicate {
 /// property. Pure equality conjunctions may contain any number of leaves as long as each compares
 /// a distinct property of the searched binding to a literal or parameter.
 fn flatten_search_filter(
-    filter: &gleaph_gql::ast::Expr,
+    filter: &Expr,
     binding: &str,
 ) -> Result<Vec<SearchFilterPredicate>, PlannerError> {
-    fn is_bound_property(expr: &gleaph_gql::ast::Expr, binding: &str) -> Option<String> {
+    fn is_bound_property(expr: &Expr, binding: &str) -> Option<String> {
         match &expr.kind {
-            gleaph_gql::ast::ExprKind::PropertyAccess {
+            ExprKind::PropertyAccess {
                 expr: base,
                 property,
             } => {
-                if matches!(&base.kind, gleaph_gql::ast::ExprKind::Variable(name) if name == binding)
-                {
+                if matches!(&base.kind, ExprKind::Variable(name) if name == binding) {
                     Some(property.clone())
                 } else {
                     None
@@ -393,25 +372,19 @@ fn flatten_search_filter(
         }
     }
 
-    fn is_literal_or_parameter(expr: &gleaph_gql::ast::Expr) -> bool {
-        matches!(
-            &expr.kind,
-            gleaph_gql::ast::ExprKind::Literal(_) | gleaph_gql::ast::ExprKind::Parameter(_)
-        )
+    fn is_literal_or_parameter(expr: &Expr) -> bool {
+        matches!(&expr.kind, ExprKind::Literal(_) | ExprKind::Parameter(_))
     }
 
-    fn split_predicate(
-        expr: &gleaph_gql::ast::Expr,
-        binding: &str,
-    ) -> Result<SearchFilterPredicate, PlannerError> {
-        let gleaph_gql::ast::ExprKind::Compare { left, op, right } = &expr.kind else {
+    fn split_predicate(expr: &Expr, binding: &str) -> Result<SearchFilterPredicate, PlannerError> {
+        let ExprKind::Compare { left, op, right } = &expr.kind else {
             return Err(PlannerError::UnsupportedPattern(
                 "SEARCH ... WHERE must be an equality or range comparison in this slice".into(),
             ));
         };
 
         match op {
-            gleaph_gql::ast::CmpOp::Eq => {
+            CmpOp::Eq => {
                 if let Some(property) = is_bound_property(left, binding)
                     && is_literal_or_parameter(right)
                 {
@@ -423,10 +396,7 @@ fn flatten_search_filter(
                     return Ok(SearchFilterPredicate::Equality { property });
                 }
             }
-            gleaph_gql::ast::CmpOp::Lt
-            | gleaph_gql::ast::CmpOp::Le
-            | gleaph_gql::ast::CmpOp::Gt
-            | gleaph_gql::ast::CmpOp::Ge => {
+            CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge => {
                 if let Some(property) = is_bound_property(left, binding)
                     && is_literal_or_parameter(right)
                 {
@@ -441,10 +411,10 @@ fn flatten_search_filter(
                 {
                     // Normalize so the predicate always reads `binding.property OP value`.
                     let normalized_op = match op {
-                        gleaph_gql::ast::CmpOp::Lt => gleaph_gql::ast::CmpOp::Gt,
-                        gleaph_gql::ast::CmpOp::Le => gleaph_gql::ast::CmpOp::Ge,
-                        gleaph_gql::ast::CmpOp::Gt => gleaph_gql::ast::CmpOp::Lt,
-                        gleaph_gql::ast::CmpOp::Ge => gleaph_gql::ast::CmpOp::Le,
+                        CmpOp::Lt => CmpOp::Gt,
+                        CmpOp::Le => CmpOp::Ge,
+                        CmpOp::Gt => CmpOp::Lt,
+                        CmpOp::Ge => CmpOp::Le,
                         _ => unreachable!(),
                     };
                     return Ok(SearchFilterPredicate::Range {
@@ -484,7 +454,7 @@ fn flatten_search_filter(
 pub(crate) struct PlanInputs<'a> {
     pub(crate) stats: Option<&'a dyn GraphStats>,
     pub(crate) conditional_candidates: &'a [ConditionalScanCandidate],
-    pub(crate) binding_kinds: &'a std::collections::BTreeMap<String, BindingKind>,
+    pub(crate) binding_kinds: &'a BTreeMap<String, BindingKind>,
     pub(crate) referenced_vars: &'a BTreeSet<String>,
     pub(crate) schema: &'a dyn PropertySchema,
     pub(crate) options: PlanBuildOptions<'a>,
@@ -569,8 +539,8 @@ pub(super) fn plan_simple_statement(
             let binding_kind = binding_kinds.get(&s.binding).copied();
             let is_node_or_edge = matches!(
                 binding_kind,
-                Some(gleaph_gql::type_check::BindingKind::Node |
-gleaph_gql::type_check::BindingKind::Edge)
+                Some(BindingKind::Node |
+BindingKind::Edge)
             );
             if !is_node_or_edge {
                 return Err(PlannerError::UnsupportedPattern(format!(
@@ -595,8 +565,8 @@ gleaph_gql::type_check::BindingKind::Edge)
                 },
             };
             let output_kind = match s.output.kind {
-                gleaph_gql::ast::SearchOutputKind::Score => crate::plan::SearchOutputKind::Score,
-                gleaph_gql::ast::SearchOutputKind::Distance => {
+                SearchOutputKind::Score => crate::plan::SearchOutputKind::Score,
+                SearchOutputKind::Distance => {
                     crate::plan::SearchOutputKind::Distance
                 }
             };
@@ -660,10 +630,10 @@ gleaph_gql::type_check::BindingKind::Edge)
         }
         SimpleQueryStatement::InlineProcedureCall(inline) => {
             let scope = match &inline.scope {
-                gleaph_gql::ast::InlineProcedureScope::ImplicitAll => {
+                InlineProcedureScope::ImplicitAll => {
                     crate::plan::InlineProcedureScope::ImplicitAll
                 }
-                gleaph_gql::ast::InlineProcedureScope::Explicit(vars) => {
+                InlineProcedureScope::Explicit(vars) => {
                     crate::plan::InlineProcedureScope::Explicit(
                         vars.iter().map(|s| Str::from(s.as_str())).collect(),
                     )
@@ -673,13 +643,13 @@ gleaph_gql::type_check::BindingKind::Edge)
             // with them seeded: its matching then constrains them instead of scanning for them
             // again (ISO/IEC 39075:2024 15.1: the inline call's incoming table is the scope).
             let scope_names: BTreeSet<String> = match &inline.scope {
-                gleaph_gql::ast::InlineProcedureScope::ImplicitAll => vars
+                InlineProcedureScope::ImplicitAll => vars
                     .bound
                     .iter()
                     .chain(vars.optional.iter())
                     .cloned()
                     .collect(),
-                gleaph_gql::ast::InlineProcedureScope::Explicit(names) => {
+                InlineProcedureScope::Explicit(names) => {
                     names.iter().cloned().collect()
                 }
             };
@@ -720,11 +690,11 @@ gleaph_gql::type_check::BindingKind::Edge)
 /// Only element and path variables count as "bound" for matching: a value binding neither satisfies
 /// a pattern nor needs a scan, so seeding it as bound would be wrong.
 fn seeded_scope(
-    binding_kinds: &BTreeMap<String, crate::planner::BindingKind>,
+    binding_kinds: &BTreeMap<String, BindingKind>,
     vars: PlanVars<'_>,
     scope_names: &BTreeSet<String>,
 ) -> (
-    Option<BTreeMap<String, crate::planner::BindingKind>>,
+    Option<BTreeMap<String, BindingKind>>,
     crate::planner::SeededBindings,
 ) {
     let mut kinds = BTreeMap::new();
@@ -735,11 +705,7 @@ fn seeded_scope(
         }
         let is_element = matches!(
             binding_kinds.get(name),
-            Some(
-                crate::planner::BindingKind::Node
-                    | crate::planner::BindingKind::Edge
-                    | crate::planner::BindingKind::Path
-            )
+            Some(BindingKind::Node | BindingKind::Edge | BindingKind::Path)
         );
         if is_element || vars.bound.contains(name) {
             seeded.bound.insert(name.clone());
@@ -870,7 +836,7 @@ mod tests {
     fn cmp(left: Expr, right: Expr) -> Expr {
         Expr::new(ExprKind::Compare {
             left: Box::new(left),
-            op: gleaph_gql::ast::CmpOp::Eq,
+            op: CmpOp::Eq,
             right: Box::new(right),
         })
     }
@@ -893,7 +859,7 @@ mod tests {
         validate_search_filter(&filter, "d").expect("property = parameter should be accepted");
     }
 
-    fn cmp_op(left: Expr, op: gleaph_gql::ast::CmpOp, right: Expr) -> Expr {
+    fn cmp_op(left: Expr, op: CmpOp, right: Expr) -> Expr {
         Expr::new(ExprKind::Compare {
             left: Box::new(left),
             op,
@@ -903,22 +869,13 @@ mod tests {
 
     #[test]
     fn validate_search_filter_accepts_numeric_range() {
-        let filter = cmp_op(
-            prop("d", "price"),
-            gleaph_gql::ast::CmpOp::Ge,
-            lit(Value::Int64(5)),
-        );
+        let filter = cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)));
         validate_search_filter(&filter, "d").expect("numeric range predicate should be accepted");
     }
 
     #[test]
     fn validate_search_filter_accepts_all_numeric_range_operators() {
-        for op in [
-            gleaph_gql::ast::CmpOp::Lt,
-            gleaph_gql::ast::CmpOp::Le,
-            gleaph_gql::ast::CmpOp::Gt,
-            gleaph_gql::ast::CmpOp::Ge,
-        ] {
+        for op in [CmpOp::Lt, CmpOp::Le, CmpOp::Gt, CmpOp::Ge] {
             let filter = cmp_op(prop("d", "price"), op, lit(Value::Int64(5)));
             validate_search_filter(&filter, "d")
                 .unwrap_or_else(|e| panic!("range operator {op:?} should be accepted: {e}"));
@@ -928,11 +885,7 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_reversed_range_operands() {
         // `5 < d.price` normalizes to `d.price > 5` and is accepted by the shape check.
-        let filter = cmp_op(
-            lit(Value::Int64(5)),
-            gleaph_gql::ast::CmpOp::Lt,
-            prop("d", "price"),
-        );
+        let filter = cmp_op(lit(Value::Int64(5)), CmpOp::Lt, prop("d", "price"));
         validate_search_filter(&filter, "d").expect("reversed range operands should be accepted");
     }
 
@@ -1031,16 +984,8 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_two_sided_numeric_range() {
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(5)),
-            )),
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)))),
         ));
         validate_search_filter(&filter, "d")
             .expect("two-sided range on same property should be accepted");
@@ -1049,10 +994,10 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_two_sided_range_all_endpoint_combinations() {
         let combos = [
-            (gleaph_gql::ast::CmpOp::Ge, gleaph_gql::ast::CmpOp::Lt),
-            (gleaph_gql::ast::CmpOp::Ge, gleaph_gql::ast::CmpOp::Le),
-            (gleaph_gql::ast::CmpOp::Gt, gleaph_gql::ast::CmpOp::Lt),
-            (gleaph_gql::ast::CmpOp::Gt, gleaph_gql::ast::CmpOp::Le),
+            (CmpOp::Ge, CmpOp::Lt),
+            (CmpOp::Ge, CmpOp::Le),
+            (CmpOp::Gt, CmpOp::Lt),
+            (CmpOp::Gt, CmpOp::Le),
         ];
         for (lower, upper) in combos {
             let filter = Expr::new(ExprKind::And(
@@ -1067,16 +1012,8 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_two_sided_range_reversed_conjunct_order() {
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            )),
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(5)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)))),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
         ));
         validate_search_filter(&filter, "d").expect("upper-then-lower order should be accepted");
     }
@@ -1085,16 +1022,8 @@ mod tests {
     fn validate_search_filter_accepts_two_sided_range_reversed_operands() {
         // 10 > d.price >= 5 normalizes to d.price < 10 and d.price >= 5.
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                lit(Value::Int64(10)),
-                gleaph_gql::ast::CmpOp::Gt,
-                prop("d", "price"),
-            )),
-            Box::new(cmp_op(
-                lit(Value::Int64(5)),
-                gleaph_gql::ast::CmpOp::Le,
-                prop("d", "price"),
-            )),
+            Box::new(cmp_op(lit(Value::Int64(10)), CmpOp::Gt, prop("d", "price"))),
+            Box::new(cmp_op(lit(Value::Int64(5)), CmpOp::Le, prop("d", "price"))),
         ));
         validate_search_filter(&filter, "d").expect("reversed operands should be accepted");
     }
@@ -1102,16 +1031,8 @@ mod tests {
     #[test]
     fn validate_search_filter_rejects_two_range_conjuncts_on_different_properties() {
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(5)),
-            )),
-            Box::new(cmp_op(
-                prop("d", "score"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
+            Box::new(cmp_op(prop("d", "score"), CmpOp::Lt, lit(Value::Int64(10)))),
         ));
         let err = validate_search_filter(&filter, "d")
             .expect_err("different-property ranges should be rejected");
@@ -1121,16 +1042,8 @@ mod tests {
     #[test]
     fn validate_search_filter_rejects_two_lower_bounds() {
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(5)),
-            )),
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Gt,
-                lit(Value::Int64(2)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Gt, lit(Value::Int64(2)))),
         ));
         let err = validate_search_filter(&filter, "d").expect_err("two lower bounds must fail");
         assert!(err.to_string().contains("lower bound"));
@@ -1139,16 +1052,8 @@ mod tests {
     #[test]
     fn validate_search_filter_rejects_two_upper_bounds() {
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            )),
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Le,
-                lit(Value::Int64(8)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)))),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Le, lit(Value::Int64(8)))),
         ));
         let err = validate_search_filter(&filter, "d").expect_err("two upper bounds must fail");
         assert!(err.to_string().contains("upper bound"));
@@ -1157,22 +1062,10 @@ mod tests {
     #[test]
     fn validate_search_filter_rejects_three_predicate_range() {
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(5)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
             Box::new(Expr::new(ExprKind::And(
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Lt,
-                    lit(Value::Int64(10)),
-                )),
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Le,
-                    lit(Value::Int64(8)),
-                )),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)))),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Le, lit(Value::Int64(8)))),
             ))),
         ));
         let err = validate_search_filter(&filter, "d").expect_err("three range arms must fail");
@@ -1186,11 +1079,7 @@ mod tests {
     fn validate_search_filter_accepts_mixed_equality_and_range_distinct_properties() {
         let filter = Expr::new(ExprKind::And(
             Box::new(cmp(prop("d", "category"), lit(Value::Text("doc".into())))),
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(5)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
         ));
         validate_search_filter(&filter, "d")
             .expect("mixed equality/range on distinct properties should be accepted");
@@ -1199,11 +1088,7 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_mixed_equality_and_range_reversed_conjunct_order() {
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(5)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
             Box::new(cmp(prop("d", "category"), lit(Value::Text("doc".into())))),
         ));
         validate_search_filter(&filter, "d").expect("range-then-equality order should be accepted");
@@ -1215,7 +1100,7 @@ mod tests {
             Box::new(cmp(prop("d", "category"), param("$category"))),
             Box::new(cmp_op(
                 prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
+                CmpOp::Ge,
                 param("$minimum_price"),
             )),
         ));
@@ -1227,11 +1112,7 @@ mod tests {
     fn validate_search_filter_accepts_mixed_equality_and_range_reversed_operands() {
         // 5 <= d.price normalizes to d.price >= 5; equality order is unchanged.
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                lit(Value::Int64(5)),
-                gleaph_gql::ast::CmpOp::Le,
-                prop("d", "price"),
-            )),
+            Box::new(cmp_op(lit(Value::Int64(5)), CmpOp::Le, prop("d", "price"))),
             Box::new(cmp(lit(Value::Text("doc".into())), prop("d", "category"))),
         ));
         validate_search_filter(&filter, "d")
@@ -1242,11 +1123,7 @@ mod tests {
     fn validate_search_filter_rejects_mixed_equality_and_range_same_property() {
         let filter = Expr::new(ExprKind::And(
             Box::new(cmp(prop("d", "price"), lit(Value::Int64(5)))),
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(10)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(10)))),
         ));
         let err = validate_search_filter(&filter, "d")
             .expect_err("same-property mixed equality/range should be rejected");
@@ -1258,16 +1135,8 @@ mod tests {
         let filter = Expr::new(ExprKind::And(
             Box::new(cmp(prop("d", "category"), lit(Value::Text("doc".into())))),
             Box::new(Expr::new(ExprKind::And(
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Ge,
-                    lit(Value::Int64(5)),
-                )),
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Lt,
-                    lit(Value::Int64(10)),
-                )),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)))),
             ))),
         ));
         validate_search_filter(&filter, "d")
@@ -1277,10 +1146,10 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_mixed_equality_plus_two_sided_range_all_endpoints() {
         let combos = [
-            (gleaph_gql::ast::CmpOp::Ge, gleaph_gql::ast::CmpOp::Lt),
-            (gleaph_gql::ast::CmpOp::Ge, gleaph_gql::ast::CmpOp::Le),
-            (gleaph_gql::ast::CmpOp::Gt, gleaph_gql::ast::CmpOp::Lt),
-            (gleaph_gql::ast::CmpOp::Gt, gleaph_gql::ast::CmpOp::Le),
+            (CmpOp::Ge, CmpOp::Lt),
+            (CmpOp::Ge, CmpOp::Le),
+            (CmpOp::Gt, CmpOp::Lt),
+            (CmpOp::Gt, CmpOp::Le),
         ];
         for (lower, upper) in combos {
             let filter = Expr::new(ExprKind::And(
@@ -1299,17 +1168,9 @@ mod tests {
     fn validate_search_filter_accepts_mixed_equality_plus_two_sided_range_reversed_order() {
         // Equality can appear anywhere and operands may be reversed.
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                lit(Value::Int64(10)),
-                gleaph_gql::ast::CmpOp::Gt,
-                prop("d", "price"),
-            )),
+            Box::new(cmp_op(lit(Value::Int64(10)), CmpOp::Gt, prop("d", "price"))),
             Box::new(Expr::new(ExprKind::And(
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Ge,
-                    lit(Value::Int64(5)),
-                )),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
                 Box::new(cmp(lit(Value::Text("doc".into())), prop("d", "category"))),
             ))),
         ));
@@ -1323,11 +1184,7 @@ mod tests {
             Box::new(cmp(prop("d", "category"), lit(Value::Text("doc".into())))),
             Box::new(Expr::new(ExprKind::And(
                 Box::new(cmp(prop("d", "tenant"), lit(Value::Int64(7)))),
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Ge,
-                    lit(Value::Int64(5)),
-                )),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
             ))),
         ));
         validate_search_filter(&filter, "d")
@@ -1336,11 +1193,7 @@ mod tests {
 
     #[test]
     fn validate_search_filter_accepts_four_equalities_plus_one_sided_range() {
-        let mut filter = cmp_op(
-            prop("d", "price"),
-            gleaph_gql::ast::CmpOp::Ge,
-            lit(Value::Int64(5)),
-        );
+        let mut filter = cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)));
         for prop_name in ["a", "b", "c", "d"] {
             filter = Expr::new(ExprKind::And(
                 Box::new(cmp(prop("d", prop_name), lit(Value::Text("ok".into())))),
@@ -1354,22 +1207,10 @@ mod tests {
     #[test]
     fn validate_search_filter_rejects_four_equalities_plus_three_ranges() {
         let mut filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(5)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
             Box::new(Expr::new(ExprKind::And(
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Lt,
-                    lit(Value::Int64(10)),
-                )),
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Le,
-                    lit(Value::Int64(8)),
-                )),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)))),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Le, lit(Value::Int64(8)))),
             ))),
         ));
         for prop_name in ["a", "b", "c", "d"] {
@@ -1392,16 +1233,8 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_eight_equalities_plus_two_sided_range() {
         let mut filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(5)),
-            )),
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)))),
         ));
         for i in 1..=8u8 {
             filter = Expr::new(ExprKind::And(
@@ -1420,11 +1253,7 @@ mod tests {
     #[test]
     fn validate_search_filter_rejects_eight_equalities_plus_range_with_duplicate_equality_property()
     {
-        let mut filter = cmp_op(
-            prop("d", "price"),
-            gleaph_gql::ast::CmpOp::Ge,
-            lit(Value::Int64(5)),
-        );
+        let mut filter = cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)));
         for i in 1..=8u8 {
             let name = if i == 8 {
                 "p1".to_string()
@@ -1444,16 +1273,8 @@ mod tests {
     #[test]
     fn validate_search_filter_rejects_four_equalities_plus_two_ranges_on_different_properties() {
         let mut filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(5)),
-            )),
-            Box::new(cmp_op(
-                prop("d", "score"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
+            Box::new(cmp_op(prop("d", "score"), CmpOp::Lt, lit(Value::Int64(10)))),
         ));
         for prop_name in ["a", "b", "c", "d"] {
             filter = Expr::new(ExprKind::And(
@@ -1481,22 +1302,10 @@ mod tests {
     #[test]
     fn validate_search_filter_rejects_three_ranges() {
         let filter = Expr::new(ExprKind::And(
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(1)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(1)))),
             Box::new(Expr::new(ExprKind::And(
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Lt,
-                    lit(Value::Int64(10)),
-                )),
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Le,
-                    lit(Value::Int64(8)),
-                )),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)))),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Le, lit(Value::Int64(8)))),
             ))),
         ));
         let err = validate_search_filter(&filter, "d").expect_err("three range arms must fail");
@@ -1511,16 +1320,8 @@ mod tests {
         let filter = Expr::new(ExprKind::And(
             Box::new(cmp(prop("d", "price"), lit(Value::Int64(5)))),
             Box::new(Expr::new(ExprKind::And(
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Ge,
-                    lit(Value::Int64(5)),
-                )),
-                Box::new(cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Lt,
-                    lit(Value::Int64(10)),
-                )),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(5)))),
+                Box::new(cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)))),
             ))),
         ));
         let err = validate_search_filter(&filter, "d")
@@ -1542,7 +1343,7 @@ mod tests {
             prop("d", "category"),
             Expr::new(ExprKind::BinaryOp {
                 left: Box::new(lit(Value::Int64(1))),
-                op: gleaph_gql::ast::BinaryOp::Add,
+                op: BinaryOp::Add,
                 right: Box::new(lit(Value::Int64(2))),
             }),
         );
@@ -1555,7 +1356,7 @@ mod tests {
     fn validate_search_filter_rejects_non_range_non_equality_operators() {
         let filter = cmp_op(
             prop("d", "category"),
-            gleaph_gql::ast::CmpOp::Ne,
+            CmpOp::Ne,
             lit(Value::Text("doc".into())),
         );
         let err = validate_search_filter(&filter, "d").expect_err("!= must be rejected");
@@ -1569,16 +1370,8 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_same_property_range_disjunction() {
         let filter = or(
-            cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            ),
-            cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(50)),
-            ),
+            cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10))),
+            cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(50))),
         );
         validate_search_filter(&filter, "d")
             .expect("same-property range disjunction should be accepted");
@@ -1587,22 +1380,10 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_three_arm_same_property_range_disjunction() {
         let filter = or(
-            cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            ),
+            cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10))),
             or(
-                cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Ge,
-                    lit(Value::Int64(20)),
-                ),
-                cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Le,
-                    lit(Value::Int64(30)),
-                ),
+                cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(20))),
+                cmp_op(prop("d", "price"), CmpOp::Le, lit(Value::Int64(30))),
             ),
         );
         validate_search_filter(&filter, "d")
@@ -1612,16 +1393,8 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_reversed_operands_range_disjunction() {
         let filter = or(
-            cmp_op(
-                lit(Value::Int64(10)),
-                gleaph_gql::ast::CmpOp::Gt,
-                prop("d", "price"),
-            ),
-            cmp_op(
-                lit(Value::Int64(50)),
-                gleaph_gql::ast::CmpOp::Le,
-                prop("d", "price"),
-            ),
+            cmp_op(lit(Value::Int64(10)), CmpOp::Gt, prop("d", "price")),
+            cmp_op(lit(Value::Int64(50)), CmpOp::Le, prop("d", "price")),
         );
         validate_search_filter(&filter, "d")
             .expect("reversed-operand range disjunction should be accepted");
@@ -1630,16 +1403,8 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_cross_property_range_disjunction() {
         let filter = or(
-            cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            ),
-            cmp_op(
-                prop("d", "rating"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(4)),
-            ),
+            cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10))),
+            cmp_op(prop("d", "rating"), CmpOp::Ge, lit(Value::Int64(4))),
         );
         validate_search_filter(&filter, "d")
             .expect("cross-property range disjunction should be accepted");
@@ -1648,22 +1413,10 @@ mod tests {
     #[test]
     fn validate_search_filter_accepts_three_arm_cross_property_range_disjunction() {
         let filter = or(
-            cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            ),
+            cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10))),
             or(
-                cmp_op(
-                    prop("d", "rating"),
-                    gleaph_gql::ast::CmpOp::Ge,
-                    lit(Value::Int64(4)),
-                ),
-                cmp_op(
-                    prop("d", "score"),
-                    gleaph_gql::ast::CmpOp::Le,
-                    lit(Value::Int64(30)),
-                ),
+                cmp_op(prop("d", "rating"), CmpOp::Ge, lit(Value::Int64(4))),
+                cmp_op(prop("d", "score"), CmpOp::Le, lit(Value::Int64(30))),
             ),
         );
         validate_search_filter(&filter, "d")
@@ -1674,11 +1427,7 @@ mod tests {
     fn validate_search_filter_accepts_mixed_equality_and_range_disjunction() {
         let filter = or(
             cmp(prop("d", "price"), lit(Value::Int64(10))),
-            cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Ge,
-                lit(Value::Int64(50)),
-            ),
+            cmp_op(prop("d", "price"), CmpOp::Ge, lit(Value::Int64(50))),
         );
         validate_search_filter(&filter, "d")
             .expect("mixed equality/range disjunction should be accepted");
@@ -1693,7 +1442,7 @@ mod tests {
             } else {
                 cmp_op(
                     prop("d", &format!("p{i}")),
-                    gleaph_gql::ast::CmpOp::Ge,
+                    CmpOp::Ge,
                     lit(Value::Int64(i64::from(i))),
                 )
             };
@@ -1712,7 +1461,7 @@ mod tests {
             } else {
                 cmp_op(
                     prop("d", &format!("p{i}")),
-                    gleaph_gql::ast::CmpOp::Ge,
+                    CmpOp::Ge,
                     lit(Value::Int64(i64::from(i))),
                 )
             };
@@ -1727,11 +1476,7 @@ mod tests {
         let filter = or(
             cmp(prop("d", "category"), lit(Value::Int64(1))),
             or(
-                cmp_op(
-                    prop("d", "price"),
-                    gleaph_gql::ast::CmpOp::Lt,
-                    lit(Value::Int64(10)),
-                ),
+                cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10))),
                 cmp(prop("d", "category"), lit(Value::Int64(2))),
             ),
         );
@@ -1743,11 +1488,7 @@ mod tests {
     fn validate_search_filter_accepts_heterogeneous_disjunction_reversed_operands() {
         let filter = or(
             cmp(lit(Value::Int64(10)), prop("d", "price")),
-            cmp_op(
-                lit(Value::Int64(50)),
-                gleaph_gql::ast::CmpOp::Le,
-                prop("d", "score"),
-            ),
+            cmp_op(lit(Value::Int64(50)), CmpOp::Le, prop("d", "score")),
         );
         validate_search_filter(&filter, "d")
             .expect("reversed operands in heterogeneous OR should be accepted");
@@ -1757,11 +1498,7 @@ mod tests {
     fn validate_search_filter_accepts_heterogeneous_disjunction_parameter_values() {
         let filter = or(
             cmp(prop("d", "category"), param("$category")),
-            cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                param("$max_price"),
-            ),
+            cmp_op(prop("d", "price"), CmpOp::Lt, param("$max_price")),
         );
         validate_search_filter(&filter, "d")
             .expect("parameter values in heterogeneous OR should be accepted");
@@ -1771,11 +1508,7 @@ mod tests {
     fn validate_search_filter_rejects_heterogeneous_disjunction_nested_and() {
         let nested = Expr::new(ExprKind::And(
             Box::new(cmp(prop("d", "category"), lit(Value::Int64(1)))),
-            Box::new(cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            )),
+            Box::new(cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)))),
         ));
         let filter = or(nested, cmp(prop("d", "category"), lit(Value::Int64(2))));
         let err = validate_search_filter(&filter, "d").expect_err("nested AND inside OR must fail");
@@ -1793,11 +1526,7 @@ mod tests {
     fn validate_search_filter_rejects_heterogeneous_disjunction_other_binding() {
         let filter = or(
             cmp(prop("a", "category"), lit(Value::Int64(1))),
-            cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            ),
+            cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10))),
         );
         let err = validate_search_filter(&filter, "d").expect_err("other binding in OR must fail");
         assert!(
@@ -1816,7 +1545,7 @@ mod tests {
                 prop("d", "price"),
                 Expr::new(ExprKind::BinaryOp {
                     left: Box::new(lit(Value::Int64(1))),
-                    op: gleaph_gql::ast::BinaryOp::Add,
+                    op: BinaryOp::Add,
                     right: Box::new(lit(Value::Int64(2))),
                 }),
             ),
@@ -1833,16 +1562,8 @@ mod tests {
     #[test]
     fn validate_search_filter_rejects_heterogeneous_disjunction_unsupported_operator() {
         let filter = or(
-            cmp_op(
-                prop("d", "category"),
-                gleaph_gql::ast::CmpOp::Ne,
-                lit(Value::Int64(1)),
-            ),
-            cmp_op(
-                prop("d", "price"),
-                gleaph_gql::ast::CmpOp::Lt,
-                lit(Value::Int64(10)),
-            ),
+            cmp_op(prop("d", "category"), CmpOp::Ne, lit(Value::Int64(1))),
+            cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10))),
         );
         let err =
             validate_search_filter(&filter, "d").expect_err("unsupported operator in OR must fail");
@@ -1870,11 +1591,7 @@ mod tests {
     #[test]
     fn validate_search_filter_rejects_single_arm_range_disjunction() {
         // A single range is accepted by the conjunction path, not the disjunction path.
-        let filter = cmp_op(
-            prop("d", "price"),
-            gleaph_gql::ast::CmpOp::Lt,
-            lit(Value::Int64(10)),
-        );
+        let filter = cmp_op(prop("d", "price"), CmpOp::Lt, lit(Value::Int64(10)));
         validate_search_filter(&filter, "d").expect("single range remains accepted");
     }
 }

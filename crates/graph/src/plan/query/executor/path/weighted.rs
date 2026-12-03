@@ -581,7 +581,7 @@ pub(crate) fn weighted_shortest_paths_between(
                 expand_candidates_into(
                     crate::plan::query::executor::expand::CandidateScan {
                         store,
-                        execution: &crate::gql_execution_context::GqlExecutionContext::default(),
+                        execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
                         sequence_order: EdgeSequenceOrder::Ascending,
@@ -764,7 +764,7 @@ fn weighted_shortest_k_paths_between(
                 expand_candidates_into(
                     crate::plan::query::executor::expand::CandidateScan {
                         store,
-                        execution: &crate::gql_execution_context::GqlExecutionContext::default(),
+                        execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
                         sequence_order: EdgeSequenceOrder::Ascending,

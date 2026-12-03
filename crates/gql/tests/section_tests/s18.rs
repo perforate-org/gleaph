@@ -1714,7 +1714,7 @@ mod value_types_misc_extra {
 /// Helper to extract a parsed value type from a session parameter annotation.
 fn parse_type(type_str: &str) -> ValueType {
     let input = format!("SESSION SET VALUE $x :: {type_str} = 42");
-    let prog = crate::section_tests::p(&input);
+    let prog = p(&input);
     match &prog.session_activity[0] {
         SessionCommand::Set(SessionSetCommand::Parameter {
             type_annotation, ..

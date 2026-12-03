@@ -561,10 +561,8 @@ fn compile_condition(
             "conditional selector label id exceeds catalog space".into(),
         ));
     };
-    let label_name = store.reverse_vertex_label_name(
-        graph_id,
-        gleaph_graph_kernel::entry::VertexLabelId::from_raw(label_u16),
-    )?;
+    let label_name =
+        store.reverse_vertex_label_name(graph_id, VertexLabelId::from_raw(label_u16))?;
     if label != &label_name {
         return Err(RouterError::InvalidArgument(format!(
             "conditional selector label '{label}' does not match the granted label \
@@ -721,11 +719,9 @@ fn compile_chain(
         .expect("chains hold at least one hop");
     let terminal_label_name = store.reverse_vertex_label_name(
         graph_id,
-        gleaph_graph_kernel::entry::VertexLabelId::from_raw(
-            u16::try_from(terminal_label).map_err(|_| {
-                RouterError::Internal("terminal vertex label id exceeds catalog space".into())
-            })?,
-        ),
+        VertexLabelId::from_raw(u16::try_from(terminal_label).map_err(|_| {
+            RouterError::Internal("terminal vertex label id exceeds catalog space".into())
+        })?),
     )?;
     let declared_terminal: std::collections::BTreeMap<String, ValueType> =
         try_property_schema_for_graph_id(graph_id)?.map_or_default(|schema| {
@@ -1766,7 +1762,7 @@ mod publication_tests {
     pub(crate) fn owned_graph(owner: Principal, graph_name: &str) -> GraphId {
         let store = RouterStore::new();
         let registrar = principal(u8::MAX);
-        crate::facade::auth::grant_admins(&[registrar]);
+        auth::grant_admins(&[registrar]);
         store
             .admin_register_graph(
                 registrar,
@@ -1800,7 +1796,7 @@ mod publication_tests {
     }
 
     /// Grants exactly one capability bit to a fixture principal.
-    fn upsert_caps(p: Principal, caps: gleaph_auth::AdminCaps) {
+    fn upsert_caps(p: Principal, caps: AdminCaps) {
         crate::facade::stable::ROUTER_AUTH_STATE.with_borrow_mut(|state| {
             state.upsert_caps(p, caps).expect("non-anonymous principal");
         });
@@ -1863,7 +1859,7 @@ mod publication_tests {
         let owner = principal(2);
         owned_graph(owner, "publication_gates");
         let publisher = principal(3); // PREPARE_REGISTER only: no tenancy, no grant rows
-        upsert_caps(publisher, gleaph_auth::AdminCaps::PREPARE_REGISTER);
+        upsert_caps(publisher, AdminCaps::PREPARE_REGISTER);
 
         prepare_fixture(owner, "scan_q", "MATCH (n) RETURN n");
         // Invariant 7 negative: the unlabeled scan demands tenancy-only coverage the
@@ -1895,7 +1891,7 @@ mod publication_tests {
         // The registry owner holds no caps and no grant rows at all — ownership IS the
         // implicit root of data-plane authority (ADR 0074), evaluated at
         // publication time through the same coverage evaluation enforcement uses.
-        assert_eq!(auth::caps_of(&owner), gleaph_auth::AdminCaps::empty());
+        assert_eq!(auth::caps_of(&owner), AdminCaps::empty());
         execute_as(owner, "GRANT EXECUTE ON PREPARED QUERY root_q TO PUBLIC")
             .expect("implicit ownership root admits publication");
         assert!(stored(GrantSubject::Public, "root_q"));
@@ -1907,7 +1903,7 @@ mod publication_tests {
         owned_graph(owner, "publication_coverage");
         intern_vocabulary("publication_coverage");
         let publisher = principal(6);
-        upsert_caps(publisher, gleaph_auth::AdminCaps::PREPARE_REGISTER);
+        upsert_caps(publisher, AdminCaps::PREPARE_REGISTER);
         prepare_fixture(owner, "pattern_q", "MATCH (:Pub)-[:KNOWS]->(:Pub)");
 
         // The publisher's rows arrive through the ordinary GRANT grammar (the owner
@@ -1961,7 +1957,7 @@ mod publication_tests {
         // An unrelated capability is not publication authority: no ownership, no
         // PREPARE_REGISTER — even though a constant-only set is trivially coverable.
         let stranger = principal(8);
-        upsert_caps(stranger, gleaph_auth::AdminCaps::CALL_PROCEDURE);
+        upsert_caps(stranger, AdminCaps::CALL_PROCEDURE);
         let err = execute_as(stranger, "GRANT EXECUTE ON PREPARED QUERY auth_q TO PUBLIC")
             .expect_err("requirement coverage never substitutes for authority");
         assert!(matches!(err, RouterError::Forbidden));
@@ -2050,7 +2046,7 @@ mod conditional_policy_tests {
         list_graph_grants(graph_name, owner).expect("owner listing")
     }
 
-    fn stored_predicates() -> Vec<(gleaph_auth::GrantSubject, Rc<CompiledPredicate>)> {
+    fn stored_predicates() -> Vec<(GrantSubject, Rc<CompiledPredicate>)> {
         auth::grant_rows()
             .into_iter()
             .filter_map(|row| row.predicate.map(|p| (row.subject, p)))
@@ -2285,10 +2281,7 @@ mod conditional_policy_tests {
         assert_eq!(predicate.conjuncts.len(), 0, "pure-EXISTS condition");
         let chain = predicate.chain.as_ref().expect("compiled chain");
         assert_eq!(chain.hops.len(), 1);
-        assert_eq!(
-            chain.hops[0].direction,
-            gleaph_auth::PredicateHopDirection::Outgoing
-        );
+        assert_eq!(chain.hops[0].direction, PredicateHopDirection::Outgoing);
         assert_eq!(chain.terminal_conjuncts.len(), 1);
         assert_eq!(chain.terminal_conjuncts[0].value, PredicateValue::MsgCaller);
 

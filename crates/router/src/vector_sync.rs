@@ -22,7 +22,7 @@ use gleaph_message_sizing::{FitError, SizeHint, SizingPolicy, adaptive_fitting_p
 #[cfg(all(test, not(target_family = "wasm")))]
 thread_local! {
     static TEST_DETACH_SHARD_HOOK: std::cell::RefCell<
-        Option<std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>>,
+        Option<std::pin::Pin<Box<dyn Future<Output = ()>>>>,
     > =
         const { std::cell::RefCell::new(None) };
     static TEST_DETACH_SHARD_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
@@ -30,7 +30,7 @@ thread_local! {
 
 /// Install a one-shot host continuation at the successful Vector detach response boundary.
 #[cfg(all(test, not(target_family = "wasm")))]
-pub(crate) fn set_test_detach_shard_hook(hook: impl std::future::Future<Output = ()> + 'static) {
+pub(crate) fn set_test_detach_shard_hook(hook: impl Future<Output = ()> + 'static) {
     TEST_DETACH_SHARD_HOOK.with_borrow_mut(|current| *current = Some(Box::pin(hook)));
     TEST_DETACH_SHARD_CALLS.set(0);
 }

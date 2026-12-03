@@ -196,7 +196,7 @@ impl<'a> ForReader<'a> {
     }
 }
 
-impl super::PostingReader for ForReader<'_> {
+impl PostingReader for ForReader<'_> {
     fn len(&self) -> u32 {
         self.count
     }

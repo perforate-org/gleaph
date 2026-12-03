@@ -28,7 +28,6 @@
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(

@@ -11,7 +11,6 @@
         clippy::expect_used,
         clippy::option_option,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -61,11 +60,7 @@ fn scan_intent(plan: &PhysicalPlan) -> Option<Option<String>> {
     match plan.ops().first() {
         Some(PlanOp::IndexScan {
             ordered_by_sort, ..
-        }) => Some(
-            ordered_by_sort
-                .as_ref()
-                .map(std::string::ToString::to_string),
-        ),
+        }) => Some(ordered_by_sort.as_ref().map(ToString::to_string)),
         _ => None,
     }
 }

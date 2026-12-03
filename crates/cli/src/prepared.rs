@@ -152,12 +152,7 @@ pub fn text_fusion_directive(source: &str) -> Result<Option<TextFusionDirective>
                 )));
             }
         }
-        if properties.len()
-            != properties
-                .iter()
-                .collect::<std::collections::BTreeSet<_>>()
-                .len()
-        {
+        if properties.len() != properties.iter().collect::<BTreeSet<_>>().len() {
             return Err(PreparedError::Gql(
                 "@text-fusion property list contains duplicates".into(),
             ));
@@ -2297,7 +2292,7 @@ mod tests {
         let token_json = r#"{"mutation_id":9,"shards":[{"shard_id":2,"label_stats_seq":null}]}"#;
         let mode = parse_read_mode(&["at-least".to_owned(), token_json.to_owned()])
             .expect("at-least with token");
-        let gleaph_graph_kernel::plan_exec::ReadMode::AtLeast(token) = &mode else {
+        let ReadMode::AtLeast(token) = &mode else {
             panic!("expected AtLeast, got {mode:?}");
         };
         assert_eq!(token.mutation_id, 9);

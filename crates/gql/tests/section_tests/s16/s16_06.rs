@@ -159,8 +159,8 @@ mod path_search_prefix {
             Some(PathPatternPrefix::Search(SearchPrefix::ShortestKGroup {
                 k: PathCount::Literal(2),
                 mode: None,
-                path_keyword: Some(gleaph_gql::ast::PathOrPaths::Paths),
-                group_keyword: gleaph_gql::ast::GroupOrGroups::Group,
+                path_keyword: Some(PathOrPaths::Paths),
+                group_keyword: GroupOrGroups::Group,
             })),
             "expected SHORTEST 2 PATHS GROUP search prefix"
         );
@@ -176,7 +176,7 @@ mod path_search_prefix {
                 k: PathCount::Literal(3),
                 mode: None,
                 path_keyword: None,
-                group_keyword: gleaph_gql::ast::GroupOrGroups::Groups,
+                group_keyword: GroupOrGroups::Groups,
             })),
         );
     }
@@ -202,7 +202,7 @@ mod path_search_prefix {
             pp.prefix,
             Some(PathPatternPrefix::Search(SearchPrefix::All {
                 mode: Some(PathMode::Trail),
-                path_keyword: Some(gleaph_gql::ast::PathOrPaths::Paths),
+                path_keyword: Some(PathOrPaths::Paths),
             })),
         );
     }
@@ -242,7 +242,7 @@ mod path_search_prefix {
             pp.prefix,
             Some(PathPatternPrefix::Search(SearchPrefix::AllShortest {
                 mode: Some(PathMode::Walk),
-                path_keyword: Some(gleaph_gql::ast::PathOrPaths::Path),
+                path_keyword: Some(PathOrPaths::Path),
             })),
         );
     }
@@ -296,7 +296,7 @@ mod path_search_prefix {
             pp.prefix,
             Some(PathPatternPrefix::Search(SearchPrefix::CountPaths {
                 mode: None,
-                path_keyword: Some(gleaph_gql::ast::PathOrPaths::Paths),
+                path_keyword: Some(PathOrPaths::Paths),
             })),
         );
     }

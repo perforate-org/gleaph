@@ -30,7 +30,7 @@ use crate::patch::{EdgePatch, GraphBatch, GraphPatch, NodePatch};
 pub struct KeyedGraph<NK, EK, N = (), E = (), S = crate::hash::DefaultBuildHasher> {
     graph: Graph<N, E>,
     node_keys: HashMap<NK, NodeId, S>,
-    edge_keys: HashMap<EK, crate::graph::EdgeId, S>,
+    edge_keys: HashMap<EK, EdgeId, S>,
 }
 
 impl<NK, EK, N, E, S> Default for KeyedGraph<NK, EK, N, E, S>

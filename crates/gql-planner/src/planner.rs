@@ -154,7 +154,7 @@ pub fn build_statement_plan_output_with_schema(
 fn build_statement_plan_with_binding_kinds_and_options(
     stmt: &Statement,
     options: PlanBuildOptions<'_>,
-    binding_kinds: Option<&std::collections::BTreeMap<String, BindingKind>>,
+    binding_kinds: Option<&BTreeMap<String, BindingKind>>,
     schema: &dyn PropertySchema,
 ) -> Result<PhysicalPlan, PlannerError> {
     match stmt {
@@ -165,7 +165,7 @@ fn build_statement_plan_with_binding_kinds_and_options(
             schema,
         ),
         Statement::Insert(insert_stmt) => {
-            let empty_kinds = std::collections::BTreeMap::new();
+            let empty_kinds = BTreeMap::new();
             let binding_kinds = binding_kinds.unwrap_or(&empty_kinds);
             let mut plan = PhysicalPlan::default();
             plan_insert(
@@ -215,7 +215,7 @@ fn build_statement_plan_with_binding_kinds_and_options(
 fn build_statement_plan_with_binding_kinds(
     stmt: &Statement,
     stats: Option<&dyn GraphStats>,
-    binding_kinds: Option<&std::collections::BTreeMap<String, BindingKind>>,
+    binding_kinds: Option<&BTreeMap<String, BindingKind>>,
     schema: &dyn PropertySchema,
 ) -> Result<PhysicalPlan, PlannerError> {
     match stmt {
@@ -223,7 +223,7 @@ fn build_statement_plan_with_binding_kinds(
             build_composite_plan_with_binding_kinds(composite, stats, binding_kinds, schema)
         }
         Statement::Insert(insert_stmt) => {
-            let empty_kinds = std::collections::BTreeMap::new();
+            let empty_kinds = BTreeMap::new();
             let binding_kinds = binding_kinds.unwrap_or(&empty_kinds);
             let mut plan = PhysicalPlan::default();
             plan_insert(
@@ -674,7 +674,7 @@ fn collect_use_graph_pushdown(ops: &[PlanOp], out: &mut Vec<UseGraphPushdownInfo
             } => {
                 let graph_name = graph_name
                     .iter()
-                    .map(std::convert::AsRef::as_ref)
+                    .map(AsRef::as_ref)
                     .collect::<Vec<_>>()
                     .join(".");
                 out.push(analyze_remote_use_graph_pushdown(&graph_name, sub_plan));
@@ -922,8 +922,8 @@ fn populate_semantic_annotations(
 /// chained DML statements can resolve graph element endpoints by identity rather
 /// than by value.
 fn statement_boundary_hidden_variables(
-    next_kinds: &std::collections::BTreeMap<String, BindingKind>,
-) -> std::collections::BTreeSet<String> {
+    next_kinds: &BTreeMap<String, BindingKind>,
+) -> BTreeSet<String> {
     next_kinds
         .iter()
         .filter(|(_, kind)| {
@@ -940,10 +940,7 @@ fn statement_boundary_hidden_variables(
 /// that typed graph bindings needed by the next statement are not dropped from
 /// the physical row.  This preserves vertex/edge identity across NEXT without
 /// converting the bindings to plain `Value`.
-fn extend_boundary_projection_with_hidden_variables(
-    ops: &mut [PlanOp],
-    hidden: &std::collections::BTreeSet<String>,
-) {
+fn extend_boundary_projection_with_hidden_variables(ops: &mut [PlanOp], hidden: &BTreeSet<String>) {
     if hidden.is_empty() {
         return;
     }
@@ -952,7 +949,7 @@ fn extend_boundary_projection_with_hidden_variables(
             PlanOp::Project { columns, .. } | PlanOp::Materialize { columns, .. } => columns,
             _ => return,
         };
-        let existing: std::collections::BTreeSet<String> = columns
+        let existing: BTreeSet<String> = columns
             .iter()
             .filter_map(|col| {
                 if let ExprKind::Variable(var) = &col.expr.kind {

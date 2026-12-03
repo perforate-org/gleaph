@@ -725,7 +725,7 @@ pub(super) fn emit_scan_for_node(
             label: seed.label.clone(),
             property: seed.property.clone(),
             query: seed.query.clone(),
-            mode: crate::plan::TextScanMode::Threshold {
+            mode: TextScanMode::Threshold {
                 cmp: seed.cmp,
                 bound: seed.bound.clone(),
             },

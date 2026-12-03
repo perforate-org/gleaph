@@ -387,9 +387,7 @@ pub(crate) fn extract_string_prefix_predicate(expr: &Expr) -> Option<(String, St
 #[cfg(feature = "cypher")]
 pub(crate) fn string_prefix_pattern_scan_value(pattern: &Expr) -> Option<ScanValue> {
     match &pattern.kind {
-        ExprKind::Literal(gleaph_gql::Value::Text(_)) | ExprKind::Parameter(_) => {
-            scan_value_from_expr(pattern)
-        }
+        ExprKind::Literal(Value::Text(_)) | ExprKind::Parameter(_) => scan_value_from_expr(pattern),
         _ => None,
     }
 }
@@ -476,7 +474,7 @@ pub(crate) fn extract_like_prefix_predicate(expr: &Expr) -> Option<(String, Stri
         escape,
     } = &expr.kind
         && let Some((var, prop)) = extract_property_access(lhs)
-        && let ExprKind::Literal(gleaph_gql::Value::Text(literal)) = &pattern.kind
+        && let ExprKind::Literal(Value::Text(literal)) = &pattern.kind
     {
         // Resolve the escape clause statically: absent means the default
         // backslash; a single-scalar Text literal replaces it. Anything else
@@ -484,7 +482,7 @@ pub(crate) fn extract_like_prefix_predicate(expr: &Expr) -> Option<(String, Stri
         let escape = match escape {
             None => None,
             Some(escape) => match &escape.kind {
-                ExprKind::Literal(gleaph_gql::Value::Text(literal)) => {
+                ExprKind::Literal(Value::Text(literal)) => {
                     let mut chars = literal.chars();
                     match (chars.next(), chars.next()) {
                         (Some(single), None) => Some(single),
@@ -499,7 +497,7 @@ pub(crate) fn extract_like_prefix_predicate(expr: &Expr) -> Option<(String, Stri
             return Some((
                 var,
                 prop,
-                ScanValue::Literal(gleaph_gql::Value::Text(prefix.into_owned())),
+                ScanValue::Literal(Value::Text(prefix.into_owned())),
             ));
         }
     }
@@ -660,16 +658,14 @@ pub fn find_index_intersection(
 }
 
 /// Convert an expression to a [`ScanValue`] if it's a literal or parameter.
-pub(crate) fn scan_value_from_expr(expr: &Expr) -> Option<crate::plan::ScanValue> {
+pub(crate) fn scan_value_from_expr(expr: &Expr) -> Option<ScanValue> {
     match &expr.kind {
-        ExprKind::Literal(v) => Some(crate::plan::ScanValue::Literal(v.clone())),
+        ExprKind::Literal(v) => Some(ScanValue::Literal(v.clone())),
         ExprKind::ListLiteral(_)
         | ExprKind::ListConstructor { .. }
         | ExprKind::RecordLiteral(_)
-        | ExprKind::RecordConstructor(_) => {
-            const_value_from_expr(expr).map(crate::plan::ScanValue::Literal)
-        }
-        ExprKind::Parameter(p) => Some(crate::plan::ScanValue::Parameter(p.clone().into())),
+        | ExprKind::RecordConstructor(_) => const_value_from_expr(expr).map(ScanValue::Literal),
+        ExprKind::Parameter(p) => Some(ScanValue::Parameter(p.clone().into())),
         _ => None,
     }
 }
@@ -677,18 +673,18 @@ pub(crate) fn scan_value_from_expr(expr: &Expr) -> Option<crate::plan::ScanValue
 /// Build the [`ScanValue::InList`] point-probe union for a non-negated
 /// `IN [elements…]` predicate. Returns `None` when any element is not a
 /// scannable literal/parameter, so the predicate keeps its residual filter.
-pub(crate) fn inlist_scan_value_from_expr(expr: &Expr) -> Option<crate::plan::ScanValue> {
+pub(crate) fn inlist_scan_value_from_expr(expr: &Expr) -> Option<ScanValue> {
     if let ExprKind::InList {
         list,
         negated: false,
         ..
     } = &expr.kind
     {
-        let elements: Vec<crate::plan::ScanValue> = list
+        let elements: Vec<ScanValue> = list
             .iter()
             .map(scan_value_from_expr)
             .collect::<Option<Vec<_>>>()?;
-        return Some(crate::plan::ScanValue::InList(elements));
+        return Some(ScanValue::InList(elements));
     }
     None
 }

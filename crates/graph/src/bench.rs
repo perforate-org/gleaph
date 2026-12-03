@@ -281,9 +281,9 @@ fn setup_repeated_edge_cost_cache_graph(store: &GraphStore) -> (VertexId, Vertex
     let label_id = crate::test_labels::edge_label_id_for_name("BenchWspWgtEdge");
     crate::test_labels::install_test_edge_inline_property_profile(
         label_id,
-        gleaph_graph_kernel::entry::EdgeInlinePropertyProfile {
+        EdgeInlinePropertyProfile {
             byte_width: 2,
-            encoding: gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding::RawU16,
+            encoding: EdgeInlinePropertyEncoding::RawU16,
         },
     );
     crate::test_labels::install_test_edge_inline_property(
@@ -784,7 +784,7 @@ fn expand_filter_plan() -> PhysicalPlan {
                     expr: Box::new(Expr::new(ExprKind::Variable("b".to_owned()))),
                     property: "tag".to_owned(),
                 })),
-                op: gleaph_gql::ast::CmpOp::Eq,
+                op: CmpOp::Eq,
                 right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(1)))),
             })],
             edge_property_projection: None,
@@ -1402,7 +1402,7 @@ fn expand_filter_10pct_plan() -> PhysicalPlan {
                     expr: Box::new(Expr::new(ExprKind::Variable("b".to_owned()))),
                     property: "tag".to_owned(),
                 })),
-                op: gleaph_gql::ast::CmpOp::Eq,
+                op: CmpOp::Eq,
                 right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(1)))),
             })],
             edge_property_projection: None,
@@ -1630,7 +1630,7 @@ fn setup_expand_vector_graph_with_scale(store: &GraphStore, scale: ExpandVectorG
     assert!(scale.pass <= scale.total, "pass must not exceed total");
     assert!(scale.dims > 0, "vector dims must be non-zero");
     assert!(
-        scale.dims * std::mem::size_of::<f32>() <= 64,
+        scale.dims * size_of::<f32>() <= 64,
         "W64 vector profile can hold at most 64 bytes"
     );
     let label_id = crate::test_labels::edge_label_id_for_name(scale.edge_label);
@@ -1929,7 +1929,7 @@ fn bench_graph_profile_setup_50kscan() -> canbench_rs::BenchResult {
     let store = GraphStore::new();
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope("graph_setup_50kscan_total");
-        std::hint::black_box(setup_expand_mixed_label_hub_graph_scaled(
+        black_box(setup_expand_mixed_label_hub_graph_scaled(
             &store,
             EXPAND_MIXED_LABEL_COUNT_XL,
             EXPAND_EDGES_PER_LABEL_XL,
@@ -2813,9 +2813,7 @@ fn bench_graph_local_unique_purge_page_256() -> canbench_rs::BenchResult {
 
 const INLINE_EDGE_COUNT: u32 = 1_000;
 
-fn setup_inline_scalar_edges(
-    store: &GraphStore,
-) -> (VertexId, gleaph_graph_kernel::entry::EdgeLabelId) {
+fn setup_inline_scalar_edges(store: &GraphStore) -> (VertexId, EdgeLabelId) {
     let label_id = crate::test_labels::edge_label_id_for_name("BenchInlineRoad");
     crate::test_labels::install_test_edge_inline_property_profile(
         label_id,
@@ -3050,9 +3048,7 @@ fn bench_graph_inline_scalar_filter_1k() -> canbench_rs::BenchResult {
 
 // --- Inline edge STRUCT read access benches (ADR 0034) ---
 
-fn setup_inline_struct_edges(
-    store: &GraphStore,
-) -> (VertexId, gleaph_graph_kernel::entry::EdgeLabelId) {
+fn setup_inline_struct_edges(store: &GraphStore) -> (VertexId, EdgeLabelId) {
     let label_id = crate::test_labels::edge_label_id_for_name("BenchInlineStructRoad");
     let total_width: u16 = 16;
     crate::test_labels::install_test_edge_inline_property_profile(

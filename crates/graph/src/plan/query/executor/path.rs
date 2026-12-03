@@ -183,7 +183,7 @@ pub(crate) async fn execute_shortest_path(
                 )?
             }
             ShortestPathCost::EdgeCostExpr { edge_var, expr } => weighted_shortest_paths_between(
-                crate::plan::query::executor::path::search::PathQuery {
+                PathQuery {
                     store,
                     src: src_id,
                     dst: dst_id,
@@ -193,7 +193,7 @@ pub(crate) async fn execute_shortest_path(
                     execution,
                     var_len: var_len_ref,
                 },
-                crate::plan::query::executor::path::weighted::WeightedCostQuery {
+                weighted::WeightedCostQuery {
                     edge_var: edge_var.as_ref(),
                     cost_expr: expr,
                     parameters,
@@ -206,7 +206,7 @@ pub(crate) async fn execute_shortest_path(
         let ShortestPathSearchResult { states, found } = paths;
         let edge_key = emit_edge_binding.then(|| edge.to_string());
         let path_key = emit_path_binding
-            .then(|| path_var.as_ref().map(std::string::ToString::to_string))
+            .then(|| path_var.as_ref().map(ToString::to_string))
             .flatten();
         let path_states = Arc::new(states);
         let path_only_rows = path_key.as_ref().is_some_and(|path_key| {
@@ -452,7 +452,7 @@ impl ShortestFixedLabelExpand {
                 store.for_each_undirected_edges_for_label(
                     current,
                     label,
-                    gleaph_graph_kernel::entry::EdgeOrder::Ascending,
+                    EdgeOrder::Ascending,
                     |edge| {
                         if expand_err.is_some() {
                             return;

@@ -25,7 +25,6 @@
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     missing_docs,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(

@@ -477,7 +477,7 @@ pub async fn read_unique_effect_proof(
 /// `owner_element_id` (ADR 0030). An `update` call so the answer is replicated.
 pub async fn read_unique_release_effects(
     graph: Principal,
-    mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
+    mutation_id: MutationId,
     after_ordinal: Option<u32>,
     limit: u32,
 ) -> Result<Vec<gleaph_graph_kernel::federation::UniqueEffectReceipt>, String> {
@@ -495,7 +495,7 @@ pub async fn read_unique_release_effects(
 /// including an orphan `Acquire`. An `update` call so the answer is replicated.
 pub async fn read_unique_mutation_effects(
     graph: Principal,
-    mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
+    mutation_id: MutationId,
     after_ordinal: Option<u32>,
     limit: u32,
 ) -> Result<Vec<gleaph_graph_kernel::federation::UniqueEffectReceipt>, String> {
@@ -548,10 +548,10 @@ mod tests {
         let fut = execute_plan_on_graph(
             Principal::anonymous(),
             ExecutePlanArgs {
-                target_shard_id: gleaph_graph_kernel::federation::ShardId::new(0),
+                target_shard_id: ShardId::new(0),
                 element_id_encoding_key: ElementIdEncodingKey::host_test_fixture().0,
                 mutation_id: None,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
                 plan_blob: vec![],
                 params_blob: vec![],
                 mode: GqlExecutionMode::Query,

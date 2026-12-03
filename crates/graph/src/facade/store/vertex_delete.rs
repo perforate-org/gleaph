@@ -744,7 +744,7 @@ mod tests {
         )
         .expect("mark pre-fold");
         store
-            .run_maintenance_best_effort(crate::facade::store::MaintenanceBudget {
+            .run_maintenance_best_effort(MaintenanceBudget {
                 max_instructions: 0,
                 reserve_instructions: 0,
                 max_steps: None,
