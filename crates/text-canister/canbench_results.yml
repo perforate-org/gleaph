@@ -40,28 +40,35 @@ benches:
   bench_query_term_candidates_capped:
     total:
       calls: 1
-      instructions: 1566029
+      instructions: 1557924
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100:
     total:
       calls: 1
-      instructions: 2885880
+      instructions: 2892307
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100_unscored:
     total:
       calls: 1
-      instructions: 117308
+      instructions: 117679
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_query_terms_long_top100:
+    total:
+      calls: 1
+      instructions: 11220998
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_terms_mixed_top100:
     total:
       calls: 1
-      instructions: 14707912
+      instructions: 12078127
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
