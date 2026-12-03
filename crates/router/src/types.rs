@@ -2915,6 +2915,9 @@ pub struct ProvisionGraphArgs {
     /// Whether a provisioned TEXT canister keeps term positions (`WITH POSITIONS`); ignored
     /// for other resource kinds.
     pub text_positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
+    /// Snowball language of a provisioned TEXT canister (`LANGUAGE <name>`); `Unspecified`
+    /// means no stemming. Ignored for other resource kinds.
+    pub text_language: gleaph_graph_kernel::provisioning::init_args::TextLanguage,
 }
 
 /// Router ingress response for `provision_graph`: a mirror of `ProvisionAcceptResponse`.
@@ -2972,6 +2975,7 @@ mod outbound_tests {
             text_analyzer_id: 1,
             text_kinds: vec![gleaph_graph_kernel::provisioning::dictionary::DictKind::Japanese],
             text_positions: Default::default(),
+            text_language: Default::default(),
         };
         let bytes = Encode!(&args).expect("encode ProvisionGraphArgs");
         let decoded: ProvisionGraphArgs =

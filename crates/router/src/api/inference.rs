@@ -120,6 +120,7 @@ async fn provision_inference_canister(
         text_analyzer_id: 0,
         text_kinds: Vec::new(),
         text_positions: Default::default(),
+        text_language: Default::default(),
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canister = match issuance.response() {

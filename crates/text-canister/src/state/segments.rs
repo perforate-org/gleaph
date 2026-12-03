@@ -1155,7 +1155,11 @@ mod tests {
     }
 
     fn index() -> SegmentIndex<VectorMemory> {
-        SegmentIndex::init(memories(), Analyzer::new(1, 0), TextPositions::Omitted)
+        SegmentIndex::init(
+            memories(),
+            crate::analyzer::Pipeline::of(1).segment_analyzer(),
+            TextPositions::Omitted,
+        )
     }
 
     /// A merge stopped after every piece of work, reopened as after an upgrade, with deletes and
@@ -1163,8 +1167,11 @@ mod tests {
     #[test]
     fn merges_resume_across_reopens_and_carry_late_deletions() {
         let regions = memories();
-        let mut index =
-            SegmentIndex::init(regions.clone(), Analyzer::new(1, 0), TextPositions::Omitted);
+        let mut index = SegmentIndex::init(
+            regions.clone(),
+            crate::analyzer::Pipeline::of(1).segment_analyzer(),
+            TextPositions::Omitted,
+        );
         let text = |key: u64| format!("w{} w{} all", key % 7, key % 13);
         let mut model: HeapMap<u64, String> = HeapMap::new();
         for segment in 0..MERGE_FANOUT as u64 {
@@ -1190,7 +1197,7 @@ mod tests {
             if steps % 5 == 0 {
                 index = SegmentIndex::init(
                     regions.clone(),
-                    Analyzer::new(1, 0),
+                    crate::analyzer::Pipeline::of(1).segment_analyzer(),
                     TextPositions::Omitted,
                 );
             }
@@ -1374,21 +1381,15 @@ mod tests {
 
     fn positioned(text: &str) -> Option<Analyzed> {
         Some(
-            crate::analyzer::analyze_positioned(
-                crate::analyzer::ANALYZER_MULTILINGUAL,
-                text,
-                TextPositions::Kept,
-            )
-            .stored(),
+            crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_MULTILINGUAL)
+                .analyze_positioned(text, TextPositions::Kept)
+                .stored(),
         )
     }
 
     fn phrase_keys(index: &SegmentIndex<VectorMemory>, phrase: &str) -> Vec<u64> {
-        let analyzed = crate::analyzer::analyze_positioned(
-            crate::analyzer::ANALYZER_MULTILINGUAL,
-            phrase,
-            TextPositions::Kept,
-        );
+        let analyzed = crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_MULTILINGUAL)
+            .analyze_positioned(phrase, TextPositions::Kept);
         let query = concorde_segment::Phrase::new(analyzed.surface()).into();
         let mut keys: Vec<u64> = index
             .search_phrase(&query, 1000, None)
@@ -1405,7 +1406,13 @@ mod tests {
     #[test]
     fn phrases_match_across_segments_and_resumed_merges() {
         let regions = memories();
-        let open = || SegmentIndex::init(regions.clone(), Analyzer::new(0, 0), TextPositions::Kept);
+        let open = || {
+            SegmentIndex::init(
+                regions.clone(),
+                crate::analyzer::Pipeline::of(0).segment_analyzer(),
+                TextPositions::Kept,
+            )
+        };
         let mut index = open();
         let text = |key: u64| match key % 4 {
             0 => format!("the quick brown fox w{}", key % 5),

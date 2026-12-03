@@ -239,9 +239,9 @@ fn bench_analyze_composite_per_doc() -> canbench_rs::BenchResult {
     // Correctness gate outside the measured closure: the composite emits a superset
     // of the bigram units (dual emission adds stems, never removes surfaces).
     let bigram =
-        crate::analyzer::analyze_pinned(crate::analyzer::ANALYZER_UNICODE_BIGRAM, &doc_text);
+        crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_UNICODE_BIGRAM).analyze(&doc_text);
     let composite =
-        crate::analyzer::analyze_pinned(crate::analyzer::ANALYZER_MULTILINGUAL, &doc_text);
+        crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_MULTILINGUAL).analyze(&doc_text);
     for unit in &bigram {
         assert!(
             composite.contains(unit),
@@ -249,8 +249,8 @@ fn bench_analyze_composite_per_doc() -> canbench_rs::BenchResult {
         );
     }
     canbench_rs::bench_fn(move || {
-        let units =
-            crate::analyzer::analyze_pinned(crate::analyzer::ANALYZER_MULTILINGUAL, &doc_text);
+        let units = crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_MULTILINGUAL)
+            .analyze(&doc_text);
         black_box(units);
     })
 }
@@ -274,8 +274,8 @@ fn bench_analyze_bigram_per_doc() -> canbench_rs::BenchResult {
         .join(" ");
     let doc_text = black_box(doc_text);
     canbench_rs::bench_fn(move || {
-        let units =
-            crate::analyzer::analyze_pinned(crate::analyzer::ANALYZER_UNICODE_BIGRAM, &doc_text);
+        let units = crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_UNICODE_BIGRAM)
+            .analyze(&doc_text);
         black_box(units);
     })
 }

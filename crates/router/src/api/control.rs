@@ -475,6 +475,7 @@ async fn register_provisioned_graph(
         text_analyzer_id: 0,
         text_kinds: Vec::new(),
         text_positions: Default::default(),
+        text_language: Default::default(),
     };
     let response = crate::provisioning::graph::provision_graph_flow(caller, provision_args).await?;
     // Accepted (fresh), Replay (already admitted), and Completed (already acked) all mean the

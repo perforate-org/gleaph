@@ -75,10 +75,101 @@ pub enum TextPositions {
     Kept,
 }
 
+/// The language whose stemmer a text index applies to its words, pinned at creation
+/// (`LANGUAGE <name>`).
+///
+/// `Unspecified` (the default) analyzes every language alike, words as written. A named
+/// language adds each word's Snowball stem as a term of its own beside the word: measured on
+/// MIRACL, MLDR and BEIR, that gains up to +0.06 nDCG@10 in the named language and never loses
+/// more than 0.005, at about twice the index and query cost; stemming without knowing the
+/// language, or the stem alone, loses in some. The closed set is Snowball's.
+#[derive(CandidType, Deserialize, serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextLanguage {
+    /// No stemming.
+    #[default]
+    Unspecified,
+    Arabic,
+    Danish,
+    Dutch,
+    English,
+    Finnish,
+    French,
+    German,
+    Greek,
+    Hungarian,
+    Italian,
+    Norwegian,
+    Portuguese,
+    Romanian,
+    Russian,
+    Spanish,
+    Swedish,
+    Tamil,
+    Turkish,
+}
+
+impl TextLanguage {
+    /// Every named language, in DDL-name order.
+    pub const NAMED: [Self; 18] = [
+        Self::Arabic,
+        Self::Danish,
+        Self::Dutch,
+        Self::English,
+        Self::Finnish,
+        Self::French,
+        Self::German,
+        Self::Greek,
+        Self::Hungarian,
+        Self::Italian,
+        Self::Norwegian,
+        Self::Portuguese,
+        Self::Romanian,
+        Self::Russian,
+        Self::Spanish,
+        Self::Swedish,
+        Self::Tamil,
+        Self::Turkish,
+    ];
+
+    /// The DDL name (`english`); `None` for [`Self::Unspecified`], which has no clause.
+    pub const fn name(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Unspecified => return None,
+            Self::Arabic => "arabic",
+            Self::Danish => "danish",
+            Self::Dutch => "dutch",
+            Self::English => "english",
+            Self::Finnish => "finnish",
+            Self::French => "french",
+            Self::German => "german",
+            Self::Greek => "greek",
+            Self::Hungarian => "hungarian",
+            Self::Italian => "italian",
+            Self::Norwegian => "norwegian",
+            Self::Portuguese => "portuguese",
+            Self::Romanian => "romanian",
+            Self::Russian => "russian",
+            Self::Spanish => "spanish",
+            Self::Swedish => "swedish",
+            Self::Tamil => "tamil",
+            Self::Turkish => "turkish",
+        })
+    }
+
+    /// The named language a DDL name spells, ASCII case-insensitively.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::NAMED.into_iter().find(|language| {
+            language
+                .name()
+                .is_some_and(|n| n.eq_ignore_ascii_case(name))
+        })
+    }
+}
+
 /// Candid init args for a Text canister issued by Provision (plan 0297; analyzer id per
 /// plan 0331; dictionary kinds per plan 0343). The Candid shape mirrors
 /// `text_canister::TextCanisterInitArgs` exactly (`controller`, `analyzer_id`,
-/// `dict_relay_caller`, `kinds`, `positions`); this module only fixes the wire shape so Router-built
+/// `dict_relay_caller`, `kinds`, `positions`, `language`); this module only fixes the wire shape so Router-built
 /// install args decode in the text canister's init handler.
 #[derive(CandidType, Deserialize, serde::Serialize, Clone, Debug, Default)]
 pub struct TextCanisterInitArgs {
@@ -99,6 +190,8 @@ pub struct TextCanisterInitArgs {
     pub kinds: Vec<DictKind>,
     /// Whether the index keeps positions (`Omitted` by default).
     pub positions: TextPositions,
+    /// The language whose stems the index adds (`Unspecified` by default).
+    pub language: TextLanguage,
 }
 
 #[cfg(test)]
@@ -121,6 +214,7 @@ mod tests {
                     dict_relay_caller,
                     kinds: kinds.clone(),
                     positions: TextPositions::Kept,
+                    language: TextLanguage::German,
                 };
                 let bytes = encode_args((args.clone(),)).unwrap();
                 let decoded: (TextCanisterInitArgs,) = decode_args(&bytes).unwrap();
@@ -129,7 +223,23 @@ mod tests {
                 assert_eq!(decoded.0.dict_relay_caller, args.dict_relay_caller);
                 assert_eq!(decoded.0.kinds, args.kinds);
                 assert_eq!(decoded.0.positions, args.positions);
+                assert_eq!(decoded.0.language, args.language);
             }
         }
+    }
+
+    #[test]
+    fn text_language_names_round_trip() {
+        for language in TextLanguage::NAMED {
+            let name = language.name().unwrap();
+            assert_eq!(TextLanguage::from_name(name), Some(language));
+            assert_eq!(
+                TextLanguage::from_name(&name.to_uppercase()),
+                Some(language)
+            );
+        }
+        assert_eq!(TextLanguage::Unspecified.name(), None);
+        assert_eq!(TextLanguage::from_name("klingon"), None);
+        assert_eq!(TextLanguage::from_name("unspecified"), None);
     }
 }

@@ -341,6 +341,7 @@ pub(crate) async fn create_graph_admission(
         text_analyzer_id: 0, // plan 0332: koine (0) is the default; this flow carries no TextIndex resource
         text_kinds: Vec::new(),
         text_positions: Default::default(),
+        text_language: Default::default(),
     };
     create_graph_admission_with(
         caller,
@@ -748,6 +749,7 @@ fn build_install_args_with_router(
                     // dictionary (the default): the relay streams zero calls.
                     kinds: args.text_kinds.clone(),
                     positions: args.text_positions,
+                    language: args.text_language,
                 };
                 Encode!(&init).expect("encode TextCanisterInitArgs")
             }
@@ -868,6 +870,7 @@ mod tests {
             text_analyzer_id: 1,
             text_kinds: Vec::new(),
             text_positions: Default::default(),
+            text_language: Default::default(),
         }
     }
 
@@ -984,11 +987,13 @@ mod tests {
     }
 
     #[test]
-    fn text_index_install_args_carry_kinds_and_positions() {
+    fn text_index_install_args_carry_kinds_positions_and_language() {
         use candid::Decode;
         use gleaph_graph_kernel::federation::TextIndexId;
         use gleaph_graph_kernel::provisioning::dictionary::DictKind;
-        use gleaph_graph_kernel::provisioning::init_args::{TextCanisterInitArgs, TextPositions};
+        use gleaph_graph_kernel::provisioning::init_args::{
+            TextCanisterInitArgs, TextLanguage, TextPositions,
+        };
 
         let router = Principal::from_slice(&[0x41; 29]);
         let provision = Principal::from_slice(&[0x42; 29]);
@@ -1003,6 +1008,7 @@ mod tests {
             text_analyzer_id: 2,
             text_kinds: vec![DictKind::Japanese],
             text_positions: TextPositions::Kept,
+            text_language: TextLanguage::English,
             ..base
         };
         let install_args =
@@ -1017,6 +1023,7 @@ mod tests {
             "admission-resolved kinds ride the install args"
         );
         assert_eq!(init.positions, TextPositions::Kept, "so do positions");
+        assert_eq!(init.language, TextLanguage::English, "and the language");
     }
 
     #[test]
@@ -1790,6 +1797,7 @@ mod tests {
                 text_analyzer_id: 1,
                 text_kinds: Vec::new(),
                 text_positions: Default::default(),
+                text_language: Default::default(),
             };
             let graph_canister = Principal::from_slice(&[0x50; 29]);
             let created = vec![CreatedResource {

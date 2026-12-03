@@ -29,7 +29,7 @@
 
 use gleaph_gql::types::EdgeDirection;
 use gleaph_graph_kernel::index::IndexedPropertyKind;
-use gleaph_graph_kernel::provisioning::init_args::TextPositions;
+use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions};
 use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +50,7 @@ pub enum IndexDdlStatement {
 ///
 /// Grammar (recorded decision, 2026-08-26; analyzer clause per plan 0331; dictionary
 /// clause per plan 0343):
-/// `CREATE TEXT INDEX [IF NOT EXISTS] <name> FOR (<var>:<Label>) ON (<same var>.<prop>) [ ANALYZER <ident> [WITH DICTIONARY <lang>[, ...]] ] [WITH POSITIONS]`
+/// `CREATE TEXT INDEX [IF NOT EXISTS] <name> FOR (<var>:<Label>) ON (<same var>.<prop>) [ ANALYZER <ident> [WITH DICTIONARY <lang>[, ...]] ] [LANGUAGE <name>] [WITH POSITIONS]`
 /// and `DROP TEXT INDEX <name> [IF EXISTS]`. The optional analyzer clause parses after
 /// the ON group, case-insensitive keyword, identifier token (implementation name, never
 /// a numeric id). An absent clause is `None` = the default analyzer — plan 0332
@@ -80,6 +80,9 @@ pub enum TextIndexDdlStatement {
         /// no implied cost). (Analyzer, kinds) strict-matrix validation is
         /// admission-owned, never parser-owned.
         dictionaries: Vec<String>,
+        /// The language whose stems the index adds (`LANGUAGE <name>`, after any dictionary
+        /// clause); unspecified by default. Which analyzers take one is admission-owned.
+        language: TextLanguage,
         /// Whether the index keeps term positions for phrase queries (`WITH POSITIONS`, the
         /// last clause); omitted by default, since positions grow the index.
         positions: TextPositions,
@@ -106,6 +109,8 @@ pub enum TextIndexDdlParseError {
     DuplicateDictionaryKind(String),
     #[error("WITH DICTIONARY requires an ANALYZER clause (no implied dictionary cost)")]
     DictionaryClauseWithoutAnalyzer,
+    #[error("unknown LANGUAGE `{0}` (admitted set: Snowball's languages, e.g. english, german)")]
+    UnknownLanguage(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -333,6 +338,14 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
         } else {
             Vec::new()
         };
+        // Optional LANGUAGE clause: after any dictionary clause, before WITH POSITIONS.
+        let language = if cur.try_consume_ascii_ci("LANGUAGE") {
+            cur.skip_ws();
+            let raw = cur.parse_ident()?;
+            TextLanguage::from_name(&raw).ok_or(TextIndexDdlParseError::UnknownLanguage(raw))?
+        } else {
+            TextLanguage::Unspecified
+        };
         let positions = if cur.try_consume_ascii_ci("WITH") {
             cur.expect_ascii_ci("POSITIONS")?;
             TextPositions::Kept
@@ -351,6 +364,7 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
             property,
             analyzer,
             dictionaries,
+            language,
             positions,
         })
     } else if cur.consume_ascii_ci("DROP") {
@@ -1755,6 +1769,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: None,
                 dictionaries: Vec::new(),
+                language: TextLanguage::Unspecified,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1790,6 +1805,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: None,
                 dictionaries: Vec::new(),
+                language: TextLanguage::Unspecified,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1812,6 +1828,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("japanese".into()),
                 dictionaries: Vec::new(),
+                language: TextLanguage::Unspecified,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1830,6 +1847,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("UNICODE_BIGRAM".into()),
                 dictionaries: Vec::new(),
+                language: TextLanguage::Unspecified,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1850,6 +1868,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("multilingual".into()),
                 dictionaries: Vec::new(),
+                language: TextLanguage::Unspecified,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1868,6 +1887,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("korean".into()),
                 dictionaries: Vec::new(),
+                language: TextLanguage::Unspecified,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1941,6 +1961,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("japanese".into()),
                 dictionaries: Vec::new(),
+                language: TextLanguage::Unspecified,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1959,6 +1980,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("japanese".into()),
                 dictionaries: vec!["japanese".to_string()],
+                language: TextLanguage::Unspecified,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1978,6 +2000,7 @@ mod tests {
                 property: "bio".into(),
                 analyzer: Some("multilingual".into()),
                 dictionaries: vec!["korean".to_string(), "japanese".to_string()],
+                language: TextLanguage::Unspecified,
                 positions: TextPositions::Omitted,
             }
         );
@@ -2045,6 +2068,39 @@ mod tests {
         assert_eq!(
             positions(
                 "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) ANALYZER koine WITH POSITIONS WITH DICTIONARY japanese"
+            ),
+            Err(TextIndexDdlParseError::TrailingInput)
+        );
+    }
+
+    #[test]
+    fn text_ddl_parses_a_language_before_positions() {
+        let language = |query: &str| match try_parse_text(query).expect("text DDL") {
+            Ok(TextIndexDdlStatement::Create {
+                language,
+                positions,
+                ..
+            }) => Ok((language, positions)),
+            Ok(other) => panic!("not a create: {other:?}"),
+            Err(error) => Err(error),
+        };
+        assert_eq!(
+            language("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) LANGUAGE English"),
+            Ok((TextLanguage::English, TextPositions::Omitted))
+        );
+        assert_eq!(
+            language(
+                "create text index docs for (v:Person) on (v.bio) analyzer multilingual with dictionary japanese language german with positions"
+            ),
+            Ok((TextLanguage::German, TextPositions::Kept))
+        );
+        assert_eq!(
+            language("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) LANGUAGE klingon"),
+            Err(TextIndexDdlParseError::UnknownLanguage("klingon".into()))
+        );
+        assert_eq!(
+            language(
+                "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) WITH POSITIONS LANGUAGE english"
             ),
             Err(TextIndexDdlParseError::TrailingInput)
         );

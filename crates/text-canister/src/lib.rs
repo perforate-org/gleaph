@@ -42,7 +42,6 @@
     clippy::manual_let_else,
     clippy::must_use_candidate,
     clippy::needless_pass_by_value,
-    clippy::single_char_pattern,
     clippy::struct_excessive_bools,
     clippy::trivially_copy_pass_by_ref,
     clippy::unnecessary_wraps,
@@ -163,7 +162,10 @@ fn init() {
     // Plan 0343: the kinds selection rides alongside; empty = no dictionary.
     state::set_init_analyzer(args.as_ref().and_then(|a| a.analyzer_id));
     state::set_init_kinds(args.as_ref().map(|a| a.kinds.clone()));
-    state::set_init_positions(args.as_ref().map(|a| a.positions));
+    state::set_init_options(args.as_ref().map(|a| state::CreationOptions {
+        positions: a.positions,
+        language: a.language,
+    }));
     state::with_stores(|stores| {
         stores.set_controller(args.as_ref().and_then(|a| a.controller));
         // Plan 0335 §5-2: the Provision relay caller rides the init args; `None`/anonymous
