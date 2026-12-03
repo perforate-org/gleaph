@@ -27,7 +27,6 @@
 //! byte range with another mutating wrapper while an iterator is alive.
 
 #![expect(
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::bool_to_int_with_if,
     clippy::cast_possible_truncation,

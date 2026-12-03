@@ -143,14 +143,20 @@ impl Role {
 }
 
 /// Whether `foreground` meets `role` on `background`.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "only the contrast tests call it")
+)]
 #[must_use]
 pub fn meets(foreground: Color, background: Color, role: Role) -> bool {
     lc(foreground, background).abs() >= role.minimum()
 }
 
 /// The ink on `background` at exactly `target` Lc, keeping `tint`'s hue and chroma.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "only the contrast tests call it")
+)]
 #[must_use]
 pub fn ink_for(background: Color, tint: Color, target: f32) -> Color {
     ink_for_surfaces(&[background], tint, target)

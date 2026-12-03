@@ -24,7 +24,7 @@ pub use aggregate_merge::{
     federated_merge_mode_from_ops, federated_merge_mode_from_plans, merge_aggregate_blobs,
     merge_optional_aggregate_blobs, strip_post_aggregate_having,
 };
-#[allow(unused_imports)] // public federation API surface
+#[allow(unused_imports, reason = "public federation API surface")]
 pub use dispatch::resolve_seed_routings_multi;
 pub use dispatch::{SeedHits, SeedRouting, latest_shard_routing};
 pub use having_filter::apply_federated_aggregate_having;

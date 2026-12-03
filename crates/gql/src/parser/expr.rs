@@ -1353,7 +1353,10 @@ impl Parser<'_> {
         let save = self.save();
         let negated = self.eat_keyword("NOT");
 
-        #[allow(unused_mut)]
+        #[allow(
+            unused_mut,
+            reason = "only the `cypher` feature's branches below assign it"
+        )]
         let mut kind = None;
 
         #[cfg(feature = "cypher")]

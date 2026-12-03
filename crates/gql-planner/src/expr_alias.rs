@@ -300,7 +300,10 @@ pub(crate) fn map_immediate_children_expr(
         | ExprKind::ExistsSubquery(_)
         | ExprKind::ExistsPattern(_)
         | ExprKind::ValueSubquery(_) => expr.kind.clone(),
-        #[allow(unreachable_patterns)]
+        #[allow(
+            unreachable_patterns,
+            reason = "covers the `ExprKind` variants that only some feature sets compile"
+        )]
         _ => expr.kind.clone(),
     };
     Expr { span, kind }

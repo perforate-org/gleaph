@@ -20,7 +20,6 @@
 )]
 #![expect(
     clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -69,7 +68,10 @@
     all(target_family = "wasm", target_arch = "wasm64"),
     feature(simd_wasm64)
 )]
-#![allow(unused_features)]
+#![allow(
+    unused_features,
+    reason = "host builds cfg the gate out, and clippy does not honor that cfg for this lint"
+)]
 
 #[cfg(feature = "canbench")]
 mod bench;

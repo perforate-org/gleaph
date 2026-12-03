@@ -6,7 +6,6 @@
 //! clustered rows at d1536 for search.
 
 #![expect(
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
@@ -77,7 +76,10 @@ fn fixture(dims: usize, n: usize, clusters: usize, rows: u64, maxb: u64, split_a
     )
 }
 
-#[expect(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the fixture takes each measured parameter separately"
+)]
 fn fixture_with(
     encoding: Encoding,
     metric: Metric,

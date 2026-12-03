@@ -1270,7 +1270,10 @@ where
 
     /// Configured controller principal. The wasm admin guard reads it; native builds
     /// only reach it from tests, so the accessor stays allow-listed there.
-    #[cfg_attr(not(any(target_family = "wasm", test)), expect(dead_code))]
+    #[cfg_attr(
+        not(any(target_family = "wasm", test)),
+        expect(dead_code, reason = "only the wasm entry points and tests call it")
+    )]
     pub fn controller(&self) -> Principal {
         *self.controller.get()
     }
@@ -1285,7 +1288,10 @@ where
 
     /// Configured provision relay caller. The wasm relay guard reads it; native builds
     /// only reach it from tests, so the accessor stays allow-listed there.
-    #[cfg_attr(not(any(target_family = "wasm", test)), expect(dead_code))]
+    #[cfg_attr(
+        not(any(target_family = "wasm", test)),
+        expect(dead_code, reason = "only the wasm entry points and tests call it")
+    )]
     pub fn dict_relay_caller(&self) -> Principal {
         *self.dict_relay_caller.get()
     }
@@ -1330,7 +1336,10 @@ where
     }
 
     /// `true` when `caller` is an attached Graph shard writer.
-    #[cfg_attr(not(any(target_family = "wasm", test)), expect(dead_code))]
+    #[cfg_attr(
+        not(any(target_family = "wasm", test)),
+        expect(dead_code, reason = "only the wasm entry points and tests call it")
+    )]
     pub fn is_writer_shard(&self, caller: &Principal) -> bool {
         self.writer_shards.contains_key(caller)
     }

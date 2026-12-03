@@ -19,7 +19,6 @@
 
 #![expect(
     clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::assigning_clones,
     clippy::cast_possible_truncation,

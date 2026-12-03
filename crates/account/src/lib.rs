@@ -16,14 +16,6 @@
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
-#![cfg_attr(
-    not(test),
-    expect(
-        clippy::allow_attributes_without_reason,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
-)]
-#![cfg_attr(not(test), allow(dead_code))]
 
 pub mod canister;
 pub mod stable;

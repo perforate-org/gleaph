@@ -44,7 +44,6 @@
     test,
     expect(
         clippy::allow_attributes,
-        clippy::allow_attributes_without_reason,
         clippy::items_after_statements,
         clippy::single_char_pattern,
         clippy::unnecessary_literal_bound,

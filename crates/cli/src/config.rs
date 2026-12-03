@@ -769,8 +769,10 @@ canister = \"config-local\"
             std::env::temp_dir().join(format!("gleaph-merge-remote-{}", std::process::id()));
         fs::create_dir_all(&isolated).expect("temp config home");
         let prior = std::env::var_os("GLEAPH_CONFIG_HOME");
-        // SAFETY: single-threaded here — the config-home lock is held.
-        #[allow(unsafe_op_in_unsafe_fn)]
+        #[allow(
+            unsafe_op_in_unsafe_fn,
+            reason = "SAFETY: single-threaded here — the config-home lock is held."
+        )]
         unsafe {
             std::env::set_var("GLEAPH_CONFIG_HOME", &isolated);
         };

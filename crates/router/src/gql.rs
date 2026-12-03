@@ -1144,7 +1144,13 @@ async fn lookup_anchor_hits<I: IndexLookup + ?Sized>(
     index: &I,
     anchor: &IndexAnchor,
     shard_ids: &[ShardId],
-    #[cfg_attr(not(feature = "batch-instr-log"), expect(unused_variables))]
+    #[cfg_attr(
+        not(feature = "batch-instr-log"),
+        expect(
+            unused_variables,
+            reason = "only the `batch-instr-log` build records into it"
+        )
+    )]
     metrics: &mut SeedResolutionMetrics,
 ) -> Result<SeedHits, String> {
     #[cfg(feature = "batch-instr-log")]
@@ -1381,7 +1387,10 @@ pub(crate) async fn resolve_seed_hits_from_anchors<I: IndexLookup + ?Sized>(
     } else {
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            expect(clippy::default_constructed_unit_structs)
+            expect(
+                clippy::default_constructed_unit_structs,
+                reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+            )
         )]
         let mut _lookup_metrics = SeedResolutionMetrics::default();
         lookup_anchor_hits(index, &anchors[0], shard_ids, &mut _lookup_metrics).await?
@@ -1401,7 +1410,10 @@ pub(crate) async fn resolve_seed_hits_from_anchors<I: IndexLookup + ?Sized>(
                 } else {
                     #[cfg_attr(
                         not(feature = "batch-instr-log"),
-                        expect(clippy::default_constructed_unit_structs)
+                        expect(
+                            clippy::default_constructed_unit_structs,
+                            reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+                        )
                     )]
                     let mut _lookup_metrics = SeedResolutionMetrics::default();
                     lookup_anchor_hits(index, anchor, shard_ids, &mut _lookup_metrics).await?
@@ -1479,7 +1491,10 @@ async fn lookup_hits_for_anchor<I: IndexLookup + ?Sized>(
 ) -> Result<SeedHits, String> {
     #[cfg_attr(
         not(feature = "batch-instr-log"),
-        expect(clippy::default_constructed_unit_structs)
+        expect(
+            clippy::default_constructed_unit_structs,
+            reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+        )
     )]
     let mut _metrics = SeedResolutionMetrics::default();
     lookup_anchor_hits(index, anchor, &[], &mut _metrics).await
@@ -4755,7 +4770,10 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             Some(set) => {
                 #[cfg_attr(
                     not(feature = "batch-instr-log"),
-                    expect(clippy::default_constructed_unit_structs)
+                    expect(
+                        clippy::default_constructed_unit_structs,
+                        reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+                    )
                 )]
                 let mut _scalar_seed_metrics = SeedResolutionMetrics::default();
                 let hits = match resolve_seed_hits_from_anchors(
@@ -10614,7 +10632,10 @@ mod tests {
         let fake = compound_seed_fake_index();
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            expect(clippy::default_constructed_unit_structs)
+            expect(
+                clippy::default_constructed_unit_structs,
+                reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+            )
         )]
         let mut _test_metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::resolve_seed_hits_from_anchors(
@@ -11800,7 +11821,10 @@ mod tests {
             let anchor = range_probe_anchor(bound_value.clone(), bound);
             #[cfg_attr(
                 not(feature = "batch-instr-log"),
-                expect(clippy::default_constructed_unit_structs)
+                expect(
+                    clippy::default_constructed_unit_structs,
+                    reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+                )
             )]
             let mut metrics = super::SeedResolutionMetrics::default();
             let hits = futures::executor::block_on(super::lookup_anchor_hits(
@@ -11834,7 +11858,10 @@ mod tests {
         );
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            expect(clippy::default_constructed_unit_structs)
+            expect(
+                clippy::default_constructed_unit_structs,
+                reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+            )
         )]
         let mut metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::lookup_anchor_hits(
@@ -11864,7 +11891,10 @@ mod tests {
         });
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            expect(clippy::default_constructed_unit_structs)
+            expect(
+                clippy::default_constructed_unit_structs,
+                reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+            )
         )]
         let mut metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::lookup_anchor_hits(
@@ -11914,7 +11944,10 @@ mod tests {
         });
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            expect(clippy::default_constructed_unit_structs)
+            expect(
+                clippy::default_constructed_unit_structs,
+                reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+            )
         )]
         let mut metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::lookup_anchor_hits(
@@ -11974,7 +12007,10 @@ mod tests {
         });
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            expect(clippy::default_constructed_unit_structs)
+            expect(
+                clippy::default_constructed_unit_structs,
+                reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+            )
         )]
         let mut metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::lookup_anchor_hits(
@@ -12012,7 +12048,10 @@ mod tests {
         });
         #[cfg_attr(
             not(feature = "batch-instr-log"),
-            expect(clippy::default_constructed_unit_structs)
+            expect(
+                clippy::default_constructed_unit_structs,
+                reason = "`SeedResolutionMetrics` is a unit struct without `batch-instr-log`"
+            )
         )]
         let mut metrics = super::SeedResolutionMetrics::default();
         let hits = futures::executor::block_on(super::lookup_anchor_hits(

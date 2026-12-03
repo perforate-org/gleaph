@@ -247,11 +247,9 @@ pub open spec fn row_frame(blocks: &Blocks, before: Seq<u32>, after: Seq<u32>, b
 
 pub struct Segment;
 
-// `div_ceil` has no specification in the pinned Verus release, so offsets open-code it.
-#[expect(clippy::manual_div_ceil)]
+#[expect(clippy::manual_div_ceil, reason = "`div_ceil` has no specification in the pinned Verus release, so offsets open-code it.")]
 impl Segment {
-    // `g` bounds `i` in the contract only.
-    #[expect(unused_variables)]
+    #[expect(unused_variables, reason = "`g` bounds `i` in the contract only.")]
     pub fn key<M: Mem>(blocks: &Blocks, m: &M, b: u32, g: Geom, i: u64) -> (r: Key)
         requires
             blocks.wf(m.words()),

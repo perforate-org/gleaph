@@ -268,6 +268,10 @@ pub(crate) fn build_record_from_request(
 /// `ProvisionResult` is reserved for terminal outcomes only. A non-terminal state is
 /// not a valid input to this mapper; it returns `Err(InvalidState)` so callers cannot
 /// accidentally forge a terminal result for a job that is still in progress.
+#[cfg_attr(
+    not(any(test, target_family = "wasm")),
+    expect(dead_code, reason = "only the wasm entry points and tests call it")
+)]
 pub(crate) fn record_to_result(
     record: &ProvisionJobRecord,
 ) -> Result<ProvisionResult, ProvisionIngressError> {
@@ -975,6 +979,10 @@ struct DepositCyclesArgs {
     canister_id: Principal,
 }
 
+#[cfg_attr(
+    not(any(test, target_family = "wasm")),
+    expect(dead_code, reason = "only the wasm entry points and tests call it")
+)]
 pub(crate) async fn accept_envelope_with_caller(
     caller: Principal,
     store: &ProvisionJobStore,
@@ -1994,6 +2002,10 @@ pub(crate) enum DictRelayCall {
 /// Test-only: enqueue one scripted seam outcome. `None` fails the call (transport error);
 /// `Some(bytes)` returns the encoded Candid reply the text canister would send.
 #[cfg(not(target_family = "wasm"))]
+#[cfg_attr(
+    not(any(test, target_family = "wasm")),
+    expect(dead_code, reason = "only the wasm entry points and tests call it")
+)]
 pub(crate) fn script_dict_relay_call(reply: Option<Vec<u8>>) {
     DICT_RELAY_CALL_SCRIPT.with_borrow_mut(|script| script.push(reply));
 }

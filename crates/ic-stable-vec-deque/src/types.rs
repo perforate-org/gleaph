@@ -1,5 +1,7 @@
-#![allow(dead_code)]
-// Address/Bytes helpers mirror ic-stable-structures-style layout types; some are reserved for growth.
+#![allow(
+    dead_code,
+    reason = "Address/Bytes helpers mirror ic-stable-structures-style layout types; some are reserved for growth."
+)]
 
 use core::ops::{Add, AddAssign, Div, Mul, Rem, Sub, SubAssign};
 

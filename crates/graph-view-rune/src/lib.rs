@@ -31,7 +31,6 @@
     not(test),
     expect(
         clippy::allow_attributes,
-        clippy::allow_attributes_without_reason,
         clippy::enum_glob_use,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

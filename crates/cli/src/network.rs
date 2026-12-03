@@ -498,9 +498,11 @@ pub enum NetworkStatus {
 }
 
 /// The launcher's status file format (mirrors icp-cli).
-// ponytail: root_key is read but not yet consumed; RemoteTransport::connect fetches the root key.
 #[derive(Deserialize)]
-#[expect(dead_code)]
+#[expect(
+    dead_code,
+    reason = "`root_key` is parsed but not yet consumed; `RemoteTransport::connect` fetches the root key"
+)]
 struct LauncherStatus {
     v: String,
     gateway_port: u16,

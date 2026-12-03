@@ -19,7 +19,6 @@
 //! directly over its candid interface without hand-written mapping types.
 
 #![expect(
-    clippy::allow_attributes_without_reason,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::missing_errors_doc,

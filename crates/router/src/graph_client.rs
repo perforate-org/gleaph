@@ -454,7 +454,10 @@ pub async fn admin_stable_memory_stats(
 
 /// Forward a batch-instrumentation log page from the Graph shard to the Router. Only reachable
 /// when the Router's `batch-instr-log` feature gates `admin_graph_batch_instr_log`.
-#[cfg_attr(not(feature = "batch-instr-log"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "batch-instr-log"),
+    allow(dead_code, reason = "only the `batch-instr-log` build reaches it")
+)]
 pub async fn admin_take_batch_instr_log(
     graph: Principal,
     offset: u32,

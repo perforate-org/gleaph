@@ -1560,7 +1560,7 @@ mod tests {
 
     #[test]
     fn clone_all_variants() {
-        #[allow(unused_mut)] // pushes below are feature-gated
+        #[allow(unused_mut, reason = "pushes below are feature-gated")]
         let mut values: Vec<Value> = vec![
             Value::Null,
             Value::Bool(true),

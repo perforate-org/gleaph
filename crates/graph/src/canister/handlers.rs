@@ -1051,7 +1051,7 @@ pub async fn execute_plan_update_batch(
 /// is dead on a native build that still calls the seam.
 #[cfg_attr(
     not(all(feature = "batch-instr-log", target_family = "wasm")),
-    expect(dead_code)
+    expect(dead_code, reason = "only the wasm logging variant reads the fields")
 )]
 struct BatchSummary<'a> {
     entrypoint: &'a str,

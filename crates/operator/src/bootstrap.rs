@@ -52,7 +52,10 @@
 //! (PocketIC/local/custom test endpoints) are unaffected; the [`ManagementTransport`] seam
 //! carries `cycles` so only the transport impl changes when the agent gains support.
 
-#![allow(clippy::manual_async_fn)]
+#![allow(
+    clippy::manual_async_fn,
+    reason = "the transport trait pins its futures to `Send`, so implementations spell out `impl Future + Send` instead of `async fn`"
+)]
 
 use std::future::Future;
 

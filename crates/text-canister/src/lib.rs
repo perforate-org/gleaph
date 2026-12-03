@@ -30,7 +30,6 @@
     )
 )]
 #![expect(
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::exhaustive_structs,
@@ -67,7 +66,10 @@ use candid::{CandidType, Principal};
 use ic_cdk_macros::{init, post_upgrade, query, update};
 use serde::{Deserialize, Serialize};
 
-#[expect(deprecated)] // deprecated alias kept for the v1 test references across the workspace
+#[expect(
+    deprecated,
+    reason = "deprecated alias kept for the v1 test references across the workspace"
+)]
 pub use analyzer::{
     ANALYZER_ID, ANALYZER_KOREAN, ANALYZER_MECAB, ANALYZER_MULTILINGUAL, ANALYZER_UNICODE_BIGRAM,
 };
