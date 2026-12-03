@@ -210,11 +210,13 @@ pub struct Words {
 
 impl Words {
     /// Words as written: no stems, no stop words dropped.
+    #[must_use]
     pub const fn plain() -> Self {
         Self::stemmed(TextLanguage::Unspecified)
     }
 
     /// The stems of `language` beside the words, every word kept.
+    #[must_use]
     pub const fn stemmed(language: TextLanguage) -> Self {
         Self {
             language,
@@ -224,6 +226,7 @@ impl Words {
 
     /// The stems of `language`, its stop words dropped as `stop_words` says. `None` for stop
     /// words dropped without a language: no list says which.
+    #[must_use]
     pub const fn new(language: TextLanguage, stop_words: TextStopWords) -> Option<Self> {
         match (language, stop_words) {
             (TextLanguage::Unspecified, TextStopWords::Dropped) => None,
@@ -235,11 +238,13 @@ impl Words {
     }
 
     /// The language whose stems are added.
+    #[must_use]
     pub const fn language(self) -> TextLanguage {
         self.language
     }
 
     /// Whether the language's stop words are dropped.
+    #[must_use]
     pub const fn stop_words(self) -> TextStopWords {
         self.stop_words
     }
