@@ -1888,8 +1888,8 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
 
     // LEG 2 — drive the migration lane to Ready, flush, then RECALL through GQL:
     // query 학교 recalls both 학교 docs (조사 stripped at index AND query time),
-    // query 공부 recalls only the 공부했다 doc, zebra stays discriminating, and the
-    // replay is deterministic.
+    // query 공부 recalls only the 공부했다 doc, query 가서 recalls only the 갔다 doc (both
+    // stem to 가), zebra stays discriminating, and the replay is deterministic.
     let args = migration_args(
         KOREAN_MIGRATION_ID,
         &format!(
@@ -1920,6 +1920,11 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
     assert_eq!(
         gongbu.row_count, 1,
         "only the 공부했다 doc recalls under 공부"
+    );
+    let gaseo = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("가서", 10));
+    assert_eq!(
+        gaseo.row_count, 1,
+        "only the 갔다 doc recalls under 가서: an inflected entry indexes its stem"
     );
     let zebra = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("zebra", 10));
     assert_eq!(zebra.row_count, 1, "zebra still matches its own doc");
@@ -2119,11 +2124,11 @@ fn multilingual_composite_default_recalls_across_languages() {
         kr.row_count, 1,
         "조사 layer: 학교에서 doc recalls under 학교"
     );
-    // English: running doc recalls under the Porter stem run.
-    let en = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("run", 10));
+    // English: running doc recalls under running (no index language, so no stem).
+    let en = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("running", 10));
     assert_eq!(
         en.row_count, 1,
-        "Porter layer: running doc recalls under run"
+        "word layer: running doc recalls under running"
     );
     // Chinese: 数据库 doc recalls under the bigram 数据.
     let zh = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("数据", 10));
@@ -2135,15 +2140,15 @@ fn multilingual_composite_default_recalls_across_languages() {
     let zebra = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("zebra", 10));
     assert_eq!(zebra.row_count, 1, "zebra still matches its own doc");
     // Cross-language precision: the English query does not surface the Japanese doc.
-    let cross = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("run", 10));
+    let cross = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("running", 10));
     assert_ne!(
         cross.row_count, 2,
-        "Porter stem must not leak into the Japanese doc's candidate set"
+        "an English word must not leak into the Japanese doc's candidate set"
     );
 
     // LEG 6 — a MIXED-language query against the MIXED-language doc: every layer
     // dispatches inside ONE query string and all four units hit the same doc.
-    // ねこ → mecab layer, walking → Porter walk, 책 (from 책과) → 조사 strip, 图书 → Han bigram.
+    // ねこ → mecab layer, walking → word, 책 (from 책과) → Hangul layer, 图书 → Han bigram.
     let mixed = gql_query_with_params_as_admin(
         &env.fed,
         QUERY,
