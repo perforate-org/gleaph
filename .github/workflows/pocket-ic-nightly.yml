@@ -3,10 +3,19 @@ name: PocketIC nightly
 # The full 81-binary PocketIC gate is a CI/dedicated-machine job, not a per-edit loop
 # (scripts/dev-fast.sh is the development lane). It runs nightly and on demand.
 on:
-  # Manual until a self-hosted runner is available. Hosted macOS runners could not finish the
-  # 81-binary PocketIC suite within the job timeout; the hosted Linux runners below are the
-  # current attempt.
+  # Hosted Linux runners finish the six shards in about 35 minutes. The schedule fires at
+  # 03:17 JST (18:17 UTC), off the hour to avoid the scheduler's top-of-hour backlog.
+  schedule:
+    - cron: "17 18 * * *"
   workflow_dispatch:
+
+# A manual run and the nightly run share the cache key; never run two at once.
+concurrency:
+  group: pocket-ic-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -72,3 +81,34 @@ jobs:
           name: pocket-ic-logs-${{ matrix.shard }}
           path: target/audit/ci-pocket-ic/shard-${{ matrix.shard }}/
           if-no-files-found: warn
+
+  # A failed nightly run opens one tracking issue (or comments on the open one), so the failure
+  # reaches everyone watching the repository rather than only the last editor of the cron line.
+  # The next green nightly run closes it.
+  report:
+    needs: pocket-ic
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.pocket-ic.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          TITLE: PocketIC nightly is failing
+        run: |
+          open=$(gh issue list --state open --search "in:title \"$TITLE\"" --json number,title \
+            --jq "map(select(.title == env.TITLE)) | first | .number // empty")
+          if [ "$RESULT" = success ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "Fixed: the nightly run passed. $RUN_URL"
+            fi
+          elif [ -n "$open" ]; then
+            gh issue comment "$open" --body "Still failing ($RESULT) at $GITHUB_SHA: $RUN_URL"
+          else
+            gh issue create --title "$TITLE" \
+              --body "The scheduled PocketIC nightly run ended with \`$RESULT\` at $GITHUB_SHA. Logs: $RUN_URL"
+          fi
