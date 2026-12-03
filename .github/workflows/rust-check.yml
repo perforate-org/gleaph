@@ -5,8 +5,9 @@ name: Rust
 # fields and one struct literal did not follow). `--tests` is the point: `cargo check` alone skips test
 # targets, and the breakage lived in one.
 #
-# The runner is macOS because the workspace includes macOS-only GUI crates; a Linux runner would fail on
-# them for reasons unrelated to the change under review. Costs are bounded by the cache below.
+# The runner is Linux. The GUI crates (gpui) type-check and lint there too: this job never links, so
+# their platform libraries are not needed. Hosted macOS runners sat in a queue until the job was
+# cancelled unstarted. Costs are bounded by the cache below.
 
 on:
   push:
@@ -22,7 +23,7 @@ env:
 
 jobs:
   check:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
