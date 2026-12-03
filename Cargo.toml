@@ -114,9 +114,9 @@ gleaph-router-wire = { path = "crates/router-wire" }
 gleaph-sdk = { path = "sdk/client/rust" }
 lara-graph = { git = "https://github.com/perforate-org/lara", rev = "a0cf483fcacedb2f7381f7fadf08164ba55e20e0", features = ["ic-stable-structures"] }
 morph-dict = { git = "https://github.com/perforate-org/morph-dict", rev = "8cf7dd78bbe5fd956c4bbb15d7d56cc00f06482c" }
-concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "db4f284" }
-concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "db4f284" }
-concorde-segment = { git = "https://github.com/perforate-org/concorde", rev = "db4f284" }
+concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "317665e" }
+concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "317665e" }
+concorde-segment = { git = "https://github.com/perforate-org/concorde", rev = "317665e" }
 verus-ic = { git = "https://github.com/perforate-org/verus-ic", tag = "v0.1.0" }
 ic-stable-memory-backend = { path = "crates/ic-stable-memory-backend" }
 ic-stable-variable-memory-manager = { path = "crates/ic-stable-variable-memory-manager" }
