@@ -1744,12 +1744,12 @@ checksum = "7439becb5fafc780b6f4de382b1a7a3e70234afe783854a4702ee8adbb838609"
 [[package]]
 name = "concorde-index"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=3da35e9#3da35e917c5c8aba3358d7d3b855b29b09420450"
+source = "git+https://github.com/perforate-org/concorde?rev=196b763#196b76380a5bf67f03591e2b1c6c6e6e518dc267"
 
 [[package]]
 name = "concorde-rank"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=3da35e9#3da35e917c5c8aba3358d7d3b855b29b09420450"
+source = "git+https://github.com/perforate-org/concorde?rev=196b763#196b76380a5bf67f03591e2b1c6c6e6e518dc267"
 dependencies = [
  "concorde-index",
 ]
@@ -1757,7 +1757,7 @@ dependencies = [
 [[package]]
 name = "concorde-segment"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=3da35e9#3da35e917c5c8aba3358d7d3b855b29b09420450"
+source = "git+https://github.com/perforate-org/concorde?rev=196b763#196b76380a5bf67f03591e2b1c6c6e6e518dc267"
 dependencies = [
  "concorde-index",
  "concorde-rank",
