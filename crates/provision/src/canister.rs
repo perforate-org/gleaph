@@ -2139,6 +2139,10 @@ fn dict_catalog_key_for_kind(kind: DictKind) -> DictCatalogKey {
             kind: "korean".to_owned(),
             version: "2.1.1-20180720".to_owned(),
         },
+        DictKind::Thai => DictCatalogKey {
+            kind: "thai".to_owned(),
+            version: "pythainlp-5.4.0".to_owned(),
+        },
     }
 }
 

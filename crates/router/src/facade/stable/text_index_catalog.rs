@@ -211,7 +211,7 @@ pub(crate) fn validate_analyzer_language(
 /// - id 1 (unicode-bigram) is dictionary-free: any non-empty kinds rejects;
 /// - id 2 (japanese) requires exactly kinds == [Japanese];
 /// - id 3 (korean) requires exactly kinds == [Korean];
-/// - id 0 (koine) takes any SUBSET of {Japanese, Korean} (empty = dict-less koine).
+/// - id 0 (koine) takes any SUBSET of {Japanese, Korean, Thai} (empty = dict-less koine).
 ///
 /// Multi-kind selections PASS admission here (they are representable and
 /// comparable); the relay preflight (provision) and the canister open reject the
@@ -220,10 +220,12 @@ pub(crate) fn validate_analyzer_kinds(
     analyzer_id: u32,
     kinds: &[DictKind],
 ) -> Result<(), RouterError> {
-    use DictKind::{Japanese, Korean};
+    use DictKind::{Japanese, Korean, Thai};
     let valid = match analyzer_id {
-        // 0 = ANALYZER_MULTILINGUAL (koine): any subset of {Japanese, Korean}.
-        0 => kinds.iter().all(|kind| matches!(kind, Japanese | Korean)),
+        // 0 = ANALYZER_MULTILINGUAL (koine): any subset of {Japanese, Korean, Thai}.
+        0 => kinds
+            .iter()
+            .all(|kind| matches!(kind, Japanese | Korean | Thai)),
         // 1 = ANALYZER_UNICODE_BIGRAM: dictionary-free.
         1 => kinds.is_empty(),
         // 2 = ANALYZER_MECAB (japanese): exactly [Japanese].
@@ -239,7 +241,7 @@ pub(crate) fn validate_analyzer_kinds(
     Err(RouterError::InvalidArgument(format!(
         "analyzer {analyzer_id} does not admit dictionary kinds {kinds:?} \
          (strict matrix: 1 takes none, 2 takes [Japanese], 3 takes [Korean], \
-         0 takes any subset of {{Japanese, Korean}})"
+         0 takes any subset of {{Japanese, Korean, Thai}})"
     )))
 }
 
@@ -1174,7 +1176,7 @@ mod tests {
     /// the admission mirror of the kernel `dict_required` predicate.
     #[test]
     fn analyzer_kinds_strict_matrix() {
-        use DictKind::{Japanese, Korean};
+        use DictKind::{Japanese, Korean, Thai};
         // (1, _) → false: the bigram pipeline is dictionary-free.
         assert!(validate_analyzer_language(0, TextLanguage::English, TextStopWords::Kept).is_ok());
         assert!(
@@ -1209,6 +1211,11 @@ mod tests {
         assert!(validate_analyzer_kinds(0, &[Japanese]).is_ok());
         assert!(validate_analyzer_kinds(0, &[Korean]).is_ok());
         assert!(validate_analyzer_kinds(0, &[Japanese, Korean]).is_ok());
+        assert!(validate_analyzer_kinds(0, &[Thai]).is_ok());
+        // Thai has no dedicated pipeline: only the composite takes it.
+        assert!(validate_analyzer_kinds(1, &[Thai]).is_err());
+        assert!(validate_analyzer_kinds(2, &[Thai]).is_err());
+        assert!(validate_analyzer_kinds(3, &[Thai]).is_err());
         // Unregistered ids never validate.
         assert!(validate_analyzer_kinds(4, &[]).is_err());
     }

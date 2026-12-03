@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 pub const MAX_DICT_COMPRESSED_CHUNK_BYTES: usize = 1_945_600;
 
 /// Dictionary kind selected per index via `WITH DICTIONARY` (plan 0343). The DDL
-/// identifiers (`japanese`, `korean`) map to these variants at Router admission; the
+/// identifiers (`japanese`, `korean`, `thai`) map to these variants at Router admission; the
 /// canonical order is the variant order. `Ord` supports the admission-side `BTreeSet`
 /// normal form; the relay iterates the normalized kinds in this order.
 #[derive(
@@ -33,6 +33,9 @@ pub enum DictKind {
     Japanese,
     /// Korean: mecab-ko-dic 2.1.1-20180720 container.
     Korean,
+    /// Thai: the dictionary morph-dict builds from `PyThaiNLP` 5.4.0's word list and Thai
+    /// National Corpus frequencies (`just thai`).
+    Thai,
 }
 
 /// True when the dictionary machinery engages for one (analyzer, kinds) pair

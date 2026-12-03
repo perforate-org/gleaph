@@ -65,7 +65,7 @@ pub enum TextIndexDdlStatement {
         /// parser-owned: the parser only accepts a bare identifier.
         analyzer: Option<String>,
         /// Selected dictionary kinds pinned at creation (plan 0343): lowercase-normalized
-        /// `japanese` / `korean` tokens in order of appearance; empty = no dictionary
+        /// `japanese` / `korean` / `thai` tokens in order of appearance; empty = no dictionary
         /// (the default — koine falls back to bigram on CJK paths). The parser validates
         /// the closed kind set, rejects duplicates, and requires the ANALYZER clause:
         /// a bare `WITH DICTIONARY` without `ANALYZER` is a parse error (STRICT —
@@ -98,7 +98,7 @@ pub enum TextIndexDdlParseError {
     VariableMismatch,
     #[error("edge patterns are not supported in CREATE TEXT INDEX")]
     EdgePatternUnsupported,
-    #[error("unknown DICTIONARY kind `{0}` (admitted set: japanese, korean)")]
+    #[error("unknown DICTIONARY kind `{0}` (admitted set: japanese, korean, thai)")]
     UnknownDictionaryKind(String),
     #[error("duplicate DICTIONARY kind `{0}`")]
     DuplicateDictionaryKind(String),
@@ -342,7 +342,7 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
                 cur.skip_ws();
                 let raw = cur.parse_ident()?;
                 let kind = raw.to_ascii_lowercase();
-                if kind != "japanese" && kind != "korean" {
+                if !matches!(kind.as_str(), "japanese" | "korean" | "thai") {
                     return Err(TextIndexDdlParseError::UnknownDictionaryKind(raw));
                 }
                 if kinds.contains(&kind) {
@@ -2029,6 +2029,16 @@ mod tests {
                 positions: TextPositions::Omitted,
             }
         );
+        // Thai is a kind of the composite.
+        let thai = try_parse_text(
+            "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) ANALYZER multilingual WITH DICTIONARY Thai",
+        )
+        .expect("text DDL")
+        .expect("parse");
+        assert!(matches!(
+            thai,
+            TextIndexDdlStatement::Create { ref dictionaries, .. } if dictionaries == &["thai"]
+        ));
         // Unknown kind => parse error (closed set).
         let unknown = try_parse_text(
             "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) ANALYZER multilingual WITH DICTIONARY chinese",
