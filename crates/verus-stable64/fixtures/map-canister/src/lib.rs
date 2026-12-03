@@ -6,8 +6,8 @@
 
 use ic_cdk_macros::{init, post_upgrade, query, update};
 use ic_stable_structures::{
-    memory_manager::{MemoryId, MemoryManager, VirtualMemory},
     StableBTreeMap,
+    memory_manager::{MemoryId, MemoryManager, VirtualMemory},
 };
 use std::cell::RefCell;
 use verus_stable64_memory::VerusMemory;
@@ -41,5 +41,5 @@ fn get(key: u64) -> Option<u64> {
 
 #[query]
 fn len() -> u64 {
-    MAP.with_borrow(|m| m.len())
+    MAP.with_borrow(Map::len)
 }

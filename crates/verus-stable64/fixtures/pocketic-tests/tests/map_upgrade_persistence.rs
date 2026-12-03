@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 fn wasm_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/wasm32-unknown-unknown/release/verus_stable64_map_canister.wasm")
+        .join("../../../../target/wasm32-unknown-unknown/release/verus_stable64_map_canister.wasm")
 }
 
 #[test]

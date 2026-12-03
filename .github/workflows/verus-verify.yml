@@ -19,8 +19,8 @@ on:
       - ".github/workflows/verus-verify.yml"
 
 jobs:
-  vector-core:
-    # The crate needs only the public vstd crate, but resolving the workspace fetches the private
+  verify:
+    # The crates need only public dependencies, but resolving the workspace fetches the private
     # perforate-org/glev git dependency, as in rust-check.yml.
     runs-on: ubuntu-latest
     env:
@@ -36,31 +36,15 @@ jobs:
       - name: Install the pinned Verus stack
         run: bash scripts/setup-verus-stack.sh
       - name: Plain host tests
-        run: cargo test -p gleaph-vector-core
+        run: cargo test -p gleaph-vector-core -p verus-stable64 -p verus-stable64-memory
       - name: Verify the vector core
         run: bash scripts/verus-0.2026.10.18 cargo verus verify -p gleaph-vector-core
-
-  verify:
-    runs-on: ubuntu-latest
-    env:
-      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-    steps:
-      - uses: actions/checkout@v7
-      - name: Install the pinned Verus stack
-        run: bash scripts/setup-verus-stack.sh
-      - name: Plain host tests
-        run: |
-          cargo test --manifest-path crates/verus-stable64/Cargo.toml \
-            -p verus-stable64 -p verus-stable64-memory
-      - name: Verify the leaf
-        run: |
-          bash scripts/verus-0.2026.10.18 cargo verus verify \
-            --manifest-path crates/verus-stable64/Cargo.toml -p verus-stable64
+      - name: Verify the Stable64 growth leaf
+        run: bash scripts/verus-0.2026.10.18 cargo verus verify -p verus-stable64
       - name: Build fixture canister wasm
         run: |
           rustup target add wasm32-unknown-unknown
-          cargo build --manifest-path crates/verus-stable64/Cargo.toml \
-            --target wasm32-unknown-unknown --release \
+          cargo build --target wasm32-unknown-unknown --release \
             -p verus-stable64-canister -p verus-stable64-map-canister
       - name: Install PocketIC server
         run: |
@@ -70,6 +54,4 @@ jobs:
           chmod +x /tmp/pocket-ic
           echo "POCKET_IC_BIN=/tmp/pocket-ic" >> "$GITHUB_ENV"
       - name: PocketIC upgrade fixture
-        run: |
-          cargo test --manifest-path crates/verus-stable64/Cargo.toml \
-            -p verus-stable64-pocketic-tests
+        run: cargo test -p verus-stable64-pocketic-tests

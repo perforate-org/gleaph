@@ -11266,6 +11266,52 @@ dependencies = [
 ]
 
 [[package]]
+name = "verus-stable64"
+version = "0.1.0"
+dependencies = [
+ "verus-ic",
+ "vstd",
+]
+
+[[package]]
+name = "verus-stable64-canister"
+version = "0.1.0"
+dependencies = [
+ "candid",
+ "ic-cdk",
+ "ic-cdk-macros",
+ "verus-ic",
+ "verus-stable64",
+]
+
+[[package]]
+name = "verus-stable64-map-canister"
+version = "0.1.0"
+dependencies = [
+ "candid",
+ "ic-cdk",
+ "ic-cdk-macros",
+ "ic-stable-structures",
+ "verus-stable64-memory",
+]
+
+[[package]]
+name = "verus-stable64-memory"
+version = "0.1.0"
+dependencies = [
+ "ic-stable-structures",
+ "verus-ic",
+]
+
+[[package]]
+name = "verus-stable64-pocketic-tests"
+version = "0.1.0"
+dependencies = [
+ "candid",
+ "pocket-ic",
+]
+
+[[package]]
 name = "verus_builtin"
 version = "0.0.0-2026-10-11-0230"
 source = "registry+https://github.com/rust-lang/crates.io-index"

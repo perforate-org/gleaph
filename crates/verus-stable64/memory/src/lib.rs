@@ -14,6 +14,10 @@ use ic_stable_structures::Memory;
 use verus_ic::bridge::{stable64_grow, stable64_read, stable64_size, stable64_write};
 
 /// 64 KiB-page linear memory view of the verus-ic Stable64 bridge.
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "a field-less handle that canisters name as a value; there is no state to add"
+)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct VerusMemory;
 
@@ -45,8 +49,8 @@ impl Memory for VerusMemory {
 mod tests {
     use super::VerusMemory;
     use ic_stable_structures::{
-        memory_manager::{MemoryId, MemoryManager, VirtualMemory},
         Memory, StableBTreeMap,
+        memory_manager::{MemoryId, MemoryManager, VirtualMemory},
     };
     use std::cell::RefCell;
 

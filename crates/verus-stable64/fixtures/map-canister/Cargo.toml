@@ -1,16 +1,19 @@
 [package]
 name = "verus-stable64-map-canister"
-version = "0.1.0"
-edition = "2021"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
 publish = false
-license = "MIT OR Apache-2.0"
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-candid = "0.10"
-ic-cdk = "0.20"
-ic-cdk-macros = "0.20"
-ic-stable-structures = "0.7.2"
+candid = { workspace = true }
+ic-cdk = { workspace = true }
+ic-cdk-macros = { workspace = true }
+ic-stable-structures = { workspace = true }
 verus-stable64-memory = { path = "../../memory" }
+
+[lints]
+workspace = true

@@ -3,7 +3,11 @@
 //! It exists to exercise the leaf end to end on wasm/PocketIC: absolute-target
 //! growth, stable writes/reads, and persistence across a canister upgrade.
 
-use candid::CandidType;
+#![expect(
+    clippy::needless_pass_by_value,
+    reason = "Candid decodes an update's arguments into owned values"
+)]
+
 use ic_cdk_macros::{init, post_upgrade, query, update};
 use verus_ic::bridge::{stable64_read, stable64_size, stable64_write};
 
@@ -24,7 +28,7 @@ fn grow_to_pages(target_pages: u64) -> u64 {
 #[update]
 fn write_marker(data: Vec<u8>) {
     if stable64_size() == 0 {
-        verus_stable64::grow_to(1);
+        let _pages = verus_stable64::grow_to(1);
     }
     stable64_write(&data, 0);
 }
@@ -45,8 +49,3 @@ fn read_marker() -> Vec<u8> {
 fn pages() -> u64 {
     stable64_size()
 }
-
-// Keep the Candid type import used so `candid` stays an explicit dependency for
-// generated interface consumers.
-#[allow(dead_code)]
-fn _candid_marker<T: CandidType>() {}

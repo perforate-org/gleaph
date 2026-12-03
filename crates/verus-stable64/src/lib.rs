@@ -20,6 +20,7 @@ verus! {
 use verus_ic::stable64::max_pages;
 
 /// Grow stable memory to at least `target_pages` pages and return the final page count.
+#[must_use]
 pub fn grow_to(target_pages: u64) -> (final_pages: u64)
     requires
         target_pages as int <= max_pages(),

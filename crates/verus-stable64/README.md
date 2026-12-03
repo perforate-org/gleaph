@@ -29,14 +29,8 @@ persistence beyond its fixture, and multi-owner layouts.
 
 ## Dependency pin
 
-```toml
-verus-ic = { git = "https://github.com/perforate-org/verus-ic", tag = "v0.1.0" }
-vstd = "=0.0.0-2026-10-18-0147"
-```
-
-verus-ic is a public repository, so no credentials are needed; run the job manually with
-`gh workflow run verus-verify.yml --repo perforate-org/gleaph`. The dependency should become a
-crates.io version once verus-ic is published there.
+`verus-ic` and `vstd` come from the root `[workspace.dependencies]`, pinned with the Verus release.
+Run the CI job manually with `gh workflow run verus-verify.yml --repo perforate-org/gleaph`.
 
 ## Memory adapter
 
@@ -57,11 +51,9 @@ round-trip test and a canister/PocketIC upgrade test cover it.
   grow/write/read, upgrade, no-shrink absolute target) and the map canister (put,
   upgrade, get/len survive). Requires `POCKET_IC_BIN` and prebuilt wasm:
   ```sh
-  cargo build --manifest-path crates/verus-stable64/Cargo.toml \
-    --target wasm32-unknown-unknown --release \
+  cargo build --target wasm32-unknown-unknown --release \
     -p verus-stable64-canister -p verus-stable64-map-canister
-  POCKET_IC_BIN=/path/to/pocket-ic \
-    cargo test --manifest-path crates/verus-stable64/Cargo.toml -p verus-stable64-pocketic-tests
+  POCKET_IC_BIN=/path/to/pocket-ic cargo test -p verus-stable64-pocketic-tests
   ```
 
 ## Verification
@@ -69,19 +61,11 @@ round-trip test and a canister/PocketIC upgrade test cover it.
 ```sh
 bash scripts/setup-verus-stack.sh
 CARGO_NET_GIT_FETCH_WITH_CLI=true \
-  bash scripts/verus-0.2026.10.18 cargo verus verify \
-  --manifest-path crates/verus-stable64/Cargo.toml
-cargo test --manifest-path crates/verus-stable64/Cargo.toml
+  bash scripts/verus-0.2026.10.18 cargo verus verify -p verus-stable64
+cargo test -p verus-stable64 -p verus-stable64-memory
 ```
 
 The pinned Verus release is `0.2026.10.18.7d82994`. `scripts/setup-verus-stack.sh` and the
 launcher are byte-identical copies of verus-ic's; the stack is installed once per machine under
 `${VERUS_HOME:-~/.cache/verus}`, so every checkout and worktree shares it. Update both repositories
 together when Verus moves.
-
-## Why a standalone workspace
-
-The crate declares its own `[workspace]` (with the canister and PocketIC fixture members) as an
-adoption-bootstrap exception: the Gleaph root `Cargo.toml`/`Cargo.lock` are currently being
-reconciled by other work, and adding a member would mix unrelated changes. It should become a normal
-workspace member once those files are stable.
