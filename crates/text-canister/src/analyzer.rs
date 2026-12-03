@@ -50,6 +50,7 @@ pub const ANALYZER_ID: u32 = ANALYZER_UNICODE_BIGRAM;
 
 /// True for every analyzer id this canister registers. Open, backfill and DDL admission
 /// share this predicate instead of spelling the id list at each gate.
+#[must_use]
 pub const fn is_registered(id: u32) -> bool {
     matches!(
         id,
@@ -69,22 +70,26 @@ pub struct Pipeline {
 impl Pipeline {
     /// Analyzer `id` with `language` (only the composite stems; the others ignore it, and
     /// admission refuses a language for them).
+    #[must_use]
     pub const fn new(id: u32, language: TextLanguage) -> Self {
         Self { id, language }
     }
 
     /// Analyzer `id` without a language.
+    #[must_use]
     pub const fn of(id: u32) -> Self {
         Self::new(id, TextLanguage::Unspecified)
     }
 
     /// The analyzer id.
+    #[must_use]
     pub const fn id(self) -> u32 {
         self.id
     }
 
     /// The analyzer as segments record it: the id, and the language as its version, so
     /// segments analyzed with different stems never mix.
+    #[must_use]
     pub fn segment_analyzer(self) -> concorde_segment::Analyzer {
         let language = TextLanguage::NAMED
             .iter()
@@ -98,6 +103,7 @@ impl Pipeline {
     /// Dispatches one analysis by pinned pipeline id (plan 0331, plan 0332 widening). Ids
     /// are open-validated at the open/admission boundaries, so an unknown id reaching here
     /// is a broken invariant: fail closed loudly instead of silently misanalyzing.
+    #[must_use]
     pub fn analyze(self, text: &str) -> Vec<String> {
         match self.id {
             ANALYZER_MULTILINGUAL => crate::analyzer_multilingual::analyze(text, self.language),
@@ -111,6 +117,7 @@ impl Pipeline {
 
     /// [`Self::analyze`] with each unit's position and role: what a positional index stores
     /// and what a phrase query matches.
+    #[must_use]
     pub fn analyze_positioned(self, text: &str, kept: TextPositions) -> Positioned {
         match self.id {
             ANALYZER_MULTILINGUAL => {
@@ -166,6 +173,7 @@ pub struct Positioned {
 
 impl Positioned {
     /// No units yet, placing the coming ones when `kept` says so.
+    #[must_use]
     pub fn new(kept: TextPositions) -> Self {
         Self {
             kept,
@@ -174,6 +182,7 @@ impl Positioned {
     }
 
     /// `units` at consecutive slots, every one a surface.
+    #[must_use]
     pub fn consecutive(units: Vec<String>, kept: TextPositions) -> Self {
         let mut positioned = Self {
             units,
@@ -223,11 +232,13 @@ impl Positioned {
     }
 
     /// The units, in order.
+    #[must_use]
     pub fn units(&self) -> &[String] {
         &self.units
     }
 
     /// The units, without their places.
+    #[must_use]
     pub fn into_units(self) -> Vec<String> {
         self.units
     }
@@ -243,6 +254,7 @@ impl Positioned {
     }
 
     /// The units as the pending log carries them: with their positions when kept.
+    #[must_use]
     pub fn stored(self) -> Analyzed {
         Analyzed {
             units: self.units,
@@ -261,6 +273,7 @@ pub struct Analyzed {
 
 impl Analyzed {
     /// Units at no positions: for an index that keeps none.
+    #[must_use]
     pub fn without_positions(units: Vec<String>) -> Self {
         Self {
             units,
@@ -269,11 +282,13 @@ impl Analyzed {
     }
 
     /// The units, in order.
+    #[must_use]
     pub fn units(&self) -> &[String] {
         &self.units
     }
 
     /// Each unit with its position, or `None` when the index keeps no positions.
+    #[must_use]
     pub fn positioned(&self) -> Option<impl Iterator<Item = (u32, &String)>> {
         (self.positions.len() == self.units.len() && !self.positions.is_empty())
             .then(|| self.positions.iter().copied().zip(&self.units))
