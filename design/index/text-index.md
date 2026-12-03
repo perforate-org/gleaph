@@ -72,6 +72,13 @@ MIRACL, stem plus surface gained 0.01 to 0.06 nDCG@10 (worst case French, -0.005
 the index size, while the stem alone lost on French, Italian and Arabic, so stemming is an opt-in
 rather than the default. Diacritic folding gave nothing and is not offered.
 
+`LANGUAGE french` and `LANGUAGE italian` also drop an elided article in front of a word
+(`l'homme` and `l’homme` become `homme`, `dell'anno` becomes `anno`), with the lists of Lucene's
+French and Italian analyzers; UAX #29 otherwise keeps it in the word, so `homme` never finds
+`l'homme`. Over stem plus surface it gained 0.011 to 0.024 nDCG@10 on MLDR-fr, MLDR-it and
+MIRACL-fr (French now gains from its LANGUAGE, +0.005 on MLDR-fr) and shrank the index by 4 to
+6%, at the same query speed.
+
 `LANGUAGE <name> WITHOUT STOP WORDS` also leaves out the words of that language's Snowball stop
 list (the lists PostgreSQL and NLTK ship; 179 English words), in documents and queries alike,
 surface and stem. A dropped word still takes its position, so a phrase across it matches any word

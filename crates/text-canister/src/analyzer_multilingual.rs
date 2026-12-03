@@ -46,8 +46,12 @@
 //!      numbers too, is one unit as written, an English possessive `'s` dropped. With an
 //!      index [`TextLanguage`], the word's Snowball stem follows it behind [`STEM_FIELD`],
 //!      a term of its own like the bigrams: measured on MIRACL, MLDR and BEIR, the stem
-//!      beside the word gains in every language tried but French (−0.005 nDCG@10), while
-//!      the stem alone, or a stem counted as the same term as the word, loses in several.
+//!      beside the word gains in every language tried, while the stem alone, or a stem
+//!      counted as the same term as the word, loses in several. French and Italian first
+//!      drop an elided article (`l'homme` → `homme`, `dell'anno` → `anno`), which UAX #29
+//!      keeps in the word: on MLDR-fr, MLDR-it and MIRACL-fr that gained 0.011 to 0.024
+//!      nDCG@10 over the stem and surface alone (French had lost 0.005 to stemming without
+//!      it) and shrank the index by 4 to 6%.
 //!      An index that drops stop words ([`TextStopWords::Dropped`]) leaves out the words of
 //!      its language's Snowball stop list, surface and stem alike.
 //!
@@ -278,6 +282,7 @@ impl Words {
     /// Emits `word`, then with a language its stem behind [`STEM_FIELD`]. Returns whether it
     /// emitted anything: a stop word of a dropping index emits nothing.
     fn layer(self, word: &str, out: &mut Vec<String>) -> Emitted {
+        let word = self.unelided(word);
         let word = word
             .strip_suffix("'s")
             .or_else(|| word.strip_suffix("\u{2019}s"))
@@ -291,6 +296,16 @@ impl Words {
             out.push(format!("{STEM_FIELD}{}", stemmer.stem(word)));
         }
         Emitted::Units
+    }
+
+    /// `word` without the article its language elides in front of it (`l'homme` → `homme`,
+    /// `dell'anno` → `anno`): what follows the first apostrophe (`'` or `’`) when what precedes
+    /// it is one of [`elided`]'s words. UAX #29 keeps such a word whole, so without this
+    /// `homme` would never find `l'homme`.
+    fn unelided(self, word: &str) -> &str {
+        word.split_once(['\'', '\u{2019}'])
+            .filter(|(article, rest)| !rest.is_empty() && elided(self.language).contains(article))
+            .map_or(word, |(_, rest)| rest)
     }
 
     /// True for a word of the language's stop list when the index drops them.
@@ -356,6 +371,23 @@ const fn snowball(language: TextLanguage) -> Option<(rust_stemmers::Algorithm, &
         TextLanguage::Tamil => (Algorithm::Tamil, "ta"),
         TextLanguage::Turkish => (Algorithm::Turkish, "tr"),
     })
+}
+
+/// The articles and other short words `language` elides before a vowel, as Lucene's French and
+/// Italian analyzers strip them (its `ElisionFilter` lists); empty for a language without
+/// elision. Stripping them is part of the language: measured on MLDR and MIRACL, see the module
+/// documentation.
+const fn elided(language: TextLanguage) -> &'static [&'static str] {
+    match language {
+        TextLanguage::French => &[
+            "c", "d", "j", "jusqu", "l", "lorsqu", "m", "n", "puisqu", "qu", "quoiqu", "s", "t",
+        ],
+        TextLanguage::Italian => &[
+            "agl", "all", "c", "coll", "d", "dagl", "dall", "degl", "dell", "gl", "l", "m", "negl",
+            "nell", "pell", "s", "sugl", "sull", "t", "un", "v",
+        ],
+        _ => &[],
+    }
 }
 
 /// Whether [`Words::layer`] emitted units for a word.
@@ -570,6 +602,39 @@ mod tests {
         );
         // CJK runs take no stems.
         assert_eq!(analyze("数据", ENGLISH), bigrams(["数据"]));
+    }
+
+    /// French and Italian drop the elided article in front of a word, surface and stem alike;
+    /// without a language, or in another one, the word stays whole.
+    #[test]
+    fn an_elided_article_goes_with_its_language() {
+        let french = Words::stemmed(TextLanguage::French);
+        assert_eq!(
+            analyze("L'homme d\u{2019}eau jusqu'ici aujourd'hui", french),
+            words([
+                "homme",
+                "\u{1E}homm",
+                "eau",
+                "\u{1E}eau",
+                "ici",
+                "\u{1E}ici",
+                "aujourd'hui",
+                "\u{1E}aujourd'hui",
+            ])
+        );
+        let italian = Words::stemmed(TextLanguage::Italian);
+        assert_eq!(analyze("dell'anno", italian), words(["anno", "\u{1E}anno"]));
+        assert_eq!(analyze("l'homme", NONE), words(["l'homme"]));
+        assert_eq!(
+            analyze("l'homme", ENGLISH),
+            words(["l'homme", "\u{1E}l'homm"])
+        );
+        // A bare article before the apostrophe is not a word with something elided.
+        assert_eq!(
+            analyze("l' homme", french),
+            words(["l", "\u{1E}l", "homme", "\u{1E}homm"])
+        );
+        assert_eq!(french.unelided("l'"), "l'");
     }
 
     #[test]
