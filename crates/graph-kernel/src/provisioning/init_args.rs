@@ -171,9 +171,9 @@ impl TextLanguage {
 ///
 /// `Kept` (the default) indexes every word. `Dropped` leaves out the words of the language's
 /// Snowball stop list (`the`, `of`, `und`, ...), in documents and in queries alike: their
-/// postings are the longest, so queries run several times faster on a smaller index, but a
-/// query made mostly of them (a short question, a title such as "The Who") loses what it
-/// meant. A dropped word still takes its position, so a phrase across it matches any word
+/// postings are the longest, so queries run faster on a smaller index (measured on BEIR, MLDR
+/// and MIRACL: p50 about 0.3x, index about 0.88x, nDCG@10 -0.011 to +0.019), but a query whose
+/// meaning lies in them ("The Who", "to be or not to be") loses it. A dropped word still takes its position, so a phrase across it matches any word
 /// there. Only a named [`TextLanguage`] has a list.
 #[derive(CandidType, Deserialize, serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextStopWords {

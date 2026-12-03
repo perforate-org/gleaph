@@ -89,8 +89,8 @@ impl Pipeline {
     }
 
     /// The analyzer as segments record it: the id, and as its version the language (its slot
-    /// in [`TextLanguage::NAMED`] plus one, 0 for none) with [`STOP_WORDS_DROPPED`] set when
-    /// its stop words are dropped, so segments analyzed differently never mix.
+    /// in [`TextLanguage::NAMED`] plus one, 0 for none) with bit 16 set when its stop words
+    /// are dropped, so segments analyzed differently never mix.
     pub fn segment_analyzer(self) -> concorde_segment::Analyzer {
         let language = TextLanguage::NAMED
             .iter()
