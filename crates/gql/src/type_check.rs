@@ -395,6 +395,13 @@ fn check_composite_query(env: &mut TypeEnv<'_>, cq: &CompositeQueryExpr) {
 }
 
 /// Extract inferred types for each RETURN column in a linear query.
+#[cfg_attr(
+    not(feature = "cypher"),
+    expect(
+        clippy::match_wildcard_for_single_variants,
+        reason = "the `cypher` feature adds variants the wildcard also covers"
+    )
+)]
 fn infer_return_column_types(env: &TypeEnv<'_>, lq: &LinearQueryStatement) -> Vec<Type> {
     match &lq.result {
         Some(ResultStatement::Return(ret)) => match &ret.body {

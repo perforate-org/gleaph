@@ -136,6 +136,13 @@ fn merge_or_label_facts(
 }
 
 /// Collect label sets per variable from a list of narrowing facts.
+#[cfg_attr(
+    not(feature = "cypher"),
+    expect(
+        clippy::match_wildcard_for_single_variants,
+        reason = "the `cypher` feature adds variants the wildcard also covers"
+    )
+)]
 fn collect_label_sets(
     facts: &[NarrowingFact],
 ) -> std::collections::HashMap<String, Vec<Vec<String>>> {

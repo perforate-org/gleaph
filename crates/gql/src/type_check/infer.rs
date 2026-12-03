@@ -738,6 +738,13 @@ pub(crate) fn check_null_test(env: &mut TypeEnv<'_>, expr: &Expr, negated: bool)
 
 /// Infer the result type of a VALUE { ... } subquery.
 /// Creates a temporary env with pattern bindings to infer the RETURN column type.
+#[cfg_attr(
+    not(feature = "cypher"),
+    expect(
+        clippy::match_wildcard_for_single_variants,
+        reason = "the `cypher` feature adds variants the wildcard also covers"
+    )
+)]
 fn infer_value_subquery_type(env: &TypeEnv<'_>, cq: &CompositeQueryExpr) -> Type {
     use super::pattern::build_env_from_graph_pattern;
 
