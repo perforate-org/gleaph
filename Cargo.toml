@@ -5,6 +5,8 @@ members = [
     "crates/bulk-load-api",
     "crates/cli",
     "crates/codegen",
+    "crates/codegen/fixtures/rust-canister-basic",
+    "crates/codegen/fixtures/rust-client-basic",
     "crates/gql",
     "crates/gql-integration",
     "crates/gql-ic",

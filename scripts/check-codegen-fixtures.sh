@@ -21,7 +21,7 @@ check_generated() {
 
   format_args=
   case "$target" in
-    rust|rust-canister) format_args="--format rust=never" ;;
+    rust|rust-canister) format_args="--format rust=rustfmt" ;;
   esac
 
   cargo run -p gleaph-codegen -- \

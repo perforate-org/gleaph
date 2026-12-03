@@ -478,7 +478,7 @@ mod tests {
             "--target",
             "rust",
             "--format",
-            "rust=never",
+            "rust=rustfmt",
             "--output",
             output.to_string_lossy().as_ref(),
         ]))
@@ -487,6 +487,60 @@ mod tests {
         let generated = fs::read_to_string(&output).expect("CLI should write the output file");
         let expected = fs::read_to_string(fixture_dir.join("src/lib.rs"))
             .expect("Rust client fixture should exist");
+        assert_eq!(generated, expected);
+        fs::remove_file(output).expect("temporary output should be removable");
+    }
+
+    #[test]
+    fn generates_rust_canister_fixture() {
+        let fixture_dir =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/rust-canister-basic");
+        let output = temporary_output_path();
+
+        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures/typescript-basic/manifest.json");
+        run(parse_args(&[
+            "--manifest",
+            manifest.to_string_lossy().as_ref(),
+            "--target",
+            "rust-canister",
+            "--format",
+            "rust=rustfmt",
+            "--output",
+            output.to_string_lossy().as_ref(),
+        ]))
+        .expect("CLI should generate the Rust canister fixture");
+
+        let generated = fs::read_to_string(&output).expect("CLI should write the output file");
+        let expected = fs::read_to_string(fixture_dir.join("src/lib.rs"))
+            .expect("Rust canister fixture should exist");
+        assert_eq!(generated, expected);
+        fs::remove_file(output).expect("temporary output should be removable");
+    }
+
+    /// The example canister checks in its bindings formatted, so this runs rustfmt.
+    #[test]
+    fn generates_rust_canister_example() {
+        let example_dir =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/rust-canister-app");
+        let output = temporary_output_path();
+
+        let manifest = example_dir.join("manifest.json");
+        run(parse_args(&[
+            "--manifest",
+            manifest.to_string_lossy().as_ref(),
+            "--target",
+            "rust-canister",
+            "--format",
+            "rust=rustfmt",
+            "--output",
+            output.to_string_lossy().as_ref(),
+        ]))
+        .expect("CLI should generate the example bindings");
+
+        let generated = fs::read_to_string(&output).expect("CLI should write the output file");
+        let expected = fs::read_to_string(example_dir.join("src/generated.rs"))
+            .expect("example bindings should exist");
         assert_eq!(generated, expected);
         fs::remove_file(output).expect("temporary output should be removable");
     }

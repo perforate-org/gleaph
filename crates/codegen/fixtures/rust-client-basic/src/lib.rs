@@ -4,10 +4,14 @@
     dead_code,
     reason = "generated bindings cover every query; a crate uses only some"
 )]
+#![allow(
+    clippy::exhaustive_structs,
+    reason = "the generated records are the wire contract, and callers build parameters by literal"
+)]
 
-use serde::{Deserialize, Serialize};
 use gleaph_sdk::GqlParams;
 use gleaph_sdk::GqlValue;
+use serde::{Deserialize, Serialize};
 use std::future::Future;
 
 /// The graph these operations were generated for, as named in the manifest.
@@ -52,9 +56,14 @@ pub struct FindUsersRow {
 }
 
 /// Declared result columns of the prepared operation find-users.
-pub static FIND_USERS_COLUMNS: std::sync::LazyLock<Vec<gleaph_sdk::rows::Column>> = std::sync::LazyLock::new(|| vec![
-    gleaph_sdk::rows::Column { name: "user_name".to_owned(), semantic_type: gleaph_sdk::rows::SemanticType::Text, nullable: false, },
-]);
+pub static FIND_USERS_COLUMNS: std::sync::LazyLock<Vec<gleaph_sdk::rows::Column>> =
+    std::sync::LazyLock::new(|| {
+        vec![gleaph_sdk::rows::Column {
+            name: "user_name".to_owned(),
+            semantic_type: gleaph_sdk::rows::SemanticType::Text,
+            nullable: false,
+        }]
+    });
 
 /// Marker enabling generated prepared operations on `gleaph_sdk::GleaphClient<Prepared>`.
 pub struct Prepared;

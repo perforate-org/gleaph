@@ -17,7 +17,8 @@ name: Rust
 #               `cargo check --tests` pass would only repeat its front half.
 #   features  - feature sets the clippy jobs do not see: the fail-open lint packages without the
 #               feature unification `gleaph-pocket-ic-tests` brings (it turns on `pocket-ic-e2e` in the
-#               router), and the portable GQL crates' non-default features.
+#               router), and the portable GQL crates' non-default features; also the codegen tests
+#               that keep the checked-in Rust bindings in step with the generator.
 
 on:
   push:
@@ -149,3 +150,9 @@ jobs:
         run: |
           cargo check -p gleaph-gql --all-targets --features gleaph,format,cypher,sql-compat
           cargo check -p gleaph-gql-planner --all-targets
+
+      # The Rust codegen fixtures and the example canister are workspace members, so the clippy job
+      # compiles the checked-in bindings. These tests regenerate them and compare, so a generator
+      # change that is not carried into the bindings fails here instead of rotting unseen.
+      - name: Checked-in Rust bindings match the generator
+        run: cargo test -p gleaph-codegen

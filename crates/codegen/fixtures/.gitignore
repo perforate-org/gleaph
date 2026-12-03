@@ -1,6 +1,2 @@
-# Rust
-Cargo.lock
-target/
-
 # Motoko
 .mops/

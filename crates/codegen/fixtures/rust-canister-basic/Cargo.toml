@@ -4,10 +4,11 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-[workspace]
-
 [dependencies]
 gleaph-cdk = { path = "../../../../sdk/canister/rust" }
 
 [dev-dependencies]
 candid = "0.10"
+
+[lints]
+workspace = true

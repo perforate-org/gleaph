@@ -4,6 +4,10 @@
     dead_code,
     reason = "generated bindings cover every query; a crate uses only some"
 )]
+#![allow(
+    clippy::exhaustive_structs,
+    reason = "the generated records are the wire contract, and callers build parameters by literal"
+)]
 
 use gleaph_cdk::GqlParams;
 use gleaph_cdk::GqlValue;

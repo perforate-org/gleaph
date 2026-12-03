@@ -4,11 +4,15 @@
     dead_code,
     reason = "generated bindings cover every query; a crate uses only some"
 )]
+#![allow(
+    clippy::exhaustive_structs,
+    reason = "the generated records are the wire contract, and callers build parameters by literal"
+)]
 
-use gleaph_cdk::candid::CandidType;
-use gleaph_cdk::serde::{Deserialize, Serialize};
 use gleaph_cdk::GqlParams;
 use gleaph_cdk::GqlValue;
+use gleaph_cdk::candid::CandidType;
+use gleaph_cdk::serde::{Deserialize, Serialize};
 use std::future::Future;
 
 /// The graph these operations were generated for, as named in the manifest.
@@ -57,9 +61,14 @@ pub struct FindUsersRow {
 }
 
 /// Declared result columns of the prepared operation find-users.
-pub static FIND_USERS_COLUMNS: std::sync::LazyLock<Vec<gleaph_cdk::rows::Column>> = std::sync::LazyLock::new(|| vec![
-    gleaph_cdk::rows::Column { name: "user_name".to_owned(), semantic_type: gleaph_cdk::rows::SemanticType::Text, nullable: false, },
-]);
+pub static FIND_USERS_COLUMNS: std::sync::LazyLock<Vec<gleaph_cdk::rows::Column>> =
+    std::sync::LazyLock::new(|| {
+        vec![gleaph_cdk::rows::Column {
+            name: "user_name".to_owned(),
+            semantic_type: gleaph_cdk::rows::SemanticType::Text,
+            nullable: false,
+        }]
+    });
 
 /// Marker enabling generated prepared operations on `gleaph_cdk::GleaphClient<Prepared>`.
 pub struct Prepared;

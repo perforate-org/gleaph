@@ -19,7 +19,6 @@
 //! directly over its candid interface without hand-written mapping types.
 
 #![expect(
-    clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::needless_continue,
     reason = "existing violations; remove each lint as the crate becomes clean of it"

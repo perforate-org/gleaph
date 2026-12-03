@@ -3605,6 +3605,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "gleaph-codegen-rust-canister-fixture"
+version = "0.0.0"
+dependencies = [
+ "candid",
+ "gleaph-cdk",
+]
+
+[[package]]
+name = "gleaph-codegen-rust-client-fixture"
+version = "0.0.0"
+dependencies = [
+ "gleaph-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gleaph-console"
 version = "0.1.0"
 dependencies = [
