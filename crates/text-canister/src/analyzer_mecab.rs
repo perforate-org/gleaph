@@ -47,6 +47,23 @@ thread_local! {
     /// path on it (Japanese path needs `Japanese`, Hangul path needs `Korean`).
     static ANALYZER: RefCell<Option<(morph_dict::Analyzer, DictKind)>> =
         const { RefCell::new(None) };
+
+    /// The buffers every analysis builds its lattices in: kept across calls, so analyzing a
+    /// document one script run at a time allocates nothing per run but the units.
+    static WORKSPACE: RefCell<morph_dict::Workspace> = RefCell::new(morph_dict::Workspace::new());
+}
+
+/// What the text handed to [`analyze_input`] has been through already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// Text as stored or queried: the pre-pass runs first.
+    Raw,
+    /// A run of Han, kana, Hangul or Thai characters cut from pre-passed text that held no
+    /// variation selector, which the pre-pass would return unchanged: those characters have
+    /// no case, and a substring of NFKC text is NFKC. (A stripped selector could have stood
+    /// between two characters the pre-pass would compose or reorder, so text with one is
+    /// [`Input::Raw`].)
+    Prepassed,
 }
 
 /// Unit-emission profile for a dictionary KIND (plan 0343): the load binds the profile
@@ -156,6 +173,11 @@ pub fn reset() {
 /// not resident — callers gate every analyze-touching operation on the finalized
 /// dictionary state (open validation + ingest/search preflight).
 pub fn analyze(text: &str) -> Vec<String> {
+    analyze_input(text, Input::Raw)
+}
+
+/// [`analyze`] for text that is `input`.
+pub fn analyze_input(text: &str, input: Input) -> Vec<String> {
     let analyzer_held = ANALYZER.with(|slot| slot.borrow().is_some());
     assert!(
         analyzer_held,
@@ -165,12 +187,17 @@ pub fn analyze(text: &str) -> Vec<String> {
     ANALYZER.with(|slot| {
         let slot = slot.borrow();
         let (analyzer, _) = slot.as_ref().expect("checked above");
-        analyze_with(analyzer, text)
+        WORKSPACE.with(|workspace| analyze_with(analyzer, &mut workspace.borrow_mut(), text, input))
     })
 }
 
 /// Analyzes pre-normalized text with `analyzer` (unit-testable core).
-fn analyze_with(analyzer: &morph_dict::Analyzer, text: &str) -> Vec<String> {
+fn analyze_with(
+    analyzer: &morph_dict::Analyzer,
+    workspace: &mut morph_dict::Workspace,
+    text: &str,
+    input: Input,
+) -> Vec<String> {
     // Whole-text shared pre-pass (plan 0339 SSOT): NFKC + lowercase + variation-selector
     // strip. The strip is safe pre-tokenization — no ipadic surface (entry text) contains
     // a variation selector (pinned by `ipadic_dictionary_fields_contain_no_variation_selectors`
@@ -178,11 +205,18 @@ fn analyze_with(analyzer: &morph_dict::Analyzer, text: &str) -> Vec<String> {
     // (茅ヶ崎, 関ヶ原), so pre-tokenization folding would rewrite the input away from the
     // dictionary; the fold applies to the EMITTED units below (plan 0339 key design
     // decision — dictionary fidelity).
-    let normalized = morph_dict::normalize::prepass(text);
+    let prepassed;
+    let normalized = match input {
+        Input::Raw => {
+            prepassed = morph_dict::normalize::prepass(text);
+            prepassed.as_str()
+        }
+        Input::Prepassed => text,
+    };
     // A line over the analyzer's bound fails closed (the canister traps), as before the
     // analyzer reported it as a value.
     let mut units = analyzer
-        .analyze(&normalized)
+        .analyze_in(normalized, workspace)
         .unwrap_or_else(|error| panic!("mecab analysis failed closed: {error}"));
     morph_dict::normalize::fold_units(&mut units);
     units

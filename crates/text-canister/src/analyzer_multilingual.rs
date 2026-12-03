@@ -68,6 +68,7 @@
 //! Output order follows input order; duplicates are preserved.
 
 use crate::analyzer::{Placing, Positioned};
+use crate::analyzer_mecab::Input;
 use gleaph_graph_kernel::provisioning::dictionary::DictKind;
 use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
 use unicode_segmentation::UnicodeSegmentation;
@@ -172,7 +173,7 @@ fn classify_cjk_run(run: &str) -> ScriptClass {
 /// dictionary is resident, the mecab layer's lemmas over the whole run (one Viterbi
 /// call; the dictionary decides word boundaries); then, for every run, its bigrams.
 /// Returns how many lemmas it emitted.
-fn layer_cjk(run: &str, out: &mut Vec<String>) -> usize {
+fn layer_cjk(run: &str, input: Input, out: &mut Vec<String>) -> usize {
     let before = out.len();
     // Plan 0343: dict-less koine is a supported configuration, so without the Japanese
     // dictionary a Japanese run gets its bigrams alone (deterministic per the bigram
@@ -180,7 +181,7 @@ fn layer_cjk(run: &str, out: &mut Vec<String>) -> usize {
     if classify_cjk_run(run) == ScriptClass::Japanese
         && crate::analyzer_mecab::loaded_kind() == Some(DictKind::Japanese)
     {
-        out.extend(crate::analyzer_mecab::analyze(run));
+        out.extend(crate::analyzer_mecab::analyze_input(run, input));
     }
     let lemmas = out.len() - before;
     // The kana counter-variant fold (ヶ/ヵ → ケ) applies to the bigrams like id 1's, so
@@ -209,9 +210,14 @@ fn emit_bigrams(pieces: &[&str], out: &mut Vec<String>) {
 
 /// A Hangul or Thai run: the words of `kind`'s dictionary when it is resident (a slot
 /// each), otherwise its grapheme-cluster bigrams (Hangul syllables are one cluster each).
-fn layer_dictionary_or_bigrams(kind: DictKind, run: &str, out: &mut Vec<String>) -> Placing {
+fn layer_dictionary_or_bigrams(
+    kind: DictKind,
+    run: &str,
+    input: Input,
+    out: &mut Vec<String>,
+) -> Placing {
     if crate::analyzer_mecab::loaded_kind() == Some(kind) {
-        out.extend(crate::analyzer_mecab::analyze(run));
+        out.extend(crate::analyzer_mecab::analyze_input(run, input));
         return Placing::SlotEach;
     }
     layer_bigrams(run, out)
@@ -412,7 +418,17 @@ pub fn analyze(text: &str, words: Words) -> Vec<String> {
 pub fn analyze_positioned(text: &str, words: Words, kept: TextPositions) -> Positioned {
     let pre = morph_dict::normalize::prepass(text);
     let mut out = Positioned::new(kept);
-    let mut run = Run::default();
+    // The runs are cut from pre-passed text; without a variation selector to strip, the
+    // dictionary layers need not pre-pass them again (see `Input::Prepassed`).
+    let input = if text
+        .chars()
+        .any(morph_dict::normalize::is_variation_selector)
+    {
+        Input::Raw
+    } else {
+        Input::Prepassed
+    };
+    let mut run = Run::new(input);
     let mut prev_segment_end: Option<usize> = None;
     for (start, segment) in pre.split_word_bound_indices() {
         // A segment without a word character (a space, punctuation, an emoji) ends the run
@@ -440,13 +456,22 @@ pub fn analyze_positioned(text: &str, words: Words, kept: TextPositions) -> Posi
 }
 
 /// The run being accumulated and its class.
-#[derive(Default)]
 struct Run {
     text: String,
     class: Option<ScriptClass>,
+    /// What the dictionary layers receive.
+    input: Input,
 }
 
 impl Run {
+    const fn new(input: Input) -> Self {
+        Self {
+            text: String::new(),
+            class: None,
+            input,
+        }
+    }
+
     /// Adds `c`, first flushing a run of another class.
     fn push(&mut self, c: char, words: Words, out: &mut Positioned) {
         let class = classify(c);
@@ -467,10 +492,12 @@ impl Run {
         let out = positioned.units_mut();
         let placing = match class {
             ScriptClass::Japanese | ScriptClass::HanOnly => Placing::Cjk {
-                lemmas: layer_cjk(&run, out),
+                lemmas: layer_cjk(&run, self.input, out),
             },
-            ScriptClass::Hangul => layer_dictionary_or_bigrams(DictKind::Korean, &run, out),
-            ScriptClass::Thai => layer_dictionary_or_bigrams(DictKind::Thai, &run, out),
+            ScriptClass::Hangul => {
+                layer_dictionary_or_bigrams(DictKind::Korean, &run, self.input, out)
+            }
+            ScriptClass::Thai => layer_dictionary_or_bigrams(DictKind::Thai, &run, self.input, out),
             ScriptClass::Unspaced => layer_bigrams(&run, out),
             ScriptClass::Word => {
                 // Combining marks and joiners alone (no letter or digit) make no word.
@@ -493,6 +520,51 @@ mod tests {
 
     const NONE: Words = Words::plain();
     const ENGLISH: Words = Words::stemmed(TextLanguage::English);
+
+    /// `Input::Prepassed` holds: every dictionary-bound run cut from pre-passed text without
+    /// a variation selector is its own pre-pass. The texts mix characters the pre-pass
+    /// composes, reorders, folds or decomposes (conjoining jamo, Thai marks of different
+    /// combining classes, sara am, voiced-sound marks, half-width and compatibility forms,
+    /// cased letters) with the run classes.
+    #[test]
+    fn dictionary_runs_of_selector_free_text_are_prepassed() {
+        const ALPHABET: &[char] = &[
+            '\u{1100}', '\u{1161}', '\u{11A8}', '가', '각', 'ㄱ', 'ㅏ', '한', '\u{0E01}',
+            '\u{0E33}', '\u{0E38}', '\u{0E48}', '\u{0E4D}', '\u{0E32}', 'か', '\u{3099}', 'ﾊ', 'ﾟ',
+            'ｶ', '\u{F900}', '漢', '①', 'Ａ', 'İ', 'Σ', 'a', ' ', '\u{0301}', '\u{1F}',
+        ];
+        let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+        let mut next = move || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        };
+        for _ in 0..20_000 {
+            let len = usize::try_from(next() % 12).unwrap_or(0);
+            let text: String = (0..len)
+                .map(|_| ALPHABET[usize::try_from(next()).unwrap_or(0) % ALPHABET.len()])
+                .collect();
+            let pre = morph_dict::normalize::prepass(&text);
+            let mut run = String::new();
+            let mut class = None;
+            for c in pre.chars().chain(['\u{0}']) {
+                let here = classify(c);
+                if Some(here) != class {
+                    let dictionary_bound = matches!(
+                        class,
+                        Some(ScriptClass::Japanese | ScriptClass::Hangul | ScriptClass::Thai)
+                    );
+                    if dictionary_bound {
+                        assert_eq!(morph_dict::normalize::prepass(&run), run, "in {text:?}");
+                    }
+                    run.clear();
+                    class = Some(here);
+                }
+                run.push(c);
+            }
+        }
+    }
 
     /// `units` as bigram-field units.
     fn bigrams<const N: usize>(units: [&str; N]) -> Vec<String> {
