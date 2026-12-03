@@ -99,7 +99,6 @@
     test,
     expect(
         clippy::expect_used,
-        clippy::match_wildcard_for_single_variants,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -578,7 +577,9 @@ fn create_index_migration_converges_active_with_complete_postings() {
             SchemaMigrationApplyStatus::Replay => {
                 panic!("fresh migration cannot replay before reaching Applied")
             }
-            other => panic!("migration terminated early: {other:?}"),
+            other @ SchemaMigrationApplyStatus::Failed(_) => {
+                panic!("migration terminated early: {other:?}")
+            }
         }
     }
     // The full lifecycle was traversed observably.
@@ -1001,7 +1002,9 @@ fn drive_edge_inline_migration_to_applied(
             SchemaMigrationApplyStatus::Replay => {
                 panic!("fresh migration cannot replay before reaching Applied")
             }
-            other => panic!("edge migration terminated early: {other:?}"),
+            other @ SchemaMigrationApplyStatus::Failed(_) => {
+                panic!("edge migration terminated early: {other:?}")
+            }
         }
     }
     // Both sequential sub-builds traversed the full observable lifecycle.
@@ -1479,7 +1482,9 @@ fn vertex_nested_create_index_migration_converges_active_with_complete_postings(
             SchemaMigrationApplyStatus::Replay => {
                 panic!("fresh migration cannot replay before reaching Applied")
             }
-            other => panic!("nested migration terminated early: {other:?}"),
+            other @ SchemaMigrationApplyStatus::Failed(_) => {
+                panic!("nested migration terminated early: {other:?}")
+            }
         }
     }
     assert!(

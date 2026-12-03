@@ -35,7 +35,7 @@ impl NodeTypeInfo {
 
     /// Convenience: return the first (or only) label set, or empty.
     pub fn primary_labels(&self) -> &[String] {
-        self.label_sets.first().map(Vec::as_slice).unwrap_or(&[])
+        self.label_sets.first().map_or(&[], Vec::as_slice)
     }
 
     /// Check if there's any label information at all.

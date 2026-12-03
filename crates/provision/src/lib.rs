@@ -34,11 +34,9 @@
         clippy::cast_sign_loss,
         clippy::default_trait_access,
         clippy::large_stack_arrays,
-        clippy::match_wildcard_for_single_variants,
         clippy::ref_option,
         clippy::should_panic_without_expect,
         clippy::unnecessary_wraps,
-        clippy::unreadable_literal,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

@@ -219,7 +219,7 @@ fn validate_mixed_equality_and_two_sided_range(
                     value: value.clone(),
                 });
             }
-            _ => {
+            SearchFilterPredicate::Range { .. } => {
                 return Err(PlannerError::UnsupportedPattern(
                     "SEARCH ... WHERE mixed arm must be equality and one or two ranges".into(),
                 ));
@@ -234,7 +234,9 @@ fn validate_mixed_equality_and_two_sided_range(
     validate_two_sided_range(&range_predicates)?;
     let range_property = match &range_predicates[0] {
         SearchFilterPredicate::Range { property, .. } => property.as_str(),
-        _ => unreachable!("validate_two_sided_range operates on range predicates"),
+        SearchFilterPredicate::Equality { .. } => {
+            unreachable!("validate_two_sided_range operates on range predicates")
+        }
     };
     if equality_properties.contains(range_property) {
         return Err(PlannerError::UnsupportedPattern(
@@ -269,7 +271,7 @@ fn validate_mixed_equality_range(predicates: &[SearchFilterPredicate]) -> Result
                 }
                 range_property = Some(property.clone());
             }
-            _ => {
+            SearchFilterPredicate::Range { .. } => {
                 return Err(PlannerError::UnsupportedPattern(
                     "SEARCH ... WHERE mixed arm must be equality and one range".into(),
                 ));
@@ -309,11 +311,15 @@ fn validate_two_sided_range(predicates: &[SearchFilterPredicate]) -> Result<(), 
     };
     let (prop1, op1) = match first {
         SearchFilterPredicate::Range { property, op, .. } => (property, *op),
-        _ => unreachable!("validate_two_sided_range called with non-range"),
+        SearchFilterPredicate::Equality { .. } => {
+            unreachable!("validate_two_sided_range called with non-range")
+        }
     };
     let (prop2, op2) = match second {
         SearchFilterPredicate::Range { property, op, .. } => (property, *op),
-        _ => unreachable!("validate_two_sided_range called with non-range"),
+        SearchFilterPredicate::Equality { .. } => {
+            unreachable!("validate_two_sided_range called with non-range")
+        }
     };
     if prop1 != prop2 {
         return Err(PlannerError::UnsupportedPattern(
@@ -424,7 +430,7 @@ fn flatten_search_filter(
                     });
                 }
             }
-            _ => {
+            CmpOp::Ne => {
                 return Err(PlannerError::UnsupportedPattern(
                     "SEARCH ... WHERE only supports equality (=) or a single numeric range predicate (<, <=, >, >=) in this slice".into(),
                 ));

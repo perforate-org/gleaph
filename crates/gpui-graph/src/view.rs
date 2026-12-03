@@ -253,7 +253,7 @@ where
     S: std::hash::BuildHasher + Default + Clone + 'static + Sync,
 {
     /// Create a view state over the given scene.
-    pub fn new(scene: Entity<GraphScene<NK, EK, N, E, S>>, _cx: &mut Context<Self>) -> Self {
+    pub fn new(scene: Entity<GraphScene<NK, EK, N, E, S>>, _cx: &mut Context<'_, Self>) -> Self {
         Self {
             scene,
             viewport: Viewport::new(),
@@ -379,7 +379,7 @@ where
     /// recently posted snapshot: exact whenever the worker has caught up with
     /// the main thread, and otherwise within the one-round-trip staleness the
     /// interaction transform already tolerates (ADR 0076).
-    pub fn deliver_worker_frame(&mut self, wire: PaintFrameWire, cx: &mut Context<Self>) {
+    pub fn deliver_worker_frame(&mut self, wire: PaintFrameWire, cx: &mut Context<'_, Self>) {
         self.delivered_frame = wire.decode();
         self.edges_aggregated = !self.delivered_frame.edge_splats.is_empty();
         self.delivered_frame_viewport = self.last_snapshot_viewport;
@@ -459,12 +459,12 @@ where
     /// Fit the viewport to the bounds of all nodes in the scene.
     ///
     /// An explicit fit takes precedence over the one-time default initial fit.
-    pub fn fit_all(&mut self, cx: &mut Context<Self>) {
+    pub fn fit_all(&mut self, cx: &mut Context<'_, Self>) {
         self.cancel_initial_auto_fit();
         self.fit_all_impl(cx);
     }
 
-    fn fit_all_impl(&mut self, cx: &mut Context<Self>) {
+    fn fit_all_impl(&mut self, cx: &mut Context<'_, Self>) {
         let scene = self.scene.read(cx);
         let mut min = Vec2::ZERO;
         let mut max = Vec2::ZERO;
@@ -486,7 +486,7 @@ where
         }
     }
 
-    fn prepare_canvas(&mut self, size: Vec2, cx: &mut Context<Self>) {
+    fn prepare_canvas(&mut self, size: Vec2, cx: &mut Context<'_, Self>) {
         self.initial_auto_fit.note_canvas_size(size);
         self.viewport.set_size(size);
         if self.initial_auto_fit.consume_if_canvas_ready(size) {
@@ -497,7 +497,7 @@ where
     /// Center the viewport on a node without changing zoom.
     ///
     /// An explicit focus takes precedence over the one-time default initial fit.
-    pub fn focus_node(&mut self, node: NodeId, cx: &mut Context<Self>) {
+    pub fn focus_node(&mut self, node: NodeId, cx: &mut Context<'_, Self>) {
         self.cancel_initial_auto_fit();
         if let Some(pos) = self.scene.read(cx).node_position(node) {
             self.viewport.focus(pos);
@@ -526,7 +526,7 @@ where
     /// after [`GraphStyle::edge_settle_time_ms`] so detail does not pop back the
     /// instant the camera stops. Repeated events cancel and reschedule the settle,
     /// so the low-detail threshold persists while the camera keeps moving.
-    fn begin_interaction(&mut self, cx: &mut Context<Self>) {
+    fn begin_interaction(&mut self, cx: &mut Context<'_, Self>) {
         let style = &self.style;
         if style.edge_straight_threshold_while_interacting <= 0.0
             && style.edge_settle_time_ms <= 0.0
@@ -558,7 +558,7 @@ where
         self.interaction_active_since = Some(cx.background_executor().now());
     }
 
-    fn handle_zoom(&mut self, pos: Vec2, factor: f32, cx: &mut Context<Self>) {
+    fn handle_zoom(&mut self, pos: Vec2, factor: f32, cx: &mut Context<'_, Self>) {
         self.cancel_initial_auto_fit_on_input();
         self.begin_interaction(cx);
         self.viewport.zoom_at(pos, factor);
@@ -567,7 +567,7 @@ where
     }
 
     /// Set the selection and emit a selection-changed event.
-    pub fn set_selection(&mut self, selection: Selection, cx: &mut Context<Self>) {
+    pub fn set_selection(&mut self, selection: Selection, cx: &mut Context<'_, Self>) {
         self.selection = selection;
         cx.emit(GraphEvent::SelectionChanged {
             selection: self.selection.clone(),
@@ -576,7 +576,7 @@ where
     }
 
     /// Step the scene's layout by one frame budget.
-    pub fn step_layout(&mut self, cx: &mut Context<Self>) {
+    pub fn step_layout(&mut self, cx: &mut Context<'_, Self>) {
         self.scene.update(cx, |scene, cx| {
             scene.step_layout(LayoutBudget::default());
             cx.notify();
@@ -599,7 +599,7 @@ where
     /// element with [`Self::set_node_label`] and [`Self::set_edge_label`].
     pub fn new_with_default_labels(
         scene: Entity<GraphScene<NK, EK, N, E, S>>,
-        _cx: &mut Context<Self>,
+        _cx: &mut Context<'_, Self>,
     ) -> Self {
         Self {
             scene,
@@ -653,7 +653,7 @@ where
     /// viewport by the interaction transform while a pan or zoom is in
     /// flight; reaching it without a connection is a loud defect rather than
     /// a fallback to the in-process build (§18.2, ADR 0076).
-    fn build_frame(&mut self, size: Vec2, cx: &mut Context<Self>) -> crate::paint::PaintFrame {
+    fn build_frame(&mut self, size: Vec2, cx: &mut Context<'_, Self>) -> crate::paint::PaintFrame {
         self.prepare_canvas(size, cx);
         match self.frame_source {
             FrameSource::InProcess => {
@@ -746,7 +746,7 @@ where
 
     /// The `InProcess` frame source: build the indexed paint frame
     /// synchronously from one synced read of the scene (§18.2).
-    fn build_in_process_frame(&mut self, cx: &mut Context<Self>) -> crate::paint::PaintFrame {
+    fn build_in_process_frame(&mut self, cx: &mut Context<'_, Self>) -> crate::paint::PaintFrame {
         let mut paint_style = self.paint_style();
         // Hysteresis: a frame that aggregated edges keeps aggregating until the visible set falls
         // an eighth below the threshold, so a graph sitting at the boundary does not rebuild the
@@ -2045,7 +2045,7 @@ where
     E: 'static + Sync,
     S: std::hash::BuildHasher + Default + Clone + 'static + Sync,
 {
-    fn handle_mouse_move(&mut self, pos: Vec2, cx: &mut Context<Self>) {
+    fn handle_mouse_move(&mut self, pos: Vec2, cx: &mut Context<'_, Self>) {
         if let Some(node) = self.dragging {
             let world = self.viewport.screen_to_world(pos);
             self.scene.update(cx, |scene, cx| {
@@ -2105,7 +2105,7 @@ where
         cx.notify();
     }
 
-    fn handle_mouse_down(&mut self, pos: Vec2, click_count: usize, cx: &mut Context<Self>) {
+    fn handle_mouse_down(&mut self, pos: Vec2, click_count: usize, cx: &mut Context<'_, Self>) {
         let edges_hittable = self.edges_are_hittable();
         let hit = if self.frame_source == FrameSource::Worker {
             hit_test::hit_test_frame(&self.delivered_frame, pos, &self.style)
@@ -2799,7 +2799,7 @@ mod tests {
 
     fn assert_no_auto_fit_after(
         cx: &mut TestAppContext,
-        override_view: impl FnOnce(&mut TestView, &mut Context<TestView>),
+        override_view: impl FnOnce(&mut TestView, &mut Context<'_, TestView>),
     ) {
         let view = test_view(cx);
         cx.update_entity(&view, |state, cx| {

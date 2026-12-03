@@ -550,7 +550,7 @@ where
         return frame;
     }
 
-    let mut candidates: Vec<Candidate<E>> = Vec::with_capacity(candidate_indices.len());
+    let mut candidates: Vec<Candidate<'_, E>> = Vec::with_capacity(candidate_indices.len());
     for &index in &candidate_indices {
         let id = prep.edge_ids[index];
         let edge = graph.edge(id).expect("edge exists");
@@ -585,62 +585,64 @@ where
     // curve bound below carries the same avoidance displacement as the final
     // path, so an edge whose bow crosses the view can no longer be culled by
     // an empty-field estimate and pop in late.
-    let keep = |(index, _id, edge, source_screen, _target_screen, is_straight): &Candidate<E>| {
-        let source_world = prep_source[*index];
-        let target_world = prep_target[*index];
-        let source_visible = point_in_bounds(source_world, &visible, margin);
-        let target_visible = point_in_bounds(target_world, &visible, margin);
-        if source_visible || target_visible {
-            return true;
-        }
-        // Both endpoints are outside; keep the edge only if what it draws
-        // still crosses the visible bounds. Self-loop status is a
-        // graph-topology fact, not a consequence of two distinct nodes
-        // currently sharing a position.
-        if edge.source == edge.target {
-            let path = self_loop_path(
-                edge.source,
-                *source_screen,
-                graph,
-                node_position,
-                viewport,
-                style,
-                loop_label_flags[*index],
-            );
-            let mut min = Vec2::splat(f32::INFINITY);
-            let mut max = Vec2::splat(f32::NEG_INFINITY);
-            for (p0, p1, p2) in &path {
-                min = min.min(*p0).min(*p1).min(*p2);
-                max = max.max(*p0).max(*p1).max(*p2);
+    let keep =
+        |(index, _id, edge, source_screen, _target_screen, is_straight): &Candidate<'_, E>| {
+            let source_world = prep_source[*index];
+            let target_world = prep_target[*index];
+            let source_visible = point_in_bounds(source_world, &visible, margin);
+            let target_visible = point_in_bounds(target_world, &visible, margin);
+            if source_visible || target_visible {
+                return true;
             }
-            return bounds_intersect(
-                &visible,
-                margin,
-                viewport.screen_to_world(min),
-                viewport.screen_to_world(max),
+            // Both endpoints are outside; keep the edge only if what it draws
+            // still crosses the visible bounds. Self-loop status is a
+            // graph-topology fact, not a consequence of two distinct nodes
+            // currently sharing a position.
+            if edge.source == edge.target {
+                let path = self_loop_path(
+                    edge.source,
+                    *source_screen,
+                    graph,
+                    node_position,
+                    viewport,
+                    style,
+                    loop_label_flags[*index],
+                );
+                let mut min = Vec2::splat(f32::INFINITY);
+                let mut max = Vec2::splat(f32::NEG_INFINITY);
+                for (p0, p1, p2) in &path {
+                    min = min.min(*p0).min(*p1).min(*p2);
+                    max = max.max(*p0).max(*p1).max(*p2);
+                }
+                return bounds_intersect(
+                    &visible,
+                    margin,
+                    viewport.screen_to_world(min),
+                    viewport.screen_to_world(max),
+                );
+            }
+            if *is_straight {
+                // A straight-line-LOD edge draws only the trimmed chord, whose
+                // bounding box is the endpoints' box.
+                let (min, max) = (
+                    source_world.min(target_world),
+                    source_world.max(target_world),
+                );
+                return bounds_intersect(&visible, margin, min, max);
+            }
+            let cluster_center =
+                shared_cluster_center(edge.source, edge.target, node_cluster_center);
+            let (min, max) = edge_curve_bbox(
+                source_world,
+                target_world,
+                *index,
+                has_reverse,
+                parallel,
+                cluster_center,
+                &cull_only_field,
             );
-        }
-        if *is_straight {
-            // A straight-line-LOD edge draws only the trimmed chord, whose
-            // bounding box is the endpoints' box.
-            let (min, max) = (
-                source_world.min(target_world),
-                source_world.max(target_world),
-            );
-            return bounds_intersect(&visible, margin, min, max);
-        }
-        let cluster_center = shared_cluster_center(edge.source, edge.target, node_cluster_center);
-        let (min, max) = edge_curve_bbox(
-            source_world,
-            target_world,
-            *index,
-            has_reverse,
-            parallel,
-            cluster_center,
-            &cull_only_field,
-        );
-        bounds_intersect(&visible, margin, min, max)
-    };
+            bounds_intersect(&visible, margin, min, max)
+        };
     candidates = {
         #[cfg(not(target_family = "wasm"))]
         if candidates.len() >= PAR_MIN_EDGES {
@@ -744,7 +746,7 @@ where
     // The pre-pass arrays are indexed by position within `candidates`, while
     // `candidate_index` inside the tuple indexes the full prep arrays.
     let build_edge =
-        |(position, (candidate_index, id, edge, source, target, _)): (usize, &Candidate<E>)| {
+        |(position, (candidate_index, id, edge, source, target, _)): (usize, &Candidate<'_, E>)| {
             let is_self_loop = edge.source == edge.target;
             // Chord-neighborhood collection always includes both endpoints of a
             // curved edge (they lie on the chord itself), so their

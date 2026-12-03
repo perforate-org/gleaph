@@ -164,7 +164,7 @@ mod tests {
         assert_eq!(decoded.0, upload);
 
         let finalize = CompressedDictFinalize {
-            raw_digest: 0xDEADBEEF,
+            raw_digest: 0xDEAD_BEEF,
             raw_len: 52_930_923,
         };
         let bytes = encode_args((finalize.clone(),)).unwrap();

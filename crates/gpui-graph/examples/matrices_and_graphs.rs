@@ -55,7 +55,6 @@
         clippy::indexing_slicing,
         clippy::items_after_statements,
         clippy::unwrap_used,
-        elided_lifetimes_in_paths,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -190,7 +189,7 @@ struct Example {
 }
 
 impl Example {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(cx: &mut Context<'_, Self>) -> Self {
         // Build the graph from the matrix (single source of truth). Node labels
         // are 1-based ("1".."13") to match the article's v1..v13.
         let mut batch = GraphBatch::new();
@@ -238,7 +237,7 @@ impl Example {
 }
 
 impl Render for Example {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
         // Recompute the SCCs at render time so the overlay matrix and the graph
         // are always generated from the same source (the matrix).
         let mut adj: HashMap<usize, Vec<usize>> = HashMap::new();

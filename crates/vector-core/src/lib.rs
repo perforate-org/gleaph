@@ -17,7 +17,6 @@
     clippy::many_single_char_names,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::needless_for_each,
     clippy::partial_pub_fields,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
@@ -26,13 +25,6 @@
     clippy::wildcard_enum_match_arm,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
-)]
-#![cfg_attr(
-    test,
-    expect(
-        clippy::unreadable_literal,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
 )]
 #![allow(
     unused_imports,

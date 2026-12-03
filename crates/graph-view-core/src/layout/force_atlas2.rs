@@ -1739,7 +1739,7 @@ mod tests {
         grid.rebuild(&pts, cs);
         let mut got = std::collections::BTreeSet::new();
         grid.for_each_pair(&mut |i, j| {
-            assert!(i != j);
+            assert_ne!(i, j);
             got.insert((i.min(j), i.max(j)));
         });
 

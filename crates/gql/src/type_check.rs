@@ -409,7 +409,7 @@ fn infer_return_column_types(env: &TypeEnv<'_>, lq: &LinearQueryStatement) -> Ve
                 .iter()
                 .map(|item| infer_expr(env, &item.expr))
                 .collect(),
-            _ => vec![],
+            SelectBody::Star { .. } => vec![],
         },
         _ => vec![],
     }
@@ -962,7 +962,7 @@ fn check_property_assignment(
     if !property_types_compatible(&actual_ty, &expected_ty) {
         env.warn_at(
             WarningKind::PropertyTypeMismatch,
-            format!("property `{prop_name}` expects {expected_vt:?}, got {actual_ty:?}",),
+            format!("property `{prop_name}` expects {expected_vt:?}, got {actual_ty:?}"),
             value_expr.span,
         );
     }

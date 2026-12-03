@@ -789,7 +789,7 @@ fn infer_value_subquery_type(env: &TypeEnv<'_>, cq: &CompositeQueryExpr) -> Type
             SelectBody::Items { items, .. } => items
                 .first()
                 .map_or(Type::Unknown, |item| infer_expr(&forked, &item.expr)),
-            _ => Type::Unknown,
+            SelectBody::Star { .. } => Type::Unknown,
         },
         _ => Type::Unknown,
     }

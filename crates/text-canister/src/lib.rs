@@ -25,7 +25,6 @@
     expect(
         clippy::cast_precision_loss,
         clippy::default_trait_access,
-        clippy::unreadable_literal,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -36,7 +35,6 @@
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::indexing_slicing,
-    clippy::manual_ilog2,
     clippy::manual_let_else,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
@@ -451,7 +449,7 @@ mod wire_contract_tests {
     #[test]
     fn framed_sender_shapes_roundtrip_against_receivers() {
         let upload = CompressedDictUpload {
-            frame_digest: 0xDEADBEEF,
+            frame_digest: 0xDEAD_BEEF,
             raw_len: 52_931_159,
         };
         let bytes = encode_args((vec![7u8; 16], Some(upload.clone()))).unwrap();

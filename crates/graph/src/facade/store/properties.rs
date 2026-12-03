@@ -534,7 +534,7 @@ mod tests {
     }
 
     impl gleaph_gql::ExtensionValue for Unencodable {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "unencodable"
         }
         fn clone_box(&self) -> Box<dyn gleaph_gql::ExtensionValue> {

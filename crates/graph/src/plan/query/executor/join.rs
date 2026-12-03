@@ -842,7 +842,7 @@ mod tests {
                 (li, ri)
             })
             .collect();
-        pairs.sort();
+        pairs.sort_unstable();
         assert_eq!(pairs, vec![(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2),]);
         for row in &result.rows {
             assert_eq!(row.get("jk"), Some(&Value::Int64(7)));

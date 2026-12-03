@@ -713,8 +713,8 @@ mod tests {
         assert!(matches!(narrow_signed(42, 8), Some(Value::Int8(42))));
         assert!(matches!(narrow_signed(1000, 16), Some(Value::Int16(1000))));
         assert!(matches!(
-            narrow_signed(100000, 32),
-            Some(Value::Int32(100000))
+            narrow_signed(100_000, 32),
+            Some(Value::Int32(100_000))
         ));
         assert!(matches!(narrow_signed(1, 64), Some(Value::Int64(1))));
         assert!(matches!(narrow_signed(1, 128), Some(Value::Int128(1))));
@@ -738,8 +738,8 @@ mod tests {
             Some(Value::Uint16(1000))
         ));
         assert!(matches!(
-            narrow_unsigned(100000, 32),
-            Some(Value::Uint32(100000))
+            narrow_unsigned(100_000, 32),
+            Some(Value::Uint32(100_000))
         ));
         assert!(matches!(narrow_unsigned(1, 64), Some(Value::Uint64(1))));
         assert!(matches!(narrow_unsigned(1, 128), Some(Value::Uint128(1))));

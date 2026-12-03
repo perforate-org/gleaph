@@ -2387,7 +2387,7 @@ mod tests {
         let oversized_hits: Vec<_> = (0..=MAX_VECTOR_SEARCH_TOP_K)
             .map(|i| ResolvedSearchVertexHitWire {
                 local_vertex_id: u32::from(d) + i,
-                value: 0.1 * i as f64,
+                value: 0.1 * f64::from(i),
             })
             .collect();
         let ctx = GqlExecutionContext {

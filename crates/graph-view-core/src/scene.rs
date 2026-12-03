@@ -546,7 +546,7 @@ where
     pub fn step_layout_async(
         &mut self,
         budget: LayoutBudget,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
     ) -> LayoutProgress {
         if !self.layout.should_step() {
             return LayoutProgress::Settled;
@@ -574,7 +574,11 @@ where
 
     /// Apply (or discard) a completed GPUI-executor step.
     #[cfg(feature = "gpui-executor")]
-    fn complete_layout_flight(&mut self, finished: CompletedLayoutStep, cx: &mut Context<Self>) {
+    fn complete_layout_flight(
+        &mut self,
+        finished: CompletedLayoutStep,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.flight = None;
         self.land_layout_flight(finished);
         cx.notify();

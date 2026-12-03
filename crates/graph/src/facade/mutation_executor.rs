@@ -194,7 +194,7 @@ pub fn insert_vertices_with(
 
     #[cfg(test)]
     let (vertices, test_allocation_order) = {
-        let order = TEST_BULK_VERTEX_ALLOCATION_ORDER.with_borrow(|order| order.clone());
+        let order = TEST_BULK_VERTEX_ALLOCATION_ORDER.with_borrow(Clone::clone);
         if let Some(order) = order {
             assert_eq!(
                 order.len(),
@@ -477,7 +477,7 @@ mod tests {
                     .map(|l| l.map(|id| TaggedEdgeLabelId::from_raw(id.raw())))
                     .ok()
                     .flatten()
-                    .is_some_and(|id| id.is_undirected())
+                    .is_some_and(TaggedEdgeLabelId::is_undirected)
         }));
     }
 

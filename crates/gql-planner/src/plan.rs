@@ -332,8 +332,8 @@ impl PhysicalPlan {
         let binding_layout = crate::binding_layout::derive_binding_layout(&ops);
         Self {
             ops,
-            output,
             annotations,
+            output,
             binding_layout,
             ..Self::default()
         }

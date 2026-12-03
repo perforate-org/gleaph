@@ -326,7 +326,7 @@ impl Storable for EdgeInlinePropertyProfile {
         candid::encode_one(&self).expect("EdgeInlinePropertyProfile candid encode should not fail")
     }
 
-    fn from_bytes(bytes: Cow<[u8]>) -> Self {
+    fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
         candid::decode_one(&bytes).expect("EdgeInlinePropertyProfile candid decode should not fail")
     }
 }
@@ -454,10 +454,10 @@ mod tests {
             encoding: EdgeInlinePropertyEncoding::F64,
         };
         let dec = profile.prepare().expect("prepare");
-        let bytes = 1.23456789f64.to_le_bytes();
+        let bytes = 1.234_567_89_f64.to_le_bytes();
         assert_eq!(
             decode_edge_inline_property(&dec, &bytes).expect("decode"),
-            DecodedEdgeInlinePropertyBytes::F64(1.23456789)
+            DecodedEdgeInlinePropertyBytes::F64(1.234_567_89)
         );
     }
 }

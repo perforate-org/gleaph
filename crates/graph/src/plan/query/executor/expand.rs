@@ -335,7 +335,7 @@ pub(crate) fn expand_accepts_remote_dst(
     dst_only_prefilter: bool,
     dst_property_projection: Option<&[Str]>,
 ) -> bool {
-    !dst_only_prefilter && !dst_property_projection.is_some_and(|props| !props.is_empty())
+    !dst_only_prefilter && dst_property_projection.is_none_or(<[std::rc::Rc<str>]>::is_empty)
 }
 
 pub(crate) fn visit_csr_expand_fast_path<Visit>(

@@ -3971,8 +3971,7 @@ mod tests {
         let initial_vertex_count = GraphStore::new().vertex_count();
         assert!(
             initial_vertex_count > 0,
-            "mutation must create a vertex (got {})",
-            initial_vertex_count
+            "mutation must create a vertex (got {initial_vertex_count})"
         );
 
         let second = pollster::block_on(execute_plan_update(args)).expect("replay update");
@@ -3986,7 +3985,7 @@ mod tests {
             "completed-journal replay must not remove vertices"
         );
         assert!(
-            !(final_vertex_count > initial_vertex_count),
+            (final_vertex_count <= initial_vertex_count),
             "completed-journal replay must not re-execute the mutation"
         );
     }
@@ -4754,7 +4753,7 @@ mod tests {
             GraphOrderedEdgeBatchResult::V1(GraphOrderedEdgeBatchResultV1::Completed(receipt)) => {
                 receipt
             }
-            _ => panic!("expected completed receipt"),
+            GraphOrderedEdgeBatchResult::V1(_) => panic!("expected completed receipt"),
         };
         assert_eq!(receipt.logical_edge_count, 2);
         let journal = store

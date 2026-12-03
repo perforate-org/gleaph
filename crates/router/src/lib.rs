@@ -16,13 +16,11 @@
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::format_push_string,
-    clippy::inconsistent_struct_constructor,
     clippy::indexing_slicing,
     clippy::items_after_statements,
     clippy::large_futures,
     clippy::manual_let_else,
     clippy::match_same_arms,
-    clippy::match_wildcard_for_single_variants,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
@@ -50,8 +48,6 @@
         clippy::duration_suboptimal_units,
         clippy::float_cmp,
         clippy::format_collect,
-        clippy::manual_assert_eq,
-        clippy::nonminimal_bool,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]

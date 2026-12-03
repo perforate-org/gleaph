@@ -27,7 +27,6 @@
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::trivially_copy_pass_by_ref,
-    elided_lifetimes_in_paths,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]

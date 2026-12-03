@@ -936,7 +936,7 @@ mod tests {
         // A replay derives the same install args, so the request keeps its identity.
         assert_eq!(seeds(&TEST_SEED_SECRET, &args), first);
         // Every map gets its own seed, none the public default.
-        assert!(first.0 != first.1);
+        assert_ne!(first.0, first.1);
         assert!(first.0 != DEFAULT_DEFINITION_MAP_SEED && first.1 != DEFAULT_SUBJECT_MAP_SEED);
         // Another secret or another request derives other seeds.
         let other_secret = seeds(&[0x11; 32], &args);

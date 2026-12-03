@@ -679,7 +679,7 @@ mod tests {
 
     #[test]
     fn plan_batches_respects_per_call_count_limits() {
-        let docs: Vec<TextDocumentOp> = (0..TEXT_FLUSH_MAX_DOCS_PER_CALL as u64 + 1)
+        let docs: Vec<TextDocumentOp> = (0..=(TEXT_FLUSH_MAX_DOCS_PER_CALL as u64))
             .map(|k| upsert(k, "x"))
             .collect();
         let batches = plan_batches(rows(docs));
@@ -687,7 +687,7 @@ mod tests {
         assert_eq!(batches[0].len(), TEXT_FLUSH_MAX_DOCS_PER_CALL);
         assert_eq!(batches[1].len(), 1);
 
-        let keys: Vec<TextDocumentOp> = (0..TEXT_FLUSH_MAX_KEYS_PER_CALL as u64 + 1)
+        let keys: Vec<TextDocumentOp> = (0..=(TEXT_FLUSH_MAX_KEYS_PER_CALL as u64))
             .map(delete)
             .collect();
         let batches = plan_batches(rows(keys));

@@ -28,7 +28,7 @@ pub(crate) fn install_test_edge_inline_property_profile(
 ) {
     EDGE_INLINE_PROPERTY_PROFILES
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(HashMap::new)
         .insert(label.raw(), profile);
 }
@@ -38,7 +38,7 @@ pub(crate) fn edge_inline_property_profile_for_id(
 ) -> Option<EdgeInlinePropertyProfile> {
     EDGE_INLINE_PROPERTY_PROFILES
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()?
         .get(&label.raw())
         .cloned()
@@ -47,7 +47,7 @@ pub(crate) fn edge_inline_property_profile_for_id(
 pub(crate) fn install_test_edge_inline_property(label: EdgeLabelId, property_id: PropertyId) {
     EDGE_INLINE_PROPERTIES
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(HashMap::new)
         .insert(label.raw(), property_id);
 }
@@ -71,12 +71,12 @@ pub(crate) fn install_test_edge_inline_struct_property(
     };
     EDGE_INLINE_STRUCT_SCHEMAS
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(HashMap::new)
         .insert(label.raw(), schema);
     EDGE_INLINE_PROPERTIES
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(HashMap::new)
         .insert(label.raw(), property_id);
 }
@@ -84,7 +84,7 @@ pub(crate) fn install_test_edge_inline_struct_property(
 pub(crate) fn edge_inline_struct_schema_for_id(label: EdgeLabelId) -> Option<ResolvedInlineSchema> {
     EDGE_INLINE_STRUCT_SCHEMAS
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()?
         .get(&label.raw())
         .cloned()
@@ -93,7 +93,7 @@ pub(crate) fn edge_inline_struct_schema_for_id(label: EdgeLabelId) -> Option<Res
 pub(crate) fn edge_inline_property_for_id(label: EdgeLabelId) -> Option<PropertyId> {
     let edge_inline_properties = EDGE_INLINE_PROPERTIES
         .lock()
-        .unwrap_or_else(|e| e.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(property_id) = edge_inline_properties
         .as_ref()
         .and_then(|m| m.get(&label.raw()))
@@ -109,7 +109,7 @@ pub(crate) fn edge_inline_property_for_id(label: EdgeLabelId) -> Option<Property
         // test/benchmark setup to also call `install_test_edge_inline_property`.
         let profiles = EDGE_INLINE_PROPERTY_PROFILES
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let profile = profiles
             .as_ref()
             .and_then(|m| m.get(&label.raw()))
@@ -117,7 +117,7 @@ pub(crate) fn edge_inline_property_for_id(label: EdgeLabelId) -> Option<Property
         if profile.required_byte_width() > 0
             && !EDGE_INLINE_STRUCT_SCHEMAS
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .as_ref()
                 .is_some_and(|m| m.contains_key(&label.raw()))
         {
@@ -130,16 +130,15 @@ pub(crate) fn edge_inline_property_for_id(label: EdgeLabelId) -> Option<Property
 pub(crate) fn edge_label_ids_with_inline_property_profiles() -> Vec<EdgeLabelId> {
     EDGE_INLINE_PROPERTY_PROFILES
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()
-        .map(|profiles| {
+        .map_or_default(|profiles| {
             profiles
                 .iter()
                 .filter(|(_, profile)| profile.required_byte_width() > 0)
                 .map(|(id, _)| EdgeLabelId::from_raw(*id))
                 .collect()
         })
-        .unwrap_or_default()
 }
 
 impl GraphStore {
@@ -222,7 +221,7 @@ pub(crate) fn edge_label_id_for_name(name: &str) -> EdgeLabelId {
     let id = EdgeLabelId::from_raw(1 + (stable_hash(name) % 0x7ffe) as u16);
     EDGE_LABEL_NAMES
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get_or_insert_with(HashMap::new)
         .insert(id.raw(), name.to_owned());
     id
@@ -231,7 +230,7 @@ pub(crate) fn edge_label_id_for_name(name: &str) -> EdgeLabelId {
 pub(crate) fn edge_label_name_for_id(id: EdgeLabelId) -> Option<String> {
     EDGE_LABEL_NAMES
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .as_ref()?
         .get(&id.raw())
         .cloned()
@@ -243,10 +242,10 @@ fn nonzero_hash_u16(name: &str) -> u16 {
 }
 
 fn stable_hash(name: &str) -> u64 {
-    let mut hash = 0xcbf29ce484222325u64;
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
     for byte in name.as_bytes() {
         hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
     hash
 }

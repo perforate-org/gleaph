@@ -1396,7 +1396,7 @@ mod tests {
         let text = |s: &str| Value::Text(s.into());
         // Empty, multi-scalar, and non-Text escapes never match — they error.
         for escape in [
-            Some(Value::Text("".into())),
+            Some(Value::Text(String::new())),
             Some(Value::Text("##".into())),
             Some(Value::Int64(1)),
         ] {

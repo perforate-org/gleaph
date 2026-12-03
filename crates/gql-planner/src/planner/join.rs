@@ -131,7 +131,7 @@ fn collect_path_expr_variables(expr: &PathPatternExpr, vars: &mut BTreeSet<Strin
                     PathPrimary::Parenthesized { expr, .. } => {
                         collect_path_expr_variables(expr, vars);
                     }
-                    _ => {}
+                    PathPrimary::Simplified(_) => {}
                 }
             }
         }

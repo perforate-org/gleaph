@@ -28,7 +28,6 @@
         clippy::indexing_slicing,
         clippy::items_after_statements,
         clippy::needless_pass_by_value,
-        elided_lifetimes_in_paths,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -325,7 +324,7 @@ where
     }
 }
 
-fn ingest(ctx: &Ctx, docs: Vec<TextDoc>) {
+fn ingest(ctx: &Ctx<'_>, docs: Vec<TextDoc>) {
     let bytes = ctx
         .pic
         .update_call(
@@ -338,7 +337,7 @@ fn ingest(ctx: &Ctx, docs: Vec<TextDoc>) {
     let _: () = decode_result(bytes, "ingest_text");
 }
 
-fn delete_docs(ctx: &Ctx, keys: &[u64]) {
+fn delete_docs(ctx: &Ctx<'_>, keys: &[u64]) {
     let bytes = ctx
         .pic
         .update_call(
@@ -352,7 +351,7 @@ fn delete_docs(ctx: &Ctx, keys: &[u64]) {
 }
 
 /// Raw Candid reply bytes — the unit of the byte-for-byte comparisons.
-fn search_bytes(ctx: &Ctx, query: &str, k: u32) -> Vec<u8> {
+fn search_bytes(ctx: &Ctx<'_>, query: &str, k: u32) -> Vec<u8> {
     ctx.pic
         .query_call(
             ctx.text,
@@ -363,11 +362,11 @@ fn search_bytes(ctx: &Ctx, query: &str, k: u32) -> Vec<u8> {
         .unwrap_or_else(|e| panic!("search({query:?}, {k}): {e:?}"))
 }
 
-fn search(ctx: &Ctx, query: &str, k: u32) -> Vec<TextHit> {
+fn search(ctx: &Ctx<'_>, query: &str, k: u32) -> Vec<TextHit> {
     decode_result(search_bytes(ctx, query, k), "search")
 }
 
-fn get_stats(ctx: &Ctx) -> TextIndexStats {
+fn get_stats(ctx: &Ctx<'_>) -> TextIndexStats {
     let bytes = ctx
         .pic
         .query_call(
@@ -380,7 +379,7 @@ fn get_stats(ctx: &Ctx) -> TextIndexStats {
     Decode!(&bytes, TextIndexStats).expect("decode get_stats")
 }
 
-fn flush_step(ctx: &Ctx) -> (u64, bool) {
+fn flush_step(ctx: &Ctx<'_>) -> (u64, bool) {
     let bytes = ctx
         .pic
         .update_call(
@@ -396,7 +395,7 @@ fn flush_step(ctx: &Ctx) -> (u64, bool) {
     (drained_ops, done)
 }
 
-fn flush_all(ctx: &Ctx) {
+fn flush_all(ctx: &Ctx<'_>) {
     for _round in 0..200 {
         if flush_step(ctx).1 {
             return;
@@ -407,7 +406,7 @@ fn flush_all(ctx: &Ctx) {
 
 /// Runs `admin_merge_step` until the merge policy has nothing left; returns the documents the
 /// merges dropped (the upkeep timer may already have run some of them).
-fn merge_to_completion(ctx: &Ctx, budget: u32) -> u64 {
+fn merge_to_completion(ctx: &Ctx<'_>, budget: u32) -> u64 {
     let mut dropped_total = 0u64;
     for _step in 0..500 {
         let bytes = ctx
@@ -444,7 +443,7 @@ fn cycles(pic: &PocketIc, canister: Principal) -> u128 {
 /// result equals the oracle (membership, order, scores, tie-breaks). Returns the raw
 /// Candid reply bytes per battery entry.
 fn assert_parity(
-    ctx: &Ctx,
+    ctx: &Ctx<'_>,
     corpus: &Corpus,
     tfs: &[BTreeMap<String, u32>],
     visible: RangeTo<usize>,
@@ -472,7 +471,7 @@ fn assert_parity(
 /// visibility), and full brute-force parity once flushed. Returns the pristine-state
 /// reply baseline for the determinism twin.
 fn scenario_ingest_search_parity(
-    ctx: &Ctx,
+    ctx: &Ctx<'_>,
     corpus: &Corpus,
     tfs: &[BTreeMap<String, u32>],
 ) -> Vec<Vec<u8>> {
@@ -524,7 +523,11 @@ fn scenario_ingest_search_parity(
 /// BM25 statistics; a segment stays as it is until more than a quarter of it is deleted, and
 /// then the merge rewrites it without its deleted docs, which leave the statistics with it.
 /// The first flush sealed docs `..mid` (segment A) and the second the rest (segment B).
-fn scenario_delete_then_merge_exactness(ctx: &Ctx, corpus: &Corpus, tfs: &[BTreeMap<String, u32>]) {
+fn scenario_delete_then_merge_exactness(
+    ctx: &Ctx<'_>,
+    corpus: &Corpus,
+    tfs: &[BTreeMap<String, u32>],
+) {
     let mid = corpus.docs.len() / 2;
     let in_a = |key: &u64| corpus.docs[..mid].iter().any(|(k, _)| k == key);
     // The lower-key member of the isolated tie pair (key 349), the other engineered tie
@@ -587,7 +590,7 @@ fn scenario_delete_then_merge_exactness(ctx: &Ctx, corpus: &Corpus, tfs: &[BTree
 
 /// Scenario 3: controller guard live on wasm; observed cycle cost per admin call logged;
 /// upgrade preserves stats and byte-identical search outputs; admin surface stays alive.
-fn scenario_budget_and_upgrade(ctx: &Ctx) {
+fn scenario_budget_and_upgrade(ctx: &Ctx<'_>) {
     let anonymous = Principal::anonymous();
     let err = ctx
         .pic
@@ -670,7 +673,7 @@ fn scenario_budget_and_upgrade(ctx: &Ctx) {
 
 /// Scenario 4: identical install shape + identical corpus + identical call order on
 /// fresh state must reproduce the primary's pristine replies byte-for-byte.
-fn scenario_determinism_twin(ctx: &Ctx, corpus: &Corpus, baseline: &[Vec<u8>]) {
+fn scenario_determinism_twin(ctx: &Ctx<'_>, corpus: &Corpus, baseline: &[Vec<u8>]) {
     let twin_controller = Principal::from_slice(&[0x7F; 29]);
     let twin = install_text_canister(ctx.pic, Some(twin_controller));
     let twin_ctx = Ctx {

@@ -45,7 +45,6 @@
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        clippy::unnecessary_trailing_comma,
         clippy::unused_async_trait_impl,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

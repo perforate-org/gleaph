@@ -162,9 +162,9 @@ impl GraphStore {
             })
         };
         poll_fn(|cx| {
-            if !now()
+            if now()
                 .checked_sub(started_at_ns)
-                .is_some_and(|elapsed| elapsed <= PLAN_ATTEMPT_SUSPENSION_LIMIT_NS)
+                .is_none_or(|elapsed| elapsed > PLAN_ATTEMPT_SUSPENSION_LIMIT_NS)
             {
                 return Poll::Ready(Err("plan execution attempt expired while suspended"));
             }
@@ -1524,7 +1524,7 @@ mod tests {
             journal.emitted_delta_last_seq(),
             Some(event.shard_event_seq)
         );
-        assert_eq!(journal.hot_forward_vertices().to_vec(), vec![7, 42]);
+        assert_eq!(journal.hot_forward_vertices().clone(), vec![7, 42]);
 
         let wire = store
             .get_mutation_journal_entry(11.into())
@@ -1813,7 +1813,9 @@ mod tests {
                 assert_eq!(mutation_id, 12_002);
                 assert_eq!(graph_request_fingerprint, [11; 32]);
             }
-            other => panic!("unexpected retired replay result: {other:?}"),
+            other @ GraphOrderedEdgeBatchResult::V1(_) => {
+                panic!("unexpected retired replay result: {other:?}")
+            }
         }
         assert_eq!(
             store.retire_ordered_mutation_at(22, 12_002.into(), [12; 32]),

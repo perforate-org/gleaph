@@ -514,7 +514,7 @@ mod tests {
     }
 
     impl ExtensionValue for NonOrderableExt {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "NonOrderableExt"
         }
 
@@ -544,7 +544,7 @@ mod tests {
     }
 
     impl ExtensionValue for OrderableExt {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "OrderableExt"
         }
 

@@ -1374,7 +1374,7 @@ mod tests {
         s.scene.set_position(s.nodes[0], glam::Vec2::new(1.0, 2.0));
         assert_eq!(s.scene.topology_revision(), topology);
         assert_ne!(s.scene.geometry_revision(), geometry);
-        assert!(rt.geometry_revision() != s.scene.geometry_revision());
+        assert_ne!(rt.geometry_revision(), s.scene.geometry_revision());
         s.scene.sync_runtime(&mut rt);
         assert_eq!(rt.geometry_revision(), s.scene.geometry_revision());
     }

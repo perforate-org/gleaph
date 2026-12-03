@@ -245,7 +245,9 @@ impl Codec {
                 for i in (0..v.len()).rev() {
                     rest[i] = rest[i + 1] + f64::from(v[i]) * f64::from(v[i]);
                 }
-                rest.iter_mut().for_each(|r| *r *= 1.0 + 1e-9);
+                for r in &mut rest {
+                    *r *= 1.0 + 1e-9;
+                }
                 rest
             } else {
                 Vec::new()
@@ -811,7 +813,9 @@ mod tests {
 
     fn vector(dims: usize, seed: u32) -> Vec<f32> {
         (0..dims)
-            .map(|i| (((i as u32).wrapping_mul(2654435761u32) ^ seed) % 2001) as f32 / 1000.0 - 1.0)
+            .map(|i| {
+                (((i as u32).wrapping_mul(2_654_435_761_u32) ^ seed) % 2001) as f32 / 1000.0 - 1.0
+            })
             .collect()
     }
 
@@ -925,7 +929,7 @@ mod tests {
     fn byte_sums_match_a_plain_sum() {
         for dims in [3usize, 16, 17, 40, 300] {
             let w: Vec<u32> = (0..dims.div_ceil(4) as u32)
-                .map(|i| i.wrapping_mul(2654435761) ^ 0x80ff_017f)
+                .map(|i| i.wrapping_mul(2_654_435_761) ^ 0x80ff_017f)
                 .collect();
             let q = vector(dims, dims as u32);
             for signed in [true, false] {

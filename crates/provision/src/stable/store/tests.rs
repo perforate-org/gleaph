@@ -2056,10 +2056,10 @@ fn dict_catalog_upload_chunks_then_finalize_reaches_finalized() {
         assert_eq!(status.raw_len, None);
     }
 
-    let status = dict_finalize(release_test_principal(), &key, 0xDEADBEEF, 52_930_923).unwrap();
+    let status = dict_finalize(release_test_principal(), &key, 0xDEAD_BEEF, 52_930_923).unwrap();
     assert_eq!(status.state, DictCatalogState::Finalized);
     assert_eq!(status.per_frame_digests.len(), chunks.len());
-    assert_eq!(status.raw_digest, Some(0xDEADBEEF));
+    assert_eq!(status.raw_digest, Some(0xDEAD_BEEF));
     assert_eq!(status.raw_len, Some(52_930_923));
 
     let queried = admin_get_dict_catalog_status(key).expect("status query");
@@ -2283,7 +2283,7 @@ fn dict_catalog_round_trip_stable_encoding() {
         chunks_received: 11,
         compressed_len: 10_892_359,
         per_frame_digests: vec![0x11, 0x22],
-        raw_digest: Some(0x1122334455667788_99AABBCCDDEEFF00),
+        raw_digest: Some(0x1122_3344_5566_7788_99AA_BBCC_DDEE_FF00),
         raw_len: Some(52_931_159),
         started_at_ns: 5,
         finalized_at_ns: Some(9),

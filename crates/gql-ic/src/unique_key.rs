@@ -103,7 +103,7 @@ mod tests {
     }
 
     impl ExtensionValue for NonOrderableExt {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "NonOrderableExt"
         }
         fn clone_box(&self) -> Box<dyn ExtensionValue> {

@@ -11,8 +11,6 @@
         clippy::as_conversions,
         clippy::expect_used,
         clippy::indexing_slicing,
-        clippy::manual_let_else,
-        clippy::match_wildcard_for_single_variants,
         clippy::too_many_lines,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
@@ -303,7 +301,7 @@ fn router_issuance_installs_a_functioning_router() {
         ProvisionAcceptResponse::Accepted {
             created_resources, ..
         } => created_resources,
-        _ => panic!("expected Accepted, got {response:?}"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted, got {response:?}"),
     };
     assert!(
         created_resources.len() == 1,
@@ -399,7 +397,9 @@ fn account_first_router_pays_the_quoted_admission() {
         ProvisionAcceptResponse::Accepted {
             created_resources, ..
         } => assert_eq!(created_resources.len(), 1),
-        other => panic!("expected Accepted, got {other:?}"),
+        other @ ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted, got {other:?}")
+        }
     }
 
     let bytes = env
@@ -1020,7 +1020,9 @@ fn ownership_handover_moves_real_canister_controllers() {
         ProvisionAcceptResponse::Accepted {
             created_resources, ..
         } => created_resources[0].canister_id,
-        other => panic!("expected Accepted, got {other:?}"),
+        other @ ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted, got {other:?}")
+        }
     };
     let status = env
         .pic
@@ -1144,7 +1146,9 @@ fn account_can_request_a_managed_router_then_take_ownership() {
         ProvisionAcceptResponse::Accepted {
             created_resources, ..
         } => created_resources[0].canister_id,
-        other => panic!("expected Accepted, got {other:?}"),
+        other @ ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted, got {other:?}")
+        }
     };
     let status = env
         .pic
@@ -1244,7 +1248,9 @@ fn managed_owner_transfer_then_new_owner_takes_ownership() {
         ProvisionAcceptResponse::Accepted {
             created_resources, ..
         } => created_resources[0].canister_id,
-        other => panic!("expected Accepted, got {other:?}"),
+        other @ ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted, got {other:?}")
+        }
     };
 
     let new_owner = Principal::from_slice(&[0x78; 29]);
@@ -1385,7 +1391,9 @@ fn deployment_suspension_stops_and_resumes_a_router() {
             job_view,
             ..
         } => (created_resources[0].canister_id, job_view.request_id),
-        other => panic!("expected Accepted, got {other:?}"),
+        other @ ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted, got {other:?}")
+        }
     };
     let ack = gleaph_graph_kernel::provisioning::wire::RouterRegistrationAck {
         request_id,
@@ -1592,7 +1600,9 @@ fn settled_credit_allows_deletion() {
     let response = result.expect("Managed issuance through Account");
     let request_id = match response {
         ProvisionAcceptResponse::Accepted { job_view, .. } => job_view.request_id,
-        other => panic!("expected Accepted, got {other:?}"),
+        other @ ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted, got {other:?}")
+        }
     };
     let ack = gleaph_graph_kernel::provisioning::wire::RouterRegistrationAck {
         request_id,

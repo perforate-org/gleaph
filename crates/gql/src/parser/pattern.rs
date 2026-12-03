@@ -60,7 +60,7 @@ impl Parser<'_> {
 
         let mut paths = vec![self.parse_path_pattern()?];
         while self.at_token(&Token::Comma)
-            && !(stop_before_next_graph_match && !self.comma_begins_path_pattern())
+            && (!stop_before_next_graph_match || self.comma_begins_path_pattern())
         {
             self.advance();
             paths.push(self.parse_path_pattern()?);

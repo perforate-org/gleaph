@@ -7,7 +7,6 @@
     test,
     expect(
         clippy::expect_used,
-        clippy::match_wildcard_for_single_variants,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
@@ -403,7 +402,7 @@ fn select_ast_graph_match_source() {
             assert_eq!(items.len(), 1);
             assert_eq!(items[0].graph.parts[0], "myGraph");
         }
-        _ => panic!("expected graph match source"),
+        SelectSource::QuerySpecification(_) => panic!("expected graph match source"),
     }
     assert!(query.left.parts.is_empty());
 }
@@ -481,7 +480,7 @@ fn select_ast_multi_graph_match_source() {
             assert_eq!(items[0].graph.parts[0], "g1");
             assert_eq!(items[1].graph.parts[0], "g2");
         }
-        _ => panic!("expected graph match list source"),
+        SelectSource::QuerySpecification(_) => panic!("expected graph match list source"),
     }
     assert!(query.left.parts.is_empty());
 }

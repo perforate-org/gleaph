@@ -2523,10 +2523,8 @@ mod tests {
 
     fn insert_two_bind_next_users(store: GraphStore, id1: &str, id2: &str) {
         let params = BTreeMap::new();
-        let gql = format!(
-            "INSERT (:BindNextUser {{id: '{}'}}), (:BindNextUser {{id: '{}'}})",
-            id1, id2
-        );
+        let gql =
+            format!("INSERT (:BindNextUser {{id: '{id1}'}}), (:BindNextUser {{id: '{id2}'}})");
         pollster::block_on(run_adhoc_gql(
             store,
             &gql,

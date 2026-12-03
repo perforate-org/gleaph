@@ -762,7 +762,9 @@ mod tests {
                 status: SchemaMigrationApplyStatus::Applied,
                 record,
             }) => record,
-            other => panic!("unexpected root apply result: {other:?}"),
+            other @ ApplySchemaMigrationResult::V1(_) => {
+                panic!("unexpected root apply result: {other:?}")
+            }
         };
         let ledger_before_replay = ROUTER_SCHEMA_MIGRATIONS.with_borrow(|ledger| {
             ledger
@@ -789,7 +791,9 @@ mod tests {
                 status: SchemaMigrationApplyStatus::Replay,
                 record,
             }) => record,
-            other => panic!("unexpected replay result: {other:?}"),
+            other @ ApplySchemaMigrationResult::V1(_) => {
+                panic!("unexpected replay result: {other:?}")
+            }
         };
         assert_eq!(replay_record, applied_record);
         assert_eq!(

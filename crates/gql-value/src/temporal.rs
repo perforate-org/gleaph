@@ -369,17 +369,17 @@ pub fn ymd_to_days(y: i32, m: u32, d: u32) -> Option<i32> {
     let yoe = y - era * 400;
     let doy = (153 * m + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146097 + doe - 719468;
+    let days = era * 146_097 + doe - 719_468;
     Some(days as i32)
 }
 
 /// Convert days since 1970-01-01 -> (year, month, day).
 #[must_use]
 pub fn days_to_ymd(days: i32) -> (i32, u32, u32) {
-    let z = i64::from(days) + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let z = i64::from(days) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
@@ -1069,7 +1069,7 @@ mod tests {
     #[test]
     fn days_to_ymd_far_past() {
         // Test a very negative day value
-        let (y, m, d) = days_to_ymd(-719468);
+        let (y, m, d) = days_to_ymd(-719_468);
         assert_eq!((y, m, d), (0, 3, 1)); // March 1, year 0
     }
 

@@ -38,7 +38,6 @@
         clippy::unwrap_used,
         clippy::wildcard_enum_match_arm,
         clippy::zero_sized_map_values,
-        elided_lifetimes_in_paths,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -160,7 +159,7 @@ struct Example {
 }
 
 impl Example {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(cx: &mut Context<'_, Self>) -> Self {
         // time_scale 100 stretches the relaxation into a gentle multi-second
         // drift; 1.0 would be the undilated physics pace (§11.8).
         let scene: Entity<Scene> = cx.new(|_cx| {
@@ -242,7 +241,7 @@ impl Example {
     /// Expand `key` and its catalog neighbors into the scene. Adding new nodes
     /// bumps the topology revision, which reheats the `ForceAtlas2` layout so it
     /// relaxes around the freshly grown graph.
-    fn expand(&mut self, key: &'static str, cx: &mut Context<Self>) {
+    fn expand(&mut self, key: &'static str, cx: &mut Context<'_, Self>) {
         self.collapsed.remove(key);
         let mut batch = GraphBatch::new();
         batch = batch.node(key, person(key));
@@ -275,7 +274,7 @@ impl Example {
     }
 
     /// Collapse `key` and its incident edges out of the scene.
-    fn collapse(&mut self, key: &'static str, cx: &mut Context<Self>) {
+    fn collapse(&mut self, key: &'static str, cx: &mut Context<'_, Self>) {
         if self.collapsed.contains_key(&key) {
             return;
         }
@@ -293,7 +292,7 @@ impl Example {
     /// Rebuild the shared overlay map from the current selection. With no
     /// selection every node keeps its base style; otherwise the selected node
     /// is `Accent`, its catalog neighbors `Emphasized`, and the rest `Dimmed`.
-    fn rebuild_overlay(&mut self, cx: &mut Context<Self>) {
+    fn rebuild_overlay(&mut self, cx: &mut Context<'_, Self>) {
         let mut overlay = HashMap::new();
         let mut edge_overlay = HashMap::new();
         if let Some((key, _)) = self.selected {
@@ -323,7 +322,7 @@ impl Example {
         *self.edge_overlay.borrow_mut() = edge_overlay;
     }
 
-    fn handle_event(&mut self, event: &GraphEvent, cx: &mut Context<Self>) {
+    fn handle_event(&mut self, event: &GraphEvent, cx: &mut Context<'_, Self>) {
         match event {
             GraphEvent::NodeClicked { node, .. } => {
                 let key = self.scene.read(cx).graph().node(*node).map(|n| n.data.key);
@@ -354,7 +353,7 @@ impl Example {
 }
 
 impl Render for Example {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         // Advance the force model one frame on GPUI's background executor,
         // stopping when the layout settles. Frames where a step is already
         // computing return `Running` without doing work, so the animation

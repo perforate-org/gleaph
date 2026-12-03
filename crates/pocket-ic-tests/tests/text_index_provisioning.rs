@@ -32,7 +32,6 @@
         clippy::cast_possible_truncation,
         clippy::expect_used,
         clippy::indexing_slicing,
-        clippy::match_wildcard_for_single_variants,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -861,7 +860,9 @@ fn text_index_provisions_replays_and_guards() {
                 SchemaMigrationProgressPhase::Preparing
                 | SchemaMigrationProgressPhase::Building
                 | SchemaMigrationProgressPhase::Sealing => {}
-                other_phase => panic!("unexpected migration phase: {other_phase:?}"),
+                other_phase @ SchemaMigrationProgressPhase::Aborting => {
+                    panic!("unexpected migration phase: {other_phase:?}")
+                }
             },
             SchemaMigrationApplyStatus::Applied => {
                 applied_result = Some(result);

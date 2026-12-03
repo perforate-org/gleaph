@@ -1,10 +1,8 @@
 #![expect(
     clippy::as_conversions,
-    clippy::cast_lossless,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
-    clippy::checked_conversions,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
@@ -15,7 +13,6 @@
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
-    elided_lifetimes_in_paths,
     missing_docs,
     unsafe_code,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -25,7 +22,6 @@
     expect(
         clippy::too_many_lines,
         clippy::trivially_copy_pass_by_ref,
-        clippy::unreadable_literal,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

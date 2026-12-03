@@ -4174,7 +4174,7 @@ mod tests {
     }
 
     impl ExtensionValue for UnpersistableSidecarExtension {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "unpersistable_sidecar"
         }
 

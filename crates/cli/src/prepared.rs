@@ -1332,9 +1332,9 @@ fn scan_insert(scan: &mut ProjectionScan, insert: &InsertStatement) {
                 InsertElement::Node(node) => &node.properties,
                 InsertElement::Edge(edge) => &edge.properties,
             };
-            properties
-                .iter()
-                .for_each(|setting| scan_expr(scan, &setting.value));
+            for setting in properties {
+                scan_expr(scan, &setting.value);
+            }
         }
     }
 }
@@ -1366,7 +1366,9 @@ fn scan_path_expr(scan: &mut ProjectionScan, expr: &PathPatternExpr) {
     match expr {
         PathPatternExpr::Term(term) => scan_path_term(scan, term),
         PathPatternExpr::MultisetAlternation(terms) | PathPatternExpr::PatternUnion(terms) => {
-            terms.iter().for_each(|term| scan_path_term(scan, term));
+            for term in terms {
+                scan_path_term(scan, term);
+            }
         }
     }
 }
@@ -1415,9 +1417,9 @@ fn scan_element_pattern(
     properties: &[PropertySetting],
     where_clause: Option<&Expr>,
 ) {
-    properties
-        .iter()
-        .for_each(|setting| scan_expr(scan, &setting.value));
+    for setting in properties {
+        scan_expr(scan, &setting.value);
+    }
     if let Some(where_clause) = where_clause {
         scan_expr(scan, where_clause);
     }
@@ -1436,7 +1438,9 @@ fn scan_return_body(scan: &mut ProjectionScan, body: &ReturnBody) {
             limit,
             offset,
         } => {
-            items.iter().for_each(|item| scan_expr(scan, &item.expr));
+            for item in items {
+                scan_expr(scan, &item.expr);
+            }
             scan_query_tail(
                 scan,
                 group_by.as_ref(),
@@ -1483,7 +1487,9 @@ fn scan_select(scan: &mut ProjectionScan, selected: &SelectStatement) {
             limit,
             offset,
         } => {
-            items.iter().for_each(|item| scan_expr(scan, &item.expr));
+            for item in items {
+                scan_expr(scan, &item.expr);
+            }
             scan_query_tail(
                 scan,
                 group_by.as_ref(),

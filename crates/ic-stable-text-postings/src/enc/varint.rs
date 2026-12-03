@@ -298,9 +298,8 @@ mod tests {
         // Cutting into the trailing count word must fail closed at construction.
         let cut = &full[..full.len() - 2];
         let result = std::panic::catch_unwind(|| VarintReader::new(cut));
-        let payload = match result {
-            Err(payload) => payload,
-            Ok(_) => panic!("must reject a truncated trailer"),
+        let Err(payload) = result else {
+            panic!("must reject a truncated trailer");
         };
         let text = payload
             .downcast_ref::<String>()

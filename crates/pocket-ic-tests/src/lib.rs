@@ -10,14 +10,11 @@
     clippy::fn_params_excessive_bools,
     clippy::format_collect,
     clippy::indexing_slicing,
-    clippy::map_unwrap_or,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
-    clippy::semicolon_if_nothing_returned,
     clippy::single_match_else,
     clippy::struct_excessive_bools,
-    elided_lifetimes_in_paths,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -1188,7 +1185,7 @@ pub fn register_graph_intent(
     pic: &PocketIc,
     admin: Principal,
     router: Principal,
-    intent: RegisterGraphIntent,
+    intent: RegisterGraphIntent<'_>,
 ) {
     let args = RegisterGraphArgs {
         graph_name: intent.graph_name.into(),
@@ -1673,7 +1670,7 @@ pub fn e2e_set_vertex_property(
     property_id: u32,
     value: i64,
 ) {
-    update_as_router(
+    update_as_router::<_, ()>(
         env,
         graph,
         "e2e_set_vertex_property",
@@ -1682,7 +1679,7 @@ pub fn e2e_set_vertex_property(
             property_id,
             value,
         },
-    )
+    );
 }
 
 pub fn e2e_set_edge_property(
@@ -3975,9 +3972,10 @@ pub fn framed_container(raw: &[u8]) -> Vec<Vec<u8>> {
 /// `target/pocket-ic-fixtures` under this crate (the directory both `cargo test` and nextest run
 /// the tests from).
 fn fixture_cache_root() -> PathBuf {
-    std::env::var_os("POCKET_IC_FRAME_CACHE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/pocket-ic-fixtures"))
+    std::env::var_os("POCKET_IC_FRAME_CACHE").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("target/pocket-ic-fixtures"),
+        PathBuf::from,
+    )
 }
 
 /// Frame a dictionary once and cache the frames under [`fixture_cache_root`].

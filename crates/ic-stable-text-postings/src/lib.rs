@@ -30,13 +30,6 @@
     clippy::struct_excessive_bools,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
-#![cfg_attr(
-    test,
-    expect(
-        clippy::manual_let_else,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
-)]
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]
 #![warn(missing_docs)]
 

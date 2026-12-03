@@ -393,7 +393,7 @@ fn map_weighted_cost_add_err(err: NumericOpError) -> PlanQueryError {
         NumericOpError::DivisionByZero => PlanQueryError::GleaphCost {
             message: "shortest-path edge cost evaluation failed: DivisionByZero".into(),
         },
-        _ => PlanQueryError::GleaphCost {
+        NumericOpError::InvalidOperand => PlanQueryError::GleaphCost {
             message: format!("shortest-path edge cost evaluation failed: {err:?}"),
         },
     }

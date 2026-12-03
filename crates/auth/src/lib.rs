@@ -27,7 +27,6 @@
     clippy::indexing_slicing,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::nonminimal_bool,
     clippy::struct_excessive_bools,
     clippy::trivially_copy_pass_by_ref,
     clippy::unwrap_used,
@@ -1617,7 +1616,7 @@ impl<M: Memory> GrantState<M> {
     /// still valid.
     pub fn holds(&self, subject: GrantSubject, privilege: &Privilege, now_ns: u64) -> bool {
         match self.grants.get(&GrantKey::new(privilege, &subject)) {
-            Some(row) => !row.expires_at_ns.is_some_and(|expiry| expiry < now_ns),
+            Some(row) => row.expires_at_ns.is_none_or(|expiry| expiry >= now_ns),
             None => false,
         }
     }

@@ -268,10 +268,7 @@ pub(crate) fn build_record_from_request(
 /// `ProvisionResult` is reserved for terminal outcomes only. A non-terminal state is
 /// not a valid input to this mapper; it returns `Err(InvalidState)` so callers cannot
 /// accidentally forge a terminal result for a job that is still in progress.
-#[cfg_attr(
-    not(any(test, target_family = "wasm")),
-    expect(dead_code, reason = "only the wasm entry points and tests call it")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "only tests call it"))]
 pub(crate) fn record_to_result(
     record: &ProvisionJobRecord,
 ) -> Result<ProvisionResult, ProvisionIngressError> {
@@ -979,10 +976,7 @@ struct DepositCyclesArgs {
     canister_id: Principal,
 }
 
-#[cfg_attr(
-    not(any(test, target_family = "wasm")),
-    expect(dead_code, reason = "only the wasm entry points and tests call it")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "only tests call it"))]
 pub(crate) async fn accept_envelope_with_caller(
     caller: Principal,
     store: &ProvisionJobStore,

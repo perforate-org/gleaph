@@ -867,7 +867,7 @@ mod tests {
         }
 
         impl crate::ExtensionValue for TestExtension {
-            fn type_name(&self) -> &str {
+            fn type_name(&self) -> &'static str {
                 "Test"
             }
             fn clone_box(&self) -> Box<dyn crate::ExtensionValue> {

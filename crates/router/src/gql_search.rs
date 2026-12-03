@@ -1204,7 +1204,7 @@ fn extract_search_filter(
                     property_name,
                     value_expr,
                 },
-                _ => unreachable!(),
+                SearchPredicate::Range(..) => unreachable!(),
             })
             .collect();
         validate_pure_equality_arms(&arms)?;
@@ -1218,7 +1218,7 @@ fn extract_search_filter(
                     op,
                     value_expr,
                 },
-                _ => unreachable!(),
+                SearchPredicate::Equality(..) => unreachable!(),
             })
             .collect();
         validate_search_filter_ranges(&ranges)
@@ -1396,7 +1396,7 @@ fn split_search_predicate(
                 ));
             }
         }
-        _ => {}
+        gleaph_gql::ast::CmpOp::Ne => {}
     }
 
     Err(RouterError::InvalidArgument(
@@ -5165,7 +5165,7 @@ mod tests {
                     .iter()
                     .map(|a| match a {
                         SearchFilterDisjunctionArm::Equality(a) => a.property_name.as_str(),
-                        _ => panic!("expected equality arm"),
+                        SearchFilterDisjunctionArm::Range(_) => panic!("expected equality arm"),
                     })
                     .collect();
                 assert_eq!(names, vec!["category", "category"]);
@@ -5187,7 +5187,7 @@ mod tests {
                     .iter()
                     .map(|a| match a {
                         SearchFilterDisjunctionArm::Equality(a) => a.property_name.as_str(),
-                        _ => panic!("expected equality arm"),
+                        SearchFilterDisjunctionArm::Range(_) => panic!("expected equality arm"),
                     })
                     .collect();
                 assert_eq!(names, vec!["category", "tenant"]);
@@ -5257,7 +5257,7 @@ mod tests {
                     .iter()
                     .map(|a| match a {
                         SearchFilterDisjunctionArm::Range(r) => r.property_name.as_str(),
-                        _ => panic!("expected range arm"),
+                        SearchFilterDisjunctionArm::Equality(_) => panic!("expected range arm"),
                     })
                     .collect();
                 assert_eq!(names, vec!["price", "rating"]);

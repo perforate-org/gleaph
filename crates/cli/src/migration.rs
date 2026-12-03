@@ -228,7 +228,7 @@ impl MigrationArtifact {
                 gleaph_index_ddl::IndexDdlStatement::Create { target, .. } => {
                     properties.push(target.property);
                 }
-                _ => {
+                gleaph_index_ddl::IndexDdlStatement::Drop { .. } => {
                     return Err(MigrationError::Gql(
                         "expected CREATE INDEX migration statement".into(),
                     ));

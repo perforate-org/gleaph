@@ -46,7 +46,7 @@ mod path_test_helpers {
             PathElement::Vertex(id) => {
                 GraphPathVertexId::try_from_slice(id.as_ref()).expect("vertex path id")
             }
-            other => panic!("expected vertex path element, got {other:?}"),
+            other @ PathElement::Edge(_) => panic!("expected vertex path element, got {other:?}"),
         }
     }
 
@@ -62,7 +62,7 @@ mod path_test_helpers {
     pub fn edge_path_id(element: &PathElement) -> GraphPathEdgeId {
         match element {
             PathElement::Edge(id) => GraphPathEdgeId::try_from_slice(id.as_ref()).expect("edge id"),
-            other => panic!("expected edge path element, got {other:?}"),
+            other @ PathElement::Vertex(_) => panic!("expected edge path element, got {other:?}"),
         }
     }
 

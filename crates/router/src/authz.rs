@@ -4336,9 +4336,7 @@ mod tests {
                 (name == "other").then(|| GraphId::from_raw(9))
             }
             fn vertex_label(&self, graph: GraphId, name: &str) -> Option<u32> {
-                ((graph.raw() == 9 && name == "Person")
-                    || (graph.raw() == GRAPH_RAW && name == "Person"))
-                    .then_some(1)
+                ((graph.raw() == 9 || graph.raw() == GRAPH_RAW) && name == "Person").then_some(1)
             }
             fn edge_label(&self, _graph: GraphId, _name: &str) -> Option<(u32, Option<bool>)> {
                 None

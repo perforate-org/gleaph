@@ -18,13 +18,6 @@
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
-#![cfg_attr(
-    test,
-    expect(
-        clippy::match_wildcard_for_single_variants,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
-)]
 
 use gleaph_gql::types::EdgeDirection;
 use gleaph_graph_kernel::index::IndexedPropertyKind;
@@ -1265,7 +1258,7 @@ mod tests {
             .iter()
             .map(|statement| match statement {
                 IndexDdlStatement::Create { index_name, .. } => index_name.as_str(),
-                _ => panic!("expected creates"),
+                IndexDdlStatement::Drop { .. } => panic!("expected creates"),
             })
             .collect();
         assert_eq!(names, vec!["a", "b", "c"]);

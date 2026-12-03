@@ -1616,7 +1616,7 @@ mod tests {
         let _ = format!("{}", Value::ZonedDateTime(0, 0, 3600));
         let _ = format!("{}", Value::ZonedDateTime(0, 0, 0));
         let _ = format!("{}", Value::ZonedTime(0, -3600));
-        let _ = format!("{}", Value::Duration(1, 1000000000));
+        let _ = format!("{}", Value::Duration(1, 1_000_000_000));
     }
 
     // ---- Additional coverage tests ----
@@ -1648,13 +1648,13 @@ mod tests {
         assert!(zdt.contains("+09:00"));
         // ZonedDateTime with zero offset uses Z
         let zdt_z = format!("{}", Value::ZonedDateTime(0, 0, 0));
-        assert!(zdt_z.contains("Z"));
+        assert!(zdt_z.contains('Z'));
         // ZonedTime with negative offset
         let zt = format!("{}", Value::ZonedTime(52_200_000_000_000, -5 * 3600));
         assert!(zt.contains("-05:00"));
         // ZonedTime with zero offset
         let zt_z = format!("{}", Value::ZonedTime(0, 0));
-        assert!(zt_z.contains("Z"));
+        assert!(zt_z.contains('Z'));
         // Duration display
         assert_eq!(format!("{}", Value::Duration(0, 0)), "P0D");
         assert_eq!(format!("{}", Value::Duration(14, 0)), "P1Y2M");
@@ -1909,7 +1909,7 @@ mod tests {
         ]);
         let s = format!("{p}");
         assert!(s.contains("path"));
-        assert!(s.contains("3"));
+        assert!(s.contains('3'));
     }
 
     #[test]
@@ -1950,7 +1950,7 @@ mod tests {
     }
 
     impl ExtensionValue for UnencodableExtension {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "Unencodable"
         }
 
@@ -1987,7 +1987,7 @@ mod tests {
     }
 
     impl ExtensionValue for MockExt {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "MockExt"
         }
 
@@ -2033,7 +2033,7 @@ mod tests {
     }
 
     impl ExtensionValue for MockShortBlob {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "MockShortBlob"
         }
 
@@ -2101,7 +2101,7 @@ mod tests {
 
     #[cfg(feature = "cmp")]
     impl ExtensionValue for NonOrderableExtension {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "NonOrderableExtension"
         }
 

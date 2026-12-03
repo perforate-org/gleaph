@@ -429,7 +429,7 @@ pub(crate) struct LoweringContext<'a> {
 
 impl<'a> LoweringContext<'a> {
     pub(crate) fn new(store: &'a RouterStore, graph: GraphId) -> Self {
-        Self { store, graph }
+        Self { graph, store }
     }
 }
 

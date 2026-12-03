@@ -119,7 +119,7 @@ impl MockPropertyIndex {
             }
             sets.push(set);
         }
-        sets.sort_by_key(|set| set.len());
+        sets.sort_by_key(std::collections::HashSet::len);
         let mut intersection = sets[0].clone();
         for set in sets.iter().skip(1) {
             intersection = intersection.intersection(set).copied().collect();
@@ -329,7 +329,7 @@ pub fn reset_node_scan_visits() {
 }
 
 pub fn node_scan_visits() -> usize {
-    super::scan::NODE_SCAN_VISITS.with(|visits| visits.get())
+    super::scan::NODE_SCAN_VISITS.with(std::cell::Cell::get)
 }
 
 pub fn reset_edge_stream_visits() {
@@ -337,7 +337,7 @@ pub fn reset_edge_stream_visits() {
 }
 
 pub fn edge_stream_visits() -> usize {
-    super::scan::EDGE_STREAM_VISITS.with(|visits| visits.get())
+    super::scan::EDGE_STREAM_VISITS.with(std::cell::Cell::get)
 }
 
 #[derive(Clone, Debug)]
@@ -350,7 +350,7 @@ impl fmt::Display for TestOrderableExt {
 }
 
 impl ExtensionValue for TestOrderableExt {
-    fn type_name(&self) -> &str {
+    fn type_name(&self) -> &'static str {
         "TestOrderableExt"
     }
 
@@ -398,7 +398,7 @@ impl fmt::Display for TestNonOrderableExt {
 }
 
 impl ExtensionValue for TestNonOrderableExt {
-    fn type_name(&self) -> &str {
+    fn type_name(&self) -> &'static str {
         "TestNonOrderableExt"
     }
 
@@ -441,7 +441,7 @@ pub fn agg_spec(
         distinct,
         filter: None,
         order_by: None,
-        alias: alias.map(|a| a.into()),
+        alias: alias.map(Into::into),
     }
 }
 

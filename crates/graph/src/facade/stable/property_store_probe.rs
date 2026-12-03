@@ -488,7 +488,7 @@ impl<K: FixtureKey, const P: usize> BodyLane<K> for chunks::Store<P, 0, K> {
         self.audit(&bytes);
         BodyStats {
             entries: self.map.len(),
-            body_key_bytes: self.map.len() * (K::BOUND.max_size() as u64 + 4),
+            body_key_bytes: self.map.len() * (u64::from(K::BOUND.max_size()) + 4),
             ..BodyStats::default()
         }
     }
@@ -672,6 +672,10 @@ impl<K: FixtureKey, L: BodyLane<K>> Candidate<K, L> {
         admit([cell.len()], budget)?;
         Ok(Some(decoded(&self.bytes(key, &cell)?)))
     }
+    #[expect(
+        clippy::redundant_closure_for_method_calls,
+        reason = "the method path does not satisfy the higher-ranked closure bound `with_prepared` takes"
+    )]
     fn change(&mut self, key: K, value: Option<Value>, budget: usize) -> Result<Option<Value>> {
         self.with_prepared(key, value, budget, |prepared| prepared.commit())
     }
@@ -750,7 +754,7 @@ impl<K: FixtureKey, L: BodyLane<K>> Candidate<K, L> {
         };
         let source_reference = cell.external();
         let publish = |reference: Option<Reference>| {
-            let cell = reference.map(Cell::External).unwrap_or(cell);
+            let cell = reference.map_or(cell, Cell::External);
             self.directory.insert(target, cell.encode());
             assert!(self.directory.remove(&source).is_some());
         };
@@ -1510,7 +1514,7 @@ mod native {
         }
     }
     impl gleaph_gql::ExtensionValue for Unencodable {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "unencodable fixture"
         }
         fn clone_box(&self) -> Box<dyn gleaph_gql::ExtensionValue> {
@@ -1826,6 +1830,10 @@ mod native {
         chunk_rejections::<K, 65536>();
         extent_rejections::<K>();
     }
+    #[expect(
+        clippy::redundant_closure_for_method_calls,
+        reason = "the method path does not satisfy the higher-ranked closure bound `with_prepared` takes"
+    )]
     fn prepared_changes<K: FixtureKey, L: BodyLane<K>>() {
         let mut f = Fixture::<K, Candidate<K, L>>::new();
         let key = K::fixture(0, 1);
@@ -1876,7 +1884,7 @@ mod native {
                     assert_eq!(p.previous().cloned().map(encoded), old);
                     drop(p);
                 })
-                .unwrap()
+                .unwrap();
             });
             for io in &canceled.io {
                 assert_eq!((io.writes, io.grows), (0, 0));

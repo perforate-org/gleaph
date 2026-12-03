@@ -790,11 +790,15 @@ mod tests {
         // Read all stable-derived lengths first so that lazy thread-local initialization
         // happens before `stable_memory_stats()` observes memory sizes. This keeps the
         // before/after snapshots comparable even though the planner does not mutate state.
-        let mutation_journal_len = GRAPH_MUTATION_JOURNAL.with_borrow(|m| m.len());
-        let unique_outbox_len = UNIQUE_EFFECT_OUTBOX.with_borrow(|o| o.len());
+        let mutation_journal_len = GRAPH_MUTATION_JOURNAL
+            .with_borrow(super::super::stable::label_stats_delta::GraphMutationJournal::len);
+        let unique_outbox_len = UNIQUE_EFFECT_OUTBOX
+            .with_borrow(super::super::stable::unique_effect_outbox::UniqueEffectOutbox::len);
         let repair_journal_len = store.repair_journal_len();
-        let derived_index_outbox_len = DERIVED_INDEX_OUTBOX.with_borrow(|o| o.len());
-        let label_stats_delta_log_len = LABEL_STATS_DELTA_LOG.with_borrow(|l| l.len());
+        let derived_index_outbox_len = DERIVED_INDEX_OUTBOX
+            .with_borrow(super::super::stable::derived_index_outbox::DerivedIndexOutbox::len);
+        let label_stats_delta_log_len = LABEL_STATS_DELTA_LOG
+            .with_borrow(super::super::stable::label_stats_delta::LabelStatsDeltaLog::len);
         let has_pending_vertex_purges = store.has_pending_vertex_purges();
         GraphStateSnapshot {
             vertex_count: u64::from(store.vertex_count()),

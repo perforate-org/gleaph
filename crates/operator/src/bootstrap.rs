@@ -1296,7 +1296,7 @@ mod tests {
     }
 
     fn init_args_json() -> String {
-        format!(r#"{{"governance_principal":"{}"}}"#, principal_text(0x02),)
+        format!(r#"{{"governance_principal":"{}"}}"#, principal_text(0x02))
     }
 
     #[test]

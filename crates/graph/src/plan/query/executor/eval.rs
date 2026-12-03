@@ -4767,7 +4767,7 @@ mod tests {
 
     #[test]
     fn inline_edge_property_read_preserves_f64_width() {
-        let binding = inline_edge_binding(&f64::to_le_bytes(1.23456789));
+        let binding = inline_edge_binding(&f64::to_le_bytes(1.234_567_89));
         let table = resolved_label_table_with_inline(
             7,
             42,
@@ -4779,7 +4779,7 @@ mod tests {
         let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
             .expect("decode")
             .expect("inline property bytes");
-        assert_eq!(value, Value::Float64(1.23456789));
+        assert_eq!(value, Value::Float64(1.234_567_89));
     }
 
     #[test]

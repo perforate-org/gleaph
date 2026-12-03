@@ -34,7 +34,6 @@
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::trivially_copy_pass_by_ref,
-    clippy::unreadable_literal,
     clippy::unwrap_used,
     clippy::wildcard_enum_match_arm,
     missing_docs,
@@ -45,8 +44,6 @@
     expect(
         clippy::allow_attributes,
         clippy::items_after_statements,
-        clippy::single_char_pattern,
-        clippy::unnecessary_literal_bound,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]

@@ -37,10 +37,8 @@
     clippy::partial_pub_fields,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
-    clippy::unreadable_literal,
     clippy::unused_self,
     clippy::unwrap_used,
-    elided_lifetimes_in_paths,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -56,7 +54,6 @@
     expect(
         clippy::float_cmp,
         clippy::ignore_without_reason,
-        clippy::manual_assert_eq,
         clippy::many_single_char_names,
         clippy::trivially_copy_pass_by_ref,
         clippy::unnecessary_wraps,

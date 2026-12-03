@@ -311,7 +311,9 @@ fn multi_resource_job_advances_each_resource_and_records_every_effect() {
         ProvisionAcceptResponse::Accepted {
             created_resources, ..
         } => assert_eq!(created_resources.len(), 2),
-        other => panic!("expected Accepted, got {other:?}"),
+        other @ ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted, got {other:?}")
+        }
     }
     let record = store
         .get_by_request(&test_request_id("req-multi"), test_deployment_id(&dep_id()))
@@ -407,7 +409,7 @@ fn test_provision_accept_idempotent_replay_returns_existing() {
             assert_eq!(job_view.deployment_id, test_deployment_id(&dep_id()));
             assert_eq!(job_view.state, "Reserved");
         }
-        _ => panic!("expected Replay, got {replay:?}"),
+        ProvisionAcceptResponse::Accepted { .. } => panic!("expected Replay, got {replay:?}"),
     }
     let record = store
         .get_by_request(&test_request_id("req-a"), test_deployment_id(&dep_id()))
@@ -2428,7 +2430,9 @@ fn provision_owner_durable_lifecycle_reopens_and_replays_without_repeating_effec
             assert!(!created.artifact_hash.is_empty());
             created_resources
         }
-        other => panic!("expected Accepted with created resources, got {other:?}"),
+        other @ ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted with created resources, got {other:?}")
+        }
     };
 
     let pending_record = store
@@ -2486,7 +2490,9 @@ fn provision_owner_durable_lifecycle_reopens_and_replays_without_repeating_effec
             assert_eq!(intent_lock_count, 1);
             assert_eq!(created_resources, accepted_resources);
         }
-        other => panic!("expected durable admission Replay, got {other:?}"),
+        other @ ProvisionAcceptResponse::Accepted { .. } => {
+            panic!("expected durable admission Replay, got {other:?}")
+        }
     }
     assert_eq!(
         reopened_store.provisioning_maps_snapshot_for_test(),
@@ -2830,7 +2836,7 @@ fn dict_relay_streams_one_call_per_catalog_frame() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
 
     let log = dict_relay_call_log_for_test();
@@ -2897,7 +2903,7 @@ fn dict_relay_max_cap_frame_passes_through_as_one_call() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
 
     let log = dict_relay_call_log_for_test();
@@ -2948,7 +2954,7 @@ fn dict_relay_skipped_for_non_dictionary_analyzer() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
     assert!(dict_relay_call_log_for_test().is_empty());
     assert_eq!(relay_job_state(&store), JobState::RouterRegistrationPending);
@@ -2985,7 +2991,7 @@ fn dict_relay_short_circuits_on_finalized_match() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
     assert_eq!(relay_job_state(&store), JobState::RouterRegistrationPending);
     assert_eq!(dict_relay_call_log_for_test(), vec![DictRelayCall::Status]);
@@ -3027,7 +3033,9 @@ fn dict_relay_failure_cleans_up_and_returns_no_created() {
             // The shard created before the failing text resource was cleaned up.
             assert!(created_resources.is_empty());
         }
-        _ => panic!("expected Accepted with an empty created list"),
+        ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted with an empty created list")
+        }
     }
     assert_eq!(
         relay_job_state(&store),
@@ -3124,7 +3132,7 @@ fn cleanup_failure_stays_pending_and_replay_resumes() {
             assert!(created_resources.is_empty());
             assert_eq!(job_view.state, "Failed");
         }
-        _ => panic!("expected Replay"),
+        ProvisionAcceptResponse::Accepted { .. } => panic!("expected Replay"),
     }
     let record = store
         .get_by_request(&request_id, deployment_id)
@@ -3283,7 +3291,9 @@ fn dict_relay_requires_finalized_catalog_entry() {
         } => {
             assert!(created_resources.is_empty());
         }
-        _ => panic!("expected Accepted with an empty created list"),
+        ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted with an empty created list")
+        }
     }
     assert_eq!(
         relay_job_state(&store),
@@ -3342,7 +3352,7 @@ fn dict_relay_skipped_for_empty_kinds() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
     assert!(dict_relay_call_log_for_test().is_empty());
     assert_eq!(relay_job_state(&store), JobState::RouterRegistrationPending);
@@ -3382,7 +3392,9 @@ fn dict_relay_multi_kind_fails_preflight_with_zero_calls() {
         } => {
             assert!(created_resources.is_empty());
         }
-        _ => panic!("expected Accepted with an empty created list"),
+        ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted with an empty created list")
+        }
     }
     assert_eq!(
         relay_job_state(&store),
@@ -3442,7 +3454,7 @@ fn dict_relay_analyzer_3_streams_korean_frames_only() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
     assert_eq!(relay_job_state(&store), JobState::RouterRegistrationPending);
     assert_eq!(
@@ -3490,7 +3502,9 @@ fn dict_relay_rejects_undecodable_install_args() {
         } => {
             assert!(created_resources.is_empty());
         }
-        _ => panic!("expected Accepted with an empty created list"),
+        ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted with an empty created list")
+        }
     }
     assert_eq!(
         relay_job_state(&store),

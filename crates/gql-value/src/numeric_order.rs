@@ -117,7 +117,7 @@ pub fn normalized_numeric_parts(
                 fraction,
                 ((hi >> hi_fraction_bits) & 0x7ffff) as u32,
                 236,
-                262143,
+                262_143,
             )
         }
         _ => Err(NumericOrderError::UnsupportedValue),

@@ -50,7 +50,6 @@
         clippy::struct_excessive_bools,
         clippy::too_many_lines,
         clippy::unwrap_used,
-        elided_lifetimes_in_paths,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -463,7 +462,7 @@ struct Explorer {
 }
 
 impl Explorer {
-    fn new(preloaded: Preloaded, cx: &mut Context<Self>) -> Self {
+    fn new(preloaded: Preloaded, cx: &mut Context<'_, Self>) -> Self {
         let Preloaded {
             scene,
             slots,
@@ -544,7 +543,7 @@ impl Explorer {
 
     /// Execute the active preset live. One run at a time: the status line reflects the request it
     /// is waiting for, so a second click while one is in flight is ignored rather than racing.
-    fn run_active(&mut self, cx: &mut Context<Self>) {
+    fn run_active(&mut self, cx: &mut Context<'_, Self>) {
         if self.pending.is_some() {
             return;
         }
@@ -558,7 +557,7 @@ impl Explorer {
     }
 
     /// Adopt one live outcome: the fresh presentation and table replace the preloaded ones.
-    fn apply_live(&mut self, outcome: LiveOutcome, cx: &mut Context<Self>) {
+    fn apply_live(&mut self, outcome: LiveOutcome, cx: &mut Context<'_, Self>) {
         if self.pending != Some(outcome.request) {
             return;
         }
@@ -592,7 +591,7 @@ impl Explorer {
     ///
     /// The table is virtualized (GPUI builds only the visible rows), which is what lets the console
     /// show a large result without turning a frame into a widget construction loop.
-    fn side_panels(&self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn side_panels(&self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
         let table = self.table.clone();
         let row_count = table.row_count();
         let columns: Vec<SharedString> = table
@@ -716,7 +715,7 @@ fn muted_color() -> gpui::Hsla {
 }
 
 impl Render for Explorer {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         // Drive the ForceAtlas2 relaxation until it settles; the scene is not
         // rebuilt thereafter.
         if !self.settled {

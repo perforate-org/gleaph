@@ -941,7 +941,7 @@ fn executes_empty_pattern_prefix_scan_over_full_text_domain() {
     let store = GraphStore::new();
     configure_test_index(&store);
     let hit = store
-        .insert_vertex_named(["PrefixScanEmpty"], [("name", Value::Text("".into()))])
+        .insert_vertex_named(["PrefixScanEmpty"], [("name", Value::Text(String::new()))])
         .expect("insert empty");
     let (index, plan, _pid) = prefix_scan_fixture(ScanValue::TextPrefix(Box::new(
         ScanValue::Literal(Value::Text(String::new())),

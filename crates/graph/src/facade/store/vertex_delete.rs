@@ -544,7 +544,7 @@ mod tests {
                 assert_eq!(label_id, wire_label.raw());
                 assert_eq!(slot_index, forward_slots[0]);
             }
-            other => panic!("unexpected subject {other:?}"),
+            other @ IndexBuildSubject::Vertex { .. } => panic!("unexpected subject {other:?}"),
         }
 
         // Drain the admitted watermark (sidecar insert + removal) so the scope can be removed.

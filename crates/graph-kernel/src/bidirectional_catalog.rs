@@ -200,11 +200,13 @@ macro_rules! impl_catalog_id {
     ($ty:ty, $raw:ty) => {
         impl CatalogId for $ty {
             fn raw_u32(self) -> u32 {
-                self.raw() as u32
+                u32::from(self.raw())
             }
 
             fn from_raw_u32(raw: u32) -> Option<Self> {
-                (raw <= <$raw>::MAX as u32).then(|| Self::from_raw(raw as $raw))
+                u32::try_from(raw)
+                    .is_ok()
+                    .then(|| Self::from_raw(raw as $raw))
             }
 
             fn saturating_add_one(self) -> Self {

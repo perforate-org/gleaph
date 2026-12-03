@@ -2532,7 +2532,7 @@ async fn execute_ordered_edge_batch_classified(
         GraphOrderedEdgeBatchResult::V1(GraphOrderedEdgeBatchResultV1::Completed(receipt)) => {
             receipt
         }
-        _ => {
+        GraphOrderedEdgeBatchResult::V1(_) => {
             return Err(RouterError::InvalidArgument(
                 "ordered Graph admission did not return a canonical receipt".into(),
             ));
@@ -2766,7 +2766,7 @@ async fn execute_ordered_vertex_batch_classified(
         GraphOrderedVertexBatchResult::V1(GraphOrderedVertexBatchResultV1::Completed(receipt)) => {
             receipt
         }
-        _ => {
+        GraphOrderedVertexBatchResult::V1(_) => {
             return Err(RouterError::InvalidArgument(
                 "ordered vertex Graph admission did not return a canonical receipt".into(),
             ));
@@ -3055,7 +3055,7 @@ async fn execute_ordered_mixed_batch_classified(
         GraphOrderedMixedBatchResult::V1(GraphOrderedMixedBatchResultV1::Completed(receipt)) => {
             receipt
         }
-        _ => {
+        GraphOrderedMixedBatchResult::V1(_) => {
             return Err(RouterError::InvalidArgument(
                 "ordered mixed Graph admission did not return a canonical receipt".into(),
             ));
