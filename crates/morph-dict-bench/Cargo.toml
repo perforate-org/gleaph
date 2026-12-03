@@ -1,0 +1,25 @@
+[package]
+name = "gleaph-morph-dict-bench"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "canbench canister for dictionary analysis (morph-dict) over stable memory"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+candid.workspace = true
+canbench-rs.workspace = true
+ic-cdk.workspace = true
+ic-morph-dict = { path = "../ic-morph-dict" }
+ic-stable-structures.workspace = true
+morph-dict.workspace = true
+
+[dev-dependencies]
+# The stable-memory image builder (`examples/stable_memory.rs`) reads the eval corpora.
+serde_json.workspace = true
+
+[lints]
+workspace = true
