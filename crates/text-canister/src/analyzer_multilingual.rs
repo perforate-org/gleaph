@@ -283,27 +283,7 @@ impl Words {
         use std::sync::OnceLock;
         static LISTS: [OnceLock<Vec<&'static str>>; TextLanguage::NAMED.len()] =
             [const { OnceLock::new() }; TextLanguage::NAMED.len()];
-        let code = match self.language {
-            TextLanguage::Unspecified => return None,
-            TextLanguage::Arabic => "ar",
-            TextLanguage::Danish => "da",
-            TextLanguage::Dutch => "nl",
-            TextLanguage::English => "en",
-            TextLanguage::Finnish => "fi",
-            TextLanguage::French => "fr",
-            TextLanguage::German => "de",
-            TextLanguage::Greek => "el",
-            TextLanguage::Hungarian => "hu",
-            TextLanguage::Italian => "it",
-            TextLanguage::Norwegian => "no",
-            TextLanguage::Portuguese => "pt",
-            TextLanguage::Romanian => "ro",
-            TextLanguage::Russian => "ru",
-            TextLanguage::Spanish => "es",
-            TextLanguage::Swedish => "sv",
-            TextLanguage::Tamil => "ta",
-            TextLanguage::Turkish => "tr",
-        };
+        let (_, code) = snowball(self.language)?;
         let list = LISTS.get(self.slot()?)?.get_or_init(|| {
             let mut list = stop_words::lookup(code).unwrap_or_default().to_vec();
             list.sort_unstable();
@@ -314,37 +294,44 @@ impl Words {
 
     /// The Snowball stemmer of the language, built once per language.
     fn stemmer(self) -> Option<&'static rust_stemmers::Stemmer> {
-        use rust_stemmers::{Algorithm, Stemmer};
+        use rust_stemmers::Stemmer;
         use std::sync::OnceLock;
         static STEMMERS: [OnceLock<Stemmer>; TextLanguage::NAMED.len()] =
             [const { OnceLock::new() }; TextLanguage::NAMED.len()];
-        let algorithm = match self.language {
-            TextLanguage::Unspecified => return None,
-            TextLanguage::Arabic => Algorithm::Arabic,
-            TextLanguage::Danish => Algorithm::Danish,
-            TextLanguage::Dutch => Algorithm::Dutch,
-            TextLanguage::English => Algorithm::English,
-            TextLanguage::Finnish => Algorithm::Finnish,
-            TextLanguage::French => Algorithm::French,
-            TextLanguage::German => Algorithm::German,
-            TextLanguage::Greek => Algorithm::Greek,
-            TextLanguage::Hungarian => Algorithm::Hungarian,
-            TextLanguage::Italian => Algorithm::Italian,
-            TextLanguage::Norwegian => Algorithm::Norwegian,
-            TextLanguage::Portuguese => Algorithm::Portuguese,
-            TextLanguage::Romanian => Algorithm::Romanian,
-            TextLanguage::Russian => Algorithm::Russian,
-            TextLanguage::Spanish => Algorithm::Spanish,
-            TextLanguage::Swedish => Algorithm::Swedish,
-            TextLanguage::Tamil => Algorithm::Tamil,
-            TextLanguage::Turkish => Algorithm::Turkish,
-        };
+        let (algorithm, _) = snowball(self.language)?;
         Some(
             STEMMERS
                 .get(self.slot()?)?
                 .get_or_init(|| Stemmer::create(algorithm)),
         )
     }
+}
+
+/// What Snowball has for `language`: its stemmer, and the ISO 639-1 code its stop list goes by.
+/// `None` without a language.
+const fn snowball(language: TextLanguage) -> Option<(rust_stemmers::Algorithm, &'static str)> {
+    use rust_stemmers::Algorithm;
+    Some(match language {
+        TextLanguage::Unspecified => return None,
+        TextLanguage::Arabic => (Algorithm::Arabic, "ar"),
+        TextLanguage::Danish => (Algorithm::Danish, "da"),
+        TextLanguage::Dutch => (Algorithm::Dutch, "nl"),
+        TextLanguage::English => (Algorithm::English, "en"),
+        TextLanguage::Finnish => (Algorithm::Finnish, "fi"),
+        TextLanguage::French => (Algorithm::French, "fr"),
+        TextLanguage::German => (Algorithm::German, "de"),
+        TextLanguage::Greek => (Algorithm::Greek, "el"),
+        TextLanguage::Hungarian => (Algorithm::Hungarian, "hu"),
+        TextLanguage::Italian => (Algorithm::Italian, "it"),
+        TextLanguage::Norwegian => (Algorithm::Norwegian, "no"),
+        TextLanguage::Portuguese => (Algorithm::Portuguese, "pt"),
+        TextLanguage::Romanian => (Algorithm::Romanian, "ro"),
+        TextLanguage::Russian => (Algorithm::Russian, "ru"),
+        TextLanguage::Spanish => (Algorithm::Spanish, "es"),
+        TextLanguage::Swedish => (Algorithm::Swedish, "sv"),
+        TextLanguage::Tamil => (Algorithm::Tamil, "ta"),
+        TextLanguage::Turkish => (Algorithm::Turkish, "tr"),
+    })
 }
 
 /// Whether [`Words::layer`] emitted units for a word.

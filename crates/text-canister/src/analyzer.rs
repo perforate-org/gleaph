@@ -51,7 +51,7 @@ pub const ANALYZER_ID: u32 = ANALYZER_UNICODE_BIGRAM;
 
 /// The bit of a segment analyzer's version that says the index drops its language's stop
 /// words; the bits below it hold the language.
-pub const STOP_WORDS_DROPPED: u32 = 1 << 16;
+const STOP_WORDS_DROPPED: u32 = 1 << 16;
 
 /// True for every analyzer id this canister registers. Open, backfill and DDL admission
 /// share this predicate instead of spelling the id list at each gate.
