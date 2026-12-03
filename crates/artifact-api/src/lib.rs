@@ -18,7 +18,6 @@
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::indexing_slicing,
-    clippy::missing_errors_doc,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![warn(missing_docs)]

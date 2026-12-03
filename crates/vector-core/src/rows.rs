@@ -22,39 +22,50 @@ verus! {
 /// Rows per segment block and payload words per row; fixed per index.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Geom {
+    /// Rows per segment block, `1..=4096`.
     pub rows: u64,
+    /// Payload words per row.
     pub pw: u64,
 }
 
+/// Words of the dead-row bitmap: one bit per row.
 pub open spec fn bm(g: Geom) -> int {
     (g.rows as int + 31) / 32
 }
 
+/// The segment shape is valid: keys, bitmap and payloads of every row fit one block.
 pub open spec fn geom_wf(g: Geom) -> bool {
     &&& 1 <= g.rows <= 4096
     &&& 1 <= g.pw <= BLOCK_WORDS
     &&& 2 * g.rows + bm(g) + g.rows * g.pw <= BLOCK_WORDS
 }
 
+/// Bitmap word holding row `i`'s dead bit.
 pub open spec fn dead_word(g: Geom, i: int) -> int {
     2 * g.rows + i / 32
 }
 
+/// First payload word of row `i`.
 pub open spec fn pay_off(g: Geom, i: int) -> int {
     2 * g.rows + bm(g) + i * g.pw
 }
 
 /// A row as the model sees it (ghost: never built at run time).
 pub ghost struct Row {
+    /// Subject the row belongs to.
     pub key: Key,
+    /// Whether the row is marked dead.
     pub dead: bool,
+    /// The row's stored vector words.
     pub payload: Seq<u32>,
 }
 
+/// Bit `b` of `w`, lowest first.
 pub open spec fn bit(w: u32, b: int) -> bool {
     (w >> (b as u32)) & 1u32 == 1u32
 }
 
+/// Row `i` as read from segment block contents `s`.
 pub open spec fn row(s: Seq<u32>, g: Geom, i: int) -> Row {
     Row {
         key: Key { shard: s[2 * i], vertex: s[2 * i + 1] },
@@ -245,10 +256,12 @@ pub open spec fn row_frame(blocks: &Blocks, before: Seq<u32>, after: Seq<u32>, b
         0 <= j < g.rows && j != i ==> row(bw(after, b), g, j) == row(bw(before, b), g, j)
 }
 
+/// Reads and writes of the rows in one segment block, proved against [`row`].
 pub struct Segment;
 
 #[expect(clippy::manual_div_ceil, reason = "`div_ceil` has no specification in the pinned Verus release, so offsets open-code it.")]
 impl Segment {
+    /// Key of row `i` in segment block `b`.
     #[expect(unused_variables, reason = "`g` bounds `i` in the contract only.")]
     pub fn key<M: Mem>(blocks: &Blocks, m: &M, b: u32, g: Geom, i: u64) -> (r: Key)
         requires
@@ -267,6 +280,7 @@ impl Segment {
         Key { shard, vertex }
     }
 
+    /// Whether row `i` in segment block `b` is marked dead.
     pub fn is_dead<M: Mem>(blocks: &Blocks, m: &M, b: u32, g: Geom, i: u64) -> (r: bool)
         requires
             blocks.wf(m.words()),

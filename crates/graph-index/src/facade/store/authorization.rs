@@ -175,6 +175,11 @@ impl IndexStore {
     /// Validates `router_canister` before mutating any stable state: an anonymous router is
     /// rejected up front so a failed init never clears the catalog/postings or persists an
     /// anonymous (and therefore untrusted) router principal.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::AnonymousRouter`] when `args.router_canister` is the anonymous
+    /// principal; nothing is cleared in that case.
     pub fn init_from_args(&self, args: &IndexInitArgs) -> Result<(), IndexError> {
         if args.router_canister == Principal::anonymous() {
             return Err(IndexError::AnonymousRouter);
@@ -327,6 +332,20 @@ impl IndexStore {
         self.commit_detach_shard_step_with_budget(shard_id, resume, MAX_DETACH_EXAMINE_PER_STEP)
     }
 
+    /// Router-only: binds this index canister to `graph_id`'s index group `group_index` (groups of
+    /// `index_group_size` shards) on first use and authorizes `shard_canister_principal` to write
+    /// postings for `shard_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::NotAuthorized`] unless `caller` is the router,
+    /// [`IndexError::InvalidPrincipalInRegistry`] for an anonymous shard principal,
+    /// [`IndexError::InvalidIndexGroupConfig`] for a zero group size,
+    /// [`IndexError::ShardOutOfRangeForGroup`] when `shard_id` lies outside the group,
+    /// [`IndexError::DetachInProgress`] while the shard's detach session is active,
+    /// [`IndexError::GraphOwnershipMismatch`] when the canister is already bound to another graph
+    /// or group, and [`IndexError::ShardCanisterAlreadyAttached`] when the shard or the principal is
+    /// already attached to a different counterpart.
     pub fn admin_attach_shard_canister(
         &self,
         caller: Principal,
@@ -349,6 +368,14 @@ impl IndexStore {
     /// Performs one bounded step of a generation-fenced shard posting purge. `resume == None`
     /// begins or restarts the shard's active session before dropping authorization. The router
     /// resumes from [`ShardDetachStepResult::next`] until `done`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::NotAuthorized`] unless `caller` is the router,
+    /// [`IndexError::LegacyOrStaleDetachCursor`] when `resume` does not belong to the shard's
+    /// active session, [`IndexError::TooManyActiveDetaches`] when a new session would exceed the
+    /// concurrent-detach limit, and [`IndexError::DetachGenerationExhausted`] when no new session
+    /// generation is left.
     pub fn admin_detach_shard_canister(
         &self,
         caller: Principal,
@@ -359,6 +386,12 @@ impl IndexStore {
         self.commit_detach_shard_step(shard_id, resume)
     }
 
+    /// One shard-detach step with a caller-chosen examine budget and no router check, so tests can
+    /// force a detach across several steps.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the detach step itself reports, as in the router-checked entry point above.
     #[cfg(test)]
     pub fn detach_shard_step_for_test(
         &self,

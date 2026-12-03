@@ -8,10 +8,8 @@
 
 #![expect(
     clippy::exhaustive_structs,
-    clippy::missing_errors_doc,
     clippy::struct_excessive_bools,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
@@ -28,12 +26,19 @@ pub const MAX_IDENTIFIER_LEN: usize = 128;
 pub struct OrderId(String);
 
 impl OrderId {
+    /// Validate and wrap an external order id.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidIdentifier`] if `value` is empty or longer than
+    /// [`MAX_IDENTIFIER_LEN`] bytes.
     pub fn new(value: impl Into<String>) -> Result<Self, OrderError> {
         let value = value.into();
         validate_identifier("order id", &value)?;
         Ok(Self(value))
     }
 
+    /// The id as given.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -51,12 +56,19 @@ impl fmt::Display for OrderId {
 pub struct DeploymentRef(String);
 
 impl DeploymentRef {
+    /// Validate and wrap a deployment identifier.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidIdentifier`] if `value` is empty or longer than
+    /// [`MAX_IDENTIFIER_LEN`] bytes.
     pub fn new(value: impl Into<String>) -> Result<Self, OrderError> {
         let value = value.into();
         validate_identifier("deployment", &value)?;
         Ok(Self(value))
     }
 
+    /// The identifier as given.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
@@ -116,16 +128,41 @@ pub enum RefundPath {
 /// Durable order state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum OrderState {
+    /// Created with its price and rate snapshot; not yet offered for payment.
     Draft,
+    /// Submitted and awaiting the provider's settlement event.
     PendingPayment,
+    /// Settled by exactly one provider event; no credit requested yet.
     Paid,
+    /// The Provision `grant_credit` call is due or in flight.
     CreditGrantPending,
+    /// Provision granted the credit.
     CreditGranted,
+    /// The credit is granted and the deployment is usable.
     Fulfilled,
-    CreditGrantFailed { reason: String },
-    RefundPending { path: RefundPath },
-    Refunded { path: RefundPath },
-    RefundRejected { path: RefundPath, reason: String },
+    /// The last grant attempt failed; [`Order::retry_grant`] re-arms it.
+    CreditGrantFailed {
+        /// Failure text reported by the credit transport.
+        reason: String,
+    },
+    /// A refund is due along `path`; for [`RefundPath::OnChainFull`] the `reverse_credit` call
+    /// is due or in flight.
+    RefundPending {
+        /// Where the refund travels.
+        path: RefundPath,
+    },
+    /// The refund completed. Terminal.
+    Refunded {
+        /// Where the refund travelled.
+        path: RefundPath,
+    },
+    /// The last refund attempt failed; [`Order::retry_refund`] re-arms it on the same path.
+    RefundRejected {
+        /// Where the refund travels.
+        path: RefundPath,
+        /// Failure text reported by the refund transport or adapter.
+        reason: String,
+    },
 }
 
 /// One persisted order.
@@ -144,6 +181,11 @@ pub struct Order {
 impl Order {
     /// Snapshot the price and rate at order creation. Rate is integer cycles per yen; no float
     /// arithmetic can drift between quote and settlement.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::ZeroPrice`] or [`OrderError::ZeroRate`] for a zero input, and
+    /// [`OrderError::AmountOverflow`] if `price_yen * cycles_per_yen` overflows `u128`.
     pub fn new(
         id: OrderId,
         deployment: DeploymentRef,
@@ -171,36 +213,43 @@ impl Order {
         })
     }
 
+    /// The external order id, also the Provision idempotency key.
     #[must_use]
     pub fn id(&self) -> &OrderId {
         &self.id
     }
 
+    /// The deployment the credit goes to.
     #[must_use]
     pub fn deployment(&self) -> &DeploymentRef {
         &self.deployment
     }
 
+    /// Price snapshot in yen; a settlement must match it exactly.
     #[must_use]
     pub fn price_yen(&self) -> u64 {
         self.price_yen
     }
 
+    /// Rate snapshot, in integer cycles per yen.
     #[must_use]
     pub fn cycles_per_yen(&self) -> u128 {
         self.cycles_per_yen
     }
 
+    /// Cycles the order grants: `price_yen * cycles_per_yen`.
     #[must_use]
     pub fn credit_cycles(&self) -> u128 {
         self.credit_cycles
     }
 
+    /// Current lifecycle state.
     #[must_use]
     pub fn state(&self) -> &OrderState {
         &self.state
     }
 
+    /// Cycles reported consumed when the refund was requested; 0 before any refund request.
     #[must_use]
     pub fn consumed_cycles(&self) -> u128 {
         self.consumed_cycles
@@ -213,6 +262,10 @@ impl Order {
     }
 
     /// Move a draft to awaiting payment. Idempotent while already pending.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidState`] from any state other than `Draft` and `PendingPayment`.
     pub fn submit(&mut self) -> Result<(), OrderError> {
         match self.state {
             OrderState::Draft => {
@@ -226,6 +279,14 @@ impl Order {
 
     /// Apply a verified settlement. Replaying the exact provider event is a no-op; reusing the
     /// order with a different event fails closed.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::PaymentOrderMismatch`] if the event names another order,
+    /// [`OrderError::ConflictingPayment`] if a different event already settled this order,
+    /// [`OrderError::InvalidState`] outside `PendingPayment`, and
+    /// [`OrderError::PaymentCurrencyMismatch`] or [`OrderError::PaymentAmountMismatch`] if the
+    /// settlement does not match the price snapshot.
     pub fn apply_payment(&mut self, event: &PaymentEvent) -> Result<PaymentOutcome, OrderError> {
         if event.order_id != self.id {
             return Err(OrderError::PaymentOrderMismatch);
@@ -254,6 +315,10 @@ impl Order {
     }
 
     /// Start the durable grant intent. Idempotent while the grant is pending.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidState`] from any state other than `Paid` and `CreditGrantPending`.
     pub fn begin_grant(&mut self) -> Result<(), OrderError> {
         match self.state {
             OrderState::Paid => {
@@ -265,6 +330,11 @@ impl Order {
         }
     }
 
+    /// Record that Provision granted the credit. Idempotent once granted or fulfilled.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidState`] from any state other than `CreditGrantPending`, `CreditGranted` and `Fulfilled`.
     pub fn grant_succeeded(&mut self) -> Result<(), OrderError> {
         match self.state {
             OrderState::CreditGrantPending => {
@@ -276,6 +346,12 @@ impl Order {
         }
     }
 
+    /// Record a failed grant attempt with the transport's `reason`. Idempotent once failed; the
+    /// first reason is kept.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidState`] from any state other than `CreditGrantPending` and `CreditGrantFailed`.
     pub fn grant_failed(&mut self, reason: impl Into<String>) -> Result<(), OrderError> {
         match self.state {
             OrderState::CreditGrantPending => {
@@ -291,6 +367,10 @@ impl Order {
 
     /// Re-arm a failed grant with the same order id. Provision's idempotency key makes the
     /// retry safe even when the previous call actually committed but its reply was lost.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidState`] from any state other than `CreditGrantFailed`, `CreditGrantPending`, `CreditGranted` and `Fulfilled`.
     pub fn retry_grant(&mut self) -> Result<(), OrderError> {
         match self.state {
             OrderState::CreditGrantFailed { .. } => {
@@ -305,6 +385,10 @@ impl Order {
     }
 
     /// Mark a granted order fulfilled (the deployment is usable). Idempotent.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidState`] from any state other than `CreditGranted` and `Fulfilled`.
     pub fn fulfill(&mut self) -> Result<(), OrderError> {
         match self.state {
             OrderState::CreditGranted => {
@@ -318,6 +402,15 @@ impl Order {
 
     /// Request a refund. Only an unused full grant takes the on-chain path; consumed credit
     /// takes the fiat-only path and leaves the deployment credit intact (ADR 0133).
+    ///
+    /// Idempotent while a refund is pending: the existing path is returned and
+    /// `consumed_cycles` is ignored.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::RefundExceedsCredit`] if `consumed_cycles` exceeds the granted credit, and
+    /// [`OrderError::InvalidState`] from any state other than `CreditGranted`, `Fulfilled` and
+    /// `RefundPending`.
     pub fn request_refund(&mut self, consumed_cycles: u128) -> Result<RefundPath, OrderError> {
         if consumed_cycles > self.credit_cycles {
             return Err(OrderError::RefundExceedsCredit {
@@ -341,6 +434,11 @@ impl Order {
         }
     }
 
+    /// Record that the refund completed. Idempotent once refunded.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidState`] from any state other than `RefundPending` and `Refunded`.
     pub fn refund_completed(&mut self) -> Result<(), OrderError> {
         match self.state {
             OrderState::RefundPending { path } => {
@@ -352,6 +450,12 @@ impl Order {
         }
     }
 
+    /// Record a failed refund attempt with its `reason`. Idempotent once rejected; the first
+    /// reason is kept.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidState`] from any state other than `RefundPending` and `RefundRejected`.
     pub fn refund_rejected(&mut self, reason: impl Into<String>) -> Result<(), OrderError> {
         match self.state {
             OrderState::RefundPending { path } => {
@@ -368,6 +472,10 @@ impl Order {
 
     /// Re-arm a rejected refund with its original path. On-chain retries reuse the order id;
     /// fiat-only retries never call Provision.
+    ///
+    /// # Errors
+    ///
+    /// [`OrderError::InvalidState`] from any state other than `RefundRejected`, `RefundPending` and `Refunded`.
     pub fn retry_refund(&mut self) -> Result<(), OrderError> {
         match self.state {
             OrderState::RefundRejected { path, .. } => {
@@ -404,7 +512,13 @@ impl Order {
         }
     }
 
-    /// Drive one grant attempt through the supplied Provision transport.
+    /// Drive one grant attempt through the supplied Provision transport. A transport failure is
+    /// recorded and reported as [`GrantDriveOutcome::Failed`], not as an error.
+    ///
+    /// # Errors
+    ///
+    /// Only an [`OrderError::InvalidState`] from the resulting transition, which cannot occur:
+    /// the call is made only from `CreditGrantPending`.
     pub fn drive_grant<G: CreditGateway>(
         &mut self,
         gateway: &G,
@@ -427,7 +541,13 @@ impl Order {
     }
 
     /// Drive one on-chain refund attempt. Fiat-only refunds have no intent and are reported as
-    /// `FiatOnly`.
+    /// `FiatOnly`. A transport failure is recorded and reported as
+    /// [`RefundDriveOutcome::Failed`], not as an error.
+    ///
+    /// # Errors
+    ///
+    /// Only an [`OrderError::InvalidState`] from the resulting transition, which cannot occur:
+    /// the call is made only from `RefundPending`.
     pub fn drive_refund<G: CreditGateway>(
         &mut self,
         gateway: &G,
@@ -463,49 +583,87 @@ impl Order {
 /// Request passed to a Provision credit transport.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantRequest {
+    /// The order, whose id is the grant's idempotency key.
     pub order_id: OrderId,
+    /// Deployment to credit.
     pub deployment: DeploymentRef,
+    /// Cycles to grant: the order's full credit.
     pub cycles: u128,
 }
 
 /// Request passed to a Provision reversal transport.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RefundRequest {
+    /// The order, whose id is the reversal's idempotency key.
     pub order_id: OrderId,
+    /// Deployment the credit is taken back from.
     pub deployment: DeploymentRef,
+    /// Cycles to reverse: the order's full, unused credit.
     pub cycles: u128,
 }
 
+/// Successful reply of a Provision credit grant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GrantReceipt {
+    /// Whether Provision had already applied a grant under this idempotency key.
     pub replayed: bool,
 }
 
 /// Transport to Provision `grant_credit` / `reverse_credit`. Implementations own their async
 /// runtime and map the request to the canister call.
 pub trait CreditGateway {
+    /// Call Provision `grant_credit` for `request`.
+    ///
+    /// # Errors
+    ///
+    /// A human-readable reason when the call fails or Provision rejects it; the order records
+    /// it in [`OrderState::CreditGrantFailed`].
     fn grant(&self, request: &GrantRequest) -> Result<GrantReceipt, String>;
+    /// Call Provision `reverse_credit` for `request`.
+    ///
+    /// # Errors
+    ///
+    /// A human-readable reason when the call fails or Provision rejects it; the order records
+    /// it in [`OrderState::RefundRejected`].
     fn reverse(&self, request: &RefundRequest) -> Result<(), String>;
 }
 
+/// Result of [`Order::drive_grant`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GrantDriveOutcome {
+    /// The order is not in `CreditGrantPending`; nothing was called.
     NotDue,
-    Completed { replayed: bool },
+    /// The grant succeeded and the order moved to `CreditGranted`.
+    Completed {
+        /// Whether Provision had already applied this grant.
+        replayed: bool,
+    },
+    /// The grant failed with this reason and the order moved to `CreditGrantFailed`.
     Failed(String),
 }
 
+/// Result of [`Order::drive_refund`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RefundDriveOutcome {
+    /// No refund is pending; nothing was called.
     NotDue,
+    /// A fiat-only refund is pending; it is settled outside Provision, so nothing was called.
     FiatOnly,
+    /// The reversal succeeded and the order moved to `Refunded`.
     Completed,
+    /// The reversal failed with this reason and the order moved to `RefundRejected`.
     Failed(String),
 }
 
 /// Provider webhook verifier. The adapter verifies the signature over the raw body and
 /// returns only a normalized event; the core never sees card data.
 pub trait PaymentGateway {
+    /// Verify a webhook delivery and normalize it into a [`PaymentEvent`].
+    ///
+    /// # Errors
+    ///
+    /// [`PaymentGatewayError`] if the signature does not verify or the body is not a settlement
+    /// event the adapter understands.
     fn verify(
         &self,
         headers: &BTreeMap<String, String>,
@@ -513,6 +671,7 @@ pub trait PaymentGateway {
     ) -> Result<PaymentEvent, PaymentGatewayError>;
 }
 
+/// Rejected webhook delivery, with a human-readable reason.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaymentGatewayError(pub String);
 
@@ -527,16 +686,41 @@ impl std::error::Error for PaymentGatewayError {}
 /// Business-rule failures.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OrderError {
+    /// An order id or deployment identifier is empty or too long; the text says which.
     InvalidIdentifier(String),
+    /// The order price is zero.
     ZeroPrice,
+    /// The cycles-per-yen rate is zero.
     ZeroRate,
+    /// Price times rate overflows `u128`.
     AmountOverflow,
-    InvalidState { action: String, state: String },
+    /// The transition is not allowed from the current state.
+    InvalidState {
+        /// The attempted transition, by method name.
+        action: String,
+        /// The order's state, `Debug`-formatted.
+        state: String,
+    },
+    /// The payment event names a different order.
     PaymentOrderMismatch,
-    PaymentAmountMismatch { expected: u64, actual: u64 },
+    /// The settled amount differs from the price snapshot.
+    PaymentAmountMismatch {
+        /// Price snapshot in yen.
+        expected: u64,
+        /// Settled amount in minor units.
+        actual: u64,
+    },
+    /// The settlement is not in the order's currency.
     PaymentCurrencyMismatch,
+    /// The order was already settled by a different provider event.
     ConflictingPayment,
-    RefundExceedsCredit { credit: u128, consumed: u128 },
+    /// The reported consumption exceeds the granted credit.
+    RefundExceedsCredit {
+        /// Cycles the order granted.
+        credit: u128,
+        /// Cycles reported consumed.
+        consumed: u128,
+    },
 }
 
 impl fmt::Display for OrderError {

@@ -12,6 +12,10 @@ pub fn to_hex(bytes: &[u8]) -> String {
 }
 
 /// Parse a 64-character hex string (case-insensitive) into a SHA-256 digest.
+///
+/// # Errors
+///
+/// Returns a message when the trimmed text is not exactly 64 hex digits.
 pub fn parse_sha256_hex(text: &str) -> Result<[u8; 32], String> {
     let text = text.trim();
     if text.len() != 64 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -29,6 +33,10 @@ pub fn parse_sha256_hex(text: &str) -> Result<[u8; 32], String> {
 
 /// Parse an arbitrary even-length hex string (case-insensitive) into bytes; empty input is an
 /// empty blob.
+///
+/// # Errors
+///
+/// Returns a message when the trimmed text has odd length or a non-hex character.
 pub fn parse_hex_blob(text: &str) -> Result<Vec<u8>, String> {
     let text = text.trim();
     if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -57,6 +65,10 @@ pub fn kind_name(kind: CanisterKind) -> &'static str {
 
 /// Parse a `--kind` value; only the exact did variant names are accepted so an operator can
 /// paste them straight from the candid file.
+///
+/// # Errors
+///
+/// Returns a message naming the accepted kinds when `name` is not one of them.
 pub fn parse_kind(name: &str) -> Result<CanisterKind, String> {
     match name {
         "Router" => Ok(CanisterKind::Router),

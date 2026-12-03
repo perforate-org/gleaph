@@ -38,7 +38,12 @@ pub enum UniqueKeyRejection {
     /// The value type has no canonical, order-preserving key encoding.
     Unsupported,
     /// The canonical encoding exceeds [`MAX_UNIQUE_ENCODED_VALUE_LEN`].
-    TooLong { len: usize, max: usize },
+    TooLong {
+        /// Length of the canonical encoding in bytes.
+        len: usize,
+        /// The bound it exceeded, [`MAX_UNIQUE_ENCODED_VALUE_LEN`].
+        max: usize,
+    },
 }
 
 /// Outcome of canonicalizing a constrained property value into an `encoded_value`.

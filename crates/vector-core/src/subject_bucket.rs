@@ -32,6 +32,7 @@ pub open spec fn bucket_frame(blocks: &Blocks, before: Seq<u32>, after: Seq<u32>
     &&& bucket_wf(bw(after, b))
 }
 
+/// The two lines of a bucket that may hold `k` ([`line1`], [`line2`]).
 #[must_use]
 pub fn lines_of(k: Key) -> (r: (u64, u64))
     ensures
@@ -44,6 +45,7 @@ pub fn lines_of(k: Key) -> (r: (u64, u64))
     ((h >> 32u64) % LINES, ((h >> 13u64) & 0x7FFFFu64) % LINES)
 }
 
+/// Map operations on one subject-table bucket block, proved against [`bget`].
 pub struct Bucket;
 
 impl Bucket {

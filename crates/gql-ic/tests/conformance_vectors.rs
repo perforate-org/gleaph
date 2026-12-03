@@ -1,3 +1,6 @@
+//! Checks the Rust compact-binary encoder against the GQL value vectors shared with the other
+//! SDKs: each vector encodes to its canonical bytes, and each invalid byte string is rejected.
+
 #![expect(
     clippy::expect_used,
     reason = "test helpers report a failure by panicking, as the test itself would"
@@ -7,7 +10,6 @@
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        missing_docs,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]

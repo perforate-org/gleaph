@@ -23,32 +23,65 @@ fn block_on<F: Future>(future: F) -> F::Output {
 /// IC call, and a test transport can answer without an agent.
 pub trait AskTransport {
     /// Interpret question text over the graph's prepared catalog without executing anything.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the reply cannot be decoded.
     fn interpret(&self, text: &str) -> Result<Interpretation, String>;
 
     /// Interpret and execute the selected read-only prepared query.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the reply cannot be decoded.
     fn ask(&self, text: &str, read_mode: ReadMode) -> Result<Answer, String>;
 
     /// Diagnostic: raw interpretation with the abstain threshold forced to zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails; the default implementation always fails because the
+    /// transport does not support it.
     fn debug_interpret(&self, _text: &str) -> Result<DebugInterpretation, String> {
         Err("debug interpretation is not supported by this transport".to_owned())
     }
 
     /// Diagnostic batch over one threshold-zero context.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails; the default implementation always fails because the
+    /// transport does not support it.
     fn debug_interpret_batch(&self, _texts: &[String]) -> Result<Vec<DebugInterpretation>, String> {
         Err("debug interpretation batches are not supported by this transport".to_owned())
     }
 
     /// Read the graph's `(abstain_threshold_bps, policy_version)` profile.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails; the default implementation always fails because the
+    /// transport does not support it.
     fn get_ask_config(&self, _graph: &str) -> Result<(u32, u32), String> {
         Err("ask config reads are not supported by this transport".to_owned())
     }
 
     /// Set the graph's profile. Authorization is enforced by the Router.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails; the default implementation always fails because the
+    /// transport does not support it.
     fn set_ask_config(&self, _graph: &str, _bps: u32, _policy: u32) -> Result<(), String> {
         Err("ask config writes are not supported by this transport".to_owned())
     }
 
     /// Read the graph's declared parameter domains (ADR 0117).
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails; the default implementation always fails because the
+    /// transport does not support it.
     fn get_ask_parameter_values(
         &self,
         _graph: &str,
@@ -57,16 +90,31 @@ pub trait AskTransport {
     }
 
     /// Enable routing for a graph and return the deployment inference canister (ADR 0111).
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails; the default implementation always fails because the
+    /// transport does not support it.
     fn enable_ask(&self, _graph: &str) -> Result<Principal, String> {
         Err("graph inference enablement is not supported by this transport".to_owned())
     }
 
     /// Disable routing for a graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails; the default implementation always fails because the
+    /// transport does not support it.
     fn disable_ask(&self, _graph: &str) -> Result<(), String> {
         Err("graph inference disablement is not supported by this transport".to_owned())
     }
 
     /// Set or clear one parameter's declared domain (ADR 0117). Empty `values` clears it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails; the default implementation always fails because the
+    /// transport does not support it.
     fn set_ask_parameter_values(
         &self,
         _graph: &str,

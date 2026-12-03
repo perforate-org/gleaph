@@ -40,8 +40,11 @@ fn to_f32(w: &[u32]) -> Vec<f32> {
 /// upgrade; every placement change made here keeps it current.
 #[derive(Clone, Debug)]
 pub struct Ann {
+    /// Where the index lives: its subject table's directory and its root block.
     pub ix: Ix,
+    /// The index's fixed shape.
     pub ig: IGeom,
+    /// How vectors are stored and scored.
     pub codec: Codec,
     /// A partition that reaches this many rows is split.
     pub split_at: u64,
@@ -205,6 +208,12 @@ impl Ann {
     }
 
     /// Records `v` for `key` at `stamp`, in the partition with the nearest centroid.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CodecError::Dims`] when `v` has the wrong length, [`CodecError::NotFinite`] when
+    /// a component is NaN or infinite, and [`CodecError::ZeroNorm`] for a zero vector in a cosine
+    /// index. A full subject table is not an error: it returns `Ok(Outcome::Full)`.
     pub fn upsert<M: Mem>(
         &mut self,
         blocks: &mut Blocks,
@@ -336,6 +345,12 @@ impl Ann {
 
     /// The `top_k` nearest of `keys`' live rows to `query`, scored exactly; nearest first, ties
     /// by key. Keys without a live row are skipped.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CodecError`] when `query` cannot be scored: a wrong length ([`CodecError::Dims`]),
+    /// a non-finite component ([`CodecError::NotFinite`]), or zero norm in a cosine index
+    /// ([`CodecError::ZeroNorm`]).
     pub fn search_among<M: Mem>(
         &self,
         blocks: &Blocks,
@@ -447,6 +462,12 @@ impl Ann {
     /// ([`Codec::scan_part_words`]), a row is read in doubling parts and dropped once a floor on
     /// its distance ([`Codec::scan`]) passes the `top_k`th distance so far: it could not have
     /// ranked, so the answer is the full scan's.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CodecError`] when `query` cannot be scored: a wrong length ([`CodecError::Dims`]),
+    /// a non-finite component ([`CodecError::NotFinite`]), or zero norm in a cosine index
+    /// ([`CodecError::ZeroNorm`]).
     pub fn search<M: Mem>(
         &self,
         blocks: &Blocks,

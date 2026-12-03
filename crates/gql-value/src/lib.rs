@@ -28,7 +28,6 @@
     clippy::indexing_slicing,
     clippy::many_single_char_names,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
@@ -36,7 +35,6 @@
     clippy::trivially_copy_pass_by_ref,
     clippy::unwrap_used,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
@@ -60,6 +58,8 @@ use std::str;
 #[cfg(feature = "cmp")]
 pub mod cmp;
 mod enum_;
+/// Trait implementations for [`Value`], conversions from Rust types, and the rewrite-side binary
+/// byte format.
 pub mod impls;
 #[cfg(feature = "join_hash")]
 pub mod join_hash;
@@ -79,11 +79,17 @@ pub use impls::f128_is_finite;
 /// the rewrite-side binary byte format.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ValueBinaryError {
+    /// The bytes end before the value is complete.
     UnexpectedEof,
+    /// A type tag is unknown, or bytes are left over after the value (the first leftover byte).
     InvalidTag(u8),
+    /// A text payload or record key is not valid UTF-8.
     InvalidUtf8,
+    /// A decimal payload is malformed.
     InvalidDecimal,
+    /// A signed 256-bit integer payload is malformed.
     InvalidInt256,
+    /// An unsigned 256-bit integer payload is malformed.
     InvalidUint256,
     /// Extension does not supply [`ExtensionValue::binary_payload`] and cannot be binary-encoded.
     InvalidExtensionType,
@@ -129,7 +135,10 @@ impl std::error::Error for ValueBinaryError {}
 /// for all extension values that return that same domain.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ExtensionSortableKey<'a> {
+    /// Namespace within which `bytes` are comparable; keys of different domains are not ordered
+    /// against each other.
     pub domain: Cow<'a, str>,
+    /// Key bytes whose lexicographic order is the value order.
     pub bytes: Cow<'a, [u8]>,
 }
 
@@ -167,6 +176,11 @@ pub trait ExtensionValue: fmt::Debug + fmt::Display + Send + Sync {
     /// Opaque payload for [`Value::to_binary_bytes`] / property-store encoding.
     ///
     /// Default: [`ValueBinaryError::InvalidExtensionType`] (extensions that only exist at runtime).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when this extension has no binary form; the default returns
+    /// [`ValueBinaryError::InvalidExtensionType`].
     fn binary_payload(&self) -> Result<Cow<'_, [u8]>, ValueBinaryError> {
         Err(ValueBinaryError::InvalidExtensionType)
     }
@@ -221,6 +235,12 @@ pub trait ExtensionValue: fmt::Debug + fmt::Display + Send + Sync {
 /// Decodes **tag 33** (compact kind) and **tag 34** (short blob) extension values.
 pub trait ExtensionBinaryDecode {
     /// Tag **33**: `u8` kind + length-prefixed payload (`u32` length).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValueBinaryError::UnknownEncodedExtension`] when this decoder does not handle
+    /// `kind` (the default for every kind), or [`ValueBinaryError::InvalidExtensionPayload`] when
+    /// the payload does not parse.
     fn decode_extension_compact(
         &self,
         _kind: u8,
@@ -230,6 +250,12 @@ pub trait ExtensionBinaryDecode {
     }
 
     /// Tag **34**: payload only (length was stored as the preceding `u8`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValueBinaryError::UnknownEncodedExtension`] when this decoder does not handle
+    /// short blobs (the default), or [`ValueBinaryError::InvalidExtensionPayload`] when the
+    /// payload does not parse.
     fn decode_extension_short_blob(
         &self,
         _payload: &[u8],

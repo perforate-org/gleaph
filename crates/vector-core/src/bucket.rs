@@ -34,7 +34,9 @@ pub const VALS_OFF: u64 = 65;
 /// A subject within one index: its shard and shard-local vertex id.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Key {
+    /// Shard the subject's vertex lives on.
     pub shard: u32,
+    /// Vertex id local to that shard.
     pub vertex: u32,
 }
 
@@ -42,17 +44,23 @@ pub struct Key {
 /// (`part == DELETED` marks a deleted clock with no row).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Val {
+    /// Stamp of the newest operation seen for the subject.
     pub stamp: u64,
+    /// Partition holding the subject's live row, or [`DELETED`].
     pub part: u32,
+    /// Row of that partition holding the subject's row; 0 for a deleted clock.
     pub slot: u32,
 }
 
 /// `Val::part` of a deleted clock.
 pub const DELETED: u32 = 0xFFFF_FFFF;
 
+/// One subject's entry in a bucket line.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Entry {
+    /// The subject.
     pub key: Key,
+    /// What the table records for it.
     pub val: Val,
 }
 
@@ -66,14 +74,17 @@ pub open spec fn lb(l: int) -> int {
     HDR_WORDS + l * LINE_WORDS
 }
 
+/// Key of entry `j` in line `l` of block contents `s`.
 pub open spec fn key_at(s: Seq<u32>, l: int, j: int) -> Key {
     Key { shard: s[lb(l) + 1 + 2 * j], vertex: s[lb(l) + 2 + 2 * j] }
 }
 
+/// The `u64` whose low word is `lo` and high word is `hi`.
 pub open spec fn join_u64(lo: u32, hi: u32) -> u64 {
     (lo as u64) | ((hi as u64) << 32u64)
 }
 
+/// Value of entry `j` in line `l` of block contents `s`; the stamp is stored low word first.
 pub open spec fn val_at(s: Seq<u32>, l: int, j: int) -> Val {
     let v = lb(l) + VALS_OFF + 4 * j;
     Val { stamp: join_u64(s[v], s[v + 1]), part: s[v + 2], slot: s[v + 3] }
@@ -226,6 +237,7 @@ pub proof fn lemma_bw_unchanged(blocks: Blocks, before: Seq<u32>, after: Seq<u32
 pub struct BlockIo;
 
 impl BlockIo {
+    /// Reads word `k` of owned block `b`.
     pub fn read<M: Mem>(blocks: &Blocks, m: &M, b: u32, k: u64) -> (r: u32)
         requires
             blocks.wf(m.words()),
@@ -241,6 +253,7 @@ impl BlockIo {
         blocks.read_block(m, b, k)
     }
 
+    /// Writes `v` to word `k` of owned block `b`; every other owned block keeps its words.
     pub fn write<M: Mem>(blocks: &Blocks, m: &mut M, b: u32, k: u64, v: u32)
         requires
             blocks.wf(old(m).words()),
@@ -278,6 +291,7 @@ impl BlockIo {
 }
 
 
+/// Splitting `x` into its low and high words and joining them gives `x` back.
 pub proof fn lemma_join_split(x: u64)
     ensures
         join_u64(x as u32, (x >> 32u64) as u32) == x,
@@ -322,9 +336,11 @@ pub open spec fn line_op_frame(blocks: &Blocks, before: Seq<u32>, after: Seq<u32
         0 <= l2 < LINES && l2 != l ==> line(bw(after, b), l2) == line(bw(before, b), l2)
 }
 
+/// Reads of one bucket line's entries, proved against [`line`].
 pub struct Lines;
 
 impl Lines {
+    /// Live entries in line `l` of bucket block `b`, at most [`CAP`].
     pub fn count<M: Mem>(blocks: &Blocks, m: &M, b: u32, l: u64) -> (r: u64)
         requires
             io_ok(blocks, m.words(), b),
@@ -339,6 +355,7 @@ impl Lines {
         u64::from(BlockIo::read(blocks, m, b, HDR_WORDS + l * LINE_WORDS))
     }
 
+    /// Key of entry `j` in line `l` of bucket block `b`.
     pub fn key<M: Mem>(blocks: &Blocks, m: &M, b: u32, l: u64, j: u64) -> (r: Key)
         requires
             io_ok(blocks, m.words(), b),
@@ -356,6 +373,7 @@ impl Lines {
         Key { shard, vertex }
     }
 
+    /// Value of entry `j` in line `l` of bucket block `b`.
     pub fn val<M: Mem>(blocks: &Blocks, m: &M, b: u32, l: u64, j: u64) -> (r: Val)
         requires
             io_ok(blocks, m.words(), b),

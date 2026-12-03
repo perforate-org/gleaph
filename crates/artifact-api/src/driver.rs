@@ -60,6 +60,12 @@ pub enum IngestError {
 /// reclaimed): pending chunks are re-sent optimistically — duplicate chunks are hash-checked
 /// no-ops while unverified, and a conflict signal during upload resolves to
 /// [`IngestOutcome::Verified`] because identity equality pins identical bytes.
+///
+/// # Errors
+///
+/// Returns [`IngestError::UploadFailed`] when the server reports the upload as terminally
+/// failed, and [`IngestError::Server`] when a status, publish or chunk call is rejected other
+/// than by the same-identity conflict described above.
 pub async fn ingest_artifact<T: ArtifactTransport>(
     plan: &ArtifactPlan<'_>,
     transport: &T,

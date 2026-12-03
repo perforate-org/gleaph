@@ -21,43 +21,54 @@ verus! {
 /// A partition's shape: its segment geometry and the most segments it may own.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PGeom {
+    /// Geometry of each row segment.
     pub seg: Geom,
+    /// Most segments the partition may own.
     pub maxb: u64,
 }
 
 /// Where a partition's record sits: record block `rb`, starting at word `ro`.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PRef {
+    /// Record block holding the record.
     pub rb: u32,
+    /// First word of the record within `rb`.
     pub ro: u64,
 }
 
+/// The partition shape is valid: its segment shape is, and a record fits one block.
 pub open spec fn pgeom_wf(pg: PGeom) -> bool {
     &&& geom_wf(pg.seg)
     &&& 1 <= pg.maxb
     &&& 3 + pg.maxb <= BLOCK_WORDS
 }
 
+/// The record at `pr` fits inside its record block.
 pub open spec fn pref_wf(pr: PRef, pg: PGeom) -> bool {
     pr.ro + 3 + pg.maxb <= BLOCK_WORDS
 }
 
+/// Rows in the partition, dead ones included (record word 0).
 pub open spec fn pn(w: Seq<u32>, pr: PRef) -> int {
     bw(w, pr.rb)[pr.ro as int] as int
 }
 
+/// Live-row count stored in the record (word 1).
 pub open spec fn plive(w: Seq<u32>, pr: PRef) -> int {
     bw(w, pr.rb)[pr.ro + 1] as int
 }
 
+/// Segments the partition owns (record word 2).
 pub open spec fn pnb(w: Seq<u32>, pr: PRef) -> int {
     bw(w, pr.rb)[pr.ro + 2] as int
 }
 
+/// Segment block `i` of the partition (record word `3 + i`).
 pub open spec fn pblk(w: Seq<u32>, pr: PRef, i: int) -> u32 {
     bw(w, pr.rb)[pr.ro + 3 + i]
 }
 
+/// Partition row `s`: row `s % R` of segment `s / R`.
 pub open spec fn prow(w: Seq<u32>, pr: PRef, pg: PGeom, s: int) -> Row {
     row(bw(w, pblk(w, pr, s / pg.seg.rows as int)), pg.seg, s % pg.seg.rows as int)
 }
@@ -82,6 +93,8 @@ pub open spec fn live_count(rows: Seq<Row>) -> int
     }
 }
 
+/// The partition's invariant: valid shape, owned record and segment blocks, and a row count that
+/// fills every segment but the last.
 pub open spec fn part_wf(blocks: &Blocks, w: Seq<u32>, pr: PRef, pg: PGeom) -> bool {
     let r = pg.seg.rows as int;
     &&& pgeom_wf(pg)
@@ -204,12 +217,14 @@ pub open spec fn part_kept(b0: Blocks, w0: Seq<u32>, b1: Blocks, w1: Seq<u32>, p
         0 <= x < BLOCK_WORDS && !(pr.ro <= x < pr.ro + 3 + pg.maxb) ==> #[trigger] bw(w1, pr.rb)[x] == bw(w0, pr.rb)[x]
 }
 
+/// [`part_kept`] is reflexive.
 pub proof fn lemma_part_kept_refl(b0: Blocks, w0: Seq<u32>, pr: PRef, pg: PGeom)
     ensures
         part_kept(b0, w0, b0, w0, pr, pg),
 {
 }
 
+/// [`part_kept`] is transitive.
 pub proof fn lemma_part_kept_trans(
     b0: Blocks,
     w0: Seq<u32>,
@@ -347,6 +362,7 @@ pub proof fn lemma_live_zero(rows: Seq<Row>)
     }
 }
 
+/// Operations on one partition's record and rows, proved against [`prows`].
 pub struct Partition;
 
 impl Partition {
@@ -377,6 +393,7 @@ impl Partition {
         }
     }
 
+    /// Rows in the partition, dead ones included.
     #[expect(unused_variables, reason = "`pg` shapes the contract only.")]
     pub fn len<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom) -> (r: u64)
         requires
@@ -387,6 +404,7 @@ impl Partition {
         u64::from(BlockIo::read(blocks, m, pr.rb, pr.ro))
     }
 
+    /// Rows in the partition not marked dead.
     #[expect(unused_variables, reason = "`pg` shapes the contract only.")]
     pub fn live<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom) -> (r: u64)
         requires
@@ -422,6 +440,7 @@ impl Partition {
         (b, s % pg.seg.rows)
     }
 
+    /// Key of partition row `s`.
     pub fn key<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom, s: u64) -> (r: Key)
         requires
             part_wf(blocks, m.words(), pr, pg),
@@ -433,6 +452,7 @@ impl Partition {
         Segment::key(blocks, m, b, pg.seg, i)
     }
 
+    /// Whether partition row `s` is marked dead.
     pub fn is_dead<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom, s: u64) -> (r: bool)
         requires
             part_wf(blocks, m.words(), pr, pg),
@@ -444,6 +464,7 @@ impl Partition {
         Segment::is_dead(blocks, m, b, pg.seg, i)
     }
 
+    /// Copies the payload of partition row `s` into `dst`, which holds `pg.seg.pw` words.
     pub fn payload_into<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom, s: u64, dst: &mut [u32])
         requires
             part_wf(blocks, m.words(), pr, pg),

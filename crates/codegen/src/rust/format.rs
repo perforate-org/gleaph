@@ -30,6 +30,11 @@ pub(crate) fn exceeds_width(value: &str, width: usize) -> bool {
 
 impl RustFormatMode {
     /// Parse a command-line formatting mode.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message naming the accepted modes when `value` is not `auto`, `rustfmt` or
+    /// `never`.
     pub fn parse(value: &str) -> Result<Self, String> {
         match value {
             "auto" => Ok(Self::Auto),
@@ -43,6 +48,12 @@ impl RustFormatMode {
 }
 
 /// Apply the built-in Rust formatting layer and, when requested, `rustfmt`.
+///
+/// # Errors
+///
+/// Returns the `rustfmt` error message when `rustfmt` fails, or when it cannot be run and `mode`
+/// is [`RustFormatMode::Rustfmt`]; [`RustFormatMode::Auto`] then falls back to the built-in
+/// layer instead.
 pub fn format_rust(
     source: String,
     mode: RustFormatMode,

@@ -156,6 +156,16 @@ impl IndexStore {
         IndexBuildCleanupStatus { done }
     }
 
+    /// Router-only: runs one bounded step of aborting the build named by `control`, removing its
+    /// vertex, edge and touched-subject keys phase by phase. The router repeats the call until the
+    /// returned status is `done`; calling it on an aborted build returns `done` at once.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::NotAuthorized`] unless `caller` is the router,
+    /// [`IndexError::UnknownIndexBuild`] when no build is registered for the physical index id, and
+    /// [`IndexError::InvalidIndexBuildControl`] when `control` does not match the stored
+    /// registration.
     pub fn abort_index_build(
         &self,
         caller: Principal,

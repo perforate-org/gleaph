@@ -21,9 +21,7 @@
 #![expect(
     clippy::exhaustive_structs,
     clippy::expect_used,
-    clippy::missing_errors_doc,
     clippy::needless_continue,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 

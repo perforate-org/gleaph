@@ -56,6 +56,11 @@ impl<'a> ProvisionClient<'a> {
     ///
     /// The did declares `(ArtifactId) -> (opt ArtifactUpload)` — a plain option, not a
     /// `Result` envelope — so the only failure mode is transport.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails; this method has no server-side error.
     pub async fn artifact_status(
         &self,
         artifact_id: ArtifactId,
@@ -66,6 +71,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `release_get_active` (query); plain `opt` response, not a `Result` envelope.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails; this method has no server-side error.
     pub async fn release_get_active(&self) -> Result<Option<ReleaseActivateResult>, IngressError> {
         self.ingress
             .query_value(self.provision, "release_get_active", &())
@@ -73,6 +83,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `release_publish`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(ReleaseError)`.
     pub async fn release_publish(
         &self,
         args: ReleasePublishArgs,
@@ -83,6 +98,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `release_activate`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(ReleaseError)`.
     pub async fn release_activate(
         &self,
         args: ReleaseActivateArgs,
@@ -93,6 +113,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `release_install`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(InstallError)`.
     pub async fn release_install(
         &self,
         args: ReleaseInstallArgs,
@@ -103,6 +128,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `upsert_deployment_grant`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(UpsertDeploymentGrantError)`.
     pub async fn upsert_deployment_grant(
         &self,
         args: UpsertDeploymentGrantArgs,
@@ -113,6 +143,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `artifact_audit_history` (query).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(ArtifactError)`.
     pub async fn artifact_audit_history(
         &self,
     ) -> Result<Result<Vec<ArtifactAuditEntry>, ArtifactError>, IngressError> {
@@ -122,6 +157,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `get_deployment` (query); owner/operator/billing-authority/governance only.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentQueryError)`.
     pub async fn deployment(
         &self,
         deployment_id: candid::Principal,
@@ -132,6 +172,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Recorded canisters for one deployment (read-only reconciliation input).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentQueryError)`.
     pub async fn deployment_canisters(
         &self,
         deployment_id: candid::Principal,
@@ -142,6 +187,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Job list for one deployment (read-only operator view).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentQueryError)`.
     pub async fn deployment_jobs(
         &self,
         deployment_id: candid::Principal,
@@ -152,6 +202,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// One job detail for the deployment read authority.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentQueryError)`.
     pub async fn deployment_job(
         &self,
         deployment_id: candid::Principal,
@@ -167,6 +222,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Governance repair of a Managed deployment's owner.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentOwnerUpdateError)`.
     pub async fn set_deployment_owner(
         &self,
         deployment_id: candid::Principal,
@@ -182,6 +242,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Managed -> `SelfCustody` controller handover by the deployment owner.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(TakeOwnershipError)`.
     pub async fn take_ownership(
         &self,
         deployment_id: candid::Principal,
@@ -192,6 +257,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Governance transfer of a `SelfCustody` deployment's owner.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(SelfCustodyTransferError)`.
     pub async fn transfer_self_custody(
         &self,
         deployment_id: candid::Principal,
@@ -207,6 +277,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Billing grants recorded for one deployment.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentQueryError)`.
     pub async fn billing_grants(
         &self,
         deployment_id: candid::Principal,
@@ -217,6 +292,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// One billing grant by authority and idempotency key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentQueryError)`.
     pub async fn billing_grant_status(
         &self,
         authority: candid::Principal,
@@ -232,6 +312,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Request a reversible deployment suspension.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentTerminationError)`.
     pub async fn request_deployment_termination(
         &self,
         deployment_id: candid::Principal,
@@ -247,6 +332,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Cancel a suspension and start the recorded canisters.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentTerminationError)`.
     pub async fn cancel_deployment_termination(
         &self,
         deployment_id: candid::Principal,
@@ -261,6 +351,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Mark grace-expired suspensions (operator/governance); never deletes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentTerminationError)`.
     pub async fn expire_deployment_suspensions(
         &self,
         limit: u32,
@@ -271,6 +366,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Resume cleanup of `CleanupPending` jobs (operator/governance).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(CleanupSweepError)`.
     pub async fn resume_pending_cleanups(
         &self,
         limit: u32,
@@ -281,6 +381,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Delete every canister of a suspended deployment after grace and credit settlement.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentTerminationError)`.
     pub async fn delete_deployment_canisters(
         &self,
         deployment_id: candid::Principal,
@@ -297,6 +402,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Read the suspension record under the deployment read authority.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentQueryError)`.
     pub async fn deployment_termination(
         &self,
         deployment_id: candid::Principal,
@@ -307,6 +417,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `repair_failed_deployment_canisters` (operator/governance update).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(DeploymentQueryError)`.
     pub async fn repair_failed_deployment_canisters(
         &self,
         deployment_id: candid::Principal,
@@ -321,6 +436,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `grant_credit` (update); billing authority only.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(GrantCreditError)`.
     pub async fn grant_credit(
         &self,
         args: GrantCreditArgs,
@@ -331,6 +451,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `reverse_credit` (update); billing authority only.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(ReverseCreditError)`.
     pub async fn reverse_credit(
         &self,
         args: ReverseCreditArgs,
@@ -341,6 +466,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `get_service_ledger` (query); operator/governance only.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(WithdrawError)`.
     pub async fn service_ledger(
         &self,
     ) -> Result<Result<ServiceLedger, WithdrawError>, IngressError> {
@@ -350,6 +480,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `get_withdrawal` (query) for one caller-owned idempotency key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(WithdrawError)`.
     pub async fn get_withdrawal(
         &self,
         idempotency_key: [u8; 32],
@@ -360,6 +495,11 @@ impl<'a> ProvisionClient<'a> {
     }
 
     /// Typed `withdraw_fees` (update).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(WithdrawError)`.
     pub async fn withdraw_fees(
         &self,
         args: WithdrawArgs,

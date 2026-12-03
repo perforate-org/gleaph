@@ -26,7 +26,6 @@
     clippy::indexing_slicing,
     clippy::missing_panics_doc,
     clippy::unwrap_used,
-    missing_docs,
     unsafe_code,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -58,6 +57,7 @@ impl<M: Memory> StableImage<M> {
         Self { mem, len }
     }
 
+    /// The underlying memory region.
     pub fn mem(&self) -> &M {
         &self.mem
     }
@@ -108,6 +108,7 @@ pub struct CanisterStableImage<M: Memory> {
 }
 
 impl<M: Memory> CanisterStableImage<M> {
+    /// Pins `len` bytes of `mem`, as [`StableImage::new`]; panics when the region is smaller.
     pub fn new(mem: M, len: u64) -> Self {
         Self {
             inner: StableImage::new(mem, len),
@@ -148,9 +149,13 @@ pub struct CachedStableImage<M: Memory> {
 /// Cache counters (advisory; never consulted by accessors).
 #[derive(Default, Clone, Debug)]
 pub struct CacheStats {
+    /// Non-empty reads served.
     pub read_calls: u64,
+    /// Frame segments of those reads found in the cache.
     pub cache_hits: u64,
+    /// Frames copied from stable memory on a miss.
     pub frame_loads: u64,
+    /// Distinct frames spanned by reads that loaded at least one frame.
     pub unique_frames: u64,
 }
 
@@ -178,6 +183,7 @@ impl<M: Memory> CachedStableImage<M> {
         }
     }
 
+    /// A snapshot of the cache counters.
     pub fn stats(&self) -> CacheStats {
         self.stats.lock().unwrap().clone()
     }

@@ -15,8 +15,12 @@ use std::collections::BTreeMap;
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, CandidType,
 )]
 pub enum Role {
+    /// Can read the account and resolve or list its Routers.
     Member = 0,
+    /// Member rights plus registering Routers and authorizing their issuance.
     Admin = 1,
+    /// Full control: membership changes, Router unregistration, deletion. An Org always keeps
+    /// at least one.
     Owner = 2,
 }
 
@@ -32,7 +36,9 @@ impl Role {
 /// An unissued Router is simply absent from the map; no separate status field is needed yet.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct RouterEntry {
+    /// Logical Router name, unique within the owning account; the key in `routers`.
     pub router_id: String,
+    /// Canister id of the issued Router.
     pub router_canister: Principal,
 }
 
@@ -42,16 +48,23 @@ pub struct RouterEntry {
 pub enum Account {
     /// Single-owner account; `account_id == principal`.
     Personal {
+        /// Display name chosen at creation.
         name: String,
+        /// The sole owner, which is also the `account_id`.
         principal: Principal,
+        /// Issued Routers keyed by `router_id`.
         routers: BTreeMap<String, RouterEntry>,
     },
     /// Multi-member account with an owner-independent generated id (a Reserved id, so it is
     /// neither a canister nor a user).
     Org {
+        /// Display name chosen at creation.
         name: String,
+        /// Generated Reserved id (see [`generate_org_account_id`]).
         account_id: Principal,
+        /// Every member with its role; always holds at least one `Owner`.
         members: BTreeMap<Principal, Role>,
+        /// Issued Routers keyed by `router_id`.
         routers: BTreeMap<String, RouterEntry>,
     },
 }
@@ -66,6 +79,7 @@ impl Account {
         }
     }
 
+    /// Display name chosen at creation.
     #[must_use]
     pub fn name(&self) -> &str {
         match self {
@@ -122,18 +136,26 @@ impl Storable for Account {
     }
 }
 
+/// Versioned envelope an [`Account`] is Candid-encoded in when stored in stable memory.
 #[derive(Clone, Debug, CandidType, Serialize, Deserialize)]
 pub enum AccountStableRecord {
+    /// The current layout: the account as is.
     V1(Account),
 }
 
 /// Candid wire errors for the account lifecycle surface.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum AccountError {
+    /// The caller lacks the role the operation needs, or the operation does not apply to a
+    /// Personal account.
     NotAuthorized,
+    /// No account (or Router) with the given id.
     NotFound,
+    /// The account id or `router_id` is already taken.
     AlreadyExists,
+    /// The anonymous principal cannot own or join an account.
     AnonymousPrincipal,
+    /// The change would leave an Org without an owner.
     InvalidRole,
     /// Cross-canister or internal failure (e.g. Provision call).
     Message(String),

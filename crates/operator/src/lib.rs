@@ -33,7 +33,6 @@
     clippy::fn_params_excessive_bools,
     clippy::format_collect,
     clippy::format_push_string,
-    clippy::missing_errors_doc,
     clippy::needless_continue,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
@@ -67,6 +66,11 @@ use crate::error::OperatorError;
 
 /// Run one parsed command line to completion. The binary shell only adds the async runtime
 /// and the process exit code around this entry point.
+///
+/// # Errors
+///
+/// Returns [`OperatorError::Message`] when `--provision` is malformed or missing for a
+/// command that needs it, and otherwise whatever [`commands::execute`] returns.
 pub async fn run(cli: Cli) -> Result<(), OperatorError> {
     // Bootstrap-tier commands target the management canister directly; they neither need
     // nor accept --provision, so connection resolution is told to skip it.

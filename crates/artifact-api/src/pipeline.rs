@@ -83,6 +83,13 @@ pub(crate) fn validate_bounds(
 /// ≤[`MAX_CHUNK_BYTES`] chunks, compute per-chunk hashes and the full SHA-256, and assemble the
 /// publish arguments. Boundary violations are rejected here with the exact
 /// [`ArtifactError`] variant the server would reject them with, before any transport call.
+///
+/// # Errors
+///
+/// Returns [`ArtifactError::SemanticVersionTooLong`] when `semantic_version` exceeds the
+/// catalog limit, [`ArtifactError::ArtifactTooLarge`] when `bytes` exceeds
+/// [`MAX_ARTIFACT_BYTES`], and [`ArtifactError::TooManyChunks`] when `bytes` is empty or needs
+/// more than [`MAX_ARTIFACT_CHUNKS`] chunks.
 pub fn plan_artifact<'a>(
     bytes: &'a [u8],
     canister_kind: CanisterKind,

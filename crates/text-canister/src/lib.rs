@@ -42,7 +42,6 @@
     clippy::unnecessary_wraps,
     clippy::unused_self,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     unreachable_pub,
     unsafe_code,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -490,4 +489,14 @@ mod wire_contract_tests {
     }
 }
 
-ic_cdk::export_candid!();
+/// The Candid service, kept in a private module so the `get_candid_pointer` export the macro
+/// writes (`#[no_mangle]`, so still exported from the wasm) is not part of this crate's API.
+mod candid_export {
+    use super::{
+        CompressedDictFinalize, CompressedDictUpload, DictStatus, FlushReport, MergeStepReport,
+        Principal, RegisterTextBackfillRequest, TextBackfillControl, TextBackfillSealProof,
+        TextBackfillStatus, TextDoc, TextHit, TextIndexStats,
+    };
+
+    ic_cdk::export_candid!();
+}

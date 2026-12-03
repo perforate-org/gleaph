@@ -275,6 +275,20 @@ fn remove_prepared(posting: &PreparedBuildPosting) {
 }
 
 impl IndexStore {
+    /// Router-only: registers a physical index build over `request.target_shard_ids` and returns
+    /// its status. Re-sending the exact registration is idempotent and returns the current status.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::NotAuthorized`] unless `caller` is the router,
+    /// [`IndexError::IndexBuildRequestTooLarge`] or [`IndexError::IndexBuildFingerprintFailed`]
+    /// when the request exceeds or cannot be measured against the safe payload size,
+    /// [`IndexError::InvalidIndexBuildScope`] for a reserved graph or index name id, a malformed or
+    /// text target, or a graph this canister does not own,
+    /// [`IndexError::InvalidIndexBuildTargetShards`] when the shard list is empty, too long, not
+    /// strictly ascending, or names an unattached shard, and
+    /// [`IndexError::IndexBuildAlreadyRegistered`] when the physical index id is registered with a
+    /// different request.
     pub fn register_index_build(
         &self,
         caller: Principal,
@@ -354,6 +368,12 @@ impl IndexStore {
         Ok(status)
     }
 
+    /// Router-only: returns the current status of the build registered for `physical_index_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::NotAuthorized`] unless `caller` is the router, and
+    /// [`IndexError::UnknownIndexBuild`] when no build is registered for the id.
     pub fn index_build_status(
         &self,
         caller: Principal,
@@ -469,6 +489,21 @@ impl IndexStore {
             .ok_or(IndexError::UnknownIndexBuild)
     }
 
+    /// Router-only: moves a build whose base scan is complete into sealing, fixing per shard the
+    /// DML sequence (`admitted_through`) the build must still acknowledge. Re-sending the exact
+    /// seal returns the stored seal status.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::NotAuthorized`] unless `caller` is the router,
+    /// [`IndexError::IndexBuildRequestTooLarge`] or [`IndexError::IndexBuildFingerprintFailed`]
+    /// for an oversized request, [`IndexError::UnknownIndexBuild`] for an unregistered build,
+    /// [`IndexError::InvalidIndexBuildControl`] when `request.control` does not match the
+    /// registration, [`IndexError::IndexBuildAborted`] when the build is aborting or aborted,
+    /// [`IndexError::IndexBuildNotReadyToSeal`] while the base scan is unfinished, and
+    /// [`IndexError::InvalidIndexBuildSeal`] when the seal epoch is not newer than the build epoch,
+    /// the shard targets do not match the build's shards in ascending order, a target is below the
+    /// shard's acknowledged sequence, or a different seal was already accepted.
     pub fn seal_index_build(
         &self,
         caller: Principal,
@@ -535,6 +570,27 @@ impl IndexStore {
         Ok(status)
     }
 
+    /// Applies one shard's ordered DML delta (posting removals then insertions) for a subject of a
+    /// registered build and marks the subject as touched, so base-scan facts for it are skipped.
+    /// Replaying the last acknowledged sequence with the same content is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexBuildRequestTooLarge`] or
+    /// [`IndexError::IndexBuildFingerprintFailed`] for an oversized or unencodable request,
+    /// [`IndexError::TooManyIndexBuildRows`] past the per-request value limit,
+    /// [`IndexError::UnknownShard`] or [`IndexError::WrongShardCanister`] unless `caller` is the
+    /// subject shard's canister, [`IndexError::InvalidIndexBuildSequence`] for sequence zero,
+    /// [`IndexError::UnknownIndexBuild`] for an unregistered build,
+    /// [`IndexError::StaleIndexBuildEpoch`] for another catalog epoch or a sequence past the seal
+    /// target, [`IndexError::InvalidIndexBuildTarget`] when the subject or a value does not fit the
+    /// build target, [`IndexError::InvalidIndexBuildScope`] when the shard is not part of the build,
+    /// [`IndexError::IndexBuildAborted`] once the build is aborting,
+    /// [`IndexError::IndexBuildReplayConflict`] when the acknowledged sequence is resent with other
+    /// content, [`IndexError::IndexBuildReplayTooOld`] for an older sequence,
+    /// [`IndexError::IndexBuildSequenceGap`] when a sequence is skipped,
+    /// [`IndexError::IndexBuildProgressOverflow`] when the sequence cannot advance, and
+    /// [`IndexError::IndexValueKeyTooLarge`] for an oversized value. Nothing is written on error.
     pub fn apply_index_build_dml(
         &self,
         caller: Principal,
@@ -648,6 +704,23 @@ impl IndexStore {
 
     /// Applies one already-fetched Graph page. The later graph-index pull loop calls this
     /// synchronously from its response message; this method performs no inter-canister call.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexBuildRequestTooLarge`] or
+    /// [`IndexError::IndexBuildFingerprintFailed`] for an oversized or unencodable request,
+    /// [`IndexError::TooManyIndexBuildRows`] past the export page limit,
+    /// [`IndexError::InvalidIndexBuildCursor`] for an oversized cursor or a `done` flag that
+    /// disagrees with `next_cursor`, [`IndexError::UnknownIndexBuild`] for an unregistered build,
+    /// [`IndexError::StaleIndexBuildEpoch`] for another catalog epoch,
+    /// [`IndexError::IndexBuildNotBuilding`] once the build has left the building phase,
+    /// [`IndexError::IndexBuildReplayConflict`] when the last page sequence is resent with other
+    /// content, [`IndexError::IndexBuildAlreadyDone`] after the base scan finished,
+    /// [`IndexError::StaleIndexBuildProgress`] when the page sequence, shard or cursor is not the
+    /// one expected next, [`IndexError::InvalidIndexBuildTarget`] or
+    /// [`IndexError::IndexValueKeyTooLarge`] for a fact outside the target or with an oversized
+    /// value, [`IndexError::DuplicateIndexBuildSubject`] when a subject repeats in the page, and
+    /// [`IndexError::IndexBuildProgressOverflow`] when a progress counter would overflow.
     pub fn seed_index_build_page(
         &self,
         request: &IndexBuildSeedPageRequest,

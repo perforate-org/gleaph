@@ -11,6 +11,7 @@ use gleaph_cdk::candid::CandidType;
 use gleaph_cdk::serde::{Deserialize, Serialize};
 use std::future::Future;
 
+/// The graph these operations were generated for, as named in the manifest.
 pub const GLEAPH_GRAPH_ID: &str = "default";
 
 /// Result returned by a prepared operation.
@@ -35,6 +36,11 @@ pub struct FindUsersParams {
 
 impl FindUsersParams {
     /// Convert typed parameters to ordered logical GQL parameters.
+    ///
+    /// # Errors
+    ///
+    /// None today: every manifest type converts. The `Result` keeps call sites unchanged if a
+    /// conversion ever becomes fallible.
     pub fn into_gql_params(self) -> Result<GqlParams, gleaph_cdk::CallError> {
         Ok(vec![("term".to_string(), GqlValue::Text(self.term))])
     }

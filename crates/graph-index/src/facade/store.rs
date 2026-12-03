@@ -140,6 +140,8 @@ where
 pub struct IndexStore;
 
 impl IndexStore {
+    /// Returns the facade; all state lives in the thread-local stable structures, so every value
+    /// is interchangeable.
     #[must_use]
     pub const fn new() -> Self {
         Self

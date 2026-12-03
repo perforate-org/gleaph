@@ -159,6 +159,14 @@ impl IndexStore {
         Ok(())
     }
 
+    /// Inserts the vertex equality posting `(physical_index_id, property_id, value, shard_id,
+    /// vertex_id)` on behalf of the shard's canister; inserting an existing posting is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] for an oversized `value`, and
+    /// [`IndexError::UnknownShard`] or [`IndexError::WrongShardCanister`] unless `caller` is the
+    /// canister attached for `shard_id`.
     pub fn posting_insert(
         &self,
         caller: Principal,
@@ -178,6 +186,13 @@ impl IndexStore {
         )
     }
 
+    /// Removes the vertex equality posting `(physical_index_id, property_id, value, shard_id,
+    /// vertex_id)` on behalf of the shard's canister; removing a missing posting is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::UnknownShard`] or [`IndexError::WrongShardCanister`] unless `caller`
+    /// is the canister attached for `shard_id`.
     pub fn posting_remove(
         &self,
         caller: Principal,
@@ -197,6 +212,13 @@ impl IndexStore {
         )
     }
 
+    /// Returns every vertex posting for `(physical_index_id, property_id, value)`, ordered by shard
+    /// then vertex id. Unbounded; use [`Self::lookup_equal_page`] for large buckets.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when `value` exceeds the index value key
+    /// limit.
     pub fn lookup_equal(
         &self,
         physical_index_id: PhysicalIndexId,
@@ -219,6 +241,11 @@ impl IndexStore {
 
     /// Bounded equality export for one `(property_id, value)` bucket (no full-bucket heap
     /// materialization). Returns at most `limit` hits plus a resume cursor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when `req.value` exceeds the index value key
+    /// limit.
     pub fn lookup_equal_page(
         &self,
         req: &LookupEqualPageRequest,
@@ -249,6 +276,11 @@ impl IndexStore {
 
     /// Paginated equality export with label membership sieved inside the index canister.
     /// The cursor advances over scanned property postings, including non-matching rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when `req.value` exceeds the index value key
+    /// limit.
     pub fn lookup_equal_page_for_label(
         &self,
         req: &LookupEqualPageForLabelRequest,
@@ -270,6 +302,12 @@ impl IndexStore {
     /// cuts a bucket in half. The response is bounded by the shared inter-canister payload policy;
     /// the canister instruction budget stops the batch early. A bucket with more hits than `limit`
     /// returns `done = false` plus its cursor and is continued through [`Self::lookup_equal_page`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::InvalidBatchSubject`] when a spec is not a vertex-property subject,
+    /// [`IndexError::IndexValueKeyTooLarge`] for an oversized spec value, and
+    /// [`IndexError::BatchEncodeFailed`] when a page cannot be encoded for size measurement.
     pub fn lookup_equal_batch(
         &self,
         req: &LookupEqualBatchRequest,
@@ -307,6 +345,10 @@ impl IndexStore {
     }
 
     /// Paginated range export with label membership sieved inside the index canister.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Self::lookup_range_page`].
     pub fn lookup_range_page_for_label(
         &self,
         req: &LookupRangePageForLabelRequest,
@@ -336,6 +378,12 @@ impl IndexStore {
     ///   Requests containing a non-vertex spec return [`IndexError::InvalidIntersectionSubject`].
     /// - The walk arm is selected deterministically by canonical `(property_id, value)` ordering, so
     ///   repeated calls with the same spec set use the same walk plan and resume cursor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::TooManyEqualityIntersectionArms`] and
+    /// [`IndexError::InvalidIntersectionSubject`] as described above, and
+    /// [`IndexError::IndexValueKeyTooLarge`] when a spec value exceeds the index value key limit.
     pub fn lookup_intersection_page(
         &self,
         req: &LookupIntersectionPageRequest,
@@ -390,6 +438,10 @@ impl IndexStore {
 
     /// Paginated all-vertex equality intersection with label membership sieved in the index
     /// canister, preserving the walk-arm cursor over scanned postings.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Self::lookup_intersection_page`].
     pub fn lookup_intersection_page_for_label(
         &self,
         req: &LookupIntersectionPageForLabelRequest,
@@ -531,6 +583,10 @@ impl IndexStore {
         out
     }
 
+    /// Paged form of [`Self::count_postings_by_value`]: groups the property bucket by encoded value
+    /// and returns `(encoded_value, count)` groups with `count >= req.min_count`, resuming after
+    /// `req.after`. When `req.vertex_filter_packed` is set, only postings of those packed
+    /// `(shard_id, vertex_id)` pairs are counted.
     #[must_use]
     pub fn count_postings_by_value_page(
         &self,
@@ -561,6 +617,8 @@ impl IndexStore {
         })
     }
 
+    /// Like [`Self::count_postings_by_value_page`], but counts only postings whose vertex carries
+    /// `vertex_label_id`; `req.vertex_filter_packed` is ignored.
     #[must_use]
     pub fn count_postings_by_value_for_label_page(
         &self,
@@ -642,6 +700,11 @@ impl IndexStore {
     /// the page size, not by the equality bucket. `hits` need not be pre-sorted; the returned
     /// survivors are in `(shard_id, vertex_id)` order. The result is at most `len(hits)`, so
     /// heap stays bounded by the page.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when `value` exceeds the index value key
+    /// limit.
     pub fn filter_hits_by_equal(
         &self,
         physical_index_id: PhysicalIndexId,
@@ -711,6 +774,11 @@ impl IndexStore {
     }
 
     /// Half-open `[low, high)` scan over postings for `property_id` using encoded-value [`PostingRangeRequest`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when a bound exceeds the index value key limit,
+    /// and [`IndexError::InvalidRangeBounds`] for an empty or inverted `Between` range.
     pub fn lookup_range(
         &self,
         physical_index_id: PhysicalIndexId,
@@ -737,6 +805,12 @@ impl IndexStore {
 
     /// Bounded range export over encoded values for one property (no full-bucket heap
     /// materialization). Returns at most `limit` hits plus a resume cursor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when a bound or the cursor value exceeds the
+    /// index value key limit, and [`IndexError::InvalidRangeBounds`] for an empty or inverted
+    /// `Between` range.
     pub fn lookup_range_page(
         &self,
         req: &LookupRangePageRequest,
@@ -795,6 +869,15 @@ impl IndexStore {
     /// - The sieve arms are applied in canonical `(property_id, value)` order for deterministic
     ///   paging; repeated requests with the same spec set converge to the same walk plan and resume
     ///   cursor.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::MissingEqualityIntersectionArms`],
+    /// [`IndexError::TooManyEqualityIntersectionArms`] and
+    /// [`IndexError::InvalidIntersectionSubject`] as described above,
+    /// [`IndexError::IndexValueKeyTooLarge`] when a spec value, a range bound or the cursor value
+    /// exceeds the index value key limit, and [`IndexError::InvalidRangeBounds`] when `low` and
+    /// `high` are empty or `low >= high`.
     pub fn lookup_range_intersection_page(
         &self,
         req: &LookupRangeIntersectionPageRequest,
@@ -849,6 +932,10 @@ impl IndexStore {
 
     /// Paginated range-plus-equality intersection with label membership sieved in the index
     /// canister, preserving the range-walk cursor over scanned postings.
+    ///
+    /// # Errors
+    ///
+    /// Same as [`Self::lookup_range_intersection_page`].
     pub fn lookup_range_intersection_page_for_label(
         &self,
         req: &LookupRangeIntersectionPageForLabelRequest,

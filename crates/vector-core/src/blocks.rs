@@ -54,6 +54,7 @@ proof fn lemma_block_of_base(b: u32, k: int)
     ;
 }
 
+/// Blocks below `b` end at or before `b`'s first word.
 pub proof fn lemma_base_monotone(a: u32, b: u32)
     requires
         a < b,
@@ -66,16 +67,21 @@ pub proof fn lemma_base_monotone(a: u32, b: u32)
     ;
 }
 
+/// The allocator's state, mirroring the superblock's words.
 pub struct Blocks {
     /// Blocks ever handed out, counting the superblock.
     pub high_water: u32,
+    /// Top of the free stack, or [`NIL`] when it is empty.
     pub free_head: u32,
+    /// Depth of the free stack.
     pub free_len: u32,
     /// The free stack, top first.
     pub free: Ghost<Seq<u32>>,
 }
 
 impl Blocks {
+    /// The allocator's invariant over memory `words`: the superblock mirrors this state, the free
+    /// stack holds distinct blocks below the high water mark, and the memory ends at that mark.
     pub open spec fn wf(&self, words: Seq<u32>) -> bool {
         let free = self.free@;
         &&& 1 <= self.high_water <= MAX_BLOCKS

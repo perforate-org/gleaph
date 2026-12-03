@@ -10,6 +10,8 @@ type Candidate = (&'static str, Box<dyn Fn(&str) -> Vec<String> + Send + Sync>);
     unused_mut,
     reason = "each candidate is pushed behind its own feature flag, so neither a vec! literal nor an always-used `mut` is possible"
 )]
+/// The enabled candidates as `(name, analyze)` pairs, where `analyze` turns raw text into its
+/// indexable units; empty when no candidate feature is enabled.
 #[must_use]
 pub fn candidates() -> Vec<Candidate> {
     let mut v: Vec<Candidate> = Vec::new();

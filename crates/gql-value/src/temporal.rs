@@ -334,11 +334,13 @@ pub fn format_duration(months: i32, nanos: i64) -> String {
 
 // ---- Helpers ----
 
+/// Whether `y` is a leap year in the proleptic Gregorian calendar.
 #[must_use]
 pub fn is_leap_year(y: i32) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
 }
 
+/// Number of days in month `m` (1-12) of year `y`, or 0 when `m` is out of range.
 #[must_use]
 pub fn days_in_month(y: i32, m: u32) -> u32 {
     match m {

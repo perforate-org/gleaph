@@ -11,7 +11,6 @@
 #![expect(
     clippy::as_conversions,
     clippy::indexing_slicing,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
@@ -294,17 +293,24 @@ pub enum SchemaMigrationApplyStatus {
 /// Public phase of a pending migration-driven index build.
 #[derive(CandidType, Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 pub enum SchemaMigrationProgressPhase {
+    /// Registering the index on each build target.
     Preparing,
+    /// Building the index entries on each target.
     Building,
+    /// Converging each target's built index before it becomes active.
     Sealing,
+    /// Cleaning up each target after a failed build.
     Aborting,
 }
 
 /// One bounded unit of progress for a migration-driven index build.
 #[derive(CandidType, Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 pub struct SchemaMigrationProgress {
+    /// Phase the active sub-build is in.
     pub phase: SchemaMigrationProgressPhase,
+    /// Targets of the active sub-build that have finished the current phase.
     pub completed_targets: u32,
+    /// Targets the active sub-build spans.
     pub total_targets: u32,
     /// Ordinal of the currently advancing sub-build within the migration payload.
     pub active_index: u32,

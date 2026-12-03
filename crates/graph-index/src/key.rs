@@ -13,10 +13,15 @@ const POSTING_KEY_MAGIC: u8 = 4;
 /// Lexicographic order: physical namespace, property, value, shard, then vertex.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PostingKey {
+    /// Physical index namespace the posting belongs to.
     pub physical_index_id: PhysicalIndexId,
+    /// Indexed vertex property.
     pub property_id: u32,
+    /// Order-preserving encoded property value, at most `MAX_INDEX_VALUE_KEY_BYTES` long.
     pub value: Vec<u8>,
+    /// Shard that owns the vertex.
     pub shard_id: ShardId,
+    /// Shard-local vertex id.
     pub vertex_id: u32,
 }
 
@@ -54,6 +59,8 @@ impl Storable for PostingKey {
 }
 
 impl PostingKey {
+    /// Encodes the key as its magic byte followed by the fields in order, little-endian, with the
+    /// value length-prefixed. Panics if the value is longer than `u32::MAX` bytes.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(1 + 8 + 4 + 4 + self.value.len() + 4 + 4);
@@ -78,6 +85,8 @@ impl PostingKey {
         1 + 8 + 4 + 4 + self.value.len() + 4 + 4
     }
 
+    /// Inverse of [`Self::encode`]; `None` when the magic byte is wrong, the input is truncated or
+    /// the physical index id is zero. Trailing bytes are ignored.
     #[must_use]
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.first().copied()? != POSTING_KEY_MAGIC {

@@ -1,10 +1,17 @@
 //! Shared error type for the federation index API.
 
+/// Why an index-canister store operation was refused. Converting to the wire
+/// `IndexBuildStoreError` keeps the caller, shard, value-size and build variants and maps the
+/// rest to `Internal`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndexError {
+    /// The caller is not the trusted router; the anonymous principal never is.
     NotAuthorized,
+    /// The shard has no attached canister.
     UnknownShard,
+    /// The caller is not the canister attached for the shard it writes.
     WrongShardCanister,
+    /// The shard canister principal to attach is the anonymous principal.
     InvalidPrincipalInRegistry,
     /// The configured router principal is the anonymous principal, which can never be the trusted
     /// router. Distinct from shard-attachment principal errors.
@@ -19,10 +26,15 @@ pub enum IndexError {
     TooManyActiveDetaches,
     /// A legacy cursor or a cursor for another/completed detach session was supplied.
     LegacyOrStaleDetachCursor,
+    /// The canister is already bound to another graph, group size or group index.
     GraphOwnershipMismatch,
+    /// The index group size is zero.
     InvalidIndexGroupConfig,
+    /// The shard id lies outside this canister's index group range.
     ShardOutOfRangeForGroup,
+    /// An encoded index value exceeds `MAX_INDEX_VALUE_KEY_BYTES`.
     IndexValueKeyTooLarge,
+    /// A `Between` range has an empty bound or `low >= high`.
     InvalidRangeBounds,
     /// An equality intersection request exceeded the supported number of arms. Callers must enforce
     /// the provider-neutral limit before calling `lookup_intersection_page`.
@@ -33,35 +45,62 @@ pub enum IndexError {
     /// An equality-intersection request contained a non-vertex subject (edge or mixed). Only vertex
     /// property equality sieves are supported by the streamed intersection paths.
     InvalidIntersectionSubject,
+    /// An intersection cursor is of the other kind (vertex vs. edge) than the walk arm.
     InvalidIntersectionCursor,
     /// A batched equality lookup request contained a subject that does not belong to the batch
     /// kind: edge subjects in `lookup_equal_batch`, vertex subjects in `lookup_edge_equal_batch`.
     InvalidBatchSubject,
+    /// A posting purge cursor names another kind, index, property or label, or is malformed.
     InvalidPostingPurgeCursor,
     /// A batched lookup page could not be encoded for response-size measurement.
     BatchEncodeFailed(String),
+    /// The physical index id is already registered with a different build request.
     IndexBuildAlreadyRegistered,
+    /// No build is registered for the physical index id.
     UnknownIndexBuild,
+    /// The request's catalog epoch is not the build's, or a DML sequence is past the seal target.
     StaleIndexBuildEpoch,
+    /// The build scope is malformed, names a graph this canister does not own, or omits the
+    /// request's shard.
     InvalidIndexBuildScope,
+    /// The target shard list is empty, too long, unsorted or names an unattached shard.
     InvalidIndexBuildTargetShards,
+    /// A fact or DML subject does not fit the build's target.
     InvalidIndexBuildTarget,
+    /// The encoded request exceeds the safe inter-canister payload size.
     IndexBuildRequestTooLarge,
+    /// The request carries more rows than one page or DML request may.
     TooManyIndexBuildRows,
+    /// A cursor is oversized or disagrees with the page's `done` flag.
     InvalidIndexBuildCursor,
+    /// A seed page arrived after the base scan finished.
     IndexBuildAlreadyDone,
+    /// The page or pull does not match the build's durable progress (sequence, shard or cursor).
     StaleIndexBuildProgress,
+    /// A page or DML sequence was resent with different content.
     IndexBuildReplayConflict,
+    /// A DML sequence is older than the shard's last acknowledged one.
     IndexBuildReplayTooOld,
+    /// A DML shard sequence is zero; sequences start at one.
     InvalidIndexBuildSequence,
+    /// A DML shard sequence skips past the next expected one.
     IndexBuildSequenceGap,
+    /// The control envelope does not match the stored registration.
     InvalidIndexBuildControl,
+    /// The build has left the building phase and accepts no base pages.
     IndexBuildNotBuilding,
+    /// The seal arrived before the base scan finished.
     IndexBuildNotReadyToSeal,
+    /// The seal epoch or shard targets are invalid, or a different seal was already accepted.
     InvalidIndexBuildSeal,
+    /// The build is aborting or aborted.
     IndexBuildAborted,
+    /// One seed page names the same subject twice.
     DuplicateIndexBuildSubject,
+    /// A progress counter or sequence would overflow.
     IndexBuildProgressOverflow,
+    /// The request could not be encoded for fingerprinting or size measurement; carries the
+    /// encoder's message.
     IndexBuildFingerprintFailed(String),
 }
 

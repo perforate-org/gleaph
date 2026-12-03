@@ -1,3 +1,5 @@
+//! Graph registry records: which canister hosts each graph, who may use it, and its lifecycle.
+
 use candid::Principal;
 use candid::{CandidType, Decode, Encode};
 use gleaph_graph_kernel::entry::GraphId;
@@ -6,30 +8,58 @@ use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Administrative lifecycle status of a registered graph. Only `Active` and `ReadOnly` graphs
+/// resolve; the others report the graph as unavailable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum GraphStatus {
+    /// Open for reads and writes.
     Active,
+    /// Open for reads; writes are refused.
     ReadOnly,
+    /// Retired; no longer resolves.
     Deprecated,
+    /// Being deleted; no longer resolves.
     Deleting,
 }
 
+/// Progress of the canister provisioning that backs a graph.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum ProvisioningState {
+    /// No provisioning in progress; the graph's canister is in place.
     None,
-    Pending { request_id: String },
-    Failed { request_id: String, reason: String },
+    /// Provisioning started and has not finished; the graph is unavailable meanwhile.
+    Pending {
+        /// Identifier of the provisioning request.
+        request_id: String,
+    },
+    /// Provisioning failed.
+    Failed {
+        /// Identifier of the provisioning request.
+        request_id: String,
+        /// Why provisioning failed.
+        reason: String,
+    },
 }
 
+/// One registered graph: where it lives, who may use it, and its lifecycle state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct GraphRegistryEntry {
+    /// Registry key of the graph.
     pub graph_id: GraphId,
+    /// Graph canister that stores the graph.
     pub canister_id: Principal,
+    /// Principal that owns the graph; always allowed to resolve it.
     pub owner: Principal,
+    /// Further principals allowed to resolve the graph besides `owner`.
     pub admins: BTreeSet<Principal>,
+    /// Administrative lifecycle status.
     pub status: GraphStatus,
+    /// Optimistic-concurrency version; a status change must name the current value and
+    /// increments it.
     pub version: u64,
+    /// Time of the last change to the entry, in nanoseconds since the Unix epoch.
     pub updated_at_ns: u64,
+    /// Progress of the canister provisioning that backs the graph.
     pub provisioning_state: ProvisioningState,
     /// When true, this graph is the caller's HOME graph (ADR 0011).
     pub is_home: bool,
@@ -63,34 +93,55 @@ impl Storable for GraphRegistryEntry {
     const BOUND: Bound = Bound::Unbounded;
 }
 
+/// Why a graph registry lookup or registration failed.
 #[derive(Clone, Debug, thiserror::Error, PartialEq, Eq)]
 pub enum GraphRegistryError {
+    /// No graph is registered under the named ID.
     #[error("graph `{0}` not found")]
     NotFound(String),
+    /// The caller is neither the owner nor an admin of the graph.
     #[error("forbidden")]
     Forbidden,
+    /// A graph with the named ID is already registered.
     #[error("graph `{0}` already exists")]
     Conflict(String),
+    /// The graph exists but its status does not allow use.
     #[error("graph unavailable")]
     Unavailable,
 }
 
+/// Lookup and registration of graphs by ID.
 pub trait GraphRegistryStore {
+    /// Return the entry for `graph_id` if `caller` may use it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphRegistryError::NotFound`] when no graph has that ID,
+    /// [`GraphRegistryError::Forbidden`] when `caller` is neither its owner nor an admin, and
+    /// [`GraphRegistryError::Unavailable`] when its status is not `Active` or `ReadOnly`.
     fn resolve_graph(
         &self,
         graph_id: GraphId,
         caller: Principal,
     ) -> Result<GraphRegistryEntry, GraphRegistryError>;
 
+    /// Add a new graph entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphRegistryError::Conflict`] when a graph with the same ID is already
+    /// registered.
     fn register_graph(&mut self, entry: GraphRegistryEntry) -> Result<(), GraphRegistryError>;
 }
 
+/// [`GraphRegistryStore`] held in heap memory, for tests and local tools.
 #[derive(Clone, Debug, Default)]
 pub struct InMemoryGraphRegistry {
     entries: BTreeMap<GraphId, GraphRegistryEntry>,
 }
 
 impl InMemoryGraphRegistry {
+    /// Create an empty registry.
     #[must_use]
     pub fn new() -> Self {
         Self::default()

@@ -12,7 +12,6 @@
 )]
 #![expect(
     clippy::expect_used,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
@@ -60,7 +59,9 @@ pub const MAX_GENERAL_BATCH_TEXT_BYTES: usize = 64 * 1024;
 /// extractor may match and canonicalize to it. Aliases never reach execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, CandidType, Deserialize)]
 pub struct GeneralDomainValue {
+    /// Canonical value that execution receives, at most [`MAX_DOMAIN_VALUE_BYTES`] bytes.
     pub value: String,
+    /// Alternate surfaces the extractor matches and rewrites to `value`; empty when there are none.
     #[serde(default)]
     pub aliases: Vec<String>,
 }
@@ -72,9 +73,12 @@ pub struct GeneralDomainValue {
     reason = "whether the slot must be filled is a yes-or-no property of the parameter"
 )]
 pub struct GeneralParameter {
+    /// Parameter name, which a returned [`GeneralSlot::name`] refers to.
     pub name: String,
+    /// Semantic type name (for example `string`), sent on the wire as `type`.
     #[serde(rename = "type")]
     pub parameter_type: String,
+    /// Whether the operation can only execute once this slot is filled.
     pub required: bool,
     /// Accepted values this parameter can execute (ADR 0117), sorted by `value` and bounded.
     /// Empty means the parameter has no declared domain and the extractor's rules are the only
@@ -86,16 +90,22 @@ pub struct GeneralParameter {
 /// One prepared operation exposed to the general router.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub struct GeneralOperation {
+    /// Prepared operation name, which a returned [`GeneralRouteDecision`] names.
     pub id: String,
+    /// Text the model reads to match a question to this operation.
     pub description: String,
+    /// Typed parameters the router fills as slots.
     pub parameters: Vec<GeneralParameter>,
+    /// Result column names.
     pub result: Vec<String>,
 }
 
 /// One property on a graph label.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub struct GeneralProperty {
+    /// Property name.
     pub name: String,
+    /// Property value type name, sent on the wire as `type`.
     #[serde(rename = "type")]
     pub property_type: String,
 }
@@ -103,16 +113,21 @@ pub struct GeneralProperty {
 /// One graph label.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub struct GeneralLabel {
+    /// Label name.
     pub name: String,
+    /// Properties declared on the label.
     pub properties: Vec<GeneralProperty>,
 }
 
 /// One graph edge.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub struct GeneralEdge {
+    /// Edge type name.
     pub name: String,
+    /// Source label name, sent on the wire as `from`.
     #[serde(rename = "from")]
     pub from_label: String,
+    /// Target label name, sent on the wire as `to`.
     #[serde(rename = "to")]
     pub to_label: String,
 }
@@ -120,18 +135,27 @@ pub struct GeneralEdge {
 /// The graph-type summary sent with the operations.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub struct GeneralGraphSchema {
+    /// Node labels of the graph type.
     pub labels: Vec<GeneralLabel>,
+    /// Edge types of the graph type.
     pub edges: Vec<GeneralEdge>,
 }
 
 /// Per-graph routing context supplied by the Router. The canister verifies the fingerprint.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub struct GeneralRoutingContext {
+    /// Layout version of this context; the Router sends 1.
     pub schema_version: u32,
+    /// Graph-type summary that conditions the router.
     pub graph: GeneralGraphSchema,
+    /// Candidate operations, at most [`MAX_GENERAL_OPERATIONS`]; result probabilities follow this
+    /// order.
     pub operations: Vec<GeneralOperation>,
+    /// Name of the "none of these" option the model scores beside the operations.
     pub abstain_option: String,
+    /// Top probability at or below which the route abstains, in `0.0..=1.0`.
     pub abstain_threshold: f32,
+    /// Version of the graph's routing policy (abstain threshold), set by the controller; never 0.
     pub policy_version: u32,
     /// SHA-256 of the Candid encoding of this value with an empty fingerprint field.
     pub context_fingerprint: Vec<u8>,
@@ -140,32 +164,45 @@ pub struct GeneralRoutingContext {
 /// Request for the general route method.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub struct GeneralRouteRequest {
+    /// Question text, at most [`MAX_GENERAL_TEXT_BYTES`] bytes.
     pub text: String,
+    /// Routing context the question is routed against.
     pub context: GeneralRoutingContext,
 }
 
 /// Request for the raw calibration batch: one context, several question texts.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub struct GeneralRouteBatchRequest {
+    /// Question texts: one to [`MAX_GENERAL_BATCH_QUESTIONS`], at most
+    /// [`MAX_GENERAL_BATCH_TEXT_BYTES`] in all. Replies follow this order.
     pub texts: Vec<String>,
+    /// Routing context shared by every question.
     pub context: GeneralRoutingContext,
 }
 
 /// Typed slot value returned by the general router.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub enum GeneralSlotLiteral {
+    /// Integer value.
     Int(i64),
+    /// Text value, canonicalized to a domain value when the parameter declares a domain.
     Text(String),
 }
 
 /// One typed slot value with its character span (not byte offsets).
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub struct GeneralSlot {
+    /// Name of the parameter this slot fills.
     pub name: String,
+    /// Typed value passed to execution.
     pub value: GeneralSlotLiteral,
+    /// Text in the question the value was read from.
     pub surface: String,
+    /// Character offset of the first character of `surface` in the question.
     pub start: u32,
+    /// Character offset one past the last character of `surface`.
     pub end: u32,
+    /// Name of the extraction rule that produced the slot.
     pub rule: String,
 }
 
@@ -199,8 +236,11 @@ pub struct GeneralRouteResult {
     pub decision: GeneralRouteDecision,
     /// Probabilities in context operation order.
     pub probabilities: Vec<f32>,
+    /// Slots extracted for the chosen operation; empty when the route abstained.
     pub slots: Vec<GeneralSlot>,
+    /// Fingerprint the canister computed for the context, as by [`general_context_fingerprint`].
     pub context_fingerprint: Vec<u8>,
+    /// Version of the frozen routing model that answered.
     pub model_version: u32,
 }
 

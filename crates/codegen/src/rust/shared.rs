@@ -56,7 +56,7 @@ fn generate_ir(ir: &CodegenIr, profile: RuntimeProfile) -> String {
     }
     out.push_str("use std::future::Future;\n\n");
     out.push_str(&format!(
-        "pub const GLEAPH_GRAPH_ID: &str = {:?};\n\n",
+        "/// The graph these operations were generated for, as named in the manifest.\npub const GLEAPH_GRAPH_ID: &str = {:?};\n\n",
         ir.graph_id
     ));
     if profile.candid_row_derive {
@@ -135,7 +135,7 @@ pub struct PreparedResponse<Row> {
             format!("        {one_line}\n")
         };
         out.push_str(&format!(
-            "impl {type_name}Params {{\n    /// Convert typed parameters to ordered logical GQL parameters.\n    pub fn into_gql_params(self) -> Result<GqlParams, {rt}::CallError> {{\n{params_body}    }}\n}}\n\n"
+            "impl {type_name}Params {{\n    /// Convert typed parameters to ordered logical GQL parameters.\n    ///\n    /// # Errors\n    ///\n    /// None today: every manifest type converts. The `Result` keeps call sites unchanged if a\n    /// conversion ever becomes fallible.\n    pub fn into_gql_params(self) -> Result<GqlParams, {rt}::CallError> {{\n{params_body}    }}\n}}\n\n"
         ));
         let row_derive = if profile.candid_row_derive {
             format!(

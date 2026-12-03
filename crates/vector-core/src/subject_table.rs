@@ -24,6 +24,7 @@ verus! {
 /// Deepest directory: `1 + 2^13` words fit one block.
 pub const MAX_DEPTH: u64 = 13;
 
+/// Low `g` bits set.
 pub open spec fn mask(g: u64) -> u64 {
     ((1u64 << g) - 1u64) as u64
 }
@@ -33,18 +34,22 @@ pub open spec fn slot(h: u64, g: u64) -> u64 {
     h & mask(g)
 }
 
+/// Directory slots under global depth `g`: `2^g`.
 pub open spec fn nslots(g: u64) -> u64 {
     1u64 << g
 }
 
+/// Global depth of the directory `d` (its word 0).
 pub open spec fn depth(words: Seq<u32>, d: u32) -> u64 {
     bw(words, d)[0] as u64
 }
 
+/// Bucket named by directory slot `i` (word `1 + i`).
 pub open spec fn dir_at(words: Seq<u32>, d: u32, i: int) -> u32 {
     bw(words, d)[1 + i]
 }
 
+/// Bucket that holds `k`: the one its hash's slot names.
 pub open spec fn bucket_of(words: Seq<u32>, d: u32, k: Key) -> u32 {
     dir_at(words, d, slot(spec_hash(k), depth(words, d)) as int)
 }
@@ -63,6 +68,8 @@ pub open spec fn slot_ok(blocks: &Blocks, words: Seq<u32>, d: u32, b: u32) -> bo
     &&& bw(words, b)[0] as u64 <= depth(words, d)
 }
 
+/// The table's invariant: an owned directory of depth at most [`MAX_DEPTH`] whose every slot
+/// names a valid bucket ([`slot_ok`]).
 pub open spec fn table_wf(blocks: &Blocks, words: Seq<u32>, d: u32) -> bool {
     &&& blocks.wf(words)
     &&& blocks.owned(d)
@@ -78,6 +85,7 @@ pub open spec fn in_table(words: Seq<u32>, d: u32, c: u32) -> bool {
         0 <= i < nslots(depth(words, d)) && #[trigger] dir_at(words, d, i) == c
 }
 
+/// A slot under depth `g` is below `2^g`, which is at most 8192.
 pub proof fn lemma_slot_bound(h: u64, g: u64)
     requires
         g <= MAX_DEPTH,
@@ -137,6 +145,7 @@ pub proof fn lemma_bucket_op(blocks: &Blocks, w0: Seq<u32>, w1: Seq<u32>, d: u32
     }
 }
 
+/// A lower block number never has a later first word.
 pub proof fn lemma_base_monotone_le(a: u32, b: u32)
     requires
         a <= b,
@@ -212,6 +221,7 @@ pub open spec fn same_map(w0: Seq<u32>, w1: Seq<u32>, d: u32) -> bool {
     forall|k: Key| #[trigger] tget(w1, d, k) == tget(w0, d, k)
 }
 
+/// [`outside_kept`] is reflexive.
 pub proof fn lemma_outside_refl(b0: Blocks, w0: Seq<u32>, d: u32)
     ensures
         outside_kept(b0, w0, b0, w0, d),
@@ -219,6 +229,7 @@ pub proof fn lemma_outside_refl(b0: Blocks, w0: Seq<u32>, d: u32)
     reveal(outside_kept);
 }
 
+/// [`same_map`] is reflexive.
 pub proof fn lemma_same_map_refl(w0: Seq<u32>, d: u32)
     ensures
         same_map(w0, w0, d),
@@ -226,6 +237,7 @@ pub proof fn lemma_same_map_refl(w0: Seq<u32>, d: u32)
     reveal(same_map);
 }
 
+/// [`same_map`] at one key.
 pub proof fn lemma_same_map_at(w0: Seq<u32>, w1: Seq<u32>, d: u32, k: Key)
     requires
         same_map(w0, w1, d),
@@ -235,6 +247,7 @@ pub proof fn lemma_same_map_at(w0: Seq<u32>, w1: Seq<u32>, d: u32, k: Key)
     reveal(same_map);
 }
 
+/// [`same_map`] at every key.
 pub proof fn lemma_same_map_all(w0: Seq<u32>, w1: Seq<u32>, d: u32)
     requires
         same_map(w0, w1, d),
@@ -244,6 +257,7 @@ pub proof fn lemma_same_map_all(w0: Seq<u32>, w1: Seq<u32>, d: u32)
     reveal(same_map);
 }
 
+/// [`same_map`] extends by a step that keeps every key's value.
 pub proof fn lemma_same_map_trans(w0: Seq<u32>, w1: Seq<u32>, w2: Seq<u32>, d: u32)
     requires
         same_map(w0, w1, d),
@@ -346,6 +360,7 @@ pub proof fn lemma_table_transfer(b0: Blocks, w0: Seq<u32>, b1: Blocks, w1: Seq<
     }
 }
 
+/// Operations on one subject table, proved against [`tget`].
 pub struct SubjectTable;
 
 impl SubjectTable {

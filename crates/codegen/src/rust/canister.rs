@@ -18,6 +18,11 @@ pub const CDK_PROFILE: RuntimeProfile = RuntimeProfile {
 };
 
 /// Generate Rust canister declarations and a `PreparedExt` operations trait.
+///
+/// # Errors
+///
+/// Returns the [`ManifestError`] from [`validate_manifest`](crate::validate_manifest) when the
+/// manifest is invalid.
 pub fn generate_rust_canister(manifest: &PreparedManifest) -> Result<String, ManifestError> {
     generate_rust_prepared(manifest, CDK_PROFILE)
 }

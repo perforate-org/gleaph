@@ -15,6 +15,16 @@ use nohash_hasher::IntSet;
 use rapidhash::RapidHashSet;
 
 impl IndexStore {
+    /// Pages the intersection of equality specs: one spec is walked as a bounded page and every
+    /// other spec is a full in-memory sieve. All-edge specs yield edges; otherwise the walk is a
+    /// vertex spec, edge arms are projected to their owner vertices, and the page yields vertices.
+    /// `req.specs` must not be empty.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when a spec or cursor value exceeds the index
+    /// value key limit, and [`IndexError::InvalidIntersectionCursor`] when `req.after` is a vertex
+    /// cursor for an edge walk or the reverse.
     pub fn lookup_property_intersection_page(
         &self,
         req: &LookupPropertyIntersectionPageRequest,
@@ -30,6 +40,14 @@ impl IndexStore {
         self.lookup_vertex_or_mixed_intersection_page(req)
     }
 
+    /// Unpaged intersection of equality specs, materializing every arm. Fewer than two specs yield
+    /// no hits; all-vertex and all-edge specs intersect directly, and mixed specs intersect on
+    /// vertices with edge arms projected to their owner vertices.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when a spec value exceeds the index value key
+    /// limit.
     pub fn lookup_intersection(
         &self,
         req: &IndexIntersectionRequest,

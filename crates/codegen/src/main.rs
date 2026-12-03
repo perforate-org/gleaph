@@ -1,7 +1,5 @@
-#![expect(
-    missing_docs,
-    reason = "existing violations; remove each lint as the crate becomes clean of it"
-)]
+//! `gleaph-codegen` command line: parses [`CodegenArgs`] and runs [`run`], printing the error
+//! and usage on failure.
 
 use clap::Parser;
 use std::process::ExitCode;

@@ -27,7 +27,6 @@
     clippy::allow_attributes,
     clippy::as_conversions,
     clippy::manual_let_else,
-    missing_docs,
     unsafe_code,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]

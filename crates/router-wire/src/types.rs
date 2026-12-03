@@ -124,11 +124,22 @@ impl GqlQueryResult {
     }
 
     /// Decode the materialized rows using the lightweight public IC wire codec.
+    ///
+    /// Returns `Ok(None)` when the result carries no rows blob.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GqlWireDecodeError::Candid`] when the rows blob is not a valid rows envelope.
     pub fn decode_rows(&self) -> Result<Option<GqlWireRows>, GqlWireDecodeError> {
         self.rows_blob.as_deref().map(decode_rows_blob).transpose()
     }
 
     /// Decode materialized rows directly into generated Rust row types.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error from [`Self::decode_rows`], from projecting a wire value to a GQL
+    /// value, or from [`FromGqlRow::from_gql_row`].
     pub fn decode_typed_rows<Row: FromGqlRow>(
         &self,
     ) -> Result<Option<Vec<Row>>, GqlWireDecodeError> {
@@ -146,6 +157,11 @@ impl GqlQueryResult {
     ///
     /// This is the path used by generated bindings: each wire value is projected to JSON (see
     /// [`gql_wire_value_to_json`]) and deserialized with the row type's serde derives and renames.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error from [`Self::decode_rows`] or [`gql_wire_value_to_json`], or
+    /// [`GqlWireDecodeError::Json`] when a row does not deserialize into `Row`.
     pub fn decode_serde_rows<Row>(&self) -> Result<Option<Vec<Row>>, GqlWireDecodeError>
     where
         Row: serde::de::DeserializeOwned,
@@ -199,10 +215,21 @@ pub struct MutationTokenShard {
 /// Convert one logical GQL result row into a generated Rust row type.
 pub trait FromGqlRow: Sized {
     /// Convert an ordered logical GQL record into this typed row.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when a required field is missing or repeated
+    /// ([`GqlWireDecodeError::MissingField`], [`GqlWireDecodeError::DuplicateField`]) or holds
+    /// a value of the wrong type ([`GqlWireDecodeError::TypeMismatch`]).
     fn from_gql_row(row: GqlRow) -> Result<Self, GqlWireDecodeError>;
 }
 
 /// Remove one named field from an ordered logical GQL row.
+///
+/// # Errors
+///
+/// Returns [`GqlWireDecodeError::MissingField`] when no field has that name and
+/// [`GqlWireDecodeError::DuplicateField`] when more than one does; the row is left unchanged.
 pub fn take_gql_row_field(row: &mut GqlRow, name: &str) -> Result<GqlValue, GqlWireDecodeError> {
     let mut found = None;
     for (index, (field_name, _)) in row.iter().enumerate() {
@@ -219,6 +246,13 @@ pub fn take_gql_row_field(row: &mut GqlRow, name: &str) -> Result<GqlValue, GqlW
 }
 
 /// Project a logical GQL value into the JSON representation used by generated open records.
+///
+/// # Errors
+///
+/// Returns [`GqlWireDecodeError::DuplicateField`] for a record with a repeated field name,
+/// [`GqlWireDecodeError::UnsupportedValue`] for an extension other than a principal or a wide
+/// numeric value whose crate feature is off, and [`GqlWireDecodeError::Json`] when a float
+/// cannot be represented in JSON.
 // The workspace can unify `gleaph-gql-value/f128` through another dependent crate (e.g.
 // `gleaph-gql` default features) even when this crate's `nightly-f128` feature is disabled,
 // while a standalone build has no Float128 variant.
@@ -328,6 +362,12 @@ pub fn gql_value_to_json(value: GqlValue) -> Result<serde_json::Value, GqlWireDe
 }
 
 /// Project one logical GQL record into the generated open-record map shape.
+///
+/// # Errors
+///
+/// Returns [`GqlWireDecodeError::TypeMismatch`] when `value` is not a record,
+/// [`GqlWireDecodeError::DuplicateField`] for a repeated field name, and any error from
+/// [`gql_value_to_json`] on a field value.
 pub fn gql_record_to_json_map(
     value: GqlValue,
 ) -> Result<std::collections::BTreeMap<String, serde_json::Value>, GqlWireDecodeError> {
@@ -352,6 +392,14 @@ pub fn gql_record_to_json_map(
 /// strings, floats as bit patterns or little-endian bytes, principals as text), so generated row
 /// fields deserialize without lossy conversion. It is the row-decode counterpart of
 /// [`gql_value_to_json`], which projects the logical value model instead.
+///
+/// # Errors
+///
+/// Returns [`GqlWireDecodeError::UnsupportedValue`] for an `ExtensionLeaf`, an undecodable
+/// `ValueBinary`, or a wide numeric value whose crate feature is off;
+/// [`GqlWireDecodeError::InvalidNumeric`] for a byte-encoded numeric value of the wrong length;
+/// [`GqlWireDecodeError::DuplicateField`] for a repeated record field; and
+/// [`GqlWireDecodeError::Json`] when a float cannot be represented in JSON.
 pub fn gql_wire_value_to_json(
     value: GqlWireValue,
 ) -> Result<serde_json::Value, GqlWireDecodeError> {
@@ -476,6 +524,10 @@ pub fn gql_wire_value_to_json(
 }
 
 /// Extract an IC Principal extension from a logical GQL value.
+///
+/// # Errors
+///
+/// Returns [`GqlWireDecodeError::TypeMismatch`] when `value` is not a principal extension.
 pub fn gql_principal_from_value(value: GqlValue) -> Result<PrincipalValue, GqlWireDecodeError> {
     match value {
         GqlValue::Extension(value) => value

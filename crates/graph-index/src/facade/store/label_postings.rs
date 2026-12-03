@@ -52,6 +52,13 @@ impl IndexStore {
         Ok(())
     }
 
+    /// Records that vertex `vertex_id` of `shard_id` carries label `vertex_label_id`, on behalf of
+    /// that shard's canister; inserting an existing posting is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::UnknownShard`] or [`IndexError::WrongShardCanister`] unless `caller`
+    /// is the canister attached for `shard_id`.
     pub fn label_posting_insert(
         &self,
         caller: Principal,
@@ -62,6 +69,13 @@ impl IndexStore {
         self.commit_label_posting_insert(caller, shard_id, vertex_label_id, vertex_id)
     }
 
+    /// Removes the label posting for `(vertex_label_id, shard_id, vertex_id)` on behalf of that
+    /// shard's canister; removing a missing posting is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::UnknownShard`] or [`IndexError::WrongShardCanister`] unless `caller`
+    /// is the canister attached for `shard_id`.
     pub fn label_posting_remove(
         &self,
         caller: Principal,
@@ -72,6 +86,8 @@ impl IndexStore {
         self.commit_label_posting_remove(caller, shard_id, vertex_label_id, vertex_id)
     }
 
+    /// Returns every vertex carrying `vertex_label_id`, ordered by shard then vertex id. Unbounded;
+    /// use [`Self::lookup_label_page`] for large labels.
     #[must_use]
     pub fn lookup_label(&self, vertex_label_id: u32) -> Vec<PostingHit> {
         let lo = LabelPostingKey::prefix_lower(vertex_label_id);

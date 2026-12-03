@@ -15,12 +15,19 @@ const EDGE_POSTING_KEY_MAGIC: u8 = 4;
 /// Global edge equality posting key on graph-index.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EdgePostingKey {
+    /// Physical index namespace the posting belongs to.
     pub physical_index_id: PhysicalIndexId,
+    /// Indexed edge property.
     pub property_id: u32,
+    /// Order-preserving encoded property value, at most `MAX_INDEX_VALUE_KEY_BYTES` long.
     pub value: Vec<u8>,
+    /// Edge label in LARA wire form: the catalog id, with the MSB set for a directed edge.
     pub label_id: u16,
+    /// Shard that owns the edge.
     pub shard_id: ShardId,
+    /// Shard-local id of the vertex whose adjacency stores the edge.
     pub owner_vertex_id: u32,
+    /// Slot of the edge in its owner's adjacency; changes when compaction moves the edge.
     pub slot_index: u32,
 }
 
@@ -66,6 +73,8 @@ impl EdgePostingKey {
         1 + 8 + 4 + 4 + self.value.len() + 2 + 4 + 4 + 4
     }
 
+    /// Encodes the key as its magic byte followed by the fields in order, little-endian, with the
+    /// value length-prefixed. Panics if the value is longer than `u32::MAX` bytes.
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.encoded_len());
@@ -86,6 +95,8 @@ impl EdgePostingKey {
         out
     }
 
+    /// Inverse of [`Self::encode`]; `None` when the magic byte is wrong, the input is truncated or
+    /// a physical index id is zero. Trailing bytes are ignored.
     #[must_use]
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.first().copied()? != EDGE_POSTING_KEY_MAGIC {
@@ -119,6 +130,7 @@ impl EdgePostingKey {
         })
     }
 
+    /// Smallest key with prefix `(physical_index_id, property_id, value)`, over every label.
     #[must_use]
     pub fn prefix_lower(
         physical_index_id: PhysicalIndexId,
@@ -136,6 +148,7 @@ impl EdgePostingKey {
         }
     }
 
+    /// Largest key with prefix `(physical_index_id, property_id, value)`, over every label.
     #[must_use]
     pub fn prefix_upper(
         physical_index_id: PhysicalIndexId,
@@ -153,6 +166,8 @@ impl EdgePostingKey {
         }
     }
 
+    /// Smallest key with prefix `(physical_index_id, property_id, value, label_id)`; `label_id` is
+    /// the wire-form label.
     #[must_use]
     pub fn prefix_lower_labeled(
         physical_index_id: PhysicalIndexId,
@@ -171,6 +186,8 @@ impl EdgePostingKey {
         }
     }
 
+    /// Largest key with prefix `(physical_index_id, property_id, value, label_id)`; `label_id` is
+    /// the wire-form label.
     #[must_use]
     pub fn prefix_upper_labeled(
         physical_index_id: PhysicalIndexId,

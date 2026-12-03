@@ -10,6 +10,14 @@
 //! then is unobservable ([`lemma_gc_deleted_unobservable`]). Who guarantees that floor is the
 //! cross-canister protocol's business, not this module's.
 
+#![cfg_attr(
+    verus_keep_ghost,
+    expect(
+        missing_docs,
+        reason = "Verus synthesizes undocumented `arrow_*` accessors beside `Content`"
+    )
+)]
+
 use vstd::prelude::*;
 
 verus! {
@@ -17,13 +25,20 @@ verus! {
 /// What an operation leaves behind for its subject. `payload` names the embedding bytes; the
 /// model only compares names, never bytes.
 pub enum Content {
-    Live { payload: int },
+    /// The subject has an embedding.
+    Live {
+        /// Name of the embedding bytes.
+        payload: int,
+    },
+    /// The subject was deleted and has no row.
     Deleted,
 }
 
 /// One operation as the model sees it.
 pub struct Op {
+    /// The operation's stamp (its `mutation_id`).
     pub stamp: nat,
+    /// What the operation leaves for its subject.
     pub content: Content,
 }
 
@@ -177,7 +192,9 @@ pub enum Decision {
 /// The executable clock: the highest stamp seen and whether it left a live row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Clock {
+    /// Highest stamp seen for the subject.
     pub stamp: u64,
+    /// Whether the operation at that stamp left a live row (false for a delete).
     pub live: bool,
 }
 

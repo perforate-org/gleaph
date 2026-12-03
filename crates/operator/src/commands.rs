@@ -55,6 +55,11 @@ impl Connection {
     /// Fails closed when `requires_provision` is set but `--provision` is absent or not a
     /// principal. Bootstrap-tier commands target the management canister directly and pass
     /// `false` — they neither need nor accept `--provision`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OperatorError::Message`] when `provision` is not a principal, or is absent while
+    /// `requires_provision` is set.
     pub fn resolve(
         provision: Option<&str>,
         network: &str,
@@ -114,6 +119,14 @@ impl Connection {
 /// # Panics
 /// Only through the transport's mid-driver failure policy (see
 /// [`crate::transport`] module docs); ordinary failures return [`OperatorError`].
+///
+/// # Errors
+///
+/// Returns the [`OperatorError`] of the first failing step: [`OperatorError::Message`] for bad
+/// arguments, unreadable files or a failed connection, [`OperatorError::Ingress`] for a failed
+/// call, the typed Provision rejections (`ArtifactCatalog`, `ReleaseCatalog`, `Install`,
+/// `GrantUpsert`), [`OperatorError::Ingest`] for a failed ingestion run, and
+/// [`OperatorError::Manifest`] for a bad release manifest.
 #[allow(
     clippy::too_many_lines,
     reason = "a flat dispatch keeps every arm's mapping visible in one place"

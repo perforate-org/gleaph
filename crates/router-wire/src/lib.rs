@@ -12,7 +12,6 @@
 )]
 #![expect(
     clippy::allow_attributes,
-    clippy::missing_errors_doc,
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
     reason = "existing violations; remove each lint as the crate becomes clean of it"

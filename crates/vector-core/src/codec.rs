@@ -26,18 +26,26 @@ use std::borrow::Cow;
 /// How components are stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Encoding {
+    /// One `f32` bit pattern per component.
     F32,
+    /// IEEE half precision, two components per word.
     F16,
+    /// bfloat16, two components per word.
     Bf16,
+    /// Signed bytes scaled by the largest absolute component.
     I8,
+    /// The `I8` code plus 128, as unsigned bytes.
     U8,
+    /// One sign bit per component.
     Binary,
 }
 
 /// How distance is measured.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Metric {
+    /// Squared Euclidean distance.
     L2,
+    /// `1 - dot` between unit-normalized vectors.
     Cosine,
 }
 
@@ -55,8 +63,11 @@ pub enum CodecError {
 /// One index's encoding, metric and dimension count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Codec {
+    /// How components are stored.
     pub encoding: Encoding,
+    /// How distance is measured.
     pub metric: Metric,
+    /// Components per vector; every input must have exactly this many.
     pub dims: u32,
 }
 
@@ -116,12 +127,24 @@ impl Codec {
     }
 
     /// The payload words for `v`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CodecError::Dims`] when `v` has the wrong length, [`CodecError::NotFinite`] when
+    /// a component is NaN or infinite, and [`CodecError::ZeroNorm`] for a zero vector under
+    /// [`Metric::Cosine`].
     pub fn encode(&self, v: &[f32]) -> Result<Vec<u32>, CodecError> {
         Ok(self.encode_prepared(&self.prepare(v)?))
     }
 
     /// The payload words for `v`, and the components they stand for (what [`Codec::decode`]
     /// would return, without decoding when the encoding is exact).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CodecError::Dims`] when `v` has the wrong length, [`CodecError::NotFinite`] when
+    /// a component is NaN or infinite, and [`CodecError::ZeroNorm`] for a zero vector under
+    /// [`Metric::Cosine`].
     pub fn encode_placed<'a>(
         &self,
         v: &'a [f32],
@@ -227,6 +250,12 @@ impl Codec {
     }
 
     /// Prepares `v` as a query.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CodecError::Dims`] when `v` has the wrong length, [`CodecError::NotFinite`] when
+    /// a component is NaN or infinite, and [`CodecError::ZeroNorm`] for a zero vector under
+    /// [`Metric::Cosine`].
     pub fn query(&self, v: &[f32]) -> Result<Query, CodecError> {
         if self.encoding == Encoding::Binary {
             let bits = self.encode(v)?;

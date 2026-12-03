@@ -515,6 +515,7 @@ impl GqlExtensionInput {
         );
 
         Ok(quote! {
+            /// Namespace prefix of this extension's type and member names.
             pub const #prefix_const: &str = #prefix_lit;
 
             #( #streams )*
@@ -589,8 +590,10 @@ fn expand_type_entry(t: &TypeSpec, extension_prefix_lit: &LitStr) -> TokenStream
             /// Stable singleton for [`ExtensionBinaryDecode`](::gleaph_gql::value::ExtensionBinaryDecode) call sites (`&#decoder::INSTANCE`).
             pub const INSTANCE: Self = Self;
 
+            /// Every type name this decoder accepts: the qualified name, then its aliases.
             pub const EXTENSION_TYPE_NAMES: &'static [&'static str] = &[#(#decode_names),*];
 
+            /// Calls `f` with each name in [`Self::EXTENSION_TYPE_NAMES`].
             pub fn for_each_extension_type(mut f: impl FnMut(&str)) {
                 for name in Self::EXTENSION_TYPE_NAMES {
                     f(name);

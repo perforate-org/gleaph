@@ -28,16 +28,19 @@ pub struct Int256(pub ethnum::I256);
 
 #[cfg(feature = "i256")]
 impl Int256 {
+    /// Wraps a raw 256-bit integer.
     #[must_use]
     pub fn new(v: ethnum::I256) -> Self {
         Self(v)
     }
 
+    /// Whether the value is zero.
     #[must_use]
     pub fn is_zero(self) -> bool {
         self.0 == ethnum::I256::ZERO
     }
 
+    /// Number of decimal digits in the magnitude, ignoring any sign; zero has one digit.
     #[must_use]
     pub fn unsigned_decimal_digit_count(self) -> u64 {
         if self.is_zero() {
@@ -47,6 +50,7 @@ impl Int256 {
         u256_decimal_digit_count(self.0.unsigned_abs())
     }
 
+    /// Parses an integer string, or returns `None` when it is malformed or out of range.
     pub fn parse(s: &str) -> Option<Self> {
         s.parse::<ethnum::I256>().ok().map(Int256)
     }
@@ -75,16 +79,19 @@ pub struct Uint256(pub ethnum::U256);
 
 #[cfg(feature = "u256")]
 impl Uint256 {
+    /// Wraps a raw 256-bit integer.
     #[must_use]
     pub fn new(v: ethnum::U256) -> Self {
         Self(v)
     }
 
+    /// Whether the value is zero.
     #[must_use]
     pub fn is_zero(self) -> bool {
         self.0 == ethnum::U256::ZERO
     }
 
+    /// Number of decimal digits in the magnitude, ignoring any sign; zero has one digit.
     #[must_use]
     pub fn unsigned_decimal_digit_count(self) -> u64 {
         if self.is_zero() {
@@ -93,6 +100,7 @@ impl Uint256 {
         u256_decimal_digit_count(self.0)
     }
 
+    /// Parses an integer string, or returns `None` when it is malformed or out of range.
     pub fn parse(s: &str) -> Option<Self> {
         s.parse::<ethnum::U256>().ok().map(Uint256)
     }
@@ -123,41 +131,50 @@ pub struct Decimal(pub rust_decimal::Decimal);
 
 #[cfg(feature = "decimal")]
 impl Decimal {
+    /// Wraps a raw decimal.
     #[must_use]
     pub fn new(d: rust_decimal::Decimal) -> Self {
         Self(d)
     }
 
+    /// Parses a decimal string exactly, or returns `None` when it is malformed or would need
+    /// rounding to fit.
     pub fn parse(s: &str) -> Option<Self> {
         rust_decimal::Decimal::from_str_exact(s).ok().map(Decimal)
     }
 
+    /// The nearest `f64`, or `None` when the conversion fails.
     #[must_use]
     pub fn to_f64(&self) -> Option<f64> {
         use rust_decimal::prelude::ToPrimitive;
         self.0.to_f64()
     }
 
+    /// Converts an integer exactly.
     #[must_use]
     pub fn from_i64(v: i64) -> Self {
         Self(rust_decimal::Decimal::from(v))
     }
 
+    /// Converts an integer exactly.
     #[must_use]
     pub fn from_u64(v: u64) -> Self {
         Self(rust_decimal::Decimal::from(v))
     }
 
+    /// Converts an integer; panics when it exceeds the 96-bit decimal mantissa.
     #[must_use]
     pub fn from_i128(v: i128) -> Self {
         Self(rust_decimal::Decimal::from(v))
     }
 
+    /// Converts an integer; panics when it exceeds the 96-bit decimal mantissa.
     #[must_use]
     pub fn from_u128(v: u128) -> Self {
         Self(rust_decimal::Decimal::from(v))
     }
 
+    /// Converts a float, or returns `None` when it is NaN, infinite or out of decimal range.
     pub fn from_f64(v: f64) -> Option<Self> {
         use rust_decimal::prelude::FromPrimitive;
         if !v.is_finite() {
@@ -166,12 +183,14 @@ impl Decimal {
         rust_decimal::Decimal::from_f64(v).map(Decimal)
     }
 
+    /// The integer part, truncated toward zero.
     #[must_use]
     pub fn trunc_to_i128(self) -> Option<i128> {
         use rust_decimal::prelude::ToPrimitive;
         self.0.trunc().to_i128()
     }
 
+    /// The integer part, truncated toward zero, or `None` when it is negative.
     #[must_use]
     pub fn trunc_to_u128(self) -> Option<u128> {
         use rust_decimal::prelude::ToPrimitive;
@@ -182,11 +201,13 @@ impl Decimal {
         truncated.to_u128()
     }
 
+    /// The same value with trailing fractional zeros removed (`1.50` becomes `1.5`).
     #[must_use]
     pub fn normalize(&self) -> Self {
         Self(self.0.normalize())
     }
 
+    /// Rounds to at most `scale` fractional digits, half to even.
     #[must_use]
     pub fn round_to_scale(self, scale: u32) -> Self {
         Self(self.0.round_dp(scale))
@@ -308,7 +329,9 @@ pub fn matches_edge_label(expr: &LabelExpr, edge_label: Option<&str>) -> bool {
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
 )]
 pub enum EntityType {
+    /// A vertex (node) pattern.
     Vertex,
+    /// An edge pattern.
     Edge,
 }
 
@@ -323,6 +346,7 @@ pub enum EntityType {
 pub struct PathElementId(Box<[u8]>);
 
 impl PathElementId {
+    /// Takes the identifier bytes.
     #[must_use]
     pub fn into_vec(self) -> Vec<u8> {
         self.0.into_vec()
@@ -368,7 +392,9 @@ impl Deref for PathElementId {
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
 )]
 pub enum PathElement {
+    /// A vertex on the path.
     Vertex(PathElementId),
+    /// An edge on the path.
     Edge(PathElementId),
 }
 

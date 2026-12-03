@@ -15,7 +15,6 @@
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
@@ -235,11 +234,21 @@ impl<Prepared> GleaphClient<Prepared> {
     ///
     /// Reads use the default [`ReadMode::Eventual`] freshness contract; use
     /// [`gql_query_with_mode`](Self::gql_query_with_mode) for read-your-writes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CallError::Decode`] when the query parameters cannot be encoded, and otherwise
+    /// the transport's [`CallError`] for a rejected call, an undecodable reply or a Router error.
     pub async fn gql_query(&self, query: impl Into<GqlQuery>) -> Result<GqlQueryResult, CallError> {
         self.gql_query_with_mode(query, ReadMode::Eventual).await
     }
 
     /// Execute dynamic GQL with an explicit read freshness contract.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CallError::Decode`] when the query parameters cannot be encoded, and otherwise
+    /// the transport's [`CallError`] for a rejected call, an undecodable reply or a Router error.
     pub async fn gql_query_with_mode(
         &self,
         query: impl Into<GqlQuery>,
@@ -262,6 +271,11 @@ impl<Prepared> GleaphClient<Prepared> {
 
     /// Allocate the next request of this client's mutation session, opening the session with
     /// the Router on first use.
+    ///
+    /// # Errors
+    ///
+    /// Returns the transport's [`CallError`] when no session is open yet and opening one with
+    /// the Router fails.
     pub async fn mutation_request(&self) -> Result<MutationRequest, CallError> {
         if let Some(request) = self.session_state().allocate() {
             return Ok(request);
@@ -315,6 +329,11 @@ impl<Prepared> GleaphClient<Prepared> {
     ///
     /// The returned [`GqlQueryResult`] carries the federated mutation lifecycle `phase` and the
     /// read-your-writes [`MutationToken`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CallError::Decode`] when the query parameters cannot be encoded, and otherwise
+    /// the transport's [`CallError`] for a rejected call, an undecodable reply or a Router error.
     pub async fn gql_mutate(
         &self,
         query: impl Into<GqlQuery>,
@@ -331,6 +350,12 @@ impl<Prepared> GleaphClient<Prepared> {
     }
 
     /// Pull-based status of a GQL or prepared mutation request.
+    ///
+    /// # Errors
+    ///
+    /// Returns the transport's [`CallError`]: [`CallError::Reject`] when the call is rejected,
+    /// [`CallError::Decode`] when the reply does not decode, and [`CallError::Router`] when the
+    /// Router returns an error.
     pub async fn mutation_status(
         &self,
         graph_name: Option<String>,
@@ -345,6 +370,12 @@ impl<Prepared> GleaphClient<Prepared> {
     ///
     /// Mirrors the Router `prepared_query` signature: raw compact-binary `params` and an
     /// optional caller-selected sort.
+    ///
+    /// # Errors
+    ///
+    /// Returns the transport's [`CallError`]: [`CallError::Reject`] when the call is rejected,
+    /// [`CallError::Decode`] when the reply does not decode, and [`CallError::Router`] when the
+    /// Router returns an error.
     pub async fn prepared_query(
         &self,
         name: impl Into<String>,
@@ -359,6 +390,12 @@ impl<Prepared> GleaphClient<Prepared> {
 
     /// Execute an idempotent named prepared mutation under `request`; pass the same request
     /// again to retry it.
+    ///
+    /// # Errors
+    ///
+    /// Returns the transport's [`CallError`]: [`CallError::Reject`] when the call is rejected,
+    /// [`CallError::Decode`] when the reply does not decode, and [`CallError::Router`] when the
+    /// Router returns an error.
     pub async fn prepared_mutate(
         &self,
         name: impl Into<String>,
@@ -376,6 +413,12 @@ impl<Prepared> GleaphClient<Prepared> {
     /// [`mutation_request`](Self::mutation_request)) and names the job
     /// `BulkLoadJobId { session: request.session, seq: request.seq }`, which Append, Finalize,
     /// Abort, and status take.
+    ///
+    /// # Errors
+    ///
+    /// Returns the transport's [`CallError`]: [`CallError::Reject`] when the call is rejected,
+    /// [`CallError::Decode`] when the reply does not decode, and [`CallError::Router`] when the
+    /// Router returns an error.
     pub async fn bulk_load(&self, command: BulkLoadCommand) -> Result<BulkLoadResponse, CallError> {
         match command {
             BulkLoadCommand::Start {
@@ -395,6 +438,12 @@ impl<Prepared> GleaphClient<Prepared> {
     }
 
     /// Read one bounded page of durable Router bulk-load status.
+    ///
+    /// # Errors
+    ///
+    /// Returns the transport's [`CallError`]: [`CallError::Reject`] when the call is rejected,
+    /// [`CallError::Decode`] when the reply does not decode, and [`CallError::Router`] when the
+    /// Router returns an error.
     pub async fn bulk_load_status(
         &self,
         graph_name: Option<String>,
@@ -409,16 +458,34 @@ impl<Prepared> GleaphClient<Prepared> {
 
     /// Register or replace named prepared operations in one atomic batch (idempotent upsert).
     /// Per-operation `metadata` is optional.
+    ///
+    /// # Errors
+    ///
+    /// Returns the transport's [`CallError`]: [`CallError::Reject`] when the call is rejected,
+    /// [`CallError::Decode`] when the reply does not decode, and [`CallError::Router`] when the
+    /// Router returns an error.
     pub async fn prepare(&self, operations: Vec<PreparedRegistration>) -> Result<(), CallError> {
         self.transport.prepare(operations).await
     }
 
     /// Remove one named prepared operation.
+    ///
+    /// # Errors
+    ///
+    /// Returns the transport's [`CallError`]: [`CallError::Reject`] when the call is rejected,
+    /// [`CallError::Decode`] when the reply does not decode, and [`CallError::Router`] when the
+    /// Router returns an error.
     pub async fn drop_prepared(&self, name: impl Into<String>) -> Result<(), CallError> {
         self.transport.drop_prepared(name.into()).await
     }
 
     /// The full prepared-operation manifest for one graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns the transport's [`CallError`]: [`CallError::Reject`] when the call is rejected,
+    /// [`CallError::Decode`] when the reply does not decode, and [`CallError::Router`] when the
+    /// Router returns an error.
     pub async fn list_prepared(
         &self,
         graph_name: Option<String>,
@@ -430,12 +497,21 @@ impl<Prepared> GleaphClient<Prepared> {
     ///
     /// Equivalent to the canister-side `IC.MSG_CALLER()` context for debugging client calls that
     /// exercise caller-dependent prepared queries.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the transport does not expose a caller principal.
     pub fn caller(&self) -> Result<Principal, String> {
         self.transport.caller()
     }
 }
 
 /// Connect a [`GleaphClient<NoPrepared>`] to a Router canister over the IC.
+///
+/// # Errors
+///
+/// Returns [`CallError::Reject`] when the `ic-agent` agent cannot be built or, with
+/// `fetch_root_key` set, the root key cannot be fetched.
 pub fn connect(options: transport::GleaphClientOptions) -> Result<GleaphClient, CallError> {
     let transport = std::sync::Arc::new(transport::IcAgentTransport::connect(options)?);
     Ok(GleaphClient::new(transport))

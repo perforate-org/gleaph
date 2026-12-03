@@ -10,14 +10,13 @@
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::needless_pass_by_value,
     clippy::trivially_copy_pass_by_ref,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
 pub mod canister;
+/// Stable-memory layout and the [`stable::store::AccountStore`] facade over it.
 pub mod stable;
 pub mod types;
 
@@ -171,13 +170,26 @@ async fn authorize_router_issuance(
     .await
 }
 
+/// The canister's Candid interface as text, for the interface snapshot test.
 #[cfg(test)]
 #[must_use]
 pub fn export_service_string() -> String {
-    __export_service()
+    candid_export::service()
 }
 
-ic_cdk::export_candid!();
+/// The Candid service, kept in a private module so the `get_candid_pointer` export the macro
+/// writes (`#[no_mangle]`, so still exported from the wasm) is not part of this crate's API.
+mod candid_export {
+    use super::{Account, AccountError, Role, RouterEntry};
+
+    ic_cdk::export_candid!();
+
+    /// This canister's Candid service description.
+    #[cfg(test)]
+    pub(super) fn service() -> String {
+        __export_service()
+    }
+}
 
 /// IC NNS timestamp in nanoseconds (0 off-wasm, for deterministic unit tests).
 pub(crate) fn ic_time_ns() -> u64 {

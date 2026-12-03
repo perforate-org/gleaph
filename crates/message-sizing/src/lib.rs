@@ -2,8 +2,6 @@
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::exhaustive_structs,
-    clippy::missing_errors_doc,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![no_std]
@@ -52,6 +50,7 @@ pub enum ReplyExecution {
 }
 
 impl ReplyExecution {
+    /// The ICP reply-size ceiling in bytes for a method that executes this way.
     #[must_use]
     pub const fn max_reply_bytes(self) -> usize {
         match self {
@@ -65,12 +64,17 @@ impl ReplyExecution {
 /// drift. The target is derived from the current ceiling minus this value.
 pub const INTER_CANISTER_MESSAGE_HEADROOM_BYTES: usize = 500 * 1024;
 
+/// Target encoded size for an inter-canister payload: the portable ceiling minus
+/// [`INTER_CANISTER_MESSAGE_HEADROOM_BYTES`].
 pub const INTER_CANISTER_TARGET_PAYLOAD_BYTES: usize =
     MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES - INTER_CANISTER_MESSAGE_HEADROOM_BYTES;
 
+/// Entries measured for the first size sample of an inter-canister payload when no hint exists.
 pub const INTER_CANISTER_INITIAL_SAMPLE_ENTRIES: usize = 96;
 
 impl SizingPolicy {
+    /// Builds a policy from its parts as given. Out-of-range values (zero limits, a target above
+    /// the hard limit) are clamped when the policy is used, not here.
     #[must_use]
     pub const fn new(hard_limit_bytes: usize, target_bytes: usize, sample_entries: usize) -> Self {
         Self {
@@ -105,10 +109,12 @@ impl SizingPolicy {
 /// they are never correctness state and must not be shared across unrelated payload shapes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SizeHint {
+    /// Prefix entry count that fitted the last payload of the same shape.
     pub entry_count: usize,
 }
 
 impl SizeHint {
+    /// Wraps an observed entry count; it is clamped to the payload length when used.
     #[must_use]
     pub const fn new(entry_count: usize) -> Self {
         Self { entry_count }
@@ -118,7 +124,9 @@ impl SizeHint {
 /// A measured prefix that fits the hard limit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FittedPrefix {
+    /// Number of leading entries in the prefix; at least 1.
     pub entry_count: usize,
+    /// Measured encoded size of the payload holding that prefix; at most the hard limit.
     pub encoded_bytes: usize,
 }
 
@@ -129,7 +137,9 @@ pub enum FitError<E> {
     Measure(E),
     /// Even one entry (or the fixed envelope) cannot fit the hard limit.
     NoEntryFits {
+        /// Measured size of the smallest candidate tried (the empty envelope or one entry).
         encoded_bytes: usize,
+        /// The normalized hard limit it exceeded.
         hard_limit_bytes: usize,
     },
 }
@@ -142,6 +152,13 @@ pub enum FitError<E> {
 /// intentionally below the hard limit; this avoids consuming transport-specific envelope overhead
 /// that is not included in the canister argument measurement. Every returned result is based on an
 /// actual final measurement; estimates and hints only reduce probes.
+///
+/// Returns `Ok(None)` when `length` is zero.
+///
+/// # Errors
+///
+/// Returns [`FitError::Measure`] when `measure` fails, and [`FitError::NoEntryFits`] when the
+/// empty envelope or a single-entry prefix already exceeds the hard limit.
 pub fn adaptive_fitting_prefix<E, F>(
     length: usize,
     hint: Option<SizeHint>,
@@ -245,6 +262,7 @@ pub struct PageBounds {
 }
 
 impl PageBounds {
+    /// Builds bounds from an entry bound and a byte bound.
     #[must_use]
     pub const fn new(max_ops: u32, max_bytes: usize) -> Self {
         Self { max_ops, max_bytes }

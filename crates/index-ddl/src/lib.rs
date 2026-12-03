@@ -15,7 +15,6 @@
     clippy::match_same_arms,
     clippy::missing_panics_doc,
     clippy::struct_excessive_bools,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
@@ -24,15 +23,24 @@ use gleaph_graph_kernel::index::IndexedPropertyKind;
 use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
 use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
 
+/// One parsed Gleaph property-index statement: `CREATE INDEX` or `DROP INDEX` (ADR 0009,
+/// ADR 0012).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndexDdlStatement {
+    /// `CREATE INDEX <name> [IF NOT EXISTS] FOR <pattern> ON (<var>.<prop>)`.
     Create {
+        /// Name the index is registered under.
         index_name: String,
+        /// `IF NOT EXISTS` was given: an existing index of this name is not an error.
         if_not_exists: bool,
+        /// The vertex or edge property the index covers.
         target: IndexTarget,
     },
+    /// `DROP INDEX <name> [IF EXISTS]`.
     Drop {
+        /// Name of the index to remove.
         index_name: String,
+        /// `IF EXISTS` was given: a missing index is not an error.
         if_exists: bool,
     },
 }
@@ -53,10 +61,16 @@ pub enum IndexDdlStatement {
 /// text-canister backfill lifecycle, never the property-posting build.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TextIndexDdlStatement {
+    /// `CREATE TEXT INDEX ...` with its optional analyzer, dictionary, language and positions
+    /// clauses.
     Create {
+        /// Name the text index is registered under.
         index_name: String,
+        /// `IF NOT EXISTS` was given: an existing index of this name is not an error.
         if_not_exists: bool,
+        /// Vertex label from the `FOR (<var>:<Label>)` pattern.
         label: String,
+        /// Vertex property from the `ON (<var>.<prop>)` reference whose text is indexed.
         property: String,
         /// Implementation analyzer name pinned at creation (e.g. `japanese`);
         /// `None` = the default analyzer (plan 0332: the multilingual composite,
@@ -82,37 +96,55 @@ pub enum TextIndexDdlStatement {
         /// last clause); omitted by default, since positions grow the index.
         positions: TextPositions,
     },
+    /// `DROP TEXT INDEX <name> [IF EXISTS]`.
     Drop {
+        /// Name of the text index to remove.
         index_name: String,
+        /// `IF EXISTS` was given: a missing index is not an error.
         if_exists: bool,
     },
 }
 
+/// Why a query recognized as text-index DDL failed to parse.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum TextIndexDdlParseError {
+    /// A required token is missing; the string names what the parser wanted next.
     #[error("expected {0}")]
     Expected(String),
+    /// A complete statement is followed by more input.
     #[error("unexpected trailing input")]
     TrailingInput,
+    /// The `ON` reference uses a different variable from the `FOR` pattern.
     #[error("the ON variable must match the FOR pattern variable")]
     VariableMismatch,
+    /// The `FOR` pattern is an edge pattern; text indexes cover vertices only.
     #[error("edge patterns are not supported in CREATE TEXT INDEX")]
     EdgePatternUnsupported,
+    /// A `WITH DICTIONARY` entry outside `japanese` / `korean` / `thai`; carries the entry.
     #[error("unknown DICTIONARY kind `{0}` (admitted set: japanese, korean, thai)")]
     UnknownDictionaryKind(String),
+    /// A `WITH DICTIONARY` entry listed twice; carries the entry.
     #[error("duplicate DICTIONARY kind `{0}`")]
     DuplicateDictionaryKind(String),
+    /// `WITH DICTIONARY` appears without a preceding `ANALYZER` clause.
     #[error("WITH DICTIONARY requires an ANALYZER clause (no implied dictionary cost)")]
     DictionaryClauseWithoutAnalyzer,
+    /// The `LANGUAGE` name is not one Snowball stems; carries the name as written.
     #[error("unknown LANGUAGE `{0}` (admitted set: Snowball's languages, e.g. english, german)")]
     UnknownLanguage(String),
 }
 
+/// The property a `CREATE INDEX` covers, taken from its `FOR` pattern and `ON` reference.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexTarget {
+    /// Whether the `FOR` pattern names a vertex `(n:L)` or a bracket edge `()-[e:L]-()`.
     pub kind: IndexedPropertyKind,
+    /// The vertex or edge label in the `FOR` pattern.
     pub label: String,
+    /// Property path after the variable in `ON (<var>.<path>)`; nested segments stay
+    /// dot-joined (`stats.score`).
     pub property: String,
+    /// Direction of the edge pattern; `None` exactly when `kind` is a vertex.
     pub edge_direction: Option<EdgeDirection>,
 }
 
@@ -127,13 +159,21 @@ pub struct IndexTarget {
 /// must not accidentally acquire vector catalog semantics.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VectorIndexDdlStatement {
+    /// `CREATE VECTOR INDEX <name> [IF NOT EXISTS] FOR (<var>:<Label>) ON (<var>.<embedding>)
+    /// OPTIONS {...}`.
     Create {
+        /// Name the vector index is registered under.
         index_name: String,
+        /// `IF NOT EXISTS` was given: an existing index of this name is not an error.
         if_not_exists: bool,
+        /// The embedding field and physical shape the index is built for.
         target: VectorIndexTarget,
     },
+    /// `DROP VECTOR INDEX <name> [IF EXISTS]`.
     Drop {
+        /// Name of the vector index to remove.
         index_name: String,
+        /// `IF EXISTS` was given: a missing index is not an error.
         if_exists: bool,
     },
 }
@@ -141,70 +181,112 @@ pub enum VectorIndexDdlStatement {
 /// The complete, immutable shape declared by `CREATE VECTOR INDEX`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VectorIndexTarget {
+    /// Vertex label from the `FOR (<var>:<Label>)` pattern.
     pub label: String,
+    /// Vertex embedding field named in `ON (<var>.<embedding>)`.
     pub embedding_name: String,
+    /// Vector length from the `dimensions` option; always positive.
     pub dims: u16,
+    /// Distance from the `metric` (or `similarity_function`) option: `l2_squared` or `cosine`.
     pub metric: VectorMetric,
+    /// Stored element encoding from the `encoding` option.
     pub encoding: VectorEncoding,
+    /// Index algorithm from the `algorithm` option; only `ivf_flat` is accepted.
     pub kind: VectorIndexKind,
 }
 
+/// Why a query recognized as vector-index DDL failed to parse.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum VectorIndexDdlParseError {
+    /// A required token is missing (including an unterminated block comment); the string
+    /// names what the parser wanted next.
     #[error("expected {0}")]
     Expected(String),
+    /// A complete statement is followed by more input.
     #[error("unexpected trailing input")]
     TrailingInput,
+    /// The `ON` reference uses a different variable from the `FOR` pattern.
     #[error("the ON variable must match the FOR pattern variable")]
     VariableMismatch,
+    /// The `FOR` pattern is an edge pattern; vector indexes cover vertices only.
     #[error("edge patterns are not supported in CREATE VECTOR INDEX")]
     EdgePatternUnsupported,
+    /// A required `OPTIONS` key (`dimensions`, `metric`, `encoding`, `algorithm`) is absent;
+    /// carries the key.
     #[error("missing required OPTIONS key: {0}")]
     MissingOption(String),
+    /// An `OPTIONS` key, or a nested `indexConfig` map, appears twice; carries the key.
     #[error("duplicate OPTIONS key: {0}")]
     DuplicateOption(String),
+    /// An `OPTIONS` key the parser does not know; carries the key.
     #[error("unsupported OPTIONS key: {0}")]
     UnsupportedOption(String),
+    /// A known `OPTIONS` key with a value outside its admitted set.
     #[error("invalid value for OPTIONS key {option}: {value}")]
-    InvalidOptionValue { option: String, value: String },
+    InvalidOptionValue {
+        /// The key, lowercased.
+        option: String,
+        /// The rejected value as written.
+        value: String,
+    },
+    /// The `dimensions` value is zero, not an integer, or exceeds `u16::MAX`.
     #[error("dimensions must be a positive u16 integer")]
     InvalidDimensions,
 }
 
+/// Why a query recognized as property-index DDL failed to parse.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum IndexDdlParseError {
+    /// A required token is missing; the string names what the parser wanted next.
     #[error("expected {0}")]
     Expected(String),
+    /// A statement is followed by input that is neither `NEXT` nor the end.
     #[error("unexpected trailing input")]
     TrailingInput,
+    /// The `FOR` pattern uses slash edge syntax (`-/L/->`), which binds no edge variable.
     #[error(
         "edge FOR pattern must use bracket form -[var:Label]-; slash form is not supported in CREATE INDEX"
     )]
     SlashEdgePatternNotSupported,
 }
 
+/// One parsed vertex uniqueness-constraint statement (ADR 0030).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConstraintDdlStatement {
+    /// `CREATE CONSTRAINT <name> [IF NOT EXISTS] FOR (<var>:<Label>) REQUIRE <var>.<prop> IS
+    /// UNIQUE`.
     Create {
+        /// Name the constraint is registered under.
         constraint_name: String,
+        /// `IF NOT EXISTS` was given: an existing constraint of this name is not an error.
         if_not_exists: bool,
+        /// Vertex label the constraint applies to.
         label: String,
+        /// Vertex property whose values must be unique among vertices with `label`.
         property: String,
     },
+    /// `DROP CONSTRAINT <name> [IF EXISTS]`.
     Drop {
+        /// Name of the constraint to remove.
         constraint_name: String,
+        /// `IF EXISTS` was given: a missing constraint is not an error.
         if_exists: bool,
     },
 }
 
+/// Why a query recognized as constraint DDL failed to parse.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConstraintDdlParseError {
+    /// A required token is missing; the string names what the parser wanted next.
     #[error("expected {0}")]
     Expected(String),
+    /// A complete statement is followed by more input.
     #[error("unexpected trailing input")]
     TrailingInput,
+    /// The `REQUIRE` reference uses a different variable from the `FOR` pattern.
     #[error("the REQUIRE variable must match the FOR pattern variable")]
     VariableMismatch,
+    /// The `FOR` pattern is an edge pattern; only vertex constraints exist so far.
     #[error("edge uniqueness constraints are not supported in the first cut (ADR 0030)")]
     EdgeConstraintUnsupported,
 }

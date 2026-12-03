@@ -13,8 +13,6 @@
 #![expect(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
-    clippy::missing_errors_doc,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
@@ -36,8 +34,11 @@ pub const MAX_BULK_LOAD_RECEIPTS_PER_PAGE: u32 = 64;
 /// Router-owned projection of the Graph-specific durable receipts.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AtomicInsertReceiptV1 {
+    /// Logical operations committed; always `logical_vertex_count + logical_edge_count`.
     pub logical_operation_count: u64,
+    /// Vertex operations committed; equals the length of `allocated_vertex_ids`.
     pub logical_vertex_count: u64,
+    /// Edge operations committed.
     pub logical_edge_count: u64,
     /// Opaque graph-scoped encoded IDs in vertex-operation ordinal order.
     /// Edge-only inserts always return an empty list.
@@ -45,6 +46,15 @@ pub struct AtomicInsertReceiptV1 {
 }
 
 impl AtomicInsertReceiptV1 {
+    /// Check that the receipt is internally consistent and fits one inter-canister message.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the vertex and edge counts overflow or do not sum to
+    /// `logical_operation_count`, when `allocated_vertex_ids` does not hold exactly
+    /// `logical_vertex_count` IDs of [`ENCODED_VERTEX_ID_BYTES`] bytes each, or when the
+    /// Candid-encoded receipt fails to encode or exceeds
+    /// [`MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES`].
     pub fn validate(&self) -> Result<(), String> {
         let expected_operations = self
             .logical_vertex_count
@@ -82,40 +92,58 @@ impl AtomicInsertReceiptV1 {
 /// One logical operation in an ordered atomic insert.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum AtomicInsertOperationV1 {
+    /// Create one new vertex; its allocated ID is reported in the receipt.
     Vertex(AtomicInsertVertexV1),
+    /// Create one edge between existing vertices or vertices created earlier in the request.
     Edge(AtomicInsertEdgeV1),
 }
 
+/// One new vertex in an atomic insert or a bulk-load vertex chunk.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AtomicInsertVertexV1 {
+    /// Labels attached to the vertex; none may be empty.
     pub vertex_labels: Vec<String>,
+    /// Properties set on the new vertex; names must be non-empty and distinct.
     pub initial_properties: Vec<AtomicInsertPropertyV1>,
 }
 
+/// One new edge in an atomic insert.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "`directed` is the edge's own property, as GQL's `DIRECTED` keyword states it"
 )]
 pub struct AtomicInsertEdgeV1 {
+    /// Vertex the edge starts at.
     pub source: AtomicInsertEndpointV1,
+    /// Vertex the edge ends at.
     pub target: AtomicInsertEndpointV1,
+    /// `true` for an edge directed from `source` to `target`, `false` for an undirected edge.
     pub directed: bool,
+    /// Edge label, or `None` for an unlabeled edge; `Some("")` is rejected.
     pub edge_label_name: Option<String>,
+    /// Raw bytes stored inline in the edge entry, at most
+    /// `gleaph_graph_kernel::entry::MAX_EDGE_INLINE_PROPERTY_BYTES` long.
     pub inline_property: Option<Vec<u8>>,
+    /// Properties set on the new edge; names must be non-empty and distinct.
     pub initial_edge_properties: Vec<AtomicInsertPropertyV1>,
 }
 
+/// One edge endpoint in an atomic insert.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum AtomicInsertEndpointV1 {
+    /// Graph-scoped encoded ID of an existing vertex, exactly [`ENCODED_VERTEX_ID_BYTES`] long.
     Existing(Vec<u8>),
     /// Ordinal among vertex operations, not the position in the mixed operation array.
     NewVertexOrdinal(u32),
 }
 
+/// One property assignment on a new vertex or edge, or a SET in a bulk-load update row.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AtomicInsertPropertyV1 {
+    /// Property name; must be non-empty and unique within its list.
     pub property_name: String,
+    /// Encoded property value, bounded by the safe inter-canister payload size.
     pub value: Vec<u8>,
 }
 
@@ -126,29 +154,45 @@ pub use gleaph_graph_kernel::federation::MutationRequest;
 /// none of them takes a sequence number of its own.
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct BulkLoadJobId {
+    /// Mutation session the job was started in.
     pub session: u64,
+    /// Sequence number of the Start request within `session`.
     pub seq: u64,
 }
 
 /// Public durable bulk-load command family (ADR 0057).
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum BulkLoadCommand {
+    /// Open a new job; the job is named by the `session` and `seq` of `request`.
     Start {
+        /// Target graph, or `None` for the caller's default graph; 1..=256 bytes when present.
         graph_name: Option<String>,
+        /// Mutation request whose session and sequence number identify the job.
         request: MutationRequest,
     },
+    /// Commit one chunk of the job.
     Append {
+        /// Target graph, or `None` for the caller's default graph; 1..=256 bytes when present.
         graph_name: Option<String>,
+        /// Job the chunk belongs to.
         job: BulkLoadJobId,
+        /// Position of the chunk; must equal the job's next chunk index.
         chunk_index: u32,
+        /// Operations of the chunk.
         chunk: BulkLoadChunkV1,
     },
+    /// Close the job after its last chunk.
     Finalize {
+        /// Target graph, or `None` for the caller's default graph; 1..=256 bytes when present.
         graph_name: Option<String>,
+        /// Job to finalize.
         job: BulkLoadJobId,
     },
+    /// Stop the job; no further chunks are accepted.
     Abort {
+        /// Target graph, or `None` for the caller's default graph; 1..=256 bytes when present.
         graph_name: Option<String>,
+        /// Job to abort.
         job: BulkLoadJobId,
     },
 }
@@ -158,8 +202,11 @@ pub enum BulkLoadCommand {
 /// assignments; the Router resolves every match key before any row executes.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum BulkLoadChunkV1 {
+    /// New vertices only.
     Vertices(Vec<AtomicInsertVertexV1>),
+    /// New edges between vertices that already exist.
     Edges(Vec<BulkLoadEdgeV1>),
+    /// Property updates on existing vertices, each found by a match key.
     Updates(Vec<BulkLoadUpdateV1>),
 }
 
@@ -180,12 +227,18 @@ pub enum BulkLoadChunkV1 {
 /// fails closed).
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct BulkLoadUpdateV1 {
+    /// Label of the vertex to update; 1..=256 bytes.
     pub vertex_label: String,
+    /// Property the match key compares against; 1..=256 bytes.
     pub property_name: String,
+    /// Binary-encoded GQL value the property must equal.
     pub match_value: Vec<u8>,
+    /// Absolute property assignments applied to the matched vertex.
     pub set_properties: Vec<AtomicInsertPropertyV1>,
+    /// Names of properties cleared on the matched vertex; each 1..=256 bytes.
     pub remove_properties: Vec<String>,
 }
+/// One new edge in a durable bulk-load chunk.
 ///
 /// Endpoints reference existing vertices either by their graph-scoped encoded ID
 /// ([`BulkLoadEndpointV1::Existing`]) or by vertex label + property equality
@@ -197,11 +250,18 @@ pub struct BulkLoadUpdateV1 {
     reason = "`directed` is the edge's own property, as GQL's `DIRECTED` keyword states it"
 )]
 pub struct BulkLoadEdgeV1 {
+    /// Vertex the edge starts at.
     pub source: BulkLoadEndpointV1,
+    /// Vertex the edge ends at.
     pub target: BulkLoadEndpointV1,
+    /// `true` for an edge directed from `source` to `target`, `false` for an undirected edge.
     pub directed: bool,
+    /// Edge label, or `None` for an unlabeled edge; `Some("")` is rejected.
     pub edge_label_name: Option<String>,
+    /// Raw bytes stored inline in the edge entry, at most
+    /// `gleaph_graph_kernel::entry::MAX_EDGE_INLINE_PROPERTY_BYTES` long.
     pub inline_property: Option<Vec<u8>>,
+    /// Properties set on the new edge; names must be non-empty and distinct.
     pub initial_edge_properties: Vec<AtomicInsertPropertyV1>,
 }
 
@@ -218,7 +278,9 @@ pub enum BulkLoadEndpointV1 {
 /// Property-based vertex reference for a bulk-load edge endpoint.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct BulkLoadPropertyEndpointV1 {
+    /// Label of the referenced vertex; 1..=256 bytes.
     pub vertex_label: String,
+    /// Indexed property compared for equality; 1..=256 bytes.
     pub property_name: String,
     /// Sortable index key bytes for the GQL value (`gleaph_gql::value_to_index_key_bytes`).
     pub value: Vec<u8>,
@@ -227,27 +289,39 @@ pub struct BulkLoadPropertyEndpointV1 {
 /// Response to one public bulk-load command.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum BulkLoadResponse {
+    /// The job is open.
     Started {
+        /// Index the first `Append` must carry.
         next_chunk_index: u32,
     },
+    /// An insert chunk committed, possibly only a prefix of it.
     Appended {
+        /// Index the chunk was committed as.
         chunk_index: u32,
         /// Operations of this candidate batch committed as this chunk. The client resumes the
         /// remainder at `chunk_index + 1` (ADR 0060 `Resumable` execution).
         next_offset: u32,
+        /// Counts and allocated vertex IDs of the committed operations.
         receipt: AtomicInsertReceiptV1,
     },
+    /// An update chunk committed, possibly only a prefix of it.
     Updated {
+        /// Index the chunk was committed as.
         chunk_index: u32,
         /// Update rows of this candidate batch committed as this chunk. The client resumes the
         /// remainder at `chunk_index + 1`, mirroring `Appended.next_offset`.
         next_offset: u32,
+        /// Update rows committed by this chunk.
         updated_row_count: u64,
     },
+    /// The Router accepted the Finalize command.
     FinalizeAccepted {
+        /// Job state after acceptance; finalization may still be pending.
         state: BulkLoadPublicStateV1,
     },
+    /// The Router accepted the Abort command.
     AbortAccepted {
+        /// Job state after acceptance; the abort may still be pending.
         state: BulkLoadPublicStateV1,
     },
 }
@@ -256,19 +330,31 @@ pub enum BulkLoadResponse {
 /// exposed through this enum.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum BulkLoadPublicStateV1 {
+    /// Accepting the next chunk.
     Open,
+    /// A chunk is in flight; the next chunk waits until it completes.
     AppendPending,
+    /// Finalize was accepted and is still running.
     FinalizePending,
+    /// Abort was accepted and is still running.
     AbortPending,
+    /// Finalized; terminal.
     Completed,
+    /// Aborted; terminal.
     Aborted,
-    Failed { reason: String },
+    /// Stopped by an error; terminal.
+    Failed {
+        /// Why the job failed; never empty.
+        reason: String,
+    },
 }
 
 /// One committed chunk receipt in a status page.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct BulkLoadChunkReceiptV1 {
+    /// Index of the committed chunk.
     pub chunk_index: u32,
+    /// Insert receipt of the chunk; all zero and empty for an update chunk.
     pub receipt: AtomicInsertReceiptV1,
     /// Rows committed by an update chunk. Insert chunks always report zero.
     pub updated_row_count: u64,
@@ -277,18 +363,34 @@ pub struct BulkLoadChunkReceiptV1 {
 /// Bounded status response for one graph-scoped durable bulk-load job.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct BulkLoadStatusPage {
+    /// Current lifecycle state of the job.
     pub state: BulkLoadPublicStateV1,
+    /// Index the next `Append` must carry; a client resumes from here.
     pub next_chunk_index: u32,
+    /// Chunks whose graph writes have committed.
     pub committed_chunk_count: u32,
+    /// Chunks fully completed, with their receipt public in status pages.
     pub completed_chunk_count: u32,
+    /// Time in nanoseconds the job reached a terminal state, or `None` while it is live.
     pub terminal_at_ns: Option<u64>,
+    /// Lease end in nanoseconds of the job's mutation session once the job is terminal, after
+    /// which its records may be reclaimed; `None` while the job is live or the session is gone.
     pub expires_at_ns: Option<u64>,
+    /// Receipts of completed chunks in chunk-index order, at most
+    /// [`MAX_BULK_LOAD_RECEIPTS_PER_PAGE`] of them.
     pub receipts: Vec<BulkLoadChunkReceiptV1>,
+    /// Chunk index to pass as the cursor for the next page, or `None` when no receipts follow.
     pub next_receipt_cursor: Option<u32>,
 }
 
 impl BulkLoadCommand {
     /// Validate the public command before graph resolution, stable lookup, or dispatch.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when `graph_name` is present but empty or longer than 256 bytes, when
+    /// an `Append` chunk fails [`BulkLoadChunkV1::validate`], or when the encoded command fails
+    /// to encode or exceeds [`MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES`].
     pub fn validate(&self) -> Result<(), String> {
         let graph_name = match self {
             Self::Start { graph_name, .. }
@@ -314,6 +416,7 @@ impl BulkLoadCommand {
 }
 
 impl BulkLoadChunkV1 {
+    /// Number of rows in the chunk: vertices, edges or update rows.
     #[must_use]
     pub fn operation_count(&self) -> usize {
         match self {
@@ -329,6 +432,14 @@ impl BulkLoadChunkV1 {
     /// [`MAX_ATOMIC_INSERT_OPERATIONS`]: the runtime instruction budget decides the committed
     /// prefix, and the message payload bound and the durable receipt-row bound bound the
     /// candidate size.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the chunk is empty; when a vertex has an empty label or a bad
+    /// property list; when an edge has a malformed endpoint, an empty label, an oversized inline
+    /// property or a bad property list; when an update row has an out-of-range label or name,
+    /// no assignment, or a property both set and removed; or when the encoded chunk fails to
+    /// encode or exceeds [`MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES`].
     pub fn validate(&self) -> Result<(), String> {
         if self.operation_count() == 0 {
             return Err("bulk-load chunk must contain at least one operation".into());
@@ -412,6 +523,14 @@ impl BulkLoadChunkV1 {
     }
 
     /// Compute the canonical chunk fingerprint used by Router admission and durable replay.
+    ///
+    /// Labels, property assignments and removed names are sorted first, so their order does
+    /// not change the fingerprint.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the chunk fails [`Self::validate`] or the normalized chunk fails
+    /// to encode.
     pub fn fingerprint(&self) -> Result<[u8; 32], String> {
         self.validate()?;
         let mut normalized = self.clone();
@@ -494,6 +613,13 @@ fn validate_bulk_load_endpoint(
 ///
 /// Public because the Router applies the same operation-level validation to its
 /// `AtomicInsertRequestV1` envelope before classification.
+///
+/// # Errors
+///
+/// Returns a message naming the first offending operation: an empty vertex or edge label, an
+/// endpoint that is not a full-width encoded ID or names a vertex ordinal at or past
+/// `vertex_count`, an oversized inline property, or a property list with an empty, repeated or
+/// oversized entry.
 pub fn validate_atomic_insert_operations(
     operations: &[AtomicInsertOperationV1],
     vertex_count: u32,

@@ -10,7 +10,6 @@
     clippy::fn_params_excessive_bools,
     clippy::format_push_string,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::unnecessary_wraps,
@@ -132,6 +131,11 @@ pub enum ManifestError {
 }
 
 /// Parse and validate a local manifest snapshot.
+///
+/// # Errors
+///
+/// Returns [`ManifestError::Json`] when `input` is not a valid manifest document, and any error
+/// from [`validate_manifest`].
 pub fn parse_manifest(input: &str) -> Result<PreparedManifest, ManifestError> {
     let manifest: PreparedManifest =
         serde_json::from_str(input).map_err(|e| ManifestError::Json(e.to_string()))?;
@@ -140,6 +144,12 @@ pub fn parse_manifest(input: &str) -> Result<PreparedManifest, ManifestError> {
 }
 
 /// Validate the manifest before it reaches a renderer.
+///
+/// # Errors
+///
+/// Returns the first [`ManifestError`] found: an unsupported manifest version, an empty graph id
+/// or operation list, an empty or duplicate operation name, a generated-name collision, or an
+/// invalid parameter, column, sort or runtime-metadata declaration.
 pub fn validate_manifest(manifest: &PreparedManifest) -> Result<(), ManifestError> {
     if manifest.manifest_version != MANIFEST_VERSION {
         return Err(ManifestError::UnsupportedVersion(manifest.manifest_version));

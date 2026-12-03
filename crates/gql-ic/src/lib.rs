@@ -19,10 +19,8 @@
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::struct_excessive_bools,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(

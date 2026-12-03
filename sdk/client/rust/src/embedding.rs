@@ -41,6 +41,11 @@ pub struct EmbeddingContract {
 
 impl EmbeddingContract {
     /// Validate the contract's structural invariants.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmbeddingError::InvalidContract`] when the contract version is unsupported, the
+    /// model, pooling or similarity is blank, or `dimensions` or `max_input_tokens` is zero.
     pub fn validate(&self) -> Result<(), EmbeddingError> {
         if self.contract_version != EMBEDDING_CONTRACT_VERSION {
             return Err(EmbeddingError::InvalidContract(format!(
@@ -77,6 +82,11 @@ impl EmbeddingContract {
     }
 
     /// Validate that `values` fits this contract.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmbeddingError::InvalidContract`] when the contract itself is invalid and
+    /// [`EmbeddingError::DimensionMismatch`] when `values` does not have `dimensions` entries.
     pub fn validate_vector(&self, values: &[f32]) -> Result<(), EmbeddingError> {
         self.validate()?;
         let actual = u32::try_from(values.len()).unwrap_or(u32::MAX);
@@ -90,6 +100,10 @@ impl EmbeddingContract {
     }
 
     /// Encode one vector as little-endian `f32` bytes, the Router's `Value::Bytes` form.
+    ///
+    /// # Errors
+    ///
+    /// Fails exactly as [`Self::validate_vector`] does.
     pub fn encode_vector(&self, values: &[f32]) -> Result<Vec<u8>, EmbeddingError> {
         self.validate_vector(values)?;
         let mut bytes = Vec::with_capacity(values.len() * 4);
@@ -109,9 +123,17 @@ pub trait EmbeddingProvider {
     fn contract(&self) -> &EmbeddingContract;
 
     /// Embed one query string.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmbeddingError::Provider`] when the backend fails to embed the text.
     fn embed_query(&self, text: &str) -> Result<Vec<f32>, EmbeddingError>;
 
     /// Embed one passage/document string.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EmbeddingError::Provider`] when the backend fails to embed the text.
     fn embed_passage(&self, text: &str) -> Result<Vec<f32>, EmbeddingError>;
 }
 

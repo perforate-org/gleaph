@@ -77,6 +77,11 @@ pub enum RowSchemaError {
 /// The declared columns are the `result.columns` of a prepared-operation manifest. Rows
 /// are Candid-decoded from the result's rows blob first; a decode failure maps to
 /// [`RowSchemaError::Decode`]. A result without a rows blob (no rows materialized) passes.
+///
+/// # Errors
+///
+/// Returns [`RowSchemaError::Decode`] when the rows blob fails to decode, and otherwise the
+/// first error from [`validate_row`].
 pub fn validate_result_rows(
     result: &GqlQueryResult,
     columns: &[Column],
@@ -92,6 +97,10 @@ pub fn validate_result_rows(
 
 /// Validate every row against the declared columns. Row order is preserved; validation
 /// stops at the first failure.
+///
+/// # Errors
+///
+/// Returns the first error from [`validate_row`].
 pub fn validate_rows(rows: &[GqlWireRow], columns: &[Column]) -> Result<(), RowSchemaError> {
     for row in rows {
         validate_row(row, columns)?;
@@ -106,6 +115,12 @@ pub fn validate_rows(rows: &[GqlWireRow], columns: &[Column]) -> Result<(), RowS
 /// (`List`/`Record` recurse against the element/field schema), `Null` only appears in
 /// nullable columns, and record fields carry the same checks. Columns present in the row
 /// but absent from the schema are ignored.
+///
+/// # Errors
+///
+/// Returns [`RowSchemaError::MissingColumn`] or [`RowSchemaError::NullColumn`] for a declared
+/// column that is absent or wrongly null, and the type-mismatch, missing-field and null-field
+/// variants when a value or one of its record fields does not match its declared type.
 pub fn validate_row(row: &GqlWireRow, columns: &[Column]) -> Result<(), RowSchemaError> {
     for column in columns {
         let Some((_, value)) = row.columns.iter().find(|(name, _)| name == &column.name) else {

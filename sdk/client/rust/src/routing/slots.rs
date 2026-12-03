@@ -45,6 +45,11 @@ impl EntityVocab {
     }
 
     /// Load the vocabulary from a JSON object with `concepts`/`documents`/`persons`/`teams`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`SlotError::Io`] when the file cannot be read and [`SlotError::Json`] when it is
+    /// not a valid vocabulary.
     pub fn load(path: &Path) -> Result<Self, SlotError> {
         let text =
             std::fs::read_to_string(path).map_err(|error| SlotError::Io(error.to_string()))?;
@@ -323,6 +328,13 @@ fn numeric_slot(
 }
 
 /// Extract the slots declared by `op` from `question`.
+///
+/// # Errors
+///
+/// Returns [`SlotError::NotAQuery`] when `op` is not a routable query,
+/// [`SlotError::Missing`] or [`SlotError::Ambiguous`] when a required slot is absent or has
+/// several candidate values, and [`SlotError::OutOfRange`] when a numeric slot is outside the
+/// operation's range.
 pub fn extract(question: &str, op: &str, vocab: &EntityVocab) -> Result<SlotBindings, SlotError> {
     let mut bindings = SlotBindings::default();
     match op {
@@ -580,6 +592,12 @@ fn take_count(
 /// `[start, end)` maps back to the exact question text. The operation decides which tags are
 /// meaningful; unknown tags are ignored, and a required value that cannot be resolved is an error
 /// (the caller abstains or asks a clarification rather than executing a wrong plan).
+///
+/// # Errors
+///
+/// Returns [`SlotError::NotAQuery`] when `op` declares no slots, [`SlotError::Missing`] or
+/// [`SlotError::Ambiguous`] when a required slot cannot be resolved to exactly one value, and
+/// [`SlotError::OutOfRange`] when a numeric slot is outside the operation's range.
 pub fn bind_spans(
     question: &str,
     token_offsets: &[(usize, usize)],

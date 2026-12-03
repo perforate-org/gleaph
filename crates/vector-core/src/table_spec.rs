@@ -12,8 +12,10 @@ use vstd::prelude::*;
 
 verus! {
 
+/// First multiplier of splitmix64's finalizer ([`mix`]).
 pub const MIX1: u64 = 0xbf58_476d_1ce4_e5b9;
 
+/// Second multiplier of splitmix64's finalizer ([`mix`]).
 pub const MIX2: u64 = 0x94d0_49bb_1331_11eb;
 
 /// splitmix64's finalizer: every input bit reaches every output bit.
@@ -25,10 +27,13 @@ pub open spec fn mix(x: u64) -> u64 {
     d ^ (d >> 31u64)
 }
 
+/// The key's hash: [`mix`] of shard and vertex packed into one `u64`.
 pub open spec fn spec_hash(k: Key) -> u64 {
     mix(((k.shard as u64) << 32u64) | (k.vertex as u64))
 }
 
+/// The key's hash ([`spec_hash`]): its low bits pick the directory slot, and bits 13 and up
+/// pick the two bucket lines.
 #[must_use]
 pub fn hash(k: Key) -> (h: u64)
     ensures
@@ -79,10 +84,13 @@ pub open spec fn bget(s: Seq<u32>, k: Key) -> Option<Val> {
     }
 }
 
+/// Line `l` of block contents `s` has an entry `j`.
 pub open spec fn has(s: Seq<u32>, l: int, j: int) -> bool {
     0 <= l < LINES && 0 <= j < line(s, l).len()
 }
 
+/// The bucket's invariant: well-formed lines, every entry in one of its key's two lines, and
+/// no key held twice.
 pub open spec fn bucket_wf(s: Seq<u32>) -> bool {
     &&& lines_wf(s)
     &&& forall|l: int, j: int|

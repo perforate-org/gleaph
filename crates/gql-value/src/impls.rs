@@ -524,6 +524,13 @@ fn finite_f64_to_f128(f: f64) -> Option<f128> {
 
 impl Value {
     /// Encodes this value to the rewrite-side binary byte format.
+    ///
+    /// # Errors
+    ///
+    /// Fails only on an extension value (possibly nested in a list or record):
+    /// [`ValueBinaryError::InvalidExtensionType`] when it has neither a short blob nor a compact
+    /// kind, [`ValueBinaryError::InvalidExtensionPayload`] when its short blob exceeds 255 bytes,
+    /// or the error of its [`ExtensionValue::binary_payload`](crate::ExtensionValue::binary_payload).
     pub fn to_binary_bytes(&self) -> Result<Vec<u8>, ValueBinaryError> {
         let mut out = Vec::new();
         self.encode_binary_into(&mut out)?;
@@ -534,11 +541,24 @@ impl Value {
     ///
     /// Extension values (**tags 33 / 34**) are rejected unless you use
     /// [`Self::from_binary_bytes_with_extensions`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::from_binary_bytes_with_extensions`]; any extension tag fails with
+    /// [`ValueBinaryError::UnknownEncodedExtension`].
     pub fn from_binary_bytes(bytes: &[u8]) -> Result<Self, ValueBinaryError> {
         Self::from_binary_bytes_with_extensions(bytes, &DenyExtensionBinaryDecode)
     }
 
     /// Like [`Self::from_binary_bytes`], but resolves [`Value::Extension`] using `decode`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ValueBinaryError::UnexpectedEof`] on truncated bytes,
+    /// [`ValueBinaryError::InvalidTag`] on an unknown tag or trailing bytes after the value,
+    /// [`ValueBinaryError::InvalidUtf8`] on malformed text, [`ValueBinaryError::NestingTooDeep`]
+    /// when collections nest past the decode depth limit, and the error of `decode` for an
+    /// extension.
     pub fn from_binary_bytes_with_extensions(
         bytes: &[u8],
         decode: &dyn ExtensionBinaryDecode,

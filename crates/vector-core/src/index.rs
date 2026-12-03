@@ -24,7 +24,9 @@ verus! {
 /// An index's fixed shape: its partitions' shape and how many records share a record block.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct IGeom {
+    /// Shape of every partition of the index.
     pub pg: PGeom,
+    /// Partition records per record block.
     pub k: u64,
     /// Centroid words stored after each partition's record.
     pub cw: u64,
@@ -33,7 +35,9 @@ pub struct IGeom {
 /// Where an index lives: its subject table's directory and its root block.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Ix {
+    /// Directory block of the subject table.
     pub d: u32,
+    /// Root block: the partition count, then the record blocks.
     pub root: u32,
 }
 
@@ -42,16 +46,19 @@ pub open spec fn rw(ig: IGeom) -> int {
     3 + ig.pg.maxb + ig.cw
 }
 
+/// The index shape is valid: its partition shape is, and `k` records fit one block.
 pub open spec fn igeom_wf(ig: IGeom) -> bool {
     &&& pgeom_wf(ig.pg)
     &&& 1 <= ig.k
     &&& ig.k * rw(ig) <= BLOCK_WORDS
 }
 
+/// Partitions in the index (root word 0).
 pub open spec fn npart(w: Seq<u32>, ix: Ix) -> int {
     bw(w, ix.root)[0] as int
 }
 
+/// Record block `j` (root word `1 + j`).
 pub open spec fn recblk(w: Seq<u32>, ix: Ix, j: int) -> u32 {
     bw(w, ix.root)[1 + j]
 }
@@ -61,6 +68,7 @@ pub open spec fn nrec(w: Seq<u32>, ix: Ix, ig: IGeom) -> int {
     (npart(w, ix) + ig.k - 1) / ig.k as int
 }
 
+/// Where partition `p`'s record sits: record `p % K` of record block `p / K`.
 pub open spec fn pref(w: Seq<u32>, ix: Ix, ig: IGeom, p: int) -> PRef {
     PRef { rb: recblk(w, ix, p / ig.k as int), ro: ((p % ig.k as int) * rw(ig)) as u64 }
 }
@@ -123,6 +131,8 @@ pub open spec fn layout_ok(blocks: &Blocks, w: Seq<u32>, ix: Ix, ig: IGeom) -> b
             ==> !in_seg(w, pref(w, ix, ig, q), c)
 }
 
+/// The index's invariant: valid shape, a well-formed subject table, every structure in blocks of
+/// its own, and the table and the live rows agreeing in both directions.
 pub open spec fn index_wf(blocks: &Blocks, w: Seq<u32>, ix: Ix, ig: IGeom) -> bool {
     &&& igeom_wf(ig)
     &&& table_wf(blocks, w, ix.d)
@@ -1570,6 +1580,7 @@ pub enum Outcome {
     Full,
 }
 
+/// Operations on one vector index, each keeping [`index_wf`].
 pub struct Index;
 
 impl Index {

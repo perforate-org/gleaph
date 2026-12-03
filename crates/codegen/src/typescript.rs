@@ -11,6 +11,12 @@ use crate::ir::normalize_manifest;
 use crate::{CodegenIr, ManifestError, OperationKind, PreparedManifest, SemanticType};
 
 /// Generate a TypeScript prepared adapter over the existing SDK `GleaphClient`.
+///
+/// # Errors
+///
+/// Returns the [`ManifestError`] from [`validate_manifest`](crate::validate_manifest) for an
+/// invalid manifest, and [`ManifestError::UnsupportedRuntimeFeature`] when an operation declares
+/// read consistency options or idempotent updates, which this profile does not implement.
 pub fn generate_typescript(manifest: &PreparedManifest) -> Result<String, ManifestError> {
     let ir = normalize_manifest(manifest)?;
     validate_runtime_features(&ir)?;

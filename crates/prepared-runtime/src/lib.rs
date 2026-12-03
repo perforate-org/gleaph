@@ -7,7 +7,6 @@
 
 #![expect(
     clippy::exhaustive_structs,
-    clippy::missing_errors_doc,
     clippy::struct_excessive_bools,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -49,11 +48,21 @@ pub struct PreparedQuerySource {
 }
 
 /// Parse and validate a prepared-query source string.
+///
+/// # Errors
+///
+/// [`PreparedQueryError::Parse`] if `source` is not valid GQL, and
+/// [`PreparedQueryError::MissingStatementBlock`] if it is not a transaction with a statement body.
 pub fn compile_prepared_source(source: &str) -> Result<GqlProgram, PreparedQueryError> {
     Ok(parse_prepared_source(source)?.program)
 }
 
 /// Parse, validate, and retain comments from a prepared-query source string.
+///
+/// # Errors
+///
+/// [`PreparedQueryError::Parse`] if `source` is not valid GQL, and
+/// [`PreparedQueryError::MissingStatementBlock`] if it is not a transaction with a statement body.
 pub fn parse_prepared_source(source: &str) -> Result<PreparedQuerySource, PreparedQueryError> {
     let parsed = parser::parse_with_comments(source)
         .map_err(|e| PreparedQueryError::Parse(e.to_string()))?;
@@ -74,6 +83,11 @@ pub fn parse_prepared_source(source: &str) -> Result<PreparedQuerySource, Prepar
 }
 
 /// Parse, validate, and classify a prepared-query source string for runtime use.
+///
+/// # Errors
+///
+/// [`PreparedQueryError::Parse`] if `source` is not valid GQL, and
+/// [`PreparedQueryError::MissingStatementBlock`] if it is not a transaction with a statement body.
 pub fn prepare(source: &str) -> Result<PreparedQueryRecord, PreparedQueryError> {
     let parsed = parse_prepared_source(source)?;
     Ok(PreparedQueryRecord {

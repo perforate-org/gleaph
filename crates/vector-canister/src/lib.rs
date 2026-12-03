@@ -17,11 +17,9 @@
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::indexing_slicing,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
     clippy::unnecessary_wraps,
-    missing_docs,
     unreachable_pub,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -206,7 +204,24 @@ fn vector_embedding(
     Ok(store::embedding(index_id, subject))
 }
 
-ic_cdk::export_candid!();
+/// The Candid service, kept in a private module so the `get_candid_pointer` export the macro
+/// writes (`#[no_mangle]`, so still exported from the wasm) is not part of this crate's API.
+mod candid_export {
+    use super::{
+        GraphId, Principal, ShardDetachCursor, ShardDetachStepResult, ShardId, VectorCanisterError,
+        VectorCanisterInitArgs, VectorEmbeddingSyncOp, VectorIndexRetireCursor,
+        VectorIndexRetireStep, VectorIndexStatus, VectorMaintenanceProgress, VectorSearchRequest,
+        VectorSearchResult, VectorSubject, VectorSyncBatchOutcome, VectorSyncBatchUnavailable,
+    };
+
+    ic_cdk::export_candid!();
+
+    /// This canister's Candid service description.
+    #[cfg(test)]
+    pub(super) fn service() -> String {
+        __export_service()
+    }
+}
 
 // The e2e build adds test seams to the interface; the committed file is the production one.
 #[cfg(all(test, not(feature = "pocket-ic-e2e")))]
@@ -215,7 +230,7 @@ mod candid_interface {
     /// diff here. Regenerate with `UPDATE_VECTOR_DID=1 cargo test -p gleaph-vector-canister`.
     #[test]
     fn committed_did_matches_the_service() {
-        let generated = super::__export_service();
+        let generated = super::candid_export::service();
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/vector.did");
         if std::env::var_os("UPDATE_VECTOR_DID").is_some() {
             std::fs::write(path, &generated).expect("write vector.did");

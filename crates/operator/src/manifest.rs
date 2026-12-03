@@ -64,6 +64,13 @@ pub enum ManifestError {
 }
 
 /// Load and validate a release manifest file into `release_publish` arguments.
+///
+/// # Errors
+///
+/// Returns [`ManifestError::Read`] when the file cannot be read, [`ManifestError::Parse`] when
+/// it is not JSON of the manifest shape, and [`ManifestError::Invalid`] when the `release_id`
+/// is empty or the artifact list breaks the one-artifact-per-kind contract (unknown, missing
+/// or duplicate kind, empty version, bad SHA-256).
 pub fn load_release_manifest(path: &Path) -> Result<ReleasePublishArgs, ManifestError> {
     let text = std::fs::read_to_string(path).map_err(|error| ManifestError::Read {
         path: path.to_path_buf(),

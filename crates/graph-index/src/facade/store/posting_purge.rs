@@ -201,6 +201,12 @@ impl IndexStore {
     /// Performs one bounded step of a `DROP INDEX` posting purge. The router
     /// resumes from [`IndexPostingPurgeStepResult::next`] until `done`. For
     /// vertex purges `label_id` is ignored.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::NotAuthorized`] unless `caller` is the router, and
+    /// [`IndexError::InvalidPostingPurgeCursor`] when `resume` is of the other kind, names another
+    /// physical index, property or label, or carries a malformed resume key.
     pub fn admin_purge_property_postings(
         &self,
         caller: Principal,
@@ -221,6 +227,12 @@ impl IndexStore {
         )
     }
 
+    /// One posting-purge step with a caller-chosen examine budget in place of
+    /// `MAX_PURGE_EXAMINE_PER_STEP`, so tests can force a purge across several steps.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the purge step itself reports, as in the production entry point above.
     #[cfg(test)]
     pub fn purge_property_postings_step_for_test(
         &self,

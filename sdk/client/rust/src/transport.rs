@@ -100,6 +100,11 @@ pub trait GleaphTransport: Send + Sync {
     ) -> BoxFuture<'_, Result<types::PreparedManifest, crate::CallError>>;
 
     /// The caller principal of the underlying identity, when known.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the transport does not expose a caller principal, which is what
+    /// the default implementation does.
     fn caller(&self) -> Result<Principal, String> {
         Err("this transport does not expose a caller principal".to_string())
     }
@@ -186,6 +191,11 @@ pub trait GleaphTransport {
     ) -> BoxFuture<'a, Result<types::PreparedManifest, crate::CallError>>;
 
     /// The caller principal of the underlying identity, when known.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the transport does not expose a caller principal, which is what
+    /// the default implementation does.
     fn caller(&self) -> Result<Principal, String> {
         Err("this transport does not expose a caller principal".to_string())
     }
@@ -234,6 +244,11 @@ impl IcAgentTransport {
     }
 
     /// Build an `ic-agent` transport from [`GleaphClientOptions`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::CallError::Reject`] when the agent cannot be built or, with
+    /// `fetch_root_key` set, the root key cannot be fetched.
     pub fn connect(options: GleaphClientOptions) -> Result<Self, crate::CallError> {
         let url = options
             .url
@@ -308,6 +323,11 @@ impl IcAgentTransport {
 }
 
 /// Decode a Router `Result<T, RouterError>` envelope from an `ic-agent` response.
+///
+/// # Errors
+///
+/// Returns [`crate::CallError::Decode`] when `response` is not a Candid `Result<T, RouterError>`
+/// and [`crate::CallError::Router`] when it holds the Router's error.
 pub fn decode_result<T>(response: &[u8]) -> Result<T, crate::CallError>
 where
     T: CandidType + for<'de> serde::Deserialize<'de>,

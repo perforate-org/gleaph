@@ -66,6 +66,12 @@ impl IndexStore {
 
     /// Moves the posting at `from`'s slot to `to_slot`, as an edge's compaction moved it: both
     /// checked before either changes, so the move is whole or not at all.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] for an oversized value, and
+    /// [`IndexError::UnknownShard`] or [`IndexError::WrongShardCanister`] unless `caller` is the
+    /// canister attached for `from.shard_id`.
     pub fn edge_posting_move(
         &self,
         caller: Principal,
@@ -85,6 +91,14 @@ impl IndexStore {
         Ok(())
     }
 
+    /// Inserts the edge equality posting `key` on behalf of the shard canister that owns the edge;
+    /// inserting an existing key is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] for an oversized value, and
+    /// [`IndexError::UnknownShard`] or [`IndexError::WrongShardCanister`] unless `caller` is the
+    /// canister attached for `key.shard_id`.
     pub fn edge_posting_insert(
         &self,
         caller: Principal,
@@ -95,6 +109,13 @@ impl IndexStore {
         self.commit_edge_posting_insert(caller, key)
     }
 
+    /// Removes the edge equality posting `key` on behalf of the shard canister that owns the edge;
+    /// removing a missing key is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::UnknownShard`] or [`IndexError::WrongShardCanister`] unless `caller`
+    /// is the canister attached for `key.shard_id`.
     pub fn edge_posting_remove(
         &self,
         caller: Principal,
@@ -105,6 +126,14 @@ impl IndexStore {
         self.commit_edge_posting_remove(caller, key)
     }
 
+    /// Returns every edge posting for `(physical_index_id, property_id, value)` in key order,
+    /// unbounded. `label_id` is a catalog edge label id matched under both LARA bucket packings;
+    /// `None` returns every label.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when `value` exceeds the index value key
+    /// limit.
     pub fn lookup_edge_equal(
         &self,
         physical_index_id: PhysicalIndexId,
@@ -138,6 +167,11 @@ impl IndexStore {
     /// Bounded equality export for one edge property `(property_id, value[, label_id])` bucket
     /// (no full-bucket heap materialization). Returns at most `limit` hits plus a resume cursor.
     /// `label_id` is a catalog edge label id; the walk covers both of its LARA bucket packings.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when `req.value` or the cursor value exceeds
+    /// the index value key limit.
     pub fn lookup_edge_equal_page(
         &self,
         req: &LookupEdgeEqualPageRequest,
@@ -304,6 +338,12 @@ impl IndexStore {
     /// Bounded ordered range export over encoded values for one edge property bucket (no
     /// full-bucket heap materialization). Returns at most `limit` hits plus a resume cursor.
     /// `label_id` is a catalog edge label id; the walk covers both of its LARA bucket packings.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::IndexValueKeyTooLarge`] when a range bound or the cursor value exceeds
+    /// the index value key limit, and [`IndexError::InvalidRangeBounds`] for an empty or inverted
+    /// `Between` range.
     pub fn lookup_edge_range_page(
         &self,
         req: &LookupEdgeRangePageRequest,
@@ -346,6 +386,12 @@ impl IndexStore {
     /// Batch paginated equality export for many edge `(property_id, value[, label_id])` buckets.
     /// Same bucket-granularity, response-budget, and resume contract as
     /// [`super::property_postings::IndexStore::lookup_equal_batch`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IndexError::InvalidBatchSubject`] when a spec is not an edge-property subject,
+    /// [`IndexError::IndexValueKeyTooLarge`] for an oversized spec value, and
+    /// [`IndexError::BatchEncodeFailed`] when a page cannot be encoded for size measurement.
     pub fn lookup_edge_equal_batch(
         &self,
         req: &LookupEdgeEqualBatchRequest,

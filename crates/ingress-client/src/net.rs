@@ -15,6 +15,10 @@ pub const DEFAULT_LOCAL_URL: &str = "http://localhost:8000";
 
 /// Resolve a network selector to its endpoint URL and whether the IC root key must be fetched
 /// before the first call. Mirrors `crates/cli/src/remote.rs::resolve_network`.
+///
+/// # Errors
+///
+/// Returns a message when `network` is neither `ic`, `local`, nor an `http://` / `https://` URL.
 pub fn resolve_network(network: &str) -> Result<(String, bool), String> {
     match network {
         "ic" => Ok((DEFAULT_IC_URL.to_owned(), false)),

@@ -66,8 +66,12 @@ const TEXT_BACKFILL_CURSOR: ic_stable_structures::memory_manager::MemoryId =
 /// pinned by the Router TEXT definition catalog.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextBackfillScope {
+    /// Catalog id of the one vertex label whose vertices are indexed.
     pub label_id: u16,
+    /// Text property whose raw value becomes each vertex's document.
     pub property_id: PropertyId,
+    /// Creation-fixed analyzer pipeline; must be registered in this canister, with its
+    /// dictionary loaded when the pipeline needs one.
     pub analyzer_id: u32,
 }
 
@@ -78,21 +82,28 @@ pub struct TextBackfillScope {
 /// logical namespace. Both are monotonic and never reused.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct RegisterTextBackfillRequest {
+    /// This canister's logical text index the backfilled documents are ingested into.
     pub text_index_id: TextIndexId,
     /// Home Graph shard resolved once by the Router; every page is fetched from here.
     pub graph_canister: Principal,
+    /// Graph whose vertices are exported; echoed in every export request.
     pub graph_id: GraphId,
+    /// Catalog id of the text index's name; echoed in every export request.
     pub index_name_id: IndexNameId,
+    /// Graph canonical-export namespace frozen by the Router for this build.
     pub physical_index_id: PhysicalIndexId,
     /// Registration (old-epoch) value echoed by every admitted pull.
     pub catalog_epoch: u64,
+    /// Label, property and analyzer the backfill covers.
     pub scope: TextBackfillScope,
 }
 
 /// Recurring control envelope binding advance/seal/abort calls to the registered identity.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TextBackfillControl {
+    /// Must equal the registered `text_index_id`.
     pub text_index_id: TextIndexId,
+    /// Must equal the registered `catalog_epoch`.
     pub catalog_epoch: u64,
 }
 
@@ -109,15 +120,24 @@ pub struct TextBackfillSealProof {
 /// cleared atomically with the phase flip (O(1) cleanup, see module docs).
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextBackfillPhase {
+    /// The base scan is pulling pages; advance calls are accepted.
     Building,
-    Sealing { seal_catalog_epoch: u64 },
+    /// The base scan converged and the Router seal proof was accepted; further advances are
+    /// rejected.
+    Sealing {
+        /// Router catalog epoch of the accepted seal proof; a replay must carry the same one.
+        seal_catalog_epoch: u64,
+    },
+    /// Terminal: the cursor is cleared and the identity can never be reused.
     Aborted,
 }
 
 /// Public durable status served to the Router convergence poll.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct TextBackfillStatus {
+    /// The registered build identity.
     pub registration: RegisterTextBackfillRequest,
+    /// Current lifecycle phase.
     pub phase: TextBackfillPhase,
     /// Sequence the NEXT fetched page must carry (1-based; 0 before/after any pull state
     /// exists, i.e. before the first page and after abort cleanup).

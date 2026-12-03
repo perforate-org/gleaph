@@ -19,6 +19,11 @@ pub const SDK_PROFILE: RuntimeProfile = RuntimeProfile {
 };
 
 /// Generate Rust client declarations and a `PreparedExt` operations trait.
+///
+/// # Errors
+///
+/// Returns the [`ManifestError`] from [`validate_manifest`](crate::validate_manifest) when the
+/// manifest is invalid.
 pub fn generate_rust(manifest: &PreparedManifest) -> Result<String, ManifestError> {
     generate_rust_prepared(manifest, SDK_PROFILE)
 }

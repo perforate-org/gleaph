@@ -10,6 +10,12 @@ use crate::ir::normalize_manifest;
 use crate::{ManifestError, OperationKind, PreparedManifest};
 
 /// Generate a JavaScript prepared adapter over the existing SDK `GraphClient`.
+///
+/// # Errors
+///
+/// Returns the [`ManifestError`] from [`validate_manifest`](crate::validate_manifest) for an
+/// invalid manifest, and [`ManifestError::UnsupportedRuntimeFeature`] when an operation declares
+/// read consistency options or idempotent updates, which this profile does not implement.
 pub fn generate_javascript(manifest: &PreparedManifest) -> Result<String, ManifestError> {
     let ir = normalize_manifest(manifest)?;
     for operation_ir in &ir.operations {

@@ -19,6 +19,10 @@ impl AskClient {
     /// Interpret question text into a prepared operation and typed parameters.
     ///
     /// This is a free Router composite query and never executes a prepared query.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AskError::Transport`] when the transport call fails.
     pub fn interpret(&self, question: &str) -> Result<Interpretation, AskError> {
         self.transport
             .interpret(question)
@@ -26,6 +30,10 @@ impl AskClient {
     }
 
     /// Interpret and execute the selected read-only prepared query.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AskError::Transport`] when the transport call fails.
     pub fn ask(&self, question: &str, read_mode: ReadMode) -> Result<Answer, AskError> {
         self.transport
             .ask(question, read_mode)
@@ -33,6 +41,10 @@ impl AskClient {
     }
 
     /// Controller/tenant diagnostic: raw interpretation with threshold forced to zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AskError::Transport`] when the transport call fails.
     pub fn debug_interpret(&self, question: &str) -> Result<DebugInterpretation, AskError> {
         self.transport
             .debug_interpret(question)
@@ -40,6 +52,11 @@ impl AskClient {
     }
 
     /// Controller/tenant diagnostic batch over one threshold-zero context.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AskError::Transport`] when the transport call fails and [`AskError::Wire`] when
+    /// the reply holds a different number of interpretations than questions.
     pub fn debug_interpret_batch(
         &self,
         questions: &[&str],
@@ -61,6 +78,10 @@ impl AskClient {
     }
 
     /// Read the graph's ask configuration: `(abstain_threshold_bps, policy_version)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AskError::Transport`] when the transport call fails.
     pub fn get_ask_config(&self, graph: &str) -> Result<(u32, u32), AskError> {
         self.transport
             .get_ask_config(graph)
@@ -68,6 +89,10 @@ impl AskClient {
     }
 
     /// Enable routing for the graph; returns the deployment inference canister principal.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AskError::Transport`] when the transport call fails.
     pub fn enable_ask(&self, graph: &str) -> Result<candid::Principal, AskError> {
         self.transport
             .enable_ask(graph)
@@ -75,6 +100,10 @@ impl AskClient {
     }
 
     /// Disable routing for the graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AskError::Transport`] when the transport call fails.
     pub fn disable_ask(&self, graph: &str) -> Result<(), AskError> {
         self.transport
             .disable_ask(graph)
@@ -82,6 +111,10 @@ impl AskClient {
     }
 
     /// Read the graph's ask parameter values (ADR 0117), sorted by parameter name.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AskError::Transport`] when the transport call fails.
     pub fn get_ask_parameter_values(
         &self,
         graph: &str,
@@ -93,6 +126,10 @@ impl AskClient {
 
     /// Set or clear one ask parameter's declared values. Empty `values` clears it; the Router enforces
     /// controller/tenant authority and the ADR 0117 bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AskError::Transport`] when the transport call fails.
     pub fn set_ask_parameter_values(
         &self,
         graph: &str,
@@ -105,6 +142,10 @@ impl AskClient {
     }
 
     /// Set the graph's ask configuration; the Router enforces controller/tenant authority.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AskError::Transport`] when the transport call fails.
     pub fn set_ask_config(
         &self,
         graph: &str,

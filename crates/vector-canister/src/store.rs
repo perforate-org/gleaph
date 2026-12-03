@@ -58,50 +58,77 @@ const BATCH_RESERVE_INSTRUCTIONS: u64 = 5_000_000_000;
 /// Everything the canister keeps besides the indexes' own blocks.
 #[derive(CandidType, Deserialize, Clone, Debug, Default)]
 pub struct Meta {
+    /// The trusted Router, set at init; `None` until then, and the anonymous principal is never
+    /// trusted.
     pub router: Option<Principal>,
     /// The graph every attached shard belongs to, fixed by the first attach.
     pub graph: Option<GraphId>,
+    /// Attached shards and the graph canister each one's sync calls must come from.
     pub shards: Vec<(ShardId, Principal)>,
     /// Shards being detached, with their session's generation and resume point.
     pub detaching: Vec<Detach>,
+    /// Generation of the most recently begun detach session; each new session takes the next one.
     pub detach_generation: u64,
     /// Per shard: the graph's highest acknowledged stamp and the Router's frontier.
     pub watermarks: Vec<(ShardId, u64, u64)>,
+    /// Every index this canister has seen, live or retired; a retired entry stays so that no
+    /// late upsert recreates it.
     pub indexes: Vec<IndexMeta>,
 }
 
+/// One shard's detach session: the purge walks every index's directory in order.
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Detach {
+    /// The shard being detached; it is no longer attached.
     pub shard: ShardId,
+    /// Session generation a resume cursor must echo.
     pub generation: u64,
-    /// Position in [`Meta::indexes`] and directory slot to visit next.
+    /// Position in [`Meta::indexes`] of the index to visit next.
     pub index: u32,
+    /// Directory slot of that index to visit next.
     pub slot: u64,
 }
 
+/// Lifecycle of one index.
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IndexState {
+    /// Accepts upserts, removes and searches.
     Live,
     /// Being torn down; the next retirement step.
     Retiring {
+        /// Next teardown step: below the partition count, the partition freed next; at it, the
+        /// final release of the subject table, record blocks and root.
         next: u64,
     },
     /// Gone for good: no upsert may recreate it.
     Retired,
 }
 
+/// One index's definition and its layout in the verified core, enough to reopen it after an
+/// upgrade. A retired index never seen live has zero layout fields.
 #[derive(CandidType, Deserialize, Clone, Copy, Debug)]
 pub struct IndexMeta {
+    /// Router-assigned index id, never reused.
     pub index_id: u32,
+    /// Element encoding of the stored vectors, fixed by the first upsert.
     pub encoding: VectorEncoding,
+    /// Distance metric, fixed by the first upsert.
     pub metric: VectorMetric,
+    /// Vector dimensions, fixed by the first upsert.
     pub dims: u16,
+    /// Directory block of the index's subject table.
     pub d: u32,
+    /// Root block: the partition count, then the partition record blocks.
     pub root: u32,
+    /// Rows per partition segment block.
     pub rows: u64,
+    /// Most segments one partition may own.
     pub maxb: u64,
+    /// Partition records per record block.
     pub k: u64,
+    /// Row count at which a partition splits ([`SPLIT_AT`] when created).
     pub split_at: u64,
+    /// Whether the index is live, retiring or retired.
     pub state: IndexState,
     /// Directory slot the next collection step visits.
     pub gc_slot: u64,
@@ -264,11 +291,14 @@ pub fn post_upgrade() {
     arm_maintenance();
 }
 
+/// The trusted Router principal, if init has set one.
 #[must_use]
 pub fn router() -> Option<Principal> {
     META.with_borrow(|meta| meta.router)
 }
 
+/// Test seam: makes [`sync_batch`] report the store unavailable until the next upgrade, without
+/// touching stable memory.
 pub fn set_unavailable_for_test() {
     UNAVAILABLE.set(true);
 }
@@ -302,6 +332,18 @@ fn subject_of(key: Key) -> VectorSubject {
 // ---------------------------------------------------------------------------------------------
 // Shards
 
+/// Router-only: authorizes `canister` to sync embeddings for `shard` of `graph`. The first
+/// attach fixes the canister's graph; re-attaching the same pair is a no-op.
+///
+/// # Errors
+///
+/// Returns [`VectorCanisterError::Unauthorized`] unless `caller` is the Router,
+/// [`VectorCanisterError::InvalidPrincipalInRegistry`] for an anonymous `canister`,
+/// [`VectorCanisterError::DetachInProgress`] while `shard` is being detached,
+/// [`VectorCanisterError::GraphOwnershipMismatch`] for a graph other than the fixed one,
+/// [`VectorCanisterError::ShardCanisterAlreadyAttached`] when the shard or the canister is
+/// attached to a different counterpart, and [`VectorCanisterError::StableGrowFailed`] when the
+/// metadata block is full.
 pub fn attach_shard(
     caller: Principal,
     graph: GraphId,
@@ -338,6 +380,13 @@ pub fn attach_shard(
 
 /// One bounded step of detaching `shard`: the first step drops the shard's authorization; every
 /// step purges the shard's subjects from a few buckets; the last forgets the shard.
+///
+/// # Errors
+///
+/// Returns [`VectorCanisterError::Unauthorized`] unless `caller` is the Router,
+/// [`VectorCanisterError::LegacyOrStaleDetachCursor`] when `resume` does not match the shard's
+/// active session, and [`VectorCanisterError::StableGrowFailed`] when the metadata block is
+/// full.
 pub fn detach_shard_step(
     caller: Principal,
     shard: ShardId,
@@ -479,6 +528,14 @@ fn collect_step(blocks: &mut Blocks, m: &mut StableWords) {
     });
 }
 
+/// Router-only: raises the Router's frontier for `shard` to `frontier` (never lowers it) and runs
+/// one collection step for deleted clocks both watermarks have passed.
+///
+/// # Errors
+///
+/// Returns [`VectorCanisterError::Unauthorized`] unless `caller` is the Router,
+/// [`VectorCanisterError::ShardNotAttached`] for an unattached shard, and
+/// [`VectorCanisterError::StableGrowFailed`] when the metadata block is full.
 pub fn advance_router_frontier(
     caller: Principal,
     shard: ShardId,
@@ -510,6 +567,15 @@ fn advance(meta: &mut Meta, shard: ShardId, graph: u64, router: u64) {
 // ---------------------------------------------------------------------------------------------
 // Indexes
 
+/// Router-only: one bounded step of retiring `index_id`, freeing a few partitions. The Router
+/// repeats with the returned cursor until `next` is `None`. An index never seen here is recorded
+/// as retired at once, so no late upsert recreates it.
+///
+/// # Errors
+///
+/// Returns [`VectorCanisterError::Unauthorized`] unless `caller` is the Router,
+/// [`VectorCanisterError::StaleRetireCursor`] when `resume` is given for an index that is not
+/// retiring, and [`VectorCanisterError::StableGrowFailed`] when the metadata block is full.
 pub fn retire_index_step(
     caller: Principal,
     index_id: u32,
@@ -711,6 +777,19 @@ fn outcome_error(out: Outcome) -> Result<(), OpError> {
 }
 
 /// A single upsert or remove; `remove` says which endpoint was called.
+///
+/// # Errors
+///
+/// Returns [`VectorCanisterError::MutationKindMismatch`] when `op.remove` disagrees with
+/// `remove`, [`VectorCanisterError::ShardNotAttached`] when `caller` is neither the Router nor
+/// an attached graph canister, [`VectorCanisterError::ShardMismatch`] when the subject belongs
+/// to another shard than the caller's, [`VectorCanisterError::ByteWidthMismatch`],
+/// [`VectorCanisterError::DimensionMismatch`] or [`VectorCanisterError::MetricMismatch`] when the
+/// vector does not fit the index definition, [`VectorCanisterError::IndexRetired`] for an upsert
+/// into a retired index, [`VectorCanisterError::InvalidQueryVector`] for a vector the core
+/// rejects, [`VectorCanisterError::MutationStampConflict`] for an upsert whose stamp is already
+/// applied with other content, and [`VectorCanisterError::StableGrowFailed`] when a table cannot
+/// grow.
 pub fn sync_one(
     caller: Principal,
     op: &VectorEmbeddingSyncOp,
@@ -733,6 +812,11 @@ pub fn sync_one(
 /// Applies a prefix of `ops`, as much as the instruction budget allows. A malformed or refused
 /// operation traps the message, so nothing of the batch commits; a table that cannot grow ends
 /// the batch with the prefix before it committed.
+///
+/// # Errors
+///
+/// Returns [`VectorSyncBatchUnavailable::IndexDefinitionStoreUnavailable`] after
+/// [`set_unavailable_for_test`]. Every other refusal traps instead.
 pub fn sync_batch(
     caller: Principal,
     ops: &[VectorEmbeddingSyncOp],
@@ -825,6 +909,10 @@ fn run_maintenance() -> VectorMaintenanceProgress {
 }
 
 /// One maintenance step on the Router's request.
+///
+/// # Errors
+///
+/// Returns [`VectorCanisterError::Unauthorized`] unless `caller` is the Router.
 pub fn maintenance_step(
     caller: Principal,
 ) -> Result<VectorMaintenanceProgress, VectorCanisterError> {
@@ -850,6 +938,11 @@ fn arm_maintenance() {
 }
 
 /// The size and shape of one index.
+///
+/// # Errors
+///
+/// Returns [`VectorCanisterError::Unauthorized`] unless `caller` is the Router, and
+/// [`VectorCanisterError::UnknownIndex`] when the index was never seen here.
 pub fn index_status(
     caller: Principal,
     index_id: u32,
@@ -895,6 +988,18 @@ fn trap(e: VectorCanisterError) -> ! {
 // ---------------------------------------------------------------------------------------------
 // Reads
 
+/// Returns the `req.top_k` nearest subjects to `req.query` (little-endian `f32` bytes), probing
+/// the nearest [`NPROBE`] partitions, or ranking exactly among `req.candidate_subjects` when
+/// given. An unknown or retired index yields no hits.
+///
+/// # Errors
+///
+/// Returns [`VectorCanisterError::InvalidSearchTopK`] for a `top_k` of zero or above
+/// `MAX_VECTOR_SEARCH_TOP_K`, [`VectorCanisterError::InvalidSearchCandidates`] for too many or
+/// repeated candidates, [`VectorCanisterError::DimensionMismatch`] when the encoding, metric or
+/// dimensions differ from the index, [`VectorCanisterError::ByteWidthMismatch`] when the query
+/// length is not `dims * 4`, and [`VectorCanisterError::InvalidQueryVector`] for a query the
+/// core rejects.
 pub fn search(req: &VectorSearchRequest) -> Result<VectorSearchResult, VectorCanisterError> {
     if req.top_k == 0 || req.top_k > MAX_VECTOR_SEARCH_TOP_K {
         return Err(VectorCanisterError::InvalidSearchTopK);

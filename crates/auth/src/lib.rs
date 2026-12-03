@@ -25,12 +25,10 @@
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::indexing_slicing,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::struct_excessive_bools,
     clippy::trivially_copy_pass_by_ref,
     clippy::unwrap_used,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
@@ -142,6 +140,11 @@ impl std::error::Error for AuthWriteError {}
 /// stateful [`AuthState::bootstrap_principals`] write path and pre-mutation init preflight (e.g.
 /// the router canister `init`) call this so the rule is enforced before any stable structure is
 /// cleared or written, and is never duplicated.
+///
+/// # Errors
+///
+/// [`AuthWriteError::AnonymousPrincipal`] if `issuing_principal` or any of `initial_admins` is
+/// [`Principal::anonymous`].
 pub fn validate_bootstrap_principals(
     issuing_principal: Principal,
     initial_admins: &[Principal],
@@ -162,6 +165,7 @@ pub fn validate_bootstrap_principals(
 /// [ADR 0074]: https://github.com/gleaph/gleaph/blob/main/design/adr/0074-data-plane-authorization-core.md
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CapsRecord {
+    /// Raw [`AdminCaps`] bits; unknown bits are dropped when read back as `AdminCaps`.
     pub caps: u64,
 }
 
@@ -195,12 +199,15 @@ pub struct AuthState<M: Memory> {
 }
 
 impl<M: Memory> AuthState<M> {
+    /// Open the map over `memory`, keeping any rows already stored there.
     pub fn init(memory: M) -> Self {
         Self {
             map: StableBTreeMap::init(memory),
         }
     }
 
+    /// The raw stored row for `p`, or `None` if it has none. Unlike [`Self::caps_of`], this does
+    /// not mask the anonymous principal; use it for introspection, not authorization.
     pub fn get_record(&self, p: &Principal) -> Option<CapsRecord> {
         self.map.get(p)
     }
@@ -228,6 +235,10 @@ impl<M: Memory> AuthState<M> {
     ///
     /// Rejects [`Principal::anonymous`] before any mutation so a privileged row can never be
     /// persisted for the anonymous principal.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthWriteError::AnonymousPrincipal`] if `p` is [`Principal::anonymous`].
     pub fn upsert_caps(&mut self, p: Principal, caps: AdminCaps) -> Result<(), AuthWriteError> {
         if p == Principal::anonymous() {
             return Err(AuthWriteError::AnonymousPrincipal);
@@ -241,6 +252,10 @@ impl<M: Memory> AuthState<M> {
     ///
     /// All-or-nothing: if the issuing principal or any initial admin is [`Principal::anonymous`],
     /// no rows are inserted and [`AuthWriteError::AnonymousPrincipal`] is returned.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthWriteError::AnonymousPrincipal`] as described above.
     pub fn bootstrap_principals(
         &mut self,
         issuing_principal: Principal,
@@ -256,10 +271,12 @@ impl<M: Memory> AuthState<M> {
         Ok(())
     }
 
+    /// Number of principals with a stored capability row.
     pub fn len(&self) -> u64 {
         self.map.len()
     }
 
+    /// Whether no principal has a stored capability row.
     pub fn is_empty(&self) -> bool {
         self.map.is_empty()
     }
@@ -298,6 +315,12 @@ pub enum PreparedQueryNameError {
 
 impl PreparedQueryName {
     /// Validates and wraps a prepared-query name.
+    ///
+    /// # Errors
+    ///
+    /// [`PreparedQueryNameError::Empty`] for an empty name and
+    /// [`PreparedQueryNameError::TooLong`] for one longer than
+    /// [`MAX_PREPARED_QUERY_NAME_BYTES`].
     pub fn new(name: impl Into<String>) -> Result<Self, PreparedQueryNameError> {
         let name = name.into();
         if name.is_empty() {
@@ -339,7 +362,10 @@ impl AsRef<str> for PreparedQueryName {
 pub enum Privilege {
     /// `EXECUTE ON PREPARED QUERY <name>`; the name is the Router-global prepared
     /// operation name (ADR 0063).
-    ExecutePreparedQuery { name: PreparedQueryName },
+    ExecutePreparedQuery {
+        /// The prepared query the grant lets its subject execute.
+        name: PreparedQueryName,
+    },
     /// Data-plane graph privilege ([ADR 0074]): one `(operation, resource)` pair over
     /// one graph, e.g. `TRAVERSE OUTGOING ON EDGES KNOWS`.
     Graph(GraphPrivilege),
@@ -362,8 +388,11 @@ pub enum Privilege {
 /// this type stays the single representation of one grantable row.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
 pub struct GraphPrivilege {
+    /// Opaque graph discriminator owned by the embedding system (the Router's `GraphId`).
     pub graph: u32,
+    /// What the grant lets the subject do.
     pub operation: GraphOperation,
+    /// What the operation applies to, in `graph`'s catalog ids.
     pub resource: GraphResource,
 }
 
@@ -375,12 +404,21 @@ pub struct GraphPrivilege {
 /// rows before storage, so `None` never stands for BOTH on a directed label.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
 pub enum GraphOperation {
+    /// `MATCH`: find elements of the label in a pattern.
     Match,
+    /// `TRAVERSE`: use edges for reachability, optionally in one direction. Does not imply
+    /// `Read`.
     Traverse(Option<Direction>),
+    /// `READ`: read elements of a vertex label; each property value additionally needs
+    /// `ReadProperty`.
     Read,
+    /// `READ_PROPERTY`: read one property of a vertex label.
     ReadProperty,
+    /// `CREATE`: insert elements of the label.
     Create,
+    /// `UPDATE`: modify elements of the label.
     Update,
+    /// `DELETE`: remove elements of the label.
     Delete,
 }
 
@@ -388,7 +426,9 @@ pub enum GraphOperation {
 /// [ADR 0074]). Graph semantics, independent of physical storage orientation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
 pub enum Direction {
+    /// From the edge's source to its target.
     Outgoing,
+    /// From the edge's target to its source.
     Incoming,
 }
 
@@ -420,10 +460,15 @@ impl Direction {
 /// before any concrete `VertexLabel(u32)` for the same subject.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
 pub enum GraphResource {
+    /// One vertex label, by catalog id.
     VertexLabel(u32),
+    /// One edge label, by catalog id.
     EdgeLabel(u32),
+    /// One property of one vertex label.
     VertexProperty {
+        /// Vertex label id.
         label: u32,
+        /// Property id.
         property: u32,
     },
     /// Wildcard: covers every vertex label in the graph (`NODES *`, [ADR 0089]).
@@ -629,7 +674,9 @@ impl Privilege {
 /// persisted principal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GrantSubject {
+    /// A concrete, never anonymous, principal.
     Principal(Principal),
+    /// Every caller, including the anonymous principal.
     Public,
 }
 
@@ -671,6 +718,7 @@ impl GrantSubject {
 pub struct GrantKey(Vec<u8>);
 
 impl GrantKey {
+    /// Encode the canonical key of `privilege` held by `subject`.
     #[must_use]
     pub fn new(privilege: &Privilege, subject: &GrantSubject) -> Self {
         let resource = privilege.resource_bytes();
@@ -760,11 +808,17 @@ impl Storable for GrantKey {
 /// meaning across releases (pre-production fresh-state contract).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
 pub enum PredicateOp {
+    /// `=`
     Eq,
+    /// `<>`
     Ne,
+    /// `<`
     Lt,
+    /// `<=`
     Le,
+    /// `>`
     Gt,
+    /// `>=`
     Ge,
 }
 
@@ -798,9 +852,13 @@ impl PredicateOp {
 /// property's declared scalar type.
 #[derive(Clone, Debug, PartialEq, CandidType, serde::Serialize, serde::Deserialize)]
 pub enum PredicateLiteral {
+    /// Boolean literal.
     Bool(bool),
+    /// 64-bit signed integer literal.
     Int(i64),
+    /// 64-bit float literal; compared bitwise for equality.
     Float(f64),
+    /// String literal of at most 15 UTF-8 bytes (the stable encoding's bound).
     String(String),
 }
 
@@ -824,8 +882,11 @@ pub enum PredicateValue {
 /// sweeps address predicate references exactly like grant resources.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
 pub struct PredicateComparison {
+    /// Property id on the left-hand side (graph-scoped, monotonic).
     pub property: u32,
+    /// Comparison operator.
     pub op: PredicateOp,
+    /// Right-hand side.
     pub value: PredicateValue,
 }
 
@@ -944,6 +1005,8 @@ fn decode_prefix_bytes(payload: &[u8; 16]) -> String {
 pub struct CompiledPredicate {
     /// Vertex label id the comparisons evaluate against (graph-scoped, monotonic).
     pub label: u32,
+    /// AND-comparisons on the selector vertex; at most [`MAX_PREDICATE_CONJUNCTS`], and may be
+    /// empty only when `chain` is set.
     pub conjuncts: Vec<PredicateComparison>,
     /// Optional bounded traversal clause ([ADR 0082]): the row is visible iff at
     /// least one matching chain exists from the selector vertex.
@@ -998,6 +1061,7 @@ impl PredicateHopDirection {
 pub struct PredicateChainHop {
     /// Traversed edge label id (graph-scoped, monotonic).
     pub edge_label: u32,
+    /// Orientation the edge is followed in.
     pub direction: PredicateHopDirection,
     /// Reached vertex label id (graph-scoped, monotonic).
     pub dest_label: u32,
@@ -1008,7 +1072,10 @@ pub struct PredicateChainHop {
 /// the terminal destination vertex.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, serde::Serialize, serde::Deserialize)]
 pub struct PredicateChain {
+    /// Hops from the selector vertex, in order; 1..=[`MAX_CHAIN_HOPS`].
     pub hops: Vec<PredicateChainHop>,
+    /// AND-comparisons on the last hop's destination vertex;
+    /// 1..=[`MAX_PREDICATE_CONJUNCTS`].
     pub terminal_conjuncts: Vec<PredicateComparison>,
 }
 
@@ -1228,8 +1295,11 @@ impl CompiledPredicate {
 /// extended by [ADR 0082]): every referenced id resolves at print time, and
 /// unresolvable ids print as `<kind id>` so the text never lies after renames.
 pub trait PredicateNames {
+    /// Current name of property `id`, or `None` if the catalog no longer has it.
     fn property_name(&self, id: u32) -> Option<String>;
+    /// Current name of edge label `id`, or `None` if the catalog no longer has it.
     fn edge_label_name(&self, id: u32) -> Option<String>;
+    /// Current name of vertex label `id`, or `None` if the catalog no longer has it.
     fn vertex_label_name(&self, id: u32) -> Option<String>;
 }
 
@@ -1313,14 +1383,24 @@ pub const MAX_ELEVATION_JUSTIFICATION_BYTES: usize = 512;
 /// their authority and subject are visible through introspection like any other grant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ElevationEvidence {
+    /// Principal that approved the elevation; the requester itself on emergency rows.
     pub approver: Principal,
+    /// Incident reference or reason; non-empty, at most
+    /// [`MAX_ELEVATION_JUSTIFICATION_BYTES`] bytes.
     pub justification: String,
+    /// Whether this is an approval-free emergency self-elevation.
     pub emergency: bool,
 }
 
 impl ElevationEvidence {
     /// Validate at the module that owns the row shape: non-empty justification within
     /// the encoding bound. Enforced before any canonical mutation by every writer.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthWriteError::EmptyJustification`] for an empty justification and
+    /// [`AuthWriteError::JustificationTooLong`] for one over
+    /// [`MAX_ELEVATION_JUSTIFICATION_BYTES`].
     pub fn validate(&self) -> Result<(), AuthWriteError> {
         if self.justification.is_empty() {
             return Err(AuthWriteError::EmptyJustification);
@@ -1400,8 +1480,11 @@ impl ElevationEvidence {
 /// [ADR 0075]: https://github.com/gleaph/gleaph/blob/main/design/adr/0075-conditional-policies-constant-pushdown.md
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GrantRow {
+    /// IC time in nanoseconds after which the row reads as absent; `None` never expires.
     pub expires_at_ns: Option<u64>,
+    /// Conditional-policy predicate; `Some` exactly on conditional grants.
     pub predicate: Option<Rc<CompiledPredicate>>,
+    /// Approval evidence; `Some` only on loop-issued elevation rows.
     pub evidence: Option<ElevationEvidence>,
 }
 
@@ -1528,6 +1611,7 @@ pub struct GrantState<M: Memory> {
 }
 
 impl<M: Memory> GrantState<M> {
+    /// Open the collection over `memory`, keeping any rows already stored there.
     pub fn init(memory: M) -> Self {
         Self {
             grants: StableBTreeMap::init(memory),
@@ -1557,6 +1641,10 @@ impl<M: Memory> GrantState<M> {
     ///
     /// Rejects [`Principal::anonymous`] subjects before any mutation; the virtual
     /// [`GrantSubject::Public`] subject is the only way to publish to unauthenticated callers.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthWriteError::AnonymousPrincipal`] if `subject` is the anonymous principal.
     pub fn grant(
         &mut self,
         subject: GrantSubject,
@@ -1580,6 +1668,13 @@ impl<M: Memory> GrantState<M> {
     /// anonymous subjects, empty or over-bound justifications, and non-metadata
     /// privileges before any mutation — elevation rows are evidence-complete by
     /// construction, never by caller discipline.
+    ///
+    /// # Errors
+    ///
+    /// [`AuthWriteError::EmptyJustification`] or [`AuthWriteError::JustificationTooLong`] if
+    /// `evidence` fails [`ElevationEvidence::validate`], and
+    /// [`AuthWriteError::AnonymousPrincipal`] if `subject` is the anonymous principal. A
+    /// non-metadata `privilege` panics instead.
     pub fn grant_elevation(
         &mut self,
         subject: GrantSubject,
@@ -1841,10 +1936,12 @@ impl<M: Memory> GrantState<M> {
             .collect()
     }
 
+    /// Number of stored grant rows, expired rows still awaiting the retention sweep included.
     pub fn len(&self) -> u64 {
         self.grants.len()
     }
 
+    /// Whether no grant row is stored.
     pub fn is_empty(&self) -> bool {
         self.grants.is_empty()
     }
@@ -1853,8 +1950,11 @@ impl<M: Memory> GrantState<M> {
 /// One decoded grant row, in canonical key order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GrantRowEntry {
+    /// Who holds the grant.
     pub subject: GrantSubject,
+    /// What the grant allows.
     pub privilege: Privilege,
+    /// IC time in nanoseconds after which the row reads as absent; `None` never expires.
     pub expires_at_ns: Option<u64>,
     /// Compiled conditional-policy predicate; `Some` exactly on conditional grants
     /// ([ADR 0075]).

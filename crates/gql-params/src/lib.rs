@@ -23,8 +23,6 @@
 
 #![expect(
     clippy::exhaustive_structs,
-    clippy::missing_errors_doc,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(feature = "f128", feature(f128))]
@@ -305,9 +303,15 @@ impl PathElement {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PathElementError {
     /// A vertex id was not 8 bytes.
-    InvalidVertexLength { actual: usize },
+    InvalidVertexLength {
+        /// Length of the id that was supplied, in bytes.
+        actual: usize,
+    },
     /// An edge id was not 12 bytes.
-    InvalidEdgeLength { actual: usize },
+    InvalidEdgeLength {
+        /// Length of the id that was supplied, in bytes.
+        actual: usize,
+    },
 }
 
 impl fmt::Display for PathElementError {
@@ -357,6 +361,10 @@ impl IntoGqlParam for Vec<PathElement> {
 }
 
 /// Encode ordered named GQL parameters as a compact-binary top-level `Value::Record` blob.
+///
+/// # Errors
+///
+/// Returns the [`ValueBinaryError`] raised when a parameter value cannot be binary-encoded.
 pub fn encode_gql_params(params: GqlParams) -> Result<Vec<u8>, ValueBinaryError> {
     GqlValue::Record(params).to_binary_bytes()
 }

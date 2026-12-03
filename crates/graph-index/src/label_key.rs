@@ -11,8 +11,11 @@ const LABEL_POSTING_KEY_MAGIC: u8 = 3;
 /// Lexicographic order: `vertex_label_id`, then `shard_id`, then `vertex_id`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LabelPostingKey {
+    /// Vertex label the vertex carries.
     pub vertex_label_id: u32,
+    /// Shard that owns the vertex.
     pub shard_id: ShardId,
+    /// Shard-local vertex id.
     pub vertex_id: u32,
 }
 
@@ -48,6 +51,7 @@ impl Storable for LabelPostingKey {
 }
 
 impl LabelPostingKey {
+    /// Encodes the key as its magic byte followed by the three fields, little-endian (13 bytes).
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(1 + 4 + 4 + 4);
@@ -58,6 +62,8 @@ impl LabelPostingKey {
         out
     }
 
+    /// Inverse of [`Self::encode`]; `None` when the magic byte is wrong or the input is shorter
+    /// than 13 bytes. Trailing bytes are ignored.
     #[must_use]
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.first().copied()? != LABEL_POSTING_KEY_MAGIC {
@@ -73,6 +79,7 @@ impl LabelPostingKey {
         })
     }
 
+    /// Smallest key for `vertex_label_id`, over every shard and vertex.
     #[must_use]
     pub fn prefix_lower(vertex_label_id: u32) -> Self {
         Self {
@@ -82,6 +89,7 @@ impl LabelPostingKey {
         }
     }
 
+    /// Largest key for `vertex_label_id`, over every shard and vertex.
     #[must_use]
     pub fn prefix_upper(vertex_label_id: u32) -> Self {
         Self {

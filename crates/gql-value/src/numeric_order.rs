@@ -5,20 +5,30 @@ use num_bigint::BigUint;
 use num_traits::{One, Zero};
 use std::cmp::Ordering;
 
+/// Why a value has no exact numeric normal form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NumericOrderError {
+    /// A float is NaN or infinite.
     NonFiniteFloat,
+    /// The value is not numeric, or its magnitude does not fit the normal form.
     UnsupportedValue,
 }
 
+/// The exact value of a nonzero number in decimal scientific form: `0.digits × 10^point_pos`,
+/// negated when `negative` is set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NormalizedNumeric {
+    /// Whether the number is below zero.
     pub negative: bool,
+    /// Decimal significand digits, with no leading zeros and no trailing zeros after the point.
     pub digits: String,
+    /// Position of the decimal point counted from the start of `digits`; negative when the point
+    /// sits before leading zeros that were stripped.
     pub point_pos: i32,
 }
 
 impl NormalizedNumeric {
+    /// Orders two normalized numbers by their exact numeric value.
     #[must_use]
     pub fn cmp_numeric(&self, other: &Self) -> Ordering {
         match (self.negative, other.negative) {
@@ -30,6 +40,14 @@ impl NormalizedNumeric {
     }
 }
 
+/// The exact normal form of a numeric value, so that values of different numeric types compare
+/// by value. Returns `Ok(None)` for zero (of any sign).
+///
+/// # Errors
+///
+/// Returns [`NumericOrderError::NonFiniteFloat`] for a NaN or infinite float, and
+/// [`NumericOrderError::UnsupportedValue`] for a non-numeric value or one whose digits do not fit
+/// the normal form.
 pub fn normalized_numeric_parts(
     value: &Value,
 ) -> Result<Option<NormalizedNumeric>, NumericOrderError> {
@@ -124,6 +142,8 @@ pub fn normalized_numeric_parts(
     }
 }
 
+/// Compares two numeric values by exact value across numeric types, or returns `None` when either
+/// has no normal form (see [`normalized_numeric_parts`]).
 #[must_use]
 pub fn compare_normalized_numeric(left: &Value, right: &Value) -> Option<Ordering> {
     let left = normalized_numeric_parts(left).ok()?;

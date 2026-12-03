@@ -61,6 +61,12 @@ impl IcIngress {
     /// Connect to `network` ("ic", "local", or an http(s) URL) signing with the PEM at
     /// `identity` when given (anonymous otherwise). The root key is fetched exactly when the
     /// network convention requires it ([`crate::net::resolve_network`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when `network` is not a known selector or http(s) URL, the PEM at
+    /// `identity` cannot be read, the agent cannot be built, the root-key fetch fails, or the
+    /// caller principal cannot be resolved.
     pub async fn connect(network: &str, identity: Option<&Path>) -> Result<Self, String> {
         let (url, fetch_root_key) = resolve_network(network)?;
         let builder = Agent::builder().with_url(&url);
@@ -121,6 +127,10 @@ impl IcIngress {
     /// Raw update call to any destination canister and method. Returns the raw reply bytes.
     ///
     /// This is the reuse seam for future bootstrap-tier management-canister commands.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError::Agent`] when the agent rejects or fails the call.
     pub async fn update_raw(
         &self,
         target: candid::Principal,
@@ -139,6 +149,10 @@ impl IcIngress {
     /// `provisional_create_canister_with_cycles`, whose response certification
     /// requires the effective canister ID to fall within the target subnet's
     /// canister ranges (the management canister `aaaaa-aa` does not).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError::Agent`] when the agent rejects or fails the call.
     pub async fn update_raw_with_effective_canister_id(
         &self,
         target: candid::Principal,
@@ -156,6 +170,10 @@ impl IcIngress {
     }
 
     /// Raw query call to any destination canister and method. Returns the raw reply bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError::Agent`] when the agent rejects or fails the call.
     pub async fn query_raw(
         &self,
         target: candid::Principal,
@@ -172,6 +190,10 @@ impl IcIngress {
 
     /// Raw query call with an explicit effective canister ID. `canister_status` must route
     /// through the target canister's effective ID, not the management canister.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError::Agent`] when the agent rejects or fails the call.
     pub async fn query_raw_with_effective_canister_id(
         &self,
         target: candid::Principal,
@@ -190,6 +212,12 @@ impl IcIngress {
 
     /// Update any canister method taking one Candid argument and decode the candid
     /// `Result<T, E>` envelope.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError::Encode`] when `args` cannot be Candid-encoded, [`IngressError::Agent`]
+    /// when the call fails, and [`IngressError::Decode`] when the reply is not a `Result<T, E>`.
+    /// The canister's own rejection arrives as the inner `Err(E)`.
     pub async fn update_result<A, T, E>(
         &self,
         target: candid::Principal,
@@ -211,6 +239,12 @@ impl IcIngress {
 
     /// Query any canister method taking one Candid argument and decode the candid
     /// `Result<T, E>` envelope.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError::Encode`] when `args` cannot be Candid-encoded, [`IngressError::Agent`]
+    /// when the call fails, and [`IngressError::Decode`] when the reply is not a `Result<T, E>`.
+    /// The canister's own rejection arrives as the inner `Err(E)`.
     pub async fn query_result<A, T, E>(
         &self,
         target: candid::Principal,
@@ -231,6 +265,11 @@ impl IcIngress {
     }
 
     /// Query any canister method returning a plain (non-`Result`) value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError::Encode`] when `args` cannot be Candid-encoded, [`IngressError::Agent`]
+    /// when the call fails, and [`IngressError::Decode`] when the reply does not decode as `T`.
     pub async fn query_value<A, T>(
         &self,
         target: candid::Principal,
@@ -257,6 +296,11 @@ impl IcIngress {
     /// This is the reuse seam for management-canister calls whose replies are plain values
     /// (`create_canister` → `CanisterIdRecord`, `upload_chunk` → `chunk_hash`;
     /// bootstrap tier).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError::Encode`] when `args` cannot be Candid-encoded, [`IngressError::Agent`]
+    /// when the call fails, and [`IngressError::Decode`] when the reply does not decode as `T`.
     pub async fn update_value<A, T>(
         &self,
         target: candid::Principal,
@@ -282,6 +326,11 @@ impl IcIngress {
     /// canister ID. Management-canister calls that target a specific canister
     /// (`upload_chunk`, `install_chunked_code`, `stop_canister`, `start_canister`) must
     /// route through that canister's effective ID, not the management canister.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError::Encode`] when `args` cannot be Candid-encoded, [`IngressError::Agent`]
+    /// when the call fails, and [`IngressError::Decode`] when the reply does not decode as `T`.
     pub async fn update_value_with_effective_canister_id<A, T>(
         &self,
         target: candid::Principal,
@@ -308,6 +357,11 @@ impl IcIngress {
 
     /// Query any canister method returning a plain value, with an explicit effective
     /// canister ID. `canister_status` must route through the target canister's effective ID.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError::Encode`] when `args` cannot be Candid-encoded, [`IngressError::Agent`]
+    /// when the call fails, and [`IngressError::Decode`] when the reply does not decode as `T`.
     pub async fn query_value_with_effective_canister_id<A, T>(
         &self,
         target: candid::Principal,

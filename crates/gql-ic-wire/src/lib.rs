@@ -12,10 +12,8 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::indexing_slicing,
-    clippy::missing_errors_doc,
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(feature = "nightly-f128", feature(f128))]
@@ -66,6 +64,7 @@ gql_extension! {
     prefix: "IC",
     types: [
         {
+            /// Compact-binary and rkyv decoder for the `IC` extension types ([`PrincipalValue`]).
             rust_type: PrincipalValue,
             type_name: "PRINCIPAL",
             decoder: IcExtensionBinaryDecode,
@@ -166,60 +165,109 @@ impl From<&GqlWirePathElement> for gleaph_gql::types::PathElement {
 /// [`From`] impls for the upstream types where one exists.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, CandidType)]
 pub enum GqlWireValue {
+    /// GQL `NULL`.
     Null,
+    /// Boolean.
     Bool(bool),
+    /// Signed 8-bit integer.
     Int8(i8),
+    /// Signed 16-bit integer.
     Int16(i16),
+    /// Signed 32-bit integer.
     Int32(i32),
+    /// Signed 64-bit integer.
     Int64(i64),
+    /// Signed 128-bit integer.
     Int128(i128),
+    /// Signed 256-bit integer as 32 little-endian bytes; decoding needs the `i256` feature.
     Int256(Vec<u8>),
+    /// Unsigned 8-bit integer.
     Uint8(u8),
+    /// Unsigned 16-bit integer.
     Uint16(u16),
+    /// Unsigned 32-bit integer.
     Uint32(u32),
+    /// Unsigned 64-bit integer.
     Uint64(u64),
+    /// Unsigned 128-bit integer.
     Uint128(u128),
+    /// Unsigned 256-bit integer as 32 little-endian bytes; decoding needs the `u256` feature.
     Uint256(Vec<u8>),
+    /// IEEE 754 binary16 float as its bit pattern; decoding needs the `f16` feature.
     Float16(u16),
+    /// IEEE 754 binary32 float.
     Float32(f32),
+    /// IEEE 754 binary64 float.
     Float64(f64),
+    /// IEEE 754 binary128 float as 16 little-endian bytes; decoding needs `nightly-f128`.
     Float128(Vec<u8>),
+    /// IEEE 754 binary256 float as 32 little-endian bytes; decoding needs the `f256` feature.
     Float256(Vec<u8>),
+    /// Exact decimal in the packed 16-byte `rust_decimal` form; decoding needs `decimal`.
     Decimal(Vec<u8>),
+    /// Character string.
     Text(String),
+    /// Byte string.
     Bytes(Vec<u8>),
+    /// Days since 1970-01-01.
     Date(i32),
+    /// Nanoseconds since midnight, UTC time of day.
     Time(u64),
+    /// Nanoseconds since midnight, local time of day without a timezone.
     LocalTime(u64),
+    /// UTC date and time.
     DateTime {
+        /// Seconds since the Unix epoch.
         seconds: i64,
+        /// Nanoseconds within the second.
         nanos: u32,
     },
+    /// Local date and time without a timezone.
     LocalDateTime {
+        /// Seconds since the Unix epoch, read as local wall-clock time.
         seconds: i64,
+        /// Nanoseconds within the second.
         nanos: u32,
     },
+    /// Date and time with a fixed UTC offset.
     ZonedDateTime {
+        /// Seconds since the Unix epoch.
         seconds: i64,
+        /// Nanoseconds within the second.
         nanos: u32,
+        /// UTC offset in seconds.
         offset_seconds: i32,
     },
+    /// Time of day with a fixed UTC offset.
     ZonedTime {
+        /// Nanoseconds since midnight.
         nanos: u64,
+        /// UTC offset in seconds.
         offset_seconds: i32,
     },
+    /// ISO-8601 duration split into a month part and an exact part.
     Duration {
+        /// Whole months.
         months: i32,
+        /// Nanoseconds beyond the months.
         nanos: i64,
     },
+    /// Internet Computer principal, decoded as a [`PrincipalValue`] extension.
     Principal(Principal),
+    /// Extension value other than a principal; decoding it is not supported yet.
     ExtensionLeaf {
+        /// Extension type name, as `ExtensionValue::type_name` returns it.
         type_name: String,
+        /// The value in the `gleaph_gql` compact binary encoding.
         payload: Vec<u8>,
     },
+    /// Any value in the `gleaph_gql` compact binary encoding (`Value::to_binary_bytes`).
     ValueBinary(Vec<u8>),
+    /// Ordered list of values.
     List(Vec<GqlWireValue>),
+    /// Graph path as a sequence of vertex and edge ids.
     Path(Vec<GqlWirePathElement>),
+    /// Record of named fields, in field order.
     Record(Vec<(String, GqlWireValue)>),
 }
 
@@ -232,6 +280,10 @@ pub struct GqlWireRow {
 
 impl GqlWireRow {
     /// Project one ordered logical GQL record into a wire row.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error from [`GqlWireValue::try_from_value`] on a column value.
     pub fn try_from_value_row(
         row: &std::collections::BTreeMap<String, Value>,
     ) -> Result<Self, GqlWireDecodeError> {
@@ -243,6 +295,12 @@ impl GqlWireRow {
     }
 
     /// Project one wire row into an ordered logical GQL record.
+    ///
+    /// A column repeated in the row keeps its last value.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error from [`GqlWireValue::try_into_gql_value`] on a column value.
     pub fn try_into_value_row(
         self,
     ) -> Result<std::collections::BTreeMap<String, Value>, GqlWireDecodeError> {
@@ -263,6 +321,10 @@ pub struct GqlWireRows {
 
 impl GqlWireRows {
     /// Project a slice of ordered logical GQL records into wire rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error from [`GqlWireValue::try_from_value`] on any value.
     pub fn try_from_value_rows(
         rows: &[std::collections::BTreeMap<String, Value>],
     ) -> Result<Self, GqlWireDecodeError> {
@@ -273,6 +335,10 @@ impl GqlWireRows {
     }
 
     /// Project all wire rows into ordered logical GQL records.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error from [`GqlWireValue::try_into_gql_value`] on any value.
     pub fn try_into_value_rows(
         self,
     ) -> Result<Vec<std::collections::BTreeMap<String, Value>>, GqlWireDecodeError> {
@@ -283,16 +349,30 @@ impl GqlWireRows {
     }
 
     /// Encode rows into the Router response blob format.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GqlWireDecodeError::Candid`] when Candid encoding fails.
     pub fn encode_blob(&self) -> Result<Vec<u8>, GqlWireDecodeError> {
         candid::encode_one(self).map_err(|error| GqlWireDecodeError::Candid(error.to_string()))
     }
 
     /// Decode the opaque `rows_blob` carried by a Router response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GqlWireDecodeError::Candid`] when `blob` is not a Candid-encoded
+    /// [`GqlWireRows`].
     pub fn decode_blob(blob: &[u8]) -> Result<Self, GqlWireDecodeError> {
         candid::decode_one(blob).map_err(|error| GqlWireDecodeError::Candid(error.to_string()))
     }
 
     /// Concatenate independent shard-local row batches (union merge).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GqlWireDecodeError::Candid`] when either blob fails to decode or the merged
+    /// rows fail to encode.
     pub fn merge_batch_blobs(left: &[u8], right: &[u8]) -> Result<Vec<u8>, GqlWireDecodeError> {
         let mut merged = Self::decode_blob(left)?;
         merged.rows.extend(Self::decode_blob(right)?.rows);
@@ -300,6 +380,13 @@ impl GqlWireRows {
     }
 
     /// Merge two optional row blobs (union merge).
+    ///
+    /// A missing side yields the other side unchanged, without decoding it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GqlWireDecodeError::Candid`] when both blobs are present and
+    /// [`Self::merge_batch_blobs`] fails.
     pub fn merge_optional_batch_blobs(
         acc: Option<Vec<u8>>,
         next: Option<Vec<u8>>,
@@ -814,29 +901,49 @@ pub enum GqlWireDecodeError {
     /// An `ExtensionLeaf` payload could not be decoded.
     #[error("GQL wire ExtensionLeaf payload could not be decoded ({type_name}): {source:?}")]
     ExtensionLeafDecode {
+        /// Extension type name carried by the leaf.
         type_name: String,
+        /// Binary codec error raised while decoding the payload.
         source: ValueBinaryError,
     },
     /// A wire value contains an invalid canonical float representation.
     #[error("invalid canonical float representation for wire conversion: {kind}")]
-    InvalidFloatRepresentation { kind: &'static str },
+    InvalidFloatRepresentation {
+        /// Float variant whose representation was invalid, such as `"Float128"`.
+        kind: &'static str,
+    },
     /// A GQL params blob must decode to a Record at top level.
     #[error("GQL params blob must decode to a Record at top level")]
     ParamsTopLevelNotRecord,
 }
 
 /// Decode the opaque `rows_blob` carried by a Router response.
+///
+/// # Errors
+///
+/// Returns [`GqlWireDecodeError::Candid`] when `bytes` is not a Candid-encoded [`GqlWireRows`].
 pub fn decode_rows_blob(bytes: &[u8]) -> Result<GqlWireRows, GqlWireDecodeError> {
     candid::decode_one(bytes).map_err(|error| GqlWireDecodeError::Candid(error.to_string()))
 }
 
 /// Encode rows into the Router response blob format.
+///
+/// # Errors
+///
+/// Returns [`GqlWireDecodeError::Candid`] when Candid encoding fails.
 pub fn encode_rows_blob(rows: &GqlWireRows) -> Result<Vec<u8>, GqlWireDecodeError> {
     candid::encode_one(rows).map_err(|error| GqlWireDecodeError::Candid(error.to_string()))
 }
 
 impl GqlWireValue {
     /// Project one IC wire value into the logical GQL value model.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GqlWireDecodeError::UnsupportedValue`] for an [`Self::ExtensionLeaf`], for a
+    /// [`Self::ValueBinary`] that fails to decode, and for a wide numeric variant whose crate
+    /// feature is off; and [`GqlWireDecodeError::InvalidNumeric`] when a byte-encoded numeric
+    /// value has the wrong length.
     pub fn try_into_gql_value(self) -> Result<Value, GqlWireDecodeError> {
         Ok(match self {
             Self::Null => Value::Null,
@@ -962,12 +1069,20 @@ impl GqlWireValue {
     ///
     /// Convenience for callers that hold a `&GqlWireValue` (e.g. row-column lookups) and do not
     /// want to clone explicitly. Clones internally.
+    ///
+    /// # Errors
+    ///
+    /// Fails exactly as [`Self::try_into_gql_value`] does.
     pub fn try_into_gql_value_ref(&self) -> Result<Value, GqlWireDecodeError> {
         self.clone().try_into_gql_value()
     }
 
     /// Alias for [`Self::try_into_gql_value`], kept for callers that used the former
     /// `IcWireValue::try_into_value` name.
+    ///
+    /// # Errors
+    ///
+    /// Fails exactly as [`Self::try_into_gql_value`] does.
     pub fn try_into_value(&self) -> Result<Value, GqlWireDecodeError> {
         self.try_into_gql_value_ref()
     }
@@ -977,6 +1092,13 @@ impl GqlWireValue {
     /// Mirrors the encode direction of the shared wire enum so both the execution side and the SDK
     /// can produce the same wire shape. `Value::Extension` is projected to [`Self::Principal`] when
     /// it is a [`PrincipalValue`], otherwise to an opaque [`Self::ExtensionLeaf`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GqlWireDecodeError::UnsupportedValue`] for a wide numeric value whose crate
+    /// feature is off here, [`GqlWireDecodeError::Binary`] when an extension value fails to
+    /// encode, and [`GqlWireDecodeError::InvalidFloatRepresentation`] when a `Float128` does not
+    /// encode to its canonical 16 bytes.
     pub fn try_from_value(value: &Value) -> Result<Self, GqlWireDecodeError> {
         Ok(match value {
             Value::Null => Self::Null,
@@ -1117,7 +1239,12 @@ fn canonical_float128_bytes(value: &Value) -> Result<Vec<u8>, GqlWireDecodeError
 }
 
 impl GqlWireRow {
-    /// Project one wire row into an ordered logical GQL record.
+    /// Project one wire row into an ordered logical GQL record, keeping column order and
+    /// repeated columns.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error from [`GqlWireValue::try_into_gql_value`] on a column value.
     pub fn try_into_gql_row(self) -> Result<Vec<(String, Value)>, GqlWireDecodeError> {
         self.columns
             .into_iter()
@@ -1128,6 +1255,10 @@ impl GqlWireRow {
 
 impl GqlWireRows {
     /// Project all rows into ordered logical GQL records.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error from [`GqlWireValue::try_into_gql_value`] on any value.
     pub fn try_into_gql_rows(self) -> Result<Vec<Vec<(String, Value)>>, GqlWireDecodeError> {
         self.rows
             .into_iter()

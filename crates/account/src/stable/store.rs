@@ -11,11 +11,13 @@ use candid::Principal;
 pub struct AccountStore;
 
 impl AccountStore {
+    /// Handle to the store; all state lives in stable memory, so handles are interchangeable.
     #[must_use]
     pub fn new() -> Self {
         Self
     }
 
+    /// The account stored under `account_id`, or `None` if there is none.
     #[must_use]
     pub fn get(&self, account_id: &Principal) -> Option<Account> {
         memory::ACCOUNTS.with_borrow(|map| map.get(account_id))
@@ -26,6 +28,10 @@ impl AccountStore {
     /// The existence check is a read before the write: inserting first and inspecting the
     /// returned previous value would replace the stored account and *then* reject the call,
     /// losing its routers and membership on an error path.
+    ///
+    /// # Errors
+    ///
+    /// [`AccountError::AlreadyExists`] if an account with the same id is stored.
     pub fn insert(&self, account: Account) -> Result<(), AccountError> {
         let id = account.id();
         if memory::ACCOUNTS.with_borrow(|map| map.contains_key(&id)) {
@@ -37,6 +43,7 @@ impl AccountStore {
         Ok(())
     }
 
+    /// Delete the account under `account_id`, returning it, or `None` if there was none.
     #[expect(
         clippy::must_use_candidate,
         reason = "writes stable memory, a side effect clippy cannot see; callers may ignore the result"
@@ -47,6 +54,12 @@ impl AccountStore {
 
     /// Apply a membership change to an existing Org account. Returns `NotFound` / `NotAuthorized` /
     /// `InvalidRole` as appropriate.
+    ///
+    /// # Errors
+    ///
+    /// [`AccountError::NotFound`] if there is no such account, [`AccountError::NotAuthorized`] if
+    /// `caller` is not an owner or the account is Personal, and [`AccountError::InvalidRole`] if
+    /// the change would demote the last owner.
     pub fn upsert_member(
         &self,
         account_id: &Principal,
@@ -81,6 +94,12 @@ impl AccountStore {
     }
 
     /// Remove a member from an existing Org account.
+    ///
+    /// # Errors
+    ///
+    /// [`AccountError::NotFound`] if there is no such account, [`AccountError::NotAuthorized`] if
+    /// `caller` is not an owner or the account is Personal, and [`AccountError::InvalidRole`] if
+    /// `target` is the last owner.
     pub fn remove_member(
         &self,
         account_id: &Principal,
@@ -125,6 +144,12 @@ impl AccountStore {
 
     /// Register a Router under an account. Owner/admin only. Returns `AlreadyExists` if the
     /// `router_id` is taken.
+    ///
+    /// # Errors
+    ///
+    /// [`AccountError::NotFound`] if there is no such account, [`AccountError::NotAuthorized`] if
+    /// `caller` is neither owner nor admin, and [`AccountError::AlreadyExists`] if the account
+    /// already has a Router with this `router_id`.
     pub fn register_router(
         &self,
         account_id: &Principal,
@@ -149,7 +174,12 @@ impl AccountStore {
         })
     }
 
-    /// Unregister a Router. Owner only.
+    /// Unregister a Router. Owner only. Removing an absent `router_id` is not an error.
+    ///
+    /// # Errors
+    ///
+    /// [`AccountError::NotFound`] if there is no such account and [`AccountError::NotAuthorized`]
+    /// if `caller` is not an owner.
     pub fn unregister_router(
         &self,
         account_id: &Principal,
@@ -172,6 +202,11 @@ impl AccountStore {
     }
 
     /// List the account's Routers. Any member.
+    ///
+    /// # Errors
+    ///
+    /// [`AccountError::NotFound`] if there is no such account and [`AccountError::NotAuthorized`]
+    /// if `caller` is not a member.
     pub fn list_routers(
         &self,
         account_id: &Principal,
@@ -188,6 +223,11 @@ impl AccountStore {
     }
 
     /// Resolve a Router's canister id. Any member. Returns `NotFound` if the Router is not issued.
+    ///
+    /// # Errors
+    ///
+    /// [`AccountError::NotFound`] if there is no such account or Router, and
+    /// [`AccountError::NotAuthorized`] if `caller` is not a member.
     pub fn resolve_router(
         &self,
         account_id: &Principal,

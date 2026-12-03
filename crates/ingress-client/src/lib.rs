@@ -41,7 +41,6 @@
 #![expect(
     clippy::exhaustive_structs,
     clippy::fn_params_excessive_bools,
-    clippy::missing_errors_doc,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     reason = "existing violations; remove each lint as the crate becomes clean of it"

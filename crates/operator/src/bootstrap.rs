@@ -371,6 +371,12 @@ struct ProvisionInitArgsMirror {
 ///   both flags is rejected because an unseeded Provision has no bootstrap authority.
 /// - `account` takes **no** init argument (`crates/account/src/lib.rs`: `#[init] fn init()`
 ///   is empty), so JSON is rejected and absence yields empty bytes.
+///
+/// # Errors
+///
+/// Returns a message when `account` is given `--init-args`, `provision` is given neither flag,
+/// the hex is not an even-length hex string, or the Provision JSON does not parse, names an
+/// invalid or anonymous `governance_principal`, or fails to Candid-encode.
 pub fn load_init_args(
     kind: BootstrapKind,
     init_args_json: Option<&str>,
@@ -592,6 +598,12 @@ fn print_hash_comparison(label: &str, local_sha256: &str, module_hash: Option<&[
 /// Run `bootstrap deploy` (plan-only unless `request.confirm`).
 ///
 /// Returns the freshly created canister id.
+///
+/// # Errors
+///
+/// Returns [`OperatorError::Message`] when a management call (`create_canister`, `upload_chunk`,
+/// `install_chunked_code`, `canister_status`) fails; a canister created before the failure
+/// is left in place.
 pub async fn execute_deploy<T: ManagementTransport + Sync>(
     transport: &T,
     request: &DeployRequest,
@@ -664,6 +676,12 @@ fn chunk_hash(chunk: &[u8]) -> ChunkHash {
 }
 
 /// Run `bootstrap upgrade` (plan-only unless `request.confirm`).
+///
+/// # Errors
+///
+/// Returns [`OperatorError::Message`] when the preflight `canister_status` or any management
+/// call of the upgrade fails. A failure after the stop leaves the canister stopped, and the
+/// message printed to stderr says so.
 pub async fn execute_upgrade<T: ManagementTransport + Sync>(
     transport: &T,
     request: &UpgradeRequest,
@@ -766,6 +784,11 @@ async fn run_upgrade_steps<T: ManagementTransport + Sync>(
 }
 
 /// Read-only `canister_status` used by deployment reconciliation.
+///
+/// # Errors
+///
+/// Returns [`OperatorError::Message`] when the connection cannot be opened or the
+/// `canister_status` call fails.
 pub async fn read_canister_status(
     network: &str,
     identity: Option<&std::path::Path>,
@@ -779,6 +802,10 @@ pub async fn read_canister_status(
 }
 
 /// Run `bootstrap status`: print state, cycles, and module hash.
+///
+/// # Errors
+///
+/// Returns [`OperatorError::Message`] when the `canister_status` call fails.
 pub async fn execute_status<T: ManagementTransport + Sync>(
     transport: &T,
     target: Principal,
@@ -828,6 +855,12 @@ pub async fn execute_status<T: ManagementTransport + Sync>(
 /// Entry point wired into [`crate::run`]: connect through the shared ingress layer and run
 /// one bootstrap command. Bootstrap commands never touch `--provision`; their destination is
 /// always the management canister.
+///
+/// # Errors
+///
+/// Returns [`OperatorError::Message`] when a deploy that attaches cycles targets `ic`, the
+/// connection cannot be opened, the wasm file or init arguments cannot be loaded, the target
+/// is not a principal, or a management call fails.
 pub async fn execute(
     command: crate::cli::BootstrapCommand,
     network: &str,

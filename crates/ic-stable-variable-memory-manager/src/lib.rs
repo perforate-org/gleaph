@@ -22,7 +22,6 @@
     clippy::manual_let_else,
     clippy::missing_panics_doc,
     clippy::unwrap_used,
-    missing_docs,
     unsafe_code,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -123,6 +122,9 @@ pub struct MemoryManager<M: Memory> {
 }
 
 impl<M: Memory> MemoryManager<M> {
+    /// Opens the manager stored in `memory`, or formats a new one when `memory` is empty, with
+    /// [`DEFAULT_FIRST_EXTENT_PAGES`] for memories without a policy. Panics when `memory` holds
+    /// something else or cannot grow.
     pub fn init(memory: M) -> Self {
         Self::init_with_default_first_extent(memory, DEFAULT_FIRST_EXTENT_PAGES)
     }
@@ -189,12 +191,15 @@ impl<M: Memory> MemoryManager<M> {
         }
     }
 
+    /// Returns the underlying memory, or `None` while a [`VirtualMemory`] from this manager is
+    /// still alive.
     #[must_use]
     pub fn into_memory(self) -> Option<M> {
         Rc::into_inner(self.inner).map(|inner| inner.into_inner().memory)
     }
 }
 
+/// One of the manager's memories, addressed from offset 0 and grown independently of the others.
 #[derive(Clone)]
 pub struct VirtualMemory<M: Memory> {
     memory_index: usize,

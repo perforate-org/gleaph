@@ -11,15 +11,18 @@ verus! {
 /// Words in one 64 KiB stable-memory page.
 pub const PAGE_WORDS: u64 = 16384;
 
+/// Word-addressed memory: the contract the core assumes of stable memory.
 pub trait Mem {
     /// The whole memory, one entry per 32-bit word.
     spec fn words(&self) -> Seq<u32>;
 
+    /// Number of words in memory.
     fn word_len(&self) -> (r: u64)
         ensures
             r == self.words().len(),
     ;
 
+    /// Reads word `w`.
     fn read(&self, w: u64) -> (r: u32)
         requires
             w < self.words().len(),
@@ -27,6 +30,7 @@ pub trait Mem {
             r == self.words()[w as int],
     ;
 
+    /// Writes `v` to word `w`; every other word keeps its value.
     fn write(&mut self, w: u64, v: u32)
         requires
             w < old(self).words().len(),
@@ -65,10 +69,12 @@ pub trait Mem {
 
 /// Heap memory for tests and benches.
 pub struct VecMem {
+    /// The memory, one entry per word.
     pub words: Vec<u32>,
 }
 
 impl VecMem {
+    /// Creates an empty memory.
     #[must_use]
     pub fn new() -> (r: Self)
         ensures

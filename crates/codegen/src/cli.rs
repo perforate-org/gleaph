@@ -189,6 +189,13 @@ fn parse_format(formats: &[String]) -> Result<RustFormatMode, CodegenError> {
 }
 
 /// Run code generation with parsed [`CodegenArgs`].
+///
+/// # Errors
+///
+/// Returns [`CodegenError`] when the arguments are inconsistent (conflicting or incomplete
+/// manifest sources, missing or unknown target, bad `--format`), when the manifest cannot be
+/// read, fetched or validated, when the selected renderer rejects it, when Rust formatting fails,
+/// or when the output file cannot be written.
 pub fn run(args: CodegenArgs) -> Result<(), CodegenError> {
     let rust_format = parse_format(&args.format)?;
     if args.manifest.is_some() && args.canister.is_some() {

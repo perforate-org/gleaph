@@ -50,6 +50,11 @@ fn effective_rkyv_extension_binary_decode() -> &'static (dyn ExtensionBinaryDeco
 /// Registers a process-wide [`ExtensionBinaryDecode`] for rkyv [`ExtensionBinaryWire`] deserialization.
 ///
 /// Returns `Ok(())` if this call installed the decoder, or `Err(`[`GlobalRkyvExtensionDecodeAlreadyInstalled`]`)` if a decoder was already set (first wins).
+///
+/// # Errors
+///
+/// Returns [`GlobalRkyvExtensionDecodeAlreadyInstalled`] when a decoder was already installed;
+/// the earlier one stays in effect.
 pub fn try_install_global_rkyv_extension_binary_decode(
     decoder: &'static (dyn ExtensionBinaryDecode + Sync),
 ) -> Result<(), GlobalRkyvExtensionDecodeAlreadyInstalled> {
@@ -64,6 +69,8 @@ pub struct RkyvExtensionDecodeScopeGuard {
 }
 
 impl RkyvExtensionDecodeScopeGuard {
+    /// Makes `decoder` this thread's rkyv extension decoder, taking precedence over the global
+    /// one, until the returned guard drops.
     pub fn set(decoder: &'static (dyn ExtensionBinaryDecode + Sync)) -> Self {
         let previous = RKYV_EXT_DECODE_OVERRIDE.with(|c| c.replace(Some(decoder)));
         Self { previous }
@@ -254,6 +261,11 @@ where
 ///
 /// This function never copies. For unaligned subslices or buffers of unknown provenance, use
 /// [`rkyv_from_wire_bytes`] instead.
+///
+/// # Errors
+///
+/// Returns a message when `bytes` is empty, or a message naming `T` when they fail rkyv
+/// validation (including a misaligned root) or deserialization.
 pub fn rkyv_from_aligned_bytes<T>(bytes: &[u8]) -> Result<T, String>
 where
     T: Archive,
@@ -274,6 +286,10 @@ where
 /// On native targets, delegates to [`rkyv_from_aligned_bytes`] when the buffer is already
 /// root-aligned (typical for `rkyv::to_bytes` output in `Vec`). On wasm32 and on misaligned
 /// slices, copies into an [`AlignedVec`] first.
+///
+/// # Errors
+///
+/// Returns a message when `bytes` is empty, fails rkyv validation, or fails to deserialize.
 pub fn rkyv_from_wire_bytes<T>(bytes: &[u8]) -> Result<T, String>
 where
     T: Archive,

@@ -24,7 +24,6 @@
     clippy::indexing_slicing,
     clippy::inline_always,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
     clippy::ref_option,
@@ -34,7 +33,6 @@
     clippy::unnecessary_wraps,
     clippy::unused_self,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     unreachable_pub,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -433,4 +431,26 @@ fn lookup_range_intersection_page_for_label(
     canister::lookup_range_intersection_page_for_label(req)
 }
 
-ic_cdk::export_candid!();
+/// The Candid service, kept in a private module so the `get_candid_pointer` export the macro
+/// writes (`#[no_mangle]`, so still exported from the wasm) is not part of this crate's API.
+mod candid_export {
+    use super::{
+        EdgePostingHit, EdgePostingHitPage, GraphId, IndexBuildCleanupStatus,
+        IndexBuildControlRequest, IndexBuildDmlRequest, IndexBuildError, IndexBuildSealRequest,
+        IndexBuildSealStatus, IndexBuildStatus, IndexInitArgs, IndexLabelIntersectionRequest,
+        IndexPostingBatchProgress, IndexPostingMutation, IndexPostingPurgeCursor,
+        IndexPostingPurgeStepResult, IndexPurgeKind, LabelIntersectionPageRequest,
+        LabelLookupPageRequest, LabelLookupPageResult, LookupEdgeEqualBatchRequest,
+        LookupEdgeEqualBatchResult, LookupEdgeEqualPageRequest, LookupEdgeRangePageRequest,
+        LookupEqualBatchRequest, LookupEqualBatchResult, LookupEqualPageForLabelRequest,
+        LookupEqualPageRequest, LookupIntersectionPageForLabelRequest,
+        LookupIntersectionPageRequest, LookupPropertyIntersectionPageRequest,
+        LookupRangeIntersectionPageForLabelRequest, LookupRangeIntersectionPageRequest,
+        LookupRangePageForLabelRequest, LookupRangePageRequest, LookupValuePostingCountPageRequest,
+        PhysicalIndexId, PostingHit, PostingHitPage, PostingRangeRequest, Principal,
+        PropertyIntersectionPage, RegisterIndexBuildRequest, ShardDetachCursor,
+        ShardDetachStepResult, ShardId, ValuePostingCountPage,
+    };
+
+    ic_cdk::export_candid!();
+}

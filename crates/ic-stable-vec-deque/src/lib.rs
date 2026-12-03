@@ -37,7 +37,6 @@
     clippy::iter_without_into_iter,
     clippy::struct_excessive_bools,
     clippy::trivially_copy_pass_by_ref,
-    missing_docs,
     unreachable_pub,
     unsafe_code,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -57,6 +56,7 @@ mod slot;
 mod storable;
 mod types;
 #[expect(
+    missing_docs,
     unused_qualifications,
     reason = "the Lean model anchors this file's text (formal/SOURCES.sha256)"
 )]

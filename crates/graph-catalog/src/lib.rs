@@ -13,11 +13,9 @@
 #![expect(
     clippy::expect_used,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::missing_fields_in_debug,
     clippy::unnecessary_wraps,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
@@ -45,15 +43,26 @@ type CatalogTypeKey = String;
 
 /// Resolves a property graph name from catalog DDL to a federation [`GraphId`].
 pub trait GraphNameLookup {
+    /// Returns the [`GraphId`] registered for `graph_name` (dot-joined [`object_name_key`] form),
+    /// or `None` when no such property graph is registered.
     fn lookup_graph_id(&self, graph_name: &str) -> Option<GraphId>;
 }
 
 /// Resolves and interns GQL graph **type** names to [`GraphTypeId`].
 pub trait GraphTypeLookup {
+    /// Returns the id already interned for `type_name`, or `None` when the type is unknown.
     fn lookup_graph_type_id(&self, type_name: &str) -> Option<GraphTypeId>;
 
+    /// Returns the id for `type_name`, allocating and recording a new one when it is unknown.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`CatalogError`] when the implementation cannot allocate a new id; the catalog
+    /// propagates it unchanged from `CREATE GRAPH TYPE`.
     fn intern_graph_type_id(&mut self, type_name: &str) -> Result<GraphTypeId, CatalogError>;
 
+    /// Forgets the name-to-id mapping for `type_name` and returns the id it had, or `None` when the
+    /// type was unknown (the catalog then treats `DROP GRAPH TYPE` as a no-op).
     fn remove_graph_type_by_name(&mut self, type_name: &str) -> Option<GraphTypeId>;
 }
 
@@ -132,6 +141,16 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
     /// to persist source slices rather than AST values, so a cache can be rebuilt after upgrade.
     ///
     /// Handles `CREATE` / `DROP` for graph types and property graphs. Other [`Statement`] variants are ignored.
+    ///
+    /// # Errors
+    ///
+    /// Stops at the first failing statement and returns its error; earlier statements stay applied:
+    /// [`CatalogError::GraphTypeExists`] for a duplicate `CREATE GRAPH TYPE` without `OR REPLACE`,
+    /// [`CatalogError::GraphNotRegistered`] for a `CREATE GRAPH` name the lookup does not know,
+    /// [`CatalogError::GraphTypeNotFound`] for a `TYPED` reference to an unknown type,
+    /// [`CatalogError::Unsupported`] for `LIKE`, `COPY OF` or a duplicate graph without
+    /// `OR REPLACE` / `IF NOT EXISTS`, [`CatalogError::InvalidDefinition`] when a definition span
+    /// lies outside `source`, and any error from [`GraphTypeLookup::intern_graph_type_id`].
     pub fn apply_statement_block(
         &mut self,
         block: &StatementBlock,
@@ -308,6 +327,12 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
     /// - Inline or `TYPED` binding → [`Some`] schema, unless the definition fails validation
     ///   ([`CatalogError::InvalidDefinition`]) or a `TypeRef` target is missing
     ///   ([`CatalogError::GraphTypeNotFound`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CatalogError::GraphTypeNotFound`] when a `TYPED` binding names a removed type, and
+    /// [`CatalogError::InvalidDefinition`] when the stored source no longer parses or the schema
+    /// cannot be built from it.
     pub fn try_property_schema_for_graph_id(
         &self,
         graph_id: GraphId,
@@ -335,6 +360,11 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
     /// Resolves the bound graph type definition for a property graph, if any.
     ///
     /// Returns [`None`] for reserved ids, missing bindings, or open `ANY` graphs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CatalogError::GraphTypeNotFound`] when a `TYPED` binding names a removed type, and
+    /// [`CatalogError::InvalidDefinition`] when the stored source no longer parses.
     pub fn graph_type_definition_for_graph_id(
         &self,
         graph_id: GraphId,
@@ -360,6 +390,11 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
     /// This read-only accessor lets owning facades preflight a `TYPED` binding before the graph
     /// binding is inserted. The source string in `type_map` remains canonical; the parsed value
     /// is only a heap cache and is rebuilt on demand after upgrade.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`CatalogError::InvalidDefinition`] when the stored source no longer parses as a
+    /// graph type definition.
     pub fn graph_type_definition_for_type_id(
         &self,
         type_id: GraphTypeId,
@@ -377,6 +412,8 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
         Ok(Some(definition))
     }
 
+    /// Drops the schema binding of `graph_id` and its cached definition, leaving the graph open
+    /// (no schema); a missing binding is a no-op. Named graph types are untouched.
     pub fn remove_graph_binding(&mut self, graph_id: GraphId) {
         self.binding_map.remove(&graph_id);
         self.binding_cache.borrow_mut().remove(&graph_id);

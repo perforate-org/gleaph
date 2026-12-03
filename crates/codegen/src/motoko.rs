@@ -5,6 +5,11 @@ use crate::ir::normalize_manifest;
 use crate::{CodegenIr, ManifestError, OperationKind, PreparedManifest, SemanticType};
 
 /// Generate a Motoko canister-side prepared-query facade.
+///
+/// # Errors
+///
+/// Returns the [`ManifestError`] from [`validate_manifest`](crate::validate_manifest) when the
+/// manifest is invalid.
 pub fn generate_motoko(manifest: &PreparedManifest) -> Result<String, ManifestError> {
     let ir = normalize_manifest(manifest)?;
     Ok(generate_ir(&ir))
