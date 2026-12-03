@@ -2556,7 +2556,7 @@ pub(crate) fn artifact_publish_metadata_with_caller(
         byte_length: args.byte_length,
         chunk_hashes: args.chunk_hashes,
         created_at_ns: now_ns,
-        verified: false,
+        verification: crate::types::ArtifactVerification::Pending,
     };
 
     let result = store.publish_metadata(metadata);

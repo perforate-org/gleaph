@@ -7,10 +7,12 @@
 //! (Rust canister helpers) depend on this crate so the wire contract has a single source of truth.
 
 #![expect(
-    clippy::allow_attributes,
     clippy::exhaustive_structs,
+    reason = "Candid records: the fields are the wire contract, and both ends build them by literal"
+)]
+#![expect(
+    clippy::allow_attributes,
     clippy::missing_errors_doc,
-    clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
     reason = "existing violations; remove each lint as the crate becomes clean of it"

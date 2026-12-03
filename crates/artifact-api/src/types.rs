@@ -100,16 +100,16 @@ pub struct ArtifactStorageId(pub u64);
 // === Publish / status / upload arguments ====================================
 
 /// Immutable artifact metadata published by governance (result of `artifact_publish_metadata`).
-/// `verified` records that the uploaded chunks passed full SHA-256 verification; it flips once
-/// on the final chunk and is then durable.
+/// `verification` records whether the uploaded chunks passed full SHA-256 verification; it turns
+/// [`ArtifactVerification::Verified`] once, on the final chunk, and then stays.
 ///
 /// Source: `crates/provision/provision.did:72-80`,
 /// `crates/provision/src/types.rs:428-441`. Field order follows the did. `storage_id : nat64`
 /// is the shared [`ArtifactStorageId`] newtype; Candid encodes it transparently.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ArtifactMetadata {
-    /// Durable flag set once full SHA-256 verification succeeds.
-    pub verified: bool,
+    /// Whether full SHA-256 verification has succeeded; durable once it has.
+    pub verification: ArtifactVerification,
     /// Canonical wire identity of the artifact.
     pub artifact_id: ArtifactId,
     /// Declared per-chunk SHA-256 hashes.
@@ -120,6 +120,16 @@ pub struct ArtifactMetadata {
     pub created_at_ns: u64,
     /// Internal fixed-length storage id used as the chunk-store key prefix.
     pub storage_id: ArtifactStorageId,
+}
+
+/// How far an artifact's uploaded chunks have been checked against its declared SHA-256.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
+pub enum ArtifactVerification {
+    /// Chunks are still arriving, or the full hash has not been checked yet. A new publish may
+    /// replace the metadata.
+    Pending,
+    /// Every chunk is stored and the full SHA-256 matched; the metadata is now immutable.
+    Verified,
 }
 
 /// Arguments for `artifact_publish_metadata`.

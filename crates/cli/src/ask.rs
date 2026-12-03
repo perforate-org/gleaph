@@ -2911,6 +2911,7 @@ mod tests {
     fn general_bindings_map_typed_route_slots() {
         use gleaph_sdk::routing::{DebugInterpretation, DebugSlot};
         let route = DebugInterpretation {
+            status: gleaph_router_wire::InterpretationStatus::Answered,
             operation: Some("citation-reach".into()),
             probabilities: vec![0.9],
             slots: vec![
@@ -2931,8 +2932,6 @@ mod tests {
                     rule: "hops".into(),
                 },
             ],
-            incomplete: false,
-            abstain: false,
             context_fingerprint: vec![0; 32],
             model_version: 1,
         };
@@ -3012,6 +3011,7 @@ mod tests {
             }
         };
         let route = gleaph_sdk::routing::DebugInterpretation {
+            status: gleaph_router_wire::InterpretationStatus::Answered,
             operation: Some("films-by-conditions".to_owned()),
             probabilities: vec![1.0],
             slots: vec![
@@ -3031,8 +3031,6 @@ mod tests {
                     "SF",
                 ),
             ],
-            incomplete: false,
-            abstain: false,
             context_fingerprint: vec![0; 32],
             model_version: 1,
         };
@@ -3096,6 +3094,7 @@ mod tests {
     #[test]
     fn general_bindings_keep_text_entities() {
         let route = gleaph_sdk::routing::DebugInterpretation {
+            status: gleaph_router_wire::InterpretationStatus::Answered,
             operation: Some("shortest-path".to_owned()),
             probabilities: vec![1.0],
             slots: vec![gleaph_sdk::routing::DebugSlot {
@@ -3106,8 +3105,6 @@ mod tests {
                 end: 4,
                 rule: "anchor".to_owned(),
             }],
-            incomplete: false,
-            abstain: false,
             context_fingerprint: vec![0; 32],
             model_version: 1,
         };

@@ -835,7 +835,7 @@ fn artifact_metadata(
         byte_length,
         chunk_hashes,
         created_at_ns: 1,
-        verified: false,
+        verification: crate::types::ArtifactVerification::Pending,
     }
 }
 
@@ -1908,7 +1908,7 @@ fn artifact_audit_stable_layout_uses_separate_memory_id() {
         byte_length: 1,
         chunk_hashes: vec![sha256(b"i")],
         created_at_ns: 501,
-        verified: false,
+        verification: crate::types::ArtifactVerification::Pending,
     };
     catalog_map.insert(artifact_id.clone(), metadata.clone());
 

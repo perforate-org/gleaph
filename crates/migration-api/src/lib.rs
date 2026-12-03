@@ -5,8 +5,11 @@
 //! policy; those concerns remain with their owning crates.
 
 #![expect(
-    clippy::as_conversions,
     clippy::exhaustive_structs,
+    reason = "Candid records: the fields are the wire contract, and both ends build them by literal"
+)]
+#![expect(
+    clippy::as_conversions,
     clippy::indexing_slicing,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"

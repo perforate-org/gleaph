@@ -15,6 +15,7 @@ use crate::types::{
 /// Chunk slices borrow from the planned input, so planning never duplicates the artifact bytes;
 /// each ≤1 MiB chunk is copied once at upload time by [`crate::driver::ingest_artifact`].
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct ArtifactPlan<'a> {
     /// Canonical wire identity (`canister_kind + semantic_version + sha256`).
     pub artifact_id: ArtifactId,

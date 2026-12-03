@@ -132,15 +132,22 @@ type ArtifactId = record {
   canister_kind : CanisterKind;
 };
 // Immutable artifact metadata published by governance (result of `artifact_publish_metadata`).
-// `verified` records that the uploaded chunks passed full SHA-256 verification; it flips once
-// on the final chunk and is then durable.
+// `verification` records whether the uploaded chunks passed full SHA-256 verification; it turns
+// `Verified` once, on the final chunk, and then stays.
 //
 // Source: `crates/provision/provision.did:72-80`,
 // `crates/provision/src/types.rs:428-441`. Field order follows the did. `storage_id : nat64`
 // is the shared [`ArtifactStorageId`] newtype; Candid encodes it transparently.
+// How far an artifact's uploaded chunks have been checked against its declared SHA-256.
+type ArtifactVerification = variant {
+  // Chunks are still arriving, or the full hash has not been checked yet.
+  Pending;
+  // Every chunk is stored and the full SHA-256 matched; the metadata is now immutable.
+  Verified;
+};
 type ArtifactMetadata = record {
-  // Durable flag set once full SHA-256 verification succeeds.
-  verified : bool;
+  // Whether full SHA-256 verification has succeeded; durable once it has.
+  verification : ArtifactVerification;
   // Canonical wire identity of the artifact.
   artifact_id : ArtifactId;
   // Declared per-chunk SHA-256 hashes.

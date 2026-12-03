@@ -115,16 +115,15 @@ pub struct DebugSlot {
 /// probabilities, the context fingerprint and the model version.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq)]
 pub struct DebugInterpretation {
-    /// Selected operation, absent when the decision abstains.
+    /// Whether the chosen operation can run, needs input, or none was chosen, as in
+    /// [`Interpretation::status`].
+    pub status: InterpretationStatus,
+    /// Selected operation, absent when the status is [`InterpretationStatus::Unsupported`].
     pub operation: Option<String>,
     /// Probabilities in context operation order.
     pub probabilities: Vec<f32>,
     /// Typed slots with their question spans.
     pub slots: Vec<DebugSlot>,
-    /// At least one required slot is missing or ambiguous.
-    pub incomplete: bool,
-    /// The model, threshold or strong OOS rule decided not to execute.
-    pub abstain: bool,
     /// Router context fingerprint.
     pub context_fingerprint: Vec<u8>,
     /// Frozen routing model version.

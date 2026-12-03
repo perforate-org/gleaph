@@ -297,7 +297,10 @@ fn router_builds_context_and_routes_movie_catalog() {
         .expect("raw interpret");
     let raw = decode::<DebugInterpretation>(&reply, "debug_interpret").expect("raw route");
     assert_eq!(raw.operation.as_deref(), Some("films-by-conditions"));
-    assert!(!raw.abstain);
+    assert_ne!(
+        raw.status,
+        gleaph_router_wire::InterpretationStatus::Unsupported
+    );
     assert!(
         raw.probabilities
             .iter()
@@ -324,7 +327,10 @@ fn router_builds_context_and_routes_movie_catalog() {
         decode::<Vec<DebugInterpretation>>(&reply, "debug_interpret_batch").expect("raw batch");
     assert_eq!(batch.len(), 2);
     assert_eq!(batch[0].operation.as_deref(), Some("films-by-conditions"));
-    assert!(batch[1].abstain);
+    assert_eq!(
+        batch[1].status,
+        gleaph_router_wire::InterpretationStatus::Unsupported
+    );
     assert_eq!(batch[0].context_fingerprint, batch[1].context_fingerprint);
 }
 

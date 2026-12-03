@@ -23,10 +23,10 @@ mod domains;
 
 use gleaph_routing_wire::WIRE_VERSION;
 pub use gleaph_routing_wire::{
-    GENERAL_ROUTE_VERSION, GeneralRouteBatchRequest, GeneralRouteRequest, GeneralRouteResult,
-    GeneralRoutingContext, GeneralSlot, GeneralSlotLiteral, MAX_GENERAL_BATCH_QUESTIONS,
-    MAX_GENERAL_BATCH_TEXT_BYTES, MAX_GENERAL_CONTEXT_BYTES, MAX_GENERAL_OPERATIONS,
-    MAX_GENERAL_TEXT_BYTES,
+    GENERAL_ROUTE_VERSION, GeneralRouteBatchRequest, GeneralRouteDecision, GeneralRouteRequest,
+    GeneralRouteResult, GeneralRoutingContext, GeneralSlot, GeneralSlotLiteral,
+    MAX_GENERAL_BATCH_QUESTIONS, MAX_GENERAL_BATCH_TEXT_BYTES, MAX_GENERAL_CONTEXT_BYTES,
+    MAX_GENERAL_OPERATIONS, MAX_GENERAL_TEXT_BYTES,
 };
 
 fn wire_to_router_context(context: &GeneralRoutingContext) -> Result<RoutingContext, String> {
@@ -179,12 +179,15 @@ fn route_text(
             }
         }
     }
+    let decision = match selected {
+        None => GeneralRouteDecision::Abstain,
+        Some(operation) if incomplete => GeneralRouteDecision::NeedsInput(operation),
+        Some(operation) => GeneralRouteDecision::Execute(operation),
+    };
     Ok(GeneralRouteResult {
-        operation: selected,
+        decision,
         probabilities,
         slots,
-        incomplete,
-        abstain: abstain_rule || abstain_by_threshold || incomplete,
         context_fingerprint: fingerprint.to_vec(),
         model_version: router.artifact().model_version,
     })
@@ -363,9 +366,10 @@ mod general_route_tests {
             context: context(6),
         })
         .expect("route");
-        assert_eq!(result.operation.as_deref(), Some("films-by-year"));
-        assert!(!result.abstain);
-        assert!(!result.incomplete);
+        assert_eq!(
+            result.decision,
+            GeneralRouteDecision::Execute("films-by-year".into())
+        );
         assert_eq!(result.slots.len(), 3);
         assert_eq!(result.model_version, 1);
         assert_eq!(result.probabilities.len(), 6);
@@ -385,7 +389,7 @@ mod general_route_tests {
             context,
         })
         .expect("route");
-        assert_eq!(result.operation.as_deref(), Some("films-by-year"));
+        assert_eq!(result.decision.operation(), Some("films-by-year"));
         let genre = result
             .slots
             .iter()
@@ -396,8 +400,10 @@ mod general_route_tests {
             GeneralSlotLiteral::Text("ドラマ映画".to_owned())
         );
         assert_eq!(genre.surface, "drama");
-        assert!(!result.abstain);
-        assert!(!result.incomplete);
+        assert_eq!(
+            result.decision,
+            GeneralRouteDecision::Execute("films-by-year".into())
+        );
     }
 
     #[test]
@@ -416,7 +422,7 @@ mod general_route_tests {
         })
         .expect("route");
 
-        assert_eq!(result.operation.as_deref(), Some("films-by-year"));
+        assert_eq!(result.decision.operation(), Some("films-by-year"));
         let slot = |name: &str| {
             result
                 .slots
@@ -430,8 +436,10 @@ mod general_route_tests {
             slot("genre").value,
             GeneralSlotLiteral::Text("SF映画".into())
         );
-        assert!(!result.incomplete);
-        assert!(!result.abstain);
+        assert_eq!(
+            result.decision,
+            GeneralRouteDecision::Execute("films-by-year".into())
+        );
     }
 
     #[test]
@@ -450,13 +458,15 @@ mod general_route_tests {
         })
         .expect("route");
 
-        assert_eq!(result.operation.as_deref(), Some("films-by-year"));
+        assert_eq!(result.decision.operation(), Some("films-by-year"));
         assert!(
             !result.slots.iter().any(|slot| slot.name == "genre"),
             "the particle must not survive as a genre slot"
         );
-        assert!(result.incomplete);
-        assert!(result.abstain);
+        assert_eq!(
+            result.decision,
+            GeneralRouteDecision::NeedsInput("films-by-year".into())
+        );
     }
 
     #[test]
@@ -466,8 +476,7 @@ mod general_route_tests {
             context: context(6),
         };
         let oos = general_route_impl(request.clone()).expect("route");
-        assert!(oos.abstain);
-        assert!(oos.operation.is_none());
+        assert_eq!(oos.decision, GeneralRouteDecision::Abstain);
         request.context.context_fingerprint = vec![0; 32];
         assert!(general_route_impl(request).is_err());
     }
@@ -484,8 +493,8 @@ mod general_route_tests {
         };
         let results = route_general_batch(request).expect("batch");
         assert_eq!(results.len(), 2);
-        assert_eq!(results[0].operation.as_deref(), Some("films-by-year"));
-        assert!(results[1].abstain);
+        assert_eq!(results[0].decision.operation(), Some("films-by-year"));
+        assert_eq!(results[1].decision, GeneralRouteDecision::Abstain);
         assert_eq!(
             results[0].context_fingerprint,
             results[1].context_fingerprint

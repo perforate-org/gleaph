@@ -5,8 +5,7 @@
 
 #![expect(
     clippy::exhaustive_structs,
-    clippy::struct_excessive_bools,
-    reason = "existing violations; remove each lint as the crate becomes clean of it"
+    reason = "Candid records: the fields are the wire contract, and both ends build them by literal"
 )]
 #![warn(missing_docs)]
 
@@ -55,6 +54,10 @@ pub enum OperationKind {
 
 /// Metadata for one generated prepared operation.
 #[derive(Clone, Debug, CandidType, Deserialize, Serialize, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag says whether the operation accepts one optional request field; the two vary independently"
+)]
 pub struct PreparedOperation {
     /// Operation name as exposed by the Router.
     pub name: String,
@@ -101,6 +104,10 @@ pub struct PreparedRegistration {
 
 /// Input parameter metadata for a prepared operation.
 #[derive(Clone, Debug, CandidType, Deserialize, Serialize, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "`required` and `nullable` are independent properties of the parameter, spelled as in the manifest JSON"
+)]
 pub struct Parameter {
     /// Parameter name used in the operation's wire representation.
     pub name: String,
@@ -130,6 +137,10 @@ pub struct ResultSchema {
 
 /// One column in a prepared operation's result row.
 #[derive(Clone, Debug, CandidType, Deserialize, Serialize, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "nullability is a yes-or-no property of the column, spelled as in the manifest JSON"
+)]
 pub struct Column {
     /// Column name in the operation's wire representation.
     pub name: String,
@@ -253,6 +264,10 @@ pub enum SemanticType {
 
 /// A field in a semantic record.
 #[derive(Clone, Debug, CandidType, Deserialize, Serialize, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "nullability is a yes-or-no property of the field, spelled as in the manifest JSON"
+)]
 pub struct RecordField {
     /// Field name in the wire representation.
     pub name: String,

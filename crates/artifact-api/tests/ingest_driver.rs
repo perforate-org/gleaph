@@ -26,8 +26,9 @@ use std::sync::Mutex;
 
 use gleaph_artifact_api::types::{
     ArtifactError, ArtifactId, ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload,
-    ArtifactUploadChunkArgs, ArtifactUploadState, CanisterKind, MAX_CHUNK_BYTES,
-    ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseManifest, ReleasePublishArgs,
+    ArtifactUploadChunkArgs, ArtifactUploadState, ArtifactVerification, CanisterKind,
+    MAX_CHUNK_BYTES, ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseManifest,
+    ReleasePublishArgs,
 };
 use gleaph_artifact_api::{
     ArtifactTransport, IngestError, IngestOutcome, ingest_artifact, plan_artifact,
@@ -179,7 +180,7 @@ impl ArtifactTransport for FakeTransport {
             return Err(error.clone());
         }
         Ok(ArtifactMetadata {
-            verified: false,
+            verification: ArtifactVerification::Pending,
             artifact_id: ArtifactId::new(args.canister_kind, args.semantic_version, args.sha256),
             chunk_hashes: args.chunk_hashes,
             byte_length: args.byte_length,

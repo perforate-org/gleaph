@@ -4,10 +4,13 @@
 //! SDK and canister runtimes that need to decode Router response blobs.
 
 #![expect(
+    clippy::exhaustive_structs,
+    reason = "Candid records: the fields are the wire contract, and both ends build them by literal"
+)]
+#![expect(
     clippy::as_conversions,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
-    clippy::exhaustive_structs,
     clippy::indexing_slicing,
     clippy::missing_errors_doc,
     clippy::too_many_lines,

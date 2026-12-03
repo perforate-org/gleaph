@@ -183,11 +183,14 @@ mod tests {
 
         fn debug_interpret(&self, _text: &str) -> Result<DebugInterpretation, String> {
             Ok(DebugInterpretation {
+                status: if self.abstain {
+                    gleaph_router_wire::InterpretationStatus::Unsupported
+                } else {
+                    gleaph_router_wire::InterpretationStatus::Answered
+                },
                 operation: (!self.abstain).then(|| "films-by-conditions".into()),
                 probabilities: vec![0.9, 0.1],
                 slots: Vec::new(),
-                incomplete: false,
-                abstain: self.abstain,
                 context_fingerprint: vec![7; 32],
                 model_version: 1,
             })

@@ -17,10 +17,8 @@
 #![expect(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
-    clippy::exhaustive_structs,
     clippy::indexing_slicing,
     clippy::missing_errors_doc,
-    clippy::struct_excessive_bools,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![warn(missing_docs)]
@@ -31,6 +29,10 @@ mod stable;
 pub mod driver;
 pub mod pipeline;
 pub mod transport;
+#[expect(
+    clippy::exhaustive_structs,
+    reason = "Candid records: the fields are the wire contract, and both ends build them by literal"
+)]
 pub mod types;
 
 pub use driver::{IngestError, IngestOutcome, ingest_artifact};

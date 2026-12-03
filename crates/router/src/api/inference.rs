@@ -28,8 +28,8 @@ use gleaph_router_wire::{
 #[cfg(target_family = "wasm")]
 use gleaph_routing_wire::MAX_GENERAL_CONTEXT_BYTES;
 use gleaph_routing_wire::{
-    GeneralRouteBatchRequest, GeneralRouteRequest, GeneralRouteResult, MAX_GENERAL_BATCH_QUESTIONS,
-    MAX_GENERAL_BATCH_TEXT_BYTES, MAX_GENERAL_OPERATIONS,
+    GeneralRouteBatchRequest, GeneralRouteDecision, GeneralRouteRequest, GeneralRouteResult,
+    MAX_GENERAL_BATCH_QUESTIONS, MAX_GENERAL_BATCH_TEXT_BYTES, MAX_GENERAL_OPERATIONS,
 };
 
 /// Upper bound on question text forwarded to the inference canister. The canister enforces the same
@@ -392,18 +392,17 @@ async fn interpret_impl(graph_name: &str, text: String) -> Result<Interpretation
             "general route returned an empty context fingerprint".to_owned(),
         ));
     }
-    let Some(operation) = &result.operation else {
-        if !result.abstain {
-            return Err(RouterError::Internal(
-                "general route returned no operation without abstaining".to_owned(),
-            ));
+    let (operation, incomplete) = match &result.decision {
+        GeneralRouteDecision::Execute(operation) => (operation, false),
+        GeneralRouteDecision::NeedsInput(operation) => (operation, true),
+        GeneralRouteDecision::Abstain => {
+            return Ok(Interpretation {
+                status: InterpretationStatus::Unsupported,
+                operation: None,
+                parameters: Vec::new(),
+                missing: Vec::new(),
+            });
         }
-        return Ok(Interpretation {
-            status: InterpretationStatus::Unsupported,
-            operation: None,
-            parameters: Vec::new(),
-            missing: Vec::new(),
-        });
     };
     if !result
         .context_fingerprint
@@ -450,7 +449,7 @@ async fn interpret_impl(graph_name: &str, text: String) -> Result<Interpretation
         })
         .map(|parameter| parameter.name.clone())
         .collect();
-    let status = if result.incomplete {
+    let status = if incomplete {
         InterpretationStatus::NeedsInput
     } else {
         InterpretationStatus::Answered
@@ -699,8 +698,18 @@ async fn debug_interpret(
 
 /// Map the inference-wire debug result to the public diagnostic type.
 fn debug_from_route(result: GeneralRouteResult) -> DebugInterpretation {
+    let (status, operation) = match result.decision {
+        GeneralRouteDecision::Execute(operation) => {
+            (InterpretationStatus::Answered, Some(operation))
+        }
+        GeneralRouteDecision::NeedsInput(operation) => {
+            (InterpretationStatus::NeedsInput, Some(operation))
+        }
+        GeneralRouteDecision::Abstain => (InterpretationStatus::Unsupported, None),
+    };
     DebugInterpretation {
-        operation: result.operation,
+        status,
+        operation,
         probabilities: result.probabilities,
         slots: result
             .slots
@@ -721,8 +730,6 @@ fn debug_from_route(result: GeneralRouteResult) -> DebugInterpretation {
                 rule: slot.rule,
             })
             .collect(),
-        incomplete: result.incomplete,
-        abstain: result.abstain,
         context_fingerprint: result.context_fingerprint,
         model_version: result.model_version,
     }
@@ -797,7 +804,7 @@ async fn debug_interpret_batch(
                 "general raw batch context fingerprint mismatch".to_owned(),
             ));
         }
-        if let Some(operation) = &result.operation
+        if let Some(operation) = result.decision.operation()
             && !context_operation_ids.contains(operation)
         {
             return Err(RouterError::Internal(

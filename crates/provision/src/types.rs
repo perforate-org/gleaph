@@ -779,10 +779,10 @@ pub type ProvisionAdminError = UpsertDeploymentGrantError;
 pub use gleaph_artifact_api::types::{
     ArtifactAuditAction, ArtifactAuditEntry, ArtifactAuditOutcome, ArtifactError, ArtifactId,
     ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactStorageId, ArtifactUpload,
-    ArtifactUploadChunkArgs, ArtifactUploadState, CanisterKind, InstallError, MAX_ARTIFACT_BYTES,
-    MAX_ARTIFACT_CHUNKS, MAX_ARTIFACT_SEMANTIC_VERSION_LEN, ReleaseActivateArgs,
-    ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs, ReleaseInstallResult,
-    ReleaseManifest, ReleasePublishArgs,
+    ArtifactUploadChunkArgs, ArtifactUploadState, ArtifactVerification, CanisterKind, InstallError,
+    MAX_ARTIFACT_BYTES, MAX_ARTIFACT_CHUNKS, MAX_ARTIFACT_SEMANTIC_VERSION_LEN,
+    ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs,
+    ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs,
 };
 
 /// Stable key for one chunk of one artifact: fixed-length `(storage_id, chunk_index)` so the
@@ -1086,7 +1086,7 @@ mod shared_wire_tests {
     fn artifact_metadata_round_trips_between_provision_and_the_shared_contract() {
         let id = ArtifactId::new(CanisterKind::Graph, "1.0.0".to_owned(), [0x11; 32]);
         let metadata = ArtifactMetadata {
-            verified: false,
+            verification: ArtifactVerification::Pending,
             artifact_id: id.clone(),
             chunk_hashes: vec![[0x22; 32]],
             byte_length: 3,

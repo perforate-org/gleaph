@@ -188,7 +188,7 @@ fn general_route_instruction_grid() {
         "wasm_bytes={} sizes=6,10,20,50 tokens=32,96,256",
         wasm.len()
     );
-    println!("ops tokens instructions context_bytes max_probability operation abstain");
+    println!("ops tokens instructions context_bytes max_probability decision");
     let mut cells = Vec::new();
     for operations in [6usize, 10, 20, 50] {
         for tokens in [32usize, 96, 256] {
@@ -213,8 +213,8 @@ fn general_route_instruction_grid() {
             let context_bytes = Encode!(&request.context).expect("encode context").len();
             let maximum = result.probabilities.iter().copied().fold(0.0f32, f32::max);
             println!(
-                "{operations} {tokens} {instructions} {context_bytes} {maximum:.6} {:?} {}",
-                result.operation, result.abstain
+                "{operations} {tokens} {instructions} {context_bytes} {maximum:.6} {:?}",
+                result.decision
             );
             assert!(
                 instructions <= 5_000_000_000,

@@ -5,10 +5,12 @@
 //! same field and variant names; defining them once removes the three hand-maintained mirrors.
 
 #![expect(
-    clippy::as_conversions,
     clippy::exhaustive_structs,
+    reason = "Candid records: the fields are the wire contract, and both ends build them by literal"
+)]
+#![expect(
+    clippy::as_conversions,
     clippy::expect_used,
-    clippy::struct_excessive_bools,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -64,6 +66,10 @@ pub struct UpsertDeploymentGrantArgs {
 
 /// One canister recorded for a deployment, with whether an active job still references it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "`active` is a derived summary for display, not a state the record moves through"
+)]
 pub struct DeploymentCanister {
     /// The canister id.
     pub canister: Principal,
@@ -150,6 +156,10 @@ pub struct BillingGrantView {
 
 /// Read view of one provisioning job, exposed to the deployment read authority.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "`is_authorized_caller` answers a question about the caller, not about the job"
+)]
 pub struct ProvisionJobView {
     pub request_id: [u8; 32],
     pub deployment_id: gleaph_graph_kernel::provisioning::DeploymentId,

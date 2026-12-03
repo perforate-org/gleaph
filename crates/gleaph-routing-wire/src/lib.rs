@@ -8,8 +8,10 @@
 
 #![expect(
     clippy::exhaustive_structs,
+    reason = "Candid records: the fields are the wire contract, and both ends build them by literal"
+)]
+#![expect(
     clippy::expect_used,
-    clippy::struct_excessive_bools,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -65,6 +67,10 @@ pub struct GeneralDomainValue {
 
 /// One typed parameter in an operation card.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "whether the slot must be filled is a yes-or-no property of the parameter"
+)]
 pub struct GeneralParameter {
     pub name: String,
     #[serde(rename = "type")]
@@ -163,18 +169,37 @@ pub struct GeneralSlot {
     pub rule: String,
 }
 
+/// What a general route decided to do with the text.
+#[derive(Debug, Clone, PartialEq, Eq, CandidType, Deserialize)]
+pub enum GeneralRouteDecision {
+    /// The model chose this operation and every required slot is filled.
+    Execute(String),
+    /// The model chose this operation, but a required slot is missing or ambiguous; callers must
+    /// not execute it.
+    NeedsInput(String),
+    /// The model, threshold or strong OOS rule decided not to choose an operation.
+    Abstain,
+}
+
+impl GeneralRouteDecision {
+    /// The chosen operation, executable or not; `None` when the route abstained.
+    #[must_use]
+    pub fn operation(&self) -> Option<&str> {
+        match self {
+            Self::Execute(operation) | Self::NeedsInput(operation) => Some(operation),
+            Self::Abstain => None,
+        }
+    }
+}
+
 /// Reply from the general route method.
 #[derive(Debug, Clone, PartialEq, CandidType, Deserialize)]
 pub struct GeneralRouteResult {
-    /// Selected operation, absent when the decision abstains.
-    pub operation: Option<String>,
+    /// Whether to execute, which operation, or why not.
+    pub decision: GeneralRouteDecision,
     /// Probabilities in context operation order.
     pub probabilities: Vec<f32>,
     pub slots: Vec<GeneralSlot>,
-    /// At least one required slot is missing or ambiguous; callers must not execute.
-    pub incomplete: bool,
-    /// The model, threshold or strong OOS rule decided not to execute.
-    pub abstain: bool,
     pub context_fingerprint: Vec<u8>,
     pub model_version: u32,
 }
@@ -266,7 +291,7 @@ mod tests {
         let decoded: GeneralRouteRequest = Decode!(&bytes, GeneralRouteRequest).expect("decode");
         assert_eq!(decoded, request);
         let result = GeneralRouteResult {
-            operation: Some("film-search".into()),
+            decision: GeneralRouteDecision::Execute("film-search".into()),
             probabilities: vec![1.0],
             slots: vec![GeneralSlot {
                 name: "query".into(),
@@ -276,8 +301,6 @@ mod tests {
                 end: 10,
                 rule: "query".into(),
             }],
-            incomplete: false,
-            abstain: false,
             context_fingerprint: vec![0; 32],
             model_version: 1,
         };

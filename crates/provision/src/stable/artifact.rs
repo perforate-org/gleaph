@@ -16,7 +16,7 @@ use super::memory::{
 };
 use crate::types::{
     ArtifactAuditEntry, ArtifactChunk, ArtifactChunkKey, ArtifactError, ArtifactId,
-    ArtifactMetadata, ArtifactStorageId, ArtifactUpload, ArtifactUploadState,
+    ArtifactMetadata, ArtifactStorageId, ArtifactUpload, ArtifactUploadState, ArtifactVerification,
 };
 use candid::Principal;
 use std::cell::RefCell;
@@ -88,7 +88,7 @@ impl ProvisionArtifactStore {
         let artifact_id = metadata.artifact_id.clone();
         ARTIFACT_CATALOG.with_borrow_mut(|map| {
             if let Some(existing) = map.get(&artifact_id) {
-                if existing.verified {
+                if existing.verification == ArtifactVerification::Verified {
                     return Err(ArtifactError::ConflictingMetadata {
                         existing: Box::new(existing.artifact_id),
                         requested: Box::new(artifact_id),
@@ -125,14 +125,14 @@ impl ProvisionArtifactStore {
     pub fn is_verified(&self, artifact_id: &ArtifactId) -> bool {
         ARTIFACT_CATALOG
             .with_borrow(|map| map.get(artifact_id))
-            .is_some_and(|m| m.verified)
+            .is_some_and(|m| m.verification == ArtifactVerification::Verified)
     }
 
     /// Persist the verified flag on an existing metadata row. No-op if absent.
     pub fn mark_verified(&self, artifact_id: &ArtifactId) {
         ARTIFACT_CATALOG.with_borrow_mut(|map| {
             if let Some(mut m) = map.get(artifact_id) {
-                m.verified = true;
+                m.verification = ArtifactVerification::Verified;
                 map.insert(artifact_id.clone(), m);
             }
         });

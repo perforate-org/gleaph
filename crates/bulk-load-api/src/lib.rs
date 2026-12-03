@@ -7,11 +7,13 @@
 //! shapes and their pure validation.
 
 #![expect(
+    clippy::exhaustive_structs,
+    reason = "Candid records: the fields are the wire contract, and both ends build them by literal"
+)]
+#![expect(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
-    clippy::exhaustive_structs,
     clippy::missing_errors_doc,
-    clippy::struct_excessive_bools,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -91,6 +93,10 @@ pub struct AtomicInsertVertexV1 {
 }
 
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "`directed` is the edge's own property, as GQL's `DIRECTED` keyword states it"
+)]
 pub struct AtomicInsertEdgeV1 {
     pub source: AtomicInsertEndpointV1,
     pub target: AtomicInsertEndpointV1,
@@ -186,6 +192,10 @@ pub struct BulkLoadUpdateV1 {
 /// ([`BulkLoadEndpointV1::ByProperty`]); the Router resolves `ByProperty` endpoints through the
 /// graph property index before the chunk is admitted.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "`directed` is the edge's own property, as GQL's `DIRECTED` keyword states it"
+)]
 pub struct BulkLoadEdgeV1 {
     pub source: BulkLoadEndpointV1,
     pub target: BulkLoadEndpointV1,
