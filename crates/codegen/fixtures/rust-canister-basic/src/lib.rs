@@ -11,6 +11,7 @@ use gleaph_cdk::GqlParams;
 use gleaph_cdk::GqlValue;
 use std::future::Future;
 
+/// The graph these operations were generated for, as named in the manifest.
 pub const GLEAPH_GRAPH_ID: &str = "fixture-graph";
 
 /// Result returned by a prepared operation.
@@ -29,31 +30,36 @@ pub struct PreparedResponse<Row> {
 #[derive(Clone, Debug)]
 pub struct FindUsersParams {
     /// Text to search for.
-    /// Wire parameter term.
+    /// Wire parameter `term`.
     pub term: String,
 }
 
 impl FindUsersParams {
     /// Convert typed parameters to ordered logical GQL parameters.
+    ///
+    /// # Errors
+    ///
+    /// None today: every manifest type converts. The `Result` keeps call sites unchanged if a
+    /// conversion ever becomes fallible.
     pub fn into_gql_params(self) -> Result<GqlParams, gleaph_cdk::CallError> {
         Ok(vec![("term".to_string(), GqlValue::Text(self.term))])
     }
 }
 
 /// One result row from the prepared operation find-users.
-#[derive(Clone, Debug, Deserialize, Serialize, CandidType
+#[derive(Clone, Debug, Deserialize, Serialize, CandidType)]
 #[candid_path("gleaph_cdk::candid")]
-#[serde(crate = "gleaph_cdk::serde")])]
+#[serde(crate = "gleaph_cdk::serde")]
 pub struct FindUsersRow {
-    /// Wire column user_name.
+    /// Wire column `user_name`.
     #[serde(rename = "user_name")]
     pub user_name: String,
 }
 
 /// Declared result columns of the prepared operation find-users.
-pub const FIND_USERS_COLUMNS: &[gleaph_cdk::rows::Column] = &[
+pub static FIND_USERS_COLUMNS: std::sync::LazyLock<Vec<gleaph_cdk::rows::Column>> = std::sync::LazyLock::new(|| vec![
     gleaph_cdk::rows::Column { name: "user_name".to_owned(), semantic_type: gleaph_cdk::rows::SemanticType::Text, nullable: false, },
-]
+]);
 
 /// Marker enabling generated prepared operations on `gleaph_cdk::GleaphClient<Prepared>`.
 pub struct Prepared;
@@ -85,7 +91,7 @@ impl PreparedExt for gleaph_cdk::GleaphClient<Prepared> {
         let result = self
             .prepared_query("find-users", params, None, gleaph_cdk::ReadMode::Eventual)
             .await?;
-        gleaph_cdk::rows::validate_result_rows(&result, FIND_USERS_COLUMNS)?;
+        gleaph_cdk::rows::validate_result_rows(&result, &FIND_USERS_COLUMNS)?;
         Ok(PreparedResponse {
             row_count: result.row_count,
             rows: result

@@ -30,7 +30,7 @@ pub struct PreparedResponse<Row> {
 #[derive(Clone, Debug)]
 pub struct FindUsersParams {
     /// Name prefix to search for.
-    /// Wire parameter term.
+    /// Wire parameter `term`.
     pub term: String,
 }
 
@@ -58,6 +58,23 @@ pub struct FindUsersRow {
     #[serde(rename = "user_id")]
     pub user_id: u64,
 }
+
+/// Declared result columns of the prepared operation find-users.
+pub static FIND_USERS_COLUMNS: std::sync::LazyLock<Vec<gleaph_cdk::rows::Column>> =
+    std::sync::LazyLock::new(|| {
+        vec![
+            gleaph_cdk::rows::Column {
+                name: "user_name".to_owned(),
+                semantic_type: gleaph_cdk::rows::SemanticType::Text,
+                nullable: false,
+            },
+            gleaph_cdk::rows::Column {
+                name: "user_id".to_owned(),
+                semantic_type: gleaph_cdk::rows::SemanticType::Uint64,
+                nullable: false,
+            },
+        ]
+    });
 
 /// Marker enabling generated prepared operations on `gleaph_cdk::GleaphClient<Prepared>`.
 pub struct Prepared;
@@ -89,6 +106,7 @@ impl PreparedExt for gleaph_cdk::GleaphClient<Prepared> {
         let result = self
             .prepared_query("find-users", params, None, gleaph_cdk::ReadMode::Eventual)
             .await?;
+        gleaph_cdk::rows::validate_result_rows(&result, &FIND_USERS_COLUMNS)?;
         Ok(PreparedResponse {
             row_count: result.row_count,
             rows: result

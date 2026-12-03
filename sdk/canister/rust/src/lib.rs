@@ -503,6 +503,14 @@ pub enum CallError {
     Router(RouterError),
 }
 
+impl From<rows::RowSchemaError> for CallError {
+    fn from(error: rows::RowSchemaError) -> Self {
+        Self::Decode {
+            message: error.to_string(),
+        }
+    }
+}
+
 impl core::fmt::Display for CallError {
     fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {

@@ -93,6 +93,9 @@ pub use candid;
 /// `RouterError`, bulk-load family, row-decode helpers).
 pub use gleaph_router_wire::types::*;
 
+/// Declared result columns and row validation used by generated bindings.
+pub use gleaph_router_wire::rows;
+
 /// The Router's prepared-operation wire types.
 pub use gleaph_prepared_api::{
     Column, GraphIdentity, OperationKind, Parameter, PreparedManifest, PreparedOperation,
@@ -132,8 +135,8 @@ pub enum CallError {
     Router(RouterError),
 }
 
-impl From<gleaph_router_wire::rows::RowSchemaError> for CallError {
-    fn from(error: gleaph_router_wire::rows::RowSchemaError) -> Self {
+impl From<rows::RowSchemaError> for CallError {
+    fn from(error: rows::RowSchemaError) -> Self {
         Self::Decode {
             message: error.to_string(),
         }

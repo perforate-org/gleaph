@@ -109,7 +109,7 @@ pub struct PreparedResponse<Row> {
                 append_line_doc(&mut out, "    ", "///", description);
             }
             out.push_str(&format!(
-                "    /// Wire parameter {}.\n    pub {field}: {ty},\n",
+                "    /// Wire parameter `{}`.\n    pub {field}: {ty},\n",
                 parameter.name
             ));
         }
@@ -137,15 +137,15 @@ pub struct PreparedResponse<Row> {
         out.push_str(&format!(
             "impl {type_name}Params {{\n    /// Convert typed parameters to ordered logical GQL parameters.\n    ///\n    /// # Errors\n    ///\n    /// None today: every manifest type converts. The `Result` keeps call sites unchanged if a\n    /// conversion ever becomes fallible.\n    pub fn into_gql_params(self) -> Result<GqlParams, {rt}::CallError> {{\n{params_body}    }}\n}}\n\n"
         ));
-        let row_derive = if profile.candid_row_derive {
+        let row_attributes = if profile.candid_row_derive {
             format!(
-                "Clone, Debug, Deserialize, Serialize, CandidType\n#[candid_path(\"{rt}::candid\")]\n#[serde(crate = \"{rt}::serde\")]"
+                "#[derive(Clone, Debug, Deserialize, Serialize, CandidType)]\n#[candid_path(\"{rt}::candid\")]\n#[serde(crate = \"{rt}::serde\")]"
             )
         } else {
-            "Clone, Debug, Deserialize, Serialize".to_string()
+            "#[derive(Clone, Debug, Deserialize, Serialize)]".to_string()
         };
         out.push_str(&format!(
-            "/// One result row from the prepared operation {}.\n#[derive({row_derive})]\npub struct {}Row {{\n",
+            "/// One result row from the prepared operation {}.\n{row_attributes}\npub struct {}Row {{\n",
             operation.name, type_name
         ));
         let columns_const = operation.name.to_uppercase().replace('-', "_");
@@ -157,7 +157,7 @@ pub struct PreparedResponse<Row> {
                 row_rust_type(&column.semantic_type, rt)
             };
             out.push_str(&format!(
-                "    /// Wire column {}.\n    #[serde(rename = {:?})]\n    pub {field}: {ty},\n",
+                "    /// Wire column `{}`.\n    #[serde(rename = {:?})]\n    pub {field}: {ty},\n",
                 column.name, column.name
             ));
         }
@@ -166,7 +166,7 @@ pub struct PreparedResponse<Row> {
         // decoded wire rows against the manifest before serde projection (the Rust mirror
         // of the JS SDK's decodeRow schema checks).
         out.push_str(&format!(
-            "/// Declared result columns of the prepared operation {}.\npub const {columns_const}_COLUMNS: &[{rt}::rows::Column] = &[\n",
+            "/// Declared result columns of the prepared operation {}.\npub static {columns_const}_COLUMNS: std::sync::LazyLock<Vec<{rt}::rows::Column>> = std::sync::LazyLock::new(|| vec![\n",
             operation.name
         ));
         for column in &operation.result.columns {
@@ -177,7 +177,7 @@ pub struct PreparedResponse<Row> {
                 column.nullable
             ));
         }
-        out.push_str("]\n\n");
+        out.push_str("]);\n\n");
     }
 
     out.push_str(&format!(
@@ -243,7 +243,7 @@ pub trait PreparedExt {{
         let rows = rows_field(row);
         let columns_const = operation.name.to_uppercase().replace('-', "_");
         out.push_str(&format!(
-            "    async fn {method}(\n        &self,\n        params: {params}{key_line}\n    ) -> Result<PreparedResponse<{row}>, {rt}::CallError> {{\n        {encode}\n        {call}\n        {rt}::rows::validate_result_rows(&result, {columns_const}_COLUMNS)?;\n        Ok(PreparedResponse {{\n            row_count: result.row_count,\n            {rows}\n        }})\n    }}\n\n",
+            "    async fn {method}(\n        &self,\n        params: {params}{key_line}\n    ) -> Result<PreparedResponse<{row}>, {rt}::CallError> {{\n        {encode}\n        {call}\n        {rt}::rows::validate_result_rows(&result, &{columns_const}_COLUMNS)?;\n        Ok(PreparedResponse {{\n            row_count: result.row_count,\n            {rows}\n        }})\n    }}\n\n",
         ));
     }
     if out.ends_with("\n\n") {
@@ -388,7 +388,7 @@ fn row_rust_type(semantic_type: &SemanticType, rt: &str) -> String {
     }
 }
 
-/// Render the semantic-type constructor tokens for the generated `{OP}_COLUMNS` consts.
+/// Render the semantic-type constructor tokens for the generated `{OP}_COLUMNS` statics.
 /// The generated code references the SDK's re-exports (`{rt}::rows::SemanticType`), so no
 /// host-crate import is needed and every language target maps the same manifest data.
 fn semantic_type_tokens(semantic_type: &SemanticType, rt: &str) -> String {

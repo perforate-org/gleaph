@@ -48,6 +48,7 @@ fn generated_rows_decode_from_router_envelope() {
         rows_blob: Some(candid::encode_one(&rows).expect("encode wire rows")),
         phase: None,
         token: None,
+        truncated: None,
     };
     let response = PreparedResponse {
         row_count: result.row_count,

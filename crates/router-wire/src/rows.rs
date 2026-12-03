@@ -10,9 +10,7 @@
 
 use crate::types::GqlQueryResult;
 use gleaph_gql_ic_wire::{GqlWireRow, GqlWireValue};
-use gleaph_prepared_api::{Column, SemanticType};
-
-pub use gleaph_prepared_api::RecordField;
+pub use gleaph_prepared_api::{Column, RecordField, SemanticType};
 
 /// One row failed its declared column schema.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
