@@ -1888,8 +1888,8 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
 
     // LEG 2 — drive the migration lane to Ready, flush, then RECALL through GQL:
     // query 학교 recalls both 학교 docs (조사 stripped at index AND query time),
-    // query 공부 recalls only the 공부했다 doc, zebra stays discriminating, and the
-    // replay is deterministic.
+    // query 공부 recalls only the 공부했다 doc, query 가서 recalls only the 갔다 doc (both
+    // stem to 가), zebra stays discriminating, and the replay is deterministic.
     let args = migration_args(
         KOREAN_MIGRATION_ID,
         &format!(
@@ -1920,6 +1920,11 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
     assert_eq!(
         gongbu.row_count, 1,
         "only the 공부했다 doc recalls under 공부"
+    );
+    let gaseo = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("가서", 10));
+    assert_eq!(
+        gaseo.row_count, 1,
+        "only the 갔다 doc recalls under 가서: an inflected entry indexes its stem"
     );
     let zebra = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("zebra", 10));
     assert_eq!(zebra.row_count, 1, "zebra still matches its own doc");

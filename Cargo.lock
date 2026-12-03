@@ -6392,7 +6392,7 @@ dependencies = [
 [[package]]
 name = "morph-dict"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/morph-dict?rev=831067c9ae6f6979450f158b07f4850f04dda318#831067c9ae6f6979450f158b07f4850f04dda318"
+source = "git+https://github.com/perforate-org/morph-dict?rev=8cf7dd78bbe5fd956c4bbb15d7d56cc00f06482c#8cf7dd78bbe5fd956c4bbb15d7d56cc00f06482c"
 dependencies = [
  "sha2 0.11.1",
  "unicode-normalization",

@@ -260,6 +260,11 @@ mod tests {
             crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_KOREAN).analyze("학교에서"),
             vec!["학교"]
         );
+        // An inflected entry indexes its stem: 갔 is 가 + 았, and the copula drops.
+        assert_eq!(
+            crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_KOREAN).analyze("갔다 가서"),
+            vec!["가", "가"]
+        );
         // Thread-local hygiene: this test binds the GLOBAL pinned slot (Korean).
         // Reset so sibling-module tests on this thread observe the dict-less
         // fallback paths they pin (koine fallback parity).

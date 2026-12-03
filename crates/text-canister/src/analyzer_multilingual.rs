@@ -23,10 +23,16 @@
 //!      document (an unknown compound, a name split another way); measured on
 //!      MIRACL-ja and MLDR-ja, lemmas plus bigrams beat either alone. A pure-Han run
 //!      gets bigrams only (the fundamental zh/ja ambiguity: bigram is correct for both).
-//!    - A Hangul run goes to the mecab layer when the Korean dictionary is resident;
-//!      otherwise it emits its syllable bigrams behind [`BIGRAM_FIELD`], as Lucene's
-//!      `CJKAnalyzer` does (measured on MIRACL-ko and MLDR-ko: as good as or better than
-//!      stripping particles and endings by rule, and better than whole words).
+//!    - A Hangul run goes to the mecab layer when the Korean dictionary is resident and
+//!      emits its lemmas alone (the stem of an inflected word, particles and endings
+//!      dropped); otherwise it emits its syllable bigrams behind [`BIGRAM_FIELD`], as
+//!      Lucene's `CJKAnalyzer` does (measured on MIRACL-ko and MLDR-ko: as good as or
+//!      better than stripping particles and endings by rule, and better than whole words).
+//!      The dictionary beats the bigrams (nDCG@10 MIRACL-ko 0.51 → 0.59, MLDR-ko 0.59 →
+//!      0.62) with a third fewer postings; bigrams beside the lemmas, as the Japanese layer
+//!      has them, gain less on long documents (+0.01) than they lose on short ones (−0.04)
+//!      at twice the postings and four to six times the query latency, so the Korean layer
+//!      has none.
 //!    - A run of Thai, Lao, Khmer or Myanmar, scripts written without spaces between
 //!      words, emits its grapheme-cluster bigrams behind [`BIGRAM_FIELD`]: UAX #29 leaves
 //!      their words to a dictionary and would give a word per character.
