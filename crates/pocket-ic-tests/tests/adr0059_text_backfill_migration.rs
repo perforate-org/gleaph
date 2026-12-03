@@ -700,7 +700,9 @@ fn shard_delete_probe(env: &Env, canister: Principal) -> Result<(), String> {
             Encode!(&vec![u64::MAX]).expect("encode delete probe"),
         )
         .map_err(|reject| format!("{reject:?}"))?;
-    Decode!(&bytes, Result<(), String>).expect("decode delete probe")
+    Decode!(&bytes, Result<(), text_canister::TextWriteError>)
+        .expect("decode delete probe")
+        .map_err(|error| error.to_string())
 }
 
 /// Advances PocketIC time one second at a time so canister timers fire as they would live.

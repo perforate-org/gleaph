@@ -44,44 +44,55 @@ pub(super) async fn apply_text_index_migration<D: IndexMigrationDriver>(
     auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_CATALOG)?;
     let ApplySchemaMigrationArgs::V1(args) = args;
 
-    let (index_name, label, property, analyzer, dictionaries, positions, language, stop_words) =
-        match crate::index_ddl::try_parse_text(&args.statement) {
-            Some(Ok(crate::index_ddl::TextIndexDdlStatement::Create {
-                index_name,
-                label,
-                property,
-                analyzer,
-                dictionaries,
-                positions,
-                language,
-                stop_words,
-                if_not_exists: _,
-            })) => (
-                index_name,
-                label,
-                property,
-                analyzer,
-                dictionaries,
-                positions,
-                language,
-                stop_words,
-            ),
-            Some(Ok(crate::index_ddl::TextIndexDdlStatement::Drop { .. })) => {
-                return Err(RouterError::InvalidArgument(
-                    "TEXT backfill migrations only accept CREATE TEXT INDEX statements".into(),
-                ));
-            }
-            Some(Err(error)) => {
-                return Err(RouterError::InvalidArgument(format!(
-                    "invalid migration CREATE TEXT INDEX syntax: {error}"
-                )));
-            }
-            None => {
-                return Err(RouterError::InvalidArgument(
-                    "expected exactly one CREATE TEXT INDEX migration statement".into(),
-                ));
-            }
-        };
+    let (
+        index_name,
+        label,
+        property,
+        analyzer,
+        dictionaries,
+        positions,
+        language,
+        stop_words,
+        document_limit,
+    ) = match crate::index_ddl::try_parse_text(&args.statement) {
+        Some(Ok(crate::index_ddl::TextIndexDdlStatement::Create {
+            index_name,
+            label,
+            property,
+            analyzer,
+            dictionaries,
+            positions,
+            language,
+            stop_words,
+            document_limit,
+            if_not_exists: _,
+        })) => (
+            index_name,
+            label,
+            property,
+            analyzer,
+            dictionaries,
+            positions,
+            language,
+            stop_words,
+            document_limit,
+        ),
+        Some(Ok(crate::index_ddl::TextIndexDdlStatement::Drop { .. })) => {
+            return Err(RouterError::InvalidArgument(
+                "TEXT backfill migrations only accept CREATE TEXT INDEX statements".into(),
+            ));
+        }
+        Some(Err(error)) => {
+            return Err(RouterError::InvalidArgument(format!(
+                "invalid migration CREATE TEXT INDEX syntax: {error}"
+            )));
+        }
+        None => {
+            return Err(RouterError::InvalidArgument(
+                "expected exactly one CREATE TEXT INDEX migration statement".into(),
+            ));
+        }
+    };
 
     let checksum = gleaph_migration_api::schema_migration_checksum(
         &args.id,
@@ -222,6 +233,13 @@ pub(super) async fn apply_text_index_migration<D: IndexMigrationDriver>(
         return Err(RouterError::InvalidArgument(format!(
             "CREATE TEXT INDEX stop words {stop_words:?} do not match the pinned definition stop words {:?} (stop-word changes require a new index + re-backfill)",
             def.stop_words
+        )));
+    }
+    if def.document_limit != document_limit {
+        return Err(RouterError::InvalidArgument(format!(
+            "CREATE TEXT INDEX document limit {} bytes does not match the pinned definition limit {} bytes (limit changes require a new index + re-backfill)",
+            document_limit.bytes(),
+            def.document_limit.bytes()
         )));
     }
 

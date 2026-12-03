@@ -27,9 +27,7 @@
 
 use crate::facade::GraphStore;
 use crate::index::text_catalog_context::{self, IndexedTextSpec};
-use crate::index::text_pending::{
-    self, TEXT_INGEST_MAX_TEXT_BYTES_PER_DOC, TextDocumentOp, TextDocumentOpKind,
-};
+use crate::index::text_pending::{self, TextDocumentOp, TextDocumentOpKind};
 use crate::property::PropertyValueChange;
 use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::PropertyEntity;
@@ -53,18 +51,15 @@ pub(crate) fn dispatch_vertex_property_change(change: PropertyValueChange<'_>) {
         (Some(prev), Some(new)) if prev == new => {}
         // Text-valued after the change (created or overwritten): one idempotent upsert keyed by
         // the vertex identity replaces whatever was indexed before.
+        // Whatever its length: delivery cuts a long value into parts, and the canister leaves a
+        // value longer than its index takes out of the index (earlier value and all).
         (_, Some(Value::Text(text))) => {
-            // Oversized values would be rejected by the canister's whole-batch admission check,
-            // permanently stalling every batch containing them; they stay canonical-only
-            // (under-posted, see text_pending module docs) instead.
-            if text.len() <= TEXT_INGEST_MAX_TEXT_BYTES_PER_DOC {
-                text_pending::push_text_op(TextDocumentOp {
-                    label_id: spec_label_id,
-                    property_id: spec_property_id,
-                    key,
-                    kind: TextDocumentOpKind::Upsert { text: text.clone() },
-                });
-            }
+            text_pending::push_text_op(TextDocumentOp {
+                label_id: spec_label_id,
+                property_id: spec_property_id,
+                key,
+                kind: TextDocumentOpKind::Upsert { text: text.clone() },
+            });
         }
         // The property stopped being text-valued (removed or retyped): retire the document.
         // Retyping from a non-text value falls through: nothing text-indexed existed before.
@@ -129,7 +124,6 @@ fn matching_spec(
 mod tests {
     use super::*;
     use crate::facade::FederationRouting;
-    use crate::index::text_pending::TEXT_INGEST_MAX_TEXT_BYTES_PER_DOC;
     use candid::Principal;
     use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
     use gleaph_graph_kernel::federation::ShardId;
@@ -282,17 +276,13 @@ mod tests {
     }
 
     #[test]
-    fn oversized_text_is_under_posted_not_queued() {
+    fn a_long_text_is_queued_like_any_other() {
         with_routing(|store| {
             let vid = labeled_vertex(store, 1);
             let _guard = text_catalog_context::enter_indexed(&[spec(10, &[1])]);
-            let big = Value::Text("x".repeat(TEXT_INGEST_MAX_TEXT_BYTES_PER_DOC + 1));
-            dispatch_vertex_property_change(change(vid, 10, None, Some(&big)));
-            assert!(text_pending::pending_snapshot().is_empty());
-
-            // Exactly at the cap is admitted (canister admission is `>`).
-            let at_cap = Value::Text("y".repeat(TEXT_INGEST_MAX_TEXT_BYTES_PER_DOC));
-            dispatch_vertex_property_change(change(vid, 10, None, Some(&at_cap)));
+            // Delivery cuts it into parts; the canister decides whether its index takes it.
+            let long = Value::Text("x ".repeat(1 << 20));
+            dispatch_vertex_property_change(change(vid, 10, None, Some(&long)));
             assert_eq!(text_pending::pending_snapshot().len(), 1);
         });
     }

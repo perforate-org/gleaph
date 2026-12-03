@@ -26,6 +26,7 @@ use gleaph_graph_kernel::{
     entry::{EdgeDirectedness, EdgeLabelId, GraphId, IndexNameId, PropertyId},
     index::EdgeIndexDirection,
     index::{IndexBuildSealStatus, PhysicalIndexId},
+    text_wire::document_parts,
 };
 
 const CURSOR_TARGET_VERTEX: u8 = 0;
@@ -34,6 +35,7 @@ const CURSOR_TARGET_TEXT: u8 = 2;
 const CURSOR_POSITION_VERTEX: u8 = 0;
 const CURSOR_POSITION_EDGE_SIDECAR: u8 = 1;
 const CURSOR_POSITION_EDGE_INLINE: u8 = 2;
+const CURSOR_POSITION_VERTEX_TEXT_PART: u8 = 3;
 const CURSOR_SOURCE_DIRECTED: u8 = 0;
 const CURSOR_SOURCE_UNDIRECTED: u8 = 1;
 
@@ -796,9 +798,11 @@ fn export_vertex_page(
 ///
 /// Reuses the [`export_vertex_page`] paging skeleton: bounded `scan_vertex_properties_batch`
 /// in deterministic storage order, and an opaque cursor emitted BEFORE the candidate that
-/// overflows the byte budget. The budget counts RAW UTF-8 bytes of the raw value — not
-/// sortable-key bytes, which do not exist here: matching facts carry [`CanonicalIndexableFact::VertexText`]
-/// values verbatim with no index-key projection. Only vertices whose label AND property match
+/// overflows the byte budget or the item limit. Each value travels as the parts
+/// [`document_parts`] cuts (one part for most values), one fact per part, so the budget counts
+/// RAW UTF-8 bytes of the parts — not sortable-key bytes, which do not exist here. A value whose
+/// parts do not all fit ends the page after the parts that do, and the cursor resumes at its
+/// next part ([`CursorPosition::VertexTextPart`]). Only vertices whose label AND property match
 /// are emitted; stored values that are not `Value::Text` have no raw UTF-8 form and are skipped
 /// like other non-indexable values.
 fn export_text_page(
@@ -807,53 +811,146 @@ fn export_text_page(
     property_id: PropertyId,
 ) -> Result<CanonicalExportPage, CanonicalExportError> {
     let after = decode_cursor(request.cursor.as_deref(), request, CursorKind::Vertex)?;
-    let rows = GraphStore::new()
+    let store = GraphStore::new();
+    let label = gleaph_graph_kernel::entry::VertexLabelId::from_raw(label_id);
+    let text_of = |key: VertexPropertyKey, value: Option<&Value>| match value {
+        Some(Value::Text(raw))
+            if key.property_id() == property_id
+                && store.vertex_has_label(key.vertex_id(), label) =>
+        {
+            Some(raw.clone())
+        }
+        _ => None,
+    };
+    let mut page = TextPage::new(request);
+    // The value the last page cut short goes on at its next part, unless it changed length
+    // since: then it starts over (the canister takes part 0 as a fresh start).
+    if let CursorPosition::VertexTextPart {
+        key,
+        next_part,
+        document_bytes,
+    } = after
+        && let Some(raw) = text_of(
+            key,
+            store.vertex_property(key.vertex_id(), property_id).as_ref(),
+        )
+    {
+        let unchanged = u64::try_from(raw.len()).ok() == Some(document_bytes);
+        let from = if unchanged { next_part } else { 0 };
+        match page.push_value(key, property_id, &raw, from)? {
+            Pushed::Whole => {}
+            Pushed::UpTo(cursor) => return Ok(page.cut(Some(cursor))),
+            // Nothing fit: the same cursor resumes at the same part.
+            Pushed::Nothing => return Ok(page.cut(request.cursor.clone())),
+        }
+    }
+    let rows = store
         .scan_vertex_properties_batch(after.vertex_key_bytes(), request.limit)
         .map_err(|_| CanonicalExportError::Storage)?;
-    let mut facts = Vec::new();
-    let mut budget = PageByteBudget::default();
     let mut previous = after.vertex_key();
     for (key, value) in &rows {
-        let vertex_id = key.vertex_id();
-        let has_label = GraphStore::new().vertex_has_label(
-            vertex_id,
-            gleaph_graph_kernel::entry::VertexLabelId::from_raw(label_id),
-        );
-        if key.property_id() != property_id || !has_label {
-            previous = Some(*key);
-            continue;
-        }
-        let Value::Text(raw_value) = value else {
+        let Some(raw) = text_of(*key, Some(value)) else {
             previous = Some(*key);
             continue;
         };
-        if !budget.try_accept(raw_value.as_bytes())? {
-            return Ok(CanonicalExportPage {
-                facts,
-                next: cursor_before_vertex_candidate(request, previous),
-                done: false,
-            });
+        match page.push_value(*key, property_id, &raw, 0)? {
+            Pushed::Whole => {}
+            Pushed::UpTo(cursor) => return Ok(page.cut(Some(cursor))),
+            // Nothing of this value fit: resume before it, as for any candidate.
+            Pushed::Nothing => {
+                return Ok(page.cut(cursor_before_vertex_candidate(request, previous)));
+            }
         }
-        facts.push(CanonicalIndexableFact::VertexText {
-            vertex_id: u32::from(key.vertex_id()),
-            property_id,
-            raw_value: raw_value.clone(),
-        });
         previous = Some(*key);
     }
     if rows.len() < request.limit as usize {
-        return Ok(CanonicalExportPage {
-            facts,
-            next: None,
-            done: true,
-        });
+        return Ok(page.finish(None));
     }
     let last = rows.last().expect("a full page contains one row").0;
-    Ok(CanonicalExportPage {
-        facts,
-        next: Some(encode_cursor(request, CursorPosition::Vertex { key: last })),
-        done: false,
-    })
+    Ok(page.finish(Some(encode_cursor(
+        request,
+        CursorPosition::Vertex { key: last },
+    ))))
+}
+
+/// How much of a value [`TextPage::push_value`] took.
+enum Pushed {
+    /// Every part from the one asked for.
+    Whole,
+    /// Some parts: the cursor resumes at the first part left out.
+    UpTo(Vec<u8>),
+    /// No part.
+    Nothing,
+}
+
+/// The facts of one text export page, bounded by the byte budget and the request's item limit.
+struct TextPage<'r> {
+    request: &'r CanonicalExportRequest,
+    facts: Vec<CanonicalIndexableFact>,
+    budget: PageByteBudget,
+}
+
+impl<'r> TextPage<'r> {
+    fn new(request: &'r CanonicalExportRequest) -> Self {
+        Self {
+            request,
+            facts: Vec::new(),
+            budget: PageByteBudget::default(),
+        }
+    }
+
+    /// Adds the parts of `raw` from part `from` on, as many as the page has room for.
+    fn push_value(
+        &mut self,
+        key: VertexPropertyKey,
+        property_id: PropertyId,
+        raw: &str,
+        from: u32,
+    ) -> Result<Pushed, CanonicalExportError> {
+        let parts = document_parts(0, raw);
+        for (part, piece) in parts.into_iter().skip(from as usize) {
+            let room = self.facts.len() < self.request.limit as usize
+                && self.budget.try_accept(piece.as_bytes())?;
+            if !room {
+                if part.index == from {
+                    return Ok(Pushed::Nothing);
+                }
+                return Ok(Pushed::UpTo(encode_cursor(
+                    self.request,
+                    CursorPosition::VertexTextPart {
+                        key,
+                        next_part: part.index,
+                        document_bytes: part.document_bytes,
+                    },
+                )));
+            }
+            self.facts.push(CanonicalIndexableFact::VertexText {
+                vertex_id: u32::from(key.vertex_id()),
+                property_id,
+                raw_value: piece.to_owned(),
+                part,
+            });
+        }
+        Ok(Pushed::Whole)
+    }
+
+    /// A page that stops early, resuming at `cursor`.
+    fn cut(self, cursor: Option<Vec<u8>>) -> CanonicalExportPage {
+        CanonicalExportPage {
+            facts: self.facts,
+            next: cursor,
+            done: false,
+        }
+    }
+
+    /// A page that went through its rows: `next` continues after them, `None` is the end.
+    fn finish(self, next: Option<Vec<u8>>) -> CanonicalExportPage {
+        CanonicalExportPage {
+            done: next.is_none(),
+            facts: self.facts,
+            next,
+        }
+    }
 }
 
 fn export_edge_sidecar_page(
@@ -1138,15 +1235,28 @@ struct InlinePosition {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CursorPosition {
     Start,
-    Vertex { key: VertexPropertyKey },
-    EdgeSidecar { key: EdgePropertyKey },
-    EdgeInline { position: InlinePosition },
+    Vertex {
+        key: VertexPropertyKey,
+    },
+    /// Inside a text value the last page cut short: resume at its part `next_part`, while the
+    /// value is still `document_bytes` long (else from its part 0); then go on after `key`.
+    VertexTextPart {
+        key: VertexPropertyKey,
+        next_part: u32,
+        document_bytes: u64,
+    },
+    EdgeSidecar {
+        key: EdgePropertyKey,
+    },
+    EdgeInline {
+        position: InlinePosition,
+    },
 }
 
 impl CursorPosition {
     fn vertex_key(self) -> Option<VertexPropertyKey> {
         match self {
-            Self::Vertex { key } => Some(key),
+            Self::Vertex { key } | Self::VertexTextPart { key, .. } => Some(key),
             _ => None,
         }
     }
@@ -1192,6 +1302,17 @@ fn encode_cursor(request: &CanonicalExportRequest, position: CursorPosition) -> 
             out.push(CURSOR_POSITION_VERTEX);
             out.extend_from_slice(&u32::from(key.vertex_id()).to_le_bytes());
             out.extend_from_slice(&key.property_id().raw().to_le_bytes());
+        }
+        CursorPosition::VertexTextPart {
+            key,
+            next_part,
+            document_bytes,
+        } => {
+            out.push(CURSOR_POSITION_VERTEX_TEXT_PART);
+            out.extend_from_slice(&u32::from(key.vertex_id()).to_le_bytes());
+            out.extend_from_slice(&key.property_id().raw().to_le_bytes());
+            out.extend_from_slice(&next_part.to_le_bytes());
+            out.extend_from_slice(&document_bytes.to_le_bytes());
         }
         CursorPosition::EdgeSidecar { key } => {
             out.push(CURSOR_POSITION_EDGE_SIDECAR);
@@ -1286,6 +1407,20 @@ fn decode_cursor(
                 PropertyId::from_raw(reader.u32()?),
             );
             CursorPosition::Vertex { key }
+        }
+        CURSOR_POSITION_VERTEX_TEXT_PART
+            if expected_kind == CursorKind::Vertex
+                && matches!(request.target, CanonicalExportTarget::Text { .. }) =>
+        {
+            let key = VertexPropertyKey::new(
+                VertexId::from(reader.u32()?),
+                PropertyId::from_raw(reader.u32()?),
+            );
+            CursorPosition::VertexTextPart {
+                key,
+                next_part: reader.u32()?,
+                document_bytes: reader.u64()?,
+            }
         }
         CURSOR_POSITION_EDGE_SIDECAR if expected_kind == CursorKind::EdgeSidecar => {
             let key = EdgePropertyKey::new(
@@ -1710,15 +1845,125 @@ mod tests {
                     vertex_id: u32::from(first),
                     property_id: property,
                     raw_value: "alpha".to_owned(),
+                    part: document_parts(0, "alpha")[0].0,
                 },
                 CanonicalIndexableFact::VertexText {
                     vertex_id: u32::from(second),
                     property_id: property,
                     raw_value: "beta".to_owned(),
+                    part: document_parts(0, "beta")[0].0,
                 },
             ],
             "only matching label AND property AND text values emit, in key order"
         );
+        remove_scope(physical, &scope(target)).expect("cleanup");
+    }
+
+    /// A value longer than one page travels as parts across pages: the cursor resumes at the
+    /// next part, every page keeps its budget and item limit, and the parts rejoin to the value.
+    /// A value that changed length between pages starts over at part 0.
+    #[test]
+    fn text_export_cuts_a_long_value_into_parts_across_pages() {
+        use gleaph_graph_kernel::text_wire::MAX_TEXT_PART_BYTES;
+
+        let store = GraphStore::new();
+        let label = crate::test_labels::vertex_label_id_for_name("text_export_parts_label");
+        let property = crate::test_labels::property_id_for_name("text_export_parts_value");
+        let long = "word ".repeat(MAX_TEXT_PART_BYTES * 8 / 5);
+        let mut vertices = Vec::new();
+        for value in ["a", long.as_str(), "c"] {
+            let vertex = store.insert_vertex().expect("vertex");
+            store.add_vertex_label(vertex, label).expect("vertex label");
+            store
+                .set_vertex_property(vertex, property, Value::Text(value.to_owned()))
+                .expect("value");
+            vertices.push(u32::from(vertex));
+        }
+        let physical = PhysicalIndexId::new(900_032).unwrap();
+        let target = CanonicalExportTarget::Text {
+            label_id: label.raw(),
+            property_id: property,
+        };
+        register_scope(
+            physical,
+            scope(target.clone()),
+            candid::Principal::from_slice(&[0x5E, 0x11]),
+        )
+        .expect("register");
+        let mut request = request_with(target.clone(), physical);
+        request.limit = 4;
+
+        let drain = |mut request: CanonicalExportRequest| {
+            let mut facts = Vec::new();
+            loop {
+                let page = export_page(request.clone()).expect("page");
+                assert!(page.facts.len() <= request.limit as usize, "item limit");
+                let bytes: usize = page
+                    .facts
+                    .iter()
+                    .map(|fact| match fact {
+                        CanonicalIndexableFact::VertexText { raw_value, .. } => raw_value.len(),
+                        _ => panic!("a text page only carries VertexText facts"),
+                    })
+                    .sum();
+                assert!(bytes <= MAX_CANONICAL_EXPORT_PAGE_BYTES, "byte budget");
+                facts.extend(page.facts.into_iter().map(|fact| match fact {
+                    CanonicalIndexableFact::VertexText {
+                        vertex_id,
+                        raw_value,
+                        part,
+                        ..
+                    } => (vertex_id, raw_value, part),
+                    _ => panic!("a text page only carries VertexText facts"),
+                }));
+                if page.done {
+                    return facts;
+                }
+                request.cursor = page.next;
+            }
+        };
+        let facts = drain(request.clone());
+        let of = |vertex: u32| -> Vec<&(u32, String, gleaph_graph_kernel::text_wire::TextPart)> {
+            facts.iter().filter(|(v, ..)| *v == vertex).collect()
+        };
+        assert_eq!(of(vertices[0]).len(), 1);
+        assert_eq!(of(vertices[2]).len(), 1);
+        let parts = of(vertices[1]);
+        assert!(parts.len() > 6, "more parts than one page holds");
+        assert_eq!(
+            parts
+                .iter()
+                .map(|(_, piece, _)| piece.as_str())
+                .collect::<String>(),
+            long
+        );
+        for (at, (_, _, part)) in parts.iter().enumerate() {
+            assert_eq!(part.index as usize, at);
+        }
+
+        // The value changes length after the first page cut it: the next page starts it over.
+        let first = export_page(request.clone()).expect("first page");
+        let cut_short = first.facts.iter().any(|fact| {
+            matches!(fact, CanonicalIndexableFact::VertexText { vertex_id, part, .. }
+                if *vertex_id == vertices[1] && !part.is_last())
+        });
+        assert!(cut_short, "the first page ends inside the long value");
+        let longer = format!("{long}more");
+        store
+            .set_vertex_property(
+                VertexId::from(vertices[1]),
+                property,
+                Value::Text(longer.clone()),
+            )
+            .expect("new value");
+        request.cursor = first.next;
+        let resumed = export_page(request).expect("resumed page");
+        assert!(matches!(
+            resumed.facts.first(),
+            Some(CanonicalIndexableFact::VertexText { vertex_id, part, .. })
+                if *vertex_id == vertices[1] && part.index == 0
+                    && part.document_bytes == longer.len() as u64
+        ));
         remove_scope(physical, &scope(target)).expect("cleanup");
     }
 

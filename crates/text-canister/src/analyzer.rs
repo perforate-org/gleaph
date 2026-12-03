@@ -279,6 +279,7 @@ impl Positioned {
         Analyzed {
             units: self.units,
             positions: self.places.iter().map(|(position, _)| *position).collect(),
+            span: self.next,
         }
     }
 }
@@ -289,6 +290,9 @@ impl Positioned {
 pub struct Analyzed {
     units: Vec<String>,
     positions: Vec<u32>,
+    /// Slots the text took, trailing empty ones (dropped stop words) included: where the
+    /// positions of a following part start. 0 when the index keeps no positions.
+    span: u32,
 }
 
 impl Analyzed {
@@ -298,6 +302,7 @@ impl Analyzed {
         Self {
             units,
             positions: Vec::new(),
+            span: 0,
         }
     }
 
@@ -305,6 +310,17 @@ impl Analyzed {
     #[must_use]
     pub fn units(&self) -> &[String] {
         &self.units
+    }
+
+    /// Appends the units of the text that follows this one (the next part of a document),
+    /// its positions continuing after this text's slots, as if the two had been analyzed as
+    /// one text cut between two slots.
+    pub fn append(&mut self, next: Self) {
+        let start = self.span;
+        self.units.extend(next.units);
+        self.positions
+            .extend(next.positions.into_iter().map(|p| p.saturating_add(start)));
+        self.span = start.saturating_add(next.span);
     }
 
     /// Each unit with its position, or `None` when the index keeps no positions.

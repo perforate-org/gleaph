@@ -505,16 +505,23 @@ where
                 vertex_id,
                 property_id,
                 raw_value,
+                part,
             } if *property_id == scope_property => docs.push(TextDoc {
                 key: u64::from(*vertex_id),
                 text: raw_value.clone(),
+                part: *part,
             }),
             _ => return Err("canonical export page carried a non-text projection".to_string()),
         }
     }
-    // Analyze-all-then-append preflight happens inside the engine; a cap violation
-    // rejects the whole batch and leaves both the pending log and the cursor untouched.
-    engine.enqueue_ingest(docs)?;
+    // Documents are the facts that end one: a long value's earlier parts only stage.
+    let completed = docs.iter().filter(|doc| doc.part.is_last()).count() as u64;
+    // Analyze-all-then-append preflight happens inside the engine; a refused page leaves both
+    // the pending log and the cursor untouched. A document longer than the index takes is left
+    // out, not refused.
+    engine
+        .enqueue_ingest(state::Writer::Backfill, docs)
+        .map_err(|error| error.to_string())?;
 
     let next_sequence = cursor
         .next_page_sequence
@@ -522,7 +529,7 @@ where
         .ok_or("text backfill page sequence exhausted")?;
     let ingested = registration
         .ingested_docs
-        .checked_add(page.facts.len() as u64)
+        .checked_add(completed)
         .ok_or("text backfill ingest counter overflow")?;
     let advanced = BackfillCursor {
         next_page_sequence: next_sequence,
@@ -702,6 +709,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Writer;
     use ic_stable_structures::VectorMemory;
 
     const TEXT_ID: u32 = 77;
@@ -743,11 +751,17 @@ mod tests {
         TextStores::init(state::fresh_vector_memories())
     }
 
+    /// The part a short value travels as: all of it.
+    fn whole(raw: &str) -> gleaph_graph_kernel::text_wire::TextPart {
+        gleaph_graph_kernel::text_wire::document_parts(0, raw)[0].0
+    }
+
     fn text_fact(vertex_id: u32, raw: &str) -> CanonicalIndexableFact {
         CanonicalIndexableFact::VertexText {
             vertex_id,
             property_id: PropertyId::from_raw(11),
             raw_value: raw.to_owned(),
+            part: whole(raw),
         }
     }
 
@@ -971,6 +985,7 @@ mod tests {
             vertex_id,
             property_id: PropertyId::from_raw(999),
             raw_value: raw.to_owned(),
+            part: whole(raw),
         }
     }
 
@@ -1401,16 +1416,10 @@ mod tests {
         // per key wins when the log is sealed, so duplicate keys collapse into one live doc.
         let mut engine = engine();
         engine
-            .enqueue_ingest(vec![TextDoc {
-                key: 5,
-                text: "hello world".to_owned(),
-            }])
+            .enqueue_ingest(Writer::Backfill, TextDoc::parts(5, 0, "hello world"))
             .expect("first ingest");
         engine
-            .enqueue_ingest(vec![TextDoc {
-                key: 5,
-                text: "hello world".to_owned(),
-            }])
+            .enqueue_ingest(Writer::Backfill, TextDoc::parts(5, 0, "hello world"))
             .expect("replayed ingest");
         while !engine.flush_step(u64::MAX).done {}
         let stats = engine.get_stats();

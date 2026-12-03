@@ -43,6 +43,31 @@ The engine decision, its alternatives and the measurements behind it are
   own index, sums the scores per document and ranks the sum. The first listed property must be the
   scanned one, and a missing index fails closed.
 
+## Long values
+
+- **A value of any length up to the index's limit is indexed whole.** `MAX DOCUMENT BYTES <n>`,
+  the last clause of `CREATE TEXT INDEX`, sets the limit, at most and by default 8 MiB. Every
+  word of a long value is searchable, a phrase may span any point of it, and BM25 sees its
+  whole length.
+- **A longer value is left out, not truncated.** The index drops any earlier value of the same
+  vertex, counts the value in `left_out_docs`, and delivery goes on: one value never holds back
+  the writes behind it. A value with more analyzed units than `MAX_UNITS_PER_DOC` (what 8 MiB of
+  one-letter words yields) is left out the same way.
+- **How a long value travels.** Graph shards (the derived-index outbox) and the backfill export
+  cut a value into parts of at most `MAX_TEXT_PART_BYTES` (256 KiB), at a line break, else a
+  space, else a sentence end, and send them in order, as many to a call as the inter-canister
+  payload allows. Each part is analyzed in the call that brings it and staged per writer and
+  vertex; the last part assembles the document and queues it for the next flush. A part that
+  does not follow the one before (another value's, or one after a lost call) is refused, and the
+  writer sends the value again from its first part, which always starts afresh. A new value or a
+  delete of the vertex drops what was staged for it.
+- **Retries.** An index that is not ready, or a part out of sequence, is retried. A call the
+  index refuses as malformed is not: the outbox parks the batch instead of resending it forever.
+- **Cost.** The heaviest messages are the call that brings the last part and the flush that seals
+  the document; at 8 MiB of one-letter words with positions they take 5.9B and 8.7B instructions
+  of the 40B a message may take (`bench_long_document_max_units`). A flush step takes its first
+  op whatever its size, then only ops that keep it within `FLUSH_UNITS_BUDGET` units.
+
 ## Analyzers
 
 The analyzer, its dictionaries and its language are fixed when the index is created

@@ -84,15 +84,36 @@ pub use gleaph_graph_kernel::provisioning::dictionary::{
 pub use init::TextCanisterInitArgs;
 pub use state::MAX_DICT_CHUNK_BYTES;
 
-/// One document to index. Keys are caller-owned u64 identities (vertex ids once the
-/// Router wires DML); re-ingesting a key updates it (delete + insert semantics).
+/// One part of a document to index (most documents travel whole, as part 0 of 1). Keys are
+/// caller-owned u64 identities (vertex ids); re-ingesting a key updates it (delete + insert
+/// semantics) once its last part arrives.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct TextDoc {
     /// Caller-owned document identity.
     pub key: u64,
-    /// Raw document text; analyzed by the production analyzer at enqueue time.
+    /// Raw text of this part; analyzed by the production analyzer at enqueue time.
     pub text: String,
+    /// Which part of the document `text` is.
+    pub part: TextPart,
 }
+
+impl TextDoc {
+    /// The parts `text` travels in as the document `key`
+    /// ([`document_parts`](gleaph_graph_kernel::text_wire::document_parts)).
+    #[must_use]
+    pub fn parts(key: u64, version: u64, text: &str) -> Vec<Self> {
+        gleaph_graph_kernel::text_wire::document_parts(version, text)
+            .into_iter()
+            .map(|(part, piece)| Self {
+                key,
+                text: piece.to_owned(),
+                part,
+            })
+            .collect()
+    }
+}
+
+pub use gleaph_graph_kernel::text_wire::{TextPart, TextWriteError};
 
 /// One ranked hit. Ordering of the returned vector is the deterministic contract:
 /// score descending, then key ascending among equal scores.
@@ -135,6 +156,11 @@ pub struct TextIndexStats {
     pub pending_ops: u64,
     /// Live segments.
     pub segments: u32,
+    /// Documents left out of the index for being longer than it takes (each delivery of one
+    /// counts).
+    pub left_out_docs: u64,
+    /// Documents whose last part has not arrived.
+    pub staged_docs: u64,
 }
 
 /// Init accepts the candid-encoded [`TextCanisterInitArgs`]; EMPTY argument bytes (as
@@ -165,6 +191,7 @@ fn init() {
             // anyway fail the install instead of indexing every word.
             words: analyzer_multilingual::Words::new(a.language, a.stop_words)
                 .expect("STOP WORDS needs a LANGUAGE whose list says which"),
+            document_limit: a.document_limit,
         }
     }));
     state::with_stores(|stores| {
@@ -222,13 +249,14 @@ async fn flush_tick() {
     ic_cdk_timers::set_timer(std::time::Duration::ZERO, flush_tick());
 }
 
-/// Analyzes and durably logs one upsert op per document. Bounded by
-/// `MAX_DOCS_PER_INGEST` / `MAX_TEXT_BYTES_PER_DOC` / `MAX_UNITS_PER_DOC`; any violation
-/// rejects the whole batch before the first append. Callable by the controller (Router) or an
-/// attached Graph shard writer.
+/// Analyzes each document part and durably logs one upsert op per completed document; a
+/// document longer than the index takes is left out (and counted), not refused. A whole call is
+/// refused, before the first append, only as [`TextWriteError`] says. Callable by the controller
+/// (Router) or an attached Graph shard writer.
 #[update(guard = "guards::guard_controller_or_writer_shard")]
-fn ingest_text(docs: Vec<TextDoc>) -> Result<(), String> {
-    let result = state::with_stores(|stores| stores.enqueue_ingest(docs));
+fn ingest_text(docs: Vec<TextDoc>) -> Result<(), TextWriteError> {
+    let writer = state::Writer::Caller(ic_cdk::api::msg_caller());
+    let result = state::with_stores(|stores| stores.enqueue_ingest(writer, docs));
     if result.is_ok() {
         arm_flush_timer();
     }
@@ -239,8 +267,9 @@ fn ingest_text(docs: Vec<TextDoc>) -> Result<(), String> {
 /// `MAX_KEYS_PER_DELETE`. Unknown keys are deterministic no-ops at flush. Callable by the
 /// controller (Router) or an attached Graph shard writer.
 #[update(guard = "guards::guard_controller_or_writer_shard")]
-fn delete_docs(keys: Vec<u64>) -> Result<(), String> {
-    let result = state::with_stores(|stores| stores.enqueue_delete(keys));
+fn delete_docs(keys: Vec<u64>) -> Result<(), TextWriteError> {
+    let writer = state::Writer::Caller(ic_cdk::api::msg_caller());
+    let result = state::with_stores(|stores| stores.enqueue_delete(writer, keys));
     if result.is_ok() {
         arm_flush_timer();
     }
@@ -495,7 +524,7 @@ mod candid_export {
     use super::{
         CompressedDictFinalize, CompressedDictUpload, DictStatus, FlushReport, MergeStepReport,
         Principal, RegisterTextBackfillRequest, TextBackfillControl, TextBackfillSealProof,
-        TextBackfillStatus, TextDoc, TextHit, TextIndexStats,
+        TextBackfillStatus, TextDoc, TextHit, TextIndexStats, TextWriteError,
     };
 
     ic_cdk::export_candid!();

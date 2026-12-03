@@ -1,9 +1,10 @@
 //! Inter-canister client for the text canister (Wasm only at runtime).
 //!
 //! Mirrors [`crate::index::vector_ic::IcVectorCanisterClient`]. Transport failures, unavailable
-//! endpoints, malformed replies, and logical rejections are mapped to
+//! endpoints, malformed replies, and refusals are mapped to
 //! [`PlanQueryError::FederatedIndexCall`] before the caller can ack the batch, so a deferral
-//! always retains the full suffix for idempotent replay.
+//! always retains the full suffix for idempotent replay; a refusal no replay can lift parks the
+//! definition instead ([`map_canister_reply`]).
 //!
 //! The clients are constructed from the shard's text routing targets, which the graph leg of the
 //! Router TEXT attach handshake (`admin_set_text_canister`) and `DROP TEXT INDEX`
@@ -17,6 +18,7 @@ use crate::index::text_pending::{
 use crate::plan::PlanQueryError;
 use async_trait::async_trait;
 use candid::{CandidType, Principal};
+use gleaph_graph_kernel::text_wire::{TextPart, TextWriteError};
 use ic_cdk::call::Call;
 use ic_cdk::call::{CallFailed, RejectCode};
 
@@ -79,8 +81,8 @@ const DELETE_DOCS_METHOD: &str = "delete_docs";
 
 /// Maps a failed call. The text canister's writer guard rejects an unattached shard with a
 /// `CANISTER_REJECT` before the method body runs (`ingest_text` / `delete_docs` report their own
-/// failures as `Err(String)` replies), so that code alone marks a permanent writer rejection;
-/// every other failure is retryable.
+/// failures as [`TextWriteError`] replies), so that code alone marks a permanent writer
+/// rejection; every other failure is retryable.
 fn ic_wait_err(op: &'static str, err: CallFailed) -> TextDeliveryError {
     let writer_rejected = matches!(
         &err,
@@ -110,14 +112,23 @@ fn ic_candid_decode_err(op: &'static str) -> TextDeliveryError {
     })
 }
 
-/// Maps the canister's logical reply to the flush error type. A rejected call (e.g. a batch over
-/// an admission cap) is a federated index failure so the flush defers instead of dropping.
+/// Maps the canister's reply to the flush error type. Nothing a refused call carried is
+/// dropped: a refusal a later call can lift (the dictionary is not finalized; a part out of
+/// sequence, which the next drain resends from part 0) defers, and one no replay can lift (a
+/// malformed call) parks the definition rather than retrying it forever.
 fn map_canister_reply(
     op: &'static str,
-    reply: Result<(), String>,
+    reply: Result<(), TextWriteError>,
 ) -> Result<(), TextDeliveryError> {
-    reply.map_err(|detail| {
-        TextDeliveryError::Retryable(PlanQueryError::FederatedIndexCall { op, detail })
+    reply.map_err(|error| {
+        let detail = error.to_string();
+        let error_of = PlanQueryError::FederatedIndexCall { op, detail };
+        match error {
+            TextWriteError::NotReady | TextWriteError::PartOutOfSequence { .. } => {
+                TextDeliveryError::Retryable(error_of)
+            }
+            TextWriteError::Invalid(_) => TextDeliveryError::Refused(error_of),
+        }
     })
 }
 
@@ -146,6 +157,7 @@ pub(crate) async fn drain_text_outbox_from_routing() -> Result<(), PlanQueryErro
 struct WireTextDoc {
     key: u64,
     text: String,
+    part: TextPart,
 }
 
 #[async_trait(?Send)]
@@ -160,24 +172,27 @@ impl TextCanisterLookup for IcTextCanisterClient {
             .map(|doc| WireTextDoc {
                 key: doc.key,
                 text: doc.text.clone(),
+                part: doc.part,
             })
             .collect();
-        let reply: Result<(), String> = Call::bounded_wait(self.text_principal, INGEST_TEXT_METHOD)
-            .with_args(&(wire,))
-            .await
-            .map_err(|error| ic_wait_err(INGEST_TEXT_METHOD, error))?
-            .candid()
-            .map_err(|_| ic_candid_decode_err(INGEST_TEXT_METHOD))?;
+        let reply: Result<(), TextWriteError> =
+            Call::bounded_wait(self.text_principal, INGEST_TEXT_METHOD)
+                .with_args(&(wire,))
+                .await
+                .map_err(|error| ic_wait_err(INGEST_TEXT_METHOD, error))?
+                .candid()
+                .map_err(|_| ic_candid_decode_err(INGEST_TEXT_METHOD))?;
         map_canister_reply(INGEST_TEXT_METHOD, reply)
     }
 
     async fn delete_docs(&self, keys: &[u64]) -> Result<(), TextDeliveryError> {
-        let reply: Result<(), String> = Call::bounded_wait(self.text_principal, DELETE_DOCS_METHOD)
-            .with_args(&(keys.to_vec(),))
-            .await
-            .map_err(|error| ic_wait_err(DELETE_DOCS_METHOD, error))?
-            .candid()
-            .map_err(|_| ic_candid_decode_err(DELETE_DOCS_METHOD))?;
+        let reply: Result<(), TextWriteError> =
+            Call::bounded_wait(self.text_principal, DELETE_DOCS_METHOD)
+                .with_args(&(keys.to_vec(),))
+                .await
+                .map_err(|error| ic_wait_err(DELETE_DOCS_METHOD, error))?
+                .candid()
+                .map_err(|_| ic_candid_decode_err(DELETE_DOCS_METHOD))?;
         map_canister_reply(DELETE_DOCS_METHOD, reply)
     }
 }
@@ -192,19 +207,37 @@ mod tests {
     }
 
     #[test]
-    fn logical_rejection_is_retryable() {
+    fn refusals_a_later_call_lifts_retry_and_malformed_calls_park() {
+        for lifted in [
+            TextWriteError::NotReady,
+            TextWriteError::PartOutOfSequence { key: 3 },
+        ] {
+            let error = map_canister_reply("ingest_text", Err(lifted)).expect_err("refused");
+            assert!(
+                matches!(
+                    error,
+                    TextDeliveryError::Retryable(PlanQueryError::FederatedIndexCall {
+                        op: "ingest_text",
+                        ..
+                    })
+                ),
+                "{error:?}"
+            );
+        }
         let error = map_canister_reply(
             "delete_docs",
-            Err("batch of 2 keys exceeds MAX_KEYS_PER_DELETE (1)".into()),
+            Err(TextWriteError::Invalid(
+                "batch of 2 keys exceeds MAX_KEYS_PER_DELETE (1)".into(),
+            )),
         )
-        .expect_err("rejection must fail");
+        .expect_err("refused");
         assert!(
             matches!(
                 error,
-                TextDeliveryError::Retryable(PlanQueryError::FederatedIndexCall {
+                TextDeliveryError::Refused(PlanQueryError::FederatedIndexCall {
                     op: "delete_docs",
-                    ..
-                })
+                    ref detail,
+                }) if detail.contains("MAX_KEYS_PER_DELETE")
             ),
             "{error:?}"
         );

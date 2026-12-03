@@ -343,6 +343,7 @@ pub(crate) async fn create_graph_admission(
         text_positions: Default::default(),
         text_language: Default::default(),
         text_stop_words: Default::default(),
+        text_document_limit: Default::default(),
     };
     create_graph_admission_with(
         caller,
@@ -752,6 +753,7 @@ fn build_install_args_with_router(
                     positions: args.text_positions,
                     language: args.text_language,
                     stop_words: args.text_stop_words,
+                    document_limit: args.text_document_limit,
                 };
                 Encode!(&init).expect("encode TextCanisterInitArgs")
             }
@@ -874,6 +876,7 @@ mod tests {
             text_positions: Default::default(),
             text_language: Default::default(),
             text_stop_words: Default::default(),
+            text_document_limit: Default::default(),
         }
     }
 
@@ -1013,6 +1016,7 @@ mod tests {
             text_positions: TextPositions::Kept,
             text_language: TextLanguage::English,
             text_stop_words: TextStopWords::Dropped,
+            text_document_limit: Default::default(),
             ..base
         };
         let install_args =
@@ -1804,6 +1808,7 @@ mod tests {
                 text_positions: Default::default(),
                 text_language: Default::default(),
                 text_stop_words: Default::default(),
+                text_document_limit: Default::default(),
             };
             let graph_canister = Principal::from_slice(&[0x50; 29]);
             let created = vec![CreatedResource {

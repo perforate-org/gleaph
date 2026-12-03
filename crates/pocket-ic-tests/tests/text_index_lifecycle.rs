@@ -46,7 +46,9 @@ use concorde_rank::{Bm25, Bm25Params, CollectionStats, FieldNorm, Impacts, Norms
 use gleaph_pocket_ic_tests::new_pocket_ic;
 use pocket_ic::PocketIc;
 use text_canister::analyzer::analyze;
-use text_canister::{FlushReport, MergeStepReport, TextDoc, TextHit, TextIndexStats};
+use text_canister::{
+    FlushReport, MergeStepReport, TextDoc, TextHit, TextIndexStats, TextWriteError,
+};
 
 // -- Standalone canister provisioning ---------------------------------------------------------
 
@@ -106,6 +108,7 @@ fn install_text_canister(pic: &PocketIc, controller: Option<Principal>) -> Princ
             positions: Default::default(),
             language: Default::default(),
             stop_words: Default::default(),
+            document_limit: Default::default(),
         })
         .expect("encode text init"),
         None,
@@ -227,10 +230,7 @@ impl Corpus {
     fn batch(&self, range: std::ops::Range<usize>) -> Vec<TextDoc> {
         self.docs[range]
             .iter()
-            .map(|(key, text)| TextDoc {
-                key: *key,
-                text: text.clone(),
-            })
+            .flat_map(|(key, text)| TextDoc::parts(*key, 0, text))
             .collect()
     }
 }
@@ -328,6 +328,14 @@ where
     }
 }
 
+fn decode_write(bytes: Vec<u8>, what: &str) {
+    match Decode!(&bytes, Result<(), TextWriteError>) {
+        Ok(Ok(())) => {}
+        Ok(Err(err)) => panic!("{what} rejected: {err}"),
+        Err(err) => panic!("decode {what}: {err}"),
+    }
+}
+
 fn ingest(ctx: &Ctx<'_>, docs: Vec<TextDoc>) {
     let bytes = ctx
         .pic
@@ -338,7 +346,7 @@ fn ingest(ctx: &Ctx<'_>, docs: Vec<TextDoc>) {
             Encode!(&docs).expect("encode docs"),
         )
         .unwrap_or_else(|e| panic!("ingest_text: {e:?}"));
-    let _: () = decode_result(bytes, "ingest_text");
+    decode_write(bytes, "ingest_text");
 }
 
 fn delete_docs(ctx: &Ctx<'_>, keys: &[u64]) {
@@ -351,7 +359,7 @@ fn delete_docs(ctx: &Ctx<'_>, keys: &[u64]) {
             Encode!(&keys.to_vec()).expect("encode keys"),
         )
         .unwrap_or_else(|e| panic!("delete_docs: {e:?}"));
-    let _: () = decode_result(bytes, "delete_docs");
+    decode_write(bytes, "delete_docs");
 }
 
 /// Raw Candid reply bytes — the unit of the byte-for-byte comparisons.
@@ -615,13 +623,7 @@ fn scenario_budget_and_upgrade(ctx: &Ctx<'_>) {
     // completion without trap; the cycle balance only decreases, and its drop is the
     // observed compute+storage cost of each call.
     let before = cycles(ctx.pic, ctx.text);
-    ingest(
-        ctx,
-        vec![TextDoc {
-            key: 99_999,
-            text: "budget probe doc".to_string(),
-        }],
-    );
+    ingest(ctx, TextDoc::parts(99_999, 0, "budget probe doc"));
     println!(
         "[cycles] ingest_text(1 doc): {}",
         before.saturating_sub(cycles(ctx.pic, ctx.text))

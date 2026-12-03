@@ -382,6 +382,34 @@ fn drive_to_ready_for(env: &Env, args: &ApplySchemaMigrationArgs, index_name: &s
     panic!("migration did not reach Ready within the bounded-step budget");
 }
 
+/// Attaches the shard to `text` as a document writer. The e2e Router build leaves the attach legs
+/// to the harness; they run in the production order: writer authorization on the text canister
+/// first, then the shard's local target.
+fn attach_shard_writer(env: &Env, text: Principal) {
+    let router_update = |canister: Principal, method: &str, args: Vec<u8>| {
+        let bytes = env
+            .fed
+            .pic
+            .update_call(canister, env.fed.router, method, args)
+            .unwrap_or_else(|e| panic!("{method}: {e:?}"));
+        Decode!(&bytes, Result<(), String>)
+            .expect("decode attach reply")
+            .unwrap_or_else(|e| panic!("{method} rejected: {e}"));
+    };
+    router_update(
+        text,
+        "admin_attach_shard_canister",
+        Encode!(&0_u32, &env.fed.graph_source).expect("encode text writer attach"),
+    );
+    let label_raw = gleaph_pocket_ic_tests::ensure_vertex_label(&env.fed, LABEL).raw();
+    let property_raw = gleaph_pocket_ic_tests::ensure_property(&env.fed, PROPERTY).raw();
+    router_update(
+        env.fed.graph_source,
+        "admin_set_text_canister",
+        Encode!(&label_raw, &property_raw, &text).expect("encode graph text target"),
+    );
+}
+
 /// Flushes the canister pending log until done so ingested docs become searchable.
 fn flush_until_done(env: &Env) {
     flush_until_done_for(env, INDEX_NAME);
@@ -770,30 +798,7 @@ fn undelivered_text_ops_survive_graph_upgrade() {
     drive_to_ready(&env, &migration_args(MIGRATION_ID, &statement));
     flush_until_done(&env);
 
-    // The e2e Router build leaves the attach legs to the harness; drive them in the production
-    // order: writer authorization on the text canister first, then the shard's local target.
-    let router_update = |canister: Principal, method: &str, args: Vec<u8>| {
-        let bytes = env
-            .fed
-            .pic
-            .update_call(canister, env.fed.router, method, args)
-            .unwrap_or_else(|e| panic!("{method}: {e:?}"));
-        Decode!(&bytes, Result<(), String>)
-            .expect("decode attach reply")
-            .unwrap_or_else(|e| panic!("{method} rejected: {e}"));
-    };
-    router_update(
-        text,
-        "admin_attach_shard_canister",
-        Encode!(&0_u32, &env.fed.graph_source).expect("encode text writer attach"),
-    );
-    let label_raw = gleaph_pocket_ic_tests::ensure_vertex_label(&env.fed, LABEL).raw();
-    let property_raw = gleaph_pocket_ic_tests::ensure_property(&env.fed, PROPERTY).raw();
-    router_update(
-        env.fed.graph_source,
-        "admin_set_text_canister",
-        Encode!(&label_raw, &property_raw, &text).expect("encode graph text target"),
-    );
+    attach_shard_writer(&env, text);
 
     // The text canister is unreachable while the new document commits: every delivery attempt
     // (inline and timer) fails, so the op can only wait.
@@ -876,30 +881,7 @@ fn drop_text_index_deletes_the_canister_and_discards_undelivered_rows() {
     drive_to_ready(&env, &migration_args(MIGRATION_ID, &statement));
     flush_until_done(&env);
 
-    // The e2e Router build leaves the attach legs to the harness; drive them in the production
-    // order so the shard really delivers to this canister.
-    let router_update = |canister: Principal, method: &str, args: Vec<u8>| {
-        let bytes = env
-            .fed
-            .pic
-            .update_call(canister, env.fed.router, method, args)
-            .unwrap_or_else(|e| panic!("{method}: {e:?}"));
-        Decode!(&bytes, Result<(), String>)
-            .expect("decode attach reply")
-            .unwrap_or_else(|e| panic!("{method} rejected: {e}"));
-    };
-    router_update(
-        text,
-        "admin_attach_shard_canister",
-        Encode!(&0_u32, &env.fed.graph_source).expect("encode text writer attach"),
-    );
-    let label_raw = gleaph_pocket_ic_tests::ensure_vertex_label(&env.fed, LABEL).raw();
-    let property_raw = gleaph_pocket_ic_tests::ensure_property(&env.fed, PROPERTY).raw();
-    router_update(
-        env.fed.graph_source,
-        "admin_set_text_canister",
-        Encode!(&label_raw, &property_raw, &text).expect("encode graph text target"),
-    );
+    attach_shard_writer(&env, text);
 
     // A document commits while the text canister is unreachable, so its op waits in the outbox.
     env.fed
@@ -964,6 +946,92 @@ fn drop_text_index_deletes_the_canister_and_discards_undelivered_rows() {
         &format!("DROP TEXT INDEX {INDEX_NAME} IF EXISTS"),
         "text-drop-if-exists",
     );
+}
+
+// -- Long documents ---------------------------------------------------------------------------
+
+/// A document of 6,000 words ending in `last`: about 40 KB, so within every byte cap, but more
+/// analyzed units (one per word under `ANALYZER unicode_bigram`) than the 4,096 the text canister
+/// once took per document.
+fn long_text(last: &str) -> String {
+    let mut words: Vec<String> = (0..6_000).map(|i| format!("w{i}")).collect();
+    words.push(last.to_owned());
+    words.join(" ")
+}
+
+/// Brings up a single-shard federation with the label and property registered.
+fn bootstrap_env() -> Env {
+    let wired = bootstrap_with_active_release();
+    let provision = wired.provision;
+    let env = Env {
+        provision,
+        fed: finish_provision_wired_single_shard_federation(wired),
+    };
+    gleaph_pocket_ic_tests::ensure_vertex_label(&env.fed, LABEL);
+    gleaph_pocket_ic_tests::ensure_property(&env.fed, PROPERTY);
+    env
+}
+
+/// Creates the index, backfills it to Ready, flushes it, and attaches the shard as its writer.
+fn ready_index_with_writer(env: &Env) -> Principal {
+    let info = create_text_index_definition(env);
+    let text = info.canister.expect("provisioned canister attached");
+    env.fed.pic.add_cycles(text, 20_000_000_000_000);
+    env.fed
+        .pic
+        .add_cycles(env.fed.graph_source, 20_000_000_000_000);
+    let statement = format!(
+        "CREATE TEXT INDEX {INDEX_NAME} FOR (v:{LABEL}) ON (v.{PROPERTY}) ANALYZER unicode_bigram"
+    );
+    drive_to_ready(env, &migration_args(MIGRATION_ID, &statement));
+    flush_until_done(env);
+    attach_shard_writer(env, text);
+    text
+}
+
+fn hits(env: &Env, query: &str) -> u64 {
+    gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params(query, 10)).row_count
+}
+
+/// A long document already in the graph is indexed whole by the backfill, and the backfill page
+/// that carries it still reaches Ready with its other documents.
+#[test]
+fn a_long_document_is_backfilled_whole() {
+    let env = bootstrap_env();
+    seed_text_vertex(&env, &long_text("quokka"));
+    seed_text_vertex(&env, "wombat");
+    ready_index_with_writer(&env);
+
+    assert_eq!(hits(&env, "wombat"), 1, "the short document beside it");
+    assert_eq!(hits(&env, "quokka"), 1, "the long document's last word");
+}
+
+/// A long document written after the index is Ready neither stalls the shard's text outbox nor
+/// the documents delivered in the same batch, and its last word is searchable.
+#[test]
+fn a_long_document_does_not_stall_delivery() {
+    let env = bootstrap_env();
+    seed_text_vertex(&env, "wombat");
+    ready_index_with_writer(&env);
+
+    gql_mutate_as_admin(
+        &env.fed,
+        &format!(
+            "INSERT (:{LABEL} {{{PROPERTY}: '{}'}})",
+            long_text("numbat")
+        ),
+        "text-long-insert",
+    );
+    gql_mutate_as_admin(
+        &env.fed,
+        &format!("INSERT (:{LABEL} {{{PROPERTY}: 'platypus'}})"),
+        "text-short-insert",
+    );
+    gleaph_pocket_ic_tests::drain_maintenance_via_timer(&env.fed, env.fed.graph_source);
+    flush_until_done(&env);
+
+    assert_eq!(hits(&env, "platypus"), 1, "the short document after it");
+    assert_eq!(hits(&env, "numbat"), 1, "the long document's last word");
 }
 
 // -- Plan 0329: compound WHERE-threshold + ORDER BY top-k lowering ----------------------------
@@ -1398,6 +1466,7 @@ fn mecab_analyzer_recalls_lemma_through_gql_and_fails_closed() {
             positions: Default::default(),
             language: Default::default(),
             stop_words: Default::default(),
+            document_limit: Default::default(),
         })
         .expect("encode bare init"),
         None,
@@ -1603,6 +1672,7 @@ fn mecab_analyzer_recalls_lemma_through_gql_and_fails_closed() {
             positions: Default::default(),
             language: Default::default(),
             stop_words: Default::default(),
+            document_limit: Default::default(),
         })
         .expect("encode bare id-1 init"),
         None,
@@ -1774,6 +1844,7 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
                 positions: Default::default(),
                 language: Default::default(),
                 stop_words: Default::default(),
+                document_limit: Default::default(),
             })
             .expect("encode bare id-3 init"),
             None,

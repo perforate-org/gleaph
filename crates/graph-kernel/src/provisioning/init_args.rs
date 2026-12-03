@@ -186,10 +186,63 @@ pub enum TextStopWords {
     Dropped,
 }
 
+/// The longest document, in UTF-8 bytes, a text index takes, pinned at creation
+/// (`MAX DOCUMENT BYTES <n>`); [`Self::MAX`] by default. A longer document is left out of the
+/// index (an earlier value of it too), and the canister counts it.
+///
+/// [`Self::MAX`] bounds what one document costs the index: its parts are staged until the
+/// last one arrives, and the flush that seals it handles it whole in one message. At 8 MiB of
+/// one-letter words (the most analyzed units such a document can hold) with positions kept,
+/// the call bringing the last part takes 5.9B instructions and the flush 8.7B, against the
+/// 40B a message may take (text canister canbench `bench_long_document_max_units`).
+#[derive(CandidType, Deserialize, serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TextDocumentLimit {
+    bytes: u64,
+}
+
+impl TextDocumentLimit {
+    /// The highest limit an index may declare, and the default.
+    pub const MAX: Self = Self {
+        bytes: 8 * 1024 * 1024,
+    };
+
+    /// A limit of `bytes`; `None` unless `1 <= bytes <= MAX`.
+    #[must_use]
+    pub const fn new(bytes: u64) -> Option<Self> {
+        if bytes == 0 || bytes > Self::MAX.bytes {
+            None
+        } else {
+            Some(Self { bytes })
+        }
+    }
+
+    /// The limit in bytes, never above [`Self::MAX`] (a decoded value is not re-validated).
+    #[must_use]
+    pub const fn bytes(self) -> u64 {
+        if self.bytes > Self::MAX.bytes {
+            Self::MAX.bytes
+        } else {
+            self.bytes
+        }
+    }
+
+    /// Whether the index takes a document of `document_bytes`.
+    #[must_use]
+    pub const fn admits(self, document_bytes: u64) -> bool {
+        document_bytes <= self.bytes()
+    }
+}
+
+impl Default for TextDocumentLimit {
+    fn default() -> Self {
+        Self::MAX
+    }
+}
+
 /// Candid init args for a Text canister issued by Provision (plan 0297; analyzer id per
 /// plan 0331; dictionary kinds per plan 0343). The Candid shape mirrors
 /// `text_canister::TextCanisterInitArgs` exactly (`controller`, `analyzer_id`,
-/// `dict_relay_caller`, `kinds`, `positions`, `language`, `stop_words`); this module only fixes the wire shape so Router-built
+/// `dict_relay_caller`, `kinds`, `positions`, `language`, `stop_words`, `document_limit`); this module only fixes the wire shape so Router-built
 /// install args decode in the text canister's init handler.
 #[derive(CandidType, Deserialize, serde::Serialize, Clone, Debug, Default)]
 pub struct TextCanisterInitArgs {
@@ -214,12 +267,33 @@ pub struct TextCanisterInitArgs {
     pub language: TextLanguage,
     /// Whether the index drops the language's stop words (`Kept` by default).
     pub stop_words: TextStopWords,
+    /// The longest document the index takes ([`TextDocumentLimit::MAX`] by default).
+    pub document_limit: TextDocumentLimit,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use candid::{decode_args, encode_args};
+
+    #[test]
+    fn document_limit_is_bounded() {
+        assert_eq!(TextDocumentLimit::new(0), None);
+        assert_eq!(
+            TextDocumentLimit::new(TextDocumentLimit::MAX.bytes() + 1),
+            None
+        );
+        let limit = TextDocumentLimit::new(10).expect("in range");
+        assert!(limit.admits(10));
+        assert!(!limit.admits(11));
+        assert_eq!(TextDocumentLimit::default(), TextDocumentLimit::MAX);
+        // A decoded value above the maximum still admits no more than it.
+        let decoded: TextDocumentLimit = candid::decode_one(
+            &candid::encode_one(TextDocumentLimit { bytes: u64::MAX }).expect("encode"),
+        )
+        .expect("decode");
+        assert_eq!(decoded.bytes(), TextDocumentLimit::MAX.bytes());
+    }
 
     #[test]
     fn text_canister_init_args_candid_roundtrip() {
@@ -238,6 +312,7 @@ mod tests {
                     positions: TextPositions::Kept,
                     language: TextLanguage::German,
                     stop_words: TextStopWords::Dropped,
+                    document_limit: TextDocumentLimit::new(4096).expect("in range"),
                 };
                 let bytes = encode_args((args.clone(),)).unwrap();
                 let decoded: (TextCanisterInitArgs,) = decode_args(&bytes).unwrap();
@@ -248,6 +323,7 @@ mod tests {
                 assert_eq!(decoded.0.positions, args.positions);
                 assert_eq!(decoded.0.language, args.language);
                 assert_eq!(decoded.0.stop_words, args.stop_words);
+                assert_eq!(decoded.0.document_limit, args.document_limit);
             }
         }
     }
