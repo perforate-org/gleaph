@@ -26,12 +26,9 @@
 //!   publication/revoke mutates, ≤1 `admin_grant_caps`, ≤3 `prepare` batches, ≤1 upgrade
 //!   triple, and ≤10 probe query/update calls.
 
-#![cfg_attr(
-    test,
-    expect(
-        clippy::expect_used,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
 )]
 
 use candid::{Decode, Encode, Principal};

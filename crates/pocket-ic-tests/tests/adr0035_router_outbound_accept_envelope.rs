@@ -9,12 +9,15 @@
 //!   3. post-upgrade durable binding: upgrade the Router with `provision_canister: None`
 //!      and assert the durable stable binding still routes the next outbound call.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        clippy::expect_used,
         clippy::needless_pass_by_value,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

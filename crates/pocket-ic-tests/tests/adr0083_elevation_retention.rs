@@ -43,13 +43,16 @@
 //! never swept; the rule's genericity over `expires_at` on every expiring row shape
 //! (including evidence-free metadata rows) is pinned by the gleaph-auth unit matrix.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
         clippy::duration_suboptimal_units,
-        clippy::expect_used,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]

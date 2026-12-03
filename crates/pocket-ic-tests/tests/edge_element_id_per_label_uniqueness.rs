@@ -18,10 +18,13 @@
 //!   each maintenance-drained), 1 `gql_query` probe per test (no prepared op, no grants:
 //!   bootstrap admin runs the probe).
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

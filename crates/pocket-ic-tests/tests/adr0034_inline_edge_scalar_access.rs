@@ -10,10 +10,13 @@
 //! constraint, and each scenario scopes its rows through a unique `distance` value band
 //! instead of ad-hoc source labels.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::indexing_slicing,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

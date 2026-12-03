@@ -1,10 +1,13 @@
 //! PocketIC E2E for ADR 0114: the Router builds a caller-visible context from the graph
 //! type + prepared metadata and routes through the inference canister's general route.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::too_many_lines,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

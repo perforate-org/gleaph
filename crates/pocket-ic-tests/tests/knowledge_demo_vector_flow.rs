@@ -19,11 +19,14 @@
 //!   graph's vector canister through bounded `admin_retire_vector_index` steps; the canister
 //!   stays and holds no page of the index afterwards.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::format_push_string,
         clippy::indexing_slicing,

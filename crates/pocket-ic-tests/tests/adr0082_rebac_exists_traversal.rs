@@ -31,12 +31,15 @@
 //! - Test 5: ≤8 schema/seed/GRANT mutates per graph plus 1 shard unregister + 1 graph
 //!   unregister; ≤4 probes.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::expect_used,
         clippy::items_after_statements,
         clippy::too_many_lines,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

@@ -17,11 +17,14 @@
 //!   + `gql_search_distance_as_rejected_for_cosine_index`
 //!     -> `cosine_score_as_is_exact_and_distance_as_rejected_without_poisoning`
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,

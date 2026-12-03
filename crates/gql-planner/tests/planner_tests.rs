@@ -1,7 +1,10 @@
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::float_cmp,
         clippy::indexing_slicing,
         clippy::items_after_statements,

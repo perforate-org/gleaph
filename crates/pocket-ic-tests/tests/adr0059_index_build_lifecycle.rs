@@ -95,10 +95,13 @@
 //!   across the upgrade boundary rather than partial-page watermark resumption,
 //!   which remains covered by graph-index worker units.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

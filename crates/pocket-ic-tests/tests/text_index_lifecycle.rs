@@ -18,13 +18,16 @@
 //! `POCKET_IC_SKIP_FEDERATION_WASM=1` may be used to skip the shared federation wasm
 //! build when those sources are mid-change.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
         clippy::default_trait_access,
-        clippy::expect_used,
         clippy::indexing_slicing,
         clippy::items_after_statements,
         clippy::needless_pass_by_value,

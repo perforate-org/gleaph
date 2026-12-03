@@ -6,11 +6,14 @@
 //! facts; that the derived vector-index converges without direct vector-canister seeding; and that
 //! invalid inputs fail closed before any Graph call.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,

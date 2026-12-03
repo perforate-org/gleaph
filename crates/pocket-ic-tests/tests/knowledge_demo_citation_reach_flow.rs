@@ -35,10 +35,13 @@
 //! - The index-anchored environment additionally issues 1 `CREATE INDEX` DDL mutate with
 //!   its own maintenance drain before seeding.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

@@ -7,11 +7,14 @@
 //! - The filter is resolved through the label-scoped Property Index before vector ranking.
 //! - A globally nearer vertex outside the requested category is excluded.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::needless_pass_by_value,
         clippy::wildcard_enum_match_arm,

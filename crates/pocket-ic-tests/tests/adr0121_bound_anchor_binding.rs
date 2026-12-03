@@ -6,11 +6,14 @@
 //! failed with `missing binding`. Keeping the prefix needs the Router to seed the index-anchored
 //! anchor while the shard scans the searched label itself.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

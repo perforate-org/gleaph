@@ -10,12 +10,9 @@
 //! router in place, and requires the oracle to still pass — any stable-layout or
 //! Storable skew in the registry regions would surface as a divergence here.
 
-#![cfg_attr(
-    test,
-    expect(
-        clippy::expect_used,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
 )]
 
 use candid::{Decode, Encode, Principal};

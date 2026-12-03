@@ -1,12 +1,15 @@
 //! Shared helpers for PocketIC federation tests.
 
 #![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
+#![expect(
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::default_trait_access,
     clippy::duration_suboptimal_units,
     clippy::exhaustive_structs,
-    clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::format_collect,
     clippy::indexing_slicing,

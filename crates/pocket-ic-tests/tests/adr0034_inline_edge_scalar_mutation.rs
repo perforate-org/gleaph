@@ -4,10 +4,13 @@
 //! mutation value before writing, encodes it into the fixed-width inline property bytes, updates every physical
 //! mirror of the logical edge, and never writes the matching property to the sidecar store.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::indexing_slicing,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

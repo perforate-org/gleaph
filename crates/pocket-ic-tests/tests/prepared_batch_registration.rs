@@ -4,12 +4,9 @@
 //! duplicate-name rejection, Router-owned result-schema completion (with unmappable column
 //! omission), and `get_prepared` read-back.
 
-#![cfg_attr(
-    test,
-    expect(
-        clippy::expect_used,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
 )]
 
 use candid::{Decode, Encode};

@@ -32,12 +32,15 @@
 //! - `search_where_nine_arm_heterogeneous_disjunction_is_rejected`                  -> Family C: `seventeen_arm_is_rejected`
 //! - `non_leading_search_where_heterogeneous_disjunction_unions_values`             -> Family D: `non_leading_unions_values`
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::indexing_slicing,
         clippy::items_after_statements,

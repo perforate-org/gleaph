@@ -13,11 +13,14 @@
 //! - Empty candidates preserve the global aggregate contract.
 //! - Missing exact index coverage or missing static label proof fail closed.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::needless_pass_by_value,
         clippy::wildcard_enum_match_arm,

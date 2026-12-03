@@ -2,13 +2,16 @@
 //! vector canister's own timer, the Router forwards status and a manual step to the activated
 //! target, and an upgrade keeps the split index searchable.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
         clippy::cast_precision_loss,
-        clippy::expect_used,
         clippy::indexing_slicing,
         clippy::unwrap_used,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

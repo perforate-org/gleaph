@@ -14,12 +14,9 @@
 //! The constraint is declared via the `pocket-ic-e2e` seam (`CREATE CONSTRAINT` stays publicly
 //! `NotImplemented`).
 
-#![cfg_attr(
-    test,
-    expect(
-        clippy::expect_used,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
 )]
 
 use candid::{Decode, Encode};

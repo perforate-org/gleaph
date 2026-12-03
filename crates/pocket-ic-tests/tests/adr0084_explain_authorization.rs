@@ -28,11 +28,14 @@
 //! - Regression reruns required alongside: `adr0074_plan_enforcement`,
 //!   `adr0075_conditional_policies`, `smoke`.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         clippy::indexing_slicing,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

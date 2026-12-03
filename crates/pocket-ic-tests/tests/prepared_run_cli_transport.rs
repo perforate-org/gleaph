@@ -13,12 +13,9 @@
 //! - The CLI connects anonymously; execution is admitted through a bounded PUBLIC publication
 //!   plus PUBLIC data-plane rows (ADR 0074).
 
-#![cfg_attr(
-    test,
-    expect(
-        clippy::expect_used,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
 )]
 
 use std::collections::BTreeMap;

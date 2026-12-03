@@ -37,11 +37,14 @@
 //!   ≤8 vertex inserts each with one embedding upsert and ≤1 property patch, ≤2 edge
 //!   inserts for the edge-subject probes, ≤6 GRANT mutates, and ≤7 probe queries.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::items_after_statements,
         clippy::needless_pass_by_value,

@@ -11,6 +11,10 @@
 //! cargo test -p gleaph-pocket-ic-tests --test lara_reverse_mirror_share_probe -- --ignored --nocapture
 //! ```
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
@@ -18,7 +22,6 @@
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
         clippy::cast_precision_loss,
-        clippy::expect_used,
         clippy::indexing_slicing,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,

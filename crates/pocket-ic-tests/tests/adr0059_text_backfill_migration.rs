@@ -11,12 +11,15 @@
 //!
 //! Run: `cargo test -p gleaph-pocket-ic-tests --test adr0059_text_backfill_migration`.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        clippy::expect_used,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

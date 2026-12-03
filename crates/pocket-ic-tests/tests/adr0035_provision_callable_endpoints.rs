@@ -4,10 +4,13 @@
 //! scenarios; one fresh canister covers upgrade durability. The seven named scenario
 //! contracts from Plan 0057 are preserved as assertion labels.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

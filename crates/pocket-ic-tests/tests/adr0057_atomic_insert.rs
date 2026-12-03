@@ -1,10 +1,13 @@
 //! PocketIC: ADR 0049/0057 atomic-insert admission, receipts, and exact-key replay.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::duration_suboptimal_units,
-        clippy::expect_used,
         clippy::too_many_lines,
         clippy::unwrap_used,
         clippy::wildcard_enum_match_arm,

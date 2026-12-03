@@ -1,9 +1,12 @@
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        clippy::expect_used,
         missing_docs,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

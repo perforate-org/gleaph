@@ -4,12 +4,9 @@
 //! derived opaque `RawBytes` physical profile in this slice; struct reads, mutation packing, and
 //! `COST BY` remain planned and are intentionally not exercised here.
 
-#![cfg_attr(
-    test,
-    expect(
-        clippy::expect_used,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
 )]
 
 use candid::{Decode, Encode, Principal};

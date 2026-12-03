@@ -21,12 +21,9 @@
 //!    surface is `assert_no_canonical_segment` firing from inside the
 //!    segment, with the depth non-zero.
 
-#![cfg_attr(
-    test,
-    expect(
-        clippy::expect_used,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
 )]
 
 use candid::{Decode, Encode};

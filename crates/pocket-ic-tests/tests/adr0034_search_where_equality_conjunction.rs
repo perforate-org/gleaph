@@ -9,12 +9,15 @@
 //! - A vertex matching only one arm cannot consume a top-k position, even if it is globally nearer.
 //! - Slice 13 extends pure equality conjunctions from two to up to eight arms.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::indexing_slicing,
         clippy::needless_pass_by_value,

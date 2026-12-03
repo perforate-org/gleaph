@@ -2,13 +2,16 @@
 //! issue a singleton `LogicalResource::Inference` through Provision, install the inference wasm
 //! from the active release and bind it. Skips when the inference wasm is absent.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
         clippy::default_trait_access,
-        clippy::expect_used,
         clippy::too_many_lines,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

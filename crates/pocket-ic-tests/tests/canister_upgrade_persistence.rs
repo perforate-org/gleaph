@@ -9,10 +9,13 @@
 //! canisters to the same wasm, and requires the post-upgrade query to be
 //! byte-for-byte identical — then proves the graph is still writable.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::items_after_statements,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

@@ -3,10 +3,13 @@
 //! Covers single-shard `NodeScan`, index-seeded property equality, `ELEMENT_ID` rows, and
 //! multi-shard router index lookup with per-shard `seed_bindings_blob` fan-out.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::items_after_statements,
         clippy::too_many_lines,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

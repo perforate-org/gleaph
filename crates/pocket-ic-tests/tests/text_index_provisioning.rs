@@ -25,12 +25,15 @@
 //! `text_index_lifecycle` escape hatch. Artifact paths may be supplied via
 //! `ROUTER_WASM` / `PROVISION_WASM` / `TEXT_INDEX_WASM`.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        clippy::expect_used,
         clippy::indexing_slicing,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,

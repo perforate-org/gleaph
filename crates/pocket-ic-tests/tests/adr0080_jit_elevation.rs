@@ -21,12 +21,15 @@
 //! passes pre-plan admission through the metadata arm but fails plan-time data-plane
 //! coverage with the uniform `Forbidden`.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::default_trait_access,
         clippy::duration_suboptimal_units,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::needless_pass_by_value,
         clippy::too_many_lines,

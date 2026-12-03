@@ -14,10 +14,13 @@
 //! carry a router-sourced catalog. It is RED today and becomes the GREEN target
 //! once the registry is replaced by the ephemeral per-operation catalog.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::items_after_statements,
         clippy::too_many_lines,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

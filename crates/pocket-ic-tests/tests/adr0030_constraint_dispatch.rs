@@ -11,12 +11,9 @@
 //!   5. accept `DROP CONSTRAINT` and immediately stop enforcing it (the drain-to-`Removed` lifecycle
 //!      is covered by `adr0030_constraint_drop_lifecycle.rs`).
 
-#![cfg_attr(
-    test,
-    expect(
-        clippy::expect_used,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
 )]
 
 use candid::{Decode, Encode, Principal};

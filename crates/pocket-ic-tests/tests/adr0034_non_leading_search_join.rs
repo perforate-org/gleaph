@@ -11,11 +11,14 @@
 //! - `L2Squared` emits `DISTANCE AS`; exact-scan `Cosine` emits `SCORE AS`.
 //! - Row multiplicity is preserved: a hit vertex with N incoming graph rows produces N output rows.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

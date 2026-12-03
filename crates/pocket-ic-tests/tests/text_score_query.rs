@@ -14,6 +14,10 @@
 //! `scripts/text-dictionary-e2e.sh`. The full-container cycle budget leg is additionally opt-in
 //! with `TEXT_DICT_BUDGET=1`.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
@@ -23,7 +27,6 @@
         clippy::cast_precision_loss,
         clippy::cast_sign_loss,
         clippy::default_trait_access,
-        clippy::expect_used,
         clippy::float_cmp,
         clippy::format_collect,
         clippy::indexing_slicing,

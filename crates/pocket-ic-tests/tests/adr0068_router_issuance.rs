@@ -5,11 +5,14 @@
 //! artifact + release, installs a Router from it, and the issued Router responds to a query. This
 //! is the production path that replaces the dev-mode manual `gleaph deploy` install.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         clippy::indexing_slicing,
         clippy::too_many_lines,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

@@ -12,10 +12,13 @@
 //! marker of the registry owner (ADR 0074), so stored-row counts
 //! are one higher than the stored rows themselves.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::needless_pass_by_value,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

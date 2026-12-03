@@ -8,11 +8,14 @@
 //! `index_cluster`, and retrofit-attaches the shard. Dev mode (no `provision_canister`) is covered
 //! by the router unit tests.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::expect_used,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]

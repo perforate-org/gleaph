@@ -40,12 +40,15 @@
 //! - `search_where_range_disjunction_empty_candidate_set_aggregate` -> `empty_candidate_set_aggregate`
 //! - `non_leading_search_where_range_disjunction_unions_values` -> `non_leading_unions_values`
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::indexing_slicing,
         clippy::needless_pass_by_value,

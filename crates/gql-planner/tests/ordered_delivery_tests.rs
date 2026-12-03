@@ -5,10 +5,13 @@
 //! `IndexScan { ordered_by_sort }` and either elide `Sort` (no limit) or keep it for
 //! `TopK` fusion (limit); ineligible pipelines compile exactly as before.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
-        clippy::expect_used,
         clippy::option_option,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

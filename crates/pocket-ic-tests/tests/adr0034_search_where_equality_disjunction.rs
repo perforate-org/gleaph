@@ -31,12 +31,15 @@
 //! - `search_where_equality_disjunction_rejects_missing_exact_index` -> Family C: `rejects_missing_exact_index`
 //! - `non_leading_search_where_equality_disjunction_unions_values` -> Family D: `non_leading_unions_values`
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::indexing_slicing,
         clippy::needless_pass_by_value,

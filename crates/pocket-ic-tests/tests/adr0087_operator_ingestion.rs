@@ -12,12 +12,15 @@
 //! this target self-builds the provision wasm in an isolated target dir, mirroring the
 //! `text_index_provisioning` escape hatch. The wasm path may be supplied via `PROVISION_WASM`.
 
+#![expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        clippy::expect_used,
         clippy::too_many_lines,
         clippy::unused_async_trait_impl,
         clippy::wildcard_enum_match_arm,
