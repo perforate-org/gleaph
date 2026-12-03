@@ -56,6 +56,7 @@ pub fn profile_for_kind(kind: DictKind) -> DictionaryProfile {
     match kind {
         DictKind::Japanese => DictionaryProfile::japanese_ipadic(),
         DictKind::Korean => DictionaryProfile::korean_mecab_ko_dic(),
+        DictKind::Thai => DictionaryProfile::thai(),
     }
 }
 

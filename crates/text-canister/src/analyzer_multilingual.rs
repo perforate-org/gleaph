@@ -33,9 +33,15 @@
 //!      has them, gain less on long documents (+0.01) than they lose on short ones (−0.04)
 //!      at twice the postings and four to six times the query latency, so the Korean layer
 //!      has none.
-//!    - A run of Thai, Lao, Khmer or Myanmar, scripts written without spaces between
-//!      words, emits its grapheme-cluster bigrams behind [`BIGRAM_FIELD`]: UAX #29 leaves
-//!      their words to a dictionary and would give a word per character.
+//!    - A Thai run goes to the mecab layer when the Thai dictionary is resident and emits its
+//!      words, a slot each; otherwise it emits its grapheme-cluster bigrams behind
+//!      [`BIGRAM_FIELD`]. The dictionary beats the bigrams (nDCG@10 MIRACL-th 0.557 → 0.562,
+//!      MLDR-th 0.317 → 0.379) with a smaller index and faster queries; bigrams beside the
+//!      words gain on short documents (+0.02) but undo the gain on long ones, so the Thai
+//!      layer has none.
+//!    - A run of Lao, Khmer or Myanmar, scripts written without spaces between words,
+//!      emits its grapheme-cluster bigrams behind [`BIGRAM_FIELD`]: UAX #29 leaves their
+//!      words to a dictionary and would give a word per character.
 //!    - Every other word, in any script (Latin, Cyrillic, Arabic, Devanagari, ...) and
 //!      numbers too, is one unit as written, an English possessive `'s` dropped. With an
 //!      index [`TextLanguage`], the word's Snowball stem follows it behind [`STEM_FIELD`],
@@ -58,6 +64,7 @@
 //! Output order follows input order; duplicates are preserved.
 
 use crate::analyzer::{Placing, Positioned};
+use gleaph_graph_kernel::provisioning::dictionary::DictKind;
 use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -90,11 +97,17 @@ fn is_hangul(c: char) -> bool {
     )
 }
 
-/// True for Thai, Lao, Myanmar and Khmer: scripts written without spaces between words.
+/// True for the Thai block.
+fn is_thai(c: char) -> bool {
+    matches!(c, '\u{0E00}'..='\u{0E7F}')
+}
+
+/// True for Lao, Myanmar and Khmer: scripts written without spaces between words, like
+/// Thai, for which Gleaph has no dictionary.
 fn is_unspaced(c: char) -> bool {
     matches!(
         c,
-        '\u{0E00}'..='\u{0EFF}' | '\u{1000}'..='\u{109F}' | '\u{1780}'..='\u{17FF}'
+        '\u{0E80}'..='\u{0EFF}' | '\u{1000}'..='\u{109F}' | '\u{1780}'..='\u{17FF}'
     )
 }
 
@@ -114,7 +127,9 @@ enum ScriptClass {
     HanOnly,
     /// Hangul → the Korean dictionary, or syllable bigrams.
     Hangul,
-    /// Thai, Lao, Khmer, Myanmar → grapheme bigrams.
+    /// Thai → the Thai dictionary, or grapheme bigrams.
+    Thai,
+    /// Lao, Khmer, Myanmar → grapheme bigrams.
     Unspaced,
     /// Anything else in a word segment → the word whole (and its stem).
     Word,
@@ -126,6 +141,8 @@ fn classify(c: char) -> ScriptClass {
         ScriptClass::Japanese
     } else if is_hangul(c) {
         ScriptClass::Hangul
+    } else if is_thai(c) {
+        ScriptClass::Thai
     } else if is_unspaced(c) {
         ScriptClass::Unspaced
     } else {
@@ -157,8 +174,7 @@ fn layer_cjk(run: &str, out: &mut Vec<String>) -> usize {
     // dictionary a Japanese run gets its bigrams alone (deterministic per the bigram
     // contract) instead of failing closed.
     if classify_cjk_run(run) == ScriptClass::Japanese
-        && crate::analyzer_mecab::loaded_kind()
-            == Some(gleaph_graph_kernel::provisioning::dictionary::DictKind::Japanese)
+        && crate::analyzer_mecab::loaded_kind() == Some(DictKind::Japanese)
     {
         out.extend(crate::analyzer_mecab::analyze(run));
     }
@@ -187,15 +203,18 @@ fn emit_bigrams(pieces: &[&str], out: &mut Vec<String>) {
     }
 }
 
-/// A Hangul run: the Korean dictionary's lemmas when it is resident (a slot each),
-/// otherwise its syllable bigrams.
-fn layer_hangul(run: &str, out: &mut Vec<String>) -> Placing {
-    if crate::analyzer_mecab::loaded_kind()
-        == Some(gleaph_graph_kernel::provisioning::dictionary::DictKind::Korean)
-    {
+/// A Hangul or Thai run: the words of `kind`'s dictionary when it is resident (a slot
+/// each), otherwise its grapheme-cluster bigrams (Hangul syllables are one cluster each).
+fn layer_dictionary_or_bigrams(kind: DictKind, run: &str, out: &mut Vec<String>) -> Placing {
+    if crate::analyzer_mecab::loaded_kind() == Some(kind) {
         out.extend(crate::analyzer_mecab::analyze(run));
         return Placing::SlotEach;
     }
+    layer_bigrams(run, out)
+}
+
+/// A run's grapheme-cluster bigrams.
+fn layer_bigrams(run: &str, out: &mut Vec<String>) -> Placing {
     emit_bigrams(&run.graphemes(true).collect::<Vec<_>>(), out);
     Placing::Cjk { lemmas: 0 }
 }
@@ -418,11 +437,9 @@ impl Run {
             ScriptClass::Japanese | ScriptClass::HanOnly => Placing::Cjk {
                 lemmas: layer_cjk(&run, out),
             },
-            ScriptClass::Hangul => layer_hangul(&run, out),
-            ScriptClass::Unspaced => {
-                emit_bigrams(&run.graphemes(true).collect::<Vec<_>>(), out);
-                Placing::Cjk { lemmas: 0 }
-            }
+            ScriptClass::Hangul => layer_dictionary_or_bigrams(DictKind::Korean, &run, out),
+            ScriptClass::Thai => layer_dictionary_or_bigrams(DictKind::Thai, &run, out),
+            ScriptClass::Unspaced => layer_bigrams(&run, out),
             ScriptClass::Word => {
                 // Combining marks and joiners alone (no letter or digit) make no word.
                 if !run.chars().any(is_word_char) {
@@ -493,20 +510,26 @@ mod tests {
         assert_eq!(analyze(text, ENGLISH), stored.units());
     }
 
-    /// Loads the ipadic container built from the MeCab-format images under
-    /// `pocket-ic-tests/resources/mecrab/` (gitignored, fetched by the plan 0334 E2E);
-    /// `None` when they are absent, so the suite stays runnable without the download.
-    fn with_ipadic_if_present() -> Option<()> {
+    /// Loads the `kind` container built from the MeCab-format images under
+    /// `pocket-ic-tests/resources/<dir>/` (gitignored; ipadic is fetched by the plan 0334
+    /// E2E into `mecrab`, the Thai dictionary built by morph-dict's `just thai` into `thai`);
+    /// `None` when they are absent, so the suite stays runnable without them.
+    fn with_dictionary_if_present(kind: DictKind, dir: &str) -> Option<()> {
         let dir = std::path::Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../pocket-ic-tests/resources/mecrab"
-        ));
+            "/../pocket-ic-tests/resources"
+        ))
+        .join(dir);
         let mut images: Vec<(String, Vec<u8>)> = Vec::new();
         for name in ["sys.dic", "unk.dic", "matrix.bin", "char.bin"] {
             images.push((name.to_string(), std::fs::read(dir.join(name)).ok()?));
         }
         let container = morph_dict::container::build(&images).ok()?;
-        crate::analyzer_mecab::load_dictionary_bytes(&container).ok()
+        crate::analyzer_mecab::load_dictionary_bytes_for(kind, &container).ok()
+    }
+
+    fn with_ipadic_if_present() -> Option<()> {
+        with_dictionary_if_present(DictKind::Japanese, "mecrab")
     }
 
     /// Words stay whole in every script, numbers too: no script falls apart into characters.
@@ -558,12 +581,35 @@ mod tests {
 
     #[test]
     fn thai_becomes_grapheme_bigrams() {
+        crate::analyzer_mecab::reset();
         // Marks stay on their letters: บ้าน is three clusters (บ้, า, น).
         assert_eq!(analyze("บ้าน", NONE), bigrams(["บ้า", "าน"]));
         assert_eq!(
             analyze("ภาษา ok", NONE),
             [bigrams(["ภา", "าษ", "ษา"]), words(["ok"])].concat()
         );
+    }
+
+    /// With the Thai dictionary resident, a Thai run is its words, a slot each; Lao stays
+    /// bigrams, and the Japanese layer does not engage (one dictionary per index).
+    #[test]
+    fn thai_runs_emit_dictionary_words() {
+        if with_dictionary_if_present(DictKind::Thai, "thai").is_none() {
+            eprintln!("Thai images absent under pocket-ic-tests/resources/thai: skipped");
+            return;
+        }
+        assert_eq!(
+            analyze("กรุงเทพมหานครเป็นเมืองหลวง ok", NONE),
+            words(["กรุงเทพ", "มหานคร", "เป็น", "เมืองหลวง", "ok"])
+        );
+        // The repetition sign ๆ is dropped.
+        assert_eq!(analyze("เด็กๆ", NONE), words(["เด็ก"]));
+        assert_eq!(analyze("ລາວ", NONE), bigrams(["ລາ", "າວ"]));
+        assert_eq!(analyze("走った", NONE), bigrams(["走っ", "った"]));
+        let positioned = analyze_positioned("ไปโรงเรียน ok", NONE, TextPositions::Kept);
+        let surface: Vec<_> = positioned.surface().collect();
+        assert_eq!(surface, [(0, "ไป"), (1, "โรงเรียน"), (2, "ok")]);
+        crate::analyzer_mecab::reset();
     }
 
     #[test]
@@ -748,7 +794,8 @@ mod tests {
         assert_eq!(classify('ア'), ScriptClass::Japanese);
         assert_eq!(classify('東'), ScriptClass::Japanese);
         assert_eq!(classify('학'), ScriptClass::Hangul);
-        assert_eq!(classify('ภ'), ScriptClass::Unspaced);
+        assert_eq!(classify('ภ'), ScriptClass::Thai);
+        assert_eq!(classify('ກ'), ScriptClass::Unspaced);
         assert_eq!(classify('a'), ScriptClass::Word);
         assert_eq!(classify('7'), ScriptClass::Word);
         assert_eq!(classify('ж'), ScriptClass::Word);

@@ -51,10 +51,17 @@ through the same pipeline, so normalization always matches on both sides.
 
 | Analyzer | Dictionary | Use for |
 | --- | --- | --- |
-| `multilingual` (default) | none, or `japanese` and/or `korean` | Mixed-script content. Each script run gets its own layer: Japanese through the dictionary when loaded (otherwise bigrams), Han through bigrams, Hangul through the Korean dictionary when loaded (otherwise syllable bigrams), Thai, Lao, Khmer and Myanmar through grapheme bigrams, and every other script (Latin, Cyrillic, Arabic, Devanagari and so on) as whole UAX #29 words, numbers included, with no stemming. CJK runs also add bigrams in a separate term space; measured, lemmas plus bigrams beat either alone on Japanese retrieval. |
+| `multilingual` (default) | none, or one of `japanese`, `korean` and `thai` | Mixed-script content. Each script run gets its own layer: Japanese through the dictionary when loaded (otherwise bigrams), Han through bigrams, Hangul through the Korean dictionary when loaded (otherwise syllable bigrams), Thai through the Thai dictionary when loaded (otherwise grapheme bigrams), Lao, Khmer and Myanmar through grapheme bigrams, and every other script (Latin, Cyrillic, Arabic, Devanagari and so on) as whole UAX #29 words, numbers included, with no stemming. CJK runs also add bigrams in a separate term space; measured, lemmas plus bigrams beat either alone on Japanese retrieval. |
 | `unicode_bigram` | none | Bigrams for CJK runs, whole words for the rest, with no stemming. `running` does not match `run`. |
 | `japanese` | `japanese` (required) | Japanese only. Its lexicon splits Chinese words wrongly and drops Hangul entirely. |
 | `korean` | `korean` (required) | Korean (`학교에서` matches `학교`). |
+
+The `thai` dictionary has no analyzer of its own: `ANALYZER multilingual WITH DICTIONARY thai`
+segments Thai runs into words with morph-dict's Thai dictionary (built by its `just thai` from
+PyThaiNLP's word list and Thai National Corpus frequencies, about 7 MB). Measured with BM25 against
+the grapheme bigrams, it gained 0.005 nDCG@10 on MIRACL-th and 0.063 on MLDR-th with a smaller index
+(0.45x and 0.81x) and faster queries (p50 0.15x and 0.53x). Bigrams beside the words gained 0.02 on
+MIRACL-th but lost the whole gain on MLDR-th, so the Thai layer emits the words alone.
 
 `LANGUAGE <name>` (only with `multilingual`) adds that language's Snowball stem of each word
 as a separate term beside the surface word, so `running` matches `run` while the exact form still

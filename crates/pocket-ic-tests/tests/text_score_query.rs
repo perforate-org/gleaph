@@ -1315,6 +1315,30 @@ fn fetch_ko_container() -> Vec<u8> {
     morph_dict::container::build(&images).expect("the four MeCab images fit a container")
 }
 
+/// Returns the Thai dictionary container from the gitignored
+/// `crates/pocket-ic-tests/resources/thai/` images, which morph-dict's `just thai` builds
+/// (copy its `crates/morph-dict/tests/dict-thai/{sys.dic,unk.dic,matrix.bin,char.bin}`).
+/// FAIL-CLOSED like the ko-dic leg: absent images abort with the build instructions.
+fn fetch_thai_container() -> Vec<u8> {
+    const IMAGES: [&str; 4] = ["sys.dic", "unk.dic", "matrix.bin", "char.bin"];
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("resources")
+        .join("thai");
+    let images: Vec<(String, Vec<u8>)> = IMAGES
+        .iter()
+        .map(|n| {
+            let bytes = std::fs::read(dir.join(n)).unwrap_or_else(|e| {
+                panic!(
+                    "missing Thai image {n} under crates/pocket-ic-tests/resources/thai/ ({e}) — \
+                     build it with `just thai` in morph-dict and copy tests/dict-thai/*.{{dic,bin}}"
+                )
+            });
+            (n.to_string(), bytes)
+        })
+        .collect();
+    morph_dict::container::build(&images).expect("the four MeCab images fit a container")
+}
+
 const MECAB_INDEX_NAME: &str = "text_score_mecab_idx";
 const MECAB_MIGRATION_ID: &str = "000104_text_score_mecab";
 const KOREAN_INDEX_NAME: &str = "text_score_korean_idx";
@@ -2167,6 +2191,65 @@ fn multilingual_composite_default_recalls_across_languages() {
         jp_rows,
         "recall must be deterministic"
     );
+}
+
+// -- Thai dictionary: the composite with `WITH DICTIONARY thai` -----------------------------
+
+const THAI_INDEX_NAME: &str = "text_score_thai_idx";
+const THAI_MIGRATION_ID: &str = "000107_text_score_thai";
+
+/// The composite with the Thai dictionary: the catalog relay supplies the dictionary, and a
+/// Thai query matches whole words. เรียน (study) recalls the doc that says it and not the
+/// one holding โรงเรียน (school), which grapheme bigrams would also match.
+#[test]
+#[ignore = "dictionary E2E: run with scripts/text-dictionary-e2e.sh"]
+fn thai_dictionary_recalls_words_through_gql_via_relay() {
+    // Framed container FIRST (see the mecab leg): framing outlasts the server idle TTL.
+    let raw = fetch_thai_container();
+    let frames = gleaph_pocket_ic_tests::framed_container_cached(&raw, "thai");
+    let wired = bootstrap_with_active_release();
+    let provision = wired.provision;
+    let env = Env {
+        provision,
+        fed: finish_provision_wired_single_shard_federation(wired),
+    };
+    gleaph_pocket_ic_tests::ensure_vertex_label(&env.fed, LABEL);
+    gleaph_pocket_ic_tests::ensure_property(&env.fed, PROPERTY);
+    seed_text_vertex(&env, "ไปโรงเรียนทุกวัน");
+    seed_text_vertex(&env, "ฉันเรียนภาษาไทย");
+    seed_text_vertex(&env, "unrelated zebra");
+    seed_dictionary_catalog_for(&env, "thai", "pythainlp-5.4.0", &raw, &frames);
+
+    let statement = format!(
+        "CREATE TEXT INDEX {THAI_INDEX_NAME} FOR (v:{LABEL}) ON (v.{PROPERTY}) ANALYZER multilingual WITH DICTIONARY thai"
+    );
+    gql_mutate_as_admin(&env.fed, &statement, "thai-ddl");
+    let info = get_text_index_named(&env, THAI_INDEX_NAME);
+    assert_eq!(info.analyzer_id, 0, "Thai rides the composite");
+    let canister = info.canister.expect("provisioned canister attached");
+    env.fed.pic.add_cycles(canister, 50_000_000_000_000);
+    env.fed
+        .pic
+        .add_cycles(env.fed.graph_source, 20_000_000_000_000);
+    let status = get_dict_status(&env, canister);
+    assert_eq!(status.state, text_canister::DictState::Finalized);
+    assert_eq!(status.digest, Some(xxhash_rust::xxh3::xxh3_128(&raw)));
+
+    let args = migration_args(THAI_MIGRATION_ID, &statement);
+    drive_to_ready_for(&env, &args, THAI_INDEX_NAME);
+    flush_until_done_for(&env, THAI_INDEX_NAME);
+
+    let school =
+        gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("โรงเรียน", 10));
+    assert_eq!(school.row_count, 1, "โรงเรียน is one word of the first doc");
+    let study = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("เรียน", 10));
+    assert_eq!(
+        study.row_count, 1,
+        "เรียน matches the doc that says it, not the one holding โรงเรียน"
+    );
+    let language =
+        gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("ภาษาไทย", 10));
+    assert_eq!(language.row_count, 1, "a two-word query recalls its doc");
 }
 
 // -- Plan 0339: Japanese text folding (IVS strip + kana counter-variant unification) --------
