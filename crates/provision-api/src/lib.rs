@@ -6,7 +6,6 @@
 
 #![expect(
     clippy::as_conversions,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::struct_excessive_bools,
@@ -41,7 +40,7 @@ pub enum BootstrapAuthAction {
     RejectUnauthorized,
 }
 
-/// One durable audit row in `PROVISION_BOOTSTRAP_AUDIT_LOG` (MemoryId 5).
+/// One durable audit row in `PROVISION_BOOTSTRAP_AUDIT_LOG` (`MemoryId` 5).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct BootstrapAuthEntry {
     /// Caller that produced the decision.
@@ -104,7 +103,7 @@ pub struct DeploymentJobSummary {
     pub last_transition_ns: u64,
 }
 
-/// Errors from an explicit Managed -> SelfCustody controller handover.
+/// Errors from an explicit Managed -> `SelfCustody` controller handover.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum TakeOwnershipError {
     Unauthorized,
@@ -125,7 +124,7 @@ pub enum DeploymentOwnerUpdateError {
     InvalidState,
 }
 
-/// Errors from a governance transfer of a SelfCustody deployment's owner.
+/// Errors from a governance transfer of a `SelfCustody` deployment's owner.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum SelfCustodyTransferError {
     Unauthorized,

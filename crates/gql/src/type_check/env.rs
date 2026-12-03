@@ -73,6 +73,7 @@ impl TypeWarning {
     /// Validation-stage fatality: a pattern the schema says cannot match is rejected at
     /// ingress. DML diagnostic severity is a separate executor policy (see
     /// `dml_diagnostic_from_warning`), because planning may still lower a warning form.
+    #[must_use]
     pub fn is_fatal_for_validation(&self) -> bool {
         matches!(
             self.kind,
@@ -86,7 +87,7 @@ pub(crate) struct TypeEnv<'a> {
     pub bindings: RapidHashMap<String, Type>,
     pub warnings: Vec<TypeWarning>,
     pub schema: &'a dyn PropertySchema,
-    /// Variables introduced by OPTIONAL MATCH — property access strips NonNull.
+    /// Variables introduced by OPTIONAL MATCH — property access strips `NonNull`.
     pub optional_vars: RapidHashSet<String>,
     /// `(var, property)` pairs narrowed to non-null by flow-sensitive WHERE analysis.
     pub narrowed_nonnull: RapidHashSet<(String, String)>,

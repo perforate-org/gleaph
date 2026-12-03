@@ -12,7 +12,6 @@
 
 #![expect(
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
@@ -73,6 +72,7 @@ impl ResultTable {
     ///
     /// The single constructor for the table's shape: [`from_result`] also goes through it, so the
     /// columns/rows invariant has one owner.
+    #[must_use]
     pub fn from_rows(columns: Vec<String>, rows: Vec<Vec<String>>) -> Self {
         Self { columns, rows }
     }
@@ -93,11 +93,13 @@ impl ResultTable {
     }
 
     /// The column names, in result order.
+    #[must_use]
     pub fn columns(&self) -> &[String] {
         &self.columns
     }
 
     /// The number of result rows.
+    #[must_use]
     pub fn row_count(&self) -> usize {
         self.rows.len()
     }
@@ -113,6 +115,7 @@ impl ResultTable {
     }
 
     /// Whether the result had no columns and no rows.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.columns.is_empty() && self.rows.is_empty()
     }

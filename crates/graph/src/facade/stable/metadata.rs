@@ -172,6 +172,7 @@ impl GraphMetadata {
         GraphMetadataV1::validate_name(name)
     }
 
+    #[must_use]
     pub fn logical_graph_name(&self) -> Option<String> {
         match self {
             GraphMetadata::V1(v) => v.logical_graph_name.clone(),
@@ -184,6 +185,7 @@ impl GraphMetadata {
         }
     }
 
+    #[must_use]
     pub fn federation_routing(&self) -> Option<FederationRouting> {
         match self {
             GraphMetadata::V1(v) => v.federation_routing.clone(),
@@ -196,6 +198,7 @@ impl GraphMetadata {
         }
     }
 
+    #[must_use]
     pub fn federation_configured(&self) -> bool {
         match self {
             GraphMetadata::V1(v) => v.federation_routing.is_some(),
@@ -366,7 +369,7 @@ mod tests {
         assert!(decoded.federation_configured());
         assert_eq!(
             decoded.federation_routing().unwrap().shard_id,
-            gleaph_graph_kernel::federation::ShardId::new(0)
+            ShardId::new(0)
         );
     }
 }

@@ -21,7 +21,6 @@
         clippy::indexing_slicing,
         clippy::struct_excessive_bools,
         clippy::unwrap_used,
-        elided_lifetimes_in_paths,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -67,7 +66,7 @@ struct Example {
 }
 
 impl Example {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(cx: &mut Context<'_, Self>) -> Self {
         // 1. Shared scene with a ForceAtlas2 layout.
         // time_scale 100 stretches the relaxation into a gentle multi-second
         // drift; 1.0 would be the undilated physics pace (§11.8).
@@ -131,7 +130,7 @@ impl Example {
 }
 
 impl Render for Example {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         // Advance the force model by one frame. Once the layout settles, stop
         // requesting animation frames so the window is not redrawn forever.
         if !self.settled {

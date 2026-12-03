@@ -197,7 +197,7 @@ pub enum CanonicalExportPhase {
     Aborting,
 }
 
-/// Versioned Candid wire envelope for one durable MemoryId 51 value.
+/// Versioned Candid wire envelope for one durable `MemoryId` 51 value.
 ///
 /// Persisted rows always carry this outer tag so a future schema revision is wire-additive
 /// (a new variant) instead of bricking decode of existing rows.
@@ -206,7 +206,7 @@ pub enum CanonicalExportStableRecord {
     V1(CanonicalExportRecord),
 }
 
-/// Durable value stored under one `PhysicalIndexId` in Graph MemoryId 51.
+/// Durable value stored under one `PhysicalIndexId` in Graph `MemoryId` 51.
 ///
 /// Rows persist through [`CanonicalExportStableRecord::V1`]: schema revisions add a new
 /// envelope variant instead of replacing bytes in place (Plan 0301; registry compat is

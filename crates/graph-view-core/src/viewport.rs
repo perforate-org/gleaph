@@ -18,16 +18,19 @@ pub struct WorldBounds {
 
 impl WorldBounds {
     /// The size of the bounds.
+    #[must_use]
     pub fn size(&self) -> Vec2 {
         self.max - self.min
     }
 
     /// The center of the bounds.
+    #[must_use]
     pub fn center(&self) -> Vec2 {
         (self.min + self.max) * 0.5
     }
 
     /// Whether the bounds are empty (zero or negative size).
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.size().x <= 0.0 || self.size().y <= 0.0
     }
@@ -60,21 +63,25 @@ impl Default for Viewport {
 
 impl Viewport {
     /// Create a viewport with default state.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// The current zoom (pixels per world unit).
+    #[must_use]
     pub fn zoom(&self) -> f32 {
         self.zoom
     }
 
     /// The world coordinate at the center of the view.
+    #[must_use]
     pub fn center(&self) -> Vec2 {
         self.center
     }
 
     /// The viewport size in pixels.
+    #[must_use]
     pub fn size(&self) -> Vec2 {
         self.size
     }
@@ -85,11 +92,13 @@ impl Viewport {
     }
 
     /// Convert a world coordinate to a screen (pixel) coordinate.
+    #[must_use]
     pub fn world_to_screen(&self, world: Vec2) -> Vec2 {
         (world - self.center) * self.zoom + self.size * 0.5
     }
 
     /// Convert a screen (pixel) coordinate to a world coordinate.
+    #[must_use]
     pub fn screen_to_world(&self, screen: Vec2) -> Vec2 {
         (screen - self.size * 0.5) / self.zoom + self.center
     }
@@ -107,6 +116,7 @@ impl Viewport {
     }
 
     /// The world bounds currently visible in the viewport.
+    #[must_use]
     pub fn visible_world_bounds(&self) -> WorldBounds {
         WorldBounds {
             min: self.screen_to_world(Vec2::ZERO),

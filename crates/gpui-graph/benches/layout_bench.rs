@@ -1,4 +1,4 @@
-//! ForceAtlas2 layout benchmarks.
+//! `ForceAtlas2` layout benchmarks.
 //!
 //! Measures the engine's `step` on graphs that stress the two dominant force
 //! phases:
@@ -21,7 +21,6 @@
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
-    clippy::doc_markdown,
     clippy::fn_params_excessive_bools,
     clippy::indexing_slicing,
     clippy::unwrap_used,
@@ -33,7 +32,6 @@
         clippy::as_conversions,
         clippy::cast_possible_truncation,
         clippy::cast_precision_loss,
-        clippy::doc_markdown,
         clippy::fn_params_excessive_bools,
         clippy::indexing_slicing,
         clippy::unwrap_used,

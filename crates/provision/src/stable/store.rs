@@ -131,16 +131,19 @@ pub(crate) enum WithdrawalStoreError {
 pub struct DeploymentGrantStore;
 
 impl DeploymentGrantStore {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
 
     /// True if `issuer` is authorized to request issuance.
+    #[must_use]
     pub fn contains(&self, issuer: &Principal) -> bool {
         DEPLOYMENT_GRANTS.with_borrow(|grants| grants.contains_key(issuer))
     }
 
     /// The scope granted to `issuer`, if authorized.
+    #[must_use]
     pub fn scope(&self, issuer: &Principal) -> Option<DeploymentGrantScope> {
         DEPLOYMENT_GRANTS.with_borrow(|grants| grants.get(issuer))
     }
@@ -158,6 +161,7 @@ impl DeploymentGrantStore {
     }
 
     /// Revoke `issuer`. Returns true if the grant was present.
+    #[must_use]
     pub fn remove(&self, issuer: &Principal) -> bool {
         DEPLOYMENT_GRANTS.with_borrow_mut(|grants| grants.remove(issuer).is_some())
     }
@@ -242,6 +246,7 @@ fn release_singleton_issuance(record: &ProvisionJobRecord) {
 }
 
 impl ProvisionJobStore {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
@@ -263,7 +268,7 @@ impl ProvisionJobStore {
         (jobs, owners, markers)
     }
 
-    /// Insert a job record idempotently. Same request_id returns the existing record.
+    /// Insert a job record idempotently. Same `request_id` returns the existing record.
     pub fn insert_or_idempotent(
         &self,
         record: ProvisionJobRecord,
@@ -273,8 +278,7 @@ impl ProvisionJobStore {
         if let Some(existing) = existing {
             return Ok(existing);
         }
-        check_singleton_issuance(&record)
-            .map_err(|_| crate::stable::store::JobInsertError::Conflict)?;
+        check_singleton_issuance(&record).map_err(|_| JobInsertError::Conflict)?;
         JOB_BY_REQUEST.with_borrow_mut(|map| map.insert(key, record.clone()));
         JOB_BY_DEPLOYMENT.with_borrow_mut(|map| {
             for resource in &record.resources {
@@ -294,7 +298,7 @@ impl ProvisionJobStore {
 
     /// Preflight all lock conflicts, then in one block co-write Map 1, Map 2, and Map 3.
     /// Same-key returns the existing record without any write. Any held intent returns
-    /// IntentLockHeld before any canonical or derived mutation.
+    /// `IntentLockHeld` before any canonical or derived mutation.
     pub fn insert_with_intent_locks(
         &self,
         record: ProvisionJobRecord,
@@ -362,6 +366,7 @@ impl ProvisionJobStore {
 
     /// All canonical job records for one deployment, oldest first. Used by the operator
     /// deployment-jobs view; the stable map is keyed by request, so this is a filtered scan.
+    #[must_use]
     pub fn jobs_for_deployment(&self, deployment_id: DeploymentId) -> Vec<ProvisionJobRecord> {
         let mut records: Vec<ProvisionJobRecord> = JOB_BY_REQUEST.with_borrow(|map| {
             map.iter()
@@ -375,6 +380,7 @@ impl ProvisionJobStore {
 
     /// Every job still in `CleanupPending`, oldest first. Used by the bounded cleanup sweep; like
     /// [`Self::jobs_for_deployment`] this is a filtered scan of the request-keyed map.
+    #[must_use]
     pub fn cleanup_pending_jobs(&self) -> Vec<ProvisionJobRecord> {
         let mut records: Vec<ProvisionJobRecord> = JOB_BY_REQUEST.with_borrow(|map| {
             map.iter()
@@ -387,6 +393,7 @@ impl ProvisionJobStore {
     }
 
     /// The issuance job that owns `intent` (Map 2) together with its canonical record.
+    #[must_use]
     pub fn job_for_intent(
         &self,
         intent: &ProvisioningIntentKey,
@@ -399,6 +406,7 @@ impl ProvisionJobStore {
     /// Every job of `deployment_id` that issued `logical_resource`, with the canister each
     /// recorded for it. Scans the canonical map because a completed job no longer owns its Map 2
     /// row (resource deletion, ADR 0138, looks up issued canisters after registration completes).
+    #[must_use]
     pub fn jobs_issuing(
         &self,
         deployment_id: DeploymentId,
@@ -421,6 +429,7 @@ impl ProvisionJobStore {
     }
 
     /// The deletion recorded for `canister`, if any (ADR 0138).
+    #[must_use]
     pub fn resource_deletion(&self, canister: &Principal) -> Option<ResourceDeletionRecord> {
         RESOURCE_DELETIONS.with_borrow(|map| map.get(canister))
     }
@@ -428,6 +437,10 @@ impl ProvisionJobStore {
     /// Records the deletion of `canister` as `DeletePending` before its first management call.
     /// A record that already exists is kept and returned unchanged, so a retry resumes the
     /// deletion it started.
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "writes stable memory, a side effect clippy cannot see; callers may ignore the result"
+    )]
     pub fn begin_resource_deletion(
         &self,
         canister: Principal,
@@ -458,6 +471,7 @@ impl ProvisionJobStore {
     ///
     /// When no deletion was recorded for `canister`: [`Self::begin_resource_deletion`] always
     /// runs before the management calls this follows.
+    #[must_use]
     pub fn finish_resource_deletion(&self, canister: Principal, now_ns: u64) -> bool {
         let mut record = self
             .resource_deletion(&canister)
@@ -491,6 +505,7 @@ impl ProvisionJobStore {
             .is_some_and(|record| matches!(record.state, ResourceDeletionState::Deleted { .. }))
     }
 
+    #[must_use]
     pub fn get_by_request(
         &self,
         request_id: &[u8; 32],
@@ -500,6 +515,7 @@ impl ProvisionJobStore {
             .with_borrow(|map| map.get(&ProvisionJobRequestKey::new(request_id, deployment_id)))
     }
 
+    #[must_use]
     pub fn get_by_request_key(&self, key: &ProvisionJobRequestKey) -> Option<ProvisionJobRecord> {
         JOB_BY_REQUEST.with_borrow(|map| map.get(key))
     }
@@ -581,10 +597,12 @@ impl ProvisionJobStore {
         });
     }
 
+    #[must_use]
     pub fn intent_locked(&self, lock_key: &ProvisioningIntentKey) -> bool {
         INTENT_LOCK.with_borrow(|map| map.contains_key(lock_key))
     }
 
+    #[must_use]
     pub fn acquire_intent_lock(&self, lock_key: ProvisioningIntentKey) -> bool {
         INTENT_LOCK.with_borrow_mut(|map| {
             if map.contains_key(&lock_key) {
@@ -595,6 +613,7 @@ impl ProvisionJobStore {
         })
     }
 
+    #[must_use]
     pub fn release_intent_lock(&self, lock_key: &ProvisioningIntentKey) -> bool {
         INTENT_LOCK.with_borrow_mut(|map| map.remove(lock_key).is_some())
     }
@@ -628,6 +647,7 @@ impl ProvisionJobStore {
     }
 
     /// Release every intent lock derived from `record.resources`. Returns the count released.
+    #[must_use]
     pub fn clear_intent_locks_for_record(&self, record: &ProvisionJobRecord) -> usize {
         INTENT_LOCK.with_borrow_mut(|map| {
             let mut count = 0usize;
@@ -646,6 +666,10 @@ impl ProvisionJobStore {
 
     /// Release both the intent locks and the derived Map 2 ownership for a finished
     /// (failed-and-cleaned) job, keeping the canonical job record for idempotent replay.
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "writes stable memory, a side effect clippy cannot see; callers may ignore the result"
+    )]
     pub fn release_intent_claims_for_record(&self, record: &ProvisionJobRecord) -> usize {
         release_singleton_issuance(record);
         let released = self.clear_intent_locks_for_record(record);
@@ -668,6 +692,10 @@ impl ProvisionJobStore {
     }
 
     /// Remove the canonical record and sweep every derived Map 2 entry owned by its resources.
+    #[expect(
+        clippy::must_use_candidate,
+        reason = "writes stable memory, a side effect clippy cannot see; callers may ignore the result"
+    )]
     pub fn remove(&self, key: &ProvisionJobRequestKey) -> Option<ProvisionJobRecord> {
         let record = JOB_BY_REQUEST.with_borrow_mut(|map| map.remove(key));
         if let Some(ref record) = record {
@@ -687,6 +715,7 @@ impl ProvisionJobStore {
 
     /// Rebuild the singleton ledger from canonical Router jobs. Used by an explicit admin
     /// repair, never by the admission path. Failed jobs are excluded.
+    #[must_use]
     pub fn rebuild_singleton_issuance(&self) -> usize {
         let mut rows: Vec<(ProvisioningIntentKey, IssuanceRecord)> = Vec::new();
         JOB_BY_REQUEST.with_borrow(|map| {
@@ -715,11 +744,13 @@ impl ProvisionJobStore {
     }
 
     /// Read the deployment-scoped contract. `None` means "not configured", not zero credit.
+    #[must_use]
     pub fn deployment_record(&self, deployment_id: DeploymentId) -> Option<DeploymentRecord> {
         DEPLOYMENT_RECORDS.with_borrow(|map| map.get(&deployment_id))
     }
 
     /// Current suspension record for one deployment, if any.
+    #[must_use]
     pub fn deployment_termination(
         &self,
         deployment_id: DeploymentId,
@@ -728,6 +759,7 @@ impl ProvisionJobStore {
     }
 
     /// All live suspensions, oldest first. Used by the bounded grace sweep.
+    #[must_use]
     pub fn suspended_terminations(&self) -> Vec<crate::types::DeploymentTermination> {
         TERMINATIONS.with_borrow(|map| {
             map.iter()
@@ -751,6 +783,7 @@ impl ProvisionJobStore {
     /// Every canister recorded for a deployment, across retries and resource kinds, except a
     /// canister deleted on its own. Used only by explicit ownership handover, which is rare and
     /// must be complete.
+    #[must_use]
     pub fn deployment_canisters(&self, deployment_id: DeploymentId) -> Vec<Principal> {
         self.deployment_canister_records_inner(deployment_id, false)
             .into_iter()
@@ -761,6 +794,7 @@ impl ProvisionJobStore {
     /// Every recorded canister, including ones referenced only by a Failed job, except a
     /// canister deleted on its own. `active` is true when at least one non-Failed job still
     /// records the canister; a canister seen by both an active and a failed job is active.
+    #[must_use]
     pub fn deployment_canister_records(
         &self,
         deployment_id: DeploymentId,
@@ -802,7 +836,7 @@ impl ProvisionJobStore {
             .collect()
     }
 
-    /// Governance repair for a Managed deployment's owner. SelfCustody is rejected because its
+    /// Governance repair for a Managed deployment's owner. `SelfCustody` is rejected because its
     /// owner also controls the canisters and must go through a controller handover.
     pub fn set_deployment_owner(
         &self,
@@ -825,7 +859,7 @@ impl ProvisionJobStore {
         })
     }
 
-    /// Commit a SelfCustody owner change. The caller moves the canister controllers first.
+    /// Commit a `SelfCustody` owner change. The caller moves the canister controllers first.
     pub fn set_self_custody_owner(
         &self,
         deployment_id: DeploymentId,
@@ -972,10 +1006,12 @@ impl ProvisionJobStore {
         })
     }
 
+    #[must_use]
     pub fn service_ledger(&self) -> ServiceLedger {
         SERVICE_LEDGER.with_borrow(|cell| *cell.get())
     }
 
+    #[must_use]
     pub fn withdrawal(&self, key: &WithdrawalKey) -> Option<WithdrawalRecord> {
         WITHDRAWALS.with_borrow(|map| map.get(key))
     }
@@ -1233,6 +1269,7 @@ impl ProvisionJobStore {
     }
 
     /// All grant rows for one deployment, in stable-key order.
+    #[must_use]
     pub fn billing_grants_for_deployment(
         &self,
         deployment_id: DeploymentId,
@@ -1245,6 +1282,7 @@ impl ProvisionJobStore {
         })
     }
 
+    #[must_use]
     pub fn billing_grant(&self, key: &BillingGrantKey) -> Option<BillingGrantRecord> {
         BILLING_GRANTS.with_borrow(|map| map.get(key))
     }
@@ -1344,6 +1382,7 @@ impl ProvisionJobStore {
         })
     }
 
+    #[must_use]
     pub fn service_config(&self) -> ServiceConfig {
         SERVICE_CONFIG.with_borrow(|cell| *cell.get())
     }
@@ -1369,6 +1408,7 @@ impl ProvisionJobStore {
         Ok(())
     }
 
+    #[must_use]
     pub fn singleton_issuance_count(&self) -> usize {
         SINGLETON_ISSUANCE.with_borrow(|map| map.len() as usize)
     }
@@ -1379,7 +1419,7 @@ impl ProvisionJobStore {
     pub(crate) fn assert_intent_to_request_for_test(
         &self,
         deployment_id: DeploymentId,
-        logical_resource: crate::types::LogicalResource,
+        logical_resource: LogicalResource,
     ) -> Option<ProvisionJobRequestKey> {
         let intent_key = ProvisioningIntentKey {
             deployment_id,
@@ -1420,6 +1460,7 @@ impl ProvisionJobStore {
     }
 
     /// Count how many of the intent locks derived from `record.resources` are currently held.
+    #[must_use]
     pub fn intent_lock_count_for_record(&self, record: &ProvisionJobRecord) -> usize {
         INTENT_LOCK.with_borrow(|map| {
             record
@@ -1498,6 +1539,7 @@ impl ProvisionJobStore {
     ///
     /// This is a defensive bootstrap check; it scans the canonical job map because the
     /// primary key is `(request_id, deployment_id)`.
+    #[must_use]
     pub fn has_live_job_for_deployment(&self, deployment_id: DeploymentId) -> bool {
         JOB_BY_REQUEST.with_borrow(|map| {
             map.iter().any(|entry| {

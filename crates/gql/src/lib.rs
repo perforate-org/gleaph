@@ -38,48 +38,37 @@
 
 #![expect(
     clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::assigning_clones,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::indexing_slicing,
     clippy::items_after_statements,
     clippy::manual_let_else,
-    clippy::map_unwrap_or,
     clippy::match_same_arms,
-    clippy::match_wildcard_for_single_variants,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
-    clippy::nonminimal_bool,
     clippy::ref_option,
-    clippy::return_self_not_must_use,
     clippy::single_match_else,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::trivially_copy_pass_by_ref,
-    clippy::unnecessary_trailing_comma,
     clippy::unnecessary_wraps,
-    clippy::unreadable_literal,
     clippy::unused_self,
     clippy::used_underscore_binding,
     clippy::wildcard_enum_match_arm,
     missing_docs,
     unreachable_pub,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
     not(test),
     expect(
         clippy::wildcard_imports,
-        unused_extern_crates,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -87,7 +76,6 @@
     test,
     expect(
         clippy::format_push_string,
-        clippy::unnecessary_literal_bound,
         unsafe_code,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
@@ -95,6 +83,13 @@
 #![cfg_attr(feature = "f128", feature(f128))]
 #![cfg_attr(feature = "ast-rkyv-no-span", feature(trivial_bounds))]
 
+#[cfg_attr(
+    not(test),
+    expect(
+        unused_extern_crates,
+        reason = "the extension macros expand to `gleaph_gql::` paths; only the tests expand them here"
+    )
+)]
 extern crate self as gleaph_gql;
 
 /// Maximum number of hops in the bounded `EXISTS` clause of a conditional GRANT policy

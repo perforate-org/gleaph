@@ -1,8 +1,8 @@
 //! Provision canister dictionary catalog facade (plan 0335 todo 1).
 //!
 //! Wraps two dedicated stable regions:
-//! - `PROVISION_DICT_CATALOG` (MemoryId 13): `DictCatalogKey -> DictCatalogEntry`.
-//! - `PROVISION_DICT_CHUNKS` (MemoryId 14): append-oriented `DictChunkKey -> DictChunk`
+//! - `PROVISION_DICT_CATALOG` (`MemoryId` 13): `DictCatalogKey -> DictCatalogEntry`.
+//! - `PROVISION_DICT_CHUNKS` (`MemoryId` 14): append-oriented `DictChunkKey -> DictChunk`
 //!   holding the ≤1 MiB compressed chunks (ADR 0087 chunk-store shape).
 //!
 //! The facade is a regular struct (not a singleton) so handlers instantiate it per call,
@@ -49,11 +49,13 @@ pub(crate) fn reopen_dict_catalog_regions_for_test() {
 pub struct ProvisionDictCatalogStore;
 
 impl ProvisionDictCatalogStore {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
 
     /// Return the entry for `key`, if present.
+    #[must_use]
     pub fn get_entry(&self, key: &DictCatalogKey) -> Option<DictCatalogEntry> {
         DICT_CATALOG.with_borrow(|map| map.get(key))
     }
@@ -66,6 +68,7 @@ impl ProvisionDictCatalogStore {
     }
 
     /// Return one appended chunk, if present.
+    #[must_use]
     pub fn get_chunk(&self, key: &DictChunkKey) -> Option<DictChunk> {
         DICT_CHUNKS.with_borrow(|map| map.get(key))
     }

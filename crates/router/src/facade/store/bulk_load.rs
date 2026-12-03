@@ -206,7 +206,7 @@ pub(crate) struct BulkChildRef {
 
 impl RouterStore {
     /// Test-feature-only fixture setup: expand one real, publicly completed chunk into exactly 65
-    /// valid completed receipt rows at the actual MemoryId 49 owner. Public Start/Append/Finalize
+    /// valid completed receipt rows at the actual `MemoryId` 49 owner. Public Start/Append/Finalize
     /// establish the parent, placement, and template receipt before this seam is used; only the
     /// otherwise expensive repeated Graph chunks are synthesized.
     #[cfg(feature = "pocket-ic-e2e")]
@@ -1045,7 +1045,7 @@ impl RouterStore {
         )
     }
 
-    /// Mark a child fully retired and advance the parent's committed prefix.  AbortPending enters
+    /// Mark a child fully retired and advance the parent's committed prefix.  `AbortPending` enters
     /// terminal Aborted only in this transition, after exact child quiescence is proven.
     pub(crate) fn complete_bulk_load_child(
         &self,
@@ -1724,7 +1724,7 @@ mod tests {
         let job = job_key("row-retention");
         let parent = match store.start_bulk_load_job(job, fixture_target(), 0).unwrap() {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
-            _ => panic!("new job"),
+            BulkLoadStartAdmission::Replay { .. } => panic!("new job"),
         };
         let chunk = BulkLoadChunkReceiptKey::new(parent, 0);
         store
@@ -2344,7 +2344,7 @@ mod tests {
         let start = store.start_bulk_load_job(key, target, 1).unwrap();
         let parent_id = match start {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
-            _ => panic!("expected creation"),
+            BulkLoadStartAdmission::Replay { .. } => panic!("expected creation"),
         };
         let (child, graph_receipt, public_receipt) = fixture_child();
         let chunk_fingerprint = child.chunk_fingerprint;
@@ -2455,7 +2455,7 @@ mod tests {
         let start = store.start_bulk_load_job(key, fixture_target(), 1).unwrap();
         let parent_id = match start {
             BulkLoadStartAdmission::Created { mutation_id } => mutation_id,
-            _ => panic!("expected creation"),
+            BulkLoadStartAdmission::Replay { .. } => panic!("expected creation"),
         };
         let (child, graph_receipt, public_receipt) = fixture_child();
         let chunk_fingerprint = child.chunk_fingerprint;

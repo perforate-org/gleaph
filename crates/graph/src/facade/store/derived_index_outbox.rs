@@ -1,4 +1,4 @@
-//! GraphStore access to the durable derived-index outbox (0088).
+//! `GraphStore` access to the durable derived-index outbox (0088).
 
 use super::super::stable::DERIVED_INDEX_OUTBOX;
 use super::super::stable::derived_index_outbox::{DerivedIndexOutboxEntry, TextDocumentOp};

@@ -3,8 +3,8 @@
 //! and bounded N-way equality (1..=8) plus a single one- or two-sided range.
 //!
 //! Semantics under test:
-//!   R = property_index_numeric_range(Document, price, OP, value)
-//!   result = vector_top_k(document_embedding, subjects = R, limit)
+//!   R = `property_index_numeric_range(Document, price, OP, value)`
+//!   result = `vector_top_k(document_embedding, subjects = R, limit)`
 //!
 //! - Candidate membership is the exact label-scoped numeric range (optionally intersected with one or
 //!   more equality sieves) before vector ranking.
@@ -23,7 +23,6 @@
     expect(
         clippy::as_conversions,
         clippy::cast_possible_wrap,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::indexing_slicing,

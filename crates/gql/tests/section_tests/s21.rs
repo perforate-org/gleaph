@@ -9,7 +9,7 @@ use gleaph_gql::ast::*;
 
 /// Extract the WHERE condition.
 fn where_expr(prog: &GqlProgram) -> &Expr {
-    let b = crate::section_tests::body(prog);
+    let b = body(prog);
     match &b.first {
         Statement::Query(cq) => match &cq.left.parts[0] {
             SimpleQueryStatement::Match(m) => m.pattern.where_clause.as_ref().unwrap(),
@@ -21,7 +21,7 @@ fn where_expr(prog: &GqlProgram) -> &Expr {
 
 /// Extract the first return item expression.
 fn ret_expr(prog: &GqlProgram) -> &Expr {
-    let b = crate::section_tests::body(prog);
+    let b = body(prog);
     match &b.first {
         Statement::Query(cq) => match cq.left.result.as_ref().unwrap() {
             ResultStatement::Return(ret) => match &ret.body {
@@ -39,7 +39,7 @@ fn ret_expr(prog: &GqlProgram) -> &Expr {
 mod unsigned_integer {
     use super::*;
 
-    /// Zero: 0 → Value::Int64(0)
+    /// Zero: 0 → `Value::Int64(0)`
     #[test]
     fn zero() {
         let prog = p("MATCH (n) WHERE n.x = 0 RETURN n");
@@ -54,7 +54,7 @@ mod unsigned_integer {
         }
     }
 
-    /// Negative: -42 → UnaryOp { op: Neg, expr: Literal(Int64(42)) }
+    /// Negative: -42 → `UnaryOp` { op: Neg, expr: Literal(Int64(42)) }
     #[test]
     fn negative() {
         let prog = p("MATCH (n) RETURN -42");
@@ -70,7 +70,7 @@ mod unsigned_integer {
         }
     }
 
-    /// Scientific float: 1.5e10 → Value::Float64(_)
+    /// Scientific float: 1.5e10 → `Value::Float64`(_)
     #[test]
     fn scientific_float() {
         let prog = p("MATCH (n) WHERE n.x = 1.5e10 RETURN n");

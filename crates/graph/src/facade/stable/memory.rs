@@ -84,7 +84,7 @@ const EDGE_PROPERTY_BODIES: MemoryId = MemoryId::new(65);
 
 // --- Router retirement watermark (1 memory) ---
 /// The Router's retired watermark: every mutation id below it is settled for good, so the
-/// journal (MemoryId 39) holds none of them and refuses any request for them.
+/// journal (`MemoryId` 39) holds none of them and refuses any request for them.
 const RETIRED_WATERMARK: MemoryId = MemoryId::new(66);
 
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
@@ -137,7 +137,7 @@ pub(crate) type StableGraphLocalUniqueTable = super::local_unique::GraphLocalUni
 pub(crate) type StableDerivedIndexOutbox = super::derived_index_outbox::DerivedIndexOutbox<Memory>;
 /// Frozen Graph-owned canonical export scope per physical posting namespace (ADR 0059).
 pub(crate) type StableCanonicalExportScopes = CanonicalExportScopeStore<Memory>;
-/// Exact owner-tagged floor for ordinary work in MemoryIds 41 and 46.
+/// Exact owner-tagged floor for ordinary work in `MemoryIds` 41 and 46.
 pub(crate) type StableIndexPendingFloor = super::index_pending_floor::IndexPendingFloor<Memory>;
 
 #[cfg(feature = "canbench_standard_manager")]

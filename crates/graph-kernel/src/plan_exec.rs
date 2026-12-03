@@ -42,18 +42,22 @@ impl MutationId {
     /// The reserved "no mutation" value.
     pub const ZERO: Self = Self(0);
     /// Builds an id from its wire/stable representation.
+    #[must_use]
     pub const fn new(raw: u64) -> Self {
         Self(raw)
     }
     /// The wire/stable representation.
+    #[must_use]
     pub const fn raw(self) -> u64 {
         self.0
     }
     /// Wire encoding used by stable maps.
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 8] {
         self.0.to_le_bytes()
     }
     /// Wire decoding used by stable maps.
+    #[must_use]
     pub fn from_le_bytes(bytes: [u8; 8]) -> Self {
         Self(u64::from_le_bytes(bytes))
     }
@@ -62,10 +66,12 @@ impl MutationId {
         self.0.checked_add(rhs).map(Self)
     }
     /// Saturating increment.
+    #[must_use]
     pub fn saturating_add(self, rhs: u64) -> Self {
         Self(self.0.saturating_add(rhs))
     }
     /// Wrapping increment.
+    #[must_use]
     pub fn wrapping_add(self, rhs: u64) -> Self {
         Self(self.0.wrapping_add(rhs))
     }
@@ -159,21 +165,25 @@ impl ShardEventSeq {
     pub const ZERO: Self = Self(0);
 
     /// Builds a sequence from its wire/stable representation.
+    #[must_use]
     pub const fn new(raw: u64) -> Self {
         Self(raw)
     }
 
     /// The wire/stable representation.
+    #[must_use]
     pub const fn raw(self) -> u64 {
         self.0
     }
 
     /// Wire encoding used by the stable maps.
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 8] {
         self.0.to_le_bytes()
     }
 
     /// Wire decoding used by the stable maps.
+    #[must_use]
     pub fn from_le_bytes(bytes: [u8; 8]) -> Self {
         Self(u64::from_le_bytes(bytes))
     }
@@ -261,6 +271,7 @@ pub enum GqlExecutionMode {
 impl GqlExecutionMode {
     /// The reply-size class of the canister entrypoint this mode selects: a query or composite
     /// query replies under the non-replicated ceiling, an update under the replicated one.
+    #[must_use]
     pub const fn reply_execution(self) -> gleaph_message_sizing::ReplyExecution {
         match self {
             Self::Query => gleaph_message_sizing::ReplyExecution::NonReplicated,
@@ -273,7 +284,7 @@ impl GqlExecutionMode {
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct ExecutePlanArgs {
     pub target_shard_id: ShardId,
-    /// Per-graph key for ELEMENT_ID/path id encoding.
+    /// Per-graph key for `ELEMENT_ID/path` id encoding.
     pub element_id_encoding_key: [u8; 16],
     /// Router-issued idempotency key for update/DML execution.
     pub mutation_id: Option<MutationId>,
@@ -1120,7 +1131,7 @@ pub struct ExecutePlanResult {
     /// Candid-encoded [`gleaph_gql_ic::GqlWireRows`]; set on query shard execution.
     pub rows_blob: Option<Vec<u8>>,
     /// Forward out-adjacency hubs from a DML batch (router P3 auto-finalize hint).
-    pub hot_forward_vertices: crate::federation::LocalVertexIds,
+    pub hot_forward_vertices: LocalVertexIds,
     /// ADR 0092 chain-survivor receipt: the executing shard's per-round counts when the
     /// executed plan carries a `PlanOp::Search` (`None` otherwise). Ephemeral
     /// deepening-control metadata — never persisted, never client-visible.
@@ -1257,7 +1268,7 @@ pub struct GqlQueryResult {
 ///
 /// Candid shape: `record { shard_id : nat32; dispatched : nat64; chain_survivors : nat64 }`.
 /// A dispatched candidate survives iff its searched-binding vertex passes the lowered
-/// authorization chain (grant coverage, ReBAC exists traversal, policy predicates, label
+/// authorization chain (grant coverage, `ReBAC` exists traversal, policy predicates, label
 /// membership) — survival is independent of the prefix join. The graph fills one entry
 /// per SEARCH-bearing execution; the Router aggregates the per-shard entries across the
 /// deepening rounds.
@@ -1269,6 +1280,7 @@ pub struct SearchChainReceiptRecord {
 }
 
 impl GqlQueryResult {
+    #[must_use]
     pub fn from_merged(merged: &ExecutePlanResult) -> Self {
         Self {
             row_count: merged.row_count,
@@ -1280,6 +1292,7 @@ impl GqlQueryResult {
         }
     }
 
+    #[must_use]
     pub fn row_count_only(row_count: u64) -> Self {
         Self {
             row_count,
@@ -1431,7 +1444,7 @@ pub enum GraphMutationRetirementWireV1 {
 
 /// Validate the request-kind-specific combinations allowed in the Graph journal.
 ///
-/// PlanExecution retains the scalar state machine. Ordered mutation families are completed
+/// `PlanExecution` retains the scalar state machine. Ordered mutation families are completed
 /// requests and therefore cannot carry partial-progress state.
 pub fn validate_graph_mutation_journal_fields(
     identity: &GraphMutationRequestIdentityV1,
@@ -1836,7 +1849,7 @@ pub struct OrderedMutationRetirementArgsV1 {
     pub retired_below: MutationId,
 }
 
-/// Arguments for scalar (PlanExecution) mutation retirement.
+/// Arguments for scalar (`PlanExecution`) mutation retirement.
 ///
 /// A scalar mutation has no request fingerprint: its journal identity is the family itself
 /// (`GraphMutationRequestIdentityV1::PlanExecution`), so the receipt a retirement confirms is what the Router actually
@@ -1916,10 +1929,10 @@ pub struct GraphMutationJournalEntryWireV1 {
     pub emitted_delta_first_seq: Option<ShardEventSeq>,
     pub emitted_delta_last_seq: Option<ShardEventSeq>,
     /// Forward hubs observed during DML, persisted so router recovery can still finalize.
-    pub hot_forward_vertices: crate::federation::LocalVertexIds,
+    pub hot_forward_vertices: LocalVertexIds,
     /// Ordered local vertex allocations. `Some` is mandatory for ordered vertex/mixed entries;
     /// edge-only and plan-execution entries must keep this `None` so the appendix remains absent.
-    pub allocated_vertex_ids: Option<crate::federation::LocalVertexIds>,
+    pub allocated_vertex_ids: Option<LocalVertexIds>,
     /// Internal plan-batch cursor: the first unexecuted operation.
     #[serde(default)]
     pub next_index: Option<u32>,
@@ -1955,13 +1968,14 @@ pub struct GraphBulkMutationProgressV1 {
 }
 
 impl GraphMutationJournalEntryWire {
+    #[must_use]
     pub fn new(
         mutation_id: MutationId,
         state: MutationJournalState,
         row_count: u64,
         emitted_delta_first_seq: Option<ShardEventSeq>,
         emitted_delta_last_seq: Option<ShardEventSeq>,
-        hot_forward_vertices: Vec<crate::federation::LocalVertexId>,
+        hot_forward_vertices: Vec<LocalVertexId>,
     ) -> Self {
         Self::V1(GraphMutationJournalEntryWireV1 {
             mutation_id,
@@ -1990,38 +2004,49 @@ impl GraphMutationJournalEntryWire {
         }
     }
 
+    #[must_use]
     pub fn mutation_id(&self) -> MutationId {
         self.as_v1().mutation_id
     }
+    #[must_use]
     pub fn state(&self) -> MutationJournalState {
         self.as_v1().state
     }
+    #[must_use]
     pub fn row_count(&self) -> u64 {
         self.as_v1().row_count
     }
+    #[must_use]
     pub fn emitted_delta_first_seq(&self) -> Option<ShardEventSeq> {
         self.as_v1().emitted_delta_first_seq
     }
+    #[must_use]
     pub fn emitted_delta_last_seq(&self) -> Option<ShardEventSeq> {
         self.as_v1().emitted_delta_last_seq
     }
-    pub fn hot_forward_vertices(&self) -> &[crate::federation::LocalVertexId] {
+    #[must_use]
+    pub fn hot_forward_vertices(&self) -> &[LocalVertexId] {
         &self.as_v1().hot_forward_vertices
     }
-    pub fn allocated_vertex_ids(&self) -> Option<&[crate::federation::LocalVertexId]> {
+    #[must_use]
+    pub fn allocated_vertex_ids(&self) -> Option<&[LocalVertexId]> {
         self.as_v1().allocated_vertex_ids.as_deref()
     }
+    #[must_use]
     pub fn next_index(&self) -> Option<u32> {
         self.as_v1().next_index
     }
+    #[must_use]
     pub fn bulk_progress(&self) -> &Option<GraphBulkMutationProgress> {
         &self.as_v1().bulk_progress
     }
+    #[must_use]
     pub fn request_identity(&self) -> &GraphMutationRequestIdentityV1 {
         self.validate()
             .expect("invalid graph mutation journal wire entry");
         &self.as_v1().request_identity
     }
+    #[must_use]
     pub fn retirement(&self) -> GraphMutationRetirementWireV1 {
         self.validate()
             .expect("invalid graph mutation journal wire entry");
@@ -2056,13 +2081,10 @@ impl GraphMutationJournalEntryWire {
     pub fn set_emitted_delta_last_seq(&mut self, seq: Option<ShardEventSeq>) {
         self.as_v1_mut().emitted_delta_last_seq = seq;
     }
-    pub fn set_hot_forward_vertices(&mut self, vertices: Vec<crate::federation::LocalVertexId>) {
+    pub fn set_hot_forward_vertices(&mut self, vertices: Vec<LocalVertexId>) {
         self.as_v1_mut().hot_forward_vertices = vertices.into();
     }
-    pub fn set_allocated_vertex_ids(
-        &mut self,
-        allocated_vertex_ids: Option<Vec<crate::federation::LocalVertexId>>,
-    ) {
+    pub fn set_allocated_vertex_ids(&mut self, allocated_vertex_ids: Option<Vec<LocalVertexId>>) {
         self.as_v1_mut().allocated_vertex_ids = allocated_vertex_ids.map(Into::into);
     }
     pub fn set_next_index(&mut self, next_index: Option<u32>) {
@@ -2080,6 +2102,7 @@ impl GraphMutationJournalEntryWire {
 }
 
 impl GraphBulkMutationProgress {
+    #[must_use]
     pub fn new(operation_count: u32, completed_count: u32, operation_row_counts: Vec<u64>) -> Self {
         Self::V1(GraphBulkMutationProgressV1 {
             operation_count,
@@ -2088,18 +2111,21 @@ impl GraphBulkMutationProgress {
         })
     }
 
+    #[must_use]
     pub fn operation_count(&self) -> u32 {
         match self {
             Self::V1(v1) => v1.operation_count,
         }
     }
 
+    #[must_use]
     pub fn completed_count(&self) -> u32 {
         match self {
             Self::V1(v1) => v1.completed_count,
         }
     }
 
+    #[must_use]
     pub fn operation_row_counts(&self) -> &[u64] {
         match self {
             Self::V1(v1) => &v1.operation_row_counts,
@@ -2168,6 +2194,7 @@ pub enum ResolvedInlineSchema {
 impl ResolvedInlineSchema {
     /// The inline property identity for this schema, regardless of scalar or struct shape.
     #[inline]
+    #[must_use]
     pub fn property_id(&self) -> PropertyId {
         match self {
             Self::Scalar { property_id } | Self::Struct { property_id, .. } => *property_id,
@@ -2176,12 +2203,14 @@ impl ResolvedInlineSchema {
 
     /// True when this resolved schema is a struct projection.
     #[inline]
+    #[must_use]
     pub fn is_struct(&self) -> bool {
         matches!(self, Self::Struct { .. })
     }
 
     /// True when this resolved schema is a scalar projection.
     #[inline]
+    #[must_use]
     pub fn is_scalar(&self) -> bool {
         matches!(self, Self::Scalar { .. })
     }
@@ -2214,6 +2243,7 @@ pub enum EdgeOrderingPolicy {
 }
 
 impl EdgeOrderingPolicy {
+    #[must_use]
     pub fn is_insertion(self) -> bool {
         matches!(self, Self::Insertion)
     }
@@ -2244,6 +2274,7 @@ impl ResolvedEdgeLabel {
     }
 
     /// Sets the resolved ordering policy (ADR 0052).
+    #[must_use]
     pub fn with_ordering(mut self, ordering: EdgeOrderingPolicy) -> Self {
         self.ordering = ordering;
         self
@@ -2271,12 +2302,14 @@ impl ResolvedEdgeLabel {
 
     /// The resolved inline schema projection, if any.
     #[inline]
+    #[must_use]
     pub fn inline_schema(&self) -> Option<&ResolvedInlineSchema> {
         self.inline_schema.as_ref()
     }
 }
 
 impl ResolvedLabelTable {
+    #[must_use]
     pub fn edge_inline_property_profile(
         &self,
         id: EdgeLabelId,
@@ -2287,10 +2320,12 @@ impl ResolvedLabelTable {
             .map(|entry| &entry.inline_property_profile)
     }
 
+    #[must_use]
     pub fn resolved_edge_label(&self, id: EdgeLabelId) -> Option<&ResolvedEdgeLabel> {
         self.edge.iter().find(|entry| entry.id == id)
     }
 
+    #[must_use]
     pub fn edge_label_ids_with_nonzero_inline_property_bytes(&self) -> Vec<EdgeLabelId> {
         self.edge
             .iter()
@@ -2385,6 +2420,7 @@ pub enum SeedBindingsWire {
 impl SeedBindingsWire {
     /// Whether the seed rows stand for the whole read prefix rather than only its leading anchors.
     /// A mutation target always does: the Graph must not widen it with a scan.
+    #[must_use]
     pub fn completes_read_prefix(&self) -> bool {
         match self {
             Self::Relation(relation) => relation.complete_prefix_rows,
@@ -2508,19 +2544,13 @@ mod tests {
         let shard_result = ExecutePlanResult {
             row_count: 0,
             rows_blob: None,
-            hot_forward_vertices: crate::federation::LocalVertexIds::new(),
+            hot_forward_vertices: LocalVertexIds::new(),
             search_chain_receipt: Some(receipt),
         };
         let bytes = Encode!(&shard_result).expect("encode shard result");
         let decoded: ExecutePlanResult =
             Decode!(&bytes, ExecutePlanResult).expect("decode shard result");
-        assert_eq!(
-            decoded
-                .search_chain_receipt
-                .as_ref()
-                .map(std::vec::Vec::len),
-            Some(1)
-        );
+        assert_eq!(decoded.search_chain_receipt.as_ref().map(Vec::len), Some(1));
     }
 
     #[test]
@@ -2921,7 +2951,7 @@ mod tests {
 
     /// A scalar entry may carry the exact-retirement lifecycle.
     ///
-    /// The rule used to forbid it, which forced every PlanExecution entry to `NotApplicable` - the state the Graph GC is
+    /// The rule used to forbid it, which forced every `PlanExecution` entry to `NotApplicable` - the state the Graph GC is
     /// allowed to age out - while the Router could still re-dispatch the mutation. The three wire states are now all
     /// accepted; `Active` is what makes "evidence retained until the owner retires it" expressible.
     #[test]
@@ -2951,7 +2981,7 @@ mod tests {
         let result = ExecutePlanResult {
             row_count: 2,
             rows_blob: Some(vec![1, 2, 3]),
-            hot_forward_vertices: crate::federation::LocalVertexIds::new(),
+            hot_forward_vertices: LocalVertexIds::new(),
             search_chain_receipt: None,
         };
         let bytes = Encode!(&result).expect("encode");
@@ -3074,7 +3104,7 @@ mod tests {
             target_shard_id: ShardId::new(0),
             element_id_encoding_key: ElementIdEncodingKey::host_test_fixture().0,
             mutation_id: Some(1.into()),
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             plan_blob: vec![1, 2, 3],
             params_blob: vec![4],
             mode: GqlExecutionMode::Query,
@@ -3126,7 +3156,7 @@ mod tests {
                     metric: crate::vector_index::VectorMetric::L2Squared,
                     encoding: crate::vector_index::VectorEncoding::F32,
                     dims: 16,
-                    labels: vec![crate::entry::VertexLabelId::from_raw(1)],
+                    labels: vec![VertexLabelId::from_raw(1)],
                 }],
             }),
             resolved_search_blob: None,
@@ -3184,7 +3214,7 @@ mod tests {
             target_shard_id: ShardId::new(0),
             element_id_encoding_key: ElementIdEncodingKey::host_test_fixture().0,
             mutation_id: None,
-            caller: candid::Principal::anonymous(),
+            caller: Principal::anonymous(),
             plan_blob: vec![1, 2],
             params_blob: vec![3],
             mode: GqlExecutionMode::Query,

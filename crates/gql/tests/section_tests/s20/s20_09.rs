@@ -24,7 +24,7 @@ fn ret_expr(prog: &GqlProgram) -> &Expr {
 mod aggregate_function {
     use super::*;
 
-    /// COUNT(*) — CountStar, expr is None
+    /// COUNT(*) — `CountStar`, expr is None
     #[test]
     fn count_star() {
         let prog = p("MATCH (n) RETURN COUNT(*)");

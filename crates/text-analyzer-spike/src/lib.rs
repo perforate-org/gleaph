@@ -1,4 +1,4 @@
-//! Plan 0330 scratch spike crate: native measurement harness for the ANALYZER_ID=2
+//! Plan 0330 scratch spike crate: native measurement harness for the `ANALYZER_ID=2`
 //! Japanese lemmatization analyzer candidates. NOT wired into any canister or the
 //! pocket-ic build; this crate exists to record measurements in plan 0330 and is
 //! deleted (or parked) once plan 0331 lands the winner.
@@ -13,7 +13,7 @@
 //!   inflectable words, CJK bigrams (v1 parity) otherwise.
 //! - `vibrato` (B): vibrato 0.5.2 + ipadic-mecab compiled dictionary loaded from bytes.
 //! - `sudachi` (C): sudachi.rs 0.6.11 (suiko-sudachi crates.io redistribution) +
-//!   SudachiDict small loaded from bytes.
+//!   `SudachiDict` small loaded from bytes.
 //! - `lindera` (D): lindera 6.0 + ipadic embedded dictionary (bytes-loading of the system
 //!   dictionary does not exist in lindera 6.0 — `Dictionary::load_from_path` is
 //!   path-only; recorded in plan 0330 as "D is wasm-embedded-only").
@@ -25,11 +25,8 @@
 
 #![expect(
     clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
-    clippy::doc_markdown,
     clippy::manual_let_else,
-    clippy::must_use_candidate,
     missing_docs,
     unsafe_code,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -51,6 +48,7 @@ pub mod vibrato_candidate;
 /// order (NFKC + Unicode lowercase). Applied to the WHOLE text (the v1 analyzer applies
 /// it per UAX #29 segment; whole-text NFKC is equivalent for the spike and preserves
 /// word adjacency so dictionary analyzers see natural text).
+#[must_use]
 pub fn prepass(text: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
     text.nfkc().collect::<String>().to_lowercase()
@@ -59,7 +57,10 @@ pub fn prepass(text: &str) -> String {
 /// True for characters eligible for CJK-run bigram expansion (same classes as v1
 /// analyzer.rs): Hiragana U+3041..=U+3096, Katakana U+30A1..=U+30FF, and CJK Unified
 /// Ideographs U+4E00..=U+9FFF.
-#[cfg_attr(not(feature = "rule"), expect(dead_code))]
+#[cfg_attr(
+    not(feature = "rule"),
+    expect(dead_code, reason = "only the rule-based analyzer calls it")
+)]
 pub(crate) fn is_cjk_char(c: char) -> bool {
     matches!(
         c,
@@ -68,7 +69,10 @@ pub(crate) fn is_cjk_char(c: char) -> bool {
 }
 
 /// Fold a katakana character to hiragana (v1-parity 表記ゆれ aid for the rule candidate).
-#[cfg_attr(not(feature = "rule"), expect(dead_code))]
+#[cfg_attr(
+    not(feature = "rule"),
+    expect(dead_code, reason = "only the rule-based analyzer calls it")
+)]
 pub(crate) fn katakana_to_hiragana(c: char) -> char {
     if ('\u{30A1}'..='\u{30F6}').contains(&c) {
         char::from_u32(c as u32 - 0x60).unwrap_or(c)

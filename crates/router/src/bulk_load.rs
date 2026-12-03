@@ -1083,15 +1083,15 @@ fn public_receipt(
     target_shard: ShardId,
     graph_receipt: &BulkLoadGraphReceiptV1,
     encoding_key: &ElementIdEncodingKey,
-) -> Result<crate::types::AtomicInsertReceiptV1, RouterError> {
+) -> Result<AtomicInsertReceiptV1, RouterError> {
     let receipt = match graph_receipt {
-        BulkLoadGraphReceiptV1::Edge(receipt) => crate::types::AtomicInsertReceiptV1 {
+        BulkLoadGraphReceiptV1::Edge(receipt) => AtomicInsertReceiptV1 {
             logical_operation_count: receipt.logical_edge_count,
             logical_vertex_count: 0,
             logical_edge_count: receipt.logical_edge_count,
             allocated_vertex_ids: Vec::new(),
         },
-        BulkLoadGraphReceiptV1::Vertex(receipt) => crate::types::AtomicInsertReceiptV1 {
+        BulkLoadGraphReceiptV1::Vertex(receipt) => AtomicInsertReceiptV1 {
             logical_operation_count: receipt.logical_vertex_count,
             logical_vertex_count: receipt.logical_vertex_count,
             logical_edge_count: 0,
@@ -1102,10 +1102,7 @@ fn public_receipt(
                 .map(|local_id| {
                     gleaph_graph_kernel::federation::encode_global_vertex_id(
                         encoding_key,
-                        gleaph_graph_kernel::federation::GlobalVertexId::new(
-                            target_shard,
-                            local_id,
-                        ),
+                        GlobalVertexId::new(target_shard, local_id),
                     )
                     .0
                     .to_vec()
@@ -1201,7 +1198,7 @@ async fn retire_graph_child(
                 request.target_graph_canister,
                 OrderedMutationRetirementArgs::V1(OrderedMutationRetirementArgsV1 {
                     mutation_id: child_mutation_id,
-                    retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
+                    retired_below: RouterStore::new().retired_watermark(),
                     graph_request_fingerprint,
                 }),
             )
@@ -1226,7 +1223,7 @@ async fn retire_graph_child(
                 request.target_graph_canister,
                 OrderedVertexMutationRetirementArgs::V1(OrderedVertexMutationRetirementArgsV1 {
                     mutation_id: child_mutation_id,
-                    retired_below: crate::facade::store::RouterStore::new().retired_watermark(),
+                    retired_below: RouterStore::new().retired_watermark(),
                     graph_request_fingerprint,
                 }),
             )
@@ -1255,7 +1252,7 @@ async fn drive_bulk_child(
     child_ref: BulkChildRef,
     target: &BulkLoadTargetV1,
     encoding_key: &ElementIdEncodingKey,
-) -> Result<crate::types::AtomicInsertReceiptV1, RouterError> {
+) -> Result<AtomicInsertReceiptV1, RouterError> {
     let BulkChildRef {
         client_key: client_bulk_key,
         parent_mutation_id,
@@ -1517,7 +1514,7 @@ async fn append_bulk_load(
 /// Operations of the candidate batch committed as this chunk. The public receipt counts are the
 /// committed prefix (one of vertex/edge is zero), so the operation count is the offset the client
 /// resumes from at `chunk_index + 1` (ADR 0060).
-fn committed_offset(receipt: &crate::types::AtomicInsertReceiptV1) -> Result<u32, RouterError> {
+fn committed_offset(receipt: &AtomicInsertReceiptV1) -> Result<u32, RouterError> {
     u32::try_from(receipt.logical_operation_count)
         .map_err(|_| RouterError::Internal("bulk-load chunk committed count exceeds u32".into()))
 }
@@ -1583,7 +1580,7 @@ async fn abort_bulk_load(
                 let row_count = child
                     .resolved_update_vertex_ids
                     .as_ref()
-                    .map(std::vec::Vec::len)
+                    .map(Vec::len)
                     .ok_or_else(|| {
                         RouterError::Internal(
                             "pending update child lacks its admitted row count".into(),

@@ -25,6 +25,7 @@ pub struct HitTestResult {
 
 impl HitTestResult {
     /// Whether any primitive was hit.
+    #[must_use]
     pub fn is_hit(&self) -> bool {
         self.node.is_some() || self.edge.is_some()
     }
@@ -647,7 +648,7 @@ mod tests {
         assert!(!blank.is_hit());
 
         // An empty frame hits nothing anywhere.
-        let empty = crate::paint::PaintFrame::new();
+        let empty = PaintFrame::new();
         assert!(!hit_test_frame(&empty, Vec2::new(50.0, 50.0), &GraphStyle::default()).is_hit());
     }
 }

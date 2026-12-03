@@ -60,7 +60,7 @@ impl Parser<'_> {
 
         let mut paths = vec![self.parse_path_pattern()?];
         while self.at_token(&Token::Comma)
-            && !(stop_before_next_graph_match && !self.comma_begins_path_pattern())
+            && (!stop_before_next_graph_match || self.comma_begins_path_pattern())
         {
             self.advance();
             paths.push(self.parse_path_pattern()?);
@@ -945,7 +945,7 @@ impl Parser<'_> {
 
     /// Parses an insert graph pattern: comma-separated insert path patterns.
     pub fn parse_insert_graph_pattern(&mut self) -> Result<Vec<InsertPathPattern>, GqlError> {
-        self.comma_list(super::helpers::Parser::parse_insert_path_pattern)
+        self.comma_list(Parser::parse_insert_path_pattern)
     }
 
     /// Parses an insert path pattern: `nodePattern (edgePattern nodePattern)*`

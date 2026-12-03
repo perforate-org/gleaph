@@ -2,13 +2,13 @@
 //!
 //! One suite proves that fine-grained grants gate query execution on the Router:
 //!
-//! 1. A grantee holding MATCH + READ + READ_PROPERTY(name) on Person plus
+//! 1. A grantee holding MATCH + READ + `READ_PROPERTY(name)` on Person plus
 //!    TRAVERSE OUTGOING on KNOWS runs the forward pattern and gets real values back;
 //!    the reverse pattern fails with the uniform Forbidden; projecting the ungranted
 //!    `secret` property fails the whole query (never NULL-substituted).
 //! 2. The registry owner is unaffected (ownership-derived coverage).
 //! 3. A capability holder without grants or tenancy cannot even resolve the graph —
-//!    caps never imply data access (ADR 0028 indistinguishable NotFound at the
+//!    caps never imply data access (ADR 0028 indistinguishable `NotFound` at the
 //!    visibility gate, uniform Forbidden at plan time for visible-but-uncovered).
 //! 4. PUBLIC data-plane rows enable anonymous ad-hoc reads.
 //! 5. Prepared execution: registration publishes nothing (slice 3); a bounded PUBLIC
@@ -30,7 +30,6 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )

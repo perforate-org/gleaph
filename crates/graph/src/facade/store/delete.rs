@@ -1,4 +1,4 @@
-//! GraphStore `delete` implementation.
+//! `GraphStore` `delete` implementation.
 
 use gleaph_graph_kernel::entry::VertexId;
 

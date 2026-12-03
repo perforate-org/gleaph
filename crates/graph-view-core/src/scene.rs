@@ -88,13 +88,14 @@ where
     style_revision: u64,
 }
 
-/// A scene using the default SipHash hasher.
+/// A scene using the default `SipHash` hasher.
 impl<NK, EK, N, E> GraphScene<NK, EK, N, E>
 where
     NK: Eq + std::hash::Hash,
     EK: Eq + std::hash::Hash,
 {
     /// Create an empty scene with a fixed layout.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_hasher(crate::hash::DefaultBuildHasher::default())
     }
@@ -131,12 +132,14 @@ where
     }
 
     /// Set the layout engine (builder form).
+    #[must_use]
     pub fn with_layout(mut self, engine: Box<dyn LayoutEngine>) -> Self {
         self.set_layout(engine);
         self
     }
 
     /// Set the initial placement policy for newly introduced nodes.
+    #[must_use]
     pub fn with_placement(mut self, placement: Placement) -> Self {
         self.placement = placement;
         self
@@ -543,7 +546,7 @@ where
     pub fn step_layout_async(
         &mut self,
         budget: LayoutBudget,
-        cx: &mut Context<Self>,
+        cx: &mut Context<'_, Self>,
     ) -> LayoutProgress {
         if !self.layout.should_step() {
             return LayoutProgress::Settled;
@@ -571,7 +574,11 @@ where
 
     /// Apply (or discard) a completed GPUI-executor step.
     #[cfg(feature = "gpui-executor")]
-    fn complete_layout_flight(&mut self, finished: CompletedLayoutStep, cx: &mut Context<Self>) {
+    fn complete_layout_flight(
+        &mut self,
+        finished: CompletedLayoutStep,
+        cx: &mut Context<'_, Self>,
+    ) {
         self.flight = None;
         self.land_layout_flight(finished);
         cx.notify();
@@ -684,7 +691,7 @@ mod tests {
     /// the engine must keep stepping and settle with finite positions.
     #[gpui::test]
     /// The demo drivers pace relaxation with a small per-frame iteration
-    /// count plus a wall-clock ceiling (see FRAME_LAYOUT_BUDGET in the
+    /// count plus a wall-clock ceiling (see `FRAME_LAYOUT_BUDGET` in the
     /// examples). The pacing contract: convergence must take visibly many
     /// frames — a budget that converges inside the first frame collapses the
     /// animation into a single jump.
@@ -768,10 +775,7 @@ mod tests {
             cx.run_until_parked();
         }
         scene.update(cx, |s, _| {
-            s.apply(
-                crate::patch::GraphPatch::new()
-                    .node(crate::patch::NodePatch::Remove { key: CHAIN[3] }),
-            );
+            s.apply(GraphPatch::new().node(crate::patch::NodePatch::Remove { key: CHAIN[3] }));
         });
 
         for _ in 0..300 {
@@ -910,12 +914,12 @@ mod tests {
             s.merge(GraphBatch::new().node("a", "A").node("b", "B"));
         });
         let a = scene.update(cx, |s, _| s.node_id(&"a").unwrap());
-        scene.update(cx, |s, _| s.set_position(a, glam::Vec2::new(500.0, 500.0)));
+        scene.update(cx, |s, _| s.set_position(a, Vec2::new(500.0, 500.0)));
 
         let _ = scene.update(cx, |s, cx| s.step_layout_async(LayoutBudget::default(), cx));
         // Simulate a concurrent drag after the snapshot was taken but before
         // completion: bump the write epoch via another direct write.
-        scene.update(cx, |s, _| s.set_position(a, glam::Vec2::new(600.0, 600.0)));
+        scene.update(cx, |s, _| s.set_position(a, Vec2::new(600.0, 600.0)));
         cx.run_until_parked();
 
         // The flight's positions targeted pre-drag state; the drag value must

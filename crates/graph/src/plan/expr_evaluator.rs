@@ -1396,7 +1396,7 @@ mod tests {
         let text = |s: &str| Value::Text(s.into());
         // Empty, multi-scalar, and non-Text escapes never match — they error.
         for escape in [
-            Some(Value::Text("".into())),
+            Some(Value::Text(String::new())),
             Some(Value::Text("##".into())),
             Some(Value::Int64(1)),
         ] {
@@ -1742,7 +1742,7 @@ mod tests {
 
     #[test]
     fn cast_int256_precision_narrows_to_int64() {
-        let int256 = gleaph_gql::types::Int256::parse("1000000000000000").expect("int256");
+        let int256 = Int256::parse("1000000000000000").expect("int256");
         let result = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
@@ -1756,7 +1756,7 @@ mod tests {
 
     #[test]
     fn cast_int256_to_decimal() {
-        let int256 = gleaph_gql::types::Int256::parse("42").expect("int256");
+        let int256 = Int256::parse("42").expect("int256");
         let result = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::Decimal {
@@ -1774,7 +1774,7 @@ mod tests {
 
     #[test]
     fn cast_float_precision_with_scale_rounds_fraction() {
-        let decimal = gleaph_gql::types::Decimal::parse("12.345").expect("decimal");
+        let decimal = Decimal::parse("12.345").expect("decimal");
         let rounded = decimal.round_to_scale(2).to_f64().expect("rounded f64");
         let result = eval_cast_expr(
             Value::Float64(rounded),
@@ -1856,7 +1856,7 @@ mod tests {
 
     #[test]
     fn cast_decimal_with_precision_scale_rounds_fraction() {
-        let decimal = gleaph_gql::types::Decimal::parse("12.345").expect("decimal");
+        let decimal = Decimal::parse("12.345").expect("decimal");
         let rounded = decimal.round_to_scale(2).to_f64().expect("rounded f64");
         let result = eval_cast_expr(
             Value::Float64(rounded),
@@ -1906,7 +1906,7 @@ mod tests {
 
     #[test]
     fn cast_int256_precision_digit_limit_errors() {
-        let int256 = gleaph_gql::types::Int256::parse("1000").expect("int256");
+        let int256 = Int256::parse("1000").expect("int256");
         let err = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
@@ -1920,7 +1920,7 @@ mod tests {
 
     #[test]
     fn cast_negative_int256_precision_narrows_to_int64() {
-        let int256 = gleaph_gql::types::Int256::parse("-1000000000000000").expect("int256");
+        let int256 = Int256::parse("-1000000000000000").expect("int256");
         let result = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
@@ -1947,7 +1947,7 @@ mod tests {
 
     #[test]
     fn cast_uint256_precision_narrows_to_uint64() {
-        let uint256 = gleaph_gql::types::Uint256::parse("1000000000000000").expect("uint256");
+        let uint256 = Uint256::parse("1000000000000000").expect("uint256");
         let result = eval_cast_expr(
             Value::Uint256(uint256),
             &ValueType::UintPrecision {
@@ -1987,7 +1987,7 @@ mod tests {
 
     #[test]
     fn cast_decimal_to_int32() {
-        let decimal = gleaph_gql::types::Decimal::parse("123.45").expect("decimal");
+        let decimal = Decimal::parse("123.45").expect("decimal");
         let result = eval_cast_expr(
             Value::Decimal(decimal),
             &ValueType::Int32 {
@@ -2000,8 +2000,7 @@ mod tests {
 
     #[test]
     fn cast_decimal_to_int32_overflow() {
-        let decimal =
-            gleaph_gql::types::Decimal::parse("100000000000000000000").expect("large decimal");
+        let decimal = Decimal::parse("100000000000000000000").expect("large decimal");
         let err = eval_cast_expr(
             Value::Decimal(decimal),
             &ValueType::Int32 {
@@ -2014,7 +2013,7 @@ mod tests {
 
     #[test]
     fn cast_int256_min_int_precision_does_not_panic() {
-        let int256 = gleaph_gql::types::Int256::new(ethnum::I256::MIN);
+        let int256 = Int256::new(ethnum::I256::MIN);
         let err = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
@@ -2028,7 +2027,7 @@ mod tests {
 
     #[test]
     fn cast_int256_min_int_precision_76_errors() {
-        let int256 = gleaph_gql::types::Int256::new(ethnum::I256::MIN);
+        let int256 = Int256::new(ethnum::I256::MIN);
         let err = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
@@ -2042,7 +2041,7 @@ mod tests {
 
     #[test]
     fn cast_int256_min_int_precision_77_ok() {
-        let int256 = gleaph_gql::types::Int256::new(ethnum::I256::MIN);
+        let int256 = Int256::new(ethnum::I256::MIN);
         let result = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
@@ -2056,15 +2055,15 @@ mod tests {
 
     #[test]
     fn cast_to_float128_from_float32() {
-        let result = eval_cast_expr(Value::Float32(2.5), &gleaph_gql::ast::ValueType::Float128)
-            .expect("float128 cast");
+        let result =
+            eval_cast_expr(Value::Float32(2.5), &ValueType::Float128).expect("float128 cast");
         assert_eq!(result, Value::Float128(2.5f128));
     }
 
     #[test]
     fn cast_to_float256_from_float32() {
-        let result = eval_cast_expr(Value::Float32(2.5), &gleaph_gql::ast::ValueType::Float256)
-            .expect("float256 cast");
+        let result =
+            eval_cast_expr(Value::Float32(2.5), &ValueType::Float256).expect("float256 cast");
         let Value::Float256(decimal) = result else {
             panic!("expected float256");
         };
@@ -2073,29 +2072,23 @@ mod tests {
 
     #[test]
     fn cast_to_float128_non_finite_errors() {
-        let err = eval_cast_expr(
-            Value::Float64(f64::NAN),
-            &gleaph_gql::ast::ValueType::Float128,
-        )
-        .expect_err("float128 non-finite");
+        let err = eval_cast_expr(Value::Float64(f64::NAN), &ValueType::Float128)
+            .expect_err("float128 non-finite");
         assert_eq!(err, ExprEvaluationError::NonFiniteNumeric);
     }
 
     #[test]
     fn cast_to_float128_nan_errors() {
         let nan = f128::from_bits((0x7FFFu128 << 112) | 1);
-        let err = eval_cast_expr(Value::Float128(nan), &gleaph_gql::ast::ValueType::Float128)
-            .expect_err("float128 nan");
+        let err =
+            eval_cast_expr(Value::Float128(nan), &ValueType::Float128).expect_err("float128 nan");
         assert_eq!(err, ExprEvaluationError::NonFiniteNumeric);
     }
 
     #[test]
     fn cast_to_float256_non_finite_errors() {
-        let err = eval_cast_expr(
-            Value::Float64(f64::NAN),
-            &gleaph_gql::ast::ValueType::Float256,
-        )
-        .expect_err("float256 non-finite");
+        let err = eval_cast_expr(Value::Float64(f64::NAN), &ValueType::Float256)
+            .expect_err("float256 non-finite");
         assert_eq!(err, ExprEvaluationError::NonFiniteNumeric);
     }
 
@@ -2103,8 +2096,8 @@ mod tests {
     fn cast_float128_identity_preserves_value() {
         let fine = 1.0f128 + f128::from(2f64.powi(-55));
         let original = Value::Float128(fine);
-        let result = eval_cast_expr(original.clone(), &gleaph_gql::ast::ValueType::Float128)
-            .expect("float128 identity cast");
+        let result =
+            eval_cast_expr(original.clone(), &ValueType::Float128).expect("float128 identity cast");
         assert_eq!(result, original);
     }
 
@@ -2112,7 +2105,7 @@ mod tests {
     fn cast_float128_large_finite_identity_preserves_value() {
         let large = f128::from(f64::MAX) * 2.0f128;
         let original = Value::Float128(large);
-        let result = eval_cast_expr(original.clone(), &gleaph_gql::ast::ValueType::Float128)
+        let result = eval_cast_expr(original.clone(), &ValueType::Float128)
             .expect("large finite float128 identity cast");
         assert_eq!(result, original);
     }
@@ -2124,8 +2117,8 @@ mod tests {
                 .parse::<f256::f256>()
                 .expect("high-precision f256"),
         );
-        let result = eval_cast_expr(original.clone(), &gleaph_gql::ast::ValueType::Float256)
-            .expect("float256 identity cast");
+        let result =
+            eval_cast_expr(original.clone(), &ValueType::Float256).expect("float256 identity cast");
         assert_eq!(result, original);
     }
 
@@ -2133,7 +2126,7 @@ mod tests {
     fn cast_float256_large_finite_identity_preserves_value() {
         let large = "1e400".parse::<f256::f256>().expect("large finite f256");
         let original = Value::Float256(large);
-        let result = eval_cast_expr(original.clone(), &gleaph_gql::ast::ValueType::Float256)
+        let result = eval_cast_expr(original.clone(), &ValueType::Float256)
             .expect("large finite float256 identity cast");
         assert_eq!(result, original);
     }
@@ -2141,11 +2134,8 @@ mod tests {
     #[test]
     fn cast_float256_to_float128_unsupported() {
         let finite = f256::f256::from(2.5f64);
-        let err = eval_cast_expr(
-            Value::Float256(finite),
-            &gleaph_gql::ast::ValueType::Float128,
-        )
-        .expect_err("float256 to float128");
+        let err = eval_cast_expr(Value::Float256(finite), &ValueType::Float128)
+            .expect_err("float256 to float128");
         assert_eq!(err, ExprEvaluationError::UnsupportedNumericConversion);
     }
 

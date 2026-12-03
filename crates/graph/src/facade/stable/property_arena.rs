@@ -170,7 +170,7 @@ fn class_for(len: usize) -> u8 {
     let need = ((len + len_bytes(len)) as u64).max(SUBS << MIN_SHIFT);
     // `need - 1` lies in `[2^top, 2^(top + 1))`; its top `SUB_BITS + 1` bits, rounded up, are the
     // class's mantissa in `(SUBS, 2 * SUBS]`.
-    let top = 63 - (need - 1).leading_zeros();
+    let top = (need - 1).ilog2();
     let shift = top - SUB_BITS;
     let mantissa = ((need - 1) >> shift) + 1;
     let class = if mantissa == 2 * SUBS {

@@ -11,7 +11,7 @@
 //! linearized into structure-of-arrays planes, one flat buffer per primitive
 //! field. `encode` then `decode` restores the exact frame, field-for-field,
 //! order preserved. [`Self::to_wire_bytes`] and [`Self::from_wire_bytes`] are
-//! the ArrayBuffer form of those planes for the web worker transport
+//! the `ArrayBuffer` form of those planes for the web worker transport
 //! (ADR 0076): decoding validates every plane before constructing the
 //! wire, so the canonical-bytes invariant `decode` relies on holds no matter
 //! who produced the bytes.
@@ -77,6 +77,7 @@ pub struct PaintFrameWire {
 
 impl PaintFrameWire {
     /// Linearize a frame into structure-of-arrays planes.
+    #[must_use]
     pub fn encode(frame: &PaintFrame) -> Self {
         let mut nodes = NodePlanes::default();
         for node in &frame.nodes {
@@ -144,6 +145,7 @@ impl PaintFrameWire {
 
     /// Restore the exact frame this wire encodes: every primitive field equal
     /// to the encoded frame's, identical element order.
+    #[must_use]
     pub fn decode(&self) -> PaintFrame {
         let nodes = self
             .nodes
@@ -243,6 +245,7 @@ impl PaintFrameWire {
     /// followed by that many little-endian elements. Label planes carry their
     /// budget rank after the text bytes. [`Self::from_wire_bytes`] is the only
     /// defined reader.
+    #[must_use]
     pub fn to_wire_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
         let nodes = &self.nodes;
@@ -468,6 +471,7 @@ impl PaintFrameWire {
 /// positive. A resize is outside this transform's contract: the delivered
 /// frame's cull no longer matches the new bounds, so its content cannot be
 /// mapped soundly onto them.
+#[must_use]
 pub fn transform_paint_frame(
     frame: &PaintFrame,
     built_for: &Viewport,
@@ -942,12 +946,9 @@ fn priority_byte(priority: LabelPriority) -> u8 {
 /// Reject a label-priority plane byte outside the vocabulary at the wire trust
 /// boundary, so [`PaintFrameWire::decode`] keeps its "never sees a corrupt
 /// plane" guarantee instead of panicking.
-fn reject_unknown_priority(
-    plane: &[u8],
-    field: &'static str,
-) -> Result<(), crate::frame_source::WireFormatError> {
+fn reject_unknown_priority(plane: &[u8], field: &'static str) -> Result<(), WireFormatError> {
     if let Some(&value) = plane.iter().find(|&&byte| byte > 5) {
-        return Err(crate::frame_source::WireFormatError::BadDiscriminant { field, value });
+        return Err(WireFormatError::BadDiscriminant { field, value });
     }
     Ok(())
 }

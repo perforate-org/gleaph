@@ -14,7 +14,6 @@
         clippy::fn_params_excessive_bools,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -73,9 +72,8 @@ fn register_with_encoding(
             Encode!(&args).expect("encode"),
         )
         .expect("register call");
-    let created: Result<bool, gleaph_graph_kernel::federation::RouterError> =
-        Decode!(&bytes, Result<bool, gleaph_graph_kernel::federation::RouterError>)
-            .expect("decode");
+    let created: Result<bool, RouterError> =
+        Decode!(&bytes, Result<bool, RouterError>).expect("decode");
     assert!(
         created.expect("register succeeds"),
         "first registration must be newly created"
@@ -96,8 +94,7 @@ fn set_dispatch_activation(env: &FederationEnv, enabled: bool) {
             Encode!(&enabled).expect("encode"),
         )
         .expect("activation call");
-    let _: Result<(), gleaph_graph_kernel::federation::RouterError> =
-        Decode!(&bytes, Result<(), gleaph_graph_kernel::federation::RouterError>).expect("decode");
+    let _: Result<(), RouterError> = Decode!(&bytes, Result<(), RouterError>).expect("decode");
 }
 
 fn set_graph_vector_routing(env: &FederationEnv, vector: Principal) {
@@ -145,8 +142,7 @@ fn attach_shard(env: &FederationEnv, vector: Principal) {
             Encode!(&args).expect("encode"),
         )
         .expect("router attach");
-    let _: Result<(), gleaph_graph_kernel::federation::RouterError> =
-        Decode!(&bytes, Result<(), gleaph_graph_kernel::federation::RouterError>).expect("decode");
+    let _: Result<(), RouterError> = Decode!(&bytes, Result<(), RouterError>).expect("decode");
 }
 
 fn fully_activate(env: &FederationEnv, vector: Principal) {
@@ -161,8 +157,8 @@ fn fully_activate(env: &FederationEnv, vector: Principal) {
                 Encode!(&GRAPH_NAME.to_string()).expect("encode"),
             )
             .expect("lookup graph id");
-        let result: Result<gleaph_graph_kernel::entry::GraphId, gleaph_graph_kernel::federation::RouterError> =
-            Decode!(&bytes, Result<gleaph_graph_kernel::entry::GraphId, gleaph_graph_kernel::federation::RouterError>)
+        let result: Result<gleaph_graph_kernel::entry::GraphId, RouterError> =
+            Decode!(&bytes, Result<gleaph_graph_kernel::entry::GraphId, RouterError>)
                 .expect("decode");
         result.expect("graph id")
     };
@@ -181,9 +177,8 @@ fn encode_vertex(env: &FederationEnv, local: u32) -> Vec<u8> {
             Encode!(&GRAPH_NAME.to_string()).expect("encode"),
         )
         .expect("encoding key");
-    let key: Result<[u8; 16], gleaph_graph_kernel::federation::RouterError> =
-        Decode!(&bytes, Result<[u8; 16], gleaph_graph_kernel::federation::RouterError>)
-            .expect("decode");
+    let key: Result<[u8; 16], RouterError> =
+        Decode!(&bytes, Result<[u8; 16], RouterError>).expect("decode");
     let key = ElementIdEncodingKey(key.expect("key"));
     let global = GlobalVertexId::new(ShardId::new(0), local.into());
     encode_global_vertex_id(&key, global).0.to_vec()
@@ -221,12 +216,12 @@ fn ingest(
         .expect("ingest call");
     let result: Result<
         Vec<Result<gleaph_graph_kernel::vector_index::VertexEmbeddingIngestionResult, String>>,
-        gleaph_graph_kernel::federation::RouterError,
+        RouterError,
     > = Decode!(
         &bytes,
         Result<
             Vec<Result<gleaph_graph_kernel::vector_index::VertexEmbeddingIngestionResult, String>>,
-            gleaph_graph_kernel::federation::RouterError,
+            RouterError,
         >
     )
     .expect("decode");
@@ -1444,20 +1439,17 @@ fn invalid_ingestion_fails_closed_before_graph_call() {
         .expect("ingest call");
     let result: Result<
         Vec<Result<gleaph_graph_kernel::vector_index::VertexEmbeddingIngestionResult, String>>,
-        gleaph_graph_kernel::federation::RouterError,
+        RouterError,
     > = Decode!(
         &bytes,
         Result<
             Vec<Result<gleaph_graph_kernel::vector_index::VertexEmbeddingIngestionResult, String>>,
-            gleaph_graph_kernel::federation::RouterError,
+            RouterError,
         >
     )
     .expect("decode");
     assert!(
-        matches!(
-            result,
-            Err(gleaph_graph_kernel::federation::RouterError::InvalidArgument(_))
-        ),
+        matches!(result, Err(RouterError::InvalidArgument(_))),
         "dimension mismatch must fail closed: {result:?}"
     );
 

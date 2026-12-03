@@ -21,6 +21,7 @@ pub struct StableWords {
 
 impl StableWords {
     /// Opens the guard for this message. Traps if a guard is already live.
+    #[must_use]
     pub fn open() -> (r: Self) {
         StableWords { mem: StableMemory::open() }
     }

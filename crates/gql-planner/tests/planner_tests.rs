@@ -1,7 +1,6 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::float_cmp,
         clippy::indexing_slicing,
@@ -10,7 +9,6 @@
         clippy::option_option,
         clippy::wildcard_enum_match_arm,
         missing_docs,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -92,15 +90,13 @@ fn plan_block(input: &str) -> PhysicalPlan {
 // Basic plan generation
 // ════════════════════════════════════════════════════════════════════════════════
 
-fn search_filter_from_plan(
-    plan: &gleaph_gql_planner::plan::PhysicalPlan,
-) -> Option<&gleaph_gql::ast::Expr> {
+fn search_filter_from_plan(plan: &PhysicalPlan) -> Option<&Expr> {
     let search_op = plan
         .ops()
         .iter()
-        .find(|op| matches!(op, gleaph_gql_planner::plan::PlanOp::Search { .. }))?;
+        .find(|op| matches!(op, PlanOp::Search { .. }))?;
     match search_op {
-        gleaph_gql_planner::plan::PlanOp::Search { provider, .. } => provider.filter(),
+        PlanOp::Search { provider, .. } => provider.filter(),
         _ => unreachable!(),
     }
 }
@@ -288,10 +284,7 @@ fn test_search_vector_score_as_emits_plan_op() {
             filter,
         } => {
             assert_eq!(
-                index_name
-                    .iter()
-                    .map(std::convert::AsRef::as_ref)
-                    .collect::<Vec<_>>(),
+                index_name.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
                 vec!["document_embedding"]
             );
             assert!(matches!(
@@ -382,10 +375,10 @@ fn test_search_where_numeric_range_filter_is_accepted_by_planner() {
     let search_op = plan
         .ops()
         .iter()
-        .find(|op| matches!(op, gleaph_gql_planner::plan::PlanOp::Search { .. }))
+        .find(|op| matches!(op, PlanOp::Search { .. }))
         .expect("plan contains Search");
     let filter = match search_op {
-        gleaph_gql_planner::plan::PlanOp::Search { provider, .. } => provider.filter(),
+        PlanOp::Search { provider, .. } => provider.filter(),
         _ => unreachable!(),
     };
     assert!(
@@ -867,10 +860,10 @@ fn test_search_where_equality_filter_is_accepted_by_planner() {
     let search_op = plan
         .ops()
         .iter()
-        .find(|op| matches!(op, gleaph_gql_planner::plan::PlanOp::Search { .. }))
+        .find(|op| matches!(op, PlanOp::Search { .. }))
         .expect("plan contains Search");
     let filter = match search_op {
-        gleaph_gql_planner::plan::PlanOp::Search { provider, .. } => provider.filter(),
+        PlanOp::Search { provider, .. } => provider.filter(),
         _ => unreachable!(),
     };
     assert!(
@@ -894,10 +887,10 @@ fn test_search_where_equality_conjunction_accepted_by_planner() {
     let search_op = plan
         .ops()
         .iter()
-        .find(|op| matches!(op, gleaph_gql_planner::plan::PlanOp::Search { .. }))
+        .find(|op| matches!(op, PlanOp::Search { .. }))
         .expect("plan contains Search");
     let filter = match search_op {
-        gleaph_gql_planner::plan::PlanOp::Search { provider, .. } => provider.filter(),
+        PlanOp::Search { provider, .. } => provider.filter(),
         _ => unreachable!(),
     };
     assert!(
@@ -914,10 +907,10 @@ fn test_search_where_equality_conjunction_reversed_operands_accepted_by_planner(
     let search_op = plan
         .ops()
         .iter()
-        .find(|op| matches!(op, gleaph_gql_planner::plan::PlanOp::Search { .. }))
+        .find(|op| matches!(op, PlanOp::Search { .. }))
         .expect("plan contains Search");
     let filter = match search_op {
-        gleaph_gql_planner::plan::PlanOp::Search { provider, .. } => provider.filter(),
+        PlanOp::Search { provider, .. } => provider.filter(),
         _ => unreachable!(),
     };
     assert!(
@@ -934,10 +927,10 @@ fn test_search_where_non_leading_equality_conjunction_accepted_by_planner() {
     let search_op = plan
         .ops()
         .iter()
-        .find(|op| matches!(op, gleaph_gql_planner::plan::PlanOp::Search { .. }))
+        .find(|op| matches!(op, PlanOp::Search { .. }))
         .expect("plan contains Search");
     let filter = match search_op {
-        gleaph_gql_planner::plan::PlanOp::Search { provider, .. } => provider.filter(),
+        PlanOp::Search { provider, .. } => provider.filter(),
         _ => unreachable!(),
     };
     assert!(
@@ -1435,7 +1428,7 @@ fn test_indexed_edge_equality_inline_property_with_stats() {
     };
     assert_eq!(prop.as_ref(), "weight");
     match sv {
-        ScanValue::Literal(v) => assert!(matches!(v, gleaph_gql::Value::Int64(5))),
+        ScanValue::Literal(v) => assert!(matches!(v, Value::Int64(5))),
         other => panic!("expected Literal(Int64(5)), got {other:?}"),
     }
 
@@ -1509,7 +1502,7 @@ fn test_gleaph_vector_l2_fuses_to_edge_inline_vector_predicate() {
     assert!(matches!(&pred.query, ScanValue::Parameter(p) if &**p == "$q"));
     assert!(matches!(
         pred.threshold,
-        ScanValue::Literal(gleaph_gql::Value::Float64(v)) if (v - 4.0).abs() < f64::EPSILON
+        ScanValue::Literal(Value::Float64(v)) if (v - 4.0).abs() < f64::EPSILON
     ));
 }
 
@@ -1542,7 +1535,7 @@ fn test_gleaph_vector_dot_fuses_to_edge_inline_vector_predicate() {
     assert!(matches!(&pred.query, ScanValue::Parameter(p) if &**p == "$q"));
     assert!(matches!(
         pred.threshold,
-        ScanValue::Literal(gleaph_gql::Value::Float64(v)) if (v - 0.8).abs() < f64::EPSILON
+        ScanValue::Literal(Value::Float64(v)) if (v - 0.8).abs() < f64::EPSILON
     ));
 }
 
@@ -1649,7 +1642,7 @@ fn test_indexed_edge_equality_top_level_where_strips_conjunct() {
                             ExprKind::Compare { ref right, .. }
                                 if matches!(
                                     right.kind,
-                                    ExprKind::Literal(gleaph_gql::Value::Int64(5))
+                                    ExprKind::Literal(Value::Int64(5))
                                 )
                         )
                     })
@@ -1982,7 +1975,7 @@ fn test_leading_edge_index_scan_unlabeled_start_node() {
                 value,
                 ..
             }) if &**property == "weight"
-                && matches!(value, ScanValue::Literal(gleaph_gql::Value::Int64(7)))
+                && matches!(value, ScanValue::Literal(Value::Int64(7)))
         ),
         "expected leading EdgeIndexScan(weight=7), ops={:?}",
         plan.ops()
@@ -2066,7 +2059,7 @@ fn leading_edge_index_scan_supports_undirected_pattern() {
                 value,
                 ..
             }) if &**property == "weight"
-                && matches!(value, ScanValue::Literal(gleaph_gql::Value::Int64(7)))
+                && matches!(value, ScanValue::Literal(Value::Int64(7)))
         ),
         "expected leading EdgeIndexScan for undirected pattern, ops={:?}",
         plan.ops()
@@ -2107,7 +2100,7 @@ fn match_edge_range_anchor_emits_leading_scan_and_retains_residual_filter() {
                 cmp: CmpOp::Ge,
                 ..
             }) if &**property == "weight"
-                && matches!(value, ScanValue::Literal(gleaph_gql::Value::Int64(7)))
+                && matches!(value, ScanValue::Literal(Value::Int64(7)))
         ),
         "expected leading EdgeIndexScan(weight >= 7), ops={:?}",
         plan.ops()
@@ -3739,7 +3732,7 @@ fn match_edge_inlist_inline_where_lowers_to_leading_union_edge_index_scan() {
             assert_eq!(
                 *elements,
                 vec![
-                    ScanValue::Literal(gleaph_gql::Value::Int64(3)),
+                    ScanValue::Literal(Value::Int64(3)),
                     ScanValue::Parameter("$w".into()),
                 ]
             );
@@ -3996,7 +3989,7 @@ fn is_dotted_property_on(expr: &Expr, var: &str, property: &str) -> bool {
     }
 }
 
-/// True when a residual PropertyFilter carries `var.<property> <op> <anything>` (either operand order).
+/// True when a residual `PropertyFilter` carries `var.<property> <op> <anything>` (either operand order).
 fn has_residual_predicate(ops: &[PlanOp], var: &str, property: &str, op: CmpOp) -> bool {
     ops.iter().any(|o| match o {
         PlanOp::PropertyFilter { predicates, .. } => predicates.iter().any(|p| match &p.kind {
@@ -5191,9 +5184,9 @@ fn test_simplified_path_union_label_one_expand() {
         plan.ops()
     );
     match &label_exprs[0] {
-        gleaph_gql::types::LabelExpr::Or(a, b) => {
-            assert!(matches!(a.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "KNOWS"));
-            assert!(matches!(b.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "LIKES"));
+        LabelExpr::Or(a, b) => {
+            assert!(matches!(a.as_ref(), LabelExpr::Name(n) if n == "KNOWS"));
+            assert!(matches!(b.as_ref(), LabelExpr::Name(n) if n == "LIKES"));
         }
         other => panic!("expected Or(KNOWS, LIKES) in label_expr, got {other:?}"),
     }
@@ -5228,9 +5221,9 @@ fn test_simplified_path_multiset_label_one_expand() {
         plan.ops()
     );
     match &label_exprs[0] {
-        gleaph_gql::types::LabelExpr::Or(a, b) => {
-            assert!(matches!(a.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "KNOWS"));
-            assert!(matches!(b.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "LIKES"));
+        LabelExpr::Or(a, b) => {
+            assert!(matches!(a.as_ref(), LabelExpr::Name(n) if n == "KNOWS"));
+            assert!(matches!(b.as_ref(), LabelExpr::Name(n) if n == "LIKES"));
         }
         other => panic!("expected Or(KNOWS, LIKES) in label_expr, got {other:?}"),
     }
@@ -5876,9 +5869,9 @@ fn shortest_path_plans_compound_simplified_edge_labels() {
         "compound pattern should use label_expr only, got label={label:?}"
     );
     match label_expr.as_ref() {
-        Some(gleaph_gql::types::LabelExpr::Or(a, b)) => {
-            assert!(matches!(a.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "KNOWS"));
-            assert!(matches!(b.as_ref(), gleaph_gql::types::LabelExpr::Name(n) if n == "LIKES"));
+        Some(LabelExpr::Or(a, b)) => {
+            assert!(matches!(a.as_ref(), LabelExpr::Name(n) if n == "KNOWS"));
+            assert!(matches!(b.as_ref(), LabelExpr::Name(n) if n == "LIKES"));
         }
         other => panic!("expected Or(KNOWS, LIKES) in label_expr, got {other:?}"),
     }
@@ -6967,10 +6960,7 @@ fn test_for_with_offset_sets_offset_keyword() {
     else {
         panic!("expected For, got: {:?}", plan.ops());
     };
-    assert_eq!(
-        ordinality.as_ref().map(std::convert::AsRef::as_ref),
-        Some("o")
-    );
+    assert_eq!(ordinality.as_ref().map(AsRef::as_ref), Some("o"));
     assert!(*offset_keyword);
     let output = explain_plan(&plan);
     assert!(
@@ -7114,7 +7104,7 @@ fn test_inline_procedure_call_preserves_explicit_scope_vars() {
     assert!(matches!(
         scope,
         gleaph_gql_planner::plan::InlineProcedureScope::Explicit(vars)
-            if vars.iter().map(std::convert::AsRef::as_ref).collect::<Vec<_>>() == ["n"]
+            if vars.iter().map(AsRef::as_ref).collect::<Vec<_>>() == ["n"]
     ));
 }
 
@@ -7452,7 +7442,7 @@ fn expand_projects_only_dst_uid_when_return_property_access() {
         .find(|(_, d)| d.as_ref().is_some_and(|v| v.contains(&"uid".to_string())))
         .expect("expected Expand with dst projection including uid");
     assert_eq!(
-        dst_p.as_ref().map(std::vec::Vec::as_slice),
+        dst_p.as_ref().map(Vec::as_slice),
         Some(&["uid".to_string()][..]),
         "dst should project only uid, got dst={dst_p:?} edge={edge_p:?}"
     );
@@ -7488,7 +7478,7 @@ fn expand_full_edge_when_return_whole_edge_var() {
         "edge e used as value => full edge, got {edge_p:?}"
     );
     assert_eq!(
-        dst_p.as_ref().map(std::vec::Vec::as_slice),
+        dst_p.as_ref().map(Vec::as_slice),
         Some(&["uid".to_string()][..])
     );
 }
@@ -7657,7 +7647,7 @@ fn text_threshold_predicate_lowers_to_text_scan_and_drops_residual() {
                 mode:
                     TextScanMode::Threshold {
                         cmp: CmpOp::Gt,
-                        bound: ScanValue::Literal(gleaph_gql::Value::Float64(_)),
+                        bound: ScanValue::Literal(Value::Float64(_)),
                     },
                 ..
             } if &**label == "Document" && &**property == "body"
@@ -7724,7 +7714,7 @@ fn text_topk_order_by_lowers_to_single_text_scan() {
                 label,
                 mode:
                     TextScanMode::TopK {
-                        limit: ScanValue::Literal(gleaph_gql::Value::Int64(3)),
+                        limit: ScanValue::Literal(Value::Int64(3)),
                         rank: _,
                     },
                 ..
@@ -7794,7 +7784,7 @@ fn text_scan_wire_round_trip_preserves_mode_and_target() {
             mode:
                 TextScanMode::Threshold {
                     cmp: CmpOp::Ge,
-                    bound: ScanValue::Literal(gleaph_gql::Value::Float64(bound)),
+                    bound: ScanValue::Literal(Value::Float64(bound)),
                 },
             property_projection: None,
         } if &**variable == "n"
@@ -7807,13 +7797,10 @@ fn text_scan_wire_round_trip_preserves_mode_and_target() {
 
 // Local helpers kept private to this module.
 fn text_query(text: &str, matching: TextMatch) -> TextQuery {
-    TextQuery::new(
-        ScanValue::Literal(gleaph_gql::Value::Text(text.into())),
-        matching,
-    )
+    TextQuery::new(ScanValue::Literal(Value::Text(text.into())), matching)
 }
 
-fn contains_text_score_call(expr: &gleaph_gql::ast::Expr) -> bool {
+fn contains_text_score_call(expr: &Expr) -> bool {
     use gleaph_gql_planner::expr_children::for_each_immediate_child_expr;
     if is_text_score_expr(expr) {
         return true;
@@ -7827,10 +7814,10 @@ fn contains_text_score_call(expr: &gleaph_gql::ast::Expr) -> bool {
     found
 }
 
-fn is_text_score_expr(expr: &gleaph_gql::ast::Expr) -> bool {
+fn is_text_score_expr(expr: &Expr) -> bool {
     matches!(
         &expr.kind,
-        gleaph_gql::ast::ExprKind::FunctionCall { name, .. }
+        ExprKind::FunctionCall { name, .. }
             if name.parts.len() == 1 && name.parts[0].eq_ignore_ascii_case("text_score")
     )
 }
@@ -7851,8 +7838,8 @@ fn text_combined_threshold_topk_lowers_to_single_compound_scan() {
                 mode:
                     TextScanMode::ThresholdTopK {
                         cmp: CmpOp::Gt,
-                        bound: ScanValue::Literal(gleaph_gql::Value::Float64(bound)),
-                        limit: ScanValue::Literal(gleaph_gql::Value::Int64(3)),
+                        bound: ScanValue::Literal(Value::Float64(bound)),
+                        limit: ScanValue::Literal(Value::Int64(3)),
                         rank: _,
                     },
                 ..
@@ -7891,7 +7878,7 @@ fn text_combined_compound_lowers_with_parameter_bound_and_query() {
             mode: TextScanMode::ThresholdTopK {
                 cmp: CmpOp::Ge,
                 bound: ScanValue::Parameter(_),
-                limit: ScanValue::Literal(gleaph_gql::Value::Int64(5)),
+                limit: ScanValue::Literal(Value::Int64(5)),
                 rank: _,
             },
             ..
@@ -7983,8 +7970,8 @@ fn text_scan_wire_round_trip_preserves_compound_mode() {
             mode:
                 TextScanMode::ThresholdTopK {
                     cmp: CmpOp::Ge,
-                    bound: ScanValue::Literal(gleaph_gql::Value::Float64(bound)),
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(7)),
+                    bound: ScanValue::Literal(Value::Float64(bound)),
+                    limit: ScanValue::Literal(Value::Int64(7)),
                     rank: _,
                 },
             ..
@@ -8103,7 +8090,7 @@ fn candidate_text_topk_lowers_to_barrier_scan() {
                 label,
                 property,
                 mode: TextScanMode::TopK {
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(20)),
+                    limit: ScanValue::Literal(Value::Int64(20)),
                     rank: TextTopkRank::ScoreDescNullsLast,
                 },
                 ..
@@ -8134,7 +8121,7 @@ fn candidate_text_topk_asc_lowers_with_ascending_rank() {
             &plan.ops()[4],
             PlanOp::TextScan {
                 mode: TextScanMode::TopK {
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(20)),
+                    limit: ScanValue::Literal(Value::Int64(20)),
                     rank: TextTopkRank::ScoreAscNullsLast,
                 },
                 ..
@@ -8174,7 +8161,7 @@ fn candidate_text_topk_direction_spellings_normalize() {
                 PlanOp::TextScan {
                     mode: TextScanMode::TopK { limit, rank: got },
                     ..
-                } if matches!(limit, ScanValue::Literal(gleaph_gql::Value::Int64(20))) && *got == rank
+                } if matches!(limit, ScanValue::Literal(Value::Int64(20))) && *got == rank
             ),
             "{direction} must lower with rank {rank:?}, got: {:?}",
             plan.ops()
@@ -8194,7 +8181,7 @@ fn candidate_text_topk_asc_nulls_first_lowers_with_head_rank() {
             &plan.ops()[4],
             PlanOp::TextScan {
                 mode: TextScanMode::TopK {
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(20)),
+                    limit: ScanValue::Literal(Value::Int64(20)),
                     rank: TextTopkRank::ScoreAscNullsFirst,
                 },
                 ..
@@ -8236,7 +8223,7 @@ fn candidate_text_compound_asc_carries_rank() {
             op,
             PlanOp::TextScan {
                 mode: TextScanMode::ThresholdTopK {
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(7)),
+                    limit: ScanValue::Literal(Value::Int64(7)),
                     rank: TextTopkRank::ScoreAscNullsLast,
                     ..
                 },
@@ -8266,7 +8253,7 @@ fn leading_text_topk_asc_falls_back_to_candidate_barrier() {
             plan.ops().get(1),
             Some(PlanOp::TextScan {
                 mode: TextScanMode::TopK {
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(3)),
+                    limit: ScanValue::Literal(Value::Int64(3)),
                     rank: TextTopkRank::ScoreAscNullsLast,
                 },
                 ..
@@ -8367,7 +8354,7 @@ fn candidate_text_topk_asc_offset_lowers_to_window_with_skip() {
             &plan.ops()[scan_idx],
             PlanOp::TextScan {
                 mode: TextScanMode::TopK {
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(15)),
+                    limit: ScanValue::Literal(Value::Int64(15)),
                     rank: TextTopkRank::ScoreAscNullsLast,
                 },
                 ..
@@ -8382,7 +8369,7 @@ fn candidate_text_topk_asc_offset_lowers_to_window_with_skip() {
             PlanOp::Limit {
                 count: None,
                 offset: Some(expr),
-            } if matches!(&expr.kind, gleaph_gql::ast::ExprKind::Literal(gleaph_gql::Value::Int64(5)))
+            } if matches!(&expr.kind, ExprKind::Literal(Value::Int64(5)))
         ),
         "trailing skip-Limit must park after the RETURN, got: {:?}",
         plan.ops()
@@ -8545,7 +8532,7 @@ fn candidate_text_threshold_lowers_to_barrier_scan() {
                 property,
                 mode: TextScanMode::Threshold {
                     cmp: CmpOp::Gt,
-                    bound: ScanValue::Literal(gleaph_gql::Value::Float64(bound)),
+                    bound: ScanValue::Literal(Value::Float64(bound)),
                 },
                 ..
             } if &**variable == "d" && &**label == "Document" && &**property == "body"
@@ -8758,7 +8745,7 @@ fn candidate_text_compound_lowers_over_optional_match_prefix() {
             scans[0],
             PlanOp::TextScan {
                 mode: TextScanMode::ThresholdTopK {
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+                    limit: ScanValue::Literal(Value::Int64(10)),
                     ..
                 },
                 ..
@@ -8846,7 +8833,7 @@ fn candidate_text_topk_offset_lowers_to_window_with_skip() {
             PlanOp::TextScan {
                 variable,
                 mode: TextScanMode::TopK {
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(15)),
+                    limit: ScanValue::Literal(Value::Int64(15)),
                     rank: _,
                 },
                 ..
@@ -8869,7 +8856,7 @@ fn candidate_text_topk_offset_lowers_to_window_with_skip() {
             PlanOp::Limit {
                 count: None,
                 offset: Some(expr),
-            } if matches!(&expr.kind, gleaph_gql::ast::ExprKind::Literal(gleaph_gql::Value::Int64(5)))
+            } if matches!(&expr.kind, ExprKind::Literal(Value::Int64(5)))
         ),
         "trailing skip-Limit must park after the RETURN, got: {:?}",
         plan.ops()
@@ -8902,7 +8889,7 @@ fn candidate_text_compound_offset_lowers_to_window_with_skip() {
             scans[0],
             PlanOp::TextScan {
                 mode: TextScanMode::ThresholdTopK {
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(15)),
+                    limit: ScanValue::Literal(Value::Int64(15)),
                     ..
                 },
                 ..
@@ -8946,7 +8933,7 @@ fn candidate_text_offset_zero_lowers_to_offset_free_shape() {
             op,
             PlanOp::TextScan {
                 mode: TextScanMode::TopK {
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+                    limit: ScanValue::Literal(Value::Int64(10)),
                     rank: _,
                 },
                 ..
@@ -9014,9 +9001,9 @@ fn candidate_text_compound_fuses_into_single_barrier_scan() {
                 label,
                 property,
                 mode: TextScanMode::ThresholdTopK {
-                    cmp: gleaph_gql::ast::CmpOp::Gt,
-                    bound: ScanValue::Literal(gleaph_gql::Value::Float64(bound)),
-                    limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+                    cmp: CmpOp::Gt,
+                    bound: ScanValue::Literal(Value::Float64(bound)),
+                    limit: ScanValue::Literal(Value::Int64(10)),
                     rank: _,
                 },
                 ..
@@ -9386,7 +9373,7 @@ fn select_from_graph_nested_query_plans_inside_a_graph_scope() {
     assert_eq!(
         graph_name
             .iter()
-            .map(std::string::ToString::to_string)
+            .map(ToString::to_string)
             .collect::<Vec<_>>(),
         vec!["g".to_string()]
     );
@@ -9422,7 +9409,7 @@ fn select_from_two_graph_matches_plans_like_the_iso_rewrite() {
             .binding_layout()
             .names()
             .iter()
-            .map(std::string::ToString::to_string)
+            .map(ToString::to_string)
             .collect::<Vec<_>>(),
         vec!["a".to_string(), "b".to_string()]
     );
@@ -9476,7 +9463,7 @@ fn select_from_source_after_parts_plans_like_the_iso_rewrite() {
     };
     assert!(
         matches!(scope, gleaph_gql_planner::plan::InlineProcedureScope::Explicit(vars)
-            if vars.iter().map(std::string::ToString::to_string).collect::<Vec<_>>() == vec!["a".to_string()]),
+            if vars.iter().map(ToString::to_string).collect::<Vec<_>>() == vec!["a".to_string()]),
         "the scope must name the incoming binding"
     );
 }
@@ -9494,7 +9481,7 @@ fn select_from_correlated_source_constrains_the_incoming_binding() {
     };
     assert!(
         matches!(scope, gleaph_gql_planner::plan::InlineProcedureScope::Explicit(vars)
-            if vars.iter().map(std::string::ToString::to_string).collect::<Vec<_>>() == vec!["a".to_string()]),
+            if vars.iter().map(ToString::to_string).collect::<Vec<_>>() == vec!["a".to_string()]),
         "the scope must name the incoming binding"
     );
     let PlanOp::UseGraph {
@@ -9639,7 +9626,7 @@ fn call_body_is_seeded_with_its_scope() {
     };
     assert!(
         matches!(scope, gleaph_gql_planner::plan::InlineProcedureScope::Explicit(vars)
-            if vars.iter().map(std::string::ToString::to_string).collect::<Vec<_>>() == vec!["a".to_string()]),
+            if vars.iter().map(ToString::to_string).collect::<Vec<_>>() == vec!["a".to_string()]),
         "the scope must name the seeded binding"
     );
     let PlanOp::UseGraph {
@@ -9700,7 +9687,7 @@ fn select_from_graph_match_plans_aggregate() {
     assert!(
         plan.ops()
             .iter()
-            .any(|op| matches!(op, gleaph_gql_planner::plan::PlanOp::Aggregate { .. })),
+            .any(|op| matches!(op, PlanOp::Aggregate { .. })),
         "the aggregate must survive the source lowering"
     );
 }
@@ -9724,7 +9711,7 @@ fn catalog_graph_type_statement_is_rejected_by_the_plan_builder() {
     assert!(
         matches!(
             &err,
-            gleaph_gql_planner::PlannerError::UnsupportedStatement(message)
+            PlannerError::UnsupportedStatement(message)
                 if message.contains("GRAPH TYPE")
         ),
         "unexpected planner outcome: {err:?}"

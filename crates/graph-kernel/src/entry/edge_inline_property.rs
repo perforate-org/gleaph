@@ -18,22 +18,26 @@ impl EdgeInlinePropertyBytes {
     pub const EMPTY: Self = Self(Vec::new());
 
     #[inline]
+    #[must_use]
     pub fn from_slice(bytes: &[u8]) -> Self {
         Self(bytes.to_vec())
     }
 
     #[inline]
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
     /// Active inline property bytes bytes as a slice.
     #[inline]
+    #[must_use]
     pub fn as_slice(&self) -> &[u8] {
         &self.0
     }
 
     #[inline]
+    #[must_use]
     pub fn len(&self) -> usize {
         self.0.len()
     }
@@ -140,6 +144,7 @@ pub enum EdgeInlinePropertyProfileError {
 }
 
 impl EdgeInlinePropertyProfile {
+    #[must_use]
     pub const fn no_inline_property() -> Self {
         Self {
             byte_width: 0,
@@ -148,6 +153,7 @@ impl EdgeInlinePropertyProfile {
     }
 
     /// Opaque profile with an arbitrary positive physical width.
+    #[must_use]
     pub const fn opaque_bytes(byte_width: u16) -> Self {
         assert!(
             byte_width > 0,
@@ -159,6 +165,7 @@ impl EdgeInlinePropertyProfile {
         }
     }
 
+    #[must_use]
     pub const fn required_byte_width(&self) -> u16 {
         self.byte_width
     }
@@ -319,7 +326,7 @@ impl Storable for EdgeInlinePropertyProfile {
         candid::encode_one(&self).expect("EdgeInlinePropertyProfile candid encode should not fail")
     }
 
-    fn from_bytes(bytes: Cow<[u8]>) -> Self {
+    fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
         candid::decode_one(&bytes).expect("EdgeInlinePropertyProfile candid decode should not fail")
     }
 }
@@ -433,10 +440,10 @@ mod tests {
             encoding: EdgeInlinePropertyEncoding::F16,
         };
         let dec = profile.prepare().expect("prepare");
-        let bytes = half::f16::from_f32(1.5).to_le_bytes();
+        let bytes = f16::from_f32(1.5).to_le_bytes();
         assert_eq!(
             decode_edge_inline_property(&dec, &bytes).expect("decode"),
-            DecodedEdgeInlinePropertyBytes::F16(half::f16::from_f32(1.5))
+            DecodedEdgeInlinePropertyBytes::F16(f16::from_f32(1.5))
         );
     }
 
@@ -447,10 +454,10 @@ mod tests {
             encoding: EdgeInlinePropertyEncoding::F64,
         };
         let dec = profile.prepare().expect("prepare");
-        let bytes = 1.23456789f64.to_le_bytes();
+        let bytes = 1.234_567_89_f64.to_le_bytes();
         assert_eq!(
             decode_edge_inline_property(&dec, &bytes).expect("decode"),
-            DecodedEdgeInlinePropertyBytes::F64(1.23456789)
+            DecodedEdgeInlinePropertyBytes::F64(1.234_567_89)
         );
     }
 }

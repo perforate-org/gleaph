@@ -83,6 +83,7 @@ pub struct Scan {
 
 impl Codec {
     /// Words a stored row's payload takes.
+    #[must_use]
     pub fn payload_words(&self) -> u64 {
         let d = u64::from(self.dims);
         match self.encoding {
@@ -218,6 +219,7 @@ impl Codec {
     }
 
     /// [`Codec::decode_into`] into a new vector.
+    #[must_use]
     pub fn decode(&self, w: &[u32]) -> Vec<f32> {
         let mut out = vec![0f32; self.dims as usize];
         self.decode_into(w, &mut out);
@@ -243,7 +245,9 @@ impl Codec {
                 for i in (0..v.len()).rev() {
                     rest[i] = rest[i + 1] + f64::from(v[i]) * f64::from(v[i]);
                 }
-                rest.iter_mut().for_each(|r| *r *= 1.0 + 1e-9);
+                for r in &mut rest {
+                    *r *= 1.0 + 1e-9;
+                }
                 rest
             } else {
                 Vec::new()
@@ -260,6 +264,7 @@ impl Codec {
     /// Payload words in the first part a search reads when it may stop a row early: 128
     /// components' worth, for `F32`, `F16` and `Bf16`. `None` for the rest, which read whole
     /// rows.
+    #[must_use]
     pub fn scan_part_words(&self) -> Option<usize> {
         match self.encoding {
             Encoding::F32 => Some(128),
@@ -351,6 +356,7 @@ impl Codec {
     }
 
     /// The distance from a stored payload to `q`, read straight from the packed words.
+    #[must_use]
     pub fn distance(&self, w: &[u32], q: &Query) -> f32 {
         match (self.encoding, self.metric) {
             (Encoding::F32, Metric::L2) => l2_words(w, &q.v),
@@ -660,6 +666,7 @@ fn byte_lanes<const SIGNED: bool, const SQ: bool>(w: &[u32], q: &[f32]) -> ([f32
 
 /// Squared Euclidean distance. Eight independent accumulators let the compiler vectorize the
 /// loop (wasm `simd128`); a single running sum would pin the evaluation order.
+#[must_use]
 pub fn l2(a: &[f32], b: &[f32]) -> f32 {
     let mut acc = [0f32; 8];
     let (ah, at) = a.as_chunks::<8>();
@@ -679,6 +686,7 @@ pub fn l2(a: &[f32], b: &[f32]) -> f32 {
 
 /// [`l2`], or `None` once the running sum passes `bound`. The sum is [`l2`]'s, in the same
 /// order, checked every 128 components, so a far vector stops after a few checks.
+#[must_use]
 pub fn l2_within(a: &[f32], b: &[f32], bound: f32) -> Option<f32> {
     const L2_BLOCK: usize = 128;
     let mut acc = [0f32; 8];
@@ -712,6 +720,7 @@ pub fn l2_within(a: &[f32], b: &[f32], bound: f32) -> Option<f32> {
 }
 
 /// Dot product, vectorized like [`l2`].
+#[must_use]
 pub fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut acc = [0f32; 8];
     let (ah, at) = a.as_chunks::<8>();
@@ -729,6 +738,7 @@ pub fn dot(a: &[f32], b: &[f32]) -> f32 {
 }
 
 /// [`l2`] against a vector stored as `f32` bit patterns, without converting it first.
+#[must_use]
 pub fn l2_words(w: &[u32], b: &[f32]) -> f32 {
     let mut acc = [0f32; 8];
     l2_words_from(&mut acc, w, b)
@@ -753,6 +763,7 @@ fn l2_words_from(acc: &mut [f32; 8], w: &[u32], b: &[f32]) -> f32 {
 }
 
 /// [`dot`] against a vector stored as `f32` bit patterns.
+#[must_use]
 pub fn dot_words(w: &[u32], b: &[f32]) -> f32 {
     let (mut acc, mut norm) = ([0f32; 8], [0f32; 8]);
     dot_words_from::<false>(&mut acc, &mut norm, w, b)
@@ -802,7 +813,9 @@ mod tests {
 
     fn vector(dims: usize, seed: u32) -> Vec<f32> {
         (0..dims)
-            .map(|i| (((i as u32).wrapping_mul(2654435761u32) ^ seed) % 2001) as f32 / 1000.0 - 1.0)
+            .map(|i| {
+                (((i as u32).wrapping_mul(2_654_435_761_u32) ^ seed) % 2001) as f32 / 1000.0 - 1.0
+            })
             .collect()
     }
 
@@ -916,7 +929,7 @@ mod tests {
     fn byte_sums_match_a_plain_sum() {
         for dims in [3usize, 16, 17, 40, 300] {
             let w: Vec<u32> = (0..dims.div_ceil(4) as u32)
-                .map(|i| i.wrapping_mul(2654435761) ^ 0x80ff_017f)
+                .map(|i| i.wrapping_mul(2_654_435_761) ^ 0x80ff_017f)
                 .collect();
             let q = vector(dims, dims as u32);
             for signed in [true, false] {

@@ -5,7 +5,6 @@
 //! endpoint can use the same wire shape as local generation snapshots.
 
 #![expect(
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
@@ -18,13 +17,6 @@
     clippy::wildcard_enum_match_arm,
     unreachable_pub,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
-)]
-#![cfg_attr(
-    test,
-    expect(
-        unused_qualifications,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
 )]
 #![warn(missing_docs)]
 
@@ -743,7 +735,7 @@ mod tests {
 
     #[test]
     fn normalizes_operation_names_once_for_all_profiles() {
-        let ir = crate::ir::normalize_manifest(&manifest()).unwrap();
+        let ir = ir::normalize_manifest(&manifest()).unwrap();
         let operation = &ir.operations[0];
         assert_eq!(operation.wire_name, "find-users");
         assert_eq!(operation.type_name, "FindUsers");

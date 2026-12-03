@@ -37,8 +37,8 @@ pub enum FederatedExpandInlinePropertyBytesError {
     InlinePropertyBytesBytesTooLong { len: usize, max: u16 },
 }
 
-impl std::fmt::Display for FederatedExpandInlinePropertyBytesError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for FederatedExpandInlinePropertyBytesError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InlinePropertyBytesBytesTooLong { len, max } => {
                 write!(
@@ -67,17 +67,20 @@ pub struct FederatedExpandNeighbor {
 
 impl FederatedExpandNeighbor {
     #[inline]
+    #[must_use]
     pub fn inline_property(&self) -> EdgeInlinePropertyBytes {
         EdgeInlinePropertyBytes::from_slice(&self.inline_property_bytes)
     }
 
     #[inline]
+    #[must_use]
     pub fn from_inline_property(mut self, value: EdgeInlinePropertyBytes) -> Self {
         self.inline_property_bytes = value.as_slice().to_vec();
         self
     }
 
     #[inline]
+    #[must_use]
     pub fn inline_property_len(&self) -> usize {
         self.inline_property_bytes.len()
     }

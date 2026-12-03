@@ -1,5 +1,7 @@
-#![allow(dead_code)]
-// Address/Bytes helpers mirror ic-stable-structures-style layout types; some are reserved for growth.
+#![allow(
+    dead_code,
+    reason = "Address/Bytes helpers mirror ic-stable-structures-style layout types; some are reserved for growth."
+)]
 
 use core::ops::{Add, AddAssign, Div, Mul, Rem, Sub, SubAssign};
 
@@ -21,7 +23,7 @@ impl Address {
     }
 
     pub fn size() -> Bytes {
-        assert_eq!(core::mem::size_of::<Address>(), 8);
+        assert_eq!(size_of::<Address>(), 8);
         Bytes::from(8u64)
     }
 }

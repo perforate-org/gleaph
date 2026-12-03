@@ -17,21 +17,17 @@
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::default_trait_access,
-    clippy::doc_markdown,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::indexing_slicing,
     clippy::items_after_statements,
     clippy::manual_let_else,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::trivially_copy_pass_by_ref,
-    elided_lifetimes_in_paths,
     missing_docs,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(

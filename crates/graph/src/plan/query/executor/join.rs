@@ -100,7 +100,7 @@ fn merge_rows_with_known_join_keys(
     match join_keys {
         [only] => left.try_merge_skip_one(right, only.as_ref()),
         keys => {
-            let skip: Vec<&str> = keys.iter().map(std::convert::AsRef::as_ref).collect();
+            let skip: Vec<&str> = keys.iter().map(AsRef::as_ref).collect();
             left.try_merge(right, &skip)
         }
     }
@@ -842,7 +842,7 @@ mod tests {
                 (li, ri)
             })
             .collect();
-        pairs.sort();
+        pairs.sort_unstable();
         assert_eq!(pairs, vec![(0, 0), (0, 1), (0, 2), (1, 0), (1, 1), (1, 2),]);
         for row in &result.rows {
             assert_eq!(row.get("jk"), Some(&Value::Int64(7)));
@@ -1036,7 +1036,7 @@ mod tests {
             .expect("hash join branching");
 
         assert_eq!(hj_result.rows.len(), seq_result.rows.len());
-        fn pair_key(row: &std::collections::BTreeMap<String, Value>) -> (String, String) {
+        fn pair_key(row: &BTreeMap<String, Value>) -> (String, String) {
             let an = match row.get("an") {
                 Some(Value::Text(s)) => s.clone(),
                 other => panic!("expected text an, got {other:?}"),

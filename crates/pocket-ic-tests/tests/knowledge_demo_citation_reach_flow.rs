@@ -1,10 +1,10 @@
 //! PocketIC: runtime proof that the knowledge demo's `citation-reach` prepared op executes
 //! END-TO-END for a NON-OWNER once the PUBLIC grant surface is applied (plan 0306 /
 //! GAP-2026-08-24-008 residual follow-up (a); executor gap resolved by plan slice A,
-//! group-variable ELEMENT_ID).
+//! group-variable `ELEMENT_ID`).
 //!
 //! The static half is pinned by `edge_element_id_projection_demands_stay_attributed`
-//! (router lib test): the ELEMENT_ID(e) projection adds NO authz demand beyond the CITES
+//! (router lib test): the `ELEMENT_ID(e)` projection adds NO authz demand beyond the CITES
 //! traversal row. These tests prove the dynamic half through the real Router → Graph
 //! boundary with the EXACT demo source, registered and published exactly like the demo
 //! (`apply-public-grants.sh` brace-form PUBLIC rows; quoted-identifier EXECUTE publication
@@ -38,7 +38,6 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -177,7 +176,7 @@ fn create_active_document_title_index(env: &FederationEnv) {
 
 /// Non-owner runs the index-anchored flow: create the active title index before seeding,
 /// then the exact demo op registration and publication surface. Pre-fix, the index alone
-/// flipped the op to Forbidden for every non-tenant (the IndexScan arm deferred the anchor
+/// flipped the op to Forbidden for every non-tenant (the `IndexScan` arm deferred the anchor
 /// read without a label fact); the same grant surface must admit it now.
 #[test]
 fn non_owner_executes_citation_reach_anchored_through_the_active_title_index() {

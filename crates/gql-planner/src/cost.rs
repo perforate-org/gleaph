@@ -7,6 +7,7 @@ use crate::plan::{PlanOp, ScanValue, TextScanMode, VarLenSpec};
 use crate::stats::{self, GraphStats};
 
 /// Estimate the total cost of a plan (arbitrary units).
+#[must_use]
 pub fn estimate_cost(ops: &[PlanOp], stats: Option<&dyn GraphStats>) -> f64 {
     let mut total_cost = 0.0;
     let mut estimated_rows = estimate_initial_rows(ops, stats);
@@ -135,9 +136,7 @@ fn estimate_op_cost(op: &PlanOp, input_rows: f64, stats: Option<&dyn GraphStats>
             indexed_edge_equality,
             ..
         } => {
-            let degree = stats
-                .and_then(super::stats::GraphStats::avg_degree)
-                .unwrap_or(10.0);
+            let degree = stats.and_then(GraphStats::avg_degree).unwrap_or(10.0);
             let multiplier = var_len_multiplier(var_len.as_ref(), degree);
             let idx_sel = indexed_edge_equality
                 .as_ref()
@@ -156,9 +155,7 @@ fn estimate_op_cost(op: &PlanOp, input_rows: f64, stats: Option<&dyn GraphStats>
             dst_filter,
             ..
         } => {
-            let degree = stats
-                .and_then(super::stats::GraphStats::avg_degree)
-                .unwrap_or(10.0);
+            let degree = stats.and_then(GraphStats::avg_degree).unwrap_or(10.0);
             let multiplier = var_len_multiplier(var_len.as_ref(), degree);
             let idx_sel = indexed_edge_equality
                 .as_ref()
@@ -251,9 +248,7 @@ fn estimate_op_cost(op: &PlanOp, input_rows: f64, stats: Option<&dyn GraphStats>
         }
 
         PlanOp::WorstCaseOptimalJoin { edges, .. } => {
-            let degree = stats
-                .and_then(super::stats::GraphStats::avg_degree)
-                .unwrap_or(10.0);
+            let degree = stats.and_then(GraphStats::avg_degree).unwrap_or(10.0);
             let cycle_len = edges.len() as f64;
             let multiplier = degree.powf(cycle_len - 1.0) * stats::COST_WCOJ_FRACTION;
             let output_rows = input_rows * multiplier;
@@ -348,6 +343,7 @@ fn estimate_op_cost(op: &PlanOp, input_rows: f64, stats: Option<&dyn GraphStats>
 }
 
 /// Estimate the final row count after all plan operators.
+#[must_use]
 pub fn estimate_rows(ops: &[PlanOp], stats: Option<&dyn GraphStats>) -> f64 {
     let mut rows = estimate_initial_rows(ops, stats);
     for op in ops {

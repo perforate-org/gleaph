@@ -278,7 +278,7 @@ impl RouterStore {
 
     pub(crate) fn commit_intern_graph_type_vocabulary(
         graph_id: GraphId,
-        def: &gleaph_gql::ast::GraphTypeDefinition,
+        def: &GraphTypeDefinition,
     ) -> Result<(), RouterError> {
         crate::facade::stable::graph_type_catalog::validate_edge_ordering_policies(def)?;
         let vocabulary = collect_graph_type_vocabulary(def);
@@ -301,7 +301,7 @@ impl RouterStore {
     /// Read-only preflight for graph-type vocabulary and named inline schemas. Existing catalog
     /// ids are inspected without interning; missing names are safe because the commit will create
     /// their first profile. This prevents an inline schema conflict from being discovered only
-    /// after the GraphCatalog binding has been inserted.
+    /// after the `GraphCatalog` binding has been inserted.
     pub(crate) fn preflight_graph_type_vocabulary(
         graph_id: GraphId,
         def: &GraphTypeDefinition,
@@ -526,14 +526,16 @@ impl RouterStore {
                 .with_borrow(|store| store.get_record(graph_id, label_id))
         {
             if let Some(property_id) = existing_property_id
-                    && let crate::facade::stable::edge_inline_property_profiles::EdgeInlinePropertySchemaRecord::InlineScalar {
-                        property_id: existing_pid,
-                        scalar_type: existing_st,
-                        ..
-                    } = existing
-                        && existing_pid == property_id && existing_st == scalar_type {
-                            return Ok(());
-                        }
+                && let EdgeInlinePropertySchemaRecord::InlineScalar {
+                    property_id: existing_pid,
+                    scalar_type: existing_st,
+                    ..
+                } = existing
+                && existing_pid == property_id
+                && existing_st == scalar_type
+            {
+                return Ok(());
+            }
             if existing.is_inline_scalar() {
                 return Err(RouterError::Conflict(format!(
                     "edge label {edge_label_name} already has an inline scalar schema"
@@ -607,25 +609,26 @@ impl RouterStore {
                 .with_borrow(|store| store.get_record(graph_id, label_id))
         {
             match existing {
-                crate::facade::stable::edge_inline_property_profiles::EdgeInlinePropertySchemaRecord::InlineStruct {
+                EdgeInlinePropertySchemaRecord::InlineStruct {
                     property_id: existing_pid,
                     field_specs: ref existing_specs,
                 } if let Some(property_id) = existing_property_id
                     && existing_pid == property_id
-                    && existing_specs == layout.field_specs() => {
+                    && existing_specs == layout.field_specs() =>
+                {
                     return Ok(());
                 }
-                crate::facade::stable::edge_inline_property_profiles::EdgeInlinePropertySchemaRecord::InlineStruct { .. } => {
+                EdgeInlinePropertySchemaRecord::InlineStruct { .. } => {
                     return Err(RouterError::Conflict(format!(
                         "edge label {edge_label_name} already has an inline struct schema"
                     )));
                 }
-                crate::facade::stable::edge_inline_property_profiles::EdgeInlinePropertySchemaRecord::InlineScalar { .. } => {
+                EdgeInlinePropertySchemaRecord::InlineScalar { .. } => {
                     return Err(RouterError::Conflict(format!(
                         "edge label {edge_label_name} already has an inline scalar schema"
                     )));
                 }
-                crate::facade::stable::edge_inline_property_profiles::EdgeInlinePropertySchemaRecord::UnnamedProfile { profile } => {
+                EdgeInlinePropertySchemaRecord::UnnamedProfile { profile } => {
                     if profile != EdgeInlinePropertyProfile::no_inline_property() {
                         return Err(RouterError::Conflict(format!(
                             "edge label {edge_label_name} has a legacy unnamed inline property profile; inline schema is incompatible"

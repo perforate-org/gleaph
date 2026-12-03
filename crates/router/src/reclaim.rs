@@ -199,7 +199,7 @@ pub(crate) fn resolve_reclaim(
 }
 
 /// Resolve a `Committed` reservation whose `Acquire` ack is still pending (no `await`). *Present* ⇒
-/// re-ack ([`AckRequest`]) then clear; *AllAbsent* ⇒ the ack landed but the reply was lost, so clear
+/// re-ack ([`AckRequest`]) then clear; *`AllAbsent`* ⇒ the ack landed but the reply was lost, so clear
 /// the pending marker now; *Inconclusive* ⇒ hold.
 pub(crate) fn resolve_committed_pending(
     store: &RouterStore,

@@ -12,12 +12,7 @@ pub(crate) const WASM_PAGE_SIZE: u64 = 65536;
 /// This method is an alternative to `read` which does not require initializing a buffer and may
 /// therefore be faster.
 #[inline]
-pub(crate) fn read_to_vec<M: Memory>(
-    m: &M,
-    addr: Address,
-    dst: &mut std::vec::Vec<u8>,
-    count: usize,
-) {
+pub(crate) fn read_to_vec<M: Memory>(m: &M, addr: Address, dst: &mut Vec<u8>, count: usize) {
     dst.clear();
     dst.reserve_exact(count);
     unsafe {
@@ -65,11 +60,13 @@ pub struct GrowFailed {
 
 impl GrowFailed {
     /// Stable memory size in pages when grow was attempted.
+    #[must_use]
     pub fn current_size_pages(&self) -> u64 {
         self.current_size
     }
 
     /// Number of pages the grow tried to add.
+    #[must_use]
     pub fn delta_pages(&self) -> u64 {
         self.delta
     }
@@ -137,7 +134,7 @@ pub(crate) fn safe_write<M: Memory>(
     Ok(())
 }
 
-/// Like [safe_write], but panics if the memory.grow fails.
+/// Like [`safe_write`], but panics if the memory.grow fails.
 pub(crate) fn write<M: Memory>(memory: &M, offset: u64, bytes: &[u8]) {
     if let Err(GrowFailed {
         current_size,

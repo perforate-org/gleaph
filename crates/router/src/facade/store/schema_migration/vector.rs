@@ -166,7 +166,7 @@ mod tests {
             _request: super::super::index::IndexMigrationStepRequest,
         ) -> std::pin::Pin<
             Box<
-                dyn std::future::Future<
+                dyn Future<
                         Output = Result<
                             super::super::index::IndexMigrationStepResponse,
                             super::super::index::IndexMigrationDriveError,

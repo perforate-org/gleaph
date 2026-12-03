@@ -150,7 +150,7 @@ thread_local! {
         RefCell::new(memory::init_vector_dispatch_activation());
 
     /// `compact (mutation_id, vector_target, shard_id, phase) key → canonical direct-ingestion
-    /// inputs`. The sole MemoryId 53 owner persists `AwaitingGraph | AwaitingVector |
+    /// inputs`. The sole `MemoryId` 53 owner persists `AwaitingGraph | AwaitingVector |
     /// AwaitingFrontier`; recovery retries unresolved work, publishes exact lane frontiers, and
     /// retires only the captured marker snapshot after an observed Vector acknowledgement.
     pub(crate) static ROUTER_VECTOR_INGEST_OUTBOX:
@@ -197,7 +197,7 @@ thread_local! {
         RefCell::new(memory::init_provisioning_intent_locks());
 
     /// `RouterRuntimeConfig` durable bootstrap config (ADR 0035).
-    /// Mirrors the in-heap `PROVISION_CANISTER` thread_local and re-seeds it on `post_upgrade`.
+    /// Mirrors the in-heap `PROVISION_CANISTER` `thread_local` and re-seeds it on `post_upgrade`.
     pub(crate) static ROUTER_RUNTIME_CONFIG: RefCell<memory::StableRouterConfig> =
         RefCell::new(memory::init_router_config());
 

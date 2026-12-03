@@ -29,7 +29,6 @@
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
@@ -166,6 +165,7 @@ impl<Prepared> Eq for GleaphClient<Prepared> {}
 
 impl GleaphClient<NoPrepared> {
     /// Bind the client to a Router canister without generated prepared operations.
+    #[must_use]
     pub const fn new(canister_id: Principal) -> Self {
         Self {
             canister_id,
@@ -174,6 +174,7 @@ impl GleaphClient<NoPrepared> {
     }
 
     /// Bind the client and enable the generated prepared operations for `Prepared`.
+    #[must_use]
     pub fn with_prepared<Prepared>(canister_id: Principal) -> GleaphClient<Prepared> {
         GleaphClient {
             canister_id,
@@ -240,6 +241,7 @@ impl<Prepared> GleaphClient<Prepared> {
     }
 
     /// A snapshot of the session bookkeeping, for example to persist in `pre_upgrade`.
+    #[must_use]
     pub fn mutation_session(&self) -> MutationSessionState {
         with_session(self.canister_id, |state| state.clone())
     }

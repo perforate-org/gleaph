@@ -1,8 +1,8 @@
 //! PocketIC coverage for ADR 0034: leading `SEARCH ... WHERE` equality filter.
 //!
 //! Semantics under test:
-//!   C = property_index_equal(Document, cat_id, value)
-//!   result = vector_top_k(document_embedding, subjects = C, limit)
+//!   C = `property_index_equal(Document, cat_id, value)`
+//!   result = `vector_top_k(document_embedding, subjects = C, limit)`
 //!
 //! - The filter is resolved through the label-scoped Property Index before vector ranking.
 //! - A globally nearer vertex outside the requested category is excluded.
@@ -11,7 +11,6 @@
     test,
     expect(
         clippy::as_conversions,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::needless_pass_by_value,

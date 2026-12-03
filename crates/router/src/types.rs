@@ -1398,6 +1398,7 @@ pub enum ElevationWindow {
 
 impl ElevationWindow {
     /// Window length in nanoseconds, added to the issuance time to form `expires_at`.
+    #[must_use]
     pub fn ns(self) -> u64 {
         const HOUR_NS: u64 = 3_600_000_000_000;
         match self {
@@ -1940,7 +1941,7 @@ pub struct AdminIngestVertexEmbeddingBatchArgs {
 
 // === ADR 0035 provisioning types ==============================================
 
-/// Stable-memory key for Map 45: RouterProvisioningRequest by (request_id, deployment_id).
+/// Stable-memory key for Map 45: `RouterProvisioningRequest` by (`request_id`, `deployment_id`).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct ProvisioningRequestKey {
     pub request_id: [u8; 32],
@@ -1984,7 +1985,7 @@ impl Storable for ProvisioningRequestKey {
     }
 }
 
-/// Secondary index key for Map 46: (deployment_id, graph_name, request_id) → ProvisioningRequestKey.
+/// Secondary index key for Map 46: (`deployment_id`, `graph_name`, `request_id`) → `ProvisioningRequestKey`.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct ProvisioningByGraphKey {
     pub deployment_id: DeploymentId,
@@ -2929,12 +2930,12 @@ pub enum ProvisionGraphResponse {
     Accepted {
         job_view: gleaph_graph_kernel::provisioning::wire::ProvisionJobSummary,
         intent_lock_count: u32,
-        created_resources: Vec<gleaph_graph_kernel::provisioning::wire::CreatedResource>,
+        created_resources: Vec<CreatedResource>,
     },
     Replay {
         job_view: gleaph_graph_kernel::provisioning::wire::ProvisionJobSummary,
         intent_lock_count: u32,
-        created_resources: Vec<gleaph_graph_kernel::provisioning::wire::CreatedResource>,
+        created_resources: Vec<CreatedResource>,
     },
     /// The request already reached durable `Completed` state on a prior call.
     Completed,
@@ -2974,7 +2975,7 @@ mod outbound_tests {
             authorized_caller: Principal::from_slice(&[0xAB; 29]),
             release_id: "rel-1".to_owned(),
             owner: Principal::from_slice(&[0xAB; 29]),
-            admins: std::collections::BTreeSet::new(),
+            admins: BTreeSet::new(),
             text_analyzer_id: 1,
             text_kinds: vec![gleaph_graph_kernel::provisioning::dictionary::DictKind::Japanese],
             text_positions: Default::default(),

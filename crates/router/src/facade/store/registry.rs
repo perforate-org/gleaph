@@ -12,7 +12,6 @@ use super::super::stable::{
     ROUTER_PROPERTY_CATALOG, ROUTER_SHARD_BY_GRAPH, ROUTER_SHARDS, ROUTER_SHARDS_BY_GRAPH_ID,
     ROUTER_VERTEX_LABEL_CATALOG, ROUTER_VERTEX_LABEL_LIVE_BY_SHARD, ROUTER_VERTEX_LABEL_STATS,
 };
-#[cfg(test)]
 use super::registry_invariants::check_registry_invariants;
 use crate::facade::auth;
 use crate::facade::stable::constraint_catalog;
@@ -55,7 +54,7 @@ fn entry_names_tenant(entry: &GraphRegistryEntry, caller: Principal) -> bool {
 ///
 /// The former global-admin superuser arm is deleted ([ADR 0080]): administrative
 /// capabilities confer no metadata access, so caps holders without an elevation receive
-/// identical treatment to strangers (ADR 0028 NotFound non-disclosure). Time-boxed,
+/// identical treatment to strangers (ADR 0028 `NotFound` non-disclosure). Time-boxed,
 /// approval-backed grants are the only elevation.
 fn caller_may_access_graph(
     entry: &GraphRegistryEntry,
@@ -255,10 +254,10 @@ impl RouterStore {
         ROUTER_INDEX_NAME_CATALOG.with_borrow_mut(|catalog| catalog.remove_graph(graph_id));
         ROUTER_EDGE_INLINE_PROPERTY_PROFILES.with_borrow_mut(|store| store.remove_graph(graph_id));
         super::super::stable::indexed_catalog::purge_graph_indexes(graph_id);
-        super::super::stable::constraint_catalog::purge_graph_constraints(graph_id);
+        constraint_catalog::purge_graph_constraints(graph_id);
         super::super::stable::reservation_catalog::purge_graph_reservations(graph_id);
         super::super::stable::unique_effect_pending::purge_graph(graph_id);
-        super::super::stable::vector_index_catalog::purge_graph_vector_indexes(graph_id)?;
+        vector_index_catalog::purge_graph_vector_indexes(graph_id)?;
         super::super::stable::embedding_name_catalog::purge_graph_embedding_names(graph_id);
         super::super::stable::ROUTER_CONSTRAINT_NAME_CATALOG
             .with_borrow_mut(|catalog| catalog.remove_graph(graph_id));
@@ -601,7 +600,7 @@ impl RouterStore {
 
     /// Retrofit an existing (indexless) shard onto a newly provisioned index canister (ADR 0035,
     /// ADR 0054 indexless bootstrap). Non-e2e: the graph leg runs first (re-point the
-    /// shard's local FederationRouting away from the anonymous index sentinel), then the index-side
+    /// shard's local `FederationRouting` away from the anonymous index sentinel), then the index-side
     /// attach, then the durable registry commit — every leg is idempotent, so any failure leaves
     /// the ROUTER's registry indexless and the whole handshake can be retried exactly. A failed
     /// remote attach does NOT unregister the shard. E2E: the harness manages remote shard/canister
@@ -992,13 +991,12 @@ impl RouterStore {
     /// match (not merely a non-anonymous canister) closes the silent-misrouting hole where a shard
     /// attached to one canister could mark a graph ready for a def pointing at another. Fail-closed:
     /// no def target, an empty shard set, or any mismatched/unattached shard yields `false`.
+    #[must_use]
     pub fn graph_vector_dispatch_ready(&self, graph_id: GraphId) -> bool {
         if !super::super::stable::vector_activation::vector_dispatch_globally_enabled() {
             return false;
         }
-        let Some(target) =
-            super::super::stable::vector_index_catalog::graph_single_target(graph_id)
-        else {
+        let Some(target) = vector_index_catalog::graph_single_target(graph_id) else {
             return false;
         };
         let Ok(shards) = list_live_shards_for_graph_id(graph_id) else {
@@ -1025,7 +1023,7 @@ impl RouterStore {
     /// so this is the on-demand oracle (admin endpoint) used to confirm registry
     /// consistency at any point, including across a canister upgrade.
     pub(crate) fn check_registry_invariants(&self) -> Result<(), String> {
-        super::registry_invariants::check_registry_invariants()
+        check_registry_invariants()
     }
 
     /// Data-plane gate: a graph whose provisioning is not `None` must not be resolvable for
@@ -1153,6 +1151,7 @@ impl RouterStore {
     /// the graph owner executes without stored grant rows because ownership itself is the
     /// implicit root of data-plane authority — it is evaluated at enforcement time from the
     /// registry and never materialized as rows.
+    #[must_use]
     pub fn is_graph_tenant(&self, graph_id: GraphId, caller: Principal) -> bool {
         ROUTER_GRAPHS
             .with_borrow(|graphs| graphs.get(&graph_id))
@@ -1160,6 +1159,7 @@ impl RouterStore {
     }
 
     /// Whether `caller` is a tenant (owner or graph admin) of at least one registered graph.
+    #[must_use]
     pub fn is_tenant_of_any_graph(&self, caller: Principal) -> bool {
         ROUTER_GRAPHS.with_borrow(|graphs| {
             graphs
@@ -1172,6 +1172,7 @@ impl RouterStore {
     /// `caller` may access `graph_id` under the settled admission arms (tenancy ∪
     /// grant-derived ∪ metadata-elevation ∪ own-shard). Delegates to the same ACL
     /// predicate name resolution uses, so the diagnostic cannot widen visibility.
+    #[must_use]
     pub fn caller_may_access_graph(&self, graph_id: GraphId, caller: Principal) -> bool {
         ROUTER_GRAPHS
             .with_borrow(|graphs| graphs.get(&graph_id))
@@ -1211,7 +1212,7 @@ impl RouterStore {
             let entry = graph_catalog::graph_entry(graph_id).ok_or_else(|| {
                 RouterError::InvalidState(format!("graph {graph_id:?} missing registry entry"))
             })?;
-            let shard_count = graph_catalog::list_shards_for_graph_id(graph_id)?.len() as u32;
+            let shard_count = list_shards_for_graph_id(graph_id)?.len() as u32;
             let graph_name = graph_catalog::graph_name(graph_id).ok_or_else(|| {
                 RouterError::InvalidState(format!("graph {graph_id:?} missing name"))
             })?;
@@ -1397,6 +1398,7 @@ impl RouterStore {
 
     /// Resolves the shard's index target, or `None` when the shard is indexless (ADR 0054
     /// anonymous sentinel) or has no runtime config.
+    #[must_use]
     pub fn index_target_for_shard(
         &self,
         graph_id: GraphId,

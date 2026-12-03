@@ -92,6 +92,7 @@ pub struct ExpansionDirective {
 }
 
 /// Concatenate the leading `///` doc comment lines of a prepared source.
+#[must_use]
 pub fn leading_doc_comment(source: &str) -> Option<String> {
     let mut lines = Vec::new();
     for line in source.lines() {
@@ -151,12 +152,7 @@ pub fn text_fusion_directive(source: &str) -> Result<Option<TextFusionDirective>
                 )));
             }
         }
-        if properties.len()
-            != properties
-                .iter()
-                .collect::<std::collections::BTreeSet<_>>()
-                .len()
-        {
+        if properties.len() != properties.iter().collect::<BTreeSet<_>>().len() {
             return Err(PreparedError::Gql(
                 "@text-fusion property list contains duplicates".into(),
             ));
@@ -238,6 +234,7 @@ fn substitute_parameter(source: &str, param: &str, value: u32) -> String {
 }
 
 /// Operation prose without registration directives (`@expand`, `@text-fusion`).
+#[must_use]
 pub fn description_without_directives(source: &str) -> Option<String> {
     leading_doc_comment(&strip_expansion_directives(source))
 }
@@ -612,6 +609,7 @@ pub fn discover(root: &Path) -> Result<Vec<PreparedOperationArtifact>, PreparedE
 /// The envelope **always** carries `metadata: Some(...)`: `list_prepared` (the codegen input)
 /// surfaces metadata-bearing records only, and the Router completes parameters and result
 /// columns.
+#[must_use]
 pub fn build_registration(artifact: &PreparedOperationArtifact) -> PreparedRegistration {
     PreparedRegistration {
         name: artifact.name.clone(),
@@ -841,7 +839,7 @@ pub fn drop<T: PreparedTransport>(name: &str, transport: &mut T) -> Result<(), P
 ///
 /// The op name is emitted as a double-quoted identifier. Prepared-op names are kebab-case and
 /// the bare lexer splits them at `-`, which rejected every real demo op live
-/// (GAP-2026-08-24-005); the quoted form rides `expect_ident`'s QuotedIdent arm and parses
+/// (GAP-2026-08-24-005); the quoted form rides `expect_ident`'s `QuotedIdent` arm and parses
 /// identically for hyphen-free names.
 fn publication_statement(name: &str, publish: bool) -> Result<String, PreparedError> {
     validate_name(name)?;
@@ -1201,7 +1199,7 @@ fn edge_element_id_warning(op: &str, vars: &BTreeSet<String>) -> String {
 }
 
 /// Edge variables whose value the source projects via `ELEMENT_ID(...)`: the intersection of
-/// MATCH-bound edge variables with ELEMENT_ID arguments anywhere in the program. Empty when
+/// MATCH-bound edge variables with `ELEMENT_ID` arguments anywhere in the program. Empty when
 /// the source cannot be parsed (validation owns that failure).
 fn projected_edge_element_ids(source: &str) -> BTreeSet<String> {
     let Ok(parsed) = parse_prepared_source(source) else {
@@ -1334,9 +1332,9 @@ fn scan_insert(scan: &mut ProjectionScan, insert: &InsertStatement) {
                 InsertElement::Node(node) => &node.properties,
                 InsertElement::Edge(edge) => &edge.properties,
             };
-            properties
-                .iter()
-                .for_each(|setting| scan_expr(scan, &setting.value));
+            for setting in properties {
+                scan_expr(scan, &setting.value);
+            }
         }
     }
 }
@@ -1368,7 +1366,9 @@ fn scan_path_expr(scan: &mut ProjectionScan, expr: &PathPatternExpr) {
     match expr {
         PathPatternExpr::Term(term) => scan_path_term(scan, term),
         PathPatternExpr::MultisetAlternation(terms) | PathPatternExpr::PatternUnion(terms) => {
-            terms.iter().for_each(|term| scan_path_term(scan, term));
+            for term in terms {
+                scan_path_term(scan, term);
+            }
         }
     }
 }
@@ -1417,9 +1417,9 @@ fn scan_element_pattern(
     properties: &[PropertySetting],
     where_clause: Option<&Expr>,
 ) {
-    properties
-        .iter()
-        .for_each(|setting| scan_expr(scan, &setting.value));
+    for setting in properties {
+        scan_expr(scan, &setting.value);
+    }
     if let Some(where_clause) = where_clause {
         scan_expr(scan, where_clause);
     }
@@ -1438,7 +1438,9 @@ fn scan_return_body(scan: &mut ProjectionScan, body: &ReturnBody) {
             limit,
             offset,
         } => {
-            items.iter().for_each(|item| scan_expr(scan, &item.expr));
+            for item in items {
+                scan_expr(scan, &item.expr);
+            }
             scan_query_tail(
                 scan,
                 group_by.as_ref(),
@@ -1485,7 +1487,9 @@ fn scan_select(scan: &mut ProjectionScan, selected: &SelectStatement) {
             limit,
             offset,
         } => {
-            items.iter().for_each(|item| scan_expr(scan, &item.expr));
+            for item in items {
+                scan_expr(scan, &item.expr);
+            }
             scan_query_tail(
                 scan,
                 group_by.as_ref(),
@@ -2294,7 +2298,7 @@ mod tests {
         let token_json = r#"{"mutation_id":9,"shards":[{"shard_id":2,"label_stats_seq":null}]}"#;
         let mode = parse_read_mode(&["at-least".to_owned(), token_json.to_owned()])
             .expect("at-least with token");
-        let gleaph_graph_kernel::plan_exec::ReadMode::AtLeast(token) = &mode else {
+        let ReadMode::AtLeast(token) = &mode else {
             panic!("expected AtLeast, got {mode:?}");
         };
         assert_eq!(token.mutation_id, 9);

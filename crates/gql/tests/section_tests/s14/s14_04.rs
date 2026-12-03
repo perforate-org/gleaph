@@ -49,7 +49,7 @@ mod match_statement {
         assert!(m.optional, "expected optional=true");
     }
 
-    /// MATCH (n) — graph_name is None for standalone.
+    /// MATCH (n) — `graph_name` is None for standalone.
     #[test]
     fn no_graph_name() {
         let m = extract_match("MATCH (n) RETURN n");
@@ -66,7 +66,7 @@ mod match_statement {
         );
     }
 
-    /// MATCH (n) YIELD n RETURN n — yield_items is Some.
+    /// MATCH (n) YIELD n RETURN n — `yield_items` is Some.
     #[test]
     fn match_with_yield() {
         let m = extract_match("MATCH (n) YIELD n RETURN n");

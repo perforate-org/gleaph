@@ -283,7 +283,7 @@ impl GraphStore {
     /// Write an edge property on a canonical handle and update local equality postings.
     ///
     /// The caller supplies an explicit orientation-aware [`CanonicalEdgeOccurrence`].
-    /// CounterpartScan resolves the canonical sidecar handle before any `EDGE_PROPERTIES`
+    /// `CounterpartScan` resolves the canonical sidecar handle before any `EDGE_PROPERTIES`
     /// mutation; a lookup failure leaves sidecar and index state unchanged.
     pub(super) fn commit_edge_property_write(
         &self,
@@ -534,7 +534,7 @@ mod tests {
     }
 
     impl gleaph_gql::ExtensionValue for Unencodable {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "unencodable"
         }
         fn clone_box(&self) -> Box<dyn gleaph_gql::ExtensionValue> {

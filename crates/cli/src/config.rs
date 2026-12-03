@@ -221,18 +221,22 @@ impl Config {
         Ok(())
     }
 
+    #[must_use]
     pub fn default_network(&self) -> &str {
         self.default_network.as_deref().unwrap_or(DEFAULT_NETWORK)
     }
 
+    #[must_use]
     pub fn deployment(&self, network: &str) -> Option<&DeploymentProfile> {
         self.deployment.get(network)
     }
 
+    #[must_use]
     pub fn codegen(&self) -> Option<&CodegenConfig> {
         self.codegen.as_ref()
     }
 
+    #[must_use]
     pub fn load_config(&self) -> Option<&LoadConfig> {
         self.load.as_ref()
     }
@@ -252,6 +256,7 @@ fn find_up(start: &Path, name: &str) -> Result<Option<PathBuf>, ConfigError> {
 
 /// Resolve a config-file-relative path against the config file's directory; absolute paths pass
 /// through unchanged.
+#[must_use]
 pub fn resolve_config_path(config_path: &Path, value: &Path) -> PathBuf {
     if value.is_absolute() {
         value.to_owned()
@@ -264,6 +269,7 @@ pub fn resolve_config_path(config_path: &Path, value: &Path) -> PathBuf {
 }
 
 /// The `.gleaph/` directory for a loaded config: `<config_dir>/.gleaph`.
+#[must_use]
 pub fn gleaph_dir(loaded: &LoadedConfig) -> PathBuf {
     loaded
         .path
@@ -273,6 +279,7 @@ pub fn gleaph_dir(loaded: &LoadedConfig) -> PathBuf {
 }
 
 /// The platform-fixed id mapping file for an environment: `<config_dir>/.gleaph/data/mappings/<env>.ids.json`.
+#[must_use]
 pub fn mapping_path(loaded: &LoadedConfig, environment: &str) -> PathBuf {
     gleaph_dir(loaded)
         .join(MAPPINGS_DIR)
@@ -321,6 +328,7 @@ pub fn write_mapping(
 }
 
 /// The per-user Router-id cache file: `<config_dir>/.gleaph/cache/account/<env>.router.json`.
+#[must_use]
 pub fn router_cache_path(loaded: &LoadedConfig, environment: &str) -> PathBuf {
     gleaph_dir(loaded)
         .join(ACCOUNT_CACHE_DIR)
@@ -328,6 +336,7 @@ pub fn router_cache_path(loaded: &LoadedConfig, environment: &str) -> PathBuf {
 }
 
 /// Read the cached Router id for an environment, if present.
+#[must_use]
 pub fn read_router_cache(loaded: &LoadedConfig, environment: &str) -> Option<String> {
     let path = router_cache_path(loaded, environment);
     std::fs::read_to_string(&path)
@@ -358,6 +367,7 @@ pub fn effective_network(flag: Option<&str>, env: &ConfigEnv, config: Option<&Co
 /// Effective environment: `GLEAPH_ENVIRONMENT` > effective network. The environment selects the
 /// `.gleaph/data/mappings/<env>.ids.json` and `.gleaph/cache/account/<env>.router.json` files.
 /// It defaults to the network name so a single-network project needs no extra config.
+#[must_use]
 pub fn effective_environment(env: &ConfigEnv, network: &str) -> String {
     env.environment
         .clone()
@@ -443,6 +453,7 @@ pub enum DirKey {
 }
 
 /// `--dir` precedence: flag > `[dirs]` (config-relative) > built-in cwd-relative default.
+#[must_use]
 pub fn resolved_dir(flag: Option<&Path>, loaded: Option<&LoadedConfig>, key: DirKey) -> PathBuf {
     if let Some(flag) = flag {
         return flag.to_owned();
@@ -756,10 +767,12 @@ canister = \"config-local\"
         let guard = crate::identity::test_support::lock_config_home();
         let isolated =
             std::env::temp_dir().join(format!("gleaph-merge-remote-{}", std::process::id()));
-        std::fs::create_dir_all(&isolated).expect("temp config home");
+        fs::create_dir_all(&isolated).expect("temp config home");
         let prior = std::env::var_os("GLEAPH_CONFIG_HOME");
-        // SAFETY: single-threaded here — the config-home lock is held.
-        #[allow(unsafe_op_in_unsafe_fn)]
+        #[allow(
+            unsafe_op_in_unsafe_fn,
+            reason = "SAFETY: single-threaded here — the config-home lock is held."
+        )]
         unsafe {
             std::env::set_var("GLEAPH_CONFIG_HOME", &isolated);
         };
@@ -769,7 +782,7 @@ canister = \"config-local\"
         assert_eq!(opts.network, "ic");
         assert_eq!(opts.identity, None);
         assert!(!opts.fetch_root_key);
-        let _ = std::fs::remove_dir_all(&isolated);
+        let _ = fs::remove_dir_all(&isolated);
         // SAFETY: single-threaded test (config-home lock held); restoring prior state.
         match prior {
             Some(value) => unsafe { std::env::set_var("GLEAPH_CONFIG_HOME", value) },

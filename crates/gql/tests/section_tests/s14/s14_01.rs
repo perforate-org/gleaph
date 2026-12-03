@@ -11,7 +11,7 @@ use gleaph_gql::ast::*;
 mod composite_query_statement {
     use super::*;
 
-    /// A bare `MATCH (n) RETURN n` produces Statement::Query(CompositeQueryExpr).
+    /// A bare `MATCH (n) RETURN n` produces `Statement::Query(CompositeQueryExpr)`.
     #[test]
     fn bare_match_return_is_query() {
         let prog = p("MATCH (n) RETURN n");
@@ -23,7 +23,7 @@ mod composite_query_statement {
         );
     }
 
-    /// The inner CompositeQueryExpr has an empty `rest` for a single query.
+    /// The inner `CompositeQueryExpr` has an empty `rest` for a single query.
     #[test]
     fn single_query_rest_is_empty() {
         let prog = p("MATCH (n) RETURN n");

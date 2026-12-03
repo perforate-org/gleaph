@@ -350,13 +350,13 @@ impl Parser<'_> {
                     let items = if self.at_token(&Token::RBracket) {
                         vec![]
                     } else {
-                        self.comma_list(super::helpers::Parser::parse_expr)?
+                        self.comma_list(Parser::parse_expr)?
                     };
                     self.expect_token(&Token::RBracket)?;
                     items
                 } else {
                     self.expect_token(&Token::LParen)?;
-                    let items = self.comma_list(super::helpers::Parser::parse_expr)?;
+                    let items = self.comma_list(Parser::parse_expr)?;
                     self.expect_token(&Token::RParen)?;
                     items
                 };
@@ -593,7 +593,7 @@ impl Parser<'_> {
                 let items = if self.at_token(&Token::RBracket) {
                     vec![]
                 } else {
-                    self.comma_list(super::helpers::Parser::parse_expr)?
+                    self.comma_list(Parser::parse_expr)?
                 };
                 self.expect_token(&Token::RBracket)?;
                 Ok(Expr { span: self.span_since(start), kind: ExprKind::ListLiteral(items) })
@@ -656,7 +656,7 @@ impl Parser<'_> {
             let items = if self.at_token(&Token::RBracket) {
                 vec![]
             } else {
-                self.comma_list(super::helpers::Parser::parse_expr)?
+                self.comma_list(Parser::parse_expr)?
             };
             self.expect_token(&Token::RBracket)?;
             return Ok(Expr {
@@ -678,7 +678,7 @@ impl Parser<'_> {
             let items = if self.at_token(&Token::RBracket) {
                 vec![]
             } else {
-                self.comma_list(super::helpers::Parser::parse_expr)?
+                self.comma_list(Parser::parse_expr)?
             };
             self.expect_token(&Token::RBracket)?;
             if items.is_empty() || items.len() % 2 == 0 {
@@ -706,7 +706,7 @@ impl Parser<'_> {
         if self.at_keyword("COALESCE") {
             self.advance();
             self.expect_token(&Token::LParen)?;
-            let args = self.comma_list(super::helpers::Parser::parse_expr)?;
+            let args = self.comma_list(Parser::parse_expr)?;
             self.expect_token(&Token::RParen)?;
             return Ok(Expr {
                 span: self.span_since(start),
@@ -939,7 +939,7 @@ impl Parser<'_> {
         if self.at_keyword("ALL_DIFFERENT") {
             self.advance();
             self.expect_token(&Token::LParen)?;
-            let args = self.comma_list(super::helpers::Parser::parse_expr)?;
+            let args = self.comma_list(Parser::parse_expr)?;
             self.expect_token(&Token::RParen)?;
             return Ok(Expr {
                 span: self.span_since(start),
@@ -951,7 +951,7 @@ impl Parser<'_> {
         if self.at_keyword("SAME") {
             self.advance();
             self.expect_token(&Token::LParen)?;
-            let args = self.comma_list(super::helpers::Parser::parse_expr)?;
+            let args = self.comma_list(Parser::parse_expr)?;
             self.expect_token(&Token::RParen)?;
             return Ok(Expr {
                 span: self.span_since(start),
@@ -1020,7 +1020,7 @@ impl Parser<'_> {
     // Helpers
     // ════════════════════════════════════════════════════════════════════════
 
-    /// Parse a BigInt literal string into the smallest integer type that fits.
+    /// Parse a `BigInt` literal string into the smallest integer type that fits.
     fn parse_bigint_literal(&self, start: usize, s: &str) -> Result<Expr, GqlError> {
         // Try i128 first
         if let Ok(v) = s.parse::<i128>() {
@@ -1152,7 +1152,7 @@ impl Parser<'_> {
         }
     }
 
-    /// Parse CAST(expr AS value_type).
+    /// Parse CAST(expr AS `value_type`).
     fn parse_cast_expr(&mut self, start: usize) -> Result<Expr, GqlError> {
         self.expect_keyword("CAST")?;
         self.expect_token(&Token::LParen)?;
@@ -1301,7 +1301,7 @@ impl Parser<'_> {
         let args = if self.at_token(&Token::RParen) {
             vec![]
         } else {
-            self.comma_list(super::helpers::Parser::parse_expr)?
+            self.comma_list(Parser::parse_expr)?
         };
         self.expect_token(&Token::RParen)?;
         Ok(Expr {
@@ -1353,7 +1353,10 @@ impl Parser<'_> {
         let save = self.save();
         let negated = self.eat_keyword("NOT");
 
-        #[allow(unused_mut)]
+        #[allow(
+            unused_mut,
+            reason = "only the `cypher` feature's branches below assign it"
+        )]
         let mut kind = None;
 
         #[cfg(feature = "cypher")]

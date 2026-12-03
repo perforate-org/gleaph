@@ -1,4 +1,4 @@
-//! GraphStore counterpart resolution.
+//! `GraphStore` counterpart resolution.
 //!
 //! A canonical edge has one row in each orientation, and which row is canonical depends on both -
 //! so this file owns the graph-side surface of that pairing: how a handle or occurrence is mapped to
@@ -31,7 +31,7 @@ impl GraphStore {
         self.canonical_edge_handle(handle)
     }
 
-    /// Resolves a canonical handle through CounterpartScan on the `traverse_next` logical-slot
+    /// Resolves a canonical handle through `CounterpartScan` on the `traverse_next` logical-slot
     /// surface.
     pub(crate) fn scan_only_canonical_edge_handle(
         &self,
@@ -64,7 +64,7 @@ impl GraphStore {
     /// Resolves the canonical sidecar handle for a [`CanonicalEdgeOccurrence`] and maps
     /// [`CounterpartLookupError`] into the owning [`GraphStoreError`].
     ///
-    /// This is the CounterpartScan boundary used by the edge-property sidecar group.
+    /// This is the `CounterpartScan` boundary used by the edge-property sidecar group.
     pub(crate) fn canonical_edge_handle_from_occurrence(
         &self,
         occurrence: CanonicalEdgeOccurrence,

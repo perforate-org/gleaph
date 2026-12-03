@@ -11,7 +11,7 @@ use gleaph_gql::ast::*;
 mod at_schema_clause {
     use super::*;
 
-    /// AT /mydb MATCH (n) RETURN n — at_schema is Absolute
+    /// AT /mydb MATCH (n) RETURN n — `at_schema` is Absolute
     #[test]
     fn at_absolute_path() {
         let prog = p("AT /mydb MATCH (n) RETURN n");
@@ -37,7 +37,7 @@ mod at_schema_clause {
         }
     }
 
-    /// AT CURRENT_SCHEMA MATCH (n) RETURN n — at_schema is Current
+    /// AT `CURRENT_SCHEMA` MATCH (n) RETURN n — `at_schema` is Current
     #[test]
     fn at_current_schema() {
         let prog = p("AT CURRENT_SCHEMA MATCH (n) RETURN n");
@@ -60,7 +60,7 @@ mod at_schema_clause {
         }
     }
 
-    /// AT HOME_SCHEMA MATCH (n) RETURN n — at_schema is Current("HOME_SCHEMA")
+    /// AT `HOME_SCHEMA` MATCH (n) RETURN n — `at_schema` is `Current("HOME_SCHEMA")`
     #[test]
     fn at_home_schema() {
         let prog = p("AT HOME_SCHEMA MATCH (n) RETURN n");

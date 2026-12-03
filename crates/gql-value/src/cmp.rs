@@ -71,6 +71,7 @@ fn normalize_zoned_time_utc(nanos: u64, tz_seconds: i32) -> i64 {
 
 /// Compares two [`Value`]s and returns their ordering, or `None` if the types
 /// are incomparable (e.g. `Text` vs `Int64`).
+#[must_use]
 pub fn compare_values(left: &Value, right: &Value) -> Option<Ordering> {
     if left.is_numeric() && right.is_numeric() {
         return compare_normalized_numeric(left, right);

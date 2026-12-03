@@ -49,11 +49,13 @@ impl Color {
     };
 
     /// This colour with `alpha` replacing its own.
+    #[must_use]
     pub fn with_alpha(self, alpha: f32) -> Color {
         Color { a: alpha, ..self }
     }
 
     /// This colour with its alpha scaled by `factor` (clamped to `0.0..=1.0`).
+    #[must_use]
     pub fn fade(self, factor: f32) -> Color {
         Color {
             a: (self.a * factor).clamp(0.0, 1.0),
@@ -65,6 +67,7 @@ impl Color {
     ///
     /// Provided so a host with an RGB colour type converts without reimplementing the HSL
     /// conversion (and disagreeing with the other host about it).
+    #[must_use]
     pub fn to_srgba(self) -> [f32; 4] {
         let Color { h, s, l, a } = self;
         if s <= 0.0 {
@@ -99,11 +102,13 @@ impl Color {
 }
 
 /// A colour from hue, saturation, lightness and alpha, in [`Color`]'s units.
+#[must_use]
 pub fn hsla(h: f32, s: f32, l: f32, a: f32) -> Color {
     Color { h, s, l, a }
 }
 
 /// Opaque white, the common stroke and label colour.
+#[must_use]
 pub fn white() -> Color {
     Color::WHITE
 }
@@ -122,6 +127,7 @@ pub enum FontSize {
 
 impl FontSize {
     /// This size in logical pixels for a host whose root font size is `rem_px`.
+    #[must_use]
     pub fn to_pixels(self, rem_px: f32) -> f32 {
         match self {
             FontSize::Rem(rem) => rem * rem_px,

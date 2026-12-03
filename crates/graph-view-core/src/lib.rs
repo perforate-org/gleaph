@@ -26,7 +26,6 @@
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::default_trait_access,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
@@ -34,18 +33,13 @@
     clippy::items_after_statements,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::partial_pub_fields,
-    clippy::return_self_not_must_use,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
-    clippy::unreadable_literal,
     clippy::unused_self,
     clippy::unwrap_used,
-    elided_lifetimes_in_paths,
     missing_docs,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
@@ -60,7 +54,6 @@
     expect(
         clippy::float_cmp,
         clippy::ignore_without_reason,
-        clippy::manual_assert_eq,
         clippy::many_single_char_names,
         clippy::trivially_copy_pass_by_ref,
         clippy::unnecessary_wraps,

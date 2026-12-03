@@ -5,7 +5,6 @@
 //! and inter-canister calls; it calls into this crate for every state change.
 #![expect(
     clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -18,8 +17,6 @@
     clippy::many_single_char_names,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
-    clippy::needless_for_each,
     clippy::partial_pub_fields,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
@@ -27,17 +24,12 @@
     clippy::unwrap_used,
     clippy::wildcard_enum_match_arm,
     missing_docs,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
-#![cfg_attr(
-    test,
-    expect(
-        clippy::unreadable_literal,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
+#![allow(
+    unused_imports,
+    reason = "modules import vstd and specification items that only the Verus build uses"
 )]
-#![allow(unused_imports)]
 
 pub mod ann;
 pub mod blocks;

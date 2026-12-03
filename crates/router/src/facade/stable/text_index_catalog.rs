@@ -301,7 +301,7 @@ pub(crate) fn register_text_index(
     definition: TextIndexDefinition,
     if_not_exists: bool,
 ) -> Result<bool, RouterError> {
-    let crate::facade::stable::text_index_catalog::TextIndexDefinition {
+    let TextIndexDefinition {
         text_index_id,
         index_name_id,
         label_id,
@@ -752,7 +752,7 @@ mod tests {
     ) -> bool {
         register_text_index(
             graph,
-            crate::facade::stable::text_index_catalog::TextIndexDefinition {
+            TextIndexDefinition {
                 text_index_id: id,
                 index_name_id: test_index_name_id(graph, id),
                 label_id: VertexLabelId::from_raw(label),
@@ -947,7 +947,7 @@ mod tests {
         assert!(
             register_text_index(
                 graph,
-                crate::facade::stable::text_index_catalog::TextIndexDefinition {
+                TextIndexDefinition {
                     text_index_id: 2,
                     index_name_id: ready_id,
                     label_id: VertexLabelId::from_raw(1),
@@ -976,7 +976,7 @@ mod tests {
         let graph = GraphId::from_raw(930_002);
         let err = register_text_index(
             graph,
-            crate::facade::stable::text_index_catalog::TextIndexDefinition {
+            TextIndexDefinition {
                 text_index_id: 1,
                 index_name_id: test_index_name_id(graph, 1),
                 label_id: VertexLabelId::from_raw(1),
@@ -1002,7 +1002,7 @@ mod tests {
         assert!(
             register_text_index(
                 graph,
-                crate::facade::stable::text_index_catalog::TextIndexDefinition {
+                TextIndexDefinition {
                     text_index_id: 1,
                     index_name_id: test_index_name_id(graph, 101),
                     label_id: VertexLabelId::from_raw(1),
@@ -1026,7 +1026,7 @@ mod tests {
         );
         let err = register_text_index(
             graph,
-            crate::facade::stable::text_index_catalog::TextIndexDefinition {
+            TextIndexDefinition {
                 text_index_id: 2,
                 index_name_id: test_index_name_id(graph, 102),
                 label_id: VertexLabelId::from_raw(1),
@@ -1053,7 +1053,7 @@ mod tests {
         assert!(register(graph, 1, 1, 10, None));
         let err = register_text_index(
             graph,
-            crate::facade::stable::text_index_catalog::TextIndexDefinition {
+            TextIndexDefinition {
                 text_index_id: 2,
                 index_name_id: test_index_name_id(graph, 2),
                 label_id: VertexLabelId::from_raw(1),
@@ -1082,7 +1082,7 @@ mod tests {
         assert!(
             register_text_index(
                 graph,
-                crate::facade::stable::text_index_catalog::TextIndexDefinition {
+                TextIndexDefinition {
                     text_index_id: 1,
                     index_name_id: name_id,
                     label_id: VertexLabelId::from_raw(1),
@@ -1101,7 +1101,7 @@ mod tests {
         assert!(matches!(
             register_text_index(
                 graph,
-                crate::facade::stable::text_index_catalog::TextIndexDefinition {
+                TextIndexDefinition {
                     text_index_id: 2,
                     index_name_id: name_id,
                     label_id: VertexLabelId::from_raw(1),
@@ -1121,7 +1121,7 @@ mod tests {
         assert!(
             !register_text_index(
                 graph,
-                crate::facade::stable::text_index_catalog::TextIndexDefinition {
+                TextIndexDefinition {
                     text_index_id: 2,
                     index_name_id: name_id,
                     label_id: VertexLabelId::from_raw(1),
@@ -1151,7 +1151,7 @@ mod tests {
         let graph = GraphId::from_raw(930_005);
         let err = register_text_index(
             graph,
-            crate::facade::stable::text_index_catalog::TextIndexDefinition {
+            TextIndexDefinition {
                 text_index_id: 1,
                 index_name_id: IndexNameId::from_raw(999),
                 label_id: VertexLabelId::from_raw(1),
@@ -1219,7 +1219,7 @@ mod tests {
         let graph = GraphId::from_raw(u32::MAX - 1);
         register_text_index(
             graph,
-            crate::facade::stable::text_index_catalog::TextIndexDefinition {
+            TextIndexDefinition {
                 text_index_id: occupied,
                 index_name_id: test_index_name_id(graph, occupied),
                 label_id: VertexLabelId::from_raw(1),

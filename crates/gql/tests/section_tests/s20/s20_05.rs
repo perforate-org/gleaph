@@ -24,7 +24,7 @@ fn ret_expr(prog: &GqlProgram) -> &Expr {
 mod let_value_expression {
     use super::*;
 
-    /// LET x = n.age IN x * 2 END — Expr::LetIn with one binding
+    /// LET x = n.age IN x * 2 END — `Expr::LetIn` with one binding
     #[test]
     fn let_in_single_binding() {
         let prog = p("MATCH (n) RETURN LET x = n.age IN x * 2 END");

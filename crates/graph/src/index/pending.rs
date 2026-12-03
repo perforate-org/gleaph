@@ -612,8 +612,7 @@ mod tests {
     const TEST_PHYSICAL_INDEX_ID: PhysicalIndexId =
         PhysicalIndexId::new(900_101).expect("test physical id");
     const TEST_CATALOG_EPOCH: u64 = 1;
-    const TEST_PHASE: gleaph_graph_kernel::index::IndexMaintenancePhase =
-        gleaph_graph_kernel::index::IndexMaintenancePhase::Active;
+    const TEST_PHASE: IndexMaintenancePhase = IndexMaintenancePhase::Active;
 
     struct FlakyIndex {
         fail_after: usize,
@@ -687,13 +686,13 @@ mod tests {
             Ok(gleaph_graph_kernel::index::IndexIntersectionResult::Vertices(vec![]))
         }
 
-        fn local_shard_id(&self) -> gleaph_graph_kernel::federation::ShardId {
-            gleaph_graph_kernel::federation::ShardId::new(0)
+        fn local_shard_id(&self) -> ShardId {
+            ShardId::new(0)
         }
 
         async fn posting_insert_at(
             &self,
-            _shard_id: gleaph_graph_kernel::federation::ShardId,
+            _shard_id: ShardId,
             _physical_index_id: PhysicalIndexId,
             _property_id: u32,
             _value: Vec<u8>,
@@ -708,7 +707,7 @@ mod tests {
 
         async fn posting_remove_at(
             &self,
-            _shard_id: gleaph_graph_kernel::federation::ShardId,
+            _shard_id: ShardId,
             _physical_index_id: PhysicalIndexId,
             _property_id: u32,
             _value: Vec<u8>,
@@ -723,7 +722,7 @@ mod tests {
 
         async fn label_posting_insert_at(
             &self,
-            _shard_id: gleaph_graph_kernel::federation::ShardId,
+            _shard_id: ShardId,
             _label_id: u32,
             _vertex_id: u32,
         ) -> Result<(), PlanQueryError> {
@@ -732,7 +731,7 @@ mod tests {
 
         async fn label_posting_remove_at(
             &self,
-            _shard_id: gleaph_graph_kernel::federation::ShardId,
+            _shard_id: ShardId,
             _label_id: u32,
             _vertex_id: u32,
         ) -> Result<(), PlanQueryError> {
@@ -1025,12 +1024,12 @@ mod tests {
         let active = IndexMembershipRef {
             physical_index_id: PhysicalIndexId::new(901).expect("test physical id"),
             catalog_epoch: 21,
-            phase: gleaph_graph_kernel::index::IndexMaintenancePhase::Active,
+            phase: IndexMaintenancePhase::Active,
         };
         let building = IndexMembershipRef {
             physical_index_id: PhysicalIndexId::new(902).expect("test physical id"),
             catalog_epoch: 22,
-            phase: gleaph_graph_kernel::index::IndexMaintenancePhase::Building,
+            phase: IndexMaintenancePhase::Building,
         };
         PENDING.with(|pending| {
             pending.borrow_mut().extend([
@@ -1148,7 +1147,7 @@ mod tests {
         let membership = IndexMembershipRef {
             physical_index_id: PhysicalIndexId::new(904).expect("test physical id"),
             catalog_epoch: 31,
-            phase: gleaph_graph_kernel::index::IndexMaintenancePhase::Building,
+            phase: IndexMaintenancePhase::Building,
         };
         PENDING.with(|pending| {
             pending.borrow_mut().push(PendingPostingOp::Insert {

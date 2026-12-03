@@ -1,4 +1,4 @@
-//! GraphStore property helpers and edge orientation.
+//! `GraphStore` property helpers and edge orientation.
 
 use super::super::PropertyCatalogError;
 use super::super::stable::GRAPH_DEFAULT_EDGE_LABEL;
@@ -21,6 +21,7 @@ impl GraphStore {
     }
 
     /// Standalone / test name lookup (router owns production name→id resolution).
+    #[must_use]
     pub fn property_id(&self, name: &str) -> Option<PropertyId> {
         #[cfg(any(test, feature = "canbench"))]
         {
@@ -33,6 +34,7 @@ impl GraphStore {
         }
     }
 
+    #[must_use]
     pub fn property_name(&self, _id: PropertyId) -> Option<String> {
         None
     }

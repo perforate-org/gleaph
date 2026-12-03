@@ -55,6 +55,7 @@ pub enum DictKind {
 /// In particular (0, []) is false: a dictionary-less koine index provisions with zero
 /// dict calls and stays Ready on the bigram fallback. Unknown ids are NOT treated as
 /// dictionary-carrying; admission validation of the analyzer id set stays with the Router.
+#[must_use]
 pub const fn dict_required(analyzer_id: u32, kinds: &[DictKind]) -> bool {
     match analyzer_id {
         1 => false,
@@ -71,10 +72,10 @@ pub const fn dict_required(analyzer_id: u32, kinds: &[DictKind]) -> bool {
 /// travels as relay call i and is decoded immediately on arrival (no compressed staging).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct CompressedDictUpload {
-    /// xxh3_128 over THIS call's frame bytes, verified before the receiver decodes.
+    /// `xxh3_128` over THIS call's frame bytes, verified before the receiver decodes.
     pub frame_digest: u128,
     /// Declared total RAW container length (bomb gate: the receiver enforces cumulative
-    /// raw offset + frame content size ≤ raw_len on every call).
+    /// raw offset + frame content size ≤ `raw_len` on every call).
     pub raw_len: u64,
 }
 
@@ -83,7 +84,7 @@ pub struct CompressedDictUpload {
 /// region 16 is the final authority, re-verified here against the pinned catalog metadata.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct CompressedDictFinalize {
-    /// xxh3_128 over the RAW container (pinned as content identity in the text canister).
+    /// `xxh3_128` over the RAW container (pinned as content identity in the text canister).
     pub raw_digest: u128,
     /// Expected decompressed (raw) container length.
     pub raw_len: u64,
@@ -106,7 +107,7 @@ pub enum DictState {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct DictStatus {
     pub state: DictState,
-    /// xxh3_128 over the raw container bytes; `None` before finalize.
+    /// `xxh3_128` over the raw container bytes; `None` before finalize.
     pub digest: Option<u128>,
     /// Raw container byte length (accumulated raw offset while Uploading).
     pub len: u64,
@@ -163,7 +164,7 @@ mod tests {
         assert_eq!(decoded.0, upload);
 
         let finalize = CompressedDictFinalize {
-            raw_digest: 0xDEADBEEF,
+            raw_digest: 0xDEAD_BEEF,
             raw_len: 52_930_923,
         };
         let bytes = encode_args((finalize.clone(),)).unwrap();

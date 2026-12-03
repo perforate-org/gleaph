@@ -870,8 +870,7 @@ mod tests {
             Value::Record(fields) => fields
                 .iter()
                 .find(|(name, _)| name == property)
-                .map(|(_, value)| value.clone())
-                .unwrap_or(Value::Null),
+                .map_or(Value::Null, |(_, value)| value.clone()),
             _ => Value::Null,
         }
     }

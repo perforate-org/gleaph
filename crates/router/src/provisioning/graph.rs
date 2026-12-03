@@ -50,22 +50,22 @@ async fn provision_graph_flow_with<Accept, AcceptFuture, Ack, AckFuture>(
 ) -> Result<types::ProvisionGraphResponse, RouterError>
 where
     Accept: FnOnce(Principal, Vec<u8>) -> AcceptFuture,
-    AcceptFuture: std::future::Future<
-            Output = Result<
-                gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse,
-                RouterOutboundError,
-            >,
+    AcceptFuture: Future<
+        Output = Result<
+            gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse,
+            RouterOutboundError,
         >,
+    >,
     Ack: FnOnce(
         Principal,
         gleaph_graph_kernel::provisioning::wire::RouterRegistrationAck,
     ) -> AckFuture,
-    AckFuture: std::future::Future<
-            Output = Result<
-                gleaph_graph_kernel::provisioning::wire::RouterRegistrationAckResponse,
-                RouterOutboundError,
-            >,
+    AckFuture: Future<
+        Output = Result<
+            gleaph_graph_kernel::provisioning::wire::RouterRegistrationAckResponse,
+            RouterOutboundError,
         >,
+    >,
 {
     validate_graph_bootstrap_args(&args)?;
     let (response, request_key) =
@@ -110,12 +110,12 @@ where
         Principal,
         gleaph_graph_kernel::provisioning::wire::RouterRegistrationAck,
     ) -> AckFuture,
-    AckFuture: std::future::Future<
-            Output = Result<
-                gleaph_graph_kernel::provisioning::wire::RouterRegistrationAckResponse,
-                RouterOutboundError,
-            >,
+    AckFuture: Future<
+        Output = Result<
+            gleaph_graph_kernel::provisioning::wire::RouterRegistrationAckResponse,
+            RouterOutboundError,
         >,
+    >,
 {
     let store = RouterProvisioningRequestStore::new();
     let record = store
@@ -212,12 +212,12 @@ async fn provision_resource_flow_inner_with<Send, SendFuture>(
 ) -> Result<(types::ProvisionGraphResponse, ProvisioningRequestKey), RouterError>
 where
     Send: FnOnce(Principal, Vec<u8>) -> SendFuture,
-    SendFuture: std::future::Future<
-            Output = Result<
-                gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse,
-                RouterOutboundError,
-            >,
+    SendFuture: Future<
+        Output = Result<
+            gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse,
+            RouterOutboundError,
         >,
+    >,
 {
     let provision_canister = crate::facade::stable::router_config::provision_canister()
         .ok_or_else(|| {
@@ -370,22 +370,22 @@ async fn create_graph_admission_with<Accept, AcceptFuture, Ack, AckFuture>(
 ) -> Result<(), RouterError>
 where
     Accept: FnOnce(Principal, Vec<u8>) -> AcceptFuture,
-    AcceptFuture: std::future::Future<
-            Output = Result<
-                gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse,
-                RouterOutboundError,
-            >,
+    AcceptFuture: Future<
+        Output = Result<
+            gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse,
+            RouterOutboundError,
         >,
+    >,
     Ack: FnOnce(
         Principal,
         gleaph_graph_kernel::provisioning::wire::RouterRegistrationAck,
     ) -> AckFuture,
-    AckFuture: std::future::Future<
-            Output = Result<
-                gleaph_graph_kernel::provisioning::wire::RouterRegistrationAckResponse,
-                RouterOutboundError,
-            >,
+    AckFuture: Future<
+        Output = Result<
+            gleaph_graph_kernel::provisioning::wire::RouterRegistrationAckResponse,
+            RouterOutboundError,
         >,
+    >,
 {
     let pending = pending_create_graph_request(caller, graph_name)?;
     if pending.is_none()
@@ -438,19 +438,19 @@ fn pending_create_graph_request(
 /// 2. `Existing(Completed)` → do not resend; return the durable accepted version.
 /// 3. `Existing(Pending | Submitted | Failed)` → reject as `InvalidState`.
 async fn dispatch_provision_send<F, Fut>(
-    request_key: types::ProvisioningRequestKey,
+    request_key: ProvisioningRequestKey,
     outcome: crate::facade::store::provisioning::InsertionOutcome,
-    store: crate::facade::store::provisioning::RouterProvisioningRequestStore,
+    store: RouterProvisioningRequestStore,
     send: F,
 ) -> Result<types::ProvisionGraphResponse, RouterError>
 where
     F: FnOnce(Principal, Vec<u8>) -> Fut,
-    Fut: std::future::Future<
-            Output = Result<
-                gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse,
-                RouterOutboundError,
-            >,
+    Fut: Future<
+        Output = Result<
+            gleaph_graph_kernel::provisioning::wire::ProvisionAcceptResponse,
+            RouterOutboundError,
         >,
+    >,
 {
     use crate::facade::store::provisioning::InsertionOutcome;
 
@@ -860,8 +860,8 @@ mod tests {
         deployment_id: &str,
         graph_name: &str,
         resources: Vec<ProvisionableResource>,
-    ) -> crate::types::ProvisionGraphArgs {
-        crate::types::ProvisionGraphArgs {
+    ) -> types::ProvisionGraphArgs {
+        types::ProvisionGraphArgs {
             deployment_id: test_deployment_id(deployment_id),
             graph_name: graph_name.to_owned(),
             requested_resources: resources,
@@ -879,7 +879,7 @@ mod tests {
 
     fn record_for_args(
         caller: Principal,
-        args: &crate::types::ProvisionGraphArgs,
+        args: &types::ProvisionGraphArgs,
     ) -> RouterProvisioningRequest {
         let request_id = gleaph_graph_kernel::provisioning::wire::provisioning_request_id(
             &args.graph_name,
@@ -929,7 +929,7 @@ mod tests {
                 ),
             }],
         );
-        let seeds = |secret: &[u8; 32], args: &crate::types::ProvisionGraphArgs| {
+        let seeds = |secret: &[u8; 32], args: &types::ProvisionGraphArgs| {
             let install = build_install_args_with_router(args, router, None, secret);
             let vector =
                 Decode!(install[0].as_slice(), VectorCanisterInitArgs).expect("vector args");
@@ -939,7 +939,7 @@ mod tests {
         // A replay derives the same install args, so the request keeps its identity.
         assert_eq!(seeds(&TEST_SEED_SECRET, &args), first);
         // Every map gets its own seed, none the public default.
-        assert!(first.0 != first.1);
+        assert_ne!(first.0, first.1);
         assert!(first.0 != DEFAULT_DEFINITION_MAP_SEED && first.1 != DEFAULT_SUBJECT_MAP_SEED);
         // Another secret or another request derives other seeds.
         let other_secret = seeds(&[0x11; 32], &args);
@@ -1007,7 +1007,7 @@ mod tests {
                 logical_resource: LogicalResource::TextIndex(TextIndexId::new(0)),
             }],
         );
-        let args = crate::types::ProvisionGraphArgs {
+        let args = types::ProvisionGraphArgs {
             text_analyzer_id: 2,
             text_kinds: vec![DictKind::Japanese],
             text_positions: TextPositions::Kept,
@@ -1038,7 +1038,7 @@ mod tests {
     #[test]
     fn graph_bootstrap_accepts_only_exact_graph_shard_zero_before_effects() {
         futures::executor::block_on(async {
-            let router_store = crate::facade::store::RouterStore::new();
+            let router_store = RouterStore::new();
             router_store.init_from_args(&crate::facade::store::tests::test_init_args());
             let caller = Principal::from_slice(&[0x31; 29]);
             crate::facade::auth::grant_admins(&[caller]);
@@ -1140,7 +1140,7 @@ mod tests {
             .await
             .expect("completed returns ok");
 
-            assert_eq!(result, crate::types::ProvisionGraphResponse::Completed);
+            assert_eq!(result, types::ProvisionGraphResponse::Completed);
             let stored = store()
                 .get_by_request_id(&request_key)
                 .expect("record survives");
@@ -1228,7 +1228,7 @@ mod tests {
                 .unwrap();
             assert!(matches!(
                 result,
-                crate::types::ProvisionGraphResponse::Replay { .. }
+                types::ProvisionGraphResponse::Replay { .. }
             ));
 
             let mut altered_owner = record.clone();
@@ -1372,7 +1372,7 @@ mod tests {
                     test_deployment_id(deployment_id),
                     LogicalResource::GraphShard(ShardId::new(0)),
                 ),
-                &crate::types::IntentLockOwner::new(request_key),
+                &types::IntentLockOwner::new(request_key),
             ));
 
             let decode_request_id = "req-decode-failure";
@@ -1458,7 +1458,7 @@ mod tests {
     #[test]
     fn lost_ack_response_keeps_router_pending_then_replay_completes() {
         futures::executor::block_on(async {
-            let router_store = crate::facade::store::RouterStore::new();
+            let router_store = RouterStore::new();
             router_store.init_from_args(&crate::facade::store::tests::test_init_args());
             let caller = Principal::from_slice(&[1; 29]);
             crate::facade::auth::grant_admins(&[caller]);
@@ -1557,7 +1557,7 @@ mod tests {
                     args.deployment_id,
                     LogicalResource::GraphShard(ShardId::new(0)),
                 ),
-                &crate::types::IntentLockOwner::new(key.clone()),
+                &types::IntentLockOwner::new(key.clone()),
             ));
             assert_eq!(s.map_lengths_for_test(), (1, 1, 1));
             assert_eq!(ack_order_checks.get(), 1);
@@ -1649,7 +1649,7 @@ mod tests {
                     args.deployment_id,
                     LogicalResource::GraphShard(ShardId::new(0)),
                 ),
-                &crate::types::IntentLockOwner::new(key),
+                &types::IntentLockOwner::new(key),
             ));
             assert_eq!(reopened.map_lengths_for_test(), (1, 1, 0));
             crate::facade::stable::router_config::set(
@@ -1732,10 +1732,7 @@ mod tests {
             .expect("fresh send succeeds");
 
             assert!(
-                matches!(
-                    result,
-                    crate::types::ProvisionGraphResponse::Accepted { .. }
-                ),
+                matches!(result, types::ProvisionGraphResponse::Accepted { .. }),
                 "expected Accepted, got {result:?}"
             );
         });
@@ -1744,7 +1741,7 @@ mod tests {
     #[test]
     fn admission_short_circuits_registered_name_without_provisioner() {
         futures::executor::block_on(async {
-            let store = crate::facade::store::RouterStore::new();
+            let store = RouterStore::new();
             store.init_from_args(&crate::facade::store::tests::test_init_args());
             let caller = Principal::from_slice(&[7; 29]);
             crate::facade::auth::grant_admins(&[caller]);
@@ -1752,7 +1749,7 @@ mod tests {
 
             // A pre-registered name must take the binding-only path: no provisioner configured,
             // yet the bridge succeeds because no provisioning is needed.
-            crate::provisioning::graph::create_graph_admission(caller, "tenant.existing")
+            create_graph_admission(caller, "tenant.existing")
                 .await
                 .expect("registered name skips provisioning");
         });
@@ -1761,15 +1758,14 @@ mod tests {
     #[test]
     fn admission_fails_closed_for_unregistered_name_without_provisioner() {
         futures::executor::block_on(async {
-            let store = crate::facade::store::RouterStore::new();
+            let store = RouterStore::new();
             store.init_from_args(&crate::facade::store::tests::test_init_args());
             let caller = Principal::from_slice(&[8; 29]);
             crate::facade::auth::grant_admins(&[caller]);
 
-            let error =
-                crate::provisioning::graph::create_graph_admission(caller, "tenant.unregistered")
-                    .await
-                    .expect_err("dev mode must fail closed");
+            let error = create_graph_admission(caller, "tenant.unregistered")
+                .await
+                .expect_err("dev mode must fail closed");
             assert!(
                 matches!(error, RouterError::NotImplemented(ref message) if message.contains("provision canister")),
                 "expected NotImplemented provisioner error, got {error:?}"
@@ -1788,12 +1784,12 @@ mod tests {
             use gleaph_graph_kernel::provisioning::wire::CreatedResource;
             use std::collections::BTreeSet;
 
-            let store = crate::facade::store::RouterStore::new();
+            let store = RouterStore::new();
             store.init_from_args(&crate::facade::store::tests::test_init_args());
             let admin = Principal::from_slice(&[1; 29]);
             crate::facade::auth::grant_admins(&[admin]);
 
-            let args = crate::types::ProvisionGraphArgs {
+            let args = types::ProvisionGraphArgs {
                 deployment_id: test_deployment_id("dep-1"),
                 graph_name: "tenant.provisioned".to_owned(),
                 requested_resources: vec![ProvisionableResource {
@@ -1879,7 +1875,7 @@ mod tests {
             };
             use gleaph_graph_kernel::provisioning::wire::CreatedResource;
 
-            let store = crate::facade::store::RouterStore::new();
+            let store = RouterStore::new();
             store.init_from_args(&crate::facade::store::tests::test_init_args());
             let admin = Principal::from_slice(&[1; 29]);
             crate::facade::auth::grant_admins(&[admin]);
@@ -1945,7 +1941,7 @@ mod tests {
                 GraphRegistryEntry, GraphStatus, ProvisioningState,
             };
 
-            let router_store = crate::facade::store::RouterStore::new();
+            let router_store = RouterStore::new();
             router_store.init_from_args(&crate::facade::store::tests::test_init_args());
             let caller = Principal::from_slice(&[1; 29]);
             crate::facade::auth::grant_admins(&[caller]);
@@ -2087,7 +2083,7 @@ mod tests {
             };
             use gleaph_graph_kernel::provisioning::wire::CreatedResource;
 
-            let store = crate::facade::store::RouterStore::new();
+            let store = RouterStore::new();
             store.init_from_args(&crate::facade::store::tests::test_init_args());
             let admin = Principal::from_slice(&[1; 29]);
             crate::facade::auth::grant_admins(&[admin]);
@@ -2177,7 +2173,7 @@ mod tests {
             store
                 .admin_register_shard(
                     admin,
-                    crate::types::AdminRegisterShardArgs {
+                    types::AdminRegisterShardArgs {
                         shard_id: ShardId::new(0),
                         graph_canister: wrong_shard_canister,
                         logical_graph_name: wrong_shard_args.graph_name.clone(),

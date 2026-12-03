@@ -1,4 +1,4 @@
-//! UseGraph ingress routing (ADR 0011).
+//! `UseGraph` ingress routing (ADR 0011).
 
 use candid::Principal;
 use gleaph_gql::ast::{
@@ -371,12 +371,7 @@ fn try_peel_use_graph_chain(ops: &[PlanOp]) -> Option<(Vec<Vec<String>>, Vec<Pla
                 graph_name,
                 sub_plan: Some(sub),
             } => {
-                chain.push(
-                    graph_name
-                        .iter()
-                        .map(std::string::ToString::to_string)
-                        .collect(),
-                );
+                chain.push(graph_name.iter().map(ToString::to_string).collect());
                 current = sub;
             }
             _ => break,
@@ -476,10 +471,7 @@ fn peel_branch_use_graph(ops: &[PlanOp]) -> Option<(Vec<String>, Vec<PlanOp>)> {
         return None;
     }
     Some((
-        graph_name
-            .iter()
-            .map(std::string::ToString::to_string)
-            .collect(),
+        graph_name.iter().map(ToString::to_string).collect(),
         sub.clone(),
     ))
 }
@@ -490,10 +482,7 @@ fn extract_use_graph_segment_op(op: &PlanOp) -> Option<(Vec<String>, Vec<PlanOp>
             graph_name,
             sub_plan: Some(sub),
         } => Some((
-            graph_name
-                .iter()
-                .map(std::string::ToString::to_string)
-                .collect(),
+            graph_name.iter().map(ToString::to_string).collect(),
             sub.clone(),
         )),
         PlanOp::InlineProcedureCall { sub_plan, .. } => peel_branch_use_graph(sub_plan.ops()),
@@ -568,10 +557,7 @@ fn try_split_sequential_use_graph_segments(
             return None;
         }
         segments.push((
-            graph_name
-                .iter()
-                .map(std::string::ToString::to_string)
-                .collect(),
+            graph_name.iter().map(ToString::to_string).collect(),
             sub.clone(),
         ));
     }
@@ -587,12 +573,7 @@ fn collect_use_graph_names(ops: &[PlanOp]) -> Vec<Vec<String>> {
 fn collect_use_graph_names_in_ops(ops: &[PlanOp], out: &mut Vec<Vec<String>>) {
     for op in ops {
         if let PlanOp::UseGraph { graph_name, .. } = op {
-            out.push(
-                graph_name
-                    .iter()
-                    .map(std::string::ToString::to_string)
-                    .collect(),
-            );
+            out.push(graph_name.iter().map(ToString::to_string).collect());
         }
         crate::plan_subplans::for_each_child(op, |child| {
             collect_use_graph_names_in_ops(child, out);

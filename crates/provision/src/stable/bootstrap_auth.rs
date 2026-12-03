@@ -1,14 +1,14 @@
 //! Provision canister durable bootstrap authority + audit-log facade (ADR 0035).
 //!
-//! Two independent stable structures on two dedicated MemoryIds:
-//! - `PROVISION_BOOTSTRAP_AUTH` (MemoryId 4): `StableCell<Option<BootstrapAuthorityRecord>>` singleton.
-//! - `PROVISION_BOOTSTRAP_AUDIT_LOG` (MemoryId 5): append-oriented `(Principal, u64) -> BootstrapAuthEntry`.
+//! Two independent stable structures on two dedicated `MemoryIds`:
+//! - `PROVISION_BOOTSTRAP_AUTH` (`MemoryId` 4): `StableCell<Option<BootstrapAuthorityRecord>>` singleton.
+//! - `PROVISION_BOOTSTRAP_AUDIT_LOG` (`MemoryId` 5): append-oriented `(Principal, u64) -> BootstrapAuthEntry`.
 //!
 //! The audit log uses `(Principal, sequence) -> Entry` keys (matching the artifact audit log) so
 //! each append is O(1) rather than the old read-modify-write of an unbounded `Vec`, and enforces a
 //! per-principal cap by evicting the oldest rows.
 //!
-//! Placing both structures on the same MemoryId would corrupt them at runtime because each
+//! Placing both structures on the same `MemoryId` would corrupt them at runtime because each
 //! `ic_stable_structures` collection writes at offset 0 of its own `MemoryId`.
 
 use crate::stable::memory::{
@@ -50,11 +50,13 @@ fn init_bootstrap_audit_log_map() -> StableBTreeMap<(Principal, u64), BootstrapA
 pub struct ProvisionBootstrapAuthStore;
 
 impl ProvisionBootstrapAuthStore {
+    #[must_use]
     pub fn new() -> Self {
         Self
     }
 
     /// Read the singleton bootstrap authority record, if it has been seeded.
+    #[must_use]
     pub fn get_authority(&self) -> Option<BootstrapAuthorityRecord> {
         BOOTSTRAP_AUTH.with_borrow(|cell| cell.get().clone())
     }
@@ -115,6 +117,7 @@ impl ProvisionBootstrapAuthStore {
     }
 
     /// Return the bounded audit history for a governance principal, in sequence order.
+    #[must_use]
     pub fn history(&self, principal: Principal) -> Vec<BootstrapAuthEntry> {
         BOOTSTRAP_AUDIT_LOG.with_borrow(|map| {
             let start = (principal, 0u64);
@@ -124,6 +127,7 @@ impl ProvisionBootstrapAuthStore {
     }
 
     /// Return the latest audit entry for a governance principal, if any.
+    #[must_use]
     pub fn latest(&self, principal: Principal) -> Option<BootstrapAuthEntry> {
         BOOTSTRAP_AUDIT_LOG.with_borrow(|map| {
             let end = (principal, u64::MAX);
@@ -144,7 +148,7 @@ pub(crate) fn reset_bootstrap_auth_maps() {
 }
 
 /// Test-only helper simulating a process restart: rebuild the authority cell through its
-/// constructor over the same durable MemoryId without clearing any persisted value.
+/// constructor over the same durable `MemoryId` without clearing any persisted value.
 #[cfg(test)]
 pub(crate) fn reopen_bootstrap_auth_cell_for_test() {
     BOOTSTRAP_AUTH.with(|slot| slot.replace(init_bootstrap_auth_cell()));

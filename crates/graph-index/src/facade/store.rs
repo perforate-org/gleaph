@@ -140,6 +140,7 @@ where
 pub struct IndexStore;
 
 impl IndexStore {
+    #[must_use]
     pub const fn new() -> Self {
         Self
     }

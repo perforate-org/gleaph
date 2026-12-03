@@ -14,7 +14,6 @@
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::needless_pass_by_value,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -43,7 +42,7 @@ struct Env {
     provision: Principal,
 }
 
-/// The content-hash request_id for the `p0058.graph` graph with a single GraphShard(0) resource.
+/// The content-hash `request_id` for the `p0058.graph` graph with a single GraphShard(0) resource.
 fn expected_request_id() -> [u8; 32] {
     gleaph_graph_kernel::provisioning::wire::provisioning_request_id(
         "p0058.graph",
@@ -507,7 +506,7 @@ fn artifact_publish_and_upload_chunks_succeeds() {
     assert_eq!(verify.outcome, ArtifactAuditOutcome::Success);
 }
 
-/// Scenario 10: release publish succeeds and writes a PublishRelease audit entry.
+/// Scenario 10: release publish succeeds and writes a `PublishRelease` audit entry.
 #[test]
 fn release_publish_succeeds() {
     let env = install_router_and_provision();
@@ -541,7 +540,7 @@ fn release_publish_succeeds() {
     assert_eq!(publish.release_id.as_ref().unwrap().0, release_id.0);
 }
 
-/// Scenario 11: release activate succeeds and writes an ActivateRelease audit entry.
+/// Scenario 11: release activate succeeds and writes an `ActivateRelease` audit entry.
 #[test]
 fn release_activate_succeeds() {
     let env = install_router_and_provision();
@@ -704,7 +703,7 @@ fn release_install_succeeds() {
 
 /// `register_graph` provisioned fold (ADR 0056): when a Provision canister is configured, the
 /// intent folds into the shared provisioning flow. The Router is the granted issuer
-/// (deployment_id = router principal = envelope caller). With no release activated, the
+/// (`deployment_id` = router principal = envelope caller). With no release activated, the
 /// admission returns `Reserved` and the fold surfaces success (no created resources to register).
 #[test]
 fn register_graph_provisioned_fold_admits_with_owner_deployment_id() {

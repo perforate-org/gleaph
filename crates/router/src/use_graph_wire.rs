@@ -150,7 +150,7 @@ pub fn apply_project_wire(
             let alias = column
                 .alias
                 .as_ref()
-                .map_or_else(|| name.clone(), std::string::ToString::to_string);
+                .map_or_else(|| name.clone(), ToString::to_string);
             projected.push((alias, (*wire).clone()));
         }
         rows.push(GqlWireRow { columns: projected });
@@ -216,9 +216,7 @@ mod tests {
                 ],
             }],
         };
-        let merged =
-            hash_join_wire_results(&left, &right, &[gleaph_gql_planner::plan::Str::from("id")])
-                .expect("join");
+        let merged = hash_join_wire_results(&left, &right, &[Str::from("id")]).expect("join");
         assert_eq!(merged.rows.len(), 1);
         assert_eq!(merged.rows[0].columns.len(), 3);
     }

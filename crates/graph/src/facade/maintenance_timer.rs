@@ -146,7 +146,7 @@ pub(crate) fn arm_if_needed() {
                 return;
             }
         }
-        let action = MAINTENANCE_SCHEDULER.with_borrow_mut(|scheduler| scheduler.request_arm());
+        let action = MAINTENANCE_SCHEDULER.with_borrow_mut(MaintenanceSchedulerState::request_arm);
         if action == MaintenanceArmAction::Schedule {
             // `canbench` executes its benchmarks outside a replicated update call, where
             // `ic0_global_timer_set` is not available. The scheduler state above still runs, so the

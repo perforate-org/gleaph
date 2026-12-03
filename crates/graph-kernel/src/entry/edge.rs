@@ -53,12 +53,14 @@ impl Hash for Edge {
 impl Edge {
     /// The neighbor's local id.
     #[inline]
+    #[must_use]
     pub fn neighbor_vid(&self) -> VertexId {
         self.target.local_id()
     }
 
     /// The edge's stored inline property bytes.
     #[inline]
+    #[must_use]
     pub fn edge_inline_property_bytes(&self) -> &[u8] {
         self.inline_property.as_slice()
     }
@@ -75,18 +77,21 @@ impl Edge {
 
     /// The edge's slot within its bucket.
     #[inline]
+    #[must_use]
     pub fn edge_slot_index_raw(&self) -> u32 {
         self.edge_slot_index.raw()
     }
 
     /// Resolves the stored neighbor as a local or remote [`EdgeTarget`].
     #[inline]
+    #[must_use]
     pub fn edge_target(&self) -> Option<EdgeTarget> {
         self.target.edge_target()
     }
 
     /// Returns a copy with the given inline property bytes attached.
     #[inline]
+    #[must_use]
     pub fn with_inline_property_bytes(&self, bytes: &[u8]) -> Self {
         Self {
             inline_property: EdgeInlinePropertyBytes::from_slice(bytes),

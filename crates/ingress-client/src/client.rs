@@ -35,6 +35,7 @@ pub struct ProvisionClient<'a> {
 
 impl<'a> ProvisionClient<'a> {
     /// Build a client against the Provision canister at `provision`.
+    #[must_use]
     pub fn new(ingress: &'a IcIngress, provision: candid::Principal) -> Self {
         Self {
             ingress,
@@ -180,7 +181,7 @@ impl<'a> ProvisionClient<'a> {
             .await
     }
 
-    /// Managed -> SelfCustody controller handover by the deployment owner.
+    /// Managed -> `SelfCustody` controller handover by the deployment owner.
     pub async fn take_ownership(
         &self,
         deployment_id: candid::Principal,
@@ -190,7 +191,7 @@ impl<'a> ProvisionClient<'a> {
             .await
     }
 
-    /// Governance transfer of a SelfCustody deployment's owner.
+    /// Governance transfer of a `SelfCustody` deployment's owner.
     pub async fn transfer_self_custody(
         &self,
         deployment_id: candid::Principal,

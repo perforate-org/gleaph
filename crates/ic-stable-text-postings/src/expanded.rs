@@ -359,8 +359,7 @@ mod tests {
 
         // Flat-layout dictionary assumption: unit strings verbatim plus 8 B key +
         // 8 B value per entry; no B-tree node or page overhead is modeled.
-        let dict_bytes: usize =
-            fx.units.iter().map(std::string::String::len).sum::<usize>() + 8 * unit_count;
+        let dict_bytes: usize = fx.units.iter().map(String::len).sum::<usize>() + 8 * unit_count;
         // One u32 block-max entry per 128-docid logical block per unit.
         let blockmax_bytes: usize = inverted
             .iter()
@@ -391,9 +390,10 @@ mod tests {
         let analytic_set: usize = inverted
             .iter()
             .map(|list| {
-                let blocks = list.docids.len().div_ceil(
-                    usize::try_from(crate::blockmax::LOGICAL_BLOCK_SIZE).expect("small constant"),
-                );
+                let blocks = list
+                    .docids
+                    .len()
+                    .div_ceil(usize::try_from(LOGICAL_BLOCK_SIZE).expect("small constant"));
                 let strides = blocks.div_ceil(32);
                 4 // varint count header
                     + list

@@ -240,11 +240,13 @@ pub struct PaintFrame {
 
 impl PaintFrame {
     /// Create an empty paint frame.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Whether the frame contains no primitives.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.nodes.is_empty()
             && self.edges.is_empty()
@@ -328,6 +330,7 @@ where
 /// a node; nodes without a label produce no label primitive. `edge_label`
 /// resolves an optional label string for an edge; edges without a label produce
 /// no edge-label primitive.
+#[must_use]
 pub fn build_paint_frame<N, E>(input: PaintFrameInput<'_, N, E>) -> PaintFrame
 where
     N: Sync,
@@ -337,6 +340,7 @@ where
 }
 
 /// Build a paint frame using synchronized scene-owned spatial-index state.
+#[must_use]
 pub fn build_indexed_paint_frame<NK, EK, N, E, S>(
     input: IndexedPaintFrameInput<'_, '_, NK, EK, N, E, S>,
 ) -> PaintFrame
@@ -386,7 +390,7 @@ use rayon::prelude::*;
 
 /// Candidate count at or above which the per-edge geometry map runs on rayon
 /// workers instead of the serial driver. Wasm-family builds link no rayon and
-/// always take the serial driver (same policy as the ForceAtlas2 phases).
+/// always take the serial driver (same policy as the `ForceAtlas2` phases).
 #[cfg(not(target_family = "wasm"))]
 const PAR_MIN_EDGES: usize = 1024;
 
@@ -546,7 +550,7 @@ where
         return frame;
     }
 
-    let mut candidates: Vec<Candidate<E>> = Vec::with_capacity(candidate_indices.len());
+    let mut candidates: Vec<Candidate<'_, E>> = Vec::with_capacity(candidate_indices.len());
     for &index in &candidate_indices {
         let id = prep.edge_ids[index];
         let edge = graph.edge(id).expect("edge exists");
@@ -581,62 +585,64 @@ where
     // curve bound below carries the same avoidance displacement as the final
     // path, so an edge whose bow crosses the view can no longer be culled by
     // an empty-field estimate and pop in late.
-    let keep = |(index, _id, edge, source_screen, _target_screen, is_straight): &Candidate<E>| {
-        let source_world = prep_source[*index];
-        let target_world = prep_target[*index];
-        let source_visible = point_in_bounds(source_world, &visible, margin);
-        let target_visible = point_in_bounds(target_world, &visible, margin);
-        if source_visible || target_visible {
-            return true;
-        }
-        // Both endpoints are outside; keep the edge only if what it draws
-        // still crosses the visible bounds. Self-loop status is a
-        // graph-topology fact, not a consequence of two distinct nodes
-        // currently sharing a position.
-        if edge.source == edge.target {
-            let path = self_loop_path(
-                edge.source,
-                *source_screen,
-                graph,
-                node_position,
-                viewport,
-                style,
-                loop_label_flags[*index],
-            );
-            let mut min = Vec2::splat(f32::INFINITY);
-            let mut max = Vec2::splat(f32::NEG_INFINITY);
-            for (p0, p1, p2) in &path {
-                min = min.min(*p0).min(*p1).min(*p2);
-                max = max.max(*p0).max(*p1).max(*p2);
+    let keep =
+        |(index, _id, edge, source_screen, _target_screen, is_straight): &Candidate<'_, E>| {
+            let source_world = prep_source[*index];
+            let target_world = prep_target[*index];
+            let source_visible = point_in_bounds(source_world, &visible, margin);
+            let target_visible = point_in_bounds(target_world, &visible, margin);
+            if source_visible || target_visible {
+                return true;
             }
-            return bounds_intersect(
-                &visible,
-                margin,
-                viewport.screen_to_world(min),
-                viewport.screen_to_world(max),
+            // Both endpoints are outside; keep the edge only if what it draws
+            // still crosses the visible bounds. Self-loop status is a
+            // graph-topology fact, not a consequence of two distinct nodes
+            // currently sharing a position.
+            if edge.source == edge.target {
+                let path = self_loop_path(
+                    edge.source,
+                    *source_screen,
+                    graph,
+                    node_position,
+                    viewport,
+                    style,
+                    loop_label_flags[*index],
+                );
+                let mut min = Vec2::splat(f32::INFINITY);
+                let mut max = Vec2::splat(f32::NEG_INFINITY);
+                for (p0, p1, p2) in &path {
+                    min = min.min(*p0).min(*p1).min(*p2);
+                    max = max.max(*p0).max(*p1).max(*p2);
+                }
+                return bounds_intersect(
+                    &visible,
+                    margin,
+                    viewport.screen_to_world(min),
+                    viewport.screen_to_world(max),
+                );
+            }
+            if *is_straight {
+                // A straight-line-LOD edge draws only the trimmed chord, whose
+                // bounding box is the endpoints' box.
+                let (min, max) = (
+                    source_world.min(target_world),
+                    source_world.max(target_world),
+                );
+                return bounds_intersect(&visible, margin, min, max);
+            }
+            let cluster_center =
+                shared_cluster_center(edge.source, edge.target, node_cluster_center);
+            let (min, max) = edge_curve_bbox(
+                source_world,
+                target_world,
+                *index,
+                has_reverse,
+                parallel,
+                cluster_center,
+                &cull_only_field,
             );
-        }
-        if *is_straight {
-            // A straight-line-LOD edge draws only the trimmed chord, whose
-            // bounding box is the endpoints' box.
-            let (min, max) = (
-                source_world.min(target_world),
-                source_world.max(target_world),
-            );
-            return bounds_intersect(&visible, margin, min, max);
-        }
-        let cluster_center = shared_cluster_center(edge.source, edge.target, node_cluster_center);
-        let (min, max) = edge_curve_bbox(
-            source_world,
-            target_world,
-            *index,
-            has_reverse,
-            parallel,
-            cluster_center,
-            &cull_only_field,
-        );
-        bounds_intersect(&visible, margin, min, max)
-    };
+            bounds_intersect(&visible, margin, min, max)
+        };
     candidates = {
         #[cfg(not(target_family = "wasm"))]
         if candidates.len() >= PAR_MIN_EDGES {
@@ -740,7 +746,7 @@ where
     // The pre-pass arrays are indexed by position within `candidates`, while
     // `candidate_index` inside the tuple indexes the full prep arrays.
     let build_edge =
-        |(position, (candidate_index, id, edge, source, target, _)): (usize, &Candidate<E>)| {
+        |(position, (candidate_index, id, edge, source, target, _)): (usize, &Candidate<'_, E>)| {
             let is_self_loop = edge.source == edge.target;
             // Chord-neighborhood collection always includes both endpoints of a
             // curved edge (they lie on the chord itself), so their
@@ -913,7 +919,7 @@ fn aggregate_edges<S>(
     viewport: &Viewport,
 ) -> Vec<PaintEdgeSplat>
 where
-    S: std::hash::BuildHasher + Default + Clone,
+    S: BuildHasher + Default + Clone,
 {
     /// Screen-space cell edge, in points: small enough to read as density, large enough that a
     /// viewport holds a few thousand cells at most.
@@ -1111,6 +1117,7 @@ const SELF_LOOP_BASE_HALF_WIDTH_R: f32 = 2.4;
 impl ObstacleField {
     /// Build the field over `obstacles` with the given kernel `radius`.
     #[doc(hidden)]
+    #[must_use]
     pub fn new(obstacles: &[Vec2], radius: f32) -> Self {
         let empty = || Self {
             origin: Vec2::ZERO,
@@ -1342,6 +1349,7 @@ impl ObstacleField {
 /// closer edges on the left, so the edge bows right (toward the lower-density
 /// side).
 #[doc(hidden)]
+#[must_use]
 pub fn signed_densities(midpoints: &[Vec2], normals: &[Vec2], radius: f32) -> Vec<f32> {
     let grid = crate::runtime::DensityGrid::new(midpoints, radius);
     let all: Vec<usize> = (0..midpoints.len()).collect();
@@ -1436,6 +1444,7 @@ where
 /// afterwards, in world space, where both coordinate systems are known (see
 /// [`apply_node_avoidance`]).
 #[doc(hidden)]
+#[must_use]
 pub fn edge_control_point(
     source: Vec2,
     target: Vec2,
@@ -1641,6 +1650,7 @@ pub fn shared_cluster_center(
 /// A zero-length chord is returned as a point; graph identity decides whether
 /// the edge is a true self-loop and therefore uses viewport-dependent onigiri
 /// geometry.
+#[must_use]
 pub fn edge_curve_bbox(
     source: Vec2,
     target: Vec2,
@@ -1825,6 +1835,7 @@ pub fn edge_path<N, E>(
 /// length; `0.0` disables the simplification. Self-loops are the caller's
 /// responsibility and are never routed through here.
 #[doc(hidden)]
+#[must_use]
 pub fn straight_edge_applies(source: Vec2, target: Vec2, style: &GraphStyle) -> bool {
     style.edge_straight_threshold > 0.0
         && finite_chord_length(source, target)
@@ -1841,6 +1852,7 @@ pub fn straight_edge_applies(source: Vec2, target: Vec2, style: &GraphStyle) -> 
 /// only consulted for directed edges); this helper is topology-agnostic apart
 /// from the self-loop guard.
 #[doc(hidden)]
+#[must_use]
 pub fn edge_arrow_omitted(
     source: Vec2,
     target: Vec2,
@@ -1861,6 +1873,7 @@ pub fn edge_arrow_omitted(
 /// parameter where it last enters the target node's boundary, found by binary
 /// search on the curve parameter so the result is smooth under zoom.
 #[doc(hidden)]
+#[must_use]
 pub fn trim_curve_to_node_boundary(
     source: Vec2,
     control: Vec2,
@@ -3682,7 +3695,7 @@ mod tests {
         vp.set_size(Vec2::new(200.0, 200.0));
         // Fit a 200x200 world bounds -> zoom 1.0.
         vp.fit_bounds(
-            crate::viewport::WorldBounds {
+            WorldBounds {
                 min: Vec2::new(-100.0, -100.0),
                 max: Vec2::new(100.0, 100.0),
             },
@@ -3691,7 +3704,7 @@ mod tests {
         let h1 = base_height(&vp);
         // Fit a 100x100 world bounds -> zoom 2.0.
         vp.fit_bounds(
-            crate::viewport::WorldBounds {
+            WorldBounds {
                 min: Vec2::new(-50.0, -50.0),
                 max: Vec2::new(50.0, 50.0),
             },
@@ -3729,7 +3742,7 @@ mod tests {
         let mut vp = Viewport::new();
         vp.set_size(Vec2::new(200.0, 200.0));
         vp.fit_bounds(
-            crate::viewport::WorldBounds {
+            WorldBounds {
                 min: Vec2::new(-10.0, -10.0),
                 max: Vec2::new(110.0, 40.0),
             },
@@ -4046,7 +4059,7 @@ mod tests {
         let mut vp = Viewport::new();
         vp.set_size(Vec2::new(200.0, 200.0));
         vp.fit_bounds(
-            crate::viewport::WorldBounds {
+            WorldBounds {
                 min: Vec2::new(-10.0, -10.0),
                 max: Vec2::new(110.0, 10.0),
             },
@@ -5528,12 +5541,12 @@ mod density_approximation_study {
     #[ignore]
     fn cell_aggregates_track_the_exact_density() {
         let (midpoints, normals) = sample(4000);
-        let radius = crate::paint::DENSITY_RADIUS;
+        let radius = DENSITY_RADIUS;
         let grid = DensityGrid::new(&midpoints, radius);
         let all: Vec<usize> = (0..midpoints.len()).collect();
 
         let started = std::time::Instant::now();
-        let exact = crate::paint::signed_densities_for(&grid, &midpoints, &normals, radius, &all);
+        let exact = signed_densities_for(&grid, &midpoints, &normals, radius, &all);
         let exact_us = started.elapsed().as_micros();
         let energy: f32 = exact.iter().map(|v| v.abs()).sum::<f32>() / all.len() as f32;
         println!("exact: {exact_us} us, mean |density| {energy:.3}");

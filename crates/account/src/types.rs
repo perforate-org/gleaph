@@ -22,6 +22,7 @@ pub enum Role {
 
 impl Role {
     /// True when `self` is at least `min` in the hierarchy.
+    #[must_use]
     pub fn at_least(self, min: Role) -> bool {
         (self as u8) >= (min as u8)
     }
@@ -57,6 +58,7 @@ pub enum Account {
 
 impl Account {
     /// Canonical storage key (the `account_id`), as a Principal.
+    #[must_use]
     pub fn id(&self) -> Principal {
         match self {
             Account::Personal { principal, .. } => *principal,
@@ -64,6 +66,7 @@ impl Account {
         }
     }
 
+    #[must_use]
     pub fn name(&self) -> &str {
         match self {
             Account::Personal { name, .. } => name,
@@ -72,6 +75,7 @@ impl Account {
     }
 
     /// True when `caller` is an owner.
+    #[must_use]
     pub fn is_owner(&self, caller: &Principal) -> bool {
         match self {
             Account::Personal { principal, .. } => caller == principal,
@@ -80,6 +84,7 @@ impl Account {
     }
 
     /// True when `caller` is an owner or admin.
+    #[must_use]
     pub fn is_owner_or_admin(&self, caller: &Principal) -> bool {
         match self {
             Account::Personal { principal, .. } => caller == principal,
@@ -90,6 +95,7 @@ impl Account {
     }
 
     /// True when `caller` is any member (owner/admin/member).
+    #[must_use]
     pub fn is_member(&self, caller: &Principal) -> bool {
         match self {
             Account::Personal { principal, .. } => caller == principal,
@@ -136,6 +142,7 @@ pub enum AccountError {
 /// Generate an Org `account_id` as a **Reserved id** (`blob · 0x7f`), so it is neither a
 /// canister nor a user (IC interface spec, Principals). Deterministic from `caller` + `counter`
 /// for testability.
+#[must_use]
 pub fn generate_org_account_id(caller: &Principal, counter: u64) -> Principal {
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();

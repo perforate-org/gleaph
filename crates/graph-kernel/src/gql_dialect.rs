@@ -23,10 +23,12 @@ pub struct QualifiedName {
 }
 
 impl QualifiedName {
+    #[must_use]
     pub const fn new(parts: &'static [&'static str]) -> Self {
         Self { parts }
     }
 
+    #[must_use]
     pub fn parts(&self) -> &'static [&'static str] {
         self.parts
     }

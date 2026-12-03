@@ -93,7 +93,7 @@ pub async fn accept_envelope_handler(req: ProvisionRequest) -> ProvisionIngressR
     }
 }
 
-/// Authorize an explicit Managed -> SelfCustody handover.
+/// Authorize an explicit Managed -> `SelfCustody` handover.
 pub async fn take_ownership_handler(
     deployment_id: DeploymentId,
 ) -> Result<DeploymentRecord, TakeOwnershipError> {
@@ -105,14 +105,14 @@ pub async fn take_ownership_handler(
 /// Governance-only repair of a Managed deployment's owner.
 pub fn set_deployment_owner_handler(
     deployment_id: DeploymentId,
-    new_owner: candid::Principal,
+    new_owner: Principal,
 ) -> Result<DeploymentRecord, DeploymentOwnerUpdateError> {
     let caller = ic_cdk::api::msg_caller();
     let store = ProvisionJobStore::new();
     set_deployment_owner_with_caller(caller, &store, deployment_id, new_owner)
 }
 
-/// Authorize a governance-only SelfCustody owner transfer and forward to the controller handover.
+/// Authorize a governance-only `SelfCustody` owner transfer and forward to the controller handover.
 pub async fn transfer_self_custody_handler(
     deployment_id: DeploymentId,
     new_owner: Principal,
@@ -178,7 +178,7 @@ pub async fn repair_failed_deployment_canisters_handler(
 pub fn deployment_job_handler(
     deployment_id: DeploymentId,
     request_id: [u8; 32],
-) -> Result<Option<crate::types::ProvisionJobView>, DeploymentQueryError> {
+) -> Result<Option<ProvisionJobView>, DeploymentQueryError> {
     let caller = ic_cdk::api::msg_caller();
     let store = ProvisionJobStore::new();
     deployment_job_with_caller(caller, &store, deployment_id, request_id)
@@ -307,8 +307,9 @@ pub fn quote_admission_handler(resource_count: u32) -> Result<AdmissionQuote, Ad
 /// Authorize `query_job` from the IC runtime and map all errors to `None`.
 ///
 /// The wire surface returns `opt ProvisionJobView` per `provision.did`; callers do not
-/// distinguish NotAuthorized from NotFound. The auth check still runs inside
+/// distinguish `NotAuthorized` from `NotFound`. The auth check still runs inside
 /// `query_job_with_caller` before the mapping.
+#[must_use]
 pub fn query_job_handler(
     request_id: [u8; 32],
     deployment_id: DeploymentId,
@@ -320,6 +321,7 @@ pub fn query_job_handler(
 }
 
 /// Authorize Router registration completion from the IC runtime and forward to the handler.
+#[must_use]
 pub fn complete_graph_registration_handler(
     ack: RouterRegistrationAck,
 ) -> RouterRegistrationAckResult {
@@ -378,6 +380,7 @@ pub fn artifact_upload_chunk_handler(
 }
 
 /// Authorize `artifact_get_status` from the IC runtime and forward to the handler.
+#[must_use]
 pub fn artifact_get_status_handler(artifact_id: ArtifactId) -> Option<ArtifactUpload> {
     artifact_get_status(artifact_id)
 }
@@ -397,6 +400,7 @@ pub fn release_activate_handler(
 }
 
 /// Return the currently active release, if any. Any caller.
+#[must_use]
 pub fn release_get_active_handler() -> Option<ReleaseActivateResult> {
     release_get_active()
 }
@@ -432,6 +436,7 @@ pub fn admin_finalize_dict_catalog_handler(
 }
 
 /// Forward `admin_get_dict_catalog_status` (read-only, any caller) to the handler.
+#[must_use]
 pub fn admin_get_dict_catalog_status_handler(
     key: crate::types::DictCatalogKey,
 ) -> Option<crate::types::DictCatalogStatus> {

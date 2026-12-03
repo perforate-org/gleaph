@@ -51,6 +51,7 @@ pub const PROBE_RANKS: [usize; 3] = [PROBE_RANK_DENSE, PROBE_RANK_MID, PROBE_RAN
 pub const POSTING_RANKS: [usize; 4] = [0, 53, 83, 1000];
 
 /// Generates the shared corpus fixture.
+#[must_use]
 pub fn corpus() -> Corpus {
     generate(CorpusConfig {
         seed: CORPUS_SEED,
@@ -62,6 +63,7 @@ pub fn corpus() -> Corpus {
 }
 
 /// Per-vocabulary-term index units after the bigram rule (see module docs).
+#[must_use]
 pub fn vocab_units(corpus: &Corpus) -> Vec<Vec<String>> {
     corpus
         .vocab
@@ -73,6 +75,7 @@ pub fn vocab_units(corpus: &Corpus) -> Vec<Vec<String>> {
 /// Materializes every document body in rowid order (rowid = docid + 1) under the document
 /// rule in the module docs. This is fixture setup work and must stay outside all measured
 /// closures.
+#[must_use]
 pub fn doc_bodies(corpus: &Corpus) -> Vec<String> {
     let units = vocab_units(corpus);
     corpus
@@ -89,6 +92,7 @@ pub fn doc_bodies(corpus: &Corpus) -> Vec<String> {
 
 /// Brute-force expected document frequency of a vocabulary rank: distinct docs containing
 /// the term at least once.
+#[must_use]
 pub fn expected_df(corpus: &Corpus, rank: usize) -> u32 {
     let id = rank as u32;
     corpus.docs.iter().filter(|doc| doc.contains(&id)).count() as u32
@@ -96,6 +100,7 @@ pub fn expected_df(corpus: &Corpus, rank: usize) -> u32 {
 
 /// Sorted distinct posting list (docids) for a vocabulary rank: the exact bytes whose
 /// varint encoding sizes the custom arm's storage counterpart.
+#[must_use]
 pub fn posting_list(corpus: &Corpus, rank: usize) -> Vec<u32> {
     let id = rank as u32;
     let mut out: Vec<u32> = corpus

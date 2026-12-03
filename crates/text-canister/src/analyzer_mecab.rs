@@ -10,7 +10,7 @@
 //! applied to the whole text so word adjacency survives for the dictionary; the strip is
 //! safe pre-tokenization because no ipadic surface contains a variation selector, pinned
 //! by the dictionary field-scan test below), then per-line Viterbi tokenization, emitting
-//! the Japanese DictionaryProfile lemma (ipadic 基本形, feature column 6) for content
+//! the Japanese `DictionaryProfile` lemma (ipadic 基本形, feature column 6) for content
 //! words. 助詞/助動詞/記号/接頭辞/接尾辞/フィラー tokens are dropped; a token whose lemma is the
 //! unassigned marker `*` emits its surface. The kana counter-variant fold (ヶ/ヵ → ケ,
 //! plan 0339) applies to the EMITTED units only — never to the pre-tokenization input,
@@ -35,9 +35,9 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use gleaph_graph_kernel::provisioning::dictionary::DictKind;
-use morph_dict::DictionaryProfile;
 #[cfg(test)]
-use morph_dict::{ByteImage, HeapImage};
+use morph_dict::HeapImage;
+use morph_dict::{ByteImage, DictionaryProfile};
 
 thread_local! {
     /// The pinned analyzer over the finalized MeCab-format container, paired with the
@@ -94,7 +94,7 @@ pub fn load_dictionary_from_image<M>(
 where
     M: ic_stable_structures::Memory + 'static,
 {
-    let image: Arc<dyn morph_dict::ByteImage> = Arc::new(region_image);
+    let image: Arc<dyn ByteImage> = Arc::new(region_image);
     let analyzer = morph_dict::Analyzer::open(&image, profile_for_kind(kind))
         .map_err(|error| format!("mecab dictionary load failed (corrupt artifact): {error:?}"))?;
     ANALYZER.with(|slot| {
@@ -130,7 +130,10 @@ pub fn load_dictionary_from_heap(kind: DictKind, image: Arc<dyn ByteImage>) -> R
 /// Whether the pinned analyzer is resident. Open-time validation guarantees it is
 /// loaded exactly when meta pins analyzer 2 AND the dictionary is finalized, so this
 /// is diagnostic-only.
-#[cfg_attr(not(test), expect(dead_code))]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "diagnostic only; tests read it")
+)]
 pub fn dictionary_loaded() -> bool {
     ANALYZER.with(|slot| slot.borrow().is_some())
 }

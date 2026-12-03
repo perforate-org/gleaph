@@ -1080,12 +1080,12 @@ fn is_ident_continue(c: char) -> bool {
     unicode_id_continue(c)
 }
 
-/// Approximation of Unicode ID_Start property.
+/// Approximation of Unicode `ID_Start` property.
 fn unicode_id_start(c: char) -> bool {
     c.is_alphabetic()
 }
 
-/// Approximation of Unicode ID_Continue property.
+/// Approximation of Unicode `ID_Continue` property.
 fn unicode_id_continue(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }

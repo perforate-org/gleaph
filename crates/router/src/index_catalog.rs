@@ -191,7 +191,7 @@ async fn create_vector_index(
     let index_id = vector_index_catalog::allocate_vector_index_id()?;
     vector_index_catalog::register_vector_index(
         graph_id,
-        crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+        vector_index_catalog::VectorIndexDefinition {
             index_id,
             index_name_id,
             embedding_name_id,
@@ -229,7 +229,7 @@ async fn create_vector_index(
 /// - A targetless (`Registered`) definition owns no remote state: its row is removed at once.
 /// - A targeted definition shares the graph's one vector canister with every other vector index
 ///   of the graph, so the drop retires the index on that canister instead of deleting it.
-///   Unresolved MemoryId 53 direct-ingestion intents for the target reject the drop before any effect (the
+///   Unresolved `MemoryId` 53 direct-ingestion intents for the target reject the drop before any effect (the
 ///   rows key on the target principal, never on the logical name). The definition is then marked
 ///   `Dropping`, which stops ingestion, search and the graph-shard catalog for it, and the Vector
 ///   canister purges the index's rows. The row is removed only after the purge finishes; a failed
@@ -259,7 +259,7 @@ async fn drop_vector_index_with<Retire, RetireFuture>(
 ) -> Result<(), RouterError>
 where
     Retire: FnOnce(candid::Principal, u32) -> RetireFuture,
-    RetireFuture: std::future::Future<Output = Result<(), String>>,
+    RetireFuture: Future<Output = Result<(), String>>,
 {
     let Some(name_id) = lookup_index_name_id(graph_id, index_name) else {
         if if_exists {
@@ -383,7 +383,7 @@ async fn complete_vector_registration(
 }
 
 /// Default analyzer for TEXT definitions with no explicit `ANALYZER` clause (plan 0332:
-/// the script-dispatched multilingual composite, ANALYZER_ID=0, is the DEFAULT; ids 1
+/// the script-dispatched multilingual composite, `ANALYZER_ID=0`, is the DEFAULT; ids 1
 /// and 2 stay registered and non-default). Breaking DDL-semantics change under the V1
 /// fresh-install policy — a default CREATE TEXT INDEX now requires the dictionary
 /// upload flow (the same MPD container as id 2).
@@ -485,7 +485,7 @@ pub(crate) struct TextIndexAnalysis<'a> {
 /// Execute Router-owned TEXT index admission (plan 0297).
 ///
 /// In provisioned mode a standalone `TextIndex(id)` resource is issued through the shared ADR
-/// 0035 add-on flow (as for vector indexes: no GraphShard in the request); Provision creates and
+/// 0035 add-on flow (as for vector indexes: no `GraphShard` in the request); Provision creates and
 /// installs the text canister inside the awaited envelope exchange, and the returned canister id
 /// is registered as the definition's target, flipping its status to `Ready`. Dev mode commits one
 /// targetless `Registered` definition.
@@ -635,7 +635,7 @@ pub(crate) async fn execute_create_text_index(
 
     text_index_catalog::register_text_index(
         graph_id,
-        crate::facade::stable::text_index_catalog::TextIndexDefinition {
+        text_index_catalog::TextIndexDefinition {
             text_index_id: raw_id,
             index_name_id,
             label_id,
@@ -721,7 +721,7 @@ where
         gleaph_graph_kernel::provisioning::LogicalResource,
         candid::Principal,
     ) -> DeleteFuture,
-    DeleteFuture: std::future::Future<Output = Result<(), RouterError>>,
+    DeleteFuture: Future<Output = Result<(), RouterError>>,
 {
     use crate::facade::stable::text_index_catalog;
     use gleaph_graph_kernel::federation::TextIndexId;
@@ -865,7 +865,7 @@ pub(crate) struct ResolvedIndexDefinition {
     pub entry: IndexCatalogEntry,
     /// Posting identity: the written property for flat indexes, the interned dotted leaf
     /// for nested vertex indexes.
-    pub property_id: gleaph_graph_kernel::entry::PropertyId,
+    pub property_id: PropertyId,
     pub label_id: u16,
     pub edge_direction: Option<gleaph_graph_kernel::index::EdgeIndexDirection>,
 }
@@ -1653,7 +1653,7 @@ mod tests {
 
         let err = vector_index_catalog::register_vector_index(
             graph_id,
-            crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+            vector_index_catalog::VectorIndexDefinition {
                 index_id: 77,
                 index_name_id,
                 embedding_name_id,
@@ -2820,10 +2820,7 @@ mod tests {
         let stats = graph_stats_for(graph_id);
         assert!(stats.is_vertex_property_indexed("age"));
         let name = admin_compat_index_name(IndexedPropertyKind::Vertex, "Person", "age");
-        assert!(
-            crate::facade::stable::index_name_catalog::lookup_index_name_id(graph_id, &name)
-                .is_some()
-        );
+        assert!(lookup_index_name_id(graph_id, &name).is_some());
     }
 
     fn nested_vertex_target(label: &str, property: &str) -> IndexTarget {
@@ -2894,7 +2891,7 @@ mod tests {
         );
         assert!(store.lookup_property_id(graph_id, "a").is_err());
         assert!(
-            crate::facade::stable::index_name_catalog::lookup_index_name_id(
+            lookup_index_name_id(
                 graph_id,
                 &admin_compat_index_name(IndexedPropertyKind::Vertex, "Person", deep)
             )

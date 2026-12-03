@@ -98,7 +98,7 @@ pub trait GraphMutationExecutor {
 
     /// Insert a directed edge with validated inline property bytes plus optional sidecar properties.
     ///
-    /// Used by ordinary DML for an `InlineScalar` edge label: the inline_property_bytes is the canonical value
+    /// Used by ordinary DML for an `InlineScalar` edge label: the `inline_property_bytes` is the canonical value
     /// for the inline property, and `properties` carries only non-inline sidecar assignments.
     fn insert_directed_edge_with_inline_property_bytes(
         &self,
@@ -194,7 +194,7 @@ pub fn insert_vertices_with(
 
     #[cfg(test)]
     let (vertices, test_allocation_order) = {
-        let order = TEST_BULK_VERTEX_ALLOCATION_ORDER.with_borrow(|order| order.clone());
+        let order = TEST_BULK_VERTEX_ALLOCATION_ORDER.with_borrow(Clone::clone);
         if let Some(order) = order {
             assert_eq!(
                 order.len(),
@@ -477,7 +477,7 @@ mod tests {
                     .map(|l| l.map(|id| TaggedEdgeLabelId::from_raw(id.raw())))
                     .ok()
                     .flatten()
-                    .is_some_and(|id| id.is_undirected())
+                    .is_some_and(TaggedEdgeLabelId::is_undirected)
         }));
     }
 

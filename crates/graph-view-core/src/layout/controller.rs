@@ -29,6 +29,7 @@ impl Default for LayoutController {
 
 impl LayoutController {
     /// Create a controller in the settled state.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             state: LayoutRunState::Settled,
@@ -36,11 +37,13 @@ impl LayoutController {
     }
 
     /// The current run state.
+    #[must_use]
     pub fn state(&self) -> LayoutRunState {
         self.state
     }
 
     /// Whether the controller wants the layout to step this frame.
+    #[must_use]
     pub fn should_step(&self) -> bool {
         self.state == LayoutRunState::Running
     }

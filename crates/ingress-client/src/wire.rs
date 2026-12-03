@@ -128,7 +128,7 @@ pub enum WithdrawError {
 
 // === Deployment record ===================================================
 
-/// Managed vs SelfCustody controller policy.
+/// Managed vs `SelfCustody` controller policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum ControllerMode {
     /// `[Provision, operator]` controllers.

@@ -190,7 +190,7 @@ impl Storable for WithdrawalKey {
 }
 
 /// ADR 0138: the durable progress of deleting one issued canister, keyed by
-/// that canister in MemoryId 23. It is written before the first management call, so a retry
+/// that canister in `MemoryId` 23. It is written before the first management call, so a retry
 /// resumes the same deletion instead of starting another, and it stays after `Deleted` so a
 /// replay answers from it and every deployment scan can leave the canister out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
@@ -262,7 +262,7 @@ impl Storable for WithdrawalRecord {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ArithmeticOverflow;
 
-/// Durable deployment-scoped settings and cycles credit. Keyed by `DeploymentId` in MemoryId 17.
+/// Durable deployment-scoped settings and cycles credit. Keyed by `DeploymentId` in `MemoryId` 17.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct DeploymentRecord {
     pub owner: Principal,
@@ -472,7 +472,7 @@ pub enum GrantOutcome {
     Replayed,
 }
 
-/// Versioned commercial policy. One stable cell (MemoryId 18); changes apply to new jobs only.
+/// Versioned commercial policy. One stable cell (`MemoryId` 18); changes apply to new jobs only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ServiceConfig {
     pub version: u32,
@@ -538,7 +538,7 @@ impl Storable for ServiceConfig {
 }
 
 /// Canonical job record persisted by Provision (ADR 0035).
-/// Stable key: (request_id, deployment_id).
+/// Stable key: (`request_id`, `deployment_id`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ProvisionJobRecord {
     pub request_id: [u8; 32],
@@ -697,6 +697,7 @@ pub struct ProvisionJobRequestKey {
 }
 
 impl ProvisionJobRequestKey {
+    #[must_use]
     pub fn new(request_id: &[u8; 32], deployment_id: DeploymentId) -> Self {
         Self {
             request_id: *request_id,
@@ -741,7 +742,7 @@ impl Storable for ProvisionJobRequestKey {
 // `gleaph_graph_kernel::provisioning::ProvisioningIntentKey`, matching Router Map 47.
 // === Bootstrap authority + audit types (ADR 0035) ===
 
-/// Durable bootstrap authority singleton stored in PROVISION_BOOTSTRAP_AUTH (MemoryId 4).
+/// Durable bootstrap authority singleton stored in `PROVISION_BOOTSTRAP_AUTH` (`MemoryId` 4).
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct BootstrapAuthorityRecord {
     pub governance_principal: Principal,
@@ -803,14 +804,14 @@ pub struct ArtifactChunk {
 // === Dictionary catalog types (plan 0335 todo 1) ============================
 
 /// Max length of each identifier component (`kind`, `version`) of a `DictCatalogKey`
-/// (mirrors MAX_ARTIFACT_SEMANTIC_VERSION_LEN).
+/// (mirrors `MAX_ARTIFACT_SEMANTIC_VERSION_LEN`).
 pub const MAX_DICT_CATALOG_ID_LEN: usize = 128;
 /// Hard cap on one catalog entry's accumulated compressed bytes. The measured operating
 /// point is 10,892,359 B (ipadic 2.7.0, zstd-19); this bound is fail-closed headroom.
 pub const MAX_DICT_CATALOG_COMPRESSED_BYTES: u64 = 32 * 1024 * 1024;
 
 /// Bounded per-principal audit log entries for dictionary catalog operations (R5 strict,
-/// mirrors ARTIFACT_AUDIT_LOG_PER_PRINCIPAL_CAP).
+/// mirrors `ARTIFACT_AUDIT_LOG_PER_PRINCIPAL_CAP`).
 pub const MAX_DICT_CATALOG_AUDIT_PER_PRINCIPAL_CAP: usize = 1024;
 
 /// Composite stable key identifying one dictionary catalog entry: dictionary kind plus
@@ -845,10 +846,10 @@ pub struct DictCatalogEntry {
     pub chunks_received: u32,
     /// Accumulated compressed byte length across all appended frames (status display).
     pub compressed_len: u64,
-    /// xxh3_128 of each appended frame, verified at upload time. Length matches
+    /// `xxh3_128` of each appended frame, verified at upload time. Length matches
     /// `chunks_received`; the relay forwards per-frame digests to the text canister.
     pub per_frame_digests: Vec<u128>,
-    /// xxh3_128 over the RAW container, computed off-band by the uploader and pinned as
+    /// `xxh3_128` over the RAW container, computed off-band by the uploader and pinned as
     /// metadata (Provision never decompresses).
     pub raw_digest: Option<u128>,
     pub raw_len: Option<u64>,
@@ -878,8 +879,8 @@ pub struct DictCatalogStatus {
     pub state: DictCatalogState,
     pub chunks_received: u32,
     pub compressed_len: u64,
-    /// xxh3_128 of each frame, verified at upload time (empty while Uploading with no
-    /// frames yet — length always equals chunks_received).
+    /// `xxh3_128` of each frame, verified at upload time (empty while Uploading with no
+    /// frames yet — length always equals `chunks_received`).
     pub per_frame_digests: Vec<u128>,
     pub raw_digest: Option<u128>,
     pub raw_len: Option<u64>,
@@ -890,7 +891,7 @@ pub struct DictCatalogStatus {
 pub struct DictCatalogUploadChunkArgs {
     pub key: DictCatalogKey,
     pub chunk_index: u32,
-    /// xxh3_128 over `bytes` (frame i's digest, verified before the row is appended).
+    /// `xxh3_128` over `bytes` (frame i's digest, verified before the row is appended).
     pub frame_digest: u128,
     pub bytes: Vec<u8>,
 }
@@ -901,7 +902,7 @@ pub struct DictCatalogUploadChunkArgs {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct DictCatalogFinalizeArgs {
     pub key: DictCatalogKey,
-    /// xxh3_128 over the RAW container (pinned as metadata, never verified here).
+    /// `xxh3_128` over the RAW container (pinned as metadata, never verified here).
     pub raw_digest: u128,
     pub raw_len: u64,
 }
@@ -1061,6 +1062,7 @@ impl Storable for ArtifactChunk {
 }
 
 /// Compute the SHA-256 digest of `bytes`. Used by handlers and tests.
+#[must_use]
 pub fn sha256(bytes: &[u8]) -> [u8; 32] {
     let mut hasher = Sha256::new();
     hasher.update(bytes);
@@ -1068,6 +1070,10 @@ pub fn sha256(bytes: &[u8]) -> [u8; 32] {
 }
 
 #[cfg(test)]
+#[expect(
+    unused_qualifications,
+    reason = "the tests name the shared types to pin that provision re-exports them"
+)]
 mod shared_wire_tests {
     use super::*;
     use candid::{Decode, Encode};

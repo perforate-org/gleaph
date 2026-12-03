@@ -12,7 +12,7 @@ use gleaph_gql::ast::*;
 mod call_procedure_statement {
     use super::*;
 
-    /// CALL myProc() YIELD x RETURN x — optional=false
+    /// CALL `myProc()` YIELD x RETURN x — optional=false
     #[test]
     fn non_optional() {
         let prog = p("CALL myProc() YIELD x RETURN x");
@@ -33,7 +33,7 @@ mod call_procedure_statement {
         }
     }
 
-    /// OPTIONAL CALL myProc() YIELD x RETURN x — optional=true
+    /// OPTIONAL CALL `myProc()` YIELD x RETURN x — optional=true
     #[test]
     fn optional() {
         let prog = p("OPTIONAL CALL myProc() YIELD x RETURN x");
@@ -61,7 +61,7 @@ mod call_procedure_statement {
 mod procedure_call {
     use super::*;
 
-    /// Inline variant: CALL { MATCH (n) RETURN n } — InlineProcedureCall
+    /// Inline variant: CALL { MATCH (n) RETURN n } — `InlineProcedureCall`
     #[test]
     fn inline() {
         let prog = p("CALL { MATCH (n) RETURN n }");
@@ -78,7 +78,7 @@ mod procedure_call {
         }
     }
 
-    /// Named variant: CALL myProc() YIELD x RETURN x — CallProcedure
+    /// Named variant: CALL `myProc()` YIELD x RETURN x — `CallProcedure`
     #[test]
     fn named() {
         let prog = p("CALL myProc() YIELD x RETURN x");
@@ -124,7 +124,7 @@ mod inline_procedure_call {
         }
     }
 
-    /// CALL (a, b) { MATCH (n) RETURN n } — scope_vars = ["a", "b"]
+    /// CALL (a, b) { MATCH (n) RETURN n } — `scope_vars` = ["a", "b"]
     #[test]
     fn with_scope_vars() {
         let prog = p("CALL (a, b) { MATCH (n) RETURN n }");
@@ -176,7 +176,7 @@ mod variable_scope_clause {
         }
     }
 
-    /// CALL (x) { MATCH (n) RETURN n } — scope_vars = ["x"]
+    /// CALL (x) { MATCH (n) RETURN n } — `scope_vars` = ["x"]
     #[test]
     fn with_vars() {
         let prog = p("CALL (x) { MATCH (n) RETURN n }");
@@ -207,7 +207,7 @@ mod variable_scope_clause {
 mod named_procedure_call {
     use super::*;
 
-    /// CALL myProc() YIELD x RETURN x — no args
+    /// CALL `myProc()` YIELD x RETURN x — no args
     #[test]
     fn no_args() {
         let prog = p("CALL myProc() YIELD x RETURN x");
@@ -252,7 +252,7 @@ mod named_procedure_call {
         }
     }
 
-    /// CALL myProc() YIELD x RETURN x — yield_items present
+    /// CALL `myProc()` YIELD x RETURN x — `yield_items` present
     #[test]
     fn with_yield() {
         let prog = p("CALL myProc() YIELD x RETURN x");
@@ -276,7 +276,7 @@ mod named_procedure_call {
         }
     }
 
-    /// CALL myProc() YIELD a AS b RETURN b — yield with alias
+    /// CALL `myProc()` YIELD a AS b RETURN b — yield with alias
     #[test]
     fn yield_with_alias() {
         let prog = p("CALL myProc() YIELD a AS b RETURN b");

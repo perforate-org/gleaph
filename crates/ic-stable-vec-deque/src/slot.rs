@@ -1,4 +1,4 @@
-//! Storable slot encoding used by [crate::vec_deque::VecDeque] block slots.
+//! Storable slot encoding used by [`crate::vec_deque::VecDeque`] block slots.
 
 use crate::memory::{GrowFailed, read_to_vec, read_u32, safe_write};
 use crate::storable::{bounds, bytes_to_store_size_bounded};
@@ -54,14 +54,14 @@ pub(crate) fn read_entry_size<M: Memory, T: Storable>(memory: &M, offset: u64) -
 pub(crate) fn read_entry_to<M: Memory, T: Storable>(
     memory: &M,
     slot_start: u64,
-    buf: &mut std::vec::Vec<u8>,
+    buf: &mut Vec<u8>,
 ) {
     let (data_offset, data_size) = read_entry_size::<M, T>(memory, slot_start);
     read_to_vec(memory, data_offset.into(), buf, data_size);
 }
 
 pub(crate) fn read_slot<M: Memory, T: Storable>(memory: &M, slot_start: u64) -> T {
-    let mut data = std::vec::Vec::new();
+    let mut data = Vec::new();
     read_entry_to::<M, T>(memory, slot_start, &mut data);
     T::from_bytes(Cow::Owned(data))
 }

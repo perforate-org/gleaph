@@ -24,7 +24,7 @@ pub enum ArrowShape {
 pub struct GraphStyle {
     /// Node radius in world units; the on-screen radius scales with zoom.
     /// The canonical default of 3 keeps an isolated connected pair resting at
-    /// one node diameter under the default ForceAtlas2 calibration (§15.1).
+    /// one node diameter under the default `ForceAtlas2` calibration (§15.1).
     pub node_radius: f32,
     /// On-screen diameter in pixels below which a node renders simplified (fill
     /// only, no stroke).
@@ -237,6 +237,7 @@ impl Default for GraphStyle {
 
 impl GraphStyle {
     /// Set the node radius.
+    #[must_use]
     pub fn with_node_radius(mut self, radius: f32) -> Self {
         self.node_radius = radius;
         self
@@ -244,6 +245,7 @@ impl GraphStyle {
 
     /// Set the on-screen diameter below which a node renders simplified (fill
     /// only). See [`Self::node_simplify_threshold`].
+    #[must_use]
     pub fn with_node_simplify_threshold(mut self, diameter: f32) -> Self {
         self.node_simplify_threshold = diameter;
         self
@@ -251,6 +253,7 @@ impl GraphStyle {
 
     /// Set the minimum on-screen node radius. See
     /// [`Self::node_min_screen_radius`].
+    #[must_use]
     pub fn with_node_min_screen_radius(mut self, radius: f32) -> Self {
         self.node_min_screen_radius = radius;
         self
@@ -258,6 +261,7 @@ impl GraphStyle {
 
     /// Set the maximum on-screen node radius. See
     /// [`Self::node_max_screen_radius`].
+    #[must_use]
     pub fn with_node_max_screen_radius(mut self, radius: f32) -> Self {
         self.node_max_screen_radius = radius;
         self
@@ -268,6 +272,7 @@ impl GraphStyle {
     /// by [`Self::node_max_screen_radius`] once zooming in would balloon the
     /// marker past its label. Drawing, hit testing, label anchors, and edge
     /// trimming all read this one value so they never disagree.
+    #[must_use]
     pub fn node_screen_radius(&self, zoom: f32) -> f32 {
         // Sub-linear zoom response: a node stays readable when the camera pulls back without
         // growing into a disc when it pushes in. Scaling linearly made a fitted view spidery (nodes
@@ -279,96 +284,112 @@ impl GraphStyle {
     }
 
     /// Set the node fill color.
+    #[must_use]
     pub fn with_node_fill(mut self, fill: Color) -> Self {
         self.node_fill = fill;
         self
     }
 
     /// Set the node fill color when hovered.
+    #[must_use]
     pub fn with_node_fill_hovered(mut self, fill: Color) -> Self {
         self.node_fill_hovered = fill;
         self
     }
 
     /// Set the node fill color when selected.
+    #[must_use]
     pub fn with_node_fill_selected(mut self, fill: Color) -> Self {
         self.node_fill_selected = fill;
         self
     }
 
     /// Set the node fill color under an emphasized or accent overlay.
+    #[must_use]
     pub fn with_node_fill_overlay(mut self, fill: Color) -> Self {
         self.node_fill_overlay = fill;
         self
     }
 
     /// Set the node fill color under a dimmed overlay.
+    #[must_use]
     pub fn with_node_fill_muted(mut self, fill: Color) -> Self {
         self.node_fill_muted = fill;
         self
     }
 
     /// Set the node stroke width.
+    #[must_use]
     pub fn with_node_stroke_width(mut self, width: f32) -> Self {
         self.node_stroke_width = width;
         self
     }
 
     /// Set the node stroke color.
+    #[must_use]
     pub fn with_node_stroke_color(mut self, color: Color) -> Self {
         self.node_stroke_color = color;
         self
     }
 
     /// Set the edge width.
+    #[must_use]
     pub fn with_edge_width(mut self, width: f32) -> Self {
         self.edge_width = width;
         self
     }
 
     /// Set the edge color.
+    #[must_use]
     pub fn with_edge_color(mut self, color: Color) -> Self {
         self.edge_color = color;
         self
     }
 
     /// Set the edge color when hovered.
+    #[must_use]
     pub fn with_edge_color_hovered(mut self, color: Color) -> Self {
         self.edge_color_hovered = color;
         self
     }
 
     /// Set the edge color when selected.
+    #[must_use]
     pub fn with_edge_color_selected(mut self, color: Color) -> Self {
         self.edge_color_selected = color;
         self
     }
 
     /// Set the edge color under an emphasized or accent overlay.
+    #[must_use]
     pub fn with_edge_color_overlay(mut self, color: Color) -> Self {
         self.edge_color_overlay = color;
         self
     }
 
     /// Set the edge color under a dimmed overlay.
+    #[must_use]
     pub fn with_edge_color_muted(mut self, color: Color) -> Self {
         self.edge_color_muted = color;
         self
     }
 
     /// Set whether directed edges render an arrowhead.
+    #[must_use]
     pub fn with_edge_arrow_enabled(mut self, enabled: bool) -> Self {
         self.edge_arrow_enabled = enabled;
         self
     }
 
     /// Set the arrowhead size in pixels.
+    #[must_use]
     pub fn with_edge_arrow_size(mut self, size: f32) -> Self {
         self.edge_arrow_size = size;
         self
     }
 
     /// Set the arrowhead shape.
+    #[must_use]
     pub fn with_edge_arrow_shape(mut self, shape: ArrowShape) -> Self {
         self.edge_arrow_shape = shape;
         self
@@ -377,6 +398,7 @@ impl GraphStyle {
     /// Set the minimum on-screen edge length below which a directed,
     /// non-self-loop edge's arrowhead is omitted. See
     /// [`Self::edge_arrow_min_length`].
+    #[must_use]
     pub fn with_edge_arrow_min_length(mut self, pixels: f32) -> Self {
         self.edge_arrow_min_length = pixels;
         self
@@ -384,18 +406,21 @@ impl GraphStyle {
 
     /// Set the on-screen length below which a non-self-loop edge is omitted
     /// entirely. See [`Self::edge_min_length`].
+    #[must_use]
     pub fn with_edge_min_length(mut self, pixels: f32) -> Self {
         self.edge_min_length = pixels;
         self
     }
 
     /// Set the label text style.
+    #[must_use]
     pub fn with_label_style(mut self, style: LabelStyle) -> Self {
         self.label_style = style;
         self
     }
 
     /// Set the node label vertical offset in pixels.
+    #[must_use]
     pub fn with_label_offset(mut self, offset: f32) -> Self {
         self.label_offset = offset;
         self
@@ -403,6 +428,7 @@ impl GraphStyle {
 
     /// Set the distance below which an edge label is hidden because it has
     /// drifted too close to a node center.
+    #[must_use]
     pub fn with_edge_label_hide_distance(mut self, distance: f32) -> Self {
         self.edge_label_hide_distance = distance;
         self
@@ -410,6 +436,7 @@ impl GraphStyle {
 
     /// Set the maximum number of node labels painted per frame. See
     /// [`Self::label_budget`].
+    #[must_use]
     pub fn with_label_budget(mut self, budget: Option<usize>) -> Self {
         self.label_budget = budget;
         self
@@ -417,6 +444,7 @@ impl GraphStyle {
 
     /// Set the maximum number of edge labels painted per frame. See
     /// [`Self::edge_label_budget`].
+    #[must_use]
     pub fn with_edge_aggregate_threshold(mut self, threshold: Option<usize>) -> Self {
         self.edge_aggregate_threshold = threshold;
         self
@@ -429,6 +457,7 @@ impl GraphStyle {
     /// the set to fall a noticeable step below. Without the band, a graph hovering at the threshold
     /// switches representation - and therefore re-lays out its whole edge layer - on every small
     /// camera or layout change.
+    #[must_use]
     pub fn aggregate_threshold_for(&self, currently_aggregated: bool) -> Option<usize> {
         let enter = self.edge_aggregate_threshold?;
         if !currently_aggregated || enter <= 1 {
@@ -438,6 +467,7 @@ impl GraphStyle {
         Some(enter - band)
     }
 
+    #[must_use]
     pub fn with_edge_label_budget(mut self, budget: Option<usize>) -> Self {
         self.edge_label_budget = budget;
         self
@@ -445,6 +475,7 @@ impl GraphStyle {
 
     /// Set the on-screen length below which a non-self-loop edge is rendered as
     /// a straight line instead of a curve. `0.0` disables the simplification.
+    #[must_use]
     pub fn with_edge_straight_threshold(mut self, pixels: f32) -> Self {
         self.edge_straight_threshold = pixels;
         self
@@ -453,6 +484,7 @@ impl GraphStyle {
     /// Set the straight-line threshold used while the user is interacting
     /// (panning/zooming) and for the settle period after it stops. `0.0` disables
     /// interaction-time LOD. See [`Self::edge_straight_threshold_while_interacting`].
+    #[must_use]
     pub fn with_edge_straight_threshold_while_interacting(mut self, pixels: f32) -> Self {
         self.edge_straight_threshold_while_interacting = pixels;
         self
@@ -460,6 +492,7 @@ impl GraphStyle {
 
     /// Set the settle period, in milliseconds, during which the interaction-time
     /// straight threshold stays active after the last pan/zoom event.
+    #[must_use]
     pub fn with_edge_settle_time(mut self, milliseconds: f32) -> Self {
         self.edge_settle_time_ms = milliseconds;
         self

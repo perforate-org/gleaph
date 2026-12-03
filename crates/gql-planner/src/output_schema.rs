@@ -42,12 +42,14 @@ pub struct OutputSchema {
 impl OutputSchema {
     /// When true, every binding key in each row is hydrated (legacy `Project` with no columns).
     #[inline]
+    #[must_use]
     pub fn hydrates_all_row_bindings(&self) -> bool {
         self.columns.is_empty()
     }
 }
 
 /// Derive the output schema from the final top-level `Project` / `Materialize` op.
+#[must_use]
 pub fn derive_output_schema(ops: &[PlanOp]) -> OutputSchema {
     let kinds = infer_binding_kinds(ops);
     let Some(project_cols) = final_project_columns(ops) else {
@@ -81,7 +83,7 @@ fn output_column_from_project(
     kinds: &HashMap<String, OutputBindingKind>,
 ) -> OutputColumn {
     let (name, source_var) = project_column_name_and_var(col);
-    let kind = match source_var.as_ref().map(std::convert::AsRef::as_ref) {
+    let kind = match source_var.as_ref().map(AsRef::as_ref) {
         Some(var) => kinds
             .get(var)
             .copied()

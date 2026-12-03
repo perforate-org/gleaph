@@ -23,7 +23,7 @@ pub(super) fn detect_independent_match_groups(parts: &[SimpleQueryStatement]) ->
         rapidhash::RapidHashMap::default();
 
     for (i, part) in parts.iter().enumerate() {
-        let mut vars = std::collections::BTreeSet::new();
+        let mut vars = BTreeSet::new();
         if let SimpleQueryStatement::Match(m) = part {
             collect_pattern_variables(&m.pattern, &mut vars);
         }
@@ -97,11 +97,8 @@ impl UnionFind {
     }
 }
 
-/// Collect all pattern variables from a GraphPattern.
-fn collect_pattern_variables(
-    pattern: &GraphPattern,
-    vars: &mut std::collections::BTreeSet<String>,
-) {
+/// Collect all pattern variables from a `GraphPattern`.
+fn collect_pattern_variables(pattern: &GraphPattern, vars: &mut BTreeSet<String>) {
     for path in &pattern.paths {
         collect_path_expr_variables(&path.expr, vars);
         if let Some(v) = &path.variable {
@@ -116,10 +113,7 @@ fn collect_pattern_variables(
     }
 }
 
-fn collect_path_expr_variables(
-    expr: &PathPatternExpr,
-    vars: &mut std::collections::BTreeSet<String>,
-) {
+fn collect_path_expr_variables(expr: &PathPatternExpr, vars: &mut BTreeSet<String>) {
     match expr {
         PathPatternExpr::Term(term) => {
             for factor in &term.factors {
@@ -137,7 +131,7 @@ fn collect_path_expr_variables(
                     PathPrimary::Parenthesized { expr, .. } => {
                         collect_path_expr_variables(expr, vars);
                     }
-                    _ => {}
+                    PathPrimary::Simplified(_) => {}
                 }
             }
         }
@@ -172,11 +166,11 @@ pub(super) fn plan_bushy_join(
 ) -> Result<(), PlannerError> {
     let PlanOutput { ops, annotations } = output;
     let mut sub_plans: Vec<Vec<PlanOp>> = Vec::new();
-    let mut sub_vars: Vec<std::collections::BTreeSet<String>> = Vec::new();
+    let mut sub_vars: Vec<BTreeSet<String>> = Vec::new();
 
     for group in groups {
         let mut group_ops = Vec::new();
-        let mut group_vars = std::collections::BTreeSet::new();
+        let mut group_vars = BTreeSet::new();
         let mut bound_node_vars = BTreeSet::new();
         let mut optional_node_vars = BTreeSet::new();
 

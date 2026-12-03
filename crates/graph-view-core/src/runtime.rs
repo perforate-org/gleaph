@@ -153,9 +153,10 @@ where
     cells: HashMap<DensityCell, Vec<usize>, S>,
 }
 
-/// A uniform grid over edge midpoints using the default SipHash hasher.
+/// A uniform grid over edge midpoints using the default `SipHash` hasher.
 impl DensityGrid {
     /// Bucket the given midpoints into cells of size `radius`.
+    #[must_use]
     pub fn new(midpoints: &[glam::Vec2], radius: f32) -> Self {
         Self::new_with_hasher(
             midpoints,
@@ -248,18 +249,21 @@ where
     /// The proof ties this derived query to the immutable scene snapshot that
     /// supplied the graph, positions, and revisions. Callers that do not hold
     /// this proof must use the linear paint builder instead.
+    #[must_use]
     pub fn visible_nodes(&self, bounds: &WorldBounds, margin: f32) -> Vec<NodeId> {
         self.runtime.visible_nodes(bounds, margin)
     }
 
     /// Edge candidate indices whose conservative curve bound may intersect
     /// `bounds` expanded by `margin`.
+    #[must_use]
     pub fn visible_edge_candidates(&self, bounds: &WorldBounds, margin: f32) -> Vec<usize> {
         self.runtime.visible_edge_candidates(bounds, margin)
     }
 
     /// Borrow the zoom-invariant edge preparation for this synchronized
     /// snapshot. The returned arrays are valid only while this proof lives.
+    #[must_use]
     pub fn edges(&self) -> &EdgePrep<S> {
         self.runtime.edges()
     }
@@ -500,9 +504,10 @@ where
     edges: EdgePrep<S>,
 }
 
-/// An empty runtime using the default SipHash hasher.
+/// An empty runtime using the default `SipHash` hasher.
 impl GraphRuntime {
     /// Create an empty runtime.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -1369,7 +1374,7 @@ mod tests {
         s.scene.set_position(s.nodes[0], glam::Vec2::new(1.0, 2.0));
         assert_eq!(s.scene.topology_revision(), topology);
         assert_ne!(s.scene.geometry_revision(), geometry);
-        assert!(rt.geometry_revision() != s.scene.geometry_revision());
+        assert_ne!(rt.geometry_revision(), s.scene.geometry_revision());
         s.scene.sync_runtime(&mut rt);
         assert_eq!(rt.geometry_revision(), s.scene.geometry_revision());
     }

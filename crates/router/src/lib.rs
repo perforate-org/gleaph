@@ -6,32 +6,26 @@
 
 #![expect(
     clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::assigning_clones,
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::default_trait_access,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::format_push_string,
-    clippy::inconsistent_struct_constructor,
     clippy::indexing_slicing,
     clippy::items_after_statements,
     clippy::large_futures,
     clippy::manual_let_else,
     clippy::match_same_arms,
-    clippy::match_wildcard_for_single_variants,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::partial_pub_fields,
     clippy::ref_option,
-    clippy::return_self_not_must_use,
     clippy::struct_excessive_bools,
     clippy::struct_field_names,
     clippy::too_many_lines,
@@ -45,7 +39,6 @@
     clippy::wildcard_enum_match_arm,
     missing_docs,
     unreachable_pub,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
@@ -55,8 +48,6 @@
         clippy::duration_suboptimal_units,
         clippy::float_cmp,
         clippy::format_collect,
-        clippy::manual_assert_eq,
-        clippy::nonminimal_bool,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -166,29 +157,29 @@ fn init(args: RouterInitArgs) {
     if let Err(e) = auth::bootstrap_canister_auth(args.issuing_principal, &args.initial_admins) {
         ic_cdk::trap(e.to_string());
     }
-    if let Err(e) = crate::init::validate_provision_principal(&args.provision_canister) {
+    if let Err(e) = init::validate_provision_principal(&args.provision_canister) {
         ic_cdk::trap(format!("init: {e}"));
     }
-    let runtime_config = crate::facade::stable::router_config::RouterRuntimeConfig {
+    let runtime_config = facade::stable::router_config::RouterRuntimeConfig {
         provision_canister: args.provision_canister,
         inference_canister: None,
         hash_map_seed_secret: None,
     };
-    crate::facade::stable::router_config::set(&runtime_config);
-    crate::facade::stable::router_config::save(&runtime_config);
+    facade::stable::router_config::set(&runtime_config);
+    facade::stable::router_config::save(&runtime_config);
     // ADR 0029: arm the autonomous saga recovery driver (no-op until there is work).
-    crate::recovery::arm_if_needed();
-    crate::recovery::arm_watchdog();
+    recovery::arm_if_needed();
+    recovery::arm_watchdog();
     // ADR 0083: arm the autonomous expired-grant retention GC (always-on heartbeat,
     // bounded sweep per tick behind a heap-resident cursor).
-    crate::retention::arm_if_needed();
-    crate::retention::arm_watchdog();
+    retention::arm_if_needed();
+    retention::arm_watchdog();
 }
 
 #[post_upgrade]
 fn post_upgrade(args: Option<RouterUpgradeArgs>) {
     let args = args.unwrap_or_default();
-    let durable = crate::facade::stable::router_config::load();
+    let durable = facade::stable::router_config::load();
     let provision_canister =
         match resolve_provision_canister_for_upgrade(args.provision_canister, &durable) {
             Ok(p) => p,
@@ -196,21 +187,21 @@ fn post_upgrade(args: Option<RouterUpgradeArgs>) {
         };
     // Provision override args change only the Provision binding; the inference binding and the
     // hash-map seed secret are preserved from the durable record.
-    let runtime_config = crate::facade::stable::router_config::RouterRuntimeConfig {
+    let runtime_config = facade::stable::router_config::RouterRuntimeConfig {
         provision_canister,
         ..durable
     };
-    crate::facade::stable::router_config::set(&runtime_config);
+    facade::stable::router_config::set(&runtime_config);
 
     // Timers do not survive an upgrade; re-arm the recovery driver so non-terminal sagas
     // persisted across the upgrade still converge (ADR 0029).
-    crate::recovery::arm_if_needed();
-    crate::recovery::arm_watchdog();
+    recovery::arm_if_needed();
+    recovery::arm_watchdog();
     // Timers do not survive an upgrade; the retention GC re-arms here too. Its heap
     // cursor restarts from the beginning of the keyspace, which is safe because a
     // sweep pass is idempotent (ADR 0083).
-    crate::retention::arm_if_needed();
-    crate::retention::arm_watchdog();
+    retention::arm_if_needed();
+    retention::arm_watchdog();
     facade::stable::graph_type_catalog::rebuild_caches_after_upgrade();
     prepared::rebuild_prepared_caches_after_upgrade();
 }
@@ -233,7 +224,7 @@ pub(crate) fn decode_upgrade_args(arg_data: &[u8]) -> Option<RouterUpgradeArgs> 
 
 pub(crate) fn resolve_provision_canister_for_upgrade(
     override_arg: Option<Principal>,
-    durable: &crate::facade::stable::router_config::RouterRuntimeConfig,
+    durable: &facade::stable::router_config::RouterRuntimeConfig,
 ) -> Result<Option<Principal>, &'static str> {
     // The durable ROUTER_RUNTIME_CONFIG stable region is the SSOT for the provision-canister
     // binding. Upgrade args with `provision_canister: Some(p)` are an explicit operator override;
@@ -241,9 +232,9 @@ pub(crate) fn resolve_provision_canister_for_upgrade(
     // error and the durable binding is preserved.
     match override_arg {
         Some(p) => {
-            crate::init::validate_provision_principal(&Some(p))?;
-            crate::facade::stable::router_config::save(
-                &crate::facade::stable::router_config::RouterRuntimeConfig {
+            init::validate_provision_principal(&Some(p))?;
+            facade::stable::router_config::save(
+                &facade::stable::router_config::RouterRuntimeConfig {
                     provision_canister: Some(p),
                     ..durable.clone()
                 },

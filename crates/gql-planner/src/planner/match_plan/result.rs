@@ -1,4 +1,6 @@
 use gleaph_gql::ast::*;
+// Named explicitly: `crate::plan` has its own items of these names.
+use gleaph_gql::ast::InlineProcedureScope;
 use gleaph_gql::token::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -46,7 +48,7 @@ fn plan_select_source(
     let incoming: BTreeSet<String> = crate::binding_layout::derive_binding_layout(ops)
         .names()
         .iter()
-        .map(std::string::ToString::to_string)
+        .map(ToString::to_string)
         .collect();
 
     // The rewrite starts from the enclosing rows, so the body is planned with the incoming names
@@ -116,7 +118,7 @@ fn plan_select_source(
                 span: Span::DUMMY,
                 optional: false,
                 use_graph: None,
-                scope: gleaph_gql::ast::InlineProcedureScope::ImplicitAll,
+                scope: InlineProcedureScope::ImplicitAll,
                 body: Box::new(query.clone()),
             });
             let parts = match graph {
@@ -670,7 +672,7 @@ mod tests {
             items: vec![SortItem {
                 span: Span::DUMMY,
                 expr: Expr::var("y"),
-                direction: Some(gleaph_gql::ast::SortDirection::Desc),
+                direction: Some(SortDirection::Desc),
                 null_order: None,
             }],
         };
@@ -678,10 +680,7 @@ mod tests {
         let rewritten = rewrite_order_by_with_return_aliases(&order_by, &aliases);
 
         assert_eq!(rewritten.items[0].expr, prop("n", "name"));
-        assert_eq!(
-            rewritten.items[0].direction,
-            Some(gleaph_gql::ast::SortDirection::Desc)
-        );
+        assert_eq!(rewritten.items[0].direction, Some(SortDirection::Desc));
     }
 
     #[test]

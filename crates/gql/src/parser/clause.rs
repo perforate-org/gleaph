@@ -274,7 +274,7 @@ impl Parser<'_> {
             return Ok(GraphPatternYield::NoBindings);
         }
         Ok(GraphPatternYield::Items(
-            self.comma_list(super::helpers::Parser::expect_ident)?,
+            self.comma_list(Parser::expect_ident)?,
         ))
     }
 

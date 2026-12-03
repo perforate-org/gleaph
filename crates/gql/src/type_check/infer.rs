@@ -4,7 +4,6 @@ use crate::ast::*;
 use crate::token::Span;
 
 use super::env::{TypeEnv, WarningKind};
-use super::types;
 use super::types::*;
 
 /// Infer the type of an expression.
@@ -384,8 +383,8 @@ fn lookup_node_property(info: &NodeTypeInfo, property: &str, env: &TypeEnv<'_>) 
                             None => result_type = Some(ty),
                             Some(existing) => {
                                 // If types differ, fall back to Unknown.
-                                let existing_unwrapped = types::unwrap_nonnull(existing);
-                                let ty_unwrapped = types::unwrap_nonnull(&ty);
+                                let existing_unwrapped = unwrap_nonnull(existing);
+                                let ty_unwrapped = unwrap_nonnull(&ty);
                                 if std::mem::discriminant(existing_unwrapped)
                                     != std::mem::discriminant(ty_unwrapped)
                                 {
@@ -450,7 +449,7 @@ fn infer_add(lt: &Type, rt: &Type) -> Type {
         (Type::Scalar(a), Type::Scalar(b)) if is_string_vt(a) && is_string_vt(b) => lt.clone(),
         (Type::TypedList(_), Type::TypedList(_)) => lt.clone(),
         (Type::Scalar(a), Type::Scalar(b)) => {
-            if let Some(promoted) = types::numeric_promotion(a, b) {
+            if let Some(promoted) = numeric_promotion(a, b) {
                 return Type::Scalar(promoted);
             }
             if is_temporal_vt(a) && is_duration_vt(b) {
@@ -471,7 +470,7 @@ fn infer_add(lt: &Type, rt: &Type) -> Type {
 fn infer_sub(lt: &Type, rt: &Type) -> Type {
     match (lt, rt) {
         (Type::Scalar(a), Type::Scalar(b)) => {
-            if let Some(promoted) = types::numeric_promotion(a, b) {
+            if let Some(promoted) = numeric_promotion(a, b) {
                 return Type::Scalar(promoted);
             }
             if is_temporal_vt(a) && is_temporal_vt(b) {
@@ -497,7 +496,7 @@ fn infer_mul_div(lt: &Type, rt: &Type) -> Type {
         (Type::Scalar(a), Type::Scalar(b)) if is_numeric_vt(a) && is_duration_vt(b) => {
             Type::Scalar(ValueType::Duration)
         }
-        (Type::Scalar(a), Type::Scalar(b)) => match types::numeric_promotion(a, b) {
+        (Type::Scalar(a), Type::Scalar(b)) => match numeric_promotion(a, b) {
             Some(promoted) => Type::Scalar(promoted),
             None => Type::Unknown,
         },
@@ -515,18 +514,18 @@ fn infer_aggregate(env: &TypeEnv<'_>, func: AggregateFunc, arg: Option<&Expr>) -
         AggregateFunc::Sum => {
             let inner = arg.map_or(Type::Unknown, |e| infer_expr(env, e));
             match &inner {
-                Type::Scalar(vt) if types::is_unsigned_vt(vt) => Type::Scalar(ValueType::Uint64 {
+                Type::Scalar(vt) if is_unsigned_vt(vt) => Type::Scalar(ValueType::Uint64 {
                     keyword: Keyword::new("UINT64"),
                 }),
-                Type::Scalar(vt) if types::is_integer_vt(vt) => Type::Scalar(ValueType::Int64 {
+                Type::Scalar(vt) if is_integer_vt(vt) => Type::Scalar(ValueType::Int64 {
                     keyword: Keyword::new("INT64"),
                 }),
-                Type::Scalar(vt) if types::is_decimal_vt(vt) => Type::Scalar(ValueType::Decimal {
+                Type::Scalar(vt) if is_decimal_vt(vt) => Type::Scalar(ValueType::Decimal {
                     keyword: Keyword::new("DECIMAL"),
                     precision: None,
                     scale: None,
                 }),
-                Type::Scalar(vt) if types::is_float_vt(vt) => Type::Scalar(ValueType::Float64 {
+                Type::Scalar(vt) if is_float_vt(vt) => Type::Scalar(ValueType::Float64 {
                     keyword: Keyword::new("FLOAT64"),
                 }),
                 other => other.clone(),
@@ -640,7 +639,7 @@ fn infer_cypher_function(name: &str, _env: &TypeEnv<'_>, _args: &[Expr]) -> Type
 
 // ── Expression checking (emits warnings) ──
 
-/// Check an expression in boolean context, emitting NonBooleanCondition if not boolean.
+/// Check an expression in boolean context, emitting `NonBooleanCondition` if not boolean.
 pub(crate) fn check_boolean_context(env: &mut TypeEnv<'_>, expr: &Expr) {
     let ty = infer_expr(env, expr);
     let unwrapped = unwrap_nonnull(&ty);
@@ -721,7 +720,7 @@ pub(crate) fn check_arithmetic(env: &mut TypeEnv<'_>, op: BinaryOp, left: &Expr,
     }
 }
 
-/// Check IS NULL / IS NOT NULL on NonNull properties.
+/// Check IS NULL / IS NOT NULL on `NonNull` properties.
 pub(crate) fn check_null_test(env: &mut TypeEnv<'_>, expr: &Expr, negated: bool) {
     let ty = infer_expr(env, expr);
     if matches!(&ty, Type::NonNull(_)) {
@@ -739,6 +738,13 @@ pub(crate) fn check_null_test(env: &mut TypeEnv<'_>, expr: &Expr, negated: bool)
 
 /// Infer the result type of a VALUE { ... } subquery.
 /// Creates a temporary env with pattern bindings to infer the RETURN column type.
+#[cfg_attr(
+    not(feature = "cypher"),
+    expect(
+        clippy::match_wildcard_for_single_variants,
+        reason = "the `cypher` feature adds variants the wildcard also covers"
+    )
+)]
 fn infer_value_subquery_type(env: &TypeEnv<'_>, cq: &CompositeQueryExpr) -> Type {
     use super::pattern::build_env_from_graph_pattern;
 
@@ -790,7 +796,7 @@ fn infer_value_subquery_type(env: &TypeEnv<'_>, cq: &CompositeQueryExpr) -> Type
             SelectBody::Items { items, .. } => items
                 .first()
                 .map_or(Type::Unknown, |item| infer_expr(&forked, &item.expr)),
-            _ => Type::Unknown,
+            SelectBody::Star { .. } => Type::Unknown,
         },
         _ => Type::Unknown,
     }

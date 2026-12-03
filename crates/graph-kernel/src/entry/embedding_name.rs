@@ -31,36 +31,43 @@ pub const EMBEDDING_NAME_CATALOG_MAX: u16 = u16::MAX - 1;
 
 impl EmbeddingNameId {
     #[inline]
+    #[must_use]
     pub const fn from_raw(raw: u16) -> Self {
         Self(raw)
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u16 {
         self.0
     }
 
     #[inline]
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 2] {
         self.0.to_le_bytes()
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 2]) -> Self {
         Self(u16::from_le_bytes(bytes))
     }
 
     #[inline]
+    #[must_use]
     pub const fn to_be_bytes(self) -> [u8; 2] {
         self.0.to_be_bytes()
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_be_bytes(bytes: [u8; 2]) -> Self {
         Self(u16::from_be_bytes(bytes))
     }
 
     #[inline]
+    #[must_use]
     pub const fn is_reserved(self) -> bool {
         self.0 == 0
     }

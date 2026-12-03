@@ -13,9 +13,7 @@ pub(super) fn set_reoptimization_hints(
     annotations: &mut PlanAnnotations,
     stats: Option<&dyn GraphStats>,
 ) {
-    let has_stats = stats
-        .and_then(super::super::stats::GraphStats::avg_degree)
-        .is_some();
+    let has_stats = stats.and_then(GraphStats::avg_degree).is_some();
 
     for (i, op) in ops.iter().enumerate() {
         match op {

@@ -34,7 +34,7 @@ pub(crate) struct JournalDelta {
     pub(crate) hot_forward_vertices: Vec<LocalVertexId>,
 }
 
-/// How long one PlanExecution attempt may stay suspended before its continuation is refused.
+/// How long one `PlanExecution` attempt may stay suspended before its continuation is refused.
 /// A bound on a single attempt only: the journal's lifetime is the Router's retired watermark,
 /// not time.
 const PLAN_ATTEMPT_SUSPENSION_LIMIT_NS: u64 = 9 * 24 * 60 * 60 * 1_000_000_000;
@@ -124,7 +124,7 @@ impl GraphStore {
         Ok(Some(entry))
     }
 
-    /// Fence an already-admitted PlanExecution future at actual poll re-entry.
+    /// Fence an already-admitted `PlanExecution` future at actual poll re-entry.
     ///
     /// The caller performs its initial journal-first replay check in the first poll. Every
     /// subsequent poll validates the state observed when this future last suspended. Its
@@ -133,7 +133,7 @@ impl GraphStore {
     /// time fence, including operations that have not started yet.
     ///
     /// This neither rolls back earlier message segments nor permanently fences a mutation ID.
-    pub(crate) async fn guard_plan_continuation<F: std::future::Future>(
+    pub(crate) async fn guard_plan_continuation<F: Future>(
         &self,
         mutation_id: Option<MutationId>,
         execution: F,
@@ -142,7 +142,7 @@ impl GraphStore {
             .await
     }
 
-    async fn guard_plan_continuation_with_clock<F: std::future::Future>(
+    async fn guard_plan_continuation_with_clock<F: Future>(
         &self,
         mutation_id: Option<MutationId>,
         execution: F,
@@ -162,9 +162,9 @@ impl GraphStore {
             })
         };
         poll_fn(|cx| {
-            if !now()
+            if now()
                 .checked_sub(started_at_ns)
-                .is_some_and(|elapsed| elapsed <= PLAN_ATTEMPT_SUSPENSION_LIMIT_NS)
+                .is_none_or(|elapsed| elapsed > PLAN_ATTEMPT_SUSPENSION_LIMIT_NS)
             {
                 return Poll::Ready(Err("plan execution attempt expired while suspended"));
             }
@@ -226,7 +226,7 @@ impl GraphStore {
         )?))
     }
 
-    /// Resumable ordered-edge replay (ADR 0060): addressed by mutation_id and the stable request
+    /// Resumable ordered-edge replay (ADR 0060): addressed by `mutation_id` and the stable request
     /// fingerprint. The committed prefix length in the stored identity is a result of execution,
     /// not an input, so it is deliberately excluded from the comparison; the Router pins one child
     /// mutation per committed chunk and its durable receipt pins the exact request.
@@ -318,7 +318,7 @@ impl GraphStore {
         )?))
     }
 
-    /// Resumable ordered-vertex replay (ADR 0060): addressed by mutation_id and the stable request
+    /// Resumable ordered-vertex replay (ADR 0060): addressed by `mutation_id` and the stable request
     /// fingerprint; see [`Self::ordered_edge_batch_resumable_replay_result`] for the rationale.
     pub(crate) fn ordered_vertex_batch_resumable_replay_result(
         &self,
@@ -529,7 +529,7 @@ impl GraphStore {
         } = delta;
         self.commit_record_completed_ordered_vertex_batch_journal_at(
             ic_time_ns(),
-            crate::facade::JournalDelta {
+            JournalDelta {
                 mutation_id,
                 row_count,
                 emitted_delta_first_seq,
@@ -541,6 +541,7 @@ impl GraphStore {
         );
     }
 
+    #[must_use]
     pub fn get_mutation_journal_entry(
         &self,
         mutation_id: MutationId,
@@ -625,7 +626,7 @@ impl GraphStore {
     }
 
     /// Atomically record the completed identity and receipt fields for an ordered edge batch.
-    /// Ordered batches never use the PlanExecution continuation state.
+    /// Ordered batches never use the `PlanExecution` continuation state.
     pub(crate) fn commit_record_completed_ordered_edge_batch_journal_at(
         &self,
         now_ns: u64,
@@ -676,7 +677,7 @@ impl GraphStore {
     ) {
         self.commit_record_completed_ordered_edge_batch_journal_at(
             ic_time_ns(),
-            crate::facade::JournalDelta {
+            JournalDelta {
                 mutation_id,
                 row_count,
                 emitted_delta_first_seq,
@@ -1025,6 +1026,7 @@ impl GraphStore {
         });
     }
 
+    #[must_use]
     pub fn pending_label_stats_deltas(
         &self,
         from_seq: ShardEventSeq,
@@ -1333,7 +1335,7 @@ mod tests {
             let error = if ordered {
                 store.commit_record_completed_ordered_edge_batch_journal_at(
                     11,
-                    crate::facade::JournalDelta {
+                    JournalDelta {
                         mutation_id: id,
                         row_count: 1,
                         emitted_delta_first_seq: None,
@@ -1501,7 +1503,7 @@ mod tests {
                 },
             )
             .expect("persist delta");
-        store.commit_record_completed_mutation_journal(crate::facade::JournalDelta {
+        store.commit_record_completed_mutation_journal(JournalDelta {
             mutation_id: 11.into(),
             row_count: 5,
             emitted_delta_first_seq: Some(event.shard_event_seq),
@@ -1522,7 +1524,7 @@ mod tests {
             journal.emitted_delta_last_seq(),
             Some(event.shard_event_seq)
         );
-        assert_eq!(journal.hot_forward_vertices().to_vec(), vec![7, 42]);
+        assert_eq!(journal.hot_forward_vertices().clone(), vec![7, 42]);
 
         let wire = store
             .get_mutation_journal_entry(11.into())
@@ -1717,7 +1719,7 @@ mod tests {
         };
         store.commit_record_completed_ordered_edge_batch_journal_at(
             12,
-            crate::facade::JournalDelta {
+            JournalDelta {
                 mutation_id: 12_000.into(),
                 row_count: 2,
                 emitted_delta_first_seq: Some(4.into()),
@@ -1770,7 +1772,7 @@ mod tests {
         };
         store.commit_record_completed_ordered_edge_batch_journal_at(
             12,
-            crate::facade::JournalDelta {
+            JournalDelta {
                 mutation_id: 12_002.into(),
                 row_count: 2,
                 emitted_delta_first_seq: Some(6.into()),
@@ -1811,7 +1813,9 @@ mod tests {
                 assert_eq!(mutation_id, 12_002);
                 assert_eq!(graph_request_fingerprint, [11; 32]);
             }
-            other => panic!("unexpected retired replay result: {other:?}"),
+            other @ GraphOrderedEdgeBatchResult::V1(_) => {
+                panic!("unexpected retired replay result: {other:?}")
+            }
         }
         assert_eq!(
             store.retire_ordered_mutation_at(22, 12_002.into(), [12; 32]),

@@ -185,7 +185,7 @@ impl GraphStore {
     /// Enumerates the canonical incident-edge references that the purge will remove.
     ///
     /// Directed out-edges are already canonical (forward row at `vertex_id`); directed in-edges
-    /// and undirected rows are resolved through CounterpartScan because per-store bucket slots
+    /// and undirected rows are resolved through `CounterpartScan` because per-store bucket slots
     /// are independent (a forward-only compaction moves one half but not the other). This mirrors
     /// [`apply_maintenance_change`], which clears sidecars at the same canonical handles.
     ///
@@ -544,7 +544,7 @@ mod tests {
                 assert_eq!(label_id, wire_label.raw());
                 assert_eq!(slot_index, forward_slots[0]);
             }
-            other => panic!("unexpected subject {other:?}"),
+            other @ IndexBuildSubject::Vertex { .. } => panic!("unexpected subject {other:?}"),
         }
 
         // Drain the admitted watermark (sidecar insert + removal) so the scope can be removed.
@@ -744,7 +744,7 @@ mod tests {
         )
         .expect("mark pre-fold");
         store
-            .run_maintenance_best_effort(crate::facade::store::MaintenanceBudget {
+            .run_maintenance_best_effort(MaintenanceBudget {
                 max_instructions: 0,
                 reserve_instructions: 0,
                 max_steps: None,

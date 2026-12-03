@@ -7,7 +7,6 @@
     not(test),
     expect(
         clippy::unwrap_used,
-        elided_lifetimes_in_paths,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -41,7 +40,7 @@ struct Example {
 }
 
 impl Example {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(cx: &mut Context<'_, Self>) -> Self {
         let scene = cx.new(|_cx| GraphScene::new().with_layout(Box::new(FixedLayout)));
 
         scene.update(cx, |scene, cx| {
@@ -103,7 +102,7 @@ impl Example {
 }
 
 impl Render for Example {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
         div()
             .size_full()
             .bg(gpui::hsla(0.0, 0.0, 0.1, 1.0))

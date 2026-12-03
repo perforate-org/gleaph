@@ -99,14 +99,14 @@ mod tests {
             metric: VectorMetric::L2Squared,
             encoding: gleaph_graph_kernel::vector_index::VectorEncoding::F32,
             dims: 2,
-            labels: vec![gleaph_graph_kernel::entry::VertexLabelId::from_raw(1)],
+            labels: vec![VertexLabelId::from_raw(1)],
         }
     }
 
     fn spec_with_labels(
         name: u16,
         index_id: u32,
-        labels: Vec<gleaph_graph_kernel::entry::VertexLabelId>,
+        labels: Vec<VertexLabelId>,
     ) -> IndexedEmbeddingSpec {
         IndexedEmbeddingSpec {
             embedding_name_id: name,
@@ -165,8 +165,8 @@ mod tests {
     fn label_loss_dispatches_remove_for_fell_out_index() {
         with_routing(|store| {
             let vid = store.insert_vertex().expect("vertex");
-            let l1 = gleaph_graph_kernel::entry::VertexLabelId::from_raw(1);
-            let l2 = gleaph_graph_kernel::entry::VertexLabelId::from_raw(2);
+            let l1 = VertexLabelId::from_raw(1);
+            let l2 = VertexLabelId::from_raw(2);
             // Index 7 is scoped to label 1; index 8 to label 2. The vertex loses label 1 and has no
             // remaining labels, so it fell out of index 7 only.
             let _guard = vector_catalog_context::enter_indexed(&[
@@ -187,8 +187,8 @@ mod tests {
     fn label_loss_skips_index_vertex_still_qualifies_for() {
         with_routing(|store| {
             let vid = store.insert_vertex().expect("vertex");
-            let l1 = gleaph_graph_kernel::entry::VertexLabelId::from_raw(1);
-            let l2 = gleaph_graph_kernel::entry::VertexLabelId::from_raw(2);
+            let l1 = VertexLabelId::from_raw(1);
+            let l2 = VertexLabelId::from_raw(2);
             // Index 7 is scoped to {1, 2}. The vertex loses label 1 but still has label 2, so it
             // still qualifies for index 7 and no remove is dispatched.
             let _guard =
@@ -202,7 +202,7 @@ mod tests {
     fn label_loss_with_no_catalog_dispatches_nothing() {
         with_routing(|store| {
             let vid = store.insert_vertex().expect("vertex");
-            let l1 = gleaph_graph_kernel::entry::VertexLabelId::from_raw(1);
+            let l1 = VertexLabelId::from_raw(1);
             dispatch_vertex_removes_for_label_loss(vid, l1, &[], 7);
             assert!(vector_pending::pending_snapshot().is_empty());
         });

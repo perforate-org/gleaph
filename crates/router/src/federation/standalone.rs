@@ -165,7 +165,7 @@ mod tests {
             .expect("register shard");
             futures::executor::block_on(store.admin_attach_index_shard(
                 admin,
-                crate::types::AdminAttachIndexShardArgs {
+                AdminAttachIndexShardArgs {
                     logical_graph_name: "tenant.main".into(),
                     shard_id,
                     index_canister: graph_principal(2),
@@ -331,8 +331,8 @@ mod tests {
 
     #[test]
     fn from_plans_multi_shard_still_drops_label_only_multi_variable_prefix() {
-        let store = crate::facade::store::RouterStore::new();
-        store.init_from_args(&crate::init::RouterInitArgs {
+        let store = RouterStore::new();
+        store.init_from_args(&RouterInitArgs {
             issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
@@ -352,7 +352,7 @@ mod tests {
             .expect("register shard");
             futures::executor::block_on(store.admin_attach_index_shard(
                 admin,
-                crate::types::AdminAttachIndexShardArgs {
+                AdminAttachIndexShardArgs {
                     logical_graph_name: "tenant.main".into(),
                     shard_id,
                     index_canister: graph_principal(2),

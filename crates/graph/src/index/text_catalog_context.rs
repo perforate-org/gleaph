@@ -122,9 +122,13 @@ pub(crate) fn has_spec_for_property(property_id: PropertyId) -> bool {
 
 /// Cheap gate for whole-vertex removals: `true` when any text spec is installed at all. A single
 /// delete op covers every indexed property of the vertex (the doc key is the vertex identity).
-// Its only production caller is the vertex-delete hook awaiting wiring in
-// `crate::facade::store::vertex_delete`.
-#[cfg_attr(not(test), expect(dead_code))]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "Its only production caller is the vertex-delete hook awaiting wiring in `crate::facade::store::vertex_delete`."
+    )
+)]
 pub(crate) fn has_specs() -> bool {
     CURRENT.with(|c| c.borrow().as_ref().is_some_and(|specs| !specs.is_empty()))
 }

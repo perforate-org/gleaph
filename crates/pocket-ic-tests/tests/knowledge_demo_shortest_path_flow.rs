@@ -2,7 +2,7 @@
 //! END-TO-END for a NON-OWNER after publication, closing the last broken demo scenario
 //! (plan 0310 diagnosis / GAP-2026-08-26-004; standalone label-anchor seeding in plan 0311).
 //!
-//! The op reads incoming from the sink (`graph-databases` has zero outgoing RELATED_TO in
+//! The op reads incoming from the sink (`graph-databases` has zero outgoing `RELATED_TO` in
 //! the demo seeds), so the matched chain is the authored two-hop
 //! `Vector search -> GraphRAG -> Graph databases`. This flow replays exactly that fixture:
 //!
@@ -16,7 +16,6 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -45,7 +44,7 @@ fn dev() -> Principal {
     Principal::from_slice(&[0x0D; 29])
 }
 
-/// Typed schema with one directed RELATED_TO edge label between Concepts.
+/// Typed schema with one directed `RELATED_TO` edge label between Concepts.
 fn bind_typed_schema(env: &FederationEnv) {
     let ddl = format!(
         "CREATE GRAPH TYPE kct {{ NODE Concept {{ name STRING }}, \
@@ -73,7 +72,7 @@ fn insert_related_edge(env: &FederationEnv, key: &str, from_name: &str, to_name:
     drain_maintenance_via_timer(env, env.graph_source);
 }
 
-/// Seed the authored chain Vector search → GraphRAG → Graph databases; every RELATED_TO
+/// Seed the authored chain Vector search → `GraphRAG` → Graph databases; every `RELATED_TO`
 /// edge points toward the sink `Graph databases`, mirroring the demo seeds' polarity.
 fn seed_related_chain(env: &FederationEnv) {
     insert_concept(env, "shortest-path-seed-sink", "Graph databases");

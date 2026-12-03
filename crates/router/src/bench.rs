@@ -132,7 +132,7 @@ fn setup_vector_frontier_rows_1024(one_marker_per_lane: bool) {
             assert!(table.insert(key, value).is_none());
         }
     });
-    crate::facade::stable::ROUTER_MUTATION_COUNTER
+    ROUTER_MUTATION_COUNTER
         .with_borrow_mut(|counter| counter.set(MAX_VECTOR_INGEST_OUTBOX_ROWS as u64));
 }
 
@@ -383,8 +383,8 @@ use gleaph_graph_kernel::plan_exec::UniqueClaimDispatch;
 
 const BENCH_CONSTRAINT: ConstraintNameId = ConstraintNameId::from_raw(1);
 
-fn bench_caller() -> candid::Principal {
-    candid::Principal::anonymous()
+fn bench_caller() -> Principal {
+    Principal::anonymous()
 }
 
 fn bench_claims(count: u32) -> Vec<UniqueClaimDispatch> {
@@ -398,14 +398,14 @@ fn bench_claims(count: u32) -> Vec<UniqueClaimDispatch> {
 }
 
 /// The journal key the unique-reservation benchmarks reserve under.
-fn bench_unique_key(graph: GraphId) -> crate::facade::stable::label_stats::ClientMutationKey {
-    crate::facade::stable::label_stats::ClientMutationKey::request(graph, 1, 0)
+fn bench_unique_key(graph: GraphId) -> ClientMutationKey {
+    ClientMutationKey::request(graph, 1, 0)
 }
 
 fn bench_dispatch() -> Vec<ShardDispatch> {
     vec![ShardDispatch {
         shard_id: ShardId::new(0),
-        graph_canister: candid::Principal::anonymous(),
+        graph_canister: Principal::anonymous(),
         seed_bindings_blob: None,
         resolved_search_blob: None,
     }]
@@ -460,8 +460,7 @@ fn bench_router_client_key_reserve_1024() -> canbench_rs::BenchResult {
     let fingerprint = [7u8; 32];
     let now = 1_000_000_000;
     let session = crate::facade::store::test_mutation_key(bench_caller(), graph, "bench").session;
-    let key =
-        |seq| crate::facade::stable::label_stats::ClientMutationKey::request(graph, session, seq);
+    let key = |seq| ClientMutationKey::request(graph, session, seq);
     for seq in 0..1024 {
         store
             .reserve_mutation_id_for_client_key_at(key(seq), fingerprint, now)
@@ -607,10 +606,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 static INLINE_BENCH_GRAPH_SEED: AtomicU32 = AtomicU32::new(1);
 
-fn bench_inline_graph_id() -> gleaph_graph_kernel::entry::GraphId {
-    gleaph_graph_kernel::entry::GraphId::from_raw(
-        900_000 + INLINE_BENCH_GRAPH_SEED.fetch_add(1, Ordering::SeqCst),
-    )
+fn bench_inline_graph_id() -> GraphId {
+    GraphId::from_raw(900_000 + INLINE_BENCH_GRAPH_SEED.fetch_add(1, Ordering::SeqCst))
 }
 
 #[bench(raw)]
@@ -1074,7 +1071,7 @@ fn bench_bulk_load_receipt_insert_max_operations() -> canbench_rs::BenchResult {
         let _scope = canbench_rs::bench_scope("bulk_load_receipt_insert_max_operations");
         let encoded = row.to_bytes();
         black_box(encoded);
-        let child_id = crate::facade::store::RouterStore::new()
+        let child_id = RouterStore::new()
             .admit_bulk_load_child(
                 BulkChildRef {
                     client_key: black_box(client_key),
@@ -1104,7 +1101,7 @@ fn bulk_bench_gc_row_key(ordinal: u64) -> ClientMutationKey {
 fn bench_bulk_load_update_row_gc_64_rows() -> canbench_rs::BenchResult {
     use crate::facade::stable::bulk_load::BulkLoadChunkReceiptKey;
     use crate::facade::stable::label_stats::RouterMutationRequestIdentityV1;
-    let store = crate::facade::store::RouterStore::new();
+    let store = RouterStore::new();
     seed_bulk_bench_parent(BulkLoadLifecycleV1::Open, 0);
     ROUTER_MUTATION_COUNTER.with_borrow_mut(|counter| counter.set(BULK_BENCH_PARENT_ID));
     store
@@ -1168,7 +1165,7 @@ fn bench_bulk_load_update_row_gc_64_rows() -> canbench_rs::BenchResult {
 fn bench_bulk_load_update_readmission_64_rows() -> canbench_rs::BenchResult {
     use crate::facade::store::bulk_load::BulkLoadUpdateAdmission;
     use gleaph_graph_kernel::federation::ENCODED_VERTEX_ID_BYTES;
-    let store = crate::facade::store::RouterStore::new();
+    let store = RouterStore::new();
     seed_bulk_bench_parent(BulkLoadLifecycleV1::Open, 0);
     ROUTER_MUTATION_COUNTER.with_borrow_mut(|counter| counter.set(BULK_BENCH_PARENT_ID));
     let ids = vec![vec![1; ENCODED_VERTEX_ID_BYTES]; 64];
@@ -1205,7 +1202,7 @@ fn bench_bulk_load_update_progress_64_rows() -> canbench_rs::BenchResult {
     use crate::facade::store::bulk_load::BulkLoadUpdateDispatchGate;
     use gleaph_graph_kernel::federation::ENCODED_VERTEX_ID_BYTES;
     const ROWS: u64 = 64;
-    let store = crate::facade::store::RouterStore::new();
+    let store = RouterStore::new();
     let setup = || {
         seed_bulk_bench_parent(BulkLoadLifecycleV1::Open, 0);
         ROUTER_MUTATION_COUNTER.with_borrow_mut(|counter| counter.set(BULK_BENCH_PARENT_ID));
@@ -1278,7 +1275,7 @@ fn bench_bulk_load_finalize_scan_max_rows() -> canbench_rs::BenchResult {
         },
         row_count,
     );
-    let store = crate::facade::store::RouterStore::new();
+    let store = RouterStore::new();
     let page_count = row_count.div_ceil(BULK_LOAD_FINALIZE_SCAN_ROWS_PER_STEP);
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope("bulk_load_finalize_scan_max_rows");
@@ -1295,7 +1292,7 @@ fn bench_bulk_load_finalize_scan_max_rows() -> canbench_rs::BenchResult {
 fn bench_bulk_load_receipt_gc_max_delete() -> canbench_rs::BenchResult {
     let row_count = BULK_LOAD_RECEIPT_GC_ROWS_PER_STEP * 2;
     seed_bulk_bench_parent(BulkLoadLifecycleV1::Completed, row_count);
-    let store = crate::facade::store::RouterStore::new();
+    let store = RouterStore::new();
     let page_count = row_count.div_ceil(BULK_LOAD_RECEIPT_GC_ROWS_PER_STEP);
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope("bulk_load_receipt_gc_max_delete");
@@ -1341,7 +1338,7 @@ fn bench_execute_args(
         target_shard_id: dispatch.shard_id,
         element_id_encoding_key: [7; 16],
         mutation_id: Some(MutationId::new(1)),
-        caller: candid::Principal::anonymous(),
+        caller: Principal::anonymous(),
         plan_blob,
         params_blob,
         mode: GqlExecutionMode::Update,

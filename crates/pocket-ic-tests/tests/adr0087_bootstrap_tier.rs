@@ -33,9 +33,7 @@
         clippy::cast_possible_truncation,
         clippy::expect_used,
         clippy::too_many_lines,
-        clippy::unnecessary_trailing_comma,
         clippy::unused_async_trait_impl,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -463,11 +461,7 @@ fn read_active_release(
             Encode!(&()).expect("encode"),
         )
         .expect("release_get_active");
-    Decode!(
-        &bytes,
-        Option<gleaph_artifact_api::types::ReleaseActivateResult>
-    )
-    .expect("decode release_get_active")
+    Decode!(&bytes, Option<ReleaseActivateResult>).expect("decode release_get_active")
 }
 
 #[test]
@@ -477,7 +471,7 @@ fn bootstrap_tier_deploys_and_upgrades_provision_end_to_end() {
     let adapter = ManagementPicAdapter::new(&pic, gov());
 
     // --- deploy through the operator stack, including the real JSON init-args loader ---
-    let init_json = format!(r#"{{"governance_principal":"{}"}}"#, gov().to_text(),);
+    let init_json = format!(r#"{{"governance_principal":"{}"}}"#, gov().to_text());
     let init_args = load_init_args(BootstrapKind::Provision, Some(&init_json), None)
         .expect("provision init args from operator mirror");
     let request = DeployRequest {

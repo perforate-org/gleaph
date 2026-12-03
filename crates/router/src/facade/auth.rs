@@ -53,17 +53,20 @@ pub fn grant_admins(principals: &[Principal]) {
 }
 
 /// Effective capabilities of `principal`; empty for unknown or anonymous callers.
+#[must_use]
 pub fn caps_of(principal: &Principal) -> AdminCaps {
     ROUTER_AUTH_STATE.with_borrow(|auth| auth.caps_of(principal))
 }
 
 /// Whether `principal` holds `cap` (or a superset).
+#[must_use]
 pub fn has_cap(principal: &Principal, cap: AdminCaps) -> bool {
     ROUTER_AUTH_STATE.with_borrow(|auth| auth.has_cap(principal, cap))
 }
 
 /// Whether `principal` holds at least one administrative capability. Anonymous always
 /// resolves to the empty set.
+#[must_use]
 pub fn has_any_cap(principal: &Principal) -> bool {
     !caps_of(principal).is_empty()
 }
@@ -160,6 +163,7 @@ pub fn add_elevation_grant(
 /// covers `graph_raw`: a graph-scoped `ReadMetadata` row or the cross-graph
 /// `ControlPlane` scope ([ADR 0080]). Exact-key probes only — no scan, and by the
 /// plane-disjointness contract these probes can never be satisfied by data-plane rows.
+#[must_use]
 pub fn holds_metadata_graph_access(graph_raw: u32, caller: &Principal) -> bool {
     let now_ns = crate::facade::store::ic_time_ns();
     ROUTER_AUTH_GRANTS.with_borrow(|grants| {
@@ -185,6 +189,7 @@ pub fn holds_metadata_graph_access(graph_raw: u32, caller: &Principal) -> bool {
 }
 
 /// Remove the exact grant row; `true` when it existed (REVOKE).
+#[must_use]
 pub fn remove_grant(subject: GrantSubject, privilege: &Privilege) -> bool {
     // Conditional-policy plans are derived from grant rows; any write invalidates the
     // per-caller lowered-plan heap cache so revocations take effect immediately
@@ -198,6 +203,10 @@ pub fn remove_grant(subject: GrantSubject, privilege: &Privilege) -> bool {
 /// (`purge_graph_vocabulary_partitions`) after a graph's label/property
 /// partitions leave the catalogs; ids are monotonic, so those rows could never
 /// match again. Returns the number of removed rows.
+#[expect(
+    clippy::must_use_candidate,
+    reason = "writes stable memory, a side effect clippy cannot see; callers may ignore the result"
+)]
 pub fn sweep_graph_grants(graph_raw: u32) -> usize {
     crate::policy_pushdown::invalidate_lowered_plan_cache();
     ROUTER_AUTH_GRANTS.with_borrow_mut(|grants| grants.revoke_all_for_graph(graph_raw))
@@ -207,6 +216,7 @@ pub fn sweep_graph_grants(graph_raw: u32) -> usize {
 /// autonomous timer in `crate::retention`. Removes only rows whose review window
 /// passed — rows that every enforcement read already treats as absent via expiry-aware
 /// `holds` — so no lowered-plan cache invalidation is needed and no verdict changes.
+#[must_use]
 pub fn sweep_expired_retention_rows(
     now_ns: u64,
     budget: usize,
@@ -217,6 +227,7 @@ pub fn sweep_expired_retention_rows(
 }
 
 /// Read-only existence probe for revoke preflights (expired rows still exist as state).
+#[must_use]
 pub fn grant_contains(subject: GrantSubject, privilege: &Privilege) -> bool {
     ROUTER_AUTH_GRANTS.with_borrow(|grants| grants.contains(subject, privilege))
 }
@@ -232,6 +243,7 @@ pub fn grant_rows() -> Vec<GrantRowEntry> {
 /// Backs the grant-derived arm of graph visibility in `facade::store::registry`: grantees
 /// of a shared graph may resolve it by name even though they are no tenant. The anonymous
 /// principal evaluates as the `PUBLIC` subject only.
+#[must_use]
 pub fn holds_any_graph_grant(graph_raw: u32, caller: &Principal) -> bool {
     let now_ns = crate::facade::store::ic_time_ns();
     ROUTER_AUTH_GRANTS.with_borrow(|grants| {
@@ -249,6 +261,7 @@ pub fn holds_any_graph_grant(graph_raw: u32, caller: &Principal) -> bool {
 /// `authz::StoredGrants` projection backing [`authz::vertex_scan_authority`], which
 /// both the enforcement probe (marker demand) and the request-build rewrite derive
 /// from. Expired rows are excluded (fail closed).
+#[must_use]
 pub fn collect_vertex_label_match_set(graph_raw: u32, caller: &Principal) -> (BTreeSet<u32>, bool) {
     let now_ns = crate::facade::store::ic_time_ns();
     ROUTER_AUTH_GRANTS.with_borrow(|grants| {

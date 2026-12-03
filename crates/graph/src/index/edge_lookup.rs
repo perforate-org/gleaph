@@ -241,7 +241,7 @@ fn scan_store_edge_equal(
 /// the packings are disjoint, so no deduplication is needed.
 fn store_scan_matching_edges(
     catalog_label_id: Option<u16>,
-    scan: impl Fn(Option<u16>) -> Vec<(gleaph_graph_kernel::entry::VertexId, u16, u32)>,
+    scan: impl Fn(Option<u16>) -> Vec<(VertexId, u16, u32)>,
 ) -> Vec<LocalEdgePosting> {
     let mut out = Vec::new();
     for label in store_scan_labels(catalog_label_id) {

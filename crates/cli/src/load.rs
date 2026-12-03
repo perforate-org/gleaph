@@ -74,7 +74,7 @@ pub struct LoadArgs {
     /// One YAML/JSON artifact, or the vertices and edges NDJSON files.
     #[arg(value_name = "ARTIFACT")]
     pub artifacts: Vec<PathBuf>,
-    /// Router canister principal (required unless supplied by GLEAPH_CANISTER or `gleaph.toml`).
+    /// Router canister principal (required unless supplied by `GLEAPH_CANISTER` or `gleaph.toml`).
     #[arg(long, value_name = "PRINCIPAL")]
     pub canister: Option<String>,
     /// Logical graph name; omitted for the caller's default (HOME) graph.
@@ -140,6 +140,7 @@ pub enum LoadError {
 }
 
 impl LoadError {
+    #[must_use]
     pub fn exit_code(&self) -> u8 {
         match self {
             LoadError::Usage(_) | LoadError::Artifact(_) => 2,
@@ -157,6 +158,7 @@ pub enum LoadOutcome {
 }
 
 /// A job as the CLI prints and accepts it: `SESSION:SEQ`.
+#[must_use]
 pub fn format_job(job: BulkLoadJobId) -> String {
     format!("{}:{}", job.session, job.seq)
 }

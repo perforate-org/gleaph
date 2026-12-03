@@ -87,9 +87,7 @@ where
     // FnMut because authz-aware deepening (ADR 0078) invokes the same dispatch closure
     // once per round.
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
-    Vf: std::future::Future<
-            Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>,
-        >,
+    Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
 {
     try_execute_gql_search_with_anchor_embedding(entry, vector_search, |_, _, _| {
         std::future::ready(Err(RouterError::InvalidArgument(
@@ -106,11 +104,9 @@ pub(crate) async fn try_execute_gql_search_with_anchor_embedding<V, Vf, E, Ef>(
 ) -> Result<Option<GqlQueryResult>, RouterError>
 where
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
-    Vf: std::future::Future<
-            Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>,
-        >,
+    Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
     E: FnMut(candid::Principal, u32, VectorSubject) -> Ef,
-    Ef: std::future::Future<Output = Result<Option<Vec<u8>>, RouterError>>,
+    Ef: Future<Output = Result<Option<Vec<u8>>, RouterError>>,
 {
     let SearchEntry {
         plan,
@@ -363,7 +359,7 @@ fn deepening_may_start_round(next_round: u32) -> bool {
         )
 }
 
-/// Why a deepening search stopped after a finished round (ADR 0078; NonLeading per ADR 0092).
+/// Why a deepening search stopped after a finished round (ADR 0078; `NonLeading` per ADR 0092).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DeepeningStop {
     /// At least k authorized rows were observed; not truncated.
@@ -371,7 +367,7 @@ enum DeepeningStop {
     /// The vector index returned fewer candidates than requested: the candidate universe
     /// holds fewer than k authorized rows.
     CandidatesExhausted,
-    /// ADR 0092 (NonLeading only): cumulative `chain_survivors == cumulative dispatched`
+    /// ADR 0092 (`NonLeading` only): cumulative `chain_survivors == cumulative dispatched`
     /// and both below k — the global top-k was consumed with no chain loss, so the join was
     /// sparse. Complete, non-truncated answer (ADR 0034).
     Sparsity,
@@ -436,7 +432,7 @@ fn deepening_stop(
     None
 }
 
-/// Classify one finished round for a **NonLeading** SEARCH on the ADR 0092 receipt
+/// Classify one finished round for a **`NonLeading`** SEARCH on the ADR 0092 receipt
 /// criterion, cumulative across rounds (per shard aggregated to sums by the caller). The
 /// graph executor reports per shard how many dispatched candidates passed the lowered
 /// authorization/policy chain at the SEARCH binding, so the classifier can distinguish the
@@ -453,7 +449,7 @@ fn deepening_stop(
 ///   globally-nearest hit that legitimately joins to nothing yields an empty,
 ///   non-truncated answer).
 /// - candidate exhaustion with survivors < k → `CandidatesExhausted`: the fully-consumed
-///   candidate universe is a **complete, non-truncated** answer for NonLeading receipts;
+///   candidate universe is a **complete, non-truncated** answer for `NonLeading` receipts;
 ///   only budget exhaustion truncates (ADR 0092 exhaustion rule).
 /// - budget exhaustion with survivors < k → `BudgetExhausted`: truncated — more candidates
 ///   exist beyond the budget bound.
@@ -545,9 +541,7 @@ async fn dispatch_deepening_search<V, Vf>(
 ) -> Result<GqlQueryResult, RouterError>
 where
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
-    Vf: std::future::Future<
-            Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>,
-        >,
+    Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
 {
     let SearchDispatch {
         plan,
@@ -628,7 +622,7 @@ where
                     leading_tail.as_ref().expect("leading artifacts prepared");
                 let seeds_by_shard =
                     build_search_seeds(binding, alias, required_label_ids, &hits, def.metric)?;
-                dispatch_search_read_plan(crate::gql_search::SearchReadPlan {
+                dispatch_search_read_plan(SearchReadPlan {
                     graph_id,
                     stripped_plan_blob,
                     stripped_plan,
@@ -1182,7 +1176,7 @@ fn extract_search_filter(
     // A top-level OR that did not match the shared disjunction extractor contains an unsupported
     // leaf (nested logical operator, computed operand, non-comparison, etc.). Report a clear
     // shape error before falling through to the conjunction classifier.
-    if matches!(&expr.kind, gleaph_gql::ast::ExprKind::Or(..)) {
+    if matches!(&expr.kind, ExprKind::Or(..)) {
         return Err(RouterError::InvalidArgument(
             "SEARCH ... WHERE OR-connected arms must be equality or range comparisons between a property of the searched binding and a literal or parameter in this slice".into(),
         ));
@@ -1210,7 +1204,7 @@ fn extract_search_filter(
                     property_name,
                     value_expr,
                 },
-                _ => unreachable!(),
+                SearchPredicate::Range(..) => unreachable!(),
             })
             .collect();
         validate_pure_equality_arms(&arms)?;
@@ -1224,7 +1218,7 @@ fn extract_search_filter(
                     op,
                     value_expr,
                 },
-                _ => unreachable!(),
+                SearchPredicate::Equality(..) => unreachable!(),
             })
             .collect();
         validate_search_filter_ranges(&ranges)
@@ -1335,13 +1329,13 @@ fn split_search_predicate(
 ) -> Result<SearchPredicate, RouterError> {
     fn is_bound_property(expr: &gleaph_gql::ast::Expr, binding: &str) -> Option<String> {
         match &expr.kind {
-            gleaph_gql::ast::ExprKind::PropertyAccess {
+            ExprKind::PropertyAccess {
                 expr: base,
                 property,
             } => {
                 if matches!(
                     &base.kind,
-                    gleaph_gql::ast::ExprKind::Variable(name) if name == binding
+                    ExprKind::Variable(name) if name == binding
                 ) {
                     Some(property.clone())
                 } else {
@@ -1353,13 +1347,10 @@ fn split_search_predicate(
     }
 
     fn is_literal_or_parameter(expr: &gleaph_gql::ast::Expr) -> bool {
-        matches!(
-            &expr.kind,
-            gleaph_gql::ast::ExprKind::Literal(_) | gleaph_gql::ast::ExprKind::Parameter(_)
-        )
+        matches!(&expr.kind, ExprKind::Literal(_) | ExprKind::Parameter(_))
     }
 
-    let gleaph_gql::ast::ExprKind::Compare { left, op, right } = &expr.kind else {
+    let ExprKind::Compare { left, op, right } = &expr.kind else {
         return Err(RouterError::InvalidArgument(
             "SEARCH ... WHERE must be a comparison predicate".into(),
         ));
@@ -1405,7 +1396,7 @@ fn split_search_predicate(
                 ));
             }
         }
-        _ => {}
+        gleaph_gql::ast::CmpOp::Ne => {}
     }
 
     Err(RouterError::InvalidArgument(
@@ -1416,7 +1407,7 @@ fn split_search_predicate(
 fn collect_and_leaves(expr: &gleaph_gql::ast::Expr) -> Vec<gleaph_gql::ast::Expr> {
     fn walk(expr: &gleaph_gql::ast::Expr, out: &mut Vec<gleaph_gql::ast::Expr>) {
         match &expr.kind {
-            gleaph_gql::ast::ExprKind::And(left, right) => {
+            ExprKind::And(left, right) => {
                 walk(left, out);
                 walk(right, out);
             }
@@ -1431,7 +1422,7 @@ fn collect_and_leaves(expr: &gleaph_gql::ast::Expr) -> Vec<gleaph_gql::ast::Expr
 fn collect_or_leaves(expr: &gleaph_gql::ast::Expr) -> Vec<gleaph_gql::ast::Expr> {
     fn walk(expr: &gleaph_gql::ast::Expr, out: &mut Vec<gleaph_gql::ast::Expr>) {
         match &expr.kind {
-            gleaph_gql::ast::ExprKind::Or(left, right) => {
+            ExprKind::Or(left, right) => {
                 walk(left, out);
                 walk(right, out);
             }
@@ -1540,7 +1531,7 @@ async fn resolve_search_query<E, Ef>(
 ) -> Result<Vec<u8>, RouterError>
 where
     E: FnMut(candid::Principal, u32, VectorSubject) -> Ef,
-    Ef: std::future::Future<Output = Result<Option<Vec<u8>>, RouterError>>,
+    Ef: Future<Output = Result<Option<Vec<u8>>, RouterError>>,
 {
     let subject = match bound_anchor {
         Some(subject) => Some(subject),
@@ -2086,8 +2077,7 @@ pub(crate) async fn dispatch_search_read_plan(
         store.resolve_plan_labels(graph_id, std::slice::from_ref(stripped_plan))?;
     let resolved_properties =
         store.resolve_plan_properties(graph_id, std::slice::from_ref(stripped_plan))?;
-    let indexed_properties =
-        crate::facade::stable::indexed_catalog::load_indexed_property_catalog(graph_id);
+    let indexed_properties = indexed_catalog::load_indexed_property_catalog(graph_id);
     let dispatch_ready = store.graph_vector_dispatch_ready(graph_id);
     let indexed_embeddings =
         vector_index_catalog::to_indexed_embedding_catalog(graph_id, dispatch_ready);
@@ -3155,8 +3145,8 @@ async fn collect_bounded_candidates_for_label<F, Fut>(
     fetch_page: F,
 ) -> Result<Vec<VectorSubject>, RouterError>
 where
-    F: FnMut(RouterIndexClient, Option<gleaph_graph_kernel::index::PropertyPostingCursor>) -> Fut,
-    Fut: std::future::Future<Output = Result<PostingHitPage, String>>,
+    F: FnMut(RouterIndexClient, Option<PropertyPostingCursor>) -> Fut,
+    Fut: Future<Output = Result<PostingHitPage, String>>,
 {
     collect_bounded_candidates_inner(
         graph_id,
@@ -3177,9 +3167,9 @@ async fn collect_bounded_candidates_inner<F, Fut, L, Lfut>(
 ) -> Result<Vec<VectorSubject>, RouterError>
 where
     F: FnMut(RouterIndexClient, Option<PropertyPostingCursor>) -> Fut,
-    Fut: std::future::Future<Output = Result<PostingHitPage, String>>,
+    Fut: Future<Output = Result<PostingHitPage, String>>,
     L: FnMut(RouterIndexClient, u32, Vec<PostingHit>) -> Lfut,
-    Lfut: std::future::Future<Output = Result<Vec<PostingHit>, String>>,
+    Lfut: Future<Output = Result<Vec<PostingHit>, String>>,
 {
     let targets = store
         .graph_index_lookup_targets(graph_id)
@@ -3256,7 +3246,7 @@ mod tests {
     use std::rc::Rc;
 
     fn vector_search_unreachable() -> impl FnMut(
-        candid::Principal,
+        Principal,
         VectorSearchRequest,
     ) -> std::future::Ready<
         Result<VectorSearchResult, RouterError>,
@@ -3273,7 +3263,7 @@ mod tests {
     ) -> (
         std::sync::Arc<std::sync::atomic::AtomicUsize>,
         impl FnMut(
-            candid::Principal,
+            Principal,
             VectorSearchRequest,
         ) -> std::future::Ready<Result<VectorSearchResult, RouterError>>,
     ) {
@@ -3381,7 +3371,7 @@ mod tests {
         assert_eq!(
             anchor_projection
                 .iter()
-                .map(std::convert::AsRef::as_ref)
+                .map(AsRef::as_ref)
                 .collect::<Vec<_>>(),
             vec!["qid"],
             "the virtual embedding field is not a Graph property"
@@ -3903,7 +3893,7 @@ mod tests {
         assert_eq!(decoded.rows.len(), 4);
         assert!(matches!(
             &decoded.rows[0].columns[0].1,
-            gleaph_gql_ic_wire::GqlWireValue::Uint64(0)
+            GqlWireValue::Uint64(0)
         ));
 
         // At or below the cap the result passes through byte-identically.
@@ -3957,9 +3947,9 @@ mod tests {
 
     #[test]
     fn try_execute_gql_search_rejects_non_query_mode() {
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
-            issuing_principal: candid::Principal::anonymous(),
+            issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
         });
@@ -4000,7 +3990,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -4013,9 +4003,9 @@ mod tests {
 
     #[test]
     fn try_execute_gql_search_rejects_dml_tail() {
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
-            issuing_principal: candid::Principal::anonymous(),
+            issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
         });
@@ -4057,7 +4047,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -4335,7 +4325,7 @@ mod tests {
             graph_id,
             1,
             vector_index_catalog::VectorIndexTarget {
-                canister: candid::Principal::from_slice(&[9]),
+                canister: Principal::from_slice(&[9]),
             },
         )
         .unwrap();
@@ -4410,7 +4400,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             move |_target, request| {
                 *observed_by_search.lock().expect("record vector request") = Some(request);
@@ -4457,7 +4447,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ))
@@ -4488,7 +4478,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -4517,7 +4507,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -4547,7 +4537,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             mock,
         ));
@@ -4592,7 +4582,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             mock,
         ));
@@ -4676,9 +4666,9 @@ mod tests {
             ElementIdEncodingKey, GlobalVertexId, encode_global_vertex_id,
         };
 
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
-            issuing_principal: candid::Principal::anonymous(),
+            issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
         });
@@ -4712,9 +4702,9 @@ mod tests {
 
     #[test]
     fn analyze_search_shape_classifies_leading_prefix() {
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
-            issuing_principal: candid::Principal::anonymous(),
+            issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
         });
@@ -4726,9 +4716,9 @@ mod tests {
 
     #[test]
     fn analyze_search_shape_classifies_non_leading_position() {
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
-            issuing_principal: candid::Principal::anonymous(),
+            issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
         });
@@ -4740,9 +4730,9 @@ mod tests {
 
     #[test]
     fn analyze_search_shape_rejects_search_without_preceding_or_following_ops() {
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
-            issuing_principal: candid::Principal::anonymous(),
+            issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
         });
@@ -4771,9 +4761,9 @@ mod tests {
 
     #[test]
     fn analyze_search_shape_rejects_multiple_top_level_searches() {
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
-            issuing_principal: candid::Principal::anonymous(),
+            issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
         });
@@ -4815,9 +4805,9 @@ mod tests {
 
     #[test]
     fn analyze_search_shape_rejects_nested_search() {
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
-            issuing_principal: candid::Principal::anonymous(),
+            issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
         });
@@ -5011,7 +5001,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             mock,
         ));
@@ -5030,9 +5020,9 @@ mod tests {
 
     #[test]
     fn try_execute_gql_search_non_leading_rejects_dml_tail() {
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
-            issuing_principal: candid::Principal::anonymous(),
+            issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
         });
@@ -5055,7 +5045,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -5085,7 +5075,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -5175,7 +5165,7 @@ mod tests {
                     .iter()
                     .map(|a| match a {
                         SearchFilterDisjunctionArm::Equality(a) => a.property_name.as_str(),
-                        _ => panic!("expected equality arm"),
+                        SearchFilterDisjunctionArm::Range(_) => panic!("expected equality arm"),
                     })
                     .collect();
                 assert_eq!(names, vec!["category", "category"]);
@@ -5197,7 +5187,7 @@ mod tests {
                     .iter()
                     .map(|a| match a {
                         SearchFilterDisjunctionArm::Equality(a) => a.property_name.as_str(),
-                        _ => panic!("expected equality arm"),
+                        SearchFilterDisjunctionArm::Range(_) => panic!("expected equality arm"),
                     })
                     .collect();
                 assert_eq!(names, vec!["category", "tenant"]);
@@ -5267,7 +5257,7 @@ mod tests {
                     .iter()
                     .map(|a| match a {
                         SearchFilterDisjunctionArm::Range(r) => r.property_name.as_str(),
-                        _ => panic!("expected range arm"),
+                        SearchFilterDisjunctionArm::Equality(_) => panic!("expected range arm"),
                     })
                     .collect();
                 assert_eq!(names, vec!["price", "rating"]);
@@ -5475,9 +5465,9 @@ mod tests {
 
     #[test]
     fn analyze_search_shape_rejects_filtered_leading_without_label() {
-        let store = crate::facade::store::RouterStore::new();
+        let store = RouterStore::new();
         store.init_from_args(&crate::init::RouterInitArgs {
-            issuing_principal: candid::Principal::anonymous(),
+            issuing_principal: Principal::anonymous(),
             initial_admins: vec![],
             provision_canister: None,
         });
@@ -5536,7 +5526,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -5643,7 +5633,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ))
@@ -5749,7 +5739,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -5809,7 +5799,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -5850,7 +5840,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -6223,7 +6213,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -6281,7 +6271,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -6456,7 +6446,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -6814,7 +6804,7 @@ mod tests {
             interval.expect("interval must be non-empty");
         assert_eq!(
             low,
-            gleaph_gql::value_to_index_key_bytes(&Value::Text("doc".into()))
+            value_to_index_key_bytes(&Value::Text("doc".into()))
                 .unwrap()
                 .unwrap()
         );
@@ -6869,7 +6859,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -6928,7 +6918,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -6973,7 +6963,7 @@ mod tests {
         assert_eq!(low, vec![8, 4]);
         assert_eq!(
             high,
-            gleaph_gql::value_to_index_key_bytes(&Value::DateTime(100, 0))
+            value_to_index_key_bytes(&Value::DateTime(100, 0))
                 .unwrap()
                 .unwrap()
         );
@@ -7018,7 +7008,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -7096,7 +7086,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -7371,7 +7361,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -7432,7 +7422,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -7493,7 +7483,7 @@ mod tests {
                     std::collections::BTreeSet::new(),
                 ),
                 store: &store,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
             },
             vector_search_unreachable(),
         ));
@@ -7547,13 +7537,10 @@ mod tests {
         // must track the current target and advance only after that target's iterator is empty,
         // because a target may contribute more than one page.
         let target_idx = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-        let mut page_iters: Vec<_> = pages
-            .into_iter()
-            .map(std::iter::IntoIterator::into_iter)
-            .collect();
+        let mut page_iters: Vec<_> = pages.into_iter().map(IntoIterator::into_iter).collect();
         let mut filter_iters: Vec<_> = filtered_hits
             .into_iter()
-            .map(std::iter::IntoIterator::into_iter)
+            .map(IntoIterator::into_iter)
             .collect();
         pollster::block_on(collect_bounded_candidates_inner(
             graph_id,
@@ -9084,7 +9071,7 @@ mod tests {
             .collect();
         assert_eq!(cursors.len(), 2, "one call per source");
         assert!(
-            cursors.iter().all(std::option::Option::is_none),
+            cursors.iter().all(Option::is_none),
             "each source must start with a fresh cursor"
         );
     }

@@ -18,7 +18,6 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::comparison_chain,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
@@ -27,7 +26,6 @@
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::ref_option,
     clippy::struct_excessive_bools,
@@ -38,7 +36,6 @@
     clippy::wildcard_enum_match_arm,
     missing_docs,
     unreachable_pub,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(

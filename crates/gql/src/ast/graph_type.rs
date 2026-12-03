@@ -193,7 +193,7 @@ pub enum ValueType {
     Bool { keyword: Keyword },
 
     // — Character string types —
-    /// STRING [( max_length )]
+    /// STRING [( `max_length` )]
     String {
         min_length: Option<u64>,
         max_length: Option<u64>,
@@ -203,18 +203,18 @@ pub enum ValueType {
         keyword: Keyword,
         length: Option<u64>,
     },
-    /// VARCHAR [( max_length )] / CHARACTER VARYING [( max_length )]
+    /// VARCHAR [( `max_length` )] / CHARACTER VARYING [( `max_length` )]
     Varchar {
         keyword: Keyword,
         max_length: Option<u64>,
     },
 
     // — Byte string types —
-    /// BYTES [( max_length )]
+    /// BYTES [( `max_length` )]
     Bytes { max_length: Option<u64> },
     /// BINARY [( length )]
     Binary { length: Option<u64> },
-    /// VARBINARY [( max_length )] / BINARY VARYING [( max_length )]
+    /// VARBINARY [( `max_length` )] / BINARY VARYING [( `max_length` )]
     Varbinary {
         keyword: Keyword,
         max_length: Option<u64>,
@@ -279,19 +279,19 @@ pub enum ValueType {
     Date,
     /// TIME — UTC time without timezone info
     Time,
-    /// LOCAL TIME / TIME WITHOUT TIME ZONE / LOCAL_TIME
+    /// LOCAL TIME / TIME WITHOUT TIME ZONE / `LOCAL_TIME`
     LocalTime { keyword: Keyword },
-    /// ZONED TIME / TIME WITH TIME ZONE / ZONED_TIME
+    /// ZONED TIME / TIME WITH TIME ZONE / `ZONED_TIME`
     ZonedTime { keyword: Keyword },
     /// DATETIME
     DateTime,
     /// LOCAL DATETIME / LOCAL TIMESTAMP / TIMESTAMP WITHOUT TIME ZONE /
-    /// LOCAL_DATETIME / LOCAL_TIMESTAMP
+    /// `LOCAL_DATETIME` / `LOCAL_TIMESTAMP`
     LocalDateTime { keyword: Keyword },
-    /// ZONED DATETIME / TIMESTAMP WITH TIME ZONE / ZONED_DATETIME
+    /// ZONED DATETIME / TIMESTAMP WITH TIME ZONE / `ZONED_DATETIME`
     ZonedDateTime { keyword: Keyword },
     /// bare TIMESTAMP (no WITH/WITHOUT qualifier; those go through
-    /// ZonedDateTime / LocalDateTime respectively)
+    /// `ZonedDateTime` / `LocalDateTime` respectively)
     Timestamp,
 
     // — Duration types —
@@ -303,7 +303,7 @@ pub enum ValueType {
     DurationDayToSecond,
 
     // — Constructed types —
-    /// LIST / ARRAY ( element_type ) [( max_length )]
+    /// LIST / ARRAY ( `element_type` ) [( `max_length` )]
     List {
         keyword: Keyword,
         #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]

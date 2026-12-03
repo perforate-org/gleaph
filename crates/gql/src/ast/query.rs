@@ -274,7 +274,7 @@ pub enum SetOp {
     derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
 )]
 pub enum SchemaReference {
-    /// HOME_SCHEMA or CURRENT_SCHEMA keyword.
+    /// `HOME_SCHEMA` or `CURRENT_SCHEMA` keyword.
     Current(String),
     /// Absolute catalog path: `/`, `/foo`, `/foo/bar`.
     Absolute(Vec<String>),
@@ -454,7 +454,7 @@ pub enum ResultStatement {
 
 // ──── MATCH (§14.1) ────
 
-/// MATCH [OPTIONAL] <graph_pattern> [ON <graph_name>]
+/// MATCH [OPTIONAL] <`graph_pattern`> [ON <`graph_name`>]
 #[derive(Clone, Debug, PartialEq)]
 #[cfg_attr(
     feature = "ast-rkyv-no-span",
@@ -543,18 +543,21 @@ pub enum SearchProvider {
 
 #[cfg(feature = "gleaph")]
 impl SearchProvider {
+    #[must_use]
     pub fn query(&self) -> &Expr {
         match self {
             Self::VectorIndex(spec) => &spec.query,
         }
     }
 
+    #[must_use]
     pub fn limit(&self) -> &Expr {
         match self {
             Self::VectorIndex(spec) => &spec.limit,
         }
     }
 
+    #[must_use]
     pub fn filter(&self) -> Option<&Expr> {
         match self {
             Self::VectorIndex(spec) => spec.filter.as_ref(),
@@ -822,6 +825,7 @@ pub enum GrantPrivilege {
 #[cfg(feature = "gleaph")]
 impl GrantPrivilege {
     /// Directional modifier of a `TRAVERSE` privilege, if any.
+    #[must_use]
     pub fn direction(&self) -> Option<GrantDirection> {
         match self {
             GrantPrivilege::Traverse { direction } => *direction,
@@ -970,6 +974,7 @@ pub enum GrantConditionSelector {
 #[cfg(feature = "gleaph")]
 impl GrantConditionSelector {
     /// Variable bound by the selector pattern.
+    #[must_use]
     pub fn variable(&self) -> &str {
         match self {
             GrantConditionSelector::Vertex { variable, .. } => variable,
@@ -978,6 +983,7 @@ impl GrantConditionSelector {
     }
 
     /// Label required by the selector pattern.
+    #[must_use]
     pub fn label(&self) -> &str {
         match self {
             GrantConditionSelector::Vertex { label, .. } => label,
@@ -986,6 +992,7 @@ impl GrantConditionSelector {
     }
 
     /// Whether this selector is the edge-pattern form.
+    #[must_use]
     pub fn is_edge(&self) -> bool {
         matches!(self, GrantConditionSelector::Edge { .. })
     }
@@ -1512,6 +1519,7 @@ impl std::fmt::Display for SetOp {
 
 impl LinearQueryStatement {
     /// Create a linear query with no result statement.
+    #[must_use]
     pub fn parts_only(parts: Vec<SimpleQueryStatement>) -> Self {
         Self {
             span: Span::DUMMY,
@@ -1525,6 +1533,7 @@ impl LinearQueryStatement {
 
 impl CompositeQueryExpr {
     /// Create a composite query from a single linear query (no set operations).
+    #[must_use]
     pub fn single(linear: LinearQueryStatement) -> Self {
         Self {
             span: Span::DUMMY,

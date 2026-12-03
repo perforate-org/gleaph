@@ -11,6 +11,7 @@
 pub const LOGICAL_BLOCK_SIZE: u32 = 128;
 
 /// Number of blocks a posting list of `list_len` postings occupies.
+#[must_use]
 pub fn logical_block_count(list_len: u32) -> u32 {
     list_len.div_ceil(LOGICAL_BLOCK_SIZE)
 }
@@ -28,6 +29,7 @@ impl BlockMaxTable {
     /// # Panics
     /// Panics unless exactly [`logical_block_count(list_len)`](logical_block_count)
     /// values are supplied.
+    #[must_use]
     pub fn new(list_len: u32, values: Vec<u32>) -> Self {
         let expected = logical_block_count(list_len);
         assert!(
@@ -39,11 +41,13 @@ impl BlockMaxTable {
     }
 
     /// Posting-list length the table was built for.
+    #[must_use]
     pub fn list_len(&self) -> u32 {
         self.list_len
     }
 
     /// Number of blocks (= number of entries).
+    #[must_use]
     pub fn block_count(&self) -> u32 {
         self.values.len() as u32
     }
@@ -52,6 +56,7 @@ impl BlockMaxTable {
     ///
     /// # Panics
     /// Panics when `block >= block_count()`.
+    #[must_use]
     pub fn block_max(&self, block: u32) -> u32 {
         *self
             .values
@@ -60,6 +65,7 @@ impl BlockMaxTable {
     }
 
     /// The raw stored maxima.
+    #[must_use]
     pub fn values(&self) -> &[u32] {
         &self.values
     }
@@ -91,13 +97,13 @@ mod tests {
     #[test]
     #[should_panic(expected = "block-max table needs")]
     fn wrong_entry_count_is_rejected() {
-        BlockMaxTable::new(129, vec![1]);
+        let _ = BlockMaxTable::new(129, vec![1]);
     }
 
     #[test]
     #[should_panic(expected = "out of range")]
     fn out_of_range_block_panics() {
         let table = BlockMaxTable::new(10, vec![3]);
-        table.block_max(1);
+        let _ = table.block_max(1);
     }
 }

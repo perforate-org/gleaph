@@ -10,7 +10,7 @@ mod group_by_clause {
     use super::*;
 
     /// MATCH (n) RETURN n.label, COUNT(*) AS cnt GROUP BY n.label
-    /// → group_by is Some
+    /// → `group_by` is Some
     #[test]
     fn group_by_present() {
         let prog = p("MATCH (n) RETURN n.label, COUNT(*) AS cnt GROUP BY n.label");

@@ -19,6 +19,7 @@ pub enum Session {
 
 impl Session {
     /// The PEM path, if this session is a PEM identity.
+    #[must_use]
     pub fn pem_path(&self) -> Option<&Path> {
         match self {
             Session::Pem(path) => Some(path),
@@ -208,6 +209,7 @@ pub fn session_pem(session: &Session, has_icp_yaml: bool) -> Result<PathBuf, Str
 }
 
 /// True when an `icp.yaml` exists in the project root (the user is an icp-cli user).
+#[must_use]
 pub fn has_icp_yaml(project_root: &Path) -> bool {
     project_root.join("icp.yaml").is_file()
 }

@@ -13,7 +13,7 @@ use gleaph_gql::types::EdgeDirection;
 mod insert_statement {
     use super::*;
 
-    /// INSERT node with label and properties → Statement::Insert
+    /// INSERT node with label and properties → `Statement::Insert`
     #[test]
     fn node_with_label_and_properties() {
         let prog = p("INSERT (:Person {name: 'Alice'})");

@@ -1,14 +1,12 @@
 //! The top-level Gleaph command-line interface.
 
 #![expect(
-    clippy::doc_markdown,
     clippy::fn_params_excessive_bools,
     clippy::missing_errors_doc,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
@@ -154,8 +152,8 @@ struct NetworkStartArgs {
     #[arg(long, value_name = "PATH")]
     provision_wasm: Option<PathBuf>,
     /// Directory holding the platform wasm artifacts under their conventional names
-    /// (gleaph_account.wasm, gleaph_provision.wasm, gleaph_router.wasm, gleaph_graph.wasm,
-    /// gleaph_graph_index.wasm, gleaph_vector_canister.wasm, text_canister.wasm). When omitted,
+    /// (`gleaph_account.wasm`, `gleaph_provision.wasm`, `gleaph_router.wasm`, `gleaph_graph.wasm`,
+    /// `gleaph_graph_index.wasm`, `gleaph_vector_canister.wasm`, `text_canister.wasm`). When omitted,
     /// `network start` auto-discovers it by walking up from the project root looking for
     /// `target/platform-wasm/wasm32-unknown-unknown/release` (a repo-checkout build). When
     /// found, `network start` seeds the Provision artifact catalog and activates release
@@ -282,7 +280,7 @@ enum PreparedCommand {
 struct RemoteMigrationArgs {
     #[command(flatten)]
     dir: MigrationDirArgs,
-    /// Router canister principal (required unless supplied by GLEAPH_CANISTER or `gleaph.toml`).
+    /// Router canister principal (required unless supplied by `GLEAPH_CANISTER` or `gleaph.toml`).
     #[arg(long, value_name = "PRINCIPAL")]
     canister: Option<String>,
     /// Network name (ic/local) or an HTTP(S) endpoint URL.
@@ -300,7 +298,7 @@ struct RemoteMigrationArgs {
 struct RemotePreparedArgs {
     #[command(flatten)]
     dir: PreparedDirArgs,
-    /// Router canister principal (required unless supplied by GLEAPH_CANISTER or `gleaph.toml`).
+    /// Router canister principal (required unless supplied by `GLEAPH_CANISTER` or `gleaph.toml`).
     #[arg(long, value_name = "PRINCIPAL")]
     canister: Option<String>,
     /// Network name (ic/local) or an HTTP(S) endpoint URL.
@@ -380,7 +378,7 @@ struct NewMigrationArgs {
     /// Read the migration payload from this path: a single GQL file or a directory of `*.gql`
     /// fragments scaffolded as `up/`. Without it, a minimal graph-type template is created.
     #[arg(long, value_name = "PATH")]
-    up: Option<std::path::PathBuf>,
+    up: Option<PathBuf>,
 }
 
 /// Run the top-level CLI with argument strings excluding the executable name, without any
@@ -700,10 +698,7 @@ fn execute_network(
                     "no gleaph.toml; `gleaph network start` needs a project config".into(),
                 )
             })?;
-            let project_root = loaded
-                .path
-                .parent()
-                .unwrap_or_else(|| std::path::Path::new("."));
+            let project_root = loaded.path.parent().unwrap_or_else(|| Path::new("."));
             // Resolve the session's signing source (like auto-register): it signs the deploy
             // calls and its principal becomes Provision's governance authority.
             let identity = {
@@ -956,7 +951,7 @@ fn execute_identity(command: IdentityCommand) -> Result<(), CliError> {
 
 /// `gleaph login`: resolve and store the caller's principal.
 fn execute_login(args: LoginArgs, loaded: Option<&LoadedConfig>) -> Result<(), CliError> {
-    let project_root = loaded.map(|l| l.path.parent().unwrap_or_else(|| std::path::Path::new(".")));
+    let project_root = loaded.map(|l| l.path.parent().unwrap_or_else(|| Path::new(".")));
     let (principal, session) = if args.web {
         let principal = auth::login_with_web(&args.name, &args.app).map_err(CliError::Message)?;
         (principal, identity::Session::IcpIdentity(args.name.clone()))
@@ -983,7 +978,7 @@ fn execute_signup(
 ) -> Result<(), CliError> {
     let network =
         config::effective_network(args.network.as_deref(), env, loaded.map(|l| &l.config));
-    let project_root = loaded.map(|l| l.path.parent().unwrap_or_else(|| std::path::Path::new(".")));
+    let project_root = loaded.map(|l| l.path.parent().unwrap_or_else(|| Path::new(".")));
     let principal = auth::resolve_principal(args.identity.as_deref(), project_root)
         .map_err(CliError::Message)?;
     let loaded = loaded.ok_or_else(|| {
@@ -1051,7 +1046,7 @@ struct ResolvedRemote {
 fn required_remote(
     canister_flag: Option<&str>,
     network_flag: Option<&str>,
-    identity_flag: Option<&std::path::Path>,
+    identity_flag: Option<&Path>,
     fetch_root_key_flag: Option<bool>,
     env: &ConfigEnv,
     loaded: Option<&LoadedConfig>,

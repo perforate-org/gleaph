@@ -20,6 +20,7 @@ pub struct NodeTypeInfo {
 }
 
 impl NodeTypeInfo {
+    #[must_use]
     pub fn from_labels(labels: Vec<String>) -> Self {
         let label_sets = if labels.is_empty() {
             Vec::new()
@@ -34,18 +35,17 @@ impl NodeTypeInfo {
 
     /// Convenience: return the first (or only) label set, or empty.
     pub fn primary_labels(&self) -> &[String] {
-        self.label_sets
-            .first()
-            .map(std::vec::Vec::as_slice)
-            .unwrap_or(&[])
+        self.label_sets.first().map_or(&[], Vec::as_slice)
     }
 
     /// Check if there's any label information at all.
+    #[must_use]
     pub fn has_labels(&self) -> bool {
         !self.label_sets.is_empty()
     }
 
     /// Flat list of all unique labels across all sets (for schema lookups).
+    #[must_use]
     pub fn all_labels_flat(&self) -> Vec<String> {
         let mut out = Vec::new();
         for ls in &self.label_sets {
@@ -74,6 +74,7 @@ pub struct EdgeTypeInfo {
 }
 
 impl EdgeTypeInfo {
+    #[must_use]
     pub fn from_label(label: Option<String>) -> Self {
         Self {
             label,
@@ -92,6 +93,7 @@ pub struct PathTypeInfo {
 }
 
 impl PathTypeInfo {
+    #[must_use]
     pub fn unbounded() -> Self {
         Self {
             min_hops: None,
@@ -163,6 +165,7 @@ impl Type {
 // ── Literal → Type inference ──
 
 /// Infer the type of a literal value.
+#[must_use]
 pub fn infer_literal(v: &Value) -> Type {
     match v {
         Value::Null => Type::Scalar(ValueType::Null),
@@ -265,14 +268,17 @@ pub fn is_unknown(t: &Type) -> bool {
     }
 }
 
+#[must_use]
 pub fn is_never(t: &Type) -> bool {
     matches!(t, Type::Never)
 }
 
+#[must_use]
 pub fn is_null(t: &Type) -> bool {
     matches!(t, Type::Scalar(ValueType::Null))
 }
 
+#[must_use]
 pub fn is_numeric(t: &Type) -> bool {
     match t {
         Type::Scalar(vt) => is_numeric_vt(vt),
@@ -280,6 +286,7 @@ pub fn is_numeric(t: &Type) -> bool {
     }
 }
 
+#[must_use]
 pub fn scalar_type(t: &Type) -> Option<&ValueType> {
     match t {
         Type::Scalar(vt) => Some(vt),
@@ -288,11 +295,13 @@ pub fn scalar_type(t: &Type) -> Option<&ValueType> {
     }
 }
 
+#[must_use]
 pub fn is_numeric_vt(vt: &ValueType) -> bool {
     is_integer_vt(vt) || is_float_vt(vt) || is_decimal_vt(vt)
 }
 
 /// Decimal is a numeric type but not a binary-float type: its arithmetic stays exact.
+#[must_use]
 pub fn is_decimal_vt(vt: &ValueType) -> bool {
     matches!(vt, ValueType::Decimal { .. })
 }
@@ -301,6 +310,7 @@ pub fn is_decimal_vt(vt: &ValueType) -> bool {
 ///
 /// Integer + integer keeps an integer wide enough for both operands; decimal with any
 /// integer stays decimal; a binary float (with integer, decimal or float) produces Float64.
+#[must_use]
 pub fn numeric_promotion(a: &ValueType, b: &ValueType) -> Option<ValueType> {
     if !is_numeric_vt(a) || !is_numeric_vt(b) {
         return None;
@@ -325,6 +335,7 @@ pub fn numeric_promotion(a: &ValueType, b: &ValueType) -> Option<ValueType> {
     Some(wider_int_vt(a, b))
 }
 
+#[must_use]
 pub fn is_unsigned_vt(vt: &ValueType) -> bool {
     matches!(
         vt,
@@ -338,6 +349,7 @@ pub fn is_unsigned_vt(vt: &ValueType) -> bool {
     )
 }
 
+#[must_use]
 pub fn is_integer_vt(vt: &ValueType) -> bool {
     matches!(
         vt,
@@ -358,6 +370,7 @@ pub fn is_integer_vt(vt: &ValueType) -> bool {
     )
 }
 
+#[must_use]
 pub fn is_float_vt(vt: &ValueType) -> bool {
     matches!(
         vt,
@@ -370,6 +383,7 @@ pub fn is_float_vt(vt: &ValueType) -> bool {
     )
 }
 
+#[must_use]
 pub fn is_string_vt(vt: &ValueType) -> bool {
     matches!(
         vt,
@@ -377,6 +391,7 @@ pub fn is_string_vt(vt: &ValueType) -> bool {
     )
 }
 
+#[must_use]
 pub fn is_temporal_vt(vt: &ValueType) -> bool {
     matches!(
         vt,
@@ -391,6 +406,7 @@ pub fn is_temporal_vt(vt: &ValueType) -> bool {
     )
 }
 
+#[must_use]
 pub fn is_duration_vt(vt: &ValueType) -> bool {
     matches!(
         vt,
@@ -447,11 +463,12 @@ fn signed_int_vt(width: u16) -> ValueType {
     }
 }
 
-/// Given two integer ValueTypes, return the narrowest integer that holds both.
+/// Given two integer `ValueTypes`, return the narrowest integer that holds both.
 ///
 /// Wider alone is not enough: `INT8 + UINT8` needs a signed 16-bit result, not either
 /// operand's type. Mixed signs widen to the next signed width at or above the unsigned
 /// operand's width; same-sign operands keep the wider type.
+#[must_use]
 pub fn wider_int_vt(a: &ValueType, b: &ValueType) -> ValueType {
     let (a_signed, b_signed) = (int_is_signed(a), int_is_signed(b));
     if a_signed == b_signed {
@@ -470,7 +487,8 @@ pub fn wider_int_vt(a: &ValueType, b: &ValueType) -> ValueType {
     signed_int_vt(needed)
 }
 
-/// Strip any NonNull wrapper.
+/// Strip any `NonNull` wrapper.
+#[must_use]
 pub fn strip_nonnull(t: Type) -> Type {
     match t {
         Type::NonNull(inner) => *inner,
@@ -478,7 +496,8 @@ pub fn strip_nonnull(t: Type) -> Type {
     }
 }
 
-/// Ensure a type is wrapped in NonNull.
+/// Ensure a type is wrapped in `NonNull`.
+#[must_use]
 pub fn ensure_nonnull(t: Type) -> Type {
     match &t {
         Type::NonNull(_) | Type::Unknown | Type::Never => t,
@@ -486,7 +505,8 @@ pub fn ensure_nonnull(t: Type) -> Type {
     }
 }
 
-/// Unwrap NonNull for comparison/inspection purposes (by reference).
+/// Unwrap `NonNull` for comparison/inspection purposes (by reference).
+#[must_use]
 pub fn unwrap_nonnull(t: &Type) -> &Type {
     match t {
         Type::NonNull(inner) => unwrap_nonnull(inner),
@@ -495,6 +515,7 @@ pub fn unwrap_nonnull(t: &Type) -> &Type {
 }
 
 /// Flatten a type into its constituent non-union variants.
+#[must_use]
 pub fn flatten_union(t: &Type) -> Vec<&Type> {
     match t {
         Type::Union(variants) => variants.iter().collect(),
@@ -519,6 +540,7 @@ pub fn make_union(types: Vec<Type>) -> Type {
 }
 
 /// Check if two types can be added together.
+#[must_use]
 pub fn types_addable(a: &Type, b: &Type) -> bool {
     match (scalar_type(a), scalar_type(b)) {
         (Some(va), Some(vb)) if is_string_vt(va) && is_string_vt(vb) => true,
@@ -531,6 +553,7 @@ pub fn types_addable(a: &Type, b: &Type) -> bool {
 }
 
 /// Check if two types support arithmetic (sub/mul/div/mod).
+#[must_use]
 pub fn types_arithmetic(a: &Type, b: &Type, is_sub: bool) -> bool {
     match (scalar_type(a), scalar_type(b)) {
         (Some(va), Some(vb)) if is_numeric_vt(va) && is_numeric_vt(vb) => true,
@@ -552,6 +575,7 @@ pub fn types_arithmetic(a: &Type, b: &Type, is_sub: bool) -> bool {
 }
 
 /// Check if two types can be compared.
+#[must_use]
 pub fn types_comparable(a: &Type, b: &Type) -> bool {
     let a = unwrap_nonnull(a);
     let b = unwrap_nonnull(b);
@@ -571,6 +595,7 @@ pub fn types_comparable(a: &Type, b: &Type) -> bool {
 /// Coarse category check: are two types in the same broad category?
 /// Node vs Node → true, Node vs Edge → false, String vs Int → false.
 /// Used for variable redefinition: only warn when categories differ.
+#[must_use]
 pub fn types_broadly_same_category(a: &Type, b: &Type) -> bool {
     match (a, b) {
         (Type::Unknown, _) | (_, Type::Unknown) => true,
@@ -593,7 +618,8 @@ pub fn types_broadly_same_category(a: &Type, b: &Type) -> bool {
 }
 
 /// Structural equality for types — used to detect variable redefinition.
-/// Ignores keyword metadata on ValueType variants.
+/// Ignores keyword metadata on `ValueType` variants.
+#[must_use]
 pub fn types_structurally_eq(a: &Type, b: &Type) -> bool {
     match (a, b) {
         (Type::Unknown, Type::Unknown) => true,

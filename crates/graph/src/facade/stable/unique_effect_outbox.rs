@@ -411,7 +411,7 @@ impl<M: Memory> UniqueEffectOutbox<M> {
 /// The keys of `mutation_id`'s effects: from its first, and the bound past its last.
 /// `mutation_id == u64::MAX` is a valid Router-allocated id; `mutation_id + 1` would wrap to the
 /// same key and yield an empty range (an Acquire would read as absent → unsafe Cancel), so its top
-/// bound closes inclusively at the max effect_ordinal.
+/// bound closes inclusively at the max `effect_ordinal`.
 fn mutation_range(mutation_id: MutationId) -> (EffectKey, RangeBound<EffectKey>) {
     let lo = EffectKey(EffectId::new(mutation_id, 0));
     let upper = if mutation_id == u64::MAX {

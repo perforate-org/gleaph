@@ -34,7 +34,7 @@ fn simplified_elements(input: &str) -> Vec<SimplifiedElement> {
 mod simplified_path_pattern {
     use super::*;
 
-    /// MATCH (a)-/KNOWS/->(b) RETURN a, b — PointingRight
+    /// MATCH (a)-/KNOWS/->(b) RETURN a, b — `PointingRight`
     #[test]
     fn simplified_right() {
         let elems = simplified_elements("MATCH (a)-/KNOWS/->(b) RETURN a, b");
@@ -46,7 +46,7 @@ mod simplified_path_pattern {
         );
     }
 
-    /// MATCH (a)<-/KNOWS/-(b) RETURN a, b — PointingLeft
+    /// MATCH (a)<-/KNOWS/-(b) RETURN a, b — `PointingLeft`
     #[test]
     fn simplified_left() {
         let elems = simplified_elements("MATCH (a)<-/KNOWS/-(b) RETURN a, b");
@@ -62,7 +62,7 @@ mod simplified_path_pattern {
         assert_eq!(elems[0].direction, EdgeDirection::Undirected);
     }
 
-    /// MATCH (a)-/KNOWS/-(b) RETURN a, b — LeftOrUndirectedOrRight (any)
+    /// MATCH (a)-/KNOWS/-(b) RETURN a, b — `LeftOrUndirectedOrRight` (any)
     #[test]
     fn simplified_any() {
         let elems = simplified_elements("MATCH (a)-/KNOWS/-(b) RETURN a, b");
@@ -289,7 +289,7 @@ mod simplified_path_pattern {
     }
 
     /// MATCH (a)<-/KNOWS/-(b) RETURN a, b followed by another simplified
-    /// — two simplified elements in sequence (LeftOrRight via opening combo)
+    /// — two simplified elements in sequence (`LeftOrRight` via opening combo)
     #[test]
     fn simplified_left_or_right() {
         let elems = simplified_elements("MATCH (a)<-/KNOWS/->(b) RETURN a, b");
@@ -297,7 +297,7 @@ mod simplified_path_pattern {
         assert_eq!(elems[0].direction, EdgeDirection::LeftOrRight);
     }
 
-    /// MATCH (a)~/KNOWS/~>(b) RETURN a, b — UndirectedOrRight direction
+    /// MATCH (a)~/KNOWS/~>(b) RETURN a, b — `UndirectedOrRight` direction
     #[test]
     fn simplified_undirected_or_right() {
         let elems = simplified_elements("MATCH (a)~/KNOWS/~>(b) RETURN a, b");
@@ -305,7 +305,7 @@ mod simplified_path_pattern {
         assert_eq!(elems[0].direction, EdgeDirection::UndirectedOrRight);
     }
 
-    /// MATCH (a)<~/KNOWS/~(b) RETURN a, b — LeftOrUndirected direction
+    /// MATCH (a)<~/KNOWS/~(b) RETURN a, b — `LeftOrUndirected` direction
     #[test]
     fn simplified_left_or_undirected() {
         let elems = simplified_elements("MATCH (a)<~/KNOWS/~(b) RETURN a, b");

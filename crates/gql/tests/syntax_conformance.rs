@@ -16,14 +16,6 @@
 //! `gleaph-gql-planner`'s ledger, not here, because that layer owns them. This file is deliberately
 //! independent of `design/` at build and test time.
 
-#![cfg_attr(
-    test,
-    expect(
-        clippy::allow_attributes_without_reason,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
-)]
-
 use gleaph_gql::parser;
 
 /// Expected parser outcome.
@@ -72,7 +64,13 @@ struct Case {
     input: &'static str,
     parse: Parse,
     /// Only read by the format-axis test, which is compiled under the `format` feature.
-    #[cfg_attr(not(feature = "format"), expect(dead_code))]
+    #[cfg_attr(
+        not(feature = "format"),
+        expect(
+            dead_code,
+            reason = "only the format-axis test, compiled under the `format` feature, reads it"
+        )
+    )]
     format: Format,
     feature: Feature,
 }

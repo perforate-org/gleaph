@@ -644,7 +644,7 @@ impl QueryExprEvaluator<'_> {
                 if left == Value::Null || right == Value::Null {
                     return Ok(left);
                 }
-                let equal = eval_compare_expr(left.clone(), gleaph_gql::ast::CmpOp::Eq, right)
+                let equal = eval_compare_expr(left.clone(), CmpOp::Eq, right)
                     .map_err(PlanQueryError::from)?;
                 if equal == Value::Bool(true) {
                     Ok(Value::Null)
@@ -2245,12 +2245,10 @@ mod tests {
             .insert_vertex_named(["KeyIsoOwner"], [("k", Value::Int64(1))])
             .expect("insert vertex");
         let parameters = params();
-        let mut row = super::PlanRow::new();
-        row.introduce("n".to_owned(), super::PlanBinding::Vertex(vid))
+        let mut row = PlanRow::new();
+        row.introduce("n".to_owned(), PlanBinding::Vertex(vid))
             .expect("fresh test binding");
-        let element_id_expr = gleaph_gql::ast::Expr::new(gleaph_gql::ast::ExprKind::ElementId(
-            Box::new(gleaph_gql::ast::Expr::var("n")),
-        ));
+        let element_id_expr = Expr::new(ExprKind::ElementId(Box::new(Expr::var("n"))));
 
         let make = |key: gleaph_graph_kernel::federation::ElementIdEncodingKey| {
             crate::plan::query::executor::context::QueryExprEvaluator {
@@ -2283,7 +2281,7 @@ mod tests {
         );
     }
 
-    /// ELEMENT_ID over a quantified-path edge group lists one id per hop, in traversal
+    /// `ELEMENT_ID` over a quantified-path edge group lists one id per hop, in traversal
     /// order, each byte-identical to the singleton-edge encoding of that hop.
     #[test]
     fn element_id_on_edge_group_lists_hop_ids_in_traversal_order() {
@@ -2329,9 +2327,7 @@ mod tests {
             resolved_properties: None,
             element_id_key: key,
         };
-        let expr = gleaph_gql::ast::Expr::new(gleaph_gql::ast::ExprKind::ElementId(Box::new(
-            gleaph_gql::ast::Expr::var("e"),
-        )));
+        let expr = Expr::new(ExprKind::ElementId(Box::new(Expr::var("e"))));
 
         let value = evaluator
             .eval_expr(&row, &expr)
@@ -2357,7 +2353,7 @@ mod tests {
         );
     }
 
-    /// ELEMENT_ID over a group node variable preserves group order; an empty group yields an
+    /// `ELEMENT_ID` over a group node variable preserves group order; an empty group yields an
     /// empty list (not NULL, not an error).
     #[test]
     fn element_id_on_vertex_group_preserves_order_and_empty_group_yields_empty_list() {
@@ -2379,9 +2375,7 @@ mod tests {
             resolved_properties: None,
             element_id_key: key,
         };
-        let expr = gleaph_gql::ast::Expr::new(gleaph_gql::ast::ExprKind::ElementId(Box::new(
-            gleaph_gql::ast::Expr::var("g"),
-        )));
+        let expr = Expr::new(ExprKind::ElementId(Box::new(Expr::var("g"))));
 
         let mut populated = PlanRow::new();
         populated
@@ -2390,7 +2384,7 @@ mod tests {
         let value = evaluator
             .eval_expr(&populated, &expr)
             .expect("element id over vertex group");
-        let vertex_id = |vertex: gleaph_graph_kernel::entry::VertexId| {
+        let vertex_id = |vertex: VertexId| {
             Value::Bytes(super::vertex_element_id_bytes(&store, &key, vertex).expect("vertex id"))
         };
         assert_eq!(
@@ -2427,9 +2421,7 @@ mod tests {
             resolved_properties: None,
             element_id_key: key,
         };
-        let expr = gleaph_gql::ast::Expr::new(gleaph_gql::ast::ExprKind::ElementId(Box::new(
-            gleaph_gql::ast::Expr::var("p"),
-        )));
+        let expr = Expr::new(ExprKind::ElementId(Box::new(Expr::var("p"))));
 
         let err = evaluator
             .eval_expr(&row, &expr)
@@ -3624,7 +3616,7 @@ mod tests {
                 offset: Some(Expr::new(ExprKind::Parameter("$offset".into()))),
             },
         ]);
-        let parameters = std::collections::BTreeMap::from([("offset".to_owned(), Value::Int64(1))]);
+        let parameters = BTreeMap::from([("offset".to_owned(), Value::Int64(1))]);
         let result = store
             .execute_plan_query(&plan, &parameters, GqlExecutionContext::default())
             .expect("execute parameterized limit");
@@ -4775,7 +4767,7 @@ mod tests {
 
     #[test]
     fn inline_edge_property_read_preserves_f64_width() {
-        let binding = inline_edge_binding(&f64::to_le_bytes(1.23456789));
+        let binding = inline_edge_binding(&f64::to_le_bytes(1.234_567_89));
         let table = resolved_label_table_with_inline(
             7,
             42,
@@ -4787,7 +4779,7 @@ mod tests {
         let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
             .expect("decode")
             .expect("inline property bytes");
-        assert_eq!(value, Value::Float64(1.23456789));
+        assert_eq!(value, Value::Float64(1.234_567_89));
     }
 
     #[test]

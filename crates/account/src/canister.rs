@@ -136,7 +136,7 @@ pub(crate) fn list_routers_with_caller(
     store.list_routers(account_id, caller)
 }
 
-/// Resolve a Router's canister id. Any member. NotFound if not issued.
+/// Resolve a Router's canister id. Any member. `NotFound` if not issued.
 pub(crate) fn resolve_router_with_caller(
     caller: Principal,
     account_id: &Principal,

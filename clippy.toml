@@ -13,4 +13,7 @@ allow-expect-in-tests = true
 allow-indexing-slicing-in-tests = true
 
 # Names in prose that are not code; `..` keeps Clippy's own list.
-doc-valid-idents = ["PocketIC", "GQL", "OpenCypher", "LARA", ".."]
+doc-valid-idents = [
+    "PocketIC", "GQL", "OpenCypher", "LARA", "DecisionRAG", "GraphRAG", "ForceAtlas2", "SipHash", "OKLab",
+    "ReBAC", "MeCab", "PoC", "..",
+]

@@ -76,6 +76,7 @@ impl Default for ConstraintSet {
 }
 
 impl ConstraintSet {
+    #[must_use]
     pub fn new() -> Self {
         Self {
             types: Vec::new(),
@@ -92,6 +93,7 @@ impl ConstraintSet {
     }
 
     /// Get the resolved type for a type variable.
+    #[must_use]
     pub fn get(&self, id: TypeVarId) -> &Type {
         &self.types[id.0]
     }
@@ -102,6 +104,7 @@ impl ConstraintSet {
     }
 
     /// Types inferred for value parameters from schema-aware expression constraints.
+    #[must_use]
     pub fn parameter_types(&self) -> &BTreeMap<String, Type> {
         &self.parameter_types
     }

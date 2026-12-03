@@ -1,13 +1,5 @@
 //! The pinned Glev manifest must agree with the canister's runtime revision and wire version.
 
-#![cfg_attr(
-    test,
-    expect(
-        clippy::filter_map_next,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
-)]
-
 const MANIFEST: &str = include_str!("../artifacts.toml");
 
 fn line_value<'a>(text: &'a str, key: &str) -> &'a str {
@@ -35,8 +27,7 @@ fn manifest_pins_the_runtime_and_matches_the_canister() {
     let wire = MANIFEST
         .lines()
         .filter_map(|line| line.trim().strip_prefix("version = "))
-        .filter_map(|rest| rest.parse::<u32>().ok())
-        .next()
+        .find_map(|rest| rest.parse::<u32>().ok())
         .expect("wire version");
     assert_eq!(wire, gleaph_routing_wire::WIRE_VERSION);
 }

@@ -454,7 +454,10 @@ pub async fn admin_stable_memory_stats(
 
 /// Forward a batch-instrumentation log page from the Graph shard to the Router. Only reachable
 /// when the Router's `batch-instr-log` feature gates `admin_graph_batch_instr_log`.
-#[cfg_attr(not(feature = "batch-instr-log"), allow(dead_code))]
+#[cfg_attr(
+    not(feature = "batch-instr-log"),
+    allow(dead_code, reason = "only the `batch-instr-log` build reaches it")
+)]
 pub async fn admin_take_batch_instr_log(
     graph: Principal,
     offset: u32,
@@ -477,7 +480,7 @@ pub async fn read_unique_effect_proof(
 /// `owner_element_id` (ADR 0030). An `update` call so the answer is replicated.
 pub async fn read_unique_release_effects(
     graph: Principal,
-    mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
+    mutation_id: MutationId,
     after_ordinal: Option<u32>,
     limit: u32,
 ) -> Result<Vec<gleaph_graph_kernel::federation::UniqueEffectReceipt>, String> {
@@ -489,13 +492,13 @@ pub async fn read_unique_release_effects(
     .await
 }
 
-/// One page of **all** of a mutation's pinned effects (`Acquire` and `Release`) with `effect_ordinal
-/// > after_ordinal`, capped at `limit` (the shard clamps to its own hard maximum). Backs the unified
-/// slice-6 effect recovery (Driver 2), which discovers every un-acked effect — including an orphan
-/// `Acquire`. An `update` call so the answer is replicated.
+/// One page of **all** of a mutation's pinned effects (`Acquire` and `Release`) with
+/// `effect_ordinal > after_ordinal`, capped at `limit` (the shard clamps to its own hard maximum).
+/// Backs the unified slice-6 effect recovery (Driver 2), which discovers every un-acked effect —
+/// including an orphan `Acquire`. An `update` call so the answer is replicated.
 pub async fn read_unique_mutation_effects(
     graph: Principal,
-    mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
+    mutation_id: MutationId,
     after_ordinal: Option<u32>,
     limit: u32,
 ) -> Result<Vec<gleaph_graph_kernel::federation::UniqueEffectReceipt>, String> {
@@ -548,10 +551,10 @@ mod tests {
         let fut = execute_plan_on_graph(
             Principal::anonymous(),
             ExecutePlanArgs {
-                target_shard_id: gleaph_graph_kernel::federation::ShardId::new(0),
+                target_shard_id: ShardId::new(0),
                 element_id_encoding_key: ElementIdEncodingKey::host_test_fixture().0,
                 mutation_id: None,
-                caller: candid::Principal::anonymous(),
+                caller: Principal::anonymous(),
                 plan_blob: vec![],
                 params_blob: vec![],
                 mode: GqlExecutionMode::Query,

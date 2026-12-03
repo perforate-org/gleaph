@@ -24,21 +24,25 @@ pub struct PropertyId(u32);
 
 impl PropertyId {
     #[inline]
+    #[must_use]
     pub const fn from_raw(raw: u32) -> Self {
         Self(raw)
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u32 {
         self.0
     }
 
     #[inline]
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 4] {
         self.0.to_le_bytes()
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 4]) -> Self {
         Self(u32::from_le_bytes(bytes))
     }

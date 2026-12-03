@@ -397,7 +397,7 @@ mod tests {
         // is decided later at plan time by the requirement evaluation.
         let store = crate::facade::store::RouterStore::new();
         let owner = principal(23);
-        crate::facade::auth::grant_admins(&[owner]);
+        auth::grant_admins(&[owner]);
         store
             .admin_register_graph(
                 owner,
@@ -467,7 +467,7 @@ mod tests {
         // stays caps-shaped like real dev-mode flows.
         upsert_caps(p, AdminCaps::PREPARE_REGISTER | AdminCaps::CALL_PROCEDURE);
         let registrar = principal(30);
-        crate::facade::auth::grant_admins(&[registrar]);
+        auth::grant_admins(&[registrar]);
         let store = crate::facade::store::RouterStore::new();
         store
             .admin_register_graph(
@@ -510,7 +510,7 @@ mod tests {
         // not hold any cap. This mirrors dev-mode/provisioned flows where an operator
         // registers a graph owned by a tenant.
         let registrar = principal(21);
-        crate::facade::auth::grant_admins(&[registrar]);
+        auth::grant_admins(&[registrar]);
         store
             .admin_register_graph(
                 registrar,
@@ -651,7 +651,7 @@ mod tests {
     fn ownership_derived_arm_admits_only_the_bound_graphs_tenants() {
         let store = crate::facade::store::RouterStore::new();
         let owner = principal(18);
-        crate::facade::auth::grant_admins(&[owner]);
+        auth::grant_admins(&[owner]);
         store
             .admin_register_graph(
                 owner,

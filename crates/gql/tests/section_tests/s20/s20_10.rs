@@ -24,7 +24,7 @@ fn ret_expr(prog: &GqlProgram) -> &Expr {
 mod element_id_function {
     use super::*;
 
-    /// ELEMENT_ID(n) — dedicated AST variant
+    /// `ELEMENT_ID(n)` — dedicated AST variant
     #[test]
     fn element_id() {
         let prog = p("MATCH (n) RETURN ELEMENT_ID(n)");

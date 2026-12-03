@@ -462,9 +462,9 @@ fn random_operations_match_a_model() {
                 // A merge stops after a few pieces of work and goes on in later steps, across
                 // reopens, ingests and deletes.
                 let answers = rng.below(4) as u32;
-                super::MERGE_ANSWERS.with(|left| left.set(Some(answers)));
+                MERGE_ANSWERS.with(|left| left.set(Some(answers)));
                 stores.merge_step(1 + rng.below(3) as u32);
-                super::MERGE_ANSWERS.with(|left| left.set(None));
+                MERGE_ANSWERS.with(|left| left.set(None));
             }
             _ => stores = reopen(&regions),
         }
@@ -1035,7 +1035,7 @@ fn analyzer2_dict_upload_finalize_and_gates() {
         "search must hold until finalize"
     );
     let status = stores.dict_status();
-    assert_eq!(status.state, crate::DictState::Absent);
+    assert_eq!(status.state, DictState::Absent);
     assert_eq!(status.digest, None);
     assert_eq!(status.len, 0);
 
@@ -1048,23 +1048,23 @@ fn analyzer2_dict_upload_finalize_and_gates() {
             .upload_dict_chunk(vec![0u8; MAX_DICT_CHUNK_BYTES + 1], None)
             .is_err()
     );
-    assert_eq!(stores.dict_status().state, crate::DictState::Absent);
+    assert_eq!(stores.dict_status().state, DictState::Absent);
 
     // Upload + wrong digest rejects WITHOUT touching state.
     upload_all(&mut stores, &raw);
     let uploading = stores.dict_status();
-    assert_eq!(uploading.state, crate::DictState::Uploading);
+    assert_eq!(uploading.state, DictState::Uploading);
     assert_eq!(uploading.len, raw.len() as u64);
     assert_eq!(uploading.digest, None, "digest pins only at finalize");
-    let expected = xxhash_rust::xxh3::xxh3_128(&raw);
+    let expected = xxh3_128(&raw);
     assert!(stores.finalize_dict_upload(expected ^ 1, None).is_err());
-    assert_eq!(stores.dict_status().state, crate::DictState::Uploading);
+    assert_eq!(stores.dict_status().state, DictState::Uploading);
 
     // Correct digest finalizes idempotently.
     let first = stores
         .finalize_dict_upload(expected, None)
         .expect("finalize");
-    assert_eq!(first.state, crate::DictState::Finalized);
+    assert_eq!(first.state, DictState::Finalized);
     assert_eq!(first.digest, Some(expected));
     assert_eq!(first.len, raw.len() as u64);
     let replay = stores.finalize_dict_upload(expected, None).expect("replay");
@@ -1074,7 +1074,7 @@ fn analyzer2_dict_upload_finalize_and_gates() {
     assert!(stores.upload_dict_chunk(vec![1; 16], None).is_err());
 
     // The pinned tokenizer is resident: recall works engine-side.
-    let units = crate::analyzer::Pipeline::of(ANALYZER_MECAB).analyze("昨日、公園を全力で走った。");
+    let units = Pipeline::of(ANALYZER_MECAB).analyze("昨日、公園を全力で走った。");
     assert!(
         units.contains(&"走る".to_string()),
         "lemma recall: {units:?}"
@@ -1150,11 +1150,11 @@ fn analyzer0_dict_gates_and_composite_recall() {
     );
     // Dictionary upload accepted for id 0 (the plan 0332 widening).
     upload_all(&mut stores, &raw);
-    let expected = xxhash_rust::xxh3::xxh3_128(&raw);
+    let expected = xxh3_128(&raw);
     let finalized = stores
         .finalize_dict_upload(expected, None)
         .expect("finalize");
-    assert_eq!(finalized.state, crate::DictState::Finalized);
+    assert_eq!(finalized.state, DictState::Finalized);
 
     // Post-finalize: composite recall across the layers through the engine search.
     stores
@@ -1252,7 +1252,7 @@ fn framed_container(raw: &[u8]) -> Vec<Vec<u8>> {
 }
 
 /// Uploads `frames` (each an independent zstd frame) through the framed path, returning the
-/// final raw offset. Each frame's digest is computed as xxh3_128 over its bytes.
+/// final raw offset. Each frame's digest is computed as `xxh3_128` over its bytes.
 fn upload_frames(stores: &mut TestStores, frames: &[Vec<u8>], raw_len: u64) -> u64 {
     let mut received = 0u64;
     for frame in frames {
@@ -1314,7 +1314,7 @@ fn framed_round_trip_matches_raw_end_state() {
         "raw offset accumulates to the container length"
     );
     let status = stores.dict_status();
-    assert_eq!(status.state, crate::DictState::Uploading);
+    assert_eq!(status.state, DictState::Uploading);
     assert_eq!(
         status.len,
         raw.len() as u64,
@@ -1331,7 +1331,7 @@ fn framed_round_trip_matches_raw_end_state() {
             }),
         )
         .expect("framed finalize");
-    assert_eq!(finalized.state, crate::DictState::Finalized);
+    assert_eq!(finalized.state, DictState::Finalized);
     assert_eq!(finalized.digest, Some(raw_digest));
     assert_eq!(finalized.len, raw.len() as u64);
 
@@ -1344,7 +1344,7 @@ fn framed_round_trip_matches_raw_end_state() {
     );
 
     // The pinned analyzer recalls: the end state is engine-identical to raw upload.
-    let units = crate::analyzer::Pipeline::of(ANALYZER_MECAB).analyze("昨日、公園を全力で走った。");
+    let units = Pipeline::of(ANALYZER_MECAB).analyze("昨日、公園を全力で走った。");
     assert!(
         units.contains(&"走る".to_string()),
         "lemma recall: {units:?}"
@@ -1403,7 +1403,7 @@ fn frame_digest_mismatch_rejects_without_state_change() {
         .expect_err("frame digest mismatch must reject");
     assert!(err.contains("frame digest mismatch"), "unexpected: {err}");
     let after = stores.dict_status();
-    assert_eq!(after.state, crate::DictState::Uploading);
+    assert_eq!(after.state, DictState::Uploading);
     assert_eq!(
         after.len, before.len,
         "meta untouched by the rejected frame (cumulative raw offset unchanged)"
@@ -1494,7 +1494,7 @@ fn corrupt_but_decodable_frame_caught_by_final_raw_digest() {
     );
     assert_eq!(
         stores.dict_status().state,
-        crate::DictState::Uploading,
+        DictState::Uploading,
         "TextMeta stays non-Finalized"
     );
 }
@@ -1524,13 +1524,13 @@ fn truncated_frame_sequence_rejected_at_finalize() {
     assert!(err.contains("truncated"), "unexpected: {err}");
     assert_eq!(
         stores.dict_status().state,
-        crate::DictState::Uploading,
+        DictState::Uploading,
         "TextMeta stays non-Finalized"
     );
 }
 
 /// A bomb overrun ACROSS frames: the total decoded size across all frames exceeds the
-/// declared raw_len, rejected at finalize by the raw-length gate.
+/// declared `raw_len`, rejected at finalize by the raw-length gate.
 #[test]
 fn bomb_overrun_across_frames_rejected() {
     let Some((raw, frames)) = dict_fixture() else {
@@ -1558,7 +1558,7 @@ fn bomb_overrun_across_frames_rejected() {
     );
     assert_eq!(
         stores.dict_status().state,
-        crate::DictState::Uploading,
+        DictState::Uploading,
         "TextMeta stays non-Finalized"
     );
 }
@@ -1592,7 +1592,7 @@ fn retry_after_failed_finalize_re_streams_from_frame_0() {
         "unexpected: {err}"
     );
     let reset = stores.dict_status();
-    assert_eq!(reset.state, crate::DictState::Uploading);
+    assert_eq!(reset.state, DictState::Uploading);
     assert_eq!(
         reset.len, 0,
         "framed progress resets (cumulative raw offset 0) so a retry re-streams from frame 0"
@@ -1608,7 +1608,7 @@ fn retry_after_failed_finalize_re_streams_from_frame_0() {
             }),
         )
         .expect("re-stream finalize");
-    assert_eq!(finalized.state, crate::DictState::Finalized);
+    assert_eq!(finalized.state, DictState::Finalized);
     // Exact replay is a no-op.
     let replay = stores
         .finalize_dict_upload(
@@ -1647,7 +1647,7 @@ fn framed_mode_gates() {
                 )
                 .is_err()
         );
-        assert_eq!(stores.dict_status().state, crate::DictState::Absent);
+        assert_eq!(stores.dict_status().state, DictState::Absent);
         // A valid frame is accepted (decode is a per-call concern).
         let len = stores
             .upload_dict_chunk(
@@ -1724,7 +1724,7 @@ static MEASURE_GLOBAL: Counting = Counting;
 ///
 /// The printed decomposition separates the PRODUCTION-relevant transient (one frame's
 /// decode window + the received frame arg) from the test-harness region backing
-/// (VectorMemory keeps regions on the heap; production region 16 is stable memory).
+/// (`VectorMemory` keeps regions on the heap; production region 16 is stable memory).
 #[test]
 #[ignore = "heap-peak measurement: run alone via --ignored --test-threads=1 (global counting allocator)"]
 fn framed_upload_decode_heap_peak() {
@@ -1802,7 +1802,7 @@ fn framed_artifact_size_delta_on_real_container() {
         eprintln!("SKIPPED (ipadic dictionary not fetched; see pocket-ic-tests resources)");
         return;
     };
-    let framed_total: usize = frames.iter().map(std::vec::Vec::len).sum();
+    let framed_total: usize = frames.iter().map(Vec::len).sum();
     let single = zstd::stream::encode_all(&raw[..], 19).expect("zstd level-19 single-frame encode");
     let delta = framed_total as f64 / single.len() as f64 - 1.0;
     println!(
@@ -1811,7 +1811,7 @@ fn framed_artifact_size_delta_on_real_container() {
         single.len(),
         framed_total,
         frames.len(),
-        frames.iter().map(std::vec::Vec::len).collect::<Vec<_>>(),
+        frames.iter().map(Vec::len).collect::<Vec<_>>(),
         delta * 100.0,
     );
     assert!(

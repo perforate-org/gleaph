@@ -37,8 +37,7 @@ fn authorize_router_caller(
         Ok(())
     } else {
         Err(format!(
-            "caller {caller} is not the configured router canister {}",
-            configured_router
+            "caller {caller} is not the configured router canister {configured_router}"
         ))
     }
 }

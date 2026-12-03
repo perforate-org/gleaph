@@ -10,7 +10,7 @@ mod order_by_clause {
     use super::*;
 
     /// MATCH (n) RETURN n ORDER BY n.name ASC, n.age DESC
-    /// → order_by is Some with 2 sort items
+    /// → `order_by` is Some with 2 sort items
     #[test]
     fn multiple_sorts() {
         let prog = p("MATCH (n) RETURN n ORDER BY n.name ASC, n.age DESC");

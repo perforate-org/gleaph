@@ -5,9 +5,10 @@
 //! - `ROUTER_PROVISIONING_BY_GRAPH`: derived `(deployment_id, graph_name, request_id) → ProvisioningRequestKey`
 //! - `ROUTER_PROVISIONING_INTENT_LOCK`: canonical `(deployment_id, resource_kind, logical_resource_key) → IntentLockOwner`
 
-// These pub(crate) items are exercised in unit tests and will be reached by Router ingress and
-// callback paths in later slices; allow dead_code while they remain crate-internal in Slice 1.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    reason = "These pub(crate) items are exercised in unit tests and will be reached by Router ingress and callback paths in later slices; allow dead_code while they remain crate-internal in Slice 1."
+)]
 
 use candid::Decode;
 use gleaph_graph_kernel::provisioning::DeploymentId;

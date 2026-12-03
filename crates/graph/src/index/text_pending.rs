@@ -5,13 +5,13 @@
 //!
 //! DML stages each derived op in a heap buffer while the mutation runs ([`push_text_op`]). When
 //! the mutation commits — and before any read inside the same program that must see it — the
-//! staged ops move to the durable derived-index outbox (MemoryId 46) as
+//! staged ops move to the durable derived-index outbox (`MemoryId` 46) as
 //! [`DerivedIndexOutboxOp::TextDocument`](crate::facade::stable::derived_index_outbox::DerivedIndexOutboxOp)
 //! rows ([`persist_pending`]). Delivery reads only those durable rows ([`drain_text_outbox`]) and
 //! removes a row only after its canister accepted it, so unconfirmed text work survives traps,
 //! retries, and canister upgrades.
 //!
-//! Text rows are outbox-only: they never enter the failure-only repair journal (MemoryId 41) or
+//! Text rows are outbox-only: they never enter the failure-only repair journal (`MemoryId` 41) or
 //! the mutation-linked index pending floor, and the head-ordered property/vector drain skips them.
 //! They are ordered per TEXT definition only, so a definition whose canister is down or refuses
 //! this shard never holds up property, vector, or other text work.
@@ -679,7 +679,7 @@ mod tests {
 
     #[test]
     fn plan_batches_respects_per_call_count_limits() {
-        let docs: Vec<TextDocumentOp> = (0..TEXT_FLUSH_MAX_DOCS_PER_CALL as u64 + 1)
+        let docs: Vec<TextDocumentOp> = (0..=(TEXT_FLUSH_MAX_DOCS_PER_CALL as u64))
             .map(|k| upsert(k, "x"))
             .collect();
         let batches = plan_batches(rows(docs));
@@ -687,7 +687,7 @@ mod tests {
         assert_eq!(batches[0].len(), TEXT_FLUSH_MAX_DOCS_PER_CALL);
         assert_eq!(batches[1].len(), 1);
 
-        let keys: Vec<TextDocumentOp> = (0..TEXT_FLUSH_MAX_KEYS_PER_CALL as u64 + 1)
+        let keys: Vec<TextDocumentOp> = (0..=(TEXT_FLUSH_MAX_KEYS_PER_CALL as u64))
             .map(delete)
             .collect();
         let batches = plan_batches(rows(keys));

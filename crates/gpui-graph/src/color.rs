@@ -9,6 +9,7 @@ use gpui::{FontWeight, Hsla, TextStyle, hsla, px, rems};
 use graph_view_core::{Color, FontSize, LabelStyle};
 
 /// A core colour as GPUI paints it.
+#[must_use]
 pub fn to_hsla(color: Color) -> Hsla {
     hsla(color.h, color.s, color.l, color.a)
 }
@@ -17,6 +18,7 @@ pub fn to_hsla(color: Color) -> Hsla {
 ///
 /// GPUI resolves `Rem` against the window's root size when it paints, so the size stays in the
 /// style's own units here; only [`LabelStyle::font_size`]'s unit changes.
+#[must_use]
 pub fn to_text_style(style: &LabelStyle) -> TextStyle {
     TextStyle {
         color: to_hsla(style.color),

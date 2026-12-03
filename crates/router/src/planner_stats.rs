@@ -462,10 +462,10 @@ mod tests {
         futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
-                kind: gleaph_graph_kernel::index::IndexedPropertyKind::Edge,
+                kind: IndexedPropertyKind::Edge,
                 label: "KNOWS".into(),
                 property: "distance".into(),
-                edge_direction: Some(gleaph_gql::types::EdgeDirection::AnyDirection),
+                edge_direction: Some(EdgeDirection::AnyDirection),
             },
         ))
         .expect("create edge index on KNOWS.distance");
@@ -492,18 +492,14 @@ mod tests {
         );
 
         assert!(
-            !stats.is_edge_property_indexed_for(
-                None,
-                "distance",
-                gleaph_gql::types::EdgeDirection::AnyDirection,
-            ),
+            !stats.is_edge_property_indexed_for(None, "distance", EdgeDirection::AnyDirection,),
             "wildcard label query must be fail-closed when any label has an inline slot for the property"
         );
         assert!(
             stats.is_edge_property_indexed_for(
                 Some("KNOWS"),
                 "distance",
-                gleaph_gql::types::EdgeDirection::AnyDirection,
+                EdgeDirection::AnyDirection,
             ),
             "KNOWS.distance sidecar index must remain visible for a concrete label query"
         );
@@ -511,7 +507,7 @@ mod tests {
             !stats.is_edge_property_indexed_for(
                 Some("ROAD"),
                 "distance",
-                gleaph_gql::types::EdgeDirection::AnyDirection,
+                EdgeDirection::AnyDirection,
             ),
             "ROAD.distance inline slot must not be reported as sidecar-indexed"
         );
@@ -551,10 +547,10 @@ mod tests {
         futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
-                kind: gleaph_graph_kernel::index::IndexedPropertyKind::Edge,
+                kind: IndexedPropertyKind::Edge,
                 label: "KNOWS".into(),
                 property: "stats".into(),
-                edge_direction: Some(gleaph_gql::types::EdgeDirection::AnyDirection),
+                edge_direction: Some(EdgeDirection::AnyDirection),
             },
         ))
         .expect("create edge index on KNOWS.stats");
@@ -581,26 +577,19 @@ mod tests {
         );
 
         assert!(
-            !stats.is_edge_property_indexed_for(
-                None,
-                "stats",
-                gleaph_gql::types::EdgeDirection::AnyDirection,
-            ),
+            !stats.is_edge_property_indexed_for(None, "stats", EdgeDirection::AnyDirection,),
             "wildcard label query must be fail-closed when any label has an inline struct slot for the property"
         );
         assert!(
-            stats.is_edge_property_indexed_for(
-                Some("KNOWS"),
-                "stats",
-                gleaph_gql::types::EdgeDirection::AnyDirection,
-            ),
+            stats
+                .is_edge_property_indexed_for(Some("KNOWS"), "stats", EdgeDirection::AnyDirection,),
             "KNOWS.stats sidecar index must remain visible for a concrete label query"
         );
         assert!(
             !stats.is_edge_property_indexed_for(
                 Some("AFFINITY"),
                 "stats",
-                gleaph_gql::types::EdgeDirection::AnyDirection,
+                EdgeDirection::AnyDirection,
             ),
             "AFFINITY.stats inline struct slot must not be reported as sidecar-indexed"
         );

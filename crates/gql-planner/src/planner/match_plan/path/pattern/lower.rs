@@ -430,7 +430,7 @@ fn has_indexed_edge_bound(
     conjunct: &Expr,
     edge_var: &str,
     edge_label: Option<&str>,
-    edge_direction: gleaph_gql::types::EdgeDirection,
+    edge_direction: EdgeDirection,
     stats: &dyn GraphStats,
 ) -> bool {
     if let Some((v, prop, _)) = super::super::filters::parse_edge_var_property_equality(conjunct)
@@ -566,7 +566,7 @@ pub(super) fn normalize_path_term(term: &PathTerm) -> Result<PathTerm, PlannerEr
                 for elem in &sp.elements {
                     chunks.push(lower_simplified_element_edges(elem, i, &mut eid)?);
                 }
-                let total_edges: usize = chunks.iter().map(std::vec::Vec::len).sum();
+                let total_edges: usize = chunks.iter().map(Vec::len).sum();
                 if factor.quantifier.is_some() && total_edges != 1 {
                     return Err(PlannerError::UnsupportedPattern(
                         "path quantifier on multi-segment simplified edge is not supported".into(),

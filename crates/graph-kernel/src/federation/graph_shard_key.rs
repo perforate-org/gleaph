@@ -20,6 +20,7 @@ pub struct GraphShardKey {
 
 impl GraphShardKey {
     #[inline]
+    #[must_use]
     pub const fn new(graph_id: GraphId, shard_id: ShardId) -> Self {
         Self { graph_id, shard_id }
     }

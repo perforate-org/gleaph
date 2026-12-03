@@ -9,7 +9,6 @@
 #![expect(
     clippy::exhaustive_structs,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::struct_excessive_bools,
     clippy::wildcard_enum_match_arm,
     missing_docs,
@@ -35,6 +34,7 @@ impl OrderId {
         Ok(Self(value))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -57,6 +57,7 @@ impl DeploymentRef {
         Ok(Self(value))
     }
 
+    #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -170,35 +171,43 @@ impl Order {
         })
     }
 
+    #[must_use]
     pub fn id(&self) -> &OrderId {
         &self.id
     }
 
+    #[must_use]
     pub fn deployment(&self) -> &DeploymentRef {
         &self.deployment
     }
 
+    #[must_use]
     pub fn price_yen(&self) -> u64 {
         self.price_yen
     }
 
+    #[must_use]
     pub fn cycles_per_yen(&self) -> u128 {
         self.cycles_per_yen
     }
 
+    #[must_use]
     pub fn credit_cycles(&self) -> u128 {
         self.credit_cycles
     }
 
+    #[must_use]
     pub fn state(&self) -> &OrderState {
         &self.state
     }
 
+    #[must_use]
     pub fn consumed_cycles(&self) -> u128 {
         self.consumed_cycles
     }
 
     /// The single idempotency key used by Provision grant/reversal calls.
+    #[must_use]
     pub fn idempotency_key(&self) -> &str {
         self.id.as_str()
     }
@@ -371,6 +380,7 @@ impl Order {
     }
 
     /// A grant intent exists while the paid order awaits its credit call.
+    #[must_use]
     pub fn grant_intent(&self) -> Option<GrantRequest> {
         matches!(self.state, OrderState::CreditGrantPending).then(|| GrantRequest {
             order_id: self.id.clone(),
@@ -380,6 +390,7 @@ impl Order {
     }
 
     /// An on-chain refund intent exists only for the unused full path.
+    #[must_use]
     pub fn refund_intent(&self) -> Option<RefundRequest> {
         match self.state {
             OrderState::RefundPending {

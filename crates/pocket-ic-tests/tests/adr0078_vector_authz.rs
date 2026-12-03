@@ -8,7 +8,7 @@
 //!    fetch-k-then-filter flow would have returned zero rows here.
 //! 2. **Hidden-heavy exhaustion**: fewer than k authorized vertices exist; rounds stop at
 //!    candidate exhaustion and the result carries the deterministic authorized prefix,
-//!    identically across repeated invocations. Under ADR 0092 the NonLeading receipt
+//!    identically across repeated invocations. Under ADR 0092 the `NonLeading` receipt
 //!    rules make a fully-consumed candidate universe a **complete, non-truncated** answer
 //!    (`truncated = Some(false)`): only budget exhaustion truncates.
 //! 3. **Policy parity**: conditional grants filter SEARCH candidates exactly as they
@@ -41,7 +41,6 @@
     test,
     expect(
         clippy::as_conversions,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::items_after_statements,

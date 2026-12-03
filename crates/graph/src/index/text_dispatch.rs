@@ -83,9 +83,13 @@ pub(crate) fn dispatch_vertex_property_change(change: PropertyValueChange<'_>) {
 /// Queues one delete covering every indexed text property of `vertex_id` (vertex-delete sidecar
 /// clear). Safe to call unconditionally on the catalog gate alone: unknown-key deletes are
 /// deterministic no-ops at flush, so over-notifying vertices without text documents is harmless.
-// Awaiting its production call site in `crate::facade::store::vertex_delete` (file owned by
-// another slice's boundary); exercised by unit tests until that wiring lands.
-#[cfg_attr(not(test), expect(dead_code))]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "Awaiting its production call site in `crate::facade::store::vertex_delete` (file owned by another slice's boundary); exercised by unit tests until that wiring lands."
+    )
+)]
 pub(crate) fn dispatch_vertex_removes_for_all_indexed(vertex_id: VertexId) {
     if !text_catalog_context::has_specs() {
         return;

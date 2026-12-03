@@ -8,7 +8,6 @@
     clippy::as_conversions,
     clippy::exhaustive_structs,
     clippy::indexing_slicing,
-    clippy::must_use_candidate,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -45,6 +44,7 @@ pub const SCHEMA_MIGRATION_CHECKSUM_DOMAIN: &[u8] = b"gleaph-schema-migration\0v
 /// The accepted grammar is `[0-9]{6}_[a-z][a-z0-9]*(?:_[a-z0-9]+)*` with the
 /// shared maximum id width.  Returning the sequence from the same validation
 /// keeps Router and tooling from maintaining separate grammar implementations.
+#[must_use]
 pub fn parse_schema_migration_id(id: &str) -> Option<u32> {
     if id.is_empty() || id.len() > MAX_SCHEMA_MIGRATION_ID_BYTES || !id.is_ascii() {
         return None;
@@ -117,6 +117,7 @@ pub struct ResolvedSchemaMigrationGraph {
 /// `statement` is the exact UTF-8 `up.gql` byte sequence, including comments and whitespace.
 /// Description text, TOML formatting, and filesystem paths are deliberately outside this function
 /// and therefore do not affect the digest.
+#[must_use]
 pub fn schema_migration_checksum(
     id: &str,
     parent: Option<&str>,

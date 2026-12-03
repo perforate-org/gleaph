@@ -351,8 +351,7 @@ pub struct Partition;
 
 impl Partition {
     /// Writes an empty record at `pr`: no rows, no segments.
-    // `pg` shapes the contract only.
-    #[expect(unused_variables)]
+    #[expect(unused_variables, reason = "`pg` shapes the contract only.")]
     pub fn init<M: Mem>(blocks: &Blocks, m: &mut M, pr: PRef, pg: PGeom)
         requires
             blocks.wf(old(m).words()),
@@ -378,8 +377,7 @@ impl Partition {
         }
     }
 
-    // `pg` shapes the contract only.
-    #[expect(unused_variables)]
+    #[expect(unused_variables, reason = "`pg` shapes the contract only.")]
     pub fn len<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom) -> (r: u64)
         requires
             part_wf(blocks, m.words(), pr, pg),
@@ -389,8 +387,7 @@ impl Partition {
         u64::from(BlockIo::read(blocks, m, pr.rb, pr.ro))
     }
 
-    // `pg` shapes the contract only.
-    #[expect(unused_variables)]
+    #[expect(unused_variables, reason = "`pg` shapes the contract only.")]
     pub fn live<M: Mem>(blocks: &Blocks, m: &M, pr: PRef, pg: PGeom) -> (r: u64)
         requires
             part_wf(blocks, m.words(), pr, pg),
@@ -488,9 +485,9 @@ impl Partition {
             let lv = BlockIo::read(blocks, m, pr.rb, pr.ro + 1);
             proof {
                 assert(bw(w1, pr.rb) == bw(w0, pr.rb));
-                crate::partition::lemma_live_count_bounds(rows0);
+                lemma_live_count_bounds(rows0);
                 assert(lv as int == live_count(rows0));
-                crate::partition::lemma_live_pos(rows0, s as int);
+                lemma_live_pos(rows0, s as int);
             }
             BlockIo::write(blocks, m, pr.rb, pr.ro + 1, lv - 1);
         }

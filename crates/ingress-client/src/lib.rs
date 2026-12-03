@@ -39,18 +39,18 @@
 //! which carry their identity boxed so an `Err` stays small (see `artifact_api::types`).
 
 #![expect(
-    clippy::allow_attributes_without_reason,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::fn_params_excessive_bools,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![warn(missing_docs)]
-#![allow(clippy::manual_async_fn)]
+#![allow(
+    clippy::manual_async_fn,
+    reason = "the trait pins its futures to `Send`, so implementations spell out `impl Future + Send` instead of `async fn`"
+)]
 
 pub mod client;
 pub mod ingress;

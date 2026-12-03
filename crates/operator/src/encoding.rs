@@ -6,6 +6,7 @@
 use gleaph_artifact_api::types::{ArtifactId, CanisterKind};
 
 /// Lowercase hex of `bytes`.
+#[must_use]
 pub fn to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -42,6 +43,7 @@ pub fn parse_hex_blob(text: &str) -> Result<Vec<u8>, String> {
 }
 
 /// The canonical did variant name of a kind (also accepted by `--kind`).
+#[must_use]
 pub fn kind_name(kind: CanisterKind) -> &'static str {
     match kind {
         CanisterKind::Router => "Router",
@@ -70,6 +72,7 @@ pub fn parse_kind(name: &str) -> Result<CanisterKind, String> {
 }
 
 /// One-line human label of an artifact id, e.g. `Router 1.2.3 sha256:<hex>`.
+#[must_use]
 pub fn artifact_id_label(id: &ArtifactId) -> String {
     format!(
         "{} {} sha256:{}",

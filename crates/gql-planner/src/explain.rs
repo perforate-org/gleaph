@@ -64,6 +64,7 @@ impl<'a> ExplainView<'a> {
 }
 
 /// Produce a human-readable explanation of a physical plan.
+#[must_use]
 pub fn explain_plan(plan: &PhysicalPlan) -> String {
     let view = ExplainView::from_plan(plan);
     let mut out = String::new();
@@ -227,12 +228,12 @@ pub fn explain_plan(plan: &PhysicalPlan) -> String {
     out
 }
 
-fn format_property_projection(names: Option<&[crate::plan::Str]>) -> String {
+fn format_property_projection(names: Option<&[Str]>) -> String {
     match names {
         None => String::new(),
         Some([]) => " props=[]".to_owned(),
         Some(s) => {
-            let joined: Vec<&str> = s.iter().map(std::convert::AsRef::as_ref).collect();
+            let joined: Vec<&str> = s.iter().map(AsRef::as_ref).collect();
             format!(" props=[{}]", joined.join(", "))
         }
     }
@@ -241,7 +242,7 @@ fn format_property_projection(names: Option<&[crate::plan::Str]>) -> String {
 fn format_op(op: &PlanOp) -> String {
     match op {
         PlanOp::KeepBindings { bindings } => {
-            let joined: Vec<&str> = bindings.iter().map(std::convert::AsRef::as_ref).collect();
+            let joined: Vec<&str> = bindings.iter().map(AsRef::as_ref).collect();
             format!("KeepBindings({})", joined.join(", "))
         }
         PlanOp::NodeScan {
@@ -610,7 +611,7 @@ fn format_op(op: &PlanOp) -> String {
             output,
         } => {
             let (provider_name, index_name, query, limit, filter) = match provider {
-                crate::plan::SearchProviderPlan::VectorIndex {
+                SearchProviderPlan::VectorIndex {
                     index_name,
                     query,
                     limit,
@@ -624,8 +625,8 @@ fn format_op(op: &PlanOp) -> String {
                 ),
             };
             let kind = match output.kind {
-                crate::plan::SearchOutputKind::Score => "SCORE",
-                crate::plan::SearchOutputKind::Distance => "DISTANCE",
+                SearchOutputKind::Score => "SCORE",
+                SearchOutputKind::Distance => "DISTANCE",
             };
             let filter_str = filter.map(|f| format!(", WHERE {f}")).unwrap_or_default();
             format!(
@@ -975,11 +976,11 @@ fn format_op(op: &PlanOp) -> String {
     }
 }
 
-fn format_topk_rank(rank: &crate::plan::TextTopkRank) -> &'static str {
+fn format_topk_rank(rank: &TextTopkRank) -> &'static str {
     match rank {
-        crate::plan::TextTopkRank::ScoreDescNullsLast => "score desc nulls last",
-        crate::plan::TextTopkRank::ScoreAscNullsLast => "score asc nulls last",
-        crate::plan::TextTopkRank::ScoreAscNullsFirst => "score asc nulls first",
+        TextTopkRank::ScoreDescNullsLast => "score desc nulls last",
+        TextTopkRank::ScoreAscNullsLast => "score asc nulls last",
+        TextTopkRank::ScoreAscNullsFirst => "score asc nulls first",
     }
 }
 

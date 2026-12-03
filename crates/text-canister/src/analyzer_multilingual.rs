@@ -1,4 +1,4 @@
-//! ANALYZER_ID=0 pipeline — the script-dispatched multilingual composite (plan 0332,
+//! `ANALYZER_ID=0` pipeline — the script-dispatched multilingual composite (plan 0332,
 //! branded `koine`). DDL identifier: `multilingual`. Ids 1 (`unicode_bigram`) and 2
 //! (`mecab`) are kept non-default; id 0 carries the dictionary and the script layers.
 //!

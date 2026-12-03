@@ -1,4 +1,4 @@
-//! GraphStore `lookup` implementation.
+//! `GraphStore` `lookup` implementation.
 use crate::facade::topology::TopologyError;
 use gleaph_graph_kernel::entry::Edge;
 use gleaph_graph_kernel::entry::EdgeOrientation;

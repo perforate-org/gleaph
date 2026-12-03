@@ -601,7 +601,7 @@ mod tests {
         async fn posting_batch_at(
             &self,
             _shard_id: ShardId,
-            operations: Vec<gleaph_graph_kernel::index::IndexPostingMutation>,
+            operations: Vec<IndexPostingMutation>,
         ) -> Result<gleaph_graph_kernel::index::IndexPostingBatchProgress, PlanQueryError> {
             self.batch_calls.fetch_add(1, Ordering::SeqCst);
             let applied = self
@@ -1187,9 +1187,9 @@ mod tests {
             let expected_ops: Vec<_> = before
                 .iter()
                 .map(|(_, entry)| match &entry.op {
-                    crate::facade::stable::derived_index_outbox::DerivedIndexOutboxOp::Ordinary(
-                        RepairPostingOp::VectorEmbedding { op },
-                    ) => op.clone(),
+                    DerivedIndexOutboxOp::Ordinary(RepairPostingOp::VectorEmbedding { op }) => {
+                        op.clone()
+                    }
                     _ => panic!("adaptive vector fixture must contain only vector operations"),
                 })
                 .collect();
@@ -1226,9 +1226,9 @@ mod tests {
             let expected_suffix_ops: Vec<_> = retained
                 .iter()
                 .map(|(_, entry)| match &entry.op {
-                    crate::facade::stable::derived_index_outbox::DerivedIndexOutboxOp::Ordinary(
-                        RepairPostingOp::VectorEmbedding { op },
-                    ) => op.clone(),
+                    DerivedIndexOutboxOp::Ordinary(RepairPostingOp::VectorEmbedding { op }) => {
+                        op.clone()
+                    }
                     _ => panic!("retained fixture must contain only vector operations"),
                 })
                 .collect();

@@ -91,6 +91,7 @@ pub struct InMemoryGraphRegistry {
 }
 
 impl InMemoryGraphRegistry {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }

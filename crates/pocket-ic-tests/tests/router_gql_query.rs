@@ -1,12 +1,11 @@
 //! PocketIC: router `gql_query` composite path (parse → plan → graph dispatch).
 //!
-//! Covers single-shard NodeScan, index-seeded property equality, `ELEMENT_ID` rows, and
+//! Covers single-shard `NodeScan`, index-seeded property equality, `ELEMENT_ID` rows, and
 //! multi-shard router index lookup with per-shard `seed_bindings_blob` fan-out.
 
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::items_after_statements,
         clippy::too_many_lines,
@@ -71,7 +70,7 @@ const LIFECYCLE_EDGE_WEIGHT_UNDIR_NAME: &str = "pocket_ic_lifecycle_edge_weight_
 /// 3. `standalone_gql_query_returns_element_id_bytes`
 ///
 /// One fresh PocketIC federation, one inserted vertex, and three exact assertions:
-/// NodeScan returns one row; `GlobalVertexId` matches `(SOURCE_SHARD, local_vertex_id)`;
+/// `NodeScan` returns one row; `GlobalVertexId` matches `(SOURCE_SHARD, local_vertex_id)`;
 /// `ELEMENT_ID(n)` bytes decode through the Router graph encoding key to that exact global id.
 #[test]
 fn single_shard_identity_lifecycle() {
@@ -292,7 +291,7 @@ fn value_rows_from_result(
 }
 
 /// Router `gql_mutate` with a typed parameter blob (the shared helper passes none, and the
-/// mutation expression evaluator does not accept temporal literal syntax, so DateTime values
+/// mutation expression evaluator does not accept temporal literal syntax, so `DateTime` values
 /// are inserted through `$param` bindings).
 fn gql_mutate_with_params_as_admin(
     env: &gleaph_pocket_ic_tests::FederationEnv,
@@ -327,7 +326,7 @@ fn gql_mutate_with_params_as_admin(
     }
 }
 
-/// TEXT and DateTime one-sided ranges exercise comparison-domain pushdown end to end, and the
+/// TEXT and `DateTime` one-sided ranges exercise comparison-domain pushdown end to end, and the
 /// mixed-type property proves a one-sided range never returns rows whose stored value lies
 /// outside the literal's comparison domain even when the same property holds Int64 and Text
 /// values.

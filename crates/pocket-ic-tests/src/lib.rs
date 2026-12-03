@@ -4,25 +4,24 @@
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::default_trait_access,
-    clippy::doc_markdown,
     clippy::duration_suboptimal_units,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::format_collect,
     clippy::indexing_slicing,
-    clippy::map_unwrap_or,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
-    clippy::semicolon_if_nothing_returned,
     clippy::single_match_else,
     clippy::struct_excessive_bools,
-    elided_lifetimes_in_paths,
     missing_docs,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![expect(
+    clippy::must_use_candidate,
+    reason = "the helpers drive a PocketIC instance through `&PocketIc`, a side effect clippy cannot \
+              see, and tests call many of them only for that effect"
 )]
 
 use candid::{CandidType, Decode, Deserialize, Encode, Principal};
@@ -953,12 +952,9 @@ pub fn finish_provision_wired_single_shard_federation(
                 shard_id: SOURCE_SHARD,
                 graph_canister: Principal::anonymous(),
             }],
-            requested_resources: vec![
-                gleaph_graph_kernel::provisioning::wire::ProvisionableResource {
-                    logical_resource:
-                        gleaph_graph_kernel::provisioning::LogicalResource::GraphShard(SOURCE_SHARD),
-                },
-            ],
+            requested_resources: vec![ProvisionableResource {
+                logical_resource: LogicalResource::GraphShard(SOURCE_SHARD),
+            }],
         },
     );
     let graph_id = lookup_graph_id(&wired.pic, wired.admin, wired.router, GRAPH_NAME);
@@ -1101,7 +1097,7 @@ fn lookup_graph_id(
         .expect("get_graph_id");
     match Decode!(
         &bytes,
-        Result<gleaph_graph_kernel::entry::GraphId, gleaph_graph_kernel::federation::RouterError>
+        Result<GraphId, RouterError>
     ) {
         Ok(Ok(graph_id)) => graph_id,
         Ok(Err(err)) => panic!("lookup_graph_id rejected: {err:?}"),
@@ -1114,7 +1110,7 @@ fn lookup_graph_id(
 /// Requesting a `GraphShard` resource at registration makes issuance create a fresh, empty
 /// canister and the router records THAT principal as the shard's graph target (the declared
 /// `shards` entries are ignored in provisioned mode). Tests must therefore install
-/// GRAPH_WASM on the issued canister instead of a locally pre-created one — journal reads
+/// `GRAPH_WASM` on the issued canister instead of a locally pre-created one — journal reads
 /// dial whatever the registry recorded (ADR 0059).
 fn issued_shard_canister(
     pic: &PocketIc,
@@ -1182,7 +1178,7 @@ pub struct RegisterGraphIntent<'a> {
     pub shards: Vec<RegisterGraphShard>,
     /// Issuance requests honored only when the Router is provision-wired; dev-mode routers
     /// take an empty vec (the historical shape).
-    pub requested_resources: Vec<gleaph_graph_kernel::provisioning::wire::ProvisionableResource>,
+    pub requested_resources: Vec<ProvisionableResource>,
 }
 
 /// Dev-mode `register_graph`: commit a graph entry and its shards in one synchronous call.
@@ -1190,7 +1186,7 @@ pub fn register_graph_intent(
     pic: &PocketIc,
     admin: Principal,
     router: Principal,
-    intent: RegisterGraphIntent,
+    intent: RegisterGraphIntent<'_>,
 ) {
     let args = RegisterGraphArgs {
         graph_name: intent.graph_name.into(),
@@ -1212,7 +1208,7 @@ pub fn register_graph_intent(
     // release is active); swallowing them left later lookups failing with an opaque NotFound.
     match Decode!(
         &bytes,
-        Result<(), gleaph_graph_kernel::federation::RouterError>
+        Result<(), RouterError>
     ) {
         Ok(Ok(())) => {}
         Ok(Err(err)) => panic!("register_graph rejected: {err:?}"),
@@ -1675,7 +1671,7 @@ pub fn e2e_set_vertex_property(
     property_id: u32,
     value: i64,
 ) {
-    update_as_router(
+    update_as_router::<_, ()>(
         env,
         graph,
         "e2e_set_vertex_property",
@@ -1684,7 +1680,7 @@ pub fn e2e_set_vertex_property(
             property_id,
             value,
         },
-    )
+    );
 }
 
 pub fn e2e_set_edge_property(
@@ -1756,10 +1752,7 @@ pub fn ensure_property(env: &FederationEnv, name: &str) -> gleaph_graph_kernel::
         .unwrap_or_else(|e| panic!("ensure_properties on {}: {e:?}", env.router));
     match Decode!(
         &bytes,
-        Result<
-            Vec<gleaph_graph_kernel::entry::PropertyId>,
-            gleaph_graph_kernel::federation::RouterError,
-        >
+        Result<Vec<gleaph_graph_kernel::entry::PropertyId>, RouterError>
     ) {
         Ok(Ok(mut ids)) => ids
             .pop()
@@ -1787,7 +1780,7 @@ pub fn ensure_vertex_label(
         &bytes,
         Result<
             gleaph_graph_kernel::entry::VertexLabelId,
-            gleaph_graph_kernel::federation::RouterError
+            RouterError
         >
     ) {
         Ok(Ok(value)) => value,
@@ -1813,7 +1806,7 @@ pub fn ensure_edge_label(
         &bytes,
         Result<
             gleaph_graph_kernel::entry::EdgeLabelId,
-            gleaph_graph_kernel::federation::RouterError
+            RouterError
         >
     ) {
         Ok(Ok(value)) => value,
@@ -2060,7 +2053,7 @@ pub fn gql_mutate_result_as_admin(
     env: &FederationEnv,
     query: &str,
     client_mutation_key: &str,
-) -> gleaph_graph_kernel::plan_exec::GqlQueryResult {
+) -> GqlQueryResult {
     use gleaph_graph_kernel::federation::RouterError;
 
     let query = query.to_string();
@@ -2112,9 +2105,7 @@ pub fn graph_index_pending_min_mutation_id(
 
 /// Call the router's read-only registry-invariant oracle as admin. Returns the raw
 /// `Result` so callers can assert both the consistent and divergent outcomes.
-pub fn check_registry_invariants(
-    env: &FederationEnv,
-) -> Result<(), gleaph_graph_kernel::federation::RouterError> {
+pub fn check_registry_invariants(env: &FederationEnv) -> Result<(), RouterError> {
     use gleaph_graph_kernel::federation::RouterError;
 
     let bytes = env
@@ -2487,10 +2478,7 @@ pub fn drain_maintenance_via_timer(env: &FederationEnv, graph: Principal) {
 }
 
 /// Router composite `gql_query` (parse → plan → shard dispatch) as the bootstrap admin principal.
-pub fn gql_query_as_admin(
-    env: &FederationEnv,
-    query: &str,
-) -> gleaph_graph_kernel::plan_exec::GqlQueryResult {
+pub fn gql_query_as_admin(env: &FederationEnv, query: &str) -> GqlQueryResult {
     gql_query_on_router(&env.pic, env.admin, env.router, query)
 }
 
@@ -2499,7 +2487,7 @@ pub fn gql_query_with_params_as_admin(
     env: &FederationEnv,
     query: &str,
     params_blob: Vec<u8>,
-) -> gleaph_graph_kernel::plan_exec::GqlQueryResult {
+) -> GqlQueryResult {
     gql_query_with_params_on_router(&env.pic, env.admin, env.router, query, params_blob)
 }
 
@@ -2510,7 +2498,7 @@ pub fn gql_query_with_params_on_router(
     router: Principal,
     query: &str,
     params_blob: Vec<u8>,
-) -> gleaph_graph_kernel::plan_exec::GqlQueryResult {
+) -> GqlQueryResult {
     use gleaph_graph_kernel::federation::RouterError;
 
     let bytes = pic
@@ -2535,7 +2523,7 @@ pub fn gql_query_on_router(
     caller: Principal,
     router: Principal,
     query: &str,
-) -> gleaph_graph_kernel::plan_exec::GqlQueryResult {
+) -> GqlQueryResult {
     use gleaph_graph_kernel::federation::RouterError;
 
     let bytes = pic
@@ -2724,7 +2712,7 @@ pub fn prepared_query_with_params_as(
     caller: Principal,
     name: &str,
     params_blob: Vec<u8>,
-) -> gleaph_graph_kernel::plan_exec::GqlQueryResult {
+) -> GqlQueryResult {
     use gleaph_graph_kernel::federation::RouterError;
 
     let bytes = env
@@ -2755,10 +2743,7 @@ pub fn gql_query_as(
     env: &FederationEnv,
     caller: Principal,
     query: &str,
-) -> Result<
-    gleaph_graph_kernel::plan_exec::GqlQueryResult,
-    gleaph_graph_kernel::federation::RouterError,
-> {
+) -> Result<GqlQueryResult, RouterError> {
     use gleaph_graph_kernel::federation::RouterError;
 
     let bytes = env
@@ -2781,11 +2766,8 @@ pub fn gql_query_as(
 pub fn gql_query_as_admin_with_read_mode(
     env: &FederationEnv,
     query: &str,
-    read_mode: gleaph_graph_kernel::plan_exec::ReadMode,
-) -> Result<
-    gleaph_graph_kernel::plan_exec::GqlQueryResult,
-    gleaph_graph_kernel::federation::RouterError,
-> {
+    read_mode: ReadMode,
+) -> Result<GqlQueryResult, RouterError> {
     use gleaph_graph_kernel::federation::RouterError;
 
     let bytes = env
@@ -2806,7 +2788,7 @@ pub fn mutation_status_as_admin(
     env: &FederationEnv,
     logical_graph_name: &str,
     client_mutation_key: &str,
-) -> Result<gleaph_router::types::MutationStatus, gleaph_graph_kernel::federation::RouterError> {
+) -> Result<gleaph_router::types::MutationStatus, RouterError> {
     use gleaph_graph_kernel::federation::RouterError;
     use gleaph_router::types::MutationStatus;
 
@@ -2829,7 +2811,7 @@ pub fn bulk_load_row_status_as_admin(
     client_bulk_key: &str,
     chunk: u32,
     ordinal: u32,
-) -> Result<gleaph_router::types::MutationStatus, gleaph_graph_kernel::federation::RouterError> {
+) -> Result<gleaph_router::types::MutationStatus, RouterError> {
     use gleaph_graph_kernel::federation::RouterError;
     use gleaph_router::types::MutationStatus;
 
@@ -2857,7 +2839,7 @@ pub fn atomic_insert_status_as_admin(
     env: &FederationEnv,
     logical_graph_name: &str,
     client_mutation_key: &str,
-) -> Result<AtomicInsertResponse, gleaph_graph_kernel::federation::RouterError> {
+) -> Result<AtomicInsertResponse, RouterError> {
     use gleaph_graph_kernel::federation::RouterError;
 
     let graph_name = Some(logical_graph_name.to_owned());
@@ -2876,7 +2858,7 @@ pub fn atomic_insert_status_as_admin(
 pub fn atomic_insert_as_admin(
     env: &FederationEnv,
     request: AtomicInsertRequest,
-) -> Result<AtomicInsertResponse, gleaph_graph_kernel::federation::RouterError> {
+) -> Result<AtomicInsertResponse, RouterError> {
     let bytes = env
         .pic
         .update_call(
@@ -2889,7 +2871,7 @@ pub fn atomic_insert_as_admin(
         .unwrap_or_else(|e| panic!("atomic_insert on router: {e:?}"));
     Decode!(
         &bytes,
-        Result<AtomicInsertResponse, gleaph_graph_kernel::federation::RouterError>
+        Result<AtomicInsertResponse, RouterError>
     )
     .expect("decode atomic_insert")
 }
@@ -2911,7 +2893,7 @@ pub fn index_vertex_property(env: &FederationEnv, vertex_label: &str, property: 
             .expect("encode index_vertex_property"),
         )
         .unwrap_or_else(|e| panic!("index_vertex_property on {}: {e:?}", env.router));
-    match Decode!(&bytes, Result<(), gleaph_graph_kernel::federation::RouterError>) {
+    match Decode!(&bytes, Result<(), RouterError>) {
         Ok(Ok(())) => {}
         Ok(Err(err)) => panic!("index_vertex_property rejected: {err:?}"),
         Err(err) => panic!("decode index_vertex_property: {err}"),
@@ -2922,7 +2904,7 @@ pub fn index_vertex_property(env: &FederationEnv, vertex_label: &str, property: 
 pub fn bulk_load_as_admin(
     env: &FederationEnv,
     command: BulkLoadCommand,
-) -> Result<BulkLoadResponse, gleaph_graph_kernel::federation::RouterError> {
+) -> Result<BulkLoadResponse, RouterError> {
     use gleaph_graph_kernel::federation::RouterError;
 
     let bytes = env
@@ -3064,7 +3046,7 @@ pub fn bulk_load_status_as_admin(
     client_bulk_key: &str,
     receipt_cursor: Option<u32>,
     max_receipts: u32,
-) -> Result<BulkLoadStatusPage, gleaph_graph_kernel::federation::RouterError> {
+) -> Result<BulkLoadStatusPage, RouterError> {
     bulk_load_job_status_as_admin(
         env,
         logical_graph_name,
@@ -3081,7 +3063,7 @@ pub fn bulk_load_job_status_as_admin(
     job: gleaph_router::types::BulkLoadJobId,
     receipt_cursor: Option<u32>,
     max_receipts: u32,
-) -> Result<BulkLoadStatusPage, gleaph_graph_kernel::federation::RouterError> {
+) -> Result<BulkLoadStatusPage, RouterError> {
     use gleaph_graph_kernel::federation::RouterError;
 
     let graph_name = Some(logical_graph_name.to_owned());
@@ -3187,7 +3169,7 @@ pub fn test_declare_unique_constraint_as(
     constraint_name: &str,
     label: &str,
     property: &str,
-) -> Result<(), gleaph_graph_kernel::federation::RouterError> {
+) -> Result<(), RouterError> {
     let bytes = env
         .pic
         .update_call(
@@ -3205,7 +3187,7 @@ pub fn test_declare_unique_constraint_as(
         .unwrap_or_else(|e| panic!("test_declare_unique_constraint on router: {e:?}"));
     Decode!(
         &bytes,
-        Result<(), gleaph_graph_kernel::federation::RouterError>
+        Result<(), RouterError>
     )
     .expect("decode test_declare_unique_constraint")
 }
@@ -3490,10 +3472,7 @@ pub fn e2e_insert_vertex_via_router(
 }
 
 /// Decode the first row's bytes column from a router `gql_query` `rows_blob` projection.
-pub fn element_id_bytes_from_gql_result(
-    result: &gleaph_graph_kernel::plan_exec::GqlQueryResult,
-    column: &str,
-) -> Vec<u8> {
+pub fn element_id_bytes_from_gql_result(result: &GqlQueryResult, column: &str) -> Vec<u8> {
     use gleaph_gql::Value;
     use gleaph_gql_ic::GqlWireRows;
 
@@ -3593,9 +3572,8 @@ pub fn fully_activate_social_vector_index(
             Encode!(&register_args).expect("encode admin_register_vector_index"),
         )
         .expect("admin_register_vector_index");
-    let registered: Result<bool, gleaph_graph_kernel::federation::RouterError> =
-        Decode!(&bytes, Result<bool, gleaph_graph_kernel::federation::RouterError>)
-            .expect("decode admin_register_vector_index");
+    let registered: Result<bool, RouterError> =
+        Decode!(&bytes, Result<bool, RouterError>).expect("decode admin_register_vector_index");
     assert!(
         registered.expect("admin_register_vector_index succeeds"),
         "first vector index registration must create the index"
@@ -3610,7 +3588,7 @@ pub fn fully_activate_social_vector_index(
             Encode!(&true).expect("encode admin_set_vector_dispatch_activation"),
         )
         .expect("set_vector_dispatch_enabled");
-    let _: () = Decode!(&bytes, Result<(), gleaph_graph_kernel::federation::RouterError>)
+    let _: () = Decode!(&bytes, Result<(), RouterError>)
         .expect("decode admin_set_vector_dispatch_activation")
         .expect("dispatch activation succeeds");
 
@@ -3626,7 +3604,7 @@ pub fn fully_activate_social_vector_index(
             .expect("get_graph_id");
         Decode!(
             &bytes,
-            Result<GraphId, gleaph_graph_kernel::federation::RouterError>
+            Result<GraphId, RouterError>
         )
         .expect("decode lookup_graph_id")
         .expect("graph id found")
@@ -3672,7 +3650,7 @@ pub fn fully_activate_social_vector_index(
             Encode!(&attach_args).expect("encode admin_attach_vector_index_shard"),
         )
         .expect("attach_vector_shard");
-    let _: () = Decode!(&bytes, Result<(), gleaph_graph_kernel::federation::RouterError>)
+    let _: () = Decode!(&bytes, Result<(), RouterError>)
         .expect("decode admin_attach_vector_index_shard")
         .expect("router attaches shard");
 }
@@ -3740,12 +3718,12 @@ pub fn ingest_social_embeddings(
         .expect("ingest_vertex_embeddings");
     let results: Result<
         Vec<Result<gleaph_graph_kernel::vector_index::VertexEmbeddingIngestionResult, String>>,
-        gleaph_graph_kernel::federation::RouterError,
+        RouterError,
     > = Decode!(
         &bytes,
         Result<
             Vec<Result<gleaph_graph_kernel::vector_index::VertexEmbeddingIngestionResult, String>>,
-            gleaph_graph_kernel::federation::RouterError,
+            RouterError,
         >
     )
     .expect("decode ingest_vertex_embeddings");
@@ -3772,10 +3750,7 @@ pub fn ingest_social_embeddings(
 }
 
 /// Router composite `gql_query` expected to fail (e.g. after DROP INDEX removes federated anchor).
-pub fn gql_query_as_admin_expect_err(
-    env: &FederationEnv,
-    query: &str,
-) -> gleaph_graph_kernel::federation::RouterError {
+pub fn gql_query_as_admin_expect_err(env: &FederationEnv, query: &str) -> RouterError {
     use gleaph_graph_kernel::federation::RouterError;
 
     let bytes = env
@@ -3800,7 +3775,7 @@ pub fn gql_mutate_as_admin_expect_err(
     env: &FederationEnv,
     query: &str,
     client_mutation_key: &str,
-) -> gleaph_graph_kernel::federation::RouterError {
+) -> RouterError {
     use gleaph_graph_kernel::federation::RouterError;
 
     let query = query.to_string();
@@ -3839,7 +3814,7 @@ pub fn arm_router_fault(env: &FederationEnv, code: u8) {
         .unwrap_or_else(|e| panic!("test_arm_fault on router: {e:?}"));
     Decode!(
         &bytes,
-        Result<(), gleaph_graph_kernel::federation::RouterError>
+        Result<(), RouterError>
     )
     .expect("decode test_arm_fault")
     .unwrap_or_else(|err| panic!("test_arm_fault rejected: {err:?}"));
@@ -3881,14 +3856,8 @@ pub fn gql_mutate_pair_concurrent_as_admin(
     query_b: &str,
     key_b: &str,
 ) -> (
-    Result<
-        gleaph_graph_kernel::plan_exec::GqlQueryResult,
-        gleaph_graph_kernel::federation::RouterError,
-    >,
-    Result<
-        gleaph_graph_kernel::plan_exec::GqlQueryResult,
-        gleaph_graph_kernel::federation::RouterError,
-    >,
+    Result<GqlQueryResult, RouterError>,
+    Result<GqlQueryResult, RouterError>,
 ) {
     let encode = |query: &str, key: &str| {
         Encode!(
@@ -3913,7 +3882,7 @@ pub fn gql_mutate_pair_concurrent_as_admin(
     let result_a = match env.pic.await_call(msg_a) {
         Ok(bytes) => Decode!(
             &bytes,
-            Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, gleaph_graph_kernel::federation::RouterError>
+            Result<GqlQueryResult, RouterError>
         )
         .expect("decode gql_mutate a"),
         Err(reject) => panic!("concurrent ingress a unexpectedly trapped: {reject:?}"),
@@ -3921,7 +3890,7 @@ pub fn gql_mutate_pair_concurrent_as_admin(
     let result_b = match env.pic.await_call(msg_b) {
         Ok(bytes) => Decode!(
             &bytes,
-            Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, gleaph_graph_kernel::federation::RouterError>
+            Result<GqlQueryResult, RouterError>
         )
         .expect("decode gql_mutate b"),
         Err(reject) => panic!("concurrent ingress b unexpectedly trapped: {reject:?}"),
@@ -4004,14 +3973,15 @@ pub fn framed_container(raw: &[u8]) -> Vec<Vec<u8>> {
 /// `target/pocket-ic-fixtures` under this crate (the directory both `cargo test` and nextest run
 /// the tests from).
 fn fixture_cache_root() -> PathBuf {
-    std::env::var_os("POCKET_IC_FRAME_CACHE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target/pocket-ic-fixtures"))
+    std::env::var_os("POCKET_IC_FRAME_CACHE").map_or_else(
+        || Path::new(env!("CARGO_MANIFEST_DIR")).join("target/pocket-ic-fixtures"),
+        PathBuf::from,
+    )
 }
 
 /// Frame a dictionary once and cache the frames under [`fixture_cache_root`].
 ///
-/// zstd level 19 takes ~85 s per container and both MeCab and Korean tests need the same
+/// zstd level 19 takes ~85 s per container and both `MeCab` and Korean tests need the same
 /// bytes before PocketIC boots. The cache key is the raw SHA-256 plus the relay frame cap
 /// and level, and every cached frame is verified against its manifest digest before use.
 pub fn framed_container_cached(raw: &[u8], namespace: &str) -> Vec<Vec<u8>> {

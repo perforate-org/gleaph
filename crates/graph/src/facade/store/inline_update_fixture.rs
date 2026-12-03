@@ -241,6 +241,13 @@ fn undirected_self_loops_with_inline_values_keep_their_neighbour() {
     assert_eq!(rows.len(), 8);
 }
 
+#[cfg_attr(
+    not(all(feature = "canbench", target_family = "wasm")),
+    expect(
+        clippy::semicolon_if_nothing_returned,
+        reason = "`Measurement` is `()` outside the wasm canbench build, where the tail is the bench result"
+    )
+)]
 pub(super) fn check_undirected_inline_update_reuse(canonical_prefix: u16) -> Measurement {
     let store = GraphStore::new();
     let low = store.insert_vertex().expect("low");
@@ -410,8 +417,8 @@ fn values_stay_with_their_rows_through_random_mutations() {
     let mut state: u64 = 0x5eed_1234;
     let mut next = || {
         state = state
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         (state >> 33) as u32
     };
 

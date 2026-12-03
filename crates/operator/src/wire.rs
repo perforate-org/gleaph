@@ -93,6 +93,7 @@ pub enum ManagementStatusKind {
 
 impl ManagementStatusKind {
     /// Lowercase did variant name, for output.
+    #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Running => "running",

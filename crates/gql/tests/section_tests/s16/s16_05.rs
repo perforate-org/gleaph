@@ -6,7 +6,7 @@ use crate::section_tests::{body, p};
 use gleaph_gql::ast::*;
 use gleaph_gql::types::EdgeDirection;
 
-/// Helper to extract the InsertStatement from a top-level INSERT statement.
+/// Helper to extract the `InsertStatement` from a top-level INSERT statement.
 fn ins(input: &str) -> InsertStatement {
     let prog = p(input);
     let b = body(&prog);
@@ -42,7 +42,7 @@ mod insert_graph_pattern {
             .iter()
             .find_map(|e| match e {
                 InsertElement::Edge(ep) => Some(ep),
-                _ => None,
+                InsertElement::Node(_) => None,
             })
             .expect("expected an edge element");
         assert_eq!(
@@ -63,7 +63,7 @@ mod insert_graph_pattern {
             .iter()
             .find_map(|e| match e {
                 InsertElement::Edge(ep) => Some(ep),
-                _ => None,
+                InsertElement::Node(_) => None,
             })
             .expect("expected an edge element");
         assert_eq!(
@@ -83,7 +83,7 @@ mod insert_graph_pattern {
             .iter()
             .find_map(|e| match e {
                 InsertElement::Edge(ep) => Some(ep),
-                _ => None,
+                InsertElement::Node(_) => None,
             })
             .expect("expected an edge element");
         assert_eq!(
@@ -102,7 +102,7 @@ mod insert_graph_pattern {
             .iter()
             .find_map(|e| match e {
                 InsertElement::Node(np) => Some(np),
-                _ => None,
+                InsertElement::Edge(_) => None,
             })
             .expect("expected a node element");
         assert_eq!(node.is_or_colon, Some(IsOrColon::Is));
@@ -118,7 +118,7 @@ mod insert_graph_pattern {
             .iter()
             .find_map(|e| match e {
                 InsertElement::Node(np) => Some(np),
-                _ => None,
+                InsertElement::Edge(_) => None,
             })
             .expect("expected a node element");
         assert!(!node.properties.is_empty());
@@ -134,7 +134,7 @@ mod insert_graph_pattern {
             .iter()
             .find_map(|e| match e {
                 InsertElement::Edge(ep) => Some(ep),
-                _ => None,
+                InsertElement::Node(_) => None,
             })
             .expect("expected an edge element");
         assert_eq!(edge.is_or_colon, Some(IsOrColon::Is));
@@ -150,7 +150,7 @@ mod insert_graph_pattern {
             .iter()
             .find_map(|e| match e {
                 InsertElement::Edge(ep) => Some(ep),
-                _ => None,
+                InsertElement::Node(_) => None,
             })
             .expect("expected an edge element");
         assert!(!edge.properties.is_empty());
@@ -166,7 +166,7 @@ mod insert_graph_pattern {
             .iter()
             .find_map(|e| match e {
                 InsertElement::Node(np) => Some(np),
-                _ => None,
+                InsertElement::Edge(_) => None,
             })
             .expect("expected a node element");
         assert_eq!(

@@ -17,6 +17,7 @@ use crate::property::{
 };
 
 impl GraphStore {
+    #[must_use]
     pub fn edge_label_inline_property_profile(
         &self,
         label: EdgeLabelId,

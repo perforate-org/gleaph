@@ -77,6 +77,7 @@ pub struct ArtifactId {
 
 impl ArtifactId {
     /// Build an id in `(kind, version, sha256)` argument order.
+    #[must_use]
     pub fn new(canister_kind: CanisterKind, semantic_version: String, sha256: [u8; 32]) -> Self {
         Self {
             sha256,
@@ -467,7 +468,7 @@ pub enum InstallError {
 
 // === Artifact audit history =================================================
 
-/// One durable audit row in PROVISION_ARTIFACT_AUDIT_LOG.
+/// One durable audit row in `PROVISION_ARTIFACT_AUDIT_LOG`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ArtifactAuditEntry {
     /// Plan-level action that was attempted.

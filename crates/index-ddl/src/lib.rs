@@ -14,17 +14,9 @@
     clippy::indexing_slicing,
     clippy::match_same_arms,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::struct_excessive_bools,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
-)]
-#![cfg_attr(
-    test,
-    expect(
-        clippy::match_wildcard_for_single_variants,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
 )]
 
 use gleaph_gql::types::EdgeDirection;
@@ -221,6 +213,7 @@ pub enum ConstraintDdlParseError {
 ///
 /// A query may chain several statements with `NEXT`, mirroring the migration payload convention;
 /// each statement keeps its optional trailing semicolon and `NEXT` is the only chain operator.
+#[must_use]
 pub fn try_parse(query: &str) -> Option<Result<Vec<IndexDdlStatement>, IndexDdlParseError>> {
     let raw_trimmed = query.trim();
     let raw_upper = raw_trimmed.to_ascii_uppercase();
@@ -253,6 +246,7 @@ pub fn try_parse(query: &str) -> Option<Result<Vec<IndexDdlStatement>, IndexDdlP
 ///
 /// Vector DDL has its own AST because its target names a vertex embedding field and its complete
 /// physical shape, rather than an ordinary property-index target.
+#[must_use]
 pub fn try_parse_vector(
     query: &str,
 ) -> Option<Result<VectorIndexDdlStatement, VectorIndexDdlParseError>> {
@@ -279,6 +273,7 @@ pub fn try_parse_vector(
 /// (`CREATE INDEX person_age FOR (n:Person) ON (n.age)`). The analyzer is creation-fixed
 /// at admission: the optional `ANALYZER <ident>` clause carries the implementation name
 /// and the Router resolves it to the pinned id (plan 0331; absent = default pipeline).
+#[must_use]
 pub fn try_parse_text(
     query: &str,
 ) -> Option<Result<TextIndexDdlStatement, TextIndexDdlParseError>> {
@@ -451,6 +446,7 @@ fn parse_text_property_ref(
 }
 
 /// Returns `None` when the query is not constraint DDL (caller should use standard GQL parsing).
+#[must_use]
 pub fn try_parse_constraint(
     query: &str,
 ) -> Option<Result<ConstraintDdlStatement, ConstraintDdlParseError>> {
@@ -1282,7 +1278,7 @@ mod tests {
             .iter()
             .map(|statement| match statement {
                 IndexDdlStatement::Create { index_name, .. } => index_name.as_str(),
-                _ => panic!("expected creates"),
+                IndexDdlStatement::Drop { .. } => panic!("expected creates"),
             })
             .collect();
         assert_eq!(names, vec!["a", "b", "c"]);

@@ -52,7 +52,10 @@
 //! (PocketIC/local/custom test endpoints) are unaffected; the [`ManagementTransport`] seam
 //! carries `cycles` so only the transport impl changes when the agent gains support.
 
-#![allow(clippy::manual_async_fn)]
+#![allow(
+    clippy::manual_async_fn,
+    reason = "the transport trait pins its futures to `Send`, so implementations spell out `impl Future + Send` instead of `async fn`"
+)]
 
 use std::future::Future;
 
@@ -71,7 +74,7 @@ use crate::transport::IcIngress;
 use crate::wire::{CanisterStatusReply, ManagementStatusKind};
 
 /// Cycles attached to `create_canister` when `--cycles` is omitted. Matches the amount
-/// Provision's issuance attaches to freshly created canisters (INITIAL_CANISTER_CYCLES,
+/// Provision's issuance attaches to freshly created canisters (`INITIAL_CANISTER_CYCLES`,
 /// `crates/provision/src/canister/mod.rs`). The amount is intentionally bounded to first
 /// memory growth and install; there is no durable per-step cycle reservation.
 const DEFAULT_CREATE_CYCLES: u128 = 1_000_000_000_000;
@@ -127,7 +130,7 @@ pub trait ManagementTransport {
     fn upload_chunk(
         &self,
         args: UploadChunkArgs,
-    ) -> impl Future<Output = Result<ic_management_canister_types::ChunkHash, ManagementError>> + Send;
+    ) -> impl Future<Output = Result<ChunkHash, ManagementError>> + Send;
 
     /// Assemble stored chunks and install/upgrade the target's code.
     fn install_chunked_code(
@@ -164,6 +167,7 @@ pub struct ManagementClient<'a> {
 
 impl<'a> ManagementClient<'a> {
     /// Build a client issuing ingress calls to the management canister.
+    #[must_use]
     pub fn new(ingress: &'a IcIngress) -> Self {
         Self { ingress }
     }
@@ -336,7 +340,7 @@ impl ManagementTransport for ManagementClient<'_> {
 /// JSON input form of Provision's init argument.
 ///
 /// Schema mirror of `ProvisionInitArgs`; source of truth:
-/// `crates/provision/provision.did` (ProvisionInitArgs),
+/// `crates/provision/provision.did` (`ProvisionInitArgs`),
 /// `crates/provision/src/canister/init.rs` (server types). Principals appear as
 /// text on the command line and are parsed before encoding.
 ///
@@ -524,7 +528,7 @@ fn deploy_plan(request: &DeployRequest, wasm_sha256: &str, chunk_count: usize) -
                 request
                     .controllers
                     .iter()
-                    .map(candid::Principal::to_text)
+                    .map(Principal::to_text)
                     .collect::<Vec<_>>()
                     .join(", "),
                 request.cycles
@@ -766,7 +770,7 @@ pub async fn read_canister_status(
     network: &str,
     identity: Option<&std::path::Path>,
     target: Principal,
-) -> Result<crate::wire::CanisterStatusReply, OperatorError> {
+) -> Result<CanisterStatusReply, OperatorError> {
     let ingress = IcIngress::connect(network, identity).await?;
     ManagementClient::new(&ingress)
         .canister_status(target)
@@ -798,7 +802,7 @@ pub async fn execute_status<T: ManagementTransport + Sync>(
     let nat_text = |value: &Option<candid::Nat>| {
         value
             .as_ref()
-            .map_or_else(|| "unknown".to_owned(), std::string::ToString::to_string)
+            .map_or_else(|| "unknown".to_owned(), ToString::to_string)
     };
     println!(
         "cycles={} reserved_cycles={}",
@@ -815,7 +819,7 @@ pub async fn execute_status<T: ManagementTransport + Sync>(
             .settings
             .as_ref()
             .and_then(|settings| settings.controllers.as_ref())
-            .map_or(0, std::vec::Vec::len),
+            .map_or(0, Vec::len),
         nat_text(&status.memory_size)
     );
     Ok(())
@@ -1292,7 +1296,7 @@ mod tests {
     }
 
     fn init_args_json() -> String {
-        format!(r#"{{"governance_principal":"{}"}}"#, principal_text(0x02),)
+        format!(r#"{{"governance_principal":"{}"}}"#, principal_text(0x02))
     }
 
     #[test]

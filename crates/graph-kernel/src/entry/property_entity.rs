@@ -18,11 +18,13 @@ pub enum PropertyEntity {
 
 impl PropertyEntity {
     #[inline]
+    #[must_use]
     pub const fn vertex(vertex_id: VertexId) -> Self {
         Self::Vertex(vertex_id)
     }
 
     #[inline]
+    #[must_use]
     pub const fn edge(owner_vertex_id: VertexId, label_id: u16, slot_index: u32) -> Self {
         Self::Edge {
             owner_vertex_id,

@@ -69,6 +69,7 @@ pub struct VecMem {
 }
 
 impl VecMem {
+    #[must_use]
     pub fn new() -> (r: Self)
         ensures
             r.words@.len() == 0,
@@ -87,8 +88,7 @@ impl Mem for VecMem {
     }
 
     fn read(&self, w: u64) -> (r: u32) {
-        // Read only by the proof, which the plain build erases.
-        #[expect(unused_variables)]
+        #[expect(unused_variables, reason = "Read only by the proof, which the plain build erases.")]
         let words_len = self.words.len();
         proof {
             assert(w < words_len);
@@ -97,8 +97,7 @@ impl Mem for VecMem {
     }
 
     fn write(&mut self, w: u64, v: u32) {
-        // Read only by the proof, which the plain build erases.
-        #[expect(unused_variables)]
+        #[expect(unused_variables, reason = "Read only by the proof, which the plain build erases.")]
         let words_len = self.words.len();
         proof {
             assert(w < words_len);
@@ -107,8 +106,7 @@ impl Mem for VecMem {
     }
 
     fn read_words_into(&self, w: u64, dst: &mut [u32]) {
-        // Read only by the proof, which the plain build erases.
-        #[expect(unused_variables)]
+        #[expect(unused_variables, reason = "Read only by the proof, which the plain build erases.")]
         let len = self.words.len();
         let n = dst.len();
         let mut j: usize = 0;
@@ -132,8 +130,7 @@ impl Mem for VecMem {
 
     fn write_words(&mut self, w: u64, src: &[u32]) {
         let ghost before = self.words@;
-        // Read only by the proof, which the plain build erases.
-        #[expect(unused_variables)]
+        #[expect(unused_variables, reason = "Read only by the proof, which the plain build erases.")]
         let len = self.words.len();
         let n = src.len();
         let mut j: usize = 0;

@@ -1576,8 +1576,7 @@ impl Index {
     /// Creates an empty index: a root block with no partitions and an empty subject table.
     #[verifier::spinoff_prover]
     #[verifier::rlimit(60)]
-    // `ig` shapes the contract only.
-    #[expect(unused_variables)]
+    #[expect(unused_variables, reason = "`ig` shapes the contract only.")]
     pub fn create<M: Mem>(blocks: &mut Blocks, m: &mut M, ig: IGeom) -> (r: Option<Ix>)
         requires
             old(blocks).wf(old(m).words()),
@@ -1663,8 +1662,7 @@ impl Index {
     /// root is full or memory cannot grow.
     #[verifier::spinoff_prover]
     #[verifier::rlimit(100)]
-    // `is_multiple_of` has no specification in the pinned Verus release.
-    #[allow(clippy::manual_is_multiple_of)]
+    #[allow(clippy::manual_is_multiple_of, reason = "`is_multiple_of` has no specification in the pinned Verus release.")]
     pub fn add_partition<M: Mem>(blocks: &mut Blocks, m: &mut M, ix: Ix, ig: IGeom) -> (r: Option<u64>)
         requires
             index_wf(&*old(blocks), old(m).words(), ix, ig),
@@ -1806,8 +1804,7 @@ impl Index {
     /// Drops `key`'s clock when it is a deletion stamped at or below `cutoff`. The caller passes
     /// a cutoff no later delivery for `key` can be at or below (see
     /// [`crate::clock::lemma_gc_deleted_unobservable`]); a live row or a newer clock stays.
-    // `ig` shapes the contract only.
-    #[expect(unused_variables)]
+    #[expect(unused_variables, reason = "`ig` shapes the contract only.")]
     pub fn collect<M: Mem>(blocks: &mut Blocks, m: &mut M, ix: Ix, ig: IGeom, key: Key, cutoff: u64) -> (r: bool)
         requires
             index_wf(&*old(blocks), old(m).words(), ix, ig),
@@ -1977,7 +1974,7 @@ impl Index {
     /// `Full` (with every view unchanged) when the partition or the table cannot grow.
     #[verifier::spinoff_prover]
     #[verifier::rlimit(400)]
-    #[expect(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments, reason = "each argument is a separate value the contract names")]
     fn place<M: Mem>(
         blocks: &mut Blocks,
         m: &mut M,
@@ -2346,8 +2343,7 @@ impl Index {
     }
 
     /// The number of partitions.
-    // `ig` shapes the contract only.
-    #[expect(unused_variables)]
+    #[expect(unused_variables, reason = "`ig` shapes the contract only.")]
     pub fn count<M: Mem>(blocks: &Blocks, m: &M, ix: Ix, ig: IGeom) -> (r: u64)
         requires
             index_wf(blocks, m.words(), ix, ig),
@@ -2457,8 +2453,7 @@ impl Index {
     /// Applies an upsert stamped `stamp` for `key`, placing a new row in partition `p`.
     #[verifier::spinoff_prover]
     #[verifier::rlimit(400)]
-    // Verus needs the clock built by hand from each arm, so the matches stay explicit.
-    #[expect(clippy::too_many_arguments, clippy::collapsible_match, clippy::manual_map)]
+    #[expect(clippy::too_many_arguments, clippy::collapsible_match, clippy::manual_map, reason = "Verus needs the clock built by hand from each arm, so the matches stay explicit.")]
     pub fn apply_upsert<M: Mem>(
         blocks: &mut Blocks,
         m: &mut M,

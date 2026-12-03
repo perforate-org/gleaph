@@ -442,7 +442,7 @@ impl SubjectTable {
     }
 
     /// The bucket, position and value of `k`, if present.
-    #[expect(clippy::manual_map)]
+    #[expect(clippy::manual_map, reason = "the match stays explicit so the verifier sees each arm")]
     pub fn get<M: Mem>(blocks: &Blocks, m: &M, d: u32, k: Key) -> (r: Option<(u32, u64, u64, Val)>)
         requires
             table_wf(blocks, m.words(), d),
@@ -465,8 +465,7 @@ impl SubjectTable {
     }
 
     /// Replaces the value of a present key at the position [`SubjectTable::get`] returned.
-    // `d` and `k` name the table and key for the contract only.
-    #[expect(unused_variables, clippy::too_many_arguments)]
+    #[expect(unused_variables, clippy::too_many_arguments, reason = "`d` and `k` name the table and key for the contract only.")]
     pub fn set<M: Mem>(blocks: &Blocks, m: &mut M, d: u32, k: Key, b: u32, l: u64, j: u64, v: Val)
         requires
             table_wf(blocks, old(m).words(), d),
@@ -507,8 +506,7 @@ impl SubjectTable {
     }
 
     /// Removes a present key at the position [`SubjectTable::get`] returned.
-    // `d` and `k` name the table and key for the contract only.
-    #[allow(unused_variables, clippy::too_many_arguments)]
+    #[allow(unused_variables, clippy::too_many_arguments, reason = "`d` and `k` name the table and key for the contract only.")]
     pub fn remove<M: Mem>(blocks: &Blocks, m: &mut M, d: u32, k: Key, b: u32, l: u64, j: u64)
         requires
             table_wf(blocks, old(m).words(), d),
@@ -1020,7 +1018,7 @@ impl SubjectTable {
     }
 
     /// The clock the table holds for `k`: its stamp and whether it has a live row.
-    #[expect(clippy::manual_map)]
+    #[expect(clippy::manual_map, reason = "the match stays explicit so the verifier sees each arm")]
     pub fn clock_of<M: Mem>(blocks: &Blocks, m: &M, d: u32, k: Key) -> (r: Option<Clock>)
         requires
             table_wf(blocks, m.words(), d),

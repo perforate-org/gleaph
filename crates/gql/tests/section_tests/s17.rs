@@ -34,7 +34,7 @@ mod schema_reference {
         }
     }
 
-    /// AT CURRENT_SCHEMA MATCH (n) RETURN n — current schema keyword
+    /// AT `CURRENT_SCHEMA` MATCH (n) RETURN n — current schema keyword
     #[test]
     fn current_schema() {
         let prog = p("AT CURRENT_SCHEMA MATCH (n) RETURN n");
@@ -51,7 +51,7 @@ mod schema_reference {
         }
     }
 
-    /// AT HOME_SCHEMA MATCH (n) RETURN n — home schema keyword
+    /// AT `HOME_SCHEMA` MATCH (n) RETURN n — home schema keyword
     #[test]
     fn home_schema() {
         let prog = p("AT HOME_SCHEMA MATCH (n) RETURN n");
@@ -133,7 +133,7 @@ mod graph_reference {
 mod procedure_reference {
     use super::*;
 
-    /// CALL schema1.myProc() YIELD x RETURN x — qualified procedure name
+    /// CALL `schema1.myProc()` YIELD x RETURN x — qualified procedure name
     #[test]
     fn qualified() {
         let prog = p("CALL schema1.myProc() YIELD x RETURN x");
@@ -162,7 +162,7 @@ mod procedure_reference {
         }
     }
 
-    /// CALL myProc() YIELD x RETURN x — simple (unqualified) procedure name
+    /// CALL `myProc()` YIELD x RETURN x — simple (unqualified) procedure name
     #[test]
     fn simple() {
         let prog = p("CALL myProc() YIELD x RETURN x");

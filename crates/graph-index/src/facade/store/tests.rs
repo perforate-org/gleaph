@@ -120,7 +120,7 @@ impl IndexStore {
     }
 }
 
-fn index_key(value: gleaph_gql::Value) -> Vec<u8> {
+fn index_key(value: Value) -> Vec<u8> {
     value_to_index_key_bytes(&value).unwrap().unwrap()
 }
 
@@ -437,7 +437,7 @@ fn namespaced_postings_survive_stable_reopen_in_separate_vertex_and_edge_regions
         shard_id,
         vertex_id: 9,
     };
-    let edge_key = crate::edge_key::EdgePostingKey {
+    let edge_key = EdgePostingKey {
         physical_index_id: edge_index_id,
         property_id: 5,
         value: b"edge".to_vec(),
@@ -523,17 +523,17 @@ fn lookup_range_respects_sortable_value_key_boundaries() {
     attach_shard_canister(&store, router, ShardId::new(0), shard_principal);
 
     for (vid, value) in [
-        (10u32, gleaph_gql::Value::Int64(-1)),
-        (20u32, gleaph_gql::Value::Uint8(0)),
-        (30u32, gleaph_gql::Value::Int16(5)),
-        (40u32, gleaph_gql::Value::Uint64(9)),
+        (10u32, Value::Int64(-1)),
+        (20u32, Value::Uint8(0)),
+        (30u32, Value::Int16(5)),
+        (40u32, Value::Uint64(9)),
     ] {
         store
             .test_posting_insert(shard_principal, ShardId::new(0), 42, index_key(value), vid)
             .expect("insert");
     }
 
-    let five = index_key(gleaph_gql::Value::Uint8(5));
+    let five = index_key(Value::Uint8(5));
     let mut ge5: Vec<u32> = store
         .test_lookup_range(42, &PostingRangeRequest::Ge(five.clone()))
         .expect("lookup_range")
@@ -561,16 +561,16 @@ fn lookup_range_text_prefix_boundaries_are_exact() {
     attach_shard_canister(&store, router, ShardId::new(0), shard_principal);
 
     for (vid, value) in [
-        (1u32, gleaph_gql::Value::Text("a".into())),
-        (2u32, gleaph_gql::Value::Text("a\0".into())),
-        (3u32, gleaph_gql::Value::Text("aa".into())),
+        (1u32, Value::Text("a".into())),
+        (2u32, Value::Text("a\0".into())),
+        (3u32, Value::Text("aa".into())),
     ] {
         store
             .test_posting_insert(shard_principal, ShardId::new(0), 77, index_key(value), vid)
             .expect("insert");
     }
 
-    let a = index_key(gleaph_gql::Value::Text("a".into()));
+    let a = index_key(Value::Text("a".into()));
     assert_eq!(
         store.test_lookup_equal(77, &a).expect("lookup_equal")[0].vertex_id,
         1
@@ -594,22 +594,10 @@ fn lookup_range_respects_list_value_key_boundaries() {
     attach_shard_canister(&store, router, ShardId::new(0), shard_principal);
 
     let values = [
-        (10u32, gleaph_gql::Value::List(vec![])),
-        (
-            20u32,
-            gleaph_gql::Value::List(vec![gleaph_gql::Value::Int64(1)]),
-        ),
-        (
-            30u32,
-            gleaph_gql::Value::List(vec![
-                gleaph_gql::Value::Int64(1),
-                gleaph_gql::Value::Int64(2),
-            ]),
-        ),
-        (
-            40u32,
-            gleaph_gql::Value::List(vec![gleaph_gql::Value::Int64(2)]),
-        ),
+        (10u32, Value::List(vec![])),
+        (20u32, Value::List(vec![Value::Int64(1)])),
+        (30u32, Value::List(vec![Value::Int64(1), Value::Int64(2)])),
+        (40u32, Value::List(vec![Value::Int64(2)])),
     ];
     for (vid, value) in values {
         store
@@ -617,8 +605,8 @@ fn lookup_range_respects_list_value_key_boundaries() {
             .expect("insert");
     }
 
-    let one = index_key(gleaph_gql::Value::List(vec![gleaph_gql::Value::Int64(1)]));
-    let two = index_key(gleaph_gql::Value::List(vec![gleaph_gql::Value::Int64(2)]));
+    let one = index_key(Value::List(vec![Value::Int64(1)]));
+    let two = index_key(Value::List(vec![Value::Int64(2)]));
 
     let mut ge_one: Vec<u32> = store
         .test_lookup_range(88, &PostingRangeRequest::Ge(one))
@@ -647,40 +635,28 @@ fn lookup_range_respects_record_value_key_boundaries() {
     attach_shard_canister(&store, router, ShardId::new(0), shard_principal);
 
     for (vid, value) in [
-        (
-            10u32,
-            gleaph_gql::Value::Record(vec![("a".into(), gleaph_gql::Value::Int64(1))]),
-        ),
-        (
-            20u32,
-            gleaph_gql::Value::Record(vec![("a".into(), gleaph_gql::Value::Int64(2))]),
-        ),
-        (
-            30u32,
-            gleaph_gql::Value::Record(vec![("b".into(), gleaph_gql::Value::Int64(1))]),
-        ),
+        (10u32, Value::Record(vec![("a".into(), Value::Int64(1))])),
+        (20u32, Value::Record(vec![("a".into(), Value::Int64(2))])),
+        (30u32, Value::Record(vec![("b".into(), Value::Int64(1))])),
     ] {
         store
             .test_posting_insert(shard_principal, ShardId::new(0), 99, index_key(value), vid)
             .expect("insert");
     }
 
-    let same_key = index_key(gleaph_gql::Value::Record(vec![
-        ("b".into(), gleaph_gql::Value::Int64(2)),
-        ("a".into(), gleaph_gql::Value::Int64(1)),
+    let same_key = index_key(Value::Record(vec![
+        ("b".into(), Value::Int64(2)),
+        ("a".into(), Value::Int64(1)),
     ]));
     assert_eq!(
         same_key,
-        index_key(gleaph_gql::Value::Record(vec![
-            ("a".into(), gleaph_gql::Value::Int64(1)),
-            ("b".into(), gleaph_gql::Value::Int64(2)),
+        index_key(Value::Record(vec![
+            ("a".into(), Value::Int64(1)),
+            ("b".into(), Value::Int64(2)),
         ]))
     );
 
-    let bound = index_key(gleaph_gql::Value::Record(vec![(
-        "a".into(),
-        gleaph_gql::Value::Int64(2),
-    )]));
+    let bound = index_key(Value::Record(vec![("a".into(), Value::Int64(2))]));
     let mut ge_bound: Vec<u32> = store
         .test_lookup_range(99, &PostingRangeRequest::Ge(bound))
         .expect("lookup_range")
@@ -1159,7 +1135,7 @@ fn detach_capacity_is_an_exact_no_write_failure() {
         let mut config = cell.get().clone();
         config.next_detach_generation = Some(65);
         config.active_detaches = Some(
-            (0..super::authorization::MAX_CONCURRENT_SHARD_DETACHES)
+            (0..authorization::MAX_CONCURRENT_SHARD_DETACHES)
                 .map(|offset| ActiveShardDetach {
                     shard_id: ShardId::new(1_000 + u32::try_from(offset).expect("bounded offset")),
                     generation: u64::try_from(offset + 1).expect("bounded generation"),
@@ -2749,21 +2725,20 @@ fn answer_batch_pages_stops_at_payload_boundary_without_touching_further_buckets
     .len();
 
     let mut calls = Vec::new();
-    let (pages, next) =
-        super::answer_batch_pages::<PostingHitPage, _>(5, 0, page_bytes + 1, |index| {
-            calls.push(index);
-            Ok(PostingHitPage {
-                hits: (0..4)
-                    .map(|vertex_id| PostingHit {
-                        shard_id: ShardId::new(0),
-                        vertex_id,
-                    })
-                    .collect(),
-                next: None,
-                done: true,
-            })
+    let (pages, next) = answer_batch_pages::<PostingHitPage, _>(5, 0, page_bytes + 1, |index| {
+        calls.push(index);
+        Ok(PostingHitPage {
+            hits: (0..4)
+                .map(|vertex_id| PostingHit {
+                    shard_id: ShardId::new(0),
+                    vertex_id,
+                })
+                .collect(),
+            next: None,
+            done: true,
         })
-        .expect("answer");
+    })
+    .expect("answer");
 
     assert_eq!(pages.len(), 1);
     assert_eq!(next, Some(1));
@@ -3947,7 +3922,7 @@ fn edge_posting_remove_accepts_oversized_key_for_legacy_cleanup() {
     attach_shard_canister(&store, router, ShardId::new(0), shard);
 
     let oversized = bytes_index_key_of_len(MAX_INDEX_VALUE_KEY_BYTES + 1);
-    let legacy_key = crate::edge_key::EdgePostingKey {
+    let legacy_key = EdgePostingKey {
         physical_index_id: TEST_PHYSICAL_INDEX_ID,
         property_id: 9,
         value: oversized.clone(),

@@ -9,7 +9,7 @@ use gleaph_graph_kernel::gql_dialect::{
 };
 
 /// Collect all inline predicates from a node pattern (properties + WHERE clause)
-/// without emitting them as PlanOps. Used by FilterIntoPattern to fuse into ExpandFilter.
+/// without emitting them as `PlanOps`. Used by `FilterIntoPattern` to fuse into `ExpandFilter`.
 pub(super) fn collect_node_inline_predicates(var: &str, node: &NodePattern) -> Vec<Expr> {
     let mut preds = Vec::new();
 
@@ -725,7 +725,7 @@ pub(super) fn emit_scan_for_node(
             label: seed.label.clone(),
             property: seed.property.clone(),
             query: seed.query.clone(),
-            mode: crate::plan::TextScanMode::Threshold {
+            mode: TextScanMode::Threshold {
                 cmp: seed.cmp,
                 bound: seed.bound.clone(),
             },

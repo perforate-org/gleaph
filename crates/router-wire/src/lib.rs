@@ -10,7 +10,6 @@
     clippy::allow_attributes,
     clippy::exhaustive_structs,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,

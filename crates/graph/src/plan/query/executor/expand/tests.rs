@@ -501,8 +501,8 @@ fn wildcard_label_expr_edge_inline_property_predicate_fuses_via_catalog_fallback
         byte_width: 2,
         encoding: EdgeInlinePropertyEncoding::RawU16,
     };
-    let resolved_labels = gleaph_graph_kernel::plan_exec::ResolvedLabelTable {
-        vertex: vec![gleaph_graph_kernel::plan_exec::ResolvedVertexLabel {
+    let resolved_labels = ResolvedLabelTable {
+        vertex: vec![ResolvedVertexLabel {
             name: "WcPayloadA".into(),
             id: crate::test_labels::vertex_label_id_for_name("WcPayloadA"),
         }],
@@ -610,8 +610,8 @@ fn not_label_expr_edge_inline_property_predicate_fuses_via_catalog_fallback() {
         byte_width: 2,
         encoding: EdgeInlinePropertyEncoding::RawU16,
     };
-    let resolved_labels = gleaph_graph_kernel::plan_exec::ResolvedLabelTable {
-        vertex: vec![gleaph_graph_kernel::plan_exec::ResolvedVertexLabel {
+    let resolved_labels = ResolvedLabelTable {
+        vertex: vec![ResolvedVertexLabel {
             name: "NotPayloadA".into(),
             id: crate::test_labels::vertex_label_id_for_name("NotPayloadA"),
         }],

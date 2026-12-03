@@ -9,12 +9,9 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::allow_attributes_without_reason,
         clippy::as_conversions,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
-        clippy::needless_pass_by_value,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -24,7 +21,6 @@ use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;
-use gleaph_graph_kernel::plan_exec::ReadMode;
 use gleaph_graph_kernel::vector_index::{
     VectorEmbeddingSyncOp, VectorEncoding, VectorMetric, VectorSubject,
 };
@@ -213,31 +209,13 @@ fn seed_embedding(
     .expect("seed embedding");
 }
 
-fn extract_rows(result: GqlQueryResult) -> Vec<BTreeMap<String, gleaph_gql_ic::GqlWireValue>> {
+fn extract_rows(result: GqlQueryResult) -> Vec<BTreeMap<String, GqlWireValue>> {
     let rows_blob = result.rows_blob.expect("rows blob");
     let wire = GqlWireRows::decode_blob(&rows_blob).expect("decode rows");
     wire.rows
         .into_iter()
         .map(|row| row.columns.into_iter().collect())
         .collect()
-}
-
-#[expect(dead_code)]
-fn gql_query_with_params_as_admin_result(
-    env: &FederationEnv,
-    query: &str,
-    params: Vec<u8>,
-) -> Result<GqlQueryResult, RouterError> {
-    let bytes = env
-        .pic
-        .query_call(
-            env.router,
-            env.admin,
-            "gql_query",
-            Encode!(&query.to_string(), &params, &ReadMode::Eventual).expect("encode gql_query"),
-        )
-        .expect("gql_query call");
-    Decode!(&bytes, Result<GqlQueryResult, RouterError>).expect("decode gql_query result")
 }
 
 #[test]

@@ -31,7 +31,7 @@ mod call_query_statement {
         panic!("expected Statement::Query, got {:?}", b.first);
     }
 
-    /// CALL myProc() YIELD x RETURN x — named call in query context.
+    /// CALL `myProc()` YIELD x RETURN x — named call in query context.
     #[test]
     fn named_call() {
         let c = extract_call("CALL myProc() YIELD x RETURN x");
@@ -40,7 +40,7 @@ mod call_query_statement {
         assert!(c.yield_items.is_some(), "expected yield_items");
     }
 
-    /// OPTIONAL CALL myProc() YIELD x RETURN x — optional=true.
+    /// OPTIONAL CALL `myProc()` YIELD x RETURN x — optional=true.
     #[test]
     fn optional_call() {
         let c = extract_call("OPTIONAL CALL myProc() YIELD x RETURN x");
@@ -54,7 +54,7 @@ mod call_query_statement {
         assert_eq!(c.args.len(), 2, "expected 2 arguments");
     }
 
-    /// CALL yield items: CALL myProc() YIELD a, b RETURN a, b.
+    /// CALL yield items: CALL `myProc()` YIELD a, b RETURN a, b.
     #[test]
     fn call_yield_multiple() {
         let c = extract_call("CALL myProc() YIELD a, b RETURN a, b");

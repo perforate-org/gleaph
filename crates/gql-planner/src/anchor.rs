@@ -24,6 +24,7 @@ use crate::stats::{self, GraphStats};
 ///
 /// Examines the graph pattern's node patterns and the WHERE clause to find
 /// the variable with the most selective access path.
+#[must_use]
 pub fn choose_anchor(pattern: &GraphPattern, stats: Option<&dyn GraphStats>) -> Option<AnchorInfo> {
     let mut candidates: Vec<AnchorCandidate> = Vec::new();
 
@@ -225,7 +226,8 @@ fn extract_where_equality_props(var: &str, expr: &Expr) -> Vec<String> {
     props
 }
 
-/// Extract a simple label name from a LabelExpr (only handles single labels).
+/// Extract a simple label name from a `LabelExpr` (only handles single labels).
+#[must_use]
 pub fn extract_simple_label(label: &Option<LabelExpr>) -> Option<String> {
     match label {
         Some(LabelExpr::Name(name)) => Some(name.clone()),
@@ -385,9 +387,7 @@ pub(crate) fn extract_string_prefix_predicate(expr: &Expr) -> Option<(String, St
 #[cfg(feature = "cypher")]
 pub(crate) fn string_prefix_pattern_scan_value(pattern: &Expr) -> Option<ScanValue> {
     match &pattern.kind {
-        ExprKind::Literal(gleaph_gql::Value::Text(_)) | ExprKind::Parameter(_) => {
-            scan_value_from_expr(pattern)
-        }
+        ExprKind::Literal(Value::Text(_)) | ExprKind::Parameter(_) => scan_value_from_expr(pattern),
         _ => None,
     }
 }
@@ -407,6 +407,7 @@ pub(crate) fn string_prefix_pattern_scan_value(pattern: &Expr) -> Option<ScanVal
 /// differential fuzz test ties this extraction to the executor matcher;
 /// planner-internal callers use [`extract_like_prefix_predicate`].
 #[cfg(feature = "cypher")]
+#[must_use]
 pub fn like_literal_prefix(pattern: &str, escape: Option<char>) -> std::borrow::Cow<'_, str> {
     let esc = escape.unwrap_or('\\');
     // Phase 1: byte length of the raw literal run (escapes included).
@@ -473,7 +474,7 @@ pub(crate) fn extract_like_prefix_predicate(expr: &Expr) -> Option<(String, Stri
         escape,
     } = &expr.kind
         && let Some((var, prop)) = extract_property_access(lhs)
-        && let ExprKind::Literal(gleaph_gql::Value::Text(literal)) = &pattern.kind
+        && let ExprKind::Literal(Value::Text(literal)) = &pattern.kind
     {
         // Resolve the escape clause statically: absent means the default
         // backslash; a single-scalar Text literal replaces it. Anything else
@@ -481,7 +482,7 @@ pub(crate) fn extract_like_prefix_predicate(expr: &Expr) -> Option<(String, Stri
         let escape = match escape {
             None => None,
             Some(escape) => match &escape.kind {
-                ExprKind::Literal(gleaph_gql::Value::Text(literal)) => {
+                ExprKind::Literal(Value::Text(literal)) => {
                     let mut chars = literal.chars();
                     match (chars.next(), chars.next()) {
                         (Some(single), None) => Some(single),
@@ -496,7 +497,7 @@ pub(crate) fn extract_like_prefix_predicate(expr: &Expr) -> Option<(String, Stri
             return Some((
                 var,
                 prop,
-                ScanValue::Literal(gleaph_gql::Value::Text(prefix.into_owned())),
+                ScanValue::Literal(Value::Text(prefix.into_owned())),
             ));
         }
     }
@@ -597,7 +598,7 @@ fn extract_range_predicate(expr: &Expr) -> Option<(String, String, ScanValue, Cm
     None
 }
 
-/// Extract `(variable_name, property_path)` from a PropertyAccess expression.
+/// Extract `(variable_name, property_path)` from a `PropertyAccess` expression.
 ///
 /// A nested chain such as `v.stats.score` yields the canonical dotted path
 /// `"stats.score"` so indexed nested leaves share one property-name form with the
@@ -626,7 +627,7 @@ pub(crate) fn extract_property_access(expr: &Expr) -> Option<(String, String)> {
 
 /// Check if a value expression is something we can use in an index scan.
 /// Check if a variable has multiple indexed equality predicates in the WHERE clause,
-/// which would benefit from an IndexIntersection scan.
+/// which would benefit from an `IndexIntersection` scan.
 pub fn find_index_intersection(
     variable: &str,
     where_expr: &Expr,
@@ -657,16 +658,14 @@ pub fn find_index_intersection(
 }
 
 /// Convert an expression to a [`ScanValue`] if it's a literal or parameter.
-pub(crate) fn scan_value_from_expr(expr: &Expr) -> Option<crate::plan::ScanValue> {
+pub(crate) fn scan_value_from_expr(expr: &Expr) -> Option<ScanValue> {
     match &expr.kind {
-        ExprKind::Literal(v) => Some(crate::plan::ScanValue::Literal(v.clone())),
+        ExprKind::Literal(v) => Some(ScanValue::Literal(v.clone())),
         ExprKind::ListLiteral(_)
         | ExprKind::ListConstructor { .. }
         | ExprKind::RecordLiteral(_)
-        | ExprKind::RecordConstructor(_) => {
-            const_value_from_expr(expr).map(crate::plan::ScanValue::Literal)
-        }
-        ExprKind::Parameter(p) => Some(crate::plan::ScanValue::Parameter(p.clone().into())),
+        | ExprKind::RecordConstructor(_) => const_value_from_expr(expr).map(ScanValue::Literal),
+        ExprKind::Parameter(p) => Some(ScanValue::Parameter(p.clone().into())),
         _ => None,
     }
 }
@@ -674,18 +673,18 @@ pub(crate) fn scan_value_from_expr(expr: &Expr) -> Option<crate::plan::ScanValue
 /// Build the [`ScanValue::InList`] point-probe union for a non-negated
 /// `IN [elements…]` predicate. Returns `None` when any element is not a
 /// scannable literal/parameter, so the predicate keeps its residual filter.
-pub(crate) fn inlist_scan_value_from_expr(expr: &Expr) -> Option<crate::plan::ScanValue> {
+pub(crate) fn inlist_scan_value_from_expr(expr: &Expr) -> Option<ScanValue> {
     if let ExprKind::InList {
         list,
         negated: false,
         ..
     } = &expr.kind
     {
-        let elements: Vec<crate::plan::ScanValue> = list
+        let elements: Vec<ScanValue> = list
             .iter()
             .map(scan_value_from_expr)
             .collect::<Option<Vec<_>>>()?;
-        return Some(crate::plan::ScanValue::InList(elements));
+        return Some(ScanValue::InList(elements));
     }
     None
 }

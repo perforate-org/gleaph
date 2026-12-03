@@ -2,8 +2,8 @@
 //! already-bound graph vertex rows.
 //!
 //! Semantics under test:
-//!   H = vector_search(index, query, limit)
-//!   output = input_rows INNER JOIN H ON input_rows[d] = H.subject
+//!   H = `vector_search(index, query, limit)`
+//!   output = `input_rows` INNER JOIN H ON `input_rows`[d] = H.subject
 //!
 //! - Vector search runs exactly once per GQL execution.
 //! - Global top-k is computed before the join, so the final result may contain fewer than k
@@ -15,7 +15,6 @@
     test,
     expect(
         clippy::as_conversions,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::wildcard_enum_match_arm,

@@ -26,10 +26,8 @@
 
 #![expect(
     clippy::assigning_clones,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::partial_pub_fields,
     clippy::wildcard_enum_match_arm,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -38,7 +36,6 @@
     test,
     expect(
         clippy::as_conversions,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]

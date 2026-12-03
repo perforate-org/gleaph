@@ -28,20 +28,16 @@
 
 #![expect(
     clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::format_collect,
     clippy::format_push_string,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::needless_continue,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
@@ -49,7 +45,6 @@
     expect(
         clippy::as_conversions,
         clippy::cast_possible_truncation,
-        clippy::unnecessary_trailing_comma,
         clippy::unused_async_trait_impl,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"

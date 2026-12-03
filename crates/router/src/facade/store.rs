@@ -77,6 +77,7 @@ pub struct ClientMutationReservation {
 pub struct RouterStore;
 
 impl RouterStore {
+    #[must_use]
     pub const fn new() -> Self {
         Self
     }

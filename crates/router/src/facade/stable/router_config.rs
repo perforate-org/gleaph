@@ -1,4 +1,4 @@
-//! Router deployment-wide runtime configuration (MemoryId 48).
+//! Router deployment-wide runtime configuration (`MemoryId` 48).
 //!
 //! One durable singleton holds the bindings that belong to the Router deployment rather than to a
 //! graph: the Provision canister (ADR 0035) and the inference canister (ADR 0111). The record is
@@ -12,7 +12,7 @@ use std::cell::RefCell;
 
 use crate::facade::stable::ROUTER_RUNTIME_CONFIG;
 
-/// Durable Router runtime config stored in `ROUTER_RUNTIME_CONFIG` (MemoryId 48).
+/// Durable Router runtime config stored in `ROUTER_RUNTIME_CONFIG` (`MemoryId` 48).
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize, Default)]
 pub(crate) struct RouterRuntimeConfig {
     /// Provision canister that issues this deployment's graph/index/inference canisters.
@@ -60,7 +60,7 @@ thread_local! {
 
 /// Runtime read of the deployment configuration. `None` until `init`/`post_upgrade` seeds it.
 pub(crate) fn get() -> Option<RouterRuntimeConfig> {
-    ROUTER_RUNTIME_CONFIG_HEAP.with_borrow(std::clone::Clone::clone)
+    ROUTER_RUNTIME_CONFIG_HEAP.with_borrow(Clone::clone)
 }
 
 /// The configured Provision canister, if any.

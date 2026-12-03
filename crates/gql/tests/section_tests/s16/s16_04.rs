@@ -5,7 +5,7 @@
 use crate::section_tests::{body, p};
 use gleaph_gql::ast::*;
 
-/// Helper to extract the MatchStatement from a query string.
+/// Helper to extract the `MatchStatement` from a query string.
 fn ms(input: &str) -> MatchStatement {
     let prog = p(input);
     let b = body(&prog);
@@ -29,7 +29,7 @@ mod match_mode {
     use super::*;
 
     /// MATCH REPEATABLE ELEMENTS (n)-[e]->(m) RETURN n
-    /// → pattern.match_mode == Some(RepeatableElements)
+    /// → `pattern.match_mode` == Some(RepeatableElements)
     #[test]
     fn repeatable_elements() {
         let m = ms("MATCH REPEATABLE ELEMENTS (n)-[e]->(m) RETURN n");
@@ -43,7 +43,7 @@ mod match_mode {
     }
 
     /// MATCH DIFFERENT EDGES (n)-[e]->(m) RETURN n
-    /// → pattern.match_mode == Some(DifferentEdges)
+    /// → `pattern.match_mode` == Some(DifferentEdges)
     #[test]
     fn different_edges() {
         let m = ms("MATCH DIFFERENT EDGES (n)-[e]->(m) RETURN n");
@@ -57,7 +57,7 @@ mod match_mode {
     }
 
     /// MATCH (n) RETURN n — no match mode
-    /// → pattern.match_mode == None
+    /// → `pattern.match_mode` == None
     #[test]
     fn no_match_mode() {
         let m = ms("MATCH (n) RETURN n");

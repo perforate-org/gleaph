@@ -4,7 +4,6 @@
 
 #![expect(
     clippy::exhaustive_structs,
-    clippy::must_use_candidate,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -97,6 +96,7 @@ pub struct RadiusScale {
 
 impl Theme {
     /// Light theme (default).
+    #[must_use]
     pub fn light() -> Self {
         Self {
             background: hsla(0.1250, 0.1379, 0.8863, 1.0),
@@ -140,6 +140,7 @@ impl Theme {
     }
 
     /// Dark theme.
+    #[must_use]
     pub fn dark() -> Self {
         Self {
             background: hsla(0.0000, 0.0000, 0.0863, 1.0),
@@ -183,6 +184,7 @@ impl Theme {
     }
 
     /// Build a graph visualization style from this theme.
+    #[must_use]
     pub fn graph_style(&self) -> GraphStyle {
         GraphStyle::default()
             .with_node_fill(graph_color(self.accent))

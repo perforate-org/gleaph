@@ -14,7 +14,6 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
@@ -42,7 +41,7 @@ fn insert_user(label: &str, email: &str) -> String {
 }
 
 /// A well-formed `CREATE CONSTRAINT` by an authorized admin is accepted over the public ingress
-/// (row_count 0) and is then *enforced*: a same-value duplicate `INSERT` is refused non-retryably.
+/// (`row_count` 0) and is then *enforced*: a same-value duplicate `INSERT` is refused non-retryably.
 #[test]
 fn create_constraint_publishes_and_enforces() {
     let env = install_single_shard_federation();
@@ -184,7 +183,7 @@ fn create_constraint_requires_authorization() {
 }
 
 /// `DROP CONSTRAINT` is published (ADR 0030): it is accepted over the public ingress
-/// (row_count 0), synchronously flips the constraint `Active → Dropping`, and immediately stops
+/// (`row_count` 0), synchronously flips the constraint `Active → Dropping`, and immediately stops
 /// enforcing — a value that was rejected as a duplicate while `Active` now inserts unconstrained.
 /// (The full drain-to-`Removed` lifecycle is covered in `adr0030_constraint_drop_lifecycle.rs`.)
 #[test]

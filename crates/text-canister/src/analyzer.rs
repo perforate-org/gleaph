@@ -14,7 +14,7 @@
 //! deterministic function of the input, and analysis is idempotent:
 //! `analyze(&units.join(" ")) == analyze(analyze_input)` holds for every fixture.
 //!
-//! This module supersedes the PoC corpus fixture helpers
+//! This module supersedes the `PoC` corpus fixture helpers
 //! (`ic_stable_text_postings::corpus::{is_cjk_token, expand_bigrams}`) for production:
 //! those exist only to synthesize benchmark corpora and must not be reused here. The
 //! pipeline identity is recorded as [`ANALYZER_ID`] in the index meta cell so index
@@ -55,6 +55,7 @@ const STOP_WORDS_DROPPED: u32 = 1 << 16;
 
 /// True for every analyzer id this canister registers. Open, backfill and DDL admission
 /// share this predicate instead of spelling the id list at each gate.
+#[must_use]
 pub const fn is_registered(id: u32) -> bool {
     matches!(
         id,
@@ -74,16 +75,19 @@ pub struct Pipeline {
 impl Pipeline {
     /// Analyzer `id` treating words as `words` says (only the composite does; the others
     /// ignore it, and admission refuses a language for them).
+    #[must_use]
     pub const fn new(id: u32, words: Words) -> Self {
         Self { id, words }
     }
 
     /// Analyzer `id` with words as written.
+    #[must_use]
     pub const fn of(id: u32) -> Self {
         Self::new(id, Words::plain())
     }
 
     /// The analyzer id.
+    #[must_use]
     pub const fn id(self) -> u32 {
         self.id
     }
@@ -91,6 +95,7 @@ impl Pipeline {
     /// The analyzer as segments record it: the id, and as its version the language (its slot
     /// in [`TextLanguage::NAMED`] plus one, 0 for none) with bit 16 set when its stop words
     /// are dropped, so segments analyzed differently never mix.
+    #[must_use]
     pub fn segment_analyzer(self) -> concorde_segment::Analyzer {
         let language = TextLanguage::NAMED
             .iter()
@@ -108,6 +113,7 @@ impl Pipeline {
     /// Dispatches one analysis by pinned pipeline id (plan 0331, plan 0332 widening). Ids
     /// are open-validated at the open/admission boundaries, so an unknown id reaching here
     /// is a broken invariant: fail closed loudly instead of silently misanalyzing.
+    #[must_use]
     pub fn analyze(self, text: &str) -> Vec<String> {
         match self.id {
             ANALYZER_MULTILINGUAL => crate::analyzer_multilingual::analyze(text, self.words),
@@ -121,6 +127,7 @@ impl Pipeline {
 
     /// [`Self::analyze`] with each unit's position and role: what a positional index stores
     /// and what a phrase query matches.
+    #[must_use]
     pub fn analyze_positioned(self, text: &str, kept: TextPositions) -> Positioned {
         match self.id {
             ANALYZER_MULTILINGUAL => {
@@ -178,6 +185,7 @@ pub struct Positioned {
 
 impl Positioned {
     /// No units yet, placing the coming ones when `kept` says so.
+    #[must_use]
     pub fn new(kept: TextPositions) -> Self {
         Self {
             kept,
@@ -186,6 +194,7 @@ impl Positioned {
     }
 
     /// `units` at consecutive slots, every one a surface.
+    #[must_use]
     pub fn consecutive(units: Vec<String>, kept: TextPositions) -> Self {
         let mut positioned = Self {
             units,
@@ -243,11 +252,13 @@ impl Positioned {
     }
 
     /// The units, in order.
+    #[must_use]
     pub fn units(&self) -> &[String] {
         &self.units
     }
 
     /// The units, without their places.
+    #[must_use]
     pub fn into_units(self) -> Vec<String> {
         self.units
     }
@@ -263,6 +274,7 @@ impl Positioned {
     }
 
     /// The units as the pending log carries them: with their positions when kept.
+    #[must_use]
     pub fn stored(self) -> Analyzed {
         Analyzed {
             units: self.units,
@@ -281,6 +293,7 @@ pub struct Analyzed {
 
 impl Analyzed {
     /// Units at no positions: for an index that keeps none.
+    #[must_use]
     pub fn without_positions(units: Vec<String>) -> Self {
         Self {
             units,
@@ -289,11 +302,13 @@ impl Analyzed {
     }
 
     /// The units, in order.
+    #[must_use]
     pub fn units(&self) -> &[String] {
         &self.units
     }
 
     /// Each unit with its position, or `None` when the index keeps no positions.
+    #[must_use]
     pub fn positioned(&self) -> Option<impl Iterator<Item = (u32, &String)>> {
         (self.positions.len() == self.units.len() && !self.positions.is_empty())
             .then(|| self.positions.iter().copied().zip(&self.units))
@@ -308,7 +323,7 @@ pub use gleaph_graph_kernel::provisioning::dictionary::dict_required;
 
 /// True for characters eligible for CJK-run bigram expansion: Hiragana
 /// U+3041..=U+3096, Katakana U+30A1..=U+30FF, and CJK Unified Ideographs
-/// U+4E00..=U+9FFF — the same classes the PoC corpus fixtures model.
+/// U+4E00..=U+9FFF — the same classes the `PoC` corpus fixtures model.
 fn is_cjk_char(c: char) -> bool {
     matches!(
         c,
@@ -317,7 +332,7 @@ fn is_cjk_char(c: char) -> bool {
 }
 
 /// True for characters kept inside a word token: alphanumeric characters plus the
-/// connecting underscore (UAX #29 ExtendNumLet).
+/// connecting underscore (UAX #29 `ExtendNumLet`).
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }

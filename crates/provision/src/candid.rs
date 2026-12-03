@@ -161,7 +161,7 @@ mod tests {
             );
         }
 
-        let declared_types: Vec<&str> = env.0.keys().map(std::string::String::as_str).collect();
+        let declared_types: Vec<&str> = env.0.keys().map(String::as_str).collect();
         for required_type in [
             "ProvisioningIntentKey",
             "ProvisionIngressError",

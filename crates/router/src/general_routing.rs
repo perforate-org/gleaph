@@ -225,7 +225,7 @@ pub(crate) fn schema_from_definition(
 
 fn operation_from_metadata(
     metadata: &PreparedOperation,
-    domains: &std::collections::BTreeMap<String, Vec<GeneralDomainValue>>,
+    domains: &BTreeMap<String, Vec<GeneralDomainValue>>,
 ) -> Option<GeneralOperation> {
     if metadata.kind != OperationKind::Query {
         return None;
@@ -261,7 +261,7 @@ fn operation_from_metadata(
 /// Domains are bounded at write time, not at route time: a truncated domain would silently make
 /// extraction worse, so an over-committed domain is rejected instead.
 pub(crate) fn validate_domains(
-    domains: &std::collections::BTreeMap<String, Vec<GeneralDomainValue>>,
+    domains: &BTreeMap<String, Vec<GeneralDomainValue>>,
 ) -> Result<(), RouterError> {
     use gleaph_routing_wire::{
         MAX_DOMAIN_ALIAS_BYTES, MAX_DOMAIN_ALIASES, MAX_DOMAIN_PARAMETERS, MAX_DOMAIN_TOTAL_BYTES,
@@ -291,7 +291,7 @@ pub(crate) fn validate_domains(
                 values.len()
             )));
         }
-        let mut seen_values = std::collections::BTreeSet::new();
+        let mut seen_values = BTreeSet::new();
         for entry in values {
             let value = entry.value.as_str();
             if value.trim().is_empty()
@@ -314,7 +314,7 @@ pub(crate) fn validate_domains(
                     entry.aliases.len()
                 )));
             }
-            let mut seen_aliases = std::collections::BTreeSet::new();
+            let mut seen_aliases = BTreeSet::new();
             for alias in &entry.aliases {
                 if alias.trim().is_empty()
                     || alias.trim() != alias
@@ -504,12 +504,12 @@ mod tests {
             allowed_sorts: vec![],
             text_fusion: None,
         };
-        let operation = operation_from_metadata(&metadata, &std::collections::BTreeMap::new())
-            .expect("query operation");
+        let operation =
+            operation_from_metadata(&metadata, &BTreeMap::new()).expect("query operation");
         assert_eq!(operation.id, "find-films");
         assert_eq!(operation.parameters[0].parameter_type, "string");
         metadata.kind = OperationKind::Update;
-        assert!(operation_from_metadata(&metadata, &std::collections::BTreeMap::new()).is_none());
+        assert!(operation_from_metadata(&metadata, &BTreeMap::new()).is_none());
     }
 
     #[test]

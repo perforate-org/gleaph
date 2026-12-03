@@ -95,7 +95,7 @@ fn test_record_with_resources<D: TestDeploymentId>(
         authorized_caller: test_principal(0),
         release_id: "r1".to_owned(),
         service_config_version: 1,
-        admission_charge: crate::types::AdmissionCharge::default(),
+        admission_charge: AdmissionCharge::default(),
         admission_refunded: false,
         immutable_request_digest: sha256(fingerprint.as_bytes()),
         resources: resources
@@ -839,7 +839,7 @@ fn artifact_metadata(
     }
 }
 
-/// (a) artifact_publish_metadata installs an immutable record.
+/// (a) `artifact_publish_metadata` installs an immutable record.
 #[test]
 fn artifact_publish_metadata_installs_immutable_record() {
     super::reset_all_maps();
@@ -853,7 +853,7 @@ fn artifact_publish_metadata_installs_immutable_record() {
     assert_eq!(store.get_metadata(&id).unwrap().artifact_id, id);
 }
 
-/// (b) artifact_publish_metadata replaces an unverified attempt but not a verified artifact.
+/// (b) `artifact_publish_metadata` replaces an unverified attempt but not a verified artifact.
 #[test]
 fn artifact_publish_metadata_replaces_unverified_but_not_verified() {
     super::reset_all_maps();
@@ -878,7 +878,7 @@ fn artifact_publish_metadata_replaces_unverified_but_not_verified() {
     );
 }
 
-/// (e) artifact_upload_chunk promotes to Verified on full SHA-256 match and rejects post-verify uploads.
+/// (e) `artifact_upload_chunk` promotes to Verified on full SHA-256 match and rejects post-verify uploads.
 #[test]
 fn artifact_upload_chunk_promotes_to_verified_on_full_match() {
     super::reset_all_maps();
@@ -890,7 +890,7 @@ fn artifact_upload_chunk_promotes_to_verified_on_full_match() {
     use candid::Principal;
 
     let gov = Principal::from_slice(&[1; 29]);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -903,7 +903,7 @@ fn artifact_upload_chunk_promotes_to_verified_on_full_match() {
 
     artifact_publish_metadata_with_caller(
         gov,
-        crate::types::ArtifactPublishMetadataArgs {
+        ArtifactPublishMetadataArgs {
             canister_kind: CanisterKind::Router,
             semantic_version: "0.2.0".to_owned(),
             sha256: full_sha,
@@ -989,7 +989,7 @@ fn artifact_upload_chunk_promotes_to_verified_on_full_match() {
     );
 }
 
-/// (f) artifact_upload_chunk full SHA-256 mismatch returns error, preserves Failed state, cleans chunks.
+/// (f) `artifact_upload_chunk` full SHA-256 mismatch returns error, preserves Failed state, cleans chunks.
 #[test]
 fn artifact_upload_chunk_full_sha256_mismatch_returns_error_and_preserves_state() {
     super::reset_all_maps();
@@ -1001,7 +1001,7 @@ fn artifact_upload_chunk_full_sha256_mismatch_returns_error_and_preserves_state(
     use candid::Principal;
 
     let gov = Principal::from_slice(&[1; 29]);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -1013,7 +1013,7 @@ fn artifact_upload_chunk_full_sha256_mismatch_returns_error_and_preserves_state(
 
     artifact_publish_metadata_with_caller(
         gov,
-        crate::types::ArtifactPublishMetadataArgs {
+        ArtifactPublishMetadataArgs {
             canister_kind: CanisterKind::Router,
             semantic_version: "0.3.0".to_owned(),
             sha256: bad_full_sha,
@@ -1071,7 +1071,7 @@ fn artifact_upload_chunk_full_sha256_mismatch_returns_error_and_preserves_state(
     );
 }
 
-/// (i) artifact stable layout uses separate MemoryIds for catalog, upload, and chunks.
+/// (i) artifact stable layout uses separate `MemoryIds` for catalog, upload, and chunks.
 #[test]
 fn artifact_stable_layout_uses_separate_memory_ids() {
     super::reset_all_maps();
@@ -1179,12 +1179,10 @@ fn release_test_principal() -> Principal {
 }
 
 fn release_seed_bootstrap() {
-    crate::stable::bootstrap_auth::ProvisionBootstrapAuthStore::new().set_authority(
-        crate::types::BootstrapAuthorityRecord {
-            governance_principal: release_test_principal(),
-            seeded_at_ns: 1,
-        },
-    );
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
+        governance_principal: release_test_principal(),
+        seeded_at_ns: 1,
+    });
 }
 
 fn mk_artifact_id(kind: CanisterKind, version: &str, full_sha: [u8; 32]) -> ArtifactId {
@@ -1229,7 +1227,7 @@ fn mk_release_id(name: &str) -> ReleaseId {
     ReleaseId(name.to_owned())
 }
 
-/// (a) release_publish installs an immutable manifest.
+/// (a) `release_publish` installs an immutable manifest.
 #[test]
 fn release_publish_installs_immutable_manifest() {
     super::reset_all_maps();
@@ -1267,7 +1265,7 @@ fn release_publish_installs_immutable_manifest() {
     assert_eq!(stored.router_artifact, ids[0]);
 }
 
-/// (b) release_publish rejects a conflicting publish of the same ReleaseId.
+/// (b) `release_publish` rejects a conflicting publish of the same `ReleaseId`.
 #[test]
 fn release_publish_rejects_conflicting_publish() {
     super::reset_all_maps();
@@ -1313,7 +1311,7 @@ fn release_publish_rejects_conflicting_publish() {
     );
 }
 
-/// (c) release_publish rejects an incomplete manifest (not exactly 5 ArtifactIds).
+/// (c) `release_publish` rejects an incomplete manifest (not exactly 5 `ArtifactIds`).
 #[test]
 fn release_publish_rejects_incomplete_manifest() {
     super::reset_all_maps();
@@ -1342,7 +1340,7 @@ fn release_publish_rejects_incomplete_manifest() {
     );
 }
 
-/// (d) release_publish rejects non-unique per kind.
+/// (d) `release_publish` rejects non-unique per kind.
 #[test]
 fn release_publish_rejects_non_unique_per_kind() {
     super::reset_all_maps();
@@ -1387,7 +1385,7 @@ fn release_publish_rejects_non_unique_per_kind() {
     );
 }
 
-/// (e) release_publish rejects an unknown artifact reference.
+/// (e) `release_publish` rejects an unknown artifact reference.
 #[test]
 fn release_publish_rejects_unknown_artifact() {
     super::reset_all_maps();
@@ -1419,7 +1417,7 @@ fn release_publish_rejects_unknown_artifact() {
     );
 }
 
-/// (f) release_activate atomically swaps the active pointer and preserves existing jobs.
+/// (f) `release_activate` atomically swaps the active pointer and preserves existing jobs.
 #[test]
 fn release_activate_atomically_swaps_pointer_and_preserves_jobs() {
     super::reset_all_maps();
@@ -1497,7 +1495,7 @@ fn release_activate_atomically_swaps_pointer_and_preserves_jobs() {
     );
 }
 
-/// (g) release_activate rejects an unverified artifact and leaves the active pointer unchanged.
+/// (g) `release_activate` rejects an unverified artifact and leaves the active pointer unchanged.
 #[test]
 fn release_activate_rejects_unverified_artifact() {
     super::reset_all_maps();
@@ -1569,7 +1567,7 @@ fn active_release_constructor_rerun_preserves_active_release() {
     );
 }
 
-/// (j) release stable layout uses separate MemoryIds for manifest and active pointer.
+/// (j) release stable layout uses separate `MemoryIds` for manifest and active pointer.
 #[test]
 fn release_stable_layout_uses_separate_memory_ids() {
     super::reset_all_maps();
@@ -1783,7 +1781,7 @@ fn artifact_publish_metadata_rejects_excessive_version_length() {
     use crate::canister::artifact_publish_metadata_with_caller;
     use crate::types::{ArtifactPublishMetadataArgs, MAX_ARTIFACT_SEMANTIC_VERSION_LEN};
     let gov = test_principal(11);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -1812,7 +1810,7 @@ fn artifact_publish_metadata_rejects_excessive_byte_length() {
     use crate::canister::artifact_publish_metadata_with_caller;
     use crate::types::{ArtifactPublishMetadataArgs, MAX_ARTIFACT_BYTES};
     let gov = test_principal(12);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -1841,7 +1839,7 @@ fn artifact_publish_metadata_rejects_empty_or_excessive_chunk_count() {
     use crate::canister::artifact_publish_metadata_with_caller;
     use crate::types::{ArtifactPublishMetadataArgs, MAX_ARTIFACT_CHUNKS};
     let gov = test_principal(13);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -1882,7 +1880,7 @@ fn artifact_publish_metadata_rejects_empty_or_excessive_chunk_count() {
     ));
 }
 
-/// (i) artifact audit stable layout uses separate MemoryId 11 (R1 carryover).
+/// (i) artifact audit stable layout uses separate `MemoryId` 11 (R1 carryover).
 #[test]
 fn artifact_audit_stable_layout_uses_separate_memory_id() {
     super::reset_all_maps();
@@ -2058,10 +2056,10 @@ fn dict_catalog_upload_chunks_then_finalize_reaches_finalized() {
         assert_eq!(status.raw_len, None);
     }
 
-    let status = dict_finalize(release_test_principal(), &key, 0xDEADBEEF, 52_930_923).unwrap();
+    let status = dict_finalize(release_test_principal(), &key, 0xDEAD_BEEF, 52_930_923).unwrap();
     assert_eq!(status.state, DictCatalogState::Finalized);
     assert_eq!(status.per_frame_digests.len(), chunks.len());
-    assert_eq!(status.raw_digest, Some(0xDEADBEEF));
+    assert_eq!(status.raw_digest, Some(0xDEAD_BEEF));
     assert_eq!(status.raw_len, Some(52_930_923));
 
     let queried = admin_get_dict_catalog_status(key).expect("status query");
@@ -2285,7 +2283,7 @@ fn dict_catalog_round_trip_stable_encoding() {
         chunks_received: 11,
         compressed_len: 10_892_359,
         per_frame_digests: vec![0x11, 0x22],
-        raw_digest: Some(0x1122334455667788_99AABBCCDDEEFF00),
+        raw_digest: Some(0x1122_3344_5566_7788_99AA_BBCC_DDEE_FF00),
         raw_len: Some(52_931_159),
         started_at_ns: 5,
         finalized_at_ns: Some(9),
@@ -2468,7 +2466,7 @@ fn failed_verification_restarts_the_same_artifact_id() {
     use candid::Principal;
 
     let gov = Principal::from_slice(&[1; 29]);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -2480,7 +2478,7 @@ fn failed_verification_restarts_the_same_artifact_id() {
     );
     artifact_publish_metadata_with_caller(
         gov,
-        crate::types::ArtifactPublishMetadataArgs {
+        ArtifactPublishMetadataArgs {
             canister_kind: CanisterKind::Router,
             semantic_version: "0.4.0".to_owned(),
             sha256: sha256(&[chunk0.as_slice(), chunk1.as_slice()].concat()),
@@ -2558,7 +2556,7 @@ fn unverified_metadata_can_be_republished_after_failure() {
     use candid::Principal;
 
     let gov = Principal::from_slice(&[1; 29]);
-    ProvisionBootstrapAuthStore::new().set_authority(crate::types::BootstrapAuthorityRecord {
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
         governance_principal: gov,
         seeded_at_ns: 1,
     });
@@ -2569,7 +2567,7 @@ fn unverified_metadata_can_be_republished_after_failure() {
     let publish = || {
         artifact_publish_metadata_with_caller(
             gov,
-            crate::types::ArtifactPublishMetadataArgs {
+            ArtifactPublishMetadataArgs {
                 canister_kind: CanisterKind::Router,
                 semantic_version: "0.5.0".to_owned(),
                 sha256: full,

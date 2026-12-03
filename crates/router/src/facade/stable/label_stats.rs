@@ -191,6 +191,7 @@ pub struct ClientMutationKey {
 
 impl ClientMutationKey {
     /// The key of request `seq` of `session` on `graph_id`.
+    #[must_use]
     pub const fn request(graph_id: GraphId, session: u64, seq: u64) -> Self {
         Self {
             session,
@@ -201,6 +202,7 @@ impl ClientMutationKey {
     }
 
     /// The key of a bulk-load update row under this request.
+    #[must_use]
     pub const fn bulk_row(self, chunk: u32, ordinal: u32) -> Self {
         Self {
             row: Some((chunk, ordinal)),
@@ -261,7 +263,7 @@ impl Storable for ClientMutationKey {
     }
 }
 
-/// A client's mutation session (MemoryId 59): who owns it, until when it lives without use, and
+/// A client's mutation session (`MemoryId` 59): who owns it, until when it lives without use, and
 /// the sequence number below which the client has acknowledged every outcome, so the router
 /// keeps no completion record for those. A session spans graphs: a request's graph is resolved
 /// from the request and kept in its key.
@@ -960,7 +962,7 @@ pub struct ScalarRetirementOwed {
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum RouterMutationPayloadV1 {
     /// Durable graph-scoped Router bulk-load coordinator (ADR 0057). Chunk envelopes live in the
-    /// dedicated MemoryId 49 receipt map; this payload owns only lifecycle and aggregate state.
+    /// dedicated `MemoryId` 49 receipt map; this payload owns only lifecycle and aggregate state.
     BulkLoadCoordinator(Box<BulkLoadCoordinatorV1>),
     /// Single-operation or multi-shard DML with one encoded seed relation per shard.
     ///
@@ -1032,6 +1034,7 @@ impl RouterMutationPayloadV1 {
 }
 
 impl RouterMutationRecord {
+    #[must_use]
     pub fn new(mutation_id: MutationId, created_at_ns: u64, request_fingerprint: [u8; 32]) -> Self {
         Self::V1(RouterMutationRecordV1 {
             mutation_id,
@@ -1103,6 +1106,7 @@ impl RouterMutationRecord {
     }
 
     /// Return a reference to the active payload variant.
+    #[must_use]
     pub fn payload(&self) -> &RouterMutationPayloadV1 {
         &self.as_v1().payload
     }
@@ -1167,6 +1171,7 @@ impl RouterMutationRecord {
 
     /// The scalar shard slice, or `None` when this record carries a non-shard payload. The
     /// payload kind is part of the answer; callers must not read "empty" as "scalar with no shards".
+    #[must_use]
     pub fn shards(&self) -> Option<&[RouterMutationShardV1]> {
         match &self.as_v1().payload {
             RouterMutationPayloadV1::Scalar { shards, .. } => Some(shards),
@@ -1186,6 +1191,7 @@ impl RouterMutationRecord {
     /// A scalar record becomes liable the moment its outcome is captured and projected - from then on it will never
     /// re-dispatch - and stops being liable when the Graph acknowledges the retirement. Until then its Graph journal entry
     /// is `Active` and cannot be reclaimed, so the record must outlive the evidence it is responsible for retiring.
+    #[must_use]
     pub fn scalar_retirement_pending(&self) -> bool {
         matches!(
             self.payload(),
@@ -1197,6 +1203,7 @@ impl RouterMutationRecord {
     }
 
     /// The Graph evidence this record still owes, if any.
+    #[must_use]
     pub fn scalar_retirement(&self) -> Option<&ScalarRetirementOwed> {
         match self.payload() {
             RouterMutationPayloadV1::Scalar { retirement, .. } => retirement.as_ref(),
@@ -1225,6 +1232,7 @@ impl RouterMutationRecord {
 
     /// `true` once the saga reaches an irreversible terminal state. A progress-derived `Failed`
     /// without `terminal_failure` is retryable and therefore remains non-terminal.
+    #[must_use]
     pub fn is_terminal(&self) -> bool {
         self.as_v1().terminal_failure.is_some()
             || self.lifecycle_phase() == MutationLifecyclePhase::Completed
@@ -1244,6 +1252,7 @@ impl RouterMutationRecord {
 
     /// `true` once the saga is **irreversibly** terminally failed (ADR 0030): a same-key
     /// retry returns the stored error rather than re-dispatching.
+    #[must_use]
     pub fn is_terminally_failed(&self) -> bool {
         self.as_v1().terminal_failure.is_some()
             || matches!(
@@ -1257,6 +1266,7 @@ impl RouterMutationRecord {
     /// `terminal_failure` by the reclaim reconciler (ADR 0030): a durable dispatch envelope
     /// exists, **no** shard's canonical write has committed, routing is released, and it is not
     /// already terminal-failed.
+    #[must_use]
     pub fn is_uncommitted_dispatch(&self) -> bool {
         self.as_v1().terminal_failure.is_none()
             && !self.as_v1().routing_in_progress
@@ -1501,11 +1511,7 @@ mod tests {
 
     #[test]
     fn router_mutation_record_round_trips_through_storable() {
-        let record = RouterMutationRecord::new(
-            1.into(),
-            42,
-            crate::facade::stable::label_stats::test_fingerprint(&[9, 8]),
-        );
+        let record = RouterMutationRecord::new(1.into(), 42, test_fingerprint(&[9, 8]));
         let decoded = RouterMutationRecord::from_bytes(Cow::Owned(record.clone().into_bytes()));
         assert_eq!(decoded, record);
         assert_eq!(decoded.as_v1().mutation_id, 1);
@@ -1521,11 +1527,8 @@ mod tests {
             ResolvedEdgeLabel, ResolvedProperty, ResolvedVertexLabel,
         };
         let graph_canister = Principal::from_slice(&[1, 2, 3]);
-        let mut record = RouterMutationRecord::new(
-            9.into(),
-            42,
-            crate::facade::stable::label_stats::test_fingerprint(b"INSERT (:Film)"),
-        );
+        let mut record =
+            RouterMutationRecord::new(9.into(), 42, test_fingerprint(b"INSERT (:Film)"));
         let v1 = record.as_v1_mut();
         v1.resolved_labels = Some(ResolvedLabelTable {
             vertex: vec![ResolvedVertexLabel {
@@ -1567,11 +1570,7 @@ mod tests {
 
     #[test]
     fn ordered_request_identity_round_trips_without_a_payload_variant() {
-        let mut record = RouterMutationRecord::new(
-            2.into(),
-            42,
-            crate::facade::stable::label_stats::test_fingerprint(&[9, 8]),
-        );
+        let mut record = RouterMutationRecord::new(2.into(), 42, test_fingerprint(&[9, 8]));
         record.as_v1_mut().request_identity = RouterMutationRequestIdentityV1::OrderedEdgeBatch {
             public_fingerprint: [7; 32],
             public_item_count: 3,

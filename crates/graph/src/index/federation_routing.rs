@@ -92,7 +92,7 @@ pub async fn fetch_indexed_text_catalog(
     #[cfg(not(target_family = "wasm"))]
     {
         let _ = (router_canister, logical_graph_name);
-        Ok(NATIVE_TEST_TEXT_CATALOG.with_borrow(std::clone::Clone::clone))
+        Ok(NATIVE_TEST_TEXT_CATALOG.with_borrow(Clone::clone))
     }
 }
 
@@ -116,7 +116,7 @@ pub async fn fetch_indexed_catalog(
     #[cfg(not(target_family = "wasm"))]
     {
         let _ = (router_canister, logical_graph_name);
-        Ok(NATIVE_TEST_CATALOG.with_borrow(std::clone::Clone::clone))
+        Ok(NATIVE_TEST_CATALOG.with_borrow(Clone::clone))
     }
 }
 

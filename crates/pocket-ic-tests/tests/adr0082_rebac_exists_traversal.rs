@@ -1,4 +1,4 @@
-//! PocketIC: ADR 0082 — ReBAC conditional policies with bounded EXISTS traversal.
+//! PocketIC: ADR 0082 — `ReBAC` conditional policies with bounded EXISTS traversal.
 //!
 //! One suite proves the relationship-based visibility contract end to end:
 //!
@@ -36,11 +36,9 @@
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::items_after_statements,
         clippy::too_many_lines,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -230,10 +228,7 @@ fn tags(result: &GqlQueryResult) -> Vec<String> {
 
 fn assert_tags(result: &GqlQueryResult, expected: &[&str]) {
     let got = tags(result);
-    let expected: Vec<String> = expected
-        .iter()
-        .map(std::string::ToString::to_string)
-        .collect();
+    let expected: Vec<String> = expected.iter().map(ToString::to_string).collect();
     assert_eq!(got, expected, "chain-filtered row set mismatch");
 }
 

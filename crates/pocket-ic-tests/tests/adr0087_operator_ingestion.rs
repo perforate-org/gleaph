@@ -21,7 +21,6 @@
         clippy::too_many_lines,
         clippy::unused_async_trait_impl,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -404,9 +403,9 @@ fn operator_mirrors_round_trip_through_server_types() {
     use gleaph_operator::wire as op;
     use gleaph_provision::types as server;
 
-    let kind = server::CanisterKind::TextCanister;
+    let kind = CanisterKind::TextCanister;
     let sha: [u8; 32] = [9; 32];
-    let artifact = server::ArtifactId::new(kind, VERSION.to_owned(), sha);
+    let artifact = ArtifactId::new(kind, VERSION.to_owned(), sha);
 
     // ReleaseInstallArgs (both directions).
     let op_args = op::ReleaseInstallArgs {
@@ -583,14 +582,7 @@ fn op_args_target_artifact() -> ArtifactId {
 
 /// Convert a server-side artifact id into the operator mirror, field by field (the structs
 /// declare fields in different orders; candid matches by name).
-fn artifact_to_op(id: &gleaph_provision::types::ArtifactId) -> ArtifactId {
-    let kind = match id.canister_kind {
-        gleaph_provision::types::CanisterKind::Router => CanisterKind::Router,
-        gleaph_provision::types::CanisterKind::Graph => CanisterKind::Graph,
-        gleaph_provision::types::CanisterKind::PropertyIndex => CanisterKind::PropertyIndex,
-        gleaph_provision::types::CanisterKind::VectorCanister => CanisterKind::VectorCanister,
-        gleaph_provision::types::CanisterKind::TextCanister => CanisterKind::TextCanister,
-        gleaph_provision::types::CanisterKind::Inference => CanisterKind::Inference,
-    };
+fn artifact_to_op(id: &ArtifactId) -> ArtifactId {
+    let kind = id.canister_kind;
     ArtifactId::new(kind, id.semantic_version.clone(), id.sha256)
 }

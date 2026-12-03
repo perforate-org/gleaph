@@ -72,6 +72,7 @@ impl IndexStore {
         self.commit_label_posting_remove(caller, shard_id, vertex_label_id, vertex_id)
     }
 
+    #[must_use]
     pub fn lookup_label(&self, vertex_label_id: u32) -> Vec<PostingHit> {
         let lo = LabelPostingKey::prefix_lower(vertex_label_id);
         let hi = LabelPostingKey::prefix_upper(vertex_label_id);
@@ -87,6 +88,7 @@ impl IndexStore {
     }
 
     /// All label postings for one `(vertex_label_id, shard_id)` prefix.
+    #[must_use]
     pub fn lookup_label_for_shard(
         &self,
         vertex_label_id: u32,
@@ -107,6 +109,7 @@ impl IndexStore {
     }
 
     /// Paginated label export for one shard-local prefix.
+    #[must_use]
     pub fn lookup_label_page(&self, req: &LabelLookupPageRequest) -> LabelLookupPageResult {
         let limit = usize::try_from(req.limit)
             .unwrap_or(DEFAULT_LOOKUP_PAGE_LIMIT)
@@ -167,6 +170,7 @@ impl IndexStore {
     }
 
     /// Paginated label intersection with all sieve memberships checked in this canister.
+    #[must_use]
     pub fn lookup_label_intersection_page(
         &self,
         req: &LabelIntersectionPageRequest,
@@ -222,6 +226,7 @@ impl IndexStore {
     }
 
     /// Keep only hits whose `(shard_id, vertex_id)` has a label posting for `vertex_label_id`.
+    #[must_use]
     pub fn filter_hits_by_label(
         &self,
         vertex_label_id: u32,

@@ -32,6 +32,7 @@ impl RemoteVertexId {
     /// path for persisted handle keys, so a corrupt high-bit key traps rather
     /// than aliasing to a different handle.
     #[inline]
+    #[must_use]
     pub const fn from_raw(raw: u32) -> Self {
         assert!(
             raw <= REMOTE_VERTEX_ID_MASK,
@@ -41,16 +42,19 @@ impl RemoteVertexId {
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u32 {
         self.0
     }
 
     #[inline]
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 4] {
         self.0.to_le_bytes()
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 4]) -> Self {
         Self::from_raw(u32::from_le_bytes(bytes))
     }
@@ -86,6 +90,7 @@ pub enum EdgeTarget {
 
 impl EdgeTarget {
     #[inline]
+    #[must_use]
     pub const fn is_remote(self) -> bool {
         matches!(self, Self::Remote(_))
     }

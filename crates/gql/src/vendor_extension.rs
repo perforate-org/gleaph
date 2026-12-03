@@ -11,12 +11,14 @@ pub struct GqlVendorMemberNames {
 
 impl GqlVendorMemberNames {
     #[inline]
+    #[must_use]
     pub const fn new(primary: &'static str, aliases: &'static [&'static str]) -> Self {
         Self { primary, aliases }
     }
 
     /// Returns true if `name` matches `primary` or any alias (ASCII case-insensitive).
     #[inline]
+    #[must_use]
     pub fn matches_ignore_case(&self, name: &str) -> bool {
         if name.eq_ignore_ascii_case(self.primary) {
             return true;

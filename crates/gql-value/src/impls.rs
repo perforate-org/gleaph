@@ -330,7 +330,7 @@ impl<'a> BinaryCursor<'a> {
     /// Clamps an untrusted element count to a capacity safe to pre-allocate.
     ///
     /// A length prefix is attacker-controlled, so pre-allocating
-    /// `Vec::with_capacity(len)` directly is a memory-amplification DoS: a tiny
+    /// `Vec::with_capacity(len)` directly is a memory-amplification `DoS`: a tiny
     /// input can declare billions of elements and abort the canister with an
     /// out-of-memory trap before any element is read. Every element consumes at
     /// least one byte, so the number of bytes still in the buffer is a sound
@@ -360,7 +360,7 @@ impl<'a> BinaryCursor<'a> {
     fn read_string(&mut self) -> Result<String, ValueBinaryError> {
         let bytes = self.read_len_prefixed_bytes()?;
         str::from_utf8(bytes)
-            .map(std::borrow::ToOwned::to_owned)
+            .map(ToOwned::to_owned)
             .map_err(|_| ValueBinaryError::InvalidUtf8)
     }
 }
@@ -507,6 +507,7 @@ impl<T: Into<Value>> From<Option<T>> for Value {
 
 /// Returns whether an `f128` is finite, using IEEE 754 binary128 exponent bits.
 #[cfg(feature = "f128")]
+#[must_use]
 pub fn f128_is_finite(v: f128) -> bool {
     const EXPONENT_MASK: u128 = 0x7FFF << 112;
     (v.to_bits() & EXPONENT_MASK) != EXPONENT_MASK
@@ -872,6 +873,7 @@ impl Value {
     }
 
     /// Extract value as i64 (works for Int8 through Int64; Int128/Int256 if in range).
+    #[must_use]
     pub fn as_i64(&self) -> Option<i64> {
         match self {
             Self::Int8(v) => Some(i64::from(*v)),
@@ -886,6 +888,7 @@ impl Value {
     }
 
     /// Extract value as i128 (works for Int8 through Int128).
+    #[must_use]
     pub fn as_i128(&self) -> Option<i128> {
         match self {
             Self::Int8(v) => Some(i128::from(*v)),
@@ -898,6 +901,7 @@ impl Value {
     }
 
     /// Extract value as u128 (works for Uint8 through Uint128).
+    #[must_use]
     pub fn as_u128(&self) -> Option<u128> {
         match self {
             Self::Uint8(v) => Some(u128::from(*v)),
@@ -1001,6 +1005,7 @@ impl Value {
 
     /// Convert numeric values to f128 when the `f128` feature is enabled.
     #[cfg(feature = "f128")]
+    #[must_use]
     pub fn as_f128(&self) -> Option<f128> {
         match self {
             Self::Float128(v) => Some(*v),
@@ -1036,6 +1041,7 @@ impl Value {
 
     /// Convert numeric values to f256 when the `f256` feature is enabled.
     #[cfg(feature = "f256")]
+    #[must_use]
     pub fn as_f256(&self) -> Option<f256::f256> {
         match self {
             Self::Float256(v) => Some(*v),
@@ -1078,6 +1084,7 @@ impl Value {
     }
 
     /// Convert any numeric variant to f64.
+    #[must_use]
     pub fn as_f64(&self) -> Option<f64> {
         match self {
             Self::Int8(v) => Some(f64::from(*v)),
@@ -1112,6 +1119,7 @@ impl Value {
     }
 
     /// Returns true for Int8..Int256.
+    #[must_use]
     pub fn is_signed_int(&self) -> bool {
         matches!(
             self,
@@ -1127,6 +1135,7 @@ impl Value {
     }
 
     /// Returns true for Uint8..Uint256.
+    #[must_use]
     pub fn is_unsigned_int(&self) -> bool {
         matches!(
             self,
@@ -1142,11 +1151,13 @@ impl Value {
     }
 
     /// Returns true for any integer variant.
+    #[must_use]
     pub fn is_any_int(&self) -> bool {
         self.is_signed_int() || self.is_unsigned_int()
     }
 
     /// Returns the bit width for integer variants (8, 16, 32, 64, 128, 256).
+    #[must_use]
     pub fn int_width(&self) -> Option<u16> {
         match self {
             Self::Int8(_) | Self::Uint8(_) => Some(8),
@@ -1161,6 +1172,7 @@ impl Value {
     }
 
     /// Returns true for any float variant (Float16, Float32, Float64, Float128, Float256).
+    #[must_use]
     pub fn is_float(&self) -> bool {
         matches!(self, Self::Float32(_) | Self::Float64(_))
             || {
@@ -1190,6 +1202,7 @@ impl Value {
     }
 
     /// Returns true for any numeric variant (integer, float, or decimal).
+    #[must_use]
     pub fn is_numeric(&self) -> bool {
         self.is_any_int() || self.is_float() || {
             #[cfg(feature = "decimal")]
@@ -1547,7 +1560,7 @@ mod tests {
 
     #[test]
     fn clone_all_variants() {
-        #[allow(unused_mut)] // pushes below are feature-gated
+        #[allow(unused_mut, reason = "pushes below are feature-gated")]
         let mut values: Vec<Value> = vec![
             Value::Null,
             Value::Bool(true),
@@ -1603,7 +1616,7 @@ mod tests {
         let _ = format!("{}", Value::ZonedDateTime(0, 0, 3600));
         let _ = format!("{}", Value::ZonedDateTime(0, 0, 0));
         let _ = format!("{}", Value::ZonedTime(0, -3600));
-        let _ = format!("{}", Value::Duration(1, 1000000000));
+        let _ = format!("{}", Value::Duration(1, 1_000_000_000));
     }
 
     // ---- Additional coverage tests ----
@@ -1635,13 +1648,13 @@ mod tests {
         assert!(zdt.contains("+09:00"));
         // ZonedDateTime with zero offset uses Z
         let zdt_z = format!("{}", Value::ZonedDateTime(0, 0, 0));
-        assert!(zdt_z.contains("Z"));
+        assert!(zdt_z.contains('Z'));
         // ZonedTime with negative offset
         let zt = format!("{}", Value::ZonedTime(52_200_000_000_000, -5 * 3600));
         assert!(zt.contains("-05:00"));
         // ZonedTime with zero offset
         let zt_z = format!("{}", Value::ZonedTime(0, 0));
-        assert!(zt_z.contains("Z"));
+        assert!(zt_z.contains('Z'));
         // Duration display
         assert_eq!(format!("{}", Value::Duration(0, 0)), "P0D");
         assert_eq!(format!("{}", Value::Duration(14, 0)), "P1Y2M");
@@ -1719,28 +1732,28 @@ mod tests {
     #[cfg(feature = "i256")]
     #[test]
     fn as_i64_int256() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(42)));
         assert_eq!(v.as_i64(), Some(42));
         // Int256 out of i64 range
-        let big = Value::Int256(crate::types::Int256::new(ethnum::I256::MAX));
+        let big = Value::Int256(Int256::new(ethnum::I256::MAX));
         assert!(big.as_i64().is_none());
     }
 
     #[cfg(all(feature = "i256", feature = "u256"))]
     #[test]
     fn as_f64_int256_uint256() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(100)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(100)));
         assert_eq!(v.as_f64(), Some(100.0));
-        let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(200)));
+        let u = Value::Uint256(Uint256::new(ethnum::U256::new(200)));
         assert_eq!(u.as_f64(), Some(200.0));
     }
 
     #[cfg(all(feature = "i256", feature = "u256"))]
     #[test]
     fn int_width_256() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(0)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(0)));
         assert_eq!(v.int_width(), Some(256));
-        let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(0)));
+        let u = Value::Uint256(Uint256::new(ethnum::U256::new(0)));
         assert_eq!(u.int_width(), Some(256));
         assert_eq!(Value::Uint128(0).int_width(), Some(128));
     }
@@ -1748,7 +1761,7 @@ mod tests {
     #[cfg(feature = "i256")]
     #[test]
     fn is_signed_int_256() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(0)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(0)));
         assert!(v.is_signed_int());
         assert!(v.is_any_int());
         assert!(v.is_numeric());
@@ -1757,7 +1770,7 @@ mod tests {
     #[cfg(feature = "u256")]
     #[test]
     fn is_unsigned_int_256() {
-        let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(0)));
+        let u = Value::Uint256(Uint256::new(ethnum::U256::new(0)));
         assert!(u.is_unsigned_int());
         assert!(u.is_any_int());
         assert!(u.is_numeric());
@@ -1852,15 +1865,15 @@ mod tests {
     #[cfg(all(feature = "i256", feature = "u256"))]
     #[test]
     fn eq_256_variants() {
-        let a = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
-        let b = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
-        let c = Value::Int256(crate::types::Int256::new(ethnum::I256::new(99)));
+        let a = Value::Int256(Int256::new(ethnum::I256::new(42)));
+        let b = Value::Int256(Int256::new(ethnum::I256::new(42)));
+        let c = Value::Int256(Int256::new(ethnum::I256::new(99)));
         assert_eq!(a, b);
         assert_ne!(a, c);
 
-        let ua = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(42)));
-        let ub = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(42)));
-        let uc = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(99)));
+        let ua = Value::Uint256(Uint256::new(ethnum::U256::new(42)));
+        let ub = Value::Uint256(Uint256::new(ethnum::U256::new(42)));
+        let uc = Value::Uint256(Uint256::new(ethnum::U256::new(99)));
         assert_eq!(ua, ub);
         assert_ne!(ua, uc);
     }
@@ -1868,11 +1881,11 @@ mod tests {
     #[cfg(all(feature = "i256", feature = "u256"))]
     #[test]
     fn display_256_variants() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(42)));
         assert_eq!(format!("{v}"), "42");
         assert!(format!("{v:?}").contains("Int256"));
 
-        let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(99)));
+        let u = Value::Uint256(Uint256::new(ethnum::U256::new(99)));
         assert_eq!(format!("{u}"), "99");
         assert!(format!("{u:?}").contains("Uint256"));
     }
@@ -1880,9 +1893,9 @@ mod tests {
     #[cfg(all(feature = "i256", feature = "u256"))]
     #[test]
     fn clone_256_and_temporal() {
-        let v = Value::Int256(crate::types::Int256::new(ethnum::I256::new(42)));
+        let v = Value::Int256(Int256::new(ethnum::I256::new(42)));
         assert_eq!(v, v.clone());
-        let u = Value::Uint256(crate::types::Uint256::new(ethnum::U256::new(99)));
+        let u = Value::Uint256(Uint256::new(ethnum::U256::new(99)));
         assert_eq!(u, u.clone());
     }
 
@@ -1896,7 +1909,7 @@ mod tests {
         ]);
         let s = format!("{p}");
         assert!(s.contains("path"));
-        assert!(s.contains("3"));
+        assert!(s.contains('3'));
     }
 
     #[test]
@@ -1937,7 +1950,7 @@ mod tests {
     }
 
     impl ExtensionValue for UnencodableExtension {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "Unencodable"
         }
 
@@ -1974,7 +1987,7 @@ mod tests {
     }
 
     impl ExtensionValue for MockExt {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "MockExt"
         }
 
@@ -2020,7 +2033,7 @@ mod tests {
     }
 
     impl ExtensionValue for MockShortBlob {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "MockShortBlob"
         }
 
@@ -2088,7 +2101,7 @@ mod tests {
 
     #[cfg(feature = "cmp")]
     impl ExtensionValue for NonOrderableExtension {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "NonOrderableExtension"
         }
 

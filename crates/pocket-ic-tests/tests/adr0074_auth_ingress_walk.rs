@@ -9,7 +9,7 @@
 //! 1. Ad-hoc GQL (`gql_query`) — anonymous denied, bootstrap admin succeeds.
 //! 2. Prepared registration (`prepare`) — anonymous denied, admin succeeds (no auto-seed).
 //! 3. Prepared execution (`prepared_query`) — anonymous denied without publication;
-//!    a bounded PUBLIC row admits it; an unknown query name stays NotFound.
+//!    a bounded PUBLIC row admits it; an unknown query name stays `NotFound`.
 //! 4. Caps administration (`admin_grant_caps`, `my_caps`) — a caller without
 //!    `MANAGE_AUTHORIZATION` is denied; admin grants a narrow cap that then takes effect.
 //! 5. Graph topology (`register_graph`) — anonymous denied; the fixture's successful
@@ -20,7 +20,6 @@
     test,
     expect(
         clippy::default_trait_access,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::items_after_statements,
         clippy::needless_pass_by_value,

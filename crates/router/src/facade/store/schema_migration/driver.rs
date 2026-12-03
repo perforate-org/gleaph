@@ -2073,10 +2073,7 @@ mod tests {
                 property_id: PropertyId::from_raw(2),
                 record_source: None,
             },
-            target_shard_ids: vec![
-                gleaph_graph_kernel::federation::ShardId::new(0),
-                gleaph_graph_kernel::federation::ShardId::new(1),
-            ],
+            target_shard_ids: vec![ShardId::new(0), ShardId::new(1)],
         };
         IndexMigrationStepRequest {
             migration_id: "000042_seal_index".into(),
@@ -2150,19 +2147,15 @@ mod tests {
             IndexMigrationDriveError::Terminal(MigrationFailureCode::TargetRejected)
         );
         assert_eq!(
-            classify_index_build_call(IndexBuildCallError::Typed(
-                gleaph_graph_kernel::index::IndexBuildError::Graph(
-                    CanonicalExportError::RetryableSealing
-                )
-            )),
+            classify_index_build_call(IndexBuildCallError::Typed(IndexBuildError::Graph(
+                CanonicalExportError::RetryableSealing
+            ))),
             IndexMigrationDriveError::Retryable
         );
         assert_eq!(
-            classify_index_build_call(IndexBuildCallError::Typed(
-                gleaph_graph_kernel::index::IndexBuildError::Store(
-                    gleaph_graph_kernel::index::IndexBuildStoreError::UnknownBuild
-                )
-            )),
+            classify_index_build_call(IndexBuildCallError::Typed(IndexBuildError::Store(
+                gleaph_graph_kernel::index::IndexBuildStoreError::UnknownBuild
+            ))),
             IndexMigrationDriveError::Terminal(MigrationFailureCode::TargetRejected)
         );
     }
@@ -3320,7 +3313,7 @@ mod tests {
     struct FakeTextBackfillClient {
         calls: RefCell<Vec<&'static str>>,
         scan_done: bool,
-        sealed_epoch: std::cell::Cell<Option<u64>>,
+        sealed_epoch: Cell<Option<u64>>,
     }
 
     impl Default for FakeTextBackfillClient {
@@ -3334,7 +3327,7 @@ mod tests {
             Self {
                 calls: RefCell::new(Vec::new()),
                 scan_done,
-                sealed_epoch: std::cell::Cell::new(None),
+                sealed_epoch: Cell::new(None),
             }
         }
 
@@ -3359,7 +3352,7 @@ mod tests {
         fn register_text_backfill(
             &self,
             _: Principal,
-            _: crate::facade::store::schema_migration::text_backfill::RegisterTextBackfillRequest,
+            _: RegisterTextBackfillRequest,
         ) -> Pin<Box<dyn Future<Output = Result<TextBackfillStatus, TextBackfillCallError>> + '_>>
         {
             self.calls.borrow_mut().push("register");
@@ -3385,7 +3378,7 @@ mod tests {
             &self,
             _: Principal,
             _: TextBackfillControl,
-            proof: crate::facade::store::schema_migration::text_backfill::TextBackfillSealProof,
+            proof: TextBackfillSealProof,
         ) -> Pin<Box<dyn Future<Output = Result<TextBackfillStatus, TextBackfillCallError>> + '_>>
         {
             self.calls.borrow_mut().push("seal");
@@ -3526,10 +3519,8 @@ mod tests {
         }
     }
 
-    fn text_registration(
-        epoch: u64,
-    ) -> crate::facade::store::schema_migration::text_backfill::RegisterTextBackfillRequest {
-        crate::facade::store::schema_migration::text_backfill::RegisterTextBackfillRequest {
+    fn text_registration(epoch: u64) -> RegisterTextBackfillRequest {
+        RegisterTextBackfillRequest {
             text_index_id: TextIndexId::new(TEXT_INDEX_RAW),
             graph_canister: graph_0(),
             graph_id: GraphId::from_raw(1),

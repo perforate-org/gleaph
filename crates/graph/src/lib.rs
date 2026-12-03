@@ -1,33 +1,20 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::cast_lossless,
         clippy::format_collect,
-        clippy::implicit_clone,
-        clippy::manual_string_new,
-        clippy::map_unwrap_or,
-        clippy::range_plus_one,
-        clippy::redundant_closure_for_method_calls,
-        clippy::semicolon_if_nothing_returned,
         clippy::single_match_else,
-        clippy::stable_sort_primitive,
-        clippy::uninlined_format_args,
-        clippy::unnecessary_literal_bound,
-        clippy::unreadable_literal,
         unsafe_code,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
 #![expect(
     clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::default_trait_access,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::float_cmp,
@@ -36,17 +23,13 @@
     clippy::items_after_statements,
     clippy::iter_without_into_iter,
     clippy::large_futures,
-    clippy::manual_ilog2,
     clippy::manual_let_else,
     clippy::many_single_char_names,
     clippy::match_same_arms,
-    clippy::match_wildcard_for_single_variants,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_continue,
     clippy::needless_pass_by_value,
-    clippy::nonminimal_bool,
     clippy::partial_pub_fields,
     clippy::ref_option,
     clippy::struct_excessive_bools,
@@ -60,7 +43,6 @@
     clippy::wildcard_enum_match_arm,
     missing_docs,
     unreachable_pub,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(test, feature(f128))]
@@ -72,7 +54,10 @@
     all(target_family = "wasm", target_arch = "wasm64"),
     feature(simd_wasm64)
 )]
-#![allow(unused_features)]
+#![allow(
+    unused_features,
+    reason = "host builds cfg the gate out, and clippy does not honor that cfg for this lint"
+)]
 
 #[cfg(feature = "canbench")]
 mod bench;

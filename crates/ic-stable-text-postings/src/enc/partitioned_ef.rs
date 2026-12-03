@@ -39,6 +39,7 @@ pub const PEF_PARTITION_SIZE: u32 = 64;
 ///
 /// # Panics
 /// Panics when `docs` is empty or not strictly increasing.
+#[must_use]
 pub fn encode_partitioned_ef(docs: &[u32]) -> Vec<u8> {
     assert_strictly_increasing(docs);
     let bounds: Vec<u32> = docs
@@ -85,6 +86,7 @@ impl<'a> PefReader<'a> {
     ///
     /// # Panics
     /// Panics when the header or offsets are truncated or inconsistent with `count`.
+    #[must_use]
     pub fn new(data: &'a [u8]) -> Self {
         assert!(data.len() >= 12, "corrupt postings: pef header truncated");
         let count = read_u32(data, 0);
@@ -144,7 +146,7 @@ impl<'a> PefReader<'a> {
     }
 }
 
-impl super::PostingReader for PefReader<'_> {
+impl PostingReader for PefReader<'_> {
     fn len(&self) -> u32 {
         self.count
     }

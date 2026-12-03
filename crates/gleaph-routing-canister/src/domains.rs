@@ -47,7 +47,7 @@ pub(crate) fn complete(
                 GeneralSlotLiteral::Text(value) => value.clone(),
                 // A domain is a string contract. Any other literal is invalid for this
                 // parameter and must not survive completion.
-                _ => {
+                GeneralSlotLiteral::Int(_) => {
                     slots.remove(index);
                     continue;
                 }

@@ -58,6 +58,7 @@ pub struct LayoutGraph {
 
 impl LayoutGraph {
     /// Build a dense projection and derive its adjacency views.
+    #[must_use]
     pub fn new(
         nodes: Vec<LayoutNode>,
         edges: Vec<LayoutEdge>,
@@ -75,17 +76,20 @@ impl LayoutGraph {
     }
 
     /// Number of nodes in the projection.
+    #[must_use]
     pub fn node_count(&self) -> usize {
         self.nodes.len()
     }
 
     /// Number of edges in the projection.
+    #[must_use]
     pub fn edge_count(&self) -> usize {
         self.edges.len()
     }
 
     /// The undirected incidence view: every edge contributes both endpoints,
     /// regardless of [`EdgeDirection`] (§15.1 attraction physics).
+    #[must_use]
     pub fn adjacency(&self) -> &Adjacency {
         &self.adjacency
     }
@@ -122,6 +126,7 @@ impl Adjacency {
     ///
     /// Neighbor lists preserve edge iteration order, so construction is
     /// deterministic.
+    #[must_use]
     pub fn build(node_count: usize, edges: &[LayoutEdge], mode: AdjacencyMode) -> Self {
         let mut offsets = vec![0u32; node_count + 1];
         let mut degree = |i: usize| offsets[i + 1] += 1;
@@ -170,6 +175,7 @@ impl Adjacency {
     }
 
     /// Neighbors of dense node `i` under this view's [`AdjacencyMode`].
+    #[must_use]
     pub fn neighbors(&self, i: LayoutIndex) -> &[u32] {
         let lo = self.offsets[i.0 as usize] as usize;
         let hi = self.offsets[i.0 as usize + 1] as usize;
@@ -200,6 +206,7 @@ pub struct LayoutState {
 
 impl LayoutState {
     /// Create empty layout state.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             positions: Vec::new(),
@@ -216,16 +223,19 @@ impl LayoutState {
     }
 
     /// Position of a dense node.
+    #[must_use]
     pub fn position(&self, index: LayoutIndex) -> Vec2 {
         self.positions[index.0 as usize]
     }
 
     /// Whether a dense node is pinned.
+    #[must_use]
     pub fn is_pinned(&self, index: LayoutIndex) -> bool {
         self.pinned[index.0 as usize]
     }
 
     /// Cluster center and radius of a dense node, if it belongs to a cluster.
+    #[must_use]
     pub fn cluster_center(&self, index: LayoutIndex) -> Option<(Vec2, f32)> {
         self.cluster_centers[index.0 as usize]
     }

@@ -17,12 +17,10 @@
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![warn(missing_docs)]
@@ -289,6 +287,7 @@ impl<Prepared> GleaphClient<Prepared> {
     }
 
     /// A snapshot of the session bookkeeping (session id, next seq, outstanding requests).
+    #[must_use]
     pub fn mutation_session(&self) -> session::MutationSessionState {
         self.session_state().clone()
     }
@@ -301,7 +300,7 @@ impl<Prepared> GleaphClient<Prepared> {
         call: impl FnOnce(MutationRequest) -> F,
     ) -> Result<T, CallError>
     where
-        F: std::future::Future<Output = Result<T, CallError>>,
+        F: Future<Output = Result<T, CallError>>,
     {
         let stamped = self.session_state().stamp(request);
         let result = call(stamped).await;

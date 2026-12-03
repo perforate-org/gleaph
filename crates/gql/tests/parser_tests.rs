@@ -7,9 +7,7 @@
     test,
     expect(
         clippy::expect_used,
-        clippy::match_wildcard_for_single_variants,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -114,7 +112,7 @@ fn return_zero_arg_generic_function_call_parses() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected items");
     };
     match &items[0].expr.kind {
@@ -404,7 +402,7 @@ fn select_ast_graph_match_source() {
             assert_eq!(items.len(), 1);
             assert_eq!(items[0].graph.parts[0], "myGraph");
         }
-        _ => panic!("expected graph match source"),
+        SelectSource::QuerySpecification(_) => panic!("expected graph match source"),
     }
     assert!(query.left.parts.is_empty());
 }
@@ -482,7 +480,7 @@ fn select_ast_multi_graph_match_source() {
             assert_eq!(items[0].graph.parts[0], "g1");
             assert_eq!(items[1].graph.parts[0], "g2");
         }
-        _ => panic!("expected graph match list source"),
+        SelectSource::QuerySpecification(_) => panic!("expected graph match list source"),
     }
     assert!(query.left.parts.is_empty());
 }
@@ -2114,7 +2112,7 @@ fn list_constructor_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(
@@ -2155,7 +2153,7 @@ fn record_constructor_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::RecordConstructor(_)));
@@ -2178,7 +2176,7 @@ fn value_subquery_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::ValueSubquery(_)));
@@ -2201,7 +2199,7 @@ fn duration_between_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(
@@ -2232,7 +2230,7 @@ fn duration_between_year_to_month_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(
@@ -2263,7 +2261,7 @@ fn duration_between_day_to_second_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(
@@ -2292,7 +2290,7 @@ fn duration_literal_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::DurationLiteral(_)));
@@ -2315,7 +2313,7 @@ fn duration_function_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::DurationFunction(_)));
@@ -2338,7 +2336,7 @@ fn date_literal_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::DateLiteral(_)));
@@ -2361,7 +2359,7 @@ fn date_function_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::DateFunction(_)));
@@ -2384,7 +2382,7 @@ fn datetime_literal_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::DatetimeLiteral(_)));
@@ -2407,7 +2405,7 @@ fn timestamp_literal_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::TimestampLiteral(_)));
@@ -2430,7 +2428,7 @@ fn time_literal_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::TimeLiteral(_)));
@@ -2453,7 +2451,7 @@ fn current_date_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::CurrentDate));
@@ -2476,7 +2474,7 @@ fn current_time_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::CurrentTime));
@@ -2499,7 +2497,7 @@ fn current_timestamp_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::CurrentTimestamp));
@@ -2522,7 +2520,7 @@ fn local_time_bare_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::CurrentLocalTime));
@@ -2545,7 +2543,7 @@ fn local_time_empty_function_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     match &items[0].expr.kind {
@@ -2571,7 +2569,7 @@ fn local_time_function_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::LocalTimeFunction(_)));
@@ -2594,7 +2592,7 @@ fn local_timestamp_bare_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(
@@ -2620,7 +2618,7 @@ fn zoned_time_function_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(items[0].expr.kind, ExprKind::ZonedTimeFunction(_)));
@@ -2643,7 +2641,7 @@ fn zoned_datetime_function_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(
@@ -2684,7 +2682,7 @@ fn local_datetime_function_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     assert!(matches!(
@@ -2710,7 +2708,7 @@ fn local_time_record_arg_ast() {
     let Some(ResultStatement::Return(ret)) = &query.left.result else {
         panic!("expected RETURN result");
     };
-    let gleaph_gql::ast::ReturnBody::Items { items, .. } = &ret.body else {
+    let ReturnBody::Items { items, .. } = &ret.body else {
         panic!("expected RETURN items");
     };
     match &items[0].expr.kind {

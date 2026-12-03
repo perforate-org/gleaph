@@ -4,18 +4,15 @@
 //! SDK and canister runtimes that need to decode Router response blobs.
 
 #![expect(
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::exhaustive_structs,
     clippy::indexing_slicing,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
     missing_docs,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(feature = "nightly-f128", feature(f128))]
@@ -95,6 +92,7 @@ impl From<PrincipalValue> for Value {
 }
 
 /// Extract a [`Principal`] if this value is a [`PrincipalValue`] extension.
+#[must_use]
 pub fn value_as_principal(value: &Value) -> Option<Principal> {
     match value {
         Value::Extension(ext) => ext.as_any().downcast_ref::<PrincipalValue>().map(|p| p.0),
@@ -104,6 +102,7 @@ pub fn value_as_principal(value: &Value) -> Option<Principal> {
 
 /// Wrap a [`Principal`] as [`Value::Extension`].
 #[inline]
+#[must_use]
 pub fn principal_to_value(p: Principal) -> Value {
     Value::Extension(Box::new(PrincipalValue(p)))
 }
@@ -321,16 +320,19 @@ pub struct Float128(f128);
 #[cfg(feature = "nightly-f128")]
 impl Float128 {
     /// Construct from the canonical little-endian wire representation.
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 16]) -> Self {
         Self(f128::from_bits(u128::from_le_bytes(bytes)))
     }
 
     /// Return the canonical little-endian wire representation.
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 16] {
         self.0.to_bits().to_le_bytes()
     }
 
     /// Return the upstream primitive value.
+    #[must_use]
     pub const fn into_inner(self) -> f128 {
         self.0
     }
@@ -372,16 +374,19 @@ pub struct Float256(f256::f256);
 #[cfg(feature = "f256")]
 impl Float256 {
     /// Construct from the canonical little-endian wire representation.
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 32]) -> Self {
         Self(f256::f256::from_le_bytes(bytes))
     }
 
     /// Return the canonical little-endian wire representation.
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 32] {
         self.0.to_le_bytes()
     }
 
     /// Return the upstream numeric value.
+    #[must_use]
     pub const fn into_inner(self) -> f256::f256 {
         self.0
     }
@@ -454,11 +459,13 @@ pub struct GqlInt256(I256);
 #[cfg(feature = "i256")]
 impl GqlInt256 {
     /// Wrap an upstream 256-bit signed integer.
+    #[must_use]
     pub const fn from_inner(value: I256) -> Self {
         Self(value)
     }
 
     /// Return the wrapped upstream 256-bit signed integer.
+    #[must_use]
     pub const fn into_inner(self) -> I256 {
         self.0
     }
@@ -523,11 +530,13 @@ pub struct GqlUint256(U256);
 #[cfg(feature = "u256")]
 impl GqlUint256 {
     /// Wrap an upstream 256-bit unsigned integer.
+    #[must_use]
     pub const fn from_inner(value: U256) -> Self {
         Self(value)
     }
 
     /// Return the wrapped upstream 256-bit unsigned integer.
+    #[must_use]
     pub const fn into_inner(self) -> U256 {
         self.0
     }
@@ -592,11 +601,13 @@ pub struct GqlDecimal(rust_decimal::Decimal);
 #[cfg(feature = "decimal")]
 impl GqlDecimal {
     /// Wrap an upstream decimal value.
+    #[must_use]
     pub const fn from_inner(value: rust_decimal::Decimal) -> Self {
         Self(value)
     }
 
     /// Return the wrapped upstream decimal value.
+    #[must_use]
     pub const fn into_inner(self) -> rust_decimal::Decimal {
         self.0
     }
@@ -622,7 +633,7 @@ impl Serialize for GqlDecimal {
     where
         S: serde::Serializer,
     {
-        serde::Serialize::serialize(&self.0, serializer)
+        Serialize::serialize(&self.0, serializer)
     }
 }
 
@@ -632,7 +643,7 @@ impl<'de> Deserialize<'de> for GqlDecimal {
     where
         D: serde::Deserializer<'de>,
     {
-        <rust_decimal::Decimal as serde::Deserialize>::deserialize(deserializer).map(Self)
+        <rust_decimal::Decimal as Deserialize>::deserialize(deserializer).map(Self)
     }
 }
 
@@ -661,11 +672,13 @@ pub struct GqlFloat16(half::f16);
 #[cfg(feature = "f16")]
 impl GqlFloat16 {
     /// Wrap an upstream half-precision float.
+    #[must_use]
     pub const fn from_inner(value: half::f16) -> Self {
         Self(value)
     }
 
     /// Return the wrapped upstream half-precision float.
+    #[must_use]
     pub const fn into_inner(self) -> half::f16 {
         self.0
     }
@@ -1053,10 +1066,10 @@ impl GqlWireValue {
                     .map(|(k, v)| Ok((k.clone(), Self::try_from_value(v)?)))
                     .collect::<Result<Vec<_>, GqlWireDecodeError>>()?,
             ),
-            // `gleaph-gql`'s numeric variants are gated per crate, and feature unification can
-            // enable one here that this crate's own features do not (any consumer building gql with
-            // its default features does). Reject it explicitly instead of failing to compile.
-            #[expect(unreachable_patterns)]
+            #[expect(
+                unreachable_patterns,
+                reason = "`gleaph-gql`'s numeric variants are gated per crate, and feature unification can enable one here that this crate's own features do not (any consumer building gql with its default features does). Reject it explicitly instead of failing to compile."
+            )]
             _ => {
                 return Err(GqlWireDecodeError::UnsupportedValue(
                     "value variant enabled by another crate's features",

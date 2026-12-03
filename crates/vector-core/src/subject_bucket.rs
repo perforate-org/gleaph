@@ -32,6 +32,7 @@ pub open spec fn bucket_frame(blocks: &Blocks, before: Seq<u32>, after: Seq<u32>
     &&& bucket_wf(bw(after, b))
 }
 
+#[must_use]
 pub fn lines_of(k: Key) -> (r: (u64, u64))
     ensures
         r.0 == line1(k),
@@ -180,7 +181,7 @@ impl Bucket {
         proof {
             let s1 = bw(m.words(), b);
             let li = l as int;
-            let n = s0[crate::bucket::lb(li)];
+            let n = s0[lb(li)];
             lemma_bget_none_absent(s0, k);
             // Positions of s1: line li gained index n holding e; everything else is as in s0.
             assert forall|l3: int, j3: int|

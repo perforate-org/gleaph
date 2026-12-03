@@ -30,16 +30,14 @@
 //! - Seeded graph: 2 users × 2 posts = 4 posts (`ap`=public/alice, `ar`=private/alice,
 //!   `bp`=public/bob, `br`=private/bob). Expected visibility sets are asserted inline:
 //!   anonymous `["ap","bp"]`, alice `["ap","ar","bp"]`, bob `["ap","bp","br"]`,
-//!   stranger → NotFound.
+//!   stranger → `NotFound`.
 
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::items_after_statements,
         clippy::needless_pass_by_value,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -267,10 +265,7 @@ fn tags(result: &GqlQueryResult) -> Vec<String> {
 
 fn assert_tags(result: &GqlQueryResult, expected: &[&str]) {
     let got = tags(result);
-    let expected: Vec<String> = expected
-        .iter()
-        .map(std::string::ToString::to_string)
-        .collect();
+    let expected: Vec<String> = expected.iter().map(ToString::to_string).collect();
     assert_eq!(got, expected, "policy-filtered row set mismatch");
 }
 

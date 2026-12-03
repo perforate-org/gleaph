@@ -76,6 +76,7 @@ pub struct GraphLoad {
 ///
 /// Edges whose endpoints are not present in `vertices` are skipped (the
 /// `gpui-graph` scene cannot create an edge without both endpoints).
+#[must_use]
 pub fn build_graph(vertices: Vec<VertexRecord>, edges: Vec<EdgeRecord>) -> GraphLoad {
     let mut batch = GraphBatch::new();
     let mut vertex_identities = Vec::with_capacity(vertices.len());

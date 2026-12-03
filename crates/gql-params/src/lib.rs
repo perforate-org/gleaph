@@ -24,7 +24,6 @@
 #![expect(
     clippy::exhaustive_structs,
     clippy::missing_errors_doc,
-    clippy::must_use_candidate,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -292,6 +291,7 @@ impl PathElement {
     ///
     /// The conversion is infallible: the fixed-length binding ids round-trip losslessly
     /// into the opaque element ids of the general-purpose GQL value model.
+    #[must_use]
     pub fn into_gql(self) -> GqlPathElement {
         match self {
             PathElement::Vertex(id) => GqlPathElement::Vertex(id.0.into()),

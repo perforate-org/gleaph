@@ -27,6 +27,7 @@ pub struct AdvanceLabelStatsProjectionResult {
 }
 
 impl RouterStore {
+    #[must_use]
     pub fn label_stats_projection_cursor(
         &self,
         graph_id: gleaph_graph_kernel::entry::GraphId,
@@ -52,6 +53,7 @@ impl RouterStore {
         });
     }
 
+    #[must_use]
     pub fn vertex_label_stats(
         &self,
         graph_id: gleaph_graph_kernel::entry::GraphId,
@@ -62,6 +64,7 @@ impl RouterStore {
             .unwrap_or_default()
     }
 
+    #[must_use]
     pub fn edge_label_stats(
         &self,
         graph_id: gleaph_graph_kernel::entry::GraphId,
@@ -72,6 +75,7 @@ impl RouterStore {
             .unwrap_or_default()
     }
 
+    #[must_use]
     pub fn vertex_label_shard_live_count(
         &self,
         graph_id: gleaph_graph_kernel::entry::GraphId,
@@ -83,6 +87,7 @@ impl RouterStore {
             .unwrap_or(0)
     }
 
+    #[must_use]
     pub fn edge_label_shard_live_count(
         &self,
         graph_id: gleaph_graph_kernel::entry::GraphId,
@@ -324,7 +329,7 @@ impl RouterStore {
     fn resolve_shard_for_projection(
         &self,
         logical_graph_name: &str,
-        shard_id: gleaph_graph_kernel::federation::ShardId,
+        shard_id: ShardId,
     ) -> Result<gleaph_graph_kernel::federation::ShardRegistryEntry, RouterError> {
         let graph_id = lookup_graph_id(logical_graph_name)
             .ok_or_else(|| RouterError::NotFound(logical_graph_name.to_owned()))?;
@@ -447,7 +452,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
         store
             .admin_register_graph(
                 admin,
@@ -538,7 +543,7 @@ mod tests {
         let store = RouterStore::new();
         store.init_from_args(&test_init_args());
         let admin = Principal::from_slice(&[1; 29]);
-        crate::facade::auth::grant_admins(&[admin]);
+        auth::grant_admins(&[admin]);
 
         for (name, graph_byte) in [("graph_a", 11u8), ("graph_b", 12u8)] {
             store

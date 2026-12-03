@@ -31,6 +31,7 @@ pub const FOR_BLOCK_SIZE: usize = 128;
 ///
 /// # Panics
 /// Panics when `docs` is empty or not strictly increasing.
+#[must_use]
 pub fn encode_frame_of_reference(docs: &[u32]) -> Vec<u8> {
     assert_strictly_increasing(docs);
     let block_count = docs.len().div_ceil(FOR_BLOCK_SIZE);
@@ -89,6 +90,7 @@ impl<'a> ForReader<'a> {
     ///
     /// # Panics
     /// Panics when the header, descriptors, or offset table are truncated or inconsistent.
+    #[must_use]
     pub fn new(data: &'a [u8]) -> Self {
         assert!(data.len() >= 8, "corrupt postings: for header truncated");
         let count = read_u32(data, 0);
@@ -194,7 +196,7 @@ impl<'a> ForReader<'a> {
     }
 }
 
-impl super::PostingReader for ForReader<'_> {
+impl PostingReader for ForReader<'_> {
     fn len(&self) -> u32 {
         self.count
     }

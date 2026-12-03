@@ -5,7 +5,6 @@
     test,
     expect(
         clippy::items_after_statements,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -27,7 +26,7 @@ fn gql_macro_is_usable_through_the_cdk_facade() {
 
 #[test]
 fn client_methods_are_awaitable_from_an_external_crate() {
-    fn assert_future<T>(_: &impl core::future::Future<Output = Result<T, CallError>>) {}
+    fn assert_future<T>(_: &impl Future<Output = Result<T, CallError>>) {}
 
     let client = GleaphClient::new(Principal::anonymous());
     let request = gleaph_cdk::MutationRequest {

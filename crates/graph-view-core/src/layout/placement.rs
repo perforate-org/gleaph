@@ -78,15 +78,20 @@ pub struct Rng {
 
 impl Rng {
     /// Create a new RNG from a seed.
+    #[must_use]
     pub fn new(seed: u64) -> Self {
         Self {
-            state: if seed == 0 { 0x9E3779B97F4A7C15 } else { seed },
+            state: if seed == 0 {
+                0x9E37_79B9_7F4A_7C15
+            } else {
+                seed
+            },
         }
     }
 
     /// Produce the next `f32` in `[0, 1)`.
     pub fn next_f32(&mut self) -> f32 {
-        self.state = self.state.wrapping_mul(0x2545F4914F6CDD1D);
+        self.state = self.state.wrapping_mul(0x2545_F491_4F6C_DD1D);
         let x = (self.state >> 11) as u32;
         (x as f32) / (u32::MAX as f32)
     }

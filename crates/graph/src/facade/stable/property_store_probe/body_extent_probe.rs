@@ -421,7 +421,7 @@ impl Arena {
 
     fn load(&self, reference: BodyAddress, end: u64) -> Result<(Span, Vec<u8>)> {
         let span = self.span(reference.offset, end)?;
-        if span.state != State::Live || reference.len as u64 > span.total - 16 {
+        if span.state != State::Live || u64::from(reference.len) > span.total - 16 {
             return Err(Error::Span);
         }
         let mut bytes = Vec::new();
@@ -750,7 +750,7 @@ fn extent_lifecycle_preserves_partition_and_reuse() {
     // Deterministic mixed operations; every step compares the complete partition/index/owner set.
     let mut seed = 19u32;
     for i in 0..256 {
-        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         let key = id(seed % 16);
         let mut size = [0, 17, 33, 65, 73, 129, 4096][(seed >> 8) as usize % 7];
         if size == 0 && !s.owners.contains_key(&key) {
@@ -1113,7 +1113,7 @@ fn extent_native_comparison_and_fragmentation() {
         }
         s = s.reopen();
         let (_, free, count) = s.audit();
-        assert_eq!((free, count), (56 * holes as u64, holes as usize));
+        assert_eq!((free, count), (56 * u64::from(holes), holes as usize));
         let end = Arena::header(&s.arena.memory).unwrap();
         // Aggregate free space is ample but every isolated hole is too small.
         let replacement = payload(65, 193);

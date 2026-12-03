@@ -21,24 +21,14 @@
     clippy::cast_possible_wrap,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::indexing_slicing,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
-)]
-#![cfg_attr(
-    test,
-    expect(
-        clippy::manual_let_else,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
 )]
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]
 #![warn(missing_docs)]

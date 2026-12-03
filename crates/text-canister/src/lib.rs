@@ -25,22 +25,17 @@
     expect(
         clippy::cast_precision_loss,
         clippy::default_trait_access,
-        clippy::unreadable_literal,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
 #![expect(
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::cast_possible_truncation,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::indexing_slicing,
-    clippy::manual_ilog2,
     clippy::manual_let_else,
-    clippy::must_use_candidate,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     clippy::trivially_copy_pass_by_ref,
@@ -50,7 +45,6 @@
     missing_docs,
     unreachable_pub,
     unsafe_code,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(all(feature = "canbench", target_family = "wasm"), no_main)]
@@ -70,7 +64,10 @@ use candid::{CandidType, Principal};
 use ic_cdk_macros::{init, post_upgrade, query, update};
 use serde::{Deserialize, Serialize};
 
-#[expect(deprecated)] // deprecated alias kept for the v1 test references across the workspace
+#[expect(
+    deprecated,
+    reason = "deprecated alias kept for the v1 test references across the workspace"
+)]
 pub use analyzer::{
     ANALYZER_ID, ANALYZER_KOREAN, ANALYZER_MECAB, ANALYZER_MULTILINGUAL, ANALYZER_UNICODE_BIGRAM,
 };
@@ -329,7 +326,7 @@ fn admin_upload_dict_chunk(
 }
 
 /// Relay-guarded dictionary finalize (trailing `opt` mode per plan 0335). RAW mode:
-/// verifies the streaming identity (xxh3_128 over the concatenated region) against
+/// verifies the streaming identity (`xxh3_128` over the concatenated region) against
 /// `expected_digest`, then structurally validates + materializes the resident set
 /// (plan 0334 rebind: validate + resident memcpy, NO decode). FRAMED mode (plan 0342):
 /// verifies the ACCUMULATED raw digest (streamed over region 16 during upload) + the total
@@ -457,7 +454,7 @@ mod wire_contract_tests {
     #[test]
     fn framed_sender_shapes_roundtrip_against_receivers() {
         let upload = CompressedDictUpload {
-            frame_digest: 0xDEADBEEF,
+            frame_digest: 0xDEAD_BEEF,
             raw_len: 52_931_159,
         };
         let bytes = encode_args((vec![7u8; 16], Some(upload.clone()))).unwrap();

@@ -130,7 +130,7 @@ impl RemoteTransport {
     }
 
     /// Clone the underlying agent so another canister transport can share this network/identity.
-    pub fn agent(&self) -> ic_agent::Agent {
+    pub fn agent(&self) -> Agent {
         self.agent.clone()
     }
 
@@ -224,7 +224,7 @@ impl RemoteTransport {
         })
     }
 
-    fn block_on<T>(&self, future: impl std::future::Future<Output = T>) -> T {
+    fn block_on<T>(&self, future: impl Future<Output = T>) -> T {
         self.runtime.block_on(future)
     }
 
@@ -450,6 +450,7 @@ pub fn resolve_network(
 /// Returns `None` when the `icp` command is unavailable, fails, or reports no URL — callers
 /// fall back to [`DEFAULT_LOCAL_URL`] with a warning (a missing/failing `icp` must not turn
 /// every command into a hard error).
+#[must_use]
 pub fn icp_gateway_url(network: &str) -> Option<String> {
     let output = std::process::Command::new("icp")
         .args(["network", "status", network])

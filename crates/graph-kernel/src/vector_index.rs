@@ -63,6 +63,7 @@ impl VectorEncoding {
     /// Byte width of one component for this encoding (`Binary` is bit-packed and has no
     /// meaningful per-component byte width; returns 1 so the value stays a valid byte count
     /// — use [`Self::stride_bytes`] for the stored width).
+    #[must_use]
     pub const fn component_bytes(self) -> u32 {
         match self {
             Self::F32 => 4,
@@ -73,6 +74,7 @@ impl VectorEncoding {
 
     /// Byte width (`stride`) of a full vector with `dims` components (`ceil(dims / 8)` for
     /// bit-packed `Binary`, `component_bytes × dims` otherwise).
+    #[must_use]
     pub const fn stride_bytes(self, dims: u16) -> u32 {
         match self {
             Self::Binary => (dims as u32).div_ceil(8),
@@ -83,6 +85,7 @@ impl VectorEncoding {
     }
 
     /// Stable-storage discriminant.
+    #[must_use]
     pub const fn as_u8(self) -> u8 {
         match self {
             Self::F32 => 0,
@@ -95,6 +98,7 @@ impl VectorEncoding {
     }
 
     /// Inverse of [`Self::as_u8`].
+    #[must_use]
     pub const fn from_u8(v: u8) -> Option<Self> {
         match v {
             0 => Some(Self::F32),
@@ -156,6 +160,7 @@ pub fn quantize_f32_to_i8(
 
 /// Encodes `f32` components to little-endian `f16` bytes (`dims * 2` bytes). Caller must have
 /// validated finiteness; non-finite inputs encode to inf/NaN bits and are rejected upstream.
+#[must_use]
 pub fn encode_f32_to_f16_bytes(vector: &[f32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(vector.len() * 2);
     for v in vector {
@@ -185,6 +190,7 @@ pub fn encode_f32_bytes_to_f16_bytes(
 }
 
 /// Decodes little-endian `f16` bytes back to `f32` components. Reads the first `dims` components.
+#[must_use]
 pub fn decode_f16_to_f32(bytes: &[u8], dims: usize) -> Vec<f32> {
     bytes
         .as_chunks::<2>()
@@ -197,6 +203,7 @@ pub fn decode_f16_to_f32(bytes: &[u8], dims: usize) -> Vec<f32> {
 
 /// Encodes `f32` components to little-endian `bf16` bytes (`dims * 2` bytes). Caller must have
 /// validated finiteness; non-finite inputs encode to inf/NaN bits and are rejected upstream.
+#[must_use]
 pub fn encode_f32_to_bf16_bytes(vector: &[f32]) -> Vec<u8> {
     let mut out = Vec::with_capacity(vector.len() * 2);
     for v in vector {
@@ -226,6 +233,7 @@ pub fn encode_f32_bytes_to_bf16_bytes(
 }
 
 /// Decodes little-endian `bf16` bytes back to `f32` components. Reads the first `dims` components.
+#[must_use]
 pub fn decode_bf16_to_f32(bytes: &[u8], dims: usize) -> Vec<f32> {
     bytes
         .as_chunks::<2>()
@@ -238,6 +246,7 @@ pub fn decode_bf16_to_f32(bytes: &[u8], dims: usize) -> Vec<f32> {
 
 /// Decodes an `I8`-quantized vector back to `f32` components: `x_i ≈ bytes[i] as i8 as f32 * scale / 127`.
 /// Reads the first `dims` bytes. A zero scale (zero vector) decodes to all-zero components.
+#[must_use]
 pub fn decode_i8_to_f32(bytes: &[u8], scale: f32, dims: usize) -> Vec<f32> {
     bytes
         .iter()
@@ -301,6 +310,7 @@ pub fn encode_f32_bytes_to_u8_bytes(
 
 /// Decodes an `U8`-quantized vector back to `f32` components:
 /// `x_i ≈ (bytes[i] as i16 - 128) as f32 * scale / 127`. Reads the first `dims` bytes.
+#[must_use]
 pub fn decode_u8_to_f32(bytes: &[u8], scale: f32, dims: usize) -> Vec<f32> {
     bytes
         .iter()
@@ -334,6 +344,7 @@ pub fn binarize_f32_bytes_to_binary_bytes(
 
 /// Decodes `Binary` sign bits back to `f32` components (bit set → `+1.0`, clear → `-1.0`).
 /// Reads the first `dims` bits; trailing bits are ignored.
+#[must_use]
 pub fn decode_binary_to_f32(bytes: &[u8], dims: usize) -> Vec<f32> {
     (0..dims)
         .map(|i| {
@@ -351,6 +362,7 @@ pub fn decode_binary_to_f32(bytes: &[u8], dims: usize) -> Vec<f32> {
 /// Non-finite query components count as mismatches against either stored value is wrong — callers
 /// must reject non-finite queries before scoring (the search path does); this helper treats them
 /// by their sign bit so the result stays total without masking a scoring-side defect.
+#[must_use]
 pub fn hamming_f32_vs_binary(query: &[f32], stored: &[u8], dims: usize) -> u32 {
     query
         .iter()
@@ -379,6 +391,7 @@ pub enum VectorIndexKind {
 
 impl VectorIndexKind {
     /// Stable-storage discriminant.
+    #[must_use]
     pub const fn as_u8(self) -> u8 {
         match self {
             Self::IvfFlat => 0,
@@ -386,6 +399,7 @@ impl VectorIndexKind {
     }
 
     /// Inverse of [`Self::as_u8`].
+    #[must_use]
     pub const fn from_u8(v: u8) -> Option<Self> {
         match v {
             0 => Some(Self::IvfFlat),
@@ -417,6 +431,7 @@ pub enum VectorOutputShape {
 
 impl VectorMetric {
     /// Classification of this metric on the GQL `SEARCH` output surface.
+    #[must_use]
     pub const fn output_shape(self) -> VectorOutputShape {
         match self {
             Self::L2Squared => VectorOutputShape::Distance,
@@ -425,6 +440,7 @@ impl VectorMetric {
     }
 
     /// Stable-storage discriminant.
+    #[must_use]
     pub const fn as_u8(self) -> u8 {
         match self {
             Self::L2Squared => 0,
@@ -433,6 +449,7 @@ impl VectorMetric {
     }
 
     /// Inverse of [`Self::as_u8`].
+    #[must_use]
     pub const fn from_u8(v: u8) -> Option<Self> {
         match v {
             0 => Some(Self::L2Squared),
@@ -443,6 +460,7 @@ impl VectorMetric {
 
     /// Convert an internal raw value (smaller is nearer) to a user-facing distance, if this metric
     /// has one. Returns `None` for non-finite `raw` or for metrics that do not expose distance.
+    #[must_use]
     pub fn to_user_distance(self, raw: f32) -> Option<f32> {
         if !raw.is_finite() {
             return None;
@@ -455,6 +473,7 @@ impl VectorMetric {
 
     /// Convert an internal raw value (smaller is nearer) to a user-facing score, if this metric
     /// has one. Returns `None` for non-finite `raw` or for metrics that do not expose score.
+    #[must_use]
     pub fn to_user_score(self, raw: f32) -> Option<f32> {
         if !raw.is_finite() {
             return None;
@@ -482,6 +501,7 @@ pub enum VectorSubject {
 
 impl VectorSubject {
     /// The owning shard of this subject.
+    #[must_use]
     pub const fn shard_id(self) -> ShardId {
         match self {
             Self::Vertex { shard_id, .. } => shard_id,
@@ -616,11 +636,13 @@ pub struct IndexedEmbeddingCatalog {
 }
 
 impl IndexedEmbeddingCatalog {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.embeddings.is_empty()
     }
 
     /// The indexed spec for an embedding name, if registered.
+    #[must_use]
     pub fn spec_for(&self, embedding_name_id: u16) -> Option<IndexedEmbeddingSpec> {
         self.embeddings
             .iter()
@@ -631,6 +653,7 @@ impl IndexedEmbeddingCatalog {
     /// Derived `label → [spec]` projection (ADR 0064): the specs whose creation-fixed
     /// label set includes `label_id`. The graph uses it to determine locally whether a vertex's label
     /// change/delete needs vector notification, and to read each candidate's label set in one pass.
+    #[must_use]
     pub fn specs_for_label(&self, label_id: VertexLabelId) -> Vec<IndexedEmbeddingSpec> {
         self.embeddings
             .iter()
@@ -751,6 +774,7 @@ pub struct VectorSearchResult {
 /// targets share the same metric/dims/encoding, so `distance` values are comparable. Deduplicates
 /// by subject (keeping the best/lowest distance), orders by `(distance, subject)`, and truncates
 /// to `top_k`. Uses the standard `RandomState` hasher.
+#[must_use]
 pub fn merge_vector_search_results(
     results: Vec<VectorSearchResult>,
     top_k: u32,
@@ -1171,7 +1195,7 @@ mod tests {
                 metric: VectorMetric::L2Squared,
                 encoding: VectorEncoding::F32,
                 dims: 16,
-                labels: vec![crate::entry::VertexLabelId::from_raw(1)],
+                labels: vec![VertexLabelId::from_raw(1)],
             }],
         };
         assert!(!catalog.is_empty());
@@ -1187,8 +1211,8 @@ mod tests {
 
     #[test]
     fn catalog_label_projection_and_spec_for_index() {
-        let l1 = crate::entry::VertexLabelId::from_raw(1);
-        let l2 = crate::entry::VertexLabelId::from_raw(2);
+        let l1 = VertexLabelId::from_raw(1);
+        let l2 = VertexLabelId::from_raw(2);
         let catalog = IndexedEmbeddingCatalog {
             embeddings: vec![
                 IndexedEmbeddingSpec {
@@ -1220,7 +1244,7 @@ mod tests {
         assert_eq!(l2_specs[0].index_id, 12);
         assert!(
             catalog
-                .specs_for_label(crate::entry::VertexLabelId::from_raw(3))
+                .specs_for_label(VertexLabelId::from_raw(3))
                 .is_empty()
         );
     }

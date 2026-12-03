@@ -222,7 +222,8 @@ impl GraphStore {
 
     #[cfg(test)]
     pub(crate) fn derived_index_outbox_clear(&self) {
-        let outbox_sequences = DERIVED_INDEX_OUTBOX.with_borrow(|outbox| outbox.sequences());
+        let outbox_sequences = DERIVED_INDEX_OUTBOX
+            .with_borrow(super::super::stable::derived_index_outbox::DerivedIndexOutbox::sequences);
         for sequence in outbox_sequences {
             self.derived_index_outbox_remove(sequence);
         }
@@ -231,11 +232,16 @@ impl GraphStore {
     #[cfg(test)]
     pub(crate) fn derived_index_owners_clear(&self) {
         self.derived_index_outbox_clear();
-        let repair_sequences = INDEX_REPAIR_JOURNAL.with_borrow(|journal| journal.sequences());
+        let repair_sequences = INDEX_REPAIR_JOURNAL
+            .with_borrow(super::super::stable::repair_journal::RepairJournal::sequences);
         for sequence in repair_sequences {
             self.repair_journal_remove(sequence);
         }
-        assert_eq!(INDEX_PENDING_FLOOR.with_borrow(|floor| floor.len()), 0);
+        assert_eq!(
+            INDEX_PENDING_FLOOR
+                .with_borrow(super::super::stable::index_pending_floor::IndexPendingFloor::len),
+            0
+        );
     }
 
     #[cfg(test)]
@@ -306,7 +312,8 @@ mod tests {
     }
 
     fn floor_len() -> u64 {
-        INDEX_PENDING_FLOOR.with_borrow(|floor| floor.len())
+        INDEX_PENDING_FLOOR
+            .with_borrow(crate::facade::stable::index_pending_floor::IndexPendingFloor::len)
     }
 
     fn outbox_rows() -> Vec<(u64, DerivedIndexOutboxEntry)> {

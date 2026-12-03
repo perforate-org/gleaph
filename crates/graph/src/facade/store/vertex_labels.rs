@@ -1,4 +1,4 @@
-//! GraphStore `vertex_labels` implementation.
+//! `GraphStore` `vertex_labels` implementation.
 
 use super::super::stable::vertex_labels::VertexLabelStore;
 use super::error::GraphStoreError;
@@ -13,6 +13,7 @@ use super::GraphStore;
 const LABEL_POSTING_PAGE: usize = 256;
 
 impl GraphStore {
+    #[must_use]
     pub fn vertex_labels(&self, vertex_id: VertexId) -> Vec<VertexLabelId> {
         VertexLabelStore::labels_for(vertex_id)
     }
@@ -42,6 +43,7 @@ impl GraphStore {
         !VertexLabelStore::labels_for(vertex_id).is_empty()
     }
 
+    #[must_use]
     pub fn vertex_has_label(&self, vertex_id: VertexId, label_id: VertexLabelId) -> bool {
         VertexLabelStore::has_label(vertex_id, label_id)
     }

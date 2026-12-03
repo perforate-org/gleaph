@@ -127,7 +127,7 @@ where
 
 struct FlexSeed<T>(PhantomData<T>);
 
-impl<'de, T> serde::de::DeserializeSeed<'de> for FlexSeed<T>
+impl<'de, T> de::DeserializeSeed<'de> for FlexSeed<T>
 where
     T: FromStr + Copy,
     T::Err: fmt::Display,
@@ -867,7 +867,7 @@ mod tests {
         }
 
         impl crate::ExtensionValue for TestExtension {
-            fn type_name(&self) -> &str {
+            fn type_name(&self) -> &'static str {
                 "Test"
             }
             fn clone_box(&self) -> Box<dyn crate::ExtensionValue> {

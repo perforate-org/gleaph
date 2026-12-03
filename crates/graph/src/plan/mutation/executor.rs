@@ -121,7 +121,7 @@ impl PlanMutationExecutor for GraphStore {
 pub fn execute_ops(
     store: &GraphStore,
     ops: &[PlanOp],
-    parameters: &BTreeMap<String, gleaph_gql::Value>,
+    parameters: &BTreeMap<String, Value>,
     execution: GqlExecutionContext,
 ) -> Result<PlanMutationBindings, PlanMutationError> {
     let mut bindings = PlanMutationBindings::default();
@@ -139,7 +139,7 @@ pub fn execute_ops(
 fn execute_ops_with_bindings(
     store: &GraphStore,
     ops: &[PlanOp],
-    parameters: &BTreeMap<String, gleaph_gql::Value>,
+    parameters: &BTreeMap<String, Value>,
     execution: GqlExecutionContext,
     bindings: &mut PlanMutationBindings,
 ) -> Result<(), PlanMutationError> {
@@ -163,7 +163,7 @@ fn execute_ops_with_bindings(
 pub(crate) async fn apply_mutation_ops_async(
     store: &GraphStore,
     ops: &[PlanOp],
-    parameters: &BTreeMap<String, gleaph_gql::Value>,
+    parameters: &BTreeMap<String, Value>,
     execution: GqlExecutionContext,
     bindings: &mut PlanMutationBindings,
     mutation_id: Option<MutationId>,
@@ -380,7 +380,7 @@ pub(crate) async fn apply_mutation_ops_async(
 async fn execute_ops_with_bindings_async(
     store: &GraphStore,
     ops: &[PlanOp],
-    parameters: &BTreeMap<String, gleaph_gql::Value>,
+    parameters: &BTreeMap<String, Value>,
     execution: GqlExecutionContext,
     bindings: &mut PlanMutationBindings,
     mutation_id: Option<MutationId>,
@@ -408,6 +408,7 @@ pub struct SeededMutationRow {
 /// Number of leading read-prefix ops in a DML plan: everything before the first op the
 /// mutation executor owns (a mutation op, a Gleaph-finalize `CALL`, or a `USE GRAPH`
 /// sub-plan). Those tail ops must run in the mutation executor, not the read phase.
+#[must_use]
 pub fn read_prefix_len(ops: &[PlanOp]) -> usize {
     ops.iter()
         .position(|op| {
@@ -436,7 +437,7 @@ pub async fn execute_mutation_tail_async(
     store: &GraphStore,
     mutation_ops: &[PlanOp],
     seed_rows: &[SeededMutationRow],
-    parameters: &BTreeMap<String, gleaph_gql::Value>,
+    parameters: &BTreeMap<String, Value>,
     execution: GqlExecutionContext,
     mutation_id: Option<MutationId>,
 ) -> Result<PlanMutationBindings, PlanMutationError> {
@@ -3544,7 +3545,7 @@ mod tests {
 
         let label = crate::test_labels::edge_label_id_for_name("InlineRoad");
         let property = crate::test_labels::property_id_for_name("distance");
-        crate::test_labels::install_test_edge_inline_property_profile(
+        install_test_edge_inline_property_profile(
             label,
             EdgeInlinePropertyProfile {
                 byte_width: 2,
@@ -4173,7 +4174,7 @@ mod tests {
     }
 
     impl ExtensionValue for UnpersistableSidecarExtension {
-        fn type_name(&self) -> &str {
+        fn type_name(&self) -> &'static str {
             "unpersistable_sidecar"
         }
 
@@ -4340,7 +4341,7 @@ mod tests {
 
         let label = crate::test_labels::edge_label_id_for_name("InlineStructRoad");
         let property = crate::test_labels::property_id_for_name("stats");
-        crate::test_labels::install_test_edge_inline_property_profile(
+        install_test_edge_inline_property_profile(
             label,
             EdgeInlinePropertyProfile {
                 byte_width: 16,

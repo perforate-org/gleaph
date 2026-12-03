@@ -1,15 +1,13 @@
 //! A minimal `gpui-graph` example.
 //!
 //! Demonstrates the four-layer public API (§27): a logical graph populated by
-//! merging a batch, a shared scene with a ForceAtlas2 layout, a view state, and
+//! merging a batch, a shared scene with a `ForceAtlas2` layout, a view state, and
 //! a composable `GraphView` rendered inside ordinary GPUI layout.
 
 #![cfg_attr(
     not(test),
     expect(
-        clippy::doc_markdown,
         clippy::unwrap_used,
-        elided_lifetimes_in_paths,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -43,7 +41,7 @@ struct Example {
 }
 
 impl Example {
-    fn new(cx: &mut Context<Self>) -> Self {
+    fn new(cx: &mut Context<'_, Self>) -> Self {
         // 1. Shared scene with a FixedLayout for deterministic positioning.
         let scene = cx.new(|_cx| GraphScene::new().with_layout(Box::new(FixedLayout)));
 
@@ -86,7 +84,7 @@ impl Example {
 }
 
 impl Render for Example {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<'_, Self>) -> impl IntoElement {
         div()
             .size_full()
             .bg(gpui::hsla(0.0, 0.0, 0.1, 1.0)) // Dark charcoal background

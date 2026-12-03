@@ -252,7 +252,10 @@ pub fn for_each_immediate_child_expr(expr: &Expr, mut visit: impl FnMut(&Expr)) 
         | ExprKind::ExistsSubquery(_)
         | ExprKind::ExistsPattern(_)
         | ExprKind::ValueSubquery(_) => {}
-        #[allow(unreachable_patterns)]
+        #[allow(
+            unreachable_patterns,
+            reason = "covers the `ExprKind` variants that only some feature sets compile"
+        )]
         _ => {}
     }
 }

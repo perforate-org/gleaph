@@ -15,16 +15,14 @@
 //!   (`install_single_shard_federation`: 3 funded creations + 3 canister installs per
 //!   environment).
 //! - Per environment: 1 schema bind mutate, 4 seeded INSERTs (one per node + three edges,
-//!   each maintenance-drained), 1 gql_query probe per test (no prepared op, no grants:
+//!   each maintenance-drained), 1 `gql_query` probe per test (no prepared op, no grants:
 //!   bootstrap admin runs the probe).
 
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -132,7 +130,7 @@ fn setup_three_label_owner() -> FederationEnv {
 /// Extract every element-id column value as 16-byte wire bytes, in row order. The
 /// column may carry a single `GqlWireValue::Bytes` or — for group bindings — a list of
 /// such values; both forms are reduced to the leaf set.
-fn collect_edge_id_bytes(rows: &gleaph_gql_ic::GqlWireRows, column: &str) -> Vec<Vec<u8>> {
+fn collect_edge_id_bytes(rows: &GqlWireRows, column: &str) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     for row in &rows.rows {
         let value = row

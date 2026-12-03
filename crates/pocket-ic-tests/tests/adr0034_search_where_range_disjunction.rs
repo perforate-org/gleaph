@@ -5,11 +5,11 @@
 //! intervals **within each property id**, and executes the union through `lookup_range_page`.
 //!
 //! Semantics under test:
-//!   R_i = property_index_numeric_range(Document, property_i, OP_i, value_i)
-//!   R_p   = merge_encoded_intervals({ R_i | property(R_i) = p }) for each property p
-//!   R   = UNION_p R_p
-//!   C   = label_filter(R)
-//!   result = vector_top_k(document_embedding, subjects = C, limit)
+//!   `R_i` = `property_index_numeric_range(Document, property_i, OP_i, value_i)`
+//!   `R_p`   = `merge_encoded_intervals`({ `R_i` | `property(R_i)` = p }) for each property p
+//!   R   = `UNION_p` `R_p`
+//!   C   = `label_filter(R)`
+//!   result = `vector_top_k(document_embedding, subjects = C, limit)`
 //!
 //! - Candidate membership is the label-scoped union of postings from each range arm before vector ranking.
 //! - A vertex matching any arm is included once, even if overlapping intervals would cover it twice.
@@ -45,7 +45,6 @@
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::indexing_slicing,

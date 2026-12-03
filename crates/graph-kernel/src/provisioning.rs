@@ -54,10 +54,12 @@ pub enum LogicalResourceTag {
 }
 
 impl LogicalResourceTag {
+    #[must_use]
     pub const fn as_u8(self) -> u8 {
         self as u8
     }
 
+    #[must_use]
     pub const fn from_u8(tag: u8) -> Option<Self> {
         Some(match tag {
             0 => Self::GraphShard,
@@ -72,6 +74,7 @@ impl LogicalResourceTag {
 }
 
 impl LogicalResource {
+    #[must_use]
     pub const fn tag(self) -> LogicalResourceTag {
         match self {
             Self::GraphShard(_) => LogicalResourceTag::GraphShard,
@@ -148,14 +151,17 @@ impl Storable for LogicalResource {
 pub struct DeploymentId(Principal);
 
 impl DeploymentId {
+    #[must_use]
     pub const fn new(principal: Principal) -> Self {
         Self(principal)
     }
 
+    #[must_use]
     pub const fn as_principal(self) -> Principal {
         self.0
     }
 
+    #[must_use]
     pub fn to_text(self) -> String {
         self.0.to_text()
     }
@@ -218,7 +224,7 @@ impl Storable for DeploymentId {
     }
 }
 
-/// Intent lock key for Map 47: (deployment_id, logical_resource) → marker.
+/// Intent lock key for Map 47: (`deployment_id`, `logical_resource`) → marker.
 ///
 /// This key is used by Router Map 47 and by Provision Maps 2/3. The stable byte encoding is
 /// preserved exactly across both canisters.
@@ -231,6 +237,7 @@ pub struct ProvisioningIntentKey {
 }
 
 impl ProvisioningIntentKey {
+    #[must_use]
     pub fn new(deployment_id: DeploymentId, logical_resource: LogicalResource) -> Self {
         Self {
             deployment_id,

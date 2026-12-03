@@ -68,6 +68,7 @@ const LO_CLIP: f32 = 0.1;
 /// APCA lightness contrast between `text` and `background`, in Lc units (`-108..=106`).
 ///
 /// Positive Lc means dark-on-light, negative means light-on-dark; the magnitude is the contrast.
+#[must_use]
 pub fn lc(text: Color, background: Color) -> f32 {
     let (y_txt, y_bg) = (y(text), y(background));
     if (y_bg - y_txt).abs() < DELTA_Y_MIN {
@@ -129,6 +130,7 @@ pub enum Role {
 
 impl Role {
     /// The minimum Lc APCA asks for at this role.
+    #[must_use]
     pub fn minimum(self) -> f32 {
         match self {
             Role::Body => 75.0,
@@ -141,13 +143,21 @@ impl Role {
 }
 
 /// Whether `foreground` meets `role` on `background`.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "only the contrast tests call it")
+)]
+#[must_use]
 pub fn meets(foreground: Color, background: Color, role: Role) -> bool {
     lc(foreground, background).abs() >= role.minimum()
 }
 
 /// The ink on `background` at exactly `target` Lc, keeping `tint`'s hue and chroma.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "only the contrast tests call it")
+)]
+#[must_use]
 pub fn ink_for(background: Color, tint: Color, target: f32) -> Color {
     ink_for_surfaces(&[background], tint, target)
 }
@@ -158,6 +168,7 @@ pub fn ink_for(background: Color, tint: Color, target: f32) -> Color {
 /// the two can be on either side of each other: a light theme's panel is lighter than its window,
 /// so the window is the harder surface, while a dark theme's panel is lighter and therefore the
 /// easier one. Searching the pair keeps one token valid on both instead of deriving it twice.
+#[must_use]
 pub fn ink_for_surfaces(surfaces: &[Color], tint: Color, target: f32) -> Color {
     let reference = surfaces.first().copied().unwrap_or(Color::BLACK);
     let [bg_l, _, _, _] = reference.to_oklab();
@@ -251,6 +262,7 @@ impl Palette {
     /// The palette is a seed, not a list: each foreground is the ink that *just* meets its role's
     /// APCA level on its surface, so a theme cannot ship an unreadable token by accident and the
     /// two themes cannot drift apart in structure.
+    #[must_use]
     pub fn from_seed(bg: &str, panel: &str, tint: &str, accent: &str) -> Self {
         let bg = hex(bg).expect("valid hex");
         let panel = hex(panel).expect("valid hex");
@@ -287,6 +299,7 @@ impl Palette {
     /// light theme's `#007AFF`, so the console keeps one recognisable brand primary across
     /// appearances. Both are measured: white ink reaches Lc 68.8 / 72.0 on them (body text wants
     /// 75, content 60), and the fill itself reads 37.2 / 59.8 against the surfaces it sits on.
+    #[must_use]
     pub fn dark() -> Self {
         Self::from_seed("#0b0d12", "#151922", "#93a4c4", "#0a84ff")
     }
@@ -296,6 +309,7 @@ impl Palette {
     /// APCA is polarity-aware, so the light theme is the same derivation on inverted seeds: the
     /// surfaces are light, the ink is dark, and the accent is darkened so its own ink can reach the
     /// large-text level.
+    #[must_use]
     pub fn light() -> Self {
         Self::from_seed("#f2f4f7", "#ffffff", "#2b3444", "#007aff")
     }
@@ -307,10 +321,12 @@ impl Palette {
     /// the source of truth and hands the kit the same colours, instead of re-implementing components
     /// or letting the kit derive a second, WCAG-ratio palette next to it.
     /// The kit's raised surface (dialogs, segmented wells): one step off the panel toward the ink.
+    #[must_use]
     pub fn raised(&self) -> Color {
         self.panel.mix(self.text, 0.05)
     }
 
+    #[must_use]
     pub fn kit(&self) -> Kit {
         let mut kit = Kit::neutral(self.dark);
         kit.dark = self.dark;
@@ -390,6 +406,7 @@ impl Palette {
     }
 
     /// Every foreground/background pair the console draws, with the role it plays.
+    #[must_use]
     pub fn pairs(&self) -> Vec<(&'static str, Color, Color, Role)> {
         vec![
             ("body text on panel", self.text, self.panel, Role::Body),
@@ -429,6 +446,7 @@ impl Palette {
     /// Check every pair, returning the ones that miss their role's level.
     /// Code colours for the query field: the kit's conventional syntax hues, each lifted to the
     /// contrast its role needs on this palette's card surface.
+    #[must_use]
     pub fn syntax_theme(&self) -> rune_kit::syntax::SyntaxTheme {
         use rune_kit::syntax::Syntax::*;
         let base = rune_kit::syntax::SyntaxTheme::from_kit(&self.kit());
@@ -454,6 +472,7 @@ impl Palette {
             )
     }
 
+    #[must_use]
     pub fn audit(&self) -> Vec<(&'static str, f32, f32)> {
         self.pairs()
             .into_iter()
@@ -473,6 +492,7 @@ pub enum Theme {
 }
 
 impl Theme {
+    #[must_use]
     pub fn palette(self) -> Palette {
         match self {
             Theme::Dark => Palette::dark(),
@@ -496,6 +516,7 @@ impl ThemeChoice {
     pub const ALL: [Self; 3] = [Self::Auto, Self::Light, Self::Dark];
 
     /// Position in [`Self::ALL`].
+    #[must_use]
     pub fn index(self) -> usize {
         match self {
             Self::Auto => 0,
@@ -505,11 +526,13 @@ impl ThemeChoice {
     }
 
     /// The choice at a segmented-control index; `None` for an out-of-range index.
+    #[must_use]
     pub fn from_index(index: usize) -> Option<Self> {
         Self::ALL.get(index).copied()
     }
 
     /// The next choice in the toggle order: Auto → Light → Dark → Auto.
+    #[must_use]
     pub fn next(self) -> Self {
         match self {
             ThemeChoice::Auto => ThemeChoice::Light,
@@ -519,6 +542,7 @@ impl ThemeChoice {
     }
 
     /// The label the segmented control shows.
+    #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             ThemeChoice::Auto => "Auto",
@@ -528,6 +552,7 @@ impl ThemeChoice {
     }
 
     /// Resolve against the system appearance.
+    #[must_use]
     pub fn resolve(self, system_dark: bool) -> Theme {
         match self {
             ThemeChoice::Auto => {
@@ -543,6 +568,7 @@ impl ThemeChoice {
     }
 
     /// Parse a stored or environment value; `None` for anything unrecognised.
+    #[must_use]
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "auto" => Some(ThemeChoice::Auto),
@@ -553,6 +579,7 @@ impl ThemeChoice {
     }
 
     /// The environment override used by snapshot runs (`CONSOLE_THEME`), if any.
+    #[must_use]
     pub fn from_env() -> Option<Self> {
         std::env::var("CONSOLE_THEME")
             .ok()
@@ -567,6 +594,7 @@ fn preference_path() -> Option<std::path::PathBuf> {
 }
 
 /// The saved choice, if a previous run wrote one.
+#[must_use]
 pub fn load_choice() -> Option<ThemeChoice> {
     let path = preference_path()?;
     ThemeChoice::parse(&std::fs::read_to_string(path).ok()?)
@@ -585,7 +613,7 @@ pub fn save_choice(choice: ThemeChoice) {
 
 /// Eight categorical hues for vertex labels, plus the fold-to-grey bucket.
 ///
-/// The hues are the accent's own hue rotated in OKLab, so the categories look like members of one
+/// The hues are the accent's own hue rotated in `OKLab`, so the categories look like members of one
 /// family rather than a toy palette; lightness is then lifted until each colour reaches the
 /// non-text contrast level against the graph canvas, which is what makes small markers readable.
 #[derive(Debug, Clone, Copy)]
@@ -599,6 +627,7 @@ pub struct Categories {
 }
 
 impl Categories {
+    #[must_use]
     pub fn index(self, index: usize) -> Color {
         if index < self.used {
             self.colors[index]
@@ -607,10 +636,12 @@ impl Categories {
         }
     }
 
+    #[must_use]
     pub fn len(self) -> usize {
         self.used
     }
 
+    #[must_use]
     pub fn is_empty(self) -> bool {
         self.used == 0
     }
@@ -646,7 +677,7 @@ pub struct GraphColors {
     pub hovered: Color,
 }
 
-/// Rotate a colour's hue in OKLab by `turn` of a full turn, keeping its lightness and chroma.
+/// Rotate a colour's hue in `OKLab` by `turn` of a full turn, keeping its lightness and chroma.
 fn rotate_hue(color: Color, turn: f32) -> Color {
     let [l, a, b, alpha] = color.to_oklab();
     let chroma = (a * a + b * b).sqrt();
@@ -654,7 +685,7 @@ fn rotate_hue(color: Color, turn: f32) -> Color {
     Color::from_oklab([l, chroma * angle.cos(), chroma * angle.sin(), alpha])
 }
 
-/// Lift `color`'s OKLab lightness until it reaches `target` Lc against `background`.
+/// Lift `color`'s `OKLab` lightness until it reaches `target` Lc against `background`.
 fn lift_for_contrast(color: Color, background: Color, target: f32) -> Color {
     let [l, a, b, alpha] = color.to_oklab();
     let towards_light = background.to_oklab()[0] < 0.5;
@@ -687,6 +718,7 @@ impl Palette {
     }
 
     /// The categorical relationship colours, derived for this palette's canvas.
+    #[must_use]
     pub fn edge_categories(&self) -> Categories {
         let [lightness, a, b, _] = self.accent.to_oklab();
         // Thin strokes need separation in *colour*, so the lower chroma buys contrast and the
@@ -717,6 +749,7 @@ impl Palette {
     }
 
     /// The categorical label colours, derived for this palette's canvas.
+    #[must_use]
     pub fn categories(&self) -> Categories {
         let [lightness, a, b, _] = self.accent.to_oklab();
         let chroma = (a * a + b * b).sqrt().max(0.18);
@@ -746,6 +779,7 @@ impl Palette {
     ///
     /// Edges take the faint ink's lightness with no chroma: a data edge is structure, not an
     /// accent, and colouring it with the ink's hue reads as a second accent in both themes.
+    #[must_use]
     pub fn graph_colors(&self) -> GraphColors {
         let [lightness, _, _, alpha] = self.text_faint.to_oklab();
         let neutral_edge = Color::from_oklab([lightness, 0.0, 0.0, alpha]);
@@ -863,7 +897,7 @@ mod tests {
     }
 
     /// Every categorical colour must read against the graph canvas, and stay distinguishable from
-    /// its neighbours: contrast handles "can I see it", OKLab distance handles "can I tell them
+    /// its neighbours: contrast handles "can I see it", `OKLab` distance handles "can I tell them
     /// apart".
     #[test]
     fn the_categorical_colours_are_readable_and_distinct() {

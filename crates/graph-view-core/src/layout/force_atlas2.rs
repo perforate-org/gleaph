@@ -1,10 +1,10 @@
-//! ForceAtlas2 layout (§15.1).
+//! `ForceAtlas2` layout (§15.1).
 //!
 //! The primary dynamic graph layout. The public API wraps the implementation
 //! behind [`ForceAtlas2`] rather than exposing raw settings, keeping the layout
 //! implementation replaceable.
 //!
-//! This is a self-contained implementation of the ForceAtlas2 force model
+//! This is a self-contained implementation of the `ForceAtlas2` force model
 //! (repulsion, attraction, gravity) with FA2 local speed adaptation plus two
 //! settling extensions the reference lacks because Gephi runs a fixed
 //! iteration count while this engine must report `Settled`:
@@ -73,7 +73,7 @@ const MAX_STEP: f32 = 4.0;
 /// factor saturates whenever forces are large), so layouts around stiff,
 /// densely packed equilibria would jitter above the rest threshold forever.
 /// A global cooling schedule — the standard settling companion elsewhere
-/// (d3's alpha decay, OpenOrd annealing) — multiplies every movement and
+/// (d3's alpha decay, `OpenOrd` annealing) — multiplies every movement and
 /// guarantees termination within ~`COOLING_FACTOR` decades of iterations.
 /// [`LayoutEngine::rebuild`] resets it, so topology changes get fresh energy.
 const COOLING_FACTOR: f32 = 0.995;
@@ -95,10 +95,10 @@ const MIN_DISTANCE: f32 = 1.0;
 const DISPLACEMENT_EPSILON: f32 = 0.1;
 /// Node count at or above which force phases run on rayon workers instead of
 /// identical serial drivers over the same per-node kernels. Measured crossover
-/// (layout_bench): at ≤2500 nodes the per-pass thread wake/join cost dominates
+/// (`layout_bench`): at ≤2500 nodes the per-pass thread wake/join cost dominates
 /// the iteration work itself — hub/256 went 167 µs → 1.60 ms and grid/20x20
 /// 210 µs → 1.57 ms when unconditionally parallel — while ≥4096 nodes win on
-/// favorable topologies (hub/4096 38.8 ms → 11.9 ms, grid_bh/100x100 32.8 ms
+/// favorable topologies (hub/4096 38.8 ms → 11.9 ms, `grid_bh/100x100` 32.8 ms
 /// → 11.3 ms). Like `bh_threshold`, this is a node-count proxy whose outcome
 /// topology modulates (sparse uniform grids gain least); a finer activation
 /// policy stays deferred (§37). Scheduling differs only — physics does not.
@@ -115,7 +115,7 @@ const RAYON_AVAILABLE: bool = cfg!(not(target_family = "wasm"));
 /// Measured work ratio at which the exact cutoff grid hands repulsion to
 /// Barnes-Hut. The ratio is `candidate_pairs / (n * log2(n))`, counted while
 /// the pair walk enumerates cell-adjacent candidates — the enumeration the
-/// cutoff path actually pays for. Calibration (layout_bench, same run):
+/// cutoff path actually pays for. Calibration (`layout_bench`, same run):
 /// grid/100x100 ~0.6, hub/256 ~3.4, random/5000 ~3.3 and hub/1024 ~11 all
 /// keep cutoff and measure faster with it; hub/4096 ~36 flips to Barnes-Hut
 /// and drops from ~14 ms to ~10.4 ms per step. The threshold sits between
@@ -614,7 +614,7 @@ impl BhTree {
     }
 }
 
-/// ForceAtlas2 layout engine.
+/// `ForceAtlas2` layout engine.
 #[derive(Debug, Clone)]
 pub struct ForceAtlas2 {
     /// Repulsion scaling factor. Calibrated against world-sized nodes
@@ -716,18 +716,21 @@ impl Default for ForceAtlas2 {
 
 impl ForceAtlas2 {
     /// Set the repulsion scaling factor.
+    #[must_use]
     pub fn with_scaling(mut self, scaling: f32) -> Self {
         self.scaling = scaling;
         self
     }
 
     /// Set the gravity strength.
+    #[must_use]
     pub fn with_gravity(mut self, gravity: f32) -> Self {
         self.gravity = gravity;
         self
     }
 
     /// Enable `log(1 + dist)` attraction.
+    #[must_use]
     pub fn with_lin_log(mut self, lin_log: bool) -> Self {
         self.lin_log = lin_log;
         self
@@ -744,6 +747,7 @@ impl ForceAtlas2 {
     /// scale together, so every value traces the same trajectory to the
     /// same equilibrium — large scales stretch the animation without
     /// freezing it or stopping early.
+    #[must_use]
     pub fn with_time_scale(mut self, time_scale: f32) -> Self {
         debug_assert!(
             time_scale.is_finite() && time_scale > 0.0,
@@ -756,12 +760,14 @@ impl ForceAtlas2 {
     /// Set the repulsion radius: the distance beyond which two nodes no longer
     /// repel each other. A smaller radius makes repulsion cheaper (fewer nearby
     /// nodes per grid cell) at the cost of allowing nodes to pack more tightly.
+    #[must_use]
     pub fn with_repulsion_radius(mut self, radius: f32) -> Self {
         self.repulsion_radius = radius;
         self
     }
 
     /// Set the total-displacement threshold below which the layout settles.
+    #[must_use]
     pub fn with_settled_threshold(mut self, threshold: f32) -> Self {
         self.settled_threshold = threshold;
         self
@@ -774,6 +780,7 @@ impl ForceAtlas2 {
     /// clustered topologies and loses to the cutoff grid on sparse uniform
     /// layouts; the default adaptive policy measures that trade-off per run
     /// instead of guessing from `n` alone.
+    #[must_use]
     pub fn with_barnes_hut_threshold(mut self, threshold: usize) -> Self {
         self.bh_threshold = Some(threshold);
         self
@@ -782,6 +789,7 @@ impl ForceAtlas2 {
     /// Set the Barnes-Hut opening ratio `theta` (accuracy/speed trade-off).
     /// Lower is more accurate; values above ~1.4 may let a cell containing
     /// the query node merge into its own center of mass.
+    #[must_use]
     pub fn with_theta(mut self, theta: f32) -> Self {
         self.theta = theta;
         self
@@ -1494,12 +1502,12 @@ mod tests {
         let mut via_rebuild = ForceAtlas2::default();
         via_rebuild.rebuild(&lg, &mut state_a);
         let mut via_sync = ForceAtlas2::default();
-        let delta = crate::layout::LayoutDelta {
+        let delta = LayoutDelta {
             remap: vec![None, None, None],
         };
         assert_eq!(
             via_sync.apply_delta(&lg, &delta, &mut state_b),
-            crate::layout::LayoutSync::Applied
+            LayoutSync::Applied
         );
 
         assert_eq!(via_rebuild.cooling, via_sync.cooling);
@@ -1544,7 +1552,7 @@ mod tests {
 
         // Remove node 0; node 1 compacts into its slot and a fresh node
         // appears at the end.
-        let delta = crate::layout::LayoutDelta {
+        let delta = LayoutDelta {
             remap: vec![Some(1), Some(2), None],
         };
         let mut next = Graph::new();
@@ -1558,7 +1566,7 @@ mod tests {
         state2.positions[2] = Vec2::new(500.0, 500.0);
         assert_eq!(
             fa.apply_delta(&lg2, &delta, &mut state2),
-            crate::layout::LayoutSync::Applied
+            LayoutSync::Applied
         );
         assert_eq!(fa.convergence[0], carried, "carried factor follows remap");
         assert_eq!(fa.convergence[2], 1.0, "fresh node starts fully adaptive");
@@ -1599,12 +1607,12 @@ mod tests {
         let (lg_grown, mut state_grown) = project(&grown);
         state_grown.positions.copy_from_slice(&state.positions);
 
-        let delta = crate::layout::LayoutDelta {
+        let delta = LayoutDelta {
             remap: vec![Some(0), Some(1), Some(2), Some(3)],
         };
         assert_eq!(
             fa.apply_delta(&lg_grown, &delta, &mut state_grown),
-            crate::layout::LayoutSync::Applied
+            LayoutSync::Applied
         );
 
         // Full rebuild over the same projection must derive identical masses.
@@ -1622,10 +1630,10 @@ mod tests {
         let (lg, mut state) = project(&g);
         let mut fa = ForceAtlas2::default();
         fa.rebuild(&lg, &mut state);
-        let delta = crate::layout::LayoutDelta { remap: vec![None] };
+        let delta = LayoutDelta { remap: vec![None] };
         assert_eq!(
             fa.apply_delta(&lg, &delta, &mut state),
-            crate::layout::LayoutSync::RebuildRequired
+            LayoutSync::RebuildRequired
         );
     }
 
@@ -1731,7 +1739,7 @@ mod tests {
         grid.rebuild(&pts, cs);
         let mut got = std::collections::BTreeSet::new();
         grid.for_each_pair(&mut |i, j| {
-            assert!(i != j);
+            assert_ne!(i, j);
             got.insert((i.min(j), i.max(j)));
         });
 

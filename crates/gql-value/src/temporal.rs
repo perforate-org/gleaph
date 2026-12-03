@@ -7,6 +7,7 @@
 use jiff::{Span, Timestamp, Zoned, civil, tz};
 
 /// Parse "YYYY-MM-DD" -> days since 1970-01-01.
+#[must_use]
 pub fn parse_date(s: &str) -> Option<i32> {
     let b = s.as_bytes();
     if b.len() < 10 || b[4] != b'-' || b[7] != b'-' {
@@ -22,6 +23,7 @@ pub fn parse_date(s: &str) -> Option<i32> {
 ///
 /// This is the raw time parser used for both UTC/no-offset `TIME` and
 /// `LOCAL_TIME`; callers decide which `Value` variant to construct.
+#[must_use]
 pub fn parse_time(s: &str) -> Option<u64> {
     let b = s.as_bytes();
     if b.len() < 8 || b[2] != b':' || b[5] != b':' {
@@ -53,14 +55,16 @@ pub fn parse_time(s: &str) -> Option<u64> {
 /// Local time uses the same nanoseconds-since-midnight representation as
 /// `parse_time`; the distinction is in the `Value` variant produced by the
 /// caller (`Value::LocalTime` vs `Value::Time`).
+#[must_use]
 pub fn parse_local_time(s: &str) -> Option<u64> {
     parse_time(s)
 }
 
-/// Parse "YYYY-MM-DDTHH:MM:SS[.frac][Z|+HH:MM|-HH:MM]" -> (unix_seconds, subsec_nanos).
+/// Parse "YYYY-MM-DDTHH:MM:SS[.frac][Z|+HH:MM|-HH:MM]" -> (`unix_seconds`, `subsec_nanos`).
 ///
 /// Returns UTC-normalized seconds. For local datetimes (no timezone suffix),
 /// the result is treated as UTC.
+#[must_use]
 pub fn parse_datetime(s: &str) -> Option<(i64, u32)> {
     if s.len() < 19 {
         return None;
@@ -83,7 +87,8 @@ pub fn parse_datetime(s: &str) -> Option<(i64, u32)> {
 }
 
 /// Parse "YYYY-MM-DDTHH:MM:SS[.frac]" as a local datetime (no timezone conversion).
-/// Returns (unix_seconds_as_if_utc, subsec_nanos).
+/// Returns (`unix_seconds_as_if_utc`, `subsec_nanos`).
+#[must_use]
 pub fn parse_local_datetime(s: &str) -> Option<(i64, u32)> {
     if s.len() < 19 {
         return None;
@@ -102,7 +107,8 @@ pub fn parse_local_datetime(s: &str) -> Option<(i64, u32)> {
 }
 
 /// Parse "YYYY-MM-DDTHH:MM:SS[.frac][+HH:MM|-HH:MM|Z]" as a zoned datetime.
-/// Returns (unix_seconds_utc, subsec_nanos, tz_offset_seconds).
+/// Returns (`unix_seconds_utc`, `subsec_nanos`, `tz_offset_seconds`).
+#[must_use]
 pub fn parse_zoned_datetime(s: &str) -> Option<(i64, u32, i32)> {
     if s.len() < 19 {
         return None;
@@ -124,7 +130,8 @@ pub fn parse_zoned_datetime(s: &str) -> Option<(i64, u32, i32)> {
 }
 
 /// Parse "HH:MM:SS[.frac][+HH:MM|-HH:MM|Z]" as a zoned time.
-/// Returns (nanos_since_midnight_local, tz_offset_seconds).
+/// Returns (`nanos_since_midnight_local`, `tz_offset_seconds`).
+#[must_use]
 pub fn parse_zoned_time(s: &str) -> Option<(u64, i32)> {
     let (time_str, tz_str) = split_time_tz(s)?;
     let nanos = parse_time(time_str)?;
@@ -133,6 +140,7 @@ pub fn parse_zoned_time(s: &str) -> Option<(u64, i32)> {
 }
 
 /// Parse ISO-8601 duration "P[nY][nM][nD][T[nH][nM][nS]]" -> (months, nanos).
+#[must_use]
 pub fn parse_duration(s: &str) -> Option<(i32, i64)> {
     let b = s.as_bytes();
     if b.is_empty() || b[0] != b'P' {
@@ -200,12 +208,14 @@ pub fn parse_duration(s: &str) -> Option<(i32, i64)> {
 // ---- Formatting ----
 
 /// Format days since epoch -> "YYYY-MM-DD".
+#[must_use]
 pub fn format_date(days: i32) -> String {
     let (y, m, d) = days_to_ymd(days);
     format!("{y:04}-{m:02}-{d:02}")
 }
 
 /// Format nanos since midnight -> "HH:MM:SS[.nnnnnnnnn]".
+#[must_use]
 pub fn format_time(nanos: u64) -> String {
     let total_secs = nanos / 1_000_000_000;
     let sub = nanos % 1_000_000_000;
@@ -221,7 +231,8 @@ pub fn format_time(nanos: u64) -> String {
     }
 }
 
-/// Format (unix_seconds, subsec_nanos) -> "YYYY-MM-DDTHH:MM:SSZ" or with fractional seconds.
+/// Format (`unix_seconds`, `subsec_nanos`) -> "YYYY-MM-DDTHH:MM:SSZ" or with fractional seconds.
+#[must_use]
 pub fn format_datetime(secs: i64, sub: u32) -> String {
     let day_secs = secs.rem_euclid(86400);
     let days = ((secs - day_secs) / 86400) as i32;
@@ -230,7 +241,8 @@ pub fn format_datetime(secs: i64, sub: u32) -> String {
     format!("{date}T{time}Z")
 }
 
-/// Format (unix_seconds, subsec_nanos) -> "YYYY-MM-DDTHH:MM:SS" (no timezone suffix).
+/// Format (`unix_seconds`, `subsec_nanos`) -> "YYYY-MM-DDTHH:MM:SS" (no timezone suffix).
+#[must_use]
 pub fn format_local_datetime(secs: i64, sub: u32) -> String {
     let day_secs = secs.rem_euclid(86400);
     let days = ((secs - day_secs) / 86400) as i32;
@@ -240,6 +252,7 @@ pub fn format_local_datetime(secs: i64, sub: u32) -> String {
 }
 
 /// Format (months, nanos) -> ISO-8601 duration string.
+#[must_use]
 pub fn format_duration(months: i32, nanos: i64) -> String {
     let mut out = String::from("P");
     let (abs_months, neg_months) = if months < 0 {
@@ -321,10 +334,12 @@ pub fn format_duration(months: i32, nanos: i64) -> String {
 
 // ---- Helpers ----
 
+#[must_use]
 pub fn is_leap_year(y: i32) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
 }
 
+#[must_use]
 pub fn days_in_month(y: i32, m: u32) -> u32 {
     match m {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
@@ -341,6 +356,7 @@ pub fn days_in_month(y: i32, m: u32) -> u32 {
 }
 
 /// Convert (year, month, day) -> days since 1970-01-01.
+#[must_use]
 pub fn ymd_to_days(y: i32, m: u32, d: u32) -> Option<i32> {
     if !(1..=12).contains(&m) || d == 0 || d > days_in_month(y, m) {
         return None;
@@ -353,16 +369,17 @@ pub fn ymd_to_days(y: i32, m: u32, d: u32) -> Option<i32> {
     let yoe = y - era * 400;
     let doy = (153 * m + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146097 + doe - 719468;
+    let days = era * 146_097 + doe - 719_468;
     Some(days as i32)
 }
 
 /// Convert days since 1970-01-01 -> (year, month, day).
+#[must_use]
 pub fn days_to_ymd(days: i32) -> (i32, u32, u32) {
-    let z = i64::from(days) + 719468;
-    let era = if z >= 0 { z } else { z - 146096 } / 146097;
-    let doe = z - era * 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let z = i64::from(days) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
@@ -413,12 +430,14 @@ fn parse_tz_offset(s: &str) -> Option<i64> {
 // ---- jiff interop helpers ----
 
 /// Convert a `Value::Date` days count to a `jiff::civil::Date`.
+#[must_use]
 pub fn date_to_jiff(days: i32) -> Option<civil::Date> {
     let (y, m, d) = days_to_ymd(days);
     civil::Date::new(y as i16, m as i8, d as i8).ok()
 }
 
 /// Convert nanoseconds since midnight to a `jiff::civil::Time`.
+#[must_use]
 pub fn time_to_jiff(nanos: u64) -> Option<civil::Time> {
     let total_secs = nanos / 1_000_000_000;
     let sub = (nanos % 1_000_000_000) as i32;
@@ -429,6 +448,7 @@ pub fn time_to_jiff(nanos: u64) -> Option<civil::Time> {
 }
 
 /// Convert `(unix_seconds, subsec_nanos)` to a `jiff::civil::DateTime`.
+#[must_use]
 pub fn datetime_to_jiff(secs: i64, sub: u32) -> Option<civil::DateTime> {
     let date = date_to_jiff((secs / 86_400) as i32)?;
     let time = time_to_jiff((secs.rem_euclid(86_400) as u64) * 1_000_000_000 + u64::from(sub))?;
@@ -436,6 +456,7 @@ pub fn datetime_to_jiff(secs: i64, sub: u32) -> Option<civil::DateTime> {
 }
 
 /// Convert a zoned datetime value to a `jiff::Zoned` with a fixed offset.
+#[must_use]
 pub fn zoned_datetime_to_jiff(secs: i64, sub: u32, offset_secs: i32) -> Option<Zoned> {
     let ts = Timestamp::new(secs, sub as i32).ok()?;
     let tz = tz::Offset::from_seconds(offset_secs).ok()?.to_time_zone();
@@ -443,6 +464,7 @@ pub fn zoned_datetime_to_jiff(secs: i64, sub: u32, offset_secs: i32) -> Option<Z
 }
 
 /// Convert a `Value::Duration` to a `jiff::Span`.
+#[must_use]
 pub fn duration_to_jiff(months: i32, nanos: i64) -> Option<Span> {
     if months == 0 && nanos == 0 {
         return Some(Span::new());
@@ -486,6 +508,7 @@ pub fn duration_to_jiff(months: i32, nanos: i64) -> Option<Span> {
 }
 
 /// Convert a `jiff::Span` to a `(months, nanos)` duration value.
+#[must_use]
 pub fn jiff_span_to_duration(span: Span) -> (i32, i64) {
     let months = i32::from(span.get_years()) * 12 + span.get_months();
     let nanos = i64::from(span.get_weeks()) * 7 * 86_400 * 1_000_000_000
@@ -500,6 +523,7 @@ pub fn jiff_span_to_duration(span: Span) -> (i32, i64) {
 }
 
 /// Convert a `jiff::civil::Date` to a days-since-epoch count.
+#[must_use]
 pub fn jiff_date_to_days(date: civil::Date) -> i32 {
     ymd_to_days(
         i32::from(date.year()),
@@ -510,6 +534,7 @@ pub fn jiff_date_to_days(date: civil::Date) -> i32 {
 }
 
 /// Convert a `jiff::civil::Time` to nanoseconds since midnight.
+#[must_use]
 pub fn jiff_time_to_nanos(time: civil::Time) -> u64 {
     let total =
         (i64::from(time.hour()) * 3600 + i64::from(time.minute()) * 60 + i64::from(time.second()))
@@ -519,6 +544,7 @@ pub fn jiff_time_to_nanos(time: civil::Time) -> u64 {
 }
 
 /// Convert a `jiff::civil::DateTime` to `(unix_seconds, subsec_nanos)`.
+#[must_use]
 pub fn jiff_datetime_to_unix(dt: civil::DateTime) -> (i64, u32) {
     let days = jiff_date_to_days(dt.date());
     let nanos = jiff_time_to_nanos(dt.time());
@@ -528,6 +554,7 @@ pub fn jiff_datetime_to_unix(dt: civil::DateTime) -> (i64, u32) {
 
 /// Normalize a `Value::ZonedTime` (local nanoseconds since midnight + offset) to
 /// UTC nanoseconds since midnight, wrapping across day boundaries.
+#[must_use]
 pub fn zoned_time_to_utc_nanos(nanos: u64, offset_secs: i32) -> Option<i64> {
     let time = time_to_jiff(nanos)?;
     let date = civil::Date::new(1970, 1, 1).ok()?;
@@ -539,6 +566,7 @@ pub fn zoned_time_to_utc_nanos(nanos: u64, offset_secs: i32) -> Option<i64> {
 }
 
 /// Convert a `jiff::Zoned` to `(unix_seconds_utc, subsec_nanos, tz_offset_seconds)`.
+#[must_use]
 pub fn jiff_zoned_to_value(zdt: &Zoned) -> (i64, u32, i32) {
     let ts = zdt.timestamp();
     (
@@ -1041,7 +1069,7 @@ mod tests {
     #[test]
     fn days_to_ymd_far_past() {
         // Test a very negative day value
-        let (y, m, d) = days_to_ymd(-719468);
+        let (y, m, d) = days_to_ymd(-719_468);
         assert_eq!((y, m, d), (0, 3, 1)); // March 1, year 0
     }
 

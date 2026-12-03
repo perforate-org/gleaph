@@ -11,13 +11,13 @@ use gleaph_graph_kernel::federation::{ShardDetachCursor, ShardDetachStepResult};
 #[cfg(all(test, not(target_family = "wasm")))]
 thread_local! {
     static TEST_DETACH_SHARD_HOOK: std::cell::RefCell<
-        Option<std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>>,
+        Option<std::pin::Pin<Box<dyn Future<Output = ()>>>>,
     > =
         const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(all(test, not(target_family = "wasm")))]
-pub(crate) fn set_test_detach_shard_hook(hook: impl std::future::Future<Output = ()> + 'static) {
+pub(crate) fn set_test_detach_shard_hook(hook: impl Future<Output = ()> + 'static) {
     TEST_DETACH_SHARD_HOOK.with_borrow_mut(|current| *current = Some(Box::pin(hook)));
 }
 

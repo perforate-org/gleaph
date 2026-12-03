@@ -12,7 +12,7 @@ pub struct ProvisionInitArgs {
     pub governance_principal: Principal,
 }
 
-/// Write the durable bootstrap authority singleton + the InitialSeed audit row.
+/// Write the durable bootstrap authority singleton + the `InitialSeed` audit row.
 pub fn init(args: ProvisionInitArgs) {
     if args.governance_principal == Principal::anonymous() {
         ic_cdk::trap("anonymous governance principal is not allowed");

@@ -55,6 +55,7 @@ use pattern::{
 };
 
 /// Run static type checking on a parsed program. Returns warnings.
+#[must_use]
 pub fn type_check(program: &GqlProgram) -> Vec<TypeWarning> {
     type_check_with_schema(program, &NoSchema)
 }
@@ -69,6 +70,7 @@ pub fn type_check_with_schema(
     env.warnings
 }
 
+#[must_use]
 pub fn type_check_statement(stmt: &Statement) -> Vec<TypeWarning> {
     type_check_statement_with_schema(stmt, &NoSchema)
 }
@@ -82,6 +84,7 @@ pub fn type_check_statement_with_schema(
     env.warnings
 }
 
+#[must_use]
 pub fn type_check_statement_block(block: &StatementBlock) -> Vec<TypeWarning> {
     type_check_statement_block_with_schema(block, &NoSchema)
 }
@@ -115,6 +118,7 @@ pub fn infer_statement_block_output_types_with_schema(
     )
 }
 
+#[must_use]
 pub fn type_check_linear_query(query: &LinearQueryStatement) -> Vec<TypeWarning> {
     type_check_linear_query_with_schema(query, &NoSchema)
 }
@@ -128,6 +132,7 @@ pub fn type_check_linear_query_with_schema(
     env.warnings
 }
 
+#[must_use]
 pub fn type_check_composite_query(query: &CompositeQueryExpr) -> Vec<TypeWarning> {
     type_check_composite_query_with_schema(query, &NoSchema)
 }
@@ -390,6 +395,13 @@ fn check_composite_query(env: &mut TypeEnv<'_>, cq: &CompositeQueryExpr) {
 }
 
 /// Extract inferred types for each RETURN column in a linear query.
+#[cfg_attr(
+    not(feature = "cypher"),
+    expect(
+        clippy::match_wildcard_for_single_variants,
+        reason = "the `cypher` feature adds variants the wildcard also covers"
+    )
+)]
 fn infer_return_column_types(env: &TypeEnv<'_>, lq: &LinearQueryStatement) -> Vec<Type> {
     match &lq.result {
         Some(ResultStatement::Return(ret)) => match &ret.body {
@@ -404,7 +416,7 @@ fn infer_return_column_types(env: &TypeEnv<'_>, lq: &LinearQueryStatement) -> Ve
                 .iter()
                 .map(|item| infer_expr(env, &item.expr))
                 .collect(),
-            _ => vec![],
+            SelectBody::Star { .. } => vec![],
         },
         _ => vec![],
     }
@@ -957,7 +969,7 @@ fn check_property_assignment(
     if !property_types_compatible(&actual_ty, &expected_ty) {
         env.warn_at(
             WarningKind::PropertyTypeMismatch,
-            format!("property `{prop_name}` expects {expected_vt:?}, got {actual_ty:?}",),
+            format!("property `{prop_name}` expects {expected_vt:?}, got {actual_ty:?}"),
             value_expr.span,
         );
     }

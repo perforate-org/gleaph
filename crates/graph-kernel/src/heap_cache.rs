@@ -31,6 +31,7 @@ pub struct CacheLimits {
 }
 
 impl CacheLimits {
+    #[must_use]
     pub const fn new(max_entries: NonZeroUsize, max_weight: usize) -> Self {
         Self {
             max_entries,
@@ -38,10 +39,12 @@ impl CacheLimits {
         }
     }
 
+    #[must_use]
     pub const fn max_entries(self) -> usize {
         self.max_entries.get()
     }
 
+    #[must_use]
     pub const fn max_weight(self) -> usize {
         self.max_weight
     }
@@ -83,6 +86,7 @@ impl<K: Eq + Hash + Clone, V> HeapLruCache<K, V> {
         }
     }
 
+    #[must_use]
     pub fn limits(&self) -> CacheLimits {
         self.limits
     }
@@ -166,14 +170,17 @@ impl<K: Eq + Hash + Clone, V> HeapLruCache<K, V> {
         self.entries.keys()
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
+    #[must_use]
     pub fn total_weight(&self) -> usize {
         self.total_weight
     }

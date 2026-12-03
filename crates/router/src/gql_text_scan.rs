@@ -1101,7 +1101,7 @@ async fn try_execute_candidate_text_scan(
         {
             retain_threshold(&mut hits, cmp, bound);
         }
-        let mut seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
+        let mut seen: HashSet<u64> = HashSet::new();
         for hit in hits {
             if !seen.insert(hit.key) {
                 return Err(RouterError::InvalidArgument(format!(
@@ -1164,7 +1164,7 @@ async fn try_execute_candidate_text_scan(
         )
         .await
         .map_err(RouterError::Internal)?;
-        let mut second_seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
+        let mut second_seen: HashSet<u64> = HashSet::new();
         for hit in second_hits {
             if !second_seen.insert(hit.key) {
                 return Err(RouterError::InvalidArgument(format!(
@@ -2198,13 +2198,10 @@ mod tests {
 
     #[test]
     fn entry_returns_none_for_unrelated_plans_and_rejects_unlowered_mentions() {
-        let store = crate::RouterStore::new();
+        let store = RouterStore::new();
         let graph_id = GraphId::from_raw(1);
-        let stats = crate::planner_stats::RouterGraphStats::from_property_ids(
-            graph_id,
-            Default::default(),
-            Default::default(),
-        );
+        let stats =
+            RouterGraphStats::from_property_ids(graph_id, Default::default(), Default::default());
 
         let neutral = PhysicalPlan::from_ops(vec![PlanOp::NodeScan {
             variable: "n".into(),
@@ -2248,13 +2245,10 @@ mod tests {
 
     #[test]
     fn entry_enforces_query_mode_and_leading_scan_position() {
-        let store = crate::RouterStore::new();
+        let store = RouterStore::new();
         let graph_id = GraphId::from_raw(1);
-        let stats = crate::planner_stats::RouterGraphStats::from_property_ids(
-            graph_id,
-            Default::default(),
-            Default::default(),
-        );
+        let stats =
+            RouterGraphStats::from_property_ids(graph_id, Default::default(), Default::default());
 
         let update_err = futures::executor::block_on(try_execute_gql_text_scan(
             crate::gql_search::SearchEntry {
@@ -2322,11 +2316,11 @@ mod tests {
 
     /// Store fixture with one graph whose (`Document`, `body`) pair is interned, so
     /// `analyze_text_scan_shape` can resolve the scan's label and property.
-    fn analyzed_store() -> (crate::RouterStore, GraphId) {
+    fn analyzed_store() -> (RouterStore, GraphId) {
         use crate::facade::auth;
         use crate::init::RouterInitArgs;
 
-        let store = crate::RouterStore::new();
+        let store = RouterStore::new();
         let admin = candid::Principal::from_slice(&[1; 29]);
         store.init_from_args(&RouterInitArgs {
             issuing_principal: admin,
@@ -2452,7 +2446,7 @@ mod tests {
         use crate::facade::auth;
         use crate::init::RouterInitArgs;
 
-        let store = crate::RouterStore::new();
+        let store = RouterStore::new();
         let admin = candid::Principal::from_slice(&[1; 29]);
         store.init_from_args(&RouterInitArgs {
             issuing_principal: admin,
@@ -2492,7 +2486,7 @@ mod tests {
         // a row exists, closing the empty-but-visible false-negative window.
         text_index_catalog::register_text_index(
             graph_id,
-            crate::facade::stable::text_index_catalog::TextIndexDefinition {
+            text_index_catalog::TextIndexDefinition {
                 text_index_id: raw_id,
                 index_name_id,
                 label_id,
@@ -2539,7 +2533,7 @@ mod tests {
         let title_raw_id = text_index_catalog::allocate_text_index_id().expect("allocate");
         text_index_catalog::register_text_index(
             graph_id,
-            crate::facade::stable::text_index_catalog::TextIndexDefinition {
+            text_index_catalog::TextIndexDefinition {
                 text_index_id: title_raw_id,
                 index_name_id: title_name_id,
                 label_id,

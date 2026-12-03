@@ -6,7 +6,7 @@
 //! candidate seed is evaluated against the lowered authorization chain components that
 //! are pipeline-visible for the SEARCH binding — label-membership facts, chain-stage
 //! `PropertyFilter` predicates referencing only the binding, and `SemiApply` probes
-//! bound at the binding (grant coverage + ReBAC exists traversal + policy predicates
+//! bound at the binding (grant coverage + `ReBAC` exists traversal + policy predicates
 //! arrive pre-lowered through the single-source authorization pipeline). Candidates
 //! that fail the chain are dead seeds: they never join, and their survival outcome is
 //! reported per shard in the execution receipt.

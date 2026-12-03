@@ -172,7 +172,7 @@ pub(crate) fn vertex_posting_transitions<'a>(
 /// Pure admission planning for one property transition (the preflight half of the fence).
 ///
 /// Resolves the exact catalog memberships maintained for the change and delegates to the common
-/// GraphStore admission owner. Any Sealing membership rejects with `RetryableSealing` and any
+/// `GraphStore` admission owner. Any Sealing membership rejects with `RetryableSealing` and any
 /// Building scope failure rejects before any canonical write; no sequence is reserved. Returns
 /// the planned Building envelopes; the caller must bind the exact canonical subject and run
 /// [`commit_property_index_ops`] before the first canonical store mutation.
@@ -333,7 +333,7 @@ mod text_wiring_tests {
             // state, not a per-namespace side effect).
             let vid = labeled_vertex(store);
             let _guard = text_catalog_context::enter_indexed(&[spec(10)]);
-            let value = gleaph_gql::Value::Text("hello".into());
+            let value = Value::Text("hello".into());
             dispatch_property_index_ops(PropertyValueChange::vertex(
                 vid,
                 PropertyId::from_raw(10),
@@ -364,7 +364,7 @@ mod text_wiring_tests {
             let _guard = text_catalog_context::enter_indexed(&[spec(10)]);
             let mut sealing = active_membership();
             sealing.phase = IndexMaintenancePhase::Sealing;
-            let value = gleaph_gql::Value::Text("gained".into());
+            let value = Value::Text("gained".into());
             dispatch_property_index_ops_for_physical(
                 PropertyValueChange::vertex(vid, PropertyId::from_raw(10), None, Some(&value)),
                 sealing,
@@ -383,8 +383,8 @@ mod text_wiring_tests {
         with_routing(|store| {
             let vid = labeled_vertex(store);
             let _guard = text_catalog_context::enter_indexed(&[spec(10)]);
-            let old = gleaph_gql::Value::Text("42".into());
-            let new = gleaph_gql::Value::Bool(true);
+            let old = Value::Text("42".into());
+            let new = Value::Bool(true);
             dispatch_property_index_ops(PropertyValueChange::vertex(
                 vid,
                 PropertyId::from_raw(10),
@@ -407,7 +407,7 @@ mod text_wiring_tests {
     fn without_a_text_catalog_the_write_path_stays_inert() {
         with_routing(|store| {
             let vid = labeled_vertex(store);
-            let value = gleaph_gql::Value::Text("no text index".into());
+            let value = Value::Text("no text index".into());
             dispatch_property_index_ops(PropertyValueChange::vertex(
                 vid,
                 PropertyId::from_raw(10),

@@ -48,6 +48,7 @@ impl Storable for LabelPostingKey {
 }
 
 impl LabelPostingKey {
+    #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(1 + 4 + 4 + 4);
         out.push(LABEL_POSTING_KEY_MAGIC);
@@ -57,6 +58,7 @@ impl LabelPostingKey {
         out
     }
 
+    #[must_use]
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         if bytes.first().copied()? != LABEL_POSTING_KEY_MAGIC {
             return None;
@@ -71,6 +73,7 @@ impl LabelPostingKey {
         })
     }
 
+    #[must_use]
     pub fn prefix_lower(vertex_label_id: u32) -> Self {
         Self {
             vertex_label_id,
@@ -79,6 +82,7 @@ impl LabelPostingKey {
         }
     }
 
+    #[must_use]
     pub fn prefix_upper(vertex_label_id: u32) -> Self {
         Self {
             vertex_label_id,
@@ -88,6 +92,7 @@ impl LabelPostingKey {
     }
 
     /// Smallest key strictly greater than `self`, within the same label bucket order.
+    #[must_use]
     pub fn successor(self) -> Option<Self> {
         if self.vertex_id < u32::MAX {
             return Some(Self {

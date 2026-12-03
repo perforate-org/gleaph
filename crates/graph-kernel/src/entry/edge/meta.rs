@@ -28,6 +28,7 @@ impl EdgeMeta {
         clippy::fn_params_excessive_bools,
         reason = "ratchet: replace these flags with an enum parameter"
     )]
+    #[must_use]
     pub const fn new(remote: bool, undirected: bool) -> Self {
         let mut v = 0u16;
         if remote {
@@ -40,31 +41,37 @@ impl EdgeMeta {
     }
 
     #[inline]
+    #[must_use]
     pub const fn raw(self) -> u16 {
         self.0
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_raw(word: u16) -> Self {
         Self(word)
     }
 
     #[inline]
+    #[must_use]
     pub const fn to_le_bytes(self) -> [u8; 2] {
         self.0.to_le_bytes()
     }
 
     #[inline]
+    #[must_use]
     pub const fn from_le_bytes(bytes: [u8; 2]) -> Self {
         Self(u16::from_le_bytes(bytes))
     }
 
     #[inline]
+    #[must_use]
     pub const fn is_undirected(self) -> bool {
         self.0 & EDGE_META_UNDIRECTED_BIT != 0
     }
 
     #[inline]
+    #[must_use]
     pub const fn with_undirected(self, undirected: bool) -> Self {
         if undirected {
             Self(self.0 | EDGE_META_UNDIRECTED_BIT)
@@ -74,11 +81,13 @@ impl EdgeMeta {
     }
 
     #[inline]
+    #[must_use]
     pub const fn is_remote(self) -> bool {
         self.0 & REMOTE_BIT != 0
     }
 
     #[inline]
+    #[must_use]
     pub const fn with_remote(self, remote: bool) -> Self {
         if remote {
             Self(self.0 | REMOTE_BIT)

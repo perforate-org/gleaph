@@ -8,9 +8,7 @@
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::indexing_slicing,
-    clippy::match_wildcard_for_single_variants,
     clippy::needless_pass_by_value,
-    clippy::single_match_else,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 

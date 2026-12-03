@@ -6,14 +6,12 @@
 
 #![expect(
     clippy::allow_attributes,
-    clippy::allow_attributes_without_reason,
     clippy::as_conversions,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::doc_link_with_quotes,
-    clippy::doc_markdown,
     clippy::exhaustive_structs,
     clippy::expect_used,
     clippy::float_cmp,
@@ -24,12 +22,9 @@
     clippy::items_after_statements,
     clippy::manual_let_else,
     clippy::match_same_arms,
-    clippy::match_wildcard_for_single_variants,
     clippy::missing_errors_doc,
     clippy::missing_panics_doc,
-    clippy::must_use_candidate,
     clippy::needless_continue,
-    clippy::needless_for_each,
     clippy::needless_pass_by_value,
     clippy::partial_pub_fields,
     clippy::struct_excessive_bools,
@@ -40,7 +35,6 @@
     clippy::wildcard_enum_match_arm,
     missing_docs,
     unsafe_code,
-    unused_qualifications,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(

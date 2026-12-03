@@ -221,6 +221,7 @@ pub struct Routing {
 
 impl Routing {
     /// The best candidate, if any.
+    #[must_use]
     pub fn best(&self) -> Option<&RouteHit> {
         self.hits.first()
     }
@@ -404,6 +405,7 @@ const STOPWORDS: &[&str] = &[
 ///
 /// The score is IDF-weighted question coverage: how much of the question's rare vocabulary the
 /// candidate text contains. Candidates are ranked by score then name, so equal scores are stable.
+#[must_use]
 pub fn route(question: &str, candidates: &[Candidate], limit: usize, threshold: f64) -> Routing {
     let limit = limit.max(1);
     let question_tokens = tokenize(question);
@@ -581,16 +583,19 @@ pub struct EvalError {
 
 impl EvalReport {
     /// Fraction of routed items that chose the expected operation.
+    #[must_use]
     pub fn top1_accuracy(&self) -> f64 {
         ratio(self.routed_correct, self.routed_items)
     }
 
     /// Fraction of expected-abstain items where the router abstained.
+    #[must_use]
     pub fn abstain_recall(&self) -> f64 {
         ratio(self.abstain_correct, self.abstain_items)
     }
 
     /// Fraction of all items judged correct.
+    #[must_use]
     pub fn overall_accuracy(&self) -> f64 {
         ratio(
             self.routed_correct + self.incomplete_correct + self.abstain_correct,
@@ -695,6 +700,7 @@ fn record_outcome(report: &mut EvalReport, item: &GoldenItem, routing: &Routing)
 }
 
 /// Route every golden-set item with the lexical baseline and aggregate the result.
+#[must_use]
 pub fn evaluate(
     items: &[GoldenItem],
     candidates: &[Candidate],
@@ -2603,14 +2609,14 @@ mod tests {
     #[test]
     fn catalog_overrides_replace_doc_comment_descriptions() {
         let root = std::env::temp_dir().join(format!("gleaph-ask-prepared-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).expect("tempdir");
-        std::fs::write(
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).expect("tempdir");
+        fs::write(
             root.join("citation-reach.gql"),
             "/// Citation reach from the source comments.\nMATCH (n) RETURN n\n",
         )
         .expect("citation source");
-        std::fs::write(
+        fs::write(
             root.join("shortest-path.gql"),
             "/// Shortest path from the source comments.\nMATCH (n) RETURN n\n",
         )
@@ -2637,7 +2643,7 @@ mod tests {
             untouched.description,
             "Shortest path from the source comments."
         );
-        let _ = std::fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -2807,7 +2813,7 @@ mod tests {
     }
 
     fn comparison_client(url: String) -> DecisionModelClient {
-        DecisionModelClient::new(url, "stub".into(), None, std::time::Duration::from_secs(5))
+        DecisionModelClient::new(url, "stub".into(), None, Duration::from_secs(5))
     }
 
     #[test]
@@ -2874,7 +2880,7 @@ mod tests {
             "gleaph-ask-comparison-{}.jsonl",
             std::process::id()
         ));
-        let _ = std::fs::remove_file(&path);
+        let _ = fs::remove_file(&path);
         let comparison = evaluate_comparison(
             &items,
             &demo_candidates(),
@@ -2891,14 +2897,14 @@ mod tests {
         .expect("comparison");
         handle.join().expect("stub");
         assert_eq!(comparison.items, 2);
-        let text = std::fs::read_to_string(&path).expect("shadow");
+        let text = fs::read_to_string(&path).expect("shadow");
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 2);
         let record: serde_json::Value = serde_json::from_str(lines[0]).expect("json line");
         assert_eq!(record["question"], items[0].question);
         assert!(record["lexical"]["hits"].is_array());
         assert!(record["model"]["hits"].is_array());
-        let _ = std::fs::remove_file(&path);
+        let _ = fs::remove_file(&path);
     }
 
     #[test]

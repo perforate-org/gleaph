@@ -80,7 +80,7 @@ pub fn empty_execute_plan_result() -> ExecutePlanResult {
     ExecutePlanResult {
         row_count: 0,
         rows_blob: None,
-        hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
+        hot_forward_vertices: LocalVertexIds::new(),
         search_chain_receipt: None,
     }
 }

@@ -1,4 +1,4 @@
-//! GraphStore `edge_scan` implementation.
+//! `GraphStore` `edge_scan` implementation.
 use crate::facade::topology::{
     EdgeInlinePropertyBatch, EdgeInlinePropertyBatchScratch, TopologyError,
 };
@@ -764,8 +764,8 @@ impl GraphStore {
     /// an undirected pair's canonical owner is the max endpoint, so each logical edge yields
     /// exactly one entry carrying the same identity mutations dispatch. Vertices are visited
     /// whole, so the entry count may exceed `max_edges` by at most one vertex's matching
-    /// degree. Returns the entries plus the resume position: `Some(next unstarted
-    /// \`(wire label, owner)\`)` when the budget stopped enumeration, or `None` when every
+    /// degree. Returns the entries plus the resume position: `Some` of the next unstarted
+    /// `(wire label, owner)` when the budget stopped enumeration, or `None` when every
     /// candidate edge was enumerated.
     pub(crate) fn scan_canonical_inline_property_edges(
         &self,
@@ -879,7 +879,7 @@ impl GraphStore {
                 } else {
                     // Undirected buckets have no batch visitor; walk their rows directly and
                     // keep only the max-endpoint canonical owner.
-                    let undirected_label = gleaph_graph_kernel::entry::EdgeLabelId::from_raw(wire);
+                    let undirected_label = EdgeLabelId::from_raw(wire);
                     let visit_result = self.for_each_undirected_edges_for_label(
                         VertexId::from(owner),
                         undirected_label,

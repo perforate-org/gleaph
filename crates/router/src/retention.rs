@@ -54,7 +54,7 @@ struct RetentionSchedulerState {
 #[cfg(any(target_family = "wasm", test))]
 impl RetentionSchedulerState {
     /// Arms iff idle; returns whether an IC timer must be scheduled. Repeat calls while
-    /// armed are absorbed (idempotence): init and post_upgrade both arm unconditionally,
+    /// armed are absorbed (idempotence): init and `post_upgrade` both arm unconditionally,
     /// and only one timer may exist.
     fn request_arm(&mut self) -> bool {
         if self.timer_armed {

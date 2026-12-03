@@ -57,6 +57,7 @@ pub struct QueryIdentities {
 
 impl QueryIdentities {
     /// Whether the result carried no element identities.
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.vertices.is_empty() && self.edges.is_empty()
     }
@@ -133,6 +134,7 @@ pub fn extract_identities(
 
 impl IdentityColumn {
     /// The column name on the wire.
+    #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
             IdentityColumn::Vertex(name)
@@ -175,7 +177,7 @@ pub const KNOWLEDGE_PRESETS: &[&QueryPreset] = &[
     &TEAM_READABLE_DOCUMENTS_PRESET,
 ];
 
-/// Citation reach: Documents reachable from the GraphRAG paper through `CITES`
+/// Citation reach: Documents reachable from the `GraphRAG` paper through `CITES`
 /// up to depth 3; the trail edges are returned as a hop list.
 pub const CITATION_REACH_PRESET: QueryPreset = QueryPreset {
     id: "citation-reach",

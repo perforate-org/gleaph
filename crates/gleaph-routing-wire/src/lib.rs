@@ -9,7 +9,6 @@
 #![expect(
     clippy::exhaustive_structs,
     clippy::expect_used,
-    clippy::must_use_candidate,
     clippy::struct_excessive_bools,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
@@ -182,6 +181,7 @@ pub struct GeneralRouteResult {
 
 /// SHA-256 of the Candid-encoded context with the fingerprint field cleared. The Router computes
 /// this before sending; the canister recomputes it and rejects a mismatch.
+#[must_use]
 pub fn general_context_fingerprint(context: &GeneralRoutingContext) -> Vec<u8> {
     use candid::Encode;
     use sha2::{Digest, Sha256};

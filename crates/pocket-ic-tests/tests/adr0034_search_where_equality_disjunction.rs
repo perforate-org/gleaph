@@ -1,9 +1,9 @@
 //! PocketIC coverage for ADR 0034: `SEARCH ... WHERE` equality disjunction.
 //!
 //! Semantics under test:
-//!   C_i = property_index_equal(Document, property_i, value_i)
-//!   C   = UNION_i C_i  (bounded by MAX_SEARCH_FILTER_DISJUNCTION_ARMS, currently 8)
-//!   result = vector_top_k(document_embedding, subjects = C, limit)
+//!   `C_i` = `property_index_equal(Document, property_i, value_i)`
+//!   C   = `UNION_i` `C_i`  (bounded by `MAX_SEARCH_FILTER_DISJUNCTION_ARMS`, currently 8)
+//!   result = `vector_top_k(document_embedding, subjects = C, limit)`
 //!
 //! - Candidate membership is the label-scoped union of postings before vector ranking.
 //! - A vertex matching any arm is included once, even if it matches several values or appears in
@@ -20,23 +20,22 @@
 //!   keeping every contract boundary, adversary, and failure diagnostic independently diagnosable.
 //!
 //! Former test names -> retained scenario families:
-//! - search_where_equality_disjunction_unions_two_values          -> Family A: unions_two_values
-//! - search_where_equality_disjunction_excludes_unmatched_value   -> Family A: excludes_unmatched_value
-//! - search_where_equality_disjunction_dedupes_duplicate_arm      -> Family A: dedupes_duplicate_arm
-//! - search_where_equality_disjunction_parameter_predicates       -> Family A: parameter_predicates
-//! - search_where_equality_disjunction_empty_result_aggregate   -> Family A: empty_result_aggregate
-//! - search_where_eight_way_disjunction_unions_all_values         -> Family B: eight_arm_boundary_and_unique_matches
-//! - search_where_nine_arm_equality_disjunction_is_rejected     -> Family B: seventeen_arm_is_rejected
-//! - search_where_equality_disjunction_across_properties_returns_union -> Family C: cross_property_unions_values
-//! - search_where_equality_disjunction_rejects_missing_exact_index -> Family C: rejects_missing_exact_index
-//! - non_leading_search_where_equality_disjunction_unions_values -> Family D: non_leading_unions_values
+//! - `search_where_equality_disjunction_unions_two_values`          -> Family A: `unions_two_values`
+//! - `search_where_equality_disjunction_excludes_unmatched_value`   -> Family A: `excludes_unmatched_value`
+//! - `search_where_equality_disjunction_dedupes_duplicate_arm`      -> Family A: `dedupes_duplicate_arm`
+//! - `search_where_equality_disjunction_parameter_predicates`       -> Family A: `parameter_predicates`
+//! - `search_where_equality_disjunction_empty_result_aggregate`   -> Family A: `empty_result_aggregate`
+//! - `search_where_eight_way_disjunction_unions_all_values`         -> Family B: `eight_arm_boundary_and_unique_matches`
+//! - `search_where_nine_arm_equality_disjunction_is_rejected`     -> Family B: `seventeen_arm_is_rejected`
+//! - `search_where_equality_disjunction_across_properties_returns_union` -> Family C: `cross_property_unions_values`
+//! - `search_where_equality_disjunction_rejects_missing_exact_index` -> Family C: `rejects_missing_exact_index`
+//! - `non_leading_search_where_equality_disjunction_unions_values` -> Family D: `non_leading_unions_values`
 
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
         clippy::cast_precision_loss,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::fn_params_excessive_bools,
         clippy::indexing_slicing,

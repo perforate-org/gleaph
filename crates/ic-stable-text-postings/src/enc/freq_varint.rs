@@ -33,6 +33,7 @@ use super::skip::{FREQ_ENTRY_BYTES, SkipBuilder, SkipIndex};
 ///
 /// # Panics
 /// Panics when `docs` is empty or not strictly increasing, or when `tfs.len() != docs.len()`.
+#[must_use]
 pub fn encode_freq_varint(docs: &[u32], tfs: &[u32]) -> Vec<u8> {
     super::varint::assert_strictly_increasing(docs);
     assert!(docs.len() == tfs.len(), "tf list must align with postings");
@@ -75,6 +76,7 @@ impl<'a> FreqVarintReader<'a> {
     ///
     /// # Panics
     /// Panics when the header itself is truncated.
+    #[must_use]
     pub fn new(data: &'a [u8]) -> Self {
         assert!(
             data.len() >= 4,

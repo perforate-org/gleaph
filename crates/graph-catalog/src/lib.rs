@@ -15,18 +15,10 @@
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::missing_fields_in_debug,
-    clippy::must_use_candidate,
     clippy::unnecessary_wraps,
     clippy::wildcard_enum_match_arm,
     missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
-)]
-#![cfg_attr(
-    test,
-    expect(
-        clippy::doc_markdown,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
 )]
 
 #[macro_use(concat_string)]
@@ -78,6 +70,7 @@ fn resolve_graph_id_for_name(
 /// Returns a single stable string key for [`ObjectName`] by joining [`ObjectName::parts`] with `.`.
 ///
 /// Used for map keys so qualified names (e.g. `schema.gt`) round-trip consistently with simple names (`gt`).
+#[must_use]
 pub fn object_name_key(name: &ObjectName) -> String {
     name.parts.join(".")
 }
@@ -857,7 +850,7 @@ mod tests {
         assert!(c.try_property_schema_for_graph_id(G).expect("ok").is_none());
     }
 
-    /// `DROP GRAPH TYPE` deletes the type and removes graphs that referenced it via `TYPED` (TypeRef cascade).
+    /// `DROP GRAPH TYPE` deletes the type and removes graphs that referenced it via `TYPED` (`TypeRef` cascade).
     #[test]
     fn drop_graph_type_removes_type_and_type_ref_bindings() {
         let mut c = catalog();

@@ -205,6 +205,7 @@ pub struct GleaphClientOptions {
 
 impl GleaphClientOptions {
     /// Connect to a Router canister at the IC mainnet endpoint.
+    #[must_use]
     pub fn new(canister_id: Principal) -> Self {
         Self {
             canister_id,
@@ -227,6 +228,7 @@ impl IcAgentTransport {
     ///
     /// The identity is owned by the `Agent`; the transport never sets it separately, so there is
     /// no way to supply a conflicting identity through this constructor.
+    #[must_use]
     pub fn from_agent(agent: ic_agent::Agent, canister_id: Principal) -> Self {
         Self { agent, canister_id }
     }

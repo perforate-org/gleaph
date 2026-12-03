@@ -624,7 +624,7 @@ mod tests {
         }
     }
 
-    fn shapes(ops: &[PendingEdgePostingOp]) -> Vec<(&'static str, core::ops::Range<usize>)> {
+    fn shapes(ops: &[PendingEdgePostingOp]) -> Vec<(&'static str, Range<usize>)> {
         to_index_mutations(ops)
             .expect("Active ops")
             .into_iter()

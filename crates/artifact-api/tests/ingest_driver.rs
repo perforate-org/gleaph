@@ -5,11 +5,14 @@
 //! violations (bytes before metadata confirmation, out-of-order or redundant chunk sends)
 //! fail loudly.
 
+#![expect(
+    clippy::assigning_clones,
+    reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
 #![cfg_attr(
     test,
     expect(
         clippy::as_conversions,
-        clippy::assigning_clones,
         clippy::cast_possible_truncation,
         clippy::struct_excessive_bools,
         clippy::unused_async_trait_impl,

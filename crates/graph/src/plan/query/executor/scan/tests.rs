@@ -86,7 +86,7 @@ fn index_scan_skips_foreign_shard_hits_in_standalone_mode() {
 }
 
 /// Seed the mock with per-key equality hits for `uid` and build an IN-list
-/// IndexScan plan projecting the bound vertex's `uid`.
+/// `IndexScan` plan projecting the bound vertex's `uid`.
 fn inlist_scan_fixture(
     store: &GraphStore,
     elements: Vec<ScanValue>,
@@ -748,7 +748,7 @@ fn executes_text_range_index_scan_with_domain_clamped_between() {
     );
 }
 
-/// Seed `name` postings for STARTS WITH scans and build a TextPrefix IndexScan plan.
+/// Seed `name` postings for STARTS WITH scans and build a `TextPrefix` `IndexScan` plan.
 fn prefix_scan_fixture(pattern: ScanValue) -> (MockPropertyIndex, PhysicalPlan, u32) {
     let pid = crate::test_labels::property_id_for_name("name").raw();
     let index = MockPropertyIndex::default();
@@ -941,7 +941,7 @@ fn executes_empty_pattern_prefix_scan_over_full_text_domain() {
     let store = GraphStore::new();
     configure_test_index(&store);
     let hit = store
-        .insert_vertex_named(["PrefixScanEmpty"], [("name", Value::Text("".into()))])
+        .insert_vertex_named(["PrefixScanEmpty"], [("name", Value::Text(String::new()))])
         .expect("insert empty");
     let (index, plan, _pid) = prefix_scan_fixture(ScanValue::TextPrefix(Box::new(
         ScanValue::Literal(Value::Text(String::new())),
@@ -1080,7 +1080,7 @@ fn plan_query_with_table_stats(
         .transaction_activity
         .expect("expected transaction activity");
     let block = tx.body.expect("expected statement block");
-    let gleaph_gql::ast::Statement::Query(composite) = &block.first else {
+    let Statement::Query(composite) = &block.first else {
         panic!("expected query statement");
     };
     assert!(composite.rest.is_empty(), "single statement expected");
@@ -1614,7 +1614,7 @@ fn edge_text_prefix_null_parameter_binds_no_rows_without_range_call() {
     let (store, _) = edge_prefix_store();
     let pattern = ScanValue::TextPrefix(Box::new(ScanValue::Parameter("$pre".into())));
     let plan = edge_prefix_scan_plan(pattern, CmpOp::Eq);
-    let mut params_map = std::collections::BTreeMap::new();
+    let mut params_map = BTreeMap::new();
     params_map.insert("pre".to_string(), Value::Null);
 
     let index = MockPropertyIndex::default();
@@ -1639,7 +1639,7 @@ fn edge_text_prefix_non_text_parameter_falls_back_to_superset_without_range_call
     let (store, _) = edge_prefix_store();
     let pattern = ScanValue::TextPrefix(Box::new(ScanValue::Parameter("$pre".into())));
     let plan = edge_prefix_scan_plan(pattern, CmpOp::Eq);
-    let mut params_map = std::collections::BTreeMap::new();
+    let mut params_map = BTreeMap::new();
     params_map.insert("pre".to_string(), Value::Int64(5));
 
     let index = MockPropertyIndex::default();
@@ -1666,7 +1666,7 @@ fn executes_edge_text_prefix_parameter_pattern_with_exact_between_bytes() {
     let index = MockPropertyIndex::default();
     let pattern = ScanValue::TextPrefix(Box::new(ScanValue::Parameter("$pfx".into())));
     let plan = edge_prefix_scan_plan(pattern, CmpOp::Eq);
-    let mut params_map = std::collections::BTreeMap::new();
+    let mut params_map = BTreeMap::new();
     params_map.insert("pfx".to_string(), Value::Text("Str".into()));
 
     let _catalog = crate::test_labels::enter_indexed_edge_property_named("name");
@@ -1696,8 +1696,8 @@ fn executes_edge_text_prefix_parameter_pattern_with_exact_between_bytes() {
 
 /// True when `expr` is exactly `var.property STARTS WITH <anything>` (mirror of the
 /// planner-side helper for residual assertions on parsed plans).
-fn is_edge_startswith_residual_on(expr: &gleaph_gql::ast::Expr, var: &str, property: &str) -> bool {
-    let gleaph_gql::ast::ExprKind::StringPredicate {
+fn is_edge_startswith_residual_on(expr: &Expr, var: &str, property: &str) -> bool {
+    let ExprKind::StringPredicate {
         expr: lhs,
         kind: gleaph_gql::ast::StringPredicateKind::StartsWith,
         negated: false,
@@ -1706,15 +1706,14 @@ fn is_edge_startswith_residual_on(expr: &gleaph_gql::ast::Expr, var: &str, prope
     else {
         return false;
     };
-    let gleaph_gql::ast::ExprKind::PropertyAccess {
+    let ExprKind::PropertyAccess {
         expr: inner,
         property: prop,
     } = &lhs.kind
     else {
         return false;
     };
-    matches!(&inner.kind, gleaph_gql::ast::ExprKind::Variable(name) if name == var)
-        && prop == property
+    matches!(&inner.kind, ExprKind::Variable(name) if name == var) && prop == property
 }
 
 #[test]
@@ -1807,8 +1806,8 @@ fn plan_with_optional_edge_index_stats(input: &str, indexed_prop: Option<&str>) 
 }
 
 /// True when `expr` is exactly `var.property LIKE <pattern>` (non-negated).
-fn is_edge_like_residual_on(expr: &gleaph_gql::ast::Expr, var: &str, property: &str) -> bool {
-    let gleaph_gql::ast::ExprKind::StringPredicate {
+fn is_edge_like_residual_on(expr: &Expr, var: &str, property: &str) -> bool {
+    let ExprKind::StringPredicate {
         expr: lhs,
         kind: gleaph_gql::ast::StringPredicateKind::Like,
         negated: false,
@@ -1817,15 +1816,14 @@ fn is_edge_like_residual_on(expr: &gleaph_gql::ast::Expr, var: &str, property: &
     else {
         return false;
     };
-    let gleaph_gql::ast::ExprKind::PropertyAccess {
+    let ExprKind::PropertyAccess {
         expr: inner,
         property: prop,
     } = &lhs.kind
     else {
         return false;
     };
-    matches!(&inner.kind, gleaph_gql::ast::ExprKind::Variable(name) if name == var)
-        && prop == property
+    matches!(&inner.kind, ExprKind::Variable(name) if name == var) && prop == property
 }
 
 #[test]
@@ -1839,7 +1837,7 @@ fn executes_cypher_edge_like_prefix_fusion_agrees_with_residual_only_scan() {
     let _guard = crate::test_labels::enter_indexed_edge_property_named("name");
     let (store, _) = edge_prefix_store();
 
-    let bound_b = |result: &crate::plan::query::executor::PlanQueryResult| {
+    let bound_b = |result: &PlanQueryResult| {
         let mut names = text_column(result, "b.name");
         names.sort();
         names
@@ -1908,16 +1906,16 @@ fn executes_cypher_edge_startswith_pushdown_boundary_row_sets() {
     let _guard = crate::test_labels::enter_indexed_edge_property_named("name");
     let (store, _) = edge_prefix_store();
 
-    let mut param_pre = std::collections::BTreeMap::new();
+    let mut param_pre = BTreeMap::new();
     param_pre.insert("pre".to_string(), Value::Text("Appl".into()));
 
-    let bound_b = |result: &crate::plan::query::executor::PlanQueryResult| {
+    let bound_b = |result: &PlanQueryResult| {
         let mut names = text_column(result, "b.name");
         names.sort();
         names
     };
 
-    let run = |input: &str, params_map: &std::collections::BTreeMap<String, Value>| {
+    let run = |input: &str, params_map: &BTreeMap<String, Value>| {
         let plan = plan_with_optional_edge_index_stats(input, Some("name"));
         assert!(
             plan.ops().iter().any(|op| matches!(
@@ -1968,7 +1966,7 @@ fn executes_cypher_edge_startswith_pushdown_boundary_row_sets() {
 
     // Red proof: with no indexed edge property the planner keeps everything
     // residual (no EdgeIndexScan), and the row sets are identical.
-    let run_unindexed = |input: &str, params_map: &std::collections::BTreeMap<String, Value>| {
+    let run_unindexed = |input: &str, params_map: &BTreeMap<String, Value>| {
         let plan = plan_with_optional_edge_index_stats(input, None);
         assert!(
             !plan
@@ -2407,7 +2405,7 @@ fn indexed_edge_inlist_parameter_elements_bind_same_rows_as_literals() {
 
     // Executor parameter maps are keyed by bare names (`param_map_key` strips
     // the `$` sigil), matching the Router wire convention.
-    let mut params_map = std::collections::BTreeMap::new();
+    let mut params_map = BTreeMap::new();
     params_map.insert("lo".to_string(), Value::Int64(5));
     params_map.insert("hi".to_string(), Value::Int64(7));
 
@@ -2416,7 +2414,7 @@ fn indexed_edge_inlist_parameter_elements_bind_same_rows_as_literals() {
          WHERE e.weight IN [5, 7] RETURN b",
     );
 
-    let bound_b = |plan: &PhysicalPlan, params: &std::collections::BTreeMap<String, Value>| {
+    let bound_b = |plan: &PhysicalPlan, params: &BTreeMap<String, Value>| {
         let result = store
             .execute_plan_query(plan, params, GqlExecutionContext::default())
             .unwrap_or_else(|err| panic!("execute edge IN scan with params {params:?}: {err:?}"));
@@ -4843,7 +4841,7 @@ fn seeded_skip_leading_label_intersection_plan_uses_seed_only() {
 /// Regression for the filter-pushdown stale-index defect found while landing edge
 /// STARTS WITH: with a residual one-sided range predicate present, two moves in one
 /// pass used to drag `IsLabeled(b)` ahead of the `EdgeBindEndpoints` that binds it,
-/// failing execution with MissingBinding { variable: "b" }. The same query shape
+/// failing execution with `MissingBinding` { variable: "b" }. The same query shape
 /// anchors through EdgeIndexScan{Ge}, so it guards the shared leading-edge path.
 #[test]
 fn parsed_edge_range_path_level_where_binds_projected_rows() {
@@ -4900,7 +4898,7 @@ fn ordered_delivery_fixture(min_score: i64) -> (GraphStore, MockPropertyIndex) {
 }
 
 /// E2E: the task's canonical shape. The planner elides nothing here because LIMIT is
-/// present, so TopK carries the ordering; execution must return globally ascending
+/// present, so `TopK` carries the ordering; execution must return globally ascending
 /// scores truncated to the limit, deterministically across runs.
 #[test]
 fn ordered_delivery_range_limit_rows_ascending_and_deterministic() {
@@ -5015,7 +5013,7 @@ fn scan_intent_of(plan: &PhysicalPlan) -> Option<String> {
 }
 
 /// Red proof: disabling eligibility (planning without index statistics) yields the same
-/// ROW SET through the residual NodeScan + full-sort path. Order equality is only
+/// ROW SET through the residual `NodeScan` + full-sort path. Order equality is only
 /// claimed for the tie-free deterministic runs above, not across access paths.
 #[test]
 fn ordered_delivery_row_set_matches_residual_path() {
@@ -5251,7 +5249,7 @@ fn topk_ordered_does_not_stop_inside_a_tie_group() {
     );
 }
 
-/// Residual filter + TopK early exit must deliver exactly the first `k` rows of the
+/// Residual filter + `TopK` early exit must deliver exactly the first `k` rows of the
 /// fully sorted survivor stream — including duplicate keys and a tie group that
 /// straddles the truncation boundary.
 #[test]
@@ -5367,9 +5365,9 @@ fn ordered_delivery_topk_residual_filter_equals_full_sort_prefix() {
     );
 }
 
-/// `MATCH (a:Film {title: ..}) MATCH (f:Film)` is planned as a leading CartesianProduct. The Router
+/// `MATCH (a:Film {title: ..}) MATCH (f:Film)` is planned as a leading `CartesianProduct`. The Router
 /// seeds only the index-anchored `a`, so the shard must drop that
-/// arm's IndexScan - it has no index client - and still scan `f` itself.
+/// arm's `IndexScan` - it has no index client - and still scan `f` itself.
 #[test]
 fn seeded_anchor_in_a_leading_cartesian_arm_is_skipped_and_the_other_arm_scans() {
     let store = GraphStore::new();

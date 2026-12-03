@@ -30,7 +30,7 @@ mod composite_query_expression {
         }
     }
 
-    /// UNION — rest[0].0 = SetOp::Union
+    /// UNION — rest[0].0 = `SetOp::Union`
     #[test]
     fn union() {
         let prog = p("MATCH (n) RETURN n AS x UNION MATCH (m) RETURN m AS x");
@@ -43,7 +43,7 @@ mod composite_query_expression {
         }
     }
 
-    /// UNION ALL — rest[0].0 = SetOp::UnionAll
+    /// UNION ALL — rest[0].0 = `SetOp::UnionAll`
     #[test]
     fn union_all() {
         let prog = p("MATCH (n) RETURN n AS x UNION ALL MATCH (m) RETURN m AS x");
@@ -56,7 +56,7 @@ mod composite_query_expression {
         }
     }
 
-    /// EXCEPT — rest[0].0 = SetOp::Except
+    /// EXCEPT — rest[0].0 = `SetOp::Except`
     #[test]
     fn except() {
         let prog = p("MATCH (n) RETURN n AS x EXCEPT MATCH (m) RETURN m AS x");
@@ -69,7 +69,7 @@ mod composite_query_expression {
         }
     }
 
-    /// EXCEPT ALL — rest[0].0 = SetOp::ExceptAll
+    /// EXCEPT ALL — rest[0].0 = `SetOp::ExceptAll`
     #[test]
     fn except_all() {
         let prog = p("MATCH (n) RETURN n AS x EXCEPT ALL MATCH (m) RETURN m AS x");
@@ -82,7 +82,7 @@ mod composite_query_expression {
         }
     }
 
-    /// INTERSECT — rest[0].0 = SetOp::Intersect
+    /// INTERSECT — rest[0].0 = `SetOp::Intersect`
     #[test]
     fn intersect() {
         let prog = p("MATCH (n) RETURN n AS x INTERSECT MATCH (m) RETURN m AS x");
@@ -95,7 +95,7 @@ mod composite_query_expression {
         }
     }
 
-    /// INTERSECT ALL — rest[0].0 = SetOp::IntersectAll
+    /// INTERSECT ALL — rest[0].0 = `SetOp::IntersectAll`
     #[test]
     fn intersect_all() {
         let prog = p("MATCH (n) RETURN n AS x INTERSECT ALL MATCH (m) RETURN m AS x");
@@ -108,7 +108,7 @@ mod composite_query_expression {
         }
     }
 
-    /// OTHERWISE — rest[0].0 = SetOp::Otherwise
+    /// OTHERWISE — rest[0].0 = `SetOp::Otherwise`
     #[test]
     fn otherwise() {
         let prog = p("MATCH (n) RETURN n AS x OTHERWISE MATCH (m) RETURN m AS x");

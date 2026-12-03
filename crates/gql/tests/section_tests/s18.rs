@@ -118,7 +118,7 @@ mod value_types_string {
         );
     }
 
-    /// STRING(100) — max_length
+    /// STRING(100) — `max_length`
     #[test]
     fn string_with_max_length() {
         assert_eq!(
@@ -1578,7 +1578,7 @@ mod value_types_misc_extra {
         ));
     }
 
-    /// ZONED_DATETIME — single-token variant
+    /// `ZONED_DATETIME` — single-token variant
     #[test]
     fn zoned_datetime_underscore() {
         assert!(matches!(
@@ -1587,7 +1587,7 @@ mod value_types_misc_extra {
         ));
     }
 
-    /// ZONED_TIME — single-token variant
+    /// `ZONED_TIME` — single-token variant
     #[test]
     fn zoned_time_underscore() {
         assert!(matches!(
@@ -1596,7 +1596,7 @@ mod value_types_misc_extra {
         ));
     }
 
-    /// LOCAL_DATETIME — single-token variant
+    /// `LOCAL_DATETIME` — single-token variant
     #[test]
     fn local_datetime_underscore() {
         assert!(matches!(
@@ -1605,7 +1605,7 @@ mod value_types_misc_extra {
         ));
     }
 
-    /// LOCAL_TIME — single-token variant
+    /// `LOCAL_TIME` — single-token variant
     #[test]
     fn local_time_underscore() {
         assert!(matches!(
@@ -1614,7 +1614,7 @@ mod value_types_misc_extra {
         ));
     }
 
-    /// LOCAL_TIMESTAMP — single-token variant
+    /// `LOCAL_TIMESTAMP` — single-token variant
     #[test]
     fn local_timestamp_underscore() {
         assert!(matches!(
@@ -1714,7 +1714,7 @@ mod value_types_misc_extra {
 /// Helper to extract a parsed value type from a session parameter annotation.
 fn parse_type(type_str: &str) -> ValueType {
     let input = format!("SESSION SET VALUE $x :: {type_str} = 42");
-    let prog = crate::section_tests::p(&input);
+    let prog = p(&input);
     match &prog.session_activity[0] {
         SessionCommand::Set(SessionSetCommand::Parameter {
             type_annotation, ..
@@ -2024,7 +2024,7 @@ mod local_parser_gaps {
     //   typed : TYPED | DOUBLE_COLON
     //   ;
 
-    /// s18.6-property-type-typed — `age :: INT64` → PropertyDef { name: age, Int64 }
+    /// s18.6-property-type-typed — `age :: INT64` → `PropertyDef` { name: age, Int64 }
     #[test]
     fn property_type_typed() {
         let GraphTypeElement::Node(node) =
@@ -2040,7 +2040,7 @@ mod local_parser_gaps {
         assert!(!property.not_null);
     }
 
-    /// s18.6-property-type-typed — `::` and the plain spelling produce the same PropertyDef shape
+    /// s18.6-property-type-typed — `::` and the plain spelling produce the same `PropertyDef` shape
     #[test]
     fn property_type_typed_agrees_with_plain() {
         let GraphTypeElement::Node(typed) =

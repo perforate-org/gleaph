@@ -27,6 +27,7 @@ pub struct PathHop {
 ///
 /// A path term alternates: Node, Edge, Node, Edge, Node...
 /// Each (Edge, subsequent Node) pair forms a hop.
+#[must_use]
 pub fn extract_hops(term: &PathTerm) -> Vec<PathHop> {
     let mut hops = Vec::new();
     let mut i = 0;
@@ -74,6 +75,7 @@ pub fn extract_hops(term: &PathTerm) -> Vec<PathHop> {
 /// the lowest estimated cost.
 ///
 /// Returns indices into the original hop array in the reordered sequence.
+#[must_use]
 pub fn greedy_join_order(hops: &[PathHop], stats: Option<&dyn GraphStats>) -> Vec<usize> {
     if hops.len() <= 1 {
         return (0..hops.len()).collect();
@@ -171,10 +173,7 @@ pub fn detect_cyclic_patterns(
     // Check if any dst_var matches an earlier node_var (creating a cycle).
     for (i, hop) in hops.iter().enumerate() {
         // Variables seen before this hop's destination.
-        let earlier_vars: Vec<&str> = node_vars[..=i]
-            .iter()
-            .map(std::string::String::as_str)
-            .collect();
+        let earlier_vars: Vec<&str> = node_vars[..=i].iter().map(String::as_str).collect();
         if earlier_vars.contains(&hop.dst_var.as_str()) {
             // Found a cycle. Collect the variables in the cycle.
             let cycle_start_idx = earlier_vars.iter().position(|v| *v == hop.dst_var).unwrap();

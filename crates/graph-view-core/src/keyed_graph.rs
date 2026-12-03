@@ -30,7 +30,7 @@ use crate::patch::{EdgePatch, GraphBatch, GraphPatch, NodePatch};
 pub struct KeyedGraph<NK, EK, N = (), E = (), S = crate::hash::DefaultBuildHasher> {
     graph: Graph<N, E>,
     node_keys: HashMap<NK, NodeId, S>,
-    edge_keys: HashMap<EK, crate::graph::EdgeId, S>,
+    edge_keys: HashMap<EK, EdgeId, S>,
 }
 
 impl<NK, EK, N, E, S> Default for KeyedGraph<NK, EK, N, E, S>
@@ -44,13 +44,14 @@ where
     }
 }
 
-/// A keyed graph using the default SipHash hasher.
+/// A keyed graph using the default `SipHash` hasher.
 impl<NK, EK, N, E> KeyedGraph<NK, EK, N, E>
 where
     NK: Eq + std::hash::Hash,
     EK: Eq + std::hash::Hash,
 {
     /// Create an empty keyed graph.
+    #[must_use]
     pub fn new() -> Self {
         Self::with_hasher(crate::hash::DefaultBuildHasher::default())
     }

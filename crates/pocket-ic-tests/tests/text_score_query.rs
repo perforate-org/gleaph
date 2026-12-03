@@ -23,7 +23,6 @@
         clippy::cast_precision_loss,
         clippy::cast_sign_loss,
         clippy::default_trait_access,
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::float_cmp,
         clippy::format_collect,
@@ -33,7 +32,6 @@
         clippy::too_many_lines,
         clippy::unwrap_used,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -269,7 +267,7 @@ fn create_text_index_definition(env: &Env) -> TextIndexInfo {
     let statement = format!(
         "CREATE TEXT INDEX {INDEX_NAME} FOR (v:{LABEL}) ON (v.{PROPERTY}) ANALYZER unicode_bigram"
     );
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(&env.fed, &statement, "text-ddl");
+    gql_mutate_as_admin(&env.fed, &statement, "text-ddl");
     get_text_index(env)
 }
 
@@ -620,7 +618,7 @@ fn with_positions_backfills_phrase_search_into_the_provisioned_canister() {
         &env.fed.pic,
         env.fed.admin,
         env.fed.router,
-        gleaph_pocket_ic_tests::GRAPH_NAME,
+        GRAPH_NAME,
         gleaph_pocket_ic_tests::SOURCE_SHARD,
         env.fed.index,
     );
@@ -638,7 +636,7 @@ fn with_positions_backfills_phrase_search_into_the_provisioned_canister() {
     let statement = format!(
         "CREATE TEXT INDEX {PHRASE_INDEX} FOR (v:{LABEL}) ON (v.{PROPERTY}) WITH POSITIONS"
     );
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(&env.fed, &statement, "text-ddl");
+    gql_mutate_as_admin(&env.fed, &statement, "text-ddl");
     let canister = get_text_index_named(&env, PHRASE_INDEX)
         .canister
         .expect("provisioned canister attached");
@@ -800,7 +798,7 @@ fn undelivered_text_ops_survive_graph_upgrade() {
         .pic
         .stop_canister(text, Some(env.fed.admin))
         .expect("stop text canister");
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(
+    gql_mutate_as_admin(
         &env.fed,
         &format!("INSERT (:{LABEL} {{{PROPERTY}: 'platypus'}})"),
         "text-durable-insert",
@@ -905,7 +903,7 @@ fn drop_text_index_deletes_the_canister_and_discards_undelivered_rows() {
         .pic
         .stop_canister(text, Some(env.fed.admin))
         .expect("stop text canister");
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(
+    gql_mutate_as_admin(
         &env.fed,
         &format!("INSERT (:{LABEL} {{{PROPERTY}: 'platypus'}})"),
         "text-drop-undelivered-insert",
@@ -919,7 +917,7 @@ fn drop_text_index_deletes_the_canister_and_discards_undelivered_rows() {
         "the undelivered text op is a durable outbox row"
     );
 
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(
+    gql_mutate_as_admin(
         &env.fed,
         &format!("DROP TEXT INDEX {INDEX_NAME}"),
         "text-drop",
@@ -958,7 +956,7 @@ fn drop_text_index_deletes_the_canister_and_discards_undelivered_rows() {
         "text-drop-again",
     );
     assert!(matches!(again, RouterError::NotFound(_)), "{again:?}");
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(
+    gql_mutate_as_admin(
         &env.fed,
         &format!("DROP TEXT INDEX {INDEX_NAME} IF EXISTS"),
         "text-drop-if-exists",
@@ -1112,7 +1110,7 @@ fn text_score_compound_threshold_topk_lowers_and_ranks() {
 
 // -- Plan 0331: ANALYZER japanese (ANALYZER_ID=2, plan 0343 rename mecab -> japanese) + stable-resident ipadic dictionary -----
 
-/// The pinned ipadic artifact source (plan 0334): the immutable PyPI `ipadic 1.0.0`
+/// The pinned ipadic artifact source (plan 0334): the immutable `PyPI` `ipadic 1.0.0`
 /// sdist — the compiled MeCab-format 2.7.0 utf8 four-image set. (The Debian snapshot
 /// `mecab-ipadic-utf8` .deb was evaluated first per the plan and REJECTED: it is an
 /// install-time stub — the binary images are built by the package postinst on the
@@ -1179,7 +1177,7 @@ fn fetch_mecab_container() -> Vec<u8> {
 }
 
 /// Read-only dictionary status query on the text canister.
-fn get_dict_status(env: &Env, canister: candid::Principal) -> text_canister::DictStatus {
+fn get_dict_status(env: &Env, canister: Principal) -> text_canister::DictStatus {
     let bytes = env
         .fed
         .pic
@@ -1469,7 +1467,7 @@ fn mecab_analyzer_recalls_lemma_through_gql_and_fails_closed() {
     let statement = format!(
         "CREATE TEXT INDEX {MECAB_INDEX_NAME} FOR (v:{LABEL}) ON (v.{PROPERTY}) ANALYZER japanese WITH DICTIONARY japanese"
     );
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(&env.fed, &statement, "mecab-ddl");
+    gql_mutate_as_admin(&env.fed, &statement, "mecab-ddl");
     let info = {
         let bytes = env
             .fed
@@ -1543,11 +1541,7 @@ fn mecab_analyzer_recalls_lemma_through_gql_and_fails_closed() {
             canister,
             outsider,
             "admin_finalize_dict_upload",
-            Encode!(
-                &digest,
-                &None::<gleaph_graph_kernel::provisioning::dictionary::CompressedDictFinalize>
-            )
-            .expect("encode"),
+            Encode!(&digest, &None::<CompressedDictFinalize>).expect("encode"),
         )
         .expect_err("a third principal must not finalize the dictionary");
     assert!(
@@ -1657,7 +1651,7 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
     // before the server boots.
     let raw = fetch_ko_container();
     let frames = gleaph_pocket_ic_tests::framed_container_cached(&raw, "korean");
-    let framed_total: usize = frames.iter().map(std::vec::Vec::len).sum();
+    let framed_total: usize = frames.iter().map(Vec::len).sum();
     println!(
         "plan-0341 ko-dic container: raw {} B ({:.1} MB) -> zstd-19 {} frames, {} B total ({:.1}%)",
         raw.len(),
@@ -1850,7 +1844,7 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
         "CREATE TEXT INDEX {KOREAN_INDEX_NAME} FOR (v:{LABEL}) ON (v.{PROPERTY}) ANALYZER korean WITH DICTIONARY korean"
     );
     let provision_cycles_before = env.fed.pic.cycle_balance(env.provision);
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(&env.fed, &statement, "korean-ddl");
+    gql_mutate_as_admin(&env.fed, &statement, "korean-ddl");
     let relay_cycles =
         provision_cycles_before.saturating_sub(env.fed.pic.cycle_balance(env.provision));
     println!("plan-0341 relay cost (provision-side cycle delta across korean DDL): {relay_cycles}");
@@ -1934,7 +1928,7 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
 
     // LEG 3 — re-provision idempotence: the SAME registration replays without
     // re-appending the dictionary (relay short-circuit: Finalized + matching digest).
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(&env.fed, &statement, "korean-ddl-replay");
+    gql_mutate_as_admin(&env.fed, &statement, "korean-ddl-replay");
     let replayed = get_text_index_named(&env, KOREAN_INDEX_NAME);
     assert_eq!(replayed.canister, Some(canister), "same canister id");
     assert_eq!(replayed.status, TextIndexStatusView::Ready);
@@ -2037,7 +2031,7 @@ const COMPOSITE_MIGRATION_ID: &str = "000105_text_score_composite";
 /// - Chinese 数据库 doc ⇄ 数据 query (the pure-Han bigram fallback).
 ///
 /// The dict-not-finalized hold applies to the id-0 index exactly like id 2 (the
-/// DICT_REQUIRED gate is shared).
+/// `DICT_REQUIRED` gate is shared).
 #[test]
 #[ignore = "dictionary E2E: run with scripts/text-dictionary-e2e.sh"]
 fn multilingual_composite_default_recalls_across_languages() {
@@ -2075,7 +2069,7 @@ fn multilingual_composite_default_recalls_across_languages() {
     let statement = format!(
         "CREATE TEXT INDEX {INDEX_NAME} FOR (v:{LABEL}) ON (v.{PROPERTY}) ANALYZER multilingual WITH DICTIONARY japanese"
     );
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(&env.fed, &statement, "composite-ddl");
+    gql_mutate_as_admin(&env.fed, &statement, "composite-ddl");
     let info = get_text_index_named(&env, INDEX_NAME);
     assert_eq!(
         info.analyzer_id, 0,
@@ -2223,7 +2217,7 @@ fn japanese_text_folding_recalls_ivs_and_kana_counter_variants() {
     let statement = format!(
         "CREATE TEXT INDEX {FOLDING_INDEX_NAME} FOR (v:{LABEL}) ON (v.{PROPERTY}) ANALYZER japanese WITH DICTIONARY japanese"
     );
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(&env.fed, &statement, "folding-ddl");
+    gql_mutate_as_admin(&env.fed, &statement, "folding-ddl");
     let info = get_text_index_named(&env, FOLDING_INDEX_NAME);
     assert_eq!(
         info.analyzer_id, 2,
@@ -2384,7 +2378,7 @@ fn seed_candidate_fixture() -> CandidateFixture {
         &env.fed.pic,
         env.fed.admin,
         env.fed.router,
-        gleaph_pocket_ic_tests::GRAPH_NAME,
+        GRAPH_NAME,
         gleaph_pocket_ic_tests::SOURCE_SHARD,
         env.fed.index,
     );
@@ -3436,16 +3430,12 @@ fn seed_dual_score_fixture() -> CandidateFixture {
             "MATCH (d:Document) WHERE d.rank = {i} SET d.blurb = '{}'",
             dual_blurb_text(i)
         );
-        gleaph_pocket_ic_tests::gql_mutate_as_admin(
-            &env.fed,
-            &statement,
-            &format!("seed-blurb-{i}"),
-        );
+        gql_mutate_as_admin(&env.fed, &statement, &format!("seed-blurb-{i}"));
     }
     let statement = format!(
         "CREATE TEXT INDEX {CANDIDATE_DUAL_INDEX_NAME} FOR (v:{LABEL}) ON (v.{CANDIDATE_DUAL_BLURB_PROPERTY}) ANALYZER unicode_bigram"
     );
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(&env.fed, &statement, "text-ddl-blurb");
+    gql_mutate_as_admin(&env.fed, &statement, "text-ddl-blurb");
     let canister = get_text_index_named(env, CANDIDATE_DUAL_INDEX_NAME)
         .canister
         .expect("provisioned blurb canister attached");
@@ -3588,7 +3578,7 @@ fn non_leading_text_candidate_dual_score_lifecycle() {
 
 /// Live dual-score contract: the second triple resolves BEFORE any TEXT I/O, so
 /// a dual query whose second property has no Ready index fails closed with the
-/// function-unknown NotFound — never a partial single-score frame, never a hang.
+/// function-unknown `NotFound` — never a partial single-score frame, never a hang.
 #[test]
 fn non_leading_text_candidate_dual_score_unready_lifecycle() {
     let fixture = seed_candidate_fixture();
@@ -3675,7 +3665,7 @@ fn seed_dual_var_score_fixture() -> CandidateFixture {
     let statement = format!(
         "CREATE TEXT INDEX {CANDIDATE_DUAL_VAR_INDEX_NAME} FOR (v:{CANDIDATE_SUMMARY_LABEL}) ON (v.{CANDIDATE_SUMMARY_TEXT_PROPERTY}) ANALYZER unicode_bigram"
     );
-    gleaph_pocket_ic_tests::gql_mutate_as_admin(&env.fed, &statement, "text-ddl-summary");
+    gql_mutate_as_admin(&env.fed, &statement, "text-ddl-summary");
     let canister = get_text_index_named(env, CANDIDATE_DUAL_VAR_INDEX_NAME)
         .canister
         .expect("provisioned summary canister attached");
@@ -4131,7 +4121,7 @@ fn nested_scenario_nested_asc_nulls_first(fixture: &CandidateFixture) {
 }
 
 /// No barrier honors null-first ranking: the mention stays residual and the
-/// Router rejects the surviving TopK tail fail-closed.
+/// Router rejects the surviving `TopK` tail fail-closed.
 fn nested_scenario_nested_nulls_first_rejected(fixture: &CandidateFixture) {
     let env = &fixture.env;
     let err = raw_gql_query(

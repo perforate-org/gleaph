@@ -219,6 +219,7 @@ pub enum InlineProcedureScope {
 
 impl InlineProcedureScope {
     /// Returns the explicitly imported variables, if a scope clause was written.
+    #[must_use]
     pub fn explicit_vars(&self) -> Option<&[Str]> {
         match self {
             Self::ImplicitAll => None,
@@ -249,6 +250,7 @@ pub struct PhysicalPlan {
 impl PhysicalPlan {
     /// Operators in execution order.
     #[inline]
+    #[must_use]
     pub fn ops(&self) -> &[PlanOp] {
         &self.ops
     }
@@ -261,12 +263,14 @@ impl PhysicalPlan {
 
     /// Language/type diagnostics associated with this plan.
     #[inline]
+    #[must_use]
     pub fn diagnostics(&self) -> &PlanDiagnostics {
         &self.diagnostics
     }
 
     /// Planner metadata (cost, anchor info, optimizer counters).
     #[inline]
+    #[must_use]
     pub fn annotations(&self) -> &PlanAnnotations {
         &self.annotations
     }
@@ -279,17 +283,20 @@ impl PhysicalPlan {
 
     /// Final RETURN / WITH column layout.
     #[inline]
+    #[must_use]
     pub fn output(&self) -> &crate::output_schema::OutputSchema {
         &self.output
     }
 
     /// Dense variable slots for executor row storage.
     #[inline]
+    #[must_use]
     pub fn binding_layout(&self) -> &crate::binding_layout::BindingLayout {
         &self.binding_layout
     }
 
     /// Attach diagnostics to an otherwise canonical plan (output/layout stay derived).
+    #[must_use]
     pub fn with_diagnostics(mut self, diagnostics: PlanDiagnostics) -> Self {
         self.diagnostics = diagnostics;
         self
@@ -299,6 +306,7 @@ impl PhysicalPlan {
     /// derivable from it. `output` and `binding_layout` are always derived here, so a
     /// caller cannot pair an operator list with a schema that describes a different
     /// plan.
+    #[must_use]
     pub fn from_parts(
         ops: Vec<PlanOp>,
         diagnostics: PlanDiagnostics,
@@ -316,6 +324,7 @@ impl PhysicalPlan {
     }
 
     /// Build a plan and derive [`crate::output_schema::OutputSchema`] from its ops.
+    #[must_use]
     pub fn from_ops(mut ops: Vec<PlanOp>) -> Self {
         let mut annotations = PlanAnnotations::default();
         crate::pushdown::apply_shortest_path_binding_pruning(&mut ops, &mut annotations);
@@ -323,14 +332,15 @@ impl PhysicalPlan {
         let binding_layout = crate::binding_layout::derive_binding_layout(&ops);
         Self {
             ops,
-            output,
             annotations,
+            output,
             binding_layout,
             ..Self::default()
         }
     }
 
     /// True if any operator in this plan (including nested sub-plans) is DML.
+    #[must_use]
     pub fn has_dml(&self) -> bool {
         ops_contain_dml(&self.ops)
     }
@@ -341,6 +351,7 @@ impl PhysicalPlan {
     /// whole plan on a single shard and execute it there atomically. Returns false for any
     /// read/scan/traversal operator, for non-insert DML (`SET`/`REMOVE`/`DELETE`), and for a plan
     /// with no DML at all.
+    #[must_use]
     pub fn is_pure_insert(&self) -> bool {
         ops_are_pure_insert(&self.ops)
     }
@@ -364,11 +375,13 @@ impl PhysicalPlan {
         }
     }
 
+    #[must_use]
     pub fn use_graph_pushdown(&self) -> &[UseGraphPushdownInfo] {
         &self.annotations.optimizer.use_graph_pushdown
     }
 
     /// Collect node-label and edge-label names referenced by this plan.
+    #[must_use]
     pub fn label_uses(&self) -> PlanLabelUses {
         let mut uses = PlanLabelUses::default();
         collect_label_uses_in_ops(&self.ops, &mut uses);
@@ -376,6 +389,7 @@ impl PhysicalPlan {
     }
 
     /// Collect property names referenced by this plan.
+    #[must_use]
     pub fn property_uses(&self) -> PlanPropertyUses {
         let mut uses = PlanPropertyUses::default();
         collect_property_uses_in_ops(&self.ops, &mut uses);
@@ -404,6 +418,7 @@ pub struct PlanSummary {
 }
 
 impl PlanSummary {
+    #[must_use]
     pub fn from_plan(plan: &PhysicalPlan) -> Self {
         Self {
             estimated_rows: plan.annotations.optimizer.estimated_rows,
@@ -417,6 +432,7 @@ impl PlanSummary {
 }
 
 /// Returns `true` if the plan (including nested sub-plans) contains any `PlanOp::Search`.
+#[must_use]
 pub fn plan_contains_search(plan: &PhysicalPlan) -> bool {
     ops_contain_search(&plan.ops)
 }
@@ -517,7 +533,7 @@ pub enum PlanOp {
     ///
     /// Binds `variable` to vertices of `label` whose `property` matches the text `query`.
     /// Rows arrive in deterministic `(score DESC, element-key ASC)` order — explicit sort
-    /// keys, never HashMap iteration — so replicated merges are reproducible. Coverage of
+    /// keys, never `HashMap` iteration — so replicated merges are reproducible. Coverage of
     /// `(label, property)` by a query-visible TEXT index must be confirmed through
     /// [`crate::stats::GraphStats`] before this op is emitted; there is deliberately no
     /// sequential-scan fallback. A lowered `text_score(…)` conjunct never stays residual:
@@ -585,7 +601,7 @@ pub enum PlanOp {
         emit_path_binding: bool,
     },
 
-    /// Fused Expand + property filter on the destination node (EVFusion).
+    /// Fused Expand + property filter on the destination node (`EVFusion`).
     /// Avoids materializing intermediate rows that would be discarded.
     ExpandFilter {
         src: Str,
@@ -664,7 +680,7 @@ pub enum PlanOp {
     },
 
     // ──── Procedure calls ────
-    /// External procedure call: CALL proc_name(args) [YIELD columns].
+    /// External procedure call: CALL `proc_name(args)` [YIELD columns].
     CallProcedure {
         name: Vec<Str>,
         args: Vec<Expr>,
@@ -772,8 +788,8 @@ pub enum PlanOp {
         edges: Vec<WcojEdge>,
     },
 
-    /// TopK: fused Sort + Limit. Uses a heap instead of full sort
-    /// when ORDER BY ... LIMIT N and k << input_rows.
+    /// `TopK`: fused Sort + Limit. Uses a heap instead of full sort
+    /// when ORDER BY ... LIMIT N and k << `input_rows`.
     TopK {
         order_by: OrderByClause,
         k: Expr,
@@ -836,6 +852,7 @@ pub enum PlanOp {
 }
 
 impl PlanOp {
+    #[must_use]
     pub fn is_dml(&self) -> bool {
         matches!(
             self,
@@ -1419,18 +1436,21 @@ pub enum SearchProviderPlan {
 }
 
 impl SearchProviderPlan {
+    #[must_use]
     pub fn query(&self) -> &Expr {
         match self {
             Self::VectorIndex { query, .. } => query,
         }
     }
 
+    #[must_use]
     pub fn limit(&self) -> &Expr {
         match self {
             Self::VectorIndex { limit, .. } => limit,
         }
     }
 
+    #[must_use]
     pub fn filter(&self) -> Option<&Expr> {
         match self {
             Self::VectorIndex { filter, .. } => filter.as_ref(),
@@ -1483,6 +1503,7 @@ pub enum ShortestMode {
 
 impl ShortestMode {
     /// Hop-count / weighted k-shortest limit shared by [`ShortestK`] and [`ShortestKGroup`].
+    #[must_use]
     pub fn shortest_k_limit(self) -> Option<u64> {
         match self {
             Self::ShortestK(k) | Self::ShortestKGroup(k) => Some(k),
@@ -1491,6 +1512,7 @@ impl ShortestMode {
     }
 
     /// When true, path and edge bindings are emitted as groups on a single row.
+    #[must_use]
     pub fn emits_path_group(self) -> bool {
         matches!(self, Self::ShortestKGroup(_))
     }
@@ -1588,9 +1610,9 @@ pub struct OptimizerPlanAnnotations {
     pub statically_contradictory: bool,
     /// Recommended hop execution order (indices into the hops array).
     pub join_order: Option<Vec<usize>>,
-    /// Whether EVFusion (Expand-Vertex filter fusion) was applied.
+    /// Whether `EVFusion` (Expand-Vertex filter fusion) was applied.
     pub ev_fusion_applied: bool,
-    /// Whether TopK fusion (Sort+Limit → TopK) was applied.
+    /// Whether `TopK` fusion (Sort+Limit → `TopK`) was applied.
     pub topk_applied: bool,
     /// Whether predicate reordering by selectivity was applied.
     pub predicate_reordering_applied: bool,
@@ -1638,7 +1660,7 @@ pub struct IndexScanSpec {
     pub cmp: CmpOp,
 }
 
-/// Ranking contract of a text_score TopK barrier: score direction plus null
+/// Ranking contract of a `text_score` `TopK` barrier: score direction plus null
 /// placement. Only three of the six `ORDER BY` spellings lower — an explicit
 /// `DESC NULLS FIRST` never fuses and fails closed at validation, while a bare
 /// `DESC` lowers with the nulls-last barrier contract (a deliberate deviation
@@ -1672,6 +1694,7 @@ impl TextMatch {
     const ALL: [Self; 2] = [Self::Terms, Self::Phrase];
 
     /// The scoring function that asks for this kind of match.
+    #[must_use]
     pub fn function_name(self) -> &'static str {
         match self {
             Self::Terms => "text_score",
@@ -1681,6 +1704,7 @@ impl TextMatch {
 
     /// The kind a scoring function call asks for: `name` is one unqualified part naming a
     /// scoring function, compared case-insensitively. `None` for any other function.
+    #[must_use]
     pub fn of_function(name: &gleaph_gql::ast::ObjectName) -> Option<Self> {
         let [part] = name.parts.as_slice() else {
             return None;
@@ -1701,16 +1725,19 @@ pub struct TextQuery {
 
 impl TextQuery {
     /// A query whose `text` is a Text literal or a parameter.
+    #[must_use]
     pub fn new(text: ScanValue, matching: TextMatch) -> Self {
         Self { text, matching }
     }
 
     /// The query text: a Text literal or a parameter.
+    #[must_use]
     pub fn text(&self) -> &ScanValue {
         &self.text
     }
 
     /// How documents match the text.
+    #[must_use]
     pub fn matching(&self) -> TextMatch {
         self.matching
     }
@@ -1735,7 +1762,7 @@ pub enum TextScanMode {
     /// Keep only the vertices whose relevance score satisfies `cmp bound` (literal or
     /// parameter), then deliver the `limit` survivors under the `rank` contract with
     /// the deterministic key-ascending tie-break. `limit` is an Int64 literal
-    /// (parity with the TopK lowering); the bound may be a literal or a parameter
+    /// (parity with the `TopK` lowering); the bound may be a literal or a parameter
     /// (parity with `Threshold`).
     ThresholdTopK {
         cmp: CmpOp,
@@ -1919,7 +1946,7 @@ mod property_uses_tests {
                 src: "a".into(),
                 edge: "e".into(),
                 dst: "b".into(),
-                direction: gleaph_gql::types::EdgeDirection::PointingRight,
+                direction: EdgeDirection::PointingRight,
                 label: Some("AFFINITY".into()),
                 label_expr: None,
                 var_len: None,

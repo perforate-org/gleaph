@@ -132,6 +132,7 @@ impl TextLanguage {
     ];
 
     /// The DDL name (`english`); `None` for [`Self::Unspecified`], which has no clause.
+    #[must_use]
     pub const fn name(self) -> Option<&'static str> {
         Some(match self {
             Self::Unspecified => return None,
@@ -157,6 +158,7 @@ impl TextLanguage {
     }
 
     /// The named language a DDL name spells, ASCII case-insensitively.
+    #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
         Self::NAMED.into_iter().find(|language| {
             language

@@ -17,7 +17,6 @@
 #![cfg_attr(
     test,
     expect(
-        clippy::doc_markdown,
         clippy::expect_used,
         clippy::items_after_statements,
         clippy::too_many_lines,
@@ -578,7 +577,7 @@ fn timer_compaction_after_upgrade_rekeys_edge_postings_consistently() {
     );
 }
 
-/// First-delivery outbox work must survive a Graph upgrade and keep an AtLeast read fail-closed
+/// First-delivery outbox work must survive a Graph upgrade and keep an `AtLeast` read fail-closed
 /// until the graph-index target is restarted and the durable outbox drains.
 #[test]
 fn first_delivery_outbox_survives_graph_upgrade_and_atleast_fails_closed_until_drain() {

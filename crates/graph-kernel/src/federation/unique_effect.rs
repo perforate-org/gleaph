@@ -28,6 +28,7 @@ pub struct EffectId {
 }
 
 impl EffectId {
+    #[must_use]
     pub const fn new(mutation_id: MutationId, effect_ordinal: u32) -> Self {
         Self {
             mutation_id,

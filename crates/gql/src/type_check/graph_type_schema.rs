@@ -21,6 +21,7 @@ pub struct GraphTypeVocabulary {
 }
 
 /// Collect runtime vocabulary from a graph type definition (ADR 0018).
+#[must_use]
 pub fn collect_graph_type_vocabulary(def: &GraphTypeDefinition) -> GraphTypeVocabulary {
     let mut vocab = GraphTypeVocabulary::default();
     for element in &def.elements {

@@ -154,26 +154,31 @@ pub struct MigrationArtifact {
 
 impl MigrationArtifact {
     /// Return the canonical migration id.
+    #[must_use]
     pub fn id(&self) -> &str {
         &self.manifest.id
     }
 
     /// Return the parent id, if this is not the chain root.
+    #[must_use]
     pub fn parent(&self) -> Option<&str> {
         self.manifest.parent.as_deref()
     }
 
     /// Return the immutable Router wire checksum.
+    #[must_use]
     pub fn checksum(&self) -> &SchemaMigrationChecksum {
         &self.checksum
     }
 
     /// Return the lowercase hexadecimal checksum digest.
+    #[must_use]
     pub fn checksum_hex(&self) -> String {
         hex_digest(&self.checksum.digest)
     }
 
     /// Convert the local artifact to the Router apply envelope.
+    #[must_use]
     pub fn apply_args(&self) -> ApplySchemaMigrationArgs {
         ApplySchemaMigrationArgs::V1(ApplySchemaMigrationArgsV1 {
             id: self.manifest.id.clone(),
@@ -223,7 +228,7 @@ impl MigrationArtifact {
                 gleaph_index_ddl::IndexDdlStatement::Create { target, .. } => {
                     properties.push(target.property);
                 }
-                _ => {
+                gleaph_index_ddl::IndexDdlStatement::Drop { .. } => {
                     return Err(MigrationError::Gql(
                         "expected CREATE INDEX migration statement".into(),
                     ));
@@ -847,6 +852,7 @@ pub struct MigrationProgressRenderer {
 }
 
 impl MigrationProgressRenderer {
+    #[must_use]
     pub fn new(tty: bool) -> Self {
         Self {
             line: ProgressLine::new(tty),
@@ -935,6 +941,7 @@ pub struct ApplySummary {
 
 impl ApplySummary {
     /// Count terminal outcomes; progress observations are not terminal and are ignored.
+    #[must_use]
     pub fn from_outcomes(outcomes: &[SchemaMigrationApplyStatus]) -> Self {
         let mut summary = Self::default();
         for status in outcomes {
@@ -2889,7 +2896,7 @@ mod tests {
         );
         let building =
             SchemaMigrationApplyStatus::Progress(gleaph_migration_api::SchemaMigrationProgress {
-                phase: gleaph_migration_api::SchemaMigrationProgressPhase::Building,
+                phase: SchemaMigrationProgressPhase::Building,
                 completed_targets: 0,
                 total_targets: 2,
                 active_index: 0,
@@ -2897,7 +2904,7 @@ mod tests {
             });
         let sealing =
             SchemaMigrationApplyStatus::Progress(gleaph_migration_api::SchemaMigrationProgress {
-                phase: gleaph_migration_api::SchemaMigrationProgressPhase::Sealing,
+                phase: SchemaMigrationProgressPhase::Sealing,
                 completed_targets: 2,
                 total_targets: 2,
                 active_index: 0,
@@ -2953,7 +2960,7 @@ mod tests {
         );
         let progress =
             SchemaMigrationApplyStatus::Progress(gleaph_migration_api::SchemaMigrationProgress {
-                phase: gleaph_migration_api::SchemaMigrationProgressPhase::Building,
+                phase: SchemaMigrationProgressPhase::Building,
                 completed_targets: 0,
                 total_targets: 1,
                 active_index: 0,
@@ -3041,7 +3048,7 @@ mod tests {
         };
         let building =
             SchemaMigrationApplyStatus::Progress(gleaph_migration_api::SchemaMigrationProgress {
-                phase: gleaph_migration_api::SchemaMigrationProgressPhase::Building,
+                phase: SchemaMigrationProgressPhase::Building,
                 completed_targets: 0,
                 total_targets: 1,
                 active_index: 0,
@@ -3088,19 +3095,11 @@ mod tests {
             })
         };
         assert_eq!(
-            renderer.frame(&progress(
-                gleaph_migration_api::SchemaMigrationProgressPhase::Preparing,
-                0,
-                5,
-            )),
+            renderer.frame(&progress(SchemaMigrationProgressPhase::Preparing, 0, 5,)),
             (0, "preparing 1/5".to_owned())
         );
         assert_eq!(
-            renderer.frame(&progress(
-                gleaph_migration_api::SchemaMigrationProgressPhase::Building,
-                2,
-                5,
-            )),
+            renderer.frame(&progress(SchemaMigrationProgressPhase::Building, 2, 5,)),
             (40, "building 3/5".to_owned())
         );
         renderer.total_indexes = 5;
@@ -3116,7 +3115,7 @@ mod tests {
         assert_eq!(
             renderer.frame(&SchemaMigrationApplyStatus::Progress(
                 gleaph_migration_api::SchemaMigrationProgress {
-                    phase: gleaph_migration_api::SchemaMigrationProgressPhase::Sealing,
+                    phase: SchemaMigrationProgressPhase::Sealing,
                     completed_targets: 12,
                     total_targets: 32,
                     active_index: 1,
@@ -3145,7 +3144,7 @@ mod tests {
         let outcomes = vec![
             SchemaMigrationApplyStatus::Applied,
             SchemaMigrationApplyStatus::Progress(gleaph_migration_api::SchemaMigrationProgress {
-                phase: gleaph_migration_api::SchemaMigrationProgressPhase::Building,
+                phase: SchemaMigrationProgressPhase::Building,
                 completed_targets: 0,
                 total_targets: 1,
                 active_index: 0,

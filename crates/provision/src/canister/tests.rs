@@ -311,7 +311,9 @@ fn multi_resource_job_advances_each_resource_and_records_every_effect() {
         ProvisionAcceptResponse::Accepted {
             created_resources, ..
         } => assert_eq!(created_resources.len(), 2),
-        other => panic!("expected Accepted, got {other:?}"),
+        other @ ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted, got {other:?}")
+        }
     }
     let record = store
         .get_by_request(&test_request_id("req-multi"), test_deployment_id(&dep_id()))
@@ -407,7 +409,7 @@ fn test_provision_accept_idempotent_replay_returns_existing() {
             assert_eq!(job_view.deployment_id, test_deployment_id(&dep_id()));
             assert_eq!(job_view.state, "Reserved");
         }
-        _ => panic!("expected Replay, got {replay:?}"),
+        ProvisionAcceptResponse::Accepted { .. } => panic!("expected Replay, got {replay:?}"),
     }
     let record = store
         .get_by_request(&test_request_id("req-a"), test_deployment_id(&dep_id()))
@@ -1954,12 +1956,10 @@ fn artifact_id_router(version: &str, full_sha: [u8; 32]) -> ArtifactId {
 }
 
 fn seed_bootstrap() {
-    crate::stable::bootstrap_auth::ProvisionBootstrapAuthStore::new().set_authority(
-        BootstrapAuthorityRecord {
-            governance_principal: gov(),
-            seeded_at_ns: 1,
-        },
-    );
+    ProvisionBootstrapAuthStore::new().set_authority(BootstrapAuthorityRecord {
+        governance_principal: gov(),
+        seeded_at_ns: 1,
+    });
 }
 
 fn publish_args(
@@ -1983,7 +1983,7 @@ fn publish_args(
     )
 }
 
-/// (c) artifact_publish_metadata rejects non-bootstrap caller.
+/// (c) `artifact_publish_metadata` rejects non-bootstrap caller.
 #[test]
 fn artifact_publish_metadata_rejects_non_bootstrap_caller() {
     reset_all_maps();
@@ -1994,7 +1994,7 @@ fn artifact_publish_metadata_rejects_non_bootstrap_caller() {
     assert!(ProvisionArtifactStore::new().get_metadata(&id).is_none());
 }
 
-/// (d) artifact_upload_chunk validates chunk hash.
+/// (d) `artifact_upload_chunk` validates chunk hash.
 #[test]
 fn artifact_upload_chunk_validates_chunk_hash() {
     reset_all_maps();
@@ -2021,7 +2021,7 @@ fn artifact_upload_chunk_validates_chunk_hash() {
     assert!(ProvisionArtifactStore::new().get_upload(&id).is_none());
 }
 
-/// (g) artifact_upload_chunk rejects out-of-range chunk index.
+/// (g) `artifact_upload_chunk` rejects out-of-range chunk index.
 #[test]
 fn artifact_upload_chunk_rejects_out_of_range_index() {
     reset_all_maps();
@@ -2045,7 +2045,7 @@ fn artifact_upload_chunk_rejects_out_of_range_index() {
     );
 }
 
-/// (h) artifact_get_status returns None for verified artifact (and after rejected post-verify attempt).
+/// (h) `artifact_get_status` returns None for verified artifact (and after rejected post-verify attempt).
 #[test]
 fn artifact_get_status_returns_none_for_verified_artifact() {
     reset_all_maps();
@@ -2165,7 +2165,7 @@ fn publish_compatible_release(r: ReleaseId) {
     .unwrap();
 }
 
-/// (h) release_activate rejects a non-bootstrap caller and leaves the active pointer unchanged.
+/// (h) `release_activate` rejects a non-bootstrap caller and leaves the active pointer unchanged.
 #[test]
 fn release_activate_rejects_non_bootstrap_caller() {
     reset_all_maps();
@@ -2185,7 +2185,7 @@ fn release_activate_rejects_non_bootstrap_caller() {
     assert!(release_get_active().is_none());
 }
 
-/// (i) release_get_active returns None initially and Some after activation with sentinel fields.
+/// (i) `release_get_active` returns None initially and Some after activation with sentinel fields.
 #[test]
 fn release_get_active_returns_none_when_no_release() {
     reset_all_maps();
@@ -2225,7 +2225,7 @@ fn install_target() -> Principal {
     Principal::from_slice(&[0xDD; 29])
 }
 
-/// (e) release_install rejects no active release and writes audit entry (R4).
+/// (e) `release_install` rejects no active release and writes audit entry (R4).
 #[test]
 fn release_install_rejects_no_active_release() {
     reset_all_maps();
@@ -2250,7 +2250,7 @@ fn release_install_rejects_no_active_release() {
     );
 }
 
-/// (f) release_install rejects unauthorized caller and writes audit entry (R4).
+/// (f) `release_install` rejects unauthorized caller and writes audit entry (R4).
 #[test]
 fn release_install_rejects_unauthorized_caller() {
     reset_all_maps();
@@ -2276,7 +2276,7 @@ fn release_install_rejects_unauthorized_caller() {
     );
 }
 
-/// (g) release_install rejects unverified artifact and writes audit entry (R4).
+/// (g) `release_install` rejects unverified artifact and writes audit entry (R4).
 #[test]
 fn release_install_rejects_unverified_artifact() {
     reset_all_maps();
@@ -2344,7 +2344,7 @@ fn release_install_rejects_unverified_artifact() {
     assert_eq!(install.artifact_id, Some(vector));
 }
 
-/// (h) release_install audit log survives successful handler return.
+/// (h) `release_install` audit log survives successful handler return.
 #[test]
 fn release_install_audit_log_survives_handler_return() {
     reset_all_maps();
@@ -2430,7 +2430,9 @@ fn provision_owner_durable_lifecycle_reopens_and_replays_without_repeating_effec
             assert!(!created.artifact_hash.is_empty());
             created_resources
         }
-        other => panic!("expected Accepted with created resources, got {other:?}"),
+        other @ ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted with created resources, got {other:?}")
+        }
     };
 
     let pending_record = store
@@ -2488,7 +2490,9 @@ fn provision_owner_durable_lifecycle_reopens_and_replays_without_repeating_effec
             assert_eq!(intent_lock_count, 1);
             assert_eq!(created_resources, accepted_resources);
         }
-        other => panic!("expected durable admission Replay, got {other:?}"),
+        other @ ProvisionAcceptResponse::Accepted { .. } => {
+            panic!("expected durable admission Replay, got {other:?}")
+        }
     }
     assert_eq!(
         reopened_store.provisioning_maps_snapshot_for_test(),
@@ -2602,7 +2606,7 @@ fn korean_catalog_key() -> DictCatalogKey {
 }
 
 /// Seed a Finalized dictionary catalog entry holding `chunks` (one independent frame per
-/// row, each digest-verified on upload); returns (raw_digest, raw_len).
+/// row, each digest-verified on upload); returns (`raw_digest`, `raw_len`).
 fn seed_finalized_catalog(chunks: &[&[u8]]) -> (u128, u64) {
     seed_finalized_catalog_with_key(&relay_catalog_key(), chunks)
 }
@@ -2793,7 +2797,7 @@ fn dict_relay_streams_one_call_per_catalog_frame() {
             r.to_vec()
         })
         .collect();
-    let refs: Vec<&[u8]> = chunks.iter().map(std::vec::Vec::as_slice).collect();
+    let refs: Vec<&[u8]> = chunks.iter().map(Vec::as_slice).collect();
     let (raw_digest, raw_len) = seed_finalized_catalog(&refs);
     seed_active_release();
 
@@ -2833,7 +2837,7 @@ fn dict_relay_streams_one_call_per_catalog_frame() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
 
     let log = dict_relay_call_log_for_test();
@@ -2900,7 +2904,7 @@ fn dict_relay_max_cap_frame_passes_through_as_one_call() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
 
     let log = dict_relay_call_log_for_test();
@@ -2951,7 +2955,7 @@ fn dict_relay_skipped_for_non_dictionary_analyzer() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
     assert!(dict_relay_call_log_for_test().is_empty());
     assert_eq!(relay_job_state(&store), JobState::RouterRegistrationPending);
@@ -2988,7 +2992,7 @@ fn dict_relay_short_circuits_on_finalized_match() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
     assert_eq!(relay_job_state(&store), JobState::RouterRegistrationPending);
     assert_eq!(dict_relay_call_log_for_test(), vec![DictRelayCall::Status]);
@@ -3030,7 +3034,9 @@ fn dict_relay_failure_cleans_up_and_returns_no_created() {
             // The shard created before the failing text resource was cleaned up.
             assert!(created_resources.is_empty());
         }
-        _ => panic!("expected Accepted with an empty created list"),
+        ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted with an empty created list")
+        }
     }
     assert_eq!(
         relay_job_state(&store),
@@ -3127,7 +3133,7 @@ fn cleanup_failure_stays_pending_and_replay_resumes() {
             assert!(created_resources.is_empty());
             assert_eq!(job_view.state, "Failed");
         }
-        _ => panic!("expected Replay"),
+        ProvisionAcceptResponse::Accepted { .. } => panic!("expected Replay"),
     }
     let record = store
         .get_by_request(&request_id, deployment_id)
@@ -3286,7 +3292,9 @@ fn dict_relay_requires_finalized_catalog_entry() {
         } => {
             assert!(created_resources.is_empty());
         }
-        _ => panic!("expected Accepted with an empty created list"),
+        ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted with an empty created list")
+        }
     }
     assert_eq!(
         relay_job_state(&store),
@@ -3345,7 +3353,7 @@ fn dict_relay_skipped_for_empty_kinds() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
     assert!(dict_relay_call_log_for_test().is_empty());
     assert_eq!(relay_job_state(&store), JobState::RouterRegistrationPending);
@@ -3385,7 +3393,9 @@ fn dict_relay_multi_kind_fails_preflight_with_zero_calls() {
         } => {
             assert!(created_resources.is_empty());
         }
-        _ => panic!("expected Accepted with an empty created list"),
+        ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted with an empty created list")
+        }
     }
     assert_eq!(
         relay_job_state(&store),
@@ -3445,7 +3455,7 @@ fn dict_relay_analyzer_3_streams_korean_frames_only() {
         } => {
             assert_eq!(created_resources.len(), 1);
         }
-        _ => panic!("expected Accepted"),
+        ProvisionAcceptResponse::Replay { .. } => panic!("expected Accepted"),
     }
     assert_eq!(relay_job_state(&store), JobState::RouterRegistrationPending);
     assert_eq!(
@@ -3493,7 +3503,9 @@ fn dict_relay_rejects_undecodable_install_args() {
         } => {
             assert!(created_resources.is_empty());
         }
-        _ => panic!("expected Accepted with an empty created list"),
+        ProvisionAcceptResponse::Replay { .. } => {
+            panic!("expected Accepted with an empty created list")
+        }
     }
     assert_eq!(
         relay_job_state(&store),
@@ -3959,7 +3971,7 @@ fn a_completed_replay_does_not_require_a_fresh_balance() {
         vec![test_resource(LogicalResource::GraphShard(ShardId::new(0)))],
     );
     let key = ProvisionJobRequestKey::new(&req.request_id, deployment_id);
-    let mut record = super::build_record_from_request(req.clone(), 1, 1);
+    let mut record = build_record_from_request(req.clone(), 1, 1);
     record.current_state = JobState::Completed;
     store.put(&key, record);
     store
@@ -4006,7 +4018,7 @@ fn a_created_canister_blocks_the_no_effect_refund() {
         cost: required,
         ..AdmissionCharge::default()
     };
-    let mut record = super::build_record_from_request(req.clone(), 1, 1);
+    let mut record = build_record_from_request(req.clone(), 1, 1);
     record.current_state = JobState::Failed {
         reason: "synthetic".to_owned(),
     };
@@ -4144,7 +4156,7 @@ fn deployment_canisters_are_collected_across_jobs() {
         )
         .unwrap();
     store
-        .insert_with_intent_locks(super::build_record_from_request(req.clone(), 1, 1), 1)
+        .insert_with_intent_locks(build_record_from_request(req.clone(), 1, 1), 1)
         .unwrap();
     let key = ProvisionJobRequestKey::new(&req.request_id, deployment_id);
     store.set_resource_canister_id(&key, 0, pid(60));
@@ -4163,7 +4175,7 @@ fn deployment_canisters_are_collected_across_jobs() {
 
 fn managed_deployment_with_two_canisters(
     store: &ProvisionJobStore,
-    deployment_id: gleaph_graph_kernel::provisioning::DeploymentId,
+    deployment_id: DeploymentId,
     owner: Principal,
     operator: Principal,
 ) -> (ProvisionJobRequestKey, Principal, Principal) {
@@ -4186,7 +4198,7 @@ fn managed_deployment_with_two_canisters(
         ],
     );
     store
-        .insert_with_intent_locks(super::build_record_from_request(req.clone(), 1, 1), 1)
+        .insert_with_intent_locks(build_record_from_request(req.clone(), 1, 1), 1)
         .unwrap();
     let key = ProvisionJobRequestKey::new(&req.request_id, deployment_id);
     let first = pid(61);
@@ -4378,7 +4390,7 @@ fn owner_repair_requires_governance_and_a_managed_record() {
 
 fn self_custody_deployment_with_two_canisters(
     store: &ProvisionJobStore,
-    deployment_id: gleaph_graph_kernel::provisioning::DeploymentId,
+    deployment_id: DeploymentId,
     owner: Principal,
 ) -> (Principal, Principal) {
     let (_key, first, second) =

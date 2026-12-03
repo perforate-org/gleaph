@@ -99,10 +99,8 @@
     test,
     expect(
         clippy::expect_used,
-        clippy::match_wildcard_for_single_variants,
         clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,
-        unused_qualifications,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
@@ -579,7 +577,9 @@ fn create_index_migration_converges_active_with_complete_postings() {
             SchemaMigrationApplyStatus::Replay => {
                 panic!("fresh migration cannot replay before reaching Applied")
             }
-            other => panic!("migration terminated early: {other:?}"),
+            other @ SchemaMigrationApplyStatus::Failed(_) => {
+                panic!("migration terminated early: {other:?}")
+            }
         }
     }
     // The full lifecycle was traversed observably.
@@ -625,7 +625,7 @@ fn create_index_migration_converges_active_with_complete_postings() {
     let gleaph_migration_api::SchemaMigrationRecord::V1(record_v1) = applied_record;
     assert!(matches!(
         record_v1.state,
-        gleaph_migration_api::SchemaMigrationRecordState::Applied { .. }
+        SchemaMigrationRecordState::Applied { .. }
     ));
     assert!(matches!(
         record_v1.profile.as_slice(),
@@ -1002,7 +1002,9 @@ fn drive_edge_inline_migration_to_applied(
             SchemaMigrationApplyStatus::Replay => {
                 panic!("fresh migration cannot replay before reaching Applied")
             }
-            other => panic!("edge migration terminated early: {other:?}"),
+            other @ SchemaMigrationApplyStatus::Failed(_) => {
+                panic!("edge migration terminated early: {other:?}")
+            }
         }
     }
     // Both sequential sub-builds traversed the full observable lifecycle.
@@ -1480,7 +1482,9 @@ fn vertex_nested_create_index_migration_converges_active_with_complete_postings(
             SchemaMigrationApplyStatus::Replay => {
                 panic!("fresh migration cannot replay before reaching Applied")
             }
-            other => panic!("nested migration terminated early: {other:?}"),
+            other @ SchemaMigrationApplyStatus::Failed(_) => {
+                panic!("nested migration terminated early: {other:?}")
+            }
         }
     }
     assert!(
