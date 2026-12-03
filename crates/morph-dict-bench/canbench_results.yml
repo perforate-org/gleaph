@@ -1,0 +1,65 @@
+benches:
+  analyze_ja_long:
+    total:
+      calls: 1
+      instructions: 184648994
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  analyze_ja_short:
+    total:
+      calls: 1
+      instructions: 195362384
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  analyze_ko_long:
+    total:
+      calls: 1
+      instructions: 101895866
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  analyze_ko_short:
+    total:
+      calls: 1
+      instructions: 243981140
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  analyze_th_long:
+    total:
+      calls: 1
+      instructions: 45138582
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  analyze_th_short:
+    total:
+      calls: 1
+      instructions: 163563950
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  open_ipadic:
+    total:
+      calls: 1
+      instructions: 47145187
+      heap_increase: 377
+      stable_memory_increase: 0
+    scopes: {}
+  open_ko_dic:
+    total:
+      calls: 1
+      instructions: 152080374
+      heap_increase: 1292
+      stable_memory_increase: 0
+    scopes: {}
+  open_thai:
+    total:
+      calls: 1
+      instructions: 14915305
+      heap_increase: 118
+      stable_memory_increase: 0
+    scopes: {}
+version: 0.7.0

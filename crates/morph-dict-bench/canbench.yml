@@ -1,0 +1,9 @@
+# Dedicated CARGO_TARGET_DIR (../../target/canbench) so the canbench wasm never clobbers other
+# wasm artifacts under ../../target.
+#
+# Stable memory holds the three dictionaries and the sample documents. Build it first (see
+# `src/lib.rs`): `cargo run --release --locked -p gleaph-morph-dict-bench --example stable_memory -- ...`.
+build_cmd: "CARGO_TARGET_DIR=../../target/canbench cargo build --release --locked --target wasm32-unknown-unknown"
+wasm_path: "../../target/canbench/wasm32-unknown-unknown/release/gleaph_morph_dict_bench.wasm"
+stable_memory:
+  file: "../../target/morph-dict-bench/stable_memory.bin"
