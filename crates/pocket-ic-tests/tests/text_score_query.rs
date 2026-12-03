@@ -1371,6 +1371,7 @@ fn mecab_analyzer_recalls_lemma_through_gql_and_fails_closed() {
             // (dict_required(2, [Japanese]) is the only true pair for id 2).
             kinds: vec![gleaph_graph_kernel::provisioning::dictionary::DictKind::Japanese,],
             positions: Default::default(),
+            language: Default::default(),
         })
         .expect("encode bare init"),
         None,
@@ -1578,6 +1579,7 @@ fn mecab_analyzer_recalls_lemma_through_gql_and_fails_closed() {
             // Plan 0343: dict-less bigram baseline.
             kinds: Vec::new(),
             positions: Default::default(),
+            language: Default::default(),
         })
         .expect("encode bare id-1 init"),
         None,
@@ -1747,6 +1749,7 @@ fn korean_analyzer_recalls_through_gql_via_relay() {
                 // (dict_required(3, [Korean]) is the only true pair for id 3).
                 kinds: vec![gleaph_graph_kernel::provisioning::dictionary::DictKind::Korean,],
                 positions: Default::default(),
+                language: Default::default(),
             })
             .expect("encode bare id-3 init"),
             None,
