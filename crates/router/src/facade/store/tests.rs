@@ -207,6 +207,7 @@ fn register_targeted_text_index(
             analyzer_id: 1,
             kinds: Vec::new(),
             positions: Default::default(),
+            language: Default::default(),
             target,
         },
         false,

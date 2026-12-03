@@ -94,7 +94,7 @@ use crate::DictState;
 use std::cell::RefCell;
 
 use candid::Principal;
-use concorde_segment::{Analyzer, Phrase, PhraseQuery};
+use concorde_segment::{Phrase, PhraseQuery};
 use gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS;
 use ic_stable_memory_backend::DefaultMemoryImpl;
 use ic_stable_structures::memory_manager::MemoryId;
@@ -105,15 +105,13 @@ use serde::{Deserialize, Serialize};
 use std::io::Read as _;
 use xxhash_rust::xxh3::xxh3_128;
 
-use crate::analyzer::{
-    ANALYZER_UNICODE_BIGRAM, Analyzed, analyze_pinned, analyze_positioned, dict_required,
-};
+use crate::analyzer::{ANALYZER_UNICODE_BIGRAM, Analyzed, Pipeline, dict_required};
 use crate::{FlushReport, MergeStepReport, TextDoc, TextHit, TextIndexStats};
 use gleaph_graph_kernel::provisioning::dictionary::{
     CompressedDictFinalize, CompressedDictUpload, DictKind, DictStatus,
     MAX_DICT_COMPRESSED_CHUNK_BYTES,
 };
-use gleaph_graph_kernel::provisioning::init_args::TextPositions;
+use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions};
 
 use arena::{BlobArena, BlobRef};
 use quoted::Quoted;
@@ -315,6 +313,8 @@ struct TextMeta {
     /// Whether the index keeps positions for phrase queries, pinned at creation like the
     /// analyzer.
     positions: TextPositions,
+    /// The language whose stems the composite adds, pinned at creation like the analyzer.
+    language: TextLanguage,
     /// Analyzer-2 dictionary identity: xxh3_128 over the concatenated region-16 chunk
     /// bytes, pinned at finalize (0 while absent/uploading).
     dict_digest: u128,
@@ -337,6 +337,7 @@ impl Default for TextMeta {
             analyzer_id: ANALYZER_UNICODE_BIGRAM,
             kinds: Vec::new(),
             positions: TextPositions::Omitted,
+            language: TextLanguage::Unspecified,
             dict_digest: 0,
             dict_len: 0,
             dict_state: DictState::Absent,
@@ -346,6 +347,32 @@ impl Default for TextMeta {
 }
 
 gleaph_graph_kernel::bincode_storable!(TextMeta, "TextMeta");
+
+impl TextMeta {
+    /// The analysis every document and query of the index goes through.
+    const fn pipeline(&self) -> Pipeline {
+        Pipeline::new(self.analyzer_id, self.language)
+    }
+
+    /// The options [`CreationOptions`] pins.
+    const fn creation(&self) -> CreationOptions {
+        CreationOptions {
+            positions: self.positions,
+            language: self.language,
+        }
+    }
+}
+
+/// What an index pins at creation besides its analyzer and dictionary kinds: whether it
+/// keeps positions, and the language whose stems it adds. Install args carry them; a reopen
+/// must match what the meta recorded.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CreationOptions {
+    /// `WITH POSITIONS`.
+    pub positions: TextPositions,
+    /// `LANGUAGE <name>`.
+    pub language: TextLanguage,
+}
 
 /// Durable pending op. Units are carried verbatim so `admin_flush` applies exactly what
 /// was ingested (the analyzer runs once, at enqueue time). Its `stable_record` bytes live in
@@ -419,14 +446,14 @@ where
         Self::init_with_options(memories, init_analyzer, init_kinds, None)
     }
 
-    /// [`init_with_analyzer`](Self::init_with_analyzer) with the install-arg positions
-    /// option: `None` keeps the persisted choice (a reopen), `Some` is recorded into fresh
-    /// meta and must match it on a reopen, like the analyzer id.
+    /// [`init_with_analyzer`](Self::init_with_analyzer) with the install-arg
+    /// [`CreationOptions`]: `None` keeps the persisted choice (a reopen), `Some` is recorded
+    /// into fresh meta and must match it on a reopen, like the analyzer id.
     pub fn init_with_options(
         memories: TextMemories<M>,
         init_analyzer: Option<u32>,
         init_kinds: Vec<DictKind>,
-        init_positions: Option<TextPositions>,
+        init_options: Option<CreationOptions>,
     ) -> Self {
         let mut kinds = init_kinds;
         kinds.sort();
@@ -438,7 +465,8 @@ where
             TextMeta {
                 analyzer_id: init_analyzer.unwrap_or(ANALYZER_UNICODE_BIGRAM),
                 kinds,
-                positions: init_positions.unwrap_or_default(),
+                positions: init_options.unwrap_or_default().positions,
+                language: init_options.unwrap_or_default().language,
                 ..TextMeta::default()
             },
         );
@@ -462,12 +490,12 @@ where
                 header.analyzer_id
             );
         }
-        if let Some(requested) = init_positions {
+        if let Some(requested) = init_options {
             assert!(
-                requested == header.positions,
-                "init positions {:?} do not match the persisted meta positions {:?}",
+                requested == header.creation(),
+                "init options {:?} do not match the persisted meta options {:?}",
                 requested,
-                header.positions
+                header.creation()
             );
         }
         // Plan 0343: the pinned kinds are creation-fixed like the analyzer id — a
@@ -507,7 +535,7 @@ where
         let stores = Self {
             index: SegmentIndex::init(
                 memories.segments,
-                Analyzer::new(header.analyzer_id, 0),
+                header.pipeline().segment_analyzer(),
                 header.positions,
             ),
             meta,
@@ -941,7 +969,10 @@ where
                     doc.key
                 ));
             }
-            let units = analyze_positioned(meta.analyzer_id, &doc.text, meta.positions).stored();
+            let units = meta
+                .pipeline()
+                .analyze_positioned(&doc.text, meta.positions)
+                .stored();
             if units.units().len() > MAX_UNITS_PER_DOC {
                 return Err(format!(
                     "doc key {} expands to {} units, exceeding MAX_UNITS_PER_DOC \
@@ -1132,7 +1163,11 @@ where
     /// required dictionary is not finalized.
     fn phrase(&self, text: &str) -> Result<Phrase, String> {
         self.check_dictionary()?;
-        let analyzed = analyze_positioned(self.meta.get().analyzer_id, text, TextPositions::Kept);
+        let analyzed = self
+            .meta
+            .get()
+            .pipeline()
+            .analyze_positioned(text, TextPositions::Kept);
         Ok(Phrase::new(analyzed.surface()))
     }
 
@@ -1183,9 +1218,8 @@ where
     fn query_terms(&self, query: &str) -> Result<Vec<String>, String> {
         self.check_dictionary()?;
         let meta = self.meta.get();
-        let terms: std::collections::BTreeSet<String> = analyze_pinned(meta.analyzer_id, query)
-            .into_iter()
-            .collect();
+        let terms: std::collections::BTreeSet<String> =
+            meta.pipeline().analyze(query).into_iter().collect();
         Ok(terms.into_iter().collect())
     }
 
@@ -1356,9 +1390,9 @@ thread_local! {
     /// `INIT_ANALYZER` (plan 0343): `None` = no install args captured (reopen);
     /// `Some([])` = no dictionary.
     static INIT_KINDS: RefCell<Option<Vec<DictKind>>> = const { RefCell::new(None) };
-    /// Install-arg positions option recorded by the init handler alongside
+    /// Install-arg creation options recorded by the init handler alongside
     /// `INIT_ANALYZER`: `None` = no install args captured (reopen).
-    static INIT_POSITIONS: RefCell<Option<TextPositions>> = const { RefCell::new(None) };
+    static INIT_OPTIONS: RefCell<Option<CreationOptions>> = const { RefCell::new(None) };
 }
 
 /// Records the install-arg analyzer id for the first open (the init handler must call
@@ -1373,10 +1407,10 @@ pub(crate) fn set_init_kinds(kinds: Option<Vec<DictKind>>) {
     INIT_KINDS.with(|slot| *slot.borrow_mut() = kinds);
 }
 
-/// Records the install-arg positions option for the first open (the init handler must call
+/// Records the install-arg creation options for the first open (the init handler must call
 /// it before any `with_stores`).
-pub(crate) fn set_init_positions(positions: Option<TextPositions>) {
-    INIT_POSITIONS.with(|slot| *slot.borrow_mut() = positions);
+pub(crate) fn set_init_options(options: Option<CreationOptions>) {
+    INIT_OPTIONS.with(|slot| *slot.borrow_mut() = options);
 }
 
 /// Runs `f` against the lazily-opened production store. First use performs the one
@@ -1385,7 +1419,7 @@ pub(crate) fn set_init_positions(positions: Option<TextPositions>) {
 pub(crate) fn with_stores<R>(f: impl FnOnce(&mut TextStores<Memory>) -> R) -> R {
     let init_analyzer = INIT_ANALYZER.with(|slot| *slot.borrow());
     let init_kinds = INIT_KINDS.with(|slot| slot.borrow().clone().unwrap_or_default());
-    let init_positions = INIT_POSITIONS.with(|slot| *slot.borrow());
+    let init_options = INIT_OPTIONS.with(|slot| *slot.borrow());
     STORES.with(|slot| {
         let mut slot = slot.borrow_mut();
         let stores = slot.get_or_insert_with(|| {
@@ -1393,7 +1427,7 @@ pub(crate) fn with_stores<R>(f: impl FnOnce(&mut TextStores<Memory>) -> R) -> R 
                 TextMemories::production(),
                 init_analyzer,
                 init_kinds,
-                init_positions,
+                init_options,
             )
         });
         f(stores)

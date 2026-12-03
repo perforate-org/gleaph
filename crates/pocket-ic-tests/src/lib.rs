@@ -257,6 +257,7 @@ pub fn graph_shard_provision_args(
         text_analyzer_id: 0,
         text_kinds: Vec::new(),
         text_positions: Default::default(),
+        text_language: Default::default(),
     }
 }
 

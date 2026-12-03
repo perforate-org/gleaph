@@ -52,7 +52,10 @@ fn build(docs: &[String], dictionary: &[u8], positions: TextPositions) -> TextSt
         fresh_vector_memories(),
         Some(ANALYZER_MULTILINGUAL),
         vec![DictKind::Japanese],
-        Some(positions),
+        Some(super::CreationOptions {
+            positions,
+            ..Default::default()
+        }),
     );
     for chunk in dictionary.chunks(MAX_DICT_CHUNK_BYTES) {
         stores

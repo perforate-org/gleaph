@@ -45,16 +45,25 @@ The engine decision, its alternatives and the measurements behind it are
 
 ## Analyzers
 
-The analyzer and its dictionaries are fixed when the index is created
-(`ANALYZER <name>` and `WITH DICTIONARY <kind>, ...`). Index and query text go through the same
-pipeline, so normalization always matches on both sides.
+The analyzer, its dictionaries and its language are fixed when the index is created
+(`ANALYZER <name>`, `WITH DICTIONARY <kind>, ...` and `LANGUAGE <name>`). Index and query text go
+through the same pipeline, so normalization always matches on both sides.
 
 | Analyzer | Dictionary | Use for |
 | --- | --- | --- |
-| `multilingual` (default) | none, or `japanese` and/or `korean` | Mixed-script content. Each script run gets its own layer: Japanese through the dictionary when loaded (otherwise bigrams), Han through bigrams, Hangul through the Korean dictionary when loaded (otherwise a particle and ending strip), Latin words through a Porter stem plus the surface form. CJK runs also add bigrams in a separate term space; measured, lemmas plus bigrams beat either alone on Japanese retrieval. |
+| `multilingual` (default) | none, or `japanese` and/or `korean` | Mixed-script content. Each script run gets its own layer: Japanese through the dictionary when loaded (otherwise bigrams), Han through bigrams, Hangul through the Korean dictionary when loaded (otherwise syllable bigrams), Thai, Lao, Khmer and Myanmar through grapheme bigrams, and every other script (Latin, Cyrillic, Arabic, Devanagari and so on) as whole UAX #29 words, numbers included, with no stemming. CJK runs also add bigrams in a separate term space; measured, lemmas plus bigrams beat either alone on Japanese retrieval. |
 | `unicode_bigram` | none | Bigrams for CJK runs, whole words for the rest, with no stemming. `running` does not match `run`. |
 | `japanese` | `japanese` (required) | Japanese only. Its lexicon splits Chinese words wrongly and drops Hangul entirely. |
 | `korean` | `korean` (required) | Korean (`학교에서` matches `학교`). |
+
+`LANGUAGE <name>` (only with `multilingual`) adds that language's Snowball stem of each word
+as a separate term beside the surface word, so `running` matches `run` while the exact form still
+scores. The names are `arabic`, `danish`, `dutch`, `english`, `finnish`, `french`, `german`,
+`greek`, `hungarian`, `italian`, `norwegian`, `portuguese`, `romanian`, `russian`, `spanish`,
+`swedish`, `tamil` and `turkish`. Phrases match surface words only. Measured on BEIR, MLDR and
+MIRACL, stem plus surface gained 0.01 to 0.06 nDCG@10 (worst case French, -0.005) at about twice
+the index size, while the stem alone lost on French, Italian and Arabic, so stemming is an opt-in
+rather than the default. Stop words and diacritic folding gave nothing and are not offered.
 
 Script classification is a pure function of code-point ranges, with no statistical language
 detection, so every replica analyzes the same text the same way. Choosing two dictionary kinds is

@@ -102,6 +102,7 @@ fn install_text_canister(pic: &PocketIc, controller: Option<Principal>) -> Princ
             dict_relay_caller: None,
             kinds: Vec::new(),
             positions: Default::default(),
+            language: Default::default(),
         })
         .expect("encode text init"),
         None,

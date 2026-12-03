@@ -257,7 +257,7 @@ mod tests {
         // Headline: 학교 from 학교에서 (조사 에서 dropped by the PREFIX drop set);
         // the dispatch arm routes id 3 through this same entry point.
         assert_eq!(
-            crate::analyzer::analyze_pinned(crate::analyzer::ANALYZER_KOREAN, "학교에서"),
+            crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_KOREAN).analyze("학교에서"),
             vec!["학교"]
         );
         // Thread-local hygiene: this test binds the GLOBAL pinned slot (Korean).
@@ -421,18 +421,30 @@ mod tests {
         };
         let bigram = |unit: &str| format!("{}{unit}", crate::analyzer_multilingual::BIGRAM_FIELD);
         assert_eq!(
-            crate::analyzer_multilingual::analyze("3ヶ月"),
+            crate::analyzer_multilingual::analyze(
+                "3ヶ月",
+                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+            ),
             vec!["3".to_owned(), "ケ月".to_owned(), bigram("ケ月")],
             "koine folds the ヶ counter through its mecab layer and its bigrams"
         );
         assert_eq!(
-            crate::analyzer_multilingual::analyze("3ヶ月"),
-            crate::analyzer_multilingual::analyze("３ケ月"),
+            crate::analyzer_multilingual::analyze(
+                "3ヶ月",
+                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+            ),
+            crate::analyzer_multilingual::analyze(
+                "３ケ月",
+                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+            ),
             "fullwidth NFKC + fold chain composes on the composite: 3ヶ月 and ３ケ月 unify"
         );
         // The v1 boundary survives the composite: か is never folded to ケ.
         assert_eq!(
-            crate::analyzer_multilingual::analyze("3か月"),
+            crate::analyzer_multilingual::analyze(
+                "3か月",
+                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+            ),
             vec!["3".to_owned(), "か月".to_owned(), bigram("か月")],
             "hiragana counter stays distinct (v1 boundary)"
         );
@@ -440,8 +452,14 @@ mod tests {
         // strips variation selectors too (parity with ids 1/2): the IVS-bearing
         // pure-Han run analyzes byte-identically to its bare base form.
         assert_eq!(
-            crate::analyzer_multilingual::analyze("葛\u{E0100}区"),
-            crate::analyzer_multilingual::analyze("葛区"),
+            crate::analyzer_multilingual::analyze(
+                "葛\u{E0100}区",
+                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+            ),
+            crate::analyzer_multilingual::analyze(
+                "葛区",
+                gleaph_graph_kernel::provisioning::init_args::TextLanguage::Unspecified
+            ),
             "koine strips IVS through the shared pre-pass (parity fix)"
         );
     }

@@ -28,7 +28,7 @@ use std::ops::Bound;
 use candid::{CandidType, Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::{GraphId, IndexNameId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::index::PhysicalIndexId;
-use gleaph_graph_kernel::provisioning::init_args::TextPositions;
+use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions};
 use ic_stable_structures::storable::{Bound as StorableBound, Storable};
 use serde::{Deserialize, Serialize};
 
@@ -83,6 +83,9 @@ pub(crate) struct TextIndexDefRecord {
     /// Whether the index keeps term positions for phrase queries, pinned at creation
     /// (`WITH POSITIONS`); replay equality covers it.
     pub positions: TextPositions,
+    /// The language whose stems the index adds, pinned at creation (`LANGUAGE <name>`);
+    /// replay equality covers it.
+    pub language: TextLanguage,
     /// `None` while `Registered`; always non-anonymous when set.
     pub target: Option<Principal>,
     pub status: TextIndexStatus,
@@ -177,6 +180,21 @@ fn next_available_text_index_id() -> Result<u32, RouterError> {
     }
 }
 
+/// Only the composite (id 0, `multilingual`) stems words, so only it takes a `LANGUAGE`; the
+/// other analyzers refuse one instead of ignoring it.
+pub(crate) fn validate_analyzer_language(
+    analyzer_id: u32,
+    language: TextLanguage,
+) -> Result<(), RouterError> {
+    match (analyzer_id, language) {
+        (_, TextLanguage::Unspecified) | (0, _) => Ok(()),
+        (other, language) => Err(RouterError::InvalidArgument(format!(
+            "analyzer {other} does not take LANGUAGE {} (only multilingual stems words)",
+            language.name().unwrap_or("unspecified")
+        ))),
+    }
+}
+
 /// Validates one (analyzer, kinds) pair against the plan-0343 strict matrix (the
 /// admission mirror of the provision/kernel `dict_required` predicate):
 ///
@@ -256,6 +274,7 @@ pub(crate) struct TextIndexDefinition {
     pub(crate) analyzer_id: u32,
     pub(crate) kinds: Vec<DictKind>,
     pub(crate) positions: TextPositions,
+    pub(crate) language: TextLanguage,
     pub(crate) target: Option<Principal>,
 }
 
@@ -279,6 +298,7 @@ pub(crate) fn register_text_index(
         analyzer_id,
         kinds,
         positions,
+        language,
         target,
     } = definition;
     if target.is_some_and(|target| target == Principal::anonymous()) {
@@ -303,6 +323,7 @@ pub(crate) fn register_text_index(
     kinds.sort();
     kinds.dedup();
     validate_analyzer_kinds(analyzer_id, &kinds)?;
+    validate_analyzer_language(analyzer_id, language)?;
 
     let key = TextIndexKey::new(graph_id, text_index_id);
     if ROUTER_TEXT_INDEXES.with_borrow(|map| map.contains_key(&key)) {
@@ -344,6 +365,7 @@ pub(crate) fn register_text_index(
         analyzer_id,
         kinds,
         positions,
+        language,
         target,
         status: resolve_status(target.is_some()),
     };
@@ -725,6 +747,7 @@ mod tests {
                 analyzer_id: 1,
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
+                language: TextLanguage::Unspecified,
                 target,
             },
             false,
@@ -745,6 +768,7 @@ mod tests {
             analyzer_id: 1,
             kinds: Vec::new(),
             positions: TextPositions::Omitted,
+            language: TextLanguage::Unspecified,
             target: Some(Principal::management_canister()),
             status: TextIndexStatus::Ready,
         };
@@ -764,6 +788,7 @@ mod tests {
             analyzer_id: 2,
             kinds: Vec::new(),
             positions: TextPositions::Omitted,
+            language: TextLanguage::Unspecified,
             target: None,
             status: TextIndexStatus::Registered,
         };
@@ -914,6 +939,7 @@ mod tests {
                     analyzer_id: 1,
                     kinds: Vec::new(),
                     positions: TextPositions::Omitted,
+                    language: TextLanguage::Unspecified,
                     target: Some(Principal::management_canister()),
                 },
                 false
@@ -941,6 +967,7 @@ mod tests {
                 analyzer_id: 1,
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
+                language: TextLanguage::Unspecified,
                 target: Some(Principal::anonymous()),
             },
             false,
@@ -965,6 +992,7 @@ mod tests {
                     analyzer_id: 3,
                     kinds: vec![DictKind::Korean],
                     positions: TextPositions::Omitted,
+                    language: TextLanguage::Unspecified,
                     target: None,
                 },
                 false
@@ -987,6 +1015,7 @@ mod tests {
                 analyzer_id: 4,
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
+                language: TextLanguage::Unspecified,
                 target: None,
             },
             false,
@@ -1012,6 +1041,7 @@ mod tests {
                 analyzer_id: 1,
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
+                language: TextLanguage::Unspecified,
                 target: None,
             },
             false,
@@ -1039,6 +1069,7 @@ mod tests {
                     analyzer_id: 1,
                     kinds: Vec::new(),
                     positions: TextPositions::Omitted,
+                    language: TextLanguage::Unspecified,
                     target: None,
                 },
                 false
@@ -1056,6 +1087,7 @@ mod tests {
                     analyzer_id: 1,
                     kinds: Vec::new(),
                     positions: TextPositions::Omitted,
+                    language: TextLanguage::Unspecified,
                     target: None,
                 },
                 false
@@ -1074,6 +1106,7 @@ mod tests {
                     analyzer_id: 1,
                     kinds: Vec::new(),
                     positions: TextPositions::Omitted,
+                    language: TextLanguage::Unspecified,
                     target: None,
                 },
                 true
@@ -1102,6 +1135,7 @@ mod tests {
                 analyzer_id: 1,
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
+                language: TextLanguage::Unspecified,
                 target: None,
             },
             false,
@@ -1117,6 +1151,10 @@ mod tests {
     fn analyzer_kinds_strict_matrix() {
         use DictKind::{Japanese, Korean};
         // (1, _) → false: the bigram pipeline is dictionary-free.
+        assert!(validate_analyzer_language(0, TextLanguage::English).is_ok());
+        assert!(validate_analyzer_language(1, TextLanguage::Unspecified).is_ok());
+        assert!(validate_analyzer_language(1, TextLanguage::English).is_err());
+        assert!(validate_analyzer_language(2, TextLanguage::German).is_err());
         assert!(validate_analyzer_kinds(1, &[]).is_ok());
         assert!(validate_analyzer_kinds(1, &[Japanese]).is_err());
         // (2, [Japanese]) → true, everything else false.
@@ -1152,6 +1190,7 @@ mod tests {
                 analyzer_id: 1,
                 kinds: Vec::new(),
                 positions: TextPositions::Omitted,
+                language: TextLanguage::Unspecified,
                 target: None,
             },
             false,

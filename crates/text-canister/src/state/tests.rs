@@ -568,7 +568,10 @@ fn phrase_search_needs_positions_and_survives_reopen() {
         regions.clone(),
         Some(ANALYZER_MULTILINGUAL),
         Vec::new(),
-        Some(TextPositions::Kept),
+        Some(CreationOptions {
+            positions: TextPositions::Kept,
+            ..Default::default()
+        }),
     );
     stores
         .enqueue_ingest(vec![
@@ -623,13 +626,82 @@ fn phrase_search_needs_positions_and_survives_reopen() {
     assert!(err.contains("WITH POSITIONS"), "{err}");
 }
 
+/// An index language adds stems: a query word finds its inflections, a phrase still matches
+/// the words as written, and the language is pinned like the analyzer.
+#[test]
+fn a_language_matches_inflections_and_is_pinned() {
+    let english = CreationOptions {
+        positions: TextPositions::Kept,
+        language: TextLanguage::English,
+    };
+    let regions = fresh_regions();
+    let mut stores = TextStores::init_with_options(
+        regions.clone(),
+        Some(ANALYZER_MULTILINGUAL),
+        Vec::new(),
+        Some(english),
+    );
+    stores
+        .enqueue_ingest(vec![
+            doc(1, "running dogs"),
+            doc(2, "a dog runs"),
+            doc(3, "cats sleep"),
+        ])
+        .expect("ingest");
+    flush_all(&mut stores);
+    let mut keys = keys_of(&stores.search("run", 10).expect("search"));
+    keys.sort_unstable();
+    assert_eq!(keys, [1, 2]);
+    assert_eq!(
+        keys_of(&stores.search_phrase("running dogs", 10).expect("phrase")),
+        [1]
+    );
+    assert_eq!(
+        keys_of(&stores.search_phrase("run dog", 10).expect("phrase")),
+        Vec::<u64>::new()
+    );
+
+    let reopened = TextStores::init_with_options(regions.clone(), None, Vec::new(), None);
+    assert_eq!(
+        keys_of(&reopened.search("dog", 10).expect("search")).len(),
+        2
+    );
+    let mismatch = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        TextStores::init_with_options(
+            regions,
+            None,
+            Vec::new(),
+            Some(CreationOptions {
+                language: TextLanguage::German,
+                ..english
+            }),
+        )
+    }));
+    assert!(
+        mismatch.is_err(),
+        "a different language must not reopen the index"
+    );
+
+    // Without a language, words match only as written.
+    let mut plain =
+        TextStores::init_with_analyzer(fresh_regions(), Some(ANALYZER_MULTILINGUAL), Vec::new());
+    plain
+        .enqueue_ingest(vec![doc(1, "running dogs")])
+        .expect("ingest");
+    flush_all(&mut plain);
+    assert_eq!(plain.search("run", 10), Ok(Vec::new()));
+}
+
 #[test]
 fn quoted_runs_in_a_term_query_are_required_phrases() {
     let mut stores = TextStores::init_with_options(
         fresh_regions(),
         Some(ANALYZER_MULTILINGUAL),
         Vec::new(),
-        Some(TextPositions::Kept),
+        Some(CreationOptions {
+            positions: TextPositions::Kept,
+            ..Default::default()
+        }),
     );
     stores
         .enqueue_ingest(vec![
@@ -941,7 +1013,7 @@ fn analyzer2_dict_upload_finalize_and_gates() {
     assert!(stores.upload_dict_chunk(vec![1; 16], None).is_err());
 
     // The pinned tokenizer is resident: recall works engine-side.
-    let units = crate::analyzer::analyze_pinned(ANALYZER_MECAB, "昨日、公園を全力で走った。");
+    let units = crate::analyzer::Pipeline::of(ANALYZER_MECAB).analyze("昨日、公園を全力で走った。");
     assert!(
         units.contains(&"走る".to_string()),
         "lemma recall: {units:?}"
@@ -1211,7 +1283,7 @@ fn framed_round_trip_matches_raw_end_state() {
     );
 
     // The pinned analyzer recalls: the end state is engine-identical to raw upload.
-    let units = crate::analyzer::analyze_pinned(ANALYZER_MECAB, "昨日、公園を全力で走った。");
+    let units = crate::analyzer::Pipeline::of(ANALYZER_MECAB).analyze("昨日、公園を全力で走った。");
     assert!(
         units.contains(&"走る".to_string()),
         "lemma recall: {units:?}"

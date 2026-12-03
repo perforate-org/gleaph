@@ -2660,6 +2660,7 @@ fn text_install_args_with_kinds(analyzer_id: Option<u32>, kinds: Vec<DictKind>) 
         dict_relay_caller: Some(pid(200)),
         kinds,
         positions: Default::default(),
+        language: Default::default(),
     })
     .expect("encode TextCanisterInitArgs")
 }

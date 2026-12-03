@@ -330,6 +330,7 @@ async fn provision_vector_canister(
         text_analyzer_id: 0, // plan 0332: koine (0) is the default; this flow carries no TextIndex resource
         text_kinds: Vec::new(),
         text_positions: Default::default(),
+        text_language: Default::default(),
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canister = match issuance.response() {
@@ -437,6 +438,7 @@ pub(crate) async fn execute_text_index_ddl_for_graph(
             property,
             analyzer,
             dictionaries,
+            language,
             positions,
         } => {
             execute_create_text_index(
@@ -448,6 +450,7 @@ pub(crate) async fn execute_text_index_ddl_for_graph(
                 TextIndexAnalysis {
                     analyzer: analyzer.as_deref(),
                     dictionaries: &dictionaries,
+                    language,
                     positions,
                 },
             )
@@ -468,6 +471,8 @@ pub(crate) struct TextIndexAnalysis<'a> {
     pub(crate) analyzer: Option<&'a str>,
     /// `WITH DICTIONARY <lang>, ...` in declaration order.
     pub(crate) dictionaries: &'a [String],
+    /// `LANGUAGE <name>`.
+    pub(crate) language: gleaph_graph_kernel::provisioning::init_args::TextLanguage,
     /// `WITH POSITIONS`.
     pub(crate) positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
 }
@@ -496,6 +501,7 @@ pub(crate) async fn execute_create_text_index(
     let TextIndexAnalysis {
         analyzer,
         dictionaries,
+        language,
         positions,
     } = analysis;
     use crate::facade::stable::text_index_catalog;
@@ -513,6 +519,7 @@ pub(crate) async fn execute_create_text_index(
         None => TEXT_INDEX_ANALYZER_V0,
         Some(name) => resolve_analyzer_name(name)?,
     };
+    text_index_catalog::validate_analyzer_language(analyzer_id, language)?;
     // Plan 0343: the kinds selection resolves element-wise (unknown kinds fail
     // closed here); the (analyzer, kinds) strict matrix is enforced inside
     // `register_text_index` before any durable or remote effect. The RESOLVED kinds
@@ -557,7 +564,8 @@ pub(crate) async fn execute_create_text_index(
                 && existing.property_id == property_id
                 && existing.analyzer_id == analyzer_id
                 && existing.kinds == kinds
-                && existing.positions == positions;
+                && existing.positions == positions
+                && existing.language == language;
             if !exact {
                 return Err(RouterError::Conflict(format!(
                     "text index already exists with a different declaration: {index_name}"
@@ -605,7 +613,10 @@ pub(crate) async fn execute_create_text_index(
                 TextIndexId::new(raw_id),
                 analyzer_id,
                 &kinds,
-                positions,
+                TextCreation {
+                    positions,
+                    language,
+                },
             )
             .await?,
         )
@@ -624,6 +635,7 @@ pub(crate) async fn execute_create_text_index(
             analyzer_id,
             kinds,
             positions,
+            language,
             target,
         },
         if_not_exists,
@@ -760,6 +772,13 @@ pub(crate) fn text_index_info_by_name(
     Ok(text_index_catalog::text_index_info(&def))
 }
 
+/// What a new text canister pins besides its analyzer and dictionary kinds.
+#[derive(Clone, Copy, Debug)]
+struct TextCreation {
+    positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
+    language: gleaph_graph_kernel::provisioning::init_args::TextLanguage,
+}
+
 /// Issue one standalone `TextIndex(id)` resource through the shared provisioned add-on admission
 /// flow and return the created canister principal. Only callable when a `provision_canister` is
 /// configured (ADR 0035 issuance job → Provision creates the text canister → this caller registers
@@ -769,7 +788,7 @@ async fn provision_text_canister(
     text_index_id: gleaph_graph_kernel::federation::TextIndexId,
     analyzer_id: u32,
     kinds: &[gleaph_graph_kernel::provisioning::dictionary::DictKind],
-    positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
+    creation: TextCreation,
 ) -> Result<
     (
         candid::Principal,
@@ -798,7 +817,8 @@ async fn provision_text_canister(
         // args into the canister init; empty means the dict-less default and the relay
         // streams zero calls.
         text_kinds: kinds.to_vec(),
-        text_positions: positions,
+        text_positions: creation.positions,
+        text_language: creation.language,
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canister = match issuance.response() {
@@ -1213,6 +1233,7 @@ async fn provision_index_canisters(
         text_analyzer_id: 0, // plan 0332: koine (0) is the default; this flow carries no TextIndex resource
         text_kinds: Vec::new(),
         text_positions: Default::default(),
+        text_language: Default::default(),
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canisters = match issuance.response() {
@@ -1706,6 +1727,7 @@ mod tests {
                 analyzer_id: 7,
                 kinds: vec![],
                 positions: Default::default(),
+                language: Default::default(),
                 target: None,
             },
             false,
@@ -1803,6 +1825,39 @@ mod tests {
         ))
         .expect_err("a positions change must conflict");
         assert!(matches!(err, RouterError::Conflict(_)));
+        // And a language: it changes the terms, so it is pinned at creation too.
+        let err = futures::executor::block_on(execute_create_text_index(
+            graph_id,
+            "doc_title_text_idx",
+            "Document",
+            "title",
+            false,
+            TextIndexAnalysis {
+                language: gleaph_graph_kernel::provisioning::init_args::TextLanguage::English,
+                ..TextIndexAnalysis::default()
+            },
+        ))
+        .expect_err("a language change must conflict");
+        assert!(matches!(err, RouterError::Conflict(_)));
+        // An analyzer that does not stem refuses a language instead of ignoring it.
+        let err = futures::executor::block_on(execute_create_text_index(
+            graph_id,
+            "doc_body_bigram_idx",
+            "Document",
+            "body",
+            false,
+            TextIndexAnalysis {
+                analyzer: Some("unicode_bigram"),
+                language: gleaph_graph_kernel::provisioning::init_args::TextLanguage::English,
+                ..TextIndexAnalysis::default()
+            },
+        ))
+        .expect_err("a language on a non-stemming analyzer must be refused");
+        assert!(matches!(err, RouterError::InvalidArgument(_)));
+        assert!(
+            text_index_info_by_name(graph_id, "doc_body_bigram_idx").is_err(),
+            "a refused declaration leaves no row"
+        );
         assert_eq!(
             text_index_info_by_name(graph_id, "doc_title_text_idx").expect("original survives"),
             info
@@ -1947,6 +2002,7 @@ mod tests {
                 analyzer_id: 1,
                 kinds: Vec::new(),
                 positions: Default::default(),
+                language: Default::default(),
                 target: Some(candid::Principal::from_slice(&[63; 29])),
             },
             false,
@@ -2005,6 +2061,7 @@ mod tests {
             analyzer: None,
             dictionaries: Vec::new(),
             positions: Default::default(),
+            language: Default::default(),
         };
 
         futures::executor::block_on(execute_text_index_ddl_for_graph(
@@ -2228,6 +2285,7 @@ mod tests {
                 analyzer_id: 1,
                 kinds: Vec::new(),
                 positions: Default::default(),
+                language: Default::default(),
                 target: Some(canister),
             },
             false,

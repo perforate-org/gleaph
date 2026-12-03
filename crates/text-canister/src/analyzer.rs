@@ -20,15 +20,15 @@
 //! pipeline identity is recorded as [`ANALYZER_ID`] in the index meta cell so index
 //! definitions can pin the exact analyzer that produced their postings.
 
-use gleaph_graph_kernel::provisioning::init_args::TextPositions;
+use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions};
 use serde::{Deserialize, Serialize};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Registered identity of the script-dispatched multilingual composite (plan 0332,
 /// branded `koine`). DDL identifier: `multilingual`. The DEFAULT for any absent
 /// `ANALYZER` clause and the canonical install default. Carries the dictionary
-/// machinery (the same MPD container as id 2) AND the per-script rule layers
-/// (Hangul 조사/어미, Latin Porter, pure-Han bigram fallback).
+/// machinery (the same MPD container as id 2) AND the per-script layers (words whole in
+/// every script, bigrams for CJK, Hangul and Thai-like scripts, stems for an index language).
 pub const ANALYZER_MULTILINGUAL: u32 = 0;
 /// Registered identity of the unicode-bigram pipeline (segmentation + NFKC + lowercase +
 /// CJK bigrams). Registered identities are creation-fixed per index (plan 0331); ids stay
@@ -57,32 +57,73 @@ pub const fn is_registered(id: u32) -> bool {
     )
 }
 
-/// Dispatches one analysis by pinned pipeline id (plan 0331, plan 0332 widening). Ids
-/// are open-validated at the open/admission boundaries, so an unknown id reaching here
-/// is a broken invariant: fail closed loudly instead of silently misanalyzing.
-pub fn analyze_pinned(id: u32, text: &str) -> Vec<String> {
-    match id {
-        ANALYZER_MULTILINGUAL => crate::analyzer_multilingual::analyze(text),
-        ANALYZER_UNICODE_BIGRAM => analyze(text),
-        ANALYZER_MECAB | ANALYZER_KOREAN => crate::analyzer_mecab::analyze(text),
-        other => unreachable!(
-            "unregistered analyzer id {other} passed open validation — broken invariant"
-        ),
-    }
+/// The analysis an index pins at creation: the analyzer and, for the composite, the language
+/// whose stems it adds. Every analysis of a document or a query goes through it, so the two
+/// always agree.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Pipeline {
+    id: u32,
+    language: TextLanguage,
 }
 
-/// [`analyze_pinned`] with each unit's position and role: what a positional index stores
-/// and what a phrase query matches.
-pub fn analyze_positioned(id: u32, text: &str, kept: TextPositions) -> Positioned {
-    match id {
-        ANALYZER_MULTILINGUAL => crate::analyzer_multilingual::analyze_positioned(text, kept),
-        // These pipelines emit one unit per slot, in order.
-        ANALYZER_UNICODE_BIGRAM | ANALYZER_MECAB | ANALYZER_KOREAN => {
-            Positioned::consecutive(analyze_pinned(id, text), kept)
+impl Pipeline {
+    /// Analyzer `id` with `language` (only the composite stems; the others ignore it, and
+    /// admission refuses a language for them).
+    pub const fn new(id: u32, language: TextLanguage) -> Self {
+        Self { id, language }
+    }
+
+    /// Analyzer `id` without a language.
+    pub const fn of(id: u32) -> Self {
+        Self::new(id, TextLanguage::Unspecified)
+    }
+
+    /// The analyzer id.
+    pub const fn id(self) -> u32 {
+        self.id
+    }
+
+    /// The analyzer as segments record it: the id, and the language as its version, so
+    /// segments analyzed with different stems never mix.
+    pub fn segment_analyzer(self) -> concorde_segment::Analyzer {
+        let language = TextLanguage::NAMED
+            .iter()
+            .position(|named| *named == self.language)
+            .map_or(0, |slot| {
+                u32::try_from(slot).unwrap_or(u32::MAX).saturating_add(1)
+            });
+        concorde_segment::Analyzer::new(self.id, language)
+    }
+
+    /// Dispatches one analysis by pinned pipeline id (plan 0331, plan 0332 widening). Ids
+    /// are open-validated at the open/admission boundaries, so an unknown id reaching here
+    /// is a broken invariant: fail closed loudly instead of silently misanalyzing.
+    pub fn analyze(self, text: &str) -> Vec<String> {
+        match self.id {
+            ANALYZER_MULTILINGUAL => crate::analyzer_multilingual::analyze(text, self.language),
+            ANALYZER_UNICODE_BIGRAM => analyze(text),
+            ANALYZER_MECAB | ANALYZER_KOREAN => crate::analyzer_mecab::analyze(text),
+            other => unreachable!(
+                "unregistered analyzer id {other} passed open validation — broken invariant"
+            ),
         }
-        other => unreachable!(
-            "unregistered analyzer id {other} passed open validation — broken invariant"
-        ),
+    }
+
+    /// [`Self::analyze`] with each unit's position and role: what a positional index stores
+    /// and what a phrase query matches.
+    pub fn analyze_positioned(self, text: &str, kept: TextPositions) -> Positioned {
+        match self.id {
+            ANALYZER_MULTILINGUAL => {
+                crate::analyzer_multilingual::analyze_positioned(text, self.language, kept)
+            }
+            // These pipelines emit one unit per slot, in order.
+            ANALYZER_UNICODE_BIGRAM | ANALYZER_MECAB | ANALYZER_KOREAN => {
+                Positioned::consecutive(self.analyze(text), kept)
+            }
+            other => unreachable!(
+                "unregistered analyzer id {other} passed open validation — broken invariant"
+            ),
+        }
     }
 }
 
@@ -440,7 +481,7 @@ mod tests {
         ];
         for fixture in fixtures {
             assert_eq!(
-                analyze_pinned(ANALYZER_UNICODE_BIGRAM, fixture),
+                Pipeline::of(ANALYZER_UNICODE_BIGRAM).analyze(fixture),
                 analyze(fixture),
                 "id-1 dispatch must equal the v1 pipeline on {fixture:?}"
             );
@@ -448,12 +489,12 @@ mod tests {
         // The id-1 units are pure bigram: NO rule layers (no Porter stem, no 조사
         // strip) leak into id 1.
         assert_eq!(
-            analyze_pinned(ANALYZER_UNICODE_BIGRAM, "running"),
+            Pipeline::of(ANALYZER_UNICODE_BIGRAM).analyze("running"),
             vec!["running"],
             "id 1 must NOT stem Latin words"
         );
         assert_eq!(
-            analyze_pinned(ANALYZER_UNICODE_BIGRAM, "학교에서"),
+            Pipeline::of(ANALYZER_UNICODE_BIGRAM).analyze("학교에서"),
             vec!["학교에서"],
             "id 1 must NOT strip 조사"
         );
@@ -468,14 +509,15 @@ mod tests {
         // same contract as before the composite landed.
         if !crate::analyzer_mecab::dictionary_loaded() {
             // dispatch wiring: id 2 routes to analyzer_mecab::analyze (panics); id 0
-            // routes to the composite (Hangul layer works WITHOUT the dictionary —
-            // the distinguishing observable between the two dictionary-carrying ids).
+            // routes to the composite (Hangul works WITHOUT the dictionary, as syllable
+            // bigrams — the distinguishing observable between the two dictionary-carrying ids).
             assert_eq!(
-                analyze_pinned(ANALYZER_MULTILINGUAL, "학교에서"),
-                vec!["학교에서", "학교"],
-                "id-0 Hangul layer works without the dictionary (rule layer)"
+                Pipeline::of(ANALYZER_MULTILINGUAL).analyze("학교에서"),
+                vec!["\u{1F}학교", "\u{1F}교에", "\u{1F}에서"],
+                "id-0 Hangul works without the dictionary (syllable bigrams)"
             );
-            let result = std::panic::catch_unwind(|| analyze_pinned(ANALYZER_MECAB, "走った"));
+            let result =
+                std::panic::catch_unwind(|| Pipeline::of(ANALYZER_MECAB).analyze("走った"));
             assert!(
                 result.is_err(),
                 "id-2 without the dictionary must fail closed"
@@ -484,7 +526,7 @@ mod tests {
             // closed identically (whichever container — ipadic or ko-dic — would be
             // resident, the profile is bound at load, not at dispatch).
             let result_ko =
-                std::panic::catch_unwind(|| analyze_pinned(ANALYZER_KOREAN, "학교에서"));
+                std::panic::catch_unwind(|| Pipeline::of(ANALYZER_KOREAN).analyze("학교에서"));
             assert!(
                 result_ko.is_err(),
                 "id-3 without the dictionary must fail closed"
@@ -492,7 +534,7 @@ mod tests {
             return;
         }
         assert_eq!(
-            analyze_pinned(ANALYZER_MECAB, "走った"),
+            Pipeline::of(ANALYZER_MECAB).analyze("走った"),
             crate::analyzer_mecab::analyze("走った"),
             "id-2 dispatch must equal the whole-text mecab call"
         );
