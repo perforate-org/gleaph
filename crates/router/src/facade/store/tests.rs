@@ -208,6 +208,7 @@ fn register_targeted_text_index(
             kinds: Vec::new(),
             positions: Default::default(),
             language: Default::default(),
+            stop_words: Default::default(),
             target,
         },
         false,

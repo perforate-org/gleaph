@@ -106,12 +106,13 @@ use std::io::Read as _;
 use xxhash_rust::xxh3::xxh3_128;
 
 use crate::analyzer::{ANALYZER_UNICODE_BIGRAM, Analyzed, Pipeline, dict_required};
+use crate::analyzer_multilingual::Words;
 use crate::{FlushReport, MergeStepReport, TextDoc, TextHit, TextIndexStats};
 use gleaph_graph_kernel::provisioning::dictionary::{
     CompressedDictFinalize, CompressedDictUpload, DictKind, DictStatus,
     MAX_DICT_COMPRESSED_CHUNK_BYTES,
 };
-use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions};
+use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 
 use arena::{BlobArena, BlobRef};
 use quoted::Quoted;
@@ -313,8 +314,9 @@ struct TextMeta {
     /// Whether the index keeps positions for phrase queries, pinned at creation like the
     /// analyzer.
     positions: TextPositions,
-    /// The language whose stems the composite adds, pinned at creation like the analyzer.
-    language: TextLanguage,
+    /// What the composite does with words (the language whose stems it adds, whether it drops
+    /// that language's stop words), pinned at creation like the analyzer.
+    words: Words,
     /// Analyzer-2 dictionary identity: xxh3_128 over the concatenated region-16 chunk
     /// bytes, pinned at finalize (0 while absent/uploading).
     dict_digest: u128,
@@ -337,7 +339,7 @@ impl Default for TextMeta {
             analyzer_id: ANALYZER_UNICODE_BIGRAM,
             kinds: Vec::new(),
             positions: TextPositions::Omitted,
-            language: TextLanguage::Unspecified,
+            words: Words::plain(),
             dict_digest: 0,
             dict_len: 0,
             dict_state: DictState::Absent,
@@ -351,27 +353,27 @@ gleaph_graph_kernel::bincode_storable!(TextMeta, "TextMeta");
 impl TextMeta {
     /// The analysis every document and query of the index goes through.
     const fn pipeline(&self) -> Pipeline {
-        Pipeline::new(self.analyzer_id, self.language)
+        Pipeline::new(self.analyzer_id, self.words)
     }
 
     /// The options [`CreationOptions`] pins.
     const fn creation(&self) -> CreationOptions {
         CreationOptions {
             positions: self.positions,
-            language: self.language,
+            words: self.words,
         }
     }
 }
 
 /// What an index pins at creation besides its analyzer and dictionary kinds: whether it
-/// keeps positions, and the language whose stems it adds. Install args carry them; a reopen
-/// must match what the meta recorded.
+/// keeps positions, and what it does with words. Install args carry them; a reopen must match
+/// what the meta recorded.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CreationOptions {
     /// `WITH POSITIONS`.
     pub positions: TextPositions,
-    /// `LANGUAGE <name>`.
-    pub language: TextLanguage,
+    /// `LANGUAGE <name> [WITHOUT STOP WORDS]`.
+    pub words: Words,
 }
 
 /// Durable pending op. Units are carried verbatim so `admin_flush` applies exactly what
@@ -466,7 +468,7 @@ where
                 analyzer_id: init_analyzer.unwrap_or(ANALYZER_UNICODE_BIGRAM),
                 kinds,
                 positions: init_options.unwrap_or_default().positions,
-                language: init_options.unwrap_or_default().language,
+                words: init_options.unwrap_or_default().words,
                 ..TextMeta::default()
             },
         );

@@ -10,6 +10,7 @@ use ic_stable_structures::VectorMemory;
 
 use super::*;
 use crate::analyzer::{ANALYZER_KOREAN, ANALYZER_MECAB, ANALYZER_MULTILINGUAL};
+use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextStopWords};
 
 type TestStores = TextStores<VectorMemory>;
 type TestMemories = TextMemories<VectorMemory>;
@@ -632,7 +633,7 @@ fn phrase_search_needs_positions_and_survives_reopen() {
 fn a_language_matches_inflections_and_is_pinned() {
     let english = CreationOptions {
         positions: TextPositions::Kept,
-        language: TextLanguage::English,
+        words: Words::stemmed(TextLanguage::English),
     };
     let regions = fresh_regions();
     let mut stores = TextStores::init_with_options(
@@ -672,7 +673,7 @@ fn a_language_matches_inflections_and_is_pinned() {
             None,
             Vec::new(),
             Some(CreationOptions {
-                language: TextLanguage::German,
+                words: Words::stemmed(TextLanguage::German),
                 ..english
             }),
         )
@@ -690,6 +691,66 @@ fn a_language_matches_inflections_and_is_pinned() {
         .expect("ingest");
     flush_all(&mut plain);
     assert_eq!(plain.search("run", 10), Ok(Vec::new()));
+}
+
+/// An index without its language's stop words neither stores nor searches them: a query of
+/// them alone finds nothing, a phrase across one matches any word in its place, and the
+/// choice is pinned like the language.
+#[test]
+fn dropped_stop_words_are_left_out_of_documents_and_queries() {
+    let dropping = CreationOptions {
+        positions: TextPositions::Kept,
+        words: Words::new(TextLanguage::English, TextStopWords::Dropped).expect("a language"),
+    };
+    let regions = fresh_regions();
+    let mut stores = TextStores::init_with_options(
+        regions.clone(),
+        Some(ANALYZER_MULTILINGUAL),
+        Vec::new(),
+        Some(dropping),
+    );
+    stores
+        .enqueue_ingest(vec![
+            doc(1, "the theory of everything"),
+            doc(2, "a theory for everything"),
+            doc(3, "theory everything"),
+            doc(4, "the cat"),
+        ])
+        .expect("ingest");
+    flush_all(&mut stores);
+    assert_eq!(stores.search("the", 10), Ok(Vec::new()));
+    assert_eq!(keys_of(&stores.search("the cat", 10).expect("search")), [4]);
+    let mut keys = keys_of(
+        &stores
+            .search_phrase("theory of everything", 10)
+            .expect("phrase"),
+    );
+    keys.sort_unstable();
+    assert_eq!(keys, [1, 2]);
+    assert_eq!(
+        keys_of(
+            &stores
+                .search_phrase("theory everything", 10)
+                .expect("phrase")
+        ),
+        [3]
+    );
+
+    let mismatch = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        TextStores::init_with_options(
+            regions,
+            None,
+            Vec::new(),
+            Some(CreationOptions {
+                words: Words::stemmed(TextLanguage::English),
+                ..dropping
+            }),
+        )
+    }));
+    assert!(
+        mismatch.is_err(),
+        "keeping stop words must not reopen an index that drops them"
+    );
 }
 
 #[test]

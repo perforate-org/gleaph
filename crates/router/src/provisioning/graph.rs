@@ -342,6 +342,7 @@ pub(crate) async fn create_graph_admission(
         text_kinds: Vec::new(),
         text_positions: Default::default(),
         text_language: Default::default(),
+        text_stop_words: Default::default(),
     };
     create_graph_admission_with(
         caller,
@@ -750,6 +751,7 @@ fn build_install_args_with_router(
                     kinds: args.text_kinds.clone(),
                     positions: args.text_positions,
                     language: args.text_language,
+                    stop_words: args.text_stop_words,
                 };
                 Encode!(&init).expect("encode TextCanisterInitArgs")
             }
@@ -871,6 +873,7 @@ mod tests {
             text_kinds: Vec::new(),
             text_positions: Default::default(),
             text_language: Default::default(),
+            text_stop_words: Default::default(),
         }
     }
 
@@ -992,7 +995,7 @@ mod tests {
         use gleaph_graph_kernel::federation::TextIndexId;
         use gleaph_graph_kernel::provisioning::dictionary::DictKind;
         use gleaph_graph_kernel::provisioning::init_args::{
-            TextCanisterInitArgs, TextLanguage, TextPositions,
+            TextCanisterInitArgs, TextLanguage, TextPositions, TextStopWords,
         };
 
         let router = Principal::from_slice(&[0x41; 29]);
@@ -1009,6 +1012,7 @@ mod tests {
             text_kinds: vec![DictKind::Japanese],
             text_positions: TextPositions::Kept,
             text_language: TextLanguage::English,
+            text_stop_words: TextStopWords::Dropped,
             ..base
         };
         let install_args =
@@ -1024,6 +1028,11 @@ mod tests {
         );
         assert_eq!(init.positions, TextPositions::Kept, "so do positions");
         assert_eq!(init.language, TextLanguage::English, "and the language");
+        assert_eq!(
+            init.stop_words,
+            TextStopWords::Dropped,
+            "and its stop words"
+        );
     }
 
     #[test]
@@ -1798,6 +1807,7 @@ mod tests {
                 text_kinds: Vec::new(),
                 text_positions: Default::default(),
                 text_language: Default::default(),
+                text_stop_words: Default::default(),
             };
             let graph_canister = Principal::from_slice(&[0x50; 29]);
             let created = vec![CreatedResource {

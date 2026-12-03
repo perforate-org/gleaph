@@ -42,11 +42,14 @@
 //!      a term of its own like the bigrams: measured on MIRACL, MLDR and BEIR, the stem
 //!      beside the word gains in every language tried but French (−0.005 nDCG@10), while
 //!      the stem alone, or a stem counted as the same term as the word, loses in several.
+//!      An index that drops stop words ([`TextStopWords::Dropped`]) leaves out the words of
+//!      its language's Snowball stop list, surface and stem alike.
 //!
 //! ## Positions
 //!
 //! Each run takes slots in order ([`analyze_positioned`]): a word one slot, its stem
-//! sharing it; a dictionary-segmented Hangul run a slot per lemma; a bigram run a slot per
+//! sharing it, a dropped stop word one slot holding nothing (so a phrase across it matches any
+//! word there, as in Lucene); a dictionary-segmented Hangul run a slot per lemma; a bigram run a slot per
 //! bigram, a Japanese run's lemmas sharing the first. A phrase matches on the surface units
 //! only (words and bigrams), never on a stem or a CJK lemma: the dictionary may segment a run
 //! differently in a query and in a document, while bigrams spell the run the same way in
@@ -55,7 +58,7 @@
 //! Output order follows input order; duplicates are preserved.
 
 use crate::analyzer::{Placing, Positioned};
-use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions};
+use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
 use unicode_segmentation::UnicodeSegmentation;
 
 /// The prefix of every bigram unit: a control character no other unit contains
@@ -197,54 +200,160 @@ fn layer_hangul(run: &str, out: &mut Vec<String>) -> Placing {
     Placing::Cjk { lemmas: 0 }
 }
 
-/// A word: itself, then with a language its stem behind [`STEM_FIELD`].
-fn layer_word(word: &str, language: TextLanguage, out: &mut Vec<String>) {
-    let word = word
-        .strip_suffix("'s")
-        .or_else(|| word.strip_suffix("\u{2019}s"))
-        .filter(|rest| !rest.is_empty())
-        .unwrap_or(word);
-    out.push(word.to_owned());
-    if let Some(stemmer) = stemmer(language) {
-        out.push(format!("{STEM_FIELD}{}", stemmer.stem(word)));
+/// What the composite does with a word (not CJK, Hangul or an unspaced script) in the index
+/// language: whether it adds the stem, and whether it drops the language's stop words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Words {
+    language: TextLanguage,
+    stop_words: TextStopWords,
+}
+
+impl Words {
+    /// Words as written: no stems, no stop words dropped.
+    pub const fn plain() -> Self {
+        Self::stemmed(TextLanguage::Unspecified)
+    }
+
+    /// The stems of `language` beside the words, every word kept.
+    pub const fn stemmed(language: TextLanguage) -> Self {
+        Self {
+            language,
+            stop_words: TextStopWords::Kept,
+        }
+    }
+
+    /// The stems of `language`, its stop words dropped as `stop_words` says. `None` for stop
+    /// words dropped without a language: no list says which.
+    pub const fn new(language: TextLanguage, stop_words: TextStopWords) -> Option<Self> {
+        match (language, stop_words) {
+            (TextLanguage::Unspecified, TextStopWords::Dropped) => None,
+            _ => Some(Self {
+                language,
+                stop_words,
+            }),
+        }
+    }
+
+    /// The language whose stems are added.
+    pub const fn language(self) -> TextLanguage {
+        self.language
+    }
+
+    /// Whether the language's stop words are dropped.
+    pub const fn stop_words(self) -> TextStopWords {
+        self.stop_words
+    }
+
+    /// The slot of the language in [`TextLanguage::NAMED`].
+    fn slot(self) -> Option<usize> {
+        TextLanguage::NAMED
+            .iter()
+            .position(|named| *named == self.language)
+    }
+
+    /// Emits `word`, then with a language its stem behind [`STEM_FIELD`]. Returns whether it
+    /// emitted anything: a stop word of a dropping index emits nothing.
+    fn layer(self, word: &str, out: &mut Vec<String>) -> Emitted {
+        let word = word
+            .strip_suffix("'s")
+            .or_else(|| word.strip_suffix("\u{2019}s"))
+            .filter(|rest| !rest.is_empty())
+            .unwrap_or(word);
+        if self.is_stop_word(word) {
+            return Emitted::Nothing;
+        }
+        out.push(word.to_owned());
+        if let Some(stemmer) = self.stemmer() {
+            out.push(format!("{STEM_FIELD}{}", stemmer.stem(word)));
+        }
+        Emitted::Units
+    }
+
+    /// True for a word of the language's stop list when the index drops them.
+    fn is_stop_word(self, word: &str) -> bool {
+        self.stop_words == TextStopWords::Dropped
+            && self
+                .stop_list()
+                .is_some_and(|list| list.binary_search(&word).is_ok())
+    }
+
+    /// The language's Snowball stop list (as NLTK and PostgreSQL ship it), sorted once per
+    /// language.
+    fn stop_list(self) -> Option<&'static [&'static str]> {
+        use std::sync::OnceLock;
+        static LISTS: [OnceLock<Vec<&'static str>>; TextLanguage::NAMED.len()] =
+            [const { OnceLock::new() }; TextLanguage::NAMED.len()];
+        let code = match self.language {
+            TextLanguage::Unspecified => return None,
+            TextLanguage::Arabic => "ar",
+            TextLanguage::Danish => "da",
+            TextLanguage::Dutch => "nl",
+            TextLanguage::English => "en",
+            TextLanguage::Finnish => "fi",
+            TextLanguage::French => "fr",
+            TextLanguage::German => "de",
+            TextLanguage::Greek => "el",
+            TextLanguage::Hungarian => "hu",
+            TextLanguage::Italian => "it",
+            TextLanguage::Norwegian => "no",
+            TextLanguage::Portuguese => "pt",
+            TextLanguage::Romanian => "ro",
+            TextLanguage::Russian => "ru",
+            TextLanguage::Spanish => "es",
+            TextLanguage::Swedish => "sv",
+            TextLanguage::Tamil => "ta",
+            TextLanguage::Turkish => "tr",
+        };
+        let list = LISTS.get(self.slot()?)?.get_or_init(|| {
+            let mut list = stop_words::lookup(code).unwrap_or_default().to_vec();
+            list.sort_unstable();
+            list
+        });
+        Some(list)
+    }
+
+    /// The Snowball stemmer of the language, built once per language.
+    fn stemmer(self) -> Option<&'static rust_stemmers::Stemmer> {
+        use rust_stemmers::{Algorithm, Stemmer};
+        use std::sync::OnceLock;
+        static STEMMERS: [OnceLock<Stemmer>; TextLanguage::NAMED.len()] =
+            [const { OnceLock::new() }; TextLanguage::NAMED.len()];
+        let algorithm = match self.language {
+            TextLanguage::Unspecified => return None,
+            TextLanguage::Arabic => Algorithm::Arabic,
+            TextLanguage::Danish => Algorithm::Danish,
+            TextLanguage::Dutch => Algorithm::Dutch,
+            TextLanguage::English => Algorithm::English,
+            TextLanguage::Finnish => Algorithm::Finnish,
+            TextLanguage::French => Algorithm::French,
+            TextLanguage::German => Algorithm::German,
+            TextLanguage::Greek => Algorithm::Greek,
+            TextLanguage::Hungarian => Algorithm::Hungarian,
+            TextLanguage::Italian => Algorithm::Italian,
+            TextLanguage::Norwegian => Algorithm::Norwegian,
+            TextLanguage::Portuguese => Algorithm::Portuguese,
+            TextLanguage::Romanian => Algorithm::Romanian,
+            TextLanguage::Russian => Algorithm::Russian,
+            TextLanguage::Spanish => Algorithm::Spanish,
+            TextLanguage::Swedish => Algorithm::Swedish,
+            TextLanguage::Tamil => Algorithm::Tamil,
+            TextLanguage::Turkish => Algorithm::Turkish,
+        };
+        Some(
+            STEMMERS
+                .get(self.slot()?)?
+                .get_or_init(|| Stemmer::create(algorithm)),
+        )
     }
 }
 
-/// The Snowball stemmer of `language`, built once per language.
-fn stemmer(language: TextLanguage) -> Option<&'static rust_stemmers::Stemmer> {
-    use rust_stemmers::{Algorithm, Stemmer};
-    use std::sync::OnceLock;
-    static STEMMERS: [OnceLock<Stemmer>; TextLanguage::NAMED.len()] =
-        [const { OnceLock::new() }; TextLanguage::NAMED.len()];
-    let algorithm = match language {
-        TextLanguage::Unspecified => return None,
-        TextLanguage::Arabic => Algorithm::Arabic,
-        TextLanguage::Danish => Algorithm::Danish,
-        TextLanguage::Dutch => Algorithm::Dutch,
-        TextLanguage::English => Algorithm::English,
-        TextLanguage::Finnish => Algorithm::Finnish,
-        TextLanguage::French => Algorithm::French,
-        TextLanguage::German => Algorithm::German,
-        TextLanguage::Greek => Algorithm::Greek,
-        TextLanguage::Hungarian => Algorithm::Hungarian,
-        TextLanguage::Italian => Algorithm::Italian,
-        TextLanguage::Norwegian => Algorithm::Norwegian,
-        TextLanguage::Portuguese => Algorithm::Portuguese,
-        TextLanguage::Romanian => Algorithm::Romanian,
-        TextLanguage::Russian => Algorithm::Russian,
-        TextLanguage::Spanish => Algorithm::Spanish,
-        TextLanguage::Swedish => Algorithm::Swedish,
-        TextLanguage::Tamil => Algorithm::Tamil,
-        TextLanguage::Turkish => Algorithm::Turkish,
-    };
-    let slot = TextLanguage::NAMED
-        .iter()
-        .position(|named| *named == language)?;
-    Some(
-        STEMMERS
-            .get(slot)?
-            .get_or_init(|| Stemmer::create(algorithm)),
-    )
+/// Whether [`Words::layer`] emitted units for a word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Emitted {
+    /// The word, and its stem with a language.
+    Units,
+    /// Nothing: a dropped stop word.
+    Nothing,
 }
 
 // -- Top-level analyzer entry point --------------------------------------------------------
@@ -252,12 +361,12 @@ fn stemmer(language: TextLanguage) -> Option<&'static rust_stemmers::Stemmer> {
 /// The composite analyzer. Walks the pre-passed text under UAX #29 segmentation,
 /// accumulates maximal per-class script runs, and dispatches each run to its
 /// layer. Output order follows input order; duplicates preserved.
-pub fn analyze(text: &str, language: TextLanguage) -> Vec<String> {
-    analyze_positioned(text, language, TextPositions::Omitted).into_units()
+pub fn analyze(text: &str, words: Words) -> Vec<String> {
+    analyze_positioned(text, words, TextPositions::Omitted).into_units()
 }
 
 /// [`analyze`] with each unit's slot and role (the module's "Positions").
-pub fn analyze_positioned(text: &str, language: TextLanguage, kept: TextPositions) -> Positioned {
+pub fn analyze_positioned(text: &str, words: Words, kept: TextPositions) -> Positioned {
     let pre = morph_dict::normalize::prepass(text);
     let mut out = Positioned::new(kept);
     let mut run = Run::default();
@@ -266,24 +375,24 @@ pub fn analyze_positioned(text: &str, language: TextLanguage, kept: TextPosition
         // A segment without a word character (a space, punctuation, an emoji) ends the run
         // and contributes nothing.
         if !segment.chars().any(is_word_char) {
-            run.flush(language, &mut out);
+            run.flush(words, &mut out);
             continue;
         }
         // A gap between segments ends the run: UAX #29 splits CJK and Thai per character,
         // so their runs accumulate across adjacent segments, but never across a gap.
         if prev_segment_end != Some(start) {
-            run.flush(language, &mut out);
+            run.flush(words, &mut out);
         }
         for c in segment.chars() {
-            run.push(c, language, &mut out);
+            run.push(c, words, &mut out);
         }
         // A word ends with its segment even when the next one is adjacent.
         if run.class == Some(ScriptClass::Word) {
-            run.flush(language, &mut out);
+            run.flush(words, &mut out);
         }
         prev_segment_end = Some(start + segment.len());
     }
-    run.flush(language, &mut out);
+    run.flush(words, &mut out);
     out
 }
 
@@ -296,17 +405,17 @@ struct Run {
 
 impl Run {
     /// Adds `c`, first flushing a run of another class.
-    fn push(&mut self, c: char, language: TextLanguage, out: &mut Positioned) {
+    fn push(&mut self, c: char, words: Words, out: &mut Positioned) {
         let class = classify(c);
         if self.class != Some(class) {
-            self.flush(language, out);
+            self.flush(words, out);
             self.class = Some(class);
         }
         self.text.push(c);
     }
 
     /// Dispatches the run to its layer and starts an empty one.
-    fn flush(&mut self, language: TextLanguage, positioned: &mut Positioned) {
+    fn flush(&mut self, words: Words, positioned: &mut Positioned) {
         let Some(class) = self.class.take() else {
             return;
         };
@@ -327,8 +436,10 @@ impl Run {
                 if !run.chars().any(is_word_char) {
                     return;
                 }
-                layer_word(&run, language, out);
-                Placing::OneSlot
+                match words.layer(&run, out) {
+                    Emitted::Units => Placing::OneSlot,
+                    Emitted::Nothing => Placing::Empty,
+                }
             }
         };
         positioned.place_from(from, placing);
@@ -339,7 +450,8 @@ impl Run {
 mod tests {
     use super::*;
 
-    const NONE: TextLanguage = TextLanguage::Unspecified;
+    const NONE: Words = Words::plain();
+    const ENGLISH: Words = Words::stemmed(TextLanguage::English);
 
     /// `units` as bigram-field units.
     fn bigrams<const N: usize>(units: [&str; N]) -> Vec<String> {
@@ -358,7 +470,7 @@ mod tests {
     #[test]
     fn positions_give_words_and_bigrams_a_slot_each() {
         let text = "Running dogs 全文検索 x";
-        let positioned = analyze_positioned(text, TextLanguage::English, TextPositions::Kept);
+        let positioned = analyze_positioned(text, ENGLISH, TextPositions::Kept);
         let [full, middle, search] = bigrams(["全文", "文検", "検索"]).try_into().expect("three");
         let surface: Vec<(u32, String)> = positioned
             .surface()
@@ -382,11 +494,11 @@ mod tests {
             .map(|(position, unit)| (position, unit.as_str()))
             .collect();
         assert!(all.contains(&(0, "\u{1E}run")) && all.contains(&(1, "\u{1E}dog")));
-        let omitted = analyze_positioned(text, TextLanguage::English, TextPositions::Omitted);
+        let omitted = analyze_positioned(text, ENGLISH, TextPositions::Omitted);
         assert_eq!(omitted.surface().count(), 0);
         assert_eq!(omitted.units(), stored.units());
         assert!(omitted.stored().positioned().is_none());
-        assert_eq!(analyze(text, TextLanguage::English), stored.units());
+        assert_eq!(analyze(text, ENGLISH), stored.units());
     }
 
     /// Loads the ipadic container built from the MeCab-format images under
@@ -434,15 +546,15 @@ mod tests {
     fn a_language_adds_stems_behind_their_prefix() {
         assert_eq!(analyze("running runs", NONE), words(["running", "runs"]));
         assert_eq!(
-            analyze("running run", TextLanguage::English),
+            analyze("running run", ENGLISH),
             words(["running", "\u{1E}run", "run", "\u{1E}run"])
         );
         assert_eq!(
-            analyze("книги", TextLanguage::Russian),
+            analyze("книги", Words::stemmed(TextLanguage::Russian)),
             words(["книги", "\u{1E}книг"])
         );
         // CJK runs take no stems.
-        assert_eq!(analyze("数据", TextLanguage::English), bigrams(["数据"]));
+        assert_eq!(analyze("数据", ENGLISH), bigrams(["数据"]));
     }
 
     #[test]
@@ -507,7 +619,7 @@ mod tests {
     fn mixed_script_composite_document() {
         crate::analyzer_mecab::reset();
         assert_eq!(
-            analyze("running 학교 数据 2026年", TextLanguage::English),
+            analyze("running 학교 数据 2026年", ENGLISH),
             [
                 words(["running", "\u{1E}run"]),
                 bigrams(["학교", "数据"]),
@@ -528,13 +640,113 @@ mod tests {
             "running 학교에서 数据 ภาษา",
         ];
         for fixture in fixtures {
-            for language in [NONE, TextLanguage::English] {
+            for words in [NONE, ENGLISH] {
                 assert_eq!(
-                    analyze(fixture, language),
-                    analyze(fixture, language),
+                    analyze(fixture, words),
+                    analyze(fixture, words),
                     "deterministic on {fixture:?}"
                 );
             }
+        }
+    }
+
+    /// English with its stop words dropped.
+    fn english_without_stop_words() -> Words {
+        Words::new(TextLanguage::English, TextStopWords::Dropped).expect("a language")
+    }
+
+    /// A dropping index leaves out the language's stop words, surface and stem alike, and
+    /// keeps every other word; an index that keeps them, or has no language, drops none.
+    #[test]
+    fn stop_words_go_only_when_the_index_drops_them() {
+        let dropping = english_without_stop_words();
+        assert_eq!(
+            analyze("The Theory of Everything", dropping),
+            words(["theory", "\u{1E}theori", "everything", "\u{1E}everyth"])
+        );
+        // The possessive goes before the list is consulted; numbers, other scripts and CJK
+        // stay.
+        assert_eq!(
+            analyze("it's 2019 Москва 数据", dropping),
+            [
+                words(["2019", "\u{1E}2019", "москва", "\u{1E}москва"]),
+                bigrams(["数据"])
+            ]
+            .concat()
+        );
+        assert_eq!(
+            analyze("the theory", ENGLISH),
+            words(["the", "\u{1E}the", "theory", "\u{1E}theori"])
+        );
+        assert_eq!(analyze("the theory", NONE), words(["the", "theory"]));
+        // Each language drops its own list.
+        let german = Words::new(TextLanguage::German, TextStopWords::Dropped).expect("a language");
+        assert_eq!(
+            analyze("die Katze und der Hund", german),
+            words(["katze", "\u{1E}katz", "hund", "\u{1E}hund"])
+        );
+        assert_eq!(
+            analyze("the dog", german),
+            words(["the", "\u{1E}the", "dog", "\u{1E}dog"])
+        );
+        // A text of stop words alone has no units, so a query of them finds nothing.
+        assert!(analyze("to be or not to be", dropping).is_empty());
+    }
+
+    /// Without a language no list says which words to drop.
+    #[test]
+    fn stop_words_need_a_language() {
+        assert_eq!(
+            Words::new(TextLanguage::Unspecified, TextStopWords::Dropped),
+            None
+        );
+        assert_eq!(
+            Words::new(TextLanguage::Unspecified, TextStopWords::Kept),
+            Some(NONE)
+        );
+        assert_eq!(
+            Words::new(TextLanguage::English, TextStopWords::Kept),
+            Some(ENGLISH)
+        );
+    }
+
+    /// A dropped word keeps its slot empty: the words around it stay as far apart as they
+    /// were written, so a phrase across it matches any word in its place.
+    #[test]
+    fn a_dropped_stop_word_keeps_its_slot() {
+        let positioned = analyze_positioned(
+            "Out of the Memory",
+            english_without_stop_words(),
+            TextPositions::Kept,
+        );
+        let surface: Vec<(u32, &str)> = positioned.surface().collect();
+        assert_eq!(surface, [(3, "memory")]);
+        let positioned = analyze_positioned(
+            "theory of everything",
+            english_without_stop_words(),
+            TextPositions::Kept,
+        );
+        let surface: Vec<(u32, &str)> = positioned.surface().collect();
+        assert_eq!(surface, [(0, "theory"), (2, "everything")]);
+        // Without positions nothing is placed.
+        let omitted = analyze_positioned(
+            "theory of everything",
+            english_without_stop_words(),
+            TextPositions::Omitted,
+        );
+        assert_eq!(omitted.surface().count(), 0);
+        assert!(omitted.stored().positioned().is_none());
+    }
+
+    /// Every named language has a stop list.
+    #[test]
+    fn every_language_has_a_stop_list() {
+        for language in TextLanguage::NAMED {
+            let words = Words::new(language, TextStopWords::Dropped).expect("a language");
+            assert!(
+                words.stop_list().is_some_and(|list| !list.is_empty()),
+                "{language:?} has no stop list"
+            );
         }
     }
 

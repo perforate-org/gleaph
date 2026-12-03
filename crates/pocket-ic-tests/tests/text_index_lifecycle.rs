@@ -103,6 +103,7 @@ fn install_text_canister(pic: &PocketIc, controller: Option<Principal>) -> Princ
             kinds: Vec::new(),
             positions: Default::default(),
             language: Default::default(),
+            stop_words: Default::default(),
         })
         .expect("encode text init"),
         None,

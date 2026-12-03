@@ -29,7 +29,7 @@
 
 use gleaph_gql::types::EdgeDirection;
 use gleaph_graph_kernel::index::IndexedPropertyKind;
-use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions};
+use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
 use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -50,7 +50,7 @@ pub enum IndexDdlStatement {
 ///
 /// Grammar (recorded decision, 2026-08-26; analyzer clause per plan 0331; dictionary
 /// clause per plan 0343):
-/// `CREATE TEXT INDEX [IF NOT EXISTS] <name> FOR (<var>:<Label>) ON (<same var>.<prop>) [ ANALYZER <ident> [WITH DICTIONARY <lang>[, ...]] ] [LANGUAGE <name>] [WITH POSITIONS]`
+/// `CREATE TEXT INDEX [IF NOT EXISTS] <name> FOR (<var>:<Label>) ON (<same var>.<prop>) [ ANALYZER <ident> [WITH DICTIONARY <lang>[, ...]] ] [LANGUAGE <name> [WITHOUT STOP WORDS]] [WITH POSITIONS]`
 /// and `DROP TEXT INDEX <name> [IF EXISTS]`. The optional analyzer clause parses after
 /// the ON group, case-insensitive keyword, identifier token (implementation name, never
 /// a numeric id). An absent clause is `None` = the default analyzer — plan 0332
@@ -83,6 +83,9 @@ pub enum TextIndexDdlStatement {
         /// The language whose stems the index adds (`LANGUAGE <name>`, after any dictionary
         /// clause); unspecified by default. Which analyzers take one is admission-owned.
         language: TextLanguage,
+        /// Whether the index drops its language's stop words (`WITHOUT STOP WORDS`, right
+        /// after the language, which it needs); kept by default.
+        stop_words: TextStopWords,
         /// Whether the index keeps term positions for phrase queries (`WITH POSITIONS`, the
         /// last clause); omitted by default, since positions grow the index.
         positions: TextPositions,
@@ -286,6 +289,28 @@ pub fn try_parse_text(
     Some(parse_text(trimmed))
 }
 
+/// The optional `LANGUAGE <name> [WITHOUT STOP WORDS]` clause of a `CREATE TEXT INDEX`: the
+/// stop words follow the language, since only a language has a list of them.
+fn parse_text_language(
+    cur: &mut Cursor<'_>,
+) -> Result<(TextLanguage, TextStopWords), TextIndexDdlParseError> {
+    if !cur.try_consume_ascii_ci("LANGUAGE") {
+        return Ok((TextLanguage::Unspecified, TextStopWords::Kept));
+    }
+    cur.skip_ws();
+    let raw = cur.parse_ident()?;
+    let language =
+        TextLanguage::from_name(&raw).ok_or(TextIndexDdlParseError::UnknownLanguage(raw))?;
+    let stop_words = if cur.try_consume_ascii_ci("WITHOUT") {
+        cur.expect_ascii_ci("STOP")?;
+        cur.expect_ascii_ci("WORDS")?;
+        TextStopWords::Dropped
+    } else {
+        TextStopWords::Kept
+    };
+    Ok((language, stop_words))
+}
+
 fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseError> {
     let mut cur = Cursor::new(query);
     cur.skip_ws();
@@ -339,13 +364,7 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
             Vec::new()
         };
         // Optional LANGUAGE clause: after any dictionary clause, before WITH POSITIONS.
-        let language = if cur.try_consume_ascii_ci("LANGUAGE") {
-            cur.skip_ws();
-            let raw = cur.parse_ident()?;
-            TextLanguage::from_name(&raw).ok_or(TextIndexDdlParseError::UnknownLanguage(raw))?
-        } else {
-            TextLanguage::Unspecified
-        };
+        let (language, stop_words) = parse_text_language(&mut cur)?;
         let positions = if cur.try_consume_ascii_ci("WITH") {
             cur.expect_ascii_ci("POSITIONS")?;
             TextPositions::Kept
@@ -365,6 +384,7 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
             analyzer,
             dictionaries,
             language,
+            stop_words,
             positions,
         })
     } else if cur.consume_ascii_ci("DROP") {
@@ -1770,6 +1790,7 @@ mod tests {
                 analyzer: None,
                 dictionaries: Vec::new(),
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1806,6 +1827,7 @@ mod tests {
                 analyzer: None,
                 dictionaries: Vec::new(),
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1829,6 +1851,7 @@ mod tests {
                 analyzer: Some("japanese".into()),
                 dictionaries: Vec::new(),
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1848,6 +1871,7 @@ mod tests {
                 analyzer: Some("UNICODE_BIGRAM".into()),
                 dictionaries: Vec::new(),
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1869,6 +1893,7 @@ mod tests {
                 analyzer: Some("multilingual".into()),
                 dictionaries: Vec::new(),
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1888,6 +1913,7 @@ mod tests {
                 analyzer: Some("korean".into()),
                 dictionaries: Vec::new(),
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1962,6 +1988,7 @@ mod tests {
                 analyzer: Some("japanese".into()),
                 dictionaries: Vec::new(),
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
             }
         );
@@ -1981,6 +2008,7 @@ mod tests {
                 analyzer: Some("japanese".into()),
                 dictionaries: vec!["japanese".to_string()],
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
             }
         );
@@ -2001,6 +2029,7 @@ mod tests {
                 analyzer: Some("multilingual".into()),
                 dictionaries: vec!["korean".to_string(), "japanese".to_string()],
                 language: TextLanguage::Unspecified,
+                stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
             }
         );
@@ -2103,6 +2132,59 @@ mod tests {
                 "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) WITH POSITIONS LANGUAGE english"
             ),
             Err(TextIndexDdlParseError::TrailingInput)
+        );
+    }
+
+    #[test]
+    fn text_ddl_parses_stop_words_after_a_language() {
+        let options = |query: &str| match try_parse_text(query).expect("text DDL") {
+            Ok(TextIndexDdlStatement::Create {
+                language,
+                stop_words,
+                positions,
+                ..
+            }) => Ok((language, stop_words, positions)),
+            Ok(other) => panic!("not a create: {other:?}"),
+            Err(error) => Err(error),
+        };
+        assert_eq!(
+            options(
+                "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) LANGUAGE english WITHOUT STOP WORDS"
+            ),
+            Ok((
+                TextLanguage::English,
+                TextStopWords::Dropped,
+                TextPositions::Omitted
+            ))
+        );
+        assert_eq!(
+            options(
+                "create text index docs for (v:Person) on (v.bio) language german without stop words with positions"
+            ),
+            Ok((
+                TextLanguage::German,
+                TextStopWords::Dropped,
+                TextPositions::Kept
+            ))
+        );
+        assert_eq!(
+            options("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) LANGUAGE english"),
+            Ok((
+                TextLanguage::English,
+                TextStopWords::Kept,
+                TextPositions::Omitted
+            ))
+        );
+        // Without a language there is no list to drop.
+        assert_eq!(
+            options("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) WITHOUT STOP WORDS"),
+            Err(TextIndexDdlParseError::TrailingInput)
+        );
+        assert_eq!(
+            options(
+                "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) LANGUAGE english WITHOUT POSITIONS"
+            ),
+            Err(TextIndexDdlParseError::Expected("STOP".into()))
         );
     }
 }
