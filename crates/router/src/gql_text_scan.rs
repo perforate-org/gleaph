@@ -43,8 +43,6 @@ use candid::Encode;
 
 use crate::RouterStore;
 use crate::facade::stable::text_index_catalog::{self, TextIndexDefRecord};
-use crate::gql_search::cap_result_rows;
-use crate::planner_stats::RouterGraphStats;
 use crate::state::RouterError;
 
 /// The text canister's ranked search for `matching`: `#[query] fn search(query: String,
@@ -68,17 +66,20 @@ fn text_search_candidates_method(matching: TextMatch) -> &'static str {
     }
 }
 
-/// Admission cap on authorized prefix rows admitted into candidate scoring (R=1024;
-/// the probe row 1025 is rejected). Distinct from the TEXT-side candidate key cap.
-const MAX_CANDIDATE_PREFIX_ROWS: usize = 1024;
+/// Admission cap on authorized prefix rows admitted into candidate scoring: one per candidate
+/// key, so a prefix that binds each document once fills the TEXT-side key cap exactly. The
+/// prefix runs with a row limit one past it, so a larger prefix shows itself without running whole.
+const MAX_CANDIDATE_PREFIX_ROWS: usize = MAX_CANDIDATE_KEYS;
 /// Admission cap on the encoded prefix payload admitted into candidate scoring.
 const MAX_CANDIDATE_PREFIX_BYTES: usize = 1024 * 1024;
 /// Admission cap on user (non-identity) columns in the retained prefix projection.
 const MAX_CANDIDATE_USER_COLUMNS: usize = 16;
 /// Admission cap on distinct TEXT candidate keys per call, shared with the canister.
 use gleaph_graph_kernel::text_wire::MAX_CANDIDATE_KEYS;
-/// Admission cap on the encoded `search_candidates` argument payload.
-const MAX_CANDIDATE_CALL_BYTES: usize = 32 * 1024;
+/// Admission cap on the encoded `search_candidates` argument payload: room for a full key set
+/// (eight bytes a key) beside a longest query.
+const MAX_CANDIDATE_CALL_BYTES: usize = 64 * 1024;
+const _: () = assert!(MAX_CANDIDATE_CALL_BYTES >= MAX_CANDIDATE_KEYS * 8 + 8 * 1024);
 /// Internal prefix-projection alias carrying `ELEMENT_ID(scored variable)`.
 const CANDIDATE_ID_ALIAS: &str = "__gleaph_cid";
 /// Internal prefix-projection alias carrying `ELEMENT_ID(second variable)` for the
@@ -88,9 +89,8 @@ const CANDIDATE_ID_ALIAS_2: &str = "__gleaph_cid2";
 /// Internal prefix-projection alias prefix for retained user columns.
 const CANDIDATE_COLUMN_ALIAS_PREFIX: &str = "__gleaph_c";
 
-/// Mirrors the text canister's `MAX_SEARCH_K` clamp (`crates/text-canister/src/state.rs`);
-/// requests above this width stay legal but cannot be satisfied completely.
-const MAX_TEXT_SEARCH_K: u32 = 100;
+/// The most hits one TEXT `search` call answers; a deepening round asks for at most this many.
+use gleaph_graph_kernel::text_wire::MAX_SEARCH_K;
 
 // ════════════════════════════════════════════════════════════════════════════════
 // Entry point
@@ -105,15 +105,7 @@ pub(crate) async fn try_execute_gql_text_scan(
     entry: crate::gql_search::SearchEntry<'_>,
     fusion: Option<&[String]>,
 ) -> Result<Option<GqlQueryResult>, RouterError> {
-    let crate::gql_search::SearchEntry {
-        plan,
-        graph_id,
-        params_blob,
-        mode,
-        stats,
-        store,
-        caller,
-    } = entry;
+    let crate::gql_search::SearchEntry { plan, mode, .. } = entry;
     let has_scan = contains_text_scan(plan.ops());
     if !has_scan && !plan_mentions_text_score(plan) {
         return Ok(None);
@@ -142,10 +134,26 @@ pub(crate) async fn try_execute_gql_text_scan(
                 "text fusion requires a leading TextScan in this slice".into(),
             ));
         }
-        return try_execute_candidate_text_scan(plan, graph_id, params_blob, mode, stats, store)
-            .await;
+        return execute_candidate_text_scan(entry).await.map(Some);
     }
+    execute_leading_text_scan(entry, fusion).await.map(Some)
+}
 
+/// Execute a plan whose first operator is the `TextScan`: TEXT ranks over the whole index and
+/// seeds the rest of the plan, widening round by round until the plan's filters keep the window.
+async fn execute_leading_text_scan(
+    entry: crate::gql_search::SearchEntry<'_>,
+    fusion: Option<&[String]>,
+) -> Result<GqlQueryResult, RouterError> {
+    let crate::gql_search::SearchEntry {
+        plan,
+        graph_id,
+        params_blob,
+        mode,
+        store,
+        caller,
+        ..
+    } = entry;
     let shape = analyze_text_scan_shape(plan, graph_id, store)?;
     let params = gleaph_gql_ic::wire::decode_gql_params_blob(params_blob).map_err(|e| {
         RouterError::InvalidArgument(format!("failed to decode GQL parameters: {e}"))
@@ -170,103 +178,167 @@ pub(crate) async fn try_execute_gql_text_scan(
         )));
     };
 
-    // Fetch candidates inside the bounded canister window, then apply the mode.
-    let _ = crate::text_sync::admin_flush_text_canister(target).await;
-    let mut hits = text_canister_search(target, matching, query.clone(), MAX_TEXT_SEARCH_K)
-        .await
-        .map_err(RouterError::Internal)?;
-    sort_hits_deterministically(&mut hits);
-    let mut raw_window = hits.len();
-    let mut truncated = raw_window == MAX_TEXT_SEARCH_K as usize;
-
-    // Cross-index score fusion: each extra property's own TEXT index is searched with the same
-    // query and its identity score is summed into the primary hit for the same document key.
+    // Fused properties: each extra property's own TEXT index is searched with the same query at
+    // the same width and its score is summed into the primary hit for the same document key.
+    let mut targets = vec![target];
     if let Some(properties) = fusion {
-        let extras = resolve_fusion_properties(properties, &shape, graph_id, store)?;
-        for property_id in extras {
+        for property_id in resolve_fusion_properties(properties, &shape, graph_id, store)? {
             let extra_def = resolve_text_index(graph_id, shape.label_id, property_id, matching)?;
-            let extra_target = extra_def
-                .target
-                .expect("planning-visible text definitions always carry a target");
-            let _ = crate::text_sync::admin_flush_text_canister(extra_target).await;
-            let extra_hits =
-                text_canister_search(extra_target, matching, query.clone(), MAX_TEXT_SEARCH_K)
-                    .await
-                    .map_err(RouterError::Internal)?;
-            truncated |= extra_hits.len() == MAX_TEXT_SEARCH_K as usize;
-            merge_fused_hits(&mut hits, extra_hits);
-            raw_window = raw_window.max(hits.len());
+            targets.push(
+                extra_def
+                    .target
+                    .expect("planning-visible text definitions always carry a target"),
+            );
         }
     }
-    // The leading seed path ignores the barrier rank: the TEXT top-k window is
-    // inherently descending, and the planner only lowers DESC here (ASC stays
-    // residual and fails closed downstream).
-    let requested_top_k: Option<u32> = match &shape.mode {
-        TextScanMode::TopK { limit, .. } => {
-            let requested_k = resolve_scan_limit(limit, &params)?;
-            let request_k = requested_k.min(MAX_TEXT_SEARCH_K);
-            hits.truncate(request_k as usize);
-            // A LIMIT beyond the canister clamp cannot be satisfied completely.
-            truncated |= requested_k > MAX_TEXT_SEARCH_K;
-            Some(requested_k)
-        }
-        TextScanMode::Threshold { cmp, bound } => {
-            let bound = resolve_scan_bound(bound, &params)?;
-            retain_threshold(&mut hits, *cmp, bound);
-            None
-        }
-        TextScanMode::ThresholdTopK {
-            cmp, bound, limit, ..
-        } => {
-            // Order is the correctness core: retain the threshold on the score-ranked
-            // window FIRST, then truncate to the limit, so the survivors are exactly the
-            // top-k of the threshold-filtered set.
-            let bound = resolve_scan_bound(bound, &params)?;
-            retain_threshold(&mut hits, *cmp, bound);
-            let requested_k = resolve_scan_limit(limit, &params)?;
-            let request_k = requested_k.min(MAX_TEXT_SEARCH_K);
-            hits.truncate(request_k as usize);
-            // A LIMIT beyond the canister clamp cannot be satisfied completely.
-            truncated |= requested_k > MAX_TEXT_SEARCH_K;
-            Some(requested_k)
-        }
-    };
+    for target in &targets {
+        let _ = crate::text_sync::admin_flush_text_canister(*target).await;
+    }
 
-    let seeds_by_shard = build_text_scan_seeds(
-        &shape.binding,
+    let want = LeadingWant::resolve(&shape.mode, shape.skip, &params)?;
+    let executable_plan = rewrite_executable_plan(
+        plan,
+        shape.project_op_index,
         shape.alias.as_deref(),
-        &[def.label_id],
-        shard.shard_id,
-        &hits,
+        shape.skip_op_index,
     )?;
-
-    let executable_plan =
-        rewrite_executable_plan(plan, shape.project_op_index, shape.alias.as_deref())?;
     let executable_plan_blob =
         gleaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&executable_plan), false)
             .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
 
-    let mut result =
-        crate::gql_search::dispatch_search_read_plan(crate::gql_search::SearchReadPlan {
-            graph_id,
-            stripped_plan_blob: &executable_plan_blob,
-            stripped_plan: &executable_plan,
-            seeds_by_shard,
-            params_blob,
-            mode,
-            store,
-            caller,
-        })
-        .await?;
-    if let Some(k) = requested_top_k {
-        cap_result_rows(&mut result, k)?;
+    // The TEXT index ranks without the plan's filters (and without the caller's grants), so the
+    // filtered rows can fall short of the window: widen the TEXT request round by round until
+    // they fill it, TEXT runs out of hits, or the request stops growing (ADR 0141).
+    let mut rounds = crate::deepening::Rounds::new(want.first_request(), MAX_SEARCH_K);
+    loop {
+        let request = rounds.request_size();
+        let mut hits = Vec::new();
+        let mut exhausted = true;
+        for target in &targets {
+            let found = text_canister_search(*target, matching, query.clone(), request)
+                .await
+                .map_err(RouterError::Internal)?;
+            exhausted &= found.len() < request as usize;
+            merge_fused_hits(&mut hits, found);
+        }
+        if let Some((cmp, bound)) = want.threshold() {
+            let ranked = hits.len();
+            retain_threshold(&mut hits, cmp, bound);
+            // One index ranks best first, so a hit under the bound means every hit over it is
+            // already here. Fused sums carry no such order across the indexes.
+            exhausted |= targets.len() == 1 && hits.len() < ranked;
+        }
+        let last_round = exhausted || !rounds.advance();
+        // A threshold without a row count asks the graph only once, for the final hits.
+        if !last_round && want.window().is_none() {
+            continue;
+        }
+
+        let seeds_by_shard = build_text_scan_seeds(
+            &shape.binding,
+            shape.alias.as_deref(),
+            &[def.label_id],
+            shard.shard_id,
+            &hits,
+        )?;
+        let mut result =
+            crate::gql_search::dispatch_search_read_plan(crate::gql_search::SearchReadPlan {
+                graph_id,
+                stripped_plan_blob: &executable_plan_blob,
+                stripped_plan: &executable_plan,
+                seeds_by_shard,
+                params_blob,
+                mode,
+                store,
+                caller,
+            })
+            .await?;
+        let filled = want
+            .window()
+            .is_some_and(|window| result.row_count >= u64::from(window));
+        if !(filled || last_round) {
+            continue;
+        }
+        if let Some(window) = want.window() {
+            crate::gql_search::window_result_rows(
+                &mut result,
+                shape.skip,
+                window.saturating_sub(shape.skip),
+            )?;
+        }
+        // Short of the window with hits left in TEXT: the answer is incomplete.
+        return Ok(result.with_truncated(!(filled || exhausted)));
+    }
+}
+
+/// What the leading scan must deliver: a ranked row window, or every hit over a threshold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum LeadingWant {
+    /// The best `window` rows (OFFSET included), optionally only among hits over a threshold.
+    Rows {
+        window: u32,
+        threshold: Option<(CmpOp, f64)>,
+    },
+    /// Every hit whose score passes the threshold.
+    Threshold { cmp: CmpOp, bound: f64 },
+}
+
+impl LeadingWant {
+    /// The want of `mode`, whose limit already counts the `skip` rows of a fused OFFSET.
+    fn resolve(
+        mode: &TextScanMode,
+        skip: u32,
+        params: &BTreeMap<String, gleaph_gql::Value>,
+    ) -> Result<Self, RouterError> {
+        let want = match mode {
+            TextScanMode::TopK { limit, .. } => Self::Rows {
+                window: resolve_scan_limit(limit, params)?,
+                threshold: None,
+            },
+            TextScanMode::Threshold { cmp, bound } => Self::Threshold {
+                cmp: *cmp,
+                bound: resolve_scan_bound(bound, params)?,
+            },
+            // The threshold applies to the ranked hits first, then the window: the top-k of the
+            // threshold-filtered set (plan 0329).
+            TextScanMode::ThresholdTopK {
+                cmp, bound, limit, ..
+            } => Self::Rows {
+                window: resolve_scan_limit(limit, params)?,
+                threshold: Some((*cmp, resolve_scan_bound(bound, params)?)),
+            },
+        };
+        if let Self::Rows { window, .. } = want
+            && window < skip
+        {
+            return Err(RouterError::InvalidArgument(
+                "text_score window is narrower than its OFFSET".into(),
+            ));
+        }
+        Ok(want)
     }
 
-    Ok(Some(if truncated {
-        result.with_truncated(true)
-    } else {
-        result.with_truncated(false)
-    }))
+    /// The row window, `None` for a bare threshold.
+    fn window(self) -> Option<u32> {
+        match self {
+            Self::Rows { window, .. } => Some(window),
+            Self::Threshold { .. } => None,
+        }
+    }
+
+    /// The score threshold hits must pass, if any.
+    fn threshold(self) -> Option<(CmpOp, f64)> {
+        match self {
+            Self::Rows { threshold, .. } => threshold,
+            Self::Threshold { cmp, bound } => Some((cmp, bound)),
+        }
+    }
+
+    /// The first round's request: the window itself (every row may survive the filters), or as
+    /// many hits as TEXT answers for a bare threshold, which needs all of them anyway.
+    fn first_request(self) -> u32 {
+        self.window().unwrap_or(MAX_SEARCH_K)
+    }
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -386,9 +458,9 @@ fn analyze_candidate_barrier_shape(
         TextScanMode::TopK { limit, rank } => {
             let limit = resolve_scan_limit(limit, params)?;
             if limit == 0 || limit as usize > MAX_CANDIDATE_PREFIX_ROWS {
-                return Err(unsupported(
-                    "row LIMIT must be within 1..=1024 in this slice",
-                ));
+                return Err(unsupported(&format!(
+                    "row LIMIT must be within 1..={MAX_CANDIDATE_PREFIX_ROWS}"
+                )));
             }
             CandidateBarrierMode::TopK { limit, rank: *rank }
         }
@@ -405,9 +477,9 @@ fn analyze_candidate_barrier_shape(
             let bound = resolve_scan_bound(bound, params)?;
             let limit = resolve_scan_limit(limit, params)?;
             if limit == 0 || limit as usize > MAX_CANDIDATE_PREFIX_ROWS {
-                return Err(unsupported(
-                    "row LIMIT must be within 1..=1024 in this slice",
-                ));
+                return Err(unsupported(&format!(
+                    "row LIMIT must be within 1..={MAX_CANDIDATE_PREFIX_ROWS}"
+                )));
             }
             CandidateBarrierMode::Compound {
                 cmp: *cmp,
@@ -800,14 +872,18 @@ fn rank_candidate_rows(
 /// Execute the candidate barrier: run the fully authorized prefix on the graph,
 /// score only its document keys in TEXT, rank rows, and project the user columns
 /// plus the score — no second graph round-trip (retained projection).
-async fn try_execute_candidate_text_scan(
-    plan: &PhysicalPlan,
-    graph_id: GraphId,
-    params_blob: &[u8],
-    mode: GqlExecutionMode,
-    stats: &RouterGraphStats,
-    store: &RouterStore,
-) -> Result<Option<GqlQueryResult>, RouterError> {
+async fn execute_candidate_text_scan(
+    entry: crate::gql_search::SearchEntry<'_>,
+) -> Result<GqlQueryResult, RouterError> {
+    let crate::gql_search::SearchEntry {
+        plan,
+        graph_id,
+        params_blob,
+        mode,
+        stats,
+        store,
+        ..
+    } = entry;
     let params = gleaph_gql_ic::wire::decode_gql_params_blob(params_blob).map_err(|e| {
         RouterError::InvalidArgument(format!("failed to decode GQL parameters: {e}"))
     })?;
@@ -925,6 +1001,13 @@ async fn try_execute_candidate_text_scan(
         columns: internal_cols,
         distinct: false,
     });
+    // One row past the cap is enough to know the prefix is too large to score as candidates.
+    prefix_ops.push(PlanOp::Limit {
+        count: Some(Expr::new(ExprKind::Literal(gleaph_gql::Value::Int64(
+            i64::try_from(MAX_CANDIDATE_PREFIX_ROWS + 1).unwrap_or(i64::MAX),
+        )))),
+        offset: None,
+    });
     // Output/binding_layout are derived by `from_parts` over the barrier-free prefix ops:
     // the appended terminal projection is Router-internal and never re-planned.
     let prefix_plan = PhysicalPlan::from_parts(
@@ -972,9 +1055,21 @@ async fn try_execute_candidate_text_scan(
         RouterError::InvalidArgument(format!("candidate prefix decode failed: {e}"))
     })?;
     if wire_rows.rows.len() > MAX_CANDIDATE_PREFIX_ROWS {
+        // Too many candidates to hand TEXT: when the prefix only filters the scored vertex,
+        // rank over the whole index instead and let the same filters drop hits, widening
+        // until they keep the window.
+        if let Some(leading) = leading_form_of_barrier(plan, &barrier) {
+            return execute_leading_text_scan(
+                crate::gql_search::SearchEntry {
+                    plan: &leading,
+                    ..entry
+                },
+                None,
+            )
+            .await;
+        }
         return Err(RouterError::InvalidArgument(format!(
-            "candidate prefix of {} rows exceeds the 1024-row admission cap; narrow the graph pattern before ranking",
-            wire_rows.rows.len()
+            "candidate prefix of more than {MAX_CANDIDATE_PREFIX_ROWS} rows exceeds the admission cap; narrow the graph pattern before ranking"
         )));
     }
     let mut prefix_rows = Vec::with_capacity(wire_rows.rows.len());
@@ -1291,14 +1386,63 @@ async fn try_execute_candidate_text_scan(
     let out_blob = gleaph_gql_ic::GqlWireRows { rows: out_rows }
         .encode_blob()
         .map_err(|e| RouterError::Internal(format!("candidate result encode failed: {e}")))?;
-    Ok(Some(GqlQueryResult {
+    Ok(GqlQueryResult {
         row_count,
         rows_blob: Some(out_blob),
         phase: None,
         token: None,
         truncated: Some(false),
         search_chain_receipt: None,
-    }))
+    })
+}
+
+/// The leading form of a barrier whose prefix only scans and filters the scored vertex:
+/// `[scan(v), filters…, TextScan, Project, skip?]` becomes `[TextScan, filters…, Project, skip?]`.
+///
+/// Dropping the scan is sound because TEXT hits are vertices of the scanned label, and an index
+/// scan's predicate stays in the prefix as a residual filter (with the `IsLabeled` filter that
+/// keeps its label). `None` for anything the leading path cannot run: a traversal or optional
+/// prefix, a second score, an ascending rank, or a `DISTINCT` tail.
+fn leading_form_of_barrier(
+    plan: &PhysicalPlan,
+    barrier: &CandidateBarrierShape,
+) -> Option<PhysicalPlan> {
+    let descending = match barrier.mode {
+        CandidateBarrierMode::TopK { rank, .. } | CandidateBarrierMode::Compound { rank, .. } => {
+            rank == TextTopkRank::ScoreDescNullsLast
+        }
+        CandidateBarrierMode::Threshold { .. } => true,
+    };
+    if !descending || barrier.second.is_some() || barrier.distinct {
+        return None;
+    }
+    let ops = plan.ops();
+    let (scan, filters) = ops.get(..barrier.scan_idx)?.split_first()?;
+    let binds_scored = match scan {
+        PlanOp::NodeScan {
+            variable,
+            label: Some(_),
+            ..
+        }
+        | PlanOp::IndexScan { variable, .. }
+        | PlanOp::IndexIntersection { variable, .. } => **variable == *barrier.variable,
+        _ => false,
+    };
+    let only_filters = filters
+        .iter()
+        .all(|op| matches!(op, PlanOp::PropertyFilter { .. } | PlanOp::Filter { .. }));
+    if !(binds_scored && only_filters) {
+        return None;
+    }
+    let mut leading = Vec::with_capacity(ops.len() - 1);
+    leading.push(ops.get(barrier.scan_idx)?.clone());
+    leading.extend(filters.iter().cloned());
+    leading.extend(ops.get(barrier.project_idx..)?.iter().cloned());
+    Some(PhysicalPlan::from_parts(
+        leading,
+        plan.diagnostics().clone(),
+        plan.annotations().clone(),
+    ))
 }
 
 /// Resolve the `@text-fusion` property list against the scanned shape.
@@ -1353,12 +1497,7 @@ fn merge_fused_hits(hits: &mut Vec<TextHitWire>, additions: Vec<TextHitWire>) {
             .or_insert(hit);
     }
     let mut ordered: Vec<TextHitWire> = merged.into_values().collect();
-    ordered.sort_by(|left, right| {
-        right
-            .score
-            .cmp(&left.score)
-            .then_with(|| left.key.cmp(&right.key))
-    });
+    sort_hits_deterministically(&mut ordered);
     *hits = ordered;
 }
 
@@ -1385,6 +1524,11 @@ struct TextScanShape {
     alias: Option<String>,
     /// Index (in `plan.ops()`) of the `Project` carrying the residual call, if any.
     project_op_index: Option<usize>,
+    /// Rows to skip after ranking: a fused OFFSET the planner parks as a trailing pure
+    /// skip-`Limit`, whose rows the scan's limit already counts. Zero without an offset.
+    skip: u32,
+    /// Index (in `plan.ops()`) of that skip-`Limit`, which the Router applies itself.
+    skip_op_index: Option<usize>,
 }
 
 fn analyze_text_scan_shape(
@@ -1475,6 +1619,18 @@ fn analyze_text_scan_shape(
         }
     }
 
+    // A fused OFFSET parks a pure skip-`Limit` last; the Router skips after ranking, since only
+    // it knows how many rows the widened rounds produced.
+    let (skip, skip_op_index) = match tail.last() {
+        Some(PlanOp::Limit {
+            count: None,
+            offset: Some(offset),
+        }) if !matches!(mode, TextScanMode::Threshold { .. }) => {
+            (resolve_skip_offset(offset)?, Some(tail.len()))
+        }
+        _ => (0, None),
+    };
+
     Ok(TextScanShape {
         binding: variable.to_string(),
         label_id,
@@ -1483,6 +1639,8 @@ fn analyze_text_scan_shape(
         query: query.clone(),
         alias,
         project_op_index,
+        skip,
+        skip_op_index,
     })
 }
 
@@ -1623,9 +1781,8 @@ fn positive_u64(value: &gleaph_gql::Value) -> Option<u64> {
 /// Parameters, negative values, and non-literals fail closed (parity with the
 /// planner, which lowers literal offsets and leaves anything else residual).
 fn resolve_skip_offset(offset: &Expr) -> Result<u32, RouterError> {
-    let unsupported = |detail: &str| {
-        RouterError::InvalidArgument(format!("candidate text_score unsupported: {detail}"))
-    };
+    let unsupported =
+        |detail: &str| RouterError::InvalidArgument(format!("text_score unsupported: {detail}"));
     let ExprKind::Literal(gleaph_gql::Value::Int64(n)) = &offset.kind else {
         return Err(unsupported(
             "skip Limit offset must be a non-negative integer literal",
@@ -1908,6 +2065,7 @@ fn rewrite_executable_plan(
     plan: &PhysicalPlan,
     project_op_index: Option<usize>,
     alias: Option<&str>,
+    skip_op_index: Option<usize>,
 ) -> Result<PhysicalPlan, RouterError> {
     let rewrite_at = match (project_op_index, alias) {
         (Some(index), Some(name)) => Some((index, name)),
@@ -1921,6 +2079,7 @@ fn rewrite_executable_plan(
     let tail: Vec<PlanOp> = plan.ops()[1..]
         .iter()
         .enumerate()
+        .filter(|(idx, _)| Some(idx + 1) != skip_op_index)
         .map(|(idx, op)| match rewrite_at {
             Some((index, name)) if idx + 1 == index => rewrite_project_op(op, name),
             _ => op.clone(),
@@ -2200,8 +2359,11 @@ mod tests {
     fn entry_returns_none_for_unrelated_plans_and_rejects_unlowered_mentions() {
         let store = RouterStore::new();
         let graph_id = GraphId::from_raw(1);
-        let stats =
-            RouterGraphStats::from_property_ids(graph_id, Default::default(), Default::default());
+        let stats = crate::planner_stats::RouterGraphStats::from_property_ids(
+            graph_id,
+            Default::default(),
+            Default::default(),
+        );
 
         let neutral = PhysicalPlan::from_ops(vec![PlanOp::NodeScan {
             variable: "n".into(),
@@ -2247,8 +2409,11 @@ mod tests {
     fn entry_enforces_query_mode_and_leading_scan_position() {
         let store = RouterStore::new();
         let graph_id = GraphId::from_raw(1);
-        let stats =
-            RouterGraphStats::from_property_ids(graph_id, Default::default(), Default::default());
+        let stats = crate::planner_stats::RouterGraphStats::from_property_ids(
+            graph_id,
+            Default::default(),
+            Default::default(),
+        );
 
         let update_err = futures::executor::block_on(try_execute_gql_text_scan(
             crate::gql_search::SearchEntry {
@@ -2420,14 +2585,45 @@ mod tests {
     }
 
     #[test]
-    fn compound_limit_clamps_at_max_text_search_k() {
+    fn leading_want_counts_the_offset_in_its_window() {
         let mut params = BTreeMap::new();
         params.insert("k".to_string(), gleaph_gql::Value::Int64(500));
-        let limit = ScanValue::Parameter("$k".into());
-        let requested_k = resolve_scan_limit(&limit, &params).expect("param limit");
-        let request_k = requested_k.min(MAX_TEXT_SEARCH_K);
-        assert_eq!(request_k, MAX_TEXT_SEARCH_K, "clamped at the window width");
-        assert!(requested_k > MAX_TEXT_SEARCH_K, "truncation flag set");
+        let top_k = TextScanMode::TopK {
+            limit: ScanValue::Parameter("$k".into()),
+            rank: TextTopkRank::ScoreDescNullsLast,
+        };
+        let want = LeadingWant::resolve(&top_k, 20, &params).expect("top-k want");
+        assert_eq!(want.window(), Some(500));
+        assert_eq!(want.threshold(), None);
+        // A window wider than one TEXT call still starts there; the rounds clamp it.
+        assert_eq!(want.first_request(), 500);
+        let err = LeadingWant::resolve(&top_k, 501, &params).expect_err("offset past the window");
+        assert!(err.to_string().contains("OFFSET"), "{err}");
+    }
+
+    #[test]
+    fn leading_want_of_a_bare_threshold_asks_for_every_hit_at_once() {
+        let mode = TextScanMode::Threshold {
+            cmp: CmpOp::Gt,
+            bound: ScanValue::Literal(gleaph_gql::Value::Float64(1.5)),
+        };
+        let want = LeadingWant::resolve(&mode, 0, &BTreeMap::new()).expect("threshold want");
+        assert_eq!(want.window(), None);
+        assert_eq!(want.threshold(), Some((CmpOp::Gt, 1.5)));
+        assert_eq!(want.first_request(), MAX_SEARCH_K);
+    }
+
+    #[test]
+    fn leading_want_of_a_compound_keeps_both_halves() {
+        let mode = TextScanMode::ThresholdTopK {
+            cmp: CmpOp::Ge,
+            bound: ScanValue::Literal(gleaph_gql::Value::Float64(2.0)),
+            limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+            rank: TextTopkRank::ScoreDescNullsLast,
+        };
+        let want = LeadingWant::resolve(&mode, 0, &BTreeMap::new()).expect("compound want");
+        assert_eq!(want.window(), Some(10));
+        assert_eq!(want.threshold(), Some((CmpOp::Ge, 2.0)));
     }
 
     #[test]
@@ -2828,8 +3024,126 @@ mod candidate_barrier_tests {
         ]);
         assert!(analyze_candidate_barrier_shape(&plan, &params()).is_err());
         // LIMIT beyond the admission cap fails closed.
-        let plan = test_plan(vec![node_scan_d(), barrier_scan(2048), tail_project()]);
+        let over = i64::try_from(MAX_CANDIDATE_PREFIX_ROWS + 1).expect("cap fits");
+        let plan = test_plan(vec![node_scan_d(), barrier_scan(over), tail_project()]);
         assert!(analyze_candidate_barrier_shape(&plan, &params()).is_err());
+        let at_cap = i64::try_from(MAX_CANDIDATE_PREFIX_ROWS).expect("cap fits");
+        let plan = test_plan(vec![node_scan_d(), barrier_scan(at_cap), tail_project()]);
+        assert!(analyze_candidate_barrier_shape(&plan, &params()).is_ok());
+    }
+
+    fn index_scan_d() -> PlanOp {
+        PlanOp::IndexScan {
+            variable: "d".into(),
+            property: "year".into(),
+            value: ScanValue::Literal(gleaph_gql::Value::Int64(2000)),
+            cmp: CmpOp::Gt,
+            property_projection: None,
+            ordered_by_sort: None,
+        }
+    }
+
+    fn labeled_d() -> PlanOp {
+        PlanOp::PropertyFilter {
+            predicates: vec![Expr::new(ExprKind::IsLabeled {
+                expr: Box::new(Expr::new(ExprKind::Variable("d".into()))),
+                label: gleaph_gql::types::LabelExpr::Name("Document".into()),
+                negated: false,
+            })],
+            stage: 0,
+        }
+    }
+
+    /// The leading form's ops, rendered for comparison (`PlanOp` has no equality).
+    fn leading_form(ops: Vec<PlanOp>) -> Option<String> {
+        let plan = test_plan(ops);
+        let barrier = analyze_candidate_barrier_shape(&plan, &params()).expect("barrier shape");
+        leading_form_of_barrier(&plan, &barrier).map(|leading| format!("{:?}", leading.ops()))
+    }
+
+    fn rendered(ops: Vec<PlanOp>) -> String {
+        format!("{ops:?}")
+    }
+
+    #[test]
+    fn a_filter_only_prefix_has_a_leading_form_without_its_scan() {
+        let year = policy_filter("year", 2000);
+        let leading = leading_form(vec![
+            index_scan_d(),
+            labeled_d(),
+            year.clone(),
+            barrier_scan(15),
+            tail_project(),
+            skip_limit_op(5),
+        ])
+        .expect("index-anchored filters run as a leading scan");
+        assert_eq!(
+            leading,
+            rendered(vec![
+                barrier_scan(15),
+                labeled_d(),
+                year,
+                tail_project(),
+                skip_limit_op(5)
+            ])
+        );
+        // A labeled node scan drops the same way; the compound and threshold modes carry over.
+        let leading = leading_form(vec![node_scan_d(), barrier_scan_compound(), tail_project()])
+            .expect("node-scan prefix");
+        assert_eq!(
+            leading,
+            rendered(vec![barrier_scan_compound(), tail_project()])
+        );
+        assert!(
+            leading_form(vec![
+                node_scan_d(),
+                barrier_scan_threshold(),
+                tail_project_no_score()
+            ])
+            .is_some()
+        );
+    }
+
+    #[test]
+    fn prefixes_the_leading_path_cannot_run_have_no_leading_form() {
+        // A prefix that binds another vertex is a join, not a filter.
+        let second_scan = PlanOp::NodeScan {
+            variable: "a".into(),
+            label: Some(NodeLabelRef::from("Author")),
+            property_projection: None,
+        };
+        assert_eq!(
+            leading_form(vec![
+                node_scan_d(),
+                second_scan,
+                barrier_scan(10),
+                tail_project()
+            ]),
+            None
+        );
+        // The leading scan ranks best first only.
+        assert_eq!(
+            leading_form(vec![
+                node_scan_d(),
+                barrier_scan_with_rank(10, TextTopkRank::ScoreAscNullsLast),
+                tail_project()
+            ]),
+            None
+        );
+        // DISTINCT dedups across the whole candidate set.
+        assert_eq!(
+            leading_form(vec![
+                node_scan_d(),
+                barrier_scan(10),
+                tail_project_distinct()
+            ]),
+            None
+        );
+        // A second score needs both indexes over one candidate set.
+        assert_eq!(
+            leading_form(vec![node_scan_d(), barrier_scan(10), tail_project_dual()]),
+            None
+        );
     }
 
     #[test]
@@ -2908,9 +3222,12 @@ mod candidate_barrier_tests {
             shape.mode,
             CandidateBarrierMode::Compound { bound, limit: 10, rank: TextTopkRank::ScoreDescNullsLast, .. } if bound == 0.5
         ));
-        // The row LIMIT cap is reapplied to the compound limit: 0 and >1024
+        // The row LIMIT cap is reapplied to the compound limit: 0 and past the prefix cap
         // fail closed, exactly like the TopK admission gate.
-        for bad_limit in [0, 1025] {
+        for bad_limit in [
+            0,
+            i64::try_from(MAX_CANDIDATE_PREFIX_ROWS + 1).expect("cap fits"),
+        ] {
             let mut bad_scan = barrier_scan_threshold();
             let PlanOp::TextScan { mode, .. } = &mut bad_scan else {
                 panic!("scan");

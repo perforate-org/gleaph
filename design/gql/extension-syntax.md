@@ -165,13 +165,16 @@ meaning ([ADR 0077](../adr/0077-text-index-engine.md)). Full-text relevance uses
 
 - It resolves only against a ready text index on that label and property; otherwise the function is
   unknown. There is no sequential-scan fallback, and the graph executor never evaluates it.
-- Leading forms: top-k (`ORDER BY ... DESC LIMIT k`), threshold (`WHERE text_score(...) > t`), and
-  both on the same call fused into one scan. These read a bounded window of the text index, and
-  results beyond it are marked truncated.
+- Leading forms: top-k (`ORDER BY ... DESC LIMIT k`, with an optional literal `OFFSET`), threshold
+  (`WHERE text_score(...) > t`), and both on the same call fused into one scan. Filters on the
+  scored vertex (`WHERE d.lang = 'ja'`) keep the best `k` filtered documents: the text index is
+  asked for more hits until they fill the window, up to its per-call cap
+  ([ADR 0141](../adr/0141-filtered-text-score-top-k.md)). A result short of the window with hits
+  left beyond the cap is marked truncated.
 - After a graph prefix (`MATCH (u)-[:MEMBER_OF]->(p)-[:HAS_DOCUMENT]->(d) RETURN text_score(d.body,
   $q) AS s ORDER BY s DESC LIMIT 20`), only the prefix's candidates are scored, and the result is
-  exact ([ADR 0095](../adr/0095-candidate-scoped-nonleading-text-score.md)). Bounded overflow fails;
-  it never returns a partial top-k.
+  exact. A prefix over the candidate cap fails, unless it only filters the scored vertex (an
+  indexed `WHERE d.year > 2000`), which then ranks like a leading form.
 - Ties rank by `(score DESC, element key ASC)`. Over an `OPTIONAL MATCH` prefix, unmatched rows get a
   `NULL` score and sort last even under `DESC`, which deliberately differs from the GQL default; an
   explicit `DESC NULLS FIRST` is rejected.

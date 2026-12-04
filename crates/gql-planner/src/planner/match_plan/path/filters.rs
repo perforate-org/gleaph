@@ -706,6 +706,45 @@ pub(super) fn emit_scan_for_node(
     ops: &mut Vec<PlanOp>,
     annotations: &mut PlanAnnotations,
 ) {
+    let scan_at = ops.len();
+    let node_label = input.node.label.clone();
+    emit_anchor_scan_for_node(
+        var,
+        label,
+        input,
+        stats,
+        conditional_candidates,
+        ops,
+        annotations,
+    );
+    // A property index answers vertices of every label, so a labeled node anchored on one
+    // keeps its label as a filter (a node scan carries the label itself).
+    if let Some(label) = node_label
+        && matches!(
+            ops.get(scan_at),
+            Some(PlanOp::IndexScan { .. } | PlanOp::IndexIntersection { .. })
+        )
+    {
+        ops.push(PlanOp::PropertyFilter {
+            predicates: vec![Expr::new(ExprKind::IsLabeled {
+                expr: Box::new(Expr::var(var)),
+                label,
+                negated: false,
+            })],
+            stage: 0,
+        });
+    }
+}
+
+fn emit_anchor_scan_for_node(
+    var: &str,
+    label: &Option<String>,
+    input: NodeScanInput<'_>,
+    stats: Option<&dyn GraphStats>,
+    conditional_candidates: &[ConditionalScanCandidate],
+    ops: &mut Vec<PlanOp>,
+    annotations: &mut PlanAnnotations,
+) {
     // A drained full-text threshold conjunct turns this node's scan into a TextScan.
     // The seed is consumed exactly once; its conjunct is already gone from the residual
     // set, so emitting anything but the seeded scan would lose the predicate.

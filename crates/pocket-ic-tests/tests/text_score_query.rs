@@ -4697,3 +4697,164 @@ fn non_leading_text_candidate_nested_fixture_scenarios() {
     nested_scenario_nested_threshold(&fixture);
     nested_scenario_nested_compound(&fixture);
 }
+
+// -- Filtered top-k: the plan's filters keep the window (ADR 0078 deepening) ------------------
+
+/// Documents in the filtered corpus: every one holds `wombat`, `i % 7 + 1` times, so scores fall
+/// into seven tiers and the filters below cut across them.
+const FILTERED_DOCS: i64 = 120;
+
+fn filtered_bio(i: i64) -> String {
+    let wombats = vec!["wombat"; usize::try_from(i % 7 + 1).expect("small")].join(" ");
+    format!("{wombats} filler{i}")
+}
+
+/// One row of the filtered corpus queries.
+#[derive(Clone, Debug, PartialEq)]
+struct FilteredRow {
+    id: String,
+    half: i64,
+    grp: i64,
+    yr: i64,
+    score: f64,
+}
+
+fn filtered_rows(result: &GqlQueryResult) -> Vec<FilteredRow> {
+    let int = |value: Option<&GqlWireValue>| match value {
+        Some(GqlWireValue::Int64(n)) => *n,
+        other => panic!("integer column, got {other:?}"),
+    };
+    let rows_blob = result.rows_blob.as_ref().expect("rows blob present");
+    GqlWireRows::decode_blob(rows_blob)
+        .expect("decode rows")
+        .rows
+        .iter()
+        .map(|row| {
+            let columns: BTreeMap<&str, &GqlWireValue> =
+                row.columns.iter().map(|(k, v)| (k.as_str(), v)).collect();
+            let id = match columns.get("d_id") {
+                Some(GqlWireValue::Bytes(bytes)) => {
+                    bytes.iter().map(|b| format!("{b:02X}")).collect()
+                }
+                other => panic!("element id, got {other:?}"),
+            };
+            let score = match columns.get("score") {
+                Some(GqlWireValue::Float64(score)) => *score,
+                other => panic!("score, got {other:?}"),
+            };
+            FilteredRow {
+                id,
+                half: int(columns.get("half").copied()),
+                grp: int(columns.get("grp").copied()),
+                yr: int(columns.get("yr").copied()),
+                score,
+            }
+        })
+        .collect()
+}
+
+fn filtered_query(filter: &str, page: &str) -> String {
+    format!(
+        "MATCH (d:Document) {filter} \
+         RETURN ELEMENT_ID(d) AS d_id, d.half AS half, d.grp AS grp, d.yr AS yr, text_score(d.bio, $query) AS score \
+         ORDER BY text_score(d.bio, $query) DESC {page}"
+    )
+}
+
+fn wombat_params() -> Vec<u8> {
+    encode_gql_params_blob(vec![(
+        "query".to_string(),
+        Value::Text("wombat".to_string()),
+    )])
+    .expect("encode params")
+}
+
+/// Inserts the filtered corpus: `half = i % 2`, `grp = i % 10`, `yr = i`.
+fn seed_filtered_corpus(env: &Env) {
+    for chunk in (0..FILTERED_DOCS).collect::<Vec<_>>().chunks(20) {
+        let patterns: Vec<String> = chunk
+            .iter()
+            .map(|i| {
+                format!(
+                    "(:{LABEL} {{{PROPERTY}: '{}', half: {}, grp: {}, yr: {i}}})",
+                    filtered_bio(*i),
+                    i % 2,
+                    i % 10
+                )
+            })
+            .collect();
+        gql_mutate_as_admin(
+            &env.fed,
+            &format!("INSERT {}", patterns.join(", ")),
+            &format!("filtered-insert-{}", chunk[0]),
+        );
+    }
+}
+
+fn filtered_truth(env: &Env) -> Vec<FilteredRow> {
+    let all = raw_gql_query(env, &filtered_query("", "LIMIT 500"), wombat_params())
+        .expect("unfiltered top-k");
+    assert_eq!(all.truncated, Some(false));
+    let truth = filtered_rows(&all);
+    assert_eq!(truth.len(), usize::try_from(FILTERED_DOCS).expect("small"));
+    truth
+}
+
+fn best_of(
+    truth: &[FilteredRow],
+    keep: impl Fn(&FilteredRow) -> bool,
+    skip: usize,
+    take: usize,
+) -> Vec<FilteredRow> {
+    truth
+        .iter()
+        .filter(|row| keep(row))
+        .skip(skip)
+        .take(take)
+        .cloned()
+        .collect()
+}
+
+/// A filter that keeps few of TEXT's best hits still fills `LIMIT k` with the best filtered
+/// documents (the scan widens instead of filtering one fixed window), and OFFSET pages through
+/// the same order.
+#[test]
+fn filtered_text_topk_fills_the_window_with_the_best_filtered_documents() {
+    let env = bootstrap_env();
+    seed_filtered_corpus(&env);
+    ready_index_with_writer(&env);
+    let truth = filtered_truth(&env);
+    let query = |filter: &str, page: &str| {
+        raw_gql_query(&env, &filtered_query(filter, page), wombat_params())
+            .unwrap_or_else(|e| panic!("{filter} {page}: {e:?}"))
+    };
+
+    // A loose filter: half the documents. The first round's ten hits keep about five.
+    let loose = query("WHERE d.half = 0", "LIMIT 10");
+    assert_eq!(loose.truncated, Some(false));
+    assert_eq!(
+        filtered_rows(&loose),
+        best_of(&truth, |row| row.half == 0, 0, 10)
+    );
+
+    // A strict filter: one document of 120; TEXT runs out, so the answer is complete.
+    let strict = query("WHERE d.yr = 77", "LIMIT 10");
+    assert_eq!(strict.truncated, Some(false));
+    assert_eq!(
+        filtered_rows(&strict),
+        best_of(&truth, |row| row.yr == 77, 0, 10)
+    );
+    assert_eq!(strict.row_count, 1);
+
+    // OFFSET pages through the filtered order, also past its end.
+    let second_page = query("WHERE d.half = 0", "LIMIT 5 OFFSET 5");
+    assert_eq!(
+        filtered_rows(&second_page),
+        best_of(&truth, |row| row.half == 0, 5, 5)
+    );
+    let past_the_end = query("WHERE d.half = 0", "LIMIT 10 OFFSET 55");
+    assert_eq!(
+        filtered_rows(&past_the_end),
+        best_of(&truth, |row| row.half == 0, 55, 10)
+    );
+}

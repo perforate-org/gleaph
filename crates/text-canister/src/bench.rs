@@ -23,7 +23,7 @@ use std::hint::black_box;
 use std::sync::OnceLock;
 
 use canbench_rs::bench;
-use gleaph_graph_kernel::text_wire::MAX_CANDIDATE_KEYS;
+use gleaph_graph_kernel::text_wire::{MAX_CANDIDATE_KEYS, MAX_SEARCH_K};
 
 use crate::state::{Writer, with_stores};
 use crate::{TextDoc, TextHit};
@@ -196,9 +196,62 @@ fn bench_query_terms_long_top100() -> canbench_rs::BenchResult {
     })
 }
 
+/// The widest deepening round: ONE `search()` for the dense term at [`MAX_SEARCH_K`] hits, the
+/// most the Router asks for when a filtered top-k widens (ADR 0078). Every hit holds the dense
+/// term, so the heap fills and pruning starts as late as it can.
+#[bench(raw)]
+fn bench_query_term_top_max() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let query = black_box(f.query.clone());
+    let width = with_stores(|stores| stores.search(&query, MAX_SEARCH_K).expect("search").len());
+    assert_eq!(
+        width, MAX_SEARCH_K as usize,
+        "the dense term fills the widest round"
+    );
+    canbench_rs::bench_fn(move || {
+        let hits = with_stores(|stores| stores.search(&query, MAX_SEARCH_K).expect("search"));
+        black_box(hits);
+    })
+}
+
+/// [`bench_query_term_top_max`] for [`Fixture::mixed_query`]: the widest round of a natural
+/// query, where the frequent terms stay essential far longer than at top-100.
+#[bench(raw)]
+fn bench_query_terms_mixed_top_max() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let query = black_box(f.mixed_query.clone());
+    canbench_rs::bench_fn(move || {
+        let hits = with_stores(|stores| stores.search(&query, MAX_SEARCH_K).expect("search"));
+        black_box(hits);
+    })
+}
+
+/// The TEXT side of the longest filtered top-10 (ADR 0141): every widening round the Router asks
+/// for when a strict filter keeps almost none of the hits, 10, 20, 40, … up to [`MAX_SEARCH_K`],
+/// one `search()` each, for the mixed query.
+#[bench(raw)]
+fn bench_query_terms_mixed_deepening_top10() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let query = black_box(f.mixed_query.clone());
+    let mut widths = Vec::new();
+    let mut width = 10_u32;
+    while width < MAX_SEARCH_K {
+        widths.push(width);
+        width = width.saturating_mul(2);
+    }
+    widths.push(MAX_SEARCH_K);
+    canbench_rs::bench_fn(move || {
+        for &width in &widths {
+            let hits = with_stores(|stores| stores.search(&query, width).expect("search"));
+            black_box(hits);
+        }
+    })
+}
+
 /// Candidate-scoped search (plan 0344 G0 gate): ONE full
 /// `search_candidates(query, keys)` call over the SAME dense fixture term with the
-/// G0-admission key set — the first 256 live keys holding it, in strict ascending order — so
+/// admission-cap key set — the first `MAX_CANDIDATE_KEYS` live keys holding it, in strict
+/// ascending order — so
 /// the measured closure covers key→docid resolution in every segment, candidate-filtered
 /// DAAT with `k = keys.len()` completeness, and key projection. Term, posting density, and
 /// survivor count are fixed by the shared fixture (df ≥ 1000); the gate before measurement
@@ -207,14 +260,14 @@ fn bench_query_terms_long_top100() -> canbench_rs::BenchResult {
 fn bench_query_term_candidates_capped() -> canbench_rs::BenchResult {
     let f = black_box(fixture());
     let query = black_box(f.query.clone());
-    // First 256 live keys holding the dense term, strictly ascending.
+    // First MAX_CANDIDATE_KEYS live keys holding the dense term, strictly ascending.
     let mut keys: Vec<u64> = with_stores(|stores| stores.first_live_keys(&f.query, usize::MAX));
     keys.sort_unstable();
     keys.truncate(MAX_CANDIDATE_KEYS);
     assert_eq!(
         keys.len(),
         MAX_CANDIDATE_KEYS,
-        "dense fixture must fill the 256-key candidate window"
+        "dense fixture must fill the candidate key window"
     );
     let keys = black_box(keys);
     // Correctness gate outside the measured closure: the candidate path must return

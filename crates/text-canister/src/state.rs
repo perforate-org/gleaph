@@ -161,9 +161,7 @@ pub(crate) type Memory = VirtualMemory<DefaultMemoryImpl>;
 
 // -- Guard rails: bounded loop budgets per call (fail-closed preflight checks). ----------
 
-/// Upper bound on `k` accepted by `search`; larger values clamp silently to keep query
-/// work bounded.
-pub(crate) const MAX_SEARCH_K: u32 = 100;
+pub(crate) use gleaph_graph_kernel::text_wire::MAX_SEARCH_K;
 /// Upper bound on UTF-8 query bytes; larger queries are rejected before any work.
 pub(crate) const MAX_QUERY_BYTES: usize = 4_096;
 pub(crate) use gleaph_graph_kernel::text_wire::{
