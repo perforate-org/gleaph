@@ -837,12 +837,6 @@ pub enum VectorCanisterError {
     /// The vector canister is already bound to a different graph (a vector target owns the whole
     /// graph, so attaching a shard of another graph is rejected).
     GraphOwnershipMismatch,
-    /// Invalid index group configuration (e.g. zero group size). Retained for wire compatibility;
-    /// vector attach no longer uses property-index group sharding.
-    InvalidIndexGroupConfig,
-    /// `shard_id` is outside the attached index group range. Retained for wire compatibility;
-    /// vector attach no longer uses property-index group sharding.
-    ShardOutOfRangeForGroup,
     /// Caller is not an attached graph shard for the requested `shard_id`.
     ShardNotAttached,
     /// Caller is not the attached canister for `shard_id`.
@@ -912,8 +906,6 @@ impl std::fmt::Display for VectorCanisterError {
             Self::GraphOwnershipMismatch => {
                 "vector index canister is already bound to a different graph"
             }
-            Self::InvalidIndexGroupConfig => "invalid index group configuration",
-            Self::ShardOutOfRangeForGroup => "shard id is outside the attached index group range",
             Self::ShardNotAttached => "caller is not an attached graph shard",
             Self::WrongShardCanister => "caller is not the attached canister for this shard",
             Self::ShardMismatch => "subject shard does not match attached shard",

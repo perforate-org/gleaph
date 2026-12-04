@@ -77,9 +77,6 @@ type VectorCanisterError = variant {
   UnknownIndex;
   // A same-`mutation_id` upsert arrived with a different payload on a live subject.
   MutationStampConflict;
-  // `shard_id` is outside the attached index group range. Retained for wire compatibility;
-  // vector attach no longer uses property-index group sharding.
-  ShardOutOfRangeForGroup;
   // Caller is not an attached graph shard for the requested `shard_id`.
   ShardNotAttached;
   // A retirement resume cursor was supplied for an index that is not being retired.
@@ -87,9 +84,6 @@ type VectorCanisterError = variant {
   // The vector canister is already bound to a different graph (a vector target owns the whole
   // graph, so attaching a shard of another graph is rejected).
   GraphOwnershipMismatch;
-  // Invalid index group configuration (e.g. zero group size). Retained for wire compatibility;
-  // vector attach no longer uses property-index group sharding.
-  InvalidIndexGroupConfig;
   // The global detach generation cannot advance without wrapping.
   DetachGenerationExhausted;
   // Caller is not the attached canister for `shard_id`.
