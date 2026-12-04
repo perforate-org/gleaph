@@ -122,6 +122,9 @@ pub enum CatalogError {
     /// [`GraphTypePropertySchema::try_from_definition`] rejected the stored [`GraphTypeDefinition`] (e.g. conflicting edge directedness).
     #[error("graph type definition invalid: {0}")]
     InvalidDefinition(String),
+    /// No id is left for a new name in the named id space; retrying does not clear it.
+    #[error("{0} id space exhausted")]
+    IdExhausted(String),
 }
 
 impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {

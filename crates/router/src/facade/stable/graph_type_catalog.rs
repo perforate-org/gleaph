@@ -36,6 +36,7 @@ pub(crate) fn catalog_error_to_router(err: CatalogError) -> RouterError {
         }
         CatalogError::Unsupported(msg) => RouterError::InvalidArgument(msg),
         CatalogError::InvalidDefinition(msg) => RouterError::InvalidArgument(msg),
+        CatalogError::IdExhausted(kind) => RouterError::IdExhausted(kind),
     }
 }
 

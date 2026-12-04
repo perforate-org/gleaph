@@ -6,8 +6,8 @@ use gleaph_graph_kernel::entry::GraphTypeId;
 
 fn kernel_catalog_error(err: KernelCatalogError<GraphTypeId>) -> CatalogError {
     match err {
-        KernelCatalogError::IdExhausted => {
-            CatalogError::Unsupported("graph type id space exhausted".into())
+        KernelCatalogError::IdExhausted | KernelCatalogError::MaxIdExceeded => {
+            CatalogError::IdExhausted("graph type".into())
         }
         other => CatalogError::Unsupported(format!("graph type name catalog: {other}")),
     }
@@ -36,5 +36,24 @@ impl gleaph_graph_catalog::GraphTypeLookup for RouterGraphTypeLookup<'_> {
 
     fn remove_graph_type_by_name(&mut self, type_name: &str) -> Option<GraphTypeId> {
         self.catalog.remove_by_name(type_name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::RouterError;
+
+    #[test]
+    fn graph_type_id_exhaustion_reaches_the_router_as_id_exhausted() {
+        for err in [
+            KernelCatalogError::<GraphTypeId>::IdExhausted,
+            KernelCatalogError::<GraphTypeId>::MaxIdExceeded,
+        ] {
+            let router = super::super::graph_type_catalog::catalog_error_to_router(
+                kernel_catalog_error(err),
+            );
+            assert!(matches!(router, RouterError::IdExhausted(kind) if kind == "graph type"));
+        }
     }
 }
