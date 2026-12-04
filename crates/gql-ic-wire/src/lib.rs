@@ -8,10 +8,6 @@
     reason = "Candid records: the fields are the wire contract, and both ends build them by literal"
 )]
 #![expect(
-    clippy::as_conversions,
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    clippy::indexing_slicing,
     clippy::wildcard_enum_match_arm,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -1234,10 +1230,10 @@ impl TryFrom<Value> for GqlWireValue {
 #[cfg(feature = "nightly-f128")]
 fn canonical_float128_bytes(value: &Value) -> Result<Vec<u8>, GqlWireDecodeError> {
     let encoded = value.to_binary_bytes()?;
-    if encoded.len() != 17 || encoded[0] != 31 {
-        return Err(GqlWireDecodeError::InvalidFloatRepresentation { kind: "Float128" });
+    match encoded.split_first() {
+        Some((31, payload)) if payload.len() == 16 => Ok(payload.to_vec()),
+        _ => Err(GqlWireDecodeError::InvalidFloatRepresentation { kind: "Float128" }),
     }
-    Ok(encoded[1..].to_vec())
 }
 
 impl GqlWireRow {

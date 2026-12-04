@@ -48,11 +48,13 @@ pub struct GqlDate(chrono::NaiveDate);
 
 impl GqlDate {
     /// Wrap a chrono naive date.
+    #[must_use]
     pub const fn from_inner(date: chrono::NaiveDate) -> Self {
         Self(date)
     }
 
     /// Return the wrapped chrono naive date.
+    #[must_use]
     pub const fn into_inner(self) -> chrono::NaiveDate {
         self.0
     }
@@ -119,11 +121,13 @@ pub struct GqlTime(chrono::NaiveTime);
 
 impl GqlTime {
     /// Wrap a chrono naive time.
+    #[must_use]
     pub const fn from_inner(time: chrono::NaiveTime) -> Self {
         Self(time)
     }
 
     /// Return the wrapped chrono naive time.
+    #[must_use]
     pub const fn into_inner(self) -> chrono::NaiveTime {
         self.0
     }
@@ -142,7 +146,15 @@ impl From<GqlTime> for chrono::NaiveTime {
 }
 
 fn time_to_nanos(time: chrono::NaiveTime) -> u64 {
-    time.num_seconds_from_midnight() as u64 * 1_000_000_000 + time.nanosecond() as u64
+    u64::from(time.num_seconds_from_midnight()) * 1_000_000_000 + u64::from(time.nanosecond())
+}
+
+/// The time `nanos` after midnight, or `None` past the day: a seconds count that does not fit
+/// `u32` is out of range, not wrapped.
+fn nanos_to_time(nanos: u64) -> Option<chrono::NaiveTime> {
+    let seconds = u32::try_from(nanos / 1_000_000_000).ok()?;
+    let subsec = u32::try_from(nanos % 1_000_000_000).ok()?;
+    chrono::NaiveTime::from_num_seconds_from_midnight_opt(seconds, subsec)
 }
 
 impl Serialize for GqlTime {
@@ -160,9 +172,7 @@ impl<'de> Deserialize<'de> for GqlTime {
         D: serde::Deserializer<'de>,
     {
         let nanos = u64::deserialize(deserializer)?;
-        let seconds = (nanos / 1_000_000_000) as u32;
-        let subsec = (nanos % 1_000_000_000) as u32;
-        chrono::NaiveTime::from_num_seconds_from_midnight_opt(seconds, subsec)
+        nanos_to_time(nanos)
             .map(Self)
             .ok_or_else(|| serde::de::Error::custom("invalid GQL Time nanos"))
     }
@@ -195,11 +205,13 @@ pub struct GqlLocalTime(chrono::NaiveTime);
 
 impl GqlLocalTime {
     /// Wrap a chrono naive time.
+    #[must_use]
     pub const fn from_inner(time: chrono::NaiveTime) -> Self {
         Self(time)
     }
 
     /// Return the wrapped chrono naive time.
+    #[must_use]
     pub const fn into_inner(self) -> chrono::NaiveTime {
         self.0
     }
@@ -232,9 +244,7 @@ impl<'de> Deserialize<'de> for GqlLocalTime {
         D: serde::Deserializer<'de>,
     {
         let nanos = u64::deserialize(deserializer)?;
-        let seconds = (nanos / 1_000_000_000) as u32;
-        let subsec = (nanos % 1_000_000_000) as u32;
-        chrono::NaiveTime::from_num_seconds_from_midnight_opt(seconds, subsec)
+        nanos_to_time(nanos)
             .map(Self)
             .ok_or_else(|| serde::de::Error::custom("invalid GQL LocalTime nanos"))
     }
@@ -267,11 +277,13 @@ pub struct GqlDateTime(chrono::DateTime<chrono::Utc>);
 
 impl GqlDateTime {
     /// Wrap a chrono UTC date-time.
+    #[must_use]
     pub const fn from_inner(datetime: chrono::DateTime<chrono::Utc>) -> Self {
         Self(datetime)
     }
 
     /// Return the wrapped chrono UTC date-time.
+    #[must_use]
     pub const fn into_inner(self) -> chrono::DateTime<chrono::Utc> {
         self.0
     }
@@ -348,11 +360,13 @@ pub struct GqlLocalDateTime(chrono::NaiveDateTime);
 
 impl GqlLocalDateTime {
     /// Wrap a chrono naive date-time.
+    #[must_use]
     pub const fn from_inner(datetime: chrono::NaiveDateTime) -> Self {
         Self(datetime)
     }
 
     /// Return the wrapped chrono naive date-time.
+    #[must_use]
     pub const fn into_inner(self) -> chrono::NaiveDateTime {
         self.0
     }
@@ -432,11 +446,13 @@ pub struct GqlZonedDateTime(chrono::DateTime<chrono::FixedOffset>);
 
 impl GqlZonedDateTime {
     /// Wrap a chrono fixed-offset date-time.
+    #[must_use]
     pub const fn from_inner(datetime: chrono::DateTime<chrono::FixedOffset>) -> Self {
         Self(datetime)
     }
 
     /// Return the wrapped chrono fixed-offset date-time.
+    #[must_use]
     pub const fn into_inner(self) -> chrono::DateTime<chrono::FixedOffset> {
         self.0
     }
@@ -522,11 +538,13 @@ pub struct GqlDuration(chrono::TimeDelta);
 
 impl GqlDuration {
     /// Wrap a chrono time delta.
+    #[must_use]
     pub const fn from_inner(duration: chrono::TimeDelta) -> Self {
         Self(duration)
     }
 
     /// Return the wrapped chrono time delta.
+    #[must_use]
     pub const fn into_inner(self) -> chrono::TimeDelta {
         self.0
     }
@@ -715,5 +733,13 @@ mod tests {
         let time = GqlTime::from(chrono::NaiveTime::from_hms_opt(10, 30, 0).unwrap());
         let bytes = candid::encode_one(time).unwrap();
         assert_eq!(candid::decode_one::<GqlTime>(&bytes).unwrap(), time);
+    }
+
+    #[test]
+    fn time_nanos_past_u32_seconds_are_rejected_not_wrapped() {
+        // 2^32 seconds plus 10:30 would wrap to 10:30 under a truncating cast.
+        let wrapped = (1_u64 << 32) * 1_000_000_000 + 37_800_000_000_000;
+        assert!(serde_json::from_value::<GqlTime>(serde_json::json!(wrapped)).is_err());
+        assert!(serde_json::from_value::<GqlLocalTime>(serde_json::json!(wrapped)).is_err());
     }
 }

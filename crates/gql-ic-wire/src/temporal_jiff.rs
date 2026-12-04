@@ -293,7 +293,7 @@ impl Serialize for GqlDateTime {
         use serde::ser::SerializeStruct;
         let mut state = serializer.serialize_struct("GqlDateTime", 2)?;
         state.serialize_field("seconds", &self.0.as_second())?;
-        state.serialize_field("nanos", &(self.0.subsec_nanosecond() as u32))?;
+        state.serialize_field("nanos", &self.0.subsec_nanosecond().cast_unsigned())?;
         state.end()
     }
 }
@@ -304,7 +304,7 @@ impl<'de> Deserialize<'de> for GqlDateTime {
         D: serde::Deserializer<'de>,
     {
         let wire = DateTimeWire::deserialize(deserializer)?;
-        jiff::Timestamp::new(wire.seconds, wire.nanos as i32)
+        jiff::Timestamp::new(wire.seconds, wire.nanos.cast_signed())
             .map(Self)
             .map_err(serde::de::Error::custom)
     }
@@ -322,7 +322,7 @@ impl CandidType for GqlDateTime {
         CandidType::idl_serialize(
             &DateTimeWire {
                 seconds: self.0.as_second(),
-                nanos: self.0.subsec_nanosecond() as u32,
+                nanos: self.0.subsec_nanosecond().cast_unsigned(),
             },
             serializer,
         )
@@ -331,7 +331,10 @@ impl CandidType for GqlDateTime {
 
 impl From<GqlDateTime> for Value {
     fn from(value: GqlDateTime) -> Value {
-        Value::DateTime(value.0.as_second(), value.0.subsec_nanosecond() as u32)
+        Value::DateTime(
+            value.0.as_second(),
+            value.0.subsec_nanosecond().cast_unsigned(),
+        )
     }
 }
 
@@ -457,7 +460,7 @@ impl Serialize for GqlZonedDateTime {
         let timestamp = self.0.timestamp();
         let mut state = serializer.serialize_struct("GqlZonedDateTime", 3)?;
         state.serialize_field("seconds", &timestamp.as_second())?;
-        state.serialize_field("nanos", &(timestamp.subsec_nanosecond() as u32))?;
+        state.serialize_field("nanos", &timestamp.subsec_nanosecond().cast_unsigned())?;
         state.serialize_field("offset_seconds", &self.0.offset().seconds())?;
         state.end()
     }
@@ -469,7 +472,7 @@ impl<'de> Deserialize<'de> for GqlZonedDateTime {
         D: serde::Deserializer<'de>,
     {
         let wire = ZonedDateTimeWire::deserialize(deserializer)?;
-        let timestamp = jiff::Timestamp::new(wire.seconds, wire.nanos as i32)
+        let timestamp = jiff::Timestamp::new(wire.seconds, wire.nanos.cast_signed())
             .map_err(serde::de::Error::custom)?;
         let time_zone = jiff::tz::Offset::from_seconds(wire.offset_seconds)
             .map_err(serde::de::Error::custom)?
@@ -491,7 +494,7 @@ impl CandidType for GqlZonedDateTime {
         CandidType::idl_serialize(
             &ZonedDateTimeWire {
                 seconds: timestamp.as_second(),
-                nanos: timestamp.subsec_nanosecond() as u32,
+                nanos: timestamp.subsec_nanosecond().cast_unsigned(),
                 offset_seconds: self.0.offset().seconds(),
             },
             serializer,
