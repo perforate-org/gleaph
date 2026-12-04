@@ -4204,12 +4204,23 @@ dependencies = [
 [[package]]
 name = "glev-decide"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=15053adaa20a0929b96107b84704ce6536ad96aa#15053adaa20a0929b96107b84704ce6536ad96aa"
+source = "git+https://github.com/perforate-org/glev?rev=add82b8f4193d35cfc50efc8cdad038588e7d8a8#add82b8f4193d35cfc50efc8cdad038588e7d8a8"
+
+[[package]]
+name = "glev-embed"
+version = "0.1.0"
+source = "git+https://github.com/perforate-org/glev?rev=add82b8f4193d35cfc50efc8cdad038588e7d8a8#add82b8f4193d35cfc50efc8cdad038588e7d8a8"
+dependencies = [
+ "serde_json",
+ "sha2 0.10.9",
+ "unicode-normalization-alignments",
+ "unicode_categories",
+]
 
 [[package]]
 name = "glev-general-router"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=15053adaa20a0929b96107b84704ce6536ad96aa#15053adaa20a0929b96107b84704ce6536ad96aa"
+source = "git+https://github.com/perforate-org/glev?rev=add82b8f4193d35cfc50efc8cdad038588e7d8a8#add82b8f4193d35cfc50efc8cdad038588e7d8a8"
 dependencies = [
  "glev-decide",
  "regex",
@@ -4221,9 +4232,10 @@ dependencies = [
 [[package]]
 name = "glev-student"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=15053adaa20a0929b96107b84704ce6536ad96aa#15053adaa20a0929b96107b84704ce6536ad96aa"
+source = "git+https://github.com/perforate-org/glev?rev=add82b8f4193d35cfc50efc8cdad038588e7d8a8#add82b8f4193d35cfc50efc8cdad038588e7d8a8"
 dependencies = [
  "glev-decide",
+ "glev-embed",
  "glev-general-router",
  "serde",
  "serde_json",
@@ -11084,6 +11096,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicode-normalization-alignments"
+version = "0.1.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43f613e4fa046e69818dd287fdc4bc78175ff20331479dab6e1b0f98d57062de"
+dependencies = [
+ "smallvec",
+]
+
+[[package]]
 name = "unicode-properties"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11124,6 +11145,12 @@ name = "unicode-xid"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "unicode_categories"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "39ec24b3121d976906ece63c9daad25b85969647682eee313cb5779fdd69e14e"
 
 [[package]]
 name = "untrusted"
