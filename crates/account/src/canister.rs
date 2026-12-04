@@ -208,7 +208,6 @@ async fn send_issuance_request(
         requested_resources,
         install_args,
         authorized_caller: caller,
-        release_id: "default".to_owned(),
         controller_mode,
     };
 

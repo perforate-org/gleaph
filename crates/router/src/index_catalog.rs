@@ -324,7 +324,6 @@ async fn provision_vector_canister(
             logical_resource: LogicalResource::VectorIndex(GRAPH_VECTOR_RESOURCE),
         }],
         authorized_caller: caller,
-        release_id: "default".to_owned(),
         owner: caller,
         admins: std::collections::BTreeSet::new(),
         text_analyzer_id: 0, // plan 0332: koine (0) is the default; this flow carries no TextIndex resource
@@ -830,7 +829,6 @@ async fn provision_text_canister(
             logical_resource: LogicalResource::TextIndex(text_index_id),
         }],
         authorized_caller: caller,
-        release_id: "default".to_owned(),
         owner: caller,
         admins: std::collections::BTreeSet::new(),
         text_analyzer_id: analyzer_id,
@@ -1250,7 +1248,6 @@ async fn provision_index_canisters(
             })
             .collect(),
         authorized_caller: caller,
-        release_id: "default".to_owned(),
         owner: caller,
         admins: std::collections::BTreeSet::new(),
         text_analyzer_id: 0, // plan 0332: koine (0) is the default; this flow carries no TextIndex resource

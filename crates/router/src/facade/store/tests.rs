@@ -9102,7 +9102,7 @@ mod provisioning_tests {
     fn sample_request_for(
         deployment_id: &str,
         request_id: &str,
-        fingerprint: &str,
+        _fingerprint: &str,
         graph_name: &str,
         requested_resources: Vec<ProvisionableResource>,
     ) -> RouterProvisioningRequest {
@@ -9120,7 +9120,6 @@ mod provisioning_tests {
             install_args: requested_resources.iter().map(|_| vec![]).collect(),
             requested_resources,
             authorized_caller: Principal::from_slice(&[2; 29]),
-            release_id: fingerprint.to_owned(),
             controller_mode: gleaph_graph_kernel::provisioning::ControllerMode::SelfCustody,
         };
         RouterProvisioningRequest {
@@ -9413,7 +9412,6 @@ mod provisioning_tests {
             }],
             install_args: vec![vec![0u8; 0]],
             authorized_caller: Principal::from_slice(&[2; 29]),
-            release_id: "rel-1".to_owned(),
             controller_mode: gleaph_graph_kernel::provisioning::ControllerMode::SelfCustody,
         };
         let bytes = candid::Encode!(&req).expect("encode");
@@ -9425,7 +9423,7 @@ mod provisioning_tests {
     fn provision_result_candid_roundtrip() {
         let result = ProvisionResult {
             request_id: test_request_id("req-1"),
-            release_id: "rel-1".to_owned(),
+            release_id: Some("rel-1".to_owned()),
             created_resources: vec![CreatedResource {
                 logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
                 canister_id: Principal::from_slice(&[4; 29]),

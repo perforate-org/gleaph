@@ -265,7 +265,6 @@ where
         requested_resources: requested_resources_for_request,
         install_args,
         authorized_caller: args.authorized_caller,
-        release_id: args.release_id.clone(),
         controller_mode: gleaph_graph_kernel::provisioning::ControllerMode::SelfCustody,
     };
     let resolved_request_bytes = Encode!(&request)
@@ -335,7 +334,6 @@ pub(crate) async fn create_graph_admission(
             },
         ],
         authorized_caller: caller,
-        release_id: "default".to_owned(),
         owner: caller,
         admins: std::collections::BTreeSet::new(),
         text_analyzer_id: 0, // plan 0332: koine (0) is the default; this flow carries no TextIndex resource
@@ -791,7 +789,7 @@ mod tests {
     fn sample_record(
         request_id: &str,
         deployment_id: &str,
-        fingerprint: &str,
+        _fingerprint: &str,
         state: RouterProvisioningRequestState,
     ) -> RouterProvisioningRequest {
         let deployment_id = test_deployment_id(deployment_id);
@@ -810,7 +808,6 @@ mod tests {
             }],
             install_args: vec![vec![]],
             authorized_caller: Principal::anonymous(),
-            release_id: fingerprint.to_owned(),
             controller_mode: gleaph_graph_kernel::provisioning::ControllerMode::SelfCustody,
         };
         RouterProvisioningRequest {
@@ -868,7 +865,6 @@ mod tests {
             graph_name: graph_name.to_owned(),
             requested_resources: resources,
             authorized_caller: Principal::from_slice(&[1; 29]),
-            release_id: "rel-1".to_owned(),
             owner: Principal::from_slice(&[1; 29]),
             admins: Default::default(),
             text_analyzer_id: 1,
@@ -900,7 +896,6 @@ mod tests {
             requested_resources: args.requested_resources.clone(),
             install_args: build_install_args_with_router(args, caller, None, &TEST_SEED_SECRET),
             authorized_caller: args.authorized_caller,
-            release_id: args.release_id.clone(),
             controller_mode: gleaph_graph_kernel::provisioning::ControllerMode::SelfCustody,
         };
         RouterProvisioningRequest {
@@ -1251,7 +1246,7 @@ mod tests {
                 gleaph_graph_kernel::provisioning::wire::ProvisionRequest
             )
             .unwrap();
-            altered_envelope.release_id = "different-release".to_owned();
+            altered_envelope.graph_name = "tenant.different".to_owned();
             altered_bytes.resolved_request_bytes = Encode!(&altered_envelope).unwrap();
             for altered in [
                 altered_caller,
@@ -1800,7 +1795,6 @@ mod tests {
                     logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
                 }],
                 authorized_caller: admin,
-                release_id: "rel-1".to_owned(),
                 owner: admin,
                 admins: BTreeSet::new(),
                 text_analyzer_id: 1,
@@ -1832,7 +1826,6 @@ mod tests {
                 requested_resources: args.requested_resources.clone(),
                 install_args: build_install_args_with_router(&args, admin, None, &TEST_SEED_SECRET),
                 authorized_caller: args.authorized_caller,
-                release_id: args.release_id.clone(),
                 controller_mode: gleaph_graph_kernel::provisioning::ControllerMode::SelfCustody,
             };
             let record = RouterProvisioningRequest {

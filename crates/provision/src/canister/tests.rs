@@ -121,6 +121,9 @@ impl TestDeploymentId for &String {
     }
 }
 
+/// Release the tests that drive an install publish and activate.
+const TEST_RELEASE_ID: &str = "r1";
+
 fn test_request<D: TestDeploymentId>(
     deployment_id: D,
     request_id: &str,
@@ -142,7 +145,6 @@ fn test_request<D: TestDeploymentId>(
         requested_resources: resources.clone(),
         install_args: resources.iter().map(|_| vec![0u8; 0]).collect(),
         authorized_caller: pid(30),
-        release_id: "r1".to_owned(),
         controller_mode: ControllerMode::SelfCustody,
     }
 }
@@ -1483,7 +1485,7 @@ fn accept_same_key_altered_envelope_conflicts_without_second_effect() {
         .unwrap()
         .completed_effect_count;
     type ProvisionFieldMutator = fn(&mut ProvisionRequest);
-    let changed_fields: [(&str, ProvisionFieldMutator); 6] = [
+    let changed_fields: [(&str, ProvisionFieldMutator); 5] = [
         ("intent", |altered| {
             altered.intent_key = ProvisioningIntentKey::new(
                 test_deployment_id(&dep_id()),
@@ -1505,9 +1507,6 @@ fn accept_same_key_altered_envelope_conflicts_without_second_effect() {
         }),
         ("authorized caller", |altered| {
             altered.authorized_caller = pid(31);
-        }),
-        ("release id", |altered| {
-            altered.release_id = "r2".to_owned();
         }),
     ];
 
@@ -2387,7 +2386,7 @@ fn release_install_audit_log_survives_handler_return() {
 fn provision_owner_durable_lifecycle_reopens_and_replays_without_repeating_effects() {
     reset_all_maps();
     seed_bootstrap();
-    let r = release_id("release-deploy");
+    let r = release_id(TEST_RELEASE_ID);
     publish_compatible_release(r.clone());
     release_activate_with_caller(gov_principal(), ReleaseActivateArgs { release_id: r }, 200)
         .unwrap();
@@ -2671,10 +2670,11 @@ fn text_install_args_with_kinds(analyzer_id: Option<u32>, kinds: Vec<DictKind>) 
     .expect("encode TextCanisterInitArgs")
 }
 
-/// Seed + activate the compatible release so `install_resource` succeeds on the native stubs.
+/// Seed + activate the compatible release `test_request` names, so `install_resource` succeeds on
+/// the native stubs.
 fn seed_active_release() {
     seed_bootstrap();
-    let r = release_id("relay-release");
+    let r = release_id(TEST_RELEASE_ID);
     publish_compatible_release(r.clone());
     release_activate_with_caller(gov_principal(), ReleaseActivateArgs { release_id: r }, 500)
         .expect("activate release");
@@ -5319,6 +5319,92 @@ fn grace_sweep_marks_expired_suspensions_without_deleting() {
         store.deployment_termination(deployment_id).unwrap().state,
         crate::types::DeploymentTerminationState::GraceExpired
     );
+}
+
+/// Publish a complete release whose artifacts are distinct from `publish_compatible_release`'s,
+/// returning the Graph artifact's full SHA-256.
+fn publish_distinct_release(r: ReleaseId) -> [u8; 32] {
+    let graph = publish_verified_artifact_for_release(CanisterKind::Graph, "0.2.0", vec![b"g9"]);
+    let ids = vec![
+        publish_verified_artifact_for_release(CanisterKind::Router, "0.2.0", vec![b"r9"]),
+        graph.clone(),
+        publish_verified_artifact_for_release(CanisterKind::PropertyIndex, "0.2.0", vec![b"p9"]),
+        publish_verified_artifact_for_release(CanisterKind::VectorCanister, "0.2.0", vec![b"v9"]),
+        publish_verified_artifact_for_release(CanisterKind::TextCanister, "0.2.0", vec![b"t9"]),
+        publish_verified_artifact_for_release(CanisterKind::Inference, "0.2.0", vec![b"i9"]),
+    ];
+    release_publish_with_caller(
+        gov(),
+        ReleasePublishArgs {
+            release_id: r,
+            artifact_ids: ids,
+        },
+        100,
+    )
+    .unwrap();
+    graph.sha256
+}
+
+/// A job installs the release that is active when it first deploys and records it; activating
+/// another release changes what the next job installs.
+#[test]
+fn provision_installs_the_active_release_and_pins_it_on_the_job() {
+    reset_all_maps();
+    seed_active_release();
+    let (deployment_store, store) = init_and_grant(deployment_issuer());
+    // Each job provisions its own shard: one intent stays locked to its job.
+    let accept = |request_id: &str, fingerprint: &str, shard: u32| {
+        let req = test_request(
+            test_deployment_id(&dep_id()),
+            request_id,
+            fingerprint,
+            vec![test_resource(LogicalResource::GraphShard(ShardId::new(
+                shard,
+            )))],
+        );
+        match block_on(accept_envelope_with_caller(
+            router_principal(),
+            &store,
+            &deployment_store,
+            req,
+            300,
+        ))
+        .unwrap()
+        {
+            ProvisionAcceptResponse::Accepted {
+                created_resources, ..
+            } => created_resources,
+            other @ ProvisionAcceptResponse::Replay { .. } => {
+                panic!("expected Accepted, got {other:?}")
+            }
+        }
+    };
+    let pinned = |request_id: &str| {
+        store
+            .get_by_request(&test_request_id(request_id), test_deployment_id(&dep_id()))
+            .unwrap()
+            .release_id
+    };
+
+    let first = accept("req-first", "fp-first", 0);
+    // `publish_compatible_release` ships the Graph wasm as the single chunk `b"g0"`.
+    assert_eq!(first[0].artifact_hash, sha256(b"g0"));
+    assert_eq!(pinned("req-first").as_deref(), Some(TEST_RELEASE_ID));
+
+    let other = release_id("other-active");
+    let other_graph_sha = publish_distinct_release(other.clone());
+    release_activate_with_caller(
+        gov_principal(),
+        ReleaseActivateArgs {
+            release_id: other.clone(),
+        },
+        600,
+    )
+    .unwrap();
+    let second = accept("req-second", "fp-second", 1);
+    assert_eq!(second[0].artifact_hash, other_graph_sha);
+    assert_eq!(pinned("req-second"), Some(other.0));
+    assert_eq!(pinned("req-first").as_deref(), Some(TEST_RELEASE_ID));
 }
 
 mod resource_deletion;

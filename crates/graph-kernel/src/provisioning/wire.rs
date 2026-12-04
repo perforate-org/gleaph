@@ -49,7 +49,9 @@ pub enum ProvisionResultOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ProvisionResult {
     pub request_id: [u8; 32],
-    pub release_id: String,
+    /// Release the job installed from, pinned when it first deployed; `None` for a job that
+    /// failed before any release was active.
+    pub release_id: Option<String>,
     pub created_resources: Vec<CreatedResource>,
     pub terminal_outcome: ProvisionResultOutcome,
 }
@@ -129,7 +131,6 @@ pub struct ProvisionRequest {
     /// Provision installs them verbatim and never re-derives logical state.
     pub install_args: Vec<Vec<u8>>,
     pub authorized_caller: Principal,
-    pub release_id: String,
     /// Managed hosting is explicit; a direct ICP caller uses `SelfCustody`.
     pub controller_mode: ControllerMode,
 }
@@ -259,7 +260,6 @@ mod tests {
                 "graph_name",
                 "install_args",
                 "intent_key",
-                "release_id",
                 "request_id",
                 "requested_resources",
                 "reserved_graph_id",

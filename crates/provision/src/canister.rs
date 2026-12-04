@@ -249,7 +249,7 @@ pub(crate) fn build_record_from_request(
         reserved_graph_id: req.reserved_graph_id,
         graph_name: req.graph_name,
         authorized_caller: req.authorized_caller,
-        release_id: req.release_id,
+        release_id: None,
         service_config_version,
         admission_charge: AdmissionCharge::default(),
         admission_refunded: false,
@@ -1831,7 +1831,8 @@ async fn delete_canister_call(_canister_id: Principal) -> Result<(), String> {
 /// Drive one job's resources through the create/install state machine. Each resource is
 /// processed in sequence: advance to `CreatePending`, call `create_canister`, record the
 /// canister id (advancing to `CanisterCreated`), advance to `InstallPending`, install the
-/// release artifact, record its hash (advancing to `Installed`). After the last resource,
+/// artifact of the job's pinned release, record its hash (advancing to `Installed`). After the
+/// last resource,
 /// advance to `RouterRegistrationPending`. Returns the created resources in
 /// `requested_resources` order.
 ///
@@ -1851,14 +1852,32 @@ async fn deploy_job_resources(
     let deployment_controller =
         deployment_controller(&deployment).ok_or(ProvisionIngressError::InvalidState)?;
 
-    // No active release configured: abort before any remote effect, leaving the job `Reserved`.
-    // This is also the path unit tests hit (no release seeded), so the state machine stays
-    // driveable without a management call.
-    if ProvisionReleaseStore::new().get_active().is_none() {
-        return Ok(created);
-    }
-
     let key = ProvisionJobRequestKey::new(&req.request_id, req.deployment_id);
+
+    // The job installs the release that is active when it first deploys, pinned on the record so
+    // every resource and every retry uses it even if another release is activated meanwhile.
+    // With no release pinned or active yet (the catalog was never seeded) the job stays
+    // `Reserved` without a remote effect; this is also the path unit tests hit, so the state
+    // machine stays driveable without a management call.
+    let release_store = ProvisionReleaseStore::new();
+    let Some(release_id) = store
+        .pin_release(&key, || release_store.get_active())
+        .map_err(|_| ProvisionIngressError::InvalidState)?
+    else {
+        return Ok(created);
+    };
+    // Manifests are immutable and never removed, so a pinned release always resolves; a miss
+    // means a corrupt catalog and fails the job before any canister is created.
+    let Some(manifest) = release_store.get_manifest(&release_id) else {
+        fail_job_with_cleanup(
+            store,
+            &key,
+            format!("release {:?} is not published", release_id.0),
+            now_ns,
+        )
+        .await?;
+        return Ok(Vec::new());
+    };
 
     for (index, resource) in req.requested_resources.iter().enumerate() {
         // CanisterKind from the logical resource.
@@ -1902,18 +1921,20 @@ async fn deploy_job_resources(
 
         // Install the release artifact for this kind.
         advance_job_state(store, &key, JobState::InstallPending, Some(index), now_ns)?;
-        let install_result = install_resource(kind, canister_id, &req.install_args[index]).await;
-        let artifact_hash = if let Ok(hash) = install_result {
-            hash
-        } else {
-            fail_job_with_cleanup(
-                store,
-                &key,
-                format!("install failed for resource {index}"),
-                now_ns,
-            )
-            .await?;
-            return Ok(Vec::new());
+        let install_result =
+            install_resource(&manifest, kind, canister_id, &req.install_args[index]).await;
+        let artifact_hash = match install_result {
+            Ok(hash) => hash,
+            Err(error) => {
+                fail_job_with_cleanup(
+                    store,
+                    &key,
+                    format!("install failed for resource {index}: {error:?}"),
+                    now_ns,
+                )
+                .await?;
+                return Ok(Vec::new());
+            }
         };
 
         store.set_resource_artifact_hash(&key, index, artifact_hash);
@@ -2247,22 +2268,15 @@ async fn relay_dict_catalog(text_canister: Principal, install_args: &[u8]) -> Re
     Ok(())
 }
 
-/// Install the release artifact for one resource into an already-created canister. Returns the
+/// Install `manifest`'s artifact for one resource into an already-created canister. Returns the
 /// artifact's full SHA-256 on success.
 async fn install_resource(
+    manifest: &ReleaseManifest,
     kind: CanisterKind,
     target_canister_id: Principal,
     install_args: &[u8],
 ) -> Result<[u8; 32], InstallError> {
-    let release_store = ProvisionReleaseStore::new();
     let artifact_store = ProvisionArtifactStore::new();
-
-    let active_release_id = release_store
-        .get_active()
-        .ok_or(InstallError::NoActiveRelease)?;
-    let manifest = release_store
-        .get_manifest(&active_release_id)
-        .ok_or(InstallError::NoActiveRelease)?;
 
     let artifact_id = match kind {
         CanisterKind::Router => &manifest.router_artifact,

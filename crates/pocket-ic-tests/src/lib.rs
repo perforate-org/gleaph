@@ -267,7 +267,6 @@ pub fn graph_shard_provision_args(
             logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
         }],
         authorized_caller: administrator,
-        release_id: "rel-1".to_owned(),
         owner: administrator,
         admins: BTreeSet::new(),
         text_analyzer_id: 0,

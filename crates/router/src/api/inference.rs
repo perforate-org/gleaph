@@ -114,7 +114,6 @@ async fn provision_inference_canister(
             logical_resource: LogicalResource::Inference,
         }],
         authorized_caller: caller,
-        release_id: "default".to_owned(),
         owner: caller,
         admins: BTreeSet::new(),
         text_analyzer_id: 0,

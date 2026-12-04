@@ -25,10 +25,10 @@ use crate::types::{
     AdmissionCharge, BillingGrantKey, BillingGrantRecord, ControllerMode, DeploymentGrantScope,
     DeploymentRecord, GrantCreditError, GrantCreditResult, IssuanceRecord, JobState,
     LogicalResource, ProvisionIntentLockMarker, ProvisionJobRecord, ProvisionJobRequestKey,
-    ProvisioningIntentKey, ResourceDeletionRecord, ResourceDeletionState, ReverseCreditError,
-    ReverseCreditResult, RouterRegistrationAckResponse, ServiceConfig, ServiceLedger,
-    WithdrawalKey, WithdrawalKind, WithdrawalRecord, WithdrawalStatus, is_legal_transition,
-    is_terminal_state,
+    ProvisioningIntentKey, ReleaseId, ResourceDeletionRecord, ResourceDeletionState,
+    ReverseCreditError, ReverseCreditResult, RouterRegistrationAckResponse, ServiceConfig,
+    ServiceLedger, WithdrawalKey, WithdrawalKind, WithdrawalRecord, WithdrawalStatus,
+    is_legal_transition, is_terminal_state,
 };
 use candid::Principal;
 use std::cell::RefCell;
@@ -584,6 +584,31 @@ impl ProvisionJobStore {
             }
             map.insert(key.clone(), record);
             Ok(())
+        })
+    }
+
+    /// Returns the release the job under `key` installs: the one already pinned on it, or else
+    /// the one `active` returns, which is pinned first. `Ok(None)` when neither exists.
+    ///
+    /// # Errors
+    ///
+    /// [`JobAdvanceError::NotFound`] when no job is recorded under `key`.
+    pub fn pin_release(
+        &self,
+        key: &ProvisionJobRequestKey,
+        active: impl FnOnce() -> Option<ReleaseId>,
+    ) -> Result<Option<ReleaseId>, JobAdvanceError> {
+        JOB_BY_REQUEST.with_borrow_mut(|map| {
+            let mut record = map.get(key).ok_or(JobAdvanceError::NotFound)?;
+            if let Some(pinned) = &record.release_id {
+                return Ok(Some(ReleaseId(pinned.clone())));
+            }
+            let Some(active) = active() else {
+                return Ok(None);
+            };
+            record.release_id = Some(active.0.clone());
+            map.insert(key.clone(), record);
+            Ok(Some(active))
         })
     }
 

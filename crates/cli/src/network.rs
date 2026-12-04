@@ -575,9 +575,8 @@ use gleaph_provision_api::{
 
 // === Provision catalog seeding ================================================
 
-/// The release identifier pure-CLI bring-up seeds. Must stay in lockstep with the Account
-/// canister's first-Router issuance, which requests `release_id = "default"` (hardcoded in
-/// `send_issuance_request`, `crates/account/src/canister.rs`).
+/// The release identifier pure-CLI bring-up publishes and activates. Provision jobs install
+/// whichever release is active, so the name only labels the seeded release.
 const SEED_RELEASE_ID: &str = "default";
 
 /// All conventional platform wasm file names inside the platform wasm directory.
@@ -1362,14 +1361,6 @@ mod tests {
             ]),
             "seed file names must match the conventional wasm output names"
         );
-    }
-
-    #[test]
-    fn seed_release_id_matches_account_issuance_request() {
-        // The Account canister's `send_issuance_request` requests `release_id = "default"`
-        // (`crates/account/src/canister.rs`); a different seed id would strand first-Router
-        // issuance on a catalog the release never activated.
-        assert_eq!(SEED_RELEASE_ID, "default");
     }
 
     #[test]

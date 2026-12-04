@@ -676,9 +676,11 @@ pub struct ProvisionJobRecord {
     pub graph_name: String,
     /// The end user the issuer acted for.
     pub authorized_caller: Principal,
-    /// Release the request named, recorded on the job and part of its request identity. The
-    /// install itself uses the currently active release, whatever this names.
-    pub release_id: String,
+    /// Release the job installs, pinned to the active release when the job first deploys and
+    /// kept for every later resource and retry, so an activation never mixes releases inside one
+    /// job. `None` until a release is active: the job then waits in `Reserved`. Callers do not
+    /// pick the release; the operator does, by activating one.
+    pub release_id: Option<String>,
     /// Service policy version accepted under. Later policy changes apply only to new jobs.
     pub service_config_version: u32,
     /// The split reserved by this admission. Zero for a replay or an unpaid test admission.

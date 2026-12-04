@@ -453,7 +453,6 @@ async fn admin_attach_index_shard(
 /// through the shared admission flow, and surface success/failure. The flow itself registers the
 /// returned graph shards into the catalog on a fresh `Accepted`. `deployment_id` is set to the
 /// caller but not read: the flow always issues under the Router's own principal as the deployment.
-/// `release_id` is `"default"`.
 async fn register_provisioned_graph(
     caller: Principal,
     args: types::RegisterGraphArgs,
@@ -468,7 +467,6 @@ async fn register_provisioned_graph(
         graph_name: args.graph_name.clone(),
         requested_resources: args.requested_resources,
         authorized_caller: caller,
-        release_id: "default".to_owned(),
         owner: args.owner,
         admins: args.admins,
         // Plan 0332: the provision default is the multilingual composite (id 0).

@@ -3092,10 +3092,6 @@ pub struct ProvisionGraphArgs {
     pub requested_resources: Vec<ProvisionableResource>,
     /// End user the Provision job is attributed to; must not be anonymous.
     pub authorized_caller: Principal,
-    /// Release id recorded on the Provision job (and part of its request identity). Provision
-    /// installs from its currently active release whatever this names; every Router caller passes
-    /// `"default"`.
-    pub release_id: String,
     /// Graph owner (receives `Admin` + owner role). Required so the Router can register the
     /// provisioned graph into its catalog from `created_resources`.
     pub owner: Principal,
@@ -3183,7 +3179,6 @@ mod outbound_tests {
             graph_name: "g".to_owned(),
             requested_resources: vec![],
             authorized_caller: Principal::from_slice(&[0xAB; 29]),
-            release_id: "rel-1".to_owned(),
             owner: Principal::from_slice(&[0xAB; 29]),
             admins: BTreeSet::new(),
             text_analyzer_id: 1,

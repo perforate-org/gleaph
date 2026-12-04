@@ -618,7 +618,6 @@ type ProvisionRequest = record {
   reserved_graph_id : opt nat32;
   // Managed hosting is explicit; a direct ICP caller uses `SelfCustody`.
   controller_mode : ControllerMode;
-  release_id : text;
   // Candid-encoded init args for each requested resource, in the same order as
   // `requested_resources`. The Router (sole owner of logical topology) constructs these;
   // Provision installs them verbatim and never re-derives logical state.

@@ -93,7 +93,7 @@ fn test_record_with_resources<D: TestDeploymentId>(
         reserved_graph_id: None,
         graph_name: "test-graph".to_owned(),
         authorized_caller: test_principal(0),
-        release_id: "r1".to_owned(),
+        release_id: None,
         service_config_version: 1,
         admission_charge: AdmissionCharge::default(),
         admission_refunded: false,
@@ -167,6 +167,37 @@ fn test_insert_idempotent_same_request_id_returns_existing() {
     let second = store.insert_or_idempotent(record).unwrap();
     assert_eq!(first, second);
     assert_eq!(first.request_id, test_request_id("req-1"));
+}
+
+/// A job pins the first active release it sees and keeps it after another is activated; with
+/// none active it stays unpinned.
+#[test]
+fn pin_release_keeps_the_first_active_release() {
+    super::reset_all_maps();
+    let store = ProvisionJobStore::new();
+    let record = test_record("req-1", "dep-1", "fp-1");
+    store.insert_or_idempotent(record).unwrap();
+    let key = ProvisionJobRequestKey::new(&test_request_id("req-1"), test_deployment_id("dep-1"));
+    let release = |id: &str| ReleaseId(id.to_owned());
+
+    assert_eq!(store.pin_release(&key, || None), Ok(None));
+    assert_eq!(
+        store.pin_release(&key, || Some(release("r1"))),
+        Ok(Some(release("r1")))
+    );
+    assert_eq!(
+        store.pin_release(&key, || Some(release("r2"))),
+        Ok(Some(release("r1")))
+    );
+    assert_eq!(store.pin_release(&key, || None), Ok(Some(release("r1"))));
+    assert_eq!(
+        store
+            .get_by_request_key(&key)
+            .unwrap()
+            .release_id
+            .as_deref(),
+        Some("r1")
+    );
 }
 
 #[test]

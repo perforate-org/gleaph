@@ -108,7 +108,6 @@ mod tests {
             requested_resources,
             install_args: vec![vec![]],
             authorized_caller: Principal::from_slice(&[1; 29]),
-            release_id: "default".to_owned(),
             controller_mode: gleaph_graph_kernel::provisioning::ControllerMode::SelfCustody,
         };
         RouterProvisioningRequestStore::new()

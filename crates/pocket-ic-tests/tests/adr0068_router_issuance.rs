@@ -1001,7 +1001,6 @@ fn ownership_handover_moves_real_canister_controllers() {
         requested_resources: resources,
         install_args: vec![Encode!(&router_init).expect("encode RouterInitArgs")],
         authorized_caller: env.user,
-        release_id: "release-router".to_owned(),
         controller_mode: ControllerMode::Managed,
     };
     let bytes = env
