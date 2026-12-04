@@ -17,10 +17,13 @@ name: Rust
 #               `cargo check --tests` pass would only repeat its front half.
 #   features  - feature sets the clippy jobs do not see: the fail-open lint packages without the
 #               feature unification `gleaph-pocket-ic-tests` brings (it turns on `pocket-ic-e2e` in the
-#               router), and the portable GQL crates' non-default features; also the codegen tests
-#               that keep the checked-in Rust bindings in step with the generator.
-#   wasm      - the canisters for wasm32, plain and with the `pocket-ic-e2e` test endpoints. The jobs
-#               above build for the host only, and code under `cfg(target_family = "wasm")` (endpoint
+#               router), the `pocket-ic-e2e` canisters on the host, and the portable GQL crates'
+#               non-default features; also the codegen tests that keep the checked-in Rust bindings
+#               in step with the generator.
+#   wasm      - clippy over the canisters for wasm32, plain and with the `pocket-ic-e2e` test
+#               endpoints. The pointer width there is 4 bytes, so `trivially_copy_pass_by_ref` and
+#               the native-stub lints come out differently than on the host. The jobs above build
+#               for the host only, and code under `cfg(target_family = "wasm")` (endpoint
 #               bodies, the Candid export of wasm-only methods) compiles nowhere else: a broken
 #               import there reached main unnoticed and only the PocketIC build caught it. It also
 #               checks every canbench build, whose `canbench` feature code nothing else compiles.
@@ -156,6 +159,22 @@ jobs:
           cargo check -p gleaph-gql --all-targets --features gleaph,format,cypher,sql-compat
           cargo check -p gleaph-gql-planner --all-targets
 
+      # The rkyv archive code is behind opt-in features that no workspace member turns on for the
+      # host build, so its lints went unchecked.
+      - name: Portable GQL crates pass the workspace lints with rkyv
+        run: |
+          cargo clippy -p gleaph-gql --all-targets --features ast-rkyv-no-span
+          cargo clippy -p gleaph-gql-ic-wire --all-targets --features rkyv
+
+      # The wasm job lints these for wasm32; the host build with the test endpoints is a different
+      # cfg set (`not(target_family = "wasm")` stubs plus e2e code), and it once failed to compile
+      # with nothing gating it.
+      - name: Canisters with the PocketIC test endpoints pass the workspace lints on the host
+        run: |
+          cargo clippy --all-targets \
+            -p gleaph-router -p gleaph-graph -p gleaph-vector-canister \
+            --features gleaph-router/pocket-ic-e2e,gleaph-graph/pocket-ic-e2e,gleaph-vector-canister/pocket-ic-e2e
+
       # The Rust codegen fixtures and the example canister are workspace members, so the clippy job
       # compiles the checked-in bindings. These tests regenerate them and compare, so a generator
       # change that is not carried into the bindings fails here instead of rotting unseen.
@@ -190,16 +209,16 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Canisters compile for wasm32
+      - name: Canisters compile for wasm32 and pass the workspace lints
         run: |
           args=()
           for crate in $CANISTERS; do args+=(-p "$crate"); done
-          cargo check --target wasm32-unknown-unknown "${args[@]}"
+          cargo clippy --target wasm32-unknown-unknown "${args[@]}"
 
       # The PocketIC suite installs these with their test-only endpoints compiled in.
-      - name: Canisters compile for wasm32 with the PocketIC test endpoints
+      - name: Canisters compile for wasm32 with the PocketIC test endpoints and pass the workspace lints
         run: |
-          cargo check --target wasm32-unknown-unknown \
+          cargo clippy --target wasm32-unknown-unknown \
             -p gleaph-router -p gleaph-graph -p gleaph-vector-canister \
             --features gleaph-router/pocket-ic-e2e,gleaph-graph/pocket-ic-e2e,gleaph-vector-canister/pocket-ic-e2e
 
