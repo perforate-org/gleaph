@@ -256,6 +256,7 @@ mod tests {
         PlanOp::Search {
             binding: Str::from(binding),
             provider: SearchProviderPlan::VectorIndex {
+                text: None,
                 index_name: vec![Str::from("receipt_vec")],
                 query: Expr::var("query"),
                 limit: Expr::int(10),

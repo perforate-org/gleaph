@@ -250,7 +250,8 @@ fn bootstrap_with_active_release() -> ProvisionWiredRouterEnv {
 
 // -- Router / migration helpers ---------------------------------------------------------------
 
-fn seed_text_vertex(env: &Env, bio: &str) {
+/// Inserts a `Document` with `bio` on the source shard and answers its local vertex id.
+fn seed_text_vertex(env: &Env, bio: &str) -> u32 {
     let label_raw = gleaph_pocket_ic_tests::ensure_vertex_label(&env.fed, LABEL).raw();
     let property_raw = gleaph_pocket_ic_tests::ensure_property(&env.fed, PROPERTY).raw();
     gleaph_pocket_ic_tests::e2e_insert_vertex_with_label_and_text_property(
@@ -259,7 +260,8 @@ fn seed_text_vertex(env: &Env, bio: &str) {
         label_raw,
         property_raw,
         bio.to_owned(),
-    );
+    )
+    .local_vertex_id
 }
 
 fn create_text_index_definition(env: &Env) -> TextIndexInfo {
@@ -4856,5 +4858,225 @@ fn filtered_text_topk_fills_the_window_with_the_best_filtered_documents() {
     assert_eq!(
         filtered_rows(&past_the_end),
         best_of(&truth, |row| row.half == 0, 55, 10)
+    );
+}
+
+// -- Hybrid SEARCH: the TEXT index fused with a vector index by RRF ----------------------------
+
+const HYBRID_VECTOR_INDEX: &str = "hybrid_doc_vec";
+const HYBRID_VECTOR_INDEX_ID: u32 = 7;
+const HYBRID_DIMS: u16 = 4;
+
+/// An embedding at distance `offset` from the query along every axis.
+fn hybrid_embedding(offset: f32) -> Vec<u8> {
+    gleaph_pocket_ic_tests::encode_f32_embedding(&[offset; HYBRID_DIMS as usize])
+}
+
+/// Stores the embedding of `vertex_id` in the vector canister, as the shard's sync would.
+fn seed_hybrid_embedding(env: &Env, vector: Principal, vertex_id: u32, offset: f32) {
+    use gleaph_graph_kernel::federation::ShardId;
+    use gleaph_graph_kernel::vector_index::{
+        VectorCanisterError, VectorEmbeddingSyncOp, VectorEncoding, VectorMetric, VectorSubject,
+    };
+    let op = VectorEmbeddingSyncOp {
+        index_id: HYBRID_VECTOR_INDEX_ID,
+        embedding_name_id: 0,
+        subject: VectorSubject::Vertex {
+            shard_id: ShardId::new(0),
+            vertex_id,
+        },
+        mutation_id: 1,
+        encoding: VectorEncoding::F32,
+        dims: HYBRID_DIMS,
+        metric: VectorMetric::L2Squared,
+        bytes: hybrid_embedding(offset),
+        remove: false,
+    };
+    let bytes = env
+        .fed
+        .pic
+        .update_call(
+            vector,
+            env.fed.graph_source,
+            "vector_upsert",
+            Encode!(&op).expect("encode upsert"),
+        )
+        .expect("vector_upsert call");
+    Decode!(&bytes, Result<(), VectorCanisterError>)
+        .expect("decode upsert result")
+        .expect("seed embedding");
+}
+
+fn hybrid_query(output: &str, filter: &str, limit: u32) -> String {
+    format!(
+        "MATCH (d:{LABEL}) \
+         SEARCH d IN ( \
+           VECTOR INDEX {HYBRID_VECTOR_INDEX} FOR $vec, \
+           TEXT INDEX {INDEX_NAME} FOR $query \
+           LIMIT {limit} \
+         ) {output} AS score \
+         {filter} \
+         RETURN d.{PROPERTY} AS bio, score \
+         ORDER BY score DESC"
+    )
+}
+
+fn hybrid_params(query: &str) -> Vec<u8> {
+    encode_gql_params_blob(vec![
+        ("vec".to_string(), Value::Bytes(hybrid_embedding(0.0))),
+        ("query".to_string(), Value::Text(query.to_string())),
+    ])
+    .expect("encode params")
+}
+
+/// `(bio, score)` per row, in order.
+fn hybrid_rows(result: &GqlQueryResult) -> Vec<(String, f64)> {
+    let rows_blob = result.rows_blob.as_ref().expect("rows blob present");
+    let wire = GqlWireRows::decode_blob(rows_blob).expect("decode rows");
+    wire.rows
+        .iter()
+        .map(|row| {
+            let columns: BTreeMap<String, GqlWireValue> = row
+                .columns
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            let bio = match columns.get("bio").expect("bio column") {
+                GqlWireValue::Text(text) => text.clone(),
+                other => panic!("bio must be Text, got {other:?}"),
+            };
+            let score = match columns.get("score").expect("score column") {
+                GqlWireValue::Float64(score) => *score,
+                other => panic!("score must be Float64, got {other:?}"),
+            };
+            (bio, score)
+        })
+        .collect()
+}
+
+/// RRF over ranks in `[vector, text]` (1-based, `None` when absent), with the rank constant 60.
+fn rrf(ranks: [Option<u32>; 2]) -> f64 {
+    ranks
+        .into_iter()
+        .flatten()
+        .map(|rank| 1.0 / (60.0 + f64::from(rank)))
+        .sum()
+}
+
+#[test]
+fn hybrid_search_fuses_text_and_vector_rankings() {
+    let env = bootstrap_env();
+    // Vector ranks (nearest first): kangaroo, wombat-koala, koala, wombat-heavy.
+    // Text ranks for "wombat": wombat-heavy, wombat-koala.
+    let heavy = seed_text_vertex(&env, "wombat wombat wombat");
+    let kangaroo = seed_text_vertex(&env, "kangaroo");
+    let both = seed_text_vertex(&env, "wombat koala");
+    let koala = seed_text_vertex(&env, "koala");
+    ready_index_with_writer(&env);
+
+    let vector = gleaph_pocket_ic_tests::install_vector_canister(&env.fed.pic, env.fed.router);
+    gleaph_pocket_ic_tests::fully_activate_vector_index(
+        &env.fed,
+        vector,
+        HYBRID_VECTOR_INDEX_ID,
+        HYBRID_VECTOR_INDEX,
+        HYBRID_DIMS,
+        LABEL,
+    );
+    seed_hybrid_embedding(&env, vector, kangaroo, 0.0);
+    seed_hybrid_embedding(&env, vector, both, 1.0);
+    seed_hybrid_embedding(&env, vector, koala, 2.0);
+    seed_hybrid_embedding(&env, vector, heavy, 3.0);
+
+    // Second in both lists beats first in one: RRF rewards agreement.
+    let fused = raw_gql_query(
+        &env,
+        &hybrid_query("SCORE", "", 10),
+        hybrid_params("wombat"),
+    )
+    .expect("hybrid search");
+    // Four documents for LIMIT 10: like a vector SEARCH, a short result says so (ADR 0078).
+    assert_eq!(fused.truncated, Some(true));
+    assert_eq!(
+        hybrid_rows(&fused),
+        vec![
+            ("wombat koala".to_string(), rrf([Some(2), Some(2)])),
+            ("wombat wombat wombat".to_string(), rrf([Some(4), Some(1)])),
+            ("kangaroo".to_string(), rrf([Some(1), None])),
+            ("koala".to_string(), rrf([Some(3), None])),
+        ]
+    );
+
+    // LIMIT keeps the fused order's head.
+    let top = raw_gql_query(&env, &hybrid_query("SCORE", "", 2), hybrid_params("wombat"))
+        .expect("hybrid top 2");
+    assert_eq!(
+        hybrid_rows(&top)
+            .into_iter()
+            .map(|(bio, _)| bio)
+            .collect::<Vec<_>>(),
+        vec!["wombat koala", "wombat wombat wombat"]
+    );
+
+    // A graph filter after SEARCH keeps the best fused rows that pass it.
+    let filtered = raw_gql_query(
+        &env,
+        &hybrid_query("SCORE", "FILTER d.bio <> 'wombat koala'", 2),
+        hybrid_params("wombat"),
+    )
+    .expect("filtered hybrid search");
+    assert_eq!(
+        hybrid_rows(&filtered)
+            .into_iter()
+            .map(|(bio, _)| bio)
+            .collect::<Vec<_>>(),
+        vec!["wombat wombat wombat", "kangaroo"]
+    );
+
+    // A heavier TEXT ranking puts its top hit ahead of the agreement.
+    let weighted = raw_gql_query(
+        &env,
+        &hybrid_query("SCORE", "", 2).replace("FOR $query", "FOR $query WEIGHT 3"),
+        hybrid_params("wombat"),
+    )
+    .expect("weighted hybrid search");
+    assert_eq!(
+        hybrid_rows(&weighted),
+        vec![
+            ("wombat wombat wombat".to_string(), 1.0 / 64.0 + 3.0 / 61.0),
+            ("wombat koala".to_string(), 1.0 / 62.0 + 3.0 / 62.0),
+        ]
+    );
+    let zero = raw_gql_query(
+        &env,
+        &hybrid_query("SCORE", "", 2).replace("FOR $query", "FOR $query WEIGHT 0"),
+        hybrid_params("wombat"),
+    )
+    .expect_err("a zero weight fails");
+    assert!(
+        zero.to_string().contains("finite positive number"),
+        "unexpected error: {zero}"
+    );
+
+    // The fused score has no distance shape, and an unknown TEXT index fails before any call.
+    let distance = raw_gql_query(
+        &env,
+        &hybrid_query("DISTANCE", "", 10),
+        hybrid_params("wombat"),
+    )
+    .expect_err("a hybrid search binds a score");
+    assert!(
+        distance.to_string().contains("use SCORE AS"),
+        "unexpected error: {distance}"
+    );
+    let unknown = raw_gql_query(
+        &env,
+        &hybrid_query("SCORE", "", 10).replace(INDEX_NAME, "no_such_text_index"),
+        hybrid_params("wombat"),
+    )
+    .expect_err("an unknown TEXT index fails");
+    assert!(
+        unknown.to_string().contains("no_such_text_index"),
+        "unexpected error: {unknown}"
     );
 }

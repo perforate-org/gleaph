@@ -1918,6 +1918,110 @@ fn resolve_text_index(
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
+// Hybrid SEARCH: one TEXT ranking beside the vector index
+// ════════════════════════════════════════════════════════════════════════════════
+
+/// The ready TEXT index a hybrid `SEARCH` names (`TEXT INDEX name`). Like `text_score`, an index
+/// that is not ready or has no canister is absent.
+pub(crate) fn resolve_named_text_index(
+    graph_id: GraphId,
+    name: &str,
+) -> Result<TextIndexDefRecord, RouterError> {
+    let absent = || RouterError::NotFound(format!("text index {name}"));
+    let index_name_id =
+        crate::facade::stable::index_name_catalog::lookup_index_name_id(graph_id, name)
+            .ok_or_else(absent)?;
+    text_index_catalog::planning_visible_text_indexes(graph_id)
+        .into_iter()
+        .find(|def| def.index_name_id == index_name_id)
+        .ok_or_else(absent)
+}
+
+/// What a hybrid `SEARCH` asks its TEXT index for each round.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TextRanking {
+    /// The best `k` hits over the whole index.
+    Top(u32),
+    /// Every hit among these document keys (ascending, deduplicated): the `SEARCH ... WHERE`
+    /// candidates.
+    Among(Vec<u64>),
+}
+
+/// One TEXT call of a hybrid `SEARCH`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TextRankingRequest {
+    pub(crate) target: candid::Principal,
+    pub(crate) query: String,
+    pub(crate) ranking: TextRanking,
+}
+
+/// Runs one hybrid TEXT call against the text canister. Term matching only: quoted phrases
+/// inside the query are parsed by the canister, as for `text_score`.
+pub(crate) async fn rank_text(
+    request: TextRankingRequest,
+) -> Result<Vec<TextHitWire>, RouterError> {
+    let TextRankingRequest {
+        target,
+        query,
+        ranking,
+    } = request;
+    match ranking {
+        TextRanking::Top(k) => text_canister_search(target, TextMatch::Terms, query, k).await,
+        TextRanking::Among(keys) => {
+            if keys.is_empty() {
+                return Ok(Vec::new());
+            }
+            let args = Encode!(&(&query, &keys)).map_err(|e| {
+                RouterError::Internal(format!("candidate text call encode failed: {e}"))
+            })?;
+            if args.len() > MAX_CANDIDATE_CALL_BYTES {
+                return Err(RouterError::InvalidArgument(format!(
+                    "candidate text call of {} bytes exceeds the 64KiB admission cap",
+                    args.len()
+                )));
+            }
+            text_canister_search_candidates(target, TextMatch::Terms, query, keys).await
+        }
+    }
+    .map_err(RouterError::Internal)
+}
+
+/// The TEXT hits of one hybrid round as local vertex ids, best first under the `(score desc,
+/// key asc)` contract, at most `window` of them. Hits outside `among` (when the ranking was
+/// candidate-scoped) or repeated fail closed.
+pub(crate) fn ranked_text_vertices(
+    mut hits: Vec<TextHitWire>,
+    among: Option<&[u64]>,
+    window: u32,
+) -> Result<Vec<u32>, RouterError> {
+    sort_hits_deterministically(&mut hits);
+    let mut seen: HashSet<u64> = HashSet::new();
+    let mut ranked = Vec::with_capacity(hits.len());
+    for hit in hits {
+        if !seen.insert(hit.key) {
+            return Err(RouterError::InvalidArgument(format!(
+                "duplicate text search hit for document key {}",
+                hit.key
+            )));
+        }
+        if among.is_some_and(|keys| keys.binary_search(&hit.key).is_err()) {
+            return Err(RouterError::InvalidArgument(format!(
+                "candidate text hit for unrequested document key {}",
+                hit.key
+            )));
+        }
+        ranked.push(u32::try_from(hit.key).map_err(|_| {
+            RouterError::InvalidArgument(format!(
+                "text search document key {} does not fit a local vertex id",
+                hit.key
+            ))
+        })?);
+    }
+    ranked.truncate(usize::try_from(window).unwrap_or(usize::MAX));
+    Ok(ranked)
+}
+
+// ════════════════════════════════════════════════════════════════════════════════
 // Transport (same-subnet composite query to the definition canister)
 // ════════════════════════════════════════════════════════════════════════════════
 
@@ -2119,6 +2223,46 @@ fn rewrite_project_op(op: &PlanOp, alias: &str) -> PlanOp {
 mod tests {
     use super::*;
     use gleaph_gql_planner::plan::{NodeLabelRef, PhysicalPlan};
+
+    #[test]
+    fn ranked_text_vertices_orders_truncates_and_fails_closed() {
+        let hits = vec![
+            TextHitWire { key: 3, score: 1 },
+            TextHitWire { key: 1, score: 4 },
+            TextHitWire { key: 2, score: 4 },
+        ];
+        assert_eq!(
+            ranked_text_vertices(hits.clone(), None, 2).expect("ranked"),
+            vec![1, 2],
+            "score desc, then key asc, cut to the window"
+        );
+        assert_eq!(
+            ranked_text_vertices(hits.clone(), Some(&[1, 2, 3]), 10).expect("ranked"),
+            vec![1, 2, 3]
+        );
+        let outside = ranked_text_vertices(hits, Some(&[1, 2]), 10).expect_err("unrequested");
+        assert!(outside.to_string().contains("unrequested document key 3"));
+        let repeated = ranked_text_vertices(
+            vec![
+                TextHitWire { key: 5, score: 1 },
+                TextHitWire { key: 5, score: 2 },
+            ],
+            None,
+            10,
+        )
+        .expect_err("duplicate");
+        assert!(repeated.to_string().contains("duplicate text search hit"));
+        let wide = ranked_text_vertices(
+            vec![TextHitWire {
+                key: u64::from(u32::MAX) + 1,
+                score: 1,
+            }],
+            None,
+            10,
+        )
+        .expect_err("key past u32");
+        assert!(wide.to_string().contains("does not fit a local vertex id"));
+    }
 
     /// Hits scoring the given whole points, in the wire's fixed point.
     fn hits(keys_scores: &[(u64, u32)]) -> Vec<TextHitWire> {

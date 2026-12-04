@@ -115,8 +115,9 @@ fn variables_read_by_op(op: &PlanOp, out: &mut BTreeSet<String>) {
             binding, provider, ..
         } => {
             out.insert(binding.to_string());
-            collect_expr_vars(provider.query(), out);
-            collect_expr_vars(provider.limit(), out);
+            for operand in provider.operands() {
+                collect_expr_vars(operand, out);
+            }
             if let Some(filter) = provider.filter() {
                 collect_expr_vars(filter, out);
             }

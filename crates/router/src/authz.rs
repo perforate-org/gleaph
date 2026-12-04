@@ -87,6 +87,12 @@ pub(crate) trait PlanCatalogView {
     /// set it spans and the property id of its embedding source when that embedding name is
     /// backed by a projected graph property. `None` for an unregistered index name.
     fn vector_index_source(&self, graph: GraphId, index_name: &str) -> Option<VectorIndexSource>;
+    /// Name of the property a ready TEXT index named `index_name` ranks (a hybrid `SEARCH`
+    /// reads it through the index). `None` for an unknown or unready index.
+    fn text_index_property(&self, _graph: GraphId, _index_name: &str) -> Option<String> {
+        // Default keeps ad-hoc test catalogs fail-closed: the read stays unattributed.
+        None
+    }
     /// Label name bound by the unique Active vertex property index on `property_id`
     /// (ADR 0009): the same uniqueness resolution the executor applies when it lowers a
     /// property-anchored probe to a posting namespace. Zero or multiple active namespaces
@@ -151,6 +157,13 @@ impl PlanCatalogView for RouterCatalogView<'_> {
             .lookup_property_id(graph, name)
             .ok()
             .map(PropertyId::raw)
+    }
+
+    fn text_index_property(&self, graph: GraphId, index_name: &str) -> Option<String> {
+        let def = crate::gql_text_scan::resolve_named_text_index(graph, index_name).ok()?;
+        self.store
+            .reverse_property_name(graph, def.property_id)
+            .ok()
     }
 
     fn vector_index_source(&self, graph: GraphId, index_name: &str) -> Option<VectorIndexSource> {
@@ -1317,10 +1330,25 @@ fn walk_op(
         PlanOp::Search {
             binding, provider, ..
         } => {
-            collect_expr_reads(provider.query(), scope);
-            collect_expr_reads(provider.limit(), scope);
+            for operand in provider.operands() {
+                collect_expr_reads(operand, scope);
+            }
             if let Some(filter) = provider.filter() {
                 collect_expr_reads(filter, scope);
+            }
+            // A hybrid search ranks the searched vertices by a TEXT property: the same value
+            // read a `text_score` over that property demands.
+            if let Some(text) = provider.text() {
+                let index_name = text
+                    .index_name
+                    .iter()
+                    .map(AsRef::as_ref)
+                    .collect::<Vec<_>>()
+                    .join(".");
+                match catalog.text_index_property(scope.graph, &index_name) {
+                    Some(property) => scope.defer_vertex_property(binding, &property),
+                    None => reqs.require_unattributed(scope.graph),
+                }
             }
             // ADR 0078: the search itself demands the same rows as a scan of
             // its source labels (plus the projected embedding source property), so
@@ -2751,6 +2779,7 @@ mod tests {
             ],
             properties: vec![("age", 20), ("name", 21), ("secret", 22)],
             vector_indexes: Vec::new(),
+            text_indexes: Vec::new(),
             property_index_labels: Vec::new(),
             declared_properties: Vec::new(),
         }
@@ -2761,6 +2790,8 @@ mod tests {
         edges: Vec<(&'static str, u32, Option<bool>)>,
         properties: Vec<(&'static str, u32)>,
         vector_indexes: Vec<(&'static str, VectorIndexSource)>,
+        /// Ready TEXT indexes: index name → the property it ranks.
+        text_indexes: Vec<(&'static str, &'static str)>,
         /// Active vertex property index bindings: property id → the one label the index
         /// is bound to. Empty by default; multiple entries for one id model an ambiguous
         /// (conflicting) index catalog.
@@ -2806,6 +2837,13 @@ mod tests {
                 .iter()
                 .find(|(candidate, _)| *candidate == name)
                 .map(|(_, id)| *id)
+        }
+
+        fn text_index_property(&self, _graph: GraphId, index_name: &str) -> Option<String> {
+            self.text_indexes
+                .iter()
+                .find(|(candidate, _)| *candidate == index_name)
+                .map(|(_, property)| (*property).to_owned())
         }
 
         fn vector_index_source(
@@ -4382,6 +4420,7 @@ mod tests {
         PlanOp::Search {
             binding: binding.into(),
             provider: SearchProviderPlan::VectorIndex {
+                text: None,
                 index_name: vec![Str::from(index_name)],
                 query: Expr::new(ExprKind::Literal(gleaph_gql::Value::Bytes(vec![0; 4]))),
                 limit: Expr::int(10),
@@ -4525,6 +4564,57 @@ mod tests {
             reqs.graphs.get(&GRAPH_RAW).unwrap().conjunctive,
             vec![vertex_row(GRAPH_RAW, GraphOperation::Match, 1)]
         );
+    }
+
+    fn hybrid_search_op(binding: &str, vector_index: &str, text_index: &str) -> PlanOp {
+        use gleaph_gql_planner::plan::{SearchProviderPlan, TextRetrieverPlan};
+        let mut op = vector_search_op(binding, vector_index);
+        if let PlanOp::Search {
+            provider: SearchProviderPlan::VectorIndex { text, .. },
+            ..
+        } = &mut op
+        {
+            *text = Some(Box::new(TextRetrieverPlan {
+                index_name: vec![Str::from(text_index)],
+                query: Expr::new(ExprKind::Literal(gleaph_gql::Value::Text("q".into()))),
+                vector_weight: None,
+                text_weight: None,
+            }));
+        }
+        op
+    }
+
+    #[test]
+    fn hybrid_search_also_demands_the_text_property_read() {
+        let mut c = catalog_with_doc_vec();
+        c.text_indexes.push(("doc_text", "secret"));
+        let reqs = extract_in(&c, vec![hybrid_search_op("d", "doc_vec", "doc_text")]);
+        let demands = reqs.graphs.get(&GRAPH_RAW).expect("demands");
+        assert!(!demands.unattributed);
+        assert_eq!(
+            demands.conjunctive,
+            vec![
+                vertex_row(GRAPH_RAW, GraphOperation::Match, 1),
+                vertex_property_row(GRAPH_RAW, 1, 20),
+                vertex_property_row(GRAPH_RAW, 1, 22),
+            ]
+        );
+        // A reader of the vector index alone may not rank by the TEXT property.
+        assert!(!allowed(
+            &reqs,
+            &principal(2),
+            &grant_reader_of_doc_vec(GrantSubject::Public),
+            &[]
+        ));
+    }
+
+    #[test]
+    fn hybrid_search_over_an_unknown_text_index_is_tenancy_only() {
+        let reqs = extract_in(
+            &catalog_with_doc_vec(),
+            vec![hybrid_search_op("d", "doc_vec", "ghost_text")],
+        );
+        assert!(reqs.graphs.get(&GRAPH_RAW).expect("demands").unattributed);
     }
 
     #[test]

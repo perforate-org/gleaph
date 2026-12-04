@@ -170,6 +170,46 @@ fn search_plan_roundtrips() {
 }
 
 #[test]
+fn hybrid_search_plan_roundtrips_its_text_index() {
+    let gql = "MATCH (d:Document) \
+         SEARCH d IN ( \
+           VECTOR INDEX document_embedding FOR $vec, \
+           TEXT INDEX document_body FOR $q \
+           LIMIT 10 \
+         ) SCORE AS score \
+         RETURN d, score";
+    let program = parser::parse(gql).expect("parse");
+    let block = program
+        .transaction_activity
+        .expect("tx")
+        .body
+        .expect("body");
+    let plan = build_block_plan_with_schema(&block, Some(&NoStats), &NoSchema).expect("plan");
+    let blob = encode_block_plans(std::slice::from_ref(&plan), false).expect("encode");
+    let (_, decoded) = decode_plan_bundle(&blob).expect("decode");
+    assert_eq!(decoded.len(), 1);
+    let Some(PlanOp::Search { provider, .. }) = decoded[0]
+        .ops()
+        .iter()
+        .find(|op| matches!(op, PlanOp::Search { .. }))
+    else {
+        panic!("expected Search after decode");
+    };
+    let text = provider.text().expect("hybrid search keeps its text index");
+    assert_eq!(
+        text.index_name
+            .iter()
+            .map(AsRef::as_ref)
+            .collect::<Vec<_>>(),
+        vec!["document_body"]
+    );
+    assert!(matches!(
+        &text.query.kind,
+        gleaph_gql::ast::ExprKind::Parameter(name) if name == "$q"
+    ));
+}
+
+#[test]
 fn for_with_offset_roundtrips() {
     let gql = "FOR x IN [1, 2] WITH OFFSET o RETURN x, o";
     let program = parser::parse(gql).expect("parse");

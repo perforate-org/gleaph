@@ -610,16 +610,31 @@ fn format_op(op: &PlanOp) -> String {
             provider,
             output,
         } => {
-            let (provider_name, index_name, query, limit, filter) = match provider {
+            let (provider_name, index_name, query, text, limit, filter) = match provider {
                 SearchProviderPlan::VectorIndex {
                     index_name,
                     query,
+                    text,
                     limit,
                     filter,
                 } => (
                     "VectorIndex",
                     index_name.join("."),
                     format_expr(query),
+                    text.as_ref().map(|text| {
+                        let weight = |label: &str, weight: Option<&gleaph_gql::ast::Expr>| {
+                            weight
+                                .map(|w| format!(", {label}={}", format_expr(w)))
+                                .unwrap_or_default()
+                        };
+                        format!(
+                            ", TextIndex index={}, FOR={}{}{}",
+                            text.index_name.join("."),
+                            format_expr(&text.query),
+                            weight("VECTOR WEIGHT", text.vector_weight.as_ref()),
+                            weight("TEXT WEIGHT", text.text_weight.as_ref()),
+                        )
+                    }),
                     format_expr(limit),
                     filter.as_ref().map(format_expr),
                 ),
@@ -630,8 +645,16 @@ fn format_op(op: &PlanOp) -> String {
             };
             let filter_str = filter.map(|f| format!(", WHERE {f}")).unwrap_or_default();
             format!(
-                "Search({}, {} index={}, FOR={}, LIMIT={}{}) {} AS {}",
-                binding, provider_name, index_name, query, limit, filter_str, kind, output.alias
+                "Search({}, {} index={}, FOR={}{}, LIMIT={}{}) {} AS {}",
+                binding,
+                provider_name,
+                index_name,
+                query,
+                text.unwrap_or_default(),
+                limit,
+                filter_str,
+                kind,
+                output.alias
             )
         }
 

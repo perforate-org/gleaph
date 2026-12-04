@@ -283,9 +283,11 @@ fn test_search_vector_score_as_emits_plan_op() {
         SearchProviderPlan::VectorIndex {
             index_name,
             query,
+            text,
             limit,
             filter,
         } => {
+            assert!(text.is_none());
             assert_eq!(
                 index_name.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
                 vec!["document_embedding"]

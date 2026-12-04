@@ -339,11 +339,25 @@ impl<'a> Decoder<'a> {
                     SearchProviderWire::VectorIndex {
                         index_name,
                         query,
+                        text,
                         limit,
                         filter,
                     } => crate::plan::SearchProviderPlan::VectorIndex {
                         index_name: index_name.iter().map(|s| Str::from(s.as_str())).collect(),
                         query: self.expr(*query)?,
+                        text: match text {
+                            Some(text) => Some(Box::new(crate::plan::TextRetrieverPlan {
+                                index_name: text
+                                    .index_name
+                                    .iter()
+                                    .map(|s| Str::from(s.as_str()))
+                                    .collect(),
+                                query: self.expr(text.query)?,
+                                vector_weight: self.opt_expr(text.vector_weight)?,
+                                text_weight: self.opt_expr(text.text_weight)?,
+                            })),
+                            None => None,
+                        },
                         limit: self.expr(*limit)?,
                         filter: self.opt_expr(*filter)?,
                     },

@@ -9,7 +9,8 @@ is registered in `gleaph_graph_kernel::gql_dialect`; which crate owns each meani
 
 Everyday query syntax does not use `GLEAPH.*`:
 
-- `SEARCH` for vector retrieval, `text_score(...)` for full-text relevance;
+- `SEARCH` for vector retrieval (and hybrid vector and text retrieval), `text_score(...)` for
+  full-text relevance;
 - ordinary property access for inline edge values, and `COST BY e.prop` for shortest-path cost;
 - `MSG_CALLER()` for the caller and `IC.PRINCIPAL` for principal values.
 
@@ -147,6 +148,40 @@ ORDER BY similarity DESC
 - Results are also filtered by the caller's grants
   ([ADR 0078](../adr/0078-authz-aware-vector-search.md)).
 
+### Hybrid `SEARCH`
+
+```gql
+MATCH (d:Document)
+  SEARCH d IN (
+    VECTOR INDEX document_embedding FOR $vec,
+    TEXT INDEX document_body FOR $query WEIGHT 0.5
+    WHERE d.category = $category
+    LIMIT 10
+  ) SCORE AS score
+RETURN d, score
+ORDER BY score DESC
+```
+
+A `TEXT INDEX` after the vector index makes the search hybrid: both indexes rank the searched
+vertices and the two rankings are fused by reciprocal rank fusion (RRF)
+([ADR 0142](../adr/0142-hybrid-search-fuses-ranks.md)).
+
+- A document at rank `r` in one index's list earns `1 / (60 + r)`; `score` is the sum over the two
+  lists, and ties rank by element key. Only positions count, so a cosine similarity and a BM25
+  score never have to share a scale, and the vector metric does not matter: a hybrid search binds
+  `SCORE AS`, never `DISTANCE AS`.
+- `WEIGHT w` after either index's `FOR` scales what that list's ranks earn to `w / (60 + r)`
+  (`VECTOR INDEX e FOR $vec, TEXT INDEX t FOR $q WEIGHT 0.3`). A weight is a positive number,
+  literal or parameter, and defaults to 1; a vector `WEIGHT` needs a `TEXT INDEX`. Equal weights
+  are the default because the better index changes with the corpus and the language.
+- Each index ranks its best `max(LIMIT, 20)` documents, so a document that one index ranks just
+  outside the limit still fuses; graph filters after `SEARCH` double that window like a vector
+  search does, up to 4096.
+- The text query is a literal or parameter string read as in `text_score`, quoted phrases
+  included. The text index must be ready and cover the label the vector index covers.
+- `WHERE` inside `SEARCH` keeps its meaning: both indexes rank only the filtered candidates.
+- Like `text_score`, a graph with more than one live shard is not supported yet.
+
 ## Full-text search
 
 ```gql
@@ -160,8 +195,8 @@ LIMIT 10
 ```
 
 `text_score(prop, query)` is an ordinary function call to the parser and planner; the Router gives it
-meaning ([ADR 0077](../adr/0077-text-index-engine.md)). Full-text relevance uses this function, not
-`SEARCH`.
+meaning ([ADR 0077](../adr/0077-text-index-engine.md)). Full-text relevance uses this function;
+`SEARCH` names a `TEXT INDEX` only to fuse it with a vector index (hybrid `SEARCH` above).
 
 - It resolves only against a ready text index on that label and property; otherwise the function is
   unknown. There is no sequential-scan fallback, and the graph executor never evaluates it.

@@ -316,11 +316,33 @@ impl Encoder {
                     crate::plan::SearchProviderPlan::VectorIndex {
                         index_name,
                         query,
+                        text,
                         limit,
                         filter,
                     } => SearchProviderWire::VectorIndex {
                         index_name: index_name.iter().map(ToString::to_string).collect(),
                         query: self.intern_expr(query)?,
+                        text: match text {
+                            Some(text) => Some(TextRetrieverWire {
+                                index_name: text
+                                    .index_name
+                                    .iter()
+                                    .map(ToString::to_string)
+                                    .collect(),
+                                query: self.intern_expr(&text.query)?,
+                                vector_weight: text
+                                    .vector_weight
+                                    .as_ref()
+                                    .map(|e| self.intern_expr(e))
+                                    .transpose()?,
+                                text_weight: text
+                                    .text_weight
+                                    .as_ref()
+                                    .map(|e| self.intern_expr(e))
+                                    .transpose()?,
+                            }),
+                            None => None,
+                        },
                         limit: self.intern_expr(limit)?,
                         filter: filter.as_ref().map(|e| self.intern_expr(e)).transpose()?,
                     },

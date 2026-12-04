@@ -746,8 +746,7 @@ fn collect_exprs_from_op_deep<'a>(op: &'a PlanOp, out: &mut Vec<&'a Expr>) {
             out.push(condition);
         }
         PlanOp::Search { provider, .. } => {
-            out.push(provider.query());
-            out.push(provider.limit());
+            out.extend(provider.operands());
             if let Some(filter) = provider.filter() {
                 out.push(filter);
             }

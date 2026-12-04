@@ -96,3 +96,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0139](0139-virtual-memories-grow-in-doubling-extents.md) | Virtual memories grow in doubling extents from a per-region first extent |
 | [0140](0140-vector-state-in-a-verified-core.md) | Vector canister state changes go through a Verus-verified core |
 | [0141](0141-filtered-text-score-top-k.md) | Filtered text_score top-k widens the TEXT request, and only small prefixes are scored as candidates |
+| [0142](0142-hybrid-search-fuses-ranks.md) | Hybrid SEARCH fuses the vector and TEXT rankings by reciprocal rank fusion |
