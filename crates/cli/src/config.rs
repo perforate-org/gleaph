@@ -5,7 +5,7 @@
 //! supplies command defaults with precedence flag > env > config > built-in default. Subcommand
 //! modules keep receiving resolved values; this module is the only place that touches the file.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
@@ -106,8 +106,8 @@ pub struct ConfigEnv {
     pub identity: Option<String>,
     /// `GLEAPH_ROUTER`: logical Router name that Account resolves (or lazily issues) when no
     /// canister is given by flag, `GLEAPH_CANISTER` or the deployment profile; `default` when
-    /// unset. The resolved id is cached per environment, not per name, so a cached id wins over
-    /// a changed name.
+    /// unset. The resolved id is cached per environment together with this name; a cache written
+    /// for another name is ignored and re-resolved.
     pub router: Option<String>,
     /// `GLEAPH_FETCH_ROOT_KEY`, parsed from `true`/`false`.
     pub fetch_root_key: Option<bool>,
@@ -412,6 +412,9 @@ pub fn write_mapping(
 }
 
 /// The per-user Router-id cache file: `<config_dir>/.gleaph/cache/account/<env>.router.json`.
+///
+/// The file holds one entry per environment: the Router name it was resolved for and the
+/// resolved id. A lookup for a different name is a miss, and the next write replaces the entry.
 #[must_use]
 pub fn router_cache_path(loaded: &LoadedConfig, environment: &str) -> PathBuf {
     gleaph_dir(loaded)
@@ -419,24 +422,37 @@ pub fn router_cache_path(loaded: &LoadedConfig, environment: &str) -> PathBuf {
         .join(format!("{environment}.router.json"))
 }
 
-/// Read the cached Router id for an environment, if present.
-#[must_use]
-pub fn read_router_cache(loaded: &LoadedConfig, environment: &str) -> Option<String> {
-    let path = router_cache_path(loaded, environment);
-    std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<String>(&text).ok())
+/// On-disk form of the Router-id cache: the logical Router name and the id Account resolved.
+#[derive(Serialize, Deserialize)]
+struct RouterCacheEntry {
+    name: String,
+    id: String,
 }
 
-/// Write the Router id cache for an environment, creating `.gleaph/cache/account/` as needed.
-pub fn write_router_cache(loaded: &LoadedConfig, environment: &str, router_id: &str) {
+/// Read the cached Router id for an environment and Router name. Returns `None` when the file is
+/// absent, unreadable, in another format, or was written for a different Router name.
+#[must_use]
+pub fn read_router_cache(loaded: &LoadedConfig, environment: &str, name: &str) -> Option<String> {
+    let path = router_cache_path(loaded, environment);
+    let text = std::fs::read_to_string(&path).ok()?;
+    let entry = serde_json::from_str::<RouterCacheEntry>(&text).ok()?;
+    (entry.name == name).then_some(entry.id)
+}
+
+/// Write the Router id cache for an environment and Router name, replacing any entry for another
+/// name and creating `.gleaph/cache/account/` as needed.
+pub fn write_router_cache(loaded: &LoadedConfig, environment: &str, name: &str, router_id: &str) {
     let path = router_cache_path(loaded, environment);
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
+    let entry = RouterCacheEntry {
+        name: name.to_owned(),
+        id: router_id.to_owned(),
+    };
     let _ = std::fs::write(
         &path,
-        serde_json::to_string(router_id).expect("encode router id"),
+        serde_json::to_string(&entry).expect("encode router cache"),
     );
 }
 
@@ -981,17 +997,42 @@ canister = \"config-local\"
             .expect("config must exist");
 
         // Absent cache -> None.
-        assert_eq!(read_router_cache(&loaded, "local"), None);
+        assert_eq!(read_router_cache(&loaded, "local", "default"), None);
 
         // Write then read back.
-        write_router_cache(&loaded, "local", "aaaaa-aa");
+        write_router_cache(&loaded, "local", "default", "aaaaa-aa");
         assert_eq!(
-            read_router_cache(&loaded, "local").as_deref(),
+            read_router_cache(&loaded, "local", "default").as_deref(),
             Some("aaaaa-aa")
         );
 
         // Environments are isolated.
-        assert_eq!(read_router_cache(&loaded, "ic"), None);
+        assert_eq!(read_router_cache(&loaded, "ic", "default"), None);
+    }
+
+    #[test]
+    fn router_cache_misses_for_another_router_name() {
+        let root = temp_root("router-cache-name");
+        write_config(&root, "format_version = 1\n");
+        let loaded = load_at(&root, &ConfigEnv::default())
+            .expect("config must load")
+            .expect("config must exist");
+
+        write_router_cache(&loaded, "local", "default", "aaaaa-aa");
+        // A changed `GLEAPH_ROUTER` must not reuse the id cached for the old name.
+        assert_eq!(read_router_cache(&loaded, "local", "prod"), None);
+
+        // Resolving the new name replaces the entry; the old name is then a miss.
+        write_router_cache(&loaded, "local", "prod", "2vxsx-fae");
+        assert_eq!(
+            read_router_cache(&loaded, "local", "prod").as_deref(),
+            Some("2vxsx-fae")
+        );
+        assert_eq!(read_router_cache(&loaded, "local", "default"), None);
+
+        // A cache file in the old bare-id format is ignored.
+        fs::write(router_cache_path(&loaded, "local"), "\"aaaaa-aa\"").unwrap();
+        assert_eq!(read_router_cache(&loaded, "local", "default"), None);
     }
 
     #[test]

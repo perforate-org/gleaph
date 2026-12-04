@@ -1082,8 +1082,8 @@ fn required_remote(
 /// Resolve the Router canister id from the Account canister when no explicit canister is given.
 /// Reads the platform-fixed Account id from `.gleaph/data/mappings/<env>.ids.json`, then calls
 /// `Account.resolve_router` with the router name (`GLEAPH_ROUTER`, default "default"). The
-/// resolved id is cached in `.gleaph/cache/account/<env>.router.json` and reused on subsequent
-/// runs.
+/// resolved id is cached with that name in `.gleaph/cache/account/<env>.router.json` and reused on
+/// subsequent runs for the same name; a different name misses the cache and re-resolves.
 fn resolve_router_from_account(
     options: &config::RemoteOptions,
     env: &ConfigEnv,
@@ -1096,7 +1096,7 @@ fn resolve_router_from_account(
     })?;
     let router_name = env.router.as_deref().unwrap_or("default");
     let environment = config::effective_environment(env, &options.network);
-    if let Some(cached) = config::read_router_cache(loaded, &environment) {
+    if let Some(cached) = config::read_router_cache(loaded, &environment, router_name) {
         return Ok(cached);
     }
     let mapping = config::read_mapping(loaded, &environment)?;
@@ -1137,7 +1137,7 @@ fn resolve_router_from_account(
         )?
     };
     let router_text = router.to_text();
-    config::write_router_cache(loaded, &environment, &router_text);
+    config::write_router_cache(loaded, &environment, router_name, &router_text);
     Ok(router_text)
 }
 
