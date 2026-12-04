@@ -358,7 +358,7 @@ fn dot_and_edge_norm2_f32_bytes(bytes: &[u8], query: &[f32]) -> (f32, f32) {
 
 #[cfg(all(feature = "canbench", target_family = "wasm"))]
 mod bench {
-    use super::*;
+    use super::{EdgeVectorMetric, PreparedEdgeVectorKernel};
     use canbench_rs::{bench, bench_fn};
     use std::hint::black_box;
 
@@ -406,7 +406,12 @@ mod bench {
         out: &mut Vec<usize>,
     ) {
         out.clear();
-        for (idx, bytes) in payload_bytes.chunks_exact(DIMS * 4).enumerate() {
+        for (idx, bytes) in payload_bytes
+            .as_chunks::<{ DIMS * 4 }>()
+            .0
+            .iter()
+            .enumerate()
+        {
             if l2_squared_scalar(bytes, query) <= threshold {
                 out.push(idx);
             }
@@ -420,7 +425,12 @@ mod bench {
         out: &mut Vec<usize>,
     ) {
         out.clear();
-        for (idx, bytes) in payload_bytes.chunks_exact(DIMS * 4).enumerate() {
+        for (idx, bytes) in payload_bytes
+            .as_chunks::<{ DIMS * 4 }>()
+            .0
+            .iter()
+            .enumerate()
+        {
             if dot_scalar(bytes, query) >= threshold {
                 out.push(idx);
             }

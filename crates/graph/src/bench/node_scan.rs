@@ -5,7 +5,10 @@
 //! split out the posting read beside the per-vertex row read and label probe that a scan over every
 //! vertex id would pay.
 
-use super::*;
+use super::{
+    GraphStore, PhysicalPlan, PlanOp, Value, VertexId, black_box, execute_expand_plan, plan,
+    run_canonical_segment,
+};
 use canbench_rs::bench;
 
 const NODE_SCAN_TOTAL: u32 = 10_000;
@@ -119,7 +122,7 @@ fn bench_match_insert(gql: &'static str, scope: &'static str) -> canbench_rs::Be
     let plan = dml_plan(gql);
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope(scope);
-        run_canonical_segment(store.clone(), black_box(&plan));
+        run_canonical_segment(store, black_box(&plan));
     })
 }
 

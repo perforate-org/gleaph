@@ -1,10 +1,10 @@
-//! Ordered-delivery benchmarks: index-ordered TopK versus the
+//! Ordered-delivery benchmarks: index-ordered `TopK` versus the
 //! Sort-remaining fallback over an identical fixture.
 //!
 //! Both arms plan the same query (`WHERE v.score >= 0 AND v.flag = 0 ... ORDER BY
 //! score LIMIT 10`), then one strips the `ordered_by_sort` intent from the leading
-//! [`PlanOp::IndexScan`]. With the intent the executor's TopK stops consuming at the
-//! first strictly greater key past the boundary survivor; without it the same TopK
+//! [`PlanOp::IndexScan`]. With the intent the executor's `TopK` stops consuming at the
+//! first strictly greater key past the boundary survivor; without it the same `TopK`
 //! full-sorts every survivor. The instruction delta therefore measures exactly the
 //! ordered-delivery executor win at fixed data shape (512 indexed rows, 256
 //! survivors, k = 10).
@@ -246,7 +246,7 @@ fn execute_topk(store: &GraphStore, index: &BenchRangeIndex, plan: &PhysicalPlan
     result.rows.len()
 }
 
-/// Index-ordered TopK: the leading scan carries the `ordered_by_sort` intent, so the
+/// Index-ordered `TopK`: the leading scan carries the `ordered_by_sort` intent, so the
 /// executor stops at the tie-group boundary instead of sorting all 256 survivors.
 #[bench(raw)]
 fn bench_graph_order_by_index_ordered_topk_residual_filter() -> canbench_rs::BenchResult {
@@ -272,7 +272,7 @@ fn bench_graph_order_by_index_ordered_topk_residual_filter() -> canbench_rs::Ben
     })
 }
 
-/// Control: identical plan with the intent stripped — the same TopK must full-sort
+/// Control: identical plan with the intent stripped — the same `TopK` must full-sort
 /// every survivor before truncating to k.
 #[bench(raw)]
 fn bench_graph_order_by_sort_remaining_topk_residual_filter() -> canbench_rs::BenchResult {

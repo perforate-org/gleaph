@@ -142,6 +142,11 @@ fn fixture() -> &'static Fixture {
     FIXTURE.get_or_init(build_fixture)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    clippy::items_after_statements,
+    reason = "one fixture build, with its helpers next to the step that uses them"
+)]
 fn build_fixture() -> Fixture {
     let corpus = crate::corpus::generate(crate::corpus::CorpusConfig {
         seed: CORPUS_SEED,
@@ -496,7 +501,7 @@ fn sum_of(list: &[u32]) -> u64 {
     list.iter().map(|d| u64::from(*d)).sum()
 }
 
-fn fresh_merge_runs<'a>(f: &'a Fixture) -> Vec<AnyPostingReader<'a>> {
+fn fresh_merge_runs(f: &Fixture) -> Vec<AnyPostingReader<'_>> {
     vec![
         AnyPostingReader::Varint(VarintReader::new(&f.enc.a_varint)),
         AnyPostingReader::For(ForReader::new(&f.enc.b_for)),
@@ -842,7 +847,7 @@ fn bench_merge_step_k4_b8192() -> canbench_rs::BenchResult {
 /// Q2 baseline for the v0 B-tree dictionary decision.
 ///
 /// 512 mixed hit/miss `get()`s (256 + 256, deterministic sampling) against a
-/// `StableBTreeMap<u64, u64>` of 16_384 entries keyed by corpus-term-id-derived monotone
+/// `StableBTreeMap<u64, u64>` of `16_384` entries keyed by corpus-term-id-derived monotone
 /// gaps, inserted once behind an entry-count guard. Setup verifies every probe outcome.
 #[bench(raw)]
 fn bench_dict_lookup_btree_512() -> canbench_rs::BenchResult {
@@ -927,7 +932,7 @@ fn bench_topk_bm25_m3_top10() -> canbench_rs::BenchResult {
 
 // -- D1 closing: full physical build over the expanded M=2000 fixture --------------------
 
-/// B-tree dictionary shape used by the build-segment bench (unit_id → df), matching the
+/// B-tree dictionary shape used by the build-segment bench (`unit_id` → df), matching the
 /// Q2 lookup fixture's key/value types.
 type BuildDictMap = ic_stable_structures::BTreeMap<
     u64,
@@ -1031,7 +1036,7 @@ fn verify_build_segment(fx: &ExpandedCorpus) {
 ///
 /// Measured closure = the full physical segment build over the bigram-expanded M=2000
 /// corpus ([`crate::expanded`]): invert (docs ascending → per-unit sorted docid lists,
-/// dedupe within doc into tf counts) → delta-varint-encode every list → insert unit_id→df
+/// dedupe within doc into tf counts) → delta-varint-encode every list → insert `unit_id→df`
 /// entries into a `StableBTreeMap<u64, u64>` → build 128-doc-logical-block block-max
 /// tables filled with raw max tf per 128-posting window. Corpus generation and token→unit
 /// expansion stay outside the closure. Encoded postings and block-max tables remain

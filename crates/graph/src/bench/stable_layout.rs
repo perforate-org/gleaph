@@ -20,6 +20,6 @@ fn bench_layout_edge_inline_property_profile_read() -> canbench_rs::BenchResult 
     let label = edge_profile_label();
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope("layout_edge_profile_read");
-        read_inline_property_profile_via_store(label);
+        std::hint::black_box(read_inline_property_profile_via_store(label));
     })
 }

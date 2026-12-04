@@ -16,6 +16,7 @@ use ic_stable_structures::{
 };
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::hint::black_box;
 
 fn catalog_new() -> GraphCatalog<VirtualMemory<DefaultMemoryImpl>, VirtualMemory<DefaultMemoryImpl>>
@@ -52,7 +53,8 @@ impl BenchGraphLookup {
             if map.contains_key(&name) {
                 continue;
             }
-            let id = GraphId::from_raw(map.len() as u32 + 1);
+            let id =
+                GraphId::from_raw(u32::try_from(map.len() + 1).expect("bench graph ids fit u32"));
             map.insert(name, id);
         }
     }
@@ -85,7 +87,8 @@ impl GraphTypeLookup for BenchGraphTypeLookup {
         if let Some(id) = map.get(type_name) {
             return Ok(*id);
         }
-        let id = GraphTypeId::from_raw(map.len() as u32 + 1);
+        let id =
+            GraphTypeId::from_raw(u32::try_from(map.len() + 1).expect("bench type ids fit u32"));
         map.insert(type_name.to_string(), id);
         Ok(id)
     }
@@ -138,9 +141,11 @@ fn ddl_n_graph_types(n: u32) -> String {
         if i > 0 {
             s.push_str(" NEXT ");
         }
-        s.push_str(&format!(
+        write!(
+            s,
             "CREATE GRAPH TYPE gt{i} {{ NODE N LABEL N, DIRECTED EDGE E LABEL E CONNECTING (N -> N) }}"
-        ));
+        )
+        .expect("writing to a String cannot fail");
     }
     s
 }
@@ -193,7 +198,7 @@ fn bench_catalog_apply_or_replace_type_and_graph() -> canbench_rs::BenchResult {
     })
 }
 
-/// Hot path: schema resolution for `TYPED` (BTree get + rkyv + [`GraphTypePropertySchema`]).
+/// Hot path: schema resolution for `TYPED` (`BTree` get + rkyv + [`GraphTypePropertySchema`]).
 #[bench(raw)]
 fn bench_catalog_resolve_typed_schema() -> canbench_rs::BenchResult {
     let ddl = ddl_one_type_and_n_typed_graphs(1);
@@ -257,7 +262,7 @@ fn bench_catalog_resolve_inline_medium() -> canbench_rs::BenchResult {
     })
 }
 
-/// Batch catalog DDL: many new graph types in one block (encode + BTree inserts).
+/// Batch catalog DDL: many new graph types in one block (encode + `BTree` inserts).
 #[bench(raw)]
 fn bench_catalog_apply_32_new_graph_types() -> canbench_rs::BenchResult {
     let ddl = ddl_n_graph_types(32);

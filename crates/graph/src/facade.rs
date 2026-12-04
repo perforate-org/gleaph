@@ -58,6 +58,7 @@ pub mod bench_stable_layout {
     use crate::test_labels::install_test_edge_inline_property_profile;
 
     /// The edge label the benches install an inline property profile on.
+    #[must_use]
     pub fn edge_profile_label() -> EdgeLabelId {
         EdgeLabelId::from_raw(1)
     }
@@ -75,6 +76,7 @@ pub mod bench_stable_layout {
     }
 
     /// Reads `label`'s inline property profile through the store, as the read path does.
+    #[must_use]
     pub fn read_inline_property_profile_via_store(
         label: EdgeLabelId,
     ) -> Option<EdgeInlinePropertyProfile> {

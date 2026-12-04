@@ -24,7 +24,6 @@
     test,
     expect(
         clippy::cast_precision_loss,
-        clippy::default_trait_access,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]

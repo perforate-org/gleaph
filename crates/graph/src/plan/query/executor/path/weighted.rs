@@ -565,6 +565,13 @@ pub(crate) fn weighted_shortest_paths_between(
         #[cfg(all(feature = "canbench", target_family = "wasm"))]
         let _expand_scope = bench_scope("weighted_shortest_expand");
         candidates.clear();
+        #[cfg_attr(
+            all(feature = "canbench", target_family = "wasm"),
+            expect(
+                clippy::single_match_else,
+                reason = "the bench scope makes the None arm a block; other builds see a plain two-arm dispatch"
+            )
+        )]
         match fixed_label_expand {
             Some(prep) => prep.expand_into(
                 store,

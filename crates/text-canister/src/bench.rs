@@ -406,7 +406,7 @@ fn bench_ingest_256_docs() -> canbench_rs::BenchResult {
         .map(|i| {
             whole_doc(
                 INGEST_KEY_BASE + i,
-                (0..CORPUS_AVG_LEN as u64)
+                (0..u64::from(CORPUS_AVG_LEN))
                     .map(|j| format!("ingestword{}", (i * 7 + j * 13) % 512))
                     .collect::<Vec<_>>()
                     .join(" "),
@@ -465,7 +465,7 @@ fn bench_merge_one_tier() -> canbench_rs::BenchResult {
             "one batch seals one segment"
         );
     }
-    assert_eq!(stores.get_stats().segments as u64, segments);
+    assert_eq!(u64::from(stores.get_stats().segments), segments);
     canbench_rs::bench_fn(move || {
         let report = stores.merge_step(1);
         assert_eq!(report.segments_merged, segments);

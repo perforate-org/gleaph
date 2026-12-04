@@ -586,7 +586,7 @@ const RANGE_BENCH_COUNT: u32 = 4096;
 fn setup_numeric_range_store() -> (IndexStore, Principal) {
     let (store, _router, owner) = setup_index_store();
     for vid in 0..RANGE_BENCH_COUNT {
-        let value = value_to_index_key_bytes(&Value::Int64(vid as i64))
+        let value = value_to_index_key_bytes(&Value::Int64(i64::from(vid)))
             .expect("index key")
             .expect("indexable");
         store
@@ -811,7 +811,7 @@ fn setup_range_intersection_store(sieve_count: usize) -> (IndexStore, Principal,
     let (store, _router, owner) = setup_index_store();
     let eq_value = index_key("keep");
     for vid in 0..RANGE_INTERSECTION_COUNT {
-        let price = value_to_index_key_bytes(&Value::Int64(vid as i64))
+        let price = value_to_index_key_bytes(&Value::Int64(i64::from(vid)))
             .expect("index key")
             .expect("indexable");
         store
@@ -1102,7 +1102,7 @@ fn setup_range_intersection_scattered_store(
     // Insert far-apart range postings. Values are sparse enough that a naive dense scan over the
     // equality bucket between them would be dominated by unrelated postings.
     for vid in SCATTERED_SURVIVORS {
-        let price = value_to_index_key_bytes(&Value::Int64(vid as i64))
+        let price = value_to_index_key_bytes(&Value::Int64(i64::from(vid)))
             .expect("index key")
             .expect("indexable");
         store
@@ -1118,8 +1118,8 @@ fn setup_range_intersection_scattered_store(
 
     // Dense equality bucket between survivors; none of these vids have a range posting.
     for i in 1..=SCATTERED_BUCKET_DENSITY {
-        let vid =
-            (i as u64 * (SCATTERED_SPAN as u64 - 1) / (SCATTERED_BUCKET_DENSITY as u64 + 1)) as u32;
+        let vid = (u64::from(i) * (u64::from(SCATTERED_SPAN) - 1)
+            / (u64::from(SCATTERED_BUCKET_DENSITY) + 1)) as u32;
         for arm in 0..sieve_count {
             store
                 .bench_posting_insert(
@@ -1164,7 +1164,7 @@ fn setup_range_intersection_adversarial_store() -> (IndexStore, Principal, Vec<u
     let (store, _router, owner) = setup_index_store();
     let eq_value = index_key("keep");
     for vid in [0u32, ADVERSARIAL_SPAN] {
-        let price = value_to_index_key_bytes(&Value::Int64(vid as i64))
+        let price = value_to_index_key_bytes(&Value::Int64(i64::from(vid)))
             .expect("index key")
             .expect("indexable");
         store
@@ -1181,8 +1181,8 @@ fn setup_range_intersection_adversarial_store() -> (IndexStore, Principal, Vec<u
     // postings, so only the two actual range hits matter. A dense scan over this bucket would be
     // proportional to the bucket size, not to the page size.
     for i in 1..=ADVERSARIAL_BUCKET_DENSITY {
-        let vid =
-            ((ADVERSARIAL_SPAN as u64 * i as u64) / (ADVERSARIAL_BUCKET_DENSITY as u64 + 1)) as u32;
+        let vid = ((u64::from(ADVERSARIAL_SPAN) * u64::from(i))
+            / (u64::from(ADVERSARIAL_BUCKET_DENSITY) + 1)) as u32;
         store
             .bench_posting_insert(
                 owner,
@@ -1207,7 +1207,7 @@ fn setup_range_intersection_adversarial_store() -> (IndexStore, Principal, Vec<u
 }
 
 /// Two range hits 4M vertices apart with one unrelated equality posting in between. The sieve work
-/// must remain proportional to the page size, not to the vertex_id span.
+/// must remain proportional to the page size, not to the `vertex_id` span.
 #[bench(raw)]
 fn bench_lookup_range_intersection_page_adversarial_span() -> canbench_rs::BenchResult {
     let (store, _owner, eq_value) = setup_range_intersection_adversarial_store();
@@ -1472,7 +1472,7 @@ fn bench_index_build_bounded_cleanup() -> canbench_rs::BenchResult {
         .register_index_build(router, &registration)
         .expect("register vertex build");
     for vertex_id in 0..CLEANUP_POSTING_COUNT {
-        let value = value_to_index_key_bytes(&Value::Int64(vertex_id as i64))
+        let value = value_to_index_key_bytes(&Value::Int64(i64::from(vertex_id)))
             .expect("index key")
             .expect("indexable");
         store
@@ -1505,7 +1505,7 @@ fn bench_posting_range_and_purge_with_physical_prefix() -> canbench_rs::BenchRes
     let (store, router, owner) = setup_index_store();
     let physical_index_id = PhysicalIndexId::new(1_100_006).expect("bench physical id");
     for vertex_id in 0..PURGE_BENCH_COUNT {
-        let value = value_to_index_key_bytes(&Value::Int64(vertex_id as i64))
+        let value = value_to_index_key_bytes(&Value::Int64(i64::from(vertex_id)))
             .expect("index key")
             .expect("indexable");
         store

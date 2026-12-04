@@ -1565,24 +1565,26 @@ fn check_part(doc: &TextDoc) -> Result<(), TextWriteError> {
 /// fields are private to this module, so construction is offered here instead).
 #[cfg(any(test, feature = "canbench"))]
 pub(crate) fn fresh_vector_memories() -> TextMemories<ic_stable_structures::VectorMemory> {
+    use std::rc::Rc;
+
     TextMemories {
-        meta: Default::default(),
+        meta: Rc::default(),
         segments: SegmentMemories {
-            rows: Default::default(),
-            deleted: Default::default(),
-            pages: Default::default(),
-            free_pages: Default::default(),
-            merge: Default::default(),
-            spool: Default::default(),
-            late: Default::default(),
+            rows: Rc::default(),
+            deleted: Rc::default(),
+            pages: Rc::default(),
+            free_pages: Rc::default(),
+            merge: Rc::default(),
+            spool: Rc::default(),
+            late: Rc::default(),
         },
-        pending: Default::default(),
-        controller: Default::default(),
-        arena: Default::default(),
-        dict_blob: Default::default(),
-        dict_relay_caller: Default::default(),
-        writer_shards: Default::default(),
-        staged: Default::default(),
+        pending: Rc::default(),
+        controller: Rc::default(),
+        arena: Rc::default(),
+        dict_blob: Rc::default(),
+        dict_relay_caller: Rc::default(),
+        writer_shards: Rc::default(),
+        staged: Rc::default(),
     }
 }
 

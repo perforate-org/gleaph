@@ -433,7 +433,7 @@ fn bench_try_reserve(
 ) -> canbench_rs::BenchResult {
     let store = RouterStore::new();
     let graph = GraphId::from_raw(910_000 + graph_seed);
-    let mutation_id = 7_000_000 + graph_seed as u64;
+    let mutation_id = 7_000_000 + u64::from(graph_seed);
     let claims = bench_claims(claim_count);
     let dispatch = bench_dispatch();
     canbench_rs::bench_fn(|| {
@@ -880,7 +880,7 @@ fn bulk_bench_receipt_row(
         chunk_fingerprint,
         graph_request,
         graph_request_fingerprint,
-        child_mutation_id: MutationId::new(parent_mutation_id + chunk_index as u64 + 1),
+        child_mutation_id: MutationId::new(parent_mutation_id + u64::from(chunk_index) + 1),
         progress,
         public_receipt,
         graph_receipt,
@@ -900,16 +900,17 @@ fn bulk_bench_key() -> ClientMutationKey {
 }
 
 fn reset_bulk_bench_maps() {
-    ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|map| map.clear_new());
-    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(|map| map.clear_new());
+    ROUTER_MUTATION_BY_CLIENT_KEY
+        .with_borrow_mut(super::facade::stable::mutation_journal::MutationJournal::clear_new);
+    ROUTER_BULK_LOAD_CHUNK_RECEIPTS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
 }
 
 fn seed_bulk_bench_parent(lifecycle: BulkLoadLifecycleV1, chunk_count: u32) {
     reset_bulk_bench_maps();
     let target = bulk_bench_target();
     let mut coordinator = BulkLoadCoordinatorV1::new(target.clone());
-    coordinator.logical_operation_count = chunk_count as u64;
-    coordinator.logical_vertex_count = chunk_count as u64;
+    coordinator.logical_operation_count = u64::from(chunk_count);
+    coordinator.logical_vertex_count = u64::from(chunk_count);
     coordinator.next_chunk_index = chunk_count;
     coordinator.committed_chunk_count = chunk_count;
     coordinator.completed_chunk_count = chunk_count;

@@ -26,7 +26,7 @@ name: Rust
 #               for the host only, and code under `cfg(target_family = "wasm")` (endpoint
 #               bodies, the Candid export of wasm-only methods) compiles nowhere else: a broken
 #               import there reached main unnoticed and only the PocketIC build caught it. It also
-#               checks every canbench build, whose `canbench` feature code nothing else compiles.
+#               lints every canbench build, whose `canbench` feature code nothing else compiles.
 
 on:
   push:
@@ -224,11 +224,11 @@ jobs:
 
       # Each crate with a canbench.yml builds its bench wasm with the `canbench` feature, when it
       # has one; undocumented bench helpers once broke the graph's.
-      - name: Canbench builds compile
+      - name: Canbench builds compile and pass the workspace lints
         run: |
           for config in crates/*/canbench.yml; do
             dir=$(dirname "$config")
             features=()
             if grep -q -- '--features canbench' "$config"; then features=(--features canbench); fi
-            (cd "$dir" && cargo check --target wasm32-unknown-unknown "${features[@]}")
+            (cd "$dir" && cargo clippy --target wasm32-unknown-unknown "${features[@]}")
           done

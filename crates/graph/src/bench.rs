@@ -22,7 +22,7 @@ use crate::facade::GraphStore;
 use crate::facade::mutation_executor::GraphMutationExecutor;
 use crate::gql_execution_context::GqlExecutionContext;
 use crate::gql_run::{GqlCanisterExecutionMode, WirePlanRun, run_wire_plan_last_read_row_count};
-use crate::plan::query::{PlanQueryResult, execute_plan_query, execute_plan_query_bindings};
+use crate::plan::query::{PlanQueryResult, execute_plan_query};
 use canbench_rs::bench;
 use gleaph_gql::Value;
 use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
@@ -714,19 +714,6 @@ fn execute_expand_plan(store: &GraphStore, plan: &PhysicalPlan) -> PlanQueryResu
     .expect("execute expand plan")
 }
 
-#[cfg_attr(feature = "canbench", allow(dead_code))]
-fn execute_expand_bindings(store: &GraphStore, plan: &PhysicalPlan) -> usize {
-    pollster::block_on(execute_plan_query_bindings(
-        store,
-        plan,
-        &params(),
-        None,
-        GqlExecutionContext::default(),
-    ))
-    .expect("execute expand bindings")
-    .len()
-}
-
 /// Hub fanout expand returning only destination vertices; edge binding is pruned.
 #[bench(raw)]
 fn bench_graph_expand_hub_return_dst_only() -> canbench_rs::BenchResult {
@@ -809,7 +796,7 @@ fn setup_expand_filter_hub_graph(store: &GraphStore) {
         .expect("hub");
     for i in 0..EXPAND_HUB_OUT {
         let keep = i % 2 == 0;
-        let tag = if keep { 1i64 } else { 0i64 };
+        let tag = i64::from(keep);
         let dst = store
             .insert_vertex_named(
                 [format!("BenchExpandFilterDst{i}")],
@@ -1354,7 +1341,7 @@ fn setup_expand_filter_10pct_graph(store: &GraphStore) {
     let mut dsts = Vec::with_capacity(EXPAND_FILTER_TOTAL as usize);
     for i in 0..EXPAND_FILTER_TOTAL {
         let pass = i < EXPAND_FILTER_PASS;
-        let tag = if pass { 1i64 } else { 0i64 };
+        let tag = i64::from(pass);
         dsts.push(
             store
                 .insert_vertex_named(
@@ -1544,7 +1531,7 @@ fn expand_hash_join_then_expand_plan() -> PhysicalPlan {
     ])
 }
 
-/// HashJoin inflates row width before hub fanout expand (48×24 rows).
+/// `HashJoin` inflates row width before hub fanout expand (48×24 rows).
 #[bench(raw)]
 fn bench_graph_expand_hash_join_then_expand_48x24() -> canbench_rs::BenchResult {
     let store = GraphStore::new();
@@ -1711,49 +1698,6 @@ fn expand_vector_plan(
     ])
 }
 
-#[cfg_attr(feature = "canbench", allow(dead_code))]
-fn expand_vector_bindings_plan(
-    hub_label: &str,
-    edge_label: &str,
-    metric: EdgeVectorMetric,
-    op: CmpOp,
-    threshold: f32,
-    query: &[f32],
-) -> PhysicalPlan {
-    plan(vec![
-        PlanOp::NodeScan {
-            variable: "h".into(),
-            label: Some(hub_label.into()),
-            property_projection: None,
-        },
-        PlanOp::Expand {
-            src: "h".into(),
-            edge: "e".into(),
-            dst: "b".into(),
-            direction: EdgeDirection::PointingRight,
-            label: Some(edge_label.into()),
-            label_expr: None,
-            var_len: None,
-            indexed_edge_equality: None,
-            edge_inline_property_predicate: None,
-            edge_inline_vector_predicate: Some(EdgeInlineVectorPredicate {
-                metric,
-                query: ScanValue::Literal(f32_vector_value(query)),
-                op,
-                threshold: ScanValue::Literal(Value::Float32(threshold)),
-            }),
-            edge_property_projection: None,
-            dst_property_projection: None,
-            hop_aux_binding: None,
-            emit_edge_binding: false,
-            near_group_var: None,
-            far_group_var: None,
-            path_var: None,
-            emit_path_binding: false,
-        },
-    ])
-}
-
 // --- Large-hub label-adjacency benches (paired single-label controls) ---
 
 const EXPAND_HUB_OUT_M: u32 = 100;
@@ -1827,7 +1771,7 @@ fn bench_graph_expand_hub_return_dst_100_only() -> canbench_rs::BenchResult {
     bench_expand_hub_control(EXPAND_HUB_OUT_M, "expand_hub_return_dst_100")
 }
 
-/// 2_000 noise + 100 target-label edges; expand target label only.
+/// `2_000` noise + 100 target-label edges; expand target label only.
 #[bench(raw)]
 fn bench_graph_expand_skewed_noise_2k_a_100b() -> canbench_rs::BenchResult {
     bench_expand_skewed_noise(
@@ -1853,7 +1797,7 @@ fn bench_graph_expand_hub_return_dst_500_only() -> canbench_rs::BenchResult {
     bench_expand_hub_control(EXPAND_HUB_OUT_L, "expand_hub_return_dst_500")
 }
 
-/// 9_500 noise + 500 target-label edges (10_500 incident); expand target label only.
+/// `9_500` noise + 500 target-label edges (`10_500` incident); expand target label only.
 #[bench(raw)]
 fn bench_graph_expand_skewed_noise_10k_a_500b() -> canbench_rs::BenchResult {
     bench_expand_skewed_noise(
@@ -1863,7 +1807,7 @@ fn bench_graph_expand_skewed_noise_10k_a_500b() -> canbench_rs::BenchResult {
     )
 }
 
-/// 20 labels × 500 edges (10_000 incident); expand one label (500 rows).
+/// 20 labels × 500 edges (`10_000` incident); expand one label (500 rows).
 #[bench(raw)]
 fn bench_graph_expand_mixed_label_hub_10kscan_500match() -> canbench_rs::BenchResult {
     bench_expand_mixed_label_hub(
@@ -1873,7 +1817,7 @@ fn bench_graph_expand_mixed_label_hub_10kscan_500match() -> canbench_rs::BenchRe
     )
 }
 
-/// Single-label hub, 1_000 out-edges (control for 50kscan scaled 5a benches).
+/// Single-label hub, `1_000` out-edges (control for 50kscan scaled 5a benches).
 #[bench(raw)]
 fn bench_graph_expand_hub_return_dst_1k_only() -> canbench_rs::BenchResult {
     bench_expand_hub_control(EXPAND_HUB_OUT_XL, "expand_hub_return_dst_1k")
@@ -1889,7 +1833,7 @@ fn bench_graph_expand_inline_property_skewed_200a_24b() -> canbench_rs::BenchRes
     )
 }
 
-/// 2_000 noise + 100 matching inline property bytes edges; edge inline property bytes `Eq` predicate expand.
+/// `2_000` noise + 100 matching inline property bytes edges; edge inline property bytes `Eq` predicate expand.
 #[bench(raw)]
 fn bench_graph_expand_inline_property_skewed_2k_a_100b() -> canbench_rs::BenchResult {
     bench_expand_inline_property_skewed(
@@ -1937,7 +1881,7 @@ fn bench_graph_profile_setup_50kscan() -> canbench_rs::BenchResult {
     })
 }
 
-/// 50 labels × 1_000 edges (50_000 incident); expand one label (1_000 rows).
+/// 50 labels × `1_000` edges (`50_000` incident); expand one label (`1_000` rows).
 #[bench(raw)]
 fn bench_graph_expand_mixed_label_hub_50kscan_1kmatch() -> canbench_rs::BenchResult {
     bench_expand_mixed_label_hub(
@@ -2124,7 +2068,7 @@ fn bench_search_join(
     })
 }
 
-/// 1_000 input rows, 10 resolved search hits.
+/// `1_000` input rows, 10 resolved search hits.
 #[bench(raw)]
 fn bench_graph_search_join_1k_input_10_hits() -> canbench_rs::BenchResult {
     bench_search_join(
@@ -2134,7 +2078,7 @@ fn bench_graph_search_join_1k_input_10_hits() -> canbench_rs::BenchResult {
     )
 }
 
-/// 1_000 input rows, 100 resolved search hits.
+/// `1_000` input rows, 100 resolved search hits.
 #[bench(raw)]
 fn bench_graph_search_join_1k_input_100_hits() -> canbench_rs::BenchResult {
     bench_search_join(
@@ -2144,7 +2088,7 @@ fn bench_graph_search_join_1k_input_100_hits() -> canbench_rs::BenchResult {
     )
 }
 
-/// 10_000 input rows, 10 resolved search hits.
+/// `10_000` input rows, 10 resolved search hits.
 #[bench(raw)]
 fn bench_graph_search_join_10k_input_10_hits() -> canbench_rs::BenchResult {
     bench_search_join(
@@ -2154,7 +2098,7 @@ fn bench_graph_search_join_10k_input_10_hits() -> canbench_rs::BenchResult {
     )
 }
 
-/// 10_000 input rows, 100 resolved search hits.
+/// `10_000` input rows, 100 resolved search hits.
 #[bench(raw)]
 fn bench_graph_search_join_10k_input_100_hits() -> canbench_rs::BenchResult {
     bench_search_join(
@@ -3101,7 +3045,7 @@ fn setup_inline_struct_edges(store: &GraphStore) -> (VertexId, EdgeLabelId) {
         let mut inline_property_bytes = Vec::with_capacity(usize::from(total_width));
         inline_property_bytes.extend_from_slice(&score.to_le_bytes());
         inline_property_bytes.extend_from_slice(&0.5f32.to_le_bytes());
-        inline_property_bytes.extend_from_slice(&((i % 100) as u64).to_le_bytes());
+        inline_property_bytes.extend_from_slice(&u64::from(i % 100).to_le_bytes());
         store
             .insert_directed_edge_with_inline_property_bytes(
                 src,
@@ -3833,7 +3777,7 @@ fn bench_graph_journal_entry_encode_edge() -> canbench_rs::BenchResult {
     })
 }
 
-/// Encode cost of a bulk-progress journal entry with next_index and per-operation row counts.
+/// Encode cost of a bulk-progress journal entry with `next_index` and per-operation row counts.
 #[cfg(feature = "canbench")]
 #[bench(raw)]
 fn bench_graph_journal_entry_encode_bulk_progress() -> canbench_rs::BenchResult {
@@ -3916,14 +3860,14 @@ fn bench_graph_label_stats_delta_event_encode_vertex() -> canbench_rs::BenchResu
     })
 }
 
-/// Cost of the retirement transition a scalar PlanExecution endpoint would perform.
+/// Cost of the retirement transition a scalar `PlanExecution` endpoint would perform.
 ///
 /// GAP-2026-09-22-001's option A adds one Router→Graph call per terminal scalar mutation: read the journal entry,
 /// confirm its identity, move `Active` to `Retired { at_ns }`, write it back and build the acknowledgement.
 ///
 /// The measured entry uses the **ordered** identity because `graph-kernel`'s
-/// `validate_graph_mutation_journal_fields` refuses a PlanExecution entry that carries a retirement state
-/// ("PlanExecution journal entry must not have retirement state"). That refusal is the schema half of option A: the
+/// `validate_graph_mutation_journal_fields` refuses a `PlanExecution` entry that carries a retirement state
+/// ("`PlanExecution` journal entry must not have retirement state"). That refusal is the schema half of option A: the
 /// wire format already encodes `NotApplicable | Active | Retired`, so relaxing the predicate is a semantics change, not a
 /// layout change. The durable work measured here - one stable get with its full decode, the identity comparison, and one
 /// stable overwrite - is the same work that endpoint performs for either family.
@@ -3964,7 +3908,7 @@ fn bench_graph_journal_scalar_retirement_transition() -> canbench_rs::BenchResul
     })
 }
 
-/// StableBTreeMap insert cost for a brand-new mutation-id key in an empty journal.
+/// `StableBTreeMap` insert cost for a brand-new mutation-id key in an empty journal.
 #[cfg(feature = "canbench")]
 #[bench(raw)]
 fn bench_graph_journal_stable_insert_fresh_key() -> canbench_rs::BenchResult {
@@ -3975,7 +3919,7 @@ fn bench_graph_journal_stable_insert_fresh_key() -> canbench_rs::BenchResult {
     })
 }
 
-/// StableBTreeMap overwrite cost for an existing mutation-id key.
+/// `StableBTreeMap` overwrite cost for an existing mutation-id key.
 #[cfg(feature = "canbench")]
 #[bench(raw)]
 fn bench_graph_journal_stable_insert_reused_key() -> canbench_rs::BenchResult {

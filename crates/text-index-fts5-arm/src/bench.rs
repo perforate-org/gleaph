@@ -19,7 +19,7 @@
 //! PRAGMA policy: `PRAGMA cache_size = -2048` (2 MiB page cache) is applied to every
 //! connection before loading or querying — the library default `-32768` (~32 MiB) would
 //! dominate `heap_increase` at this fixture size (spike finding). `journal_mode` (MEMORY)
-//! and temp storage (TEMP_STORE=3) stay at ic-sqlite-vfs defaults by design; they are part
+//! and temp storage (`TEMP_STORE=3`) stay at ic-sqlite-vfs defaults by design; they are part
 //! of the engine's real cost profile.
 //!
 //! Read-path fairness: the verifier warms exactly the queries being measured through the
@@ -33,6 +33,13 @@
 //! therefore the logical database size (`PRAGMA page_count` × `PRAGMA page_size`), which
 //! `bench_fts5_ingest_m` prints after its measured transaction; compare that against the
 //! custom arm's encoded posting-list bytes, not against SMI.
+
+#![expect(
+    clippy::expect_used,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss,
+    reason = "bench setup aborts on failure, and docids and row counts are small"
+)]
 
 use std::cell::RefCell;
 use std::hint::black_box;
@@ -58,8 +65,8 @@ const SQLITE_MEMORY_ID: u8 = 120;
 /// Top-k width of the ranked disjunctive probe; matches the custom arm's top-10.
 const TOP_K: usize = 10;
 
-/// Point-lookup depth of the dense-term bench is fixed at 100 by the bench contract
-/// (baked into the measured SQL below).
+// Point-lookup depth of the dense-term bench is fixed at 100 by the bench contract
+// (baked into the measured SQL below).
 
 struct ArmFixture {
     /// Pre-built document bodies indexed by docid (rowid = docid + 1); built once outside
@@ -183,7 +190,8 @@ fn verify_queries(fx: &'static ArmFixture) {
             )
         });
         assert_eq!(
-            got, expected as i64,
+            got,
+            i64::from(expected),
             "probe rank {rank}: MATCH hits must equal brute-force df"
         );
     }
