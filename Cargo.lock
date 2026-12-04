@@ -4122,6 +4122,7 @@ dependencies = [
  "candid",
  "gleaph-routing-wire",
  "glev-general-router",
+ "glev-student",
  "ic-cdk",
  "ic-cdk-macros",
  "pocket-ic",
@@ -4201,11 +4202,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "glev-decide"
+version = "0.1.0"
+source = "git+https://github.com/perforate-org/glev?rev=02d106da78f18c36ab356292d31df103d46e80ed#02d106da78f18c36ab356292d31df103d46e80ed"
+
+[[package]]
 name = "glev-general-router"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=15912f817079b0098370378b759959a119debfe3#15912f817079b0098370378b759959a119debfe3"
+source = "git+https://github.com/perforate-org/glev?rev=02d106da78f18c36ab356292d31df103d46e80ed#02d106da78f18c36ab356292d31df103d46e80ed"
 dependencies = [
+ "glev-decide",
  "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
+name = "glev-student"
+version = "0.1.0"
+source = "git+https://github.com/perforate-org/glev?rev=02d106da78f18c36ab356292d31df103d46e80ed#02d106da78f18c36ab356292d31df103d46e80ed"
+dependencies = [
+ "glev-decide",
+ "glev-general-router",
  "serde",
  "serde_json",
  "sha2 0.10.9",

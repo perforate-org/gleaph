@@ -16,8 +16,9 @@ use candid::Encode;
 use glev_general_router::{
     RoutingContext, SlotLiteral,
     context::{EdgeSpec, GraphSchema, LabelSpec, OperationCard, ParameterSpec, PropertySpec},
-    extract_slots, frozen_router, rule_abstain,
+    extract_slots, rule_abstain,
 };
+use glev_student::frozen_hybrid;
 
 mod domains;
 
@@ -123,10 +124,22 @@ fn route_text(
     if text.len() > MAX_GENERAL_TEXT_BYTES {
         return Err(format!("text exceeds {MAX_GENERAL_TEXT_BYTES} bytes"));
     }
-    let router = frozen_router().map_err(|error| error.to_string())?;
-    let (ordered, maximum) = router.predict(text, router_context);
-    let probabilities = router
-        .probabilities(text, router_context)
+    // The student orders the cards; the frozen router's probabilities, sorted, give the
+    // confidence, so the top probability (what the per-graph threshold and its calibration read)
+    // is exactly the frozen router's.
+    let hybrid = frozen_hybrid().map_err(|error| error.to_string())?;
+    let probabilities = hybrid.probabilities(text, router_context);
+    let (top, maximum) = probabilities
+        .iter()
+        .max_by(|left, right| {
+            left.1
+                .total_cmp(&right.1)
+                .then_with(|| right.0.cmp(&left.0))
+        })
+        .map_or((None, 0.0), |(id, probability)| {
+            (Some(id.clone()), *probability)
+        });
+    let probabilities = probabilities
         .into_iter()
         .map(|(_, probability)| probability as f32)
         .collect::<Vec<_>>();
@@ -136,7 +149,7 @@ fn route_text(
     let selected = if abstain_rule || abstain_by_threshold {
         None
     } else {
-        ordered.first().cloned()
+        top
     };
     let mut slots = Vec::new();
     let mut incomplete = false;
@@ -189,7 +202,7 @@ fn route_text(
         probabilities,
         slots,
         context_fingerprint: fingerprint.to_vec(),
-        model_version: router.artifact().model_version,
+        model_version: hybrid.version(),
     })
 }
 
@@ -228,6 +241,24 @@ fn route_general_batch(
         .collect()
 }
 
+/// Loads and verifies the embedded models once, at install and upgrade. A query's heap changes are
+/// discarded, so without this every query would re-verify and decode the 1 MiB student artifact.
+fn warm_models() {
+    if let Err(error) = frozen_hybrid() {
+        ic_cdk::trap(format!("routing models failed to load: {error}"));
+    }
+}
+
+#[ic_cdk::init]
+fn init() {
+    warm_models();
+}
+
+#[ic_cdk::post_upgrade]
+fn post_upgrade() {
+    warm_models();
+}
+
 #[ic_cdk::query]
 fn route_general(request: GeneralRouteRequest) -> Result<GeneralRouteResult, String> {
     general_route_impl(request)
@@ -240,8 +271,8 @@ fn general_route_version() -> u32 {
 
 #[ic_cdk::query]
 fn routing_model_version() -> Result<u32, String> {
-    frozen_router()
-        .map(|router| router.artifact().model_version)
+    frozen_hybrid()
+        .map(|hybrid| hybrid.version())
         .map_err(|error| error.to_string())
 }
 
@@ -371,7 +402,7 @@ mod general_route_tests {
             GeneralRouteDecision::Execute("films-by-year".into())
         );
         assert_eq!(result.slots.len(), 3);
-        assert_eq!(result.model_version, 1);
+        assert_eq!(result.model_version, 2);
         assert_eq!(result.probabilities.len(), 6);
     }
 

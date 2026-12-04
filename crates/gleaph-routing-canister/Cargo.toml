@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# Inference canister: the frozen schema/catalog-conditioned general router (query-only).
+# Inference canister: the general route (student ranking, frozen-router confidence; query-only).
 [lib]
 crate-type = ["cdylib", "rlib"]
 
@@ -15,7 +15,8 @@ bench = []
 
 [dependencies]
 gleaph-routing-wire = { path = "../gleaph-routing-wire" }
-glev-general-router = { git = "https://github.com/perforate-org/glev", rev = "15912f817079b0098370378b759959a119debfe3" }
+glev-general-router = { git = "https://github.com/perforate-org/glev", rev = "02d106da78f18c36ab356292d31df103d46e80ed" }
+glev-student = { git = "https://github.com/perforate-org/glev", rev = "02d106da78f18c36ab356292d31df103d46e80ed" }
 candid.workspace = true
 ic-cdk.workspace = true
 ic-cdk-macros.workspace = true
