@@ -4,6 +4,9 @@ use crate::plan::{PlanAnnotations, PlanOp};
 
 use super::vars::collect_variables_ref;
 
+/// Moves each `PropertyFilter` to just after the op that binds the last variable it reads,
+/// but never above a `Materialize` boundary, and records the target stages in
+/// `annotations.optimizer.filter_pushdown_stages`.
 pub fn apply_filter_pushdown(ops: &mut Vec<PlanOp>, annotations: &mut PlanAnnotations) {
     // Build variable availability by position: which variables are produced
     // by ops[0..=i].

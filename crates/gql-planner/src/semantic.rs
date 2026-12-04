@@ -31,7 +31,9 @@ pub struct SemanticAnalysis {
 pub enum SemanticConstraint {
     /// A property access: `var.property`
     PropertyAccess {
+        /// Variable whose property is read.
         var: String,
+        /// Property name.
         property: String,
         /// Whether this access is in a WHERE clause.
         in_where: bool,
@@ -39,7 +41,9 @@ pub enum SemanticConstraint {
 
     /// Equality predicate in WHERE: `var.property = literal_or_param`
     WhereEqualityPredicate {
+        /// Variable whose property is read.
         var: String,
+        /// Property name.
         property: String,
         /// The right-hand value (literal or parameter name).
         value: PredicateValue,
@@ -47,42 +51,61 @@ pub enum SemanticConstraint {
 
     /// Range predicate in WHERE: `var.property <op> literal_or_param`
     WhereRangePredicate {
+        /// Variable whose property is read.
         var: String,
+        /// Property name.
         property: String,
+        /// Comparison with the property on the left (`value < var.prop` is stored as `var.prop > value`).
         op: CmpOp,
+        /// The bound the property is compared with (literal or parameter name).
         value: PredicateValue,
     },
 
     /// Inline property from node pattern: `(n:Label {prop: value})`
     InlineNodeProperty {
+        /// Node variable of the pattern.
         var: String,
+        /// Property name.
         property: String,
+        /// The inline value (literal or parameter name).
         value: PredicateValue,
     },
 
     /// Inline WHERE from node pattern: `(n:Label WHERE n.prop = value)`
     InlineNodeWherePredicate {
+        /// Node variable of the pattern.
         var: String,
+        /// Property name.
         property: String,
+        /// The compared value (literal or parameter name).
         value: PredicateValue,
     },
 
     /// Optional filter pattern: `$param IS NULL OR var.prop <op> $param`
     OptionalFilterPredicate {
+        /// Parameter name, as written after `$`.
         param_name: String,
+        /// Variable whose property is read.
         var: String,
+        /// Property name.
         property: String,
+        /// Comparison between the property and the parameter.
         op: CmpOp,
     },
 
     /// Aggregate function call (COUNT, SUM, etc.)
-    AggregateCall { func: String },
+    AggregateCall {
+        /// Aggregate function, as the `Debug` name of `AggregateFunc` (for example `Count`).
+        func: String,
+    },
 }
 
 /// The right-hand value in a predicate.
 #[derive(Clone, Debug)]
 pub enum PredicateValue {
+    /// A literal constant.
     Literal(gleaph_gql::Value),
+    /// A parameter name, as written after `$`; `"?"` when the value was neither a literal nor a parameter.
     Parameter(String),
 }
 
@@ -90,11 +113,26 @@ pub enum PredicateValue {
 #[derive(Clone, Debug)]
 pub enum NarrowingFact {
     /// `var.property IS NOT NULL` — property is known non-null.
-    PropertyNonNull { var: String, property: String },
+    PropertyNonNull {
+        /// Variable whose property is read.
+        var: String,
+        /// Property name.
+        property: String,
+    },
     /// `var IS LABELED label` — node has the given label.
-    LabelNarrowed { var: String, label: String },
+    LabelNarrowed {
+        /// Node variable.
+        var: String,
+        /// The label the node is known to carry.
+        label: String,
+    },
     /// `type(var) = 'LABEL'` — edge has the given label.
-    EdgeLabelNarrowed { var: String, label: String },
+    EdgeLabelNarrowed {
+        /// Edge variable.
+        var: String,
+        /// The label the edge is known to carry.
+        label: String,
+    },
 }
 
 // ════════════════════════════════════════════════════════════════════════════════

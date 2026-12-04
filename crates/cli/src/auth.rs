@@ -20,6 +20,11 @@ fn session_path() -> Result<PathBuf, String> {
 }
 
 /// Persist the active session (a reference to the signing source).
+///
+/// # Errors
+///
+/// Returns a message when the user config directory cannot be determined or created, or the
+/// session file cannot be written.
 pub fn save_session(session: &Session) -> Result<(), String> {
     let path = session_path()?;
     if let Some(parent) = path.parent() {
@@ -51,6 +56,11 @@ pub fn load_session() -> Option<Session> {
 ///
 /// `project_root` is used to detect an `icp.yaml` (an icp-cli user), which selects how an
 /// `IcpIdentity` session resolves its signing key.
+///
+/// # Errors
+///
+/// Returns a message when neither `identity` nor a saved session is available, or the signing
+/// source cannot be read or turned into a principal.
 pub fn resolve_principal(
     identity: Option<&Path>,
     project_root: Option<&Path>,
@@ -72,6 +82,10 @@ pub fn resolve_principal(
 /// The flow is interactive: `icp identity link web` prints a "Press Enter to log in" prompt,
 /// opens (or prints) a sign-in URL, and blocks until the user completes the browser flow. The
 /// principal for the resulting identity is read back with `icp identity principal --identity`.
+///
+/// # Errors
+///
+/// Returns a message when `icp` cannot be run or `icp identity link web` exits unsuccessfully.
 pub fn login_with_web(name: &str, app: &str) -> Result<String, String> {
     // link web is interactive and long-running; it must run in the user's terminal, not
     // captured here. Delegate to icp-cli and return the principal afterward.

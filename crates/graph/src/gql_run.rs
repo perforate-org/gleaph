@@ -87,6 +87,7 @@ macro_rules! bench_scope_end {
     };
 }
 
+/// Map the kernel's query/update mode onto the canister entrypoint it runs under.
 #[must_use]
 pub fn kernel_execution_mode(mode: KernelGqlExecutionMode) -> GqlCanisterExecutionMode {
     match mode {
@@ -358,6 +359,7 @@ fn plan_statement(
     build_statement_plan_with_options(stmt, gleaph_plan_options(), &NoSchema)
 }
 
+/// Canister entrypoint kind a GQL run executes under; it decides whether writes are allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GqlCanisterExecutionMode {
     /// Composite [`query`] entrypoint: program must not require a write path.
@@ -367,10 +369,16 @@ pub enum GqlCanisterExecutionMode {
 }
 
 #[derive(Debug)]
+/// Why a GQL run (ad hoc, prepared or wire plan) failed.
 pub enum GqlRunError {
+    /// The GQL text did not parse, or the program has no transaction or statement block.
     Parse(String),
+    /// Planning, plan decoding, result encoding or a mode check failed (e.g. a write program on
+    /// a query entrypoint).
     Plan(String),
+    /// A read operator failed.
     Query(crate::plan::PlanQueryError),
+    /// A mutation operator failed.
     Mutation(crate::plan::PlanMutationError),
     /// A `ShardLocalGlobal` local-table claim conflicts (ADR 0030): either two claims in
     /// this mutation collide, or the value is already owned. Detected in the all-or-nothing preflight
@@ -482,11 +490,18 @@ impl JournalMode {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Outcome of one wire-plan run, in the shape the router's `ExecutePlanResult` carries.
 pub struct WirePlanRunResult {
+    /// Rows produced by the last read statement, or rows written by the mutation.
     pub row_count: usize,
+    /// Candid-encoded result rows; set only for composite-query runs.
     pub rows_blob: Option<Vec<u8>>,
+    /// Local ids of forward out-adjacency hubs touched by the DML, sorted and deduplicated (a
+    /// router hint for bulk-ingest finalize).
     pub hot_forward_vertices: Vec<u32>,
+    /// First label-stats delta event sequence number this run emitted, if any.
     pub emitted_delta_first_seq: Option<ShardEventSeq>,
+    /// Last label-stats delta event sequence number this run emitted, if any.
     pub emitted_delta_last_seq: Option<ShardEventSeq>,
     /// ADR 0092 chain-survivor receipt for one SEARCH-bearing execution round.
     pub search_chain_receipt: Option<SearchChainReceiptRecord>,
@@ -897,6 +912,13 @@ async fn run_adhoc_gql_transaction(
 }
 
 /// Ad-hoc GQL text (not prepared). Caller supplies [`GqlCanisterExecutionMode`] matching the canister entrypoint.
+///
+/// # Errors
+///
+/// Returns [`GqlRunError::Parse`] when the text does not parse or has no statement block,
+/// [`GqlRunError::Plan`] when the program does not match `mode` or cannot be planned, and
+/// [`GqlRunError::Query`], [`GqlRunError::Mutation`] or [`GqlRunError::UniquenessViolation`] when
+/// execution fails.
 pub async fn run_adhoc_gql(
     store: GraphStore,
     gql: &str,
@@ -945,6 +967,13 @@ pub(crate) async fn run_adhoc_gql_last_read_row_count(
 
 /// Last read statement as binding rows (paths remain [`crate::plan::PlanBinding::Path`] until
 /// [`crate::plan::materialize_plan_rows`] or [`PlanQueryResult::try_from_plan_rows`]).
+///
+/// # Errors
+///
+/// Returns [`GqlRunError::Parse`] when the text does not parse or has no statement block,
+/// [`GqlRunError::Plan`] when the program does not match `mode` or cannot be planned, and
+/// [`GqlRunError::Query`], [`GqlRunError::Mutation`] or [`GqlRunError::UniquenessViolation`] when
+/// execution fails.
 pub async fn run_adhoc_gql_last_read_plan_rows(
     store: GraphStore,
     gql: &str,
@@ -1001,6 +1030,13 @@ async fn run_prepared_gql_transaction(
 }
 
 /// Run a prepared program (in-memory record; registration lives on the router canister).
+///
+/// # Errors
+///
+/// Returns [`GqlRunError::Plan`] when the record's write-path flag disagrees with its program,
+/// the program does not match `mode`, or a statement cannot be planned;
+/// [`GqlRunError::Parse`] when it has no statement block; and [`GqlRunError::Query`],
+/// [`GqlRunError::Mutation`] or [`GqlRunError::UniquenessViolation`] when execution fails.
 pub async fn run_prepared_gql(
     store: GraphStore,
     record: &PreparedQueryRecord,
@@ -1300,12 +1336,20 @@ async fn apply_canonical_mutation_segment(
 /// Seven values repeated by the three wire-plan runners - two collections, a mode enum, an optional index trait object, the execution
 /// context and two options - so a call site could pass the seeds where the mutation id belongs (both are in the request).
 pub struct WirePlanRun<'a> {
+    /// Graph the plans read and write.
     pub store: &'a GraphStore,
+    /// Values for the plan's `$name` parameters.
     pub parameters: &'a BTreeMap<String, Value>,
+    /// Entrypoint kind; must agree with whether the plans write.
     pub mode: GqlCanisterExecutionMode,
+    /// Property-index lookup for index scans, or `None` to run without one.
     pub index: Option<&'a dyn PropertyIndexLookup>,
+    /// Router-resolved per-execution context (caller, label and property tables, claims).
     pub execution: GqlExecutionContext,
+    /// Router-supplied initial binding rows (federated seeds), or `None` to start from one
+    /// empty row.
     pub seeds: Option<SeedBindingsWire>,
+    /// Router-assigned mutation id for journaling and replay; `None` for reads.
     pub mutation_id: Option<MutationId>,
 }
 
@@ -1751,6 +1795,13 @@ fn persist_pending_to_outbox(store: &GraphStore, mutation_id: u64) {
 }
 
 /// Run a wire-encoded plan bundle from the router (no parse/plan on graph).
+///
+/// # Errors
+///
+/// Returns [`GqlRunError::Plan`] when the blob does not decode, the plans do not match
+/// `run.mode`, a replayed mutation did not complete, or the rows cannot be encoded; and
+/// [`GqlRunError::Query`], [`GqlRunError::Mutation`] or [`GqlRunError::UniquenessViolation`] when
+/// execution fails.
 pub async fn run_wire_plan_last_read_row_count(
     run: WirePlanRun<'_>,
     plan_blob: &[u8],
@@ -1786,6 +1837,13 @@ pub async fn run_wire_plan_last_read_row_count(
 }
 
 /// Run a wire-encoded program (router → graph); skips parser, still plans locally.
+///
+/// # Errors
+///
+/// Returns [`GqlRunError::Plan`] when the record's write-path flag disagrees with its program,
+/// the program does not match `mode`, or a statement cannot be planned;
+/// [`GqlRunError::Parse`] when it has no statement block; and [`GqlRunError::Query`],
+/// [`GqlRunError::Mutation`] or [`GqlRunError::UniquenessViolation`] when execution fails.
 pub async fn run_program_gql_last_read_row_count(
     store: GraphStore,
     record: &PreparedQueryRecord,
@@ -1819,6 +1877,13 @@ pub(crate) async fn run_prepared_gql_last_read_row_count(
 }
 
 /// Prepared counterpart to [`run_adhoc_gql_last_read_plan_rows`].
+///
+/// # Errors
+///
+/// Returns [`GqlRunError::Plan`] when the record's write-path flag disagrees with its program,
+/// the program does not match `mode`, or a statement cannot be planned;
+/// [`GqlRunError::Parse`] when it has no statement block; and [`GqlRunError::Query`],
+/// [`GqlRunError::Mutation`] or [`GqlRunError::UniquenessViolation`] when execution fails.
 pub async fn run_prepared_gql_last_read_plan_rows(
     store: GraphStore,
     record: &PreparedQueryRecord,

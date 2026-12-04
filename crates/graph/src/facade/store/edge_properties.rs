@@ -27,6 +27,13 @@ impl GraphStore {
         })
     }
 
+    /// Read one sidecar property of the edge at `occurrence` (either orientation); `None` when
+    /// the edge has no value for `property_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::CounterpartLookup`](super::error::GraphStoreError::CounterpartLookup)
+    /// when the occurrence does not resolve to a live canonical edge.
     pub fn edge_property(
         &self,
         occurrence: CanonicalEdgeOccurrence,
@@ -43,6 +50,15 @@ impl GraphStore {
         }))
     }
 
+    /// Write one sidecar property of the edge at `occurrence`, returning the previous value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::CounterpartLookup`](super::error::GraphStoreError::CounterpartLookup)
+    /// when the occurrence does not resolve to a live canonical edge,
+    /// [`GraphStoreError::PropertyValue`](super::error::GraphStoreError::PropertyValue) for a
+    /// reserved property id or an unpersistable value, and an index-admission error when an
+    /// in-flight index build rejects the change. Nothing is written on error.
     pub fn set_edge_property(
         &self,
         occurrence: CanonicalEdgeOccurrence,
@@ -52,6 +68,15 @@ impl GraphStore {
         self.commit_edge_property_write(occurrence, property_id, value, 0.into())
     }
 
+    /// Remove one sidecar property of the edge at `occurrence`, returning the removed value.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::CounterpartLookup`](super::error::GraphStoreError::CounterpartLookup)
+    /// when the occurrence does not resolve to a live canonical edge,
+    /// [`GraphStoreError::PropertyValue`](super::error::GraphStoreError::PropertyValue) for a
+    /// reserved property id, and an index-admission error when an in-flight index build rejects
+    /// the change. Nothing is written on error.
     pub fn remove_edge_property(
         &self,
         occurrence: CanonicalEdgeOccurrence,
@@ -81,6 +106,12 @@ impl GraphStore {
         self.commit_edge_property_remove(occurrence, property_id, mutation_id)
     }
 
+    /// All sidecar properties of the edge at `occurrence`, in property-id order.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::CounterpartLookup`](super::error::GraphStoreError::CounterpartLookup)
+    /// when the occurrence does not resolve to a live canonical edge.
     pub fn edge_properties(
         &self,
         occurrence: CanonicalEdgeOccurrence,

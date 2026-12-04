@@ -4,12 +4,16 @@ use crate::plan::expr_evaluator::ExprEvaluationError;
 use gleaph_gql::types::EdgeDirection;
 use std::fmt;
 
+/// Why a plan query (read) failed.
 #[derive(Debug)]
 pub enum PlanQueryError {
+    /// The graph store refused a read.
     Store(GraphStoreError),
     /// Inter-canister call to `gleaph-graph-index` failed (includes `detail` for operators).
     FederatedIndexCall {
+        /// The index operation that failed.
         op: &'static str,
+        /// Transport or index error text.
         detail: String,
     },
     /// A pending-posting flush failed mid-batch, but the whole batch was durably journaled
@@ -18,68 +22,110 @@ pub enum PlanQueryError {
     /// idempotency-journal path finalizes the mutation instead of leaving it `Incomplete`;
     /// other callers treat it as a recoverable error.
     IndexFlushDeferred {
+        /// The flush operation that failed.
         op: &'static str,
+        /// Transport or index error text.
         detail: String,
     },
+    /// The plan carries an operator the query executor does not run; names the operator.
     UnsupportedOp(&'static str),
+    /// An expand used an edge direction the executor does not support.
     UnsupportedDirection(EdgeDirection),
+    /// An expression kind the query evaluator does not handle.
     UnsupportedExpression {
+        /// Free-form detail: the expression kind (its `Debug` form) or a short reason.
         expression: String,
     },
+    /// A variable the operator reads is not bound in the row.
     MissingBinding {
+        /// The variable as written in the query.
         variable: String,
     },
     /// A clause that introduces a variable (LET, FOR, a SEARCH alias, a projection column) met a
     /// row that already binds that name. Validation rejects such plans, so this is a plan defect.
     VariableAlreadyBound {
+        /// The variable introduced twice.
         variable: String,
     },
+    /// The plan references a `$name` parameter the request did not supply.
     MissingParameter {
+        /// Parameter name without the `$`.
         name: String,
     },
+    /// The Router supplied a label table that lacks a label the plan names.
     MissingResolvedLabel {
+        /// `"edge"` for an edge label; `"node"` for a vertex label, except label-expression
+        /// evaluation (`IS LABELED`), which says `"vertex"`.
         namespace: &'static str,
+        /// The unresolved label name.
         name: String,
     },
+    /// The Router supplied a property table that lacks a property the plan names.
     MissingResolvedProperty {
+        /// The unresolved property name.
         name: String,
     },
+    /// The query needs element ids but the execution carries no Router-issued encoding key.
     MissingElementIdEncodingKey,
+    /// Operand type or shape is invalid for the expression.
     InvalidExpressionValue {
+        /// Free-form detail naming the bad operand, or `"query"` when converted from an
+        /// [`ExprEvaluationError`], which carries no context.
         expression: String,
     },
+    /// An expression divided by zero.
     ExpressionDivisionByZero {
+        /// Always `"query"`: only the [`ExprEvaluationError`] conversion produces this variant.
         expression: String,
     },
+    /// An expression overflowed its numeric type.
     ExpressionNumericOverflow {
+        /// The overflowing aggregate (`"COUNT(DISTINCT)"`, `"AVG(DISTINCT)"`), or `"query"` when
+        /// converted from an [`ExprEvaluationError`], which carries no context.
         expression: String,
     },
+    /// An expression exceeded the precision of its exact numeric type.
     ExpressionNumericPrecisionOverflow {
+        /// Always `"query"`: only the [`ExprEvaluationError`] conversion produces this variant.
         expression: String,
     },
+    /// An expression produced a NaN or infinite float.
     ExpressionNonFiniteNumeric {
+        /// Always `"query"`: only the [`ExprEvaluationError`] conversion produces this variant.
         expression: String,
     },
+    /// An expression compared values of incomparable types.
     ExpressionIncomparableValues {
+        /// Always `"query"`: only the [`ExprEvaluationError`] conversion produces this variant.
         expression: String,
     },
+    /// An expression needed a numeric conversion the evaluator does not support.
     ExpressionUnsupportedNumericConversion {
+        /// Always `"query"`: only the [`ExprEvaluationError`] conversion produces this variant.
         expression: String,
     },
+    /// A `LIMIT` or `OFFSET` value is not a non-negative integer that fits `usize`.
     InvalidLimit {
+        /// The value supplied.
         value: gleaph_gql::Value,
     },
+    /// `ORDER BY` met two keys of incomparable types.
     IncomparableSortValues {
+        /// One of the two keys.
         left: gleaph_gql::Value,
+        /// The other key.
         right: gleaph_gql::Value,
     },
+    /// A runtime function such as `MSG_CALLER()` failed.
     RuntimeFunction(RuntimeFunctionError),
     /// `GLEAPH.COST` shortest-path edge cost evaluation failed (message is user-facing).
     GleaphCost {
+        /// User-facing error text.
         message: String,
     },
     /// `ORDER BY INSERTION(e)` order preparation failed (message is user-facing).
     InsertionOrder {
+        /// User-facing error text.
         message: String,
     },
 }

@@ -21,6 +21,11 @@ use super::stable::{ROUTER_AUTH_GRANTS, ROUTER_AUTH_STATE};
 
 /// Pre-mutation preflight for canister init: validates bootstrap principals via the
 /// auth-owned authoritative path before any stable state is cleared or written.
+///
+/// # Errors
+///
+/// Returns the [`AuthWriteError`] from [`gleaph_auth::validate_bootstrap_principals`], e.g.
+/// [`AuthWriteError::AnonymousPrincipal`] when any principal is anonymous.
 pub fn validate_bootstrap_principals(
     issuing_principal: Principal,
     initial_admins: &[Principal],
@@ -30,6 +35,11 @@ pub fn validate_bootstrap_principals(
 
 /// Bootstrap installer/initial admins. Seeds the full capability set and rejects the
 /// anonymous principal all-or-nothing (see [`gleaph_auth::AuthState::bootstrap_principals`]).
+///
+/// # Errors
+///
+/// Returns [`AuthWriteError::AnonymousPrincipal`] when any principal is anonymous; nothing is
+/// written in that case.
 pub fn bootstrap_canister_auth(
     issuing_principal: Principal,
     initial_admins: &[Principal],
@@ -46,6 +56,9 @@ pub fn grant_admin(principal: Principal) {
     });
 }
 
+/// Grant the full capability set to each of `principals` (tests and local bootstrap).
+///
+/// Panics on an anonymous principal, like [`grant_admin`].
 pub fn grant_admins(principals: &[Principal]) {
     for principal in principals {
         grant_admin(*principal);
@@ -76,6 +89,10 @@ pub fn has_any_cap(principal: &Principal) -> bool {
 /// Preserves the error contract of the former `require_admin` at every migrated store-level
 /// surface. Every privileged surface names its narrowest governing capability here; there is
 /// no implicit elevation from other capabilities or from data-plane grants (ADR 0074).
+///
+/// # Errors
+///
+/// Returns [`RouterError::NotAuthorized`] when `principal` lacks `cap`.
 pub fn require_cap(principal: &Principal, cap: AdminCaps) -> Result<(), RouterError> {
     if has_cap(principal, cap) {
         Ok(())
@@ -86,6 +103,12 @@ pub fn require_cap(principal: &Principal, cap: AdminCaps) -> Result<(), RouterEr
 
 /// Grant administration write path (`MANAGE_AUTHORIZATION`): replace the target's full
 /// capability row. Rejects anonymous targets before any mutation.
+/// Unknown bits in `caps` are dropped.
+///
+/// # Errors
+///
+/// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_AUTHORIZATION`, and
+/// [`RouterError::InvalidArgument`] when `target` is anonymous.
 pub fn admin_upsert_caps(
     caller: &Principal,
     target: Principal,
@@ -108,6 +131,11 @@ pub fn admin_upsert_caps(
 /// compiled conditional-policy predicate ([ADR 0075]). The anonymous-subject guard
 /// is defense in depth: the statement executor rejects anonymous subjects before any
 /// write.
+///
+/// # Errors
+///
+/// Returns the [`AuthWriteError`] from the grant store, e.g.
+/// [`AuthWriteError::AnonymousPrincipal`] for an anonymous principal subject.
 pub fn add_grant(
     subject: GrantSubject,
     privilege: &Privilege,
@@ -124,6 +152,12 @@ pub fn add_grant(
 /// Insert or replace one loop-issued elevation row ([ADR 0080]): the canonical
 /// issuance path for windowed, evidence-complete metadata grants. The evidence is
 /// validated here at the row-shape owner before any stable mutation.
+///
+/// # Errors
+///
+/// Returns [`RouterError::InvalidArgument`] when the justification is empty or too long or the
+/// grant store rejects the row, and [`RouterError::NotAuthorized`] when `requester` or
+/// `approver` is anonymous.
 pub fn add_elevation_grant(
     requester: Principal,
     scope: MetadataScope,

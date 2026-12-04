@@ -61,6 +61,7 @@ pub(crate) fn reset_artifact_maps() {
 pub struct ProvisionArtifactStore;
 
 impl ProvisionArtifactStore {
+    /// Handle to the artifact stable maps; holds no state of its own.
     #[must_use]
     pub fn new() -> Self {
         Self
@@ -81,6 +82,11 @@ impl ProvisionArtifactStore {
     /// Publish immutable artifact metadata. Assigns a fresh fixed-length `ArtifactStorageId`
     /// (the chunk-store key prefix) and rejects a duplicate identity with
     /// `ArtifactError::ConflictingMetadata`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ArtifactError::ConflictingMetadata` when an artifact with the same id is already
+    /// verified. An unverified one is replaced instead.
     pub fn publish_metadata(
         &self,
         mut metadata: ArtifactMetadata,

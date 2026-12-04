@@ -22,7 +22,6 @@
     clippy::items_after_statements,
     clippy::manual_let_else,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_continue,
     clippy::needless_pass_by_value,
@@ -33,7 +32,6 @@
     clippy::unnecessary_wraps,
     clippy::unwrap_used,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     unsafe_code,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]

@@ -7,6 +7,7 @@ use gleaph_gql_planner::{BindingLayout, PhysicalPlan};
 
 use super::executor::{ExpandDst, PlanBinding};
 
+/// A row with no bindings, using `plan`'s binding layout when it has one (a map row otherwise).
 #[must_use]
 pub fn empty_row_for_plan(plan: &PhysicalPlan) -> PlanRow {
     if plan.binding_layout().is_empty() {
@@ -86,11 +87,13 @@ pub struct PlanRow {
 }
 
 impl PlanRow {
+    /// An empty map row with no layout.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// An empty row with one unbound slot per variable of `layout`.
     #[must_use]
     pub fn with_layout(layout: Rc<BindingLayout>) -> Self {
         let len = layout.len();
@@ -108,6 +111,7 @@ impl PlanRow {
         row
     }
 
+    /// A row over `layout` holding one binding; a `name` outside the layout is kept in the map.
     #[must_use]
     pub fn with_layout_and_binding(
         layout: Rc<BindingLayout>,
@@ -119,6 +123,9 @@ impl PlanRow {
         row
     }
 
+    /// Width of the row: the layout's slot count (bound or not) for a layout row, not counting
+    /// any bindings it keeps outside the layout; the number of bindings for a map row. Use
+    /// [`Self::binding_count`] for the number of bound variables.
     #[must_use]
     pub fn len(&self) -> usize {
         if let Some(layout) = &self.layout {
@@ -130,6 +137,7 @@ impl PlanRow {
         }
     }
 
+    /// Whether [`Self::len`] is zero.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -148,6 +156,7 @@ impl PlanRow {
         self.get(name).is_some() && self.binding_count() == 1
     }
 
+    /// A shared handle to the row's binding layout, or `None` for a map row.
     pub fn shared_layout(&self) -> Option<Rc<BindingLayout>> {
         self.layout.as_ref().map(Rc::clone)
     }
@@ -160,11 +169,13 @@ impl PlanRow {
         std::mem::take(&mut self.slots)
     }
 
+    /// Whether the row binds `name`.
     #[must_use]
     pub fn contains_key(&self, name: &str) -> bool {
         self.get(name).is_some()
     }
 
+    /// The binding of `name`, or `None` when the row leaves it unbound.
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&PlanBinding> {
         if let Some(layout) = &self.layout
@@ -192,6 +203,11 @@ impl PlanRow {
     /// projection column, an aggregate slot. A row that already binds `name` is a plan defect
     /// (validation rejects rebinding), reported as [`PlanQueryError::VariableAlreadyBound`]
     /// instead of silently replacing the bound value. Pattern variables use [`Self::bind`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlanQueryError::VariableAlreadyBound`](super::error::PlanQueryError::VariableAlreadyBound)
+    /// when the row already binds `name`; the row is left unchanged.
     pub fn introduce(
         &mut self,
         name: String,
@@ -214,6 +230,7 @@ impl PlanRow {
         }
     }
 
+    /// The row's bindings as `(name, binding)` pairs: bound layout slots, then map entries.
     #[must_use]
     pub fn iter(&self) -> PlanRowIter<'_> {
         PlanRowIter {
@@ -410,6 +427,7 @@ impl PlanRow {
         out
     }
 
+    /// Every binding of the row keyed by variable name, consuming the row.
     #[must_use]
     pub fn into_btree_map(self) -> BTreeMap<String, PlanBinding> {
         let mut out = self.spill;
@@ -425,6 +443,7 @@ impl PlanRow {
         out
     }
 
+    /// A map row (no layout) holding `map`'s bindings.
     #[must_use]
     pub fn from_btree_map(map: BTreeMap<String, PlanBinding>) -> Self {
         Self {

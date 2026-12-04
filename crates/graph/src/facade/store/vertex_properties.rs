@@ -11,11 +11,22 @@ use ic_stable_structures::Storable;
 use super::GraphStore;
 
 impl GraphStore {
+    /// The vertex's value for `property_id`, or `None` when it has none.
     #[must_use]
     pub fn vertex_property(&self, vertex_id: VertexId, property_id: PropertyId) -> Option<Value> {
         VERTEX_PROPERTIES.with_borrow(|properties| properties.get(vertex_id, property_id))
     }
 
+    /// Write one vertex property and queue its index update, returning the previous value.
+    ///
+    /// Does not check that `vertex_id` is live: a deleted (tombstoned) or never-allocated id
+    /// gets the property row too, so callers must check liveness first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::PropertyValue`] for a reserved property id or an unpersistable
+    /// value, and an index-admission error when an in-flight index build rejects the change.
+    /// Nothing is written on error. A dead vertex is not an error.
     pub fn set_vertex_property(
         &self,
         vertex_id: VertexId,
@@ -45,6 +56,14 @@ impl GraphStore {
         self.commit_vertex_property_write(vertex_id, property_id, value, true, mutation_id)
     }
 
+    /// Remove one vertex property and queue its index update, returning the removed value.
+    ///
+    /// Does not check that `vertex_id` is live; it removes whatever row the id holds.
+    ///
+    /// # Errors
+    ///
+    /// Returns an index-admission error when an in-flight index build rejects the change; nothing
+    /// is removed then. A reserved property id (`Ok(None)`) and a dead vertex are not errors.
     pub fn remove_vertex_property(
         &self,
         vertex_id: VertexId,
@@ -63,6 +82,7 @@ impl GraphStore {
         self.commit_vertex_property_remove(vertex_id, property_id, mutation_id)
     }
 
+    /// All properties of the vertex, in property-id order; empty for an unknown vertex.
     #[must_use]
     pub fn vertex_properties(&self, vertex_id: VertexId) -> Vec<(PropertyId, Value)> {
         VERTEX_PROPERTIES.with_borrow(|properties| properties.properties_for(vertex_id))

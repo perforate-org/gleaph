@@ -62,12 +62,17 @@ struct PolicyFile {
     program: String,
 }
 
+/// Failure of `gleaph grants apply`; the first `String` of a file variant is the policy's
+/// display path.
 #[derive(Debug, thiserror::Error)]
 pub enum GrantsError {
+    /// A policy file or the grants directory could not be read.
     #[error("read policy {0}: {1}")]
     Read(String, #[source] std::io::Error),
+    /// A policy does not parse, is not authorization-only, or was rejected by the Router.
     #[error("policy {0}: {1}")]
     Invalid(String, String),
+    /// Connecting to the canister or a wire call failed.
     #[error("transport: {0}")]
     Remote(String),
 }
@@ -133,6 +138,12 @@ fn collect_policies(dir: &Path) -> Result<Vec<PolicyFile>, GrantsError> {
 /// `gql_mutate` program with a content-stable idempotency key (the same convention
 /// `prepared publish` uses), so a re-run of an unchanged policy is a no-op replay and a
 /// changed file is a fresh mutation.
+///
+/// # Errors
+///
+/// Returns [`GrantsError::Read`] when a policy cannot be read, [`GrantsError::Invalid`] when a
+/// policy fails validation or the Router rejects it, and [`GrantsError::Remote`] when the
+/// connection or a call fails. Policies applied before the failing one stay applied.
 pub fn apply(
     args: &GrantsApplyArgs,
     loaded: Option<&LoadedConfig>,

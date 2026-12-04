@@ -1,5 +1,7 @@
 use crate::plan::{PlanAnnotations, PlanOp};
 
+/// Moves `Limit` before `Project` when the plan has no `Sort`, `Aggregate` or `DISTINCT`
+/// projection, so fewer rows are projected; sets `annotations.optimizer.limit_pushdown_applied`.
 pub fn apply_limit_pushdown(ops: &mut Vec<PlanOp>, annotations: &mut PlanAnnotations) {
     // Single scan to gather all needed info.
     let mut has_sort = false;

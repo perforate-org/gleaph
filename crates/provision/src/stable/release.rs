@@ -38,6 +38,7 @@ pub(crate) fn reopen_active_release_cell_for_test() {
 pub struct ProvisionReleaseStore;
 
 impl ProvisionReleaseStore {
+    /// Handle to the release stable memory; holds no state of its own.
     #[must_use]
     pub fn new() -> Self {
         Self
@@ -50,6 +51,11 @@ impl ProvisionReleaseStore {
     }
 
     /// Insert an immutable release manifest. Returns `Err` if `release_id` already exists.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ReleaseError::ConflictingRelease` when a manifest with the same `release_id` is
+    /// already published; the stored manifest is left unchanged.
     pub fn publish_manifest(
         &self,
         manifest: ReleaseManifest,

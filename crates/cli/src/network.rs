@@ -53,6 +53,12 @@ pub struct StartResult {
 /// `network` is the network name (default "local"). `project_root` is where `icp.yaml` is looked
 /// up. `account_wasm` / `provision_wasm` are the local wasm paths (online distribution is a later
 /// slice).
+///
+/// # Errors
+///
+/// Returns a message when the network cannot be started or reached (including a launcher
+/// download or spawn failure), no identity is active, a platform canister cannot be created or
+/// installed, or the mapping cannot be written.
 pub fn start(
     network: &str,
     project_root: &Path,
@@ -460,7 +466,12 @@ fn read_alive_pid(network: &str) -> Result<Option<u32>, String> {
     Ok(Some(pid))
 }
 
-/// Stop a background network by reading its PID file and terminating the process.
+/// Stop a background network by reading its PID file and terminating the process. A missing or
+/// stale PID file is not an error.
+///
+/// # Errors
+///
+/// Returns a message when the PID file does not hold a valid PID.
 pub fn stop(network: &str) -> Result<(), String> {
     let path = pid_file(network);
     let Some(pid) = read_alive_pid(network)? else {
@@ -477,6 +488,10 @@ pub fn stop(network: &str) -> Result<(), String> {
 
 /// Report the status of a background network: whether the launcher process is alive and, if so,
 /// the gateway port.
+///
+/// # Errors
+///
+/// Returns a message when the PID file does not hold a valid PID.
 pub fn status(network: &str) -> Result<NetworkStatus, String> {
     let Some(pid) = read_alive_pid(network)? else {
         return Ok(NetworkStatus::NotRunning);
@@ -493,7 +508,14 @@ pub fn status(network: &str) -> Result<NetworkStatus, String> {
 
 /// The status of a background network.
 pub enum NetworkStatus {
-    Running { pid: u32, port: Option<u16> },
+    /// The launcher process is alive.
+    Running {
+        /// Launcher process id from the PID file.
+        pid: u32,
+        /// Gateway port from the launcher status file; `None` when it is not readable yet.
+        port: Option<u16>,
+    },
+    /// No PID file, or its process has exited (the stale file is removed).
     NotRunning,
 }
 
@@ -642,6 +664,10 @@ pub fn find_platform_workspace(project_root: &Path) -> Option<PathBuf> {
 /// the crates that moved, so `network start` never deploys wasm older than the checked-out
 /// sources. Output streams (cargo prints `Compiling`/`Finished` on stderr); a build failure
 /// is fail-closed: the caller aborts bring-up instead of deploying stale artifacts.
+///
+/// # Errors
+///
+/// Returns a message when `cargo` cannot be spawned or the build fails.
 pub fn build_platform_wasms(workspace_root: &Path) -> Result<(), String> {
     let target_dir = workspace_root.join(PLATFORM_WASM_TARGET_DIR);
     println!(
@@ -667,6 +693,11 @@ pub fn build_platform_wasms(workspace_root: &Path) -> Result<(), String> {
 /// conventional wasm; without one, the project-root ancestors are walked looking for a
 /// repo-checkout build (`target/platform-wasm/wasm32-unknown-unknown/release`) containing
 /// all of them — so `gleaph network start` works from inside the repo with no wasm flags.
+///
+/// # Errors
+///
+/// Returns a message naming the first missing wasm in `explicit`, or listing every directory
+/// searched when no ancestor holds a complete build.
 pub fn resolve_platform_wasm_dir(
     explicit: Option<&Path>,
     project_root: &Path,
@@ -758,6 +789,12 @@ pub enum SeedOutcome {
 ///
 /// `identity_pem` is the session identity that deployed the platform; it is Provision's
 /// governance authority, so it is the caller authorized to publish and activate releases.
+///
+/// # Errors
+///
+/// Returns a message when the mapping has no valid Provision id, the connection fails, a wasm
+/// cannot be read or ingested, verification does not finish within the poll budget, or
+/// publishing or activating the release fails.
 pub fn seed_catalog(
     network: &str,
     mapping: &BTreeMap<String, String>,

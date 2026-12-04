@@ -49,6 +49,7 @@ pub(crate) fn reopen_dict_catalog_regions_for_test() {
 pub struct ProvisionDictCatalogStore;
 
 impl ProvisionDictCatalogStore {
+    /// Handle to the dictionary catalog stable maps; holds no state of its own.
     #[must_use]
     pub fn new() -> Self {
         Self

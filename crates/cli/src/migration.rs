@@ -192,6 +192,11 @@ impl MigrationArtifact {
     /// Indexed property names across the whole payload, in statement order. Catalog migrations
     /// return an empty list. The Router requires every property to already be interned in the
     /// target graph (Preparing rejects missing properties), so `apply` interns them first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MigrationError::Gql`] when an index payload does not parse or contains a drop
+    /// statement.
     pub fn index_properties(&self) -> Result<Vec<String>, MigrationError> {
         if self
             .profile
@@ -263,12 +268,20 @@ pub struct MigrationStatus {
 /// fake transport.
 pub trait MigrationTransport {
     /// List the durable Router migration ledger in canonical order.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the Router rejects it.
     fn list_schema_migrations(
         &mut self,
         args: ListSchemaMigrationsArgs,
     ) -> Result<ListSchemaMigrationsResult, String>;
 
     /// Apply one validated migration to Router.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the Router rejects it.
     fn apply_schema_migration(
         &mut self,
         args: ApplySchemaMigrationArgs,
@@ -278,6 +291,10 @@ pub trait MigrationTransport {
     /// references properties that the Router requires to already exist (Preparing rejects
     /// missing properties), so the CLI interns them before applying the migration. The
     /// Router interns all names in one update and returns the ids in input order.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the Router rejects it.
     fn ensure_properties(
         &mut self,
         graph: &str,
@@ -288,6 +305,10 @@ pub trait MigrationTransport {
     /// GQL DDL surface so the statement's `ANALYZER` clause is pinned at provisioning time
     /// (`CREATE TEXT INDEX` is issuance + registration, born `Backfilling`). ADR 0059's backfill
     /// migration operates on an already-declared definition, so the CLI declares it first.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the Router rejects the statement.
     fn ensure_text_index(&mut self, statement: &str) -> Result<(), String>;
 }
 
@@ -304,6 +325,10 @@ impl RouterMigrationTransport {
     ///
     /// `project_root` (the `gleaph.toml` directory) selects the icp-cli network resolution
     /// for `"local"` (an `icp.yaml` project's gateway binds a dynamic port).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MigrationError::Remote`] when the transport cannot be built.
     pub fn connect(
         canister: &str,
         network: &str,
@@ -391,10 +416,20 @@ pub enum MigrationError {
     InvalidId(String),
     /// Directory name and manifest id diverged.
     #[error("migration directory {directory:?} does not match manifest id {manifest:?}")]
-    DirectoryId { directory: String, manifest: String },
+    DirectoryId {
+        /// The directory name.
+        directory: String,
+        /// The `id` in its manifest.
+        manifest: String,
+    },
     /// Directory contains an unexpected entry or symlink.
     #[error("invalid migration directory {path}: {reason}")]
-    InvalidDirectory { path: String, reason: String },
+    InvalidDirectory {
+        /// The offending path.
+        path: String,
+        /// What is wrong with it.
+        reason: String,
+    },
     /// GQL payload violated the additive migration dialect.
     #[error("invalid migration GQL: {0}")]
     Gql(String),
@@ -413,6 +448,13 @@ impl From<io::Error> for MigrationError {
 }
 
 /// Discover and validate every immediate migration directory under `root`.
+///
+/// # Errors
+///
+/// Returns [`MigrationError::Io`], [`MigrationError::InvalidDirectory`],
+/// [`MigrationError::InvalidId`], [`MigrationError::DirectoryId`], [`MigrationError::Manifest`],
+/// [`MigrationError::Gql`] or [`MigrationError::Chain`] when a migration directory or the chain
+/// is invalid.
 pub fn discover(root: &Path) -> Result<MigrationPlan, MigrationError> {
     let root_meta = fs::symlink_metadata(root).map_err(MigrationError::from)?;
     if !root_meta.is_dir() {
@@ -483,6 +525,13 @@ pub fn discover(root: &Path) -> Result<MigrationPlan, MigrationError> {
 }
 
 /// Validate a migration directory and load its two immutable files.
+///
+/// # Errors
+///
+/// Returns [`MigrationError::Io`], [`MigrationError::InvalidDirectory`],
+/// [`MigrationError::InvalidId`], [`MigrationError::DirectoryId`], [`MigrationError::Manifest`],
+/// [`MigrationError::Gql`] or [`MigrationError::Chain`] when a migration directory or the chain
+/// is invalid.
 pub fn load_artifact(path: &Path) -> Result<MigrationArtifact, MigrationError> {
     let dir_name = path
         .file_name()
@@ -698,11 +747,21 @@ fn load_up_directory(up: &Path) -> Result<String, MigrationError> {
 }
 
 /// Build a local plan without performing any Router calls or writes.
+///
+/// # Errors
+///
+/// Fails as [`discover`] does.
 pub fn plan(root: &Path) -> Result<MigrationPlan, MigrationError> {
     discover(root)
 }
 
 /// Query Router's durable migration ledger and compare it with a local plan.
+///
+/// # Errors
+///
+/// Fails as [`discover`] does for the local plan; returns [`MigrationError::Remote`] when a
+/// Router call fails or the ledger is malformed, and [`MigrationError::Chain`] when the remote
+/// ledger diverges from the local chain.
 pub fn status<T: MigrationTransport>(
     root: &Path,
     transport: &mut T,
@@ -835,7 +894,9 @@ fn status_for_plan<T: MigrationTransport>(
 /// One status reported by the Router while applying a migration, together with the artifact it
 /// belongs to. Passed to the [`apply`] reporter so the caller can render live progress.
 pub struct ApplyProgress<'a> {
+    /// The local migration being applied.
     pub artifact: &'a MigrationArtifact,
+    /// The status the Router just reported for it.
     pub status: &'a SchemaMigrationApplyStatus,
 }
 
@@ -852,6 +913,7 @@ pub struct MigrationProgressRenderer {
 }
 
 impl MigrationProgressRenderer {
+    /// A renderer with nothing drawn yet; `tty` selects in-place redraws (see [`ProgressLine`]).
     #[must_use]
     pub fn new(tty: bool) -> Self {
         Self {
@@ -935,7 +997,12 @@ impl MigrationProgressRenderer {
 /// Terminal outcome counts of an `apply` run, for the completion summary line.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ApplySummary {
+    /// Migrations newly applied by this run.
     pub applied: usize,
+    /// Migrations the Router answered with `Replay`: it already held an applied record with the
+    /// same id and payload, so nothing ran again. `apply` skips migrations the status listing
+    /// shows as applied, so this counts only ones applied after that listing, such as when the
+    /// first call of an ambiguous retry had landed or another client applied it concurrently.
     pub replay: usize,
 }
 
@@ -960,6 +1027,13 @@ impl ApplySummary {
 ///
 /// Every Router status is passed to `reporter` as it arrives so the caller can render live
 /// progress; the returned statuses are the same observations, in order.
+///
+/// # Errors
+///
+/// Fails as [`status`] does during preflight. Returns [`MigrationError::Gql`] when indexed
+/// properties cannot be extracted, and [`MigrationError::Remote`] when a Router call fails, a
+/// migration reports `Failed`, or index progress stalls; migrations applied before the failure
+/// stay applied.
 pub fn apply<T: MigrationTransport>(
     root: &Path,
     transport: &mut T,
@@ -1107,6 +1181,13 @@ pub fn apply<T: MigrationTransport>(
 }
 
 /// Publish a new migration package via a same-filesystem temporary directory and rename.
+///
+/// # Errors
+///
+/// Returns [`MigrationError::InvalidId`] for a bad slug, [`MigrationError::InvalidDirectory`]
+/// or [`MigrationError::Chain`] when the root or the existing chain is invalid, and
+/// [`MigrationError::Io`], [`MigrationError::Manifest`] or [`MigrationError::Gql`] when the
+/// package cannot be written or `gql` is not a valid payload.
 pub fn create_new(
     root: &Path,
     slug: &str,

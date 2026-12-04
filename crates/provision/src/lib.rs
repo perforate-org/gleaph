@@ -14,7 +14,6 @@
     clippy::items_after_statements,
     clippy::manual_let_else,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_continue,
     clippy::needless_pass_by_value,
@@ -25,7 +24,6 @@
     clippy::unused_self,
     clippy::unwrap_used,
     clippy::used_underscore_binding,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
@@ -345,13 +343,41 @@ fn admin_get_dict_catalog_status(key: types::DictCatalogKey) -> Option<DictCatal
     handlers::admin_get_dict_catalog_status_handler(key)
 }
 
+/// The Candid interface generated from the canister methods, compared against
+/// `provision.did` by the tests.
 #[cfg(test)]
 #[must_use]
 pub fn export_service_string() -> String {
-    __export_service()
+    candid_export::service()
 }
 
-ic_cdk::export_candid!();
+/// Candid export, kept in its own module so the `get_candid_pointer` it generates stays out of the
+/// crate's documented surface.
+mod candid_export {
+    use super::{
+        AdmissionQuote, AdmissionQuoteError, ArtifactAuditEntry, ArtifactError, ArtifactId,
+        ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload, ArtifactUploadChunkArgs,
+        BootstrapAuthEntry, DeploymentId, DeploymentOwnerUpdateError, DeploymentQueryError,
+        DeploymentRecord, DictCatalogError, DictCatalogFinalizeArgs, DictCatalogStatus,
+        DictCatalogUploadChunkArgs, GrantCreditArgs, GrantCreditError, GrantCreditResult,
+        InitializeDeploymentArgs, InitializeDeploymentError, InstallError, Principal,
+        ProvisionIngressResult, ProvisionJobView, ProvisionRequest, ReleaseActivateArgs,
+        ReleaseActivateResult, ReleaseError, ReleaseInstallArgs, ReleaseInstallResult,
+        ReleaseManifest, ReleasePublishArgs, ReverseCreditArgs, ReverseCreditError,
+        ReverseCreditResult, RouterRegistrationAck, RouterRegistrationAckResult,
+        SelfCustodyTransferError, ServiceConfig, ServiceConfigUpdateError, TakeOwnershipError,
+        UpsertDeploymentGrantArgs, UpsertDeploymentGrantError, WithdrawArgs, WithdrawError,
+        WithdrawResult, canister, types,
+    };
+
+    ic_cdk::export_candid!();
+
+    /// This canister's Candid service description.
+    #[cfg(test)]
+    pub(super) fn service() -> String {
+        __export_service()
+    }
+}
 
 /// IC NNS timestamp in nanoseconds.
 ///

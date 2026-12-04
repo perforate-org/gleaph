@@ -1,5 +1,8 @@
 use crate::plan::{PlanAnnotations, PlanOp};
 
+/// Sorts the predicates of each multi-predicate `PropertyFilter` by estimated selectivity, most
+/// selective first, and sets `annotations.optimizer.predicate_reordering_applied` when an order
+/// changed.
 pub fn apply_predicate_reordering(
     ops: &mut [PlanOp],
     annotations: &mut PlanAnnotations,

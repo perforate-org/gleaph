@@ -25,6 +25,7 @@ use super::convert::{physical_plan_from_wire, physical_plan_to_wire};
 
 /// Three-byte wire magic; version lives in the fourth header byte.
 pub const PLAN_WIRE_MAGIC: [u8; 3] = *b"GPL";
+/// Format version written in header byte 3; decoding rejects any other value.
 pub const PLAN_WIRE_VERSION: u8 = 1;
 
 const HEADER_LEN: usize = 12;
@@ -61,19 +62,30 @@ fn advance_to_next_statement_len(bytes: &[u8], offset: &mut usize) -> Result<(),
     Ok(())
 }
 
+/// Why a plan bundle could not be encoded or decoded.
 #[derive(Debug, thiserror::Error)]
 pub enum PlanBundleError {
+    /// The first three bytes are not [`PLAN_WIRE_MAGIC`].
     #[error("bad magic")]
     BadMagic,
+    /// Header byte 3 names a version other than [`PLAN_WIRE_VERSION`].
     #[error("unsupported version {0}")]
     UnsupportedVersion(u8),
+    /// The bytes end before the header or a statement payload does.
     #[error("truncated bundle")]
     Truncated,
+    /// A statement could not be converted to or from its rkyv wire form, or the header or padding
+    /// is malformed.
     #[error("wire error: {0}")]
     Wire(String),
 }
 
 /// Encode a statement block's plans into a single GPL wire blob.
+///
+/// # Errors
+///
+/// Returns [`PlanBundleError::Wire`] when a plan cannot be converted to its wire form or
+/// serialized.
 pub fn encode_block_plans(
     plans: &[PhysicalPlan],
     requires_write_path: bool,
@@ -81,6 +93,13 @@ pub fn encode_block_plans(
     encode_statement_plans(plans, requires_write_path)
 }
 
+/// Encodes `plans` into one `GPL` bundle: header, then each statement's rkyv payload,
+/// 8-byte aligned.
+///
+/// # Errors
+///
+/// Returns [`PlanBundleError::Wire`] when a plan cannot be converted to its wire form or
+/// serialized.
 pub fn encode_statement_plans(
     plans: &[PhysicalPlan],
     requires_write_path: bool,
@@ -106,6 +125,14 @@ pub fn encode_statement_plans(
     Ok(out)
 }
 
+/// Decodes a `GPL` bundle into its `requires_write_path` flag and its statement plans.
+///
+/// # Errors
+///
+/// Returns [`PlanBundleError::Truncated`] when the bytes end early,
+/// [`PlanBundleError::BadMagic`] or [`PlanBundleError::UnsupportedVersion`] for a foreign
+/// header, and [`PlanBundleError::Wire`] for non-zero reserved or padding bytes or a payload that
+/// does not decode.
 pub fn decode_plan_bundle(bytes: &[u8]) -> Result<(bool, Vec<PhysicalPlan>), PlanBundleError> {
     #[cfg(target_family = "wasm")]
     {
@@ -176,7 +203,15 @@ fn decode_plan_bundle_owned(bytes: &[u8]) -> Result<(bool, Vec<PhysicalPlan>), P
     Ok((requires_write_path, plans))
 }
 
-/// Rebuild a statement block's plans from a bundle (for tests).
+/// Decode a bundle and check it against `block`: the block is planned again with `stats` (no
+/// schema, rejecting path extensions) only to compare its write flag; the decoded plans are
+/// returned. `options` is ignored.
+///
+/// # Errors
+///
+/// Returns every error of [`decode_plan_bundle`], and [`PlanBundleError::Wire`] when the block
+/// cannot be planned, the write flag disagrees with the rebuilt plan, or the bundle does not
+/// hold exactly one statement.
 pub fn decode_plan_bundle_to_block(
     bytes: &[u8],
     block: &StatementBlock,

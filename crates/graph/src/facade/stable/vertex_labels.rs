@@ -14,7 +14,9 @@ use crate::facade::topology::{self, TopologyError};
 pub struct VertexLabelStore;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+/// Why a vertex label write was refused.
 pub enum VertexLabelStoreError {
+    /// The label id is the reserved id 0, which never names a label.
     ReservedLabelId(VertexLabelId),
     /// The store refused the write (for example, the vertex is deleted).
     Topology(TopologyError),

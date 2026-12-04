@@ -23,11 +23,16 @@ use crate::pushdown;
 use crate::semantic::{self, SemanticAnalysis, SemanticConstraint};
 use crate::stats::GraphStats;
 
+/// Why the planner could not build a plan.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlannerError {
+    /// Type checking reported a DML error that makes the plan invalid to execute.
     FatalDml(PlannerDiagnostic),
+    /// The graph pattern uses a shape the planner does not support yet.
     UnsupportedPattern(String),
+    /// A path-pattern extension clause the configured handler does not accept.
     UnsupportedExtension(String),
+    /// The statement kind is not planned here (for example DDL or session commands).
     UnsupportedStatement(String),
     /// The statement is ill-formed under this planner's binding rules, so no plan exists for it.
     ///
@@ -57,9 +62,12 @@ impl std::fmt::Display for PlannerError {
 
 impl std::error::Error for PlannerError {}
 
+/// A built plan bundled with its summary and explain text.
 #[derive(Clone, Debug)]
 pub struct PlanBuildOutput {
+    /// The physical plan.
     pub plan: PhysicalPlan,
+    /// Counts and estimates derived from `plan`.
     pub summary: PlanSummary,
     /// Human-readable plan text from [`explain_plan`]. Empty when built via
     /// [`build_plan_output_for_execute`] / [`build_block_plan_output_for_execute`] (execute hot path).
@@ -87,6 +95,14 @@ impl PlanBuildOutput {
 }
 
 /// Build a physical plan from a top-level statement with extension-aware options.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_statement_plan_with_options(
     stmt: &Statement,
     options: PlanBuildOptions<'_>,
@@ -110,6 +126,14 @@ pub fn build_statement_plan_with_options(
 /// Handles query statements (`Statement::Query`) and graph-bound `INSERT`
 /// (`Statement::Insert`); ambient `SET`/`REMOVE`/`DELETE` and schema DDL are rejected rather
 /// than planned as an empty plan.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_statement_plan(
     stmt: &Statement,
     stats: Option<&dyn GraphStats>,
@@ -118,6 +142,14 @@ pub fn build_statement_plan(
 }
 
 /// Like [`build_statement_plan`], but uses `schema` for binding inference and DML/type diagnostics.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_statement_plan_with_schema(
     stmt: &Statement,
     stats: Option<&dyn GraphStats>,
@@ -135,6 +167,15 @@ pub fn build_statement_plan_with_schema(
     validate_plan(plan)
 }
 
+/// Like [`build_statement_plan`], but returns the plan with its summary and explain text.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_statement_plan_output(
     stmt: &Statement,
     stats: Option<&dyn GraphStats>,
@@ -142,6 +183,16 @@ pub fn build_statement_plan_output(
     build_statement_plan(stmt, stats).map(PlanBuildOutput::from_plan)
 }
 
+/// Like [`build_statement_plan_with_schema`], but returns the plan with its summary and explain
+/// text.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_statement_plan_output_with_schema(
     stmt: &Statement,
     stats: Option<&dyn GraphStats>,
@@ -271,6 +322,14 @@ fn build_statement_plan_with_binding_kinds(
 ///
 /// This processes `StatementBlock` which may contain NEXT-chained statements
 /// with optional YIELD clauses that act as pipeline boundaries.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_block_plan(
     block: &StatementBlock,
     stats: Option<&dyn GraphStats>,
@@ -279,6 +338,14 @@ pub fn build_block_plan(
 }
 
 /// Like [`build_block_plan`], but uses `schema` for binding inference and diagnostics.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_block_plan_with_schema(
     block: &StatementBlock,
     stats: Option<&dyn GraphStats>,
@@ -295,6 +362,14 @@ pub fn build_block_plan_with_schema(
 }
 
 /// Like [`build_block_plan_with_schema`], but accepts custom [`PlanBuildOptions`].
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_block_plan_with_schema_and_options(
     block: &StatementBlock,
     schema: &dyn PropertySchema,
@@ -369,6 +444,15 @@ pub fn build_block_plan_with_schema_and_options(
     validate_plan(plan)
 }
 
+/// Like [`build_block_plan`], but returns the plan with its summary and explain text.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_block_plan_output(
     block: &StatementBlock,
     stats: Option<&dyn GraphStats>,
@@ -376,6 +460,15 @@ pub fn build_block_plan_output(
     build_block_plan(block, stats).map(PlanBuildOutput::from_plan)
 }
 
+/// Like [`build_block_plan_with_schema`], but returns the plan with its summary and explain text.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_block_plan_output_with_schema(
     block: &StatementBlock,
     stats: Option<&dyn GraphStats>,
@@ -385,6 +478,13 @@ pub fn build_block_plan_output_with_schema(
 }
 
 /// Build a physical plan from a linear query statement.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] when
+/// the query uses a pattern or path extension the planner cannot plan,
+/// [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules, and
+/// [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_plan(
     query: &LinearQueryStatement,
     stats: Option<&dyn GraphStats>,
@@ -393,6 +493,13 @@ pub fn build_plan(
 }
 
 /// Like [`build_plan`], but uses `schema` for binding inference and DML/type diagnostics.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] when
+/// the query uses a pattern or path extension the planner cannot plan,
+/// [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules, and
+/// [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_plan_with_schema_and_options(
     query: &LinearQueryStatement,
     options: PlanBuildOptions<'_>,
@@ -411,6 +518,14 @@ pub fn build_plan_with_schema_and_options(
     validate_plan(plan)
 }
 
+/// Like [`build_plan`], but uses `schema` for binding inference and DML/type diagnostics.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] when
+/// the query uses a pattern or path extension the planner cannot plan,
+/// [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules, and
+/// [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_plan_with_schema(
     query: &LinearQueryStatement,
     stats: Option<&dyn GraphStats>,
@@ -432,6 +547,14 @@ pub fn build_plan_with_schema(
     validate_plan(plan)
 }
 
+/// Like [`build_plan`], but returns the plan with its summary and explain text.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] when
+/// the query uses a pattern or path extension the planner cannot plan,
+/// [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules, and
+/// [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_plan_output(
     query: &LinearQueryStatement,
     stats: Option<&dyn GraphStats>,
@@ -439,6 +562,14 @@ pub fn build_plan_output(
     build_plan(query, stats).map(PlanBuildOutput::from_plan)
 }
 
+/// Like [`build_plan_with_schema`], but returns the plan with its summary and explain text.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] when
+/// the query uses a pattern or path extension the planner cannot plan,
+/// [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules, and
+/// [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_plan_output_with_schema(
     query: &LinearQueryStatement,
     stats: Option<&dyn GraphStats>,
@@ -449,6 +580,13 @@ pub fn build_plan_output_with_schema(
 
 /// Like [`build_plan_output`], but leaves [`PlanBuildOutput::explain`] empty so callers avoid
 /// [`explain_plan`] formatting on every execute iteration.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] when
+/// the query uses a pattern or path extension the planner cannot plan,
+/// [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules, and
+/// [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_plan_output_for_execute(
     query: &LinearQueryStatement,
     stats: Option<&dyn GraphStats>,
@@ -456,6 +594,15 @@ pub fn build_plan_output_for_execute(
     build_plan(query, stats).map(|p| PlanBuildOutput::from_plan_with_explain(p, false))
 }
 
+/// Like [`build_plan_output_with_schema`], but leaves [`PlanBuildOutput::explain`] empty for
+/// execute paths.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] when
+/// the query uses a pattern or path extension the planner cannot plan,
+/// [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules, and
+/// [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_plan_output_for_execute_with_schema(
     query: &LinearQueryStatement,
     stats: Option<&dyn GraphStats>,
@@ -466,6 +613,14 @@ pub fn build_plan_output_for_execute_with_schema(
 }
 
 /// Like [`build_block_plan_output`], but leaves [`PlanBuildOutput::explain`] empty for execute paths.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_block_plan_output_for_execute(
     block: &StatementBlock,
     stats: Option<&dyn GraphStats>,
@@ -473,6 +628,16 @@ pub fn build_block_plan_output_for_execute(
     build_block_plan(block, stats).map(|p| PlanBuildOutput::from_plan_with_explain(p, false))
 }
 
+/// Like [`build_block_plan_output_with_schema`], but leaves [`PlanBuildOutput::explain`] empty
+/// for execute paths.
+///
+/// # Errors
+///
+/// Returns [`PlannerError::UnsupportedStatement`] for statements the plan builder does not
+/// handle (ambient `SET`/`REMOVE`/`DELETE`, schema DDL, session commands, ...),
+/// [`PlannerError::UnsupportedPattern`] or [`PlannerError::UnsupportedExtension`] for a query it
+/// cannot plan, [`PlannerError::InvalidStatement`] for a query it rejects by its binding rules,
+/// and [`PlannerError::FatalDml`] when type checking reports a fatal DML diagnostic.
 pub fn build_block_plan_output_for_execute_with_schema(
     block: &StatementBlock,
     stats: Option<&dyn GraphStats>,
@@ -696,6 +861,8 @@ fn collect_use_graph_pushdown(ops: &[PlanOp], out: &mut Vec<UseGraphPushdownInfo
     }
 }
 
+/// Reports whether the `USE GRAPH graph_name` sub-plan `sub_plan` can be pushed down to a remote
+/// graph, and the reason when it cannot.
 #[must_use]
 pub fn analyze_remote_use_graph_pushdown(
     graph_name: &str,

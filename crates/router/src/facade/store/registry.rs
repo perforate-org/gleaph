@@ -808,12 +808,26 @@ impl RouterStore {
     }
 
     /// Wires a graph-index canister onto an already-registered shard (ADR 0054 indexless
-    /// bootstrap). Registration never carries an index target; dev mode and operations attach
-    /// one explicitly here, while provisioned mode gets the same wiring through
+    /// bootstrap). Registration never carries an index target; dev mode and operations attach one
+    /// explicitly here, while provisioned mode gets the same wiring through
     /// `ensure_index_canisters_provisioned` (ADR 0035 issuance + retrofit attach). Idempotent:
-    /// attaching the canister the shard already points at is a no-op; re-pointing an attached
-    /// shard is a conflict. The index-group assignment is committed before the remote handshake
-    /// so dispatch fan-out sees a consistent cluster view.
+    /// attaching the canister the shard already points at is a no-op; re-pointing an attached shard
+    /// is a conflict. The index-group assignment is committed before the remote handshake so
+    /// dispatch fan-out sees a consistent cluster view.
+    ///
+    /// # Errors
+    ///
+    /// - [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_FEDERATION`.
+    /// - [`RouterError::InvalidArgument`] when `index_canister` is anonymous, the graph name is
+    ///   empty or longer than `MAX_METADATA_NAME_BYTES`, or the graph's `index_group_size` is 0.
+    /// - [`RouterError::NotFound`] when the graph is not registered or has no runtime config.
+    /// - [`RouterError::ShardNotRegistered`] when the graph has no such shard.
+    /// - [`RouterError::Conflict`] when the shard already points at a different (non-anonymous)
+    ///   index canister, or its index group is already assigned to a different canister.
+    /// - [`RouterError::Internal`] when the graph canister rejects `admin_set_index_canister` or
+    ///   the index canister rejects the shard attach (not under `pocket-ic-e2e`). The group
+    ///   assignment is committed before these calls and stays; the shard stays indexless, so the
+    ///   same call can be retried.
     pub async fn admin_attach_index_shard(
         &self,
         caller: Principal,
@@ -926,6 +940,23 @@ impl RouterStore {
     /// the provisioned `CREATE VECTOR INDEX` admission drives the full shard-attach handshake so
     /// the definition is dispatch-ready without a separate manual attach). Idempotent per shard via
     /// the durable vector-attach claim — a replay converges without double-attaching.
+    ///
+    /// # Errors
+    ///
+    /// Stops at the first failing shard; shards attached before it stay attached.
+    ///
+    /// - [`RouterError::Conflict`] when the graph's vector-index definition has no target or a
+    ///   different one; or, for a shard: it is not index-attached, another shard of the graph
+    ///   targets a different vector canister, it already claims a different vector target, a
+    ///   shard with the same id (of any graph) is already attached to `vector_canister`, or its
+    ///   claim went stale (unregistered or re-claimed) before the readiness commit.
+    /// - [`RouterError::ShardNotRegistered`] when a listed shard was removed before its attach.
+    /// - [`RouterError::IdExhausted`] when a shard's vector-attach epoch overflows.
+    /// - [`RouterError::InvalidArgument`] when the vector canister fails the wire-version check
+    ///   (not under `pocket-ic-e2e`).
+    /// - [`RouterError::Internal`] when the graph's shard index is inconsistent, or the graph
+    ///   canister or vector canister rejects its leg of the attach handshake (not under
+    ///   `pocket-ic-e2e`).
     pub async fn attach_live_shards_to_vector_target(
         &self,
         graph_id: GraphId,
@@ -951,10 +982,28 @@ impl RouterStore {
         Ok(())
     }
 
-    /// Wires (or retrofits) a derived vector-index target onto an already-registered, index-attached
-    /// shard and drives the attach handshake. Idempotent: a shard already attached to the same
-    /// target is a no-op. Enforces **one vector-index target per graph** — every attached shard
-    /// of the graph must point at the same vector canister.
+    /// Wires (or retrofits) a derived vector-index target onto an already-registered,
+    /// index-attached shard and drives the attach handshake. Idempotent: a shard already attached
+    /// to the same target is a no-op. Enforces **one vector-index target per graph** — every
+    /// attached shard of the graph must point at the same vector canister.
+    ///
+    /// # Errors
+    ///
+    /// - [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_FEDERATION`.
+    /// - [`RouterError::InvalidArgument`] when `vector_canister` is anonymous, the graph name is
+    ///   empty or longer than `MAX_METADATA_NAME_BYTES`, or the vector canister fails the
+    ///   wire-version check (not under `pocket-ic-e2e`).
+    /// - [`RouterError::NotFound`] when the graph is not registered.
+    /// - [`RouterError::ShardNotRegistered`] when the graph has no such shard.
+    /// - [`RouterError::Conflict`] when the graph's vector-index definition has no target or a
+    ///   different one, the shard is not index-attached, another shard of the graph targets a
+    ///   different vector canister, the shard already claims a different vector target, a shard
+    ///   with the same id (of any graph) is already attached to `vector_canister`, or the claim
+    ///   went stale (unregistered or re-claimed) before the readiness commit.
+    /// - [`RouterError::IdExhausted`] when the shard's vector-attach epoch overflows.
+    /// - [`RouterError::Internal`] when the graph's shard index is inconsistent, or the graph
+    ///   canister or vector canister rejects its leg of the attach handshake (not under
+    ///   `pocket-ic-e2e`). The target claim stays, so the same call can be retried.
     pub async fn admin_attach_vector_index_shard(
         &self,
         caller: Principal,
@@ -1040,9 +1089,14 @@ impl RouterStore {
         Ok(())
     }
 
-    /// Operator-facing graph entry read (ADR 0056 `get_graph`): ACL-checked but NOT gated on
-    /// status or provisioning state, so operators can observe `Pending` / `Failed` / `Deprecated`
-    /// graphs during provisioning and teardown.
+    /// Operator-facing graph entry read (ADR 0056 `get_graph`): ACL-checked but NOT gated on status
+    /// or provisioning state, so operators can observe `Pending` / `Failed` / `Deprecated` graphs
+    /// during provisioning and teardown.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when the graph does not exist or `caller` may not access
+    /// it.
     pub fn get_graph_operator(
         &self,
         graph_name: &str,
@@ -1061,6 +1115,11 @@ impl RouterStore {
 
     /// Admin-only: overwrite a graph's `ProvisioningState` (ADR 0056; the ack handler also
     /// drives it). Read-modify-write on the registry entry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_FEDERATION`, and
+    /// [`RouterError::NotFound`] when `graph_name` is not a registered graph.
     pub fn admin_set_graph_provisioning_state(
         &self,
         caller: Principal,
@@ -1079,6 +1138,14 @@ impl RouterStore {
         Ok(())
     }
 
+    /// The registry entry of `graph_name` for a data-plane request by `caller`: the graph must be
+    /// visible to `caller`, `Active` or `ReadOnly`, and fully provisioned.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when the graph does not exist or `caller` may not access
+    /// it, and [`RouterError::GraphUnavailable`] when its status is not `Active`/`ReadOnly` or its
+    /// provisioning is incomplete.
     pub fn resolve_graph(
         &self,
         graph_name: &str,
@@ -1100,6 +1167,13 @@ impl RouterStore {
         Ok(entry)
     }
 
+    /// The id of `graph_name` once its provisioning is complete. No caller ACL and no status check:
+    /// callers that act for a principal use [`Self::resolve_graph_id_authorized`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when the graph does not exist, and
+    /// [`RouterError::GraphUnavailable`] when its provisioning is incomplete.
     pub fn resolve_graph_id(&self, graph_name: &str) -> Result<GraphId, RouterError> {
         let graph_id = lookup_graph_id(graph_name)
             .ok_or_else(|| RouterError::NotFound(graph_name.to_owned()))?;
@@ -1109,9 +1183,14 @@ impl RouterStore {
 
     /// Resolve `graph_name` to its `GraphId` only when `caller` may access the graph.
     ///
-    /// Enforces the per-graph tenancy ACL (see [`caller_may_access_graph`]). A caller who is
-    /// not a tenant gets `NotFound` rather than `Forbidden`, so a non-tenant cannot even confirm
-    /// the graph exists (cross-tenant existence non-disclosure).
+    /// Enforces the per-graph tenancy ACL (see [`caller_may_access_graph`]). A caller who is not a
+    /// tenant gets `NotFound` rather than `Forbidden`, so a non-tenant cannot even confirm the
+    /// graph exists (cross-tenant existence non-disclosure).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when the graph does not exist or `caller` may not access
+    /// it, and [`RouterError::GraphUnavailable`] when its provisioning is incomplete.
     pub fn resolve_graph_id_authorized(
         &self,
         graph_name: &str,
@@ -1133,6 +1212,11 @@ impl RouterStore {
     /// A graph `caller` may not access answers `hidden`, which the call site chooses so the
     /// refusal is indistinguishable from its own "missing" error. A visible graph whose
     /// provisioning is incomplete answers `GraphUnavailable`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `hidden` when `caller` may not access the graph (or it does not exist), and
+    /// [`RouterError::GraphUnavailable`] when its provisioning is incomplete.
     pub fn authorize_graph_id(
         &self,
         graph_id: GraphId,
@@ -1179,6 +1263,12 @@ impl RouterStore {
             .is_some_and(|entry| caller_may_access_graph(&entry, graph_id, caller))
     }
 
+    /// Ids of the `Active` or `ReadOnly` graphs `caller` owns, administers, or holds a grant on,
+    /// in id order.
+    ///
+    /// # Errors
+    ///
+    /// Currently never returns `Err`.
     pub fn list_visible_graph_ids(&self, caller: Principal) -> Result<Vec<GraphId>, RouterError> {
         let mut out = Vec::new();
         ROUTER_GRAPHS.with_borrow(|graphs| {
@@ -1233,6 +1323,11 @@ impl RouterStore {
     /// Prefer exactly one visible graph with `is_home`; otherwise fall back to the sole
     /// visible graph (degenerate case A). Visibility follows
     /// [`Self::list_visible_graph_ids`]: tenancy plus grant-derived visibility.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when no graph is visible to `caller`, or when the
+    /// choice is ambiguous (several visible graphs and none or several marked `is_home`).
     pub fn resolve_home_graph_id(&self, caller: Principal) -> Result<GraphId, RouterError> {
         let mut home_marked = Vec::new();
         let mut visible = Vec::new();
@@ -1269,6 +1364,12 @@ impl RouterStore {
         }
     }
 
+    /// The registry entry of shard `shard_id` of graph `graph_id`, whether or not it is
+    /// index-attached.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::ShardNotRegistered`] when the shard is not registered.
     pub fn resolve_shard(
         &self,
         graph_id: GraphId,
@@ -1278,6 +1379,12 @@ impl RouterStore {
     }
 
     /// Returns all shard registrations for a logical graph (for federated query fan-out).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when the graph name is empty or too long, and
+    /// [`RouterError::NotFound`] when it is not a registered graph; [`RouterError::Internal`] when
+    /// the shard index of the graph is inconsistent.
     pub fn list_shards_for_graph(
         &self,
         logical_graph_name: &str,
@@ -1287,6 +1394,12 @@ impl RouterStore {
         list_shards_for_graph_id(graph_id)
     }
 
+    /// Every shard registration of graph `graph_id`, including shards still pending registration;
+    /// empty for an unknown graph.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when the shard index of the graph is inconsistent.
     pub fn list_shards_for_graph_id(
         &self,
         graph_id: GraphId,
@@ -1295,6 +1408,10 @@ impl RouterStore {
     }
 
     /// Index-attached shards only (excludes pending registration).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when the shard index of the graph is inconsistent.
     pub fn list_live_shards_for_graph_id(
         &self,
         graph_id: GraphId,
@@ -1302,6 +1419,14 @@ impl RouterStore {
         list_live_shards_for_graph_id(graph_id)
     }
 
+    /// Index-attached shards of the registered graph `logical_graph_name` (excludes pending
+    /// registration).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when the graph name is empty or too long, and
+    /// [`RouterError::NotFound`] when it is not a registered graph; [`RouterError::Internal`] when
+    /// the shard index of the graph is inconsistent.
     pub fn list_live_shards_for_graph(
         &self,
         logical_graph_name: &str,
@@ -1316,6 +1441,13 @@ impl RouterStore {
     /// Production canister ingress uses [`Self::admin_register_graph_with_random_key`] (IC
     /// `raw_rand()` entropy). This sync helper shares the host entropy fixture so unit tests do
     /// not depend on [`ElementIdEncodingKey::standalone`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_FEDERATION`,
+    /// [`RouterError::InvalidArgument`] when the name is invalid or the owner or an admin is
+    /// anonymous, [`RouterError::Conflict`] when the name is taken or a second home graph is
+    /// requested, and [`RouterError::IdExhausted`] when no graph id is left.
     pub fn admin_register_graph(
         &self,
         caller: Principal,
@@ -1335,6 +1467,17 @@ impl RouterStore {
         Ok(())
     }
 
+    /// Registers graph `graph_name` with `entry`, deriving its element-id encoding key from fresh
+    /// IC `raw_rand` entropy. The production registration path; see [`Self::admin_register_graph`]
+    /// for the deterministic host variant.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_FEDERATION`,
+    /// [`RouterError::InvalidArgument`] when the name is invalid or the owner or an admin is
+    /// anonymous, [`RouterError::Conflict`] when the name is taken or a second home graph is
+    /// requested (checked again after the entropy call), [`RouterError::IdExhausted`] when no graph
+    /// id is left, and [`RouterError::Internal`] when `raw_rand` fails.
     pub async fn admin_register_graph_with_random_key(
         &self,
         caller: Principal,
@@ -1358,6 +1501,11 @@ impl RouterStore {
         Ok(())
     }
 
+    /// The key that encodes element ids of graph `graph_id` for clients, fixed at registration.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when the graph has no runtime config (not registered).
     pub fn graph_element_id_encoding_key(
         &self,
         graph_id: GraphId,
@@ -1368,6 +1516,12 @@ impl RouterStore {
         Ok(ElementIdEncodingKey(config.element_id_encoding_key))
     }
 
+    /// The distinct graph-index canisters serving the live shards of `graph_id`, sorted; indexless
+    /// shards (anonymous target) contribute nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when the shard index of the graph is inconsistent.
     pub fn graph_index_lookup_targets(
         &self,
         graph_id: GraphId,
@@ -1383,6 +1537,13 @@ impl RouterStore {
         Ok(targets)
     }
 
+    /// The graph-index canister serving shard `shard_id` of graph `graph_id`; the fallible form of
+    /// [`Self::index_target_for_shard`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when the shard is indexless or the graph has no
+    /// usable runtime config.
     pub fn graph_index_canister_for_shard(
         &self,
         graph_id: GraphId,
@@ -1414,17 +1575,27 @@ impl RouterStore {
     }
 
     /// The graph's full `index_cluster` (group ordinal → canister principal).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when the graph has no runtime config (not registered).
     pub fn graph_index_cluster(&self, graph_id: GraphId) -> Result<Vec<Principal>, RouterError> {
         ROUTER_GRAPH_RUNTIME_CONFIG
             .with_borrow(|cfg| cfg.get(&graph_id).map(|c| c.index_cluster.clone()))
             .ok_or_else(|| RouterError::NotFound(format!("runtime config for graph {graph_id}")))
     }
 
-    /// Shard groups of `graph_id` that still have an indexless shard (anonymous index target).
-    /// In provisioned mode, `CREATE INDEX` provisions these before registering the definition.
-    /// Keyed off the shards' own `index_canister` (not `index_cluster`) so a group whose canister
-    /// was assigned but whose shards were not yet attached is still reported as unassigned and
+    /// Shard groups of `graph_id` that still have an indexless shard (anonymous index target). In
+    /// provisioned mode, `CREATE INDEX` provisions these before registering the definition. Keyed
+    /// off the shards' own `index_canister` (not `index_cluster`) so a group whose canister was
+    /// assigned but whose shards were not yet attached is still reported as unassigned and
     /// re-provisioned idempotently on retry.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when the graph has shards but no runtime config,
+    /// [`RouterError::InvalidArgument`] when its index group size is 0, and
+    /// [`RouterError::Internal`] when the shard index of the graph is inconsistent.
     pub fn unassigned_index_groups(&self, graph_id: GraphId) -> Result<Vec<u32>, RouterError> {
         let shards = list_live_shards_for_graph_id(graph_id)?;
         if shards.is_empty() {
@@ -1444,8 +1615,21 @@ impl RouterStore {
     }
 
     /// Assign newly provisioned index canisters to `index_cluster` and retrofit-attach every live
-    /// shard in the affected groups (ADR 0035). Idempotent per group: re-assigning the
-    /// same canister and re-attaching an already-attached shard are no-ops.
+    /// shard in the affected groups (ADR 0035). Idempotent per group: re-assigning the same
+    /// canister and re-attaching an already-attached shard are no-ops.
+    ///
+    /// # Errors
+    ///
+    /// Stops at the first failure; group assignments and shard attaches made before it stay.
+    ///
+    /// - [`RouterError::NotFound`] when the graph has no runtime config.
+    /// - [`RouterError::InvalidArgument`] when `group * index_group_size` overflows `u32` or
+    ///   `index_group_size` is 0.
+    /// - [`RouterError::Conflict`] when a group is already assigned to a different canister.
+    /// - [`RouterError::ShardNotRegistered`] when a listed shard was removed before its attach.
+    /// - [`RouterError::Internal`] when the graph's shard index is inconsistent, or a graph canister
+    ///   rejects `admin_set_index_canister` or an index canister rejects the shard attach (not
+    ///   under `pocket-ic-e2e`).
     pub async fn attach_provisioned_index_canisters(
         &self,
         graph_id: GraphId,
@@ -1490,6 +1674,16 @@ impl RouterStore {
         Ok(())
     }
 
+    /// Removes the registered graph `logical_graph_name`: its registry entry, runtime config, name
+    /// and per-graph vocabularies. Every shard must be unregistered first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_FEDERATION`,
+    /// [`RouterError::InvalidArgument`] when the graph name is empty or too long, and
+    /// [`RouterError::NotFound`] when it is not a registered graph, [`RouterError::Conflict`] when
+    /// the graph still has registered shards or direct vector-ingest work is pending, and the error
+    /// of purging its vocabularies or of the registry invariant check.
     pub fn admin_unregister_graph(
         &self,
         caller: Principal,
@@ -1522,6 +1716,14 @@ impl RouterStore {
         Self::verify_registry_invariants_after_commit()
     }
 
+    /// Sets the status of graph `graph_name` under optimistic concurrency: `version` must equal the
+    /// entry's current version, which then increments.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_FEDERATION`,
+    /// [`RouterError::NotFound`] when the graph does not exist, [`RouterError::Conflict`] when
+    /// `version` is not the entry's current version, and the error of the registry invariant check.
     pub fn admin_update_graph_status(
         &self,
         caller: Principal,
@@ -1550,6 +1752,19 @@ impl RouterStore {
         Ok(())
     }
 
+    /// Registers `args.graph_canister` as the next shard of graph `args.logical_graph_name`. New
+    /// shards start indexless and are marked index-attached at once, then become writers of every
+    /// TEXT index of the graph. Replaying a registration converges its pending legs.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_FEDERATION`,
+    /// [`RouterError::InvalidArgument`] when the graph canister is anonymous or the graph name is
+    /// invalid, [`RouterError::NotFound`] when the graph is not registered,
+    /// [`RouterError::Conflict`] when the canister is registered elsewhere, the shard id is not the
+    /// next graph-local one, or a second shard would break a shard-local global unique constraint,
+    /// and [`RouterError::Internal`] when a remote attach (index re-registration or text index)
+    /// fails.
     pub async fn admin_register_shard(
         &self,
         caller: Principal,
@@ -1668,6 +1883,27 @@ impl RouterStore {
             .map_err(RouterError::Internal)
     }
 
+    /// Unregisters shard `shard_id` of graph `logical_graph_name`: detaches it from its index,
+    /// vector and text canisters, then deletes its registry row and reconciles the index cluster.
+    ///
+    /// # Errors
+    ///
+    /// - [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_FEDERATION`.
+    /// - [`RouterError::InvalidArgument`] when the graph name is empty or longer than
+    ///   `MAX_METADATA_NAME_BYTES`.
+    /// - [`RouterError::NotFound`] when the graph is not registered, or (after the shard row is
+    ///   removed) has no runtime config.
+    /// - [`RouterError::ShardNotRegistered`] when the graph has no such shard, or its row
+    ///   disappears during the detach.
+    /// - [`RouterError::Conflict`] when direct vector-ingest work still targets the shard (checked
+    ///   before and again at the final commit), or a concurrent re-registration or unregister took
+    ///   over its row between detach legs.
+    /// - [`RouterError::IdExhausted`] when the shard's vector-attach epoch overflows.
+    /// - [`RouterError::Internal`] when the graph's shard index is inconsistent, or the index
+    ///   (not under `pocket-ic-e2e`), vector or text detach fails.
+    ///
+    /// The first step already marks the shard not index- or vector-attached; after a failure the
+    /// row stays in that state and repeating the call resumes the detach.
     pub async fn admin_unregister_shard(
         &self,
         caller: Principal,

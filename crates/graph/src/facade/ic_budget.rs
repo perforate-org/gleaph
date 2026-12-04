@@ -72,6 +72,9 @@ pub const fn bulk_ingest_finalize_maintenance_budget() -> MaintenanceBudget {
     timer_lara_maintenance_budget()
 }
 
+/// Best-effort maintenance budget for explicit bulk-ingest finalize drain passes.
+///
+/// Native builds drain fully; canisters share the timer budget (see the wasm variant).
 #[cfg(not(target_family = "wasm"))]
 #[inline]
 #[must_use]

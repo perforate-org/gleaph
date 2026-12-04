@@ -34,6 +34,7 @@ use crate::remote::RemoteTransport;
 /// Bounded status paging, mirroring `load`.
 const STATUS_PAGE_SIZE: u32 = 64;
 
+/// `gleaph embed ingest` command-line arguments (mirrors the `load` remote conventions).
 #[derive(Debug, Args)]
 pub struct EmbedIngestArgs {
     /// NDJSON vertices file in the same row order used for the completed bulk load.
@@ -73,17 +74,24 @@ pub struct EmbedIngestArgs {
 /// 1 operator action, 2 input validation, 3 remote/auth.
 #[derive(Debug, Error)]
 pub enum EmbedError {
+    /// Missing or invalid command-line arguments or state file (exit code 2).
     #[error("{0}")]
     Usage(String),
+    /// An input file cannot be read or validated, or a batch cannot be encoded (exit code 2).
     #[error("{0}")]
     Artifact(String),
+    /// Connection or wire-call failure, or an inconsistent Router response (exit code 3).
     #[error("{0}")]
     Remote(String),
+    /// The Router rejected a call, the job is not Completed, or the inputs do not match the job's
+    /// receipts (exit code 1).
     #[error("{0}")]
     Operator(String),
 }
 
 impl EmbedError {
+    /// The process exit code for this failure: 1 operator action, 2 input validation, 3
+    /// remote/auth.
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         match self {
@@ -99,7 +107,9 @@ impl EmbedError {
 /// One validated NDJSON embedding row.
 #[derive(Clone, Debug)]
 pub struct EmbeddingRow {
+    /// The vertex's `source_id` in the vertices NDJSON.
     pub source_id: String,
+    /// The embedding vector components.
     pub values: Vec<f32>,
 }
 
@@ -109,14 +119,20 @@ pub struct EmbeddingRow {
 /// shape against the live endpoint.
 #[derive(CandidType, Serialize, Clone, Debug)]
 pub struct AdminIngestVertexEmbeddingBatchArgs {
+    /// Logical graph holding the registered vector index.
     pub logical_graph_name: String,
+    /// Registered embedding (property) name.
     pub embedding_name: String,
+    /// The embeddings of this batch.
     pub items: Vec<AdminIngestVertexEmbeddingBatchItem>,
 }
 
+/// One embedding of [`AdminIngestVertexEmbeddingBatchArgs`]; field order is the wire contract.
 #[derive(CandidType, Serialize, Clone, Debug)]
 pub struct AdminIngestVertexEmbeddingBatchItem {
+    /// The target vertex's opaque encoded id, from the load receipts.
     pub encoded_vertex_id: Vec<u8>,
+    /// The embedding vector components.
     pub values: Vec<f32>,
 }
 
@@ -125,6 +141,12 @@ pub struct AdminIngestVertexEmbeddingBatchItem {
 /// Router endpoints consumed by one ingest run. The outer `Result` is a transport failure; the
 /// inner `Result` is the decoded Router envelope.
 pub trait EmbedIngestTransport {
+    /// Read one page of the bulk-load job's status and chunk receipts (`bulk_load_status`),
+    /// starting after `cursor` with at most `max_receipts` receipts.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the response does not decode.
     fn status(
         &mut self,
         graph: Option<&str>,
@@ -133,6 +155,12 @@ pub trait EmbedIngestTransport {
         max_receipts: u32,
     ) -> Result<Result<BulkLoadStatusPage, RouterError>, String>;
 
+    /// Send one embedding batch (`ingest_vertex_embeddings`); the inner list holds one verdict
+    /// per item, in order.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the response does not decode.
     fn ingest_batch(
         &mut self,
         args: &AdminIngestVertexEmbeddingBatchArgs,
@@ -333,6 +361,12 @@ fn read_vertex_source_ids(path: &Path) -> Result<Vec<String>, EmbedError> {
 /// of the concatenated vertex-row stream per receipt. Edge-only chunks allocate nothing and
 /// consume no rows. Fails closed when receipts and the vertex stream disagree (stale or
 /// mismatched seeds), or when an embedding names a vertex that received no allocated id.
+///
+/// # Errors
+///
+/// Returns [`EmbedError::Remote`] when receipts are out of `chunk_index` order, and
+/// [`EmbedError::Operator`] when the allocated id count differs from the vertex rows or an
+/// embedding's `source_id` has no allocated id.
 pub fn resolve_embedding_ids(
     vertex_source_ids: &[String],
     receipts: &[BulkLoadChunkReceiptV1],
@@ -390,8 +424,11 @@ pub fn resolve_embedding_ids(
 /// One embedding resolved to its loaded vertex's opaque 8-byte encoded id.
 #[derive(Clone, Debug)]
 pub struct ResolvedEmbedding {
+    /// The vertex's `source_id` in the vertices NDJSON.
     pub source_id: String,
+    /// The vertex's encoded id, from the job's receipts.
     pub encoded_vertex_id: Vec<u8>,
+    /// The embedding vector components.
     pub values: Vec<f32>,
 }
 
@@ -459,9 +496,13 @@ fn encode_batch_measure(
 /// Outcome of one ingest run over all batches.
 #[derive(Debug, Default)]
 pub struct IngestSummary {
+    /// Embeddings sent to the Router.
     pub attempted: usize,
+    /// Embeddings the Router projected into the index immediately.
     pub applied: usize,
+    /// Embeddings accepted but whose projection is still pending.
     pub pending: usize,
+    /// Rejected embeddings as `(source_id, Router reason)`.
     pub failures: Vec<(String, String)>,
 }
 
@@ -601,16 +642,28 @@ fn completed_receipts<T: EmbedIngestTransport>(
 
 /// Everything one ingest run needs besides the transport.
 pub struct IngestPlan<'a> {
+    /// Logical graph holding the registered vector index.
     pub graph_name: &'a str,
+    /// Registered embedding (property) name.
     pub embedding_name: &'a str,
+    /// The Completed bulk-load job whose receipts define the id mapping.
     pub job: BulkLoadJobId,
+    /// NDJSON vertices file, in the row order of the completed load.
     pub vertices_path: &'a Path,
+    /// NDJSON embeddings file.
     pub embeddings_path: &'a Path,
 }
 
 /// Validate inputs, reconstruct the id mapping from the completed job's receipts, and dispatch
 /// every embedding through `transport`. This is the full CLI ingest path minus connection
 /// setup, so integration tests can inject a direct-call transport.
+///
+/// # Errors
+///
+/// Returns [`EmbedError::Artifact`] when an input file is unreadable or invalid,
+/// [`EmbedError::Operator`] when the job is not Completed or its receipts do not match the
+/// inputs, and [`EmbedError::Remote`] or [`EmbedError::Operator`] when a Router call fails or is
+/// rejected. Per-item rejections are not errors; they land in [`IngestSummary::failures`].
 pub fn run_with_transport<T: EmbedIngestTransport>(
     plan: &IngestPlan<'_>,
     transport: &mut T,
@@ -635,6 +688,12 @@ pub fn run_with_transport<T: EmbedIngestTransport>(
 
 /// Validate and run one `gleaph embed ingest` invocation. `project_root` is the `gleaph.toml`
 /// directory, used to detect an icp-cli-managed network (dynamic gateway port).
+///
+/// # Errors
+///
+/// Returns [`EmbedError::Usage`] for a missing canister, graph, embedding name or job (or an
+/// unreadable state file), [`EmbedError::Remote`] when the connection fails, and otherwise fails
+/// as [`run_with_transport`] does.
 pub fn execute(
     args: &EmbedIngestArgs,
     project_root: Option<&Path>,

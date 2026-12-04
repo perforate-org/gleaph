@@ -56,6 +56,8 @@ pub(super) fn wire_catalog_label(
     lara_label(edge_storage_label(label, directedness))
 }
 
+/// The endpoint that owns an undirected edge between `a` and `b` (the larger vertex id); its
+/// forward row holds the canonical record and the sidecar properties.
 #[must_use]
 pub fn canonical_undirected_owner(a: VertexId, b: VertexId) -> VertexId {
     // One rule, one owner: the undirected canonical endpoint is decided where the
@@ -169,6 +171,8 @@ pub(super) fn edge_matches_remote_target(
     ) && edge_inline_property_bytes_match(edge, inline_property_bytes)
 }
 
+/// Catalog label of a wire label bucket, or `None` for the unlabeled directed and undirected
+/// buckets.
 #[must_use]
 pub fn catalog_edge_label_from_wire(label: TaggedEdgeLabelId) -> Option<EdgeLabelId> {
     if label == TaggedEdgeLabelId::UNLABELED_DIRECTED

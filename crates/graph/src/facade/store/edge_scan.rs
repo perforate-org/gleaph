@@ -11,18 +11,33 @@ use super::error::GraphStoreError;
 use super::helpers::{canonical_undirected_owner, wire_catalog_label};
 
 impl GraphStore {
+    /// Collect the directed edges leaving `vertex_id`, all labels, ascending within each bucket.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when `vertex_id` is out of range or deleted.
     pub fn directed_out_edges(&self, vertex_id: VertexId) -> Result<Vec<Edge>, GraphStoreError> {
         let mut edges = Vec::new();
         self.for_each_directed_out_edges(vertex_id, EdgeOrder::Ascending, |edge| edges.push(edge))?;
         Ok(edges)
     }
 
+    /// Collect the directed edges entering `vertex_id`, all labels, ascending within each bucket.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when `vertex_id` is out of range or deleted.
     pub fn directed_in_edges(&self, vertex_id: VertexId) -> Result<Vec<Edge>, GraphStoreError> {
         let mut edges = Vec::new();
         self.for_each_directed_in_edges(vertex_id, EdgeOrder::Ascending, |edge| edges.push(edge))?;
         Ok(edges)
     }
 
+    /// Collect the undirected edges incident to `vertex_id`, all labels, ascending within each bucket.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when `vertex_id` is out of range or deleted.
     pub fn undirected_edges(&self, vertex_id: VertexId) -> Result<Vec<Edge>, GraphStoreError> {
         let mut edges = Vec::new();
         self.for_each_undirected_edges(vertex_id, EdgeOrder::Ascending, |edge| {
@@ -604,6 +619,11 @@ impl GraphStore {
         )
     }
 
+    /// Visit the directed edges leaving `vertex_id` with catalog `label`, in `order`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when `vertex_id` is out of range or deleted.
     pub fn for_each_directed_out_edges_for_label<Visit>(
         &self,
         vertex_id: VertexId,
@@ -623,6 +643,11 @@ impl GraphStore {
         .map_err(GraphStoreError::from)
     }
 
+    /// Visit the directed edges entering `vertex_id` with catalog `label`, in `order`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when `vertex_id` is out of range or deleted.
     pub fn for_each_directed_in_edges_for_label<Visit>(
         &self,
         vertex_id: VertexId,
@@ -642,6 +667,11 @@ impl GraphStore {
         .map_err(GraphStoreError::from)
     }
 
+    /// Visit the undirected edges incident to `vertex_id` with catalog `label`, in `order`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when `vertex_id` is out of range or deleted.
     pub fn for_each_undirected_edges_for_label<Visit>(
         &self,
         vertex_id: VertexId,
@@ -661,6 +691,11 @@ impl GraphStore {
         .map_err(GraphStoreError::from)
     }
 
+    /// Visit the directed edges leaving `vertex_id` across all labels, in `order` within each bucket.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when `vertex_id` is out of range or deleted.
     pub fn for_each_directed_out_edges<Visit>(
         &self,
         vertex_id: VertexId,
@@ -679,6 +714,11 @@ impl GraphStore {
         .map_err(GraphStoreError::from)
     }
 
+    /// Visit the directed edges entering `vertex_id` across all labels, in `order` within each bucket.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when `vertex_id` is out of range or deleted.
     pub fn for_each_directed_in_edges<Visit>(
         &self,
         vertex_id: VertexId,
@@ -697,6 +737,11 @@ impl GraphStore {
         .map_err(GraphStoreError::from)
     }
 
+    /// Visit the undirected edges incident to `vertex_id` across all labels, in `order` within each bucket.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when `vertex_id` is out of range or deleted.
     pub fn for_each_undirected_edges<Visit>(
         &self,
         vertex_id: VertexId,

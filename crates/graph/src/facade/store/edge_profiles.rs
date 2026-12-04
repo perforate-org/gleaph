@@ -17,6 +17,8 @@ use crate::property::{
 };
 
 impl GraphStore {
+    /// Inline property profile the router configured for `label`, or `None` when the label
+    /// stores no inline property bytes.
     #[must_use]
     pub fn edge_label_inline_property_profile(
         &self,

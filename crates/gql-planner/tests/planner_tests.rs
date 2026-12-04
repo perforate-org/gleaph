@@ -1,3 +1,5 @@
+//! Integration tests for the planner: building plans from parsed GQL and checking their operators.
+
 #![expect(
     clippy::expect_used,
     reason = "test helpers report a failure by panicking, as the test itself would"
@@ -11,7 +13,6 @@
         clippy::match_same_arms,
         clippy::option_option,
         clippy::wildcard_enum_match_arm,
-        missing_docs,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]

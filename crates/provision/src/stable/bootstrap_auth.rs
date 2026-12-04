@@ -50,6 +50,7 @@ fn init_bootstrap_audit_log_map() -> StableBTreeMap<(Principal, u64), BootstrapA
 pub struct ProvisionBootstrapAuthStore;
 
 impl ProvisionBootstrapAuthStore {
+    /// Handle to the bootstrap authority stable memory; holds no state of its own.
     #[must_use]
     pub fn new() -> Self {
         Self

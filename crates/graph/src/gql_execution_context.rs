@@ -72,6 +72,9 @@ impl Default for GqlExecutionContext {
 }
 
 impl GqlExecutionContext {
+    /// Vertex label id the Router resolved for `name`, or `None` when it resolved none.
+    /// Without a resolved table, test and `canbench` builds fall back to the host test registry;
+    /// production builds return `None`.
     #[must_use]
     pub fn resolved_vertex_label_id(&self, name: &str) -> Option<VertexLabelId> {
         if let Some(labels) = &self.resolved_labels {
@@ -91,6 +94,9 @@ impl GqlExecutionContext {
         }
     }
 
+    /// Edge label id the Router resolved for `name`, or `None` when it resolved none.
+    /// Without a resolved table, test and `canbench` builds fall back to the host test registry;
+    /// production builds return `None`.
     #[must_use]
     pub fn resolved_edge_label_id(&self, name: &str) -> Option<EdgeLabelId> {
         if let Some(labels) = &self.resolved_labels {
@@ -110,6 +116,9 @@ impl GqlExecutionContext {
         }
     }
 
+    /// Name of the Router-resolved edge label `id`, or `None` when it resolved none.
+    /// Without a resolved table, test and `canbench` builds fall back to the host test registry;
+    /// production builds return `None`.
     #[must_use]
     pub fn resolved_edge_label_name(&self, id: EdgeLabelId) -> Option<String> {
         if let Some(labels) = &self.resolved_labels {
@@ -129,6 +138,8 @@ impl GqlExecutionContext {
         }
     }
 
+    /// Router-projected ordering policy of edge label `name`; `None` when the label was not
+    /// resolved (there is no test fallback).
     #[must_use]
     pub fn resolved_edge_label_ordering(&self, name: &str) -> Option<EdgeOrderingPolicy> {
         // No host-test fallback: the ordering policy is projected by the Router from the Graph
@@ -143,11 +154,14 @@ impl GqlExecutionContext {
         })
     }
 
+    /// Whether the Router supplied a label table, so names it lacks must fail closed.
     #[must_use]
     pub fn requires_resolved_labels(&self) -> bool {
         self.resolved_labels.is_some()
     }
 
+    /// Inline property profile of edge label `id` from the resolved table (or the host test
+    /// schema without one); a zero-width profile when the label stores no inline bytes.
     #[must_use]
     pub fn resolved_edge_inline_property_profile(
         &self,
@@ -226,6 +240,9 @@ impl GqlExecutionContext {
         }
     }
 
+    /// Property id the Router resolved for `name`, or `None` when it resolved none.
+    /// Without a resolved table, test and `canbench` builds fall back to the host test registry;
+    /// production builds return `None`.
     #[must_use]
     pub fn resolved_property_id(&self, name: &str) -> Option<PropertyId> {
         if let Some(properties) = &self.resolved_properties {
@@ -245,11 +262,13 @@ impl GqlExecutionContext {
         }
     }
 
+    /// Whether the Router supplied a property table, so names it lacks must fail closed.
     #[must_use]
     pub fn requires_resolved_properties(&self) -> bool {
         self.resolved_properties.is_some()
     }
 
+    /// The Router-issued element-id encoding key, or `None` when the execution carries none.
     pub fn element_id_encoding_key(&self) -> Option<ElementIdEncodingKey> {
         self.element_id_encoding_key.map(ElementIdEncodingKey)
     }
@@ -272,17 +291,26 @@ impl GqlExecutionContext {
 pub enum RuntimeFunctionError {
     /// `MSG_CALLER()` was evaluated without a canister caller (e.g. host tests).
     MissingCallerContext {
+        /// Name of the function evaluated.
         function: &'static str,
     },
+    /// The function was called with the wrong number of arguments.
     InvalidArity {
+        /// Name of the function evaluated.
         function: &'static str,
+        /// Number of arguments the function takes.
         expected: usize,
+        /// Number of arguments supplied.
         got: usize,
     },
+    /// The call used `DISTINCT`, which runtime functions do not accept.
     DistinctNotSupported {
+        /// Name of the function evaluated.
         function: &'static str,
     },
+    /// The function name was schema-qualified; runtime functions are unqualified only.
     QualifiedNameNotSupported {
+        /// The qualified name as written, parts joined with `.`.
         name: String,
     },
 }
@@ -318,6 +346,14 @@ impl std::error::Error for RuntimeFunctionError {}
 ///
 /// Returns `Ok(None)` if the call is not a supported runtime function (caller should treat as
 /// unsupported expression).
+///
+/// # Errors
+///
+/// For a recognized runtime function, returns
+/// [`RuntimeFunctionError::QualifiedNameNotSupported`] for a qualified name,
+/// [`RuntimeFunctionError::DistinctNotSupported`] when `distinct` is set,
+/// [`RuntimeFunctionError::InvalidArity`] for the wrong argument count, and
+/// [`RuntimeFunctionError::MissingCallerContext`] when `caller` is `None`.
 pub fn try_eval_runtime_function_call(
     caller: Option<Principal>,
     name: &ObjectName,

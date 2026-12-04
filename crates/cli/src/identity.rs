@@ -29,6 +29,11 @@ impl Session {
 }
 
 /// Gleaph identity store root: `~/.config/gleaph/identity`.
+///
+/// # Errors
+///
+/// Returns a message when the user config directory cannot be determined (no
+/// `GLEAPH_CONFIG_HOME`, `XDG_CONFIG_HOME` or `HOME`).
 pub fn store_root() -> Result<PathBuf, String> {
     let base = std::env::var_os("GLEAPH_CONFIG_HOME")
         .map(PathBuf::from)
@@ -40,12 +45,22 @@ pub fn store_root() -> Result<PathBuf, String> {
     Ok(base.join("identity"))
 }
 
-/// The PEM path for a named identity in the Gleaph store.
+/// The PEM path for a named identity in the Gleaph store; the name is not validated here.
+///
+/// # Errors
+///
+/// Returns a message when the user config directory cannot be determined (no
+/// `GLEAPH_CONFIG_HOME`, `XDG_CONFIG_HOME` or `HOME`).
 pub fn store_pem_path(name: &str) -> Result<PathBuf, String> {
     Ok(store_root()?.join("keys").join(format!("{name}.pem")))
 }
 
-/// Import a PEM file into the Gleaph store under `name`.
+/// Import a PEM file into the Gleaph store under `name`, replacing any existing one.
+///
+/// # Errors
+///
+/// Returns a message when `name` is not a bare file stem, the store directory cannot be
+/// resolved or created, or the copy fails.
 pub fn import(name: &str, pem_path: &Path) -> Result<PathBuf, String> {
     validate_store_name(name)?;
     let dest = store_pem_path(name)?;
@@ -74,6 +89,11 @@ pub struct CreatedIdentity {
 /// PEM is created with owner-only permissions on Unix. The principal is derived by reading
 /// the stored PEM back through the same path [`principal_from_pem`] uses for `login`, so
 /// the printed principal and every later session resolution agree.
+///
+/// # Errors
+///
+/// Returns a message when `name` is invalid, the identity already exists, the store cannot be
+/// resolved or written, or the key cannot be encoded or read back.
 pub fn create(name: &str) -> Result<CreatedIdentity, String> {
     use k256::elliptic_curve::Generate;
 
@@ -153,6 +173,11 @@ fn validate_store_name(name: &str) -> Result<(), String> {
 }
 
 /// Import an icp-cli identity by name via `icp identity export <name>`.
+///
+/// # Errors
+///
+/// Returns a message when `icp` cannot be run or exits unsuccessfully, or the store cannot be
+/// resolved or written.
 pub fn import_from_icp(name: &str) -> Result<PathBuf, String> {
     let output = std::process::Command::new("icp")
         .args(["identity", "export", name])
@@ -178,6 +203,11 @@ pub fn import_from_icp(name: &str) -> Result<PathBuf, String> {
 /// - `Session::Pem` → the path directly.
 /// - `Session::IcpIdentity(name)` → if `has_icp_yaml`, `icp identity export <name>` (the user is
 ///   an icp-cli user); otherwise the Gleaph store's PEM for `name`.
+///
+/// # Errors
+///
+/// Returns a message when `icp identity export` cannot be run or fails, the temporary PEM cannot
+/// be written, or the store root cannot be resolved.
 pub fn session_pem(session: &Session, has_icp_yaml: bool) -> Result<PathBuf, String> {
     match session {
         Session::Pem(path) => Ok(path.clone()),
@@ -215,6 +245,10 @@ pub fn has_icp_yaml(project_root: &Path) -> bool {
 }
 
 /// Resolve the caller's principal from a PEM file.
+///
+/// # Errors
+///
+/// Returns a message when the file is not a readable Secp256k1 PEM.
 pub fn principal_from_pem(identity: &Path) -> Result<String, String> {
     let id = ic_agent::identity::Secp256k1Identity::from_pem_file(identity)
         .map_err(|e| format!("read identity {}: {e}", identity.display()))?;
@@ -225,6 +259,10 @@ pub fn principal_from_pem(identity: &Path) -> Result<String, String> {
 }
 
 /// Resolve the caller's principal from a session.
+///
+/// # Errors
+///
+/// Fails as [`session_pem`] and [`principal_from_pem`] do.
 pub fn principal_from_session(session: &Session, has_icp_yaml: bool) -> Result<String, String> {
     let pem = session_pem(session, has_icp_yaml)?;
     principal_from_pem(&pem)

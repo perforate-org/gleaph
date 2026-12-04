@@ -7,12 +7,24 @@ pub use gleaph_gql_ic::{GqlWireDecodeError, GqlWireRow, GqlWireRows};
 
 use super::query::PlanQueryResult;
 
+/// Encode materialized result rows into the Candid wire shape.
+///
+/// # Errors
+///
+/// Returns [`GqlWireDecodeError::UnsupportedValue`](gleaph_gql_ic::GqlWireDecodeError::UnsupportedValue)
+/// when a row value has no wire representation.
 pub fn ic_wire_from_plan_query_result(
     result: &PlanQueryResult,
 ) -> Result<GqlWireRows, GqlWireDecodeError> {
     GqlWireRows::try_from_value_rows(&result.rows)
 }
 
+/// Decode Candid wire rows back into materialized result rows.
+///
+/// # Errors
+///
+/// Returns a [`GqlWireDecodeError`] when a wire value is unsupported, malformed (e.g. an
+/// invalid numeric text form) or a row repeats a column.
 pub fn plan_query_result_from_ic_wire(
     wire: GqlWireRows,
 ) -> Result<PlanQueryResult, GqlWireDecodeError> {

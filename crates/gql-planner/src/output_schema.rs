@@ -12,9 +12,15 @@ use crate::plan::{PlanOp, ProjectColumn, Str};
 /// How a result column should be hydrated from a runtime plan binding.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OutputBindingKind {
+    /// A local vertex binding.
     Vertex,
+    /// An edge binding.
     Edge,
+    /// A path binding (from a path variable).
     Path,
+    /// A vertex held on another shard and known only by its global id. Nothing produces this kind:
+    /// the planner infers `Vertex` for every vertex binding, and the graph materializer hydrates a
+    /// runtime remote-vertex binding the same way under any kind.
     RemoteVertex,
     /// Already a GQL [`Value`] after `Project` (expressions, literals, etc.).
     Scalar,
@@ -36,6 +42,7 @@ pub struct OutputColumn {
 /// Describes which bindings to hydrate and in what order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutputSchema {
+    /// Result columns in output order; empty means every row binding is hydrated (see [`Self::hydrates_all_row_bindings`]).
     pub columns: Vec<OutputColumn>,
 }
 

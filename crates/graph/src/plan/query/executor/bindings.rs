@@ -22,22 +22,26 @@ pub struct EdgeBinding {
     pub canonical_handle: EdgeHandle,
     /// Reverse or undirected occurrences are resolved only if a sidecar read needs them.
     canonical_occurrence: Option<CanonicalEdgeOccurrence>,
+    /// Inline property bytes stored on the edge record (empty for labels without them).
     pub inline_property: EdgeInlinePropertyBytes,
 }
 
 impl EdgeBinding {
+    /// The stored inline property bytes.
     #[inline]
     #[must_use]
     pub fn inline_property_bytes_slice(&self) -> &[u8] {
         self.inline_property.as_slice()
     }
 
+    /// Width of the stored inline property bytes; zero when the label stores none.
     #[inline]
     #[must_use]
     pub fn inline_property_len(&self) -> usize {
         self.inline_property.len()
     }
 
+    /// Binding for an edge record read at `handle`, which must already be canonical.
     #[must_use]
     pub fn from_edge(handle: EdgeHandle, edge: Edge) -> Self {
         Self {
@@ -75,6 +79,12 @@ impl EdgeBinding {
         }
     }
 
+    /// Binding for a federated expand hit, read from this shard's record when the hit's edge is
+    /// stored here and taken from the wire otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GraphStoreError`] when reading the candidate edge records fails.
     pub fn from_federated_hit(
         store: &GraphStore,
         hit: &FederatedExpandNeighbor,

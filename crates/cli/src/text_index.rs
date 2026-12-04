@@ -99,6 +99,10 @@ pub struct TextIndexReport {
 }
 
 /// Read the definition through Router and, when attached, the canister counters.
+///
+/// # Errors
+///
+/// Returns a message when a query fails or the Router rejects the definition or catalog read.
 pub fn status(
     transport: &RemoteTransport,
     graph: &str,

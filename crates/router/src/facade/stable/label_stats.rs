@@ -181,11 +181,14 @@ impl Storable for GraphLabelShardKey {
     CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash,
 )]
 pub struct ClientMutationKey {
+    /// Id of the [`MutationSession`] that sent the request; never reused.
     pub session: u64,
+    /// Sequence number of the request within its session.
     pub seq: u64,
     /// `(chunk, ordinal)` of a bulk-load update row under the job's request; `None` for the
     /// request itself.
     pub row: Option<(u32, u32)>,
+    /// Graph the request mutates.
     pub graph_id: GraphId,
 }
 
@@ -365,6 +368,7 @@ pub(crate) fn test_fingerprint(bytes: &[u8]) -> [u8; 32] {
 /// Versioned Router mutation saga record (ADR 0029 and ADR 0057).
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub enum RouterMutationRecord {
+    /// The current (and only) record layout.
     V1(RouterMutationRecordV1),
 }
 
@@ -1034,6 +1038,9 @@ impl RouterMutationPayloadV1 {
 }
 
 impl RouterMutationRecord {
+    /// A fresh scalar GQL/prepared-mutation record for `mutation_id`, created at
+    /// `created_at_ns` (IC time, ns): routing in progress with its lease starting at creation,
+    /// no shards yet, and `request_fingerprint` as the `PlanExecution` identity.
     #[must_use]
     pub fn new(mutation_id: MutationId, created_at_ns: u64, request_fingerprint: [u8; 32]) -> Self {
         Self::V1(RouterMutationRecordV1 {
@@ -1062,6 +1069,12 @@ impl RouterMutationRecord {
     /// perform graph/key and target admission before invoking this constructor; this function
     /// validates the payload and encoded stable-record bound so the store can co-write it with the
     /// mutation counter without a recoverable post-write error.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::IdExhausted`] when `mutation_id` is 0, the error from validating
+    /// `coordinator` when its payload is malformed, and [`RouterError::InvalidArgument`] when the
+    /// encoded record exceeds the safe inter-canister payload bound.
     pub fn new_bulk_load(
         mutation_id: MutationId,
         created_at_ns: u64,
@@ -1123,6 +1136,11 @@ impl RouterMutationRecord {
     }
 
     /// Validate that both durable family authorities identify a GQL/prepared mutation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Conflict`] when the request identity and payload disagree on the
+    /// family, or when they agree on a family other than `PlanExecution`.
     pub fn ensure_gql_mutation_family(&self) -> Result<(), RouterError> {
         match self.mutation_family()? {
             RouterMutationFamilyV1::BulkLoadJob => Err(RouterError::Conflict(
@@ -1138,6 +1156,11 @@ impl RouterMutationRecord {
     }
 
     /// Validate that both durable family authorities identify one atomic-insert subtype.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Conflict`] when the request identity and payload disagree on the
+    /// family, or when they agree on a family other than an ordered edge, vertex or mixed batch.
     pub fn ensure_atomic_insert_family(&self) -> Result<(), RouterError> {
         match self.mutation_family()? {
             RouterMutationFamilyV1::BulkLoadJob => Err(RouterError::Conflict(
@@ -1153,6 +1176,11 @@ impl RouterMutationRecord {
     }
 
     /// Validate that both durable family authorities identify an ADR 0057 bulk-load job.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Conflict`] when the request identity and payload disagree on the
+    /// family, or when they agree on a family other than `BulkLoadJob`.
     pub fn ensure_bulk_load_family(&self) -> Result<(), RouterError> {
         match self.mutation_family()? {
             RouterMutationFamilyV1::BulkLoadJob => Ok(()),

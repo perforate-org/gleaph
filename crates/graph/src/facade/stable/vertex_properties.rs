@@ -220,8 +220,11 @@ pub struct VertexPropertyStore<M: Memory> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+/// Why a vertex property write was refused.
 pub enum VertexPropertyStoreError {
+    /// The property id is the reserved id 0, which never names a property.
     ReservedPropertyId(PropertyId),
+    /// The value has no stable binary encoding, so it cannot be persisted.
     InvalidValue(ValueBinaryError),
 }
 

@@ -43,6 +43,10 @@ pub(crate) fn mutation_record_released(key: &ClientMutationKey, now: u64) -> boo
 impl RouterStore {
     /// Opens a mutation session for `caller` and returns its id, never one issued before. A
     /// session spans graphs: each request's graph goes into its key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::IdExhausted`] when the shared mutation id counter is exhausted.
     pub fn open_mutation_session(&self, caller: Principal) -> Result<u64, RouterError> {
         self.open_mutation_session_at(caller, ic_time_ns())
     }
@@ -70,8 +74,16 @@ impl RouterStore {
 
     /// Admits `request` from `caller` on `graph_id`: its session must be the caller's and inside
     /// its lease, and the request at or past the session's acknowledgement mark and inside its
-    /// window. Renews the lease, takes the request's acknowledgement, and returns
-    /// the request's journal key.
+    /// window. Renews the lease, takes the request's acknowledgement, and returns the request's
+    /// journal key.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when `request.ack_below` passes `request.seq` or
+    /// the request lies `MUTATION_SESSION_WINDOW` (4096) or more past the acknowledgement mark, and
+    /// [`RouterError::Conflict`] when the session is unknown, not the caller's or past its lease
+    /// (unless the request is an unfinished one being retried) or the request was already
+    /// acknowledged.
     pub fn admit_mutation_request(
         &self,
         caller: Principal,
@@ -142,6 +154,10 @@ impl RouterStore {
     /// The journal key of request `seq` of `session_id` on `graph_id` for a status read by
     /// `caller`: the session must exist and be the caller's. Neither the lease nor the
     /// acknowledgement is required, and nothing is renewed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when the session does not exist or is not `caller`'s.
     pub fn mutation_key_for_read(
         &self,
         caller: Principal,

@@ -16,30 +16,36 @@ pub struct BindingLayout {
 }
 
 impl BindingLayout {
+    /// Number of slots; every index below it names one variable.
     #[must_use]
     pub fn len(&self) -> usize {
         self.names.len()
     }
 
+    /// True when the layout has no slots.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.names.is_empty()
     }
 
+    /// Variable names in slot order: `names()[i]` is the variable stored in slot `i`.
     #[must_use]
     pub fn names(&self) -> &[Str] {
         &self.names
     }
 
+    /// Slot of the variable `name`, or `None` when the layout does not know it.
     #[must_use]
     pub fn index_of(&self, name: &str) -> Option<usize> {
         self.index.get(name).map(|&i| i as usize)
     }
 
+    /// Variable stored in slot `index`, or `None` when `index` is out of range.
     pub fn name_at(&self, index: usize) -> Option<&str> {
         self.names.get(index).map(AsRef::as_ref)
     }
 
+    /// A layout with one variable, `name`, in slot 0.
     #[must_use]
     pub fn single(name: Str) -> Self {
         let mut layout = Self::default();

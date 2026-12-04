@@ -97,6 +97,15 @@ impl GraphStore {
         Ok(())
     }
 
+    /// Insert a directed edge from `source_vertex_id` to `target_vertex_id` with no inline
+    /// property bytes; `catalog_label` `None` stores an unlabeled edge.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::InvalidEdgeLabelId`] for a label outside the catalog band,
+    /// [`GraphStoreError::EdgeInlinePropertyBytesWidthMismatch`] when the label expects inline
+    /// bytes, and [`GraphStoreError::Graph`] or an index-admission error when an endpoint or the
+    /// LARA insert is refused.
     pub fn insert_directed_edge(
         &self,
         source_vertex_id: VertexId,
@@ -205,6 +214,15 @@ impl GraphStore {
         Ok(canonical)
     }
 
+    /// Insert an undirected edge between `endpoint_a` and `endpoint_b` with no inline property
+    /// bytes; `catalog_label` `None` stores an unlabeled edge.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::InvalidEdgeLabelId`] for a label outside the catalog band,
+    /// [`GraphStoreError::EdgeInlinePropertyBytesWidthMismatch`] when the label expects inline
+    /// bytes, and [`GraphStoreError::Graph`] or an index-admission error when an endpoint or the
+    /// LARA insert is refused.
     pub fn insert_undirected_edge(
         &self,
         endpoint_a: VertexId,

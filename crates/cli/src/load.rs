@@ -56,15 +56,20 @@ const POLL_INTERVAL: Duration = Duration::from_millis(250);
 /// Artifact families understood by `gleaph load`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Format {
+    /// One YAML document holding vertices and edges.
     Yaml,
+    /// One JSON document holding vertices and edges.
     Json,
+    /// Newline-delimited JSON, one row per line (`--vertices`, `--edges`, `--updates`).
     Jsonl,
 }
 
 /// Insert/update mode for `gleaph load`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum LoadMode {
+    /// Append new vertices and edges.
     Insert,
+    /// Apply absolute `SET` assignments to existing vertices (NDJSON `--updates` only).
     Update,
 }
 
@@ -129,17 +134,24 @@ pub struct LoadArgs {
 /// 1 operator action, 2 input validation, 3 remote/auth.
 #[derive(Debug, Error)]
 pub enum LoadError {
+    /// Missing or conflicting command-line arguments (exit code 2).
     #[error("{0}")]
     Usage(String),
+    /// The artifact cannot be read or fails validation (exit code 2).
     #[error("{0}")]
     Artifact(String),
+    /// Connection, authentication or wire-call failure (exit code 3).
     #[error("{0}")]
     Remote(String),
+    /// The Router rejected the load, the job failed, or local state needs operator action such as
+    /// `--fresh` (exit code 1).
     #[error("{0}")]
     Operator(String),
 }
 
 impl LoadError {
+    /// The process exit code for this failure: 1 operator action, 2 input validation, 3
+    /// remote/auth.
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         match self {
@@ -153,8 +165,16 @@ impl LoadError {
 /// Terminal result of one load invocation.
 #[derive(Debug, PartialEq, Eq)]
 pub enum LoadOutcome {
-    Loaded { job: BulkLoadJobId },
-    Skipped { job: BulkLoadJobId },
+    /// The artifact was loaded by this run (a new job or a resumed one).
+    Loaded {
+        /// The bulk-load job that carried the load.
+        job: BulkLoadJobId,
+    },
+    /// The job had already Completed with the same artifact, so nothing was sent.
+    Skipped {
+        /// The completed job.
+        job: BulkLoadJobId,
+    },
 }
 
 /// A job as the CLI prints and accepts it: `SESSION:SEQ`.
@@ -164,6 +184,10 @@ pub fn format_job(job: BulkLoadJobId) -> String {
 }
 
 /// Parse `--job SESSION:SEQ`.
+///
+/// # Errors
+///
+/// Returns a message when `text` is not two decimal `u64` parts separated by `:`.
 pub fn parse_job(text: &str) -> Result<BulkLoadJobId, String> {
     let (session, seq) = text
         .split_once(':')
@@ -2028,6 +2052,13 @@ fn requested_job(args: &LoadArgs) -> Result<Option<BulkLoadJobId>, LoadError> {
 
 /// Validate and run one `gleaph load` invocation. `project_root` (the `gleaph.toml` directory)
 /// selects the icp-cli gateway resolution for the `"local"` network.
+///
+/// # Errors
+///
+/// Returns [`LoadError::Usage`] for missing or conflicting arguments, [`LoadError::Artifact`]
+/// when the artifact cannot be read or validated, [`LoadError::Remote`] when the connection or a
+/// call fails, and [`LoadError::Operator`] when the Router rejects the load, the job fails, or
+/// the state file disagrees with the artifact.
 pub fn execute(args: &LoadArgs, project_root: Option<&Path>) -> Result<LoadOutcome, LoadError> {
     let canister = args
         .canister

@@ -41,6 +41,12 @@ pub struct PhysicalPlanWire {
     pub order_by_pool: Vec<Vec<u8>>,
 }
 
+/// Converts a plan's operators to their wire form; expressions, label expressions and `ORDER BY`
+/// clauses go into rkyv blob pools. Diagnostics and annotations are not carried.
+///
+/// # Errors
+///
+/// Returns a message when a pool outgrows `u32` ids or an expression fails to serialize.
 pub fn physical_plan_to_wire(plan: &PhysicalPlan) -> Result<PhysicalPlanWire, String> {
     let mut enc = Encoder::default();
     let ops = enc.encode_ops(&plan.ops)?;
@@ -52,6 +58,13 @@ pub fn physical_plan_to_wire(plan: &PhysicalPlan) -> Result<PhysicalPlanWire, St
     })
 }
 
+/// Rebuilds a plan from its wire form; diagnostics and annotations start empty, and the output
+/// schema and binding layout are derived again from the operators.
+///
+/// # Errors
+///
+/// Returns a message when an operator refers to a pool id out of range, a pooled blob does not
+/// decode, or an enum tag is unknown.
 pub fn physical_plan_from_wire(wire: &PhysicalPlanWire) -> Result<PhysicalPlan, String> {
     let dec = Decoder::new(wire);
     let ops = dec.decode_ops(&wire.ops)?;

@@ -37,26 +37,56 @@ pub const DEFAULT_PREPARED_DIR: &str = "prepared";
 /// Built-in default for the `[dirs] grants` entry (the grants policy surface).
 pub const DEFAULT_GRANTS_DIR: &str = "grants";
 
+/// Failure to read, parse or validate the config, its mapping files, or the `GLEAPH_*` environment.
 #[derive(Debug, Error)]
 pub enum ConfigError {
+    /// A config or mapping file could not be read, decoded, encoded or written.
     #[error("read config {path}: {error}")]
-    Read { path: PathBuf, error: String },
+    Read {
+        /// The file or directory involved.
+        path: PathBuf,
+        /// The underlying error message.
+        error: String,
+    },
+    /// The config file is not valid TOML for the strict schema.
     #[error("parse config {path}: {error}")]
-    Parse { path: PathBuf, error: String },
+    Parse {
+        /// The config file.
+        path: PathBuf,
+        /// The TOML error message.
+        error: String,
+    },
+    /// `format_version` is set to a value other than [`CONFIG_FORMAT_VERSION`].
     #[error("unsupported config format_version {0}; expected {CONFIG_FORMAT_VERSION}")]
     FormatVersion(u32),
+    /// A `[deployment.<network>]` key is not `ic`, `local` or an http(s) URL.
     #[error(
         "invalid deployment network name {name:?}; expected \"ic\", \"local\", or an http(s) URL"
     )]
-    InvalidNetworkName { name: String },
+    InvalidNetworkName {
+        /// The rejected key.
+        name: String,
+    },
+    /// `fetch_root_key` is set on an `ic` or `local` deployment entry.
     #[error(
         "fetch_root_key applies only to custom-URL deployment entries; remove it from [deployment.{network}]"
     )]
-    FetchRootKeyOnNamedNetwork { network: String },
+    FetchRootKeyOnNamedNetwork {
+        /// The named network.
+        network: String,
+    },
+    /// `GLEAPH_FETCH_ROOT_KEY` is neither `true` nor `false`.
     #[error("GLEAPH_FETCH_ROOT_KEY must be \"true\" or \"false\", got {value:?}")]
-    InvalidFetchRootKeyEnv { value: String },
+    InvalidFetchRootKeyEnv {
+        /// The rejected value.
+        value: String,
+    },
+    /// A `GLEAPH_*` variable the CLI does not recognise (likely a typo).
     #[error("unknown GLEAPH_* environment variable {key:?}; check for a typo")]
-    UnknownEnv { key: String },
+    UnknownEnv {
+        /// The variable name.
+        key: String,
+    },
 }
 
 /// The `GLEAPH_*` environment overrides, read once at dispatch entry.
@@ -64,22 +94,42 @@ pub enum ConfigError {
 /// Snapshotting keeps dispatch testable without mutating process-global variables.
 #[derive(Clone, Debug, Default)]
 pub struct ConfigEnv {
+    /// `GLEAPH_CONFIG`: explicit config file path, bypassing the walk-up search.
     pub config: Option<String>,
+    /// `GLEAPH_ENVIRONMENT`: environment name selecting the mapping and Router cache files.
     pub environment: Option<String>,
+    /// `GLEAPH_NETWORK`: network name or URL.
     pub network: Option<String>,
+    /// `GLEAPH_CANISTER`: target canister id or name.
     pub canister: Option<String>,
+    /// `GLEAPH_IDENTITY`: PEM identity path.
     pub identity: Option<String>,
+    /// `GLEAPH_ROUTER`: logical Router name that Account resolves (or lazily issues) when no
+    /// canister is given by flag, `GLEAPH_CANISTER` or the deployment profile; `default` when
+    /// unset. The resolved id is cached per environment, not per name, so a cached id wins over
+    /// a changed name.
     pub router: Option<String>,
+    /// `GLEAPH_FETCH_ROOT_KEY`, parsed from `true`/`false`.
     pub fetch_root_key: Option<bool>,
 }
 
 impl ConfigEnv {
     /// Read the overrides from the process environment.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`ConfigEnv::from_env_iter`] does.
     pub fn from_process() -> Result<Self, ConfigError> {
         Self::from_env_iter(std::env::vars())
     }
 
     /// Build a snapshot from an explicit variable iterator (unit-testable).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::InvalidFetchRootKeyEnv`] when `GLEAPH_FETCH_ROOT_KEY` is neither
+    /// `true` nor `false`, and [`ConfigError::UnknownEnv`] for any other unrecognised `GLEAPH_*`
+    /// variable.
     pub fn from_env_iter<I>(iter: I) -> Result<Self, ConfigError>
     where
         I: Iterator<Item = (String, String)>,
@@ -149,30 +199,44 @@ struct Dirs {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeploymentProfile {
+    /// Default canister id or name on this network.
     pub canister: Option<String>,
+    /// Default PEM identity path, relative to the config file's directory.
     pub identity: Option<PathBuf>,
+    /// Whether to fetch the root key; allowed only on custom-URL entries.
     pub fetch_root_key: Option<bool>,
 }
 
+/// The `[codegen]` table: defaults for `gleaph codegen`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CodegenConfig {
+    /// Default `--target` language: `typescript` (`ts`), `javascript` (`js`), `rust` (`rs`),
+    /// `rust-canister` or `motoko` (`mo`). Not validated here; `gleaph codegen` rejects other
+    /// values.
     pub target: Option<String>,
+    /// Default `--output` path, relative to the config file's directory.
     pub output: Option<PathBuf>,
+    /// Default `--graph` whose Router-side manifest is read; ignored when `--manifest` is given.
     pub graph: Option<String>,
 }
 
+/// The `[load]` table: defaults for `gleaph load` and `gleaph embed`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LoadConfig {
+    /// Default `--graph` for loads.
     pub graph: Option<String>,
+    /// Default `--state-file`, relative to the config file's directory.
     pub state_file: Option<PathBuf>,
 }
 
 /// A parsed config plus the path it was read from (the base for relative paths).
 #[derive(Clone, Debug)]
 pub struct LoadedConfig {
+    /// Path of the `gleaph.toml` that was read; its directory anchors relative paths.
     pub path: PathBuf,
+    /// The parsed and validated config.
     pub config: Config,
 }
 
@@ -180,6 +244,13 @@ impl Config {
     /// Load the nearest `gleaph.toml` (walk-up from `cwd`), or the `GLEAPH_CONFIG` path when set.
     /// An explicit path that does not exist is an error (no walk-up fallback); absence otherwise
     /// yields `Ok(None)`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ConfigError::Read`] when the file cannot be read, [`ConfigError::Parse`] when it
+    /// is not valid TOML for the schema, and [`ConfigError::FormatVersion`],
+    /// [`ConfigError::InvalidNetworkName`] or [`ConfigError::FetchRootKeyOnNamedNetwork`] when
+    /// validation fails.
     pub fn load(cwd: &Path, env: &ConfigEnv) -> Result<Option<LoadedConfig>, ConfigError> {
         let path = match &env.config {
             Some(explicit) => PathBuf::from(explicit),
@@ -221,21 +292,25 @@ impl Config {
         Ok(())
     }
 
+    /// The `default_network` entry, or [`DEFAULT_NETWORK`] when the config leaves it out.
     #[must_use]
     pub fn default_network(&self) -> &str {
         self.default_network.as_deref().unwrap_or(DEFAULT_NETWORK)
     }
 
+    /// The `[deployment.<network>]` profile keyed by the exact network name or URL, if any.
     #[must_use]
     pub fn deployment(&self, network: &str) -> Option<&DeploymentProfile> {
         self.deployment.get(network)
     }
 
+    /// The `[codegen]` table, if present.
     #[must_use]
     pub fn codegen(&self) -> Option<&CodegenConfig> {
         self.codegen.as_ref()
     }
 
+    /// The `[load]` table, if present.
     #[must_use]
     pub fn load_config(&self) -> Option<&LoadConfig> {
         self.load.as_ref()
@@ -288,6 +363,10 @@ pub fn mapping_path(loaded: &LoadedConfig, environment: &str) -> PathBuf {
 
 /// Read the platform-fixed canister ids for an environment from `.gleaph/data/mappings/<env>.ids.json`.
 /// Returns an empty map when the file is absent (the mapping is generated by `gleaph network start`).
+///
+/// # Errors
+///
+/// Returns [`ConfigError::Read`] when the file exists but is not a JSON string-to-string map.
 pub fn read_mapping(
     loaded: &LoadedConfig,
     environment: &str,
@@ -305,6 +384,11 @@ pub fn read_mapping(
 
 /// Write the platform-fixed canister ids for an environment to
 /// `.gleaph/data/mappings/<env>.ids.json`, creating the directory as needed.
+///
+/// # Errors
+///
+/// Returns [`ConfigError::Read`] when the directory cannot be created, the mapping cannot be
+/// encoded, or the file cannot be written.
 pub fn write_mapping(
     loaded: &LoadedConfig,
     environment: &str,
@@ -378,9 +462,14 @@ pub fn effective_environment(env: &ConfigEnv, network: &str) -> String {
 /// (`migration`/`prepared`/`load` do; `codegen` can use the local manifest source).
 #[derive(Clone, Debug)]
 pub struct RemoteOptions {
+    /// Target canister id or name; `None` when no flag, env var or deployment profile names one.
     pub canister: Option<String>,
+    /// Effective network name or URL (see [`effective_network`]).
     pub network: String,
+    /// PEM identity path; config-relative paths are already resolved, and the active session's
+    /// signing source is the last fallback. `None` means anonymous.
     pub identity: Option<PathBuf>,
+    /// Explicit fetch-root-key request; `local` fetches the root key regardless.
     pub fetch_root_key: bool,
 }
 
@@ -389,6 +478,10 @@ pub struct RemoteOptions {
 /// `fetch_root_key` uses the network resolution in `remote.rs` unchanged: the effective value here
 /// is the flag/env/URL-entry value (default `false`), and `local` still fetches the root key
 /// regardless.
+///
+/// # Errors
+///
+/// Currently never returns `Err`; the `Result` keeps room for config-driven validation.
 pub fn merge_remote(
     canister_flag: Option<&str>,
     network_flag: Option<&str>,
@@ -447,8 +540,11 @@ pub fn merge_remote(
 /// Which `[dirs]` entry supplies a command's `--dir` default.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DirKey {
+    /// `[dirs] migrations`, defaulting to [`DEFAULT_MIGRATIONS_DIR`].
     Migrations,
+    /// `[dirs] prepared`, defaulting to [`DEFAULT_PREPARED_DIR`].
     Prepared,
+    /// `[dirs] grants`, defaulting to [`DEFAULT_GRANTS_DIR`].
     Grants,
 }
 

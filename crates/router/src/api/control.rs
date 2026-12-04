@@ -451,8 +451,9 @@ async fn admin_attach_index_shard(
 
 /// Provisioned-mode `register_graph`: derive the provisioning envelope from the intent, send it
 /// through the shared admission flow, and surface success/failure. The flow itself registers the
-/// returned graph shards into the catalog on a fresh `Accepted`. `deployment_id` is the owner
-/// principal (ADR 0068), `release_id` the default.
+/// returned graph shards into the catalog on a fresh `Accepted`. `deployment_id` is set to the
+/// caller but not read: the flow always issues under the Router's own principal as the deployment.
+/// `release_id` is `"default"`.
 async fn register_provisioned_graph(
     caller: Principal,
     args: types::RegisterGraphArgs,

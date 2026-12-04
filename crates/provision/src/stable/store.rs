@@ -131,6 +131,7 @@ pub(crate) enum WithdrawalStoreError {
 pub struct DeploymentGrantStore;
 
 impl DeploymentGrantStore {
+    /// Handle to the grant stable map; holds no state of its own.
     #[must_use]
     pub fn new() -> Self {
         Self
@@ -246,6 +247,7 @@ fn release_singleton_issuance(record: &ProvisionJobRecord) {
 }
 
 impl ProvisionJobStore {
+    /// Handle to the job stable maps; holds no state of its own.
     #[must_use]
     pub fn new() -> Self {
         Self
@@ -269,6 +271,11 @@ impl ProvisionJobStore {
     }
 
     /// Insert a job record idempotently. Same `request_id` returns the existing record.
+    ///
+    /// # Errors
+    ///
+    /// Returns `JobInsertError::Conflict` when the record would issue a Router that is already
+    /// issued or still being issued for this deployment.
     pub fn insert_or_idempotent(
         &self,
         record: ProvisionJobRecord,
@@ -299,6 +306,12 @@ impl ProvisionJobStore {
     /// Preflight all lock conflicts, then in one block co-write Map 1, Map 2, and Map 3.
     /// Same-key returns the existing record without any write. Any held intent returns
     /// `IntentLockHeld` before any canonical or derived mutation.
+    ///
+    /// # Errors
+    ///
+    /// Returns `InsertWithLocksError::Conflict` when the request id exists with a different
+    /// digest, `IntentLockHeld` when another job owns or locks one of the intents, and the
+    /// `Router*` variants when the singleton Router ledger forbids another issuance.
     pub fn insert_with_intent_locks(
         &self,
         record: ProvisionJobRecord,
@@ -505,6 +518,7 @@ impl ProvisionJobStore {
             .is_some_and(|record| matches!(record.state, ResourceDeletionState::Deleted { .. }))
     }
 
+    /// The job recorded for `request_id` in `deployment_id`, if any.
     #[must_use]
     pub fn get_by_request(
         &self,
@@ -515,6 +529,7 @@ impl ProvisionJobStore {
             .with_borrow(|map| map.get(&ProvisionJobRequestKey::new(request_id, deployment_id)))
     }
 
+    /// The job recorded under `key`, if any.
     #[must_use]
     pub fn get_by_request_key(&self, key: &ProvisionJobRequestKey) -> Option<ProvisionJobRecord> {
         JOB_BY_REQUEST.with_borrow(|map| map.get(key))
@@ -522,6 +537,11 @@ impl ProvisionJobStore {
 
     /// Advance the job state. Caller supplies `now_ns` (matches router pattern; tests pass an
     /// explicit value). `active_resource_index` is written only when `Some`.
+    ///
+    /// # Errors
+    ///
+    /// Returns `JobAdvanceError::NotFound` when no job is recorded under `key`, and
+    /// `InvalidTransition` when `next` is not a legal step from the current state.
     pub fn advance_state(
         &self,
         key: &ProvisionJobRequestKey,
@@ -567,6 +587,11 @@ impl ProvisionJobStore {
         })
     }
 
+    /// Record the created canister for resource `resource_index` of the job under `key`.
+    ///
+    /// # Panics
+    ///
+    /// When no job is recorded under `key` or the index is out of range.
     pub fn set_resource_canister_id(
         &self,
         key: &ProvisionJobRequestKey,
@@ -582,6 +607,11 @@ impl ProvisionJobStore {
         });
     }
 
+    /// Record the installed artifact hash for resource `resource_index` of the job under `key`.
+    ///
+    /// # Panics
+    ///
+    /// When no job is recorded under `key` or the index is out of range.
     pub fn set_resource_artifact_hash(
         &self,
         key: &ProvisionJobRequestKey,
@@ -597,11 +627,14 @@ impl ProvisionJobStore {
         });
     }
 
+    /// `true` while the intent lock marker for `lock_key` is held.
     #[must_use]
     pub fn intent_locked(&self, lock_key: &ProvisioningIntentKey) -> bool {
         INTENT_LOCK.with_borrow(|map| map.contains_key(lock_key))
     }
 
+    /// Take the intent lock for `lock_key`. Returns `false`, writing nothing, when it is already
+    /// held.
     #[must_use]
     pub fn acquire_intent_lock(&self, lock_key: ProvisioningIntentKey) -> bool {
         INTENT_LOCK.with_borrow_mut(|map| {
@@ -613,6 +646,7 @@ impl ProvisionJobStore {
         })
     }
 
+    /// Drop the intent lock for `lock_key`. Returns `false` when it was not held.
     #[must_use]
     pub fn release_intent_lock(&self, lock_key: &ProvisioningIntentKey) -> bool {
         INTENT_LOCK.with_borrow_mut(|map| map.remove(lock_key).is_some())
@@ -621,6 +655,11 @@ impl ProvisionJobStore {
     /// Derive one `ProvisioningIntentKey` per resource in `record.resources` and insert markers.
     /// Returns the number acquired. If any intent is already held, roll back all markers acquired
     /// so far and return `Err(IntentLockAcquireError::AlreadyHeld)` (P2-C).
+    ///
+    /// # Errors
+    ///
+    /// Returns `IntentLockAcquireError::AlreadyHeld` when any intent is already locked; no marker
+    /// from this call is left behind.
     pub fn acquire_intent_locks_for_record(
         &self,
         record: &ProvisionJobRecord,
@@ -774,6 +813,7 @@ impl ProvisionJobStore {
         })
     }
 
+    /// Store `record` as the deployment's suspension record, replacing any previous one.
     pub fn put_deployment_termination(&self, record: crate::types::DeploymentTermination) {
         TERMINATIONS.with_borrow_mut(|map| {
             map.insert(record.deployment_id, record);
@@ -838,6 +878,11 @@ impl ProvisionJobStore {
 
     /// Governance repair for a Managed deployment's owner. `SelfCustody` is rejected because its
     /// owner also controls the canisters and must go through a controller handover.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DeploymentRecordError::AnonymousOwner`, `UnknownDeployment`, and
+    /// `AlreadySelfCustody` for a `SelfCustody` deployment.
     pub fn set_deployment_owner(
         &self,
         deployment_id: DeploymentId,
@@ -860,6 +905,11 @@ impl ProvisionJobStore {
     }
 
     /// Commit a `SelfCustody` owner change. The caller moves the canister controllers first.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DeploymentRecordError::AnonymousOwner`, `UnknownDeployment`, `NotSelfCustody` for a
+    /// Managed deployment, and `SameOwner` when `new_owner` already owns it.
     pub fn set_self_custody_owner(
         &self,
         deployment_id: DeploymentId,
@@ -886,6 +936,11 @@ impl ProvisionJobStore {
 
     /// Commit the controller handover in durable state. The caller updates the canisters first and
     /// calls this only after every controller update succeeded.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DeploymentRecordError::UnknownDeployment`, and `AlreadySelfCustody` when the
+    /// handover was already committed.
     pub fn mark_self_custody(
         &self,
         deployment_id: DeploymentId,
@@ -906,6 +961,12 @@ impl ProvisionJobStore {
 
     /// Create the record on first use and return the durable value. A later request with a different
     /// controller mode is rejected; the operator is the snapshot taken at first issuance.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DeploymentRecordError::AnonymousOwner`, `MissingOperator` or `UnexpectedOperator`
+    /// when the operator does not fit the mode, and `ControllerModeMismatch` when an existing record
+    /// has another mode.
     pub fn ensure_deployment_record(
         &self,
         deployment_id: DeploymentId,
@@ -934,6 +995,12 @@ impl ProvisionJobStore {
 
     /// Pre-register a deployment before its first job. Idempotent only for an exact owner, mode and
     /// operator match; any later divergence is a conflict. The record starts with zero credit.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DeploymentRecordError::AnonymousOwner`, `MissingOperator` or `UnexpectedOperator`
+    /// when the operator does not fit the mode, and `OwnerMismatch`, `ControllerModeMismatch` or
+    /// `OperatorMismatch` when an existing record differs.
     pub fn initialize_deployment(
         &self,
         deployment_id: DeploymentId,
@@ -968,6 +1035,11 @@ impl ProvisionJobStore {
 
     /// Add cycles to a configured deployment. The arithmetic is checked; a credit can only be
     /// granted to an existing record, never to an arbitrary id.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DeploymentRecordError::UnknownDeployment`, or `CreditOverflow` when the balance
+    /// would exceed `u128::MAX`.
     pub fn credit_deployment(
         &self,
         deployment_id: DeploymentId,
@@ -988,6 +1060,11 @@ impl ProvisionJobStore {
 
     /// Deduct cycles from a configured deployment. Debits are checked and fail closed; a job must
     /// not mutate resources after an insufficient-credit rejection.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DeploymentRecordError::UnknownDeployment`, or `InsufficientCredit` when the balance
+    /// is below `amount`.
     pub fn debit_deployment(
         &self,
         deployment_id: DeploymentId,
@@ -1006,11 +1083,13 @@ impl ProvisionJobStore {
         })
     }
 
+    /// The withheld platform-fee and compensation-reserve pools, in cycles.
     #[must_use]
     pub fn service_ledger(&self) -> ServiceLedger {
         SERVICE_LEDGER.with_borrow(|cell| *cell.get())
     }
 
+    /// The withdrawal recorded under `key`, if any.
     #[must_use]
     pub fn withdrawal(&self, key: &WithdrawalKey) -> Option<WithdrawalRecord> {
         WITHDRAWALS.with_borrow(|map| map.get(key))
@@ -1143,6 +1222,12 @@ impl ProvisionJobStore {
 
     /// Withhold the full admission charge from the deployment credit and accrue its non-cost parts.
     /// All three values are validated before any write.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DeploymentRecordError::AdmissionAccountingOverflow` when the charge total or a
+    /// ledger pool overflows, `UnknownDeployment`, and `InsufficientCredit`. Nothing is written on
+    /// error.
     pub fn reserve_admission(
         &self,
         deployment_id: DeploymentId,
@@ -1180,6 +1265,12 @@ impl ProvisionJobStore {
     }
 
     /// Undo a reservation that never reached a canonical job (insert failure).
+    ///
+    /// # Errors
+    ///
+    /// Returns `DeploymentRecordError::AdmissionAccountingOverflow` when the total or the credit
+    /// overflows, `UnknownDeployment`, and `AdmissionAccountingUnderflow` when a ledger pool holds
+    /// less than the charge. Nothing is written on error.
     pub fn release_reservation(
         &self,
         deployment_id: DeploymentId,
@@ -1218,6 +1309,13 @@ impl ProvisionJobStore {
 
     /// Refund a reserved admission whose job created no canister. The job flag makes this
     /// idempotent: a second call returns `Ok(false)` without touching the ledger.
+    ///
+    /// # Errors
+    ///
+    /// Returns `DeploymentRecordError::UnknownDeployment` when the job or its deployment record is
+    /// missing, `AdmissionChargeMismatch` when `charge` is not the job's recorded charge, and
+    /// `AdmissionAccountingOverflow` or `AdmissionAccountingUnderflow` for the arithmetic. Nothing is
+    /// written on error.
     pub fn refund_admission(
         &self,
         key: &ProvisionJobRequestKey,
@@ -1282,6 +1380,7 @@ impl ProvisionJobStore {
         })
     }
 
+    /// The billing grant recorded under `key`, if any.
     #[must_use]
     pub fn billing_grant(&self, key: &BillingGrantKey) -> Option<BillingGrantRecord> {
         BILLING_GRANTS.with_borrow(|map| map.get(key))
@@ -1290,6 +1389,11 @@ impl ProvisionJobStore {
     /// Apply one billing credit grant. The grant key is idempotent: an exact replay returns the
     /// current credit without adding it again; the same key with a different payload conflicts.
     /// The record and grant row are validated before either is written.
+    ///
+    /// # Errors
+    ///
+    /// Returns `GrantCreditError::AmountZero`, `IdempotencyConflict` when the key was used for
+    /// another deployment or amount, `UnknownDeployment`, and `CreditOverflow`.
     pub fn grant_credit(
         &self,
         key: BillingGrantKey,
@@ -1344,6 +1448,11 @@ impl ProvisionJobStore {
 
     /// Reverse one full billing grant. The grant's credit is pooled, so a reversal is allowed only
     /// when the deployment still holds the full amount. A second call is an idempotent replay.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ReverseCreditError::UnknownGrant`, `InvalidState` when the grant's deployment
+    /// record is missing, and `InsufficientCredit` when the deployment holds less than the grant.
     pub fn reverse_grant(
         &self,
         key: &BillingGrantKey,
@@ -1382,12 +1491,18 @@ impl ProvisionJobStore {
         })
     }
 
+    /// The current service policy; the default until governance sets one.
     #[must_use]
     pub fn service_config(&self) -> ServiceConfig {
         SERVICE_CONFIG.with_borrow(|cell| *cell.get())
     }
 
     /// Governance-only in the caller; the store validates rate bounds.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ServiceConfigError::RatesExceedTenThousandBps` when fee plus reserve exceed 100 %,
+    /// and `AnonymousOperator` or `AnonymousBillingAuthority` for an anonymous principal.
     pub fn set_service_config(&self, config: ServiceConfig) -> Result<(), ServiceConfigError> {
         if u32::from(config.platform_fee_bps) + u32::from(config.reserve_bps) > 10_000 {
             return Err(ServiceConfigError::RatesExceedTenThousandBps);
@@ -1408,6 +1523,7 @@ impl ProvisionJobStore {
         Ok(())
     }
 
+    /// Number of rows in the singleton (Router) issuance ledger.
     #[must_use]
     pub fn singleton_issuance_count(&self) -> usize {
         SINGLETON_ISSUANCE.with_borrow(|map| map.len() as usize)
@@ -1482,6 +1598,12 @@ impl ProvisionJobStore {
     /// Fresh completion preflights every Map 2 owner and Map 3 marker before the first mutation,
     /// then writes Map 1 `Completed` and removes exactly those owned derived rows. Completed replay
     /// does not inspect or mutate Map 2/3, so rows acquired later by another request survive.
+    ///
+    /// # Errors
+    ///
+    /// Returns `CompleteGraphRegistrationError::NotFound` when no job is recorded under `key`, and
+    /// `InvalidState` when the job is not awaiting registration or its intent rows are not all
+    /// still owned by it.
     pub fn complete_graph_registration(
         &self,
         key: &ProvisionJobRequestKey,
@@ -1550,9 +1672,12 @@ impl ProvisionJobStore {
     }
 }
 
+/// What `insert_with_intent_locks` did with a request. Both carry the stored record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InsertWithLocksOutcome {
+    /// The job was new; it is stored already advanced to `Reserved`.
     InsertedFresh(ProvisionJobRecord),
+    /// The same request (same digest) was already recorded; nothing was written.
     IdempotentReplay(ProvisionJobRecord),
 }
 
@@ -1572,60 +1697,99 @@ fn validate_controller(
     }
 }
 
+/// Why a deployment record or its admission accounting could not be read or changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeploymentRecordError {
+    /// The owner is the anonymous principal.
     AnonymousOwner,
+    /// A Managed deployment has no operator, or an anonymous one.
     MissingOperator,
+    /// A `SelfCustody` deployment was given an operator.
     UnexpectedOperator,
+    /// The existing record has a different controller mode.
     ControllerModeMismatch,
+    /// The existing record has a different owner.
     OwnerMismatch,
+    /// The existing record has a different operator.
     OperatorMismatch,
+    /// No record exists for the deployment (or no job, for a refund).
     UnknownDeployment,
+    /// Adding the credit would overflow `u128`.
     CreditOverflow,
+    /// The deployment holds fewer credit cycles than the debit.
     InsufficientCredit,
+    /// The deployment is already `SelfCustody`.
     AlreadySelfCustody,
+    /// The deployment is Managed, but the change needs `SelfCustody`.
     NotSelfCustody,
+    /// The new owner already owns the deployment.
     SameOwner,
+    /// An admission total, credit or ledger pool would overflow.
     AdmissionAccountingOverflow,
+    /// A ledger pool holds less than the fee or reserve being returned.
     AdmissionAccountingUnderflow,
+    /// The refund charge differs from the one recorded on the job.
     AdmissionChargeMismatch,
 }
 
+/// Why `set_service_config` rejected a policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ServiceConfigError {
+    /// `platform_fee_bps + reserve_bps` is above 10 000 (100 %).
     RatesExceedTenThousandBps,
+    /// The operator is the anonymous principal.
     AnonymousOperator,
+    /// The billing authority is the anonymous principal.
     AnonymousBillingAuthority,
 }
 
+/// Why `insert_with_intent_locks` refused a job; nothing was written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InsertWithLocksError {
+    /// The request id is recorded with a different request digest.
     Conflict,
+    /// Another job owns or locks one of the request's intents.
     IntentLockHeld,
-    RouterAlreadyIssued { request_id: [u8; 32] },
+    /// This deployment's Router was already issued by a completed job.
+    RouterAlreadyIssued {
+        /// The job that issued the Router.
+        request_id: [u8; 32],
+    },
+    /// Another job is still issuing this deployment's Router.
     RouterIssuanceInProgress,
+    /// The Router ledger names a job that has no canonical record.
     RouterIssuanceIndexCorrupt,
 }
 
+/// Why `complete_graph_registration` refused an acknowledgement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CompleteGraphRegistrationError {
+    /// No job is recorded under the key.
     NotFound,
+    /// The job is not awaiting registration, or its intent rows are not all still its own.
     InvalidState,
 }
 
+/// Why `insert_or_idempotent` refused a job.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobInsertError {
+    /// The Router for this deployment is already issued or being issued.
     Conflict,
 }
 
+/// Why `advance_state` refused a transition; the record is unchanged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobAdvanceError {
+    /// No job is recorded under the key.
     NotFound,
+    /// The target state is not a legal step from the current one.
     InvalidTransition,
 }
 
+/// Why `acquire_intent_locks_for_record` took no locks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IntentLockAcquireError {
+    /// One of the record's intents is already locked.
     AlreadyHeld,
 }
 

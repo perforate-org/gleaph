@@ -79,7 +79,16 @@ fn trap_after_bulk_vertex_write_began<T, E: std::fmt::Display>(
     })
 }
 
+/// Inserts vertices and edges together with their labels and properties in one call.
+///
+/// Every method tags the label-statistics journal with `mutation_id`.
 pub trait GraphMutationExecutor {
+    /// Insert a new vertex, then assign `labels` and set each of `properties` on it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GraphStoreError`] when the vertex cannot be allocated, a label is reserved,
+    /// or a property id is reserved or its value cannot be persisted.
     fn insert_vertex_with(
         &self,
         labels: impl IntoIterator<Item = VertexLabelId>,
@@ -87,6 +96,13 @@ pub trait GraphMutationExecutor {
         mutation_id: MutationId,
     ) -> Result<VertexId, GraphStoreError>;
 
+    /// Insert a directed edge from `source_vertex_id` to `target_vertex_id` (no inline property
+    /// bytes) and set `properties` on it, returning the handle of the new edge.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::VertexTombstoned`] when either endpoint is not live, and any
+    /// other [`GraphStoreError`] from the edge insert or a property write.
     fn insert_directed_edge_with(
         &self,
         source_vertex_id: VertexId,
@@ -100,6 +116,11 @@ pub trait GraphMutationExecutor {
     ///
     /// Used by ordinary DML for an `InlineScalar` edge label: the `inline_property_bytes` is the canonical value
     /// for the inline property, and `properties` carries only non-inline sidecar assignments.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GraphStoreError`] when an endpoint is not live, the label is invalid, the
+    /// inline bytes do not match the label's configured width, or a property write fails.
     fn insert_directed_edge_with_inline_property_bytes(
         &self,
         source_vertex_id: VertexId,
@@ -110,6 +131,13 @@ pub trait GraphMutationExecutor {
         mutation_id: MutationId,
     ) -> Result<EdgeHandle, GraphStoreError>;
 
+    /// Insert an undirected edge between `endpoint_a` and `endpoint_b` (no inline property
+    /// bytes) and set `properties` on it, returning the handle of the new edge.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::VertexTombstoned`] when either endpoint is not live, and any
+    /// other [`GraphStoreError`] from the edge insert or a property write.
     fn insert_undirected_edge_with(
         &self,
         endpoint_a: VertexId,
@@ -120,6 +148,11 @@ pub trait GraphMutationExecutor {
     ) -> Result<EdgeHandle, GraphStoreError>;
 
     /// Insert an undirected edge with validated inline property bytes plus optional sidecar properties.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`GraphStoreError`] when an endpoint is not live, the label is invalid, the
+    /// inline bytes do not match the label's configured width, or a property write fails.
     fn insert_undirected_edge_with_inline_property_bytes(
         &self,
         endpoint_a: VertexId,
@@ -131,6 +164,15 @@ pub trait GraphMutationExecutor {
     ) -> Result<EdgeHandle, GraphStoreError>;
 }
 
+/// Insert a new vertex into `store`, assign `labels`, then set each of `properties` in order.
+///
+/// Writes are not rolled back on failure: an error after the vertex is allocated leaves the
+/// earlier writes in place, so callers rely on the IC message rollback.
+///
+/// # Errors
+///
+/// Returns a [`GraphStoreError`] when the vertex cannot be allocated, a label is reserved, the
+/// vertex is no longer live, or a property id is reserved or its value cannot be persisted.
 pub async fn insert_vertex_with_async(
     store: &GraphStore,
     labels: impl IntoIterator<Item = VertexLabelId>,
@@ -150,6 +192,12 @@ pub async fn insert_vertex_with_async(
 
 /// Validate a request-ordered vertex batch before any canonical write. Used by the bulk path and
 /// by resumable execution so a validation failure never exposes a partially written prefix.
+///
+/// # Errors
+///
+/// Returns [`GraphStoreError::VertexLabel`] for a reserved label id,
+/// [`GraphStoreError::DuplicateBulkVertexProperty`] when one item repeats a property id, and
+/// [`GraphStoreError::PropertyValue`] for a reserved property id or a value that cannot be persisted.
 pub fn validate_vertex_insert_items(
     vertices: &[(Vec<VertexLabelId>, Vec<(PropertyId, Value)>)],
 ) -> Result<(), GraphStoreError> {
@@ -185,6 +233,11 @@ pub fn validate_vertex_insert_items(
 /// Insert request-ordered vertices using one bulk row-allocation phase followed by the existing
 /// canonical label/property setters. This is the Graph-side substrate for future vertex bulk
 /// placement; it does not expose physical allocation locations.
+///
+/// # Errors
+///
+/// Returns the [`validate_vertex_insert_items`] errors before any write. Failures after the
+/// canonical write phase begins trap instead of returning `Err`.
 pub fn insert_vertices_with(
     store: &GraphStore,
     vertices: Vec<(Vec<VertexLabelId>, Vec<(PropertyId, Value)>)>,

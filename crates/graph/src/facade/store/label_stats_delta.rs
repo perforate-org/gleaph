@@ -541,6 +541,8 @@ impl GraphStore {
         );
     }
 
+    /// Journal record of `mutation_id` in wire form, or `None` when this shard has none (never
+    /// applied, or already pruned).
     #[must_use]
     pub fn get_mutation_journal_entry(
         &self,
@@ -1020,12 +1022,16 @@ impl GraphStore {
         Ok(event)
     }
 
+    /// Drop every pending label-stats delta event with a sequence number up to and including
+    /// `through_seq`, once the router has consumed them.
     pub fn ack_label_stats_deltas_through(&self, through_seq: ShardEventSeq) {
         LABEL_STATS_DELTA_LOG.with_borrow_mut(|log| {
             log.remove_through(through_seq);
         });
     }
 
+    /// Pending label-stats delta events from `from_seq` (inclusive) in sequence order, at most
+    /// `limit` of them.
     #[must_use]
     pub fn pending_label_stats_deltas(
         &self,

@@ -36,11 +36,17 @@ pub use gleaph_bulk_load_api::{
 /// state only; no cross-canister calls, so `list_graphs` stays cheap for UI/CLI polling.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct GraphSummary {
+    /// Router-assigned canonical id of the graph.
     pub graph_id: GraphId,
+    /// Logical graph name callers address the graph by.
     pub graph_name: String,
+    /// Lifecycle status from the graph registry entry.
     pub status: GraphStatus,
+    /// Provisioning progress from the graph registry entry.
     pub provisioning_state: ProvisioningState,
+    /// Number of shards registered for the graph.
     pub shard_count: u32,
+    /// IC time (ns) of the last change to the registry entry.
     pub updated_at_ns: u64,
 }
 
@@ -48,11 +54,13 @@ pub struct GraphSummary {
 /// partial results are reported in `notes` rather than failing the call.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct GraphHealthView {
+    /// Registry summary of the graph this snapshot describes.
     pub graph: GraphSummary,
     /// Shards that answered a liveness check.
     pub reachable_shard_count: u32,
     /// All shards' index-sync converged.
     pub index_sync_converged: bool,
+    /// Number of vector indexes defined on the graph.
     pub vector_index_count: u32,
     /// Unhealthy vector-index names only; detail lives at the L3 surface.
     pub unhealthy_vector_indexes: Vec<String>,
@@ -60,14 +68,17 @@ pub struct GraphHealthView {
     pub notes: Vec<String>,
 }
 
-/// Which graph-index repair driver `advance_backfill` advances (ADR 0056). The Router
-/// interprets `max_work` per kind (vertices / entries / deltas) and iterates shards internally.
-/// The enum itself is shared with the in-flight backfill claim machinery; `LabelStats` covers
-/// the label-stats projection driver.
+/// Intent for `register_graph` (ADR 0056), the public graph-creation call. Dev mode (no Provision
+/// canister configured) registers the graph and `shards` from caller-installed canisters and
+/// ignores `requested_resources`; provisioned mode sends `requested_resources` to Provision and
+/// registers the shards it returns, ignoring `shards` and `is_home`.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct RegisterGraphArgs {
+    /// Logical name of the graph to register.
     pub graph_name: String,
+    /// Graph owner; holds implicit root authority over the graph.
     pub owner: Principal,
+    /// Additional principals seeded as graph admins.
     pub admins: BTreeSet<Principal>,
     /// Dev mode: whether this graph is the HOME graph for callers without an explicit `USE GRAPH`
     /// (ADR 0011). The legacy home designation is a client-visible graph property, so it stays in
@@ -86,7 +97,9 @@ pub struct RegisterGraphArgs {
 /// provisioned mode), never through registration arguments.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct RegisterGraphShard {
+    /// Shard id; must equal the next id of the graph's dense shard allocation.
     pub shard_id: ShardId,
+    /// Caller-installed graph canister that serves this shard.
     pub graph_canister: Principal,
 }
 
@@ -98,7 +111,9 @@ pub struct RegisterGraphShard {
 /// the original DML result; this query reports lifecycle, not freshness watermarks.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct MutationStatus {
+    /// Router-assigned id of the mutation.
     pub mutation_id: MutationId,
+    /// Current lifecycle phase of the saga.
     pub phase: MutationLifecyclePhase,
     /// Most recent recovery diagnostic, if any.
     pub last_error: Option<String>,
@@ -112,6 +127,7 @@ pub struct MutationStatus {
 /// Public result for one Router atomic insert.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AtomicInsertResponse {
+    /// Lifecycle status of the mutation.
     pub status: MutationStatus,
     /// Present after Graph commits the canonical vertex and/or edge operations.
     pub receipt: Option<AtomicInsertReceiptV1>,
@@ -339,9 +355,11 @@ pub(crate) fn validate_max_receipts(max_receipts: u32) -> Result<(), String> {
 /// Versioned public request for Router-owned ordered batch mutation.
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum AtomicInsertRequest {
+    /// Version 1 of the request.
     V1(AtomicInsertRequestV1),
 }
 
+/// Version 1 body of an [`AtomicInsertRequest`].
 #[derive(CandidType, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AtomicInsertRequestV1 {
     /// The request's place in the caller's mutation session; retries reuse it with identical
@@ -349,6 +367,8 @@ pub struct AtomicInsertRequestV1 {
     pub mutation_request: gleaph_graph_kernel::federation::MutationRequest,
     /// Optional logical graph name; `None` resolves the caller's default (HOME) graph.
     pub graph_name: Option<String>,
+    /// Ordered vertex and edge inserts; `1..=MAX_ATOMIC_INSERT_OPERATIONS` entries, applied in
+    /// order.
     pub operations: Vec<AtomicInsertOperationV1>,
 }
 
@@ -359,6 +379,14 @@ pub(crate) enum ClassifiedAtomicInsertRequest {
 }
 
 impl AtomicInsertRequest {
+    /// Check the request before it is journaled: a non-empty graph name when one is given,
+    /// `1..=MAX_ATOMIC_INSERT_OPERATIONS` well-formed operations, and request and response sizes
+    /// within the safe inter-canister payload bound.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` with a human-readable reason when any of those checks fails or the request
+    /// cannot be Candid-encoded.
     pub fn validate(&self) -> Result<(), String> {
         self.validate_with_operation_cap(Some(MAX_ATOMIC_INSERT_OPERATIONS))
     }
@@ -1351,6 +1379,8 @@ impl MutationStatus {
         }
     }
 
+    /// Build the public status view of a journaled mutation record. `target_shard` is the first
+    /// shard with an incomplete canonical write, else the first with a lagging projection.
     pub fn from_record(record: &RouterMutationRecord) -> Self {
         let phase = record.lifecycle_phase();
         let target_shard = record
@@ -1377,8 +1407,10 @@ impl MutationStatus {
     }
 }
 
+/// Arguments for replacing the admin capability bitmask of one principal.
 #[derive(CandidType, Deserialize)]
 pub struct GrantCapsArgs {
+    /// Principal whose capabilities are replaced.
     pub target: Principal,
     /// Full replacement capability bitmask (`gleaph_auth::AdminCaps` bits).
     pub caps: u64,
@@ -1390,9 +1422,13 @@ pub struct GrantCapsArgs {
 /// these four durations are expressible on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum ElevationWindow {
+    /// One hour.
     Hour1,
+    /// Four hours.
     Hour4,
+    /// 24 hours.
     Hour24,
+    /// Seven days.
     Day7,
 }
 
@@ -1414,7 +1450,9 @@ impl ElevationWindow {
 /// canonical id is resolved inside the Router).
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum ElevationScopeView {
+    /// One graph, by logical name.
     Graph(String),
+    /// The Router's control plane rather than any one graph.
     ControlPlane,
 }
 
@@ -1426,10 +1464,12 @@ pub struct ElevateRequestArgs {
     /// Principal to elevate; usually the caller, but a `MANAGE_AUTHORIZATION` holder
     /// may file on behalf of another operator.
     pub requester: Principal,
+    /// Graph or control plane the elevation covers.
     pub scope: ElevationScopeView,
     /// Non-empty incident reference / justification, bounded by
     /// `gleaph_auth::MAX_ELEVATION_JUSTIFICATION_BYTES`.
     pub justification: String,
+    /// How long the issued elevation stays active.
     pub window: ElevationWindow,
 }
 
@@ -1437,6 +1477,7 @@ pub struct ElevateRequestArgs {
 /// emergency self-elevation form is used.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct ElevateApproveArgs {
+    /// The request being approved, restated field for field.
     pub request: ElevateRequestArgs,
     /// Emergency form ([ADR 0080]): requires `EMERGENCY_ELEVATE`, requires
     /// `requester == caller`, writes approver = requester with the emergency flag set.
@@ -1448,8 +1489,11 @@ pub struct ElevateApproveArgs {
 /// carry no evidence payload.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct GrantEvidenceView {
+    /// Text form of the approving principal; for an emergency row, the requester itself.
     pub approver: Option<String>,
+    /// Incident reference or justification copied from the request.
     pub justification: Option<String>,
+    /// Whether the row was issued through the emergency self-elevation form.
     pub emergency: bool,
 }
 
@@ -1459,7 +1503,9 @@ pub struct GrantEvidenceView {
 /// `PUBLIC` pseudo-subject.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum GrantSubjectView {
+    /// A concrete principal, in text form.
     Principal(String),
+    /// The virtual `PUBLIC` subject: every caller.
     Public,
 }
 
@@ -1467,19 +1513,28 @@ pub enum GrantSubjectView {
 /// (`OUTGOING = source → target`). Absent on non-directional rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum GrantDirectionView {
+    /// From source to target.
     Outgoing,
+    /// From target to source.
     Incoming,
 }
 
 /// Privilege operation of a listed grant row ([ADR 0074]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum GrantOperationView {
+    /// `MATCH`: see the element in pattern matching.
     Match,
+    /// `TRAVERSE`: walk the edge, optionally in one direction only.
     Traverse,
+    /// `READ`: read the element's properties.
     Read,
+    /// `READ_PROPERTY`: read one named property.
     ReadProperty,
+    /// `CREATE`: insert elements of the label.
     Create,
+    /// `UPDATE`: change elements of the label.
     Update,
+    /// `DELETE`: remove elements of the label.
     Delete,
     /// Metadata-plane elevation row (`READ_METADATA`, [ADR 0080]).
     ReadMetadata,
@@ -1492,7 +1547,9 @@ pub enum GrantOperationView {
 /// Kind of the granted resource selector.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum GrantResourceKindView {
+    /// A vertex label.
     Vertex,
+    /// An edge label.
     Edge,
     /// Whole-graph coverage marker; used only by the synthesized
     /// [`GrantOperationView::ImplicitRoot`] entry.
@@ -1506,17 +1563,24 @@ pub enum GrantResourceKindView {
 /// the graph name and `property` is `None`.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct GrantResourceView {
+    /// Selector kind.
     pub kind: GrantResourceKindView,
+    /// Label name, or the graph name for a `Graph`-kind entry.
     pub label: String,
+    /// Property name of a `READ_PROPERTY` row; `None` otherwise.
     pub property: Option<String>,
 }
 
 /// One stored grant row of one graph, as listed by the owner-only introspection query.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct GraphGrantSummary {
+    /// Who the grant is for.
     pub subject: GrantSubjectView,
+    /// What the grant permits.
     pub operation: GrantOperationView,
+    /// Traversal direction of a directional `TRAVERSE` row; `None` otherwise.
     pub direction: Option<GrantDirectionView>,
+    /// Label (and property) the grant covers.
     pub resource: GrantResourceView,
     /// Expiry: standing rows are `None`; elevation rows carry the window end
     /// (expired rows read as absent but remain listed until GC).
@@ -1536,10 +1600,13 @@ pub struct GraphGrantSummary {
 pub struct ElevationSummary {
     /// Elevated principal (= the requester the approval named).
     pub requester: GrantSubjectView,
+    /// Graph or control plane the elevation covers.
     pub scope: ElevationScopeView,
     /// Window end; `active` compares it against the current time.
     pub expires_at_ns: u64,
+    /// Whether `expires_at_ns` is still in the future.
     pub active: bool,
+    /// Approval evidence; `None` on grammar-written rows.
     pub evidence: Option<GrantEvidenceView>,
 }
 
@@ -1579,6 +1646,7 @@ pub struct AdminListInDoubtArgs {
 /// One mutation whose canonical outcome the Router cannot establish.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct InDoubtMutationV1 {
+    /// Client key of the in-doubt mutation.
     pub key: ClientMutationKey,
     /// How long it has gone without progress, in nanoseconds.
     pub idle_ns: u64,
@@ -1587,6 +1655,7 @@ pub struct InDoubtMutationV1 {
 /// Page of in-doubt mutations plus the scan progress that produced it.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminListInDoubtResult {
+    /// In-doubt mutations found in this step.
     pub unresolved: Vec<InDoubtMutationV1>,
     /// Feed back as `start_after` to continue; `None` when the scan reached the end.
     pub next_cursor: Option<ClientMutationKey>,
@@ -1599,19 +1668,26 @@ pub struct AdminListInDoubtResult {
 /// Request to resolve one in-doubt mutation by recording an operator verdict.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminResolveInDoubtArgs {
+    /// Client key of the in-doubt mutation to resolve.
     pub key: ClientMutationKey,
 }
 
 /// The mutation an operator resolved.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminResolveInDoubtResult {
+    /// Router-assigned id of the resolved mutation.
     pub mutation_id: MutationId,
 }
 
+/// Admin: register one caller-installed graph canister as a shard of an existing logical
+/// graph (dev mode). The shard bootstraps indexless; attach its index afterwards.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminRegisterShardArgs {
+    /// Shard id; must equal the next id of the graph's dense shard allocation.
     pub shard_id: ShardId,
+    /// Graph canister that serves the shard.
     pub graph_canister: Principal,
+    /// Logical graph the shard joins.
     pub logical_graph_name: String,
 }
 
@@ -1623,8 +1699,11 @@ pub struct AdminRegisterShardArgs {
 /// target through the same attach-after-registration shape.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminAttachIndexShardArgs {
+    /// Logical graph that owns the shard.
     pub logical_graph_name: String,
+    /// Already-registered shard to attach the index to.
     pub shard_id: ShardId,
+    /// Graph-index canister to attach.
     pub index_canister: Principal,
 }
 
@@ -1636,15 +1715,20 @@ pub struct AdminAttachIndexShardArgs {
 /// and existing (upgraded) shards. Rejects an anonymous target.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminAttachVectorIndexShardArgs {
+    /// Logical graph that owns the shard.
     pub logical_graph_name: String,
+    /// Already-registered shard to attach the vector target to.
     pub shard_id: ShardId,
+    /// Vector canister to attach; must not be anonymous.
     pub vector_canister: Principal,
 }
 
 /// One router-orchestrated batch of label posting backfill on a graph shard.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminLabelBackfillStepArgs {
+    /// Logical graph that owns the shard.
     pub logical_graph_name: String,
+    /// Shard to backfill.
     pub shard_id: ShardId,
     /// Maximum local vertices to scan on the shard in this step (must be > 0).
     pub max_vertices: u32,
@@ -1653,25 +1737,35 @@ pub struct AdminLabelBackfillStepArgs {
 /// Progress from one router backfill step.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdminLabelBackfillStepResult {
+    /// Shard the step ran on.
     pub shard_id: ShardId,
+    /// First local vertex id the next step scans.
     pub next_vertex_id: LocalVertexId,
+    /// Local vertices scanned in this step.
     pub vertices_processed: u32,
+    /// Label postings written in this step.
     pub postings_synced: u32,
+    /// True when the shard's vertex range is exhausted; further steps are no-ops.
     pub done: bool,
 }
 
 /// Router-stable cursor for label posting backfill on one shard.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LabelBackfillShardStatus {
+    /// Shard the cursor belongs to.
     pub shard_id: ShardId,
+    /// First local vertex id the next step scans.
     pub next_vertex_id: LocalVertexId,
+    /// True once the backfill has covered the whole shard.
     pub done: bool,
 }
 
 /// One router-orchestrated batch of vertex property posting backfill on a graph shard.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminVertexPropertyBackfillStepArgs {
+    /// Logical graph that owns the shard.
     pub logical_graph_name: String,
+    /// Shard to backfill.
     pub shard_id: ShardId,
     /// Maximum local vertices to scan on the shard in this step (must be > 0).
     pub max_vertices: u32,
@@ -1680,32 +1774,44 @@ pub struct AdminVertexPropertyBackfillStepArgs {
 /// Progress from one router vertex property backfill step.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdminVertexPropertyBackfillStepResult {
+    /// Shard the step ran on.
     pub shard_id: ShardId,
+    /// First local vertex id the next step scans.
     pub next_vertex_id: LocalVertexId,
+    /// Local vertices scanned in this step.
     pub vertices_processed: u32,
+    /// Vertex property postings written in this step.
     pub postings_synced: u32,
+    /// True when the shard's vertex range is exhausted; further steps are no-ops.
     pub done: bool,
 }
 
 /// Router-stable cursor for vertex property posting backfill on one shard.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VertexPropertyBackfillShardStatus {
+    /// Shard the cursor belongs to.
     pub shard_id: ShardId,
+    /// First local vertex id the next step scans.
     pub next_vertex_id: LocalVertexId,
+    /// True once the backfill has covered the whole shard.
     pub done: bool,
 }
 
 /// One graph shard whose graph-index convergence is queried through the Router.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminIndexSyncStatusArgs {
+    /// Logical graph that owns the shard.
     pub logical_graph_name: String,
+    /// Shard whose index-sync status is queried.
     pub shard_id: ShardId,
 }
 
 /// One router-orchestrated batch of edge property posting backfill on a graph shard.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminEdgeBackfillStepArgs {
+    /// Logical graph that owns the shard.
     pub logical_graph_name: String,
+    /// Shard to backfill.
     pub shard_id: ShardId,
     /// Maximum edge property entries to scan on the shard in this step (must be > 0).
     pub max_entries: u32,
@@ -1714,37 +1820,52 @@ pub struct AdminEdgeBackfillStepArgs {
 /// Progress from one router edge backfill step.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminEdgeBackfillStepResult {
+    /// Shard the step ran on.
     pub shard_id: ShardId,
+    /// Opaque shard-side key the next step resumes after; `None` starts from the beginning.
     pub next_after_key: Option<Vec<u8>>,
+    /// Edge property entries scanned in this step.
     pub entries_processed: u32,
+    /// Edge property postings written in this step.
     pub postings_synced: u32,
+    /// True when the shard's edge property entries are exhausted; further steps are no-ops.
     pub done: bool,
 }
 
 /// Router-stable cursor for edge property posting backfill on one shard.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct EdgeBackfillShardStatus {
+    /// Shard the cursor belongs to.
     pub shard_id: ShardId,
+    /// Opaque shard-side key the next step resumes after; `None` starts from the beginning.
     pub after_key: Option<Vec<u8>>,
+    /// True once the backfill has covered the whole shard.
     pub done: bool,
 }
 
 /// Which posting-backfill cursor a reset (and `advance_backfill`, ADR 0056) targets.
-/// `LabelStats` drives the label-stats projection drain.
+/// `advance_backfill` interprets `max_work` per kind (vertices / entries / deltas) and iterates
+/// shards internally. `LabelStats` drives the label-stats projection drain.
 #[derive(
     CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord,
 )]
 pub enum BackfillKind {
+    /// Label posting backfill.
     Label,
+    /// Vertex property posting backfill.
     VertexProperty,
+    /// Edge property posting backfill.
     Edge,
+    /// Label-stats projection drain.
     LabelStats,
 }
 
 /// One shard's advance outcome within `advance_backfill` (ADR 0056).
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct BackfillShardAdvance {
+    /// Shard the unit of work ran on.
     pub shard_id: ShardId,
+    /// True when this shard has nothing left to do for the kind.
     pub done: bool,
 }
 
@@ -1752,15 +1873,20 @@ pub struct BackfillShardAdvance {
 /// iterates shards internally, so shard ids are not exposed at L2 as arguments).
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct AdvanceBackfillResult {
+    /// True when every shard reports `done`.
     pub all_done: bool,
+    /// Per-shard outcome of this call.
     pub shards: Vec<BackfillShardAdvance>,
 }
 
 /// One shard's backfill status in the kind-keyed `list_backfill_status` view (ADR 0056).
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Deserialize, Serialize)]
 pub struct BackfillShardStatus {
+    /// Backfill driver the row reports on.
     pub kind: BackfillKind,
+    /// Shard the row reports on.
     pub shard_id: ShardId,
+    /// True once the driver has covered the whole shard.
     pub done: bool,
 }
 
@@ -1769,15 +1895,20 @@ pub struct BackfillShardStatus {
 /// shard, since clearing a legitimately in-flight claim re-enables the cursor race.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminResetBackfillClaimArgs {
+    /// Logical graph that owns the shard.
     pub logical_graph_name: String,
+    /// Shard whose claim is cleared.
     pub shard_id: ShardId,
+    /// Backfill cursor whose claim is cleared.
     pub kind: BackfillKind,
 }
 
 /// One router-orchestrated batch advancing label stats projection for a graph shard.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct AdminLabelStatsProjectionStepArgs {
+    /// Logical graph that owns the shard.
     pub logical_graph_name: String,
+    /// Shard whose label-stats deltas are projected.
     pub shard_id: ShardId,
     /// Maximum pending deltas to apply from the shard log in this step (must be > 0).
     pub max_deltas: u32,
@@ -1786,9 +1917,13 @@ pub struct AdminLabelStatsProjectionStepArgs {
 /// Progress from one router label stats projection step.
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdminLabelStatsProjectionStepResult {
+    /// Shard the step ran on.
     pub shard_id: ShardId,
+    /// Deltas taken from the shard log in this step; currently always equal to `deltas_applied`.
     pub deltas_drained: u32,
+    /// Deltas applied to the Router's label stats in this step.
     pub deltas_applied: u32,
+    /// True when the shard log had no further pending deltas.
     pub done: bool,
 }
 
@@ -1796,8 +1931,11 @@ pub struct AdminLabelStatsProjectionStepResult {
 /// `VectorIndexActivationState`; `DispatchEnabled` is unreachable in Slice 3 (fail-closed gate).
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorIndexActivationStateView {
+    /// Defined, with no dispatch target set.
     Registered,
+    /// Has a target, but dispatch stays blocked by the fail-closed gate.
     DispatchBlocked,
+    /// Dispatch to the target is enabled.
     DispatchEnabled,
     /// `DROP VECTOR INDEX` has begun and not finished; a retried drop resumes it.
     Dropping,
@@ -1807,9 +1945,13 @@ pub enum VectorIndexActivationStateView {
 /// identified **by name** (the Router interns it to a stable `EmbeddingNameId`), never by a raw id.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct RegisterVectorIndexArgs {
+    /// Logical graph the index belongs to.
     pub logical_graph_name: String,
+    /// Embedding name the index covers; at most one vector index per embedding name per graph.
     pub embedding_name: String,
+    /// Caller-chosen index id, unique within the graph.
     pub index_id: u32,
+    /// Vector dimension; must be > 0.
     pub dims: u16,
     /// Creation-fixed label set the index is scoped to (ADR 0064); must be non-empty.
     pub labels: Vec<String>,
@@ -1821,6 +1963,7 @@ pub struct RegisterVectorIndexArgs {
     /// Optional single dispatch target; rejected if anonymous. Slice 3 stores it as inspect-only
     /// metadata and never pushes it to graph shards or enables dispatch.
     pub target: Option<Principal>,
+    /// When true, an existing identical definition is a no-op (`Ok(false)`) instead of a conflict.
     pub if_not_exists: bool,
 }
 
@@ -1828,8 +1971,11 @@ pub struct RegisterVectorIndexArgs {
 /// Replaying the same target is idempotent; a different target is rejected.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct SetVectorIndexTargetArgs {
+    /// Logical graph the index belongs to.
     pub logical_graph_name: String,
+    /// Index to assign the target to.
     pub index_id: u32,
+    /// Vector canister to dispatch to; must not be anonymous.
     pub target: Principal,
 }
 
@@ -1837,18 +1983,26 @@ pub struct SetVectorIndexTargetArgs {
 /// search knobs (centroids, nlist, page geometry) are deliberately not exposed.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct VectorIndexInfo {
+    /// Index id, unique within the graph.
     pub index_id: u32,
+    /// Interned id of the embedding name the index covers.
     pub embedding_name_id: u16,
+    /// Vector dimension.
     pub dims: u16,
+    /// Distance metric.
     pub metric: VectorMetric,
+    /// Single dispatch target; `None` until one is assigned.
     pub target: Option<Principal>,
+    /// Current activation state.
     pub activation_state: VectorIndexActivationStateView,
 }
 
 /// Activation status + fail-closed explanation for one vector-index definition.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct VectorIndexActivationStatus {
+    /// Index id, unique within the graph.
     pub index_id: u32,
+    /// Current activation state.
     pub activation_state: VectorIndexActivationStateView,
     /// `Some(reason)` while production dispatch/backfill is fail-closed; `None` otherwise.
     pub blocked_reason: Option<String>,
@@ -1860,9 +2014,13 @@ pub struct VectorIndexActivationStatus {
 /// `DROP TEXT INDEX` is deleting the canister and a repeated drop resumes it (ADR 0138).
 #[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextIndexStatusView {
+    /// Declared; backfill has not converged.
     Registered,
+    /// Migration-driven backfill in flight.
     Backfilling,
+    /// Converged and sealed; the only state the planner and queries use.
     Ready,
+    /// `DROP TEXT INDEX` in progress; a repeated drop resumes it.
     Dropping,
 }
 
@@ -1870,19 +2028,28 @@ pub enum TextIndexStatusView {
 /// through the shared index-name catalog; this row carries the creation-fixed shape.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct TextIndexInfo {
+    /// TEXT index id, unique within the graph.
     pub text_index_id: u32,
+    /// Raw `VertexLabelId` of the indexed label.
     pub label_id: u16,
+    /// Raw `PropertyId` of the indexed property.
     pub property_id: u32,
+    /// Analyzer: 0 = koine, 1 = unicode-bigram, 2 = japanese.
     pub analyzer_id: u32,
+    /// TEXT canister serving the index; `None` until one is provisioned.
     pub canister: Option<Principal>,
+    /// Current lifecycle status.
     pub status: TextIndexStatusView,
 }
 
 /// Physical stable-memory inventory for one registered graph shard.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct GraphStableMemoryStats {
+    /// Shard the stats belong to.
     pub shard_id: ShardId,
+    /// Graph canister that serves the shard.
     pub graph_canister: Principal,
+    /// Stable-memory inventory reported by the graph canister.
     pub memory: gleaph_graph_kernel::stable_memory::StableMemoryStats,
 }
 
@@ -1890,8 +2057,11 @@ pub struct GraphStableMemoryStats {
 /// so callers do not need Router principal access.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct GraphBatchInstrLogPage {
+    /// Shard the log belongs to.
     pub shard_id: ShardId,
+    /// Graph canister that serves the shard.
     pub graph_canister: Principal,
+    /// Log lines as the graph canister returned them.
     pub lines: Vec<String>,
 }
 
@@ -1900,11 +2070,15 @@ pub struct GraphBatchInstrLogPage {
 /// `ivf_flat` scan. The `F32` encoding and metric are supplied from the stored definition.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct RouterVectorSearchRequest {
+    /// Logical graph the index belongs to.
     pub logical_graph_name: String,
+    /// Vector index to search.
     pub index_id: u32,
     /// `dims * 4` bytes of little-endian `f32` query components.
     pub query: Vec<u8>,
+    /// Query dimension; must match the index definition.
     pub dims: u16,
+    /// Number of nearest neighbours to return, `1..=MAX_VECTOR_SEARCH_TOP_K`.
     pub top_k: u32,
 }
 
@@ -1914,17 +2088,22 @@ pub struct RouterVectorSearchRequest {
 /// definition, asks Graph to validate vertex metadata, and delivers the values to Vector.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AdminIngestVertexEmbeddingArgs {
+    /// Logical graph the vertex belongs to.
     pub logical_graph_name: String,
     /// Opaque 8-byte graph-scoped vertex id (`ELEMENT_ID(v)`).
     pub encoded_vertex_id: Vec<u8>,
+    /// Registered embedding name the vector is stored under.
     pub embedding_name: String,
+    /// Vector components; length must equal the index dimension and every value must be finite.
     pub values: Vec<f32>,
 }
 
 /// One item in a batch vertex-embedding ingestion request.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AdminIngestVertexEmbeddingBatchItem {
+    /// Opaque 8-byte graph-scoped vertex id (`ELEMENT_ID(v)`).
     pub encoded_vertex_id: Vec<u8>,
+    /// Vector components; length must equal the index dimension and every value must be finite.
     pub values: Vec<f32>,
 }
 
@@ -1934,8 +2113,11 @@ pub struct AdminIngestVertexEmbeddingBatchItem {
 /// Vector with bytes + stamp.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct AdminIngestVertexEmbeddingBatchArgs {
+    /// Logical graph the vertices belong to.
     pub logical_graph_name: String,
+    /// Registered embedding name the vectors are stored under.
     pub embedding_name: String,
+    /// Vertices and their vectors.
     pub items: Vec<AdminIngestVertexEmbeddingBatchItem>,
 }
 
@@ -2883,21 +3065,36 @@ mod tests {
 /// Router-side ingress error enum for the outbound Provision call.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum RouterOutboundError {
+    /// The call to Provision failed in transport, or Provision rejected it.
     CallFailed(String),
+    /// Provision does not know the Router's deployment.
     UnknownDeployment,
+    /// Provision rejected the request before any effect (unauthorized, intent lock held or invalid
+    /// resources).
     ProvenPreEffectRejection(String),
+    /// Provision reported a conflicting request.
     Conflict,
+    /// Provision rejected the request for another reason; carries its error in debug form.
     IngressRejected(String),
+    /// The Provision reply could not be Candid-decoded.
     EncodingFailed(String),
 }
 
 /// Router ingress arguments for `provision_graph`.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct ProvisionGraphArgs {
+    /// Not read: every provisioning path builds the `ProvisionRequest` with the Router's own
+    /// principal as the deployment, whatever this holds.
     pub deployment_id: DeploymentId,
+    /// Logical name of the graph to provision.
     pub graph_name: String,
+    /// Resources to provision; the first is the canonical intent. Must be non-empty.
     pub requested_resources: Vec<ProvisionableResource>,
+    /// End user the Provision job is attributed to; must not be anonymous.
     pub authorized_caller: Principal,
+    /// Release id recorded on the Provision job (and part of its request identity). Provision
+    /// installs from its currently active release whatever this names; every Router caller passes
+    /// `"default"`.
     pub release_id: String,
     /// Graph owner (receives `Admin` + owner role). Required so the Router can register the
     /// provisioned graph into its catalog from `created_resources`.
@@ -2930,14 +3127,24 @@ pub struct ProvisionGraphArgs {
 /// Router ingress response for `provision_graph`: a mirror of `ProvisionAcceptResponse`.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub enum ProvisionGraphResponse {
+    /// Provision admitted the request as new.
     Accepted {
+        /// Redacted Provision job summary.
         job_view: gleaph_graph_kernel::provisioning::wire::ProvisionJobSummary,
+        /// Number of the request's intent locks Provision currently holds.
         intent_lock_count: u32,
+        /// Canister ids created so far, in `requested_resources` order; empty while the deploy is
+        /// in flight.
         created_resources: Vec<CreatedResource>,
     },
+    /// Provision had already admitted the same request; this reports its current state.
     Replay {
+        /// Redacted Provision job summary.
         job_view: gleaph_graph_kernel::provisioning::wire::ProvisionJobSummary,
+        /// Number of the request's intent locks Provision currently holds.
         intent_lock_count: u32,
+        /// Canister ids created so far, in `requested_resources` order; empty while the deploy is
+        /// in flight.
         created_resources: Vec<CreatedResource>,
     },
     /// The request already reached durable `Completed` state on a prior call.

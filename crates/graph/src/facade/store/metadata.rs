@@ -8,20 +8,36 @@ use super::GraphStore;
 use candid::Principal;
 
 impl GraphStore {
+    /// Handle to this canister's graph store; all state lives in stable memory, so handles are
+    /// free to create and interchangeable.
     #[must_use]
     pub const fn new() -> Self {
         Self
     }
 
+    /// Replace the stored graph metadata after validating it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphMetadataError::InvalidLogicalGraphName`] when the name is too long, and
+    /// [`GraphMetadataError::AnonymousFederationPrincipal`] when the router, vector or an attached
+    /// text target is the anonymous principal. Nothing is stored on error.
     pub fn set_metadata(&self, metadata: GraphMetadata) -> Result<(), GraphMetadataError> {
         METADATA.with_borrow_mut(|m| m.set(metadata))
     }
 
+    /// Stored logical graph name, or `None` when none was set.
     #[must_use]
     pub fn logical_graph_name(&self) -> Option<String> {
         METADATA.with_borrow(|m| m.get().logical_graph_name())
     }
 
+    /// Replace the stored logical graph name; `None` clears it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphMetadataError::InvalidLogicalGraphName`] when `name` is too long, and any
+    /// [`GraphMetadata::validate_for_store`] error of the resulting metadata.
     pub fn set_logical_graph_name(&self, name: Option<String>) -> Result<(), GraphMetadataError> {
         if let Some(name) = &name {
             GraphMetadata::validate_name(name)?;
@@ -33,11 +49,19 @@ impl GraphStore {
         })
     }
 
+    /// Stored federation routing, or `None` on a standalone graph.
     #[must_use]
     pub fn federation_routing(&self) -> Option<FederationRouting> {
         METADATA.with_borrow(|m| m.get().federation_routing())
     }
 
+    /// Replace the stored federation routing; `None` makes the graph standalone.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphMetadataError::InvalidLogicalGraphName`] when the name is too long, and
+    /// [`GraphMetadataError::AnonymousFederationPrincipal`] when the router, vector or an attached
+    /// text target is the anonymous principal. Nothing is stored on error.
     pub fn set_federation_routing(
         &self,
         federation_routing: Option<FederationRouting>,
@@ -49,6 +73,7 @@ impl GraphStore {
         })
     }
 
+    /// Whether federation routing is stored.
     #[must_use]
     pub fn federation_configured(&self) -> bool {
         METADATA.with_borrow(|m| m.get().federation_configured())
@@ -59,6 +84,11 @@ impl GraphStore {
     /// vector attach handshake, before the Router attaches the shard to the vector canister and
     /// flips its durable readiness bit. Errors if the shard has no federation routing (a standalone
     /// graph cannot host a derived vector index).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphMetadataError::MissingFederationRouting`] when no routing is stored, and
+    /// [`GraphMetadataError::AnonymousFederationPrincipal`] when the new target is anonymous.
     pub fn set_vector_canister(
         &self,
         vector_canister: Option<Principal>,
@@ -80,6 +110,11 @@ impl GraphStore {
     /// flushes deliver that index's pending document log to its own canister. Re-attaching the
     /// same definition replaces the entry; distinct definitions accumulate. Errors if the shard
     /// has no federation routing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphMetadataError::MissingFederationRouting`] when no routing is stored, and
+    /// [`GraphMetadataError::AnonymousFederationPrincipal`] when the new target is anonymous.
     pub fn set_text_target(
         &self,
         label_id: u16,
@@ -98,6 +133,10 @@ impl GraphStore {
     /// discarded from now on. Recorded even when the shard was never attached, so rows a late
     /// in-flight mutation persists are discarded too. Errors if the shard has no federation
     /// routing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphMetadataError::MissingFederationRouting`] when no routing is stored.
     pub fn retire_text_target(
         &self,
         label_id: u16,
@@ -134,6 +173,10 @@ impl GraphStore {
     /// before the shard's index flushes, the canonical-export default puller resolution, and the
     /// maintenance timer can use it. Errors if the shard has no federation routing (a standalone
     /// graph has no router to flush through).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphMetadataError::MissingFederationRouting`] when no routing is stored.
     pub fn set_index_canister(&self, index_canister: Principal) -> Result<(), GraphMetadataError> {
         METADATA.with_borrow_mut(|m| {
             let mut metadata = m.get().clone();

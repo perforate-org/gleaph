@@ -2,6 +2,8 @@ use crate::plan::{PlanAnnotations, PlanOp};
 
 use super::vars::all_variables_eq;
 
+/// Fuses an `Expand` followed by a `PropertyFilter` that reads only the expand's `dst` into one
+/// `ExpandFilter`, and sets `annotations.optimizer.ev_fusion_applied` when it fuses any pair.
 pub fn apply_ev_fusion(ops: &mut Vec<PlanOp>, annotations: &mut PlanAnnotations) {
     let mut i = 0;
     while i + 1 < ops.len() {

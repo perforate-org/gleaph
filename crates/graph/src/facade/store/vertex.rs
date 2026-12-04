@@ -17,6 +17,12 @@ impl GraphStore {
         crate::facade::topology::vertex::count()
     }
 
+    /// Add one unlabeled vertex with no properties and return its id (the next unused id).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when stable memory cannot grow or the vertex id space
+    /// is used up.
     pub fn insert_vertex(&self) -> Result<VertexId, GraphStoreError> {
         crate::facade::topology::vertex::add().map_err(GraphStoreError::from)
     }
@@ -38,6 +44,8 @@ impl GraphStore {
         u32::from(vertex_id) < self.vertex_count()
     }
 
+    /// Federation-wide id of `vertex_id`: this shard's id (0 on a standalone graph) plus the
+    /// local id. Always `Some`; the vertex is not checked for existence.
     #[must_use]
     pub fn global_vertex_id(&self, vertex_id: VertexId) -> Option<GlobalVertexId> {
         let local = federation_routing::local_vertex_id_raw(vertex_id);
@@ -99,6 +107,8 @@ impl GraphStore {
         }
     }
 
+    /// Where `edge` points: a local vertex or a remote global vertex, or `None` when the record
+    /// has no target.
     #[must_use]
     pub fn edge_target(&self, edge: &Edge) -> Option<EdgeTarget> {
         edge.edge_target()

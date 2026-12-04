@@ -33,7 +33,6 @@
     clippy::items_after_statements,
     clippy::manual_let_else,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
     clippy::ref_option,
@@ -44,7 +43,6 @@
     clippy::unnecessary_wraps,
     clippy::unwrap_used,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     unreachable_pub,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]

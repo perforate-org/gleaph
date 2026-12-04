@@ -13,6 +13,15 @@ use super::{
 use crate::path_extensions::{PlanBuildOptions, REJECTING_PATH_EXTENSION_HANDLER};
 use crate::plan::{PhysicalPlan, PlanOp};
 use crate::stats::GraphStats;
+/// Builds a physical plan for a composite query (branches joined by `UNION`, `EXCEPT`,
+/// `INTERSECT` or `OTHERWISE`) without a property schema.
+///
+/// # Errors
+///
+/// Returns a [`PlannerError`] when any branch cannot be planned
+/// ([`PlannerError::UnsupportedPattern`], [`PlannerError::UnsupportedExtension`],
+/// [`PlannerError::InvalidStatement`]) or when a branch has a fatal DML diagnostic
+/// ([`PlannerError::FatalDml`]).
 pub fn build_composite_plan(
     composite: &CompositeQueryExpr,
     stats: Option<&dyn GraphStats>,
@@ -20,6 +29,15 @@ pub fn build_composite_plan(
     build_composite_plan_with_schema(composite, stats, &NoSchema)
 }
 
+/// Like [`build_composite_plan_with_schema`], but takes custom [`PlanBuildOptions`] (stats and
+/// path-extension handler).
+///
+/// # Errors
+///
+/// Returns a [`PlannerError`] when any branch cannot be planned
+/// ([`PlannerError::UnsupportedPattern`], [`PlannerError::UnsupportedExtension`],
+/// [`PlannerError::InvalidStatement`]) or when a branch has a fatal DML diagnostic
+/// ([`PlannerError::FatalDml`]).
 pub fn build_composite_plan_with_schema_and_options(
     composite: &CompositeQueryExpr,
     options: PlanBuildOptions<'_>,
@@ -43,6 +61,15 @@ pub fn build_composite_plan_with_schema_and_options(
     validate_plan(plan)
 }
 
+/// Like [`build_composite_plan`], but uses `schema` for binding inference and DML/type
+/// diagnostics.
+///
+/// # Errors
+///
+/// Returns a [`PlannerError`] when any branch cannot be planned
+/// ([`PlannerError::UnsupportedPattern`], [`PlannerError::UnsupportedExtension`],
+/// [`PlannerError::InvalidStatement`]) or when a branch has a fatal DML diagnostic
+/// ([`PlannerError::FatalDml`]).
 pub fn build_composite_plan_with_schema(
     composite: &CompositeQueryExpr,
     stats: Option<&dyn GraphStats>,
@@ -61,6 +88,14 @@ pub fn build_composite_plan_with_schema(
     validate_plan(plan)
 }
 
+/// Like [`build_composite_plan`], but returns the plan with its summary and explain text.
+///
+/// # Errors
+///
+/// Returns a [`PlannerError`] when any branch cannot be planned
+/// ([`PlannerError::UnsupportedPattern`], [`PlannerError::UnsupportedExtension`],
+/// [`PlannerError::InvalidStatement`]) or when a branch has a fatal DML diagnostic
+/// ([`PlannerError::FatalDml`]).
 pub fn build_composite_plan_output(
     composite: &CompositeQueryExpr,
     stats: Option<&dyn GraphStats>,
@@ -68,6 +103,15 @@ pub fn build_composite_plan_output(
     build_composite_plan(composite, stats).map(PlanBuildOutput::from_plan)
 }
 
+/// Like [`build_composite_plan_with_schema`], but returns the plan with its summary and explain
+/// text.
+///
+/// # Errors
+///
+/// Returns a [`PlannerError`] when any branch cannot be planned
+/// ([`PlannerError::UnsupportedPattern`], [`PlannerError::UnsupportedExtension`],
+/// [`PlannerError::InvalidStatement`]) or when a branch has a fatal DML diagnostic
+/// ([`PlannerError::FatalDml`]).
 pub fn build_composite_plan_output_with_schema(
     composite: &CompositeQueryExpr,
     stats: Option<&dyn GraphStats>,

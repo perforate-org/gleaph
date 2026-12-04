@@ -66,9 +66,14 @@ pub(crate) const MUTATION_SESSION_WINDOW: u64 = 4096;
 /// DML). Generous relative to a healthy routing pass to avoid racing a slow-but-live owner.
 pub(crate) const ROUTING_LEASE_TTL_NS: u64 = 5 * 60 * 1_000_000_000;
 
+/// Outcome of reserving a client mutation key: the mutation id bound to the key and whether
+/// this caller owns its routing phase.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientMutationReservation {
+    /// Mutation id bound to the key: freshly allocated, or the stored one on a replay.
     pub mutation_id: MutationId,
+    /// `true` when this caller holds the routing lease and must route and dispatch the mutation;
+    /// `false` on a replay of a mutation already routed, which the caller only awaits or reads.
     pub routing_owner: bool,
 }
 
@@ -77,11 +82,15 @@ pub struct ClientMutationReservation {
 pub struct RouterStore;
 
 impl RouterStore {
+    /// The store facade; all state lives in the stable-memory tables, so this is free.
     #[must_use]
     pub const fn new() -> Self {
         Self
     }
 
+    /// Resets the registry, mutation-journal, catalog, label-stats and provisioning tables to empty
+    /// for a fresh canister install. `_args` is not read; auth state is seeded separately by
+    /// [`crate::facade::auth::bootstrap_canister_auth`].
     pub fn init_from_args(&self, _args: &RouterInitArgs) {
         ROUTER_GRAPHS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);
         ROUTER_SHARDS.with_borrow_mut(ic_stable_structures::BTreeMap::clear_new);

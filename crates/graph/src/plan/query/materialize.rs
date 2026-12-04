@@ -16,6 +16,7 @@ use crate::plan::query::{PathBinding, PlanBinding};
 /// Query result before GQL value hydration.
 #[derive(Clone, Debug, Default)]
 pub struct PlanQueryBindings {
+    /// Binding rows in result order.
     pub rows: Vec<PlanQueryRow>,
 }
 
@@ -177,6 +178,13 @@ pub(crate) fn materialize_plan_rows(
     Ok(out)
 }
 
+/// Hydrate `bindings` into a [`PlanQueryResult`](super::executor::PlanQueryResult) shaped by
+/// `schema`'s output columns (all bindings when the schema is empty).
+///
+/// # Errors
+///
+/// Returns [`PlanQueryError::MissingBinding`] when a bound vertex no longer exists, and
+/// [`PlanQueryError::Store`] when a bound element cannot be read.
 pub fn hydrate_plan_rows(
     store: &GraphStore,
     element_id_key: &ElementIdEncodingKey,

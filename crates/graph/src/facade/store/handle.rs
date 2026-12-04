@@ -4,9 +4,17 @@ use crate::facade::topology::CanonicalEdgeOccurrence;
 use gleaph_graph_kernel::entry::{EdgeOrientation, EdgeSlotIndex, TaggedEdgeLabelId, VertexId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Names one edge by where its canonical (forward, owner-side) record lives.
+///
+/// The handle stays valid while the edge is live; it is the key of the edge's sidecar
+/// properties.
 pub struct EdgeHandle {
+    /// Vertex whose forward row holds the record (the source, or the canonical owner of an
+    /// undirected edge).
     pub owner_vertex_id: VertexId,
+    /// Wire label bucket, which also encodes directedness.
     pub label_id: TaggedEdgeLabelId,
+    /// Logical slot of the record within the bucket.
     pub slot_index: EdgeSlotIndex,
 }
 

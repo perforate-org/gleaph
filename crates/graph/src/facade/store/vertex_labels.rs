@@ -13,6 +13,7 @@ use super::GraphStore;
 const LABEL_POSTING_PAGE: usize = 256;
 
 impl GraphStore {
+    /// The vertex's labels, ascending; empty for an unlabeled or unknown vertex.
     #[must_use]
     pub fn vertex_labels(&self, vertex_id: VertexId) -> Vec<VertexLabelId> {
         VertexLabelStore::labels_for(vertex_id)
@@ -43,6 +44,7 @@ impl GraphStore {
         !VertexLabelStore::labels_for(vertex_id).is_empty()
     }
 
+    /// Whether the vertex carries `label_id`; `false` for an unknown vertex.
     #[must_use]
     pub fn vertex_has_label(&self, vertex_id: VertexId, label_id: VertexLabelId) -> bool {
         VertexLabelStore::has_label(vertex_id, label_id)
@@ -75,6 +77,13 @@ impl GraphStore {
         })
     }
 
+    /// Replace the vertex's label set with `labels` (deduplicated and sorted).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when the vertex does not exist or is deleted,
+    /// [`GraphStoreError::VertexLabel`] for a reserved label id, and an index-admission error when
+    /// an in-flight index build rejects the change.
     pub fn set_vertex_labels(
         &self,
         vertex_id: VertexId,
@@ -83,6 +92,13 @@ impl GraphStore {
         self.set_vertex_labels_with_mutation_id(vertex_id, labels, 0.into())
     }
 
+    /// Add `label` to the vertex's label set; adding a label it already has changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when the vertex does not exist or is deleted,
+    /// [`GraphStoreError::VertexLabel`] for a reserved label id, and an index-admission error when
+    /// an in-flight index build rejects the change.
     pub fn add_vertex_label(
         &self,
         vertex_id: VertexId,
@@ -91,6 +107,13 @@ impl GraphStore {
         self.add_vertex_label_with_mutation_id(vertex_id, label, 0.into())
     }
 
+    /// Remove `label` from the vertex's label set; removing an absent label changes nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when the vertex does not exist or is deleted,
+    /// [`GraphStoreError::VertexLabel`] for a reserved label id, and an index-admission error when
+    /// an in-flight index build rejects the change.
     pub fn remove_vertex_label(
         &self,
         vertex_id: VertexId,

@@ -42,6 +42,13 @@ const CURSOR_SOURCE_UNDIRECTED: u8 = 1;
 /// Registers one immutable Graph-owned scope. Exact replay is idempotent; a different contract
 /// (scope identity OR authorized puller) for an existing physical namespace is rejected before
 /// any stable write.
+///
+/// # Errors
+///
+/// Returns [`CanonicalExportError::InvalidRequest`] for an anonymous `authorized_puller`,
+/// [`CanonicalExportError::InvalidScope`] for a malformed scope, and
+/// [`CanonicalExportError::ScopeConflict`] when the namespace is already registered with a
+/// different scope or puller.
 pub fn register_scope(
     physical_index_id: PhysicalIndexId,
     scope: CanonicalExportScope,
@@ -97,6 +104,13 @@ pub fn authorize_page_pull(
 /// identity and same lifecycle epoch) is an exact replay and returns the durable status without
 /// another write; this includes an already-`Active` scope, so a Router crash between remote
 /// activation and local convergence persists resumable instead of terminal.
+///
+/// # Errors
+///
+/// Returns [`CanonicalExportError::InvalidScope`] for a malformed scope,
+/// [`CanonicalExportError::ScopeNotFound`] for an unregistered namespace,
+/// [`CanonicalExportError::ScopeMismatch`] when the stored identity differs, and
+/// [`CanonicalExportError::InvalidPhase`] when the scope cannot be sealed from its phase.
 pub fn seal_scope(
     physical_index_id: PhysicalIndexId,
     expected_scope: CanonicalExportScope,
@@ -250,6 +264,10 @@ pub fn ack_build_dml(
 }
 
 /// Returns the exact durable phase, epoch, scope, and sequence watermarks.
+///
+/// # Errors
+///
+/// Returns [`CanonicalExportError::ScopeNotFound`] for an unregistered namespace.
 pub fn scope_status(
     physical_index_id: PhysicalIndexId,
 ) -> Result<CanonicalExportStatus, CanonicalExportError> {
@@ -261,6 +279,12 @@ pub fn scope_status(
 
 /// Publishes `Active` only after graph-index proves the base scan complete and this Graph's exact
 /// captured watermark has drained. The proof is checked before the first stable mutation.
+///
+/// # Errors
+///
+/// Returns [`CanonicalExportError::ScopeNotFound`] for an unregistered namespace, and
+/// [`CanonicalExportError::NotConverged`] when the scope is not `Sealing` (or already `Active`)
+/// with a proof matching its record.
 pub fn activate_scope(
     physical_index_id: PhysicalIndexId,
     proof: IndexBuildSealStatus,
@@ -288,6 +312,13 @@ pub fn activate_scope(
 
 /// Marks a namespace as aborting. The exact immutable scope identity is required; removal is a
 /// separate operation so pending admitted work cannot be discarded by one accidental call.
+///
+/// # Errors
+///
+/// Returns [`CanonicalExportError::InvalidScope`] for a malformed scope,
+/// [`CanonicalExportError::ScopeNotFound`] for an unregistered namespace,
+/// [`CanonicalExportError::ScopeMismatch`] when the stored identity differs, and
+/// [`CanonicalExportError::InvalidPhase`] when the scope cannot be aborted from its phase.
 pub fn abort_scope(
     physical_index_id: PhysicalIndexId,
     expected_scope: CanonicalExportScope,
@@ -386,6 +417,14 @@ fn same_scope_identity(left: &CanonicalExportScope, right: &CanonicalExportScope
 }
 
 /// Removes one scope only when the caller supplies the complete owner contract.
+///
+/// # Errors
+///
+/// Returns [`CanonicalExportError::InvalidScope`] for a malformed scope,
+/// [`CanonicalExportError::ScopeNotFound`] for an unregistered namespace,
+/// [`CanonicalExportError::ScopeMismatch`] when the identity or epoch differs,
+/// [`CanonicalExportError::InvalidPhase`] for an `Active` or `Sealing` scope, and
+/// [`CanonicalExportError::UnsafeRemoval`] while admitted build DML has not drained.
 pub fn remove_scope(
     physical_index_id: PhysicalIndexId,
     scope: &CanonicalExportScope,
@@ -457,6 +496,16 @@ fn proof_matches_record(record: &CanonicalExportRecord, proof: &IndexBuildSealSt
 
 /// Emits one bounded, deterministic canonical page. `limit` bounds source entries examined, not
 /// merely facts emitted; sparse or non-indexable entries still advance the opaque cursor.
+///
+/// # Errors
+///
+/// Returns [`CanonicalExportError::InvalidRequest`] for a malformed request,
+/// [`CanonicalExportError::ScopeNotFound`] for an unregistered namespace,
+/// [`CanonicalExportError::RetryableSealing`] while the scope is sealing,
+/// [`CanonicalExportError::InvalidPhase`] in any other non-`Building` phase,
+/// [`CanonicalExportError::ScopeMismatch`] when the request disagrees with the scope, and
+/// [`CanonicalExportError::InvalidScope`] or [`CanonicalExportError::FactTooLarge`] when a page
+/// cannot be built.
 pub fn export_page(
     request: CanonicalExportRequest,
 ) -> Result<CanonicalExportPage, CanonicalExportError> {

@@ -62,6 +62,10 @@ pub struct BulkIngestFinalizeReport {
 
 impl GraphStore {
     /// Takes work list steps within `budget`, applying each before the next.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when the topology store fails to take a work list step.
     pub fn run_maintenance_best_effort(
         &self,
         budget: MaintenanceBudget,
@@ -117,6 +121,11 @@ impl GraphStore {
         }
     }
 
+    /// Takes work list steps under the timer budget; one maintenance timer firing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when the topology store fails to take a work list step.
     pub fn run_timer_maintenance_tick(&self) -> Result<MaintenanceReport, GraphStoreError> {
         self.run_maintenance_best_effort(crate::facade::timer_lara_maintenance_budget())
     }
@@ -139,6 +148,10 @@ impl GraphStore {
 
     /// Takes work list steps once, at the end of an update message, then arms the timer if work
     /// remains.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when the topology store fails to take a work list step.
     pub fn drain_maintenance_at_message_end(&self) -> Result<(), GraphStoreError> {
         self.run_maintenance_best_effort(crate::facade::ic_budget::timer_lara_maintenance_budget())?;
         crate::facade::maintenance_timer::arm_if_needed();
@@ -148,6 +161,11 @@ impl GraphStore {
     /// Lists compaction of every bucket with a hole of the listed vertices. A bulk load and
     /// fresh inserts leave none, so this usually lists nothing; see
     /// `design/storage/bulk-ingest-finalize.md`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when a listed vertex is out of range or the work list
+    /// cannot be written.
     pub fn enqueue_bulk_ingest_finalize(
         &self,
         spec: &BulkIngestFinalizeSpec,
@@ -165,6 +183,10 @@ impl GraphStore {
 
     /// Takes work list steps under the bulk-ingest finalize budget, then arms the maintenance
     /// timer if work remains (ADR 0020).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when the topology store fails to take a work list step.
     pub fn run_bulk_ingest_finalize_drain(&self) -> Result<MaintenanceReport, GraphStoreError> {
         let report = self
             .run_maintenance_best_effort(crate::facade::bulk_ingest_finalize_maintenance_budget())?;
@@ -173,6 +195,11 @@ impl GraphStore {
     }
 
     /// Lists compaction for the listed vertices, then runs one finalize drain pass.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphStoreError::Graph`] when a listed vertex is out of range, the work list
+    /// cannot be written, or a drain step fails.
     pub fn finalize_bulk_ingest(
         &self,
         spec: &BulkIngestFinalizeSpec,

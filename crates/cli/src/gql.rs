@@ -57,6 +57,11 @@ pub struct GqlArgs {
 }
 
 /// Resolve the query text and pre-encode parameters before any network call.
+///
+/// # Errors
+///
+/// Returns a message when no query is given, the query file cannot be read, the query is blank,
+/// a parameter does not parse, or a parameter name is repeated.
 pub fn prepare(args: &GqlArgs) -> Result<(String, Vec<u8>), String> {
     let query = match (&args.query, &args.query_file) {
         (Some(text), None) => text.clone(),
@@ -82,6 +87,10 @@ pub fn prepare(args: &GqlArgs) -> Result<(String, Vec<u8>), String> {
 }
 
 /// Execute one GQL query through Router (`gql_query`).
+///
+/// # Errors
+///
+/// Returns a message when the call fails or the Router rejects the query.
 pub fn execute(
     transport: &RemoteTransport,
     query: &str,
@@ -100,6 +109,10 @@ pub fn execute(
 }
 
 /// Execute one GQL update through Router (`gql_mutate`).
+///
+/// # Errors
+///
+/// Returns a message when the call fails or the Router rejects the update.
 pub fn execute_update(
     transport: &RemoteTransport,
     query: &str,
@@ -116,6 +129,11 @@ pub fn execute_update(
 }
 
 /// The `--update` request to send: the `--retry` one, or this invocation's next.
+///
+/// # Errors
+///
+/// Returns a message when `retry` is not `SESSION:SEQ` with two `u64` parts, or opening a
+/// Router mutation session fails.
 pub fn update_request(
     transport: &RemoteTransport,
     retry: Option<&str>,

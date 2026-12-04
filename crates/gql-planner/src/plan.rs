@@ -40,10 +40,12 @@ pub const PROPERTY_FILTER_STAGE_POLICY_CHAIN: usize = usize::MAX;
 /// This is intentionally a planner-generic name wrapper, not a backend label id.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct NodeLabelRef {
+    /// The label name as written in the query.
     pub name: Str,
 }
 
 impl NodeLabelRef {
+    /// Wraps a node label name.
     pub fn new(name: impl Into<Str>) -> Self {
         Self { name: name.into() }
     }
@@ -92,10 +94,12 @@ impl From<Str> for NodeLabelRef {
 /// This is intentionally a planner-generic name wrapper, not a backend label id.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EdgeLabelRef {
+    /// The label name as written in the query.
     pub name: Str,
 }
 
 impl EdgeLabelRef {
+    /// Wraps an edge label name.
     pub fn new(name: impl Into<Str>) -> Self {
         Self { name: name.into() }
     }
@@ -139,15 +143,22 @@ impl From<Str> for EdgeLabelRef {
     }
 }
 
+/// How a plan uses a label: only reads it, or may create it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LabelUseIntent {
+    /// The plan only matches or removes the label; it must already exist to match anything.
     ReadExisting,
+    /// The plan writes the label (`INSERT`, `SET v IS Label`), so the catalog must create it if
+    /// missing.
     CreateIfMissing,
 }
 
+/// Node and edge label names a plan references, each with its strongest use.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlanLabelUses {
+    /// Node labels by name; `CreateIfMissing` wins over `ReadExisting`.
     pub node_labels: BTreeMap<Str, LabelUseIntent>,
+    /// Edge labels by name; `CreateIfMissing` wins over `ReadExisting`.
     pub edge_labels: BTreeMap<Str, LabelUseIntent>,
 }
 
@@ -161,14 +172,19 @@ impl PlanLabelUses {
     }
 }
 
+/// How a plan uses a property name: only reads it, or may create it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PropertyUseIntent {
+    /// The plan only reads or removes the property.
     ReadExisting,
+    /// The plan writes the property (`INSERT` or `SET`), so the catalog must create it if missing.
     CreateIfMissing,
 }
 
+/// Property names a plan references, each with its strongest use.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PlanPropertyUses {
+    /// Properties by top-level name; `CreateIfMissing` wins over `ReadExisting`.
     pub properties: BTreeMap<Str, PropertyUseIntent>,
 }
 
@@ -375,6 +391,7 @@ impl PhysicalPlan {
         }
     }
 
+    /// Remote `USE GRAPH` pushdown analysis for each focused graph the plan encountered.
     #[must_use]
     pub fn use_graph_pushdown(&self) -> &[UseGraphPushdownInfo] {
         &self.annotations.optimizer.use_graph_pushdown
@@ -397,6 +414,7 @@ impl PhysicalPlan {
     }
 }
 
+/// Language and type diagnostics collected while planning.
 #[derive(Clone, Debug, Default)]
 pub struct PlanDiagnostics {
     /// Fatal DML issues that make execution invalid.
@@ -407,17 +425,25 @@ pub struct PlanDiagnostics {
     pub type_warnings: Vec<TypeDiagnostic>,
 }
 
+/// Counts and estimates taken from a plan, for reporting without walking the plan.
 #[derive(Clone, Debug, Default)]
 pub struct PlanSummary {
+    /// Estimated result row count, if the cost model produced one.
     pub estimated_rows: Option<f64>,
+    /// Estimated total cost (arbitrary unit), if the cost model produced one.
     pub estimated_cost: Option<f64>,
+    /// True when any operator, including nested sub-plans, mutates the graph.
     pub has_dml: bool,
+    /// Number of fatal DML diagnostics.
     pub dml_error_count: usize,
+    /// Number of non-fatal DML diagnostics.
     pub dml_warning_count: usize,
+    /// Number of non-DML type diagnostics.
     pub type_warning_count: usize,
 }
 
 impl PlanSummary {
+    /// Summarizes `plan`.
     #[must_use]
     pub fn from_plan(plan: &PhysicalPlan) -> Self {
         Self {
@@ -484,11 +510,19 @@ pub enum PlanOp {
     /// sets it only after proving the full eligibility contract in
     /// [`crate::ordered_delivery`]; every other producer must leave it `None`.
     IndexScan {
+        /// Variable bound to each matching vertex.
         variable: Str,
+        /// The indexed vertex property.
         property: Str,
+        /// The probe: a literal, a parameter, an `IN` list or a text prefix.
         value: ScanValue,
+        /// How the property compares with `value`: `Eq` for a point probe and also for an `InList` or
+        /// `TextPrefix` value (executors reject those with any other `cmp`); otherwise a one-sided
+        /// range bound.
         cmp: CmpOp,
+        /// When set, only these property keys are hydrated on each bound vertex record.
         property_projection: Option<Rc<[Str]>>,
+        /// Property the bound rows arrive in ascending order of (see above); `None` for no order promise.
         ordered_by_sort: Option<Str>,
     },
 
@@ -496,23 +530,35 @@ pub enum PlanOp {
     /// Non-`Eq` bounds carry the original comparison so the executor can derive the
     /// comparison-domain interval and the Router can lower an edge range seed anchor.
     EdgeIndexScan {
+        /// Variable bound to each matching edge.
         variable: Str,
+        /// The indexed edge property.
         property: Str,
+        /// The probe value.
         value: ScanValue,
+        /// `Eq` for an equality probe and also for an `InList` or `TextPrefix` value (executors
+        /// reject those with any other `cmp`); otherwise a one-sided range bound.
         cmp: CmpOp,
+        /// When set, only these property keys are hydrated on each bound edge record.
         property_projection: Option<Rc<[Str]>>,
     },
 
     /// After [`PlanOp::EdgeIndexScan`], bind the path endpoint nodes from the edge
     /// record (`src` / `dst`) consistent with pattern [`EdgeDirection`] (same as [`PlanOp::Expand`]).
     EdgeBindEndpoints {
+        /// Edge variable bound by the preceding [`PlanOp::EdgeIndexScan`].
         edge: Str,
+        /// Node variable written before the edge in the pattern.
         near: Str,
+        /// Node variable written after the edge in the pattern.
         far: Str,
+        /// Edge direction as written, from `near` to `far`.
         direction: EdgeDirection,
         /// When set, rows whose edge label does not match are dropped.
         label: Option<EdgeLabelRef>,
+        /// When set, only these property keys are hydrated on the `near` vertex.
         near_property_projection: Option<Rc<[Str]>>,
+        /// When set, only these property keys are hydrated on the `far` vertex.
         far_property_projection: Option<Rc<[Str]>>,
         /// When set, executor binds hop auxiliary bytes under this name (same semantics as [`PlanOp::Expand::hop_aux_binding`]).
         hop_aux_binding: Option<Str>,
@@ -521,10 +567,13 @@ pub enum PlanOp {
     /// Parameter-based conditional scan: tries index scan if parameter is
     /// non-null, falls back to label/full scan otherwise.
     ConditionalIndexScan {
+        /// Index scans to try, each guarded by its parameter being non-null.
         candidates: Vec<ConditionalScanCandidate>,
         /// Fallback label for full scan when all parameters are null.
         fallback_label: Option<NodeLabelRef>,
+        /// Variable the fallback scan binds.
         fallback_variable: Str,
+        /// When set, only these property keys are hydrated on each bound vertex record.
         property_projection: Option<Rc<[Str]>>,
     },
 
@@ -548,6 +597,7 @@ pub enum PlanOp {
         property: Str,
         /// The query: its text (a Text literal or a parameter) and how documents match it.
         query: TextQuery,
+        /// Whether the scan filters by a score threshold, delivers the top `k`, or both.
         mode: TextScanMode,
         /// When set, only these property keys are hydrated on each bound vertex record.
         property_projection: Option<Rc<[Str]>>,
@@ -565,10 +615,17 @@ pub enum PlanOp {
     // ──── Traversal ────
     /// Expand along edges from a source vertex.
     Expand {
+        /// Bound vertex variable the expansion starts from.
         src: Str,
+        /// Variable bound to each traversed edge.
         edge: Str,
+        /// Variable bound to the vertex reached.
         dst: Str,
+        /// Edge direction as written in the pattern, read from `src` (the node before the edge) to
+        /// `dst`; the planner never flips it. Executors follow `src`'s out-edges for `PointingRight`
+        /// and its in-edges for `PointingLeft`.
         direction: EdgeDirection,
+        /// Single edge label to follow; `None` for any label or when `label_expr` is set.
         label: Option<EdgeLabelRef>,
         /// General edge label predicate (disjunction, negation, `&`, …). When set, `label` is `None`.
         label_expr: Option<LabelExpr>,
@@ -581,7 +638,9 @@ pub enum PlanOp {
         edge_inline_property_predicate: Option<EdgeInlinePropertyPredicate>,
         /// When set, fixed-label expand filters by SIMD vector scoring over edge inline property bytes.
         edge_inline_vector_predicate: Option<EdgeInlineVectorPredicate>,
+        /// When set, only these property keys are hydrated on each traversed edge.
         edge_property_projection: Option<Rc<[Str]>>,
+        /// When set, only these property keys are hydrated on each reached vertex.
         dst_property_projection: Option<Rc<[Str]>>,
         /// Optional variable bound to a **per-hop auxiliary scalar** after each expansion row
         /// (`Value::Bytes`, `Value::Null`, etc.). Semantics are executor/backend-defined (opaque to the planner).
@@ -604,12 +663,22 @@ pub enum PlanOp {
     /// Fused Expand + property filter on the destination node (`EVFusion`).
     /// Avoids materializing intermediate rows that would be discarded.
     ExpandFilter {
+        /// Bound vertex variable the expansion starts from.
         src: Str,
+        /// Variable bound to each traversed edge.
         edge: Str,
+        /// Variable bound to the vertex reached.
         dst: Str,
+        /// Edge direction as written in the pattern, read from `src` (the node before the edge) to
+        /// `dst`; the planner never flips it. Executors follow `src`'s out-edges for `PointingRight`
+        /// and its in-edges for `PointingLeft`.
         direction: EdgeDirection,
+        /// Single edge label to follow; `None` for any label or when `label_expr` is set.
         label: Option<EdgeLabelRef>,
+        /// General edge label predicate (same convention as [`PlanOp::Expand`]). When set, `label` is
+        /// `None`.
         label_expr: Option<LabelExpr>,
+        /// Variable-length expansion bounds (e.g. `*2..5`).
         var_len: Option<VarLenSpec>,
         /// When set, same indexed edge-property path as [`PlanOp::Expand`].
         indexed_edge_equality: Option<(Str, ScanValue)>,
@@ -619,7 +688,9 @@ pub enum PlanOp {
         edge_inline_vector_predicate: Option<EdgeInlineVectorPredicate>,
         /// Predicates evaluated on the destination node during expansion.
         dst_filter: Vec<Expr>,
+        /// When set, only these property keys are hydrated on each traversed edge.
         edge_property_projection: Option<Rc<[Str]>>,
+        /// When set, only these property keys are hydrated on each reached vertex.
         dst_property_projection: Option<Rc<[Str]>>,
         /// Same semantics as [`PlanOp::Expand::hop_aux_binding`].
         hop_aux_binding: Option<Str>,
@@ -638,86 +709,128 @@ pub enum PlanOp {
     /// `edge` is set to the **last** hop’s edge along each emitted shortest path (or
     /// [`Value::Null`] scalar binding when the path has length zero and `min_hops == 0`).
     ShortestPath {
+        /// Variable of the path's start vertex.
         src: Str,
+        /// Variable of the path's end vertex.
         dst: Str,
+        /// Variable bound to the last hop's edge; a null scalar for a zero-length path.
         edge: Str,
+        /// Path variable bound to each emitted path, if the pattern names one.
         path_var: Option<Str>,
         /// When false, the executor skips binding the final-hop `edge` variable.
         emit_edge_binding: bool,
         /// When false, the executor skips materializing `path_var` (if present).
         emit_path_binding: bool,
+        /// Which shortest paths to emit, and how many.
         mode: ShortestMode,
+        /// Edge direction as written in the pattern, from `src` to `dst`, followed at every hop;
+        /// `PointingRight` walks out-edges and `PointingLeft` in-edges.
         direction: EdgeDirection,
+        /// Single edge label to follow; `None` for any label or when `label_expr` is set.
         label: Option<EdgeLabelRef>,
         /// General edge label predicate (same convention as [`PlanOp::Expand`]). When set, `label` is `None`.
         label_expr: Option<LabelExpr>,
+        /// Hop-count bounds; `None` leaves the length unbounded.
         var_len: Option<VarLenSpec>,
+        /// Cost each path is measured by: hop count or a summed per-edge expression.
         cost: ShortestPathCost,
     },
 
     // ──── GQL-specific (not in gleaph-old) ────
     /// LET bindings: compute and bind intermediate values.
-    Let { bindings: Vec<LetBinding> },
+    Let {
+        /// The `LET` bindings, evaluated in order.
+        bindings: Vec<LetBinding>,
+    },
 
     /// FOR loop: unnest a list into individual rows.
     For {
+        /// Variable bound to each list element.
         variable: Str,
+        /// Expression producing the list to unnest.
         list: Expr,
+        /// Variable bound to each element's position, if `WITH ORDINALITY` / `WITH OFFSET` is written.
         ordinality: Option<Str>,
         /// When true, `ordinality` is 0-based (`WITH OFFSET`); otherwise 1-based (`WITH ORDINALITY`).
         offset_keyword: bool,
     },
 
     /// Standalone FILTER statement (GQL §14.2).
-    Filter { condition: Expr },
+    Filter {
+        /// Rows for which this is not true are dropped.
+        condition: Expr,
+    },
 
     /// Search a bound graph variable against a provider. Provider-neutral at this layer;
     /// Router/vector-index lowering is a later slice.
     Search {
+        /// Variable searched (`SEARCH <binding> IN (...)`). The planner accepts a node or edge
+        /// variable; the graph executor keeps only rows whose binding is a vertex among the hits the
+        /// Router resolved from `provider`, and fails on an edge binding.
         binding: Str,
+        /// The search provider and its query, limit and filter.
         provider: SearchProviderPlan,
+        /// The `SCORE` or `DISTANCE` alias bound on each kept row.
         output: SearchOutputPlan,
     },
 
     // ──── Procedure calls ────
     /// External procedure call: CALL `proc_name(args)` [YIELD columns].
     CallProcedure {
+        /// Qualified procedure name, one part per dotted segment.
         name: Vec<Str>,
+        /// Argument expressions, in call order.
         args: Vec<Expr>,
+        /// The `YIELD` columns; `None` when no `YIELD` clause is written.
         yield_columns: Option<Vec<YieldColumn>>,
+        /// True for `OPTIONAL CALL`: an input row with no procedure result is kept rather than
+        /// dropped.
         optional: bool,
     },
 
     /// Inline procedure call: CALL { <sub-query> }.
     InlineProcedureCall {
+        /// Plan of the sub-query in braces.
         sub_plan: Box<PhysicalPlan>,
+        /// Outer variables the sub-query can see.
         scope: InlineProcedureScope,
+        /// True for `OPTIONAL CALL`: an input row with no sub-query result is kept rather than
+        /// dropped.
         optional: bool,
     },
 
     /// USE GRAPH: switch graph context for a sub-plan or scope the result.
     UseGraph {
+        /// Qualified graph name, one part per dotted segment.
         graph_name: Vec<Str>,
+        /// Operators run against the graph; `None` for a bare `USE <graph>` that switches the graph for
+        /// the following operators.
         sub_plan: Option<Vec<PlanOp>>,
     },
 
     // ──── Join operators ────
     /// Hash join between two independently computed sub-plans.
     HashJoin {
+        /// Operators of the left input.
         left: Vec<PlanOp>,
+        /// Operators of the right input.
         right: Vec<PlanOp>,
+        /// Variables bound by both inputs; rows join where all of them are equal.
         join_keys: Vec<Str>,
     },
 
     /// Cartesian product of two independent sub-plans (no shared variables).
     CartesianProduct {
+        /// Operators of the left input.
         left: Vec<PlanOp>,
+        /// Operators of the right input.
         right: Vec<PlanOp>,
     },
 
     // ──── Aggregation / Output ────
     /// GROUP BY + aggregate functions.
     Aggregate {
+        /// Grouping key expressions; empty aggregates all rows into one group.
         group_by: Vec<Expr>,
         /// Aggregate expressions evaluated per group.
         aggregates: Vec<AggregateSpec>,
@@ -725,22 +838,31 @@ pub enum PlanOp {
 
     /// RETURN / SELECT projection.
     Project {
+        /// Output columns, in order.
         columns: Vec<ProjectColumn>,
+        /// True for `RETURN DISTINCT` / `SELECT DISTINCT`: duplicate rows are removed.
         distinct: bool,
     },
 
     /// ORDER BY sorting.
-    Sort { order_by: OrderByClause },
+    Sort {
+        /// The sort keys.
+        order_by: OrderByClause,
+    },
 
     /// LIMIT / OFFSET row truncation.
     Limit {
+        /// Maximum number of rows kept; `None` when only `OFFSET` is written.
         count: Option<Expr>,
+        /// Number of leading rows skipped; `None` skips none.
         offset: Option<Expr>,
     },
 
     /// Set operation combining two sub-plans (UNION, EXCEPT, INTERSECT, OTHERWISE).
     SetOperation {
+        /// The set operator and its `ALL` / `DISTINCT` quantifier.
         op: gleaph_gql::ast::SetOp,
+        /// Plan of the right branch; the operators before this one form the left branch.
         right: Box<PhysicalPlan>,
     },
 
@@ -774,8 +896,11 @@ pub enum PlanOp {
 
     /// Intersect multiple index scans on the same variable.
     IndexIntersection {
+        /// Variable bound to each vertex that matches every scan.
         variable: Str,
+        /// The index scans to intersect.
         scans: Vec<IndexScanSpec>,
+        /// When set, only these property keys are hydrated on each bound vertex record.
         property_projection: Option<Rc<[Str]>>,
     },
 
@@ -791,8 +916,11 @@ pub enum PlanOp {
     /// `TopK`: fused Sort + Limit. Uses a heap instead of full sort
     /// when ORDER BY ... LIMIT N and k << `input_rows`.
     TopK {
+        /// The sort keys.
         order_by: OrderByClause,
+        /// Number of rows kept after `offset`.
         k: Expr,
+        /// Number of leading sorted rows skipped; `None` skips none.
         offset: Option<Expr>,
     },
 
@@ -814,44 +942,71 @@ pub enum PlanOp {
     Materialize {
         /// Columns to project/rename at the boundary. Empty = pass all.
         columns: Vec<ProjectColumn>,
+        /// True when duplicate rows are removed at the boundary.
         distinct: bool,
     },
 
     // ──── DML (Data Modification) ────
     /// Insert a new vertex with labels and properties.
     InsertVertex {
+        /// Variable bound to the new vertex, if the pattern names one.
         variable: Option<Str>,
+        /// Labels the new vertex carries.
         labels: Vec<NodeLabelRef>,
+        /// Properties set on the new vertex.
         properties: Vec<PropertyAssignment>,
     },
 
     /// Insert a new edge between two vertices.
     InsertEdge {
+        /// Variable bound to the new edge, if the pattern names one.
         variable: Option<Str>,
+        /// Variable of the endpoint written before the edge in the pattern.
         src: Str,
+        /// Variable of the endpoint written after the edge in the pattern.
         dst: Str,
+        /// Edge direction as written, from `src` to `dst`.
         direction: EdgeDirection,
+        /// Labels the new edge carries.
         labels: Vec<EdgeLabelRef>,
+        /// Properties set on the new edge.
         properties: Vec<PropertyAssignment>,
     },
 
     /// Set properties or labels on bound variables.
-    SetProperties { items: Vec<SetPlanItem> },
+    SetProperties {
+        /// The assignments, in source order.
+        items: Vec<SetPlanItem>,
+    },
 
     /// Remove properties or labels from bound variables.
-    RemoveProperties { items: Vec<RemovePlanItem> },
+    RemoveProperties {
+        /// The removals, in source order.
+        items: Vec<RemovePlanItem>,
+    },
 
     /// Delete a vertex (NODETACH — must have no edges).
-    DeleteVertex { variable: Str },
+    DeleteVertex {
+        /// Variable bound to the vertex to delete.
+        variable: Str,
+    },
 
     /// Delete a vertex and all its connected edges (DETACH DELETE).
-    DetachDeleteVertex { variable: Str },
+    DetachDeleteVertex {
+        /// Variable bound to the vertex to delete.
+        variable: Str,
+    },
 
     /// Delete an edge.
-    DeleteEdge { variable: Str },
+    DeleteEdge {
+        /// Variable bound to the edge to delete.
+        variable: Str,
+    },
 }
 
 impl PlanOp {
+    /// True if this operator mutates the graph (insert, set, remove or delete); nested sub-plans are
+    /// not inspected.
     #[must_use]
     pub fn is_dml(&self) -> bool {
         matches!(
@@ -1350,7 +1505,9 @@ fn for_each_row_expr(op: &PlanOp, mut visit: impl FnMut(&Expr)) {
 /// A property assignment for INSERT/SET operations.
 #[derive(Clone, Debug)]
 pub struct PropertyAssignment {
+    /// Property name.
     pub name: Str,
+    /// Expression giving the value.
     pub value: Expr,
 }
 
@@ -1359,23 +1516,46 @@ pub struct PropertyAssignment {
 pub enum SetPlanItem {
     /// SET v.property = value
     Property {
+        /// Bound variable whose property is set.
         variable: Str,
+        /// Property name; may be a dotted path whose first part is the top-level property.
         property: Str,
+        /// Expression giving the new value.
         value: Expr,
     },
     /// SET v = expr (replace all properties)
-    AllProperties { variable: Str, value: Expr },
+    AllProperties {
+        /// Bound variable whose properties are replaced.
+        variable: Str,
+        /// Record expression giving the new properties.
+        value: Expr,
+    },
     /// SET v IS Label
-    Label { variable: Str, label: NodeLabelRef },
+    Label {
+        /// Bound vertex variable.
+        variable: Str,
+        /// Label added to the vertex.
+        label: NodeLabelRef,
+    },
 }
 
 /// A single REMOVE plan item.
 #[derive(Clone, Debug)]
 pub enum RemovePlanItem {
     /// REMOVE v.property
-    Property { variable: Str, property: Str },
+    Property {
+        /// Bound variable.
+        variable: Str,
+        /// Property removed.
+        property: Str,
+    },
     /// REMOVE v IS Label
-    Label { variable: Str, label: NodeLabelRef },
+    Label {
+        /// Bound vertex variable.
+        variable: Str,
+        /// Label removed from the vertex.
+        label: NodeLabelRef,
+    },
 }
 
 /// A value used in index scan predicates.
@@ -1404,24 +1584,33 @@ pub enum ScanValue {
 /// A comparison that can be evaluated directly against fixed-width edge inline property bytes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EdgeInlinePropertyPredicate {
+    /// Comparison with the stored property on the left.
     pub op: CmpOp,
+    /// The value compared with.
     pub value: ScanValue,
 }
 
 /// Vector metric evaluated directly against fixed-width `VectorF32` edge inline property bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EdgeVectorMetric {
+    /// Dot product; larger is more similar.
     Dot,
+    /// Squared Euclidean distance; smaller is more similar.
     L2Squared,
+    /// Cosine distance (1 - cosine similarity); smaller is more similar.
     CosineDistance,
 }
 
 /// A vector score comparison that can be evaluated directly against edge inline property bytes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EdgeInlineVectorPredicate {
+    /// How the stored vector is scored against `query`.
     pub metric: EdgeVectorMetric,
+    /// The query vector.
     pub query: ScanValue,
+    /// Comparison with the score on the left.
     pub op: CmpOp,
+    /// The score threshold compared with.
     pub threshold: ScanValue,
 }
 
@@ -1429,12 +1618,17 @@ pub struct EdgeInlineVectorPredicate {
 /// semantics are resolved here.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SearchProviderPlan {
+    /// Search a named vector index (`VECTOR INDEX name FOR query [WHERE filter] LIMIT limit`).
     VectorIndex {
+        /// Qualified index name, one part per dotted segment.
         index_name: Vec<Str>,
+        /// Expression giving the query vector.
         query: Expr,
         /// The full-text index ranked alongside the vector index in a hybrid search.
         text: Option<Box<TextRetrieverPlan>>,
+        /// Expression giving the maximum number of hits.
         limit: Expr,
+        /// Optional `WHERE` predicate restricting the hits.
         filter: Option<Expr>,
     },
 }
@@ -1443,7 +1637,9 @@ pub enum SearchProviderPlan {
 /// vector index's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextRetrieverPlan {
+    /// Qualified text index name, one part per dotted segment.
     pub index_name: Vec<Str>,
+    /// Expression giving the text query.
     pub query: Expr,
     /// `WEIGHT` of the vector index's ranking; absent is 1.
     pub vector_weight: Option<Expr>,
@@ -1452,6 +1648,7 @@ pub struct TextRetrieverPlan {
 }
 
 impl SearchProviderPlan {
+    /// Expression giving the query vector.
     #[must_use]
     pub fn query(&self) -> &Expr {
         match self {
@@ -1459,6 +1656,7 @@ impl SearchProviderPlan {
         }
     }
 
+    /// Expression giving the maximum number of hits.
     #[must_use]
     pub fn limit(&self) -> &Expr {
         match self {
@@ -1466,6 +1664,7 @@ impl SearchProviderPlan {
         }
     }
 
+    /// The provider's `WHERE` predicate, if written.
     #[must_use]
     pub fn filter(&self) -> Option<&Expr> {
         match self {
@@ -1500,21 +1699,27 @@ impl SearchProviderPlan {
 /// Output alias for a `PlanOp::Search`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SearchOutputPlan {
+    /// Whether the alias holds a score or a distance.
     pub kind: SearchOutputKind,
+    /// Variable bound to the score or distance on each row.
     pub alias: Str,
 }
 
 /// Whether a search output alias represents a score or a distance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SearchOutputKind {
+    /// `SCORE AS alias`: larger means a better match.
     Score,
+    /// `DISTANCE AS alias`: smaller means a better match.
     Distance,
 }
 
 /// Variable-length expansion bounds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VarLenSpec {
+    /// Minimum number of hops.
     pub min: u64,
+    /// Maximum number of hops; `None` for no upper bound.
     pub max: Option<u64>,
 }
 
@@ -1524,7 +1729,12 @@ pub enum ShortestPathCost {
     /// Unweighted hop count (breadth-first).
     HopCount,
     /// Per-hop edge cost from an extension expression; total path cost is the sum.
-    EdgeCostExpr { edge_var: Str, expr: Expr },
+    EdgeCostExpr {
+        /// Variable that `expr` uses to refer to each hop's edge.
+        edge_var: Str,
+        /// Per-edge cost expression.
+        expr: Expr,
+    },
 }
 
 /// Shortest-path mode.
@@ -1592,7 +1802,9 @@ pub struct AggregateSpec {
 /// A column in a Project op.
 #[derive(Clone, Debug)]
 pub struct ProjectColumn {
+    /// Expression giving the column value.
     pub expr: Expr,
+    /// Column name from `AS`; `None` derives the name from the expression.
     pub alias: Option<Str>,
 }
 
@@ -1679,23 +1891,32 @@ pub struct CyclicPattern {
 /// Planner-side summary of whether one `USE GRAPH` sub-plan can be translated for remote pushdown.
 #[derive(Clone, Debug)]
 pub struct UseGraphPushdownInfo {
+    /// Name of the focused graph.
     pub graph_name: String,
+    /// True when the sub-plan can be sent to the remote graph.
     pub supported: bool,
+    /// Why the sub-plan cannot be pushed down; `None` when `supported`.
     pub reason: Option<String>,
 }
 
 /// A column yielded from a procedure call.
 #[derive(Clone, Debug)]
 pub struct YieldColumn {
+    /// Column name the procedure yields.
     pub name: Str,
+    /// Variable the column is bound to (`AS`); `None` keeps `name`.
     pub alias: Option<Str>,
 }
 
 /// A single index scan specification for index intersection.
 #[derive(Clone, Debug)]
 pub struct IndexScanSpec {
+    /// The indexed vertex property.
     pub property: Str,
+    /// The probe value.
     pub value: ScanValue,
+    /// Always `Eq` from the planner (intersections are built from equality conjuncts only); the
+    /// graph executor rejects any other comparison.
     pub cmp: CmpOp,
 }
 
@@ -1788,12 +2009,19 @@ pub enum TextScanMode {
     /// Threshold mode (the decided contract's `WHERE text_score(…) > t` shape): keep
     /// vertices whose relevance score satisfies `cmp bound`. `Ge` is accepted alongside
     /// `Gt`; any other operator never lowers and fails closed at plan validation.
-    Threshold { cmp: CmpOp, bound: ScanValue },
+    Threshold {
+        /// `Gt` or `Ge`.
+        cmp: CmpOp,
+        /// Score threshold: a literal or a parameter.
+        bound: ScanValue,
+    },
     /// Top-k mode (the decided contract's `ORDER BY text_score(…) DESC LIMIT k` shape,
     /// plus the `ASC` shapes): deliver only the `limit` rows under the `rank`
     /// contract. `limit` is an Int64 literal or a parameter resolved by the executor.
     TopK {
+        /// Number of rows delivered.
         limit: ScanValue,
+        /// Score direction and null placement.
         rank: TextTopkRank,
     },
     /// Compound mode (plan 0329): the fused `WHERE text_score(v.prop, Q) cmp t` +
@@ -1804,9 +2032,13 @@ pub enum TextScanMode {
     /// (parity with the `TopK` lowering); the bound may be a literal or a parameter
     /// (parity with `Threshold`).
     ThresholdTopK {
+        /// `Gt` or `Ge`.
         cmp: CmpOp,
+        /// Score threshold: a literal or a parameter.
         bound: ScanValue,
+        /// Number of rows delivered after the threshold.
         limit: ScanValue,
+        /// Score direction and null placement.
         rank: TextTopkRank,
     },
 }
@@ -1814,11 +2046,19 @@ pub enum TextScanMode {
 /// An edge in a WCOJ plan: directed hop from pattern `src` to `dst` (cycle closes on last→first).
 #[derive(Clone, Debug)]
 pub struct WcojEdge {
+    /// Vertex variable the hop starts from.
     pub src: Str,
+    /// Vertex variable the hop reaches.
     pub dst: Str,
+    /// Variable bound to the traversed edge.
     pub variable: Str,
+    /// Single edge label to follow; `None` for any label or when `label_expr` is set.
     pub label: Option<EdgeLabelRef>,
+    /// General edge label predicate; when set, `label` is `None`.
     pub label_expr: Option<LabelExpr>,
+    /// Direction of the [`PlanOp::Expand`] this hop came from, read from `src` to `dst` as written
+    /// in the pattern; a cycle hop is taken only when its `Expand` already runs `src` to `dst`, so
+    /// it is never flipped.
     pub direction: EdgeDirection,
     /// Variable-length segment (`None` = exactly one edge).
     pub var_len: Option<VarLenSpec>,
@@ -1851,11 +2091,17 @@ pub struct SemiHop {
 /// `emit_scan_for_node` must honor this seed or the plan loses the predicate entirely.
 #[derive(Clone, Debug)]
 pub struct TextSeedInfo {
+    /// Variable whose seed scan becomes the [`PlanOp::TextScan`].
     pub variable: Str,
+    /// Label of the variable; text coverage is declared per label and property.
     pub label: NodeLabelRef,
+    /// The TEXT-indexed vertex property.
     pub property: Str,
+    /// The query text and match kind.
     pub query: TextQuery,
+    /// `Gt` or `Ge`.
     pub cmp: CmpOp,
+    /// Score threshold: a literal or a parameter.
     pub bound: ScanValue,
 }
 
@@ -1872,21 +2118,38 @@ pub struct AnchorInfo {
 #[derive(Clone, Debug)]
 pub enum AnchorSource {
     /// Equality predicate on an indexed property (best selectivity).
-    PropertyEquality { property: Str },
+    PropertyEquality {
+        /// The indexed property.
+        property: Str,
+    },
     /// Inline property from pattern: `(n:Label {prop: value})` or `(n WHERE n.prop = value)`.
-    InlinePropertyEquality { property: Str },
+    InlinePropertyEquality {
+        /// The inline property.
+        property: Str,
+    },
     /// Range predicate on an indexed property.
     PropertyRange {
+        /// The indexed property.
         property: Str,
+        /// The range bound.
         value: ScanValue,
+        /// Comparison with the property on the left.
         cmp: CmpOp,
     },
     /// Non-negated `STARTS WITH` prefix predicate on a range-indexed TEXT
     /// property. The pattern is a Text literal or a parameter; anything else
     /// never anchors and stays in the residual filter.
-    PropertyPrefix { property: Str, pattern: ScanValue },
+    PropertyPrefix {
+        /// The range-indexed TEXT property.
+        property: Str,
+        /// The prefix: a Text literal or a parameter.
+        pattern: ScanValue,
+    },
     /// Lowest-cardinality label.
-    LabelCardinality { label: NodeLabelRef },
+    LabelCardinality {
+        /// The label with the fewest vertices.
+        label: NodeLabelRef,
+    },
     /// Schema-inferred endpoint.
     SchemaEndpoint,
     /// Full scan fallback.

@@ -34,8 +34,11 @@ impl<M: Memory> StableGraphMetadata<M> {
 }
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+/// Where this shard sits in a federation: its router, its shard id and its derived-index targets.
 pub struct FederationRouting {
+    /// Router canister trusted to drive this shard; never the anonymous principal.
     pub router_canister: Principal,
+    /// This shard's id in the router's shard registry.
     pub shard_id: ShardId,
     /// The shard's property-index target. `Principal::anonymous()` is the indexless sentinel
     /// (ADR 0054): the shard runs without an index canister until the Router retrofits an attach,
@@ -78,7 +81,9 @@ pub enum TextTarget {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+/// Why graph metadata was rejected before it was stored.
 pub enum GraphMetadataError {
+    /// The logical graph name is longer than the stored limit; carries the reason text.
     InvalidLogicalGraphName(String),
     /// The federation-routing `router_canister` (or the derived `vector_canister`) was the
     /// anonymous principal, which can never be a trusted federation identity. An anonymous
@@ -158,20 +163,35 @@ impl GraphMetadataV1 {
 /// Versioned graph metadata for stable storage and upgrade-safe evolution.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug)]
 pub enum GraphMetadata {
+    /// Layout revision 1.
     V1(GraphMetadataV1),
 }
 
 impl GraphMetadata {
+    /// Check the metadata before it is written to stable memory.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphMetadataError::InvalidLogicalGraphName`] when the name is too long, and
+    /// [`GraphMetadataError::AnonymousFederationPrincipal`] when the router, vector or an attached
+    /// text target is the anonymous principal.
     pub fn validate_for_store(&self) -> Result<(), GraphMetadataError> {
         match self {
             GraphMetadata::V1(v) => v.validate_for_store(),
         }
     }
 
+    /// Check a logical graph name against the stored length limit.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`GraphMetadataError::InvalidLogicalGraphName`] when `name` exceeds
+    /// `MAX_LOGICAL_GRAPH_NAME_BYTES` UTF-8 bytes.
     pub fn validate_name(name: &str) -> Result<(), GraphMetadataError> {
         GraphMetadataV1::validate_name(name)
     }
 
+    /// Human-facing graph name, or `None` when none was set.
     #[must_use]
     pub fn logical_graph_name(&self) -> Option<String> {
         match self {
@@ -179,12 +199,14 @@ impl GraphMetadata {
         }
     }
 
+    /// Replace the logical graph name without validating it; `None` clears it.
     pub fn set_logical_graph_name(&mut self, name: Option<String>) {
         match self {
             GraphMetadata::V1(v) => v.logical_graph_name = name,
         }
     }
 
+    /// Federation routing, or `None` on a standalone graph.
     #[must_use]
     pub fn federation_routing(&self) -> Option<FederationRouting> {
         match self {
@@ -192,12 +214,14 @@ impl GraphMetadata {
         }
     }
 
+    /// Replace the federation routing without validating it; `None` makes the graph standalone.
     pub fn set_federation_routing(&mut self, federation_routing: Option<FederationRouting>) {
         match self {
             GraphMetadata::V1(v) => v.federation_routing = federation_routing,
         }
     }
 
+    /// Whether federation routing is set.
     #[must_use]
     pub fn federation_configured(&self) -> bool {
         match self {

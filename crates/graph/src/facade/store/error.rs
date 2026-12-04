@@ -7,20 +7,29 @@ use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId};
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
 use std::fmt;
 
+/// Why a [`GraphStore`](super::GraphStore) read or write failed.
 #[derive(Debug)]
 pub enum GraphStoreError {
+    /// The topology store (vertices, edge buckets) refused the operation.
     Graph(TopologyError),
+    /// The property-name catalog refused a lookup or insert.
     PropertyCatalog(PropertyCatalogError),
+    /// A vertex label write was refused.
     VertexLabel(VertexLabelStoreError),
+    /// A vertex or edge property write was refused (reserved id or unpersistable value).
     PropertyValue(VertexPropertyStoreError),
     /// `DELETE` vertex without `DETACH` while the vertex still has incident edges.
     VertexNotDetached {
+        /// The vertex that still has edges.
         vertex_id: VertexId,
     },
     /// No outgoing edge record matches the handle on the owner's forward row.
     EdgeNotFound {
+        /// Owner vertex of the handle.
         owner_vertex_id: VertexId,
+        /// Wire label bucket of the handle.
         label_id: TaggedEdgeLabelId,
+        /// Logical slot within the bucket.
         slot_index: u32,
     },
     /// Edge label id is outside the inline edge band `0x0001..=0x3FFF`.
@@ -29,21 +38,27 @@ pub enum GraphStoreError {
     InvalidEdgeInlinePropertyBytesWidth(usize),
     /// Stored edge-inline-property-bytes bytes do not match the catalog label's configured width.
     EdgeInlinePropertyBytesWidthMismatch {
+        /// Catalog label, or `None` for unlabeled edges.
         label: Option<EdgeLabelId>,
+        /// Byte width the label is configured for.
         expected: usize,
+        /// Byte width supplied.
         actual: usize,
     },
     /// Remote CSR edge endpoints are not supported without federation stable.
     RemoteEdgeNotSupported,
     /// Federated expand returned or attempted to send invalid edge-inline-property-bytes bytes.
     FederatedExpandPayload {
+        /// Human-readable decode or encode failure.
         detail: String,
     },
     /// Shard-local CSR row is tombstoned.
     VertexTombstoned,
     /// One vertex item repeats an initial property id.
     DuplicateBulkVertexProperty {
+        /// Zero-based position of the vertex item in the request.
         vertex_ordinal: usize,
+        /// The repeated property id.
         property_id: PropertyId,
     },
     /// `CounterpartScan` failed to resolve the canonical edge occurrence.

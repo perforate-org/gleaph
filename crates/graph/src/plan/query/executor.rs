@@ -58,7 +58,15 @@ use std::collections::BTreeMap;
 #[cfg(all(feature = "canbench", target_family = "wasm"))]
 use canbench_rs::bench_scope;
 
+/// Runs a read plan against a graph and returns materialized rows.
 pub trait PlanQueryExecutor {
+    /// Execute `plan` synchronously without a property index and materialize its output rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PlanQueryError`] for an unsupported operator or expression, an unbound
+    /// variable, a missing parameter or Router-resolved name, a failed expression, or a
+    /// [`PlanQueryError::Store`] read failure.
     fn execute_plan_query(
         &self,
         plan: &PhysicalPlan,
@@ -78,8 +86,10 @@ impl PlanQueryExecutor for GraphStore {
     }
 }
 
+/// Materialized query output: one column-name-to-value map per row, in result order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanQueryResult {
+    /// Result rows; a missing output column reads as [`Value::Null`].
     pub rows: Vec<BTreeMap<String, Value>>,
 }
 
@@ -87,6 +97,11 @@ impl PlanQueryResult {
     /// Hydrate binding rows into GQL [`Value`] rows (paths become [`Value::Path`], vertices full
     /// records, etc.). Inverse of [`execute_plan_query_bindings`] + this constructor is
     /// [`execute_plan_query`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlanQueryError::MissingBinding`] when a bound vertex no longer exists, and
+    /// [`PlanQueryError::Store`] when a bound element cannot be read.
     pub fn try_from_plan_rows(
         store: &GraphStore,
         element_id_key: &ElementIdEncodingKey,
@@ -98,16 +113,20 @@ impl PlanQueryResult {
     }
 }
 
+/// What one variable is bound to in a binding row.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PlanBinding {
+    /// A vertex stored on this shard.
     Vertex(VertexId),
     /// Neighbor bound via a shard-local remote ref (logical id only on this shard).
     RemoteVertex(GlobalVertexId),
+    /// One edge, with the inline bytes read at expand time.
     Edge(EdgeBinding),
     /// Edges along a variable-length expand (`{min,max}` quantifier), in hop order.
     EdgeGroup(std::sync::Arc<[EdgeBinding]>),
     /// Vertices along a variable-length expand hop sequence (near or far group), in hop order.
     VertexGroup(std::sync::Arc<[VertexId]>),
+    /// A computed value (projection, `LET`, aggregate, parameter).
     Value(Value),
     /// Shortest-path walk materialized to [`Value::Path`] only in [`binding_to_value`] / expression eval.
     Path(PathBinding),
@@ -131,6 +150,12 @@ pub use crate::plan::seed_anchor::SeededPlan;
 
 /// Execute a read plan through [`execute_ops`] and return binding rows (paths stay
 /// [`PlanBinding::Path`] until [`materialize_plan_rows`] or [`PlanQueryResult::try_from_plan_rows`]).
+///
+/// # Errors
+///
+/// Returns a [`PlanQueryError`] for an unsupported operator or expression, an unbound variable,
+/// a missing parameter or Router-resolved name, a failed expression, a failed property-index
+/// call, or a [`PlanQueryError::Store`] read failure.
 pub async fn execute_plan_query_bindings(
     store: &GraphStore,
     plan: &PhysicalPlan,
@@ -154,6 +179,12 @@ pub async fn execute_plan_query_bindings(
 
 /// Like [`execute_plan_query_bindings`] but starts from the rows `start` carries; Router seed rows
 /// have already replaced the leading anchors they bind (see [`SeededPlan`]).
+///
+/// # Errors
+///
+/// Returns a [`PlanQueryError`] for an unsupported operator or expression, an unbound variable,
+/// a missing parameter or Router-resolved name, a failed expression, a failed property-index
+/// call, or a [`PlanQueryError::Store`] read failure.
 pub async fn execute_plan_query_bindings_with_initial_rows(
     store: &GraphStore,
     start: SeededPlan<'_>,
@@ -198,6 +229,12 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
     })
 }
 
+/// Hydrate binding rows into value rows, every binding of each row as a column.
+///
+/// # Errors
+///
+/// Returns [`PlanQueryError::MissingBinding`] when a bound vertex no longer exists, and
+/// [`PlanQueryError::Store`] when a bound element cannot be read.
 pub fn materialize_plan_rows(
     store: &GraphStore,
     element_id_key: &ElementIdEncodingKey,
@@ -206,6 +243,13 @@ pub fn materialize_plan_rows(
     super::materialize::materialize_plan_rows(store, element_id_key, rows, &OutputSchema::default())
 }
 
+/// Hydrate binding rows into value rows shaped by `schema`'s output columns (all bindings when
+/// the schema is empty).
+///
+/// # Errors
+///
+/// Returns [`PlanQueryError::MissingBinding`] when a bound vertex no longer exists, and
+/// [`PlanQueryError::Store`] when a bound element cannot be read.
 pub fn materialize_plan_rows_for_schema(
     store: &GraphStore,
     element_id_key: &ElementIdEncodingKey,
@@ -215,6 +259,15 @@ pub fn materialize_plan_rows_for_schema(
     super::materialize::materialize_plan_rows(store, element_id_key, rows, schema)
 }
 
+/// Execute a read plan and hydrate its rows against the plan's output schema.
+///
+/// The element-id key comes from `execution`; production builds panic without one.
+///
+/// # Errors
+///
+/// Returns a [`PlanQueryError`] for an unsupported operator or expression, an unbound variable,
+/// a missing parameter or Router-resolved name, a failed expression, a failed property-index
+/// call, or a [`PlanQueryError::Store`] read failure.
 pub async fn execute_plan_query(
     store: &GraphStore,
     plan: &PhysicalPlan,

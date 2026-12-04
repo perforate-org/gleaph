@@ -331,6 +331,7 @@ pub fn expr_mentions_text_score(expr: &Expr) -> bool {
     found
 }
 
+/// True when any `ORDER BY` key calls a text scoring function such as `text_score`.
 #[must_use]
 pub fn order_mentions_text_score(order_by: &OrderByClause) -> bool {
     order_by

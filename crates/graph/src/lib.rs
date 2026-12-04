@@ -1,3 +1,9 @@
+//! Gleaph graph shard canister (`gleaph-graph`).
+//!
+//! Owns one shard's canonical graph storage (vertices, edges, labels and properties) in stable
+//! memory and executes router-issued GQL plan wires against it. The crate root keeps only the
+//! Candid surface; handlers live in `canister`, storage in [`facade`] and plan execution in
+//! [`plan`].
 #![cfg_attr(
     test,
     expect(
@@ -26,7 +32,6 @@
     clippy::manual_let_else,
     clippy::many_single_char_names,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_continue,
     clippy::needless_pass_by_value,
@@ -41,7 +46,6 @@
     clippy::unwrap_used,
     clippy::used_underscore_binding,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     unreachable_pub,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -718,4 +722,10 @@ fn finalize_bulk_ingest(
     canister::handlers::finalize_bulk_ingest(args)
 }
 
-ic_cdk::export_candid!();
+/// Candid export, kept in its own module so the `get_candid_pointer` it generates stays out of the
+/// crate's documented surface.
+mod candid_export {
+    use super::GraphInitArgs;
+
+    ic_cdk::export_candid!();
+}

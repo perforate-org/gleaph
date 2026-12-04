@@ -173,6 +173,12 @@ impl From<ask::AskError> for ConfigError {
 }
 
 /// Execute `gleaph config`.
+///
+/// # Errors
+///
+/// Returns [`ConfigError::Router`] when arguments are inconsistent or out of range, the Router
+/// connection or a Router call fails, and [`ConfigError::Json`] when the report cannot be
+/// rendered.
 pub fn execute(args: ConfigArgs) -> Result<(), ConfigError> {
     match args.command {
         ConfigCommand::Ask(args) => ask_config(args),

@@ -29,7 +29,15 @@ use gleaph_graph_kernel::plan_exec::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+/// Runs the mutation operators of a physical plan against a graph.
 pub trait PlanMutationExecutor {
+    /// Execute every op of `plan` with no parameters and return the resulting bindings.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PlanMutationError`] for an unsupported operator or item, an unbound
+    /// variable, a missing parameter or Router-resolved name, an invalid property value or
+    /// expression, or a [`PlanMutationError::Store`] failure.
     fn execute_plan_mutations(
         &self,
         plan: &PhysicalPlan,
@@ -43,15 +51,23 @@ pub trait PlanMutationExecutor {
 /// reconciliation keys the same reservation and matches it by `owner_element_id`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingUniqueRelease {
+    /// Constraint the freed value belongs to.
     pub constraint_id: ConstraintNameId,
+    /// Canonical encoded key of the freed value.
     pub encoded_value: Vec<u8>,
+    /// Encoded element id of the element that owned the value.
     pub owner_element_id: Vec<u8>,
 }
 
+/// What a mutation segment produced: its variable bindings and the bookkeeping the caller
+/// journals and emits afterwards.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PlanMutationBindings {
+    /// Vertex variables bound by the segment (inserted or seeded), by variable name.
     pub vertices: BTreeMap<String, VertexId>,
+    /// Edge variables bound by the segment, by variable name.
     pub edges: BTreeMap<String, EdgeHandle>,
+    /// Net per-label vertex and edge count changes of the segment.
     pub label_stats_delta: LabelStatsDelta,
     /// `CALL ... YIELD` columns from Gleaph finalize procedures in this plan.
     pub procedure_yields: BTreeMap<String, Value>,
@@ -118,6 +134,14 @@ impl PlanMutationExecutor for GraphStore {
     }
 }
 
+/// Execute `ops` synchronously once, with no seed bindings, under mutation id zero.
+///
+/// # Errors
+///
+/// Returns a [`PlanMutationError`] for an unsupported operator or item, an unbound variable, a
+/// missing parameter or Router-resolved name, an invalid property value or expression, or a
+/// [`PlanMutationError::Store`] failure. Writes made before the error are not undone here; the
+/// IC message rollback discards them.
 pub fn execute_ops(
     store: &GraphStore,
     ops: &[PlanOp],
@@ -401,7 +425,9 @@ async fn execute_ops_with_bindings_async(
 /// One read-phase binding row projected to the vertex/edge handles a mutation tail can seed.
 #[derive(Clone, Debug, Default)]
 pub struct SeededMutationRow {
+    /// Vertex variables bound by the read phase, by variable name.
     pub vertices: BTreeMap<String, VertexId>,
+    /// Edge variables bound by the read phase, by variable name.
     pub edges: BTreeMap<String, EdgeHandle>,
 }
 
@@ -433,6 +459,13 @@ pub fn read_prefix_len(ops: &[PlanOp]) -> usize {
 /// bindings reset per row; label-stats and hot-forward accounting accumulate across the
 /// whole batch, which executes as a single shard-local segment with no inter-canister
 /// `await` between writes.
+///
+/// # Errors
+///
+/// Returns a [`PlanMutationError`] for an unsupported operator or item, an unbound variable, a
+/// missing parameter or Router-resolved name, an invalid property value or expression, or a
+/// [`PlanMutationError::Store`] failure. Writes made before the error are not undone here; the
+/// IC message rollback discards them.
 pub async fn execute_mutation_tail_async(
     store: &GraphStore,
     mutation_ops: &[PlanOp],

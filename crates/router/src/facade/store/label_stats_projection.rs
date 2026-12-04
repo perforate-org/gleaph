@@ -27,6 +27,8 @@ pub struct AdvanceLabelStatsProjectionResult {
 }
 
 impl RouterStore {
+    /// Highest event sequence number of shard `shard_id` of graph `graph_id` whose label-stats
+    /// deltas the router has applied; [`ShardEventSeq::ZERO`] before the first one.
     #[must_use]
     pub fn label_stats_projection_cursor(
         &self,
@@ -53,6 +55,8 @@ impl RouterStore {
         });
     }
 
+    /// Router-wide aggregate stats of vertex label `label_id` in graph `graph_id`, summed over its
+    /// shards; all zero when no delta for it was applied.
     #[must_use]
     pub fn vertex_label_stats(
         &self,
@@ -64,6 +68,8 @@ impl RouterStore {
             .unwrap_or_default()
     }
 
+    /// Router-wide aggregate stats of edge label `label_id` in graph `graph_id`, summed over its
+    /// shards; all zero when no delta for it was applied.
     #[must_use]
     pub fn edge_label_stats(
         &self,
@@ -75,6 +81,8 @@ impl RouterStore {
             .unwrap_or_default()
     }
 
+    /// Live vertices of label `label_id` on shard `shard_id` of graph `graph_id`, as projected
+    /// from that shard's deltas; 0 when none were applied.
     #[must_use]
     pub fn vertex_label_shard_live_count(
         &self,
@@ -87,6 +95,8 @@ impl RouterStore {
             .unwrap_or(0)
     }
 
+    /// Live edges of label `label_id` on shard `shard_id` of graph `graph_id`, as projected from
+    /// that shard's deltas; 0 when none were applied.
     #[must_use]
     pub fn edge_label_shard_live_count(
         &self,

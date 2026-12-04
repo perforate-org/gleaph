@@ -230,11 +230,19 @@ impl Routing {
 /// Build routing candidates from the local prepared directory.
 ///
 /// Update operations are included so callers can see them, but [`route`] never routes to them.
+///
+/// # Errors
+///
+/// Returns [`AskError::Prepared`] when the prepared directory fails local validation.
 pub fn candidates(root: &Path) -> Result<Vec<Candidate>, AskError> {
     candidates_with_overrides(root, &BTreeMap::new())
 }
 
 /// Build routing candidates, overriding descriptions with the given catalog entries.
+///
+/// # Errors
+///
+/// Returns [`AskError::Prepared`] when the prepared directory fails local validation.
 pub fn candidates_with_overrides(
     root: &Path,
     overrides: &BTreeMap<String, String>,
@@ -613,6 +621,12 @@ fn ratio(part: usize, whole: usize) -> f64 {
 }
 
 /// Parse a golden-set JSONL document.
+///
+/// # Errors
+///
+/// Returns [`AskError::GoldenSet`] for a line that is not a valid item, and
+/// [`AskError::AmbiguousGoldenItem`] for an item with neither `expected_op` nor
+/// `expect_abstain`.
 pub fn parse_golden_set(input: &str) -> Result<Vec<GoldenItem>, AskError> {
     let mut items = Vec::new();
     for (index, line) in input.lines().enumerate() {
@@ -782,6 +796,11 @@ pub struct ComparisonOptions<'a> {
 /// Model failures are counted and treated as abstentions, so a flaky endpoint degrades to the
 /// baseline's abstain behaviour instead of aborting a long evaluation. When `shadow` is given,
 /// one JSONL record per item captures both decisions for later calibration.
+///
+/// # Errors
+///
+/// Returns [`AskError::Shadow`] when the shadow log cannot be opened or written; model failures
+/// are not errors.
 pub fn evaluate_comparison(
     items: &[GoldenItem],
     candidates: &[Candidate],
@@ -897,8 +916,8 @@ fn append_line(path: &Path, record: &serde_json::Value) -> Result<(), AskError> 
         .map_err(|error| AskError::Shadow(error.to_string()))
 }
 
-/// Run `gleaph ask`.
-/// One prepared-query execution requested by the lexical `gleaph ask` fallback.
+/// One prepared-query execution that [`execute`] returns from an answer run without `--graph`;
+/// the caller sends it to the Router as a prepared run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ExecutionRequest {
     /// Registered prepared-operation name, including the depth/hop variant when applicable.
@@ -909,6 +928,10 @@ pub struct ExecutionRequest {
 
 /// Map an operation plus extracted bindings onto a registered prepared-query variant and its
 /// parameters. Repetition bounds select a variant because GQL quantifiers are literals.
+///
+/// # Errors
+///
+/// Returns [`AskError::Slots`] when a binding the operation needs is missing or not an integer.
 pub fn execution_plan(
     operation: &str,
     bindings: &slots::SlotBindings,
@@ -1115,6 +1138,11 @@ fn model_routing_client(
 }
 
 /// Build a Router routing client over a live agent. Shared by `ask` and `route`.
+///
+/// # Errors
+///
+/// Returns [`AskError::Inference`] when the transport cannot be built or `canister` is not a
+/// principal.
 pub fn connect_routing_client(
     canister: &str,
     graph: &str,
@@ -1220,6 +1248,7 @@ struct CalibrationRow {
     rule_abstain: bool,
 }
 
+/// Abstain-threshold recommendation from `gleaph ask --calibrate` over a labelled dev set.
 #[derive(Debug, serde::Serialize)]
 pub struct CalibrationReport {
     /// Graph whose dev set was calibrated.
@@ -1575,6 +1604,25 @@ fn print_answer(
     Ok(())
 }
 
+/// Run `gleaph ask` (`AskMode::Answer`) or `gleaph interpret` (`AskMode::Interpret`) against the
+/// prepared directory `dir`.
+///
+/// Evaluation (`--eval`, `--slot-eval`), calibration and interpret runs print their report and
+/// return `Ok(None)`. With `--graph`, an answer run prints the Router's answer and returns
+/// `Ok(None)`. Only an answer run without `--graph` can return `Ok(Some(_))`: it routes the
+/// question locally (lexical baseline, or the `--model-url` decision model when set) and returns
+/// the prepared execution for the caller to send, or `Ok(None)` when no operation is routed or
+/// the routed operation's slots cannot be bound.
+///
+/// # Errors
+///
+/// Returns [`AskError::MissingDirectory`] when `dir` is not a directory,
+/// [`AskError::MissingQuestion`] when neither a question nor an evaluation file is given,
+/// [`AskError::Io`], [`AskError::Catalog`], [`AskError::GoldenSet`] or
+/// [`AskError::AmbiguousGoldenItem`] for unreadable or invalid inputs, [`AskError::Prepared`]
+/// when the prepared directory is invalid, [`AskError::Slots`] for missing or invalid slot
+/// inputs, [`AskError::Inference`] or [`AskError::Answer`] when model routing or the Router
+/// answer fails, and [`AskError::Shadow`] when the shadow log cannot be written.
 pub fn execute(
     args: &AskArgs,
     dir: &Path,
@@ -2166,6 +2214,11 @@ fn print_routing(question: &str, routing: &Routing, json: bool) {
 }
 
 /// Load a routing-description override catalog (`{ "<op>": "<use when>" }`).
+///
+/// # Errors
+///
+/// Returns [`AskError::Io`] when the file cannot be read, and [`AskError::Catalog`] when it is
+/// not a JSON string-to-string object.
 pub fn load_catalog(path: &Path) -> Result<BTreeMap<String, String>, AskError> {
     let text = fs::read_to_string(path).map_err(|error| AskError::Io(error.to_string()))?;
     serde_json::from_str(&text).map_err(|error| AskError::Catalog(error.to_string()))

@@ -13,12 +13,10 @@
     clippy::fn_params_excessive_bools,
     clippy::format_collect,
     clippy::indexing_slicing,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
     clippy::single_match_else,
     clippy::struct_excessive_bools,
-    missing_docs,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![expect(
@@ -117,21 +115,37 @@ fn validate_pocket_ic_server_binary(path: &Path, version: &str) -> Result<(), St
     Err(format!("expected pocket-ic-server {version}, got {line:?}"))
 }
 
+/// Logical graph name the single- and two-shard fixtures register.
 pub const GRAPH_NAME: &str = "gleaph.pocket_ic";
+/// Logical graph name of the home graph in the two-graph fixtures.
 pub const GRAPH_HOME_NAME: &str = "tenant_a";
+/// Logical graph name of the remote graph in the two-graph fixtures.
 pub const GRAPH_REMOTE_NAME: &str = "tenant_b";
+/// Shard of `graph_source`; also the only shard of each one-shard logical graph.
 pub const SOURCE_SHARD: ShardId = ShardId::new(0);
+/// Second shard of the two-shard fixture, held by `graph_dest`.
 pub const DEST_SHARD: ShardId = ShardId::new(1);
 
+/// A Router, its index canisters and up to two graph shards on one PocketIC instance.
+///
+/// Every canister id is that of an installed canister except where a fixture says otherwise:
+/// an unused graph slot is `Principal::anonymous()`.
 pub struct FederationEnv {
+    /// The instance every canister of this environment runs on.
     pub pic: PocketIc,
+    /// Router issuing principal: the bootstrap admin and owner of every fixture graph.
     pub admin: Principal,
+    /// The Router canister.
     pub router: Principal,
+    /// Property-index canister of the source (or only) shard.
     pub index: Principal,
     /// Second federation index canister when one exists; equals `index` for
     /// single-index topologies. Lets upgrade tests reach every index canister.
     pub index_dest: Principal,
+    /// Graph canister of `SOURCE_SHARD`, or of the home graph in the two-graph fixture.
     pub graph_source: Principal,
+    /// Graph canister of `DEST_SHARD`, or of the remote graph in the two-graph fixture;
+    /// `Principal::anonymous()` when the fixture has one shard.
     pub graph_dest: Principal,
 }
 
@@ -265,107 +279,170 @@ pub fn graph_shard_provision_args(
     }
 }
 
+/// Two one-shard logical graphs (home and remote), each with its own index canister.
 pub struct TwoGraphTwoIndexEnv {
+    /// The instance every canister of this environment runs on.
     pub pic: PocketIc,
+    /// Router issuing principal and owner of both graphs.
     pub admin: Principal,
+    /// The Router canister.
     pub router: Principal,
+    /// Index canister of the home graph's shard.
     pub index_home: Principal,
+    /// Index canister of the remote graph's shard.
     pub index_remote: Principal,
+    /// Graph canister of the home graph (`GRAPH_HOME_NAME`).
     pub graph_home: Principal,
+    /// Graph canister of the remote graph (`GRAPH_REMOTE_NAME`).
     pub graph_remote: Principal,
 }
 
+/// Candid init arguments of the graph canister, mirroring the canister's own type.
 #[derive(CandidType, serde::Deserialize)]
 pub struct GraphInitArgs {
+    /// Logical graph this shard belongs to.
     pub logical_graph_name: Option<String>,
+    /// Router to federate with; required together with `shard_id`.
     pub router_canister: Option<Principal>,
+    /// This canister's shard ordinal within its logical graph.
     pub shard_id: Option<ShardId>,
+    /// Index canister the shard sends its postings to; passed at install because init cannot call.
     pub index_canister: Option<Principal>,
 }
 
+/// Candid init arguments of the property-index canister.
 #[derive(CandidType)]
 pub struct IndexInitArgs {
+    /// The only Router the index canister accepts calls from.
     pub router_canister: Principal,
 }
 
+/// Reply of the graph canister's `e2e_insert_vertex*` hooks.
 #[derive(CandidType, Clone, Debug, serde::Deserialize)]
 pub struct E2eInsertVertexResult {
+    /// Vertex id within the shard that inserted it.
     pub local_vertex_id: u32,
+    /// Graph-wide id of the same vertex (shard plus local id).
     pub global_vertex_id: GlobalVertexId,
 }
 
+/// Arguments of the graph canister's `e2e_insert_directed_edge` hook.
 #[derive(CandidType, Clone, Debug, serde::Deserialize)]
 pub struct E2eInsertDirectedEdgeArgs {
+    /// Shard-local id of the edge's source vertex.
     pub source_local_vertex_id: u32,
+    /// Shard-local id of the edge's target vertex.
     pub target_local_vertex_id: u32,
 }
 
+/// Arguments of the graph canister's `e2e_insert_vertex_with_label` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertVertexWithLabelArgs {
+    /// Raw vertex label id, as [`ensure_vertex_label`] returns it.
     pub label_id: u16,
 }
 
+/// Arguments of the graph canister's `e2e_insert_directed_edge_with_label` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertDirectedEdgeWithLabelArgs {
+    /// Shard-local id of the edge's source vertex.
     pub source_local_vertex_id: u32,
+    /// Shard-local id of the edge's target vertex.
     pub target_local_vertex_id: u32,
+    /// Raw edge label id, as [`ensure_edge_label`] returns it.
     pub edge_label_id: u16,
 }
 
+/// Arguments of the graph canister's `e2e_insert_directed_edge_with_inline_property` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertDirectedEdgeWithInlinePropertyArgs {
+    /// Shard-local id of the edge's source vertex.
     pub source_local_vertex_id: u32,
+    /// Shard-local id of the edge's target vertex.
     pub target_local_vertex_id: u32,
+    /// Raw edge label id, as [`ensure_edge_label`] returns it.
     pub edge_label_id: u16,
+    /// Encoded inline property payload, stored on the edge as given.
     pub inline_property_bytes: Vec<u8>,
+    /// Inline property profile of the edge label, which the Router supplies in production.
     pub inline_property_profile: gleaph_graph_kernel::entry::EdgeInlinePropertyProfile,
 }
 
+/// Arguments of the graph canister's `e2e_insert_vertex_with_property` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertVertexWithPropertyArgs {
+    /// Raw property id, as [`ensure_property`] returns it.
     pub property_id: u32,
+    /// Integer value stored under `property_id`.
     pub value: i64,
 }
 
+/// Arguments of the graph canister's `e2e_insert_vertex_with_two_properties` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertVertexWithTwoPropertiesArgs {
+    /// Raw id of the first property.
     pub property_a: u32,
+    /// Integer value stored under `property_a`.
     pub value_a: i64,
+    /// Raw id of the second property.
     pub property_b: u32,
+    /// Integer value stored under `property_b`.
     pub value_b: i64,
 }
+/// Arguments of the graph canister's `e2e_insert_vertex_with_label_and_property` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertVertexWithLabelAndPropertyArgs {
+    /// Raw vertex label id, as [`ensure_vertex_label`] returns it.
     pub label_id: u16,
+    /// Raw property id, as [`ensure_property`] returns it.
     pub property_id: u32,
+    /// Integer value stored under `property_id`.
     pub value: i64,
 }
+/// Arguments of the graph canister's `e2e_insert_vertex_with_label_and_text_property` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertVertexWithLabelAndTextPropertyArgs {
+    /// Raw vertex label id, as [`ensure_vertex_label`] returns it.
     pub label_id: u16,
+    /// Raw property id, as [`ensure_property`] returns it.
     pub property_id: u32,
+    /// Text value stored under `property_id`.
     pub value: String,
 }
+/// Arguments of the graph canister's `e2e_insert_vertex_with_label_and_two_properties` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertVertexWithLabelAndTwoPropertiesArgs {
+    /// Raw vertex label id, as [`ensure_vertex_label`] returns it.
     pub label_id: u16,
+    /// Raw id of the first property.
     pub property_a: u32,
+    /// Integer value stored under `property_a`.
     pub value_a: i64,
+    /// Raw id of the second property.
     pub property_b: u32,
+    /// Integer value stored under `property_b`.
     pub value_b: i64,
 }
 
+/// Arguments of the graph canister's `e2e_set_vertex_property` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eSetVertexPropertyArgs {
+    /// Shard-local id of an existing vertex.
     pub local_vertex_id: u32,
+    /// Raw property id, as [`ensure_property`] returns it.
     pub property_id: u32,
+    /// Integer value that replaces the vertex's value under `property_id`.
     pub value: i64,
 }
 
+/// Arguments of the graph canister's `e2e_set_vertex_record` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eSetVertexRecordArgs {
+    /// Shard-local id of an existing vertex.
     pub local_vertex_id: u32,
+    /// Raw property id the record is stored under.
     pub property_id: u32,
+    /// Record fields stored verbatim under `property_id`, replacing the old value.
     pub record: Vec<(String, E2eRecordFieldValue)>,
 }
 
@@ -390,59 +467,95 @@ pub fn e2e_set_vertex_record(
     );
 }
 
+/// Arguments of the graph canister's `e2e_insert_directed_edge_with_property` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertDirectedEdgeWithPropertyArgs {
+    /// Shard-local id of the edge's source vertex.
     pub source_local_vertex_id: u32,
+    /// Shard-local id of the edge's target vertex.
     pub target_local_vertex_id: u32,
+    /// Raw edge label id, as [`ensure_edge_label`] returns it.
     pub edge_label_id: u16,
+    /// Raw property id, as [`ensure_property`] returns it.
     pub property_id: u32,
+    /// Integer value stored on the edge under `property_id`.
     pub value: i64,
 }
 
+/// Arguments of the graph canister's `e2e_enqueue_forward_compaction` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eEnqueueForwardCompactionArgs {
+    /// Shard-local id of the vertex whose forward edge span is compacted.
     pub local_vertex_id: u32,
 }
 
+/// Arguments of the graph canister's `e2e_set_edge_property` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eSetEdgePropertyArgs {
+    /// Shard-local id of the existing edge's source vertex.
     pub source_local_vertex_id: u32,
+    /// Shard-local id of the existing edge's target vertex.
     pub target_local_vertex_id: u32,
+    /// Raw property id, as [`ensure_property`] returns it.
     pub property_id: u32,
+    /// Integer value stored in the edge's property sidecar under `property_id`.
     pub value: i64,
 }
 
+/// Arguments of the graph canister's `e2e_delete_directed_edge_with_property` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eDeleteDirectedEdgeArgs {
+    /// Shard-local id of the edge's source vertex.
     pub source_local_vertex_id: u32,
+    /// Shard-local id of the edge's target vertex.
     pub target_local_vertex_id: u32,
+    /// Not read by the hook, which finds the edge by its endpoints only and deletes the first
+    /// `source -> target` edge it meets.
     pub property_id: u32,
 }
 
+/// Arguments of the graph canister's `e2e_reverse_resolved_edge_property` query.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eReverseResolvedEdgePropertyArgs {
+    /// Shard-local id of the edge's source vertex.
     pub source_local_vertex_id: u32,
+    /// Shard-local id of the edge's target vertex, whose in-edges are searched.
     pub target_local_vertex_id: u32,
+    /// Raw id of the integer edge property to read.
     pub property_id: u32,
 }
 
+/// Arguments of the graph canister's `e2e_insert_undirected_edge_with_property` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertUndirectedEdgeWithPropertyArgs {
+    /// Shard-local id of one endpoint.
     pub source_local_vertex_id: u32,
+    /// Shard-local id of the other endpoint.
     pub target_local_vertex_id: u32,
+    /// Raw edge label id, as [`ensure_edge_label`] returns it.
     pub edge_label_id: u16,
+    /// Raw property id, as [`ensure_property`] returns it.
     pub property_id: u32,
+    /// Integer value stored on the edge under `property_id`.
     pub value: i64,
 }
 
 /// A canister wasm that `build.rs` builds and post-processes for this suite.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CanisterWasm {
+    /// The Router canister (`gleaph-router`), built with its PocketIC E2E hooks.
     Router,
+    /// The federated property-index canister (`gleaph-graph-index`).
     Index,
+    /// The graph shard canister (`gleaph-graph`), built with its PocketIC E2E hooks.
     Graph,
+    /// The federated vector canister that owns embedding bytes (`gleaph-vector-canister`), built
+    /// with its PocketIC E2E hooks.
     VectorIndex,
+    /// The Provision canister (`gleaph-provision`), which owns provisioning jobs and receipts.
     Provision,
+    /// The Account canister (`gleaph-account`), which owns developer registration and the
+    /// account-to-Router mapping.
     Account,
 }
 
@@ -465,6 +578,9 @@ impl CanisterWasm {
     }
 }
 
+/// The module bytes of `wasm`, read from the path `build.rs` recorded.
+///
+/// Panics when the build skipped the wasm or the file cannot be read.
 pub fn wasm_bytes(wasm: CanisterWasm) -> Vec<u8> {
     let path = wasm.built_path().unwrap_or_else(|| {
         panic!(
@@ -862,13 +978,19 @@ fn install_single_shard_federation_on(
 /// `register_graph` until a release is ACTIVE on Provision, so tests must publish + activate
 /// their release between the two phases.
 pub struct ProvisionWiredRouterEnv {
+    /// The instance every canister of this environment runs on.
     pub pic: PocketIc,
+    /// Governance principal of Provision and issuing principal of the Router.
     pub admin: Principal,
+    /// The Router, installed wired to `provision`.
     pub router: Principal,
+    /// Property-index canister for the shard registered in phase 2.
     pub index: Principal,
+    /// The Provision canister, with a deployment grant for the Router.
     pub provision: Principal,
 }
 
+/// Phase 1 of the provision-wired single-shard stack; see [`ProvisionWiredRouterEnv`].
 pub fn install_provision_wired_router() -> ProvisionWiredRouterEnv {
     let pic = new_pocket_ic();
     let admin = Principal::from_slice(&[0xAB; 29]);
@@ -1150,6 +1272,8 @@ fn issued_shard_canister(
     }
 }
 
+/// Registers [`GRAPH_NAME`] with the one shard `graph` and wires `index` as that shard's
+/// index canister.
 pub fn register_graph_single_shard(
     pic: &PocketIc,
     admin: Principal,
@@ -1175,10 +1299,15 @@ pub fn register_graph_single_shard(
 /// Dev-mode `register_graph` intent (ADR 0056): `owner`/`admins`/`is_home` come from
 /// the caller; shard topology is passed as caller-installed canister principals.
 pub struct RegisterGraphIntent<'a> {
+    /// Logical graph name to register.
     pub graph_name: &'a str,
+    /// Owner recorded on the graph entry.
     pub owner: Principal,
+    /// Graph-scoped admins, in addition to `owner`.
     pub admins: BTreeSet<Principal>,
+    /// Whether this graph is the Router's home graph.
     pub is_home: bool,
+    /// Shard ids and the caller-installed graph canisters that serve them.
     pub shards: Vec<RegisterGraphShard>,
     /// Issuance requests honored only when the Router is provision-wired; dev-mode routers
     /// take an empty vec (the historical shape).
@@ -1261,6 +1390,8 @@ fn register_graph_single_shard_with_admins(
     );
 }
 
+/// Registers [`GRAPH_NAME`] with [`SOURCE_SHARD`] and [`DEST_SHARD`] and wires each shard to
+/// its own index canister.
 pub fn register_graph_and_shards(
     pic: &PocketIc,
     admin: Principal,
@@ -1315,6 +1446,8 @@ pub fn register_graph_and_shards(
     }
 }
 
+/// Registers the home and remote one-shard graphs ([`GRAPH_HOME_NAME`], [`GRAPH_REMOTE_NAME`])
+/// and wires each shard to its own index canister.
 pub fn register_two_graphs_and_shards(
     pic: &PocketIc,
     admin: Principal,
@@ -1463,6 +1596,10 @@ pub fn install_two_graph_two_index_federation() -> TwoGraphTwoIndexEnv {
     }
 }
 
+/// Update call to `method` on `canister` with the Router as caller, for methods that return
+/// `Result<R, String>`.
+///
+/// Panics when the call fails, the reply does not decode or the callee returns `Err`.
 pub fn update_as_router<T: CandidType, R: CandidType + serde::de::DeserializeOwned>(
     env: &FederationEnv,
     canister: Principal,
@@ -1489,6 +1626,11 @@ pub fn update_as_router<T: CandidType, R: CandidType + serde::de::DeserializeOwn
 ///
 /// Tests that assert a *refusal* need this: the panicking form proves a call succeeded, not that it was rejected with a
 /// specific reason.
+///
+/// # Errors
+///
+/// Returns the callee's own `Err` message when it rejects the call. A failed call or an
+/// undecodable reply panics.
 pub fn try_update_as_router<T: CandidType, R: CandidType + serde::de::DeserializeOwned>(
     env: &FederationEnv,
     canister: Principal,
@@ -1510,6 +1652,7 @@ pub fn try_update_as_router<T: CandidType, R: CandidType + serde::de::Deserializ
     }
 }
 
+/// Query call counterpart of [`update_as_router`].
 pub fn query_as_router<T: CandidType, R: CandidType + serde::de::DeserializeOwned>(
     env: &FederationEnv,
     canister: Principal,
@@ -1532,6 +1675,9 @@ pub fn query_as_router<T: CandidType, R: CandidType + serde::de::DeserializeOwne
     }
 }
 
+/// Calls the graph's `execute_plan_query` as the Router and returns the rejection message.
+///
+/// Panics when the graph accepts the plan.
 pub fn execute_plan_query_as_router_reject(
     env: &FederationEnv,
     graph: Principal,
@@ -1555,10 +1701,12 @@ pub fn execute_plan_query_as_router_reject(
     }
 }
 
+/// Inserts one unlabeled vertex through the graph's E2E hook.
 pub fn e2e_insert_vertex(env: &FederationEnv, graph: Principal) -> E2eInsertVertexResult {
     update_as_router(env, graph, "e2e_insert_vertex", ())
 }
 
+/// Inserts one vertex with the raw label `label_id` through the graph's E2E hook.
 pub fn e2e_insert_vertex_with_label(
     env: &FederationEnv,
     graph: Principal,
@@ -1572,6 +1720,7 @@ pub fn e2e_insert_vertex_with_label(
     )
 }
 
+/// Inserts one labeled vertex holding the integer `value` under `property_id`.
 pub fn e2e_insert_vertex_with_label_and_property(
     env: &FederationEnv,
     graph: Principal,
@@ -1614,15 +1763,22 @@ pub fn e2e_insert_vertex_with_label_and_text_property(
 /// One field value inside an E2E seed record.
 #[derive(CandidType, Deserialize, Clone, Debug)]
 pub enum E2eRecordFieldValue {
+    /// A 64-bit integer.
     Int(i64),
+    /// A list of 64-bit integers.
     IntList(Vec<i64>),
+    /// A nested record of named fields.
     Record(Vec<(String, E2eRecordFieldValue)>),
 }
 
+/// Arguments of the graph canister's `e2e_insert_vertex_with_label_and_record` hook.
 #[derive(CandidType, Clone, Debug)]
 pub struct E2eInsertVertexWithLabelAndRecordArgs {
+    /// Raw vertex label id, as [`ensure_vertex_label`] returns it.
     pub label_id: u16,
+    /// Raw property id the record is stored under.
     pub property_id: u32,
+    /// Record fields stored verbatim under `property_id`.
     pub record: Vec<(String, E2eRecordFieldValue)>,
 }
 
@@ -1645,6 +1801,7 @@ pub fn e2e_insert_vertex_with_label_and_record(
         },
     )
 }
+/// Inserts one labeled vertex holding two integer properties.
 pub fn e2e_insert_vertex_with_label_and_two_properties(
     env: &FederationEnv,
     graph: Principal,
@@ -1668,6 +1825,7 @@ pub fn e2e_insert_vertex_with_label_and_two_properties(
     )
 }
 
+/// Sets integer property `property_id` of an existing vertex to `value`.
 pub fn e2e_set_vertex_property(
     env: &FederationEnv,
     graph: Principal,
@@ -1687,6 +1845,7 @@ pub fn e2e_set_vertex_property(
     );
 }
 
+/// Sets sidecar property `property_id` of the existing directed edge `source_local -> target_local`.
 pub fn e2e_set_edge_property(
     env: &FederationEnv,
     graph: Principal,
@@ -1708,6 +1867,7 @@ pub fn e2e_set_edge_property(
     );
 }
 
+/// Inserts one unlabeled vertex holding the integer `value` under `property_id`.
 pub fn e2e_insert_vertex_with_property(
     env: &FederationEnv,
     graph: Principal,
@@ -1722,6 +1882,7 @@ pub fn e2e_insert_vertex_with_property(
     )
 }
 
+/// Inserts one unlabeled vertex holding two integer properties.
 pub fn e2e_insert_vertex_with_two_properties(
     env: &FederationEnv,
     graph: Principal,
@@ -1743,6 +1904,7 @@ pub fn e2e_insert_vertex_with_two_properties(
     )
 }
 
+/// The id of property `name` in [`GRAPH_NAME`]'s catalog, created on first use.
 pub fn ensure_property(env: &FederationEnv, name: &str) -> gleaph_graph_kernel::entry::PropertyId {
     let bytes = env
         .pic
@@ -1766,6 +1928,7 @@ pub fn ensure_property(env: &FederationEnv, name: &str) -> gleaph_graph_kernel::
     }
 }
 
+/// The id of vertex label `name` in [`GRAPH_NAME`]'s catalog, created on first use.
 pub fn ensure_vertex_label(
     env: &FederationEnv,
     name: &str,
@@ -1793,6 +1956,7 @@ pub fn ensure_vertex_label(
     }
 }
 
+/// The id of edge label `name` in [`GRAPH_NAME`]'s catalog, created on first use.
 pub fn ensure_edge_label(
     env: &FederationEnv,
     name: &str,
@@ -2109,6 +2273,11 @@ pub fn graph_index_pending_min_mutation_id(
 
 /// Call the router's read-only registry-invariant oracle as admin. Returns the raw
 /// `Result` so callers can assert both the consistent and divergent outcomes.
+///
+/// # Errors
+///
+/// Returns the router's `RouterError` when the registry violates an invariant or the router
+/// refuses the call. A failed call or an undecodable reply panics.
 pub fn check_registry_invariants(env: &FederationEnv) -> Result<(), RouterError> {
     use gleaph_graph_kernel::federation::RouterError;
 
@@ -2223,6 +2392,7 @@ pub fn drop_vertex_property_index(
     );
 }
 
+/// Inserts the unlabeled directed edge `source_local -> target_local` through the graph's E2E hook.
 pub fn e2e_insert_edge(
     env: &FederationEnv,
     graph: Principal,
@@ -2240,6 +2410,7 @@ pub fn e2e_insert_edge(
     );
 }
 
+/// Inserts the directed edge `source_local -> target_local` with label `edge_label_id`.
 pub fn e2e_insert_edge_with_label(
     env: &FederationEnv,
     graph: Principal,
@@ -2259,6 +2430,8 @@ pub fn e2e_insert_edge_with_label(
     );
 }
 
+/// Inserts a labeled directed edge carrying inline property bytes laid out by
+/// `inline_property_profile`.
 pub fn e2e_insert_directed_edge_with_inline_property(
     env: &FederationEnv,
     graph: Principal,
@@ -2282,6 +2455,7 @@ pub fn e2e_insert_directed_edge_with_inline_property(
     );
 }
 
+/// Inserts a labeled directed edge holding the integer `value` under `property_id`.
 pub fn e2e_insert_directed_edge_with_property(
     env: &FederationEnv,
     graph: Principal,
@@ -2305,6 +2479,7 @@ pub fn e2e_insert_directed_edge_with_property(
     );
 }
 
+/// Inserts a labeled undirected edge holding the integer `value` under `property_id`.
 pub fn e2e_insert_undirected_edge_with_property(
     env: &FederationEnv,
     graph: Principal,
@@ -2573,6 +2748,11 @@ pub fn prepare_as_admin(env: &FederationEnv, name: &str, query: &str) {
 
 /// Register a batch of prepared operations as the bootstrap admin principal; returns the Router
 /// verdict so tests can assert rejection and all-or-nothing atomicity.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it rejects the batch; none of its operations is
+/// then registered. A failed call or an undecodable reply panics.
 pub fn prepare_batch_as_admin(
     env: &FederationEnv,
     operations: &[gleaph_prepared_api::PreparedRegistration],
@@ -2601,6 +2781,11 @@ pub fn prepare_batch_as_admin(
 ///
 /// `mutation_key` must be unique per logical invocation within one environment (ADR 0029
 /// idempotency): reuse would replay the earlier verdict instead of executing.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it rejects the grant, for example because `caller`
+/// lacks the privilege to publish. A failed call or an undecodable reply panics.
 pub fn publish_prepared_query_as(
     env: &FederationEnv,
     caller: Principal,
@@ -2619,6 +2804,11 @@ pub fn publish_prepared_query_as(
 /// Inverse of [`publish_prepared_query_as`]: issues
 /// `REVOKE EXECUTE ON PREPARED QUERY <name> FROM <subject>` and returns the verdict, so
 /// tests can assert exact-key misses (`NotFound`) as well as success.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it rejects the revoke, such as
+/// `RouterError::NotFound` when no publication matches. A failed call or an undecodable reply panics.
 pub fn revoke_prepared_publication_as(
     env: &FederationEnv,
     caller: Principal,
@@ -2743,6 +2933,11 @@ pub fn prepared_query_with_params_as(
 
 /// Router composite `gql_query` as `caller`, returning the raw `Result` so a test can
 /// assert the exact rejection reason when ad-hoc GQL is forbidden.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it refuses or fails the query, for example when
+/// `caller` may not run ad-hoc GQL. A failed call or an undecodable reply panics.
 pub fn gql_query_as(
     env: &FederationEnv,
     caller: Principal,
@@ -2767,6 +2962,11 @@ pub fn gql_query_as(
 ///
 /// Returns the raw `Result` so a test can assert both the served (`Ok`) and the retryable
 /// projection-lag / rejected (`Err`) outcomes of the read barrier.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it cannot serve the query at `read_mode`
+/// (projection lag) or rejects it. A failed call or an undecodable reply panics.
 pub fn gql_query_as_admin_with_read_mode(
     env: &FederationEnv,
     query: &str,
@@ -2788,6 +2988,11 @@ pub fn gql_query_as_admin_with_read_mode(
 
 /// Router `mutation_status` (ADR 0029) as the bootstrap admin principal. Returns the
 /// raw `Result` so a test can assert both a found saga and the not-found error.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError`, such as `RouterError::NotFound` when no saga is
+/// recorded for `client_mutation_key`. A failed call or an undecodable reply panics.
 pub fn mutation_status_as_admin(
     env: &FederationEnv,
     logical_graph_name: &str,
@@ -2809,6 +3014,14 @@ pub fn mutation_status_as_admin(
 
 /// Test-only (`pocket-ic-e2e`): the status of bulk-load update row `(chunk, ordinal)` of the
 /// admin's job started as request `client_bulk_key`.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError`: `NotAuthorized` when the admin lacks
+/// `MANAGE_FEDERATION`; `NotFound` when the graph is unknown or hidden from the admin, when the
+/// job's mutation session is unknown or belongs to another caller, or when no record exists for
+/// the row; `GraphUnavailable` when the graph's provisioning is incomplete. A failed call or an
+/// undecodable reply panics.
 pub fn bulk_load_row_status_as_admin(
     env: &FederationEnv,
     logical_graph_name: &str,
@@ -2839,6 +3052,11 @@ pub fn bulk_load_row_status_as_admin(
 
 /// Router `atomic_insert_status` as the bootstrap admin. Returns the durable receipt, including
 /// graph-scoped allocated vertex IDs, even when the original update response was lost.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it holds no receipt for `client_mutation_key` or
+/// rejects the read. A failed call or an undecodable reply panics.
 pub fn atomic_insert_status_as_admin(
     env: &FederationEnv,
     logical_graph_name: &str,
@@ -2859,6 +3077,10 @@ pub fn atomic_insert_status_as_admin(
 }
 
 /// Execute one Router atomic insert as the bootstrap admin.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it rejects the insert. A failed call or an undecodable reply panics.
 pub fn atomic_insert_as_admin(
     env: &FederationEnv,
     request: AtomicInsertRequest,
@@ -2905,6 +3127,11 @@ pub fn index_vertex_property(env: &FederationEnv, vertex_label: &str, property: 
 }
 
 /// Execute one durable Router bulk-load command as the bootstrap admin.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it rejects the command. A trap, a failed call or
+/// an undecodable reply panics; see [`bulk_load_as_admin_expect_trap`] for the trap case.
 pub fn bulk_load_as_admin(
     env: &FederationEnv,
     command: BulkLoadCommand,
@@ -3044,6 +3271,11 @@ pub fn bulk_load_gc_probe_as_admin(
 
 /// Read one bounded durable Router bulk-load status page of the admin's job started as request
 /// `client_bulk_key` ([`bulk_job`]).
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it rejects the status read, as
+/// [`bulk_load_job_status_as_admin`] does.
 pub fn bulk_load_status_as_admin(
     env: &FederationEnv,
     logical_graph_name: &str,
@@ -3061,6 +3293,11 @@ pub fn bulk_load_status_as_admin(
 }
 
 /// Read one bounded durable Router bulk-load status page of `job` as the bootstrap admin.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it rejects the status read, for example for an
+/// unknown job. A failed call or an undecodable reply panics.
 pub fn bulk_load_job_status_as_admin(
     env: &FederationEnv,
     logical_graph_name: &str,
@@ -3166,6 +3403,11 @@ pub fn test_declare_unique_constraint(
 
 /// Test-only (`pocket-ic-e2e`): invoke the constraint-declaration seam as an arbitrary `sender`,
 /// returning the router's `Result` so callers can assert the admin guard rejects non-admins.
+///
+/// # Errors
+///
+/// Returns the Router's `RouterError` when it rejects the declaration, such as when `sender`
+/// is not an admin. A failed call or an undecodable reply panics.
 pub fn test_declare_unique_constraint_as(
     env: &FederationEnv,
     sender: Principal,
@@ -3943,6 +4185,8 @@ pub fn seed_upgrade_fixture_graph(env: &FederationEnv) {
     }
 }
 
+/// The GQL query that lists the edges [`seed_upgrade_fixture_graph`] seeds, ordered by
+/// `fixture_edge_id`.
 pub fn upgrade_fixture_query() -> &'static str {
     UPGRADE_FIXTURE_QUERY
 }

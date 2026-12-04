@@ -15,11 +15,17 @@ use crate::stats::{self, GraphStats};
 /// A hop in a path pattern: edge + destination node.
 #[derive(Clone, Debug)]
 pub struct PathHop {
+    /// Position of this hop among the term's hops, in pattern order.
     pub index: usize,
+    /// The edge pattern of the hop.
     pub edge: EdgePattern,
+    /// Edge variable; a generated `__anon_e{i}` name when the pattern leaves it anonymous.
     pub edge_var: String,
+    /// The node pattern the hop reaches.
     pub dst_node: NodePattern,
+    /// Destination node variable; a generated `__anon_n{i}` name when the pattern leaves it anonymous.
     pub dst_var: String,
+    /// Quantifier on the edge (`*`, `{m,n}`, ...), which makes the hop variable-length; `None` for one edge.
     pub quantifier: Option<PathQuantifier>,
 }
 

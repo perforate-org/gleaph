@@ -48,6 +48,13 @@ pub fn init_handler(args: crate::canister::init::ProvisionInitArgs) {
 pub fn post_upgrade_handler() {}
 
 /// Authorize and pre-register a deployment before its first job.
+///
+/// # Errors
+///
+/// Returns `InitializeDeploymentError::AnonymousOwner` for an anonymous owner, `Unauthorized`
+/// when the caller is neither the owner nor a grant holder allowed to name the deployment,
+/// `MissingOperator` for a Managed deployment without a configured operator, and
+/// `OwnerMismatch`, `ControllerModeMismatch` or `OperatorMismatch` when an existing record differs.
 pub fn initialize_deployment_handler(
     args: InitializeDeploymentArgs,
 ) -> Result<DeploymentRecord, InitializeDeploymentError> {
@@ -94,6 +101,12 @@ pub async fn accept_envelope_handler(req: ProvisionRequest) -> ProvisionIngressR
 }
 
 /// Authorize an explicit Managed -> `SelfCustody` handover.
+///
+/// # Errors
+///
+/// Returns `TakeOwnershipError::UnknownDeployment`, `AlreadySelfCustody`, `Unauthorized` when the
+/// caller is not the owner, `ManagementCallFailed` or `RollbackFailed` when a controller update
+/// fails, and `InvalidState` when the record has no operator or cannot be flipped.
 pub async fn take_ownership_handler(
     deployment_id: DeploymentId,
 ) -> Result<DeploymentRecord, TakeOwnershipError> {
@@ -103,6 +116,11 @@ pub async fn take_ownership_handler(
 }
 
 /// Governance-only repair of a Managed deployment's owner.
+///
+/// # Errors
+///
+/// Returns `DeploymentOwnerUpdateError::Unauthorized` when the caller is not governance,
+/// `AnonymousOwner`, `UnknownDeployment`, and `SelfCustody` for a `SelfCustody` deployment.
 pub fn set_deployment_owner_handler(
     deployment_id: DeploymentId,
     new_owner: Principal,
@@ -113,6 +131,13 @@ pub fn set_deployment_owner_handler(
 }
 
 /// Authorize a governance-only `SelfCustody` owner transfer and forward to the controller handover.
+///
+/// # Errors
+///
+/// Returns `SelfCustodyTransferError::Unauthorized` when the caller is not governance,
+/// `UnknownDeployment`, `Managed`, `AnonymousOwner`, `SameOwner`, `ManagementCallFailed` or
+/// `RollbackFailed` when a controller update fails, and `InvalidState` when the record cannot
+/// be updated after the handover.
 pub async fn transfer_self_custody_handler(
     deployment_id: DeploymentId,
     new_owner: Principal,
@@ -123,6 +148,12 @@ pub async fn transfer_self_custody_handler(
 }
 
 /// Authorize a billing credit grant from the configured billing authority.
+///
+/// # Errors
+///
+/// Returns `GrantCreditError::BillingAuthorityNotConfigured`, `Unauthorized` when the caller is
+/// not the billing authority, `AmountZero`, `IdempotencyConflict` when the key was used with a
+/// different payload, `UnknownDeployment`, and `CreditOverflow`.
 pub fn grant_credit_handler(args: GrantCreditArgs) -> Result<GrantCreditResult, GrantCreditError> {
     let caller = ic_cdk::api::msg_caller();
     let store = ProvisionJobStore::new();
@@ -130,6 +161,13 @@ pub fn grant_credit_handler(args: GrantCreditArgs) -> Result<GrantCreditResult, 
 }
 
 /// Authorize `reverse_credit` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// Returns `ReverseCreditError::BillingAuthorityNotConfigured`, `Unauthorized` when the caller
+/// is not the billing authority, `AnonymousGrantAuthority`, `UnknownGrant`, `InsufficientCredit`
+/// when the deployment no longer holds the full amount, and `InvalidState` when the grant's
+/// deployment record is missing.
 pub fn reverse_credit_handler(
     args: ReverseCreditArgs,
 ) -> Result<ReverseCreditResult, ReverseCreditError> {
@@ -139,6 +177,11 @@ pub fn reverse_credit_handler(
 }
 
 /// Authorize a deployment read from the IC runtime.
+///
+/// # Errors
+///
+/// Returns `DeploymentQueryError::UnknownDeployment`, or `Unauthorized` when the caller is not
+/// the owner, operator, billing authority or governance.
 pub fn deployment_handler(
     deployment_id: DeploymentId,
 ) -> Result<DeploymentRecord, DeploymentQueryError> {
@@ -148,6 +191,11 @@ pub fn deployment_handler(
 }
 
 /// Recorded canisters for one deployment (read-only reconciliation input).
+///
+/// # Errors
+///
+/// Returns `DeploymentQueryError::UnknownDeployment`, or `Unauthorized` when the caller lacks the
+/// deployment read authority.
 pub fn deployment_canisters_handler(
     deployment_id: DeploymentId,
 ) -> Result<Vec<crate::types::DeploymentCanister>, DeploymentQueryError> {
@@ -157,6 +205,11 @@ pub fn deployment_canisters_handler(
 }
 
 /// All jobs for one deployment (read-only).
+///
+/// # Errors
+///
+/// Returns `DeploymentQueryError::UnknownDeployment`, or `Unauthorized` when the caller lacks the
+/// deployment read authority.
 pub fn deployment_jobs_handler(
     deployment_id: DeploymentId,
 ) -> Result<Vec<crate::types::DeploymentJobSummary>, DeploymentQueryError> {
@@ -166,6 +219,12 @@ pub fn deployment_jobs_handler(
 }
 
 /// Operator/governance repair of failed-job canisters.
+///
+/// # Errors
+///
+/// Returns `DeploymentQueryError::Unauthorized` when no operator is configured or the caller is
+/// neither the operator nor governance, and `UnknownDeployment`. A failed delete is reported per
+/// canister in the `Ok` list, not as an error.
 pub async fn repair_failed_deployment_canisters_handler(
     deployment_id: DeploymentId,
 ) -> Result<Vec<crate::types::FailedCanisterRepair>, DeploymentQueryError> {
@@ -175,6 +234,11 @@ pub async fn repair_failed_deployment_canisters_handler(
 }
 
 /// One job detail for the deployment read authority.
+///
+/// # Errors
+///
+/// Returns `DeploymentQueryError::UnknownDeployment`, or `Unauthorized` when the caller lacks the
+/// deployment read authority.
 pub fn deployment_job_handler(
     deployment_id: DeploymentId,
     request_id: [u8; 32],
@@ -185,6 +249,11 @@ pub fn deployment_job_handler(
 }
 
 /// Billing grants recorded for one deployment.
+///
+/// # Errors
+///
+/// Returns `DeploymentQueryError::UnknownDeployment`, or `Unauthorized` when the caller lacks the
+/// deployment read authority.
 pub fn billing_grants_handler(
     deployment_id: DeploymentId,
 ) -> Result<Vec<crate::types::BillingGrantView>, DeploymentQueryError> {
@@ -194,6 +263,11 @@ pub fn billing_grants_handler(
 }
 
 /// One billing grant by authority and idempotency key.
+///
+/// # Errors
+///
+/// Returns `DeploymentQueryError::Unauthorized` unless the caller is governance, or is the
+/// configured billing authority asking for its own `authority`.
 pub fn billing_grant_status_handler(
     authority: Principal,
     idempotency_key: [u8; 32],
@@ -204,6 +278,13 @@ pub fn billing_grant_status_handler(
 }
 
 /// Request a reversible deployment suspension.
+///
+/// # Errors
+///
+/// Returns `DeploymentTerminationError::UnknownDeployment`, `Unauthorized` unless the caller is
+/// the owner, operator or governance, `AlreadySuspended`, `AlreadyDeleted`, `ActiveJob` while a
+/// job is still running, and `ManagementCallFailed` when a stop fails (the record keeps the
+/// canisters left to stop).
 pub async fn request_deployment_termination_handler(
     deployment_id: DeploymentId,
     reason: String,
@@ -221,6 +302,12 @@ pub async fn request_deployment_termination_handler(
 }
 
 /// Cancel a suspension and start the recorded canisters again.
+///
+/// # Errors
+///
+/// Returns `DeploymentTerminationError::UnknownDeployment`, `Unauthorized` unless the caller is
+/// the owner, operator or governance, `NotSuspended`, and `ManagementCallFailed` listing every
+/// canister that did not start.
 pub async fn cancel_deployment_termination_handler(
     deployment_id: DeploymentId,
 ) -> Result<crate::types::DeploymentTermination, crate::types::DeploymentTerminationError> {
@@ -231,6 +318,11 @@ pub async fn cancel_deployment_termination_handler(
 }
 
 /// Mark grace-expired suspensions (operator or governance); no deletion.
+///
+/// # Errors
+///
+/// Returns `DeploymentTerminationError::Unauthorized` unless the caller is the operator or
+/// governance.
 pub fn expire_deployment_suspensions_handler(
     limit: u32,
 ) -> Result<Vec<crate::types::DeploymentTermination>, crate::types::DeploymentTerminationError> {
@@ -240,6 +332,10 @@ pub fn expire_deployment_suspensions_handler(
 }
 
 /// Resume cleanup of `CleanupPending` jobs (operator or governance).
+///
+/// # Errors
+///
+/// Returns `CleanupSweepError::Unauthorized` unless the caller is the operator or governance.
 pub async fn resume_pending_cleanups_handler(
     limit: u32,
 ) -> Result<Vec<crate::types::CleanupSweepJob>, crate::types::CleanupSweepError> {
@@ -249,6 +345,14 @@ pub async fn resume_pending_cleanups_handler(
 }
 
 /// Delete a suspended deployment after grace and credit settlement.
+///
+/// # Errors
+///
+/// Returns `DeploymentTerminationError::UnknownDeployment`, `NotSuspended`, `AlreadyDeleted`,
+/// `Unauthorized` unless the caller is the owner or governance, `ConfirmationMismatch` when
+/// `confirmation` is not the deployment id text, `GraceNotExpired` before the deadline without
+/// `force`, `CreditNotSettled` while credit remains, and `ManagementCallFailed` when a canister
+/// cannot be checked or deleted.
 pub async fn delete_deployment_canisters_handler(
     deployment_id: DeploymentId,
     confirmation: String,
@@ -268,6 +372,11 @@ pub async fn delete_deployment_canisters_handler(
 }
 
 /// Read the suspension record under the deployment read authority.
+///
+/// # Errors
+///
+/// Returns `DeploymentQueryError::UnknownDeployment`, or `Unauthorized` when the caller lacks the
+/// deployment read authority.
 pub fn deployment_termination_handler(
     deployment_id: DeploymentId,
 ) -> Result<Option<crate::types::DeploymentTermination>, DeploymentQueryError> {
@@ -277,6 +386,11 @@ pub fn deployment_termination_handler(
 }
 
 /// Operator/governance read of the current withheld pools.
+///
+/// # Errors
+///
+/// Returns `WithdrawError::OperatorNotConfigured`, or `Unauthorized` when the caller is neither
+/// the operator nor governance.
 pub fn service_ledger_handler() -> Result<crate::types::ServiceLedger, WithdrawError> {
     let caller = ic_cdk::api::msg_caller();
     let store = ProvisionJobStore::new();
@@ -284,6 +398,11 @@ pub fn service_ledger_handler() -> Result<crate::types::ServiceLedger, WithdrawE
 }
 
 /// Operator read of one withdrawal record, keyed by the caller and idempotency key.
+///
+/// # Errors
+///
+/// Returns `WithdrawError::OperatorNotConfigured`, or `Unauthorized` when the caller is not the
+/// operator.
 pub fn withdrawal_handler(
     idempotency_key: [u8; 32],
 ) -> Result<Option<WithdrawalRecord>, WithdrawError> {
@@ -293,6 +412,14 @@ pub fn withdrawal_handler(
 }
 
 /// Authorize an operator withdrawal from one withheld ledger pool and transfer the cycles.
+///
+/// # Errors
+///
+/// Returns `WithdrawError::OperatorNotConfigured`, `Unauthorized` when the caller is not the
+/// operator, `AnonymousDestination`, `InvalidDestination` for Provision itself, `AmountZero`,
+/// `InsufficientLedger`, `IdempotencyConflict`, `PreviousAttemptFailed`, `TransferPending` when
+/// the transfer outcome is unknown, `TransferFailed` when it was rejected, and `InvalidState`
+/// for a ledger or record inconsistency.
 pub async fn withdraw_handler(args: WithdrawArgs) -> Result<WithdrawResult, WithdrawError> {
     let caller = ic_cdk::api::msg_caller();
     let store = ProvisionJobStore::new();
@@ -300,6 +427,11 @@ pub async fn withdraw_handler(args: WithdrawArgs) -> Result<WithdrawResult, With
 }
 
 /// Public price quote; it exposes only the configured fee policy, not deployment state.
+///
+/// # Errors
+///
+/// Returns `AdmissionQuoteError::ArithmeticOverflow` when the cost, fee, reserve or total
+/// overflows `u128`.
 pub fn quote_admission_handler(resource_count: u32) -> Result<AdmissionQuote, AdmissionQuoteError> {
     quote_admission(resource_count)
 }
@@ -356,6 +488,12 @@ pub async fn delete_resource_handler(
 }
 
 /// Authorize `upsert_deployment_grant` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// Returns `ProvisionAdminError::NoBootstrapAuthority` before `init` seeded governance, and
+/// `Unauthorized` when the caller is not governance or the issuer is anonymous. Both rejections
+/// are audited.
 pub fn upsert_deployment_grant_handler(
     args: UpsertDeploymentGrantArgs,
 ) -> Result<crate::types::BootstrapAuthEntry, crate::types::ProvisionAdminError> {
@@ -364,6 +502,13 @@ pub fn upsert_deployment_grant_handler(
 }
 
 /// Authorize `artifact_publish_metadata` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// Returns `ArtifactError::Unauthorized` when the caller is not governance, `NotProvision` for a
+/// kind outside the installable allowlist, `SemanticVersionTooLong`, `ArtifactTooLarge`,
+/// `TooManyChunks` (also for zero chunks), and `ConflictingMetadata` when the id is already
+/// verified.
 pub fn artifact_publish_metadata_handler(
     args: ArtifactPublishMetadataArgs,
 ) -> Result<ArtifactMetadata, ArtifactError> {
@@ -372,6 +517,12 @@ pub fn artifact_publish_metadata_handler(
 }
 
 /// Authorize `artifact_upload_chunk` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// Returns `ArtifactError::Unauthorized` when the caller is not governance, `UnknownArtifact`,
+/// `ChunkOutOfRange`, `ChunkHashMismatch`, `ConflictingMetadata`, and `FullSha256Mismatch` when
+/// the assembled artifact does not hash to its id.
 pub fn artifact_upload_chunk_handler(
     args: ArtifactUploadChunkArgs,
 ) -> Result<ArtifactUpload, ArtifactError> {
@@ -386,12 +537,23 @@ pub fn artifact_get_status_handler(artifact_id: ArtifactId) -> Option<ArtifactUp
 }
 
 /// Authorize `release_publish` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// Returns `ReleaseError::NoBootstrapAuthority` or `Unauthorized` for a non-governance caller,
+/// `IncompleteManifest`, `ProvisionKindForbidden`, `ArtifactNotFound`, `NotUniquePerKind`, and
+/// `ConflictingRelease` when the release id is already published.
 pub fn release_publish_handler(args: ReleasePublishArgs) -> Result<ReleaseManifest, ReleaseError> {
     let caller = ic_cdk::api::msg_caller();
     release_publish_with_caller(caller, args, crate::ic_time_ns())
 }
 
 /// Authorize `release_activate` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// Returns `ReleaseError::NoBootstrapAuthority` or `Unauthorized` for a non-governance caller,
+/// `UnknownRelease`, `ProvisionKindForbidden`, `ArtifactNotFound`, and `ArtifactNotVerified`.
 pub fn release_activate_handler(
     args: ReleaseActivateArgs,
 ) -> Result<ReleaseActivateResult, ReleaseError> {
@@ -406,12 +568,22 @@ pub fn release_get_active_handler() -> Option<ReleaseActivateResult> {
 }
 
 /// Authorize `artifact_audit_history` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// Returns `ArtifactError::Unauthorized` when the caller is not governance.
 pub fn artifact_audit_history_handler() -> Result<Vec<ArtifactAuditEntry>, ArtifactError> {
     let caller = ic_cdk::api::msg_caller();
     artifact_audit_history_with_caller(caller)
 }
 
 /// Authorize `release_install` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// Returns `InstallError::NoBootstrapAuthority` or `Unauthorized` for a non-governance caller,
+/// `TargetCanisterKindForbidden`, `NoActiveRelease`, `ArtifactNotFound`, `ArtifactNotVerified`,
+/// and `ManagementCanisterCallFailed` when a chunk upload or the install call fails.
 pub async fn release_install_handler(
     args: ReleaseInstallArgs,
 ) -> Result<ReleaseInstallResult, InstallError> {
@@ -420,6 +592,12 @@ pub async fn release_install_handler(
 }
 
 /// Authorize `admin_upload_dict_catalog_chunk` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// Returns `DictCatalogError::Unauthorized` when the caller is not governance,
+/// `IdentifierTooLong`, `EmptyChunk`, `ChunkTooLarge`, `ChunkDigestMismatch`, `ChunkOutOfOrder`,
+/// `ChunkReplayMismatch`, `CompressedTooLarge`, and `AlreadyFinalized`.
 pub fn admin_upload_dict_catalog_chunk_handler(
     args: crate::types::DictCatalogUploadChunkArgs,
 ) -> Result<crate::types::DictCatalogStatus, crate::types::DictCatalogError> {
@@ -428,6 +606,12 @@ pub fn admin_upload_dict_catalog_chunk_handler(
 }
 
 /// Authorize `admin_finalize_dict_catalog` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// Returns `DictCatalogError::Unauthorized` when the caller is not governance, `InvalidRawLen`
+/// for a zero `raw_len`, `NotFound`, `ReplayMismatch` when a finalized entry pinned other
+/// values, and `FrameDigestIncomplete` when the entry has no frames or a digest is missing.
 pub fn admin_finalize_dict_catalog_handler(
     args: crate::types::DictCatalogFinalizeArgs,
 ) -> Result<crate::types::DictCatalogStatus, crate::types::DictCatalogError> {

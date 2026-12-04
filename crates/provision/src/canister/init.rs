@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 /// seeded afterwards (per-issuer), never at init.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ProvisionInitArgs {
+    /// The one principal allowed to seed grants, publish artifacts and releases, and run other
+    /// governance calls. Must not be anonymous; `init` traps otherwise.
     pub governance_principal: Principal,
 }
 

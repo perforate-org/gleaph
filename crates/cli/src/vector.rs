@@ -36,10 +36,14 @@ pub enum VectorCommand {
     Deactivate(VectorActivateArgs),
 }
 
+/// Failure of `gleaph vector activate`/`deactivate`.
 #[derive(Debug, thiserror::Error)]
 pub enum VectorError {
+    /// Connecting to the Router or the update call failed.
     #[error("transport: {0}")]
     Remote(String),
+    /// The Router rejected the flag change (for example a caller without `MANAGE_FEDERATION`);
+    /// holds the debug-rendered `RouterError`.
     #[error("router rejected the activation: {0:?}")]
     Router(String),
 }
@@ -47,6 +51,11 @@ pub enum VectorError {
 /// Flip the Router's global vector-dispatch flag as the session identity. The Router
 /// gates the call on `MANAGE_FEDERATION` (the bootstrap principal holds it), so the
 /// error surfaces verbatim when the caller is not an operator.
+///
+/// # Errors
+///
+/// Returns [`VectorError::Remote`] when the connection or call fails, and
+/// [`VectorError::Router`] when the Router rejects the change.
 #[expect(
     clippy::fn_params_excessive_bools,
     reason = "ratchet: replace these flags with an enum parameter"

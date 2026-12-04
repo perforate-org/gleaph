@@ -68,6 +68,7 @@ impl Storable for ProvisionIntentLockMarker {
 /// the parent `JobState` advances and `active_resource_index` moves to the next entry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ResourceJobEntry {
+    /// The resource this entry issues.
     pub logical_resource: LogicalResource,
     /// None until canister creation completes.
     pub canister_id: Option<Principal>,
@@ -83,6 +84,7 @@ pub struct ResourceJobEntry {
 /// canonical `ProvisionJobRecord` remains the source of truth for state and resources.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IssuanceRecord {
+    /// The job that holds the deployment's one Router issuance.
     pub request_id: [u8; 32],
 }
 
@@ -111,12 +113,20 @@ impl Storable for IssuanceRecord {
 /// withheld for the operating company and compensation pool. `total` is never stored separately.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct AdmissionCharge {
+    /// Cycles spent on the resource work itself.
     pub cost: u128,
+    /// Platform fee, withheld into `ServiceLedger::platform_fees`.
     pub fee: u128,
+    /// Compensation reserve, withheld into `ServiceLedger::compensation_reserve`.
     pub reserve: u128,
 }
 
 impl AdmissionCharge {
+    /// Sum of cost, fee and reserve in cycles.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ArithmeticOverflow` when the sum exceeds `u128::MAX`.
     pub fn total(self) -> Result<u128, ArithmeticOverflow> {
         self.cost
             .checked_add(self.fee)
@@ -129,7 +139,9 @@ impl AdmissionCharge {
 /// of withheld cycles, not a transfer to another canister.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ServiceLedger {
+    /// Withheld platform fees in cycles, not yet withdrawn.
     pub platform_fees: u128,
+    /// Withheld compensation reserve in cycles, not yet withdrawn.
     pub compensation_reserve: u128,
 }
 
@@ -152,15 +164,20 @@ impl Storable for ServiceLedger {
 /// Which withheld pool a withdrawal debits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum WithdrawalKind {
+    /// Debit `ServiceLedger::platform_fees`.
     PlatformFees,
+    /// Debit `ServiceLedger::compensation_reserve`.
     CompensationReserve,
 }
 
 /// Durable status of one withdrawal request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum WithdrawalStatus {
+    /// The ledger is debited and the transfer has not finished, or its outcome is unknown.
     Pending,
+    /// The destination accepted the cycles.
     Completed,
+    /// The transfer failed and the ledger was restored; holds the failure detail.
     Failed(String),
 }
 
@@ -169,7 +186,9 @@ pub enum WithdrawalStatus {
     Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, CandidType,
 )]
 pub struct WithdrawalKey {
+    /// The operator that requested the withdrawal.
     pub authority: Principal,
+    /// Caller-chosen key; a repeat with the same key replays instead of transferring again.
     pub idempotency_key: [u8; 32],
 }
 
@@ -195,9 +214,13 @@ impl Storable for WithdrawalKey {
 /// replay answers from it and every deployment scan can leave the canister out.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ResourceDeletionRecord {
+    /// The deployment that issued the canister.
     pub deployment_id: DeploymentId,
+    /// The resource the canister served.
     pub logical_resource: LogicalResource,
+    /// How far the deletion has got.
     pub state: ResourceDeletionState,
+    /// When the deletion was first requested, in IC nanoseconds.
     pub requested_at_ns: u64,
 }
 
@@ -208,12 +231,16 @@ impl ResourceDeletionRecord {
     }
 }
 
+/// Progress of one resource deletion (ADR 0138).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum ResourceDeletionState {
     /// Recorded; the canister may be running, stopped, or already gone.
     DeletePending,
     /// `delete_canister` succeeded, or the canister was confirmed absent.
-    Deleted { deleted_at_ns: u64 },
+    Deleted {
+        /// When the deletion finished, in IC nanoseconds.
+        deleted_at_ns: u64,
+    },
 }
 
 impl Storable for ResourceDeletionRecord {
@@ -236,9 +263,13 @@ impl Storable for ResourceDeletionRecord {
 /// before the transfer and only finalized after the destination accepted them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct WithdrawalRecord {
+    /// The pool the amount is debited from.
     pub kind: WithdrawalKind,
+    /// The canister receiving the cycles.
     pub destination: Principal,
+    /// Cycles to transfer.
     pub amount: u128,
+    /// Where the transfer stands.
     pub status: WithdrawalStatus,
 }
 
@@ -265,9 +296,13 @@ pub struct ArithmeticOverflow;
 /// Durable deployment-scoped settings and cycles credit. Keyed by `DeploymentId` in `MemoryId` 17.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct DeploymentRecord {
+    /// The deployment's owner; for `SelfCustody`, also a controller of its canisters.
     pub owner: Principal,
+    /// Who controls the deployment's canisters.
     pub controller_mode: ControllerMode,
+    /// Operator snapshot taken at first issuance; `Some` exactly when Managed.
     pub operator: Option<Principal>,
+    /// Prepaid credit in cycles that admissions are charged against.
     pub credit_cycles: u128,
 }
 
@@ -290,65 +325,100 @@ impl Storable for DeploymentRecord {
 /// Error surface for the governance-only service-config update.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum ServiceConfigUpdateError {
+    /// The caller is not governance.
     Unauthorized,
+    /// The new version is not above the current one.
     StaleVersion,
+    /// The store rejected the config (rates above 100 % or an anonymous principal).
     InvalidConfig,
 }
 
 /// Request to move withheld cycles to a destination canister.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct WithdrawArgs {
+    /// Caller-chosen key; a repeat with the same key replays instead of transferring again.
     pub idempotency_key: [u8; 32],
+    /// The pool to debit.
     pub kind: WithdrawalKind,
+    /// The canister receiving the cycles; must not be anonymous or Provision itself.
     pub destination: Principal,
+    /// Cycles to transfer; must be non-zero.
     pub amount: u128,
 }
 
+/// Outcome of a completed withdrawal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct WithdrawResult {
+    /// Cycles transferred.
     pub amount: u128,
+    /// `true` when the key was already completed and nothing was transferred this time.
     pub replayed: bool,
 }
 
+/// Why a withdrawal or a withheld-ledger read was refused or did not complete.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum WithdrawError {
+    /// The caller is not the operator (or governance, for the ledger read).
     Unauthorized,
+    /// No operator is configured.
     OperatorNotConfigured,
+    /// The destination is the anonymous principal.
     AnonymousDestination,
+    /// The destination is Provision itself.
     InvalidDestination,
+    /// The amount is zero.
     AmountZero,
+    /// The pool holds fewer cycles than the amount.
     InsufficientLedger,
+    /// The key was used with other arguments, or its transfer is still pending.
     IdempotencyConflict,
+    /// The key's earlier transfer failed; retry with a new key.
     PreviousAttemptFailed,
+    /// The withdrawal record or the ledger is in an unexpected state.
     InvalidState,
+    /// The transfer outcome is unknown; the debit and `Pending` record stay for
+    /// reconciliation.
     TransferPending,
+    /// The management canister rejected the transfer; the ledger was restored.
     TransferFailed(String),
 }
 
 /// Error surface of the deployment read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum DeploymentQueryError {
+    /// The caller lacks read authority for the deployment.
     Unauthorized,
+    /// The deployment is not known to Provision.
     UnknownDeployment,
 }
 
 /// Errors from pre-registering a deployment before any job exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum InitializeDeploymentError {
+    /// The caller is neither the owner nor a grant holder allowed to name the deployment.
     Unauthorized,
+    /// The owner is the anonymous principal.
     AnonymousOwner,
+    /// A Managed deployment needs an operator, and none is configured.
     MissingOperator,
+    /// The deployment is already recorded with the other controller mode.
     ControllerModeMismatch,
+    /// The deployment is already recorded with a different owner.
     OwnerMismatch,
+    /// The deployment is already recorded with a different operator.
     OperatorMismatch,
+    /// The store failed in a way this call does not expect.
     InvalidState,
 }
 
 /// Arguments for pre-registering a deployment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct InitializeDeploymentArgs {
+    /// The deployment to register.
     pub deployment_id: DeploymentId,
+    /// The deployment's owner; must not be anonymous.
     pub owner: Principal,
+    /// Who will control the deployment's canisters.
     pub controller_mode: ControllerMode,
 }
 
@@ -356,7 +426,9 @@ pub struct InitializeDeploymentArgs {
 /// services cannot collide on the same external payment id.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BillingGrantKey {
+    /// The billing authority that applied the grant.
     pub authority: Principal,
+    /// The authority's external payment id.
     pub idempotency_key: [u8; 32],
 }
 
@@ -393,8 +465,11 @@ impl Storable for BillingGrantKey {
 /// operating company has already received the fiat (or other consideration) off-chain.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct BillingGrantRecord {
+    /// The deployment that received the credit.
     pub deployment_id: DeploymentId,
+    /// Credited cycles.
     pub amount: u128,
+    /// When the grant was applied, in IC nanoseconds.
     pub credited_at_ns: u64,
     /// Set once by a full reversal; a reversed grant is never applied twice.
     pub reversed_at_ns: Option<u64>,
@@ -416,72 +491,116 @@ impl Storable for BillingGrantRecord {
     }
 }
 
+/// Arguments for `grant_credit`, sent by the billing authority.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct GrantCreditArgs {
+    /// The deployment to credit; it must already be registered.
     pub deployment_id: DeploymentId,
+    /// Cycles to credit; must be non-zero.
     pub amount: u128,
+    /// External payment id; a replay with the same id and payload is a no-op.
     pub idempotency_key: [u8; 32],
 }
 
+/// Outcome of `grant_credit`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct GrantCreditResult {
+    /// The credited deployment.
     pub deployment_id: DeploymentId,
+    /// Cycles granted.
     pub amount: u128,
+    /// The deployment's credit balance after the call.
     pub credit_cycles: u128,
+    /// `true` when the grant was already applied and nothing was added this time.
     pub replayed: bool,
 }
 
+/// Arguments for `reverse_credit`, sent by the billing authority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ReverseCreditArgs {
+    /// The authority that applied the grant; must not be anonymous.
     pub grant_authority: Principal,
+    /// The external payment id the grant was applied under.
     pub idempotency_key: [u8; 32],
 }
 
+/// Outcome of `reverse_credit`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ReverseCreditResult {
+    /// The deployment the credit was taken from.
     pub deployment_id: DeploymentId,
+    /// Cycles reversed (the full grant).
     pub amount: u128,
+    /// The deployment's credit balance after the call.
     pub credit_cycles: u128,
+    /// `true` when the grant was already reversed and nothing was taken this time.
     pub replayed: bool,
 }
 
+/// Why a credit reversal was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum ReverseCreditError {
+    /// The caller is not the billing authority.
     Unauthorized,
+    /// No billing authority is configured.
     BillingAuthorityNotConfigured,
+    /// No grant exists under the authority and key.
     UnknownGrant,
+    /// The grant authority is the anonymous principal.
     AnonymousGrantAuthority,
+    /// The deployment holds less credit than the grant, which was already spent.
     InsufficientCredit,
+    /// The grant's deployment record is missing.
     InvalidState,
 }
 
+/// Why a credit grant was refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum GrantCreditError {
+    /// The caller is not the billing authority.
     Unauthorized,
+    /// No billing authority is configured.
     BillingAuthorityNotConfigured,
+    /// The deployment is not registered.
     UnknownDeployment,
+    /// The amount is zero.
     AmountZero,
+    /// The key was already used for another deployment or amount.
     IdempotencyConflict,
+    /// The credit balance would overflow `u128`.
     CreditOverflow,
+    /// The store failed in a way this call does not expect.
     InvalidState,
 }
 
+/// Whether a grant was applied now or was already applied.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GrantOutcome {
+    /// The grant was applied by this call.
     Granted,
+    /// The grant was already applied; nothing changed.
     Replayed,
 }
 
 /// Versioned commercial policy. One stable cell (`MemoryId` 18); changes apply to new jobs only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ServiceConfig {
+    /// Policy version; each update must raise it.
     pub version: u32,
     /// Production default is true. Test fixtures explicitly disable payment.
     pub require_prepaid_admission: bool,
+    /// Platform fee in basis points of the admission cost.
     pub platform_fee_bps: u16,
+    /// Compensation reserve in basis points of the admission cost.
     pub reserve_bps: u16,
+    /// Intended cap, in cycles, on a compensation paid from the reserve. Only stored by
+    /// `admin_set_service_config`: no code reads it, and no compensation payout exists (the
+    /// reserve leaves only through an operator `withdraw_fees`).
     pub compensation_cap_cycles: u128,
+    /// Intended bit set of failure classes the reserve compensates. Only stored by
+    /// `admin_set_service_config`: no code reads it, and no bit is defined anywhere.
     pub covered_failure_classes: u32,
+    /// Operator for Managed deployments, withdrawals and sweeps. `None` disables them.
     pub operator: Option<Principal>,
     /// The only principal allowed to grant fiat-backed credit. `None` disables grants.
     pub billing_authority: Option<Principal>,
@@ -505,6 +624,10 @@ impl Default for ServiceConfig {
 impl ServiceConfig {
     /// Split an admission cost into resource cost, platform fee and reserve. All arithmetic is
     /// checked; a misconfigured rate fails closed rather than rounding into a negative balance.
+    ///
+    /// # Errors
+    ///
+    /// Returns `ArithmeticOverflow` when a rate product or the total exceeds `u128::MAX`.
     pub fn admission_charge(self, cost: u128) -> Result<AdmissionCharge, ArithmeticOverflow> {
         let ten_thousand = 10_000u128;
         let fee = cost
@@ -541,12 +664,20 @@ impl Storable for ServiceConfig {
 /// Stable key: (`request_id`, `deployment_id`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ProvisionJobRecord {
+    /// Caller-chosen request id; with `deployment_id` it keys the job.
     pub request_id: [u8; 32],
+    /// The deployment the job issues resources for.
     pub deployment_id: DeploymentId,
+    /// Intent of the request, used for the intent ownership and lock maps.
     pub intent_key: ProvisioningIntentKey,
+    /// Graph id reserved by the Router for this job, if any.
     pub reserved_graph_id: Option<GraphId>,
+    /// Name of the graph being provisioned.
     pub graph_name: String,
+    /// The end user the issuer acted for.
     pub authorized_caller: Principal,
+    /// Release the request named, recorded on the job and part of its request identity. The
+    /// install itself uses the currently active release, whatever this names.
     pub release_id: String,
     /// Service policy version accepted under. Later policy changes apply only to new jobs.
     pub service_config_version: u32,
@@ -557,7 +688,9 @@ pub struct ProvisionJobRecord {
     /// Digest of the complete immutable accepted request envelope. A same-key request with any
     /// different effect-bearing field is a conflict and cannot join this job.
     pub immutable_request_digest: [u8; 32],
+    /// One entry per resource, in issue order.
     pub resources: Vec<ResourceJobEntry>,
+    /// Where the job stands; see the transition table below.
     pub current_state: JobState,
     /// Tracks which resource is currently being processed (index into resources).
     pub active_resource_index: usize,
@@ -597,21 +730,33 @@ pub(crate) enum ProvisionJobStableRecord {
 /// Top-level job state (ADR 0035 full linear machine; P1-3).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum JobState {
+    /// Accepted, nothing reserved yet.
     Submitted,
+    /// Intent locks and admission are held.
     Reserved,
+    /// Canister creation is in flight for the active resource.
     CreatePending,
+    /// The active resource's canister exists.
     CanisterCreated,
+    /// Code install is in flight for the active resource.
     InstallPending,
+    /// The active resource is installed.
     Installed,
+    /// Waiting for the Router to acknowledge the graph registration.
     RouterRegistrationPending,
+    /// Every resource is issued and registered. Terminal.
     Completed,
     /// Issuance failed after an external effect. `remaining` lists created canisters whose
     /// stop/delete has not been confirmed yet; a replay of the same request resumes cleanup.
     CleanupPending {
+        /// Why the issuance failed.
         reason: String,
+        /// Created canisters still to stop and delete.
         remaining: Vec<Principal>,
     },
+    /// Issuance failed and cleanup is done. Terminal.
     Failed {
+        /// Why the issuance failed.
         reason: String,
     },
 }
@@ -692,11 +837,14 @@ pub(crate) fn is_legal_transition(from: &JobState, to: &JobState) -> bool {
 /// Mirrors `gleaph_router::types::ProvisioningRequestKey` (P2-3).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ProvisionJobRequestKey {
+    /// Caller-chosen request id.
     pub request_id: [u8; 32],
+    /// The deployment the job belongs to.
     pub deployment_id: DeploymentId,
 }
 
 impl ProvisionJobRequestKey {
+    /// Key for `request_id` in `deployment_id`.
     #[must_use]
     pub fn new(request_id: &[u8; 32], deployment_id: DeploymentId) -> Self {
         Self {
@@ -745,7 +893,9 @@ impl Storable for ProvisionJobRequestKey {
 /// Durable bootstrap authority singleton stored in `PROVISION_BOOTSTRAP_AUTH` (`MemoryId` 4).
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct BootstrapAuthorityRecord {
+    /// The governance principal named at `init`.
     pub governance_principal: Principal,
+    /// When `init` seeded it, in IC nanoseconds.
     pub seeded_at_ns: u64,
 }
 
@@ -791,13 +941,16 @@ pub use gleaph_artifact_api::types::{
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, CandidType,
 )]
 pub struct ArtifactChunkKey {
+    /// Internal storage id of the artifact.
     pub storage_id: ArtifactStorageId,
+    /// Zero-based chunk position in the artifact.
     pub chunk_index: u32,
 }
 
 /// Verified canonical chunk bytes. Named-field wrapper required by the stable Storable contract.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ArtifactChunk {
+    /// The chunk's bytes, verified against its declared hash.
     pub bytes: Vec<u8>,
 }
 
@@ -820,7 +973,9 @@ pub const MAX_DICT_CATALOG_AUDIT_PER_PRINCIPAL_CAP: usize = 1024;
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, CandidType,
 )]
 pub struct DictCatalogKey {
+    /// Dictionary kind, such as `ipadic`; at most `MAX_DICT_CATALOG_ID_LEN` bytes.
     pub kind: String,
+    /// Dictionary version, such as `2.7.0`; at most `MAX_DICT_CATALOG_ID_LEN` bytes.
     pub version: String,
 }
 
@@ -828,7 +983,9 @@ pub struct DictCatalogKey {
 /// digest mismatch at finalize is fail-closed and leaves the entry unchanged.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum DictCatalogState {
+    /// Frames may still be appended.
     Uploading,
+    /// Raw metadata is pinned; no more frames are accepted.
     Finalized,
 }
 
@@ -839,7 +996,9 @@ pub enum DictCatalogState {
 /// forwards to the text canister for pre-decode verification (plan 0342).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct DictCatalogEntry {
+    /// The entry's identity.
     pub key: DictCatalogKey,
+    /// Whether frames may still be appended.
     pub state: DictCatalogState,
     /// Number of appended frames. During Uploading, the next append must target this index.
     /// Invariant: `per_frame_digests.len() == chunks_received as usize`.
@@ -852,14 +1011,18 @@ pub struct DictCatalogEntry {
     /// `xxh3_128` over the RAW container, computed off-band by the uploader and pinned as
     /// metadata (Provision never decompresses).
     pub raw_digest: Option<u128>,
+    /// Length of the RAW container in bytes, pinned at finalize.
     pub raw_len: Option<u64>,
+    /// When the first frame arrived, in IC nanoseconds.
     pub started_at_ns: u64,
+    /// When the entry was finalized, in IC nanoseconds.
     pub finalized_at_ns: Option<u64>,
 }
 
 /// One compressed zstd frame of a dictionary catalog entry (≤ the kernel relay cap).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct DictChunk {
+    /// The frame's compressed bytes.
     pub bytes: Vec<u8>,
 }
 
@@ -868,31 +1031,43 @@ pub struct DictChunk {
     Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, CandidType,
 )]
 pub struct DictChunkKey {
+    /// The entry the frame belongs to.
     pub catalog_key: DictCatalogKey,
+    /// Zero-based frame position.
     pub chunk_index: u32,
 }
 
 /// Bytes-free status view returned by the three dictionary catalog endpoints.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct DictCatalogStatus {
+    /// The entry's identity.
     pub key: DictCatalogKey,
+    /// Whether frames may still be appended.
     pub state: DictCatalogState,
+    /// Number of appended frames; the next upload must use this index.
     pub chunks_received: u32,
+    /// Accumulated compressed bytes across all frames.
     pub compressed_len: u64,
     /// `xxh3_128` of each frame, verified at upload time (empty while Uploading with no
     /// frames yet — length always equals `chunks_received`).
     pub per_frame_digests: Vec<u128>,
+    /// `xxh3_128` of the RAW container; `None` until finalized.
     pub raw_digest: Option<u128>,
+    /// Length of the RAW container in bytes; `None` until finalized.
     pub raw_len: Option<u64>,
 }
 
 /// Arguments for `admin_upload_dict_catalog_chunk`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct DictCatalogUploadChunkArgs {
+    /// The entry to append to.
     pub key: DictCatalogKey,
+    /// Frame position; must equal `chunks_received`, or name an already stored frame for a
+    /// replay.
     pub chunk_index: u32,
     /// `xxh3_128` over `bytes` (frame i's digest, verified before the row is appended).
     pub frame_digest: u128,
+    /// One compressed zstd frame, at most the kernel relay cap.
     pub bytes: Vec<u8>,
 }
 
@@ -901,41 +1076,58 @@ pub struct DictCatalogUploadChunkArgs {
 /// raw metadata.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct DictCatalogFinalizeArgs {
+    /// The entry to finalize.
     pub key: DictCatalogKey,
     /// `xxh3_128` over the RAW container (pinned as metadata, never verified here).
     pub raw_digest: u128,
+    /// Length of the RAW container in bytes; must be non-zero.
     pub raw_len: u64,
 }
 
 /// Errors returned by dictionary catalog ingress methods.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum DictCatalogError {
+    /// The caller is not the bootstrap governance principal.
     Unauthorized,
+    /// No entry exists for the key.
     NotFound(DictCatalogKey),
+    /// `kind` or `version` is longer than `max` bytes.
     IdentifierTooLong {
+        /// The identifier length limit.
         max: u32,
     },
+    /// The frame has no bytes.
     EmptyChunk,
+    /// The frame is longer than the kernel relay cap.
     ChunkTooLarge {
+        /// The frame's length in bytes.
         len: u64,
+        /// The relay cap in bytes.
         max: u32,
     },
     /// Append received at an index other than the next append position.
     ChunkOutOfOrder {
+        /// The next append position.
         expected_chunk_index: u32,
+        /// The index the call named.
         received: u32,
     },
     /// Replay of an already-received chunk whose bytes do not match the stored chunk.
     ChunkReplayMismatch {
+        /// The replayed frame's index.
         chunk_index: u32,
     },
     /// Frame digest mismatch: the appended bytes do not hash to `frame_digest`. Fail-closed
     /// for that call only, no state change (plan 0342 per-frame verification).
     ChunkDigestMismatch {
+        /// The frame whose digest did not match.
         chunk_index: u32,
     },
+    /// The entry would exceed `MAX_DICT_CATALOG_COMPRESSED_BYTES`.
     CompressedTooLarge {
+        /// The entry's compressed length with this frame.
         len: u64,
+        /// The compressed length limit.
         max: u64,
     },
     /// Finalize invariant violation (frame-digest/count mismatch): fail-closed, no change.
@@ -944,13 +1136,16 @@ pub enum DictCatalogError {
     AlreadyFinalized(DictCatalogKey),
     /// Replay of finalize (or metadata pin) with different values: fail-closed.
     ReplayMismatch,
+    /// `raw_len` is zero.
     InvalidRawLen,
 }
 
 /// Action recorded for every dictionary catalog decision.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub enum DictCatalogAuditAction {
+    /// An `admin_upload_dict_catalog_chunk` call.
     UploadChunk,
+    /// An `admin_finalize_dict_catalog` call.
     Finalize,
 }
 
@@ -958,11 +1153,17 @@ pub enum DictCatalogAuditAction {
 /// precedent, ADR 0087; per-principal bounded).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct DictCatalogAuditEntry {
+    /// The principal that made the call.
     pub caller: Principal,
+    /// Which call it was.
     pub action: DictCatalogAuditAction,
+    /// The entry the call named.
     pub key: Option<DictCatalogKey>,
+    /// Whether the call succeeded or was rejected.
     pub outcome: ArtifactAuditOutcome,
+    /// Why it was rejected; `None` on success.
     pub reason: Option<String>,
+    /// When the call ran, in IC nanoseconds.
     pub timestamp_ns: u64,
 }
 

@@ -120,6 +120,11 @@ pub struct TextFusionDirective {
 }
 
 /// Parse the optional `@text-fusion` directive in the leading doc comment.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Gql`] when the directive repeats, names fewer than two properties,
+/// or has an invalid or duplicate property name.
 pub fn text_fusion_directive(source: &str) -> Result<Option<TextFusionDirective>, PreparedError> {
     let mut found = None;
     for line in source.lines() {
@@ -163,6 +168,11 @@ pub fn text_fusion_directive(source: &str) -> Result<Option<TextFusionDirective>
 }
 
 /// Parse every `@expand` directive in the leading doc comment.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Gql`] when a directive is malformed, its parameter name is invalid,
+/// or its range is empty or spans more than 100 values.
 pub fn expansion_directives(source: &str) -> Result<Vec<ExpansionDirective>, PreparedError> {
     let mut directives = Vec::new();
     for line in source.lines() {
@@ -257,6 +267,12 @@ fn strip_expansion_directives(source: &str) -> String {
 ///
 /// An artifact without a directive is returned unchanged. Standard GQL parsers never see the
 /// parameter form: expansion substitutes integer literals before validation and registration.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Gql`] when the directives are invalid, more than one is present, the
+/// parameter does not occur in the source, or a variant does not validate, and
+/// [`PreparedError::Name`] when a variant name is invalid.
 pub fn expand_artifact(
     artifact: PreparedOperationArtifact,
 ) -> Result<Vec<PreparedOperationArtifact>, PreparedError> {
@@ -323,6 +339,14 @@ fn expand_raw(raw: RawArtifact) -> Result<Vec<RawArtifact>, PreparedError> {
 /// Registration commands (`plan`/`status`/`apply`) use this view; the natural-language router
 /// keeps using the unexpanded [`discover`] view and maps depth/hop slots to the registered
 /// variant names.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Io`] or [`PreparedError::Directory`] when the directory cannot be
+/// read or holds unexpected entries, [`PreparedError::Name`] for an invalid operation name,
+/// [`PreparedError::Sidecar`] for an invalid `.toml` sidecar, and [`PreparedError::Gql`] when a
+/// source or one of its directives is invalid.
+/// Expansion fails as [`expand_artifact`] does.
 pub fn discover_expanded(root: &Path) -> Result<Vec<PreparedOperationArtifact>, PreparedError> {
     let mut expanded = Vec::new();
     for raw in read_artifacts(root)? {
@@ -352,18 +376,31 @@ pub struct PreparedOperationArtifact {
 /// Failure while reading, validating, or registering local prepared operations.
 #[derive(Debug, thiserror::Error)]
 pub enum PreparedError {
+    /// Filesystem error.
     #[error("io error: {0}")]
     Io(String),
+    /// The prepared root or one of its entries is invalid.
     #[error("invalid prepared directory {path}: {reason}")]
-    Directory { path: String, reason: String },
+    Directory {
+        /// The offending path.
+        path: String,
+        /// What is wrong with it.
+        reason: String,
+    },
+    /// An operation name does not match `[a-z][a-z0-9-]*`.
     #[error("invalid prepared operation name {0:?}; expected [a-z][a-z0-9-]*")]
     Name(String),
+    /// A GQL source or one of its doc-comment directives is invalid.
     #[error("invalid prepared GQL: {0}")]
     Gql(String),
+    /// A `.toml` sidecar is invalid.
     #[error("invalid prepared sidecar: {0}")]
     Sidecar(String),
+    /// Connecting to the Router failed, a call failed, or the Router rejected it.
     #[error("remote: {0}")]
     Remote(String),
+    /// Invalid run arguments, a publication target that is not found, or a result that cannot be
+    /// decoded or rendered.
     #[error("{0}")]
     Message(String),
 }
@@ -377,18 +414,42 @@ impl From<std::io::Error> for PreparedError {
 /// Router prepared-catalog transport. The outer `Result` is a transport failure; the inner
 /// `Result` is the decoded Router envelope, so `NotFound` stays distinguishable.
 pub trait PreparedTransport {
+    /// Read one stored operation (`get_prepared`); the Router answers `NotFound` when absent.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the response does not decode.
     fn get_prepared(
         &mut self,
         name: &str,
     ) -> Result<Result<PreparedOperationRecord, RouterError>, String>;
+    /// List the metadata-bearing stored operations (`list_prepared`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the response does not decode.
     fn list_prepared(&mut self) -> Result<Result<PreparedManifest, RouterError>, String>;
+    /// Register or replace one all-or-nothing batch of operations (`prepare`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the response does not decode.
     fn prepare(
         &mut self,
         operations: &[PreparedRegistration],
     ) -> Result<Result<(), RouterError>, String>;
+    /// Remove one stored operation (`drop_prepared`).
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the response does not decode.
     fn drop_prepared(&mut self, name: &str) -> Result<Result<(), RouterError>, String>;
     /// Execute one registered read-only operation through the composite-query
     /// `prepared_query` entrypoint. `sort` is intentionally absent (no `--sort` surface).
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the response does not decode.
     fn run_query(
         &mut self,
         name: &str,
@@ -398,6 +459,10 @@ pub trait PreparedTransport {
     /// Execute one standalone authorization statement through the generic `gql_mutate`
     /// entrypoint (GRANT/REVOKE ride the host control path; there is no dedicated
     /// publication endpoint). The payload result carries no rows.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the call fails or the response does not decode.
     fn authorization_statement(
         &mut self,
         statement: &str,
@@ -411,6 +476,10 @@ pub struct RouterPreparedTransport {
 
 impl RouterPreparedTransport {
     /// Build a transport using the same network and identity conventions as `migration`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PreparedError::Remote`] when the transport cannot be built.
     pub fn connect(
         canister: &str,
         network: &str,
@@ -597,6 +666,14 @@ fn classify_artifact(raw: RawArtifact) -> Result<PreparedOperationArtifact, Prep
     })
 }
 
+/// Read and classify every local prepared operation without expanding `@expand` templates.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Io`] or [`PreparedError::Directory`] when the directory cannot be
+/// read or holds unexpected entries, [`PreparedError::Name`] for an invalid operation name,
+/// [`PreparedError::Sidecar`] for an invalid `.toml` sidecar, and [`PreparedError::Gql`] when a
+/// source or one of its directives is invalid.
 pub fn discover(root: &Path) -> Result<Vec<PreparedOperationArtifact>, PreparedError> {
     read_artifacts(root)?
         .into_iter()
@@ -632,6 +709,12 @@ pub fn build_registration(artifact: &PreparedOperationArtifact) -> PreparedRegis
 }
 
 /// Scaffold a new `<name>.gql` source atomically (fails if the file already exists).
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Name`] for an invalid name, [`PreparedError::Directory`] when the
+/// root is a symlink or not a directory or the operation already exists, and
+/// [`PreparedError::Io`] when the root or file cannot be created or written.
 pub fn new(
     root: &Path,
     name: &str,
@@ -691,6 +774,10 @@ pub fn new(
 }
 
 /// Validate and print the local prepared directory without any remote call.
+///
+/// # Errors
+///
+/// Fails as [`discover_expanded`] does.
 pub fn plan(root: &Path) -> Result<Vec<PreparedOperationArtifact>, PreparedError> {
     let artifacts = discover_expanded(root)?;
     warn_artifacts(&artifacts);
@@ -713,6 +800,11 @@ pub struct PreparedStatus {
 ///
 /// Router-completed fields (parameters, result columns) are derived and never diffed; only the
 /// query bytes and the explicitly authored sidecar fields are compared.
+///
+/// # Errors
+///
+/// Fails as [`discover_expanded`] does for the local view; returns [`PreparedError::Remote`]
+/// when a call fails or the Router rejects it with anything other than `NotFound`.
 pub fn status<T: PreparedTransport>(
     root: &Path,
     transport: &mut T,
@@ -770,6 +862,12 @@ pub fn status<T: PreparedTransport>(
 /// A missing or empty `prepared/` directory is a no-op. Chunks of 32 mirror the Router batch
 /// bound; a chunk failure propagates the Router error (which names the failing operation) and a
 /// re-run converges because the upsert is idempotent.
+///
+/// # Errors
+///
+/// Fails as [`discover_expanded`] does, returns [`PreparedError::Directory`] when the root is not
+/// a directory, and [`PreparedError::Remote`] when a call fails or the Router rejects a batch;
+/// batches registered before the failure stay registered.
 pub fn apply<T: PreparedTransport>(
     root: &Path,
     transport: &mut T,
@@ -815,6 +913,11 @@ pub struct PreparedApplyOutcome {
 }
 
 /// Remove one named prepared operation from Router storage.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Name`] for an invalid name and [`PreparedError::Remote`] when the
+/// call fails or the Router rejects it (including an unknown operation).
 pub fn drop<T: PreparedTransport>(name: &str, transport: &mut T) -> Result<(), PreparedError> {
     validate_name(name)?;
     match transport
@@ -856,11 +959,21 @@ fn publication_statement(name: &str, publish: bool) -> Result<String, PreparedEr
 /// requirement set must be covered by the caller's effective privileges — both enforced by
 /// the Router before its single-row write, so this surface adds no local authorization
 /// logic.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Name`] for an invalid name, [`PreparedError::Message`] when the
+/// Router answers `NotFound`, and [`PreparedError::Remote`] when the call fails or the Router
+/// rejects it otherwise.
 pub fn publish<T: PreparedTransport>(name: &str, transport: &mut T) -> Result<(), PreparedError> {
     send_authorization(name, true, transport)
 }
 
 /// Remove the PUBLIC execute grant, restoring default-deny for the operation.
+///
+/// # Errors
+///
+/// Fails as [`publish`] does; `NotFound` here also covers an operation that is not published.
 pub fn unpublish<T: PreparedTransport>(name: &str, transport: &mut T) -> Result<(), PreparedError> {
     send_authorization(name, false, transport)
 }
@@ -895,6 +1008,11 @@ fn send_authorization<T: PreparedTransport>(
 ///
 /// `VALUE` is one JSON scalar or array (shell quoting supplies the JSON quotes for text).
 /// Duplicate names and unparsable values are rejected before any network call.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Message`] when a pair has no `=`, an empty or repeated name, or a
+/// value that is not a JSON scalar or array.
 pub fn parse_run_params(pairs: &[String]) -> Result<GqlParams, PreparedError> {
     let mut params: GqlParams = Vec::with_capacity(pairs.len());
     for pair in pairs {
@@ -928,6 +1046,11 @@ pub fn parse_run_params(pairs: &[String]) -> Result<GqlParams, PreparedError> {
 ///
 /// Binary parameters are how a caller supplies a `Value::Bytes` vector (for example a
 /// multilingual embedding) without inventing a JSON encoding for it.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Message`] when a pair has no `=`, an empty or repeated name, or a
+/// value that is not standard base64.
 pub fn parse_run_param_bytes(pairs: &[String]) -> Result<GqlParams, PreparedError> {
     use base64::Engine;
     let mut params: GqlParams = Vec::with_capacity(pairs.len());
@@ -995,6 +1118,10 @@ fn gql_param_from_json(name: &str, value: &serde_json::Value) -> Result<GqlValue
 
 /// Encode parsed parameters with the shared `gleaph-gql-params` compact-binary encoder — the
 /// exact bytes the Router decodes with `decode_gql_params_blob`.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Message`] when the encoder rejects the parameters.
 pub fn encode_run_params(params: GqlParams) -> Result<Vec<u8>, PreparedError> {
     encode_gql_params(params)
         .map_err(|error| PreparedError::Message(format!("parameter encoding failed: {error}")))
@@ -1002,6 +1129,11 @@ pub fn encode_run_params(params: GqlParams) -> Result<Vec<u8>, PreparedError> {
 
 /// Resolve the read-consistency contract from `--read-mode`: `eventual`, or
 /// `at-least <TOKEN>` where TOKEN is the mutation token JSON issued by an idempotent write.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Message`] for an empty or unknown mode, a missing or extra argument,
+/// or a token that is not `MutationToken` JSON.
 pub fn parse_read_mode(spec: &[String]) -> Result<ReadMode, PreparedError> {
     let spec: Vec<&str> = spec.iter().map(String::as_str).collect();
     match spec.as_slice() {
@@ -1032,6 +1164,11 @@ pub fn parse_read_mode(spec: &[String]) -> Result<ReadMode, PreparedError> {
 /// Execute one registered read-only prepared operation through the transport.
 ///
 /// The Router `NotFound` verdict for an unknown operation surfaces its message verbatim.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Name`] for an invalid name and [`PreparedError::Remote`] when the
+/// call fails or the Router rejects it.
 pub fn run<T: PreparedTransport>(
     name: &str,
     params_blob: Vec<u8>,
@@ -1051,12 +1188,21 @@ pub fn run<T: PreparedTransport>(
 }
 
 /// Decode the compact rows blob shared by prepared results and `ask` answers.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Message`] when the blob does not decode.
 pub fn decode_rows_blob(blob: &[u8]) -> Result<GqlWireRows, PreparedError> {
     GqlWireRows::decode_blob(blob)
         .map_err(|error| PreparedError::Message(format!("decode rows blob: {error}")))
 }
 
 /// Render result rows as a simple aligned table (`""` when no rows were materialized).
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Message`] when the rows blob does not decode or a value cannot be
+/// rendered.
 pub fn render_rows_table(result: &GqlQueryResult) -> Result<String, PreparedError> {
     let Some(blob) = &result.rows_blob else {
         return Ok(String::new());
@@ -1066,6 +1212,10 @@ pub fn render_rows_table(result: &GqlQueryResult) -> Result<String, PreparedErro
 }
 
 /// Render decoded wire rows as a simple aligned table (`""` when there are no rows).
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Message`] when a value cannot be rendered as JSON.
 pub fn render_wire_rows_table(wire: &GqlWireRows) -> Result<String, PreparedError> {
     if wire.rows.is_empty() {
         return Ok(String::new());
@@ -1122,6 +1272,10 @@ pub fn render_wire_rows_table(wire: &GqlWireRows) -> Result<String, PreparedErro
 }
 
 /// Render decoded wire rows as ordered JSON objects.
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Message`] when a value cannot be rendered as JSON.
 pub fn wire_rows_json(wire: &GqlWireRows) -> Result<Vec<serde_json::Value>, PreparedError> {
     wire.rows
         .iter()
@@ -1148,6 +1302,10 @@ fn cell_string(value: &GqlWireValue) -> Result<String, PreparedError> {
 }
 
 /// Render the raw result payload as pretty-printed JSON (`--json`).
+///
+/// # Errors
+///
+/// Returns [`PreparedError::Message`] when the result cannot be serialized.
 pub fn render_json(result: &GqlQueryResult) -> Result<String, PreparedError> {
     serde_json::to_string_pretty(result)
         .map_err(|error| PreparedError::Message(format!("serialize result: {error}")))

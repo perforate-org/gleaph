@@ -113,6 +113,7 @@ pub trait GraphStats {
     }
 }
 
+/// Vertex count of the node label `label`, or `None` when `stats` does not know it.
 pub fn label_cardinality_with_id(stats: &dyn GraphStats, label: &str) -> Option<u64> {
     stats.node_label_cardinality(label)
 }
@@ -120,10 +121,13 @@ pub fn label_cardinality_with_id(stats: &dyn GraphStats, label: &str) -> Option<
 /// An equi-width histogram for property value distribution.
 #[derive(Clone, Debug)]
 pub struct PropertyHistogram {
+    /// Smallest property value covered by the histogram.
     pub min: f64,
+    /// Largest property value covered by the histogram; buckets split `min..=max` evenly.
     pub max: f64,
     /// Count per bucket (equi-width).
     pub buckets: Vec<u64>,
+    /// Number of values counted across all buckets.
     pub total: u64,
 }
 
@@ -161,13 +165,19 @@ impl PropertyHistogram {
 /// Concrete statistics struct, compatible with gleaph-old's `TableStats`.
 #[derive(Clone, Debug)]
 pub struct TableStats {
+    /// Vertex count per node label.
     pub label_cardinality: BTreeMap<String, u64>,
+    /// Average out-degree of vertices; `0.0` or less means unknown.
     pub avg_degree: f64,
+    /// Selectivity per property name, from 0.0 (no rows) to 1.0 (all rows).
     pub property_selectivity: BTreeMap<String, f64>,
+    /// Vertex properties with an equality index.
     pub indexed_vertex_properties: BTreeSet<String>,
+    /// Vertex properties with a range index.
     pub range_indexed_vertex_properties: BTreeSet<String>,
     /// `(vertex_label, property)` pairs covered by a query-visible full-text index.
     pub text_indexed_vertex_properties: BTreeSet<(String, String)>,
+    /// Edge properties with an index, used when `directional_edge_indexes` is empty.
     pub indexed_edge_properties: BTreeSet<String>,
     /// Edge label → (source node labels, destination node labels).
     pub edge_endpoint_labels: BTreeMap<String, (Vec<String>, Vec<String>)>,

@@ -2,7 +2,6 @@
 
 #![expect(
     clippy::fn_params_excessive_bools,
-    clippy::missing_errors_doc,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
@@ -384,6 +383,11 @@ struct NewMigrationArgs {
 /// Run the top-level CLI with argument strings excluding the executable name, without any
 /// `GLEAPH_*` environment overrides. Keeping this small adapter allows unit tests to exercise
 /// dispatch without spawning a process or depending on the host environment.
+///
+/// # Errors
+///
+/// Returns the rendered error message when argument parsing, config resolution or the
+/// subcommand fails.
 pub fn run(args: Vec<String>) -> Result<(), String> {
     run_with_env(args, ConfigEnv::default()).map_err(|error| error.to_string())
 }

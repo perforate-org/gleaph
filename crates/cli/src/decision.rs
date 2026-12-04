@@ -112,6 +112,13 @@ impl DecisionModelClient {
     ///
     /// `candidates` is `(operation name, description)`. The returned list preserves candidate
     /// order; ranking is the caller's job so that abstain policy stays in one place.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ModelError::Request`] when the HTTP client cannot be built or the request or
+    /// body read fails, [`ModelError::Status`] on a non-success status, and
+    /// [`ModelError::Response`] or [`ModelError::MissingAnswer`] when the body does not answer
+    /// every candidate in the expected shape.
     pub fn judge(
         &self,
         question: &str,

@@ -8,7 +8,9 @@ use candid::{CandidType, Decode, Encode};
 use ic_agent::Agent;
 use std::path::Path;
 
+/// Mainnet API boundary URL used for the `ic` network.
 pub const DEFAULT_IC_URL: &str = "https://icp-api.io";
+/// Gleaph launcher gateway URL used for `local` when no icp-cli gateway is found.
 pub const DEFAULT_LOCAL_URL: &str = "http://localhost:8000";
 
 /// Resolve a Router canister id from the Account canister for a caller's account.
@@ -17,6 +19,11 @@ pub const DEFAULT_LOCAL_URL: &str = "http://localhost:8000";
 /// `router_id` is the logical Router name within the account. The caller's identity (already on
 /// the transport) is used by Account to authorize the resolution. Returns `Ok(None)` when the
 /// Router is not yet issued (Account `NotFound`), so the caller can trigger lazy issuance.
+///
+/// # Errors
+///
+/// Returns a message when an Account query fails, the caller has no account or more than one,
+/// or Account rejects the resolution with anything other than `NotFound`.
 pub fn resolve_router_id(
     transport: &RemoteTransport,
     account_canister: &candid::Principal,
@@ -84,6 +91,11 @@ impl RemoteTransport {
     /// Call a management-canister method (e.g. `create_canister`, `install_code`) and decode the
     /// plain response value. The management canister is `aaaaa-aa`; it returns values directly
     /// (not wrapped in a candid `Result`), and rejections surface as IC call errors.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the arguments cannot be encoded, the call fails or is rejected, or
+    /// the response does not decode as `T`.
     pub fn management_call<T>(&self, method: &str, args: &impl CandidType) -> Result<T, String>
     where
         T: CandidType + for<'de> serde::Deserialize<'de>,
@@ -105,6 +117,10 @@ impl RemoteTransport {
     /// Call a management-canister method with an explicit effective canister ID. Management
     /// calls that target a specific canister (`install_code`, `install_chunked_code`, …) must
     /// route through that canister's effective ID, not the management canister `aaaaa-aa`.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::management_call`] does.
     pub fn management_call_with_effective_canister_id<T>(
         &self,
         method: &str,
@@ -147,6 +163,12 @@ impl RemoteTransport {
     }
 
     /// Build a transport using the same network and identity conventions as `gleaph migration`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the network cannot be resolved (see [`resolve_network`]), `canister`
+    /// is not a principal, the identity PEM cannot be read, or the agent, runtime or root-key fetch
+    /// fails.
     pub fn connect(
         canister: &str,
         network: &str,
@@ -198,6 +220,10 @@ impl RemoteTransport {
     /// opened on first use, and requests take its sequence numbers in order. The CLI sends one
     /// at a time and has every earlier outcome when it sends the next, so each request
     /// acknowledges all before it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when opening the mutation session fails or the Router rejects it.
     pub fn next_mutation_request(
         &self,
     ) -> Result<gleaph_graph_kernel::federation::MutationRequest, String> {
@@ -230,6 +256,12 @@ impl RemoteTransport {
 
     /// Query one Router method whose arguments are a single Candid value, and decode the
     /// candid `Result<T, E>` envelope.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the arguments cannot be encoded, the call fails or is rejected, or
+    /// the response does not decode as `Result<T, E>`; the inner `Err(E)` is the canister's own
+    /// error.
     pub fn query<T, E>(&self, method: &str, args: &impl CandidType) -> Result<Result<T, E>, String>
     where
         T: CandidType + for<'de> serde::Deserialize<'de>,
@@ -240,6 +272,10 @@ impl RemoteTransport {
 
     /// Query one method on an arbitrary canister (e.g. the Account canister) with a single
     /// Candid argument, decoding the candid `Result<T, E>` envelope.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::query`] does.
     pub fn query_on<T, E>(
         &self,
         canister: &candid::Principal,
@@ -255,6 +291,11 @@ impl RemoteTransport {
     }
 
     /// Query one method on an arbitrary canister that returns a plain (non-`Result`) value.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the arguments cannot be encoded, the query fails, or the response
+    /// does not decode as `T`.
     pub fn query_plain<T>(
         &self,
         canister: &candid::Principal,
@@ -275,6 +316,10 @@ impl RemoteTransport {
     /// tuple element), e.g. `bulk_load_status(graph, key, cursor, max_receipts)`. A tuple
     /// passed as a single `&impl CandidType` value would encode as one record argument, so
     /// multi-argument methods must use this variant.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::query`] does.
     pub fn query_args<T, E>(
         &self,
         method: &str,
@@ -292,6 +337,10 @@ impl RemoteTransport {
     /// Query one method on an arbitrary canister with multiple separate Candid arguments,
     /// decoding the candid `Result<T, E>` envelope. Mirrors [`Self::update_args_on`]: a tuple
     /// would encode as one record, but multi-argument canister methods need separate values.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::query`] does.
     pub fn query_args_on<T, E>(
         &self,
         canister: &candid::Principal,
@@ -325,6 +374,12 @@ impl RemoteTransport {
 
     /// Update one Router method whose arguments are a single Candid value, and decode the
     /// candid `Result<T, E>` envelope.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message when the arguments cannot be encoded, the call fails or is rejected, or
+    /// the response does not decode as `Result<T, E>`; the inner `Err(E)` is the canister's own
+    /// error.
     pub fn update<T, E>(&self, method: &str, args: &impl CandidType) -> Result<Result<T, E>, String>
     where
         T: CandidType + for<'de> serde::Deserialize<'de>,
@@ -336,6 +391,10 @@ impl RemoteTransport {
 
     /// Update one method on an arbitrary canister (e.g. the Account canister) with a single
     /// Candid argument, decoding the candid `Result<T, E>` envelope.
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::update`] does.
     pub fn update_on<T, E>(
         &self,
         canister: &candid::Principal,
@@ -352,6 +411,10 @@ impl RemoteTransport {
 
     /// Update one Router method whose arguments are multiple separate Candid values (one per
     /// tuple element), e.g. `ensure_properties(graph, names)`. See [`Self::query_args`].
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::update`] does.
     pub fn update_args<T, E>(
         &self,
         method: &str,
@@ -389,6 +452,10 @@ impl RemoteTransport {
 
     /// Update one method on an arbitrary canister whose arguments are multiple separate Candid
     /// values (one per tuple element). See [`Self::query_args`].
+    ///
+    /// # Errors
+    ///
+    /// Fails as [`Self::update`] does.
     pub fn update_args_on<T, E>(
         &self,
         canister: &candid::Principal,
@@ -405,6 +472,15 @@ impl RemoteTransport {
     }
 }
 
+/// Map a network name or URL to the agent URL and whether the root key must be fetched.
+///
+/// `ic` uses [`DEFAULT_IC_URL`] without fetching; `local` always fetches, using the icp-cli
+/// gateway when `project_root` has an `icp.yaml` and [`DEFAULT_LOCAL_URL`] otherwise; an
+/// http(s) URL is used as is and requires `fetch_root_key`.
+///
+/// # Errors
+///
+/// Returns a message for a custom URL without `fetch_root_key`, and for any other name.
 pub fn resolve_network(
     network: &str,
     fetch_root_key: bool,

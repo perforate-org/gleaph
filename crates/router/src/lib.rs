@@ -21,7 +21,6 @@
     clippy::large_futures,
     clippy::manual_let_else,
     clippy::match_same_arms,
-    clippy::missing_errors_doc,
     clippy::missing_panics_doc,
     clippy::needless_pass_by_value,
     clippy::partial_pub_fields,
@@ -37,7 +36,6 @@
     clippy::unwrap_used,
     clippy::used_underscore_binding,
     clippy::wildcard_enum_match_arm,
-    missing_docs,
     unreachable_pub,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -80,6 +78,8 @@ mod edge_backfill;
 mod edge_index_direction;
 mod effect_recovery;
 mod execution_path;
+/// Router state facade: administrative capabilities, stable-memory tables and the store
+/// that owns registry, catalog, session and idempotency state.
 pub mod facade;
 mod federation;
 mod general_routing;
@@ -247,7 +247,21 @@ pub(crate) fn resolve_provision_canister_for_upgrade(
     }
 }
 
-ic_cdk::export_candid!();
+/// Candid export, kept in its own module so the `get_candid_pointer` it generates stays out of the
+/// crate's documented surface.
+mod candid_export {
+    use super::{
+        Answer, DebugInterpretation, Interpretation, Principal, RouterError, RouterInitArgs, types,
+    };
+
+    ic_cdk::export_candid!();
+
+    /// This canister's Candid service description.
+    #[cfg(test)]
+    pub(super) fn service() -> String {
+        __export_service()
+    }
+}
 
 #[cfg(test)]
 mod candid_tests {
@@ -255,7 +269,7 @@ mod candid_tests {
 
     #[test]
     fn router_export_service_exposes_public_ask_surface() {
-        let generated = super::__export_service();
+        let generated = super::candid_export::service();
         for method in [
             "ask : (text, text, ReadMode) -> (Result_Ask_AskError)",
             "interpret : (text, text) -> (Result_Interpretation_AskError)",
@@ -280,7 +294,7 @@ mod candid_tests {
 
     #[test]
     fn router_export_service_has_no_inbound_router_ack() {
-        let generated = super::__export_service();
+        let generated = super::candid_export::service();
         let ast: IDLProg = generated.parse().expect("generated Router Candid parses");
         let mut env = candid::TypeEnv::new();
         let actor = check_prog(&mut env, &ast)

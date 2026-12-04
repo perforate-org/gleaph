@@ -699,6 +699,18 @@ impl RouterStore {
             .map_err(|e| catalog_error_to_router(e, "property"))
     }
 
+    /// Interns vertex label `name` in the catalog of graph `logical_graph_name` and returns its id;
+    /// an already interned name returns its existing label id (checked after authorization and name
+    /// validation, so a lookup still needs `MANAGE_CATALOG`).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_CATALOG`,
+    /// [`RouterError::InvalidArgument`] when a name is empty or longer than
+    /// `MAX_METADATA_NAME_BYTES`, and [`RouterError::NotFound`] when `logical_graph_name` is not a
+    /// registered graph; [`RouterError::IdExhausted`] when the next id no longer fits
+    /// [`VertexLabelId`]. The catalog's other failures (reserved id, id or name already mapped)
+    /// would surface as [`RouterError::Conflict`] but cannot occur for a fresh name.
     pub fn admin_intern_vertex_label(
         &self,
         caller: Principal,
@@ -712,6 +724,18 @@ impl RouterStore {
         Self::commit_intern_vertex_label_name(graph_id, name)
     }
 
+    /// Interns edge label `name` in the catalog of graph `logical_graph_name` and returns its id;
+    /// an already interned name returns its existing label id. Also gives the label the default
+    /// no-inline-property profile if it has no inline-property record yet.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_CATALOG`,
+    /// [`RouterError::InvalidArgument`] when a name is empty or longer than
+    /// `MAX_METADATA_NAME_BYTES`, and [`RouterError::NotFound`] when `logical_graph_name` is not a
+    /// registered graph. A new name that would pass `EDGE_LABEL_CATALOG_MAX` is
+    /// [`RouterError::Conflict`] (not `IdExhausted`); [`RouterError::IdExhausted`] only when the id
+    /// no longer fits the id type.
     pub fn admin_intern_edge_label(
         &self,
         caller: Principal,
@@ -725,6 +749,16 @@ impl RouterStore {
         Self::commit_intern_edge_label_name(graph_id, name)
     }
 
+    /// Interns every property name of `names` in the catalog of graph `logical_graph_name` and
+    /// returns their ids in the same order. Names interned before a failing one stay interned.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_CATALOG`,
+    /// [`RouterError::InvalidArgument`] when a name is empty or too long, and
+    /// [`RouterError::NotFound`] when `logical_graph_name` is not a registered graph;
+    /// [`RouterError::IdExhausted`] when the catalog has no id left, and [`RouterError::Conflict`]
+    /// on any other catalog failure.
     pub fn admin_intern_properties(
         &self,
         caller: Principal,
@@ -743,6 +777,16 @@ impl RouterStore {
             .collect()
     }
 
+    /// Sets the unnamed inline property profile of the existing edge label `name` in graph
+    /// `logical_graph_name`. Never interns the label.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_CATALOG`,
+    /// [`RouterError::InvalidArgument`] when a name is empty or too long, and
+    /// [`RouterError::NotFound`] when `logical_graph_name` is not a registered graph or edge label
+    /// `name` is not interned there, and [`RouterError::InvalidArgument`] when the profile store
+    /// rejects `profile` (for example a conflicting re-declaration).
     pub fn admin_set_edge_label_inline_property_profile(
         &self,
         caller: Principal,
@@ -758,6 +802,11 @@ impl RouterStore {
         Self::commit_set_edge_label_inline_property_profile(graph_id, id, profile)
     }
 
+    /// The vertex label id interned for `name` in graph `graph_id`. Read-only: never interns.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when `name` is not interned in graph `graph_id`.
     pub fn lookup_vertex_label_id(
         &self,
         graph_id: GraphId,
@@ -768,6 +817,11 @@ impl RouterStore {
             .ok_or_else(|| RouterError::NotFound(name.to_owned()))
     }
 
+    /// The edge label id interned for `name` in graph `graph_id`. Read-only: never interns.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when `name` is not interned in graph `graph_id`.
     pub fn lookup_edge_label_id(
         &self,
         graph_id: GraphId,
@@ -778,6 +832,11 @@ impl RouterStore {
             .ok_or_else(|| RouterError::NotFound(name.to_owned()))
     }
 
+    /// The property id interned for `name` in graph `graph_id`. Read-only: never interns.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when `name` is not interned in graph `graph_id`.
     pub fn lookup_property_id(
         &self,
         graph_id: GraphId,
@@ -788,6 +847,11 @@ impl RouterStore {
             .ok_or_else(|| RouterError::NotFound(name.to_owned()))
     }
 
+    /// The vertex label name interned under `label_id` in graph `graph_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when `label_id` is not interned in graph `graph_id`.
     pub fn reverse_vertex_label_name(
         &self,
         graph_id: GraphId,
@@ -798,6 +862,11 @@ impl RouterStore {
             .ok_or_else(|| RouterError::NotFound(format!("vertex label id {}", label_id.raw())))
     }
 
+    /// The edge label name interned under `label_id` in graph `graph_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when `label_id` is not interned in graph `graph_id`.
     pub fn reverse_edge_label_name(
         &self,
         graph_id: GraphId,
@@ -808,6 +877,11 @@ impl RouterStore {
             .ok_or_else(|| RouterError::NotFound(format!("edge label id {}", label_id.raw())))
     }
 
+    /// The property name interned under `property_id` in graph `graph_id`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotFound`] when `property_id` is not interned in graph `graph_id`.
     pub fn reverse_property_name(
         &self,
         graph_id: GraphId,
@@ -946,6 +1020,17 @@ impl RouterStore {
         Ok(())
     }
 
+    /// Resolves every vertex and edge label `plans` use into ids for graph `graph_id`: labels a
+    /// plan only reads must already exist, labels it may create are interned. Edge entries carry
+    /// their inline property profile and ordering policy, and the table also lists every edge label
+    /// with inline property bytes so predicates on them can be fused.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when a label name is empty or too long,
+    /// [`RouterError::NotFound`] when a read-only label is not interned,
+    /// [`RouterError::IdExhausted`] or [`RouterError::Conflict`] when interning fails, and the
+    /// error of reading the graph type when an edge label's ordering policy cannot be resolved.
     pub fn resolve_plan_labels(
         &self,
         graph_id: GraphId,
@@ -1020,6 +1105,14 @@ impl RouterStore {
         Ok(())
     }
 
+    /// Resolves every property name `plans` use into ids for graph `graph_id`: properties a plan
+    /// only reads must already exist, properties it may create are interned.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when a property name is empty or too long,
+    /// [`RouterError::NotFound`] when a read-only property is not interned, and
+    /// [`RouterError::IdExhausted`] or [`RouterError::Conflict`] when interning fails.
     pub fn resolve_plan_properties(
         &self,
         graph_id: GraphId,

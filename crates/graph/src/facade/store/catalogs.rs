@@ -34,11 +34,19 @@ impl GraphStore {
         }
     }
 
+    /// Reverse name lookup; always `None`, as the router owns the property-name catalog.
     #[must_use]
     pub fn property_name(&self, _id: PropertyId) -> Option<String> {
         None
     }
 
+    /// Standalone / test name-to-id allocation (router owns production name→id resolution).
+    ///
+    /// # Errors
+    ///
+    /// Outside test and `canbench` builds, always returns
+    /// [`PropertyCatalogError::IdExhausted`](gleaph_graph_kernel::bidirectional_catalog::CatalogError::IdExhausted),
+    /// since the shard keeps no catalog.
     pub fn get_or_insert_property_id(
         &self,
         name: &str,
@@ -54,6 +62,12 @@ impl GraphStore {
         }
     }
 
+    /// Register `_name` under a caller-chosen id; unsupported, as the shard keeps no catalog.
+    ///
+    /// # Errors
+    ///
+    /// Always returns
+    /// [`PropertyCatalogError::IdExhausted`](gleaph_graph_kernel::bidirectional_catalog::CatalogError::IdExhausted).
     pub fn insert_property_with_id(
         &self,
         _name: &str,

@@ -380,6 +380,12 @@ pub(crate) fn compact_completed_record(record: &mut RouterMutationRecord) {
 }
 
 impl RouterStore {
+    /// Allocates the next mutation id from the durable counter; ids start at 1 and are never
+    /// reused.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::IdExhausted`] when the mutation counter would overflow.
     pub fn allocate_mutation_id(&self) -> Result<MutationId, RouterError> {
         ROUTER_MUTATION_COUNTER.with_borrow_mut(|counter| {
             let next = counter
@@ -394,6 +400,15 @@ impl RouterStore {
         })
     }
 
+    /// Reserves the scalar GQL/prepared mutation of `key`, fingerprinted by `request_fingerprint`:
+    /// a new record with a fresh mutation id, or a replay of the record already there.
+    /// `routing_owner` in the result says whether this caller must route the mutation.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Conflict`] when `key` already names a different request, when its
+    /// mutation terminally failed (carrying the stored error), or when another caller holds a live
+    /// routing lease on it, and [`RouterError::IdExhausted`] when no mutation id is left.
     pub fn reserve_mutation_id_for_client_key(
         &self,
         key: ClientMutationKey,
@@ -589,6 +604,11 @@ impl RouterStore {
     ///
     /// Only terminal records whose session acknowledged them or ended are removed, and none an
     /// obligation pins; anything a client may still retry stays for idempotent replay.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_FEDERATION`, and
+    /// [`RouterError::InvalidArgument`] when `max_scan` is 0.
     pub fn admin_sweep_expired_client_mutation_keys(
         &self,
         caller: Principal,
@@ -647,6 +667,8 @@ impl RouterStore {
             })
     }
 
+    /// The mutation record stored under `key`, or `None` when there is none (never reserved or
+    /// already evicted).
     #[must_use]
     pub fn router_mutation_record(&self, key: &ClientMutationKey) -> Option<RouterMutationRecord> {
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow(|m| m.get(key))
@@ -680,6 +702,10 @@ impl RouterStore {
 
     /// Record a recovery diagnostic on a mutation, surfaced by `mutation_status` (ADR 0029).
     /// No-op if the record is gone or already terminal.
+    ///
+    /// # Errors
+    ///
+    /// Currently never returns `Err`.
     pub fn record_router_mutation_last_error(
         &self,
         key: &ClientMutationKey,
@@ -1028,6 +1054,16 @@ impl RouterStore {
     ///
     /// The public fingerprint and item count remain Router-owned identity; the target validates
     /// the independently encoded Graph request fingerprint before the routing lease is released.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when `request_identity` is not `OrderedEdgeBatch`,
+    /// when `target` is invalid, not `CanonicalPending`, or its item count does not match the
+    /// identity, or
+    /// when the new record exceeds the safe inter-canister payload bound;
+    /// [`RouterError::Internal`] when no record exists under `key`; and [`RouterError::Conflict`]
+    /// when `mutation_id` or the public fingerprint does not match, or the record is not an active,
+    /// pristine scalar routing reservation.
     pub fn transition_to_ordered_edge_batch(
         &self,
         key: &ClientMutationKey,
@@ -1091,6 +1127,15 @@ impl RouterStore {
     /// Atomically transition a pristine scalar reservation to an ordered Graph vertex replay
     /// payload. The vertex variant is deliberately separate from the edge variant so a client key
     /// cannot replay a request through the wrong Graph endpoint or receipt type.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when `request_identity` is not
+    /// `OrderedVertexBatch`, when `target` is invalid, not `CanonicalPending`, or its item count
+    /// does not match the identity, or when the new record exceeds the safe inter-canister payload
+    /// bound; [`RouterError::Internal`] when no record exists under `key`; and
+    /// [`RouterError::Conflict`] when `mutation_id` or the public fingerprint does not match, or
+    /// the record is not an active, pristine scalar routing reservation.
     pub fn transition_to_ordered_vertex_batch(
         &self,
         key: &ClientMutationKey,
@@ -1154,6 +1199,16 @@ impl RouterStore {
     /// Atomically transition a pristine scalar reservation to an ordered Graph mixed replay
     /// payload. The phase counts remain Router-owned request identity and are checked against the
     /// immutable Graph operation table before the routing lease is released.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when `request_identity` is not `OrderedMixedBatch`,
+    /// when `target` is invalid, not `CanonicalPending`, or its operation or per-phase vertex/edge
+    /// count does not match the identity, or
+    /// when the new record exceeds the safe inter-canister payload bound;
+    /// [`RouterError::Internal`] when no record exists under `key`; and [`RouterError::Conflict`]
+    /// when `mutation_id` or the public fingerprint does not match, or the record is not an active,
+    /// pristine scalar routing reservation.
     pub fn transition_to_ordered_mixed_batch(
         &self,
         key: &ClientMutationKey,
@@ -1244,6 +1299,13 @@ impl RouterStore {
     }
 
     /// Persist the Graph-owned canonical receipt for an ordered vertex batch.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when `receipt` fails validation,
+    /// [`RouterError::Internal`] when no record exists under `key`, and [`RouterError::Conflict`]
+    /// when `mutation_id`, the payload family or `graph_request_fingerprint` does not match, or
+    /// when progress is past `CanonicalPending` with a different receipt.
     pub fn record_ordered_vertex_batch_canonical_committed(
         &self,
         key: &ClientMutationKey,
@@ -1298,6 +1360,13 @@ impl RouterStore {
     }
 
     /// Persist the Graph-owned canonical receipt for an ordered mixed batch.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when `receipt` fails validation,
+    /// [`RouterError::Internal`] when no record exists under `key`, and [`RouterError::Conflict`]
+    /// when `mutation_id`, the payload family or `graph_request_fingerprint` does not match, or
+    /// when progress is past `CanonicalPending` with a different receipt.
     pub fn record_ordered_mixed_batch_canonical_committed(
         &self,
         key: &ClientMutationKey,
@@ -1351,6 +1420,15 @@ impl RouterStore {
         )
     }
 
+    /// Mark an ordered mixed batch as waiting for Router-owned projection convergence:
+    /// `CanonicalCommitted` becomes `ProjectionPending`; a repeat is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when no record exists under `key`, and
+    /// [`RouterError::Conflict`] when `mutation_id`, the payload family or
+    /// `graph_request_fingerprint` does not match the record, or when the target's progress is
+    /// neither `CanonicalCommitted` nor already `ProjectionPending`.
     pub fn record_ordered_mixed_batch_projection_pending(
         &self,
         key: &ClientMutationKey,
@@ -1397,6 +1475,17 @@ impl RouterStore {
         )
     }
 
+    /// Persist the projection watermark of an ordered mixed batch once its projections caught up:
+    /// `ProjectionPending` becomes `ProjectionAdvanced`; a repeat with the same watermark is a
+    /// no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when no record exists under `key`, and
+    /// [`RouterError::Conflict`] when `mutation_id`, the payload family or
+    /// `graph_request_fingerprint` does not match, when `watermark` names another shard than the
+    /// target, or when progress is neither `ProjectionPending` nor `ProjectionAdvanced` with this
+    /// same watermark.
     pub fn record_ordered_mixed_batch_projection_advanced(
         &self,
         key: &ClientMutationKey,
@@ -1452,6 +1541,15 @@ impl RouterStore {
         )
     }
 
+    /// Persist that the Router has begun the fingerprint-bound Graph retirement call of an ordered
+    /// mixed batch: `ProjectionAdvanced` becomes `RetirementPending`; a repeat is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when no record exists under `key`, and
+    /// [`RouterError::Conflict`] when `mutation_id`, the payload family or
+    /// `graph_request_fingerprint` does not match, when no projection watermark is persisted, or
+    /// when progress is neither `ProjectionAdvanced` nor already `RetirementPending`.
     pub fn record_ordered_mixed_batch_retirement_pending(
         &self,
         key: &ClientMutationKey,
@@ -1497,6 +1595,17 @@ impl RouterStore {
         )
     }
 
+    /// Finalize an ordered mixed batch once the Graph retirement acknowledgement is durable: the
+    /// record becomes terminal with the receipt's logical count as its row count. Replaying the
+    /// same receipt on a completed record is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when `receipt` fails validation,
+    /// [`RouterError::Internal`] when no record exists under `key`, and [`RouterError::Conflict`]
+    /// when `mutation_id`, the payload family or `graph_request_fingerprint` does not match, when
+    /// the target is not `RetirementPending` with this exact receipt and a projection watermark, or
+    /// when the record already completed with a different receipt.
     pub fn record_ordered_mixed_batch_retired(
         &self,
         key: &ClientMutationKey,
@@ -1565,6 +1674,15 @@ impl RouterStore {
         )
     }
 
+    /// Mark an ordered vertex batch as waiting for Router-owned projection convergence:
+    /// `CanonicalCommitted` becomes `ProjectionPending`; a repeat is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when no record exists under `key`, and
+    /// [`RouterError::Conflict`] when `mutation_id`, the payload family or
+    /// `graph_request_fingerprint` does not match the record, or when the target's progress is
+    /// neither `CanonicalCommitted` nor already `ProjectionPending`.
     pub fn record_ordered_vertex_batch_projection_pending(
         &self,
         key: &ClientMutationKey,
@@ -1612,6 +1730,17 @@ impl RouterStore {
         )
     }
 
+    /// Persist the projection watermark of an ordered vertex batch once its projections caught up:
+    /// `ProjectionPending` becomes `ProjectionAdvanced`; a repeat with the same watermark is a
+    /// no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when no record exists under `key`, and
+    /// [`RouterError::Conflict`] when `mutation_id`, the payload family or
+    /// `graph_request_fingerprint` does not match, when `watermark` names another shard than the
+    /// target, or when progress is neither `ProjectionPending` nor `ProjectionAdvanced` with this
+    /// same watermark.
     pub fn record_ordered_vertex_batch_projection_advanced(
         &self,
         key: &ClientMutationKey,
@@ -1667,6 +1796,15 @@ impl RouterStore {
         )
     }
 
+    /// Persist that the Router has begun the fingerprint-bound Graph retirement call of an ordered
+    /// vertex batch: `ProjectionAdvanced` becomes `RetirementPending`; a repeat is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when no record exists under `key`, and
+    /// [`RouterError::Conflict`] when `mutation_id`, the payload family or
+    /// `graph_request_fingerprint` does not match, when no projection watermark is persisted, or
+    /// when progress is neither `ProjectionAdvanced` nor already `RetirementPending`.
     pub fn record_ordered_vertex_batch_retirement_pending(
         &self,
         key: &ClientMutationKey,
@@ -1713,6 +1851,17 @@ impl RouterStore {
         )
     }
 
+    /// Finalize an ordered vertex batch once the Graph retirement acknowledgement is durable: the
+    /// record becomes terminal with the receipt's logical count as its row count. Replaying the
+    /// same receipt on a completed record is a no-op.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when `receipt` fails validation,
+    /// [`RouterError::Internal`] when no record exists under `key`, and [`RouterError::Conflict`]
+    /// when `mutation_id`, the payload family or `graph_request_fingerprint` does not match, when
+    /// the target is not `RetirementPending` with this exact receipt and a projection watermark, or
+    /// when the record already completed with a different receipt.
     pub fn record_ordered_vertex_batch_retired(
         &self,
         key: &ClientMutationKey,
@@ -1785,6 +1934,13 @@ impl RouterStore {
     ///
     /// The transition is idempotent for the exact same receipt and rejects every other progress
     /// state, so a lost Router callback cannot overwrite a later projection or retirement state.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when `receipt` fails validation,
+    /// [`RouterError::Internal`] when no record exists under `key`, and [`RouterError::Conflict`]
+    /// when `mutation_id`, the payload family or `graph_request_fingerprint` does not match, or
+    /// when progress is past `CanonicalPending` with a different receipt.
     pub fn record_ordered_edge_batch_canonical_committed(
         &self,
         key: &ClientMutationKey,
@@ -1837,6 +1993,13 @@ impl RouterStore {
     }
 
     /// Mark an ordered batch as waiting for Router-owned projection convergence.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when no record exists under `key`, and
+    /// [`RouterError::Conflict`] when `mutation_id`, the payload family or
+    /// `graph_request_fingerprint` does not match the record, or when the target's progress is
+    /// neither `CanonicalCommitted` nor already `ProjectionPending`.
     pub fn record_ordered_edge_batch_projection_pending(
         &self,
         key: &ClientMutationKey,
@@ -1883,6 +2046,14 @@ impl RouterStore {
     }
 
     /// Persist the projection watermark after an ordered batch reaches all required projections.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when no record exists under `key`, and
+    /// [`RouterError::Conflict`] when `mutation_id`, the payload family or
+    /// `graph_request_fingerprint` does not match, when `watermark` names another shard than the
+    /// target, or when progress is neither `ProjectionPending` nor `ProjectionAdvanced` with this
+    /// same watermark.
     pub fn record_ordered_edge_batch_projection_advanced(
         &self,
         key: &ClientMutationKey,
@@ -1938,6 +2109,13 @@ impl RouterStore {
     }
 
     /// Persist that Router has begun the fingerprint-bound Graph retirement call.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::Internal`] when no record exists under `key`, and
+    /// [`RouterError::Conflict`] when `mutation_id`, the payload family or
+    /// `graph_request_fingerprint` does not match, when no projection watermark is persisted, or
+    /// when progress is neither `ProjectionAdvanced` nor already `RetirementPending`.
     pub fn record_ordered_edge_batch_retirement_pending(
         &self,
         key: &ClientMutationKey,
@@ -1984,6 +2162,14 @@ impl RouterStore {
     }
 
     /// Finalize an ordered mutation after the Graph retirement acknowledgement is durable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`RouterError::InvalidArgument`] when `receipt` fails validation,
+    /// [`RouterError::Internal`] when no record exists under `key`, and [`RouterError::Conflict`]
+    /// when `mutation_id`, the payload family or `graph_request_fingerprint` does not match, when
+    /// the target is not `RetirementPending` with this exact receipt and a projection watermark, or
+    /// when the record already completed with a different receipt.
     pub fn record_ordered_edge_batch_retired(
         &self,
         key: &ClientMutationKey,
@@ -2051,6 +2237,15 @@ impl RouterStore {
             },
         )
     }
+    /// Persist the scalar dispatch envelope of a routed mutation: the target shards and the
+    /// resolved label and property tables. This releases the routing reservation; no shard DML may
+    /// start before it is durable.
+    ///
+    /// # Errors
+    ///
+    /// [`RouterError::Conflict`] when the record is missing, not a GQL/prepared mutation, carries a
+    /// different `mutation_id`, or has terminally failed, or when the payload is not a pristine
+    /// scalar one (a repeat with the identical envelope is a no-op).
     pub fn record_router_mutation_shards(
         &self,
         key: &ClientMutationKey,
@@ -2104,6 +2299,14 @@ impl RouterStore {
         Ok(())
     }
 
+    /// Complete a scalar mutation that needed no shard dispatch, recording `row_count` and the
+    /// resolved tables and marking the record terminal.
+    ///
+    /// # Errors
+    ///
+    /// [`RouterError::Conflict`] when the record is missing, not a GQL/prepared mutation, carries a
+    /// different `mutation_id`, or has terminally failed, or when the payload is not a pristine
+    /// scalar one with no shards (a repeat with identical values is a no-op).
     pub fn record_router_mutation_completed_without_shards(
         &self,
         key: &ClientMutationKey,
@@ -2141,6 +2344,11 @@ impl RouterStore {
     }
 
     /// Release only this scalar reservation, including a failed pre-transition ordered insert.
+    ///
+    /// # Errors
+    ///
+    /// [`RouterError::Conflict`] when the record is missing, not a GQL/prepared mutation, carries a
+    /// different `mutation_id`, or has terminally failed.
     pub fn abandon_router_mutation_routing_reservation(
         &self,
         key: &ClientMutationKey,
@@ -2414,6 +2622,10 @@ impl RouterStore {
     /// through. This builds the one persisted saga state that is unreachable through the black-box
     /// DML path (canonical durable, projection lagging), so the timer's autonomous convergence can
     /// be exercised end-to-end.
+    ///
+    /// # Errors
+    ///
+    /// Currently never returns `Err`.
     #[cfg(feature = "pocket-ic-e2e")]
     pub fn test_insert_projection_pending_record(
         &self,
@@ -2446,6 +2658,9 @@ impl RouterStore {
         Ok(())
     }
 
+    /// Rows affected by the mutation under `key` once it completed: the recorded count, or the sum
+    /// over its shards when every shard is complete and projection-advanced. `None` while it is
+    /// still in flight, when the record is missing, or on overflow.
     #[must_use]
     pub fn router_mutation_completed_row_count(&self, key: &ClientMutationKey) -> Option<u64> {
         let record = self.router_mutation_record(key)?;

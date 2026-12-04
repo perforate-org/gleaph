@@ -37,6 +37,7 @@ pub struct ProgressLine {
 }
 
 impl ProgressLine {
+    /// A line with nothing rendered yet; `tty` selects in-place redraws over one line per advance.
     #[must_use]
     pub fn new(tty: bool) -> Self {
         Self {

@@ -23,8 +23,21 @@ use std::collections::BTreeMap;
 
 /// Trait abstraction for mutation property expression evaluation.
 pub trait MutationPropertyExprEvaluation {
+    /// Evaluate `expr`, the value assigned to `property` (named in error context only).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlanMutationError::MissingParameter`] for an unbound `$param`,
+    /// [`PlanMutationError::UnsupportedExpression`] for an expression kind the evaluator does not
+    /// handle, the `Expression*` and [`PlanMutationError::InvalidExpressionValue`] variants when
+    /// evaluation fails, and [`PlanMutationError::RuntimeFunction`] when a runtime function fails.
     fn eval(&self, property: &str, expr: &Expr) -> Result<Value, PlanMutationError>;
 
+    /// Evaluate every assignment in order, pairing each property name with its value.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error of [`eval`](Self::eval) over the assignments.
     fn resolve_assignments<'b>(
         &self,
         properties: &'b [PropertyAssignment],
@@ -39,11 +52,17 @@ pub struct MutationPropertyExprEvaluator<'a> {
 }
 
 impl<'a> MutationPropertyExprEvaluator<'a> {
+    /// Evaluator over `parameters`; `caller` is what `MSG_CALLER()` returns (`None` makes it fail).
     #[must_use]
     pub fn new(parameters: &'a BTreeMap<String, Value>, caller: Option<Principal>) -> Self {
         Self { parameters, caller }
     }
 
+    /// Evaluate every assignment in order, pairing each property name with its value.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error of [`eval`](Self::eval) over the assignments.
     pub fn resolve_assignments<'b>(
         &self,
         properties: &'b [PropertyAssignment],
@@ -57,6 +76,14 @@ impl<'a> MutationPropertyExprEvaluator<'a> {
             .collect()
     }
 
+    /// Evaluate `expr`, the value assigned to `property` (named in error context only).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlanMutationError::MissingParameter`] for an unbound `$param`,
+    /// [`PlanMutationError::UnsupportedExpression`] for an expression kind the evaluator does not
+    /// handle, the `Expression*` and [`PlanMutationError::InvalidExpressionValue`] variants when
+    /// evaluation fails, and [`PlanMutationError::RuntimeFunction`] when a runtime function fails.
     pub fn eval(&self, property: &str, expr: &Expr) -> Result<Value, PlanMutationError> {
         match &expr.kind {
             ExprKind::Literal(value) => Ok(value.clone()),
