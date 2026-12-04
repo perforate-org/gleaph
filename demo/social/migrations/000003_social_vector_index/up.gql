@@ -1,0 +1,1 @@
+CREATE VECTOR INDEX post_vec FOR (p:Post) ON p.post_vec OPTIONS { dimensions: 8, metric: 'l2_squared', encoding: 'f32', algorithm: 'ivf_flat' }

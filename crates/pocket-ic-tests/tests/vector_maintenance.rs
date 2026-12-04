@@ -30,7 +30,7 @@ use gleaph_pocket_ic_tests::CanisterWasm;
 use gleaph_pocket_ic_tests::{
     FederationEnv, GRAPH_NAME, ensure_user_graph_type, install_federation, install_vector_canister,
 };
-use gleaph_router::types::{AdminAttachVectorIndexShardArgs, RegisterVectorIndexArgs};
+use gleaph_router::types::AdminAttachVectorIndexShardArgs;
 
 const EMBEDDING_NAME: &str = "vector_maint_vec";
 const INDEX_ID: u32 = 1;
@@ -79,25 +79,18 @@ fn update<T: candid::CandidType + for<'de> candid::Deserialize<'de>>(
 /// Registers the index, activates dispatch, and attaches both shards to `vector`.
 fn activated_vector(env: &FederationEnv) -> Principal {
     let vector = install_vector_canister(&env.pic, env.router);
-    let args = RegisterVectorIndexArgs {
-        logical_graph_name: GRAPH_NAME.to_string(),
-        embedding_name: EMBEDDING_NAME.to_string(),
-        index_id: INDEX_ID,
-        dims: DIMS,
-        labels: vec!["User".to_string()],
-        metric: Some(VectorMetric::L2Squared),
-        encoding: None,
-        target: Some(vector),
-        if_not_exists: false,
-    };
-    update::<Result<bool, RouterError>>(
+    let index_id = gleaph_pocket_ic_tests::create_vector_index_as_admin(
         env,
-        env.router,
-        env.admin,
-        "admin_register_vector_index",
-        Encode!(&args).unwrap(),
-    )
-    .expect("register");
+        EMBEDDING_NAME,
+        "User",
+        DIMS,
+        VectorMetric::L2Squared,
+        Some(vector),
+    );
+    assert_eq!(
+        index_id, INDEX_ID,
+        "the first vector index takes the first allocated id"
+    );
     update::<Result<(), RouterError>>(
         env,
         env.router,

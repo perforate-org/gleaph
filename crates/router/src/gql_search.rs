@@ -5967,7 +5967,7 @@ mod tests {
             .expect("intern Author");
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "rating");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -5977,7 +5977,7 @@ mod tests {
             },
         ))
         .expect("create price index");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -6022,7 +6022,7 @@ mod tests {
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "rating");
         // Only "price" gets an active index; "rating" remains unindexed.
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -6073,7 +6073,7 @@ mod tests {
             .admin_intern_vertex_label(admin, catalog_test_support::GRAPH, "Author")
             .expect("intern Author");
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -6185,7 +6185,7 @@ mod tests {
             catalog_test_support::GRAPH,
             "category",
         );
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -6658,7 +6658,7 @@ mod tests {
             catalog_test_support::GRAPH,
             "category",
         );
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -6838,7 +6838,7 @@ mod tests {
             "tenant_id",
         );
         // Only category has an active vertex equality index; tenant_id is covered but no index.
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7107,7 +7107,7 @@ mod tests {
             .admin_intern_vertex_label(admin, catalog_test_support::GRAPH, "Document")
             .expect("intern label");
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7150,7 +7150,7 @@ mod tests {
             .admin_intern_vertex_label(admin, catalog_test_support::GRAPH, "Document")
             .expect("intern label");
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7199,7 +7199,7 @@ mod tests {
             catalog_test_support::GRAPH,
             "category",
         );
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7247,7 +7247,7 @@ mod tests {
         );
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
         // Only the equality index exists; the range index is missing.
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7306,7 +7306,7 @@ mod tests {
         );
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
         // Only the range index exists; the equality index is missing.
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7357,7 +7357,7 @@ mod tests {
             .admin_intern_vertex_label(admin, catalog_test_support::GRAPH, "Document")
             .unwrap();
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7397,7 +7397,7 @@ mod tests {
             .admin_intern_vertex_label(admin, catalog_test_support::GRAPH, "Document")
             .unwrap();
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7458,7 +7458,7 @@ mod tests {
             "category",
         );
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7468,7 +7468,7 @@ mod tests {
             },
         ))
         .expect("create category index");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7531,7 +7531,7 @@ mod tests {
             "category",
         );
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7541,7 +7541,7 @@ mod tests {
             },
         ))
         .expect("create category index");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7594,7 +7594,7 @@ mod tests {
             "category",
         );
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7604,7 +7604,7 @@ mod tests {
             },
         ))
         .expect("create category index");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7662,7 +7662,7 @@ mod tests {
             "category",
         );
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7672,7 +7672,7 @@ mod tests {
             },
         ))
         .expect("create category index");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7731,7 +7731,7 @@ mod tests {
             "category",
         );
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7741,7 +7741,7 @@ mod tests {
             },
         ))
         .expect("create category index");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7808,7 +7808,7 @@ mod tests {
         );
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
         // Only the range index exists; category equality index is missing.
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -7869,7 +7869,7 @@ mod tests {
         );
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
         // Only the equality index exists; price range index is missing.
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -9203,7 +9203,7 @@ mod tests {
             .expect("intern Document");
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "price");
         catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, "rating");
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -9247,7 +9247,7 @@ mod tests {
             catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, prop);
         }
         for prop in ["category", "price", "rating"] {
-            futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+            futures::executor::block_on(crate::index_catalog::create_test_property_index(
                 graph_id,
                 crate::index_ddl::IndexTarget {
                     kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,
@@ -9318,7 +9318,7 @@ mod tests {
             .expect("intern Document");
         for prop in ["category", "price"] {
             catalog_test_support::intern_property(&store, admin, catalog_test_support::GRAPH, prop);
-            futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+            futures::executor::block_on(crate::index_catalog::create_test_property_index(
                 graph_id,
                 crate::index_ddl::IndexTarget {
                     kind: gleaph_graph_kernel::index::IndexedPropertyKind::Vertex,

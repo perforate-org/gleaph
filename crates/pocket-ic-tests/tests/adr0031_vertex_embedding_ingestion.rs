@@ -41,7 +41,7 @@ use gleaph_pocket_ic_tests::{
 };
 use gleaph_router::types::{
     AdminAttachVectorIndexShardArgs, AdminIngestVertexEmbeddingBatchArgs,
-    AdminIngestVertexEmbeddingBatchItem, RegisterVectorIndexArgs, VectorIndexActivationStatus,
+    AdminIngestVertexEmbeddingBatchItem, VectorIndexActivationStatus,
 };
 
 const EMBEDDING_NAME: &str = "ingest_title_vec";
@@ -55,31 +55,18 @@ fn register_with_encoding(
     vector: Principal,
     encoding: Option<VectorEncoding>,
 ) {
-    let args = RegisterVectorIndexArgs {
-        logical_graph_name: GRAPH_NAME.to_string(),
-        embedding_name: EMBEDDING_NAME.to_string(),
-        index_id: INDEX_ID,
-        dims: DIMS,
-        labels: vec!["User".to_string()],
-        metric: Some(VectorMetric::L2Squared),
-        encoding,
-        target: Some(vector),
-        if_not_exists: false,
-    };
-    let bytes = env
-        .pic
-        .update_call(
-            env.router,
-            env.admin,
-            "admin_register_vector_index",
-            Encode!(&args).expect("encode"),
-        )
-        .expect("register call");
-    let created: Result<bool, RouterError> =
-        Decode!(&bytes, Result<bool, RouterError>).expect("decode");
-    assert!(
-        created.expect("register succeeds"),
-        "first registration must be newly created"
+    let index_id = gleaph_pocket_ic_tests::create_vector_index_with_encoding_as_admin(
+        env,
+        EMBEDDING_NAME,
+        "User",
+        DIMS,
+        VectorMetric::L2Squared,
+        encoding.unwrap_or(VectorEncoding::F32),
+        Some(vector),
+    );
+    assert_eq!(
+        index_id, INDEX_ID,
+        "the first vector index takes the first allocated id"
     );
 }
 

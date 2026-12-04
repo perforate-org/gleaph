@@ -516,29 +516,6 @@ fn ensure_properties(
     RouterStore::new().admin_intern_properties(msg_caller(), &logical_graph_name, &names)
 }
 
-#[update]
-async fn index_vertex_property(
-    logical_graph_name: String,
-    vertex_label: String,
-    property: String,
-) -> Result<(), RouterError> {
-    use gleaph_graph_kernel::index::IndexedPropertyKind;
-
-    crate::rbac::authorize_index_ddl(&msg_caller())?;
-    let store = RouterStore::new();
-    let graph_id = store.resolve_graph_id(&logical_graph_name)?;
-    crate::index_catalog::create_admin_compat_property_index(
-        graph_id,
-        crate::index_ddl::IndexTarget {
-            kind: IndexedPropertyKind::Vertex,
-            label: vertex_label,
-            property,
-            edge_direction: None,
-        },
-    )
-    .await
-}
-
 /// Declare a TEXT index on a vertex label property (plan 0297; `authorize_index_ddl`).
 ///
 /// In provisioned mode this drives the ADR 0035 issuance flow for a standalone `TextIndex`
@@ -582,106 +559,6 @@ fn get_text_index(
     let store = RouterStore::new();
     let graph_id = store.resolve_graph_id(&logical_graph_name)?;
     crate::index_catalog::text_index_info_by_name(graph_id, &index_name)
-}
-
-#[update]
-async fn index_edge_property(
-    logical_graph_name: String,
-    edge_label: String,
-    property: String,
-) -> Result<(), RouterError> {
-    use gleaph_gql::types::EdgeDirection;
-    use gleaph_graph_kernel::index::IndexedPropertyKind;
-
-    crate::rbac::authorize_index_ddl(&msg_caller())?;
-    let store = RouterStore::new();
-    let graph_id = store.resolve_graph_id(&logical_graph_name)?;
-    crate::index_catalog::create_admin_compat_property_index(
-        graph_id,
-        crate::index_ddl::IndexTarget {
-            kind: IndexedPropertyKind::Edge,
-            label: edge_label,
-            property,
-            edge_direction: Some(EdgeDirection::AnyDirection),
-        },
-    )
-    .await
-}
-
-/// Register a derived vector index (`authorize_index_ddl`). Returns whether the definition was
-/// newly created. Production dispatch stays fail-closed until incarnation fencing.
-#[update]
-fn admin_register_vector_index(args: types::RegisterVectorIndexArgs) -> Result<bool, RouterError> {
-    use crate::facade::stable::{embedding_name_catalog, index_name_catalog, vector_index_catalog};
-    use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
-
-    crate::rbac::authorize_index_ddl(&msg_caller())?;
-    if args.embedding_name.is_empty() {
-        return Err(RouterError::InvalidArgument(
-            "embedding_name must not be empty".to_owned(),
-        ));
-    }
-    if args.dims == 0 {
-        return Err(RouterError::InvalidArgument("dims must be > 0".to_owned()));
-    }
-    let store = RouterStore::new();
-    let graph_id = store.resolve_graph_id(&args.logical_graph_name)?;
-    let target = args
-        .target
-        .map(|canister| vector_index_catalog::VectorIndexTarget { canister });
-    // Preflight (conflict / if-not-exists no-op / anonymous-target rejection) BEFORE interning the
-    // embedding name or resolving labels, so a rejected or no-op registration never allocates a durable
-    // EmbeddingNameId (which would pollute the graph-scoped name catalog and could exhaust the u16 name
-    // space) and a conflict/no-op reports its own error instead of a label-resolution error.
-    if vector_index_catalog::preflight_register(
-        graph_id,
-        args.index_id,
-        target,
-        args.if_not_exists,
-    )? == vector_index_catalog::RegisterPreflight::AlreadyExists
-    {
-        return Ok(false);
-    }
-    // Resolve each label string to a `VertexLabelId` (rejecting an empty set and failing closed on an
-    // unknown label) before any durable write, so a rejected registration never allocates an embedding
-    // name or a def.
-    let labels = vector_index_catalog::resolve_vector_index_labels(&store, graph_id, &args.labels)?;
-    // The legacy numeric admin surface historically exposed the embedding name as its SEARCH name.
-    // Preserve that compatibility only here; semantic vector DDL stores a distinct logical name.
-    let compat_index_name = args.embedding_name.clone();
-    crate::index_catalog::ensure_vector_index_name_available(graph_id, &compat_index_name)?;
-    index_name_catalog::preflight_index_name(graph_id, &compat_index_name)?;
-    embedding_name_catalog::preflight_embedding_name(graph_id, &args.embedding_name)?;
-    if let Some(embedding_name_id) =
-        embedding_name_catalog::lookup_embedding_name_id(graph_id, &args.embedding_name)
-        && vector_index_catalog::get_vector_index_by_embedding_name_id(graph_id, embedding_name_id)
-            .is_some()
-    {
-        return Err(RouterError::Conflict(format!(
-            "embedding field already has a vector index: {}",
-            args.embedding_name
-        )));
-    }
-    let index_name_id = index_name_catalog::intern_index_name(graph_id, &compat_index_name)?;
-    let embedding_name_id =
-        embedding_name_catalog::intern_embedding_name(graph_id, &args.embedding_name)?;
-    // Slice 3 supports exactly one variant of each physical parameter; the wire stays
-    // algorithm-neutral and the catalog records the only supported shape.
-    vector_index_catalog::register_vector_index(
-        graph_id,
-        vector_index_catalog::VectorIndexDefinition {
-            index_id: args.index_id,
-            index_name_id,
-            embedding_name_id,
-            labels,
-            kind: VectorIndexKind::IvfFlat,
-            metric: args.metric.unwrap_or(VectorMetric::L2Squared),
-            encoding: args.encoding.unwrap_or(VectorEncoding::F32),
-            dims: args.dims,
-            target,
-        },
-        args.if_not_exists,
-    )
 }
 
 /// List the derived vector-index definitions registered for a logical graph.

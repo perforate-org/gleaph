@@ -3419,6 +3419,38 @@ fn parse_index_ddl(query: &str) -> Option<ParsedIndexDdl> {
     crate::constraint_ddl::try_parse(query).map(ParsedIndexDdl::Constraint)
 }
 
+/// Splits a leading `SESSION SET GRAPH <name>` off an index DDL statement, so index DDL can
+/// address a graph other than the caller's HOME graph. The keywords are case-insensitive; `<name>`
+/// is a bare graph name or a backtick-quoted one. Returns the name (if any) and the rest.
+fn split_session_graph(query: &str) -> (Option<&str>, &str) {
+    fn keyword<'a>(rest: &'a str, word: &str) -> Option<&'a str> {
+        let rest = rest.trim_start();
+        let head = rest.get(..word.len())?;
+        let tail = &rest[word.len()..];
+        (head.eq_ignore_ascii_case(word) && tail.starts_with(char::is_whitespace)).then_some(tail)
+    }
+    let Some(rest) = keyword(query, "SESSION")
+        .and_then(|rest| keyword(rest, "SET"))
+        .and_then(|rest| keyword(rest, "GRAPH"))
+    else {
+        return (None, query);
+    };
+    let rest = rest.trim_start();
+    let (name, tail) = if let Some(quoted) = rest.strip_prefix('`') {
+        match quoted.find('`') {
+            Some(end) => (&quoted[..end], &quoted[end + 1..]),
+            None => return (None, query),
+        }
+    } else {
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        (&rest[..end], &rest[end..])
+    };
+    if name.is_empty() {
+        return (None, query);
+    }
+    (Some(name), tail.trim_start())
+}
+
 async fn try_execute_index_ddl<C, R>(
     query: &str,
     mode: GqlExecutionMode,
@@ -3428,8 +3460,9 @@ async fn try_execute_index_ddl<C, R>(
 ) -> Option<Result<GqlQueryResult, RouterError>>
 where
     C: FnOnce() -> Principal,
-    R: FnOnce(Principal) -> Result<GraphId, RouterError>,
+    R: FnOnce(Principal, Option<&str>) -> Result<GraphId, RouterError>,
 {
+    let (session_graph, query) = split_session_graph(query);
     let parsed = parse_index_ddl(query)?;
     if let Some(error) = parsed.parse_error() {
         return Some(Err(RouterError::InvalidArgument(error)));
@@ -3438,7 +3471,7 @@ where
     if let Err(error) = authorize_index_ddl_write(caller, mode, entrypoint) {
         return Some(Err(error));
     }
-    let graph_id = match resolve_graph(caller) {
+    let graph_id = match resolve_graph(caller, session_graph) {
         Ok(graph_id) => graph_id,
         Err(error) => return Some(Err(error)),
     };
@@ -3574,10 +3607,16 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         preflight,
         bound_vertex,
     } = call;
-    if let Some(result) = try_execute_index_ddl(query, mode, entrypoint, msg_caller, |caller| {
-        let store = RouterStore::new();
-        crate::graph_context::resolve_default_graph_id(&store, caller)
-    })
+    if let Some(result) = try_execute_index_ddl(
+        query,
+        mode,
+        entrypoint,
+        msg_caller,
+        |caller, session_graph| {
+            let store = RouterStore::new();
+            crate::graph_context::resolve_graph_id_or_default(&store, caller, session_graph)
+        },
+    )
     .await
     {
         return result;
@@ -6673,6 +6712,29 @@ pub(crate) async fn recover_mutation_record(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn split_session_graph_strips_a_leading_graph_selection() {
+        use super::split_session_graph;
+        assert_eq!(
+            split_session_graph("CREATE INDEX a FOR (n:P) ON (n.x)"),
+            (None, "CREATE INDEX a FOR (n:P) ON (n.x)")
+        );
+        assert_eq!(
+            split_session_graph(
+                "session set graph tenant.remote CREATE INDEX a FOR (n:P) ON (n.x)"
+            ),
+            (Some("tenant.remote"), "CREATE INDEX a FOR (n:P) ON (n.x)")
+        );
+        assert_eq!(
+            split_session_graph("SESSION SET GRAPH `odd name` DROP INDEX a"),
+            (Some("odd name"), "DROP INDEX a")
+        );
+        assert_eq!(
+            split_session_graph("SESSION SET GRAPHS x"),
+            (None, "SESSION SET GRAPHS x")
+        );
+    }
+
     use super::{
         CanonicalPendingReconciliationTrigger, DispatchRequest, PreflightContext, PrepareOptions,
     };
@@ -6774,7 +6836,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || anonymous,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("vector DDL detected")
         .expect_err("anonymous caller must be rejected");
@@ -6790,7 +6852,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || capless,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("vector DDL detected")
         .expect_err("caller without an index cap must be rejected");
@@ -6827,7 +6889,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || index_admin,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("vector DDL detected")
         .expect("caller with INDEX_CREATE may create");
@@ -6852,7 +6914,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || index_admin,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("drop detected")
         .expect_err("missing drop without IF EXISTS must fail closed");
@@ -6863,7 +6925,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || index_admin,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("drop detected")
         .expect("IF EXISTS suppresses the absent-name error");
@@ -6873,7 +6935,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || index_admin,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("drop detected")
         .expect("drop removes the definition");
@@ -6913,7 +6975,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || anonymous,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("text DDL detected")
         .expect_err("anonymous caller must be rejected");
@@ -6934,7 +6996,7 @@ mod tests {
             GqlExecutionMode::Query,
             "gql_query",
             || index_admin,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("text DDL detected")
         .expect_err("DDL on the query path must be rejected");
@@ -6953,7 +7015,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || index_admin,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("text DDL detected")
         .expect("caller with INDEX_CREATE may create");
@@ -6975,7 +7037,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || index_admin,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("text DDL detected")
         .expect("IF NOT EXISTS exact replay is a no-op");
@@ -6991,7 +7053,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || index_admin,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("drop detected")
         .expect_err("missing drop without IF EXISTS must fail closed");
@@ -7002,7 +7064,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || index_admin,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("drop detected")
         .expect("IF EXISTS suppresses the absent-name error");
@@ -7012,7 +7074,7 @@ mod tests {
             GqlExecutionMode::Update,
             "gql_mutate",
             || index_admin,
-            |_| Ok(graph_id),
+            |_, _| Ok(graph_id),
         ))
         .expect("drop detected")
         .expect("drop removes the definition");

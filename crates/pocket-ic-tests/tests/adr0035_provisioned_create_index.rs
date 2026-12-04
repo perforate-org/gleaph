@@ -3,7 +3,7 @@
 //!
 //! Flow: install Router + Provision with a bootstrap binding, publish a release containing a
 //! `PropertyIndex` artifact, register a graph via the provisioned `register_graph` fold (creating an
-//! indexless shard), then issue `index_vertex_property` (the admin DDL that routes through
+//! indexless shard), then issue `CREATE INDEX` through `gql_mutate` (which routes through
 //! `create_index`). The on-demand provision path provisions a `PropertyIndex` canister, assigns it to
 //! `index_cluster`, and retrofit-attaches the shard. Dev mode (no `provision_canister`) is covered
 //! by the router unit tests.
@@ -296,28 +296,33 @@ fn ensure_property(env: &Env, graph_name: &str, property: &str) {
     assert!(result.is_ok(), "ensure_properties must succeed: {result:?}");
 }
 
-/// Issue the admin DDL that routes through `create_index` (and thus the on-demand provision path).
+/// `CREATE INDEX` on `graph_name` through `gql_mutate`, which routes through `create_index` (and
+/// thus the on-demand provision path).
 fn index_vertex_property(env: &Env, graph_name: &str, label: &str, property: &str) {
+    let query = format!(
+        "SESSION SET GRAPH `{graph_name}` CREATE INDEX vertex_{label}_{property} \
+         FOR (n:{label}) ON (n.{property})"
+    );
+    let params: Vec<u8> = Vec::new();
+    let request = gleaph_pocket_ic_tests::mutation_request_on(
+        &env.pic,
+        env.router,
+        env.admin,
+        &format!("index-{graph_name}-{label}-{property}"),
+    );
     let bytes = env
         .pic
         .update_call(
             env.router,
             env.admin,
-            "index_vertex_property",
-            Encode!(
-                &graph_name.to_string(),
-                &label.to_string(),
-                &property.to_string()
-            )
-            .expect("encode index_vertex_property"),
+            "gql_mutate",
+            Encode!(&query, &params, &request).expect("encode gql_mutate"),
         )
-        .unwrap_or_else(|e| panic!("index_vertex_property on router: {e:?}"));
-    let result: Result<(), RouterError> =
-        Decode!(&bytes, Result<(), RouterError>).expect("decode index_vertex_property");
-    assert!(
-        result.is_ok(),
-        "index_vertex_property must succeed: {result:?}"
-    );
+        .unwrap_or_else(|e| panic!("CREATE INDEX on router: {e:?}"));
+    let result: Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, RouterError> =
+        Decode!(&bytes, Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, RouterError>)
+            .expect("decode gql_mutate");
+    assert!(result.is_ok(), "CREATE INDEX must succeed: {result:?}");
 }
 
 fn list_shards(env: &Env, graph_name: &str) -> Vec<ShardRegistryEntry> {

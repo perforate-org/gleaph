@@ -72,25 +72,6 @@ pub(crate) async fn execute_vector_index_ddl_for_graph(
     }
 }
 
-/// Reject a new vector registration whose logical name is already owned by either index kind.
-/// Legacy admin registration calls this before interning its embedding/name compatibility alias.
-pub(crate) fn ensure_vector_index_name_available(
-    graph_id: GraphId,
-    index_name: &str,
-) -> Result<(), RouterError> {
-    let Some(index_name_id) = lookup_index_name_id(graph_id, index_name) else {
-        return Ok(());
-    };
-    if get_named_index(graph_id, index_name_id).is_some()
-        || vector_index_catalog::get_vector_index_by_name_id(graph_id, index_name_id).is_some()
-    {
-        return Err(RouterError::Conflict(format!(
-            "logical index name is already registered: {index_name}"
-        )));
-    }
-    Ok(())
-}
-
 async fn create_vector_index(
     graph_id: GraphId,
     index_name: &str,
@@ -1114,21 +1095,27 @@ fn value_type_is_container(value_type: &ValueType) -> bool {
     }
 }
 
-fn admin_compat_index_name(kind: IndexedPropertyKind, label: &str, property: &str) -> String {
-    let kind_tag = match kind {
-        IndexedPropertyKind::Vertex => "vertex",
-        IndexedPropertyKind::Edge => "edge",
-    };
-    format!("__gleaph_admin_{kind_tag}_{label}_{property}")
-}
-
-/// Legacy admin register → same catalog path as `CREATE INDEX IF NOT EXISTS` (ADR 0009 / 0011).
-pub(crate) async fn create_admin_compat_property_index(
+/// Test shorthand for `CREATE INDEX <kind>_<label>_<property> IF NOT EXISTS ...` through the
+/// ordinary index DDL entry point.
+#[cfg(test)]
+pub(crate) async fn create_test_property_index(
     graph_id: GraphId,
     target: IndexTarget,
 ) -> Result<(), RouterError> {
-    let index_name = admin_compat_index_name(target.kind, &target.label, &target.property);
-    create_index(graph_id, &index_name, true, &target).await
+    let kind_tag = match target.kind {
+        IndexedPropertyKind::Vertex => "vertex",
+        IndexedPropertyKind::Edge => "edge",
+    };
+    let index_name = format!("{kind_tag}_{}_{}", target.label, target.property);
+    execute_index_ddl_for_graph(
+        graph_id,
+        IndexDdlStatement::Create {
+            index_name,
+            if_not_exists: true,
+            target,
+        },
+    )
+    .await
 }
 
 async fn create_index(
@@ -1646,14 +1633,6 @@ mod tests {
             },
         ))
         .expect("create property index");
-        let err = ensure_vector_index_name_available(graph_id, name)
-            .expect_err("admin compatibility name must preflight before interning");
-        assert!(matches!(err, RouterError::Conflict(_)));
-        assert_eq!(
-            lookup_embedding_name_id(graph_id, name),
-            None,
-            "preflight conflict must not allocate an embedding name"
-        );
         let index_name_id = lookup_index_name_id(graph_id, name).expect("property index name");
         let embedding_name_id = intern_embedding_name(graph_id, "embedding")
             .expect("intern embedding name for direct registration");
@@ -1682,14 +1661,6 @@ mod tests {
         assert!(
             vector_index_catalog::get_vector_index(graph_id, 77).is_none(),
             "rejected registration must not persist a vector definition"
-        );
-    }
-
-    #[test]
-    fn admin_compat_index_name_is_stable() {
-        assert_eq!(
-            admin_compat_index_name(IndexedPropertyKind::Vertex, "Person", "age"),
-            "__gleaph_admin_vertex_Person_age"
         );
     }
 
@@ -2505,8 +2476,6 @@ mod tests {
             vector_index_catalog::get_vector_index(graph_id, def.index_id).is_none(),
             "dropped definition must leave the vector catalog"
         );
-        ensure_vector_index_name_available(graph_id, "doc_drop_vec_idx")
-            .expect("dropped name is free for reuse");
 
         futures::executor::block_on(execute_vector_index_ddl_for_graph(
             graph_id,
@@ -2817,7 +2786,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_compat_create_registers_named_index() {
+    fn create_test_property_index_registers_named_index() {
         let store = RouterStore::new();
         let graph_id = register_test_graph(&store, "tenant.main");
         store
@@ -2833,7 +2802,7 @@ mod tests {
             "tenant.main",
             "age",
         );
-        futures::executor::block_on(create_admin_compat_property_index(
+        futures::executor::block_on(create_test_property_index(
             graph_id,
             IndexTarget {
                 kind: IndexedPropertyKind::Vertex,
@@ -2842,10 +2811,10 @@ mod tests {
                 edge_direction: None,
             },
         ))
-        .expect("create admin compat index");
+        .expect("create index");
         let stats = graph_stats_for(graph_id);
         assert!(stats.is_vertex_property_indexed("age"));
-        let name = admin_compat_index_name(IndexedPropertyKind::Vertex, "Person", "age");
+        let name = "vertex_Person_age".to_owned();
         assert!(lookup_index_name_id(graph_id, &name).is_some());
     }
 
@@ -2870,7 +2839,7 @@ mod tests {
             )
             .expect("intern label");
         // Neither `stats` nor `stats.score` is pre-interned: the DDL owns the vocabulary.
-        futures::executor::block_on(create_admin_compat_property_index(
+        futures::executor::block_on(create_test_property_index(
             graph_id,
             nested_vertex_target("Person", "stats.score"),
         ))
@@ -2906,7 +2875,7 @@ mod tests {
             )
             .expect("intern label");
         let deep = "a.b.c.d.e.f.g.h.i";
-        let err = futures::executor::block_on(create_admin_compat_property_index(
+        let err = futures::executor::block_on(create_test_property_index(
             graph_id,
             nested_vertex_target("Person", deep),
         ))
@@ -2917,11 +2886,7 @@ mod tests {
         );
         assert!(store.lookup_property_id(graph_id, "a").is_err());
         assert!(
-            lookup_index_name_id(
-                graph_id,
-                &admin_compat_index_name(IndexedPropertyKind::Vertex, "Person", deep)
-            )
-            .is_none(),
+            lookup_index_name_id(graph_id, &format!("vertex_Person_{deep}")).is_none(),
             "rejected declaration must not persist an index name"
         );
     }
@@ -2959,7 +2924,7 @@ mod tests {
         .expect("apply typed graph");
 
         // The declared record field is accepted and interned.
-        futures::executor::block_on(create_admin_compat_property_index(
+        futures::executor::block_on(create_test_property_index(
             graph_id,
             nested_vertex_target("Person", "stats.score"),
         ))
@@ -2994,7 +2959,7 @@ mod tests {
     }
 
     #[test]
-    fn admin_compat_edge_index_uses_any_direction() {
+    fn any_direction_edge_index_is_indexed() {
         let store = RouterStore::new();
         let graph_id = register_test_graph(&store, "tenant.edge");
         store
@@ -3010,7 +2975,7 @@ mod tests {
             "tenant.edge",
             "weight",
         );
-        futures::executor::block_on(create_admin_compat_property_index(
+        futures::executor::block_on(create_test_property_index(
             graph_id,
             IndexTarget {
                 kind: IndexedPropertyKind::Edge,
@@ -3019,7 +2984,7 @@ mod tests {
                 edge_direction: Some(EdgeDirection::AnyDirection),
             },
         ))
-        .expect("create admin compat edge index");
+        .expect("create edge index");
         let stats = graph_stats_for(graph_id);
         assert!(stats.is_edge_property_indexed_for(
             Some("KNOWS"),
@@ -3055,7 +3020,7 @@ mod tests {
             )
             .expect("create inline schema");
 
-        futures::executor::block_on(create_admin_compat_property_index(
+        futures::executor::block_on(create_test_property_index(
             graph_id,
             IndexTarget {
                 kind: IndexedPropertyKind::Edge,
@@ -3089,7 +3054,7 @@ mod tests {
             "tenant.index_inline_conflict",
             "distance",
         );
-        futures::executor::block_on(create_admin_compat_property_index(
+        futures::executor::block_on(create_test_property_index(
             graph_id,
             IndexTarget {
                 kind: IndexedPropertyKind::Edge,
@@ -3141,7 +3106,7 @@ mod tests {
             )
             .expect("create inline struct schema");
 
-        let err = futures::executor::block_on(create_admin_compat_property_index(
+        let err = futures::executor::block_on(create_test_property_index(
             graph_id,
             IndexTarget {
                 kind: IndexedPropertyKind::Edge,
@@ -3174,7 +3139,7 @@ mod tests {
             "tenant.index_inline_struct_conflict",
             "stats",
         );
-        futures::executor::block_on(create_admin_compat_property_index(
+        futures::executor::block_on(create_test_property_index(
             graph_id,
             IndexTarget {
                 kind: IndexedPropertyKind::Edge,

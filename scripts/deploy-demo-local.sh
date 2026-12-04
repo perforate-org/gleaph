@@ -20,11 +20,9 @@ DEMO_DIR="${GLEAPH_DEMO_DIR:-demo/social}"
 GRAPH_NAME="${GLEAPH_DEMO_GRAPH_NAME:-social}"
 SHARD_ID="${GLEAPH_DEMO_SHARD_ID:-0}"
 INSTALL_MODE="${GLEAPH_DEMO_INSTALL_MODE:-auto}"
+# The demo migration `000003_social_vector_index` declares `post_vec`; on a fresh Router it is the
+# first vector index, so the Router allocates it id 1.
 VECTOR_INDEX_ID="${GLEAPH_DEMO_VECTOR_INDEX_ID:-1}"
-EMBEDDING_NAME="${GLEAPH_DEMO_EMBEDDING_NAME:-post_vec}"
-EMBEDDING_DIMS="${GLEAPH_DEMO_EMBEDDING_DIMS:-8}"
-# The vertex label the embedding is scoped to (the Router requires a non-empty `labels` set).
-EMBEDDING_LABEL="${GLEAPH_DEMO_EMBEDDING_LABEL:-Post}"
 
 # icp-cli's --debug flag couples two behaviors: it hides the managed recipe's
 # progress renderer (which can terminate early in non-interactive shells) and
@@ -250,9 +248,11 @@ icp_call_expect_ok() {
 setup_vector_index() {
   local vector_id="$1"
 
-  log "Registering vector index $EMBEDDING_NAME with target $vector_id"
-  icp_call_expect_ok "Register post_vec vector index" "" -e local gleaph-router admin_register_vector_index \
-    '(record { logical_graph_name = "'"$GRAPH_NAME"'"; embedding_name = "'"$EMBEDDING_NAME"'"; index_id = '"$VECTOR_INDEX_ID"' : nat32; dims = '"$EMBEDDING_DIMS"' : nat16; labels = vec { "'"$EMBEDDING_LABEL"'" }; metric = opt variant { L2Squared }; target = opt principal "'"$vector_id"'"; if_not_exists = true })'
+  # The demo migration created the definition targetless (dev mode); point it at the vector
+  # canister installed above. Re-assigning the same target is idempotent.
+  log "Assigning vector index $VECTOR_INDEX_ID to target $vector_id"
+  icp_call_expect_ok "Assign post_vec vector index target" "" -e local gleaph-router set_vector_index_target \
+    '(record { logical_graph_name = "'"$GRAPH_NAME"'"; index_id = '"$VECTOR_INDEX_ID"' : nat32; target = principal "'"$vector_id"'" })'
 
   log "Activating vector dispatch"
   icp_call_expect_ok "Activate vector dispatch" "" -e local gleaph-router set_vector_dispatch_enabled \
@@ -375,12 +375,13 @@ main() {
     }
   )"
 
-  setup_vector_index "$vector_id"
-
   log "Running demo application flow ($DEMO_DIR)"
   # GLEAPH_DEMO_FROM_BOOTSTRAP stops the demo flow from re-delegating to this script
   # if the platform somehow still looks unreachable after the bootstrap.
   GLEAPH_CANISTER="$router_id" GLEAPH_DEMO_FROM_BOOTSTRAP=1 bash "$ROOT/$DEMO_DIR/scripts/deploy-local.sh"
+
+  # The demo flow's migrations declare the vector index; wire it to the vector canister.
+  setup_vector_index "$vector_id"
 
   local gateway
   log "Resolving local gateway URL"

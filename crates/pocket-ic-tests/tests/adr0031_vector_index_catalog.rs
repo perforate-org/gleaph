@@ -5,8 +5,6 @@
 //! Former-test to scenario mapping:
 //! - `register_resolve_and_backfill_stay_fail_closed` + `anonymous_target_is_rejected`
 //!   -> `catalog_lifecycle_keeps_activation_fail_closed_and_rejects_anonymous_target`
-//! - `failed_registration_does_not_allocate_an_embedding_name`
-//!   -> `dense_embedding_name_allocation_is_isolated_for_rejected_registrations`
 //! - `activation_is_fenced_on_flag_and_shard_attach`
 //!   + `vector_search_on_activated_empty_index_returns_empty`
 //!   + `gql_search_empty_hits_runs_aggregate_and_returns_one_zero_row`
@@ -26,7 +24,6 @@
     expect(
         clippy::as_conversions,
         clippy::fn_params_excessive_bools,
-        clippy::too_many_lines,
         clippy::wildcard_enum_match_arm,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
@@ -49,8 +46,8 @@ use gleaph_pocket_ic_tests::{
     install_vector_canister,
 };
 use gleaph_router::types::{
-    AdminAttachVectorIndexShardArgs, RegisterVectorIndexArgs, SetVectorIndexTargetArgs,
-    VectorIndexActivationStateView, VectorIndexActivationStatus, VectorIndexInfo,
+    AdminAttachVectorIndexShardArgs, SetVectorIndexTargetArgs, VectorIndexActivationStateView,
+    VectorIndexActivationStatus, VectorIndexInfo,
 };
 use std::collections::BTreeMap;
 
@@ -58,7 +55,9 @@ const EMBEDDING_NAME: &str = "adr0031_title_vec";
 const INDEX_ID: u32 = 1;
 const DIMS: u16 = 16;
 
-const TARGETLESS_INDEX_ID: u32 = 2;
+const TARGETLESS_INDEX_ID: u32 = 1;
+/// The targeted index of the catalog lifecycle, created after the targetless one.
+const TARGETED_INDEX_ID: u32 = 2;
 const TARGETLESS_EMBEDDING_NAME: &str = "adr0031_targetless_vec";
 
 const GQL_LOGICAL_INDEX_NAME: &str = "adr0065_document_embedding_idx";
@@ -81,17 +80,27 @@ fn gql_vector_search_query(index_name: &str) -> String {
     )
 }
 
-fn register(env: &FederationEnv, args: &RegisterVectorIndexArgs) -> Result<bool, RouterError> {
-    let bytes = env
-        .pic
-        .update_call(
-            env.router,
-            env.admin,
-            "admin_register_vector_index",
-            Encode!(args).expect("encode register args"),
-        )
-        .expect("admin_register_vector_index call");
-    Decode!(&bytes, Result<bool, RouterError>).expect("decode register result")
+/// `CREATE VECTOR INDEX` over `User` (SEARCH name = embedding name), then the target assignment.
+/// Asserts the Router allocated `index_id`; the fixtures create their indexes in id order.
+fn register(
+    env: &FederationEnv,
+    embedding_name: &str,
+    index_id: u32,
+    metric: VectorMetric,
+    target: Option<Principal>,
+) {
+    let created = gleaph_pocket_ic_tests::create_vector_index_as_admin(
+        env,
+        embedding_name,
+        "User",
+        DIMS,
+        metric,
+        target,
+    );
+    assert_eq!(
+        created, index_id,
+        "the Router allocates vector index ids in order"
+    );
 }
 
 fn activation_status(
@@ -372,161 +381,19 @@ fn gql_drop_vector_index_removes_targetless_definition_and_fails_closed_on_unkno
 }
 
 #[test]
-fn dense_embedding_name_allocation_is_isolated_for_rejected_registrations() {
-    let env = install_federation();
-    ensure_user_graph_type(&env);
-    let target = env.index;
-
-    let reg = |embedding_name: &str, index_id: u32, tgt: Option<Principal>, if_not_exists: bool| {
-        register(
-            &env,
-            &RegisterVectorIndexArgs {
-                logical_graph_name: GRAPH_NAME.to_string(),
-                embedding_name: embedding_name.to_string(),
-                index_id,
-                dims: DIMS,
-                labels: vec!["User".to_string()],
-                metric: Some(VectorMetric::L2Squared),
-                encoding: None,
-                target: tgt,
-                if_not_exists,
-            },
-        )
-    };
-
-    // Scenario: first successful registration interns "vec_a" -> dense id 1.
-    assert!(
-        reg("vec_a", 10, Some(target), false).expect("register vec_a"),
-        "first registration is newly created"
-    );
-
-    // Every rejected or no-op registration must NOT advance the embedding-name counter:
-    // 1) conflict on an existing index id,
-    assert!(
-        matches!(
-            reg("leak_conflict", 10, Some(target), false),
-            Err(RouterError::Conflict(_))
-        ),
-        "index-id conflict must fail without interning the name"
-    );
-    // 2) if-not-exists no-op on an existing index id,
-    assert!(
-        !reg("leak_ifne", 10, Some(target), true).expect("if-not-exists no-op"),
-        "existing def with if_not_exists is a no-op"
-    );
-    // 3) anonymous target rejection on a fresh index id,
-    assert!(
-        matches!(
-            reg("leak_anon", 11, Some(Principal::anonymous()), false),
-            Err(RouterError::InvalidArgument(_))
-        ),
-        "anonymous target must be rejected before interning the name"
-    );
-    // 4) one-target-per-graph rejection on a fresh index id + fresh name.
-    let other_target = Principal::from_slice(&[0x11; 29]);
-    assert!(
-        matches!(
-            reg("leak_target", 13, Some(other_target), false),
-            Err(RouterError::Conflict(_))
-        ),
-        "target conflict must fail closed before interning the name"
-    );
-
-    // Postcondition: the next successful registration receives dense id 2. Any leak would have
-    // advanced the counter to 3+.
-    assert!(
-        reg("vec_next", 12, Some(target), false).expect("register vec_next"),
-        "next successful registration is newly created"
-    );
-    let defs = list(&env).expect("list");
-    let next = defs
-        .iter()
-        .find(|d| d.index_id == 12)
-        .expect("vec_next def present");
-    assert_eq!(
-        next.embedding_name_id, 2,
-        "failed registrations must not advance the dense embedding-name id"
-    );
-}
-
-#[test]
 fn catalog_lifecycle_keeps_activation_fail_closed_and_rejects_anonymous_target() {
     let env = install_federation();
     ensure_user_graph_type(&env);
     let target = env.index;
 
-    // Scenario: targeted registration / resolve / list / activation-gate-disabled.
-    let created = register(
+    // Scenario (first, while the graph has no vector target, which a later index would inherit):
+    // targetless definition rejects an anonymous target and stays targetless.
+    register(
         &env,
-        &RegisterVectorIndexArgs {
-            logical_graph_name: GRAPH_NAME.to_string(),
-            embedding_name: EMBEDDING_NAME.to_string(),
-            index_id: INDEX_ID,
-            dims: DIMS,
-            labels: vec!["User".to_string()],
-            metric: Some(VectorMetric::L2Squared),
-            encoding: None,
-            target: Some(target),
-            if_not_exists: false,
-        },
-    )
-    .expect("register targeted vector index");
-    assert!(created, "first registration is newly created");
-
-    let status = activation_status(&env, INDEX_ID).expect("activation status");
-    assert_eq!(
-        status.activation_state,
-        VectorIndexActivationStateView::DispatchBlocked,
-        "targeted def stays DispatchBlocked until activation + attach"
-    );
-    assert!(
-        status.blocked_reason.is_some(),
-        "blocked state must carry an explanation"
-    );
-
-    assert_eq!(
-        resolve_target(&env, INDEX_ID).expect("resolve target"),
-        target,
-        "resolve returns the registered target"
-    );
-
-    let defs = list(&env).expect("list");
-    assert_eq!(defs.len(), 1, "exactly one registered index");
-    assert_eq!(defs[0].index_id, INDEX_ID);
-    assert_eq!(defs[0].dims, DIMS);
-    assert_eq!(defs[0].target, Some(target));
-    assert_ne!(
-        defs[0].embedding_name_id, 0,
-        "embedding name id 0 is reserved/unset"
-    );
-
-    // The dispatch flag defaults to enabled; assert the breaker path by disabling it
-    // (incident-response position) and checking the reason mapping.
-    set_dispatch_activation(&env, false).expect("disable dispatch flag");
-    assert_activation_blocked(
-        &env,
-        INDEX_ID,
-        VectorActivationBlockReason::DispatchNotActivated,
-    );
-
-    // Scenario: targetless definition rejects an anonymous target and stays targetless.
-    assert!(
-        register(
-            &env,
-            &RegisterVectorIndexArgs {
-                logical_graph_name: GRAPH_NAME.to_string(),
-                embedding_name: TARGETLESS_EMBEDDING_NAME.to_string(),
-                index_id: TARGETLESS_INDEX_ID,
-                dims: DIMS,
-                labels: vec!["User".to_string()],
-                metric: Some(VectorMetric::L2Squared),
-                encoding: None,
-                target: None,
-                if_not_exists: false,
-            },
-        )
-        .expect("register targetless vector index"),
-        "targetless registration is newly created"
+        TARGETLESS_EMBEDDING_NAME,
+        TARGETLESS_INDEX_ID,
+        VectorMetric::L2Squared,
+        None,
     );
 
     assert!(
@@ -557,6 +424,54 @@ fn catalog_lifecycle_keeps_activation_fail_closed_and_rejects_anonymous_target()
     assert!(
         targetless.target.is_none(),
         "targetless def must remain targetless after the rejected set_target call"
+    );
+
+    // Scenario: targeted registration / resolve / list / activation-gate-disabled.
+    register(
+        &env,
+        EMBEDDING_NAME,
+        TARGETED_INDEX_ID,
+        VectorMetric::L2Squared,
+        Some(target),
+    );
+
+    let status = activation_status(&env, TARGETED_INDEX_ID).expect("activation status");
+    assert_eq!(
+        status.activation_state,
+        VectorIndexActivationStateView::DispatchBlocked,
+        "targeted def stays DispatchBlocked until activation + attach"
+    );
+    assert!(
+        status.blocked_reason.is_some(),
+        "blocked state must carry an explanation"
+    );
+
+    assert_eq!(
+        resolve_target(&env, TARGETED_INDEX_ID).expect("resolve target"),
+        target,
+        "resolve returns the registered target"
+    );
+
+    let defs = list(&env).expect("list");
+    assert_eq!(defs.len(), 2, "the targetless and the targeted index");
+    let targeted_def = defs
+        .iter()
+        .find(|d| d.index_id == TARGETED_INDEX_ID)
+        .expect("targeted def present");
+    assert_eq!(targeted_def.dims, DIMS);
+    assert_eq!(targeted_def.target, Some(target));
+    assert_ne!(
+        targeted_def.embedding_name_id, 0,
+        "embedding name id 0 is reserved/unset"
+    );
+
+    // The dispatch flag defaults to enabled; assert the breaker path by disabling it
+    // (incident-response position) and checking the reason mapping.
+    set_dispatch_activation(&env, false).expect("disable dispatch flag");
+    assert_activation_blocked(
+        &env,
+        TARGETED_INDEX_ID,
+        VectorActivationBlockReason::DispatchNotActivated,
     );
 }
 
@@ -675,19 +590,11 @@ fn activation_flag_and_shard_attach_gate_empty_search_and_aggregate() {
 
     register(
         &env,
-        &RegisterVectorIndexArgs {
-            logical_graph_name: GRAPH_NAME.to_string(),
-            embedding_name: EMBEDDING_NAME.to_string(),
-            index_id: INDEX_ID,
-            dims: DIMS,
-            labels: vec!["User".to_string()],
-            metric: Some(VectorMetric::L2Squared),
-            encoding: None,
-            target: Some(vector),
-            if_not_exists: false,
-        },
-    )
-    .expect("register vector index");
+        EMBEDDING_NAME,
+        INDEX_ID,
+        VectorMetric::L2Squared,
+        Some(vector),
+    );
 
     // Gate 1 only: flag on, no shard attach -> blocked on shard attachment.
     set_dispatch_activation(&env, true).expect("enable dispatch flag");
@@ -923,19 +830,11 @@ fn unregister_shard_drives_vector_detach_before_registry_removal() {
     let vector = install_vector_canister(&env.pic, env.router);
     register(
         &env,
-        &RegisterVectorIndexArgs {
-            logical_graph_name: GRAPH_NAME.to_string(),
-            embedding_name: EMBEDDING_NAME.to_string(),
-            index_id: INDEX_ID,
-            dims: DIMS,
-            labels: vec!["User".to_string()],
-            metric: Some(VectorMetric::L2Squared),
-            encoding: None,
-            target: Some(vector),
-            if_not_exists: false,
-        },
-    )
-    .expect("register vector index");
+        EMBEDDING_NAME,
+        INDEX_ID,
+        VectorMetric::L2Squared,
+        Some(vector),
+    );
     fully_activate_single_shard_index(&env, vector);
     seed_embedding(&env, vector, env.graph_source, 7, 0.0).expect("seed vector subject");
     assert_eq!(
@@ -992,19 +891,11 @@ fn vector_and_gql_search_reject_top_k_above_shared_bound() {
 
     register(
         &env,
-        &RegisterVectorIndexArgs {
-            logical_graph_name: GRAPH_NAME.to_string(),
-            embedding_name: EMBEDDING_NAME.to_string(),
-            index_id: INDEX_ID,
-            dims: DIMS,
-            labels: vec!["User".to_string()],
-            metric: Some(VectorMetric::L2Squared),
-            encoding: None,
-            target: Some(vector),
-            if_not_exists: false,
-        },
-    )
-    .expect("register vector index");
+        EMBEDDING_NAME,
+        INDEX_ID,
+        VectorMetric::L2Squared,
+        Some(vector),
+    );
     fully_activate_single_shard_index(&env, vector);
 
     let rejected_router = router_vector_search(&env, 1.0, MAX_VECTOR_SEARCH_TOP_K + 1)
@@ -1099,19 +990,11 @@ fn seeded_l2_search_orders_exact_subject_and_returns_element_id_distance() {
 
     register(
         &env,
-        &RegisterVectorIndexArgs {
-            logical_graph_name: GRAPH_NAME.to_string(),
-            embedding_name: EMBEDDING_NAME.to_string(),
-            index_id: INDEX_ID,
-            dims: DIMS,
-            labels: vec!["User".to_string()],
-            metric: Some(VectorMetric::L2Squared),
-            encoding: None,
-            target: Some(vector),
-            if_not_exists: false,
-        },
-    )
-    .expect("register vector index");
+        EMBEDDING_NAME,
+        INDEX_ID,
+        VectorMetric::L2Squared,
+        Some(vector),
+    );
 
     fully_activate_single_shard_index(&env, vector);
 
@@ -1190,19 +1073,11 @@ fn cosine_score_as_is_exact_and_distance_as_rejected_without_poisoning() {
 
     register(
         &env,
-        &RegisterVectorIndexArgs {
-            logical_graph_name: GRAPH_NAME.to_string(),
-            embedding_name: EMBEDDING_NAME.to_string(),
-            index_id: INDEX_ID,
-            dims: DIMS,
-            labels: vec!["User".to_string()],
-            metric: Some(VectorMetric::Cosine),
-            encoding: None,
-            target: Some(vector),
-            if_not_exists: false,
-        },
-    )
-    .expect("register cosine vector index");
+        EMBEDDING_NAME,
+        INDEX_ID,
+        VectorMetric::Cosine,
+        Some(vector),
+    );
 
     fully_activate_single_shard_index(&env, vector);
 

@@ -18,7 +18,7 @@ pub use gleaph_graph_kernel::provisioning::wire::{
     RouterRegistrationAckResponse,
 };
 pub use gleaph_graph_kernel::provisioning::{LogicalResource, ProvisioningIntentKey};
-use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorMetric};
+use gleaph_graph_kernel::vector_index::VectorMetric;
 use ic_stable_structures::storable::{Bound as StorableBound, Storable};
 use sha2::{Digest, Sha256};
 
@@ -1937,32 +1937,6 @@ pub enum VectorIndexActivationStateView {
     DispatchEnabled,
     /// `DROP VECTOR INDEX` has begun and not finished; a retried drop resumes it.
     Dropping,
-}
-
-/// Admin: register a derived vector index for a logical graph. The embedding is
-/// identified **by name** (the Router interns it to a stable `EmbeddingNameId`), never by a raw id.
-#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct RegisterVectorIndexArgs {
-    /// Logical graph the index belongs to.
-    pub logical_graph_name: String,
-    /// Embedding name the index covers; at most one vector index per embedding name per graph.
-    pub embedding_name: String,
-    /// Caller-chosen index id, unique within the graph.
-    pub index_id: u32,
-    /// Vector dimension; must be > 0.
-    pub dims: u16,
-    /// Creation-fixed label set the index is scoped to (ADR 0064); must be non-empty.
-    pub labels: Vec<String>,
-    /// Optional metric; defaults to `L2Squared` if omitted for wire stability.
-    pub metric: Option<VectorMetric>,
-    /// Optional stored encoding; defaults to `F32` if omitted for wire stability (I8 = scalar
-    /// quantization). The wire embedding bytes are always canonical F32.
-    pub encoding: Option<VectorEncoding>,
-    /// Optional single dispatch target; rejected if anonymous. Slice 3 stores it as inspect-only
-    /// metadata and never pushes it to graph shards or enables dispatch.
-    pub target: Option<Principal>,
-    /// When true, an existing identical definition is a no-op (`Ok(false)`) instead of a conflict.
-    pub if_not_exists: bool,
 }
 
 /// Admin: assign the single dispatch target of an existing vector index.

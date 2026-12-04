@@ -39,7 +39,8 @@ use gleaph_router::RouterInitArgs;
 use gleaph_router::types::{
     AdminAttachIndexShardArgs, AdminAttachVectorIndexShardArgs, AtomicInsertRequest,
     AtomicInsertResponse, BulkLoadCommand, BulkLoadResponse, BulkLoadStatusPage,
-    ProvisionGraphArgs, RegisterGraphArgs, RegisterGraphShard, RegisterVectorIndexArgs,
+    ProvisionGraphArgs, RegisterGraphArgs, RegisterGraphShard, SetVectorIndexTargetArgs,
+    VectorIndexInfo,
 };
 use pocket_ic::{PocketIc, PocketIcBuilder};
 use std::collections::BTreeSet;
@@ -3093,28 +3094,127 @@ pub fn atomic_insert_as_admin(
     .expect("decode atomic_insert")
 }
 
-/// Create an active vertex property index on `(vertex_label, property)` through the admin
-/// compat endpoint (ADR 0009 immediate-publication bridge).
+/// `CREATE INDEX vertex_<label>_<property> IF NOT EXISTS FOR (n:<label>) ON (n.<property>)` on
+/// [`GRAPH_NAME`] as the bootstrap admin.
 pub fn index_vertex_property(env: &FederationEnv, vertex_label: &str, property: &str) {
+    index_vertex_property_in_graph(env, GRAPH_NAME, vertex_label, property);
+}
+
+/// [`index_vertex_property`] on the logical graph `graph`, selected with `SESSION SET GRAPH`.
+pub fn index_vertex_property_in_graph(
+    env: &FederationEnv,
+    graph: &str,
+    vertex_label: &str,
+    property: &str,
+) {
+    gql_mutate_as_admin(
+        env,
+        &format!(
+            "SESSION SET GRAPH `{graph}` CREATE INDEX vertex_{vertex_label}_{property} IF NOT EXISTS \
+             FOR (n:{vertex_label}) ON (n.{property})"
+        ),
+        &format!("index-vertex-{graph}-{vertex_label}-{property}"),
+    );
+}
+
+/// The vector-index definitions of [`GRAPH_NAME`].
+pub fn list_vector_indexes_as_admin(env: &FederationEnv) -> Vec<VectorIndexInfo> {
     let bytes = env
         .pic
-        .update_call(
+        .query_call(
             env.router,
             env.admin,
-            "index_vertex_property",
-            Encode!(
-                &GRAPH_NAME.to_string(),
-                &vertex_label.to_string(),
-                &property.to_string()
-            )
-            .expect("encode index_vertex_property"),
+            "list_vector_indexes",
+            Encode!(&GRAPH_NAME.to_string()).expect("encode list_vector_indexes"),
         )
-        .unwrap_or_else(|e| panic!("index_vertex_property on {}: {e:?}", env.router));
-    match Decode!(&bytes, Result<(), RouterError>) {
-        Ok(Ok(())) => {}
-        Ok(Err(err)) => panic!("index_vertex_property rejected: {err:?}"),
-        Err(err) => panic!("decode index_vertex_property: {err}"),
+        .expect("list_vector_indexes");
+    Decode!(&bytes, Result<Vec<VectorIndexInfo>, RouterError>)
+        .expect("decode list_vector_indexes")
+        .expect("list_vector_indexes succeeds")
+}
+
+/// `CREATE VECTOR INDEX <embedding_name> FOR (n:<label>) ON n.<embedding_name>` with `f32`
+/// encoding on [`GRAPH_NAME`] as the bootstrap admin, then assigns `target` when given. The SEARCH
+/// name equals the embedding name. Returns the Router-allocated index id.
+pub fn create_vector_index_as_admin(
+    env: &FederationEnv,
+    embedding_name: &str,
+    label: &str,
+    dims: u16,
+    metric: VectorMetric,
+    target: Option<Principal>,
+) -> u32 {
+    create_vector_index_with_encoding_as_admin(
+        env,
+        embedding_name,
+        label,
+        dims,
+        metric,
+        gleaph_graph_kernel::vector_index::VectorEncoding::F32,
+        target,
+    )
+}
+
+/// [`create_vector_index_as_admin`] with an explicit stored `encoding`.
+pub fn create_vector_index_with_encoding_as_admin(
+    env: &FederationEnv,
+    embedding_name: &str,
+    label: &str,
+    dims: u16,
+    metric: VectorMetric,
+    encoding: gleaph_graph_kernel::vector_index::VectorEncoding,
+    target: Option<Principal>,
+) -> u32 {
+    use gleaph_graph_kernel::vector_index::VectorEncoding;
+    let metric = match metric {
+        VectorMetric::L2Squared => "l2_squared",
+        VectorMetric::Cosine => "cosine",
+    };
+    let encoding = match encoding {
+        VectorEncoding::F32 => "f32",
+        VectorEncoding::I8 => "i8",
+        VectorEncoding::F16 => "f16",
+        VectorEncoding::Bf16 => "bf16",
+        VectorEncoding::U8 => "u8",
+        VectorEncoding::Binary => "binary",
+    };
+    let before: BTreeSet<u32> = list_vector_indexes_as_admin(env)
+        .iter()
+        .map(|info| info.index_id)
+        .collect();
+    gql_mutate_as_admin(
+        env,
+        &format!(
+            "CREATE VECTOR INDEX {embedding_name} FOR (n:{label}) ON n.{embedding_name} \
+             OPTIONS {{ dimensions: {dims}, metric: '{metric}', encoding: '{encoding}', algorithm: 'ivf_flat' }}"
+        ),
+        &format!("create-vector-index-{embedding_name}"),
+    );
+    let index_id = list_vector_indexes_as_admin(env)
+        .iter()
+        .map(|info| info.index_id)
+        .find(|id| !before.contains(id))
+        .expect("CREATE VECTOR INDEX adds one definition");
+    if let Some(target) = target {
+        let args = SetVectorIndexTargetArgs {
+            logical_graph_name: GRAPH_NAME.to_string(),
+            index_id,
+            target,
+        };
+        let bytes = env
+            .pic
+            .update_call(
+                env.router,
+                env.admin,
+                "set_vector_index_target",
+                Encode!(&args).expect("encode set_vector_index_target"),
+            )
+            .expect("set_vector_index_target");
+        Decode!(&bytes, Result<(), RouterError>)
+            .expect("decode set_vector_index_target")
+            .expect("set_vector_index_target succeeds");
     }
+    index_id
 }
 
 /// Execute one durable Router bulk-load command as the bootstrap admin.
@@ -3778,56 +3878,9 @@ pub fn user_vertex_label_id(env: &FederationEnv) -> u16 {
         .raw()
 }
 
-/// Register and fully activate a single-shard vector index over the social demo's `User` label
-/// ([`fully_activate_vector_index`]).
-pub fn fully_activate_social_vector_index(
-    env: &FederationEnv,
-    vector: Principal,
-    index_id: u32,
-    embedding_name: &str,
-    dims: u16,
-) {
-    fully_activate_vector_index(env, vector, index_id, embedding_name, dims, "User");
-}
-
-/// Register and fully activate a single-shard `L2Squared` vector index over `label`: registers
-/// `embedding_name` with dimension `dims`, enables global vector dispatch, wires the graph shard
-/// to `vector`, and attaches the shard bidirectionally.
-pub fn fully_activate_vector_index(
-    env: &FederationEnv,
-    vector: Principal,
-    index_id: u32,
-    embedding_name: &str,
-    dims: u16,
-    label: &str,
-) {
-    let register_args = RegisterVectorIndexArgs {
-        logical_graph_name: GRAPH_NAME.to_string(),
-        embedding_name: embedding_name.to_string(),
-        index_id,
-        dims,
-        labels: vec![label.to_string()],
-        metric: Some(VectorMetric::L2Squared),
-        encoding: None,
-        target: Some(vector),
-        if_not_exists: false,
-    };
-    let bytes = env
-        .pic
-        .update_call(
-            env.router,
-            env.admin,
-            "admin_register_vector_index",
-            Encode!(&register_args).expect("encode admin_register_vector_index"),
-        )
-        .expect("admin_register_vector_index");
-    let registered: Result<bool, RouterError> =
-        Decode!(&bytes, Result<bool, RouterError>).expect("decode admin_register_vector_index");
-    assert!(
-        registered.expect("admin_register_vector_index succeeds"),
-        "first vector index registration must create the index"
-    );
-
+/// Wire the vector canister `vector` of an existing vector index on [`GRAPH_NAME`]: enables global
+/// vector dispatch, points the graph shard at `vector`, and attaches the shard bidirectionally.
+pub fn activate_vector_target(env: &FederationEnv, vector: Principal) {
     let bytes = env
         .pic
         .update_call(

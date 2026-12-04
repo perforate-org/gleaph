@@ -1,0 +1,5 @@
+format_version = 1
+id = "000003_social_vector_index"
+parent = "000002_social_indexes"
+description = "Declare the post_vec vector index the semantic scenarios search"
+graph = "social"

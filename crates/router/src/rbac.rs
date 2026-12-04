@@ -104,8 +104,8 @@ pub(crate) fn program_is_catalog_ddl_only(program: &GqlProgram) -> bool {
     crate::facade::stable::graph_type_catalog::block_is_catalog_ddl_only(block)
 }
 
-/// Index DDL (`CREATE INDEX` / `DROP INDEX` ordinary parse path, vector-index DDL, and the
-/// legacy `admin_set_indexed_*` compat endpoints): holds `INDEX_CREATE` or `INDEX_DROP`.
+/// Index DDL (`CREATE INDEX` / `DROP INDEX` ordinary parse path, vector- and text-index DDL, and
+/// the index admin endpoints): holds `INDEX_CREATE` or `INDEX_DROP`.
 pub fn authorize_index_ddl(caller: &Principal) -> Result<(), RouterError> {
     if auth::caps_of(caller).intersects(AdminCaps::INDEX_CREATE | AdminCaps::INDEX_DROP) {
         Ok(())
@@ -550,8 +550,7 @@ mod tests {
 
     #[test]
     fn index_ddl_rejects_anonymous_and_capless_principals() {
-        // Guards the legacy `admin_set_indexed_{vertex,edge}_property` compat endpoints, which
-        // route through `authorize_index_ddl` exactly like GQL `CREATE INDEX`.
+        // Every index DDL surface, GQL `CREATE INDEX` included, goes through this gate.
         assert!(matches!(
             authorize_index_ddl(&Principal::anonymous()),
             Err(RouterError::Forbidden)

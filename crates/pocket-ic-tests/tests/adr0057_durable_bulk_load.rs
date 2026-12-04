@@ -705,28 +705,6 @@ fn ensure_vertex_label_in(env: &FederationEnv, graph: &str, name: &str) {
         .unwrap_or_else(|e| panic!("ensure_vertex_label on {graph}: {e:?}"));
 }
 
-fn index_vertex_property_in(env: &FederationEnv, graph: &str, label: &str, property: &str) {
-    let bytes = env
-        .pic
-        .update_call(
-            env.router,
-            env.admin,
-            "index_vertex_property",
-            Encode!(
-                &graph.to_string(),
-                &label.to_string(),
-                &property.to_string()
-            )
-            .expect("encode index_vertex_property"),
-        )
-        .unwrap_or_else(|e| panic!("index_vertex_property on {graph}: {e:?}"));
-    match Decode!(&bytes, Result<(), RouterError>) {
-        Ok(Ok(())) => {}
-        Ok(Err(err)) => panic!("index_vertex_property on {graph} rejected: {err:?}"),
-        Err(err) => panic!("decode index_vertex_property: {err}"),
-    }
-}
-
 /// Read one vertex property inside one explicitly named logical graph.
 fn prop_of_in(env: &FederationEnv, graph: &str, name: &str, property: &str) -> Option<String> {
     let result = gql_query_as_admin(
@@ -764,7 +742,7 @@ fn bulk_load_update_writes_only_the_commanded_graph() {
         ensure_vertex_label_in(&env, graph, "Person");
         ensure_property_in(&env, graph, "name");
         ensure_property_in(&env, graph, "nick");
-        index_vertex_property_in(&env, graph, "Person", "name");
+        gleaph_pocket_ic_tests::index_vertex_property_in_graph(&env, graph, "Person", "name");
         let seed_key = format!("adr0057-update-graph-scope-seed-{graph}");
         drive_to_completed(
             &env,

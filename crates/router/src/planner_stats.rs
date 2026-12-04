@@ -459,7 +459,7 @@ mod tests {
         );
 
         // KNOWS has a sidecar edge index on distance; ROAD has the same property id as inline.
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: IndexedPropertyKind::Edge,
@@ -544,7 +544,7 @@ mod tests {
 
         // KNOWS has a sidecar edge index on stats; AFFINITY has the same property id as an
         // inline STRUCT slot.
-        futures::executor::block_on(crate::index_catalog::create_admin_compat_property_index(
+        futures::executor::block_on(crate::index_catalog::create_test_property_index(
             graph_id,
             crate::index_ddl::IndexTarget {
                 kind: IndexedPropertyKind::Edge,

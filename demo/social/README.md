@@ -52,8 +52,9 @@ The Gleaph platform must be running and the `social` graph registered. There are
    (or deploy `icp.yaml` at the repository root manually and call
    `admin_register_graph` / `admin_register_shard`).
 
-The vector canister wiring (`admin_register_vector_index` etc.) is provisional and handled
-separately; the four non-semantic scenarios work without it.
+The `post_vec` vector index is declared by migration `000003_social_vector_index`; its
+wiring to a vector canister (`set_vector_index_target` etc.) is provisional and handled by
+`scripts/deploy-demo-local.sh`. The four non-semantic scenarios work without it.
 
 ## User flow
 

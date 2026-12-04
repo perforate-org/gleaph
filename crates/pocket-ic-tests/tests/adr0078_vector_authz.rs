@@ -68,7 +68,7 @@ use gleaph_pocket_ic_tests::{
     e2e_insert_vertex_with_label_and_two_properties, e2e_set_vertex_property, ensure_edge_label,
     ensure_property, ensure_vertex_label, install_single_shard_federation, install_vector_canister,
 };
-use gleaph_router::types::{AdminAttachVectorIndexShardArgs, RegisterVectorIndexArgs};
+use gleaph_router::types::AdminAttachVectorIndexShardArgs;
 
 const EMBEDDING_NAME: &str = "adr0078_doc_vec";
 const INDEX_ID: u32 = 1;
@@ -115,29 +115,19 @@ const SEARCH_QUERY: &str = "MATCH (d:Document) \
 const SCAN_QUERY: &str = "MATCH (d:Document) RETURN d.tag AS tag ORDER BY d.tag ASC";
 
 fn register_vector_index(env: &FederationEnv, target: Principal) {
-    let args = RegisterVectorIndexArgs {
-        logical_graph_name: GRAPH_NAME.to_string(),
-        embedding_name: EMBEDDING_NAME.to_string(),
-        index_id: INDEX_ID,
-        dims: DIMS,
-        labels: vec!["Document".to_string()],
-        metric: Some(VectorMetric::L2Squared),
-        encoding: None,
-        target: Some(target),
-        if_not_exists: false,
-    };
-    let bytes = env
-        .pic
-        .update_call(
-            env.router,
-            env.admin,
-            "admin_register_vector_index",
-            Encode!(&args).expect("encode register"),
-        )
-        .expect("admin_register_vector_index call");
-    let _: bool = Decode!(&bytes, Result<bool, RouterError>)
-        .expect("decode register result")
-        .expect("register vector index");
+    let index_id = gleaph_pocket_ic_tests::create_vector_index_with_encoding_as_admin(
+        env,
+        EMBEDDING_NAME,
+        "Document",
+        DIMS,
+        VectorMetric::L2Squared,
+        VectorEncoding::F32,
+        Some(target),
+    );
+    assert_eq!(
+        index_id, INDEX_ID,
+        "the first vector index takes the first allocated id"
+    );
 }
 
 fn set_dispatch_activation(env: &FederationEnv, enabled: bool) {

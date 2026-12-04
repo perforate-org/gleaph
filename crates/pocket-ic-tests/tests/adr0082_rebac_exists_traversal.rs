@@ -452,7 +452,7 @@ fn vector_search_candidates_filter_through_the_lowered_chain() {
         VectorEmbeddingSyncOp, VectorEncoding, VectorMetric, VectorSubject,
     };
     use gleaph_pocket_ic_tests::install_vector_canister;
-    use gleaph_router::types::{AdminAttachVectorIndexShardArgs, RegisterVectorIndexArgs};
+    use gleaph_router::types::AdminAttachVectorIndexShardArgs;
 
     let env = install_single_shard_federation();
     let vector = install_vector_canister(&env.pic, env.router);
@@ -468,29 +468,18 @@ fn vector_search_candidates_filter_through_the_lowered_chain() {
     gql_mutate_as_admin(&env, &ddl, "adr0082-vec-schema");
 
     // Register + activate the ANN index over Doc.
-    let register_args = RegisterVectorIndexArgs {
-        logical_graph_name: GRAPH_NAME.to_string(),
-        embedding_name: EMBEDDING_NAME.to_string(),
-        index_id: INDEX_ID,
-        dims: DIMS,
-        labels: vec!["Doc".to_string()],
-        metric: Some(VectorMetric::L2Squared),
-        encoding: None,
-        target: Some(vector),
-        if_not_exists: false,
-    };
-    let bytes = env
-        .pic
-        .update_call(
-            env.router,
-            env.admin,
-            "admin_register_vector_index",
-            Encode!(&register_args).expect("encode register"),
-        )
-        .expect("admin_register_vector_index call");
-    let _: bool = Decode!(&bytes, Result<bool, RouterError>)
-        .expect("decode register")
-        .expect("vector index registered");
+    let index_id = gleaph_pocket_ic_tests::create_vector_index_as_admin(
+        &env,
+        EMBEDDING_NAME,
+        "Doc",
+        DIMS,
+        VectorMetric::L2Squared,
+        Some(vector),
+    );
+    assert_eq!(
+        index_id, INDEX_ID,
+        "the first vector index takes the first allocated id"
+    );
 
     let activation_bytes = env
         .pic

@@ -42,7 +42,7 @@ use gleaph_pocket_ic_tests::{
     e2e_set_vertex_property, ensure_edge_label, ensure_property, ensure_vertex_label,
     gql_query_with_params_as_admin, install_federation, install_vector_canister,
 };
-use gleaph_router::types::{AdminAttachVectorIndexShardArgs, RegisterVectorIndexArgs};
+use gleaph_router::types::AdminAttachVectorIndexShardArgs;
 
 const EMBEDDING_NAME: &str = "adr0034_doc_vec";
 const INDEX_ID: u32 = 1;
@@ -57,35 +57,20 @@ fn vec_bytes(value: f32) -> Vec<u8> {
 }
 
 fn register_vector_index(env: &FederationEnv, metric: VectorMetric, target: Principal) {
-    let args = RegisterVectorIndexArgs {
-        logical_graph_name: GRAPH_NAME.to_string(),
-        embedding_name: EMBEDDING_NAME.to_string(),
-        index_id: INDEX_ID,
-        dims: DIMS,
-        labels: vec!["Document".to_string()],
-        metric: Some(metric),
-        encoding: None,
-        target: Some(target),
-        if_not_exists: false,
-    };
-    // The router resolves registration labels fail-closed against interned names, so intern the
-    // fixture's labels before registering (ensure is idempotent; later test code re-ensures the
-    // same names and observes the same VertexLabelId).
-    for label in &args.labels {
-        ensure_vertex_label(env, label);
-    }
-    let bytes = env
-        .pic
-        .update_call(
-            env.router,
-            env.admin,
-            "admin_register_vector_index",
-            Encode!(&args).expect("encode register"),
-        )
-        .expect("admin_register_vector_index call");
-    let _: bool = Decode!(&bytes, Result<bool, RouterError>)
-        .expect("decode register result")
-        .expect("register vector index");
+    ensure_vertex_label(env, "Document");
+    let index_id = gleaph_pocket_ic_tests::create_vector_index_with_encoding_as_admin(
+        env,
+        EMBEDDING_NAME,
+        "Document",
+        DIMS,
+        metric,
+        VectorEncoding::F32,
+        Some(target),
+    );
+    assert_eq!(
+        index_id, INDEX_ID,
+        "the first vector index takes the first allocated id"
+    );
 }
 
 fn set_dispatch_activation(env: &FederationEnv, enabled: bool) {

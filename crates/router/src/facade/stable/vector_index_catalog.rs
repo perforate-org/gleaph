@@ -228,26 +228,19 @@ pub(crate) fn allocate_vector_index_id() -> Result<u32, RouterError> {
     })
 }
 
-/// Find the first globally unused id at or after the allocator cursor, so a later allocation never
-/// collides with a definition created under an explicit id (fixture, migration, or admin surface).
+/// The allocator cursor. Every id at or above it is unused: [`register_vector_index`] advances the
+/// cursor past any id it stores, so allocation reads one cell instead of scanning definitions.
 fn next_available_vector_index_id() -> Result<u32, RouterError> {
-    let mut raw = ROUTER_NEXT_VECTOR_INDEX_ID.with_borrow(|next_id| *next_id.get());
+    let raw = ROUTER_NEXT_VECTOR_INDEX_ID.with_borrow(|next_id| *next_id.get());
     if raw == 0 {
         return Err(RouterError::Internal(
             "vector index allocator stored zero".into(),
         ));
     }
-    loop {
-        let next = raw
-            .checked_add(1)
-            .ok_or_else(|| RouterError::IdExhausted("vector index id".into()))?;
-        let occupied = ROUTER_VECTOR_INDEXES
-            .with_borrow(|map| map.iter().any(|entry| entry.key().index_id == raw));
-        if !occupied {
-            return Ok(raw);
-        }
-        raw = next;
+    if raw == u32::MAX {
+        return Err(RouterError::IdExhausted("vector index id".into()));
     }
+    Ok(raw)
 }
 
 fn reject_anonymous(target: VectorIndexTarget) -> Result<VectorIndexTarget, RouterError> {
@@ -274,11 +267,8 @@ pub(crate) enum RegisterPreflight {
 /// `index_id`, and a target that violates one-target-per-graph, and reports an idempotent no-op for
 /// `if_not_exists`.
 ///
-/// `admin_register_vector_index` calls this *before* interning the embedding name so a rejected or
-/// no-op registration never allocates a durable [`EmbeddingNameId`] (which would pollute the
-/// graph-scoped name catalog and could exhaust the `u16` name space through failed DDL). The
-/// target-consistency check lives here (not only inside [`register_vector_index`]) for exactly that
-/// reason: a target conflict must fail closed before any side effect.
+/// [`register_vector_index`] runs it before any durable write, so a rejected or no-op registration
+/// leaves no definition behind.
 pub(crate) fn preflight_register(
     graph_id: GraphId,
     index_id: u32,
@@ -300,27 +290,6 @@ pub(crate) fn preflight_register(
         )));
     }
     Ok(RegisterPreflight::Proceed)
-}
-
-/// Resolve a registration's label strings to `VertexLabelId`s (ADR 0064).
-///
-/// Rejects an empty label set and fails closed on an unknown label, so a rejected registration never
-/// allocates an embedding name or a def. `admin_register_vector_index` calls this after preflight so a
-/// conflict/no-op reports its own error instead of a label-resolution error.
-pub(crate) fn resolve_vector_index_labels(
-    store: &crate::facade::store::RouterStore,
-    graph_id: GraphId,
-    labels: &[String],
-) -> Result<Vec<VertexLabelId>, RouterError> {
-    if labels.is_empty() {
-        return Err(RouterError::InvalidArgument(
-            "labels must not be empty".to_owned(),
-        ));
-    }
-    labels
-        .iter()
-        .map(|name| store.lookup_vertex_label_id(graph_id, name))
-        .collect()
 }
 
 /// The definition one vector-index registration writes, apart from the graph it belongs to and the idempotency flag.
@@ -431,6 +400,12 @@ pub(crate) fn register_vector_index(
     };
     ROUTER_VECTOR_INDEXES.with_borrow_mut(|map| {
         map.insert(key, def);
+    });
+    // Keep the allocator cursor above every stored id so allocation never collides.
+    ROUTER_NEXT_VECTOR_INDEX_ID.with_borrow_mut(|next_id| {
+        if *next_id.get() <= index_id {
+            next_id.set(index_id.saturating_add(1));
+        }
     });
     Ok(true)
 }
@@ -852,29 +827,18 @@ mod tests {
     }
 
     #[test]
-    fn allocator_skips_legacy_caller_assigned_id() {
+    fn registration_advances_the_allocator_past_its_id() {
         let graph = GraphId::from_raw(920_900);
-        let occupied = ROUTER_NEXT_VECTOR_INDEX_ID.with_borrow(|cell| *cell.get());
-        register_vector_index(
-            graph,
-            VectorIndexDefinition {
-                index_id: occupied,
-                index_name_id: test_index_name_id(graph, occupied),
-                embedding_name_id: test_embedding_name_id(graph, occupied),
-                labels: vec![VertexLabelId::from_raw(1)],
-                kind: VectorIndexKind::IvfFlat,
-                metric: VectorMetric::L2Squared,
-                encoding: VectorEncoding::F32,
-                dims: 16,
-                target: None,
-            },
-            false,
-        )
-        .expect("legacy registration at allocator cursor");
+        let cursor = ROUTER_NEXT_VECTOR_INDEX_ID.with_borrow(|cell| *cell.get());
+        let explicit = cursor + 3;
+        assert!(sample_def(graph, explicit, None));
 
-        let allocated = allocate_vector_index_id().expect("allocate after legacy id");
-        assert_ne!(allocated, occupied);
-        assert!(allocated > occupied);
+        let allocated = allocate_vector_index_id().expect("allocate after an explicit id");
+        assert_eq!(allocated, explicit + 1);
+        assert_eq!(
+            allocate_vector_index_id().expect("allocate again"),
+            allocated + 1
+        );
     }
 
     #[test]

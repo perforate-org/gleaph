@@ -199,7 +199,7 @@ fn publish_verified_artifact(
     id
 }
 
-/// Publishes all five release kinds (Text carries the real text-canister wasm) and activates.
+/// Publishes all release kinds (Text and Vector carry their real wasm) and activates.
 fn activate_release(pic: &PocketIc, admin: Principal, provision: Principal) {
     use gleaph_provision::types::{
         ArtifactId, CanisterKind, ReleaseActivateArgs, ReleaseId, ReleaseManifest,
@@ -211,7 +211,14 @@ fn activate_release(pic: &PocketIc, admin: Principal, provision: Principal) {
         publish_verified_artifact(pic, admin, provision, CanisterKind::Router, &dummy),
         publish_verified_artifact(pic, admin, provision, CanisterKind::Graph, &graph_wasm()),
         publish_verified_artifact(pic, admin, provision, CanisterKind::PropertyIndex, &dummy),
-        publish_verified_artifact(pic, admin, provision, CanisterKind::VectorCanister, &dummy),
+        // The hybrid scenario's CREATE VECTOR INDEX provisions a real vector canister.
+        publish_verified_artifact(
+            pic,
+            admin,
+            provision,
+            CanisterKind::VectorCanister,
+            &wasm_bytes(CanisterWasm::VectorIndex),
+        ),
         publish_verified_artifact(
             pic,
             admin,
@@ -4864,7 +4871,8 @@ fn filtered_text_topk_fills_the_window_with_the_best_filtered_documents() {
 // -- Hybrid SEARCH: the TEXT index fused with a vector index by RRF ----------------------------
 
 const HYBRID_VECTOR_INDEX: &str = "hybrid_doc_vec";
-const HYBRID_VECTOR_INDEX_ID: u32 = 7;
+/// The first vector index the Router allocates.
+const HYBRID_VECTOR_INDEX_ID: u32 = 1;
 const HYBRID_DIMS: u16 = 4;
 
 /// An embedding at distance `offset` from the query along every axis.
@@ -4974,15 +4982,22 @@ fn hybrid_search_fuses_text_and_vector_rankings() {
     let koala = seed_text_vertex(&env, "koala");
     ready_index_with_writer(&env);
 
-    let vector = gleaph_pocket_ic_tests::install_vector_canister(&env.fed.pic, env.fed.router);
-    gleaph_pocket_ic_tests::fully_activate_vector_index(
+    // Provisioned mode: CREATE VECTOR INDEX provisions the vector canister and attaches the shard.
+    let index_id = gleaph_pocket_ic_tests::create_vector_index_as_admin(
         &env.fed,
-        vector,
-        HYBRID_VECTOR_INDEX_ID,
         HYBRID_VECTOR_INDEX,
-        HYBRID_DIMS,
         LABEL,
+        HYBRID_DIMS,
+        gleaph_graph_kernel::vector_index::VectorMetric::L2Squared,
+        None,
     );
+    assert_eq!(index_id, HYBRID_VECTOR_INDEX_ID);
+    let vector = gleaph_pocket_ic_tests::list_vector_indexes_as_admin(&env.fed)
+        .into_iter()
+        .find(|info| info.index_id == index_id)
+        .and_then(|info| info.target)
+        .expect("CREATE VECTOR INDEX provisions a target");
+    gleaph_pocket_ic_tests::activate_vector_target(&env.fed, vector);
     seed_hybrid_embedding(&env, vector, kangaroo, 0.0);
     seed_hybrid_embedding(&env, vector, both, 1.0);
     seed_hybrid_embedding(&env, vector, koala, 2.0);
