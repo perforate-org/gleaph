@@ -3381,7 +3381,7 @@ fn vertex_label_filter_fails_closed_when_the_router_did_not_resolve_the_label() 
         matches!(
             error,
             PlanQueryError::MissingResolvedLabel {
-                namespace: "vertex",
+                namespace: "node",
                 ..
             }
         ),

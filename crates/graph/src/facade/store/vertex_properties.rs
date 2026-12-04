@@ -19,20 +19,19 @@ impl GraphStore {
 
     /// Write one vertex property and queue its index update, returning the previous value.
     ///
-    /// Does not check that `vertex_id` is live: a deleted (tombstoned) or never-allocated id
-    /// gets the property row too, so callers must check liveness first.
-    ///
     /// # Errors
     ///
-    /// Returns [`GraphStoreError::PropertyValue`] for a reserved property id or an unpersistable
-    /// value, and an index-admission error when an in-flight index build rejects the change.
-    /// Nothing is written on error. A dead vertex is not an error.
+    /// Returns [`GraphStoreError::VertexTombstoned`] when the vertex is not live (unknown,
+    /// deleted or being deleted), [`GraphStoreError::PropertyValue`] for a reserved property id or
+    /// an unpersistable value, and an index-admission error when an in-flight index build rejects
+    /// the change. Nothing is written on error.
     pub fn set_vertex_property(
         &self,
         vertex_id: VertexId,
         property_id: PropertyId,
         value: Value,
     ) -> Result<Option<Value>, GraphStoreError> {
+        self.assert_local_vertex_writable(vertex_id)?;
         self.commit_vertex_property_write(vertex_id, property_id, value, true, 0.into())
     }
 
@@ -53,22 +52,23 @@ impl GraphStore {
         value: Value,
         mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
     ) -> Result<Option<Value>, GraphStoreError> {
+        self.assert_local_vertex_writable(vertex_id)?;
         self.commit_vertex_property_write(vertex_id, property_id, value, true, mutation_id)
     }
 
     /// Remove one vertex property and queue its index update, returning the removed value.
     ///
-    /// Does not check that `vertex_id` is live; it removes whatever row the id holds.
-    ///
     /// # Errors
     ///
-    /// Returns an index-admission error when an in-flight index build rejects the change; nothing
-    /// is removed then. A reserved property id (`Ok(None)`) and a dead vertex are not errors.
+    /// Returns [`GraphStoreError::VertexTombstoned`] when the vertex is not live (unknown,
+    /// deleted or being deleted), and an index-admission error when an in-flight index build
+    /// rejects the change; nothing is removed then. A reserved property id is `Ok(None)`.
     pub fn remove_vertex_property(
         &self,
         vertex_id: VertexId,
         property_id: PropertyId,
     ) -> Result<Option<Value>, GraphStoreError> {
+        self.assert_local_vertex_writable(vertex_id)?;
         self.commit_vertex_property_remove(vertex_id, property_id, 0.into())
     }
 
@@ -79,6 +79,7 @@ impl GraphStore {
         property_id: PropertyId,
         mutation_id: gleaph_graph_kernel::plan_exec::MutationId,
     ) -> Result<Option<Value>, GraphStoreError> {
+        self.assert_local_vertex_writable(vertex_id)?;
         self.commit_vertex_property_remove(vertex_id, property_id, mutation_id)
     }
 
@@ -233,5 +234,50 @@ mod tests {
                 .is_none(),
             "sparse ids are left to single reads"
         );
+    }
+
+    /// A deleted vertex, or one whose edges are still being removed, takes no property or label
+    /// writes: lara-graph keeps a deleting node's labels writable, so the store checks liveness.
+    #[test]
+    fn writes_to_a_dead_vertex_are_rejected() {
+        use crate::facade::topology::vertex::VertexState;
+        use gleaph_graph_kernel::entry::VertexLabelId;
+
+        let store = GraphStore::new();
+        let name = store.get_or_insert_property_id("name").expect("property");
+        let label = VertexLabelId::from_raw(7);
+
+        let deleted = store.insert_vertex().expect("vertex");
+        store.delete_vertex(deleted).expect("delete");
+        assert_eq!(store.vertex_state(deleted), Some(VertexState::Deleted));
+
+        let hub = store.insert_vertex().expect("vertex");
+        let other = store.insert_vertex().expect("vertex");
+        store.insert_directed_edge(hub, other, None).expect("edge");
+        // Begin the resumable delete without running the steps that remove its edges.
+        crate::facade::topology::change::begin_vertex_delete(hub).expect("begin delete");
+        assert_eq!(store.vertex_state(hub), Some(VertexState::Detaching));
+
+        for vertex in [deleted, hub] {
+            assert!(matches!(
+                store.set_vertex_property(vertex, name, Value::Int64(1)),
+                Err(GraphStoreError::VertexTombstoned)
+            ));
+            assert!(matches!(
+                store.remove_vertex_property(vertex, name),
+                Err(GraphStoreError::VertexTombstoned)
+            ));
+            assert!(matches!(
+                store.add_vertex_label(vertex, label),
+                Err(GraphStoreError::VertexTombstoned)
+            ));
+            assert_eq!(store.vertex_property(vertex, name), None);
+        }
+
+        // A live vertex still takes both.
+        store
+            .set_vertex_property(other, name, Value::Int64(2))
+            .expect("live property");
+        store.add_vertex_label(other, label).expect("live label");
     }
 }

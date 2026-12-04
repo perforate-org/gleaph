@@ -81,7 +81,8 @@ impl GraphStore {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphStoreError::Graph`] when the vertex does not exist or is deleted,
+    /// Returns [`GraphStoreError::Graph`] when the vertex does not exist,
+    /// [`GraphStoreError::VertexTombstoned`] when it is deleted or being deleted,
     /// [`GraphStoreError::VertexLabel`] for a reserved label id, and an index-admission error when
     /// an in-flight index build rejects the change.
     pub fn set_vertex_labels(
@@ -96,7 +97,8 @@ impl GraphStore {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphStoreError::Graph`] when the vertex does not exist or is deleted,
+    /// Returns [`GraphStoreError::Graph`] when the vertex does not exist,
+    /// [`GraphStoreError::VertexTombstoned`] when it is deleted or being deleted,
     /// [`GraphStoreError::VertexLabel`] for a reserved label id, and an index-admission error when
     /// an in-flight index build rejects the change.
     pub fn add_vertex_label(
@@ -111,7 +113,8 @@ impl GraphStore {
     ///
     /// # Errors
     ///
-    /// Returns [`GraphStoreError::Graph`] when the vertex does not exist or is deleted,
+    /// Returns [`GraphStoreError::Graph`] when the vertex does not exist,
+    /// [`GraphStoreError::VertexTombstoned`] when it is deleted or being deleted,
     /// [`GraphStoreError::VertexLabel`] for a reserved label id, and an index-admission error when
     /// an in-flight index build rejects the change.
     pub fn remove_vertex_label(

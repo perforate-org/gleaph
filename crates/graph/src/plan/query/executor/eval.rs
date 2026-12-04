@@ -1326,8 +1326,9 @@ pub(crate) fn value_row_with(
     row: &PlanRow,
     properties: &VertexProperties,
 ) -> Result<BTreeMap<String, Value>, PlanQueryError> {
-    if row.len() == 1 {
-        let (name, binding) = row.iter().next().expect("len==1 guarantees one entry");
+    if row.binding_count() == 1
+        && let Some((name, binding)) = row.iter().next()
+    {
         let value = binding_to_value_with(store, key, None, binding, properties)?;
         let mut out = BTreeMap::new();
         out.insert(name.to_string(), value);
@@ -1745,7 +1746,7 @@ fn vertex_matches_label_expr(
             };
             let Some(label_id) = resolved else {
                 return Err(PlanQueryError::MissingResolvedLabel {
-                    namespace: "vertex",
+                    namespace: "node",
                     name: name.clone(),
                 });
             };
@@ -1789,6 +1790,46 @@ mod tests {
         ResolvedVertexLabel,
     };
     use half::f16;
+
+    /// A one-slot layout row is not a one-binding row. A row with nothing bound materializes
+    /// nothing, and an unbound slot with a binding kept outside the layout, or a bound slot with
+    /// another binding beside it, materializes every binding. The single-binding shortcut used to
+    /// panic on the empty row and drop a binding from the last.
+    #[test]
+    fn value_row_with_reads_every_binding_of_a_one_slot_layout_row() {
+        use crate::plan::query::executor::PlanBinding;
+        use crate::plan::query::row::PlanRow;
+        use gleaph_gql_planner::BindingLayout;
+        use gleaph_graph_kernel::federation::ElementIdEncodingKey;
+        use std::rc::Rc;
+
+        let store = GraphStore::new();
+        let key = ElementIdEncodingKey::host_test_fixture();
+        let properties = super::VertexProperties::default();
+        let layout = Rc::new(BindingLayout::single("slot".into()));
+
+        let empty = PlanRow::with_layout(Rc::clone(&layout));
+        let values = super::value_row_with(&store, &key, &empty, &properties).expect("values");
+        assert!(values.is_empty());
+
+        let mut unbound_slot = PlanRow::with_layout(Rc::clone(&layout));
+        unbound_slot
+            .introduce("extra".into(), PlanBinding::Value(Value::Int64(1)))
+            .expect("introduce");
+        let values =
+            super::value_row_with(&store, &key, &unbound_slot, &properties).expect("values");
+        assert_eq!(values.get("extra"), Some(&Value::Int64(1)));
+        assert_eq!(values.len(), 1);
+
+        let mut bound_slot =
+            PlanRow::with_layout_and_binding(layout, "slot", PlanBinding::Value(Value::Int64(2)));
+        bound_slot
+            .introduce("extra".into(), PlanBinding::Value(Value::Int64(3)))
+            .expect("introduce");
+        let values = super::value_row_with(&store, &key, &bound_slot, &properties).expect("values");
+        assert_eq!(values.get("slot"), Some(&Value::Int64(2)));
+        assert_eq!(values.get("extra"), Some(&Value::Int64(3)));
+    }
 
     #[test]
     fn executes_planner_current_timestamp() {
@@ -2911,7 +2952,7 @@ mod tests {
         )
         .expect_err("type mismatch must fail closed");
         assert!(
-            matches!(err, PlanQueryError::ExpressionIncomparableValues { .. }),
+            matches!(err, PlanQueryError::ExpressionIncomparableValues),
             "expected incomparable-values error, got {err:?}"
         );
     }
@@ -3085,7 +3126,7 @@ mod tests {
             false,
         ));
         assert!(
-            matches!(err, PlanQueryError::ExpressionIncomparableValues { .. }),
+            matches!(err, PlanQueryError::ExpressionIncomparableValues),
             "expected incomparable-values error, got {err:?}"
         );
     }

@@ -54,8 +54,7 @@ pub enum PlanQueryError {
     },
     /// The Router supplied a label table that lacks a label the plan names.
     MissingResolvedLabel {
-        /// `"edge"` for an edge label; `"node"` for a vertex label, except label-expression
-        /// evaluation (`IS LABELED`), which says `"vertex"`.
+        /// `"edge"` for an edge label, `"node"` for a vertex label.
         namespace: &'static str,
         /// The unresolved label name.
         name: String,
@@ -74,10 +73,7 @@ pub enum PlanQueryError {
         expression: String,
     },
     /// An expression divided by zero.
-    ExpressionDivisionByZero {
-        /// Always `"query"`: only the [`ExprEvaluationError`] conversion produces this variant.
-        expression: String,
-    },
+    ExpressionDivisionByZero,
     /// An expression overflowed its numeric type.
     ExpressionNumericOverflow {
         /// The overflowing aggregate (`"COUNT(DISTINCT)"`, `"AVG(DISTINCT)"`), or `"query"` when
@@ -85,25 +81,13 @@ pub enum PlanQueryError {
         expression: String,
     },
     /// An expression exceeded the precision of its exact numeric type.
-    ExpressionNumericPrecisionOverflow {
-        /// Always `"query"`: only the [`ExprEvaluationError`] conversion produces this variant.
-        expression: String,
-    },
+    ExpressionNumericPrecisionOverflow,
     /// An expression produced a NaN or infinite float.
-    ExpressionNonFiniteNumeric {
-        /// Always `"query"`: only the [`ExprEvaluationError`] conversion produces this variant.
-        expression: String,
-    },
+    ExpressionNonFiniteNumeric,
     /// An expression compared values of incomparable types.
-    ExpressionIncomparableValues {
-        /// Always `"query"`: only the [`ExprEvaluationError`] conversion produces this variant.
-        expression: String,
-    },
+    ExpressionIncomparableValues,
     /// An expression needed a numeric conversion the evaluator does not support.
-    ExpressionUnsupportedNumericConversion {
-        /// Always `"query"`: only the [`ExprEvaluationError`] conversion produces this variant.
-        expression: String,
-    },
+    ExpressionUnsupportedNumericConversion,
     /// A `LIMIT` or `OFFSET` value is not a non-negative integer that fits `usize`.
     InvalidLimit {
         /// The value supplied.
@@ -167,35 +151,21 @@ impl fmt::Display for PlanQueryError {
             Self::InvalidExpressionValue { expression } => {
                 write!(f, "invalid query expression value for '{expression}'")
             }
-            Self::ExpressionDivisionByZero { expression } => {
-                write!(f, "division by zero in query expression for '{expression}'")
-            }
+            Self::ExpressionDivisionByZero => write!(f, "division by zero in query expression"),
             Self::ExpressionNumericOverflow { expression } => {
                 write!(f, "numeric overflow in query expression for '{expression}'")
             }
-            Self::ExpressionNumericPrecisionOverflow { expression } => {
-                write!(
-                    f,
-                    "numeric precision overflow in query expression for '{expression}'"
-                )
+            Self::ExpressionNumericPrecisionOverflow => {
+                write!(f, "numeric precision overflow in query expression")
             }
-            Self::ExpressionNonFiniteNumeric { expression } => {
-                write!(
-                    f,
-                    "non-finite float result in query expression for '{expression}'"
-                )
+            Self::ExpressionNonFiniteNumeric => {
+                write!(f, "non-finite float result in query expression")
             }
-            Self::ExpressionIncomparableValues { expression } => {
-                write!(
-                    f,
-                    "incomparable values in query expression for '{expression}'"
-                )
+            Self::ExpressionIncomparableValues => {
+                write!(f, "incomparable values in query expression")
             }
-            Self::ExpressionUnsupportedNumericConversion { expression } => {
-                write!(
-                    f,
-                    "unsupported numeric conversion in query expression for '{expression}'"
-                )
+            Self::ExpressionUnsupportedNumericConversion => {
+                write!(f, "unsupported numeric conversion in query expression")
             }
             Self::InvalidLimit { value } => write!(f, "invalid LIMIT/OFFSET value: {value:?}"),
             Self::IncomparableSortValues { left, right } => {
@@ -235,27 +205,17 @@ impl From<ExprEvaluationError> for PlanQueryError {
             ExprEvaluationError::InvalidValue => Self::InvalidExpressionValue {
                 expression: "query".to_owned(),
             },
-            ExprEvaluationError::DivisionByZero => Self::ExpressionDivisionByZero {
-                expression: "query".to_owned(),
-            },
+            ExprEvaluationError::DivisionByZero => Self::ExpressionDivisionByZero,
             ExprEvaluationError::NumericOverflow => Self::ExpressionNumericOverflow {
                 expression: "query".to_owned(),
             },
             ExprEvaluationError::NumericPrecisionOverflow => {
-                Self::ExpressionNumericPrecisionOverflow {
-                    expression: "query".to_owned(),
-                }
+                Self::ExpressionNumericPrecisionOverflow
             }
-            ExprEvaluationError::NonFiniteNumeric => Self::ExpressionNonFiniteNumeric {
-                expression: "query".to_owned(),
-            },
-            ExprEvaluationError::IncomparableValues => Self::ExpressionIncomparableValues {
-                expression: "query".to_owned(),
-            },
+            ExprEvaluationError::NonFiniteNumeric => Self::ExpressionNonFiniteNumeric,
+            ExprEvaluationError::IncomparableValues => Self::ExpressionIncomparableValues,
             ExprEvaluationError::UnsupportedNumericConversion => {
-                Self::ExpressionUnsupportedNumericConversion {
-                    expression: "query".to_owned(),
-                }
+                Self::ExpressionUnsupportedNumericConversion
             }
         }
     }
@@ -271,7 +231,7 @@ mod tests {
         let err: PlanQueryError = ExprEvaluationError::NumericPrecisionOverflow.into();
         assert!(matches!(
             err,
-            PlanQueryError::ExpressionNumericPrecisionOverflow { .. }
+            PlanQueryError::ExpressionNumericPrecisionOverflow
         ));
     }
 

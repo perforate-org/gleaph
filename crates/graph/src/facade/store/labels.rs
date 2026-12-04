@@ -30,6 +30,9 @@ impl GraphStore {
                 len: self.vertex_count(),
             }));
         }
+        // lara-graph keeps labels writable while a node is being deleted, so that deletion can
+        // strip them; a mutation must not label a vertex that is deleted or being deleted.
+        self.assert_local_vertex_writable(vertex_id)?;
         let prev = self.vertex_labels(vertex_id);
         let next = normalize_labels(labels).map_err(GraphStoreError::from)?;
         if prev == next {
