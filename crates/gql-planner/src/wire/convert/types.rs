@@ -258,9 +258,18 @@ pub enum SearchProviderWire {
     VectorIndex {
         index_name: Vec<String>,
         query: u32,
+        text: Option<TextRetrieverWire>,
         limit: u32,
         filter: Option<u32>,
     },
+}
+
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+pub struct TextRetrieverWire {
+    pub index_name: Vec<String>,
+    pub query: u32,
+    pub vector_weight: Option<u32>,
+    pub text_weight: Option<u32>,
 }
 
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]

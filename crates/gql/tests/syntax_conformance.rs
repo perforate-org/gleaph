@@ -1579,6 +1579,22 @@ const CASES: &[Case] = &[
         feature: Feature::Gleaph,
     },
     Case {
+        id: "x-gleaph-hybrid-search",
+        section: "16.4",
+        input: "MATCH (d:Document) SEARCH d IN (VECTOR INDEX idx FOR $v, TEXT INDEX body FOR $q LIMIT 10) SCORE AS s RETURN d, s",
+        parse: Parse::Ok,
+        format: Format::Ok,
+        feature: Feature::Gleaph,
+    },
+    Case {
+        id: "x-gleaph-hybrid-search-weights",
+        section: "16.4",
+        input: "MATCH (d:Document) SEARCH d IN (VECTOR INDEX idx FOR $v WEIGHT 1.5, TEXT INDEX body FOR $q WEIGHT $w LIMIT 10) SCORE AS s RETURN d, s",
+        parse: Parse::Ok,
+        format: Format::Ok,
+        feature: Feature::Gleaph,
+    },
+    Case {
         id: "x-gleaph-grant",
         section: "12.8",
         input: "GRANT MATCH ON GRAPH g NODES Person TO PUBLIC",

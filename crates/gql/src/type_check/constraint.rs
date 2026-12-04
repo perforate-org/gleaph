@@ -191,8 +191,9 @@ impl ConstraintSet {
             }
             #[cfg(feature = "gleaph")]
             SimpleQueryStatement::Search(s) => {
-                self.collect_from_expr_constraints(env, s.provider.query());
-                self.collect_from_expr_constraints(env, s.provider.limit());
+                for operand in s.provider.operands() {
+                    self.collect_from_expr_constraints(env, operand);
+                }
                 if let Some(filter) = s.provider.filter() {
                     self.collect_from_expr_constraints(env, filter);
                     let id = self.alloc(infer_expr(env, filter));

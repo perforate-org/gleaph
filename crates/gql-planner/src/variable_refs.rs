@@ -67,8 +67,9 @@ fn simple_statement_vars(stmt: &SimpleQueryStatement, out: &mut BTreeSet<String>
             add_expr_vars(&f.list, out);
         }
         SimpleQueryStatement::Search(s) => {
-            add_expr_vars(s.provider.query(), out);
-            add_expr_vars(s.provider.limit(), out);
+            for operand in s.provider.operands() {
+                add_expr_vars(operand, out);
+            }
             if let Some(filter) = s.provider.filter() {
                 add_expr_vars(filter, out);
             }

@@ -3867,6 +3867,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                         .await
                         .map_err(RouterError::Internal)
                 },
+                crate::gql_text_scan::rank_text,
             )
             .await?
             {
@@ -3911,6 +3912,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                         .await
                         .map_err(RouterError::Internal)
                 },
+                crate::gql_text_scan::rank_text,
             )
             .await?
             {

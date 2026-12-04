@@ -28,7 +28,7 @@ use gleaph_gql::ast::ExprKind;
 use gleaph_gql::{Value, value_to_index_key_bytes};
 use gleaph_gql_planner::plan::{
     NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, SearchOutputKind, SearchOutputPlan,
-    SearchProviderPlan, Str,
+    SearchProviderPlan, Str, TextRetrieverPlan,
 };
 use gleaph_graph_kernel::entry::{GraphId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::federation::{EncodedVertexId, ShardId, decode_global_vertex_id};
@@ -52,9 +52,14 @@ use crate::facade::stable::{index_name_catalog, indexed_catalog, vector_index_ca
 use crate::federation::{
     empty_execute_plan_result, federated_merge_mode_from_plans, merge_execute_plan_result,
 };
+use crate::gql_text_scan::{
+    TextHitWire, TextRanking, TextRankingRequest, ranked_text_vertices, resolve_named_text_index,
+};
 use crate::graph_client::execute_plan_on_graph;
 use crate::index_client::RouterIndexClient;
+use crate::rank_fusion::{FusionWeight, Ranking, reciprocal_rank_fusion};
 use crate::state::RouterError;
+use gleaph_graph_kernel::text_wire::MAX_SEARCH_K;
 
 /// Execute a GQL plan whose leading ops are a supported `SEARCH` vector-search prefix.
 ///
@@ -90,24 +95,40 @@ where
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
 {
-    try_execute_gql_search_with_anchor_embedding(entry, vector_search, |_, _, _| {
-        std::future::ready(Err(RouterError::InvalidArgument(
-            "SEARCH FOR $anchor.embedding requires the vector-canister anchor read path".into(),
-        )))
-    })
+    try_execute_gql_search_with_anchor_embedding(
+        entry,
+        vector_search,
+        |_, _, _| {
+            std::future::ready(Err(RouterError::InvalidArgument(
+                "SEARCH FOR $anchor.embedding requires the vector-canister anchor read path".into(),
+            )))
+        },
+        |_| {
+            std::future::ready(Err(RouterError::InvalidArgument(
+                "hybrid SEARCH requires the text-canister read path".into(),
+            )))
+        },
+    )
     .await
 }
 
-pub(crate) async fn try_execute_gql_search_with_anchor_embedding<V, Vf, E, Ef>(
+/// Executes a plan with a `SEARCH`, or answers `Ok(None)` when it has none. The three sources are
+/// injected so tests can stand in for the canisters: `vector_search` ranks the vector index,
+/// `anchor_embedding` reads a stored anchor embedding, and `text_ranking` ranks the TEXT index of
+/// a hybrid search.
+pub(crate) async fn try_execute_gql_search_with_anchor_embedding<V, Vf, E, Ef, T, Tf>(
     entry: SearchEntry<'_>,
     vector_search: V,
     mut anchor_embedding: E,
+    mut text_ranking: T,
 ) -> Result<Option<GqlQueryResult>, RouterError>
 where
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
     E: FnMut(candid::Principal, u32, VectorSubject) -> Ef,
     Ef: Future<Output = Result<Option<Vec<u8>>, RouterError>>,
+    T: FnMut(TextRankingRequest) -> Tf,
+    Tf: Future<Output = Result<Vec<TextHitWire>, RouterError>>,
 {
     let SearchEntry {
         plan,
@@ -174,12 +195,20 @@ where
             "SEARCH LIMIT must be in 1..={MAX_VECTOR_SEARCH_TOP_K}"
         )));
     }
-    // Validate that the requested output shape is honest for the index metric.
+    // Validate that the requested output shape is honest: a vector search exposes the shape its
+    // metric defines, and a hybrid search binds its RRF score, which ranks higher-is-better
+    // whatever the vector metric.
     let output_kind = shape.output_kind;
-    match (output_kind, def.metric.output_shape()) {
-        (SearchOutputKind::Score, VectorOutputShape::Score)
-        | (SearchOutputKind::Distance, VectorOutputShape::Distance) => {}
-        _ => {
+    match (&shape.text, output_kind, def.metric.output_shape()) {
+        (Some(_), SearchOutputKind::Score, _)
+        | (None, SearchOutputKind::Score, VectorOutputShape::Score)
+        | (None, SearchOutputKind::Distance, VectorOutputShape::Distance) => {}
+        (Some(_), SearchOutputKind::Distance, _) => {
+            return Err(RouterError::InvalidArgument(
+                "a hybrid SEARCH binds its fused score: use SCORE AS, not DISTANCE AS".into(),
+            ));
+        }
+        (None, _, _) => {
             return Err(RouterError::InvalidArgument(format!(
                 "SEARCH output shape {:?} is not supported for metric {:?}",
                 output_kind, def.metric
@@ -266,6 +295,24 @@ where
         None => None,
     };
 
+    let retrieval = match &shape.text {
+        None => Retrieval::Vector,
+        Some(text) => Retrieval::Hybrid(
+            resolve_hybrid_text(
+                HybridTextContext {
+                    graph_id,
+                    store,
+                    vector_index: &def,
+                    params: &params,
+                    candidate_subjects: candidate_subjects.as_deref(),
+                },
+                text,
+                &mut text_ranking,
+            )
+            .await?,
+        ),
+    };
+
     let rewritten_plan;
     let dispatch_plan = if bound_anchor.is_some() {
         let anchor =
@@ -294,11 +341,255 @@ where
             top_k,
             candidate_subjects,
             target,
+            retrieval,
         },
         vector_search,
+        text_ranking,
     )
     .await
     .map(Some)
+}
+
+// ════════════════════════════════════════════════════════════════════════════════
+// Hybrid SEARCH: a TEXT ranking fused with the vector ranking
+// ════════════════════════════════════════════════════════════════════════════════
+
+/// The smallest window each index of a hybrid search ranks: RRF over two top-10 lists misses
+/// documents that one index ranks 11th and the other 1st, so a short `LIMIT` still fuses
+/// deeper lists. Larger limits rank `LIMIT` candidates per index, and filters double it.
+/// On nine BEIR and MIRACL sets, a window of 20 fused as well as 100 (mean nDCG@10 within
+/// 0.002) at a fifth of the ranking work (ADR 0142).
+const HYBRID_MIN_RANK_WINDOW: u32 = 20;
+
+/// The per-call candidate cap of a hybrid search: both indexes rank the same window.
+const HYBRID_MAX_RANK_WINDOW: u32 = {
+    let vector = MAX_VECTOR_SEARCH_FILTER_CANDIDATES as u32;
+    if vector < MAX_SEARCH_K {
+        vector
+    } else {
+        MAX_SEARCH_K
+    }
+};
+
+/// Where a SEARCH's ranked candidates come from.
+enum Retrieval {
+    /// The vector index alone; each candidate binds its converted score or distance.
+    Vector,
+    /// The vector index fused with a TEXT index by RRF; each candidate binds its RRF score.
+    Hybrid(HybridText),
+}
+
+impl Retrieval {
+    /// How many candidates the first round asks each index for, and the per-call cap.
+    fn window(&self, top_k: u32) -> (u32, u32) {
+        match self {
+            Self::Vector => (top_k, MAX_VECTOR_SEARCH_FILTER_CANDIDATES as u32),
+            Self::Hybrid(_) => (top_k.max(HYBRID_MIN_RANK_WINDOW), HYBRID_MAX_RANK_WINDOW),
+        }
+    }
+}
+
+/// The TEXT side of a hybrid search.
+struct HybridText {
+    /// The one live shard: TEXT document keys are its local vertex ids.
+    shard_id: ShardId,
+    source: HybridTextSource,
+    /// The `WEIGHT`s of the vector and TEXT rankings (1 each without one).
+    weights: HybridWeights,
+}
+
+/// How much each ranking of a hybrid search counts in the fusion.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HybridWeights {
+    vector: FusionWeight,
+    text: FusionWeight,
+}
+
+#[cfg(test)]
+impl HybridWeights {
+    const EQUAL: Self = Self {
+        vector: FusionWeight::ONE,
+        text: FusionWeight::ONE,
+    };
+}
+
+/// The value of a `WEIGHT` operand: a finite, positive number; 1 without one.
+fn resolve_fusion_weight(
+    expr: Option<&gleaph_gql::ast::Expr>,
+    params: &BTreeMap<String, Value>,
+) -> Result<FusionWeight, RouterError> {
+    let Some(expr) = expr else {
+        return Ok(FusionWeight::ONE);
+    };
+    search_operand_value(expr, params, "SEARCH WEIGHT")?
+        .as_f64()
+        .and_then(FusionWeight::new)
+        .ok_or_else(|| {
+            RouterError::InvalidArgument(
+                "SEARCH WEIGHT must evaluate to a finite positive number".into(),
+            )
+        })
+}
+
+enum HybridTextSource {
+    /// Unfiltered: each round asks the TEXT index for its best `n` hits.
+    Top {
+        target: candid::Principal,
+        query: String,
+    },
+    /// `SEARCH ... WHERE`: TEXT scored every candidate once, best first; each round takes the
+    /// first `n`.
+    Among(Vec<u32>),
+}
+
+struct HybridTextContext<'a> {
+    graph_id: GraphId,
+    store: &'a RouterStore,
+    vector_index: &'a vector_index_catalog::VectorIndexDefRecord,
+    params: &'a BTreeMap<String, Value>,
+    candidate_subjects: Option<&'a [VectorSubject]>,
+}
+
+/// Resolves the `TEXT INDEX name FOR query` of a hybrid search: the index must be ready and
+/// cover a label the vector index covers, the graph must have one live shard (TEXT keys are its
+/// vertex ids), and a filtered search scores its candidates once here.
+async fn resolve_hybrid_text<T, Tf>(
+    context: HybridTextContext<'_>,
+    text: &TextRetrieverPlan,
+    text_ranking: &mut T,
+) -> Result<HybridText, RouterError>
+where
+    T: FnMut(TextRankingRequest) -> Tf,
+    Tf: Future<Output = Result<Vec<TextHitWire>, RouterError>>,
+{
+    let HybridTextContext {
+        graph_id,
+        store,
+        vector_index,
+        params,
+        candidate_subjects,
+    } = context;
+    let name = text.index_name.join(".");
+    let text_def = resolve_named_text_index(graph_id, &name)?;
+    if !vector_index.labels.contains(&text_def.label_id) {
+        return Err(RouterError::InvalidArgument(format!(
+            "TEXT INDEX {name} covers a label the vector index does not; a hybrid SEARCH ranks one label"
+        )));
+    }
+    let target = text_def
+        .target
+        .ok_or_else(|| RouterError::NotFound(format!("text index {name}")))?;
+    let shards = store.list_live_shards_for_graph_id(graph_id)?;
+    let [shard] = shards.as_slice() else {
+        return Err(RouterError::Conflict(format!(
+            "a hybrid SEARCH requires a single live shard for this graph; {} live shards are not supported until multi-shard text fan-out lands",
+            shards.len()
+        )));
+    };
+    let query = match search_operand_value(&text.query, params, "SEARCH TEXT INDEX ... FOR")? {
+        Value::Text(query) => query,
+        _ => {
+            return Err(RouterError::InvalidArgument(
+                "SEARCH TEXT INDEX ... FOR must evaluate to a string".into(),
+            ));
+        }
+    };
+    let weights = HybridWeights {
+        vector: resolve_fusion_weight(text.vector_weight.as_ref(), params)?,
+        text: resolve_fusion_weight(text.text_weight.as_ref(), params)?,
+    };
+    let _ = crate::text_sync::admin_flush_text_canister(target).await;
+    let source = match candidate_subjects {
+        None => HybridTextSource::Top { target, query },
+        Some(subjects) => {
+            let mut keys: Vec<u64> = subjects
+                .iter()
+                .filter(|subject| subject.shard_id() == shard.shard_id)
+                .map(|subject| {
+                    let VectorSubject::Vertex { vertex_id, .. } = *subject;
+                    u64::from(vertex_id)
+                })
+                .collect();
+            keys.sort_unstable();
+            keys.dedup();
+            let hits = text_ranking(TextRankingRequest {
+                target,
+                query,
+                ranking: TextRanking::Among(keys.clone()),
+            })
+            .await?;
+            HybridTextSource::Among(ranked_text_vertices(hits, Some(&keys), u32::MAX)?)
+        }
+    };
+    Ok(HybridText {
+        shard_id: shard.shard_id,
+        source,
+        weights,
+    })
+}
+
+/// One round of a hybrid search: the TEXT index's best `window` vertices and whether it has no
+/// more.
+async fn hybrid_text_round<T, Tf>(
+    text: &HybridText,
+    window: u32,
+    text_ranking: &mut T,
+) -> Result<(Vec<VectorSubject>, bool), RouterError>
+where
+    T: FnMut(TextRankingRequest) -> Tf,
+    Tf: Future<Output = Result<Vec<TextHitWire>, RouterError>>,
+{
+    let vertices = match &text.source {
+        HybridTextSource::Top { target, query } => {
+            let hits = text_ranking(TextRankingRequest {
+                target: *target,
+                query: query.clone(),
+                ranking: TextRanking::Top(window),
+            })
+            .await?;
+            ranked_text_vertices(hits, None, window)?
+        }
+        HybridTextSource::Among(ranked) => ranked
+            .iter()
+            .copied()
+            .take(usize::try_from(window).unwrap_or(usize::MAX))
+            .collect(),
+    };
+    let exhausted = vertices.len() < usize::try_from(window).unwrap_or(usize::MAX);
+    let subjects = vertices
+        .into_iter()
+        .map(|vertex_id| VectorSubject::Vertex {
+            shard_id: text.shard_id,
+            vertex_id,
+        })
+        .collect();
+    Ok((subjects, exhausted))
+}
+
+/// Fuses the vector and TEXT rankings of one round by weighted RRF; each candidate binds its
+/// RRF score.
+fn hybrid_candidates(
+    vector: &[VectorSearchHit],
+    text: &[VectorSubject],
+    weights: HybridWeights,
+) -> Vec<SearchCandidate> {
+    let vector: Vec<VectorSubject> = vector.iter().map(|hit| hit.subject).collect();
+    reciprocal_rank_fusion(&[
+        Ranking {
+            keys: &vector,
+            weight: weights.vector,
+        },
+        Ranking {
+            keys: text,
+            weight: weights.text,
+        },
+    ])
+    .into_iter()
+    .map(|fused| SearchCandidate {
+        subject: fused.key,
+        value: fused.score,
+    })
+    .collect()
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -491,16 +782,20 @@ struct DeepeningTarget {
     top_k: u32,
     candidate_subjects: Option<Vec<VectorSubject>>,
     target: candid::Principal,
+    retrieval: Retrieval,
 }
 
-async fn dispatch_deepening_search<V, Vf>(
+async fn dispatch_deepening_search<V, Vf, T, Tf>(
     dispatch: SearchDispatch<'_>,
     target_search: DeepeningTarget,
     mut vector_search: V,
+    mut text_ranking: T,
 ) -> Result<GqlQueryResult, RouterError>
 where
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
+    T: FnMut(TextRankingRequest) -> Tf,
+    Tf: Future<Output = Result<Vec<TextHitWire>, RouterError>>,
 {
     let SearchDispatch {
         plan,
@@ -519,7 +814,9 @@ where
         top_k,
         candidate_subjects,
         target,
+        retrieval,
     } = target_search;
+    let (first_window, window_cap) = retrieval.window(top_k);
     // Position-static dispatch artifacts are prepared once: the leading tail plan is
     // stripped and encoded a single time, and every round re-seeds it with fresh
     // candidates. The non-leading plan blob is likewise encoded once.
@@ -559,11 +856,7 @@ where
     // ADR 0092: cumulative chain-survivor totals across deepening rounds (NonLeading).
     let mut cumulative = ChainReceiptTotals::default();
     loop {
-        let request_size = crate::deepening::request_size(
-            top_k,
-            round,
-            MAX_VECTOR_SEARCH_FILTER_CANDIDATES as u32,
-        );
+        let request_size = crate::deepening::request_size(first_window, round, window_cap);
         let hits: Vec<VectorSearchHit> = if allowlist_is_empty {
             Vec::new()
         } else {
@@ -578,13 +871,25 @@ where
             };
             vector_search(target, search_req).await?.hits
         };
+        let vector_exhausted = hits.len() < request_size as usize;
+        let (candidates, candidates_exhausted) = match &retrieval {
+            Retrieval::Vector => (vector_candidates(&hits, def.metric)?, vector_exhausted),
+            Retrieval::Hybrid(text) => {
+                let (text_ranked, text_exhausted) =
+                    hybrid_text_round(text, request_size, &mut text_ranking).await?;
+                (
+                    hybrid_candidates(&hits, &text_ranked, text.weights),
+                    vector_exhausted && text_exhausted,
+                )
+            }
+        };
 
         let mut gql_result = match position {
             SearchPosition::Leading(_) => {
                 let (stripped_plan, stripped_plan_blob, binding, alias, required_label_ids) =
                     leading_tail.as_ref().expect("leading artifacts prepared");
                 let seeds_by_shard =
-                    build_search_seeds(binding, alias, required_label_ids, &hits, def.metric)?;
+                    build_search_seeds(binding, alias, required_label_ids, &candidates)?;
                 dispatch_search_read_plan(SearchReadPlan {
                     graph_id,
                     stripped_plan_blob,
@@ -601,8 +906,7 @@ where
                 let resolved_search_by_shard = build_resolved_search_wires(
                     &leading_shape_unused.binding,
                     &leading_shape_unused.output_alias,
-                    &hits,
-                    def.metric,
+                    &candidates,
                     graph_id,
                     store,
                 )?;
@@ -625,7 +929,6 @@ where
             }
         };
 
-        let candidates_exhausted = hits.len() < request_size as usize;
         match position {
             SearchPosition::Leading(_) => match deepening_stop(
                 gql_result.row_count,
@@ -764,6 +1067,8 @@ struct SearchShape {
     binding: String,
     index_name: Vec<Str>,
     query_expr: gleaph_gql::ast::Expr,
+    /// The full-text index of a hybrid search, ranked alongside the vector index.
+    text: Option<TextRetrieverPlan>,
     limit_expr: gleaph_gql::ast::Expr,
     output_alias: String,
     output_kind: SearchOutputKind,
@@ -1080,6 +1385,7 @@ fn extract_shape_from_search_op(
     let SearchProviderPlan::VectorIndex {
         index_name,
         query,
+        text,
         limit,
         filter,
     } = provider;
@@ -1099,6 +1405,7 @@ fn extract_shape_from_search_op(
         binding: binding.to_string(),
         index_name: index_name.clone(),
         query_expr: query.clone(),
+        text: text.as_deref().cloned(),
         limit_expr: limit.clone(),
         output_alias: output.alias.to_string(),
         output_kind: output.kind,
@@ -1779,26 +2086,33 @@ fn resolve_anchor_subject(
     }))
 }
 
-fn resolve_query_bytes(
+/// The value of a per-search `SEARCH` operand, which must be a literal or a parameter.
+/// `clause` names the operand in the error.
+fn search_operand_value(
     expr: &gleaph_gql::ast::Expr,
     params: &BTreeMap<String, Value>,
-) -> Result<Vec<u8>, RouterError> {
-    let value = match &expr.kind {
-        ExprKind::Literal(v) => v.clone(),
+    clause: &str,
+) -> Result<Value, RouterError> {
+    match &expr.kind {
+        ExprKind::Literal(v) => Ok(v.clone()),
         ExprKind::Parameter(name) => {
             let key = name.strip_prefix('$').unwrap_or(name.as_str());
             params
                 .get(key)
-                .ok_or_else(|| RouterError::InvalidArgument(format!("missing parameter ${name}")))?
-                .clone()
+                .cloned()
+                .ok_or_else(|| RouterError::InvalidArgument(format!("missing parameter ${name}")))
         }
-        _ => {
-            return Err(RouterError::InvalidArgument(
-                "SEARCH FOR must be a bytes literal or parameter".into(),
-            ));
-        }
-    };
-    match value {
+        _ => Err(RouterError::InvalidArgument(format!(
+            "{clause} must be a literal or parameter"
+        ))),
+    }
+}
+
+fn resolve_query_bytes(
+    expr: &gleaph_gql::ast::Expr,
+    params: &BTreeMap<String, Value>,
+) -> Result<Vec<u8>, RouterError> {
+    match search_operand_value(expr, params, "SEARCH FOR")? {
         Value::Bytes(b) => Ok(b),
         _ => Err(RouterError::InvalidArgument(
             "SEARCH FOR must evaluate to bytes".into(),
@@ -1810,22 +2124,7 @@ fn resolve_limit_u32(
     expr: &gleaph_gql::ast::Expr,
     params: &BTreeMap<String, Value>,
 ) -> Result<u32, RouterError> {
-    let value = match &expr.kind {
-        ExprKind::Literal(v) => v.clone(),
-        ExprKind::Parameter(name) => {
-            let key = name.strip_prefix('$').unwrap_or(name.as_str());
-            params
-                .get(key)
-                .ok_or_else(|| RouterError::InvalidArgument(format!("missing parameter ${name}")))?
-                .clone()
-        }
-        _ => {
-            return Err(RouterError::InvalidArgument(
-                "SEARCH LIMIT must be an integer literal or parameter".into(),
-            ));
-        }
-    };
-    let n: u64 = match value {
+    let n: u64 = match search_operand_value(expr, params, "SEARCH LIMIT")? {
         Value::Int8(v) if v > 0 => v as u64,
         Value::Int16(v) if v > 0 => v as u64,
         Value::Int32(v) if v > 0 => v as u64,
@@ -1848,20 +2147,59 @@ fn resolve_limit_u32(
     Ok(n as u32)
 }
 
+/// One ranked SEARCH candidate: the vertex and the value its output alias binds (the converted
+/// vector score or distance, or the RRF score of a hybrid search).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SearchCandidate {
+    subject: VectorSubject,
+    value: f64,
+}
+
+/// The vector index's hits as candidates, each distance converted to the shape the index's
+/// metric exposes.
+fn vector_candidates(
+    hits: &[VectorSearchHit],
+    metric: VectorMetric,
+) -> Result<Vec<SearchCandidate>, RouterError> {
+    hits.iter()
+        .map(|hit| {
+            let value = match metric.output_shape() {
+                VectorOutputShape::Distance => {
+                    metric.to_user_distance(hit.distance).ok_or_else(|| {
+                        RouterError::InvalidArgument(
+                            "SEARCH distance conversion produced a non-finite value".into(),
+                        )
+                    })?
+                }
+                VectorOutputShape::Score => {
+                    metric.to_user_score(hit.distance).ok_or_else(|| {
+                        RouterError::InvalidArgument(
+                            "SEARCH score conversion produced a non-finite value".into(),
+                        )
+                    })?
+                }
+            };
+            Ok(SearchCandidate {
+                subject: hit.subject,
+                value: f64::from(value),
+            })
+        })
+        .collect()
+}
+
 fn build_search_seeds(
     binding: &str,
     alias: &str,
     required_label_ids: &[VertexLabelId],
-    hits: &[VectorSearchHit],
-    metric: VectorMetric,
+    candidates: &[SearchCandidate],
 ) -> Result<BTreeMap<ShardId, SeedRelationWire>, RouterError> {
     let mut by_shard: BTreeMap<ShardId, Vec<SeedRowWire>> = BTreeMap::new();
     let mut seen: std::collections::HashSet<(ShardId, u32)> = std::collections::HashSet::new();
-    for hit in hits {
+    for candidate in candidates {
         let VectorSubject::Vertex {
             shard_id,
             vertex_id,
-        } = hit.subject;
+        } = candidate.subject;
         // ADR 0034: a single vector search must not return the same subject twice.
         // Fail closed so both the leading seed path and the non-leading resolved path share
         // the same defense contract.
@@ -1870,20 +2208,6 @@ fn build_search_seeds(
                 "duplicate vector search hit for shard {shard_id} vertex {vertex_id}"
             )));
         }
-        let value = match metric.output_shape() {
-            VectorOutputShape::Distance => {
-                metric.to_user_distance(hit.distance).ok_or_else(|| {
-                    RouterError::InvalidArgument(
-                        "SEARCH distance conversion produced a non-finite value".into(),
-                    )
-                })?
-            }
-            VectorOutputShape::Score => metric.to_user_score(hit.distance).ok_or_else(|| {
-                RouterError::InvalidArgument(
-                    "SEARCH score conversion produced a non-finite value".into(),
-                )
-            })?,
-        };
         let row = SeedRowWire {
             vertex_bindings: vec![SeedVertexBinding {
                 variable: binding.to_string(),
@@ -1892,7 +2216,7 @@ fn build_search_seeds(
             }],
             float64_bindings: vec![SeedFloat64Binding {
                 variable: alias.to_string(),
-                value: f64::from(value),
+                value: candidate.value,
             }],
         };
         by_shard.entry(shard_id).or_default().push(row);
@@ -1913,8 +2237,7 @@ fn build_search_seeds(
 fn build_resolved_search_wires(
     binding: &str,
     alias: &str,
-    hits: &[VectorSearchHit],
-    metric: VectorMetric,
+    candidates: &[SearchCandidate],
     graph_id: GraphId,
     store: &RouterStore,
 ) -> Result<BTreeMap<ShardId, ResolvedSearchWire>, RouterError> {
@@ -1926,11 +2249,11 @@ fn build_resolved_search_wires(
 
     let mut by_shard: BTreeMap<ShardId, Vec<ResolvedSearchVertexHitWire>> = BTreeMap::new();
     let mut seen: std::collections::HashSet<(ShardId, u32)> = std::collections::HashSet::new();
-    for hit in hits {
+    for candidate in candidates {
         let VectorSubject::Vertex {
             shard_id,
             vertex_id,
-        } = hit.subject;
+        } = candidate.subject;
         // ADR 0034: derived-index staleness contract matches the leading path — hits that
         // reference a shard no longer in the live topology are ignored rather than failing the
         // query. The remaining live-shard hits still form the global top-k relation.
@@ -1942,26 +2265,12 @@ fn build_resolved_search_wires(
                 "duplicate vector search hit for shard {shard_id} vertex {vertex_id}"
             )));
         }
-        let value = match metric.output_shape() {
-            VectorOutputShape::Distance => {
-                metric.to_user_distance(hit.distance).ok_or_else(|| {
-                    RouterError::InvalidArgument(
-                        "SEARCH distance conversion produced a non-finite value".into(),
-                    )
-                })?
-            }
-            VectorOutputShape::Score => metric.to_user_score(hit.distance).ok_or_else(|| {
-                RouterError::InvalidArgument(
-                    "SEARCH score conversion produced a non-finite value".into(),
-                )
-            })?,
-        };
         by_shard
             .entry(shard_id)
             .or_default()
             .push(ResolvedSearchVertexHitWire {
                 local_vertex_id: vertex_id,
-                value: f64::from(value),
+                value: candidate.value,
             });
     }
 
@@ -3208,6 +3517,40 @@ mod tests {
     use std::collections::BTreeMap;
     use std::rc::Rc;
 
+    /// The vector path end to end: hits converted by the metric, then seeded.
+    fn seeds_from_hits(
+        binding: &str,
+        alias: &str,
+        required_label_ids: &[VertexLabelId],
+        hits: &[VectorSearchHit],
+        metric: VectorMetric,
+    ) -> Result<BTreeMap<ShardId, SeedRelationWire>, RouterError> {
+        build_search_seeds(
+            binding,
+            alias,
+            required_label_ids,
+            &vector_candidates(hits, metric)?,
+        )
+    }
+
+    /// The vector path end to end: hits converted by the metric, then resolved per shard.
+    fn wires_from_hits(
+        binding: &str,
+        alias: &str,
+        hits: &[VectorSearchHit],
+        metric: VectorMetric,
+        graph_id: GraphId,
+        store: &RouterStore,
+    ) -> Result<BTreeMap<ShardId, ResolvedSearchWire>, RouterError> {
+        build_resolved_search_wires(
+            binding,
+            alias,
+            &vector_candidates(hits, metric)?,
+            graph_id,
+            store,
+        )
+    }
+
     fn vector_search_unreachable() -> impl FnMut(
         Principal,
         VectorSearchRequest,
@@ -3268,6 +3611,7 @@ mod tests {
                     PlanOp::Search {
                         binding: "f".into(),
                         provider: SearchProviderPlan::VectorIndex {
+                            text: None,
                             index_name: vec!["film_embedding".into()],
                             query: Expr::new(ExprKind::PropertyAccess {
                                 expr: Box::new(Expr::new(ExprKind::Variable("anchor".into()))),
@@ -3410,6 +3754,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
@@ -3437,6 +3782,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
@@ -3472,6 +3818,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3]),
                     limit: Expr::int(10),
@@ -3836,6 +4183,150 @@ mod tests {
         assert_eq!(count_only.row_count, 9);
     }
 
+    fn vertex(vertex_id: u32) -> VectorSubject {
+        VectorSubject::Vertex {
+            shard_id: ShardId::new(0),
+            vertex_id,
+        }
+    }
+
+    fn vector_hit(vertex_id: u32, distance: f32) -> VectorSearchHit {
+        VectorSearchHit {
+            subject: vertex(vertex_id),
+            distance,
+        }
+    }
+
+    #[test]
+    fn hybrid_candidates_rank_by_rrf_and_bind_the_fused_score() {
+        // Vector: 1, 3, 4. Text: 2, 3. Vertex 3 is second in both.
+        let vector = [vector_hit(1, 0.0), vector_hit(3, 1.0), vector_hit(4, 2.0)];
+        let text = [vertex(2), vertex(3)];
+        let fused = hybrid_candidates(&vector, &text, HybridWeights::EQUAL);
+        let order: Vec<VectorSubject> = fused.iter().map(|c| c.subject).collect();
+        assert_eq!(
+            order,
+            vec![vertex(3), vertex(1), vertex(2), vertex(4)],
+            "agreement first, then the mirrored top hits by key"
+        );
+        assert_eq!(fused[0].value, 2.0 / 62.0);
+        assert_eq!(fused[3].value, 1.0 / 63.0);
+    }
+
+    #[test]
+    fn hybrid_candidates_scale_each_ranking_by_its_weight() {
+        // Vector: 1, 2. Text: 2, 1. Equal weights tie; a heavier TEXT puts 2 first.
+        let vector = [vector_hit(1, 0.0), vector_hit(2, 1.0)];
+        let text = [vertex(2), vertex(1)];
+        let weights = HybridWeights {
+            vector: FusionWeight::new(0.5).expect("weight"),
+            text: FusionWeight::new(2.0).expect("weight"),
+        };
+        let fused = hybrid_candidates(&vector, &text, weights);
+        assert_eq!(fused[0].subject, vertex(2));
+        assert_eq!(fused[0].value, 0.5 / 62.0 + 2.0 / 61.0);
+    }
+
+    #[test]
+    fn fusion_weights_take_numbers_and_refuse_the_rest() {
+        let literal = |value: Value| Expr::new(ExprKind::Literal(value));
+        let params = BTreeMap::from([("w".to_string(), Value::Int64(3))]);
+        assert_eq!(
+            resolve_fusion_weight(None, &params).expect("default"),
+            FusionWeight::ONE
+        );
+        assert_eq!(
+            resolve_fusion_weight(Some(&literal(Value::Float64(0.3))), &params).expect("float"),
+            FusionWeight::new(0.3).expect("weight")
+        );
+        assert_eq!(
+            resolve_fusion_weight(Some(&Expr::new(ExprKind::Parameter("w".into()))), &params)
+                .expect("parameter"),
+            FusionWeight::new(3.0).expect("weight")
+        );
+        for bad in [
+            Value::Float64(0.0),
+            Value::Int32(-1),
+            Value::Text("1".into()),
+        ] {
+            assert!(
+                matches!(
+                    resolve_fusion_weight(Some(&literal(bad.clone())), &params),
+                    Err(RouterError::InvalidArgument(_))
+                ),
+                "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn hybrid_text_round_asks_top_n_and_reports_exhaustion() {
+        let text = HybridText {
+            shard_id: ShardId::new(0),
+            source: HybridTextSource::Top {
+                target: Principal::anonymous(),
+                query: "wombat".into(),
+            },
+            weights: HybridWeights::EQUAL,
+        };
+        let mut asked = Vec::new();
+        let mut ranking = |request: TextRankingRequest| {
+            asked.push(request.ranking.clone());
+            std::future::ready(Ok(vec![
+                TextHitWire { key: 9, score: 5 },
+                TextHitWire { key: 4, score: 7 },
+            ]))
+        };
+        let (subjects, exhausted) =
+            pollster::block_on(hybrid_text_round(&text, 2, &mut ranking)).expect("round");
+        assert_eq!(subjects, vec![vertex(4), vertex(9)], "best score first");
+        assert!(!exhausted, "a full window may have more behind it");
+        let (_, exhausted) =
+            pollster::block_on(hybrid_text_round(&text, 4, &mut ranking)).expect("round");
+        assert!(exhausted, "two hits for a window of four is all TEXT has");
+        assert_eq!(asked, vec![TextRanking::Top(2), TextRanking::Top(4)]);
+    }
+
+    #[test]
+    fn hybrid_text_round_slices_candidates_scored_once() {
+        let text = HybridText {
+            shard_id: ShardId::new(0),
+            source: HybridTextSource::Among(vec![8, 2, 5]),
+            weights: HybridWeights::EQUAL,
+        };
+        let mut ranking =
+            |_: TextRankingRequest| -> std::future::Ready<Result<Vec<TextHitWire>, RouterError>> {
+                panic!("candidates were scored before the rounds")
+            };
+        let (subjects, exhausted) =
+            pollster::block_on(hybrid_text_round(&text, 2, &mut ranking)).expect("round");
+        assert_eq!(subjects, vec![vertex(8), vertex(2)]);
+        assert!(!exhausted);
+        let (subjects, exhausted) =
+            pollster::block_on(hybrid_text_round(&text, 4, &mut ranking)).expect("round");
+        assert_eq!(subjects.len(), 3);
+        assert!(exhausted);
+    }
+
+    #[test]
+    fn hybrid_windows_start_at_the_minimum_and_share_one_cap() {
+        let hybrid = Retrieval::Hybrid(HybridText {
+            shard_id: ShardId::new(0),
+            source: HybridTextSource::Among(Vec::new()),
+            weights: HybridWeights::EQUAL,
+        });
+        assert_eq!(
+            hybrid.window(10),
+            (HYBRID_MIN_RANK_WINDOW, HYBRID_MAX_RANK_WINDOW)
+        );
+        assert_eq!(hybrid.window(500), (500, HYBRID_MAX_RANK_WINDOW));
+        assert_eq!(Retrieval::Vector.window(10).0, 10);
+        const {
+            assert!(HYBRID_MAX_RANK_WINDOW <= MAX_SEARCH_K);
+            assert!(HYBRID_MAX_RANK_WINDOW as usize <= MAX_VECTOR_SEARCH_FILTER_CANDIDATES);
+        }
+    }
+
     #[test]
     fn truncated_marker_rides_only_search_results() {
         // Non-search results keep the additive field at None; search results attach an
@@ -3876,6 +4367,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3]),
                     limit: Expr::int(1),
@@ -3932,6 +4424,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3]),
                     limit: Expr::int(1),
@@ -4026,7 +4519,7 @@ mod tests {
                 distance: 2.5f32,
             },
         ];
-        let by_shard = build_search_seeds("d", "distance", &[], &hits, VectorMetric::L2Squared)
+        let by_shard = seeds_from_hits("d", "distance", &[], &hits, VectorMetric::L2Squared)
             .expect("build seeds");
         assert_eq!(by_shard.len(), 2);
 
@@ -4049,7 +4542,7 @@ mod tests {
             },
             distance: 0.0f32,
         }];
-        let by_shard = build_search_seeds(
+        let by_shard = seeds_from_hits(
             "d",
             "distance",
             &[VertexLabelId::from_raw(3)],
@@ -4081,7 +4574,7 @@ mod tests {
                 distance: 2.0f32,
             },
         ];
-        let err = build_search_seeds("d", "distance", &[], &hits, VectorMetric::L2Squared)
+        let err = seeds_from_hits("d", "distance", &[], &hits, VectorMetric::L2Squared)
             .expect_err("duplicate hit");
         assert!(
             err.to_string().contains("duplicate vector search hit"),
@@ -4096,6 +4589,7 @@ mod tests {
             binding: "d".into(),
             index_name: vec!["doc_vec".into()],
             query_expr: bytes_expr(vec![]),
+            text: None,
             limit_expr: Expr::int(1),
             output_alias: "distance".into(),
             output_kind: SearchOutputKind::Distance,
@@ -4119,6 +4613,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![]),
                     limit: Expr::int(1),
@@ -4134,6 +4629,7 @@ mod tests {
             binding: "d".into(),
             index_name: vec!["doc_vec".into()],
             query_expr: bytes_expr(vec![]),
+            text: None,
             limit_expr: Expr::int(1),
             output_alias: "distance".into(),
             output_kind: SearchOutputKind::Distance,
@@ -4150,6 +4646,7 @@ mod tests {
         let inner_search = PhysicalPlan::from_ops(vec![PlanOp::Search {
             binding: "d".into(),
             provider: SearchProviderPlan::VectorIndex {
+                text: None,
                 index_name: vec!["doc_vec".into()],
                 query: bytes_expr(vec![]),
                 limit: Expr::int(1),
@@ -4186,6 +4683,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
@@ -4523,7 +5021,7 @@ mod tests {
             },
             distance: 0.25f32,
         }];
-        let by_shard = build_search_seeds("d", "similarity", &[], &hits, VectorMetric::Cosine)
+        let by_shard = seeds_from_hits("d", "similarity", &[], &hits, VectorMetric::Cosine)
             .expect("build seeds");
         let row = &by_shard[&ShardId::new(0)].rows[0];
         assert_eq!(row.float64_bindings[0].value, 0.75f64, "score = 1 - raw");
@@ -4540,7 +5038,7 @@ mod tests {
                 },
                 distance: bad,
             }];
-            let err = build_search_seeds("d", "distance", &[], &hits, VectorMetric::L2Squared)
+            let err = seeds_from_hits("d", "distance", &[], &hits, VectorMetric::L2Squared)
                 .expect_err("non-finite distance must fail");
             assert!(
                 err.to_string()
@@ -4560,7 +5058,7 @@ mod tests {
                 },
                 distance: bad,
             }];
-            let err = build_search_seeds("d", "similarity", &[], &hits, VectorMetric::Cosine)
+            let err = seeds_from_hits("d", "similarity", &[], &hits, VectorMetric::Cosine)
                 .expect_err("non-finite score must fail");
             assert!(
                 err.to_string()
@@ -4654,6 +5152,7 @@ mod tests {
         let plan = PhysicalPlan::from_ops(vec![PlanOp::Search {
             binding: "d".into(),
             provider: SearchProviderPlan::VectorIndex {
+                text: None,
                 index_name: vec!["doc_vec".into()],
                 query: bytes_expr(vec![1, 2, 3]),
                 limit: Expr::int(10),
@@ -4685,6 +5184,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3]),
                     limit: Expr::int(10),
@@ -4698,6 +5198,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d2".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3]),
                     limit: Expr::int(10),
@@ -4728,6 +5229,7 @@ mod tests {
         let inner = PhysicalPlan::from_ops(vec![PlanOp::Search {
             binding: "d".into(),
             provider: SearchProviderPlan::VectorIndex {
+                text: None,
                 index_name: vec!["doc_vec".into()],
                 query: bytes_expr(vec![1, 2, 3]),
                 limit: Expr::int(10),
@@ -4779,7 +5281,7 @@ mod tests {
             },
         ];
         let (store, _admin, graph_id) = catalog_test_support::setup_with_shard(ShardId::new(0));
-        let by_shard = build_resolved_search_wires(
+        let by_shard = wires_from_hits(
             "d",
             "distance",
             &hits,
@@ -4808,7 +5310,7 @@ mod tests {
             distance: 1.25f32,
         }];
         let (store, _admin, graph_id) = catalog_test_support::setup_with_shard(ShardId::new(0));
-        let by_shard = build_resolved_search_wires(
+        let by_shard = wires_from_hits(
             "d",
             "distance",
             &hits,
@@ -4849,7 +5351,7 @@ mod tests {
             },
         ];
         let (store, _admin, graph_id) = catalog_test_support::setup_with_shard(ShardId::new(0));
-        let err = build_resolved_search_wires(
+        let err = wires_from_hits(
             "d",
             "distance",
             &hits,
@@ -4874,7 +5376,7 @@ mod tests {
             distance: f32::NAN,
         }];
         let (store, _admin, graph_id) = catalog_test_support::setup_with_shard(ShardId::new(0));
-        let err = build_resolved_search_wires(
+        let err = wires_from_hits(
             "d",
             "distance",
             &hits,
@@ -5036,6 +5538,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
@@ -5394,6 +5897,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
@@ -5810,6 +6314,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
@@ -5842,6 +6347,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),

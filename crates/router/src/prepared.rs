@@ -894,6 +894,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
                     .await
                     .map_err(RouterError::Internal)
             },
+            crate::gql_text_scan::rank_text,
         )
         .await?
     {

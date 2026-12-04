@@ -557,6 +557,29 @@ impl SearchProvider {
         }
     }
 
+    /// The `TEXT INDEX` ranked alongside the vector index, when the search is hybrid.
+    #[must_use]
+    pub fn text(&self) -> Option<&TextRetrieverSpec> {
+        match self {
+            Self::VectorIndex(spec) => spec.text.as_deref(),
+        }
+    }
+
+    /// Every operand evaluated once per search rather than per row: the vector query, the text
+    /// query and the weights of a hybrid search, and the limit. The filter is not one of them.
+    pub fn operands(&self) -> impl Iterator<Item = &Expr> {
+        let text = self.text();
+        [
+            Some(self.query()),
+            text.map(|text| &text.query),
+            text.and_then(|text| text.weights.vector.as_ref()),
+            text.and_then(|text| text.weights.text.as_ref()),
+            Some(self.limit()),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
     #[must_use]
     pub fn filter(&self) -> Option<&Expr> {
         match self {
@@ -590,10 +613,72 @@ pub struct VectorSearchSpec {
     pub index_name: ObjectName,
     #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
     pub query: Expr,
+    /// `, TEXT INDEX name FOR query`: a full-text index ranked alongside the vector index, the
+    /// two rankings fused into one (a hybrid search).
+    #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
+    pub text: Option<Box<TextRetrieverSpec>>,
     #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
     pub limit: Expr,
     #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
     pub filter: Option<Expr>,
+}
+
+/// `TEXT INDEX name FOR query` inside a hybrid `SEARCH`.
+#[cfg(feature = "gleaph")]
+#[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    feature = "ast-rkyv-no-span",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[cfg_attr(
+    feature = "ast-rkyv-no-span",
+    rkyv(
+        serialize_bounds(
+            __S: rkyv::ser::Writer + rkyv::ser::Allocator,
+            __S::Error: rkyv::rancor::Source,
+        ),
+        deserialize_bounds(__D::Error: rkyv::rancor::Source),
+        bytecheck(bounds(
+            __C: rkyv::validation::ArchiveContext,
+            __C::Error: rkyv::rancor::Source,
+        )),
+    )
+)]
+pub struct TextRetrieverSpec {
+    pub index_name: ObjectName,
+    #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
+    pub query: Expr,
+    /// `WEIGHT w` after each index's `FOR`: how much each ranking counts in the fusion.
+    #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
+    pub weights: FusionWeights,
+}
+
+/// The `WEIGHT` of each index in a hybrid `SEARCH`; an absent weight is 1.
+#[cfg(feature = "gleaph")]
+#[derive(Clone, Debug, Default, PartialEq)]
+#[cfg_attr(
+    feature = "ast-rkyv-no-span",
+    derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)
+)]
+#[cfg_attr(
+    feature = "ast-rkyv-no-span",
+    rkyv(
+        serialize_bounds(
+            __S: rkyv::ser::Writer + rkyv::ser::Allocator,
+            __S::Error: rkyv::rancor::Source,
+        ),
+        deserialize_bounds(__D::Error: rkyv::rancor::Source),
+        bytecheck(bounds(
+            __C: rkyv::validation::ArchiveContext,
+            __C::Error: rkyv::rancor::Source,
+        )),
+    )
+)]
+pub struct FusionWeights {
+    #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
+    pub vector: Option<Expr>,
+    #[cfg_attr(feature = "ast-rkyv-no-span", rkyv(omit_bounds))]
+    pub text: Option<Expr>,
 }
 
 /// Output alias for a `SEARCH` clause: `SCORE AS alias` or `DISTANCE AS alias`.

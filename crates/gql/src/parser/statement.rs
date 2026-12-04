@@ -13,11 +13,11 @@ use crate::ast::{
 };
 #[cfg(feature = "gleaph")]
 use crate::ast::{
-    ExplainAuthorizationStatement, Expr, ExprKind, GrantChain, GrantChainDirection, GrantChainHop,
-    GrantComparison, GrantCondition, GrantConditionSelector, GrantDirection, GrantMetadataScope,
-    GrantPredicate, GrantPrivilege, GrantResourceSelector, GrantStatement, GrantSubjectLiteral,
-    GrantTarget, GrantValueExpr, RevokeStatement, SearchOutputBinding, SearchOutputKind,
-    SearchProvider, SearchStatement, VectorSearchSpec,
+    ExplainAuthorizationStatement, Expr, ExprKind, FusionWeights, GrantChain, GrantChainDirection,
+    GrantChainHop, GrantComparison, GrantCondition, GrantConditionSelector, GrantDirection,
+    GrantMetadataScope, GrantPredicate, GrantPrivilege, GrantResourceSelector, GrantStatement,
+    GrantSubjectLiteral, GrantTarget, GrantValueExpr, RevokeStatement, SearchOutputBinding,
+    SearchOutputKind, SearchProvider, SearchStatement, TextRetrieverSpec, VectorSearchSpec,
 };
 use crate::error::GqlError;
 use crate::parser::clause::OrderByAndPage;
@@ -934,7 +934,8 @@ impl Parser<'_> {
     /// ```text
     /// SEARCH bindingVariable IN (
     ///   VECTOR INDEX objectName
-    ///   FOR expr
+    ///   FOR expr [WEIGHT expr]
+    ///   [, TEXT INDEX objectName FOR expr [WEIGHT expr]]
     ///   [WHERE expr]
     ///   LIMIT expr
     /// ) (SCORE | DISTANCE) AS bindingVariable
@@ -964,6 +965,27 @@ impl Parser<'_> {
         let index_name = self.parse_object_name()?;
         self.expect_keyword("FOR")?;
         let query = self.parse_expr()?;
+        let vector_weight = self.parse_search_weight()?;
+        let text = if self.eat_token(&Token::Comma) {
+            self.expect_keyword("TEXT")?;
+            self.expect_keyword("INDEX")?;
+            let index_name = self.parse_object_name()?;
+            self.expect_keyword("FOR")?;
+            let query = self.parse_expr()?;
+            let text_weight = self.parse_search_weight()?;
+            Some(Box::new(TextRetrieverSpec {
+                index_name,
+                query,
+                weights: FusionWeights {
+                    vector: vector_weight,
+                    text: text_weight,
+                },
+            }))
+        } else if vector_weight.is_some() {
+            return Err(self.expected(", TEXT INDEX (WEIGHT fuses two indexes)"));
+        } else {
+            None
+        };
         let filter = if self.eat_keyword("WHERE") {
             Some(self.parse_expr()?)
         } else {
@@ -974,9 +996,20 @@ impl Parser<'_> {
         Ok(SearchProvider::VectorIndex(VectorSearchSpec {
             index_name,
             query,
+            text,
             limit,
             filter,
         }))
+    }
+
+    /// `WEIGHT expr` after a hybrid `SEARCH` index's `FOR`.
+    #[cfg(feature = "gleaph")]
+    fn parse_search_weight(&mut self) -> Result<Option<Expr>, GqlError> {
+        if self.eat_keyword("WEIGHT") {
+            self.parse_expr().map(Some)
+        } else {
+            Ok(None)
+        }
     }
 
     #[cfg(feature = "gleaph")]
@@ -2222,9 +2255,11 @@ mod search_parser_tests {
         let SearchProvider::VectorIndex(VectorSearchSpec {
             index_name,
             query,
+            text,
             limit,
             filter,
         }) = &stmt.provider;
+        assert!(text.is_none());
         assert_eq!(index_name.parts, vec![expected_index_name.to_string()]);
         assert!(matches!(
             &query.kind,
@@ -2284,6 +2319,70 @@ mod search_parser_tests {
             SearchOutputKind::Distance,
             "distance",
         );
+    }
+
+    #[test]
+    fn parse_hybrid_search_names_its_text_index() {
+        let input = "MATCH (d:Document) \
+             SEARCH d IN ( \
+               VECTOR INDEX document_embedding FOR $query, \
+               TEXT INDEX document_body FOR $text \
+               WHERE d.lang = 'ja' \
+               LIMIT 10 \
+             ) SCORE AS score \
+             RETURN d, score";
+        let part = first_simple_query_part(input);
+        let SimpleQueryStatement::Search(stmt) = part else {
+            panic!("expected Search, got {part:?}");
+        };
+        let text = stmt
+            .provider
+            .text()
+            .expect("hybrid search has a text index");
+        assert_eq!(text.index_name.parts, vec!["document_body".to_string()]);
+        assert!(matches!(&text.query.kind, ExprKind::Parameter(v) if v == "$text"));
+        assert!(stmt.provider.filter().is_some());
+        assert_eq!(stmt.provider.operands().count(), 3);
+    }
+
+    #[test]
+    fn parse_hybrid_search_weights_each_index() {
+        let input = "MATCH (d:Document) \
+             SEARCH d IN ( \
+               VECTOR INDEX e FOR $v WEIGHT 2, \
+               TEXT INDEX t FOR $q WEIGHT $w \
+               LIMIT 10 \
+             ) SCORE AS s \
+             RETURN d";
+        let part = first_simple_query_part(input);
+        let SimpleQueryStatement::Search(stmt) = part else {
+            panic!("expected Search, got {part:?}");
+        };
+        let weights = &stmt.provider.text().expect("hybrid").weights;
+        assert!(matches!(
+            weights.vector.as_ref().map(|w| &w.kind),
+            Some(ExprKind::Literal(crate::Value::Int64(2)))
+        ));
+        assert!(matches!(
+            weights.text.as_ref().map(|w| &w.kind),
+            Some(ExprKind::Parameter(v)) if v == "$w"
+        ));
+        assert_eq!(stmt.provider.operands().count(), 5);
+    }
+
+    #[test]
+    fn parse_vector_search_weight_needs_a_text_index() {
+        let input = "MATCH (d:Document) \
+             SEARCH d IN (VECTOR INDEX e FOR $v WEIGHT 2 LIMIT 10) SCORE AS s RETURN d";
+        assert!(parser::parse(input).is_err());
+    }
+
+    #[test]
+    fn parse_hybrid_search_requires_text_index_after_comma() {
+        let input = "MATCH (d:Document) \
+             SEARCH d IN (VECTOR INDEX e FOR $q, VECTOR INDEX f FOR $r LIMIT 10) SCORE AS s \
+             RETURN d";
+        assert!(parser::parse(input).is_err());
     }
 
     #[test]

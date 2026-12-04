@@ -187,6 +187,11 @@ A GQL program registered on the **Router** under a global name and executed by n
 parameters.
 _Avoid_: stored procedure, prepared statement
 
+**Hybrid search**:
+A `SEARCH` that ranks the same vertices by a vector index and a text index and fuses the two
+rankings by reciprocal rank fusion into one score.
+_Avoid_: semantic search (it names the vector half only), mixed search
+
 **Group variable**:
 A variable bound inside a variable-length pattern, which outside it is the list of its per-hop
 values.
