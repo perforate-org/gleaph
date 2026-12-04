@@ -19,6 +19,10 @@ name: Rust
 #               feature unification `gleaph-pocket-ic-tests` brings (it turns on `pocket-ic-e2e` in the
 #               router), and the portable GQL crates' non-default features; also the codegen tests
 #               that keep the checked-in Rust bindings in step with the generator.
+#   wasm      - the canisters for wasm32, plain and with the `pocket-ic-e2e` test endpoints. The jobs
+#               above build for the host only, and code under `cfg(target_family = "wasm")` (endpoint
+#               bodies, the Candid export of wasm-only methods) compiles nowhere else: a broken
+#               import there reached main unnoticed and only the PocketIC build caught it.
 
 on:
   push:
@@ -156,3 +160,44 @@ jobs:
       # change that is not carried into the bindings fails here instead of rotting unseen.
       - name: Checked-in Rust bindings match the generator
         run: cargo test -p gleaph-codegen
+
+  wasm:
+    runs-on: ubuntu-latest
+    env:
+      # The platform canisters `gleaph network` installs, plus the example canister app.
+      CANISTERS: >-
+        gleaph-account gleaph-provision gleaph-router gleaph-graph gleaph-graph-index
+        gleaph-vector-canister text-canister gleaph-routing-canister
+        gleaph-example-rust-canister-app
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Authenticate the private Cargo git dependency
+        env:
+          GLEV_RELEASE_TOKEN: ${{ secrets.GLEV_RELEASE_TOKEN }}
+        run: |
+          test -n "$GLEV_RELEASE_TOKEN"
+          git config --global url."https://x-access-token:${GLEV_RELEASE_TOKEN}@github.com/".insteadOf "https://github.com/"
+
+      # rust-toolchain.toml also lists the wasm32-unknown-unknown target.
+      - name: Install the toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          cargo --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Canisters compile for wasm32
+        run: |
+          args=()
+          for crate in $CANISTERS; do args+=(-p "$crate"); done
+          cargo check --target wasm32-unknown-unknown "${args[@]}"
+
+      # The PocketIC suite installs these with their test-only endpoints compiled in.
+      - name: Canisters compile for wasm32 with the PocketIC test endpoints
+        run: |
+          cargo check --target wasm32-unknown-unknown \
+            -p gleaph-router -p gleaph-graph -p gleaph-vector-canister \
+            --features gleaph-router/pocket-ic-e2e,gleaph-graph/pocket-ic-e2e,gleaph-vector-canister/pocket-ic-e2e
