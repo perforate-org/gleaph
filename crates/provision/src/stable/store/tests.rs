@@ -2843,8 +2843,6 @@ fn service_config_defaults_and_validates_rates() {
         require_prepaid_admission: true,
         platform_fee_bps: 100,
         reserve_bps: 50,
-        compensation_cap_cycles: 1_000,
-        covered_failure_classes: 1,
         operator: Some(test_principal(3)),
         billing_authority: None,
     };
@@ -2994,8 +2992,6 @@ fn deployment_contract_stable_encodings_round_trip() {
         require_prepaid_admission: true,
         platform_fee_bps: 125,
         reserve_bps: 25,
-        compensation_cap_cycles: 99,
-        covered_failure_classes: 0b101,
         operator: Some(test_principal(11)),
         billing_authority: None,
     };

@@ -1265,11 +1265,8 @@ impl RouterStore {
 
     /// Ids of the `Active` or `ReadOnly` graphs `caller` owns, administers, or holds a grant on,
     /// in id order.
-    ///
-    /// # Errors
-    ///
-    /// Currently never returns `Err`.
-    pub fn list_visible_graph_ids(&self, caller: Principal) -> Result<Vec<GraphId>, RouterError> {
+    #[must_use]
+    pub fn list_visible_graph_ids(&self, caller: Principal) -> Vec<GraphId> {
         let mut out = Vec::new();
         ROUTER_GRAPHS.with_borrow(|graphs| {
             for lazy in graphs.iter() {
@@ -1285,7 +1282,7 @@ impl RouterStore {
                 }
             }
         });
-        Ok(out)
+        out
     }
 
     /// Registry-local `GraphSummary` rows for every graph visible to `caller` (ADR 0056).
@@ -1296,7 +1293,7 @@ impl RouterStore {
     ) -> Result<Vec<crate::types::GraphSummary>, RouterError> {
         use crate::types::GraphSummary;
 
-        let graph_ids = self.list_visible_graph_ids(caller)?;
+        let graph_ids = self.list_visible_graph_ids(caller);
         let mut out = Vec::with_capacity(graph_ids.len());
         for graph_id in graph_ids {
             let entry = graph_catalog::graph_entry(graph_id).ok_or_else(|| {

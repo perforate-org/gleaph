@@ -494,10 +494,7 @@ pub struct RemoteOptions {
 /// `fetch_root_key` uses the network resolution in `remote.rs` unchanged: the effective value here
 /// is the flag/env/URL-entry value (default `false`), and `local` still fetches the root key
 /// regardless.
-///
-/// # Errors
-///
-/// Currently never returns `Err`; the `Result` keeps room for config-driven validation.
+#[must_use]
 pub fn merge_remote(
     canister_flag: Option<&str>,
     network_flag: Option<&str>,
@@ -505,7 +502,7 @@ pub fn merge_remote(
     fetch_root_key_flag: Option<bool>,
     env: &ConfigEnv,
     loaded: Option<&LoadedConfig>,
-) -> Result<RemoteOptions, ConfigError> {
+) -> RemoteOptions {
     let config = loaded.map(|loaded| &loaded.config);
     let network = effective_network(network_flag, env, config);
     let profile = config.and_then(|config| config.deployment(&network));
@@ -545,12 +542,12 @@ pub fn merge_remote(
         .or(env.fetch_root_key)
         .or_else(|| profile.and_then(|profile| profile.fetch_root_key))
         .unwrap_or(false);
-    Ok(RemoteOptions {
+    RemoteOptions {
         canister,
         network,
         identity,
         fetch_root_key,
-    })
+    }
 }
 
 /// Which `[dirs]` entry supplies a command's `--dir` default.
@@ -850,22 +847,20 @@ canister = \"config-local\"
             Some(true),
             &env,
             Some(&loaded),
-        )
-        .expect("merge");
+        );
         assert_eq!(opts.canister.as_deref(), Some("flag-canister"));
         assert_eq!(opts.network, "ic");
         assert_eq!(opts.identity.as_deref(), Some(Path::new("flag-id.pem")));
         assert!(opts.fetch_root_key);
 
         // Env wins over config; network selects the deployment entry.
-        let opts = merge_remote(None, None, None, None, &env, Some(&loaded)).expect("merge");
+        let opts = merge_remote(None, None, None, None, &env, Some(&loaded));
         assert_eq!(opts.canister.as_deref(), Some("env-canister"));
         assert_eq!(opts.network, "local");
         assert!(!opts.fetch_root_key);
 
         // Config supplies canister/identity; identity resolves against the config directory.
-        let opts = merge_remote(None, None, None, None, &ConfigEnv::default(), Some(&loaded))
-            .expect("merge");
+        let opts = merge_remote(None, None, None, None, &ConfigEnv::default(), Some(&loaded));
         assert_eq!(opts.canister.as_deref(), Some("config-canister"));
         assert_eq!(
             opts.identity.as_deref(),
@@ -888,8 +883,7 @@ canister = \"config-local\"
         unsafe {
             std::env::set_var("GLEAPH_CONFIG_HOME", &isolated);
         };
-        let opts =
-            merge_remote(None, None, None, None, &ConfigEnv::default(), None).expect("merge");
+        let opts = merge_remote(None, None, None, None, &ConfigEnv::default(), None);
         assert_eq!(opts.canister, None);
         assert_eq!(opts.network, "ic");
         assert_eq!(opts.identity, None);
@@ -912,7 +906,7 @@ canister = \"config-local\"
             fetch_root_key: Some(true),
             ..ConfigEnv::default()
         };
-        let opts = merge_remote(None, None, None, Some(false), &env, None).expect("merge");
+        let opts = merge_remote(None, None, None, Some(false), &env, None);
         assert!(
             opts.fetch_root_key,
             "env value must win over an absent SetTrue flag"
@@ -936,8 +930,7 @@ canister = \"config-local\"
             None,
             &ConfigEnv::default(),
             Some(&loaded),
-        )
-        .expect("merge");
+        );
         assert!(opts.fetch_root_key, "URL entry supplies fetch_root_key");
         assert_eq!(opts.canister.as_deref(), Some("aaaaa-aa"));
 
@@ -958,8 +951,7 @@ canister = \"config-local\"
             None,
             &ConfigEnv::default(),
             Some(&loaded),
-        )
-        .expect("merge");
+        );
         assert!(!opts.fetch_root_key);
     }
 

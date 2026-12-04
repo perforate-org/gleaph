@@ -573,15 +573,6 @@ pub enum GrantCreditError {
     InvalidState,
 }
 
-/// Whether a grant was applied now or was already applied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GrantOutcome {
-    /// The grant was applied by this call.
-    Granted,
-    /// The grant was already applied; nothing changed.
-    Replayed,
-}
-
 /// Versioned commercial policy. One stable cell (`MemoryId` 18); changes apply to new jobs only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
 pub struct ServiceConfig {
@@ -593,13 +584,6 @@ pub struct ServiceConfig {
     pub platform_fee_bps: u16,
     /// Compensation reserve in basis points of the admission cost.
     pub reserve_bps: u16,
-    /// Intended cap, in cycles, on a compensation paid from the reserve. Only stored by
-    /// `admin_set_service_config`: no code reads it, and no compensation payout exists (the
-    /// reserve leaves only through an operator `withdraw_fees`).
-    pub compensation_cap_cycles: u128,
-    /// Intended bit set of failure classes the reserve compensates. Only stored by
-    /// `admin_set_service_config`: no code reads it, and no bit is defined anywhere.
-    pub covered_failure_classes: u32,
     /// Operator for Managed deployments, withdrawals and sweeps. `None` disables them.
     pub operator: Option<Principal>,
     /// The only principal allowed to grant fiat-backed credit. `None` disables grants.
@@ -613,8 +597,6 @@ impl Default for ServiceConfig {
             require_prepaid_admission: true,
             platform_fee_bps: 0,
             reserve_bps: 0,
-            compensation_cap_cycles: 0,
-            covered_failure_classes: 0,
             operator: None,
             billing_authority: None,
         }

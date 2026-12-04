@@ -159,7 +159,7 @@ fn router_graph_bootstrap_registration_ack_crosses_real_candid_boundary() {
 
     // Under the grant model the deployment IS the Router principal; the Router derives the
     // envelope deployment_id from itself (a caller-supplied deployment_id is ignored).
-    let args = graph_shard_provision_args(env.router, env.admin, "p0058.graph");
+    let args = graph_shard_provision_args(env.admin, "p0058.graph");
 
     // Scenario 1: fresh admission returns Accepted.
     let first = call_provision_graph(&env, &args).expect("first provision_graph accepted");

@@ -250,18 +250,15 @@ impl FederationEnv {
 
 /// The `provision_graph` arguments for a single graph shard under the grant model.
 ///
-/// The deployment *is* the Router principal, so `deployment_id` mirrors it, and the owner and caller are the
-/// admin. The text-install knobs are named at their ignored values on purpose: a struct literal does not
+/// The Router issues under its own principal as the deployment; the owner and caller are the admin. The text-install knobs are named at their ignored values on purpose: a struct literal does not
 /// pick up `#[serde(default)]`, so a knob added to `ProvisionGraphArgs` has to be answered here once rather
 /// than in every test that provisions a graph - which is how `adr0035_router_outbound_accept_envelope`
 /// stopped compiling for the whole crate when plans 0331/0343 added two of them.
 pub fn graph_shard_provision_args(
-    deployment: Principal,
     administrator: Principal,
     graph_name: &str,
 ) -> ProvisionGraphArgs {
     ProvisionGraphArgs {
-        deployment_id: gleaph_graph_kernel::provisioning::DeploymentId::new(deployment),
         graph_name: graph_name.to_owned(),
         requested_resources: vec![ProvisionableResource {
             logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
@@ -508,9 +505,6 @@ pub struct E2eDeleteDirectedEdgeArgs {
     pub source_local_vertex_id: u32,
     /// Shard-local id of the edge's target vertex.
     pub target_local_vertex_id: u32,
-    /// Not read by the hook, which finds the edge by its endpoints only and deletes the first
-    /// `source -> target` edge it meets.
-    pub property_id: u32,
 }
 
 /// Arguments of the graph canister's `e2e_reverse_resolved_edge_property` query.
@@ -2523,7 +2517,6 @@ pub fn e2e_delete_directed_edge_with_property(
     graph: Principal,
     source_local: u32,
     target_local: u32,
-    property_id: u32,
 ) {
     let _: () = update_as_router(
         env,
@@ -2532,7 +2525,6 @@ pub fn e2e_delete_directed_edge_with_property(
         E2eDeleteDirectedEdgeArgs {
             source_local_vertex_id: source_local,
             target_local_vertex_id: target_local,
-            property_id,
         },
     );
 }

@@ -154,7 +154,6 @@ pub struct E2eEnqueueForwardCompactionArgs {
 pub struct E2eDeleteDirectedEdgeArgs {
     pub source_local_vertex_id: gleaph_graph_kernel::federation::LocalVertexId,
     pub target_local_vertex_id: gleaph_graph_kernel::federation::LocalVertexId,
-    pub property_id: u32,
 }
 
 /// Arguments for [`super::handlers::e2e_set_edge_property`] (PocketIC E2E only).

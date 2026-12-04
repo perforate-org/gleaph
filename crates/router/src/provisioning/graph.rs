@@ -324,7 +324,6 @@ pub(crate) async fn create_graph_admission(
     graph_name: &str,
 ) -> Result<(), RouterError> {
     let args = types::ProvisionGraphArgs {
-        deployment_id: gleaph_graph_kernel::provisioning::DeploymentId::new(caller),
         graph_name: graph_name.to_owned(),
         requested_resources: vec![
             gleaph_graph_kernel::provisioning::wire::ProvisionableResource {
@@ -856,12 +855,10 @@ mod tests {
     }
 
     fn graph_args(
-        deployment_id: &str,
         graph_name: &str,
         resources: Vec<ProvisionableResource>,
     ) -> types::ProvisionGraphArgs {
         types::ProvisionGraphArgs {
-            deployment_id: test_deployment_id(deployment_id),
             graph_name: graph_name.to_owned(),
             requested_resources: resources,
             authorized_caller: Principal::from_slice(&[1; 29]),
@@ -884,11 +881,13 @@ mod tests {
             &args.graph_name,
             &args.requested_resources,
         );
+        // The Router is the deployment: `caller` stands for its own principal.
+        let deployment_id = gleaph_graph_kernel::provisioning::DeploymentId::new(caller);
         let request = gleaph_graph_kernel::provisioning::wire::ProvisionRequest {
-            deployment_id: args.deployment_id,
+            deployment_id,
             request_id,
             intent_key: ProvisioningIntentKey::new(
-                args.deployment_id,
+                deployment_id,
                 args.requested_resources[0].logical_resource,
             ),
             reserved_graph_id: None,
@@ -919,7 +918,6 @@ mod tests {
 
         let router = Principal::from_slice(&[0x41; 29]);
         let args = graph_args(
-            "dep-1",
             "tenant.main",
             vec![ProvisionableResource {
                 logical_resource: LogicalResource::VectorIndex(
@@ -967,7 +965,6 @@ mod tests {
         let router = Principal::from_slice(&[0x41; 29]);
         let provision = Principal::from_slice(&[0x42; 29]);
         let args = graph_args(
-            "dep-1",
             "tenant.main",
             vec![ProvisionableResource {
                 logical_resource: LogicalResource::TextIndex(TextIndexId::new(0)),
@@ -999,7 +996,6 @@ mod tests {
         let router = Principal::from_slice(&[0x41; 29]);
         let provision = Principal::from_slice(&[0x42; 29]);
         let base = graph_args(
-            "dep-1",
             "tenant.main",
             vec![ProvisionableResource {
                 logical_resource: LogicalResource::TextIndex(TextIndexId::new(0)),
@@ -1080,7 +1076,7 @@ mod tests {
             let send_count = Rc::new(Cell::new(0usize));
             for (ordinal, resources) in invalid_shapes.into_iter().enumerate() {
                 let graph_name = format!("invalid-{ordinal}");
-                let args = graph_args(&caller.to_text(), &graph_name, resources);
+                let args = graph_args(&graph_name, resources);
                 let send_count_for_call = Rc::clone(&send_count);
                 let error = create_graph_admission_with(
                     caller,
@@ -1470,7 +1466,6 @@ mod tests {
                 },
             );
             let args = graph_args(
-                &caller.to_text(),
                 "tenant.lost-ack",
                 vec![ProvisionableResource {
                     logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
@@ -1480,7 +1475,10 @@ mod tests {
                 &args.graph_name,
                 &args.requested_resources,
             );
-            let key = ProvisioningRequestKey::new(&request_id, args.deployment_id);
+            let key = ProvisioningRequestKey::new(
+                &request_id,
+                gleaph_graph_kernel::provisioning::DeploymentId::new(caller),
+            );
             let graph_canister = Principal::from_slice(&[0x71; 29]);
             let created = vec![gleaph_graph_kernel::provisioning::wire::CreatedResource {
                 logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
@@ -1553,7 +1551,7 @@ mod tests {
             assert_eq!(pending.state, RouterProvisioningRequestState::AwaitingAck);
             assert!(s.intent_locked(
                 &ProvisioningIntentKey::new(
-                    args.deployment_id,
+                    gleaph_graph_kernel::provisioning::DeploymentId::new(caller),
                     LogicalResource::GraphShard(ShardId::new(0)),
                 ),
                 &types::IntentLockOwner::new(key.clone()),
@@ -1645,7 +1643,7 @@ mod tests {
             );
             assert!(!reopened.intent_locked(
                 &ProvisioningIntentKey::new(
-                    args.deployment_id,
+                    gleaph_graph_kernel::provisioning::DeploymentId::new(caller),
                     LogicalResource::GraphShard(ShardId::new(0)),
                 ),
                 &types::IntentLockOwner::new(key),
@@ -1788,8 +1786,8 @@ mod tests {
             let admin = Principal::from_slice(&[1; 29]);
             crate::facade::auth::grant_admins(&[admin]);
 
+            let deployment_id = test_deployment_id("dep-1");
             let args = types::ProvisionGraphArgs {
-                deployment_id: test_deployment_id("dep-1"),
                 graph_name: "tenant.provisioned".to_owned(),
                 requested_resources: vec![ProvisionableResource {
                     logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
@@ -1815,10 +1813,10 @@ mod tests {
                 &args.requested_resources,
             );
             let request = gleaph_graph_kernel::provisioning::wire::ProvisionRequest {
-                deployment_id: args.deployment_id,
+                deployment_id,
                 request_id,
                 intent_key: ProvisioningIntentKey::new(
-                    args.deployment_id,
+                    deployment_id,
                     LogicalResource::GraphShard(ShardId::new(0)),
                 ),
                 reserved_graph_id: None,
@@ -1878,7 +1876,6 @@ mod tests {
             let admin = Principal::from_slice(&[1; 29]);
             crate::facade::auth::grant_admins(&[admin]);
             let args = graph_args(
-                "dep-partial",
                 "tenant.partial-retry",
                 vec![ProvisionableResource {
                     logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
@@ -1944,14 +1941,16 @@ mod tests {
             let caller = Principal::from_slice(&[1; 29]);
             crate::facade::auth::grant_admins(&[caller]);
             let args = graph_args(
-                &caller.to_text(),
                 "tenant.pending-before-shortcut",
                 vec![ProvisionableResource {
                     logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
                 }],
             );
             let record = record_for_args(caller, &args);
-            let key = ProvisioningRequestKey::new(&record.request_id, args.deployment_id);
+            let key = ProvisioningRequestKey::new(
+                &record.request_id,
+                gleaph_graph_kernel::provisioning::DeploymentId::new(caller),
+            );
             let request_id = key.request_id;
             let provision_target = record.provision_target;
             let expected_bytes = record.resolved_request_bytes.clone();
@@ -1963,7 +1962,10 @@ mod tests {
                 },
             );
             RouterProvisioningRequestStore::new()
-                .insert(args.deployment_id, record.clone())
+                .insert(
+                    gleaph_graph_kernel::provisioning::DeploymentId::new(caller),
+                    record.clone(),
+                )
                 .unwrap();
             let graph_canister = Principal::from_slice(&[0x70; 29]);
             router_store
@@ -2087,7 +2089,6 @@ mod tests {
             crate::facade::auth::grant_admins(&[admin]);
 
             let wrong_graph_args = graph_args(
-                "dep-wrong-graph",
                 "tenant.wrong-graph",
                 vec![ProvisionableResource {
                     logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
@@ -2142,7 +2143,6 @@ mod tests {
             );
 
             let wrong_shard_args = graph_args(
-                "dep-wrong-shard",
                 "tenant.wrong-shard",
                 vec![ProvisionableResource {
                     logical_resource: LogicalResource::GraphShard(ShardId::new(0)),
@@ -2225,7 +2225,6 @@ mod tests {
             let resource =
                 LogicalResource::TextIndex(gleaph_graph_kernel::federation::TextIndexId::new(31));
             let args = graph_args(
-                &caller.to_text(),
                 "tenant.addon-ack",
                 vec![ProvisionableResource {
                     logical_resource: resource,

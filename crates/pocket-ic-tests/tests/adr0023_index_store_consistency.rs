@@ -461,7 +461,6 @@ fn timer_compaction_after_upgrade_rekeys_edge_postings_consistently() {
         env.graph_source,
         source.local_vertex_id,
         target_a.local_vertex_id,
-        weight.raw(),
     );
     assert_eq!(
         gql_query_as_admin(&env, "MATCH (a)-[e:KNOWS {weight: 10}]->(b) RETURN b").row_count,

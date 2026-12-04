@@ -885,14 +885,12 @@ type SelfCustodyTransferError = variant {
 type ServiceConfig = record {
   // Production default is true. Test fixtures explicitly disable payment.
   require_prepaid_admission : bool;
-  compensation_cap_cycles : nat;
   operator : opt principal;
   platform_fee_bps : nat16;
   version : nat32;
   // The only principal allowed to grant fiat-backed credit. `None` disables grants.
   billing_authority : opt principal;
   reserve_bps : nat16;
-  covered_failure_classes : nat32;
 };
 // Error surface for the governance-only service-config update.
 type ServiceConfigUpdateError = variant {

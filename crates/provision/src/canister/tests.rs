@@ -1722,9 +1722,6 @@ fn test_provision_error_variant_coverage_map() {
     fn query_name(e: ProvisionQueryError) -> &'static str {
         match e {
             ProvisionQueryError::NotAuthorized => "test_provision_query_wrong_caller_rejected",
-            ProvisionQueryError::UnknownDeployment => {
-                "test_provision_query_unknown_deployment_returns_not_found"
-            }
             ProvisionQueryError::NotFound => "test_provision_query_not_found",
         }
     }
@@ -1760,7 +1757,6 @@ fn test_provision_error_variant_coverage_map() {
     );
 
     assert!(!query_name(ProvisionQueryError::NotAuthorized).is_empty());
-    assert!(!query_name(ProvisionQueryError::UnknownDeployment).is_empty());
     assert!(!query_name(ProvisionQueryError::NotFound).is_empty());
 }
 

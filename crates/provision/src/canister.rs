@@ -107,9 +107,6 @@ pub enum ProvisionQueryError {
     /// The caller holds no deployment grant and is not governance, or holds an
     /// `OwnDeployment` grant for another deployment.
     NotAuthorized,
-    /// Never produced: `query_job_with_caller` reports a deployment with no job as `NotFound`,
-    /// or as `NotAuthorized` for an `OwnDeployment` caller asking about another deployment.
-    UnknownDeployment,
     /// No job is recorded for this request id and deployment, including when the deployment
     /// itself is unknown.
     NotFound,

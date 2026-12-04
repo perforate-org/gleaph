@@ -330,7 +330,6 @@ impl RouterStore {
         let done = result.deltas_applied < args.max_deltas;
         Ok(AdminLabelStatsProjectionStepResult {
             shard_id: args.shard_id,
-            deltas_drained: result.deltas_applied,
             deltas_applied: result.deltas_applied,
             done,
         })

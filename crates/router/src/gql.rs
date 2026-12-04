@@ -1710,14 +1710,14 @@ fn record_canonical_pending_reconciliation_diagnostic(
     key: &ClientMutationKey,
     family: &str,
     reason: impl Into<String>,
-) -> Result<(), RouterError> {
+) {
     store.record_router_mutation_last_error(
         key,
         format!(
             "ordered {family} canonical pending reconciliation: {}",
             reason.into()
         ),
-    )
+    );
 }
 
 fn exact_edge_receipt_from_journal(
@@ -1990,12 +1990,13 @@ async fn reconcile_ordered_edge_canonical_pending(
     let entry = match fetch_journal_entry(preflight, graph, mutation_id, shard_id).await {
         Ok(entry) => entry,
         Err(error) => {
-            return record_canonical_pending_reconciliation_diagnostic(
+            record_canonical_pending_reconciliation_diagnostic(
                 store,
                 key,
                 "edge",
                 error.to_string(),
             );
+            return Ok(());
         }
     };
     if let Some(entry) = entry {
@@ -2007,17 +2008,19 @@ async fn reconcile_ordered_edge_canonical_pending(
                 receipt,
             ),
             Err(reason) => {
-                record_canonical_pending_reconciliation_diagnostic(store, key, "edge", reason)
+                record_canonical_pending_reconciliation_diagnostic(store, key, "edge", reason);
+                Ok(())
             }
         };
     }
     if trigger == CanonicalPendingReconciliationTrigger::BackgroundRecovery {
-        return record_canonical_pending_reconciliation_diagnostic(
+        record_canonical_pending_reconciliation_diagnostic(
             store,
             key,
             "edge",
             "stored Graph journal entry is absent",
         );
+        return Ok(());
     }
     let expected_count = u32::try_from(target.request.items.len())
         .map_err(|_| RouterError::InvalidArgument("edge item count exceeds u32".into()))?;
@@ -2041,7 +2044,8 @@ async fn reconcile_ordered_edge_canonical_pending(
     {
         Ok(result) => result,
         Err(error) => {
-            return record_canonical_pending_reconciliation_diagnostic(store, key, "edge", error);
+            record_canonical_pending_reconciliation_diagnostic(store, key, "edge", error);
+            return Ok(());
         }
     };
     match exact_edge_receipt_from_result(result, expected_count) {
@@ -2052,7 +2056,8 @@ async fn reconcile_ordered_edge_canonical_pending(
             receipt,
         ),
         Err(reason) => {
-            record_canonical_pending_reconciliation_diagnostic(store, key, "edge", reason)
+            record_canonical_pending_reconciliation_diagnostic(store, key, "edge", reason);
+            Ok(())
         }
     }
 }
@@ -2071,12 +2076,13 @@ async fn reconcile_ordered_vertex_canonical_pending(
     let entry = match fetch_journal_entry(preflight, graph, mutation_id, shard_id).await {
         Ok(entry) => entry,
         Err(error) => {
-            return record_canonical_pending_reconciliation_diagnostic(
+            record_canonical_pending_reconciliation_diagnostic(
                 store,
                 key,
                 "vertex",
                 error.to_string(),
             );
+            return Ok(());
         }
     };
     if let Some(entry) = entry {
@@ -2088,17 +2094,19 @@ async fn reconcile_ordered_vertex_canonical_pending(
                 receipt,
             ),
             Err(reason) => {
-                record_canonical_pending_reconciliation_diagnostic(store, key, "vertex", reason)
+                record_canonical_pending_reconciliation_diagnostic(store, key, "vertex", reason);
+                Ok(())
             }
         };
     }
     if trigger == CanonicalPendingReconciliationTrigger::BackgroundRecovery {
-        return record_canonical_pending_reconciliation_diagnostic(
+        record_canonical_pending_reconciliation_diagnostic(
             store,
             key,
             "vertex",
             "stored Graph journal entry is absent",
         );
+        return Ok(());
     }
     let expected_count = u32::try_from(target.request.items.len())
         .map_err(|_| RouterError::InvalidArgument("vertex item count exceeds u32".into()))?;
@@ -2122,7 +2130,8 @@ async fn reconcile_ordered_vertex_canonical_pending(
     {
         Ok(result) => result,
         Err(error) => {
-            return record_canonical_pending_reconciliation_diagnostic(store, key, "vertex", error);
+            record_canonical_pending_reconciliation_diagnostic(store, key, "vertex", error);
+            return Ok(());
         }
     };
     match exact_vertex_receipt_from_result(result, expected_count) {
@@ -2133,7 +2142,8 @@ async fn reconcile_ordered_vertex_canonical_pending(
             receipt,
         ),
         Err(reason) => {
-            record_canonical_pending_reconciliation_diagnostic(store, key, "vertex", reason)
+            record_canonical_pending_reconciliation_diagnostic(store, key, "vertex", reason);
+            Ok(())
         }
     }
 }
@@ -2152,12 +2162,13 @@ async fn reconcile_ordered_mixed_canonical_pending(
     let entry = match fetch_journal_entry(preflight, graph, mutation_id, shard_id).await {
         Ok(entry) => entry,
         Err(error) => {
-            return record_canonical_pending_reconciliation_diagnostic(
+            record_canonical_pending_reconciliation_diagnostic(
                 store,
                 key,
                 "mixed",
                 error.to_string(),
             );
+            return Ok(());
         }
     };
     if let Some(entry) = entry {
@@ -2169,17 +2180,19 @@ async fn reconcile_ordered_mixed_canonical_pending(
                 receipt,
             ),
             Err(reason) => {
-                record_canonical_pending_reconciliation_diagnostic(store, key, "mixed", reason)
+                record_canonical_pending_reconciliation_diagnostic(store, key, "mixed", reason);
+                Ok(())
             }
         };
     }
     if trigger == CanonicalPendingReconciliationTrigger::BackgroundRecovery {
-        return record_canonical_pending_reconciliation_diagnostic(
+        record_canonical_pending_reconciliation_diagnostic(
             store,
             key,
             "mixed",
             "stored Graph journal entry is absent",
         );
+        return Ok(());
     }
     let (expected_operations, expected_vertices, expected_edges) =
         mixed_target_counts(target).map_err(RouterError::InvalidArgument)?;
@@ -2203,7 +2216,8 @@ async fn reconcile_ordered_mixed_canonical_pending(
     {
         Ok(result) => result,
         Err(error) => {
-            return record_canonical_pending_reconciliation_diagnostic(store, key, "mixed", error);
+            record_canonical_pending_reconciliation_diagnostic(store, key, "mixed", error);
+            return Ok(());
         }
     };
     match exact_mixed_receipt_from_result(
@@ -2219,7 +2233,8 @@ async fn reconcile_ordered_mixed_canonical_pending(
             receipt,
         ),
         Err(reason) => {
-            record_canonical_pending_reconciliation_diagnostic(store, key, "mixed", reason)
+            record_canonical_pending_reconciliation_diagnostic(store, key, "mixed", reason);
+            Ok(())
         }
     }
 }
@@ -6571,7 +6586,7 @@ pub(crate) async fn recover_mutation_record(
             return match retire_scalar_record(store, key, &record).await {
                 Ok(()) => Ok(()),
                 Err(error) => {
-                    store.record_router_mutation_last_error(key, error.to_string())?;
+                    store.record_router_mutation_last_error(key, error.to_string());
                     Ok(())
                 }
             };
@@ -6587,7 +6602,7 @@ pub(crate) async fn recover_mutation_record(
         return match recover_ordered_edge_batch_record(store, key, &record).await {
             Ok(()) => Ok(()),
             Err(error) => {
-                store.record_router_mutation_last_error(key, error.to_string())?;
+                store.record_router_mutation_last_error(key, error.to_string());
                 Ok(())
             }
         };
@@ -6600,7 +6615,7 @@ pub(crate) async fn recover_mutation_record(
         return match recover_ordered_vertex_batch_record(store, key, &record).await {
             Ok(()) => Ok(()),
             Err(error) => {
-                store.record_router_mutation_last_error(key, error.to_string())?;
+                store.record_router_mutation_last_error(key, error.to_string());
                 Ok(())
             }
         };
@@ -6613,7 +6628,7 @@ pub(crate) async fn recover_mutation_record(
         return match recover_ordered_mixed_batch_record(store, key, &record).await {
             Ok(()) => Ok(()),
             Err(error) => {
-                store.record_router_mutation_last_error(key, error.to_string())?;
+                store.record_router_mutation_last_error(key, error.to_string());
                 Ok(())
             }
         };
@@ -6649,7 +6664,7 @@ pub(crate) async fn recover_mutation_record(
                          mutation to resume",
                         shard.shard_id()
                     ),
-                )?;
+                );
             }
         }
     }

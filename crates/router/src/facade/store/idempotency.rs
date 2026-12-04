@@ -702,15 +702,7 @@ impl RouterStore {
 
     /// Record a recovery diagnostic on a mutation, surfaced by `mutation_status` (ADR 0029).
     /// No-op if the record is gone or already terminal.
-    ///
-    /// # Errors
-    ///
-    /// Currently never returns `Err`.
-    pub fn record_router_mutation_last_error(
-        &self,
-        key: &ClientMutationKey,
-        error: String,
-    ) -> Result<(), RouterError> {
+    pub fn record_router_mutation_last_error(&self, key: &ClientMutationKey, error: String) {
         let error = crate::facade::stable::label_stats::bound_mutation_recovery_diagnostic(error);
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| {
             if let Some(mut record) = m.get(key)
@@ -719,8 +711,7 @@ impl RouterStore {
                 record.as_v1_mut().last_error = Some(error);
                 m.insert(*key, record);
             }
-            Ok(())
-        })
+        });
     }
 
     /// Establish irreversible terminal-failure as Cancel grounds for the reclaim reconciler (ADR
@@ -2622,10 +2613,6 @@ impl RouterStore {
     /// through. This builds the one persisted saga state that is unreachable through the black-box
     /// DML path (canonical durable, projection lagging), so the timer's autonomous convergence can
     /// be exercised end-to-end.
-    ///
-    /// # Errors
-    ///
-    /// Currently never returns `Err`.
     #[cfg(feature = "pocket-ic-e2e")]
     pub fn test_insert_projection_pending_record(
         &self,
@@ -2633,7 +2620,7 @@ impl RouterStore {
         mutation_id: MutationId,
         row_count: u64,
         shards: &[gleaph_graph_kernel::federation::ShardRegistryEntry],
-    ) -> Result<(), RouterError> {
+    ) {
         let key = *key;
         let highest = shards.iter().map(|shard| shard.shard_id).max();
         let mut record = RouterMutationRecord::new(mutation_id, ic_time_ns(), [0; 32]);
@@ -2655,7 +2642,6 @@ impl RouterStore {
                 .collect(),
         };
         ROUTER_MUTATION_BY_CLIENT_KEY.with_borrow_mut(|m| m.insert(key, record));
-        Ok(())
     }
 
     /// Rows affected by the mutation under `key` once it completed: the recorded count, or the sum

@@ -1919,8 +1919,6 @@ pub struct AdminLabelStatsProjectionStepArgs {
 pub struct AdminLabelStatsProjectionStepResult {
     /// Shard the step ran on.
     pub shard_id: ShardId,
-    /// Deltas taken from the shard log in this step; currently always equal to `deltas_applied`.
-    pub deltas_drained: u32,
     /// Deltas applied to the Router's label stats in this step.
     pub deltas_applied: u32,
     /// True when the shard log had no further pending deltas.
@@ -2063,23 +2061,6 @@ pub struct GraphBatchInstrLogPage {
     pub graph_canister: Principal,
     /// Log lines as the graph canister returned them.
     pub lines: Vec<String>,
-}
-
-/// Public exact vector-search request. The Router resolves the
-/// `logical_graph_name` and `index_id` to the single activated target and forwards an exact
-/// `ivf_flat` scan. The `F32` encoding and metric are supplied from the stored definition.
-#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
-pub struct RouterVectorSearchRequest {
-    /// Logical graph the index belongs to.
-    pub logical_graph_name: String,
-    /// Vector index to search.
-    pub index_id: u32,
-    /// `dims * 4` bytes of little-endian `f32` query components.
-    pub query: Vec<u8>,
-    /// Query dimension; must match the index definition.
-    pub dims: u16,
-    /// Number of nearest neighbours to return, `1..=MAX_VECTOR_SEARCH_TOP_K`.
-    pub top_k: u32,
 }
 
 /// Admin: ingest one finite F32 vertex embedding through Router into the owning Graph shard
@@ -3083,9 +3064,6 @@ pub enum RouterOutboundError {
 /// Router ingress arguments for `provision_graph`.
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct ProvisionGraphArgs {
-    /// Not read: every provisioning path builds the `ProvisionRequest` with the Router's own
-    /// principal as the deployment, whatever this holds.
-    pub deployment_id: DeploymentId,
     /// Logical name of the graph to provision.
     pub graph_name: String,
     /// Resources to provision; the first is the canonical intent. Must be non-empty.
@@ -3175,7 +3153,6 @@ mod outbound_tests {
     #[test]
     fn test_provision_graph_args_roundtrip() {
         let args = ProvisionGraphArgs {
-            deployment_id: DeploymentId::new(Principal::from_slice(b"deploy-1")),
             graph_name: "g".to_owned(),
             requested_resources: vec![],
             authorized_caller: Principal::from_slice(&[0xAB; 29]),

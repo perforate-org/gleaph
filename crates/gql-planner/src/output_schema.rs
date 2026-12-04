@@ -18,10 +18,6 @@ pub enum OutputBindingKind {
     Edge,
     /// A path binding (from a path variable).
     Path,
-    /// A vertex held on another shard and known only by its global id. Nothing produces this kind:
-    /// the planner infers `Vertex` for every vertex binding, and the graph materializer hydrates a
-    /// runtime remote-vertex binding the same way under any kind.
-    RemoteVertex,
     /// Already a GQL [`Value`] after `Project` (expressions, literals, etc.).
     Scalar,
     /// Kind is not known statically; inspect the runtime binding.

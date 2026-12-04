@@ -1062,7 +1062,7 @@ fn required_remote(
         fetch_root_key_flag,
         env,
         loaded,
-    )?;
+    );
     let canister = match options.canister {
         Some(c) => c,
         // No explicit canister: resolve the Router id from the Account canister
@@ -1242,7 +1242,7 @@ fn resolve_codegen(
         args.fetch_root_key,
         env,
         loaded,
-    )?;
+    );
     if args.manifest.is_none() && args.canister.is_none() {
         args.canister = match remote.canister {
             Some(c) => Some(c),

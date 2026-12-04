@@ -12,14 +12,9 @@
 //! On wasm32, decode copies the bundle into an owned buffer before walking statement payloads.
 //! Each rkyv payload is deserialized through [`gleaph_gql::rkyv_from_wire_bytes`].
 
-use gleaph_gql::ast::StatementBlock;
 use gleaph_gql::rkyv_from_wire_bytes;
 
-use crate::PlanBuildOptions;
 use crate::plan::PhysicalPlan;
-use crate::planner::build_block_plan_with_schema;
-use crate::stats::GraphStats;
-use gleaph_gql::type_check::NoSchema;
 
 use super::convert::{physical_plan_from_wire, physical_plan_to_wire};
 
@@ -201,38 +196,6 @@ fn decode_plan_bundle_owned(bytes: &[u8]) -> Result<(bool, Vec<PhysicalPlan>), P
         plans.push(physical_plan_from_wire(&wire).map_err(PlanBundleError::Wire)?);
     }
     Ok((requires_write_path, plans))
-}
-
-/// Decode a bundle and check it against `block`: the block is planned again with `stats` (no
-/// schema, rejecting path extensions) only to compare its write flag; the decoded plans are
-/// returned. `options` is ignored.
-///
-/// # Errors
-///
-/// Returns every error of [`decode_plan_bundle`], and [`PlanBundleError::Wire`] when the block
-/// cannot be planned, the write flag disagrees with the rebuilt plan, or the bundle does not
-/// hold exactly one statement.
-pub fn decode_plan_bundle_to_block(
-    bytes: &[u8],
-    block: &StatementBlock,
-    options: PlanBuildOptions<'_>,
-    stats: &dyn GraphStats,
-) -> Result<Vec<PhysicalPlan>, PlanBundleError> {
-    let (requires_write, plans) = decode_plan_bundle(bytes)?;
-    let _ = options;
-    let expected = build_block_plan_with_schema(block, Some(stats), &NoSchema)
-        .map_err(|e| PlanBundleError::Wire(e.to_string()))?;
-    let expected_write = expected.has_dml();
-    if requires_write != expected_write {
-        return Err(PlanBundleError::Wire("requires_write_path mismatch".into()));
-    }
-    if plans.len() != 1 {
-        return Err(PlanBundleError::Wire(format!(
-            "statement count {} vs 1 (merged block plan)",
-            plans.len()
-        )));
-    }
-    Ok(plans)
 }
 
 #[cfg(test)]

@@ -451,8 +451,8 @@ async fn admin_attach_index_shard(
 
 /// Provisioned-mode `register_graph`: derive the provisioning envelope from the intent, send it
 /// through the shared admission flow, and surface success/failure. The flow itself registers the
-/// returned graph shards into the catalog on a fresh `Accepted`. `deployment_id` is set to the
-/// caller but not read: the flow always issues under the Router's own principal as the deployment.
+/// returned graph shards into the catalog on a fresh `Accepted`. The flow issues under the
+/// Router's own principal as the deployment.
 async fn register_provisioned_graph(
     caller: Principal,
     args: types::RegisterGraphArgs,
@@ -463,7 +463,6 @@ async fn register_provisioned_graph(
         ));
     }
     let provision_args = types::ProvisionGraphArgs {
-        deployment_id: gleaph_graph_kernel::provisioning::DeploymentId::new(caller),
         graph_name: args.graph_name.clone(),
         requested_resources: args.requested_resources,
         authorized_caller: caller,
@@ -1242,7 +1241,7 @@ fn test_inject_projection_pending_saga(
     let graph_id = store.resolve_graph_id_authorized(&logical_graph_name, caller)?;
     let shards = store.list_live_shards_for_graph_id(graph_id)?;
     let key = ClientMutationKey::request(graph_id, session, seq);
-    store.test_insert_projection_pending_record(&key, mutation_id, row_count, &shards)?;
+    store.test_insert_projection_pending_record(&key, mutation_id, row_count, &shards);
     crate::recovery::arm_if_needed();
     Ok(())
 }

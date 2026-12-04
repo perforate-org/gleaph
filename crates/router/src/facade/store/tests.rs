@@ -6147,26 +6147,20 @@ fn record_last_error_bounds_live_diagnostics_and_skips_terminal() {
         0,
         vec![shard_with(0, true, false)],
     );
-    store
-        .record_router_mutation_last_error(&pending, "boom".into())
-        .expect("record diagnostic");
+    store.record_router_mutation_last_error(&pending, "boom".into());
     let live = ROUTER_MUTATION_BY_CLIENT_KEY
         .with_borrow(|m| m.get(&pending))
         .expect("record");
     assert_eq!(live.as_v1().last_error.as_deref(), Some("boom"));
 
     let failed = insert_mutation_record(graph_principal(2), "failed", 0, false);
-    store
-        .record_router_mutation_last_error(
-            &failed,
-            format!(
-                "a{}",
-                "é".repeat(
-                    crate::facade::stable::label_stats::MAX_MUTATION_RECOVERY_DIAGNOSTIC_BYTES
-                )
-            ),
-        )
-        .expect("record bounded retryable diagnostic");
+    store.record_router_mutation_last_error(
+        &failed,
+        format!(
+            "a{}",
+            "é".repeat(crate::facade::stable::label_stats::MAX_MUTATION_RECOVERY_DIAGNOSTIC_BYTES)
+        ),
+    );
     let retryable = ROUTER_MUTATION_BY_CLIENT_KEY
         .with_borrow(|m| m.get(&failed))
         .expect("record");
@@ -6192,9 +6186,7 @@ fn record_last_error_bounds_live_diagnostics_and_skips_terminal() {
         vec![shard_with(0, false, false)],
     );
     assert!(store.terminally_fail_uncommitted_dispatch(&terminal, 1.into(), "permanent".into()));
-    store
-        .record_router_mutation_last_error(&terminal, "ignored".into())
-        .expect("no-op on terminal");
+    store.record_router_mutation_last_error(&terminal, "ignored".into());
     let terminal = ROUTER_MUTATION_BY_CLIENT_KEY
         .with_borrow(|m| m.get(&terminal))
         .expect("terminal record");

@@ -76,7 +76,6 @@ impl<'a> MaterializeCtx<'a> {
             (OutputBindingKind::Path, PlanBinding::Path(pb)) => Ok(self.materialize_path(pb)),
             (OutputBindingKind::Vertex, PlanBinding::Vertex(_))
             | (OutputBindingKind::Edge, PlanBinding::Edge(_))
-            | (OutputBindingKind::RemoteVertex, PlanBinding::RemoteVertex(_))
             | (OutputBindingKind::Scalar, PlanBinding::Value(_))
             | (OutputBindingKind::Dynamic, _) => self.binding_value(binding),
             (_, actual) => self.binding_value(actual),
