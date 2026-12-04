@@ -9720,3 +9720,150 @@ fn catalog_graph_type_statement_is_rejected_by_the_plan_builder() {
         "unexpected planner outcome: {err:?}"
     );
 }
+
+// Leading OFFSET: a filtered top-k over the whole index widens the scan window by the skip and
+// parks a pure skip-Limit after the RETURN, as the candidate barrier does.
+#[test]
+fn leading_text_topk_offset_lowers_to_window_with_skip() {
+    let plan = plan_query_with_stats(
+        "MATCH (d:Document) WHERE d.lang = 'ja' RETURN d.title, text_score(d.body,'hello') AS score ORDER BY score DESC LIMIT 10 OFFSET 5",
+        &text_coverage_stats(),
+    );
+    let ops = plan.ops();
+    assert!(
+        matches!(
+            &ops[0],
+            PlanOp::TextScan {
+                variable,
+                mode: TextScanMode::TopK {
+                    limit: ScanValue::Literal(Value::Int64(15)),
+                    rank: _,
+                },
+                ..
+            } if &**variable == "d"
+        ),
+        "the leading scan carries the k + skip window, got: {ops:?}"
+    );
+    assert!(
+        ops.iter()
+            .any(|op| matches!(op, PlanOp::PropertyFilter { .. })),
+        "the attribute filter stays in the tail, got: {ops:?}"
+    );
+    let [
+        ..,
+        PlanOp::Project { .. },
+        PlanOp::Limit {
+            count: None,
+            offset: Some(expr),
+        },
+    ] = ops
+    else {
+        panic!("a skip-Limit parks after the RETURN, got: {ops:?}");
+    };
+    assert!(matches!(&expr.kind, ExprKind::Literal(Value::Int64(5))));
+    assert!(
+        !ops.iter()
+            .any(|op| matches!(op, PlanOp::Sort { .. } | PlanOp::TopK { .. })),
+        "no sort or row cap may survive, got: {ops:?}"
+    );
+}
+
+#[test]
+fn leading_text_topk_offset_zero_keeps_the_offset_free_shape() {
+    let plan = plan_query_with_stats(
+        "MATCH (d:Document) RETURN d.title, text_score(d.body,'hello') AS score ORDER BY score DESC LIMIT 10 OFFSET 0",
+        &text_coverage_stats(),
+    );
+    assert!(matches!(
+        &plan.ops()[0],
+        PlanOp::TextScan {
+            mode: TextScanMode::TopK {
+                limit: ScanValue::Literal(Value::Int64(10)),
+                ..
+            },
+            ..
+        }
+    ));
+    assert!(
+        !plan
+            .ops()
+            .iter()
+            .any(|op| matches!(op, PlanOp::Limit { .. })),
+        "got: {:?}",
+        plan.ops()
+    );
+}
+
+#[test]
+fn leading_text_topk_param_offset_stays_unlowered() {
+    let plan = plan_query_with_stats(
+        "MATCH (d:Document) RETURN d.title, text_score(d.body,'hello') AS score ORDER BY score DESC LIMIT 10 OFFSET $skip",
+        &text_coverage_stats(),
+    );
+    assert!(
+        !matches!(plan.ops().first(), Some(PlanOp::TextScan { .. })),
+        "a parameter offset leaves the leading scan unlowered, got: {:?}",
+        plan.ops()
+    );
+}
+
+// A property index answers vertices of every label, so a labeled node anchored on one keeps its
+// label as an `IsLabeled` filter; the text top-k then proves the label and lowers as a barrier
+// after the index-anchored prefix, whose residual filters keep every predicate.
+#[test]
+fn index_anchored_text_topk_keeps_the_label_and_lowers_after_the_prefix() {
+    let mut stats = text_coverage_stats();
+    stats.indexed_vertex_properties.insert("year".to_string());
+    stats
+        .range_indexed_vertex_properties
+        .insert("year".to_string());
+    for query in [
+        "MATCH (d:Document) WHERE d.year > 2000 RETURN d.title, text_score(d.body,'hello') AS score ORDER BY score DESC LIMIT 10",
+        "MATCH (d:Document) WHERE d.year = 2001 RETURN d.title, text_score(d.body,'hello') AS score ORDER BY score DESC LIMIT 10",
+        "MATCH (d:Document {year: 2001}) RETURN d.title, text_score(d.body,'hello') AS score ORDER BY score DESC LIMIT 10",
+    ] {
+        let plan = plan_query_with_stats(query, &stats);
+        let ops = plan.ops();
+        assert!(
+            matches!(&ops[0], PlanOp::IndexScan { variable, property, .. } if &**variable == "d" && &**property == "year"),
+            "{query}: {ops:?}"
+        );
+        let labeled = ops.iter().any(|op| {
+            matches!(
+                op,
+                PlanOp::PropertyFilter { predicates, .. } if predicates.iter().any(|p| matches!(
+                    &p.kind,
+                    ExprKind::IsLabeled { negated: false, .. }
+                ))
+            )
+        });
+        assert!(
+            labeled,
+            "{query}: the label survives the index anchor: {ops:?}"
+        );
+        let year_rechecked = ops.iter().any(|op| matches!(
+            op,
+            PlanOp::PropertyFilter { predicates, .. } if predicates.iter().any(|p| matches!(
+                &p.kind,
+                ExprKind::Compare { left, .. } if matches!(&left.kind, ExprKind::PropertyAccess { property, .. } if property == "year")
+            ))
+        ));
+        assert!(
+            year_rechecked,
+            "{query}: the indexed predicate stays residual: {ops:?}"
+        );
+        let [
+            ..,
+            PlanOp::TextScan {
+                label,
+                mode: TextScanMode::TopK { .. },
+                ..
+            },
+            PlanOp::Project { .. },
+        ] = ops
+        else {
+            panic!("{query}: a barrier after the prefix: {ops:?}");
+        };
+        assert_eq!(&**label, "Document");
+    }
+}

@@ -69,7 +69,6 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0089](0089-permission-aware-label-bucket-restriction.md) | Unconstrained vertex scans see only the caller's granted labels |
 | [0090](0090-edge-element-id-label-attribution.md) | Edge element ids include the edge label |
 | [0092](0092-chain-survivor-receipts-for-nonleading-search-deepening.md) | Chain-survivor receipts decide NonLeading SEARCH deepening |
-| [0095](0095-candidate-scoped-nonleading-text-score.md) | Non-leading text_score ranks a Graph-produced candidate set |
 | [0103](0103-console-host-on-rune.md) | The console's graph panel is hosted on Rune, over a renderer-agnostic core |
 | [0104](0104-verus-owns-implementation-proofs.md) | Verus owns implementation proofs; Lean keeps models; Creusot is not adopted |
 | [0105](0105-linear-statements-one-container-derived-kind.md) | Linear statements are one container with a derived kind |
@@ -96,3 +95,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0138](0138-provision-deletes-add-on-canisters.md) | Provision deletes add-on canisters; the Router drives the retry |
 | [0139](0139-virtual-memories-grow-in-doubling-extents.md) | Virtual memories grow in doubling extents from a per-region first extent |
 | [0140](0140-vector-state-in-a-verified-core.md) | Vector canister state changes go through a Verus-verified core |
+| [0141](0141-filtered-text-score-top-k.md) | Filtered text_score top-k widens the TEXT request, and only small prefixes are scored as candidates |

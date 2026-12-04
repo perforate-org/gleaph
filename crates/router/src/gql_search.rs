@@ -66,6 +66,7 @@ use crate::state::RouterError;
 ///
 /// Seven positional arguments, three of them distinct reference types and two of them (`params_blob`, `mode`) easy to transpose with
 /// the caller and the store. The decoded parameter map is not a field: this entry decodes the blob itself, once.
+#[derive(Clone, Copy)]
 pub(crate) struct SearchEntry<'a> {
     pub(crate) plan: &'a PhysicalPlan,
     pub(crate) graph_id: GraphId,
@@ -304,61 +305,6 @@ where
 // ADR 0078: authz-aware iterative deepening
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// Deepening growth multiplier (ADR 0078): round `r` requests `ceil(k · c^r)`
-/// candidates with `c = 2`.
-const VECTOR_SEARCH_DEEPENING_MULTIPLIER_SHIFT: u32 = 1;
-
-/// Conservative instruction estimate charged to one deepening round against the query
-/// instruction budget (ADR 0078). It reuses the shared per-operation batch estimate and
-/// documents that relationship here instead of introducing a second limit knob.
-const VECTOR_SEARCH_ROUND_INSTRUCTION_ESTIMATE: u64 =
-    gleaph_instruction_budget::GRAPH_BATCH_INSTRUCTION_ESTIMATE_PER_OPERATION;
-
-/// Request size for deepening round `r` (ADR 0078): `ceil(k · 2^r)`, saturated at
-/// [`MAX_VECTOR_SEARCH_FILTER_CANDIDATES`]. The per-round request size rides the existing
-/// filtered-search constant: it already bounds exactly this work unit (one bounded ANN
-/// request plus its candidate handling), so its role is documented here rather than
-/// papered over with a derived value (ADR 0078). Cumulative work across rounds is
-/// bounded by the query instruction budget through [`deepening_max_rounds`] /
-/// [`deepening_may_start_round`], not by a separate constant.
-fn deepening_request_size(top_k: u32, round: u32) -> u32 {
-    let scale = 1u64
-        .checked_shl(
-            round
-                .saturating_mul(VECTOR_SEARCH_DEEPENING_MULTIPLIER_SHIFT)
-                .min(63),
-        )
-        .unwrap_or(u64::MAX);
-    u64::from(top_k)
-        .saturating_mul(scale)
-        .min(u64::from(MAX_VECTOR_SEARCH_FILTER_CANDIDATES as u32)) as u32
-}
-
-/// Maximum number of deepening rounds admitted by the query instruction budget (ADR 0078):
-/// every round is conservatively charged the shared per-operation batch estimate against
-/// [`gleaph_instruction_budget::MAX_QUERY_CALL_INSTRUCTIONS`], so cumulative candidate work
-/// stays budget-bounded without a new constant.
-fn deepening_max_rounds() -> u32 {
-    u32::try_from(gleaph_instruction_budget::max_operation_count(
-        VECTOR_SEARCH_ROUND_INSTRUCTION_ESTIMATE,
-        gleaph_instruction_budget::MAX_QUERY_CALL_INSTRUCTIONS,
-    ))
-    .unwrap_or(u32::MAX)
-}
-
-/// Whether starting deepening round `next_round` stays inside the query instruction
-/// budget bound (ADR 0078), consulting the live per-message counter on canister builds.
-fn deepening_may_start_round(next_round: u32) -> bool {
-    next_round < deepening_max_rounds()
-        && !gleaph_instruction_budget::should_cutoff(
-            gleaph_instruction_budget::MAX_QUERY_CALL_INSTRUCTIONS,
-            gleaph_instruction_budget::instruction_counter(),
-            VECTOR_SEARCH_ROUND_INSTRUCTION_ESTIMATE,
-            0,
-            0,
-        )
-}
-
 /// Why a deepening search stopped after a finished round (ADR 0078; `NonLeading` per ADR 0092).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DeepeningStop {
@@ -487,16 +433,29 @@ fn non_leading_deepening_stop(
 /// upper-bound contract, so the deterministic prefix of materialized rows is kept.
 /// Count-only results carry no materialized rows and are returned untouched.
 pub(crate) fn cap_result_rows(result: &mut GqlQueryResult, cap: u32) -> Result<(), RouterError> {
+    window_result_rows(result, 0, cap)
+}
+
+/// Keep rows `skip..skip + take` of the materialized rows, in order: the OFFSET/LIMIT window of
+/// a ranked result whose rows arrive best first. Count-only results carry no materialized rows
+/// and are returned untouched.
+pub(crate) fn window_result_rows(
+    result: &mut GqlQueryResult,
+    skip: u32,
+    take: u32,
+) -> Result<(), RouterError> {
     let Some(blob) = result.rows_blob.take() else {
         return Ok(());
     };
     let mut rows = decode_rows_blob(&blob)
         .map_err(|e| RouterError::InvalidArgument(format!("failed to decode search rows: {e}")))?;
-    if rows.rows.len() <= cap as usize {
+    let skip = (skip as usize).min(rows.rows.len());
+    if skip == 0 && rows.rows.len() <= take as usize {
         result.rows_blob = Some(blob);
         return Ok(());
     }
-    rows.rows.truncate(cap as usize);
+    rows.rows.drain(..skip);
+    rows.rows.truncate(take as usize);
     result.row_count = rows.rows.len() as u64;
     result.rows_blob = Some(encode_rows_blob(&rows).map_err(|e| {
         RouterError::InvalidArgument(format!("failed to encode capped search rows: {e}"))
@@ -505,7 +464,7 @@ pub(crate) fn cap_result_rows(result: &mut GqlQueryResult, cap: u32) -> Result<(
 }
 
 /// Execute one accepted SEARCH through the ADR 0078 deepening loop: each round requests
-/// `deepening_request_size(top_k, r)` candidates, dispatches the ordinary tail plan with
+/// `crate::deepening::request_size(top_k, r, …)` candidates, dispatches the ordinary tail plan with
 /// those seeds (grant coverage and lowered policy predicates filter inside normal
 /// execution), and stops on convergence, candidate exhaustion, or the budget bound.
 /// Non-converged stops attach the explicit truncated marker.
@@ -600,7 +559,11 @@ where
     // ADR 0092: cumulative chain-survivor totals across deepening rounds (NonLeading).
     let mut cumulative = ChainReceiptTotals::default();
     loop {
-        let request_size = deepening_request_size(top_k, round);
+        let request_size = crate::deepening::request_size(
+            top_k,
+            round,
+            MAX_VECTOR_SEARCH_FILTER_CANDIDATES as u32,
+        );
         let hits: Vec<VectorSearchHit> = if allowlist_is_empty {
             Vec::new()
         } else {
@@ -668,7 +631,7 @@ where
                 gql_result.row_count,
                 top_k,
                 candidates_exhausted,
-                deepening_may_start_round(round + 1),
+                crate::deepening::may_start_round(round + 1),
             ) {
                 None => round += 1,
                 Some(DeepeningStop::Converged) => {
@@ -705,7 +668,7 @@ where
                     cumulative,
                     top_k,
                     candidates_exhausted,
-                    deepening_may_start_round(round + 1),
+                    crate::deepening::may_start_round(round + 1),
                 ) {
                     None => round += 1,
                     Some(DeepeningStop::Converged) => {
@@ -3545,55 +3508,6 @@ mod tests {
     // ADR 0078 unit matrix: deepening arithmetic, stop transitions,
     // truncated-marker wiring, and the row cap.
     // ════════════════════════════════════════════════════════════════════
-
-    #[test]
-    fn deepening_request_size_doubles_and_saturates_at_the_filter_cap() {
-        // Round r requests ceil(k · 2^r): k, 2k, 4k ...
-        assert_eq!(deepening_request_size(10, 0), 10);
-        assert_eq!(deepening_request_size(10, 1), 20);
-        assert_eq!(deepening_request_size(10, 2), 40);
-        assert_eq!(deepening_request_size(1, 5), 32);
-
-        // The per-round request size saturates at MAX_VECTOR_SEARCH_FILTER_CANDIDATES —
-        // the same bound a filtered search already enforces (ADR 0078).
-        assert_eq!(
-            deepening_request_size(MAX_VECTOR_SEARCH_TOP_K, 0),
-            MAX_VECTOR_SEARCH_TOP_K
-        );
-        assert_eq!(
-            deepening_request_size(MAX_VECTOR_SEARCH_TOP_K, 2),
-            MAX_VECTOR_SEARCH_FILTER_CANDIDATES as u32
-        );
-        assert_eq!(
-            deepening_request_size(MAX_VECTOR_SEARCH_TOP_K, 40),
-            MAX_VECTOR_SEARCH_FILTER_CANDIDATES as u32
-        );
-        assert_eq!(
-            deepening_request_size(3, 30),
-            MAX_VECTOR_SEARCH_FILTER_CANDIDATES as u32
-        );
-        // Extreme rounds must not panic or wrap.
-        assert_eq!(
-            deepening_request_size(10, u32::MAX),
-            MAX_VECTOR_SEARCH_FILTER_CANDIDATES as u32
-        );
-    }
-
-    #[test]
-    fn deepening_rounds_are_bounded_by_the_query_budget() {
-        // The round bound derives from the shared budget constants: every round is charged
-        // the per-operation estimate against the query ceiling (ADR 0078).
-        let rounds = deepening_max_rounds();
-        assert_eq!(rounds, 10);
-        assert!(
-            u64::from(rounds) * VECTOR_SEARCH_ROUND_INSTRUCTION_ESTIMATE
-                <= gleaph_instruction_budget::MAX_QUERY_CALL_INSTRUCTIONS
-        );
-        // And the dynamic gate admits exactly the rounds below that bound in host builds
-        // (the instruction counter reads 0 off-canister).
-        assert!(!deepening_may_start_round(rounds));
-        assert!(deepening_may_start_round(rounds - 1));
-    }
 
     #[test]
     fn deepening_stop_state_transitions() {

@@ -180,6 +180,9 @@ pub(crate) fn extract_topk_order(order_by: &OrderByClause) -> Option<(TextScoreR
 /// `[seed(v), …PropertyFilters…, TopK { order_by: [text_score DESC, …], k }]`
 /// into `[TextScan { mode: TopK, … }, …PropertyFilters…]`.
 ///
+/// A literal OFFSET lowers as in the candidate lowering: the scan's limit is the `k + skip`
+/// window and a pure skip-`Limit` parks after the trailing RETURN `Project`.
+///
 /// Returns whether a rewrite happened. Coverage and label rules are enforced here:
 /// no covering text index for `(label, property)` means no lowering, and the plan then
 /// fails closed in validation because the score expression stays unfused.
@@ -190,17 +193,14 @@ pub(crate) fn apply_text_topk_lowering(
     let Some(stats) = stats else {
         return false;
     };
-    let Some(topk_idx) = ops
-        .iter()
-        .position(|op| matches!(op, PlanOp::TopK { offset: None, .. }))
-    else {
+    let Some(topk_idx) = ops.iter().position(|op| matches!(op, PlanOp::TopK { .. })) else {
         return false;
     };
-    let (score, k) = {
+    let (score, k, skip) = {
         let PlanOp::TopK {
             order_by,
             k,
-            offset: None,
+            offset,
             ..
         } = &ops[topk_idx]
         else {
@@ -209,11 +209,29 @@ pub(crate) fn apply_text_topk_lowering(
         let Some(k_value) = const_int64(k) else {
             return false;
         };
+        // A fused OFFSET is literal-only, as in the candidate lowering: the scan carries the
+        // `k + skip` window and a pure skip-`Limit` parks after the RETURN, so the skip applies
+        // after ranking.
+        let skip = match offset {
+            None => 0,
+            Some(expr) => match const_int64(expr) {
+                Some(n) if n >= 0 => n,
+                _ => return false,
+            },
+        };
+        if skip > 0
+            && (ops.len() != topk_idx + 2 || !matches!(ops[topk_idx + 1], PlanOp::Project { .. }))
+        {
+            return false;
+        }
+        let Some(window) = k_value.checked_add(skip) else {
+            return false;
+        };
         // The leading seed path stays DESC-only: an ASC top-k over the whole
         // index needs a bottom-k TEXT driver (a separate slice), so any
         // non-DESC rank keeps the TopK residual and fails closed downstream.
         match extract_topk_order(order_by) {
-            Some((score, TextTopkRank::ScoreDescNullsLast)) => (score, k_value),
+            Some((score, TextTopkRank::ScoreDescNullsLast)) => (score, window, skip),
             _ => return false,
         }
     };
@@ -254,6 +272,9 @@ pub(crate) fn apply_text_topk_lowering(
                 rank: TextTopkRank::ScoreDescNullsLast,
             };
             ops.remove(topk_idx);
+            if skip > 0 {
+                ops.push(skip_limit_op(skip));
+            }
             return true;
         }
         // A surviving leading `TextScan { Threshold }` whose halves disagree on any of
@@ -287,6 +308,9 @@ pub(crate) fn apply_text_topk_lowering(
     ops[0] = text_scan;
     // Drop the TopK op; the TextScan delivers deterministic (score DESC, key ASC) order.
     ops.remove(topk_idx);
+    if skip > 0 {
+        ops.push(skip_limit_op(skip));
+    }
     true
 }
 
@@ -466,6 +490,21 @@ pub fn proven_prefix_label(prefix: &[PlanOp], variable: &str) -> Option<String> 
                     return None;
                 };
                 labels.insert(l.to_string());
+            }
+            // A property index answers every label: the label is proven by the
+            // `IsLabeled` filter the planner keeps beside it.
+            PlanOp::IndexScan { variable: v, .. }
+            | PlanOp::IndexIntersection { variable: v, .. }
+                if v.as_ref() == variable =>
+            {
+                *bound = true;
+            }
+            PlanOp::PropertyFilter { predicates, .. } => {
+                labels.extend(
+                    predicates
+                        .iter()
+                        .filter_map(|predicate| is_labeled_name(predicate, variable)),
+                );
             }
             PlanOp::ExpandFilter {
                 dst, dst_filter, ..

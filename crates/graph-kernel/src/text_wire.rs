@@ -1,7 +1,8 @@
 //! Shared wire facts for the TEXT index canister.
 //!
 //! The text canister, the Router and the Graph all speak these values: `admin_flush` returns
-//! [`FlushReport`], `search_candidates` admits at most [`MAX_CANDIDATE_KEYS`] keys, every hit's
+//! [`FlushReport`], `search` answers at most [`MAX_SEARCH_K`] hits, `search_candidates` admits at
+//! most [`MAX_CANDIDATE_KEYS`] keys, every hit's
 //! score is fixed point with [`TEXT_SCORE_FRACTION_BITS`] fractional bits, and documents travel
 //! to `ingest_text` in [`TextPart`]s cut by [`split_document`] within the per-call bounds
 //! [`MAX_DOCS_PER_INGEST`] and [`MAX_KEYS_PER_DELETE`]. They live here so the sides cannot drift.
@@ -10,11 +11,17 @@ use crate::provisioning::init_args::TextDocumentLimit;
 use candid::CandidType;
 use serde::{Deserialize, Serialize};
 
+/// Upper bound on hits per `search` / `search_phrase` call: a larger `k` clamps to it.
+///
+/// The Router widens a filtered top-k by asking for more hits round by round, up to this many;
+/// a filter that keeps fewer than `k` of them ends the search with the result marked truncated.
+pub const MAX_SEARCH_K: u32 = 4096;
+
 /// Upper bound on distinct candidate keys per `search_candidates` call.
 ///
 /// The Router's prefix cap funnels at most this many TEXT keys into one call; larger sets are
 /// rejected before any posting work.
-pub const MAX_CANDIDATE_KEYS: usize = 256;
+pub const MAX_CANDIDATE_KEYS: usize = 4096;
 
 /// Upper bound on documents (parts) per `ingest_text` call.
 pub const MAX_DOCS_PER_INGEST: usize = 1_000;

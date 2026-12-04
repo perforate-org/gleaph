@@ -34,7 +34,7 @@ shard applies them as an inner join on the bound vertex, preserving row multipli
 receives a `SEARCH` without resolved hits fails rather than skipping it.
 ([ADR 0078](../adr/0078-authz-aware-vector-search.md),
 [ADR 0092](../adr/0092-chain-survivor-receipts-for-nonleading-search-deepening.md),
-[ADR 0095](../adr/0095-candidate-scoped-nonleading-text-score.md))
+[ADR 0141](../adr/0141-filtered-text-score-top-k.md))
 
 ## Element identity across operators
 
