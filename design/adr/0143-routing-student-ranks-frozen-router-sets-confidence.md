@@ -13,3 +13,18 @@ Both models share one feature extraction. The canister verifies and decodes the 
 - Calibration of the reported top probability is the frozen router's, so it is underconfident now that the chosen operation is right more often (gate ECE 0.07 to 0.19).
 - A better confidence model can replace the frozen router's role without touching stored thresholds only if it keeps their scale; otherwise graphs are recalibrated.
 - Training, selection and scores live in glev (`crates/glev-student`, `glev-eval --hybrid`, `baselines/hybrid-v2.*`).
+
+## Update (2026-12-05): hybrid v3 adds a static-embedding tie-breaker
+
+glev `add82b8` (perforate-org/glev#6) ships `glev-hybrid` v3, and `routing_model_version` is now 3. The ranking is the student's log-probability plus 6 × the cosine between the question and each card. The cosine uses static word vectors: `static-similarity-mrl-multilingual-v1`, Apache-2.0, cut to 128 dimensions and stored as int8, with glev's own WordPiece tokenizer. Confidence is still the frozen router's, so thresholds keep their meaning.
+
+Measured on glev's evaluation, against v2 on the same questions:
+
+- pooled/test top-1 rose from 93.4% to 95.0% (+1.6, 95% CI +0.6 to +2.6).
+- blind/test rose from 92.8% to 94.4%.
+
+Costs:
+
+- Per question, about 6M instructions with card vectors cached, or 9M without. Query calls do not keep heap changes, so on mainnet a query pays the uncached cost.
+- Loading the embeddings takes 0.99B instructions in `init`/`post_upgrade`.
+- The wasm is about 14.8 MB; it installs through the chunked artifact catalog.
