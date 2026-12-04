@@ -1,0 +1,15 @@
+# The routing student ranks the operations and the frozen router sets the confidence
+
+The general route (ADR 0114) now chooses the operation with `glev-student`, the frozen router's 29 features plus a hashed character/word n-gram match between the question and each operation card. On the routing fixture's test splits it raises top-1 from 83.3% to 94.4% on the real gate schemas, from 91.7% to 100% on the held-out ones and from 83.3% to 100% on the synthetic held-out schemas, with no suite lower. On its own, though, the student is confident on out-of-scope questions the rule misses ("What's the population of Paris?" against a cities graph: 0.66, where the frozen router gives 0.197). At the default per-graph threshold of 0.2 the gate suite's out-of-scope abstention would fall from 100% to 50%. So the inference canister answers with the hybrid (`glev_student::frozen_hybrid`): the frozen router's probabilities, sorted, given to the operations in the student's order, with later ranks lowered by 1e-12 where the frozen router ties so that the student, not the id, picks among tied operations. The top probability, which the per-graph `abstain_threshold` and `gleaph ask --calibrate` read, is bit-for-bit the frozen router's. Stored thresholds therefore keep their meaning, abstention and coverage are unchanged on every suite, and only the chosen operation moves. `model_version` is 2.
+
+Both models share one feature extraction. The canister verifies and decodes the embedded artifacts in `init` and `post_upgrade`, since a query's heap writes are discarded and would otherwise redo the 1 MiB checksum on every call. Measured with the PocketIC bench (6 to 50 operations, 32 to 256 tokens): 48M to 168M instructions, against 50M to 265M before. The wasm grows from 2.2 MB to 3.3 MB.
+
+## Considered Options
+- The student alone with recalibrated thresholds: per-suite calibrated thresholds rise to 0.75 to 0.93 on gate and vary by seed, a single default either answers out-of-scope questions or abstains on half the knowledge suite, and every stored graph threshold would need recalibrating.
+- Uniform targets for the out-of-scope training questions (outlier exposure): with the 25 available questions it did not lower the student's confidence on the gate and holdout out-of-scope questions.
+- Distilling the Clef 27B teacher: every mix of its distributions made the dev splits worse, because it reads several generated phrasings as a different operation than their templates. The student is trained on the expected operations only (glev PR #3).
+
+## Consequences
+- Calibration of the reported top probability is the frozen router's, so it is underconfident now that the chosen operation is right more often (gate ECE 0.07 to 0.19).
+- A better confidence model can replace the frozen router's role without touching stored thresholds only if it keeps their scale; otherwise graphs are recalibrated.
+- Training, selection and scores live in glev (`crates/glev-student`, `glev-eval --hybrid`, `baselines/hybrid-v2.*`).
