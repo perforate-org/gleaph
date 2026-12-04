@@ -113,6 +113,7 @@ mod policy_pushdown;
 mod prepared;
 mod prepared_documentation;
 mod provisioning;
+mod rank_fusion;
 mod rbac;
 mod reclaim;
 mod recovery;

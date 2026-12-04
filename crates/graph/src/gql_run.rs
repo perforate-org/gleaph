@@ -3136,6 +3136,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: Expr::var("query"),
                     limit: Expr::int(10),
@@ -3240,6 +3241,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: Expr::var("query"),
                     limit: Expr::int(10),
@@ -3342,6 +3344,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: Expr::var("query"),
                     limit: Expr::int(10),
@@ -3441,6 +3444,7 @@ mod tests {
             PlanOp::Search {
                 binding: "d".into(),
                 provider: SearchProviderPlan::VectorIndex {
+                    text: None,
                     index_name: vec!["doc_vec".into()],
                     query: Expr::var("query"),
                     limit: Expr::int(10),

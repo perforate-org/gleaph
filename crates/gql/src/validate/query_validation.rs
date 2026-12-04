@@ -74,8 +74,9 @@ fn validate_linear_query(
                         s.binding
                     )));
                 }
-                validate_expr(s.provider.query(), &scope, &graph_scope)?;
-                validate_expr(s.provider.limit(), &scope, &graph_scope)?;
+                for operand in s.provider.operands() {
+                    validate_expr(operand, &scope, &graph_scope)?;
+                }
                 if let Some(filter) = s.provider.filter() {
                     validate_expr(filter, &scope, &graph_scope)?;
                 }
@@ -145,8 +146,9 @@ fn validate_linear_query(
                                     s.binding
                                 )));
                             }
-                            validate_expr(s.provider.query(), &scope, &graph_scope)?;
-                            validate_expr(s.provider.limit(), &scope, &graph_scope)?;
+                            for operand in s.provider.operands() {
+                                validate_expr(operand, &scope, &graph_scope)?;
+                            }
                             if let Some(filter) = s.provider.filter() {
                                 validate_expr(filter, &scope, &graph_scope)?;
                             }

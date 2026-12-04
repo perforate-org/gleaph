@@ -1419,3 +1419,39 @@ fn bench_graph_batch_chunk_len_for_dispatches_adversarial() -> canbench_rs::Benc
         "graph_batch_chunk_len_adversarial",
     )
 }
+
+/// Two rankings of `window` vertices each, half of them in both lists (in another order), as a
+/// hybrid `SEARCH` round fuses them (ADR 0142).
+fn bench_rank_fusion(window: u32, scope: &'static str) -> canbench_rs::BenchResult {
+    use gleaph_graph_kernel::federation::ShardId;
+    use gleaph_graph_kernel::vector_index::VectorSubject;
+    let vertex = |vertex_id: u32| VectorSubject::Vertex {
+        shard_id: ShardId::new(0),
+        vertex_id,
+    };
+    let vector: Vec<VectorSubject> = (0..window).map(vertex).collect();
+    let text: Vec<VectorSubject> = (0..window)
+        .map(|rank| vertex(window / 2 + rank.wrapping_mul(7919) % window))
+        .collect();
+    canbench_rs::bench_fn(|| {
+        let _scope = canbench_rs::bench_scope(scope);
+        let ranking = |keys| crate::rank_fusion::Ranking {
+            keys,
+            weight: crate::rank_fusion::FusionWeight::ONE,
+        };
+        black_box(crate::rank_fusion::reciprocal_rank_fusion(&[
+            ranking(black_box(&vector)),
+            ranking(black_box(&text)),
+        ]));
+    })
+}
+
+#[bench(raw)]
+fn bench_hybrid_rank_fusion_100() -> canbench_rs::BenchResult {
+    bench_rank_fusion(100, "hybrid_rank_fusion_100")
+}
+
+#[bench(raw)]
+fn bench_hybrid_rank_fusion_4096() -> canbench_rs::BenchResult {
+    bench_rank_fusion(4096, "hybrid_rank_fusion_4096")
+}

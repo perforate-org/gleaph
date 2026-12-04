@@ -3545,10 +3545,8 @@ pub fn user_vertex_label_id(env: &FederationEnv) -> u16 {
         .raw()
 }
 
-/// Register and fully activate a single-shard vector index for the social demo graph.
-///
-/// Registers `embedding_name` with dimension `dims` and `L2Squared` metric, enables global vector
-/// dispatch, wires the graph shard to `vector`, and attaches the shard bidirectionally.
+/// Register and fully activate a single-shard vector index over the social demo's `User` label
+/// ([`fully_activate_vector_index`]).
 pub fn fully_activate_social_vector_index(
     env: &FederationEnv,
     vector: Principal,
@@ -3556,12 +3554,26 @@ pub fn fully_activate_social_vector_index(
     embedding_name: &str,
     dims: u16,
 ) {
+    fully_activate_vector_index(env, vector, index_id, embedding_name, dims, "User");
+}
+
+/// Register and fully activate a single-shard `L2Squared` vector index over `label`: registers
+/// `embedding_name` with dimension `dims`, enables global vector dispatch, wires the graph shard
+/// to `vector`, and attaches the shard bidirectionally.
+pub fn fully_activate_vector_index(
+    env: &FederationEnv,
+    vector: Principal,
+    index_id: u32,
+    embedding_name: &str,
+    dims: u16,
+    label: &str,
+) {
     let register_args = RegisterVectorIndexArgs {
         logical_graph_name: GRAPH_NAME.to_string(),
         embedding_name: embedding_name.to_string(),
         index_id,
         dims,
-        labels: vec!["User".to_string()],
+        labels: vec![label.to_string()],
         metric: Some(VectorMetric::L2Squared),
         encoding: None,
         target: Some(vector),

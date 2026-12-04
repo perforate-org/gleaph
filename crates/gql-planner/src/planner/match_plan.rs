@@ -559,13 +559,16 @@ BindingKind::Edge)
             }
             let provider = match &s.provider {
                 SearchProvider::VectorIndex(spec) => SearchProviderPlan::VectorIndex {
-                    index_name: spec
-                        .index_name
-                        .parts
-                        .iter()
-                        .map(|s| Str::from(s.as_str()))
-                        .collect(),
+                    index_name: object_name_parts(&spec.index_name),
                     query: spec.query.clone(),
+                    text: spec.text.as_ref().map(|text| {
+                        Box::new(TextRetrieverPlan {
+                            index_name: object_name_parts(&text.index_name),
+                            query: text.query.clone(),
+                            vector_weight: text.weights.vector.clone(),
+                            text_weight: text.weights.text.clone(),
+                        })
+                    }),
                     limit: spec.limit.clone(),
                     filter: spec.filter.clone(),
                 },
@@ -811,6 +814,14 @@ pub(super) fn plan_in_graph_scope(
         sub_plan: Some(sub_ops),
     });
     Ok(())
+}
+
+/// The dotted parts of an index name, as a plan carries them.
+fn object_name_parts(name: &ObjectName) -> Vec<Str> {
+    name.parts
+        .iter()
+        .map(|part| Str::from(part.as_str()))
+        .collect()
 }
 
 mod path;

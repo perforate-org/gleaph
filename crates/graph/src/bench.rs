@@ -2061,6 +2061,7 @@ fn search_join_plan() -> PhysicalPlan {
         PlanOp::Search {
             binding: "d".into(),
             provider: SearchProviderPlan::VectorIndex {
+                text: None,
                 index_name: vec!["bench_vec".into()],
                 query: Expr::new(ExprKind::Literal(Value::Bytes(vec![0; 12]))),
                 limit: Expr::int(SEARCH_JOIN_HITS_M as i64),

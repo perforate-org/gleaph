@@ -3000,6 +3000,26 @@ impl<'a> Formatter<'a> {
             self.kw("FOR"),
             self.expr(&spec.query)?
         );
+        if let Some(text) = &spec.text {
+            if let Some(weight) = &text.weights.vector {
+                s.insert_str(
+                    s.len() - 1,
+                    &format!(" {} {}", self.kw("WEIGHT"), self.expr(weight)?),
+                );
+            }
+            s.push_str(&format!(
+                "{}, {} {} {} {}",
+                self.options.indentation,
+                self.kw("TEXT INDEX"),
+                self.name(&text.index_name),
+                self.kw("FOR"),
+                self.expr(&text.query)?
+            ));
+            if let Some(weight) = &text.weights.text {
+                s.push_str(&format!(" {} {}", self.kw("WEIGHT"), self.expr(weight)?));
+            }
+            s.push('\n');
+        }
         if let Some(filter) = &spec.filter {
             s.push_str(&format!(
                 "{}{} {}\n",

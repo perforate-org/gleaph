@@ -1281,8 +1281,9 @@ fn collect_property_uses_in_ops(ops: &[PlanOp], uses: &mut PlanPropertyUses) {
                 collect_read_properties_from_expr(condition, uses);
             }
             PlanOp::Search { provider, .. } => {
-                collect_read_properties_from_expr(provider.query(), uses);
-                collect_read_properties_from_expr(provider.limit(), uses);
+                for operand in provider.operands() {
+                    collect_read_properties_from_expr(operand, uses);
+                }
                 if let Some(filter) = provider.filter() {
                     collect_read_properties_from_expr(filter, uses);
                 }
@@ -1430,9 +1431,23 @@ pub enum SearchProviderPlan {
     VectorIndex {
         index_name: Vec<Str>,
         query: Expr,
+        /// The full-text index ranked alongside the vector index in a hybrid search.
+        text: Option<Box<TextRetrieverPlan>>,
         limit: Expr,
         filter: Option<Expr>,
     },
+}
+
+/// `TEXT INDEX name FOR query` of a hybrid search: the Router fuses its ranking with the
+/// vector index's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextRetrieverPlan {
+    pub index_name: Vec<Str>,
+    pub query: Expr,
+    /// `WEIGHT` of the vector index's ranking; absent is 1.
+    pub vector_weight: Option<Expr>,
+    /// `WEIGHT` of this index's ranking; absent is 1.
+    pub text_weight: Option<Expr>,
 }
 
 impl SearchProviderPlan {
@@ -1455,6 +1470,29 @@ impl SearchProviderPlan {
         match self {
             Self::VectorIndex { filter, .. } => filter.as_ref(),
         }
+    }
+
+    /// The full-text index of a hybrid search.
+    #[must_use]
+    pub fn text(&self) -> Option<&TextRetrieverPlan> {
+        match self {
+            Self::VectorIndex { text, .. } => text.as_deref(),
+        }
+    }
+
+    /// Every operand evaluated once per search rather than per row: the vector query, the text
+    /// query and the weights of a hybrid search, and the limit. The filter is not one of them.
+    pub fn operands(&self) -> impl Iterator<Item = &Expr> {
+        let text = self.text();
+        [
+            Some(self.query()),
+            text.map(|text| &text.query),
+            text.and_then(|text| text.vector_weight.as_ref()),
+            text.and_then(|text| text.text_weight.as_ref()),
+            Some(self.limit()),
+        ]
+        .into_iter()
+        .flatten()
     }
 }
 

@@ -70,8 +70,9 @@ fn collect_all_expressions(ops: &[PlanOp]) -> Vec<&Expr> {
                 }
             }
             PlanOp::Search { provider, .. } => {
-                collect_subexprs(provider.query(), &mut exprs);
-                collect_subexprs(provider.limit(), &mut exprs);
+                for operand in provider.operands() {
+                    collect_subexprs(operand, &mut exprs);
+                }
                 if let Some(filter) = provider.filter() {
                     collect_subexprs(filter, &mut exprs);
                 }
