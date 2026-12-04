@@ -8,7 +8,7 @@
 repository = "perforate-org/glev"
 tag = "glev-0.1.0"
 version = "0.1.0"
-runtime_revision = "40eb8e54d606e85a870e4a20a4632c0ff58bb3ca"
+runtime_revision = "02d106da78f18c36ab356292d31df103d46e80ed"
 
 [wire]
 version = 1
