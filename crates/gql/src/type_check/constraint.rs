@@ -666,39 +666,39 @@ impl ConstraintSet {
                         );
                     }
                 }
-                TypedConstraint::FunctionCall {
-                    name: _name,
-                    args: _args,
-                    span: _span,
-                } => {
+                #[cfg_attr(
+                    not(feature = "cypher"),
+                    expect(unused_variables, reason = "only the Cypher checks read the call")
+                )]
+                TypedConstraint::FunctionCall { name, args, span } => {
                     // GQL standard: no argument-type constraints for generic FunctionCall.
                     // Cypher-only checks below.
                     #[cfg(feature = "cypher")]
                     {
-                        let lower = _name.to_ascii_lowercase();
+                        let lower = name.to_ascii_lowercase();
                         match lower.as_str() {
-                            "id" | "labels" if _args.len() == 1 => {
-                                let ty = self.get(_args[0]);
+                            "id" | "labels" if args.len() == 1 => {
+                                let ty = self.get(args[0]);
                                 if !is_unknown(ty) && !matches!(ty, Type::Node(_)) {
                                     env.warn_at_with_provenance(
                                         WarningKind::FunctionArgMismatch,
                                         format!(
                                             "[phase-b] {lower}() expects a node argument, got {ty:?}"
                                         ),
-                                        *_span,
+                                        *span,
                                         super::env::WarningProvenance::Constraint(idx),
                                     );
                                 }
                             }
-                            "type" if _args.len() == 1 => {
-                                let ty = self.get(_args[0]);
+                            "type" if args.len() == 1 => {
+                                let ty = self.get(args[0]);
                                 if !is_unknown(ty) && !matches!(ty, Type::Edge(_)) {
                                     env.warn_at_with_provenance(
                                         WarningKind::FunctionArgMismatch,
                                         format!(
                                             "[phase-b] type() expects an edge argument, got {ty:?}"
                                         ),
-                                        *_span,
+                                        *span,
                                         super::env::WarningProvenance::Constraint(idx),
                                     );
                                 }

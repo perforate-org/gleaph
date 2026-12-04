@@ -45,8 +45,8 @@ fn compare_path_elements(
     use crate::types::PathElement;
 
     match (left, right) {
-        (PathElement::Vertex(a), PathElement::Vertex(b)) => a.cmp(b),
-        (PathElement::Edge(a), PathElement::Edge(b)) => a.cmp(b),
+        (PathElement::Vertex(a), PathElement::Vertex(b))
+        | (PathElement::Edge(a), PathElement::Edge(b)) => a.cmp(b),
         (PathElement::Vertex(_), PathElement::Edge(_)) => Ordering::Less,
         (PathElement::Edge(_), PathElement::Vertex(_)) => Ordering::Greater,
     }
@@ -83,8 +83,9 @@ pub fn compare_values(left: &Value, right: &Value) -> Option<Ordering> {
         (Value::Text(a), Value::Text(b)) => Some(a.cmp(b)),
         (Value::Bytes(a), Value::Bytes(b)) => Some(a.cmp(b)),
         (Value::Date(a), Value::Date(b)) => Some(a.cmp(b)),
-        (Value::Time(a), Value::Time(b)) => Some(a.cmp(b)),
-        (Value::LocalTime(a), Value::LocalTime(b)) => Some(a.cmp(b)),
+        (Value::Time(a), Value::Time(b)) | (Value::LocalTime(a), Value::LocalTime(b)) => {
+            Some(a.cmp(b))
+        }
         (Value::DateTime(s1, n1), Value::DateTime(s2, n2)) => Some((s1, n1).cmp(&(s2, n2))),
         (Value::LocalDateTime(s1, n1), Value::LocalDateTime(s2, n2)) => {
             Some((s1, n1).cmp(&(s2, n2)))

@@ -8,12 +8,6 @@
     clippy::exhaustive_structs,
     reason = "Candid records: the fields are the wire contract, and both ends build them by literal"
 )]
-#![expect(
-    clippy::as_conversions,
-    clippy::expect_used,
-    reason = "existing violations; remove each lint as the crate becomes clean of it"
-)]
-
 use candid::{CandidType, Principal};
 use serde::{Deserialize, Serialize};
 
@@ -349,6 +343,10 @@ pub enum FailedCanisterRepair {
 }
 
 #[cfg(feature = "stable")]
+#[expect(
+    clippy::expect_used,
+    reason = "Storable cannot return an error: a stored value that fails to encode or decode is a broken invariant"
+)]
 mod stable {
     use super::BootstrapAuthEntry;
     use candid::{Decode, Encode};
@@ -362,11 +360,14 @@ mod stable {
         };
 
         fn to_bytes(&self) -> Cow<'_, [u8]> {
-            Cow::Owned(vec![*self as u8])
+            Cow::Owned(self.into_bytes())
         }
 
         fn into_bytes(self) -> Vec<u8> {
-            vec![self as u8]
+            vec![match self {
+                Self::OwnDeployment => 0,
+                Self::Relay => 1,
+            }]
         }
 
         fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {

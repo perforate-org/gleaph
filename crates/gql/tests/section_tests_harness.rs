@@ -18,5 +18,12 @@
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]
+#![cfg_attr(
+    not(feature = "cypher"),
+    expect(
+        clippy::match_wildcard_for_single_variants,
+        reason = "without `cypher` the wildcard arms cover one variant; they stay wildcards so the tests read the same either way"
+    )
+)]
 
 mod section_tests;

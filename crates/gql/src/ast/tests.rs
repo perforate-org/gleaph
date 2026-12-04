@@ -669,6 +669,10 @@ fn linear_query_parts_only() {
 }
 
 #[cfg(all(test, feature = "ast-rkyv-no-span"))]
+#[expect(
+    unsafe_code,
+    reason = "each test reads back bytes it has just serialized, so they are a valid archive"
+)]
 mod rkyv_roundtrip_tests {
     use crate::token::Span;
 

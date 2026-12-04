@@ -3,10 +3,6 @@
 //! These test cases cover the full range of GQL syntax supported by the parser,
 //! adapted from the old gleaph test suite and extended for GQL compliance.
 
-#![expect(
-    clippy::expect_used,
-    reason = "test helpers report a failure by panicking, as the test itself would"
-)]
 #![cfg_attr(
     test,
     expect(
@@ -891,6 +887,10 @@ fn in_list_numbers() {
 
 /// Extract the top-level WHERE expression of the first MATCH in a program.
 #[cfg(feature = "cypher")]
+#[expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 fn where_expr_of_first_match(program: &gleaph_gql::ast::GqlProgram) -> &gleaph_gql::ast::Expr {
     use gleaph_gql::ast::{LinearQueryStatement, SimpleQueryStatement};
 

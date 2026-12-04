@@ -551,28 +551,25 @@ fn infer_aggregate(env: &TypeEnv<'_>, func: AggregateFunc, arg: Option<&Expr>) -
 
 // ── Function call inference ──
 
-fn infer_function_call(name: &str, _env: &TypeEnv<'_>, _args: &[Expr]) -> Type {
+fn infer_function_call(name: &str, env: &TypeEnv<'_>, args: &[Expr]) -> Type {
     let lower = name.to_ascii_lowercase();
-    match lower.as_str() {
-        // ── GQL standard functions that reach FunctionCall ──
-        // Most GQL functions are parsed as dedicated AST nodes and never arrive here.
-        // SUBSTRING is the only GQL standard function without a dedicated ExprKind.
-        "substring" => Type::Scalar(ValueType::String {
+    // ── GQL standard functions that reach FunctionCall ──
+    // Most GQL functions are parsed as dedicated AST nodes and never arrive here.
+    // SUBSTRING is the only GQL standard function without a dedicated ExprKind.
+    if lower == "substring" {
+        Type::Scalar(ValueType::String {
             min_length: None,
             max_length: None,
-        }),
-        _ => {
-            #[cfg(feature = "cypher")]
-            {
-                return infer_cypher_function(&lower, _env, _args);
-            }
-            #[cfg_attr(
-                feature = "cypher",
-                expect(unreachable_code, reason = "the Cypher arm above returns")
-            )]
-            Type::Unknown
-        }
+        })
+    } else {
+        infer_cypher_function(&lower, env, args)
     }
+}
+
+/// Without the `cypher` feature no other function has a known result type.
+#[cfg(not(feature = "cypher"))]
+fn infer_cypher_function(_name: &str, _env: &TypeEnv<'_>, _args: &[Expr]) -> Type {
+    Type::Unknown
 }
 
 /// Cypher-only function return types.

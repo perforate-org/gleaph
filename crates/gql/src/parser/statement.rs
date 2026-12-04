@@ -3,11 +3,11 @@
 
 use crate::ast::{
     BindingTypeAnnotation, CallProcedureStatement, CompositeQueryExpr, DeleteDetach,
-    DeleteStatement, FilterStatement, ForOrdinality, ForStatement, GqlProgram, GraphPattern,
-    InlineProcedureCall, InlineProcedureScope, InsertStatement, IsOrColon, LetBinding,
-    LetStatement, LinearQueryStatement, MatchStatement, NextStatement, ObjectName,
-    ProcedureBindingDefinition, ProcedureBindingInitializer, ProcedureBindingKind, RemoveItem,
-    RemoveStatement, ResultStatement, SchemaReference, SetItem, SetOp, SetQuantifier, SetStatement,
+    DeleteStatement, FilterStatement, ForOrdinality, ForStatement, GqlProgram, InlineProcedureCall,
+    InlineProcedureScope, InsertStatement, IsOrColon, LetBinding, LetStatement,
+    LinearQueryStatement, MatchStatement, NextStatement, ObjectName, ProcedureBindingDefinition,
+    ProcedureBindingInitializer, ProcedureBindingKind, RemoveItem, RemoveStatement,
+    ResultStatement, SchemaReference, SetItem, SetOp, SetQuantifier, SetStatement,
     SimpleQueryStatement, Statement, StatementBlock, TransactionActivity, TransactionEnd,
     TypedPrefix,
 };
@@ -1835,12 +1835,12 @@ fn normalize_policy_predicate(
 /// reusing the comparison DSL against the terminal variable.
 #[cfg(feature = "gleaph")]
 fn extract_grant_chain(
-    pattern: &GraphPattern,
+    pattern: &crate::ast::GraphPattern,
     source_variable: &str,
 ) -> Result<GrantChain, GqlError> {
-    use crate::ast::PathPatternExpr;
-
     use crate::MAX_CHAIN_HOPS;
+    use crate::ast::PathPatternExpr;
+    use crate::types::EdgeDirection as PatternDirection;
 
     if pattern.match_mode.is_some() || pattern.keep.is_some() {
         return Err(GqlError::Parse(
@@ -1970,7 +1970,6 @@ fn extract_grant_chain(
                         .into(),
                 )),
             };
-            use crate::types::EdgeDirection as PatternDirection;
             let direction = match edge.direction {
                 // The pattern grammar spells the undirected form as `AnyDirection`
                 // (and `Undirected` internally); both are the grant's undirected hop.
@@ -1999,10 +1998,11 @@ fn extract_grant_chain(
                 .into(),
         ));
     };
-    let terminal_variable = variables
-        .last()
-        .cloned()
-        .expect("terminal variable was pushed");
+    let Some(terminal_variable) = variables.last().cloned() else {
+        return Err(GqlError::Parse(
+            "EXISTS in conditional policies needs a chain that ends at a vertex".into(),
+        ));
+    };
     let terminal_conjuncts = normalize_policy_predicate(terminal_expr, &terminal_variable, "")?;
     if terminal_conjuncts.is_empty() || terminal_conjuncts.len() > MAX_GRANT_CONDITION_CONJUNCTS {
         return Err(GqlError::Parse(format!(
@@ -2186,6 +2186,10 @@ mod search_feature_boundary_tests {
 }
 
 #[cfg(all(test, feature = "gleaph"))]
+#[expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 mod search_parser_tests {
     use super::*;
     use crate::ast::{
@@ -2374,6 +2378,10 @@ mod search_parser_tests {
 }
 
 #[cfg(all(test, feature = "gleaph"))]
+#[expect(
+    clippy::expect_used,
+    reason = "test helpers report a failure by panicking, as the test itself would"
+)]
 mod grant_parser_tests {
     use super::*;
     use crate::ast::{
@@ -2382,6 +2390,7 @@ mod grant_parser_tests {
     };
     use crate::parser;
     use crate::token::Span;
+    use std::fmt::Write as _;
 
     /// First simple query part of the single-statement program `input`.
     fn first_part(input: &str) -> SimpleQueryStatement {
@@ -2713,7 +2722,7 @@ mod grant_parser_tests {
     fn conditional_policy_enforces_the_conjunction_depth_cap() {
         let mut where_clause = String::from("v.p0 = 0");
         for index in 1..12 {
-            where_clause.push_str(&format!(" AND v.p{index} = {index}"));
+            write!(where_clause, " AND v.p{index} = {index}").expect("a String accepts any write");
         }
         let input =
             format!("GRANT READ ON GRAPH g NODES T FOR (v:T) WHERE {where_clause} TO PUBLIC");

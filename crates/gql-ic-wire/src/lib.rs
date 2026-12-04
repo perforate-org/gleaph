@@ -12,7 +12,6 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::indexing_slicing,
-    clippy::too_many_lines,
     clippy::wildcard_enum_match_arm,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -538,6 +537,34 @@ impl CandidType for Float256 {
     }
 }
 
+/// Decode a wire `Float128`: its 16 little-endian bytes.
+#[cfg(feature = "nightly-f128")]
+fn float128_into_value(bytes: &[u8]) -> Result<Value, GqlWireDecodeError> {
+    let bytes =
+        <[u8; 16]>::try_from(bytes).map_err(|_| GqlWireDecodeError::InvalidNumeric("Float128"))?;
+    Ok(Value::Float128(f128::from_bits(u128::from_le_bytes(bytes))))
+}
+
+/// Without `nightly-f128` this crate cannot hold a `Float128`.
+#[cfg(not(feature = "nightly-f128"))]
+fn float128_into_value(_bytes: &[u8]) -> Result<Value, GqlWireDecodeError> {
+    Err(GqlWireDecodeError::UnsupportedValue("Float128"))
+}
+
+/// Decode a wire `Float256`: its 32 little-endian bytes.
+#[cfg(feature = "f256")]
+fn float256_into_value(bytes: &[u8]) -> Result<Value, GqlWireDecodeError> {
+    let bytes =
+        <[u8; 32]>::try_from(bytes).map_err(|_| GqlWireDecodeError::InvalidNumeric("Float256"))?;
+    Ok(Value::Float256(f256::f256::from_le_bytes(bytes)))
+}
+
+/// Without `f256` this crate cannot hold a `Float256`.
+#[cfg(not(feature = "f256"))]
+fn float256_into_value(_bytes: &[u8]) -> Result<Value, GqlWireDecodeError> {
+    Err(GqlWireDecodeError::UnsupportedValue("Float256"))
+}
+
 /// Signed 256-bit integer row binding used by generated canister bindings.
 ///
 /// Serde and Candid both use the decimal textual form (matching the JSON row projection); the
@@ -982,29 +1009,8 @@ impl GqlWireValue {
             }
             Self::Float32(value) => Value::Float32(value),
             Self::Float64(value) => Value::Float64(value),
-            Self::Float128(bytes) => {
-                #[cfg(feature = "nightly-f128")]
-                {
-                    let bytes = <[u8; 16]>::try_from(bytes.as_slice())
-                        .map_err(|_| GqlWireDecodeError::InvalidNumeric("Float128"))?;
-                    Value::Float128(f128::from_bits(u128::from_le_bytes(bytes)))
-                }
-                #[cfg(not(feature = "nightly-f128"))]
-                {
-                    let _ = bytes;
-                    return Err(GqlWireDecodeError::UnsupportedValue("Float128"));
-                }
-            }
-            #[cfg(feature = "f256")]
-            Self::Float256(bytes) => {
-                let bytes = <[u8; 32]>::try_from(bytes.as_slice())
-                    .map_err(|_| GqlWireDecodeError::InvalidNumeric("Float256"))?;
-                Value::Float256(f256::f256::from_le_bytes(bytes))
-            }
-            #[cfg(not(feature = "f256"))]
-            Self::Float256(_) => {
-                return Err(GqlWireDecodeError::UnsupportedValue("Float256"));
-            }
+            Self::Float128(bytes) => float128_into_value(&bytes)?,
+            Self::Float256(bytes) => float256_into_value(&bytes)?,
             #[cfg(feature = "decimal")]
             Self::Decimal(value) => Value::Decimal(gleaph_gql::types::Decimal(
                 decimal_from_le_bytes(&value)
@@ -1046,14 +1052,7 @@ impl GqlWireValue {
             Self::Path(elements) => Value::Path(
                 elements
                     .into_iter()
-                    .map(|element| match element {
-                        GqlWirePathElement::Vertex(id) => {
-                            gleaph_gql::types::PathElement::Vertex(id.into())
-                        }
-                        GqlWirePathElement::Edge(id) => {
-                            gleaph_gql::types::PathElement::Edge(id.into())
-                        }
-                    })
+                    .map(|element| gleaph_gql::types::PathElement::from(&element))
                     .collect(),
             ),
             Self::Record(fields) => Value::Record(
@@ -1169,13 +1168,7 @@ impl GqlWireValue {
                 months: *months,
                 nanos: *nanos,
             },
-            Value::Extension(ext) => {
-                if let Some(p) = ext.as_any().downcast_ref::<PrincipalValue>() {
-                    Self::Principal(p.0)
-                } else {
-                    Self::extension_leaf(ext.as_ref())?
-                }
-            }
+            Value::Extension(ext) => Self::from_extension(ext.as_ref())?,
             Value::List(values) => Self::List(
                 values
                     .iter()
@@ -1201,6 +1194,15 @@ impl GqlWireValue {
                 ));
             }
         })
+    }
+
+    /// A principal travels as itself; any other extension as an opaque leaf.
+    fn from_extension(ext: &dyn ExtensionValue) -> Result<Self, GqlWireDecodeError> {
+        if let Some(principal) = ext.as_any().downcast_ref::<PrincipalValue>() {
+            Ok(Self::Principal(principal.0))
+        } else {
+            Self::extension_leaf(ext)
+        }
     }
 
     fn extension_leaf(ext: &dyn ExtensionValue) -> Result<Self, GqlWireDecodeError> {

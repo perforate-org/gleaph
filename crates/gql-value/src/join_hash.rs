@@ -43,11 +43,9 @@ fn canonical_f64_bits(v: f64) -> u64 {
 #[cfg(feature = "f128")]
 #[inline]
 fn canonical_f128_bits(v: f128) -> u128 {
-    if v == 0.0 {
-        0.0f128.to_bits()
-    } else {
-        v.to_bits()
-    }
+    // `-0.0` is the sign bit alone; fold it onto `+0.0`, whose bits are zero.
+    let bits = v.to_bits();
+    if bits == 1 << 127 { 0 } else { bits }
 }
 
 #[cfg(feature = "f256")]

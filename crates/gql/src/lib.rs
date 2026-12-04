@@ -44,22 +44,18 @@
     clippy::cast_possible_wrap,
     clippy::cast_sign_loss,
     clippy::exhaustive_structs,
-    clippy::expect_used,
     clippy::fn_params_excessive_bools,
     clippy::indexing_slicing,
-    clippy::items_after_statements,
     clippy::manual_let_else,
     clippy::match_same_arms,
     clippy::missing_errors_doc,
     clippy::needless_pass_by_value,
     clippy::ref_option,
-    clippy::single_match_else,
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::trivially_copy_pass_by_ref,
     clippy::unnecessary_wraps,
     clippy::unused_self,
-    clippy::used_underscore_binding,
     clippy::wildcard_enum_match_arm,
     missing_docs,
     unreachable_pub,
@@ -69,14 +65,6 @@
     not(test),
     expect(
         clippy::wildcard_imports,
-        reason = "existing violations; remove each lint as the crate becomes clean of it"
-    )
-)]
-#![cfg_attr(
-    test,
-    expect(
-        clippy::format_push_string,
-        unsafe_code,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
     )
 )]

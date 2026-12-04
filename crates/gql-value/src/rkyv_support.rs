@@ -90,6 +90,10 @@ impl Drop for RkyvExtensionDecodeScopeGuard {
 pub(crate) struct F16Def(#[rkyv(getter = f16_to_bits)] u16);
 
 #[cfg(all(feature = "rkyv", feature = "f16"))]
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "rkyv's remote getter takes the remote value by reference"
+)]
 fn f16_to_bits(x: &half::f16) -> u16 {
     x.to_bits()
 }
@@ -215,7 +219,7 @@ impl std::error::Error for ExtensionDeserializeWrongVariant {}
 /// Alignment required for [`rkyv::from_bytes`] on archived GQL wire types.
 pub const RKYV_WIRE_ALIGN: usize = 16;
 
-fn rkyv_wire_error(context: &'static str, err: rkyv::rancor::Error) -> String {
+fn rkyv_wire_error(context: &'static str, err: &rkyv::rancor::Error) -> String {
     let detail = err.to_string();
     if detail.is_empty()
         || detail.contains("failed without error information")
@@ -278,7 +282,7 @@ where
         return Err("rkyv wire bytes are empty".into());
     }
     rkyv::from_bytes::<T, rkyv::rancor::Error>(bytes)
-        .map_err(|e| rkyv_wire_error(std::any::type_name::<T>(), e))
+        .map_err(|e| rkyv_wire_error(std::any::type_name::<T>(), &e))
 }
 
 /// Deserialize an archived GQL wire value from possibly unaligned bytes.
