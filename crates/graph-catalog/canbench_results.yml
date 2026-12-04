@@ -2,85 +2,85 @@ benches:
   bench_catalog_apply_32_new_graph_types:
     total:
       calls: 1
-      instructions: 1496617
+      instructions: 1494625
       heap_increase: 0
       stable_memory_increase: 257
     scopes:
       catalog_apply:
         calls: 1
-        instructions: 1321093
+        instructions: 1320838
         heap_increase: 0
         stable_memory_increase: 0
   bench_catalog_apply_or_replace_type_and_graph:
     total:
       calls: 1
-      instructions: 55328
+      instructions: 57603
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       catalog_apply:
         calls: 1
-        instructions: 54244
+        instructions: 56519
         heap_increase: 0
         stable_memory_increase: 0
   bench_catalog_drop_graph_type_cascade_32_graphs:
     total:
       calls: 1
-      instructions: 2419166
+      instructions: 2416828
       heap_increase: 0
       stable_memory_increase: 257
     scopes:
       catalog_drop_type:
         calls: 1
-        instructions: 1012443
+        instructions: 1012135
         heap_increase: 0
         stable_memory_increase: 0
   bench_catalog_parse_small_ddl:
     total:
       calls: 1
-      instructions: 58701
+      instructions: 59293
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       catalog_parse:
         calls: 1
-        instructions: 57758
+        instructions: 58350
         heap_increase: 0
         stable_memory_increase: 0
   bench_catalog_resolve_inline_medium:
     total:
       calls: 1
-      instructions: 229580
+      instructions: 235145
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       catalog_resolve:
         calls: 1
-        instructions: 228311
+        instructions: 233876
         heap_increase: 0
         stable_memory_increase: 0
   bench_catalog_resolve_typed_schema:
     total:
       calls: 1
-      instructions: 34257
+      instructions: 36554
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       catalog_resolve:
         calls: 1
-        instructions: 33188
+        instructions: 35485
         heap_increase: 0
         stable_memory_increase: 0
   bench_catalog_resolve_typed_schema_among_128_graphs:
     total:
       calls: 1
-      instructions: 44762
+      instructions: 46479
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       catalog_resolve:
         calls: 1
-        instructions: 43791
+        instructions: 45508
         heap_increase: 0
         stable_memory_increase: 0
 version: 0.7.0

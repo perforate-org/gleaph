@@ -1,29 +1,17 @@
 benches:
-  bench_layout_memory_manager_cold_touch_21:
+  bench_layout_memory_manager_cold_touch_graph:
     total:
       calls: 1
-      instructions: 769819
+      instructions: 908375
       heap_increase: 0
-      stable_memory_increase: 7169
+      stable_memory_increase: 8577
     scopes:
       layout_mm_touch:
         calls: 1
-        instructions: 768876
+        instructions: 907432
         heap_increase: 0
-        stable_memory_increase: 7169
-  bench_layout_memory_manager_cold_touch_40:
-    total:
-      calls: 1
-      instructions: 895779
-      heap_increase: 0
-      stable_memory_increase: 8449
-    scopes:
-      layout_mm_touch:
-        calls: 1
-        instructions: 894836
-        heap_increase: 0
-        stable_memory_increase: 8449
-  bench_layout_memory_manager_cold_touch_5:
+        stable_memory_increase: 8577
+  bench_layout_memory_manager_cold_touch_index:
     total:
       calls: 1
       instructions: 177807
@@ -35,71 +23,83 @@ benches:
         instructions: 176864
         heap_increase: 0
         stable_memory_increase: 1153
+  bench_layout_memory_manager_cold_touch_router:
+    total:
+      calls: 1
+      instructions: 832799
+      heap_increase: 0
+      stable_memory_increase: 7809
+    scopes:
+      layout_mm_touch:
+        calls: 1
+        instructions: 831856
+        heap_increase: 0
+        stable_memory_increase: 7809
   bench_layout_router_three_catalog_intern_6vm:
     total:
       calls: 1
-      instructions: 11732152
+      instructions: 11731991
       heap_increase: 0
       stable_memory_increase: 769
     scopes:
       layout_router_catalog_intern:
         calls: 1
-        instructions: 11731209
+        instructions: 11731048
         heap_increase: 0
         stable_memory_increase: 769
   bench_seed_wire_decode_anchor_entries_256:
     total:
       calls: 1
-      instructions: 53364
+      instructions: 53354
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_seed_wire_decode_complete_rows_2048:
     total:
       calls: 1
-      instructions: 3957127
+      instructions: 3957120
       heap_increase: 3
       stable_memory_increase: 0
     scopes: {}
   bench_seed_wire_decode_mutation_target:
     total:
       calls: 1
-      instructions: 1358
+      instructions: 1274
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_seed_wire_decode_search_rows_32:
     total:
       calls: 1
-      instructions: 117598
+      instructions: 117591
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_seed_wire_encode_anchor_entries_256:
     total:
       calls: 1
-      instructions: 26286
+      instructions: 26276
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_seed_wire_encode_complete_rows_2048:
     total:
       calls: 1
-      instructions: 767103
+      instructions: 769141
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_seed_wire_encode_mutation_target:
     total:
       calls: 1
-      instructions: 866
+      instructions: 831
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_seed_wire_encode_search_rows_32:
     total:
       calls: 1
-      instructions: 22046
+      instructions: 22068
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}

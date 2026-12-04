@@ -2,28 +2,28 @@ benches:
   bench_fts5_ingest_m:
     total:
       calls: 1
-      instructions: 244267210
+      instructions: 244131550
       heap_increase: 5
       stable_memory_increase: 0
     scopes: {}
   bench_fts5_query_rank_m3_top10:
     total:
       calls: 1
-      instructions: 34845849
+      instructions: 34752105
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_fts5_query_term_rank_top100_scored:
     total:
       calls: 1
-      instructions: 34375335
+      instructions: 34282287
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_fts5_query_term_top100:
     total:
       calls: 1
-      instructions: 260962
+      instructions: 260604
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}

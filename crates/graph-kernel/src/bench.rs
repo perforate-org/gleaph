@@ -56,27 +56,27 @@ fn router_three_catalog_intern_round() {
     }
 }
 
-/// Cold `MemoryManager` + one `BTreeMap` init+insert per region (graph-index baseline: 5).
+/// Cold `MemoryManager` + one `BTreeMap` init+insert per region of the graph-index layout.
 #[bench(raw)]
-fn bench_layout_memory_manager_cold_touch_5() -> canbench_rs::BenchResult {
+fn bench_layout_memory_manager_cold_touch_index() -> canbench_rs::BenchResult {
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope("layout_mm_touch");
         touch_n_empty_maps(INDEX_STABLE_LAYOUT.region_count() as u8);
     })
 }
 
-/// Same as [`bench_layout_memory_manager_cold_touch_5`] for router layout (24 regions).
+/// Same as [`bench_layout_memory_manager_cold_touch_index`] for the router layout.
 #[bench(raw)]
-fn bench_layout_memory_manager_cold_touch_21() -> canbench_rs::BenchResult {
+fn bench_layout_memory_manager_cold_touch_router() -> canbench_rs::BenchResult {
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope("layout_mm_touch");
         touch_n_empty_maps(ROUTER_STABLE_LAYOUT.region_count() as u8);
     })
 }
 
-/// Same as [`bench_layout_memory_manager_cold_touch_5`] for graph layout (40 regions).
+/// Same as [`bench_layout_memory_manager_cold_touch_index`] for the graph layout.
 #[bench(raw)]
-fn bench_layout_memory_manager_cold_touch_40() -> canbench_rs::BenchResult {
+fn bench_layout_memory_manager_cold_touch_graph() -> canbench_rs::BenchResult {
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope("layout_mm_touch");
         touch_n_empty_maps(GRAPH_STABLE_LAYOUT.region_count() as u8);

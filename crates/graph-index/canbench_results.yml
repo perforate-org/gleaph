@@ -35,61 +35,61 @@ benches:
   bench_index_build_bounded_cleanup:
     total:
       calls: 1
-      instructions: 8535404
+      instructions: 8535403
       heap_increase: 1
       stable_memory_increase: 0
     scopes:
       index_build_bounded_cleanup:
         calls: 1
-        instructions: 8534461
+        instructions: 8534460
         heap_increase: 1
         stable_memory_increase: 0
   bench_index_build_dml_exact_replay:
     total:
       calls: 1
-      instructions: 999018
+      instructions: 999640
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       index_build_dml_exact_replay:
         calls: 1
-        instructions: 997963
+        instructions: 998617
         heap_increase: 0
         stable_memory_increase: 0
   bench_index_build_dml_first_application:
     total:
       calls: 1
-      instructions: 2025049
+      instructions: 2024104
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       index_build_dml_first_application:
         calls: 1
-        instructions: 2024080
+        instructions: 2023171
         heap_increase: 0
         stable_memory_increase: 0
   bench_index_build_seed_page_all_touched:
     total:
       calls: 1
-      instructions: 7482704
+      instructions: 7731749
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       index_build_seed_page_all_touched:
         calls: 1
-        instructions: 7481742
+        instructions: 7730822
         heap_increase: 0
         stable_memory_increase: 0
   bench_index_build_seed_page_no_touched:
     total:
       calls: 1
-      instructions: 11167337
+      instructions: 11227251
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       index_build_seed_page_no_touched:
         calls: 1
-        instructions: 11166407
+        instructions: 11226321
         heap_increase: 0
         stable_memory_increase: 0
   bench_index_posting_batch_256:

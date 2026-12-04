@@ -9,7 +9,7 @@ benches:
   core_relocate_d1536:
     total:
       calls: 1
-      instructions: 59094
+      instructions: 59092
       heap_increase: 0
       stable_memory_increase: 1
     scopes: {}
@@ -72,7 +72,7 @@ benches:
   core_split_d1536:
     total:
       calls: 1
-      instructions: 37486796
+      instructions: 37486542
       heap_increase: 12
       stable_memory_increase: 14
     scopes: {}
@@ -107,7 +107,7 @@ benches:
   core_upsert_replace_d128:
     total:
       calls: 1
-      instructions: 12107
+      instructions: 12105
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
