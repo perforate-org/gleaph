@@ -39,8 +39,9 @@ pub enum IndexError {
     /// An equality intersection request exceeded the supported number of arms. Callers must enforce
     /// the provider-neutral limit before calling `lookup_intersection_page`.
     TooManyEqualityIntersectionArms,
-    /// A range-equality intersection request arrived with no equality sieve arms. Callers that do not
-    /// need a sieve must use the ordinary `lookup_range_page` path.
+    /// An intersection request arrived with too few arms: an equality intersection needs at least
+    /// two, a range-equality intersection at least one sieve. Single-arm lookups use
+    /// `lookup_equal_page` / `lookup_range_page`.
     MissingEqualityIntersectionArms,
     /// An equality-intersection request contained a non-vertex subject (edge or mixed). Only vertex
     /// property equality sieves are supported by the streamed intersection paths.
@@ -161,7 +162,7 @@ impl std::fmt::Display for IndexError {
             ),
             Self::MissingEqualityIntersectionArms => write!(
                 f,
-                "range-equality intersection request is missing at least one equality sieve arm"
+                "intersection request has too few arms (equality needs 2, range-equality needs 1 sieve)"
             ),
             Self::InvalidIntersectionSubject => {
                 write!(f, "equality intersection subject must be a vertex property")

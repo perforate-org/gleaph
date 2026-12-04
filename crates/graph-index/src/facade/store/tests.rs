@@ -1698,7 +1698,7 @@ fn lookup_intersection_page_paginates_and_matches_lookup_intersection() {
 }
 
 #[test]
-fn lookup_intersection_page_empty_for_fewer_than_two_specs() {
+fn lookup_intersection_page_rejects_fewer_than_two_specs() {
     let store = IndexStore::new();
     let router = init_test_store(&store);
     let shard_principal = Principal::from_slice(&[1]);
@@ -1707,19 +1707,23 @@ fn lookup_intersection_page_empty_for_fewer_than_two_specs() {
         .test_posting_insert(shard_principal, ShardId::new(0), 1, b"alice".to_vec(), 10)
         .expect("arm");
 
-    let page = store
-        .lookup_intersection_page(&LookupIntersectionPageRequest {
-            specs: vec![IndexEqualSpec::vertex(
-                TEST_PHYSICAL_INDEX_ID,
-                1,
-                b"alice".to_vec(),
-            )],
-            after: None,
-            limit: 16,
-        })
-        .expect("lookup_intersection_page");
-    assert!(page.done);
-    assert!(page.hits.is_empty());
+    for specs in [
+        vec![],
+        vec![IndexEqualSpec::vertex(
+            TEST_PHYSICAL_INDEX_ID,
+            1,
+            b"alice".to_vec(),
+        )],
+    ] {
+        assert_eq!(
+            store.lookup_intersection_page(&LookupIntersectionPageRequest {
+                specs,
+                after: None,
+                limit: 16,
+            }),
+            Err(IndexError::MissingEqualityIntersectionArms)
+        );
+    }
 }
 
 #[test]

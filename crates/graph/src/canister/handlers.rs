@@ -349,9 +349,7 @@ impl ExecutionProfile {
 
 pub async fn execute_plan_query(args: ExecutePlanArgs) -> Result<ExecutePlanResult, String> {
     ensure_execution_mode(args.mode, GqlExecutionMode::Query, "execute_plan_query")?;
-    let result = execute_plan_impl(PlanExecutionInput::legacy(args), ExecutionProfile::Query)
-        .await?
-        .0;
+    let result = execute_plan_impl(args, ExecutionProfile::Query).await?.0;
     ensure_execute_plan_result_payload(&result, "execute_plan_query")?;
     Ok(result)
 }
@@ -362,9 +360,7 @@ pub async fn execute_plan_update(args: ExecutePlanArgs) -> Result<ExecutePlanRes
     // derivation can enqueue document mutations (plan 0297).
     let _text_catalog =
         crate::index::text_catalog_context::enter_from_router(&GraphStore::new()).await;
-    let result = execute_plan_impl(PlanExecutionInput::legacy(args), ExecutionProfile::Update)
-        .await?
-        .0;
+    let result = execute_plan_impl(args, ExecutionProfile::Update).await?.0;
     ensure_execute_plan_result_payload(&result, "execute_plan_update")?;
     Ok(result)
 }
@@ -1187,39 +1183,11 @@ async fn execute_plan_batch(
         ));
     }
     let mode = args.mode;
-    let operations = args
-        .operations
-        .into_iter()
-        .map(PlanExecutionInput::legacy)
-        .collect();
-    execute_plan_batch_internal(operations, mode, entrypoint).await
-}
-
-enum SeedBindingsInput {
-    Absent,
-    LegacyBlob(Vec<u8>),
-}
-
-struct PlanExecutionInput {
-    args: ExecutePlanArgs,
-    seed_bindings: SeedBindingsInput,
-}
-
-impl PlanExecutionInput {
-    fn legacy(mut args: ExecutePlanArgs) -> Self {
-        let seed_bindings = match args.seed_bindings_blob.take() {
-            Some(blob) => SeedBindingsInput::LegacyBlob(blob),
-            None => SeedBindingsInput::Absent,
-        };
-        Self {
-            args,
-            seed_bindings,
-        }
-    }
+    execute_plan_batch_internal(args.operations, mode, entrypoint).await
 }
 
 async fn execute_plan_batch_internal(
-    operations: Vec<PlanExecutionInput>,
+    operations: Vec<ExecutePlanArgs>,
     mode: ExecutePlanBatchMode,
     entrypoint: &str,
 ) -> Result<ExecutePlanBatchResult, String> {
@@ -1346,14 +1314,11 @@ async fn execute_plan_batch_internal(
             } else {
                 ExecutionProfile::BatchUpdate
             };
-            let raw_result = match ensure_execution_mode(
-                operation.args.mode,
-                GqlExecutionMode::Update,
-                entrypoint,
-            ) {
-                Ok(()) => execute_plan_impl(operation, profile).await,
-                Err(err) => Err(err),
-            };
+            let raw_result =
+                match ensure_execution_mode(operation.mode, GqlExecutionMode::Update, entrypoint) {
+                    Ok(()) => execute_plan_impl(operation, profile).await,
+                    Err(err) => Err(err),
+                };
             let after = current_instruction_counter();
             let cost = after.saturating_sub(before);
             total_instr += cost;
@@ -1534,15 +1499,12 @@ fn replay_plan_batch(
 }
 
 /// Detects a bulk mutation: all operations must share the same `mutation_id`.
-fn detect_bulk_mutation_id(operations: &[PlanExecutionInput]) -> Option<MutationId> {
+fn detect_bulk_mutation_id(operations: &[ExecutePlanArgs]) -> Option<MutationId> {
     if operations.is_empty() {
         return None;
     }
-    let first = operations.first()?.args.mutation_id?;
-    if operations
-        .iter()
-        .all(|op| op.args.mutation_id == Some(first))
-    {
+    let first = operations.first()?.mutation_id?;
+    if operations.iter().all(|op| op.mutation_id == Some(first)) {
         Some(first)
     } else {
         None
@@ -1577,7 +1539,7 @@ fn ensure_target_shard(
 }
 
 async fn execute_plan_impl(
-    input: PlanExecutionInput,
+    args: ExecutePlanArgs,
     profile: ExecutionProfile,
 ) -> Result<
     (
@@ -1589,10 +1551,6 @@ async fn execute_plan_impl(
 > {
     let _phase_t0 = current_instruction_counter();
     let journal = profile.journal_mode();
-    let PlanExecutionInput {
-        args,
-        seed_bindings,
-    } = input;
     ensure_target_shard(args.target_shard_id)?;
     let store = GraphStore::new();
     // ADR 0023: install the router-sourced indexed catalog for this
@@ -1609,12 +1567,12 @@ async fn execute_plan_impl(
         .indexed_embeddings
         .map(crate::index::vector_catalog_context::enter);
     let pmap = decode_gql_param_map(args.params_blob)?;
-    let seeds = match seed_bindings {
-        SeedBindingsInput::Absent => None,
-        SeedBindingsInput::LegacyBlob(blob) => Some(
+    let seeds = match args.seed_bindings_blob {
+        Some(blob) => Some(
             gleaph_graph_kernel::seed_wire::decode_seed_bindings(&blob)
                 .map_err(|e| format!("seed_bindings decode: {e}"))?,
         ),
+        None => None,
     };
     let resolved_search = match args.resolved_search_blob {
         Some(blob) => Some(

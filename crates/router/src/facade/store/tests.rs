@@ -23,8 +23,8 @@ use crate::types::{
 use candid::Principal;
 use gleaph_gql::types::EdgeDirection;
 use gleaph_gql_planner::{NodeLabelRef, PhysicalPlan, PlanOp};
+use gleaph_graph_kernel::entry::EdgeInlinePropertyProfile;
 use gleaph_graph_kernel::entry::GraphId;
-use gleaph_graph_kernel::entry::{EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile};
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::plan_exec::{
     GraphOrderedVertexBatchReceiptV1, LabelStatsDelta, LabelStatsDeltaEventWire,
@@ -637,16 +637,8 @@ fn unregister_graph_cascades_vocabulary_partitions() {
         .expect("vertex label");
     catalog_test_support::intern_property(&store, admin, "tenant.main", "age");
     store
-        .admin_set_edge_label_inline_property_profile(
-            admin,
-            "tenant.main",
-            "KNOWS",
-            EdgeInlinePropertyProfile {
-                byte_width: 2,
-                encoding: EdgeInlinePropertyEncoding::RawU16,
-            },
-        )
-        .expect("inline property profile");
+        .commit_set_edge_label_inline_scalar_schema(graph_id, "KNOWS", "age", InlineScalarType::U16)
+        .expect("inline scalar schema");
     store.apply_label_stats_delta_payload(
         graph_id,
         ShardId::new(0),
@@ -2686,21 +2678,15 @@ fn resolve_plan_attaches_edge_inline_property_profile() {
 
     register_test_graph(&store, admin, "tenant.main");
 
-    let profile = EdgeInlinePropertyProfile {
-        byte_width: 2,
-        encoding: EdgeInlinePropertyEncoding::RawU16,
-    };
+    let profile = InlineScalarType::U16.edge_inline_property_profile();
     store
-        .admin_intern_edge_label(admin, "tenant.main", "KNOWS")
-        .expect("intern edge");
-    store
-        .admin_set_edge_label_inline_property_profile(
-            admin,
-            "tenant.main",
+        .commit_set_edge_label_inline_scalar_schema(
+            tenant_main_graph_id(),
             "KNOWS",
-            profile.clone(),
+            "weight",
+            InlineScalarType::U16,
         )
-        .expect("set profile");
+        .expect("inline scalar schema");
 
     let edge_only = PhysicalPlan::from_ops(vec![PlanOp::InsertEdge {
         variable: Some("e".into()),
@@ -8596,71 +8582,6 @@ fn inline_scalar_schema_is_idempotent() {
             InlineScalarType::F32,
         )
         .expect("idempotent");
-}
-
-#[test]
-fn inline_scalar_schema_conflicts_with_legacy_profile() {
-    let store = RouterStore::new();
-    store.init_from_args(&test_init_args());
-    let admin = Principal::from_slice(&[1; 29]);
-    crate::facade::auth::grant_admins(&[admin]);
-    register_test_graph(&store, admin, "tenant.main");
-
-    store
-        .admin_intern_edge_label(admin, "tenant.main", "ROAD")
-        .expect("edge label");
-    store
-        .admin_set_edge_label_inline_property_profile(
-            admin,
-            "tenant.main",
-            "ROAD",
-            EdgeInlinePropertyProfile {
-                byte_width: 2,
-                encoding: EdgeInlinePropertyEncoding::RawU16,
-            },
-        )
-        .expect("legacy profile");
-
-    let err = store
-        .commit_set_edge_label_inline_scalar_schema(
-            tenant_main_graph_id(),
-            "ROAD",
-            "distance",
-            InlineScalarType::U16,
-        )
-        .expect_err("conflict");
-    assert!(matches!(err, RouterError::Conflict(_)), "{err:?}");
-}
-
-#[test]
-fn legacy_profile_setter_conflicts_with_inline_scalar() {
-    let store = RouterStore::new();
-    store.init_from_args(&test_init_args());
-    let admin = Principal::from_slice(&[1; 29]);
-    crate::facade::auth::grant_admins(&[admin]);
-    register_test_graph(&store, admin, "tenant.main");
-
-    store
-        .commit_set_edge_label_inline_scalar_schema(
-            tenant_main_graph_id(),
-            "ROAD",
-            "distance",
-            InlineScalarType::F32,
-        )
-        .expect("inline scalar");
-
-    let err = store
-        .admin_set_edge_label_inline_property_profile(
-            admin,
-            "tenant.main",
-            "ROAD",
-            EdgeInlinePropertyProfile {
-                byte_width: 2,
-                encoding: EdgeInlinePropertyEncoding::RawU16,
-            },
-        )
-        .expect_err("conflict");
-    assert!(matches!(err, RouterError::InvalidArgument(_)), "{err:?}");
 }
 
 #[test]

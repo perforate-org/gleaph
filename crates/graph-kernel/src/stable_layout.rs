@@ -18,7 +18,7 @@
 //!
 //! # Functional audit (2026-06-12)
 //!
-//! All 68 stable regions were re-reviewed against runtime behavior. No reclassification was
+//! Every stable region registered at the time was re-reviewed against runtime behavior. No reclassification was
 //! required. Notable distinctions captured in [`StableMemoryRegion::role`]:
 //!
 //! - **LARA reverse (15–29):** `Derived` because recovery is theoretical from forward CSR; hot path
@@ -135,8 +135,8 @@ pub enum StableMemoryClass {
     /// kept as an explicit hole so the registry stays consecutive and `validate_layout` passes).
     ///
     /// **Meaning:** Not a store. It has no stable-memory class, no rebuild path, and is excluded
-    /// from allocated-store counts (`allocated_region_count`). Kept so `MemoryIds` 9/10/12/13/14 stay
-    /// stable without a repack.
+    /// from allocated-store counts (`allocated_region_count`). Kept so later `MemoryId`s stay stable
+    /// without a repack.
     Unallocated,
 }
 

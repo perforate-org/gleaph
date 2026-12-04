@@ -44,8 +44,7 @@ fn map_edge_inline_property_profile_err(err: EdgeInlinePropertyProfileStoreError
 /// failures stay `InvalidArgument`.
 fn map_edge_inline_property_conflict_err(err: EdgeInlinePropertyProfileStoreError) -> RouterError {
     match err {
-        EdgeInlinePropertyProfileStoreError::InlineSchemaConflict(_)
-        | EdgeInlinePropertyProfileStoreError::UnnamedProfileConflict(_) => {
+        EdgeInlinePropertyProfileStoreError::InlineSchemaConflict(_) => {
             RouterError::Conflict(err.to_string())
         }
         other => map_edge_inline_property_profile_err(other),
@@ -329,9 +328,8 @@ impl RouterStore {
             let Some(property_id) = ROUTER_PROPERTY_CATALOG
                 .with_borrow(|catalog| catalog.get_id(graph_id, &property.name))
             else {
-                // The property id is allocated during commit; no existing named schema can use
-                // the missing id, although an existing non-zero unnamed profile is still checked
-                // below.
+                // The property id is allocated during commit, so only an existing named schema on
+                // one of the labels can conflict.
                 for label in labels {
                     let Some(label_id) = ROUTER_EDGE_LABEL_CATALOG
                         .with_borrow(|catalog| catalog.get_id(graph_id, &label))
@@ -339,14 +337,9 @@ impl RouterStore {
                         continue;
                     };
                     let conflict = ROUTER_EDGE_INLINE_PROPERTY_PROFILES.with_borrow(|store| {
-                        store.get_record(graph_id, label_id).is_some_and(|record| {
-                            record.is_named_inline()
-                                || matches!(
-                                    &record,
-                                    EdgeInlinePropertySchemaRecord::UnnamedProfile { profile }
-                                        if *profile != EdgeInlinePropertyProfile::no_inline_property()
-                                )
-                        })
+                        store
+                            .get_record(graph_id, label_id)
+                            .is_some_and(|record| record.is_named_inline())
                     });
                     if conflict {
                         return Err(RouterError::Conflict(format!(
@@ -497,16 +490,6 @@ impl RouterStore {
             .map_err(map_edge_inline_property_profile_err)
     }
 
-    pub(super) fn commit_set_edge_label_inline_property_profile(
-        graph_id: GraphId,
-        id: EdgeLabelId,
-        profile: EdgeInlinePropertyProfile,
-    ) -> Result<(), RouterError> {
-        ROUTER_EDGE_INLINE_PROPERTY_PROFILES
-            .with_borrow_mut(|store| store.insert_unnamed_profile_profile(graph_id, id, profile))
-            .map_err(map_edge_inline_property_profile_err)
-    }
-
     pub(crate) fn commit_set_edge_label_inline_scalar_schema(
         &self,
         graph_id: GraphId,
@@ -544,11 +527,6 @@ impl RouterStore {
             if existing.is_named_inline() {
                 return Err(RouterError::Conflict(format!(
                     "edge label {edge_label_name} already has an inline struct schema"
-                )));
-            }
-            if existing.profile() != EdgeInlinePropertyProfile::no_inline_property() {
-                return Err(RouterError::Conflict(format!(
-                    "edge label {edge_label_name} has a legacy unnamed inline property profile; inline schema is incompatible"
                 )));
             }
         }
@@ -628,13 +606,7 @@ impl RouterStore {
                         "edge label {edge_label_name} already has an inline scalar schema"
                     )));
                 }
-                EdgeInlinePropertySchemaRecord::UnnamedProfile { profile } => {
-                    if profile != EdgeInlinePropertyProfile::no_inline_property() {
-                        return Err(RouterError::Conflict(format!(
-                            "edge label {edge_label_name} has a legacy unnamed inline property profile; inline schema is incompatible"
-                        )));
-                    }
-                }
+                EdgeInlinePropertySchemaRecord::NoInline => {}
             }
         }
 
@@ -774,31 +746,6 @@ impl RouterStore {
                 Self::commit_intern_property_name(graph_id, name)
             })
             .collect()
-    }
-
-    /// Sets the unnamed inline property profile of the existing edge label `name` in graph
-    /// `logical_graph_name`. Never interns the label.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_CATALOG`,
-    /// [`RouterError::InvalidArgument`] when a name is empty or too long, and
-    /// [`RouterError::NotFound`] when `logical_graph_name` is not a registered graph or edge label
-    /// `name` is not interned there, and [`RouterError::InvalidArgument`] when the profile store
-    /// rejects `profile` (for example a conflicting re-declaration).
-    pub fn admin_set_edge_label_inline_property_profile(
-        &self,
-        caller: Principal,
-        logical_graph_name: &str,
-        name: &str,
-        profile: EdgeInlinePropertyProfile,
-    ) -> Result<(), RouterError> {
-        auth::require_cap(&caller, gleaph_auth::AdminCaps::MANAGE_CATALOG)?;
-        validate_metadata_name(logical_graph_name)?;
-        validate_metadata_name(name)?;
-        let graph_id = resolve_registered_graph_id(logical_graph_name)?;
-        let id = self.lookup_edge_label_id(graph_id, name)?;
-        Self::commit_set_edge_label_inline_property_profile(graph_id, id, profile)
     }
 
     /// The vertex label id interned for `name` in graph `graph_id`. Read-only: never interns.

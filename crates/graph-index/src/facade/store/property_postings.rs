@@ -372,16 +372,18 @@ impl IndexStore {
     ///
     /// Execution contract:
     /// - Requires between 2 and [`MAX_EQUALITY_INTERSECTION_ARMS`] inclusive specs, all targeting
-    ///   [`IndexSubject::VertexProperty`]. Requests with fewer than two specs return an empty terminal
-    ///   page for backward compatibility with callers that branch on arm count. Requests with more than
-    ///   [`MAX_EQUALITY_INTERSECTION_ARMS`] specs return [`IndexError::TooManyEqualityIntersectionArms`].
+    ///   [`IndexSubject::VertexProperty`]. Fewer than two specs is rejected with
+    ///   [`IndexError::MissingEqualityIntersectionArms`]; a single arm belongs on
+    ///   [`Self::lookup_equal_page`]. More than [`MAX_EQUALITY_INTERSECTION_ARMS`] specs return
+    ///   [`IndexError::TooManyEqualityIntersectionArms`].
     ///   Requests containing a non-vertex spec return [`IndexError::InvalidIntersectionSubject`].
     /// - The walk arm is selected deterministically by canonical `(property_id, value)` ordering, so
     ///   repeated calls with the same spec set use the same walk plan and resume cursor.
     ///
     /// # Errors
     ///
-    /// Returns [`IndexError::TooManyEqualityIntersectionArms`] and
+    /// Returns [`IndexError::MissingEqualityIntersectionArms`],
+    /// [`IndexError::TooManyEqualityIntersectionArms`] and
     /// [`IndexError::InvalidIntersectionSubject`] as described above, and
     /// [`IndexError::IndexValueKeyTooLarge`] when a spec value exceeds the index value key limit.
     pub fn lookup_intersection_page(
@@ -389,7 +391,7 @@ impl IndexStore {
         req: &LookupIntersectionPageRequest,
     ) -> Result<PostingHitPage, IndexError> {
         if req.specs.len() < 2 {
-            return Ok(empty_posting_page());
+            return Err(IndexError::MissingEqualityIntersectionArms);
         }
         if req.specs.len() > MAX_EQUALITY_INTERSECTION_ARMS {
             return Err(IndexError::TooManyEqualityIntersectionArms);

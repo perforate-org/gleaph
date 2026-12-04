@@ -310,8 +310,8 @@ impl InlineStructLayout {
 /// Canonical Router-owned record for the edge-label inline property schema.
 #[derive(Clone, Debug, PartialEq, candid::CandidType, serde::Serialize, serde::Deserialize)]
 pub enum EdgeInlinePropertySchemaRecord {
-    /// Unnamed profile installed through the admin API. Carries no logical property identity.
-    UnnamedProfile { profile: EdgeInlinePropertyProfile },
+    /// Interned label with no inline property: the zero-width physical profile.
+    NoInline,
     /// Slice 20: one fixed-width scalar inline property per edge label.
     InlineScalar {
         property_id: PropertyId,
@@ -330,7 +330,7 @@ impl EdgeInlinePropertySchemaRecord {
     /// Derives the physical wire profile regardless of schema kind.
     pub fn profile(&self) -> EdgeInlinePropertyProfile {
         match self {
-            Self::UnnamedProfile { profile } => profile.clone(),
+            Self::NoInline => EdgeInlinePropertyProfile::no_inline_property(),
             Self::InlineScalar { scalar_type, .. } => scalar_type.edge_inline_property_profile(),
             Self::InlineStruct { field_specs, .. } => {
                 let layout = InlineStructLayout::from_fields(
@@ -363,7 +363,7 @@ impl EdgeInlinePropertySchemaRecord {
             Self::InlineScalar { property_id, .. } | Self::InlineStruct { property_id, .. } => {
                 Some(*property_id)
             }
-            Self::UnnamedProfile { .. } => None,
+            Self::NoInline => None,
         }
     }
 
@@ -434,7 +434,6 @@ pub enum EdgeInlinePropertyProfileStoreError {
     InvalidCatalogLabel(EdgeLabelId),
     InvalidProfile(EdgeInlinePropertyProfileError),
     InlineSchemaConflict(String),
-    UnnamedProfileConflict(String),
     /// Slice 24: a proposed inline struct layout failed canonical re-derivation or record-bound
     /// validation at the stable-store write boundary.
     LayoutInvalid(String),
@@ -452,7 +451,6 @@ impl fmt::Display for EdgeInlinePropertyProfileStoreError {
             }
             Self::InvalidProfile(e) => write!(f, "{e}"),
             Self::InlineSchemaConflict(msg) => write!(f, "{msg}"),
-            Self::UnnamedProfileConflict(msg) => write!(f, "{msg}"),
             Self::LayoutInvalid(msg) => write!(f, "{msg}"),
         }
     }
@@ -515,7 +513,7 @@ impl<M: Memory> EdgeInlinePropertyProfileStore<M> {
     ///
     /// For `InlineStruct`, this derives per-field byte offsets and scalar profiles from the canonical
     /// `InlineStructLayout` and returns a struct schema. For `InlineScalar`, it returns the scalar
-    /// schema. For `UnnamedProfile`, it returns `None`. The projection is never persisted.
+    /// schema. For `NoInline`, it returns `None`. The projection is never persisted.
     pub fn get_profile_and_inline_schema(
         &self,
         graph_id: GraphId,
@@ -527,7 +525,7 @@ impl<M: Memory> EdgeInlinePropertyProfileStore<M> {
             EdgeInlinePropertySchemaRecord::profile,
         );
         let schema = record.and_then(|record| match record {
-            EdgeInlinePropertySchemaRecord::UnnamedProfile { .. } => None,
+            EdgeInlinePropertySchemaRecord::NoInline => None,
             EdgeInlinePropertySchemaRecord::InlineScalar { property_id, .. } => {
                 Some(ResolvedInlineSchema::Scalar { property_id })
             }
@@ -581,17 +579,7 @@ impl<M: Memory> EdgeInlinePropertyProfileStore<M> {
             return Ok(());
         }
         match existing {
-            EdgeInlinePropertySchemaRecord::UnnamedProfile { profile }
-                if profile == EdgeInlinePropertyProfile::no_inline_property() =>
-            {
-                Ok(())
-            }
-            EdgeInlinePropertySchemaRecord::UnnamedProfile { .. } => Err(
-                EdgeInlinePropertyProfileStoreError::UnnamedProfileConflict(format!(
-                    "edge label {} has a legacy unnamed inline property profile; install inline schema before the legacy profile",
-                    label.raw()
-                )),
-            ),
+            EdgeInlinePropertySchemaRecord::NoInline => Ok(()),
             EdgeInlinePropertySchemaRecord::InlineScalar { .. }
             | EdgeInlinePropertySchemaRecord::InlineStruct { .. } => Err(
                 EdgeInlinePropertyProfileStoreError::InlineSchemaConflict(format!(
@@ -619,38 +607,6 @@ impl<M: Memory> EdgeInlinePropertyProfileStore<M> {
         });
     }
 
-    pub fn insert_unnamed_profile_profile(
-        &mut self,
-        graph_id: GraphId,
-        label: EdgeLabelId,
-        profile: EdgeInlinePropertyProfile,
-    ) -> Result<(), EdgeInlinePropertyProfileStoreError> {
-        if !label.is_catalog_allocatable() {
-            return Err(EdgeInlinePropertyProfileStoreError::InvalidCatalogLabel(
-                label,
-            ));
-        }
-        profile
-            .validate()
-            .map_err(EdgeInlinePropertyProfileStoreError::InvalidProfile)?;
-        if let Some(existing) = self.get_record(graph_id, label)
-            && existing.is_named_inline()
-        {
-            return Err(EdgeInlinePropertyProfileStoreError::InlineSchemaConflict(
-                format!(
-                    "edge label {} has an inline schema; admin profile setter cannot override it",
-                    label.raw()
-                ),
-            ));
-        }
-        self.insert_record(
-            graph_id,
-            label,
-            EdgeInlinePropertySchemaRecord::UnnamedProfile { profile },
-        );
-        Ok(())
-    }
-
     pub fn insert_if_absent_no_inline_property(
         &mut self,
         graph_id: GraphId,
@@ -659,13 +615,7 @@ impl<M: Memory> EdgeInlinePropertyProfileStore<M> {
         if self.get_record(graph_id, label).is_some() {
             return Ok(());
         }
-        self.insert_record(
-            graph_id,
-            label,
-            EdgeInlinePropertySchemaRecord::UnnamedProfile {
-                profile: EdgeInlinePropertyProfile::no_inline_property(),
-            },
-        );
+        self.insert_record(graph_id, label, EdgeInlinePropertySchemaRecord::NoInline);
         Ok(())
     }
 
@@ -711,16 +661,7 @@ impl<M: Memory> EdgeInlinePropertyProfileStore<M> {
                         ),
                     ));
                 }
-                EdgeInlinePropertySchemaRecord::UnnamedProfile { profile } => {
-                    if profile != EdgeInlinePropertyProfile::no_inline_property() {
-                        return Err(EdgeInlinePropertyProfileStoreError::UnnamedProfileConflict(
-                            format!(
-                                "edge label {} has a legacy unnamed inline property profile; install inline schema before the legacy profile",
-                                label.raw()
-                            ),
-                        ));
-                    }
-                }
+                EdgeInlinePropertySchemaRecord::NoInline => {}
             }
         }
 
@@ -797,16 +738,7 @@ impl<M: Memory> EdgeInlinePropertyProfileStore<M> {
                         ),
                     ));
                 }
-                EdgeInlinePropertySchemaRecord::UnnamedProfile { profile } => {
-                    if profile != EdgeInlinePropertyProfile::no_inline_property() {
-                        return Err(EdgeInlinePropertyProfileStoreError::UnnamedProfileConflict(
-                            format!(
-                                "edge label {} has a legacy unnamed inline property profile; install inline schema before the legacy profile",
-                                label.raw()
-                            ),
-                        ));
-                    }
-                }
+                EdgeInlinePropertySchemaRecord::NoInline => {}
             }
         }
 
@@ -873,38 +805,6 @@ mod tests {
 
     fn mem() -> VectorMemory {
         Rc::new(RefCell::new(Vec::new()))
-    }
-
-    #[test]
-    fn insert_legacy_profile_rejects_invalid_profile_encoding() {
-        let mut store = EdgeInlinePropertyProfileStore::init(mem());
-        let label = EdgeLabelId::from_raw(1);
-        let profile = EdgeInlinePropertyProfile {
-            byte_width: 4,
-            encoding: EdgeInlinePropertyEncoding::RawU16,
-        };
-        assert!(matches!(
-            store.insert_unnamed_profile_profile(GraphId::from_raw(1), label, profile),
-            Err(EdgeInlinePropertyProfileStoreError::InvalidProfile(
-                EdgeInlinePropertyProfileError::WidthEncodingMismatch
-            ))
-        ));
-    }
-
-    #[test]
-    fn legacy_profile_round_trips() {
-        let mut store = EdgeInlinePropertyProfileStore::init(mem());
-        let graph = GraphId::from_raw(1);
-        let label = EdgeLabelId::from_raw(2);
-        let profile = EdgeInlinePropertyProfile {
-            byte_width: 2,
-            encoding: EdgeInlinePropertyEncoding::RawU16,
-        };
-        store
-            .insert_unnamed_profile_profile(graph, label, profile.clone())
-            .expect("insert");
-        assert_eq!(store.get_profile(graph, label), profile);
-        assert!(!store.get_record(graph, label).unwrap().is_inline_scalar());
     }
 
     #[test]
@@ -1007,55 +907,7 @@ mod tests {
     }
 
     #[test]
-    fn inline_scalar_rejects_unnamed_profile_override() {
-        let mut store = EdgeInlinePropertyProfileStore::init(mem());
-        let graph = GraphId::from_raw(1);
-        let label = EdgeLabelId::from_raw(7);
-        store
-            .insert_unnamed_profile_profile(
-                graph,
-                label,
-                EdgeInlinePropertyProfile {
-                    byte_width: 2,
-                    encoding: EdgeInlinePropertyEncoding::RawU16,
-                },
-            )
-            .expect("legacy");
-        let err = store
-            .set_inline_scalar_schema(graph, label, PropertyId::from_raw(9), InlineScalarType::U16)
-            .expect_err("conflict");
-        assert!(matches!(
-            err,
-            EdgeInlinePropertyProfileStoreError::UnnamedProfileConflict(_)
-        ));
-    }
-
-    #[test]
-    fn unnamed_profile_cannot_override_inline_scalar() {
-        let mut store = EdgeInlinePropertyProfileStore::init(mem());
-        let graph = GraphId::from_raw(1);
-        let label = EdgeLabelId::from_raw(8);
-        store
-            .set_inline_scalar_schema(graph, label, PropertyId::from_raw(9), InlineScalarType::F32)
-            .expect("inline");
-        let err = store
-            .insert_unnamed_profile_profile(
-                graph,
-                label,
-                EdgeInlinePropertyProfile {
-                    byte_width: 2,
-                    encoding: EdgeInlinePropertyEncoding::RawU16,
-                },
-            )
-            .expect_err("conflict");
-        assert!(matches!(
-            err,
-            EdgeInlinePropertyProfileStoreError::InlineSchemaConflict(_)
-        ));
-    }
-
-    #[test]
-    fn default_no_inline_property_record_is_unnamed_profile() {
+    fn default_record_is_no_inline() {
         let mut store = EdgeInlinePropertyProfileStore::init(mem());
         let graph = GraphId::from_raw(1);
         let label = EdgeLabelId::from_raw(9);
@@ -1064,9 +916,7 @@ mod tests {
             .expect("default");
         assert_eq!(
             store.get_record(graph, label),
-            Some(EdgeInlinePropertySchemaRecord::UnnamedProfile {
-                profile: EdgeInlinePropertyProfile::no_inline_property(),
-            })
+            Some(EdgeInlinePropertySchemaRecord::NoInline)
         );
     }
 
@@ -1101,27 +951,28 @@ mod tests {
     }
 
     #[test]
-    fn unnamed_profile_inline_property_id_is_none() {
+    fn no_inline_has_no_property_and_accepts_inline_schema() {
         let mut store = EdgeInlinePropertyProfileStore::init(mem());
         let graph = GraphId::from_raw(1);
         let label = EdgeLabelId::from_raw(2);
         store
-            .insert_unnamed_profile_profile(
-                graph,
-                label,
-                EdgeInlinePropertyProfile {
-                    byte_width: 2,
-                    encoding: EdgeInlinePropertyEncoding::RawU16,
-                },
-            )
-            .expect("legacy");
+            .insert_if_absent_no_inline_property(graph, label)
+            .expect("default");
         assert_eq!(
             store.get_record(graph, label).unwrap().inline_property_id(),
             None
         );
         let (profile, inline_schema) = store.get_profile_and_inline_schema(graph, label);
-        assert_eq!(profile.byte_width, 2);
+        assert_eq!(profile, EdgeInlinePropertyProfile::no_inline_property());
         assert_eq!(inline_schema, None);
+        let property_id = PropertyId::from_raw(7);
+        store
+            .set_inline_scalar_schema(graph, label, property_id, InlineScalarType::U16)
+            .expect("inline schema replaces the no-inline default");
+        assert_eq!(
+            store.get_record(graph, label).unwrap().inline_property_id(),
+            Some(property_id)
+        );
     }
 
     #[test]
@@ -1373,58 +1224,6 @@ mod tests {
             .expect("layout");
         let err = store
             .set_inline_struct_schema(graph, label, property_id, layout)
-            .expect_err("conflict");
-        assert!(matches!(
-            err,
-            EdgeInlinePropertyProfileStoreError::InlineSchemaConflict(_)
-        ));
-    }
-
-    #[test]
-    fn inline_struct_rejects_legacy_unnamed_profile() {
-        let mut store = EdgeInlinePropertyProfileStore::init(mem());
-        let graph = GraphId::from_raw(1);
-        let label = EdgeLabelId::from_raw(16);
-        store
-            .insert_unnamed_profile_profile(
-                graph,
-                label,
-                EdgeInlinePropertyProfile {
-                    byte_width: 2,
-                    encoding: EdgeInlinePropertyEncoding::RawU16,
-                },
-            )
-            .expect("legacy");
-        let layout = InlineStructLayout::from_fields(vec![("a".into(), InlineScalarType::U8)])
-            .expect("layout");
-        let err = store
-            .set_inline_struct_schema(graph, label, PropertyId::from_raw(26), layout)
-            .expect_err("conflict");
-        assert!(matches!(
-            err,
-            EdgeInlinePropertyProfileStoreError::UnnamedProfileConflict(_)
-        ));
-    }
-
-    #[test]
-    fn unnamed_profile_cannot_override_inline_struct() {
-        let mut store = EdgeInlinePropertyProfileStore::init(mem());
-        let graph = GraphId::from_raw(1);
-        let label = EdgeLabelId::from_raw(17);
-        let layout = InlineStructLayout::from_fields(vec![("a".into(), InlineScalarType::U8)])
-            .expect("layout");
-        store
-            .set_inline_struct_schema(graph, label, PropertyId::from_raw(27), layout)
-            .expect("struct");
-        let err = store
-            .insert_unnamed_profile_profile(
-                graph,
-                label,
-                EdgeInlinePropertyProfile {
-                    byte_width: 2,
-                    encoding: EdgeInlinePropertyEncoding::RawU16,
-                },
-            )
             .expect_err("conflict");
         assert!(matches!(
             err,
