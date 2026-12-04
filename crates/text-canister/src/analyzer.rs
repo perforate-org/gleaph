@@ -17,7 +17,7 @@
 //! This module supersedes the `PoC` corpus fixture helpers
 //! (`ic_stable_text_postings::corpus::{is_cjk_token, expand_bigrams}`) for production:
 //! those exist only to synthesize benchmark corpora and must not be reused here. The
-//! pipeline identity is recorded as [`ANALYZER_ID`] in the index meta cell so index
+//! pipeline identity is recorded as its analyzer id in the index meta cell so index
 //! definitions can pin the exact analyzer that produced their postings.
 
 pub use crate::analyzer_multilingual::Words;
@@ -44,10 +44,6 @@ pub const ANALYZER_MECAB: u32 = 2;
 /// `DictionaryProfile` (lemma column 3, PREFIX drop set). DDL identifier: `korean`.
 /// Requires the ko-dic container finalized, exactly like id 2 requires ipadic.
 pub const ANALYZER_KOREAN: u32 = 3;
-/// Deprecated alias of [`ANALYZER_UNICODE_BIGRAM`] kept for the v1 references across
-/// meta defaults, backfill scope validation, and the Router's v0 admission constant.
-#[deprecated(since = "0.1.0", note = "use ANALYZER_UNICODE_BIGRAM or the dispatch")]
-pub const ANALYZER_ID: u32 = ANALYZER_UNICODE_BIGRAM;
 
 /// The bit of a segment analyzer's version that says the index drops its language's stop
 /// words; the bits below it hold the language.

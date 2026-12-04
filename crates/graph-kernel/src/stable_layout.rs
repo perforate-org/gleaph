@@ -131,16 +131,6 @@ pub enum StableMemoryClass {
     /// (derived postings for seeds/sieve).
     Telemetry,
 
-    /// Legacy or transitional stable view retained for read compatibility while another store is
-    /// authoritative for new writes.
-    ///
-    /// **Meaning:** Safe to retire when no stable snapshot depends on the region and benchmarks
-    /// justify removal (ADR 0007).
-    ///
-    /// **Gleaph:** No stable region currently uses this class (P1 `EDGE_WEIGHT_PROFILES` retired
-    /// 2026-06-12; edge profiles are `EDGE_INLINE_PROPERTY_PROFILES` only).
-    Compatibility,
-
     /// A numbered registry slot that intentionally backs no stable collection (a retired `MemoryId`
     /// kept as an explicit hole so the registry stays consecutive and `validate_layout` passes).
     ///
@@ -160,7 +150,6 @@ impl StableMemoryClass {
             Self::Maintenance => "maintenance",
             Self::Catalog => "catalog",
             Self::Telemetry => "telemetry",
-            Self::Compatibility => "compatibility",
             Self::Unallocated => "unallocated",
         }
     }
@@ -176,7 +165,7 @@ impl StableMemoryClass {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RebuildPath {
     /// No rebuild path. The region is authoritative (`Canonical`), physical/admin bookkeeping
-    /// (`Maintenance`), a resolution catalog (`Catalog`), a compatibility view, or a telemetry
+    /// (`Maintenance`), a resolution catalog (`Catalog`), or a telemetry
     /// event source/cursor — nothing reconstructs it from other stable state.
     None,
     /// Derived state kept consistent with its canonical source inside the same mutation / commit
@@ -1920,15 +1909,6 @@ pub fn validate_class_invariants(layout: &StableCanisterLayout) -> Result<(), Cl
     while i < layout.regions.len() {
         let region = &layout.regions[i];
         match region.class {
-            StableMemoryClass::Compatibility => {
-                // Legacy read view: another store owns writes, so it has no rebuild path.
-                if !matches!(region.rebuild, RebuildPath::None) {
-                    return Err(ClassInvariantError::CompatibilityWithRebuild {
-                        canister: layout.canister,
-                        symbol: region.symbol,
-                    });
-                }
-            }
             StableMemoryClass::Canonical
             | StableMemoryClass::Maintenance
             | StableMemoryClass::Catalog => {
@@ -1982,10 +1962,6 @@ pub fn validate_class_invariants(layout: &StableCanisterLayout) -> Result<(), Cl
 /// Class invariant violation detected during registry audit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ClassInvariantError {
-    CompatibilityWithRebuild {
-        canister: &'static str,
-        symbol: &'static str,
-    },
     UnexpectedRebuild {
         canister: &'static str,
         symbol: &'static str,

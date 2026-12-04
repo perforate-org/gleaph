@@ -55,13 +55,6 @@ impl GraphStore {
         Some(GlobalVertexId::new(shard_id, local))
     }
 
-    /// Deprecated alias for migration in call sites.
-    #[inline]
-    #[must_use]
-    pub fn logical_vertex_id(&self, vertex_id: VertexId) -> Option<GlobalVertexId> {
-        self.global_vertex_id(vertex_id)
-    }
-
     /// Whether the vertex exists and is neither deleted nor being deleted.
     pub(crate) fn is_vertex_live(&self, vertex_id: VertexId) -> bool {
         self.vertex_state(vertex_id)

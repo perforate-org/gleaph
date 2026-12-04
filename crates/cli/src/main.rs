@@ -164,12 +164,8 @@ struct NetworkStartArgs {
     /// exits (Ctrl-C stops the network). This is the opt-in; the default detaches the
     /// launcher (setsid + PID file) so the command returns once the network is running
     /// and `gleaph network stop` tears it down later.
-    #[arg(long, conflicts_with = "background")]
+    #[arg(long)]
     foreground: bool,
-    /// Deprecated: detached is now the default; accepted as a no-op for script
-    /// compatibility.
-    #[arg(short = 'd', long, hide = true)]
-    background: bool,
     /// Do not auto-register the caller's Personal account after deploying the platform.
     #[arg(long)]
     no_auto_register: bool,
@@ -1065,9 +1061,8 @@ fn required_remote(
     );
     let canister = match options.canister {
         Some(c) => c,
-        // No explicit canister: resolve the Router id from the Account canister
-        // The explicit `--canister` / GLEAPH_CANISTER / config path is
-        // preserved for backward compatibility.
+        // No explicit canister (`--canister` / GLEAPH_CANISTER / config): resolve the
+        // Router id from the Account canister.
         None => resolve_router_from_account(&options, env, loaded)?,
     };
     Ok(ResolvedRemote {

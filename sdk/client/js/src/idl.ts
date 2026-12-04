@@ -261,7 +261,6 @@ const PreparedManifest = IDL.Record({
 });
 
 const VectorActivationBlockReason = IDL.Variant({
-  MissingEmbeddingIncarnationFence: IDL.Null,
   DispatchNotActivated: IDL.Null,
   ShardsNotVectorAttached: IDL.Null,
 });

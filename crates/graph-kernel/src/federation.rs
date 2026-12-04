@@ -272,9 +272,6 @@ pub struct GlobalVertexId {
     pub local_vertex_id: LocalVertexId,
 }
 
-/// Deprecated alias retained for mechanical migration in router stable maps.
-pub type PhysicalPlacementKey = GlobalVertexId;
-
 impl GlobalVertexId {
     #[inline]
     #[must_use]

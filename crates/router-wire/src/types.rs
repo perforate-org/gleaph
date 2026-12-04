@@ -545,8 +545,6 @@ pub fn gql_principal_from_value(value: GqlValue) -> Result<PrincipalValue, GqlWi
 /// variant order is part of the Candid wire contract.
 #[derive(CandidType, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorActivationBlockReason {
-    /// Missing delete-spanning embedding incarnation fence (retained for wire stability).
-    MissingEmbeddingIncarnationFence,
     /// The global vector-dispatch activation flag is off.
     DispatchNotActivated,
     /// Not every live shard of the graph is vector-attached yet.

@@ -61,12 +61,8 @@ use candid::{CandidType, Principal};
 use ic_cdk_macros::{init, post_upgrade, query, update};
 use serde::{Deserialize, Serialize};
 
-#[expect(
-    deprecated,
-    reason = "deprecated alias kept for the v1 test references across the workspace"
-)]
 pub use analyzer::{
-    ANALYZER_ID, ANALYZER_KOREAN, ANALYZER_MECAB, ANALYZER_MULTILINGUAL, ANALYZER_UNICODE_BIGRAM,
+    ANALYZER_KOREAN, ANALYZER_MECAB, ANALYZER_MULTILINGUAL, ANALYZER_UNICODE_BIGRAM,
 };
 pub use backfill::{
     RegisterTextBackfillRequest, TextBackfillControl, TextBackfillPhase, TextBackfillScope,
@@ -141,7 +137,7 @@ pub struct MergeStepReport {
 /// Index totals over every segment and the pending log.
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct TextIndexStats {
-    /// Registered analyzer pipeline id ([`ANALYZER_ID`] for v0).
+    /// Registered analyzer pipeline id (see the `ANALYZER_*` constants).
     pub analyzer_id: u32,
     /// Live (not deleted) documents.
     pub ndocs: u64,

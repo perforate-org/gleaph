@@ -128,13 +128,6 @@ pub enum RouterError {
     Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize, thiserror::Error,
 )]
 pub enum VectorActivationBlockReason {
-    /// No delete-spanning monotonic incarnation/epoch fence exists yet, so the canonical-wins
-    /// repair reconcile can still lose to a "reverse-orphan" re-insert race. Dispatch stays off.
-    ///
-    /// Retained for wire stability; superseded once the fence was implemented (graph-owned
-    /// `embedding_incarnation`) and dispatch became gated by the two reasons below.
-    #[error("missing delete-spanning embedding incarnation fence")]
-    MissingEmbeddingIncarnationFence,
     /// The global vector-dispatch activation flag is off. An operator must flip it via the
     /// RBAC-gated admin endpoint. Reversible.
     #[error("vector dispatch is not globally activated")]
