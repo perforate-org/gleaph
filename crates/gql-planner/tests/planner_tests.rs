@@ -354,7 +354,7 @@ fn test_search_alias_available_to_order_by() {
 }
 
 #[test]
-fn test_search_binding_must_be_node_or_edge() {
+fn test_search_binding_must_be_node() {
     let err = plan_query_err(
         "LET x = 1 \
          SEARCH x IN (VECTOR INDEX document_embedding FOR $query LIMIT 100) SCORE AS s \
@@ -362,6 +362,21 @@ fn test_search_binding_must_be_node_or_edge() {
     );
     assert!(
         err.to_string().contains("SEARCH binding variable"),
+        "unexpected error: {err}"
+    );
+}
+
+/// Search indexes hold vertices only, so an edge binding is rejected at plan time instead of
+/// failing in the graph executor.
+#[test]
+fn test_search_binding_rejects_edge() {
+    let err = plan_query_err(
+        "MATCH (a)-[e]->(b) \
+         SEARCH e IN (VECTOR INDEX document_embedding FOR $query LIMIT 100) SCORE AS s \
+         RETURN e, s",
+    );
+    assert!(
+        err.to_string().contains("must refer to a node variable"),
         "unexpected error: {err}"
     );
 }

@@ -764,9 +764,9 @@ pub enum PlanOp {
     /// Search a bound graph variable against a provider. Provider-neutral at this layer;
     /// Router/vector-index lowering is a later slice.
     Search {
-        /// Variable searched (`SEARCH <binding> IN (...)`). The planner accepts a node or edge
-        /// variable; the graph executor keeps only rows whose binding is a vertex among the hits the
-        /// Router resolved from `provider`, and fails on an edge binding.
+        /// Variable searched (`SEARCH <binding> IN (...)`), always a node variable: the planner
+        /// rejects any other binding. The graph executor keeps only rows whose vertex is among the
+        /// hits the Router resolved from `provider`.
         binding: Str,
         /// The search provider and its query, limit and filter.
         provider: SearchProviderPlan,

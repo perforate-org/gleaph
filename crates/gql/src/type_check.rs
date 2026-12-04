@@ -498,12 +498,12 @@ fn check_simple_query(env: &mut TypeEnv<'_>, sq: &SimpleQueryStatement) {
         SimpleQueryStatement::Search(s) => {
             let binding_ty = env.get(&s.binding);
             match binding_kind_from_type(&binding_ty) {
-                BindingKind::Node | BindingKind::Edge => {}
+                BindingKind::Node => {}
                 _ => {
                     env.warn_at(
                         WarningKind::SearchBindingMismatch,
                         format!(
-                            "SEARCH binding variable `{}` must refer to a node or edge variable",
+                            "SEARCH binding variable `{}` must refer to a node variable",
                             s.binding
                         ),
                         s.span,

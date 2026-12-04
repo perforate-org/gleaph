@@ -542,15 +542,10 @@ pub(super) fn plan_simple_statement(
             Ok(())
         }
         SimpleQueryStatement::Search(s) => {
-            let binding_kind = binding_kinds.get(&s.binding).copied();
-            let is_node_or_edge = matches!(
-                binding_kind,
-                Some(BindingKind::Node |
-BindingKind::Edge)
-            );
-            if !is_node_or_edge {
+            // Search indexes hold vertices only; the executor would fail on any other binding.
+            if binding_kinds.get(&s.binding).copied() != Some(BindingKind::Node) {
                 return Err(PlannerError::UnsupportedPattern(format!(
-                    "SEARCH binding variable `{}` must refer to a node or edge variable",
+                    "SEARCH binding variable `{}` must refer to a node variable",
                     s.binding
                 )));
             }
