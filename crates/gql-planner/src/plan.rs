@@ -982,12 +982,16 @@ fn collect_label_uses_in_ops(ops: &[PlanOp], uses: &mut PlanLabelUses) {
             PlanOp::TextScan { label, .. } => {
                 uses.add_node(label, LabelUseIntent::ReadExisting);
             }
-            PlanOp::EdgeBindEndpoints { label, .. }
-            | PlanOp::Expand { label, .. }
-            | PlanOp::ShortestPath { label, .. } => {
+            PlanOp::EdgeBindEndpoints { label, .. } | PlanOp::Expand { label, .. } => {
                 if let Some(label) = label {
                     uses.add_edge(label, LabelUseIntent::ReadExisting);
                 }
+            }
+            PlanOp::ShortestPath { label, .. } => {
+                if let Some(label) = label {
+                    uses.add_edge(label, LabelUseIntent::ReadExisting);
+                }
+                for_each_row_expr(op, |expr| collect_label_uses_in_expr(expr, uses));
             }
             PlanOp::ExpandFilter {
                 label, dst_filter, ..
@@ -1047,21 +1051,14 @@ fn collect_label_uses_in_ops(ops: &[PlanOp], uses: &mut PlanLabelUses) {
                 collect_label_uses_in_ops(&right.ops, uses);
             }
             PlanOp::OptionalMatch { sub_plan } => collect_label_uses_in_ops(sub_plan, uses),
-            PlanOp::SemiApply {
-                hops,
-                terminal_predicates,
-                sub_plan,
-                ..
-            } => {
+            PlanOp::SemiApply { hops, sub_plan, .. } => {
                 // The declarative chain is the shape contract; the executable lowering
                 // repeats it (single construction site). Both register identically.
                 for hop in hops {
                     uses.add_edge(&hop.edge_label, LabelUseIntent::ReadExisting);
                     uses.add_node(&hop.dst_label, LabelUseIntent::ReadExisting);
                 }
-                for pred in terminal_predicates {
-                    collect_label_uses_in_expr(pred, uses);
-                }
+                for_each_row_expr(op, |expr| collect_label_uses_in_expr(expr, uses));
                 collect_label_uses_in_ops(sub_plan, uses);
             }
             PlanOp::InlineProcedureCall { sub_plan, .. } => {
@@ -1071,22 +1068,27 @@ fn collect_label_uses_in_ops(ops: &[PlanOp], uses: &mut PlanLabelUses) {
                 sub_plan: Some(sub_plan),
                 ..
             } => collect_label_uses_in_ops(sub_plan, uses),
-            PlanOp::IndexScan { .. }
-            | PlanOp::EdgeIndexScan { .. }
-            | PlanOp::PropertyFilter { .. }
+            // A label test in a row expression (`WHERE n:L`, or the `IsLabeled` filter the
+            // planner keeps beside a property-index anchor) reads that label's id from the
+            // Router-resolved table like a scan does.
+            PlanOp::PropertyFilter { .. }
             | PlanOp::Let { .. }
             | PlanOp::For { .. }
             | PlanOp::Filter { .. }
             | PlanOp::Search { .. }
-            | PlanOp::CallProcedure { .. }
-            | PlanOp::UseGraph { sub_plan: None, .. }
             | PlanOp::Aggregate { .. }
             | PlanOp::Project { .. }
             | PlanOp::Sort { .. }
+            | PlanOp::TopK { .. }
+            | PlanOp::Materialize { .. } => {
+                for_each_row_expr(op, |expr| collect_label_uses_in_expr(expr, uses));
+            }
+            PlanOp::IndexScan { .. }
+            | PlanOp::EdgeIndexScan { .. }
+            | PlanOp::CallProcedure { .. }
+            | PlanOp::UseGraph { sub_plan: None, .. }
             | PlanOp::Limit { .. }
             | PlanOp::IndexIntersection { .. }
-            | PlanOp::TopK { .. }
-            | PlanOp::Materialize { .. }
             | PlanOp::DeleteVertex { .. }
             | PlanOp::DetachDeleteVertex { .. }
             | PlanOp::DeleteEdge { .. } => {}
@@ -1203,12 +1205,6 @@ fn collect_property_uses_in_ops(ops: &[PlanOp], uses: &mut PlanPropertyUses) {
                 add_property_projection(uses, near_property_projection.as_deref());
                 add_property_projection(uses, far_property_projection.as_deref());
             }
-            PlanOp::ShortestPath {
-                cost: ShortestPathCost::EdgeCostExpr { expr, .. },
-                ..
-            } => {
-                collect_read_properties_from_expr(expr, uses);
-            }
             PlanOp::InsertVertex { properties, .. } | PlanOp::InsertEdge { properties, .. } => {
                 for assignment in properties {
                     uses.add_property(&assignment.name, PropertyUseIntent::CreateIfMissing);
@@ -1248,14 +1244,8 @@ fn collect_property_uses_in_ops(ops: &[PlanOp], uses: &mut PlanPropertyUses) {
                 collect_property_uses_in_ops(&right.ops, uses);
             }
             PlanOp::OptionalMatch { sub_plan } => collect_property_uses_in_ops(sub_plan, uses),
-            PlanOp::SemiApply {
-                terminal_predicates,
-                sub_plan,
-                ..
-            } => {
-                for pred in terminal_predicates {
-                    collect_read_properties_from_expr(pred, uses);
-                }
+            PlanOp::SemiApply { sub_plan, .. } => {
+                for_each_row_expr(op, |expr| collect_read_properties_from_expr(expr, uses));
                 collect_property_uses_in_ops(sub_plan, uses);
             }
             PlanOp::InlineProcedureCall { sub_plan, .. } => {
@@ -1272,72 +1262,83 @@ fn collect_property_uses_in_ops(ops: &[PlanOp], uses: &mut PlanPropertyUses) {
                     }
                 }
             }
-            PlanOp::PropertyFilter { predicates, .. } => {
-                for predicate in predicates {
-                    collect_read_properties_from_expr(predicate, uses);
-                }
-            }
-            PlanOp::Filter { condition, .. } => {
-                collect_read_properties_from_expr(condition, uses);
-            }
-            PlanOp::Search { provider, .. } => {
-                collect_read_properties_from_expr(provider.query(), uses);
-                collect_read_properties_from_expr(provider.limit(), uses);
-                if let Some(filter) = provider.filter() {
-                    collect_read_properties_from_expr(filter, uses);
-                }
-            }
-            // Plan 0068: row-local operators can reference graph properties in their
-            // column/order/aggregate/let/for expressions. Previously these were only
-            // collected via property_projection on scan/expand operators, so the Router-
-            // resolved property table for SEARCH subplans omitted RETURN-clause properties
-            // such as `body` (the Plan 0067/0068 regression test
-            // `alice_semantic_feed_body_regression` covered this; its social-demo gateway
-            // PocketIC target was removed 2026-08-03 pending an independent target).
-            PlanOp::Project { columns, .. } | PlanOp::Materialize { columns, .. } => {
-                for column in columns {
-                    collect_read_properties_from_expr(&column.expr, uses);
-                }
-            }
-            PlanOp::Sort { order_by } | PlanOp::TopK { order_by, .. } => {
-                for item in &order_by.items {
-                    collect_read_properties_from_expr(&item.expr, uses);
-                }
-            }
-            PlanOp::Aggregate {
-                group_by,
-                aggregates,
-            } => {
-                for expr in group_by {
-                    collect_read_properties_from_expr(expr, uses);
-                }
-                for spec in aggregates {
-                    if let Some(expr) = &spec.expr {
-                        collect_read_properties_from_expr(expr, uses);
-                    }
-                    if let Some(expr2) = &spec.expr2 {
-                        collect_read_properties_from_expr(expr2, uses);
-                    }
-                    if let Some(filter) = &spec.filter {
-                        collect_read_properties_from_expr(filter, uses);
-                    }
-                    if let Some(order_by) = &spec.order_by {
-                        for item in &order_by.items {
-                            collect_read_properties_from_expr(&item.expr, uses);
-                        }
-                    }
-                }
-            }
-            PlanOp::For { list, .. } => {
-                collect_read_properties_from_expr(list, uses);
-            }
-            PlanOp::Let { bindings } => {
-                for binding in bindings {
-                    collect_read_properties_from_expr(&binding.value, uses);
-                }
-            }
-            _ => {}
+            _ => for_each_row_expr(op, |expr| collect_read_properties_from_expr(expr, uses)),
         }
+    }
+}
+
+/// Visits every row expression an operator evaluates: filter predicates, the SEARCH provider's
+/// arguments, projected columns, sort keys, aggregates, `LET`/`FOR` values, a shortest-path cost
+/// and a semi-apply's terminal predicates. Scan and expand fields, nested plans and DML items are
+/// not row expressions; the collectors walk those themselves.
+fn for_each_row_expr(op: &PlanOp, mut visit: impl FnMut(&Expr)) {
+    match op {
+        PlanOp::PropertyFilter {
+            predicates: exprs, ..
+        }
+        | PlanOp::SemiApply {
+            terminal_predicates: exprs,
+            ..
+        } => {
+            for expr in exprs {
+                visit(expr);
+            }
+        }
+        PlanOp::Filter { condition, .. } => visit(condition),
+        PlanOp::Search { provider, .. } => {
+            visit(provider.query());
+            visit(provider.limit());
+            if let Some(filter) = provider.filter() {
+                visit(filter);
+            }
+        }
+        // Plan 0068: row-local operators can reference graph properties in their
+        // column/order/aggregate/let/for expressions. Previously these were only
+        // collected via property_projection on scan/expand operators, so the Router-
+        // resolved property table for SEARCH subplans omitted RETURN-clause properties
+        // such as `body` (the Plan 0067/0068 regression test
+        // `alice_semantic_feed_body_regression` covered this; its social-demo gateway
+        // PocketIC target was removed 2026-08-03 pending an independent target).
+        PlanOp::Project { columns, .. } | PlanOp::Materialize { columns, .. } => {
+            for column in columns {
+                visit(&column.expr);
+            }
+        }
+        PlanOp::Sort { order_by } | PlanOp::TopK { order_by, .. } => {
+            for item in &order_by.items {
+                visit(&item.expr);
+            }
+        }
+        PlanOp::Aggregate {
+            group_by,
+            aggregates,
+        } => {
+            for expr in group_by {
+                visit(expr);
+            }
+            for spec in aggregates {
+                for expr in [&spec.expr, &spec.expr2, &spec.filter]
+                    .into_iter()
+                    .flatten()
+                {
+                    visit(expr);
+                }
+                for item in spec.order_by.iter().flat_map(|order_by| &order_by.items) {
+                    visit(&item.expr);
+                }
+            }
+        }
+        PlanOp::For { list, .. } => visit(list),
+        PlanOp::Let { bindings } => {
+            for binding in bindings {
+                visit(&binding.value);
+            }
+        }
+        PlanOp::ShortestPath {
+            cost: ShortestPathCost::EdgeCostExpr { expr, .. },
+            ..
+        } => visit(expr),
+        _ => {}
     }
 }
 

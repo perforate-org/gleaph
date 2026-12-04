@@ -6344,6 +6344,32 @@ fn label_uses_keep_node_and_edge_namespaces_separate() {
     assert!(uses.edge_labels.contains_key("Person"));
 }
 
+// The Router resolves only the labels `label_uses` reports, so the `IsLabeled` filter a
+// property-index anchor keeps must report its label (adr0121_bound_anchor_binding regression).
+#[test]
+fn label_uses_include_the_label_kept_beside_an_index_anchor() {
+    let mut stats = TableStats::default();
+    stats
+        .indexed_vertex_properties
+        .insert("category".to_string());
+    let plan = plan_query_with_stats("MATCH (a:Document {category: 7}) RETURN a", &stats);
+    assert!(
+        matches!(plan.ops().first(), Some(PlanOp::IndexScan { .. })),
+        "the node is anchored on the property index: {:?}",
+        plan.ops()
+    );
+    assert!(plan.label_uses().node_labels.contains_key("Document"));
+}
+
+#[test]
+fn label_uses_include_label_tests_in_row_expressions() {
+    let plan = plan_query("MATCH (a:Person) WHERE a:Admin OR a:Owner RETURN a:Guest AS guest");
+    let uses = plan.label_uses();
+    for label in ["Person", "Admin", "Owner", "Guest"] {
+        assert!(uses.node_labels.contains_key(label), "{label}: {plan:?}");
+    }
+}
+
 #[test]
 fn compat_cost_estimate_populated() {
     let mut stats = TableStats::default();
