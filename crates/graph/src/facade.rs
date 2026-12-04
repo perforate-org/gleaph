@@ -57,10 +57,12 @@ pub mod bench_stable_layout {
     use super::GraphStore;
     use crate::test_labels::install_test_edge_inline_property_profile;
 
+    /// The edge label the benches install an inline property profile on.
     pub fn edge_profile_label() -> EdgeLabelId {
         EdgeLabelId::from_raw(1)
     }
 
+    /// Installs a two-byte raw `u16` inline property profile on [`edge_profile_label`].
     pub fn install_edge_profile_fixtures() {
         let label = edge_profile_label();
         install_test_edge_inline_property_profile(
@@ -72,6 +74,7 @@ pub mod bench_stable_layout {
         );
     }
 
+    /// Reads `label`'s inline property profile through the store, as the read path does.
     pub fn read_inline_property_profile_via_store(
         label: EdgeLabelId,
     ) -> Option<EdgeInlinePropertyProfile> {

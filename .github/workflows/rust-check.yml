@@ -22,7 +22,8 @@ name: Rust
 #   wasm      - the canisters for wasm32, plain and with the `pocket-ic-e2e` test endpoints. The jobs
 #               above build for the host only, and code under `cfg(target_family = "wasm")` (endpoint
 #               bodies, the Candid export of wasm-only methods) compiles nowhere else: a broken
-#               import there reached main unnoticed and only the PocketIC build caught it.
+#               import there reached main unnoticed and only the PocketIC build caught it. It also
+#               checks every canbench build, whose `canbench` feature code nothing else compiles.
 
 on:
   push:
@@ -201,3 +202,14 @@ jobs:
           cargo check --target wasm32-unknown-unknown \
             -p gleaph-router -p gleaph-graph -p gleaph-vector-canister \
             --features gleaph-router/pocket-ic-e2e,gleaph-graph/pocket-ic-e2e,gleaph-vector-canister/pocket-ic-e2e
+
+      # Each crate with a canbench.yml builds its bench wasm with the `canbench` feature, when it
+      # has one; undocumented bench helpers once broke the graph's.
+      - name: Canbench builds compile
+        run: |
+          for config in crates/*/canbench.yml; do
+            dir=$(dirname "$config")
+            features=()
+            if grep -q -- '--features canbench' "$config"; then features=(--features canbench); fi
+            (cd "$dir" && cargo check --target wasm32-unknown-unknown "${features[@]}")
+          done
