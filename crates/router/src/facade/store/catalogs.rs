@@ -733,9 +733,8 @@ impl RouterStore {
     /// Returns [`RouterError::NotAuthorized`] when `caller` lacks `MANAGE_CATALOG`,
     /// [`RouterError::InvalidArgument`] when a name is empty or longer than
     /// `MAX_METADATA_NAME_BYTES`, and [`RouterError::NotFound`] when `logical_graph_name` is not a
-    /// registered graph. A new name that would pass `EDGE_LABEL_CATALOG_MAX` is
-    /// [`RouterError::Conflict`] (not `IdExhausted`); [`RouterError::IdExhausted`] only when the id
-    /// no longer fits the id type.
+    /// registered graph; [`RouterError::IdExhausted`] when a new name would pass
+    /// `EDGE_LABEL_CATALOG_MAX` or its id no longer fits the id type.
     pub fn admin_intern_edge_label(
         &self,
         caller: Principal,

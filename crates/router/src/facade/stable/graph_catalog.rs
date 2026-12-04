@@ -66,12 +66,17 @@ pub(crate) fn require_graph_registry_entry(graph_id: GraphId) -> Result<(), Rout
     Ok(())
 }
 
+/// Maps a catalog failure to the router error. Running out of ids is [`RouterError::IdExhausted`]
+/// whether the id type overflowed or a fresh id passed the policy's cap, since neither clears on
+/// retry; every other failure is a [`RouterError::Conflict`].
 pub(crate) fn catalog_error_to_router<Id: std::fmt::Display>(
     err: CatalogError<Id>,
     kind: &str,
 ) -> RouterError {
     match err {
-        CatalogError::IdExhausted => RouterError::IdExhausted(kind.to_owned()),
+        CatalogError::IdExhausted | CatalogError::MaxIdExceeded => {
+            RouterError::IdExhausted(kind.to_owned())
+        }
         other => RouterError::Conflict(format!("{kind} catalog: {other}")),
     }
 }
@@ -344,6 +349,26 @@ pub(crate) fn scan_attached_vector_lane(
 mod tests {
     use super::*;
     use crate::facade::stable::vector_ingest_outbox::test_lock;
+
+    #[test]
+    fn catalog_error_to_router_reports_a_passed_cap_as_id_exhausted() {
+        for err in [
+            CatalogError::<GraphId>::IdExhausted,
+            CatalogError::<GraphId>::MaxIdExceeded,
+        ] {
+            assert!(matches!(
+                catalog_error_to_router(err, "edge label"),
+                RouterError::IdExhausted(kind) if kind == "edge label"
+            ));
+        }
+        assert!(matches!(
+            catalog_error_to_router(
+                CatalogError::<GraphId>::ReservedId(GraphId::from_raw(0)),
+                "graph"
+            ),
+            RouterError::Conflict(_)
+        ));
+    }
 
     #[expect(
         clippy::fn_params_excessive_bools,
