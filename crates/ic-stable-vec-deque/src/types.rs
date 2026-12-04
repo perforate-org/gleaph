@@ -18,7 +18,7 @@ impl From<u64> for Address {
 }
 
 impl Address {
-    pub fn get(&self) -> u64 {
+    pub fn get(self) -> u64 {
         self.0
     }
 
@@ -150,7 +150,7 @@ impl Bytes {
         Self(val)
     }
 
-    pub fn get(&self) -> u64 {
+    pub fn get(self) -> u64 {
         self.0
     }
 }

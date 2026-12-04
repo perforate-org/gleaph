@@ -552,7 +552,7 @@ where
 pub(crate) fn seal_text_backfill<M: ic_stable_structures::Memory>(
     cells: &mut BackfillCells<M>,
     control: &TextBackfillControl,
-    proof: &TextBackfillSealProof,
+    proof: TextBackfillSealProof,
 ) -> Result<TextBackfillStatus, String> {
     let registration = cells.registration().ok_or("no text backfill registered")?;
     ensure_control(&registration, control)?;
@@ -941,7 +941,7 @@ mod tests {
             seal_text_backfill(
                 &mut cells,
                 &control(EPOCH + 1),
-                &TextBackfillSealProof {
+                TextBackfillSealProof {
                     seal_catalog_epoch: EPOCH + 2
                 }
             )
@@ -1170,7 +1170,7 @@ mod tests {
             seal_text_backfill(
                 &mut cells,
                 &control(EPOCH),
-                &TextBackfillSealProof {
+                TextBackfillSealProof {
                     seal_catalog_epoch: EPOCH + 1
                 }
             )
@@ -1195,7 +1195,7 @@ mod tests {
             seal_text_backfill(
                 &mut cells,
                 &control(EPOCH),
-                &TextBackfillSealProof {
+                TextBackfillSealProof {
                     seal_catalog_epoch: EPOCH
                 }
             )
@@ -1205,7 +1205,7 @@ mod tests {
         let sealed = seal_text_backfill(
             &mut cells,
             &control(EPOCH),
-            &TextBackfillSealProof {
+            TextBackfillSealProof {
                 seal_catalog_epoch: EPOCH + 1,
             },
         )
@@ -1221,7 +1221,7 @@ mod tests {
             seal_text_backfill(
                 &mut cells,
                 &control(EPOCH),
-                &TextBackfillSealProof {
+                TextBackfillSealProof {
                     seal_catalog_epoch: EPOCH + 1
                 }
             )
@@ -1233,7 +1233,7 @@ mod tests {
             seal_text_backfill(
                 &mut cells,
                 &control(EPOCH),
-                &TextBackfillSealProof {
+                TextBackfillSealProof {
                     seal_catalog_epoch: EPOCH + 2
                 }
             )
@@ -1281,7 +1281,7 @@ mod tests {
             seal_text_backfill(
                 &mut cells,
                 &control(EPOCH),
-                &TextBackfillSealProof {
+                TextBackfillSealProof {
                     seal_catalog_epoch: EPOCH + 1
                 }
             )

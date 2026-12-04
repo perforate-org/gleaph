@@ -578,6 +578,13 @@ impl RouterStore {
     /// Re-establishes the property-index attachment for a retained unregister row. The remote
     /// attach must succeed before the existing row is made index-ready and its pre-unregister
     /// Vector claim is invalidated in one no-await commit.
+    #[cfg_attr(
+        feature = "pocket-ic-e2e",
+        expect(
+            clippy::unused_async_trait_impl,
+            reason = "the e2e build skips the remote call and runs only the durable commit"
+        )
+    )]
     async fn complete_shard_index_reregistration(
         &self,
         graph_id: GraphId,
@@ -606,6 +613,13 @@ impl RouterStore {
     /// remote attach does NOT unregister the shard. E2E: the harness manages remote shard/canister
     /// attachments itself (dev-mode fixtures install graph shards with the real index target at
     /// init), so only the durable commit runs.
+    #[cfg_attr(
+        feature = "pocket-ic-e2e",
+        expect(
+            clippy::unused_async_trait_impl,
+            reason = "the e2e build skips the remote call and runs only the durable commit"
+        )
+    )]
     async fn retrofit_attach_shard_to_index(
         &self,
         graph_id: GraphId,
@@ -787,6 +801,13 @@ impl RouterStore {
         Self::commit_set_shard_vector_attached(graph_id, shard_id, claim)
     }
 
+    #[cfg_attr(
+        feature = "pocket-ic-e2e",
+        expect(
+            clippy::unused_async_trait_impl,
+            reason = "the e2e build skips the remote call and runs only the durable commit"
+        )
+    )]
     async fn complete_shard_vector_attach(
         &self,
         graph_id: GraphId,

@@ -20,11 +20,17 @@
     clippy::struct_excessive_bools,
     clippy::too_many_lines,
     clippy::trivially_copy_pass_by_ref,
-    clippy::unused_async,
     clippy::unused_self,
     clippy::unwrap_used,
     clippy::used_underscore_binding,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
+)]
+#![cfg_attr(
+    not(target_family = "wasm"),
+    expect(
+        clippy::unused_async,
+        reason = "native builds stub the management-canister calls the wasm build awaits"
+    )
 )]
 #![cfg_attr(
     test,

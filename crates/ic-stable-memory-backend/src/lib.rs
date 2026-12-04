@@ -19,6 +19,7 @@ pub use ic_stable_structures::VectorMemory as DefaultMemoryImpl;
 
 /// Creates the default stable-memory implementation for the compilation target.
 #[cfg(all(target_family = "wasm", target_os = "unknown", target_arch = "wasm32"))]
+#[must_use]
 pub fn default_memory_impl() -> DefaultMemoryImpl {
     ic_stable_structures::Ic0StableMemory
 }
@@ -39,6 +40,7 @@ pub struct DefaultMemoryImpl;
 
 /// Creates the default stable-memory implementation for the compilation target.
 #[cfg(all(target_family = "wasm", target_os = "unknown", target_arch = "wasm64"))]
+#[must_use]
 pub fn default_memory_impl() -> DefaultMemoryImpl {
     DefaultMemoryImpl
 }

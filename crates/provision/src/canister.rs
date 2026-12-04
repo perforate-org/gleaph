@@ -659,7 +659,7 @@ pub(crate) async fn request_deployment_termination_with_caller(
             });
         }
         pending.remove(0);
-        termination.pending_canisters = pending.clone();
+        termination.pending_canisters.clone_from(&pending);
         store.put_deployment_termination(termination.clone());
     }
     termination.state = DeploymentTerminationState::Suspended;
@@ -759,7 +759,7 @@ pub(crate) async fn delete_deployment_canisters_with_caller(
         termination.pending_canisters.clone()
     };
     termination.state = DeploymentTerminationState::Deleting;
-    termination.pending_canisters = pending.clone();
+    termination.pending_canisters.clone_from(&pending);
     store.put_deployment_termination(termination.clone());
     while let Some(canister) = pending.first().copied() {
         match canister_exists_call(canister).await {
@@ -782,7 +782,7 @@ pub(crate) async fn delete_deployment_canisters_with_caller(
             }
         }
         pending.remove(0);
-        termination.pending_canisters = pending.clone();
+        termination.pending_canisters.clone_from(&pending);
         store.put_deployment_termination(termination.clone());
     }
     termination.state = DeploymentTerminationState::Deleted;
@@ -2116,7 +2116,7 @@ async fn dict_relay_upload_chunk_call(
 
 /// Finalize the compressed dictionary relay
 /// (`admin_finalize_dict_upload(raw_digest, Some(CompressedDictFinalize))`). The first tuple
-/// element keeps the existing raw-finalize slot vocabulary: the xxh3_128 over the RAW
+/// element keeps the existing raw-finalize slot vocabulary: the `xxh3_128` over the RAW
 /// container, which compressed mode re-pins via the trailing metadata.
 #[cfg(target_family = "wasm")]
 async fn dict_relay_finalize_call(
@@ -3730,8 +3730,7 @@ async fn install_upload_chunk(
 ) -> Result<Vec<u8>, InstallError> {
     if chunk_bytes.len() > MAX_INSTALL_CHUNK_BYTES {
         return Err(InstallError::ManagementCanisterCallFailed(format!(
-            "chunk exceeds {} bytes",
-            MAX_INSTALL_CHUNK_BYTES
+            "chunk exceeds {MAX_INSTALL_CHUNK_BYTES} bytes"
         )));
     }
     use ic_cdk_management_canister::{UploadChunkArgs, upload_chunk};

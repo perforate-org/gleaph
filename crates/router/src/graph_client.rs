@@ -381,7 +381,7 @@ pub async fn backfill_edge_property_postings(
 
 /// Router → graph shard: set the shard's local property-index target (the graph leg of the
 /// retrofit attach handshake, ADR 0054). An indexless-bootstrap graph is installed with the
-/// anonymous index sentinel in its local FederationRouting, so the Router re-points it before the
+/// anonymous index sentinel in its local `FederationRouting`, so the Router re-points it before the
 /// shard's index flushes, the canonical-export default puller resolution, and the maintenance
 /// timer can use it. Driven only by the non-e2e retrofit leg (the e2e harness manages shard
 /// attachments itself and provisions graphs with the real index target at install time).

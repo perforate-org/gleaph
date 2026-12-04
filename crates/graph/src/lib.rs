@@ -659,7 +659,7 @@ fn e2e_arm_ordered_response_loss(code: u8) -> Result<(), String> {
 #[cfg(feature = "pocket-ic-e2e")]
 #[update(guard = "guard_control_plane_admin")]
 fn e2e_arm_embedding_stamp_response_loss(armed: bool) {
-    canister::handlers::e2e_arm_embedding_stamp_response_loss(armed)
+    canister::handlers::e2e_arm_embedding_stamp_response_loss(armed);
 }
 
 #[cfg(feature = "pocket-ic-e2e")]
@@ -726,8 +726,8 @@ fn finalize_bulk_ingest(
 /// crate's documented surface.
 mod candid_export {
     use super::GraphInitArgs;
-    // The wasm `pocket-ic-e2e` test endpoints name `canister::` types in their signatures.
-    #[cfg(all(target_family = "wasm", feature = "pocket-ic-e2e"))]
+    // The `pocket-ic-e2e` test endpoints name `canister::` types in their signatures.
+    #[cfg(feature = "pocket-ic-e2e")]
     use super::canister;
 
     ic_cdk::export_candid!();

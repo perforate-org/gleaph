@@ -31,7 +31,7 @@ const RETENTION_LAP_DELAY: core::time::Duration = core::time::Duration::from_sec
 /// Delay before the next autonomous lap once the previous lap completed (daily scale,
 /// [ADR 0083]).
 #[cfg(any(target_family = "wasm", test))]
-const RETENTION_IDLE_DELAY: core::time::Duration = core::time::Duration::from_secs(24 * 60 * 60);
+const RETENTION_IDLE_DELAY: core::time::Duration = core::time::Duration::from_hours(24);
 
 /// Watchdog cadence. The watchdog is an interval timer created at install/upgrade, so a trap
 /// inside a sweep cannot remove the only wake-up for the retention lane.

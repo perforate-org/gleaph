@@ -59,7 +59,7 @@ pub(crate) fn arm_ordered_response_loss() {
         state.set(OrderedFaultState {
             response_loss_armed: true,
             ..OrderedFaultState::new()
-        })
+        });
     });
 }
 

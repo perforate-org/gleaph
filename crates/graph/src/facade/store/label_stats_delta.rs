@@ -968,7 +968,8 @@ impl GraphStore {
     /// Count of entries in the graph mutation journal (PocketIC E2E only).
     #[cfg(feature = "pocket-ic-e2e")]
     pub(crate) fn e2e_mutation_journal_len(&self) -> u64 {
-        GRAPH_MUTATION_JOURNAL.with_borrow(|m| m.len())
+        GRAPH_MUTATION_JOURNAL
+            .with_borrow(super::super::stable::label_stats_delta::GraphMutationJournal::len)
     }
 
     /// Removes every journal entry below the retired watermark and returns the remaining entry

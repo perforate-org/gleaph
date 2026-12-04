@@ -1053,6 +1053,7 @@ pub fn search(req: &VectorSearchRequest) -> Result<VectorSearchResult, VectorCan
 /// Test-only: `(graph_watermark, router_watermark, Some((stamp, deleted)))` for one vertex
 /// subject of `shard`.
 #[cfg(feature = "pocket-ic-e2e")]
+#[must_use]
 pub fn frontier_probe(
     index_id: u32,
     shard: ShardId,

@@ -27,7 +27,6 @@
     clippy::indexing_slicing,
     clippy::missing_panics_doc,
     clippy::struct_excessive_bools,
-    clippy::trivially_copy_pass_by_ref,
     clippy::unwrap_used,
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
@@ -490,14 +489,14 @@ pub enum MetadataScope {
 }
 
 impl MetadataScope {
-    fn kind(&self) -> u8 {
+    fn kind(self) -> u8 {
         match self {
             MetadataScope::Graph(_) => 0,
             MetadataScope::ControlPlane => 1,
         }
     }
 
-    fn payload_bytes(&self) -> Vec<u8> {
+    fn payload_bytes(self) -> Vec<u8> {
         match self {
             MetadataScope::Graph(graph) => graph.to_le_bytes().to_vec(),
             MetadataScope::ControlPlane => Vec::new(),
@@ -519,7 +518,7 @@ impl MetadataScope {
 }
 
 impl GraphResource {
-    fn kind(&self) -> u8 {
+    fn kind(self) -> u8 {
         match self {
             GraphResource::VertexLabel(_) => 0,
             GraphResource::EdgeLabel(_) => 1,
@@ -528,7 +527,7 @@ impl GraphResource {
         }
     }
 
-    fn payload_bytes(&self) -> Vec<u8> {
+    fn payload_bytes(self) -> Vec<u8> {
         match self {
             GraphResource::VertexLabel(label) | GraphResource::EdgeLabel(label) => {
                 label.to_le_bytes().to_vec()
@@ -681,7 +680,7 @@ pub enum GrantSubject {
 }
 
 impl GrantSubject {
-    fn kind(&self) -> u8 {
+    fn kind(self) -> u8 {
         match self {
             GrantSubject::Public => 0,
             GrantSubject::Principal(_) => 1,

@@ -36,7 +36,6 @@
     clippy::indexing_slicing,
     clippy::iter_without_into_iter,
     clippy::struct_excessive_bools,
-    clippy::trivially_copy_pass_by_ref,
     unreachable_pub,
     unsafe_code,
     reason = "existing violations; remove each lint as the crate becomes clean of it"

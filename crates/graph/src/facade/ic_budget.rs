@@ -68,6 +68,7 @@ pub const fn unlimited_lara_maintenance_budget() -> MaintenanceBudget {
 /// instruction envelope as heartbeat maintenance. Native builds drain fully.
 #[cfg(target_family = "wasm")]
 #[inline]
+#[must_use]
 pub const fn bulk_ingest_finalize_maintenance_budget() -> MaintenanceBudget {
     timer_lara_maintenance_budget()
 }

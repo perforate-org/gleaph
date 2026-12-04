@@ -54,7 +54,7 @@ pub(crate) fn current_time_value() -> Value {
     #[cfg(target_family = "wasm")]
     {
         let (seconds, nanos) = split_ic_now_ns();
-        let nanos_since_midnight = ((seconds % 86_400) as u64) * 1_000_000_000 + nanos as u64;
+        let nanos_since_midnight = ((seconds % 86_400) as u64) * 1_000_000_000 + u64::from(nanos);
         Value::ZonedTime(nanos_since_midnight, 0)
     }
     #[cfg(not(target_family = "wasm"))]

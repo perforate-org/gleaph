@@ -38,7 +38,6 @@
     clippy::manual_let_else,
     clippy::needless_pass_by_value,
     clippy::struct_excessive_bools,
-    clippy::trivially_copy_pass_by_ref,
     clippy::unnecessary_wraps,
     clippy::unused_self,
     clippy::wildcard_enum_match_arm,
@@ -241,8 +240,12 @@ fn arm_flush_timer() {
 fn arm_flush_timer() {}
 
 #[cfg(target_family = "wasm")]
+#[expect(
+    clippy::unused_async,
+    reason = "ic-cdk-timers schedules a future, so the tick is async without awaiting"
+)]
 async fn flush_tick() {
-    if !state::with_stores(|stores| stores.background_step()) {
+    if !state::with_stores(state::TextStores::background_step) {
         FLUSH_TIMER_ARMED.with(|armed| armed.set(false));
         return;
     }
@@ -437,7 +440,7 @@ fn admin_seal_text_backfill(
     control: TextBackfillControl,
     proof: TextBackfillSealProof,
 ) -> Result<TextBackfillStatus, String> {
-    backfill::with_cells(|cells| backfill::seal_text_backfill(cells, &control, &proof))
+    backfill::with_cells(|cells| backfill::seal_text_backfill(cells, &control, proof))
 }
 
 /// Controller-guarded terminal abort: clears the resumable pull state; ingested documents

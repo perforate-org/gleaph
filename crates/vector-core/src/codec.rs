@@ -106,7 +106,7 @@ impl Codec {
     }
 
     /// The vector as this index stores it, before encoding: checked and, for cosine, normalized.
-    fn prepare<'a>(&self, v: &'a [f32]) -> Result<Cow<'a, [f32]>, CodecError> {
+    fn prepare(self, v: &[f32]) -> Result<Cow<'_, [f32]>, CodecError> {
         if v.len() != self.dims as usize {
             return Err(CodecError::Dims);
         }
@@ -159,7 +159,7 @@ impl Codec {
         }
     }
 
-    fn encode_prepared(&self, v: &[f32]) -> Vec<u32> {
+    fn encode_prepared(self, v: &[f32]) -> Vec<u32> {
         let mut out = vec![0u32; self.payload_words() as usize];
         match self.encoding {
             Encoding::F32 => {
@@ -366,7 +366,7 @@ impl Codec {
     /// absolutely below the normal range). The unread part's dot is at most its norm times the
     /// query's, `sqrt(|x|^2 - read squares) * |q[read..]|`. The last terms cover rounding
     /// `1 - dot` and the cast to f32.
-    fn cosine_floor(&self, dot: f32, squares: f32, read: usize, q: &Query) -> f32 {
+    fn cosine_floor(self, dot: f32, squares: f32, read: usize, q: &Query) -> f32 {
         let n = f64::from(self.dims) + 1.0;
         let u = f64::from(f32::EPSILON) / 2.0;
         let g = n * u / (1.0 - n * u);
@@ -502,7 +502,11 @@ fn half_lanes<const BF: bool, const COS: bool, const NORM: bool>(
     w: &[u32],
     q: &[f32],
 ) {
-    use core::arch::wasm32::*;
+    use core::arch::wasm32::{
+        f32x4, f32x4_add, f32x4_extract_lane, f32x4_mul, f32x4_splat, f32x4_sub, i32x4_eq,
+        i32x4_shl, i32x4_shuffle, u32x4, u32x4_shr, u32x4_splat, v128, v128_and, v128_bitselect,
+        v128_or,
+    };
     let convert = |h: v128| -> v128 {
         if BF {
             return i32x4_shl(h, 16);
@@ -624,7 +628,12 @@ fn byte_at<const SIGNED: bool>(w: &[u32], i: usize) -> i32 {
 /// The sixteen lanes of [`byte_sums`] over whole blocks of sixteen components.
 #[cfg(all(target_family = "wasm", target_feature = "simd128"))]
 fn byte_lanes<const SIGNED: bool, const SQ: bool>(w: &[u32], q: &[f32]) -> ([f32; 16], u64) {
-    use core::arch::wasm32::*;
+    use core::arch::wasm32::{
+        f32x4, f32x4_add, f32x4_convert_i32x4, f32x4_extract_lane, f32x4_mul, f32x4_splat,
+        i16x8_extend_high_i8x16, i16x8_extend_low_i8x16, i16x8_splat, i16x8_sub, i32x4_add,
+        i32x4_dot_i16x8, i32x4_extend_high_i16x8, i32x4_extend_low_i16x8, i32x4_extract_lane,
+        i32x4_splat, u16x8_extend_high_u8x16, u16x8_extend_low_u8x16, u32x4, v128,
+    };
     let widen = |x: v128| -> (v128, v128) {
         if SIGNED {
             (i16x8_extend_low_i8x16(x), i16x8_extend_high_i8x16(x))
@@ -671,7 +680,7 @@ fn byte_lanes<const SIGNED: bool, const SQ: bool>(w: &[u32], q: &[f32]) -> ([f32
         i32x4_extract_lane::<3>(sq),
     ]
     .iter()
-    .map(|&x| x as u32 as u64)
+    .map(|&x| u64::from(x.cast_unsigned()))
     .sum();
     (lanes, sq)
 }

@@ -555,7 +555,7 @@ impl rkyv::Archive for StringPredicateKind {
     type Archived = ();
     type Resolver = ();
 
-    fn resolve(&self, _: Self::Resolver, _: rkyv::Place<Self::Archived>) {
+    fn resolve(&self, (): Self::Resolver, _: rkyv::Place<Self::Archived>) {
         match *self {}
     }
 }

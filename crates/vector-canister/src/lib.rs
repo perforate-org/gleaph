@@ -217,7 +217,7 @@ mod candid_export {
     ic_cdk::export_candid!();
 
     /// This canister's Candid service description.
-    #[cfg(test)]
+    #[cfg(all(test, not(feature = "pocket-ic-e2e")))]
     pub(super) fn service() -> String {
         __export_service()
     }

@@ -94,6 +94,10 @@ pub struct E2eSetVertexRecordArgs {
 
 /// Arguments for [`super::handlers::e2e_insert_directed_edge_with_label`] (PocketIC E2E only).
 #[cfg(feature = "pocket-ic-e2e")]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the field names are the e2e candid argument the harness sends"
+)]
 #[derive(CandidType, Deserialize, Clone, Debug)]
 pub struct E2eInsertDirectedEdgeWithLabelArgs {
     pub source_local_vertex_id: gleaph_graph_kernel::federation::LocalVertexId,
@@ -168,6 +172,10 @@ pub struct E2eSetEdgePropertyArgs {
 
 /// Arguments for [`super::handlers::e2e_reverse_resolved_edge_property`] (PocketIC E2E only).
 #[cfg(feature = "pocket-ic-e2e")]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the field names are the e2e candid argument the harness sends"
+)]
 #[derive(CandidType, Deserialize, Clone, Debug)]
 pub struct E2eReverseResolvedEdgePropertyArgs {
     pub source_local_vertex_id: gleaph_graph_kernel::federation::LocalVertexId,

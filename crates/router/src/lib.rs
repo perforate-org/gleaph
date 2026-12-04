@@ -18,7 +18,6 @@
     clippy::format_push_string,
     clippy::indexing_slicing,
     clippy::items_after_statements,
-    clippy::large_futures,
     clippy::manual_let_else,
     clippy::match_same_arms,
     clippy::missing_panics_doc,
@@ -31,7 +30,6 @@
     clippy::trivially_copy_pass_by_ref,
     clippy::unnecessary_wraps,
     clippy::unused_async,
-    clippy::unused_async_trait_impl,
     clippy::unused_self,
     clippy::unwrap_used,
     clippy::used_underscore_binding,
@@ -40,10 +38,18 @@
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 #![cfg_attr(
+    not(target_family = "wasm"),
+    expect(
+        clippy::large_futures,
+        clippy::unused_async_trait_impl,
+        reason = "native builds stub the inter-canister calls the wasm build awaits, and 64-bit \
+                  futures are larger"
+    )
+)]
+#![cfg_attr(
     test,
     expect(
         clippy::cast_possible_wrap,
-        clippy::duration_suboptimal_units,
         clippy::float_cmp,
         clippy::format_collect,
         reason = "existing violations; remove each lint as the crate becomes clean of it"
