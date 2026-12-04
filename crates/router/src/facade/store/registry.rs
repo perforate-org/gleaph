@@ -1922,14 +1922,6 @@ impl RouterStore {
                 "cannot unregister shard {shard_id:?} while direct vector-ingest work targets {vector_canister}"
             )));
         }
-        let graph_name = graph_catalog::graph_name(entry.graph_id).unwrap_or_default();
-        let departing_graph = entry.graph_canister;
-        let _siblings: Vec<Principal> = self
-            .list_shards_for_graph(&graph_name)?
-            .into_iter()
-            .map(|shard| shard.graph_canister)
-            .filter(|graph| *graph != departing_graph)
-            .collect();
 
         let claim = Self::commit_begin_shard_unregister(graph_id, shard_id)?;
         // Keep the exact Vector target in the row until the remote detach reaches EOF. Both
@@ -1940,8 +1932,10 @@ impl RouterStore {
         // generation-fences the remote session until EOF; this Router claim fences the continuation
         // after each response boundary.
         Self::ensure_shard_unregister_claim(graph_id, shard_id, claim)?;
+        // An indexless shard (ADR 0054) carries the anonymous index target and has nothing to
+        // detach there.
         #[cfg(not(feature = "pocket-ic-e2e"))]
-        {
+        if entry.index_canister != Principal::anonymous() {
             index_sync::admin_detach_shard_canister(entry.index_canister, shard_id)
                 .await
                 .map_err(RouterError::Internal)?;

@@ -183,6 +183,44 @@ fn unregister_shard_removes_registry_and_leaves_siblings() {
     assert_registry_invariants();
 }
 
+/// An indexless shard (ADR 0054) carries the anonymous index target, so unregistering it must not
+/// call the index detach: the call would go to the anonymous principal and fail.
+#[test]
+fn unregister_indexless_shard_skips_the_index_detach() {
+    let store = RouterStore::new();
+    store.init_from_args(&test_init_args());
+    let admin = Principal::from_slice(&[1; 29]);
+    crate::facade::auth::grant_admins(&[admin]);
+    register_test_graph(&store, admin, "tenant.main");
+    futures::executor::block_on(store.admin_register_shard(
+        admin,
+        AdminRegisterShardArgs {
+            shard_id: ShardId::new(0),
+            graph_canister: graph_principal(1),
+            logical_graph_name: "tenant.main".into(),
+        },
+    ))
+    .expect("register");
+
+    crate::index_sync::set_test_detach_shard_hook(async {
+        panic!("an indexless shard must not be detached from an index canister");
+    });
+    futures::executor::block_on(store.admin_unregister_shard(
+        admin,
+        "tenant.main",
+        ShardId::new(0),
+    ))
+    .expect("unregister");
+
+    assert!(
+        store
+            .list_shards_for_graph("tenant.main")
+            .expect("list")
+            .is_empty()
+    );
+    assert_registry_invariants();
+}
+
 fn register_targeted_text_index(
     graph_id: GraphId,
     text_index_id: u32,
