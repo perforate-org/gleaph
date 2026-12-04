@@ -726,6 +726,9 @@ fn finalize_bulk_ingest(
 /// crate's documented surface.
 mod candid_export {
     use super::GraphInitArgs;
+    // The wasm `pocket-ic-e2e` test endpoints name `canister::` types in their signatures.
+    #[cfg(all(target_family = "wasm", feature = "pocket-ic-e2e"))]
+    use super::canister;
 
     ic_cdk::export_candid!();
 }
