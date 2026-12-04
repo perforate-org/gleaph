@@ -445,10 +445,7 @@ where
     /// the open; a finalized dictionary eagerly decompresses + builds the pinned tokenizer.
     /// [`init_with_analyzer`](Self::init_with_analyzer) with the default unicode-bigram
     /// pipeline; production binds the install arg instead.
-    #[cfg_attr(
-        not(any(test, target_family = "wasm")),
-        expect(dead_code, reason = "production binds the install argument instead")
-    )]
+    #[cfg(any(test, feature = "canbench"))]
     pub fn init(memories: TextMemories<M>) -> Self {
         Self::init_with_analyzer(memories, None, Vec::new())
     }
@@ -464,6 +461,7 @@ where
     /// (sorted + deduped) defensively and recorded into fresh meta. A reopen with
     /// mismatching kinds fails loudly, like a mismatching analyzer id. More than one
     /// kind fails the open (multi-container layout undecided — plan 0343 answer B).
+    #[cfg(any(test, feature = "canbench"))]
     pub fn init_with_analyzer(
         memories: TextMemories<M>,
         init_analyzer: Option<u32>,
@@ -472,7 +470,7 @@ where
         Self::init_with_options(memories, init_analyzer, init_kinds, None)
     }
 
-    /// [`init_with_analyzer`](Self::init_with_analyzer) with the install-arg
+    /// Opens the stores with the install-arg analyzer id, kinds and
     /// [`CreationOptions`]: `None` keeps the persisted choice (a reopen), `Some` is recorded
     /// into fresh meta and must match it on a reopen, like the analyzer id.
     pub fn init_with_options(
