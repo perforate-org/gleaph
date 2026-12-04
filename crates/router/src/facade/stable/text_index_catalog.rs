@@ -28,7 +28,9 @@ use std::ops::Bound;
 use candid::{CandidType, Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::{GraphId, IndexNameId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::index::PhysicalIndexId;
-use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
+use gleaph_graph_kernel::provisioning::init_args::{
+    TextDocumentLimit, TextLanguage, TextPositions, TextStopWords,
+};
 use ic_stable_structures::storable::{Bound as StorableBound, Storable};
 use serde::{Deserialize, Serialize};
 
@@ -89,6 +91,9 @@ pub(crate) struct TextIndexDefRecord {
     /// Whether the index drops its language's stop words, pinned at creation
     /// (`WITHOUT STOP WORDS`); replay equality covers it.
     pub stop_words: TextStopWords,
+    /// The longest value the index takes, pinned at creation (`MAX DOCUMENT BYTES <n>`);
+    /// replay equality covers it.
+    pub document_limit: TextDocumentLimit,
     /// `None` while `Registered`; always non-anonymous when set.
     pub target: Option<Principal>,
     pub status: TextIndexStatus,
@@ -288,6 +293,7 @@ pub(crate) struct TextIndexDefinition {
     pub(crate) positions: TextPositions,
     pub(crate) language: TextLanguage,
     pub(crate) stop_words: TextStopWords,
+    pub(crate) document_limit: TextDocumentLimit,
     pub(crate) target: Option<Principal>,
 }
 
@@ -313,6 +319,7 @@ pub(crate) fn register_text_index(
         positions,
         language,
         stop_words,
+        document_limit,
         target,
     } = definition;
     if target.is_some_and(|target| target == Principal::anonymous()) {
@@ -381,6 +388,7 @@ pub(crate) fn register_text_index(
         positions,
         language,
         stop_words,
+        document_limit,
         target,
         status: resolve_status(target.is_some()),
     };
@@ -764,6 +772,7 @@ mod tests {
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
+                document_limit: Default::default(),
                 target,
             },
             false,
@@ -786,6 +795,7 @@ mod tests {
             positions: TextPositions::Omitted,
             language: TextLanguage::Unspecified,
             stop_words: TextStopWords::Kept,
+            document_limit: Default::default(),
             target: Some(Principal::management_canister()),
             status: TextIndexStatus::Ready,
         };
@@ -807,6 +817,7 @@ mod tests {
             positions: TextPositions::Omitted,
             language: TextLanguage::Unspecified,
             stop_words: TextStopWords::Kept,
+            document_limit: Default::default(),
             target: None,
             status: TextIndexStatus::Registered,
         };
@@ -959,6 +970,7 @@ mod tests {
                     positions: TextPositions::Omitted,
                     language: TextLanguage::Unspecified,
                     stop_words: TextStopWords::Kept,
+                    document_limit: Default::default(),
                     target: Some(Principal::management_canister()),
                 },
                 false
@@ -988,6 +1000,7 @@ mod tests {
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
+                document_limit: Default::default(),
                 target: Some(Principal::anonymous()),
             },
             false,
@@ -1014,6 +1027,7 @@ mod tests {
                     positions: TextPositions::Omitted,
                     language: TextLanguage::Unspecified,
                     stop_words: TextStopWords::Kept,
+                    document_limit: Default::default(),
                     target: None,
                 },
                 false
@@ -1038,6 +1052,7 @@ mod tests {
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
+                document_limit: Default::default(),
                 target: None,
             },
             false,
@@ -1065,6 +1080,7 @@ mod tests {
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
+                document_limit: Default::default(),
                 target: None,
             },
             false,
@@ -1094,6 +1110,7 @@ mod tests {
                     positions: TextPositions::Omitted,
                     language: TextLanguage::Unspecified,
                     stop_words: TextStopWords::Kept,
+                    document_limit: Default::default(),
                     target: None,
                 },
                 false
@@ -1113,6 +1130,7 @@ mod tests {
                     positions: TextPositions::Omitted,
                     language: TextLanguage::Unspecified,
                     stop_words: TextStopWords::Kept,
+                    document_limit: Default::default(),
                     target: None,
                 },
                 false
@@ -1133,6 +1151,7 @@ mod tests {
                     positions: TextPositions::Omitted,
                     language: TextLanguage::Unspecified,
                     stop_words: TextStopWords::Kept,
+                    document_limit: Default::default(),
                     target: None,
                 },
                 true
@@ -1163,6 +1182,7 @@ mod tests {
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
+                document_limit: Default::default(),
                 target: None,
             },
             false,
@@ -1236,6 +1256,7 @@ mod tests {
                 positions: TextPositions::Omitted,
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
+                document_limit: Default::default(),
                 target: None,
             },
             false,

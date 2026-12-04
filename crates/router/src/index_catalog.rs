@@ -332,6 +332,7 @@ async fn provision_vector_canister(
         text_positions: Default::default(),
         text_language: Default::default(),
         text_stop_words: Default::default(),
+        text_document_limit: Default::default(),
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canister = match issuance.response() {
@@ -443,6 +444,7 @@ pub(crate) async fn execute_text_index_ddl_for_graph(
             language,
             stop_words,
             positions,
+            document_limit,
         } => {
             execute_create_text_index(
                 graph_id,
@@ -456,6 +458,7 @@ pub(crate) async fn execute_text_index_ddl_for_graph(
                     language,
                     stop_words,
                     positions,
+                    document_limit,
                 },
             )
             .await
@@ -481,6 +484,8 @@ pub(crate) struct TextIndexAnalysis<'a> {
     pub(crate) stop_words: gleaph_graph_kernel::provisioning::init_args::TextStopWords,
     /// `WITH POSITIONS`.
     pub(crate) positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
+    /// `MAX DOCUMENT BYTES <n>`: values longer than this are left out of the index.
+    pub(crate) document_limit: gleaph_graph_kernel::provisioning::init_args::TextDocumentLimit,
 }
 
 /// Execute Router-owned TEXT index admission (plan 0297).
@@ -510,6 +515,7 @@ pub(crate) async fn execute_create_text_index(
         language,
         stop_words,
         positions,
+        document_limit,
     } = analysis;
     use crate::facade::stable::text_index_catalog;
     use gleaph_graph_kernel::federation::TextIndexId;
@@ -573,7 +579,8 @@ pub(crate) async fn execute_create_text_index(
                 && existing.kinds == kinds
                 && existing.positions == positions
                 && existing.language == language
-                && existing.stop_words == stop_words;
+                && existing.stop_words == stop_words
+                && existing.document_limit == document_limit;
             if !exact {
                 return Err(RouterError::Conflict(format!(
                     "text index already exists with a different declaration: {index_name}"
@@ -625,6 +632,7 @@ pub(crate) async fn execute_create_text_index(
                     positions,
                     language,
                     stop_words,
+                    document_limit,
                 },
             )
             .await?,
@@ -646,6 +654,7 @@ pub(crate) async fn execute_create_text_index(
             positions,
             language,
             stop_words,
+            document_limit,
             target,
         },
         if_not_exists,
@@ -788,6 +797,7 @@ struct TextCreation {
     positions: gleaph_graph_kernel::provisioning::init_args::TextPositions,
     language: gleaph_graph_kernel::provisioning::init_args::TextLanguage,
     stop_words: gleaph_graph_kernel::provisioning::init_args::TextStopWords,
+    document_limit: gleaph_graph_kernel::provisioning::init_args::TextDocumentLimit,
 }
 
 /// Issue one standalone `TextIndex(id)` resource through the shared provisioned add-on admission
@@ -831,6 +841,7 @@ async fn provision_text_canister(
         text_positions: creation.positions,
         text_language: creation.language,
         text_stop_words: creation.stop_words,
+        text_document_limit: creation.document_limit,
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canister = match issuance.response() {
@@ -1247,6 +1258,7 @@ async fn provision_index_canisters(
         text_positions: Default::default(),
         text_language: Default::default(),
         text_stop_words: Default::default(),
+        text_document_limit: Default::default(),
     };
     let issuance = crate::provisioning::graph::provision_resource_flow(caller, args).await?;
     let canisters = match issuance.response() {
@@ -1757,6 +1769,7 @@ mod tests {
                 positions: Default::default(),
                 language: Default::default(),
                 stop_words: Default::default(),
+                document_limit: Default::default(),
                 target: None,
             },
             false,
@@ -2062,6 +2075,7 @@ mod tests {
                 positions: Default::default(),
                 language: Default::default(),
                 stop_words: Default::default(),
+                document_limit: Default::default(),
                 target: Some(candid::Principal::from_slice(&[63; 29])),
             },
             false,
@@ -2122,6 +2136,7 @@ mod tests {
             positions: Default::default(),
             language: Default::default(),
             stop_words: Default::default(),
+            document_limit: Default::default(),
         };
 
         futures::executor::block_on(execute_text_index_ddl_for_graph(
@@ -2347,6 +2362,7 @@ mod tests {
                 positions: Default::default(),
                 language: Default::default(),
                 stop_words: Default::default(),
+                document_limit: Default::default(),
                 target: Some(canister),
             },
             false,

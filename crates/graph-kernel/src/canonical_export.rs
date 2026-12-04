@@ -301,13 +301,16 @@ pub enum CanonicalIndexableFact {
     },
     /// Raw-text vertex fact for `CREATE TEXT INDEX` backfill (ADR 0059).
     ///
-    /// Carries the raw UTF-8 property value instead of a sortable index key so the text
-    /// canister can analyze it. The distinction is type-level: no page can be decoded
-    /// under the wrong projection because consumers match this variant explicitly.
+    /// Carries one part of the raw UTF-8 property value instead of a sortable index key so the
+    /// text canister can analyze it: a long value spans consecutive facts, possibly across
+    /// pages, cut by [`document_parts`](crate::text_wire::document_parts). The distinction is
+    /// type-level: no page can be decoded under the wrong projection because consumers match
+    /// this variant explicitly.
     VertexText {
         vertex_id: u32,
         property_id: PropertyId,
         raw_value: String,
+        part: crate::text_wire::TextPart,
     },
 }
 

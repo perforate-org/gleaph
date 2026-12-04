@@ -71,13 +71,12 @@ fn build(docs: &[String], dictionary: &[u8], positions: TextPositions) -> TextSt
             .iter()
             .map(|text| {
                 key += 1;
-                TextDoc {
-                    key,
-                    text: text.clone(),
-                }
+                TextDoc::parts(key, 0, text).remove(0)
             })
             .collect();
-        stores.enqueue_ingest(batch).expect("ingest");
+        stores
+            .enqueue_ingest(Writer::Backfill, batch)
+            .expect("ingest");
         while !stores.flush_step(u64::MAX).done {}
     }
     while stores.background_step() {}

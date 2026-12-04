@@ -68,7 +68,7 @@ fn class_for(len: usize) -> u8 {
 /// Locator for one byte string inside a [`BlobArena`]: sixteen bytes holding either the blob
 /// itself, when it has at most [`HELD_MAX`] bytes, or its slot's offset (`u64`), its length
 /// (`u32`) and its slot's class. All zeros is the empty blob.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct BlobRef([u8; 16]);
 
 impl BlobRef {

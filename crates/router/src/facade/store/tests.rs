@@ -209,6 +209,7 @@ fn register_targeted_text_index(
             positions: Default::default(),
             language: Default::default(),
             stop_words: Default::default(),
+            document_limit: Default::default(),
             target,
         },
         false,

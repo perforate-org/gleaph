@@ -25,7 +25,7 @@ use std::sync::OnceLock;
 use canbench_rs::bench;
 use gleaph_graph_kernel::text_wire::MAX_CANDIDATE_KEYS;
 
-use crate::state::with_stores;
+use crate::state::{Writer, with_stores};
 use crate::{TextDoc, TextHit};
 
 /// Fixture family seed (same lineage as the D1 comparison arms).
@@ -57,6 +57,11 @@ struct Fixture {
 
 static FIXTURE: OnceLock<Fixture> = OnceLock::new();
 
+/// `text` as one whole document.
+fn whole_doc(key: u64, text: String) -> TextDoc {
+    TextDoc::parts(key, 0, &text).remove(0)
+}
+
 fn fixture() -> &'static Fixture {
     FIXTURE.get_or_init(build_fixture)
 }
@@ -87,13 +92,14 @@ fn build_fixture() -> Fixture {
         .docs
         .iter()
         .enumerate()
-        .map(|(i, doc)| TextDoc {
-            key: i as u64 + 1,
-            text: doc
-                .iter()
-                .map(|&token| corpus.vocab[token as usize].as_str())
-                .collect::<Vec<_>>()
-                .join(" "),
+        .map(|(i, doc)| {
+            whole_doc(
+                i as u64 + 1,
+                doc.iter()
+                    .map(|&token| corpus.vocab[token as usize].as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
         })
         .collect();
     drop(corpus);
@@ -101,7 +107,9 @@ fn build_fixture() -> Fixture {
     with_stores(|stores| {
         // Bounded ingest batches; any preflight violation rejects the batch loudly.
         for batch in docs.chunks(crate::state::MAX_DOCS_PER_INGEST) {
-            stores.enqueue_ingest(batch.to_vec()).expect("ingest batch");
+            stores
+                .enqueue_ingest(Writer::Backfill, batch.to_vec())
+                .expect("ingest batch");
         }
         while stores.background_step() {}
 
@@ -342,19 +350,23 @@ fn bench_ingest_256_docs() -> canbench_rs::BenchResult {
     const INGEST_KEY_BASE: u64 = 1 << 40;
     black_box(fixture());
     let docs: Vec<TextDoc> = (0..INGEST_DOCS)
-        .map(|i| TextDoc {
-            key: INGEST_KEY_BASE + i,
-            text: (0..CORPUS_AVG_LEN as u64)
-                .map(|j| format!("ingestword{}", (i * 7 + j * 13) % 512))
-                .collect::<Vec<_>>()
-                .join(" "),
+        .map(|i| {
+            whole_doc(
+                INGEST_KEY_BASE + i,
+                (0..CORPUS_AVG_LEN as u64)
+                    .map(|j| format!("ingestword{}", (i * 7 + j * 13) % 512))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
         })
         .collect();
     canbench_rs::bench_fn(move || {
         with_stores(|stores| {
             {
                 let _scope = canbench_rs::bench_scope("enqueue");
-                stores.enqueue_ingest(docs).expect("ingest batch");
+                stores
+                    .enqueue_ingest(Writer::Backfill, docs)
+                    .expect("ingest batch");
             }
             let _scope = canbench_rs::bench_scope("flush");
             while !stores.flush_step(u64::MAX).done {}
@@ -382,16 +394,19 @@ fn bench_merge_one_tier() -> canbench_rs::BenchResult {
         let docs: Vec<TextDoc> = docs
             .iter()
             .enumerate()
-            .map(|(i, doc)| TextDoc {
-                key: (batch * MERGE_DOCS as usize + i) as u64 + 1,
-                text: doc
-                    .iter()
-                    .map(|&token| corpus.vocab[token as usize].as_str())
-                    .collect::<Vec<_>>()
-                    .join(" "),
+            .map(|(i, doc)| {
+                whole_doc(
+                    (batch * MERGE_DOCS as usize + i) as u64 + 1,
+                    doc.iter()
+                        .map(|&token| corpus.vocab[token as usize].as_str())
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                )
             })
             .collect();
-        stores.enqueue_ingest(docs).expect("ingest batch");
+        stores
+            .enqueue_ingest(Writer::Backfill, docs)
+            .expect("ingest batch");
         assert!(
             stores.flush_step(MERGE_DOCS).done,
             "one batch seals one segment"
@@ -403,4 +418,75 @@ fn bench_merge_one_tier() -> canbench_rs::BenchResult {
         assert_eq!(report.segments_merged, segments);
         black_box(report);
     })
+}
+
+/// One long document of `text` in a store that keeps positions, sent as its parts: each part
+/// but the last in a call of its own, then the last part (which assembles the document), then
+/// the flush step that seals it. The last call and the flush step are the heaviest single
+/// messages a long document costs; they size `TextDocumentLimit::MAX` and `MAX_UNITS_PER_DOC`.
+fn bench_long_document(text: &str) -> canbench_rs::BenchResult {
+    const KEY: u64 = 7;
+    let mut parts = TextDoc::parts(KEY, 1, text);
+    let last = parts.pop().expect("a document has a last part");
+    let mut stores = crate::state::TextStores::init_with_options(
+        crate::state::fresh_vector_memories(),
+        None,
+        Vec::new(),
+        Some(crate::state::CreationOptions {
+            positions: gleaph_graph_kernel::provisioning::init_args::TextPositions::Kept,
+            ..Default::default()
+        }),
+    );
+    canbench_rs::bench_fn(move || {
+        {
+            let _scope = canbench_rs::bench_scope("parts");
+            for part in parts {
+                stores
+                    .enqueue_ingest(Writer::Backfill, vec![part])
+                    .expect("part");
+            }
+        }
+        {
+            let _scope = canbench_rs::bench_scope("last_part");
+            stores
+                .enqueue_ingest(Writer::Backfill, vec![last])
+                .expect("last part");
+        }
+        let _scope = canbench_rs::bench_scope("flush");
+        assert!(stores.flush_step(u64::MAX).done);
+        assert_eq!(stores.get_stats().left_out_docs, 0);
+    })
+}
+
+/// 1 MiB of CJK ideographs without a dictionary, cut into lines: one bigram unit a character.
+#[bench(raw)]
+fn bench_long_document_1mib_cjk() -> canbench_rs::BenchResult {
+    let text: String = (0..(1u32 << 20) / 3)
+        .map(|i| {
+            if i % 200 == 199 {
+                '\n'
+            } else {
+                char::from_u32(0x4E00 + (i.wrapping_mul(2_654_435_761) >> 20) % 2000)
+                    .unwrap_or('一')
+            }
+        })
+        .collect();
+    bench_long_document(&text)
+}
+
+/// The most units a document of `TextDocumentLimit::MAX` bytes can hold: one-letter words,
+/// one unit every two bytes, which is `MAX_UNITS_PER_DOC`.
+#[bench(raw)]
+fn bench_long_document_max_units() -> canbench_rs::BenchResult {
+    let bytes = gleaph_graph_kernel::provisioning::init_args::TextDocumentLimit::MAX.bytes();
+    let text: String = (0..bytes / 2)
+        .flat_map(|i| [char::from(b'a' + (i % 26) as u8), ' '])
+        .collect();
+    assert_eq!(
+        crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_UNICODE_BIGRAM)
+            .analyze(&text[..64])
+            .len(),
+        32
+    );
+    bench_long_document(&text)
 }

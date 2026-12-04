@@ -27,11 +27,13 @@
 //! ## Batch packing (deterministic)
 //!
 //! [`plan_batches`] stable-sorts pending rows by (definition, doc key) — intra-key durable order
-//! preserved — and packs contiguous same-kind runs into batches that respect both the ≤2 MiB
-//! payload budget and the per-call count limits of the canister surface (`ingest_text`: 1000
-//! docs, `delete_docs`: 1000 keys; authoritative constants live in
-//! `crates/text-canister/src/state.rs` — the graph crate deliberately does not depend on it).
-//! Replicated timer paths stay deterministic: no hash-order iteration anywhere.
+//! preserved — cuts each upsert into the parts it travels in
+//! ([`document_parts`](gleaph_graph_kernel::text_wire::document_parts), versioned by the row's
+//! outbox sequence), and packs contiguous same-kind runs into batches that respect both the
+//! inter-canister payload target and the per-call count limits of the canister surface
+//! ([`MAX_DOCS_PER_INGEST`], [`MAX_KEYS_PER_DELETE`]). A long value's parts may span several
+//! batches; only the batch that carries its last part acknowledges its row. Replicated timer
+//! paths stay deterministic: no hash-order iteration anywhere.
 //!
 //! ## Failure semantics
 //!
@@ -39,14 +41,22 @@
 //! of a definition stops that definition for the rest of the drain, so its later batches (which
 //! may carry newer ops for the same keys) wait behind the unconfirmed one; other definitions keep
 //! delivering. A retryable failure or a definition with no routed target returns
-//! [`PlanQueryError::IndexFlushDeferred`] with the maintenance timer armed.
+//! [`PlanQueryError::IndexFlushDeferred`] with the maintenance timer armed. The next drain sends
+//! an unacknowledged long value again from its part 0, which the canister takes as a fresh start.
 //!
-//! ## Writer rejection (parking)
+//! The canister refuses a whole call only for what a later call can fix (its dictionary is not
+//! finalized, a part out of sequence) or for what no replay can ([`TextDeliveryError::Refused`]);
+//! a document longer than its index takes is left out there, not refused, so one long value never
+//! holds up the rest.
+//!
+//! ## Writer rejection and refused calls (parking)
 //!
 //! A text canister accepts deliveries only from a shard the Router attached as a writer. When it
 //! refuses this shard ([`TextDeliveryError::WriterRejected`]), replaying cannot succeed until the
 //! Router re-attaches the shard, so the definition is **parked**: its rows stay durable, later
-//! drains skip it without a call, and it no longer keeps the maintenance timer armed.
+//! drains skip it without a call, and it no longer keeps the maintenance timer armed. A call the
+//! canister refuses as malformed ([`TextDeliveryError::Refused`]: a per-call bound this side
+//! should have kept) parks the definition the same way instead of retrying it forever.
 //! Re-attachment (`admin_set_text_canister`, the graph leg of the attach handshake, which always
 //! follows the text canister's writer authorization) calls [`release_parked`]. The parked set is
 //! heap state: after an upgrade a parked definition is tried once more and parks again if still
@@ -60,51 +70,44 @@
 //! - docs whose upsert has not been shipped are absent from results;
 //! - superseded upserts still pending serve stale text;
 //! - deletes/retypes not yet shipped keep removed or retyped docs searchable (over-posted);
-//! - values over the canister's per-doc byte limit are never staged (admitted at dispatch),
-//!   mirroring how unencodable property values skip posting creation — the doc stays
-//!   canonical-only until a smaller value or a backfill covers it.
+//! - a value longer than its index takes is left out of the index by the canister, earlier value
+//!   and all (it stays canonical-only until a shorter value covers it).
 
 use crate::facade::GraphStore;
 pub(crate) use crate::facade::stable::derived_index_outbox::{TextDocumentOp, TextDocumentOpKind};
 use crate::plan::PlanQueryError;
+use gleaph_graph_kernel::text_wire::{
+    MAX_DOCS_PER_INGEST, MAX_KEYS_PER_DELETE, TextPart, document_parts,
+};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-/// ≤2 MiB payload budget per inter-canister call (plan 0297 brief).
-pub(crate) const TEXT_FLUSH_PAYLOAD_BUDGET_BYTES: usize = 2 * 1024 * 1024;
-
-/// Canister-side admission caps mirrored from `crates/text-canister/src/state.rs`
-/// (`MAX_DOCS_PER_INGEST` / `MAX_KEYS_PER_DELETE`). Batching must respect both these counts and
-/// [`TEXT_FLUSH_PAYLOAD_BUDGET_BYTES`].
-const TEXT_FLUSH_MAX_DOCS_PER_CALL: usize = 1_000;
-const TEXT_FLUSH_MAX_KEYS_PER_CALL: usize = 1_000;
-
-/// Canister-side per-document admission cap mirrored from
-/// `crates/text-canister/src/state.rs` (`MAX_TEXT_BYTES_PER_DOC`, UTF-8 bytes). Dispatch admits
-/// only values at or under this bound; larger values would poison every batch containing them
-/// (the canister rejects the whole call), so they are skipped under-posted instead.
-pub(crate) const TEXT_INGEST_MAX_TEXT_BYTES_PER_DOC: usize = 65_536;
+/// Payload budget per delivery call: the inter-canister target, which leaves headroom under the
+/// platform ceiling for the Candid envelope.
+pub(crate) const TEXT_FLUSH_PAYLOAD_BUDGET_BYTES: usize =
+    gleaph_message_sizing::INTER_CANISTER_TARGET_PAYLOAD_BYTES;
 
 /// Candid wire width of one `u64` doc key.
 const KEY_WIRE_BYTES: usize = 8;
 /// Candid wire width of one `Vec<u8>`/`String` length prefix.
 const LEN_PREFIX_WIRE_BYTES: usize = 4;
+/// Candid wire width of one [`TextPart`] (two `u64`, two `u32`).
+const PART_WIRE_BYTES: usize = 24;
 
-/// Deterministic estimate of one op's candid payload width used for batch budgeting. Exact for
-/// deletes and an upper bound for upserts, so a packed batch can never exceed the budget through
-/// underestimation.
-fn payload_wire_bytes(op: &TextDocumentOp) -> usize {
-    match &op.kind {
-        TextDocumentOpKind::Upsert { text } => KEY_WIRE_BYTES + LEN_PREFIX_WIRE_BYTES + text.len(),
-        TextDocumentOpKind::Delete => KEY_WIRE_BYTES,
-    }
-}
-
-/// One document upsert handed to a [`TextCanisterLookup`] implementation.
+/// One document part handed to a [`TextCanisterLookup`] implementation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TextDocUpsert {
     pub(crate) key: u64,
     pub(crate) text: String,
+    pub(crate) part: TextPart,
+}
+
+impl TextDocUpsert {
+    /// Deterministic upper bound of this part's Candid payload width, used for batch budgeting
+    /// so a packed batch never exceeds the budget through underestimation.
+    fn wire_bytes(&self) -> usize {
+        KEY_WIRE_BYTES + LEN_PREFIX_WIRE_BYTES + PART_WIRE_BYTES + self.text.len()
+    }
 }
 
 /// Why one delivery call did not confirm. The distinction decides what the drain does with the
@@ -112,12 +115,16 @@ pub(crate) struct TextDocUpsert {
 /// shard.
 #[derive(Debug)]
 pub(crate) enum TextDeliveryError {
-    /// Transport failure, unavailable endpoint, malformed reply, or logical (admission)
-    /// rejection: the call may be ambiguous or succeed later, so the rows are replayed.
+    /// Transport failure, unavailable endpoint, malformed reply, or a refusal a later call can
+    /// lift (the dictionary is not finalized, a part out of sequence): the call may be ambiguous
+    /// or succeed later, so the rows are replayed.
     Retryable(PlanQueryError),
     /// The text canister refused this shard as a document writer (its writer guard rejected the
     /// call before applying anything). Replays fail the same way until re-attachment.
     WriterRejected(PlanQueryError),
+    /// The text canister refused the call as malformed (a per-call bound this side should have
+    /// kept) and applied nothing: a replay fails the same way.
+    Refused(PlanQueryError),
 }
 
 impl std::fmt::Display for TextDeliveryError {
@@ -129,6 +136,9 @@ impl std::fmt::Display for TextDeliveryError {
                     f,
                     "text writer rejected; parked until re-attachment: {error}"
                 )
+            }
+            TextDeliveryError::Refused(error) => {
+                write!(f, "text call refused; parked: {error}")
             }
         }
     }
@@ -225,14 +235,15 @@ pub(crate) fn release_parked(label_id: u16, property_id: u32) {
     }
 }
 
-/// One delivery unit for one TEXT definition: a contiguous run of sorted, same-kind rows within
-/// the canister call limits, with the outbox sequences it acknowledges.
+/// One delivery unit for one TEXT definition: a contiguous run of sorted, same-kind items within
+/// the canister call limits, with the outbox rows it acknowledges (those whose last part it
+/// carries).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct TextFlushBatch {
     definition: (u16, u32),
     rows: Vec<(u64, TextDocumentOp)>,
     call: TextFlushCall,
-    /// Sum of [`payload_wire_bytes`] over `rows`.
+    /// Sum of the wire widths of the call's items.
     payload_bytes: usize,
 }
 
@@ -242,11 +253,26 @@ pub(crate) enum TextFlushCall {
     Delete(Vec<u64>),
 }
 
+/// One item of a delivery call: a document part, or a key to delete.
+enum FlushItem {
+    Part(TextDocUpsert),
+    Key(u64),
+}
+
+impl FlushItem {
+    fn wire_bytes(&self) -> usize {
+        match self {
+            Self::Part(part) => part.wire_bytes(),
+            Self::Key(_) => KEY_WIRE_BYTES,
+        }
+    }
+}
+
 impl TextFlushBatch {
-    fn new(definition: (u16, u32), kind: &TextDocumentOpKind) -> Self {
-        let call = match kind {
-            TextDocumentOpKind::Upsert { .. } => TextFlushCall::Ingest(Vec::new()),
-            TextDocumentOpKind::Delete => TextFlushCall::Delete(Vec::new()),
+    fn new(definition: (u16, u32), item: &FlushItem) -> Self {
+        let call = match item {
+            FlushItem::Part(_) => TextFlushCall::Ingest(Vec::new()),
+            FlushItem::Key(_) => TextFlushCall::Delete(Vec::new()),
         };
         Self {
             definition,
@@ -256,42 +282,30 @@ impl TextFlushBatch {
         }
     }
 
-    /// `true` when `op` belongs to the same call kind as this batch.
-    fn accepts_kind(&self, op: &TextDocumentOp) -> bool {
-        matches!(
-            (&self.call, &op.kind),
-            (TextFlushCall::Ingest(_), TextDocumentOpKind::Upsert { .. })
-                | (TextFlushCall::Delete(_), TextDocumentOpKind::Delete)
-        )
+    /// `true` when `item` may join this batch: same definition and call kind, within the per-call
+    /// count cap and the payload budget.
+    fn takes(&self, definition: (u16, u32), item: &FlushItem) -> bool {
+        let room = match (&self.call, item) {
+            (TextFlushCall::Ingest(docs), FlushItem::Part(_)) => {
+                docs.len() < MAX_DOCS_PER_INGEST
+                    && self.payload_bytes + item.wire_bytes() <= TEXT_FLUSH_PAYLOAD_BUDGET_BYTES
+            }
+            (TextFlushCall::Delete(keys), FlushItem::Key(_)) => keys.len() < MAX_KEYS_PER_DELETE,
+            (TextFlushCall::Ingest(_), FlushItem::Key(_))
+            | (TextFlushCall::Delete(_), FlushItem::Part(_)) => false,
+        };
+        self.definition == definition && room
     }
 
-    /// `true` when adding `op` would exceed a per-call count cap or the payload budget.
-    fn is_full_for(&self, op: &TextDocumentOp) -> bool {
-        match &self.call {
-            TextFlushCall::Ingest(docs) => {
-                docs.len() >= TEXT_FLUSH_MAX_DOCS_PER_CALL
-                    || self.payload_bytes + payload_wire_bytes(op) > TEXT_FLUSH_PAYLOAD_BUDGET_BYTES
-            }
-            TextFlushCall::Delete(keys) => keys.len() >= TEXT_FLUSH_MAX_KEYS_PER_CALL,
+    /// Adds `item`, which [`Self::takes`] accepted.
+    fn push(&mut self, item: FlushItem) {
+        self.payload_bytes += item.wire_bytes();
+        match (&mut self.call, item) {
+            (TextFlushCall::Ingest(docs), FlushItem::Part(part)) => docs.push(part),
+            (TextFlushCall::Delete(keys), FlushItem::Key(key)) => keys.push(key),
+            (TextFlushCall::Ingest(_), FlushItem::Key(_))
+            | (TextFlushCall::Delete(_), FlushItem::Part(_)) => {}
         }
-    }
-
-    fn push(&mut self, sequence: u64, op: TextDocumentOp) {
-        match (&mut self.call, &op.kind) {
-            (TextFlushCall::Ingest(docs), TextDocumentOpKind::Upsert { text }) => {
-                docs.push(TextDocUpsert {
-                    key: op.key,
-                    text: text.clone(),
-                });
-            }
-            (TextFlushCall::Delete(keys), TextDocumentOpKind::Delete) => keys.push(op.key),
-            (TextFlushCall::Ingest(_), TextDocumentOpKind::Delete)
-            | (TextFlushCall::Delete(_), TextDocumentOpKind::Upsert { .. }) => {
-                unreachable!("plan_batches pushes only rows of the batch's kind")
-            }
-        }
-        self.payload_bytes += payload_wire_bytes(&op);
-        self.rows.push((sequence, op));
     }
 
     #[cfg(test)]
@@ -300,27 +314,49 @@ impl TextFlushBatch {
     }
 }
 
+/// The items one outbox row travels as: each part of an upsert's value (versioned by the row's
+/// sequence), or the key of a delete.
+fn row_items(sequence: u64, op: &TextDocumentOp) -> Vec<FlushItem> {
+    match &op.kind {
+        TextDocumentOpKind::Upsert { text } => document_parts(sequence, text)
+            .into_iter()
+            .map(|(part, piece)| {
+                FlushItem::Part(TextDocUpsert {
+                    key: op.key,
+                    text: piece.to_owned(),
+                    part,
+                })
+            })
+            .collect(),
+        TextDocumentOpKind::Delete => vec![FlushItem::Key(op.key)],
+    }
+}
+
 /// Packs pending outbox rows into deterministic batches: stable sort by (definition, doc key),
-/// then contiguous same-definition, same-kind runs split whenever the next row would exceed the
-/// per-call count cap or push the estimated payload past [`TEXT_FLUSH_PAYLOAD_BUDGET_BYTES`].
-/// Sorting by definition first keeps every batch single-target, so one canister call never mixes
-/// index doc-key spaces; the stable sort keeps same-key rows in durable (sequence) order.
+/// then each row's items in order, a new batch whenever the next item would change the
+/// definition or call kind, or exceed the per-call count cap or the payload budget. A row is
+/// acknowledged by the batch that carries its last item. Sorting by definition first keeps every
+/// batch single-target, so one canister call never mixes index doc-key spaces; the stable sort
+/// keeps same-key rows in durable (sequence) order.
 pub(crate) fn plan_batches(mut rows: Vec<(u64, TextDocumentOp)>) -> Vec<TextFlushBatch> {
     rows.sort_by_key(|(_, op)| (op.definition(), op.key));
     let mut batches: Vec<TextFlushBatch> = Vec::new();
     for (sequence, op) in rows {
-        let continues = batches.last().is_some_and(|batch| {
-            batch.definition == op.definition()
-                && batch.accepts_kind(&op)
-                && !batch.is_full_for(&op)
-        });
-        if !continues {
-            batches.push(TextFlushBatch::new(op.definition(), &op.kind));
+        let definition = op.definition();
+        for item in row_items(sequence, &op) {
+            if !batches
+                .last()
+                .is_some_and(|batch| batch.takes(definition, &item))
+            {
+                batches.push(TextFlushBatch::new(definition, &item));
+            }
+            if let Some(batch) = batches.last_mut() {
+                batch.push(item);
+            }
         }
-        batches
-            .last_mut()
-            .expect("a batch was just ensured")
-            .push(sequence, op);
+        if let Some(batch) = batches.last_mut() {
+            batch.rows.push((sequence, op));
+        }
     }
     batches
 }
@@ -384,9 +420,10 @@ pub(crate) async fn drain_text_outbox(
                     store.derived_index_outbox_remove_text(*sequence, op);
                 }
             }
-            Err(error @ TextDeliveryError::WriterRejected(_)) => {
-                // Nothing was applied, and a replay is rejected the same way until the Router
-                // re-attaches the shard: park the definition instead of retrying it.
+            Err(error @ (TextDeliveryError::WriterRejected(_) | TextDeliveryError::Refused(_))) => {
+                // Nothing was applied, and a replay is refused the same way (until the Router
+                // re-attaches the shard, or a fixed build): park the definition instead of
+                // retrying it.
                 PARKED.with_borrow_mut(|parked| parked.insert(batch.definition));
                 stopped.insert(batch.definition);
                 failure = Some(error.to_string());
@@ -419,6 +456,7 @@ mod tests {
     use crate::facade::FederationRouting;
     use candid::Principal;
     use gleaph_graph_kernel::federation::ShardId;
+    use gleaph_graph_kernel::text_wire::MAX_TEXT_PART_BYTES;
     use std::sync::Mutex;
 
     fn upsert(key: u64, text: &str) -> TextDocumentOp {
@@ -469,6 +507,8 @@ mod tests {
         fail_ingest_at: usize,
         /// When set, every call is refused as an unattached writer (nothing is applied).
         rejects_writer: std::cell::Cell<bool>,
+        /// When set, every call is refused as malformed (nothing is applied).
+        refuses: std::cell::Cell<bool>,
         /// Delivery calls attempted, including refused ones.
         attempts: std::cell::Cell<usize>,
     }
@@ -479,6 +519,7 @@ mod tests {
                 calls: Mutex::new(Vec::new()),
                 fail_ingest_at,
                 rejects_writer: std::cell::Cell::new(false),
+                refuses: std::cell::Cell::new(false),
                 attempts: std::cell::Cell::new(0),
             }
         }
@@ -496,6 +537,11 @@ mod tests {
                 return Err(TextDeliveryError::WriterRejected(
                     PlanQueryError::UnsupportedOp("test_writer_rejected"),
                 ));
+            }
+            if self.refuses.get() {
+                return Err(TextDeliveryError::Refused(PlanQueryError::UnsupportedOp(
+                    "test_refused",
+                )));
             }
             Ok(())
         }
@@ -623,12 +669,19 @@ mod tests {
             .collect()
     }
 
-    fn ingest(docs: &[(u64, &str)]) -> TextFlushCall {
+    /// An ingest call of short values, each `(outbox sequence, key, text)`: one part apiece.
+    fn ingest(docs: &[(u64, u64, &str)]) -> TextFlushCall {
         TextFlushCall::Ingest(
             docs.iter()
-                .map(|(key, text)| TextDocUpsert {
-                    key: *key,
-                    text: (*text).into(),
+                .map(|(sequence, key, text)| {
+                    let [(part, piece)] = document_parts(*sequence, text)[..] else {
+                        panic!("a short value travels whole");
+                    };
+                    TextDocUpsert {
+                        key: *key,
+                        text: piece.into(),
+                        part,
+                    }
                 })
                 .collect(),
         )
@@ -645,9 +698,9 @@ mod tests {
         assert_eq!(
             calls(&batches),
             vec![
-                ((1, 1), &ingest(&[(1, "a")])),
+                ((1, 1), &ingest(&[(2, 1, "a")])),
                 ((1, 1), &TextFlushCall::Delete(vec![2])),
-                ((1, 1), &ingest(&[(3, "b")])),
+                ((1, 1), &ingest(&[(1, 3, "b")])),
                 ((1, 1), &TextFlushCall::Delete(vec![9])),
             ]
         );
@@ -671,35 +724,34 @@ mod tests {
         assert_eq!(
             calls(&batches),
             vec![
-                ((1, 10), &ingest(&[(1, "body"), (2, "body2")])),
-                ((1, 20), &ingest(&[(1, "title")])),
+                ((1, 10), &ingest(&[(0, 1, "body"), (2, 2, "body2")])),
+                ((1, 20), &ingest(&[(1, 1, "title")])),
             ]
         );
     }
 
     #[test]
     fn plan_batches_respects_per_call_count_limits() {
-        let docs: Vec<TextDocumentOp> = (0..=(TEXT_FLUSH_MAX_DOCS_PER_CALL as u64))
+        let docs: Vec<TextDocumentOp> = (0..=(MAX_DOCS_PER_INGEST as u64))
             .map(|k| upsert(k, "x"))
             .collect();
         let batches = plan_batches(rows(docs));
         assert_eq!(batches.len(), 2);
-        assert_eq!(batches[0].len(), TEXT_FLUSH_MAX_DOCS_PER_CALL);
+        assert_eq!(batches[0].len(), MAX_DOCS_PER_INGEST);
         assert_eq!(batches[1].len(), 1);
 
-        let keys: Vec<TextDocumentOp> = (0..=(TEXT_FLUSH_MAX_KEYS_PER_CALL as u64))
-            .map(delete)
-            .collect();
+        let keys: Vec<TextDocumentOp> = (0..=(MAX_KEYS_PER_DELETE as u64)).map(delete).collect();
         let batches = plan_batches(rows(keys));
         assert_eq!(batches.len(), 2);
-        assert_eq!(batches[0].len(), TEXT_FLUSH_MAX_KEYS_PER_CALL);
+        assert_eq!(batches[0].len(), MAX_KEYS_PER_DELETE);
         assert_eq!(batches[1].len(), 1);
     }
 
     #[test]
     fn plan_batches_respects_payload_budget() {
-        // Two ~1.25 MiB documents: the second cannot join the first batch.
-        let big = "x".repeat(TEXT_FLUSH_PAYLOAD_BUDGET_BYTES * 3 / 5);
+        // Two values of about 0.6 budgets each: their parts fill one batch to the budget, and
+        // the rest of the second value goes in the next.
+        let big = "x ".repeat(TEXT_FLUSH_PAYLOAD_BUDGET_BYTES * 3 / 10);
         let batches = plan_batches(rows(vec![upsert(1, &big), upsert(2, &big)]));
         assert_eq!(batches.len(), 2);
         for batch in &batches {
@@ -709,14 +761,52 @@ mod tests {
             assert!(doc_payload_estimate(docs) <= TEXT_FLUSH_PAYLOAD_BUDGET_BYTES);
             assert_eq!(batch.payload_bytes, doc_payload_estimate(docs));
         }
+        // Each row is acknowledged once, by the batch that carries its last part.
         assert_eq!(batches[0].len(), 1);
         assert_eq!(batches[1].len(), 1);
     }
 
     fn doc_payload_estimate(docs: &[TextDocUpsert]) -> usize {
-        docs.iter()
-            .map(|d| KEY_WIRE_BYTES + LEN_PREFIX_WIRE_BYTES + d.text.len())
-            .sum()
+        docs.iter().map(TextDocUpsert::wire_bytes).sum()
+    }
+
+    #[test]
+    fn a_long_value_travels_in_parts_and_its_last_batch_acknowledges_it() {
+        // Past eight parts, so more than one batch: only the last one acknowledges the row.
+        let long = "word ".repeat(MAX_TEXT_PART_BYTES * 8 / 5);
+        let batches = plan_batches(rows(vec![upsert(1, "a"), upsert(2, &long), upsert(3, "b")]));
+        let parts: Vec<&TextDocUpsert> = batches
+            .iter()
+            .flat_map(|batch| match &batch.call {
+                TextFlushCall::Ingest(docs) => docs.iter(),
+                TextFlushCall::Delete(_) => panic!("only ingests"),
+            })
+            .filter(|doc| doc.key == 2)
+            .collect();
+        assert!(parts.len() > 5);
+        let rejoined: String = parts.iter().map(|doc| doc.text.as_str()).collect();
+        assert_eq!(rejoined, long);
+        for (at, doc) in parts.iter().enumerate() {
+            assert_eq!(doc.part.index as usize, at);
+            assert_eq!(doc.part.count as usize, parts.len());
+            assert_eq!(
+                doc.part.version, 1,
+                "versioned by the row's outbox sequence"
+            );
+        }
+        assert!(batches.len() > 1);
+        let acknowledged: Vec<Vec<u64>> = batches
+            .iter()
+            .map(|batch| batch.rows.iter().map(|(_, op)| op.key).collect())
+            .collect();
+        let last = acknowledged.len() - 1;
+        assert_eq!(
+            acknowledged[0],
+            vec![1],
+            "the first batch acknowledges only key 1"
+        );
+        assert!(acknowledged[1..last].iter().all(Vec::is_empty));
+        assert_eq!(acknowledged[last], vec![2, 3]);
     }
 
     #[test]
@@ -728,7 +818,7 @@ mod tests {
             calls(&batches),
             vec![
                 ((1, 1), &TextFlushCall::Delete(vec![1])),
-                ((1, 1), &ingest(&[(1, "later")])),
+                ((1, 1), &ingest(&[(1, 1, "later")])),
             ]
         );
     }
@@ -844,7 +934,7 @@ mod tests {
     fn confirmed_prefix_is_not_redelivered_after_mid_failure() {
         with_routing(|_| {
             // 1001 tiny docs → two batches; the second ingest call fails.
-            for key in 0..=TEXT_FLUSH_MAX_DOCS_PER_CALL as u64 {
+            for key in 0..=MAX_DOCS_PER_INGEST as u64 {
                 push_text_op(upsert(key, "x"));
             }
             let canister = RecordingCanister::failing_at(2);
@@ -853,23 +943,64 @@ mod tests {
             assert!(matches!(err, PlanQueryError::IndexFlushDeferred { .. }));
 
             let delivered = canister.ingested_texts();
-            assert_eq!(delivered.len(), TEXT_FLUSH_MAX_DOCS_PER_CALL);
+            assert_eq!(delivered.len(), MAX_DOCS_PER_INGEST);
             assert_eq!(
                 delivered.last().map(|(k, _)| *k),
-                Some(TEXT_FLUSH_MAX_DOCS_PER_CALL as u64 - 1)
+                Some(MAX_DOCS_PER_INGEST as u64 - 1)
             );
 
             // Exactly the failed batch remains durable.
             let remaining = durable();
             assert_eq!(remaining.len(), 1);
-            assert_eq!(remaining[0].key, TEXT_FLUSH_MAX_DOCS_PER_CALL as u64);
+            assert_eq!(remaining[0].key, MAX_DOCS_PER_INGEST as u64);
 
             let healthy = RecordingCanister::failing_at(0);
             pollster::block_on(drain_text_outbox(Some(&healthy))).expect("remaining row drains");
             assert_eq!(
                 healthy.ingested_texts(),
-                vec![(TEXT_FLUSH_MAX_DOCS_PER_CALL as u64, "x".into())]
+                vec![(MAX_DOCS_PER_INGEST as u64, "x".into())]
             );
+        });
+    }
+
+    #[test]
+    fn a_long_value_interrupted_between_parts_is_sent_again_from_part_0() {
+        with_routing(|_| {
+            let long = "word ".repeat(MAX_TEXT_PART_BYTES * 8 / 5);
+            push_text_op(upsert(2, &long));
+            // The second call (the value's later parts) fails: the row stays.
+            let canister = RecordingCanister::failing_at(2);
+            pollster::block_on(drain_text_outbox(Some(&canister))).expect_err("deferred");
+            assert_eq!(durable(), vec![upsert(2, &long)]);
+
+            let healthy = RecordingCanister::failing_at(0);
+            pollster::block_on(drain_text_outbox(Some(&healthy))).expect("delivered");
+            let delivered = healthy.ingested_texts();
+            assert_eq!(
+                delivered
+                    .iter()
+                    .map(|(_, piece)| piece.as_str())
+                    .collect::<String>(),
+                long,
+                "every part again, from part 0"
+            );
+            assert!(durable().is_empty());
+        });
+    }
+
+    #[test]
+    fn a_refused_call_parks_its_definition_instead_of_retrying() {
+        with_routing(|_| {
+            let refusing = RecordingCanister::failing_at(0);
+            refusing.refuses.set(true);
+            push_text_op(upsert(1, "a"));
+            pollster::block_on(drain_text_outbox(Some(&refusing))).expect_err("refused");
+            pollster::block_on(drain_text_outbox(Some(&refusing))).expect("parked work is idle");
+            assert_eq!(refusing.attempts.get(), 1, "a refused call is not retried");
+            assert_eq!(durable(), vec![upsert(1, "a")], "and its row is kept");
+            assert!(!crate::facade::maintenance_timer::durable_delivery_pending(
+                &GraphStore::new()
+            ));
         });
     }
 

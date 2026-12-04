@@ -85,6 +85,7 @@
 #![deny(clippy::wildcard_enum_match_arm, clippy::let_underscore_must_use)]
 
 mod arena;
+mod parts;
 mod quoted;
 mod segments;
 
@@ -112,9 +113,12 @@ use gleaph_graph_kernel::provisioning::dictionary::{
     CompressedDictFinalize, CompressedDictUpload, DictKind, DictStatus,
     MAX_DICT_COMPRESSED_CHUNK_BYTES,
 };
-use gleaph_graph_kernel::provisioning::init_args::TextPositions;
+use gleaph_graph_kernel::provisioning::init_args::{TextDocumentLimit, TextPositions};
+use gleaph_graph_kernel::text_wire::{TextPart, TextWriteError};
 
 use arena::{BlobArena, BlobRef};
+pub(crate) use parts::Writer;
+use parts::{Before, Completed, Content, Staging};
 use quoted::Quoted;
 #[cfg(any(test, feature = "canbench"))]
 pub(crate) use segments::MERGE_FANOUT;
@@ -162,14 +166,15 @@ pub(crate) type Memory = VirtualMemory<DefaultMemoryImpl>;
 pub(crate) const MAX_SEARCH_K: u32 = 100;
 /// Upper bound on UTF-8 query bytes; larger queries are rejected before any work.
 pub(crate) const MAX_QUERY_BYTES: usize = 4_096;
-/// Upper bound on documents per `ingest_text` call.
-pub(crate) const MAX_DOCS_PER_INGEST: usize = 1_000;
-/// Upper bound on UTF-8 bytes per ingested document text.
-pub(crate) const MAX_TEXT_BYTES_PER_DOC: usize = 65_536;
-/// Upper bound on analyzed units per document (post-expansion, incl. CJK bigrams).
-pub(crate) const MAX_UNITS_PER_DOC: usize = 4_096;
-/// Upper bound on keys per `delete_docs` call.
-pub(crate) const MAX_KEYS_PER_DELETE: usize = 1_000;
+pub(crate) use gleaph_graph_kernel::text_wire::{
+    MAX_DOCS_PER_INGEST, MAX_KEYS_PER_DELETE, MAX_TEXT_PART_BYTES,
+};
+/// Upper bound on analyzed units per document (post-expansion, incl. CJK bigrams and stems),
+/// over all its parts: what a document of [`TextDocumentLimit::MAX`] bytes holds at most as
+/// one-letter words, one unit every two bytes. It guards the cost the byte limit bounds for
+/// analyzers that emit more (a stem beside each surface form); a document over it is left out
+/// like one over the byte limit.
+pub(crate) const MAX_UNITS_PER_DOC: u64 = TextDocumentLimit::MAX.bytes() / 2;
 pub(crate) use gleaph_graph_kernel::text_wire::MAX_CANDIDATE_KEYS;
 /// Upper bound on bytes per `admin_upload_dict_chunk` call (ADR 0087 chunk analogy).
 pub const MAX_DICT_CHUNK_BYTES: usize = 1024 * 1024;
@@ -179,6 +184,10 @@ pub const MAX_DICT_CHUNK_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_DICT_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
 /// Pending ops applied per `admin_flush` call; repeat until [`FlushReport::done`].
 pub(crate) const FLUSH_OPS_BUDGET: u64 = 512;
+/// Analyzed units one flush step seals at most, unless its first op alone holds more (a step
+/// always takes its first op, so a document of [`MAX_UNITS_PER_DOC`] units seals in a step of
+/// its own): what bounds a step's work now that one op may hold a whole long document.
+pub(crate) const FLUSH_UNITS_BUDGET: u64 = 1 << 21;
 /// Merges published per `admin_merge_step` call at most (budget parameter clamps to this).
 pub(crate) const MAX_MERGES_PER_STEP: u32 = 4;
 /// Instructions one message spends on merging before it stops and saves the merge: well under
@@ -250,6 +259,8 @@ const TEXT_MERGE: MemoryId = MemoryId::new(22);
 const TEXT_MERGE_SPOOL: MemoryId = MemoryId::new(23);
 /// Docids of merge inputs deleted after the merge started ([`segments`]).
 const TEXT_MERGE_LATE_DELETES: MemoryId = MemoryId::new(24);
+/// Documents whose last part has not arrived ([`parts`]).
+const TEXT_STAGED_PARTS: MemoryId = MemoryId::new(25);
 
 /// Binds one production region through the single `MemoryManager`; exposed so the
 /// sibling [`crate::backfill`] module can bind its own cells on dedicated `MemoryIds`.
@@ -271,6 +282,8 @@ pub(crate) struct TextMemories<M: ic_stable_structures::Memory> {
     dict_relay_caller: M,
     /// Attached Graph shard writers: region 19.
     writer_shards: M,
+    /// Documents whose last part has not arrived: region 25.
+    staged: M,
 }
 
 impl TextMemories<Memory> {
@@ -293,6 +306,7 @@ impl TextMemories<Memory> {
             dict_blob: region(TEXT_DICT_BLOB),
             dict_relay_caller: region(TEXT_DICT_RELAY_CALLER),
             writer_shards: region(TEXT_WRITER_SHARDS),
+            staged: region(TEXT_STAGED_PARTS),
         }
     }
 }
@@ -329,6 +343,11 @@ struct TextMeta {
     /// Framed-mode progress (plan 0342): raw bytes appended to region 16 so far during the
     /// provision relay (0 in raw mode and after a compressed finalize).
     dict_raw_received_len: u64,
+    /// The longest document the index takes, pinned at creation like the analyzer.
+    document_limit: TextDocumentLimit,
+    /// Documents left out of the index for being longer than it takes, counted as their last
+    /// part arrives (a redelivery counts again).
+    left_out_docs: u64,
 }
 
 impl Default for TextMeta {
@@ -344,6 +363,8 @@ impl Default for TextMeta {
             dict_len: 0,
             dict_state: DictState::Absent,
             dict_raw_received_len: 0,
+            document_limit: TextDocumentLimit::MAX,
+            left_out_docs: 0,
         }
     }
 }
@@ -361,6 +382,7 @@ impl TextMeta {
         CreationOptions {
             positions: self.positions,
             words: self.words,
+            document_limit: self.document_limit,
         }
     }
 }
@@ -369,11 +391,13 @@ impl TextMeta {
 /// keeps positions, and what it does with words. Install args carry them; a reopen must match
 /// what the meta recorded.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CreationOptions {
+pub(crate) struct CreationOptions {
     /// `WITH POSITIONS`.
     pub positions: TextPositions,
     /// `LANGUAGE <name> [WITHOUT STOP WORDS]`.
     pub words: Words,
+    /// `MAX DOCUMENT BYTES <n>`.
+    pub document_limit: TextDocumentLimit,
 }
 
 /// Durable pending op. Units are carried verbatim so `admin_flush` applies exactly what
@@ -403,6 +427,8 @@ pub struct TextStores<M: ic_stable_structures::Memory> {
     dict_relay_caller: Cell<Principal, M>,
     /// Attached Graph shard writers (region 19): shard canister principal → shard id.
     writer_shards: BTreeMap<Principal, u32, M>,
+    /// Documents whose last part has not arrived (region 25).
+    staging: Staging<M>,
 }
 
 impl<M> TextStores<M>
@@ -469,6 +495,7 @@ where
                 kinds,
                 positions: init_options.unwrap_or_default().positions,
                 words: init_options.unwrap_or_default().words,
+                document_limit: init_options.unwrap_or_default().document_limit,
                 ..TextMeta::default()
             },
         );
@@ -547,6 +574,7 @@ where
             dict_region: memories.dict_blob,
             dict_relay_caller: Cell::init(memories.dict_relay_caller, Principal::anonymous()),
             writer_shards: BTreeMap::init(memories.writer_shards),
+            staging: Staging::init(memories.staged),
         };
         // Eager dictionary rebind (plan 0334, plan 0332 widening to id 0, plan 0343
         // kinds): a finalized region is validated structurally and the resident set
@@ -942,14 +970,21 @@ where
 
     // -- DML: durable pending appends (no searchable state changes here) ------------------
 
-    /// Analyzes and appends one durable upsert op per document. Preflight validates every
-    /// document before the first append, so rejection leaves the log untouched.
-    pub fn enqueue_ingest(&mut self, docs: Vec<TextDoc>) -> Result<(), String> {
+    /// Analyzes each document part and files it: a whole document (or the last part of one)
+    /// becomes one durable upsert op, an earlier part waits in staging ([`parts`]). A document
+    /// longer than the index takes is left out: it becomes a delete op (an earlier value of it
+    /// leaves the index too), unanalyzed, and is counted. Preflight checks and analyzes every
+    /// part before the first write, so a refused call leaves the log and staging untouched.
+    pub fn enqueue_ingest(
+        &mut self,
+        writer: Writer,
+        docs: Vec<TextDoc>,
+    ) -> Result<(), TextWriteError> {
         if docs.len() > MAX_DOCS_PER_INGEST {
-            return Err(format!(
+            return Err(TextWriteError::Invalid(format!(
                 "batch of {} documents exceeds MAX_DOCS_PER_INGEST ({MAX_DOCS_PER_INGEST})",
                 docs.len()
-            ));
+            )));
         }
         // Dictionary-carrying gate (plan 0331, plan 0332 widening to id 0):
         // ingestion analyzes every document, so it is fail-closed until the pinned
@@ -957,52 +992,89 @@ where
         // truth (ids {0, 2} both carry the dictionary; id 1 is dictionary-free).
         let meta = self.meta.get();
         if dict_required(meta.analyzer_id, &meta.kinds) && meta.dict_state != DictState::Finalized {
-            return Err(
-                "dictionary is not finalized; ingestion is rejected until finalize".to_string(),
-            );
+            return Err(TextWriteError::NotReady);
         }
-        // Preflight-then-write: analyze everything up front so any cap violation rejects
-        // the whole batch before the first durable append.
-        let mut prepared = Vec::with_capacity(docs.len());
+        // Preflight: every part's place and content before the first write. `moved` is where
+        // each key of this call stands after its parts so far.
+        let mut moved: HeapMap<u64, (TextPart, Before)> = HeapMap::new();
+        let mut filed = Vec::with_capacity(docs.len());
         for doc in docs {
-            if doc.text.len() > MAX_TEXT_BYTES_PER_DOC {
-                return Err(format!(
-                    "doc key {} exceeds MAX_TEXT_BYTES_PER_DOC ({MAX_TEXT_BYTES_PER_DOC})",
-                    doc.key
-                ));
-            }
-            let units = meta
-                .pipeline()
-                .analyze_positioned(&doc.text, meta.positions)
-                .stored();
-            if units.units().len() > MAX_UNITS_PER_DOC {
-                return Err(format!(
-                    "doc key {} expands to {} units, exceeding MAX_UNITS_PER_DOC \
-                     ({MAX_UNITS_PER_DOC})",
-                    doc.key,
-                    units.units().len()
-                ));
-            }
-            prepared.push(PendingOp::Upsert {
-                key: doc.key,
-                units,
-            });
+            check_part(&doc)?;
+            let part = doc.part;
+            let before = self
+                .staging
+                .expect(writer, doc.key, part, moved.get(&doc.key).copied())
+                .ok_or(TextWriteError::PartOutOfSequence { key: doc.key })?;
+            let content = match before {
+                Before::LeftOut => Content::LeftOut,
+                Before::Start | Before::Collecting(_)
+                    if !meta.document_limit.admits(part.document_bytes) =>
+                {
+                    Content::LeftOut
+                }
+                Before::Start | Before::Collecting(_) => {
+                    let units = meta
+                        .pipeline()
+                        .analyze_positioned(&doc.text, meta.positions)
+                        .stored();
+                    let so_far = match before {
+                        Before::Collecting(units) => units,
+                        Before::Start | Before::LeftOut => 0,
+                    };
+                    let total = so_far
+                        .saturating_add(u64::try_from(units.units().len()).unwrap_or(u64::MAX));
+                    if total > MAX_UNITS_PER_DOC {
+                        Content::LeftOut
+                    } else {
+                        Content::Units(units)
+                    }
+                }
+            };
+            let after = match &content {
+                Content::LeftOut => Before::LeftOut,
+                Content::Units(units) => {
+                    let so_far = match before {
+                        Before::Collecting(units) => units,
+                        Before::Start | Before::LeftOut => 0,
+                    };
+                    Before::Collecting(
+                        so_far
+                            .saturating_add(u64::try_from(units.units().len()).unwrap_or(u64::MAX)),
+                    )
+                }
+            };
+            moved.insert(doc.key, (part, after));
+            filed.push((doc.key, part, content));
         }
-        for op in prepared {
-            self.append_pending(op);
+        for (key, part, content) in filed {
+            match self
+                .staging
+                .accept(&mut self.arena, writer, key, part, content)
+            {
+                Completed::Pending => {}
+                Completed::Document(units) => self.append_pending(PendingOp::Upsert { key, units }),
+                Completed::LeftOut => {
+                    self.append_pending(PendingOp::Delete { key });
+                    let mut meta = self.meta.get().clone();
+                    meta.left_out_docs = meta.left_out_docs.saturating_add(1);
+                    self.meta.set(meta);
+                }
+            }
         }
         Ok(())
     }
 
-    /// Appends durable delete ops. Unknown keys apply as deterministic no-ops at flush.
-    pub fn enqueue_delete(&mut self, keys: Vec<u64>) -> Result<(), String> {
+    /// Appends durable delete ops. Unknown keys apply as deterministic no-ops at flush. A delete
+    /// also drops what `writer` staged for the key: the value those parts belonged to is gone.
+    pub fn enqueue_delete(&mut self, writer: Writer, keys: Vec<u64>) -> Result<(), TextWriteError> {
         if keys.len() > MAX_KEYS_PER_DELETE {
-            return Err(format!(
+            return Err(TextWriteError::Invalid(format!(
                 "batch of {} keys exceeds MAX_KEYS_PER_DELETE ({MAX_KEYS_PER_DELETE})",
                 keys.len()
-            ));
+            )));
         }
         for key in keys {
+            self.staging.discard(&mut self.arena, writer, key);
             self.append_pending(PendingOp::Delete { key });
         }
         Ok(())
@@ -1019,23 +1091,49 @@ where
 
     // -- Flush: seal a bounded FIFO prefix of the pending log as one segment ----------------
 
-    /// Takes up to `max_ops` pending ops in FIFO order and seals them as one segment: the last
+    /// Takes up to `max_ops` pending ops in FIFO order (fewer once they hold
+    /// [`FLUSH_UNITS_BUDGET`] units) and seals them as one segment: the last
     /// op of each key wins, every key's earlier live copy is deleted, and the upserts become a
     /// new segment. Repeat until [`FlushReport::done`]; the result is fully determined by
     /// enqueue order.
     pub fn flush_step(&mut self, max_ops: u64) -> FlushReport {
+        self.flush_within(max_ops, FLUSH_UNITS_BUDGET)
+    }
+
+    /// [`Self::flush_step`] with `max_units` in place of [`FLUSH_UNITS_BUDGET`].
+    fn flush_within(&mut self, max_ops: u64, max_units: u64) -> FlushReport {
         let mut drained = 0u64;
+        let mut units = 0u64;
         let mut batch: HeapMap<u64, Option<Analyzed>> = HeapMap::new();
         while drained < max_ops {
-            let Some(locator) = self.pending.pop_front() else {
+            let Some(locator) = self.pending.get(0) else {
                 break;
             };
             let locator: BlobRef = locator.into();
-            let bytes = self.arena.read(locator);
+            let op = gleaph_graph_kernel::stable_record::decode::<PendingOp>(
+                &self.arena.read(locator),
+                "PendingOp",
+            );
+            let op_units = match &op {
+                PendingOp::Upsert { units, .. } => {
+                    u64::try_from(units.units().len()).unwrap_or(u64::MAX)
+                }
+                PendingOp::Delete { .. } => 0,
+            };
+            // A step takes its first op whatever its size, then only ops that keep it within
+            // `max_units`: the next one waits for the next step.
+            if drained > 0 && units.saturating_add(op_units) > max_units {
+                break;
+            }
+            units = units.saturating_add(op_units);
+            self.pending.pop_front();
             // Applied ops are gone from the log: their run goes back to the arena.
             self.arena.free(locator);
-            match gleaph_graph_kernel::stable_record::decode::<PendingOp>(&bytes, "PendingOp") {
-                PendingOp::Upsert { key, units } => batch.insert(key, Some(units)),
+            match op {
+                PendingOp::Upsert {
+                    key,
+                    units: analyzed,
+                } => batch.insert(key, Some(analyzed)),
                 PendingOp::Delete { key } => batch.insert(key, None),
             };
             drained += 1;
@@ -1260,6 +1358,8 @@ where
             tombstoned_docs: totals.deleted,
             pending_ops: self.pending.len(),
             segments: u32::try_from(totals.segments).unwrap_or(u32::MAX),
+            left_out_docs: self.meta.get().left_out_docs,
+            staged_docs: self.staging.len(),
         }
     }
 
@@ -1445,6 +1545,26 @@ pub(crate) fn with_stores<R>(f: impl FnOnce(&mut TextStores<Memory>) -> R) -> R 
     })
 }
 
+/// Checks one part's shape: its place within its document, and a length no part may exceed.
+fn check_part(doc: &TextDoc) -> Result<(), TextWriteError> {
+    let part = doc.part;
+    let bytes = u64::try_from(doc.text.len()).unwrap_or(u64::MAX);
+    if part.index >= part.count {
+        return Err(TextWriteError::Invalid(format!(
+            "doc key {} carries part {} of {}",
+            doc.key, part.index, part.count
+        )));
+    }
+    if doc.text.len() > MAX_TEXT_PART_BYTES || bytes > part.document_bytes {
+        return Err(TextWriteError::Invalid(format!(
+            "doc key {} carries a part of {bytes} bytes (at most {MAX_TEXT_PART_BYTES}, and \
+             within its document of {})",
+            doc.key, part.document_bytes
+        )));
+    }
+    Ok(())
+}
+
 /// Fresh, independent in-memory regions for sibling-module tests (the struct
 /// fields are private to this module, so construction is offered here instead).
 #[cfg(any(test, feature = "canbench"))]
@@ -1466,6 +1586,7 @@ pub(crate) fn fresh_vector_memories() -> TextMemories<ic_stable_structures::Vect
         dict_blob: Default::default(),
         dict_relay_caller: Default::default(),
         writer_shards: Default::default(),
+        staged: Default::default(),
     }
 }
 

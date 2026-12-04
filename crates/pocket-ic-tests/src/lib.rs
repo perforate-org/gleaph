@@ -261,6 +261,7 @@ pub fn graph_shard_provision_args(
         text_positions: Default::default(),
         text_language: Default::default(),
         text_stop_words: Default::default(),
+        text_document_limit: Default::default(),
     }
 }
 

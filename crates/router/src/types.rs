@@ -2922,6 +2922,9 @@ pub struct ProvisionGraphArgs {
     /// Whether a provisioned TEXT canister drops its language's stop words
     /// (`WITHOUT STOP WORDS`). Ignored for other resource kinds.
     pub text_stop_words: gleaph_graph_kernel::provisioning::init_args::TextStopWords,
+    /// The longest value a provisioned TEXT canister indexes (`MAX DOCUMENT BYTES <n>`).
+    /// Ignored for other resource kinds.
+    pub text_document_limit: gleaph_graph_kernel::provisioning::init_args::TextDocumentLimit,
 }
 
 /// Router ingress response for `provision_graph`: a mirror of `ProvisionAcceptResponse`.
@@ -2981,6 +2984,7 @@ mod outbound_tests {
             text_positions: Default::default(),
             text_language: Default::default(),
             text_stop_words: Default::default(),
+            text_document_limit: Default::default(),
         };
         let bytes = Encode!(&args).expect("encode ProvisionGraphArgs");
         let decoded: ProvisionGraphArgs =

@@ -9,7 +9,9 @@ use ic_stable_structures::Memory as _;
 use ic_stable_structures::VectorMemory;
 
 use super::*;
-use crate::analyzer::{ANALYZER_KOREAN, ANALYZER_MECAB, ANALYZER_MULTILINGUAL};
+use crate::analyzer::{
+    ANALYZER_KOREAN, ANALYZER_MECAB, ANALYZER_MULTILINGUAL, ANALYZER_UNICODE_BIGRAM,
+};
 use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextStopWords};
 
 type TestStores = TextStores<VectorMemory>;
@@ -25,11 +27,11 @@ fn reopen(regions: &TestMemories) -> TestStores {
     TestStores::init(regions.clone())
 }
 
+/// `text` as one whole document (short enough to travel in one part).
 fn doc(key: u64, text: &str) -> TextDoc {
-    TextDoc {
-        key,
-        text: text.to_string(),
-    }
+    let mut parts = TextDoc::parts(key, 0, text);
+    assert_eq!(parts.len(), 1, "a test document travels whole");
+    parts.remove(0)
 }
 
 /// Applies the whole pending log in one call.
@@ -71,18 +73,21 @@ fn keys_of(hits: &[TextHit]) -> Vec<u64> {
 /// duplicate-key updates. Fixture is built by the production analyzer only.
 fn seed_corpus(stores: &mut TestStores) {
     stores
-        .enqueue_ingest(vec![
-            doc(101, "the red fox"),
-            doc(102, "the blue fox"),
-            doc(103, "red red fox"),
-            doc(104, "fox"),
-            doc(105, "東京都"),
-            doc(106, "東京都"),
-            doc(107, "ＦＵＬＬＴＥＸＴ fulltext"),
-            doc(108, "東京 tower"),
-            doc(109, "ｆｏｘ"),
-            doc(110, "unrelated words entirely"),
-        ])
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![
+                doc(101, "the red fox"),
+                doc(102, "the blue fox"),
+                doc(103, "red red fox"),
+                doc(104, "fox"),
+                doc(105, "東京都"),
+                doc(106, "東京都"),
+                doc(107, "ＦＵＬＬＴＥＸＴ fulltext"),
+                doc(108, "東京 tower"),
+                doc(109, "ｆｏｘ"),
+                doc(110, "unrelated words entirely"),
+            ],
+        )
         .expect("seed ingest");
     flush_all(stores);
 }
@@ -91,13 +96,16 @@ fn seed_corpus(stores: &mut TestStores) {
 fn bm25_prefers_rare_terms_and_short_documents() {
     let mut stores = TextStores::init(fresh_regions());
     stores
-        .enqueue_ingest(vec![
-            doc(1, "apple pie recipe with extra words padding the text"),
-            doc(2, "apple pie"),
-            doc(3, "apple cider"),
-            doc(4, "apple tart"),
-            doc(5, "quince jam"),
-        ])
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![
+                doc(1, "apple pie recipe with extra words padding the text"),
+                doc(2, "apple pie"),
+                doc(3, "apple cider"),
+                doc(4, "apple tart"),
+                doc(5, "quince jam"),
+            ],
+        )
         .expect("ingest");
     flush_all(&mut stores);
     // Same tf: the shorter document wins.
@@ -142,7 +150,10 @@ fn search_matches_the_oracle_across_query_classes() {
 fn unflushed_ingest_is_under_posted_until_flush_steps_apply_it() {
     let mut stores = TextStores::init(fresh_regions());
     stores
-        .enqueue_ingest(vec![doc(1, "alpha beta"), doc(2, "beta gamma")])
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![doc(1, "alpha beta"), doc(2, "beta gamma")],
+        )
         .expect("enqueue");
 
     // Lag contract: durable log holds both ops, search sees nothing yet.
@@ -170,10 +181,18 @@ fn unflushed_ingest_is_under_posted_until_flush_steps_apply_it() {
 #[test]
 fn pending_ops_seal_in_fifo_order_and_the_last_op_per_key_wins() {
     let mut stores = TextStores::init(fresh_regions());
-    stores.enqueue_ingest(vec![doc(1, "apple")]).expect("op0");
-    stores.enqueue_ingest(vec![doc(2, "bread")]).expect("op1");
-    stores.enqueue_delete(vec![1]).expect("op2");
-    stores.enqueue_ingest(vec![doc(3, "cherry")]).expect("op3");
+    stores
+        .enqueue_ingest(Writer::Backfill, vec![doc(1, "apple")])
+        .expect("op0");
+    stores
+        .enqueue_ingest(Writer::Backfill, vec![doc(2, "bread")])
+        .expect("op1");
+    stores
+        .enqueue_delete(Writer::Backfill, vec![1])
+        .expect("op2");
+    stores
+        .enqueue_ingest(Writer::Backfill, vec![doc(3, "cherry")])
+        .expect("op3");
     assert_eq!(stores.get_stats().pending_ops, 4);
 
     // One op per step exposes the exact application order.
@@ -199,12 +218,14 @@ fn pending_ops_seal_in_fifo_order_and_the_last_op_per_key_wins() {
 
     // Within one step, the last op of each key decides what is sealed.
     stores
-        .enqueue_ingest(vec![doc(5, "first"), doc(6, "kept")])
+        .enqueue_ingest(Writer::Backfill, vec![doc(5, "first"), doc(6, "kept")])
         .expect("ingest");
     stores
-        .enqueue_ingest(vec![doc(5, "second")])
+        .enqueue_ingest(Writer::Backfill, vec![doc(5, "second")])
         .expect("update");
-    stores.enqueue_delete(vec![6, 3]).expect("delete");
+    stores
+        .enqueue_delete(Writer::Backfill, vec![6, 3])
+        .expect("delete");
     flush_all(&mut stores);
     assert!(stores.search("first", 10).unwrap().is_empty());
     assert_eq!(keys_of(&stores.search("second", 10).unwrap()), [5]);
@@ -221,13 +242,18 @@ fn pending_ops_seal_in_fifo_order_and_the_last_op_per_key_wins() {
 fn updates_and_deletes_hide_old_copies_and_merges_drop_them() {
     let mut stores = TextStores::init(fresh_regions());
     stores
-        .enqueue_ingest(vec![doc(200, "alpha beta"), doc(201, "beta")])
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![doc(200, "alpha beta"), doc(201, "beta")],
+        )
         .expect("v1");
     flush_all(&mut stores);
     stores
-        .enqueue_ingest(vec![doc(200, "gamma")])
+        .enqueue_ingest(Writer::Backfill, vec![doc(200, "gamma")])
         .expect("v2 update");
-    stores.enqueue_delete(vec![201]).expect("delete");
+    stores
+        .enqueue_delete(Writer::Backfill, vec![201])
+        .expect("delete");
     flush_all(&mut stores);
 
     let stats = stores.get_stats();
@@ -254,20 +280,27 @@ fn updates_and_deletes_hide_old_copies_and_merges_drop_them() {
 fn statistics_count_deleted_documents_until_a_merge_drops_them() {
     let mut stores = TextStores::init(fresh_regions());
     stores
-        .enqueue_ingest(vec![doc(1, "one two three"), doc(2, "four five")])
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![doc(1, "one two three"), doc(2, "four five")],
+        )
         .expect("ingest");
     flush_all(&mut stores);
     let stats = stores.get_stats();
     assert_eq!((stats.ndocs, stats.total_units), (2, 5));
     // An update adds the new copy's length; the old copy's stays until a merge.
-    stores.enqueue_ingest(vec![doc(1, "one")]).expect("update");
+    stores
+        .enqueue_ingest(Writer::Backfill, vec![doc(1, "one")])
+        .expect("update");
     flush_all(&mut stores);
     let stats = stores.get_stats();
     assert_eq!(
         (stats.ndocs, stats.total_units, stats.tombstoned_docs),
         (2, 6, 1)
     );
-    stores.enqueue_delete(vec![2]).expect("delete");
+    stores
+        .enqueue_delete(Writer::Backfill, vec![2])
+        .expect("delete");
     flush_all(&mut stores);
     let stats = stores.get_stats();
     assert_eq!(
@@ -294,7 +327,10 @@ fn a_full_tier_merges_into_one_segment_with_the_same_results() {
     let mut stores = TextStores::init(fresh_regions());
     for key in 0..MERGE_FANOUT as u64 {
         stores
-            .enqueue_ingest(vec![doc(key, &format!("shared word{key} tail{}", key % 3))])
+            .enqueue_ingest(
+                Writer::Backfill,
+                vec![doc(key, &format!("shared word{key} tail{}", key % 3))],
+            )
             .expect("ingest");
         flush_all(&mut stores);
     }
@@ -325,17 +361,22 @@ fn segments_deletions_and_pending_ops_survive_reopen() {
     let before = {
         let mut stores = reopen(&regions);
         stores
-            .enqueue_ingest(vec![doc(1, "red fox"), doc(2, "blue fox")])
+            .enqueue_ingest(
+                Writer::Backfill,
+                vec![doc(1, "red fox"), doc(2, "blue fox")],
+            )
             .expect("ingest");
         stores
-            .enqueue_ingest(vec![doc(3, "red fish")])
+            .enqueue_ingest(Writer::Backfill, vec![doc(3, "red fish")])
             .expect("ingest");
         stores.flush_step(2);
-        stores.enqueue_delete(vec![2]).expect("delete");
+        stores
+            .enqueue_delete(Writer::Backfill, vec![2])
+            .expect("delete");
         stores.flush_step(2);
         // An unflushed op stays in the durable log.
         stores
-            .enqueue_ingest(vec![doc(4, "blue whale")])
+            .enqueue_ingest(Writer::Backfill, vec![doc(4, "blue whale")])
             .expect("pending");
         (
             stores.get_stats(),
@@ -382,7 +423,9 @@ fn rewritten_segments_return_their_pages_for_reuse() {
                 )
             })
             .collect();
-        stores.enqueue_ingest(docs).expect("ingest");
+        stores
+            .enqueue_ingest(Writer::Backfill, docs)
+            .expect("ingest");
         upkeep(stores);
     };
     for round in 0..4 {
@@ -441,12 +484,16 @@ fn random_operations_match_a_model() {
                     })
                     .collect();
                 pending.extend(docs.iter().map(|d| (d.key, Some(d.text.clone()))));
-                stores.enqueue_ingest(docs).expect("ingest");
+                stores
+                    .enqueue_ingest(Writer::Backfill, docs)
+                    .expect("ingest");
             }
             4 | 5 => {
                 let keys: Vec<u64> = (0..=rng.below(4)).map(|_| rng.below(48)).collect();
                 pending.extend(keys.iter().map(|&key| (key, None)));
-                stores.enqueue_delete(keys).expect("delete");
+                stores
+                    .enqueue_delete(Writer::Backfill, keys)
+                    .expect("delete");
             }
             6 | 7 => {
                 let max_ops = 1 + rng.below(4);
@@ -518,22 +565,31 @@ fn random_operations_match_a_model() {
 fn preflight_rejections_leave_the_pending_log_untouched() {
     let mut stores = TextStores::init(fresh_regions());
     stores
-        .enqueue_ingest(vec![doc(1, "kept")])
+        .enqueue_ingest(Writer::Backfill, vec![doc(1, "kept")])
         .expect("baseline append");
 
-    let long_text = "x".repeat(MAX_TEXT_BYTES_PER_DOC + 1);
+    let mut oversized = doc(3, "fine");
+    oversized.text = "x".repeat(MAX_TEXT_PART_BYTES + 1);
+    oversized.part.document_bytes = oversized.text.len() as u64;
     let err = stores
-        .enqueue_ingest(vec![doc(2, "fine"), doc(3, &long_text)])
-        .expect_err("oversized doc must reject the whole batch");
-    assert!(err.contains("MAX_TEXT_BYTES_PER_DOC"), "{err}");
+        .enqueue_ingest(Writer::Backfill, vec![doc(2, "fine"), oversized])
+        .expect_err("a part over MAX_TEXT_PART_BYTES must reject the whole batch");
+    assert!(matches!(err, TextWriteError::Invalid(_)), "{err}");
+
+    let mut misplaced = doc(4, "fine");
+    misplaced.part.index = 1;
+    let err = stores
+        .enqueue_ingest(Writer::Backfill, vec![doc(2, "fine"), misplaced])
+        .expect_err("a part past its count must reject the whole batch");
+    assert!(matches!(err, TextWriteError::Invalid(_)), "{err}");
 
     let big_batch: Vec<TextDoc> = (0..=MAX_DOCS_PER_INGEST)
         .map(|i| doc(i as u64, "tiny"))
         .collect();
     let err = stores
-        .enqueue_ingest(big_batch)
+        .enqueue_ingest(Writer::Backfill, big_batch)
         .expect_err("oversized batch must reject");
-    assert!(err.contains("MAX_DOCS_PER_INGEST"), "{err}");
+    assert!(err.to_string().contains("MAX_DOCS_PER_INGEST"), "{err}");
 
     // The baseline op survives untouched; no partial appends occurred.
     assert_eq!(stores.get_stats().pending_ops, 1);
@@ -541,10 +597,232 @@ fn preflight_rejections_leave_the_pending_log_untouched() {
     assert_search_parity(&stores, "kept", 10);
 
     let err = stores
-        .enqueue_delete((0..=MAX_KEYS_PER_DELETE as u64).collect())
+        .enqueue_delete(Writer::Backfill, (0..=MAX_KEYS_PER_DELETE as u64).collect())
         .expect_err("oversized delete batch must reject");
-    assert!(err.contains("MAX_KEYS_PER_DELETE"), "{err}");
+    assert!(err.to_string().contains("MAX_KEYS_PER_DELETE"), "{err}");
     assert_eq!(stores.get_stats().pending_ops, 0);
+}
+
+/// Space-separated words `w0 w1 ...` past one part, ending in `last`: no word straddles a cut,
+/// so its parts analyze to exactly what the whole text would.
+fn words_past_one_part(last: &str) -> (String, usize) {
+    let mut words: Vec<String> = (0..).map(|i| format!("w{i}")).take(60_000).collect();
+    words.push(last.to_owned());
+    let text = words.join(" ");
+    assert!(
+        text.len() > MAX_TEXT_PART_BYTES,
+        "the text needs several parts"
+    );
+    (text, words.len())
+}
+
+fn positional_stores() -> TestStores {
+    TextStores::init_with_options(
+        fresh_regions(),
+        Some(ANALYZER_UNICODE_BIGRAM),
+        Vec::new(),
+        Some(CreationOptions {
+            positions: TextPositions::Kept,
+            ..Default::default()
+        }),
+    )
+}
+
+/// The words around the first cut of `text`: a phrase that spans two parts.
+fn phrase_across_the_first_cut(text: &str) -> String {
+    let first = gleaph_graph_kernel::text_wire::split_document(text)
+        .next()
+        .expect("a first part");
+    let before = first
+        .split_whitespace()
+        .last()
+        .expect("a word before the cut");
+    let after = text[first.len()..]
+        .split_whitespace()
+        .next()
+        .expect("a word after the cut");
+    format!("{before} {after}")
+}
+
+#[test]
+fn a_document_in_parts_is_indexed_whole_once_its_last_part_arrives() {
+    let mut stores = positional_stores();
+    let (text, words) = words_past_one_part("quokka");
+    let parts = TextDoc::parts(7, 42, &text);
+    assert!(parts.len() > 1);
+    let last = parts.len() - 1;
+    for (at, part) in parts.into_iter().enumerate() {
+        stores
+            .enqueue_ingest(Writer::Backfill, vec![part])
+            .expect("a part in sequence");
+        let stats = stores.get_stats();
+        if at < last {
+            assert_eq!(stats.pending_ops, 0, "earlier parts only stage");
+            assert_eq!(stats.staged_docs, 1);
+        } else {
+            assert_eq!(stats.pending_ops, 1, "the last part completes the document");
+            assert_eq!(stats.staged_docs, 0);
+        }
+    }
+    flush_all(&mut stores);
+    let stats = stores.get_stats();
+    assert_eq!(stats.ndocs, 1);
+    assert_eq!(
+        stats.total_units, words as u64,
+        "its length is the whole length"
+    );
+    assert_eq!(stores.search("quokka", 10).expect("search")[0].key, 7);
+    // Positions continue across the cut: a phrase spanning two parts matches.
+    let phrase = phrase_across_the_first_cut(&text);
+    let hits = stores.search_phrase(&phrase, 10).expect("phrase");
+    assert_eq!(
+        hits.iter().map(|hit| hit.key).collect::<Vec<_>>(),
+        [7],
+        "{phrase}"
+    );
+    let unordered: String = phrase.split(' ').rev().collect::<Vec<_>>().join(" ");
+    assert!(
+        stores
+            .search_phrase(&unordered, 10)
+            .expect("phrase")
+            .is_empty()
+    );
+}
+
+#[test]
+fn parts_in_one_call_and_parts_across_calls_index_alike() {
+    let (text, _) = words_past_one_part("numbat");
+    let mut one_call = positional_stores();
+    one_call
+        .enqueue_ingest(Writer::Backfill, TextDoc::parts(7, 1, &text))
+        .expect("every part in one call");
+    let mut across = positional_stores();
+    for part in TextDoc::parts(7, 1, &text) {
+        across
+            .enqueue_ingest(Writer::Backfill, vec![part])
+            .expect("a part per call");
+    }
+    flush_all(&mut one_call);
+    flush_all(&mut across);
+    assert_eq!(one_call.get_stats(), across.get_stats());
+    assert_eq!(
+        one_call.search("numbat w5", 10).expect("search"),
+        across.search("numbat w5", 10).expect("search")
+    );
+}
+
+#[test]
+fn a_part_out_of_sequence_is_refused_and_part_0_starts_afresh() {
+    let mut stores = positional_stores();
+    let (text, _) = words_past_one_part("quokka");
+    let parts = TextDoc::parts(7, 1, &text);
+    let other_value = TextDoc::parts(7, 2, &text);
+
+    // A later part with nothing before it.
+    let err = stores
+        .enqueue_ingest(Writer::Backfill, vec![parts[1].clone()])
+        .expect_err("part 1 needs part 0");
+    assert_eq!(err, TextWriteError::PartOutOfSequence { key: 7 });
+
+    stores
+        .enqueue_ingest(Writer::Backfill, vec![parts[0].clone()])
+        .expect("part 0");
+    // Another value's part does not follow this value's part 0, and the refusal changes nothing.
+    let err = stores
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![doc(8, "fine"), other_value[1].clone()],
+        )
+        .expect_err("another value's part");
+    assert_eq!(err, TextWriteError::PartOutOfSequence { key: 7 });
+    assert_eq!(stores.get_stats().pending_ops, 0);
+    // Another writer's parts of the same key are staged apart.
+    let err = stores
+        .enqueue_ingest(
+            Writer::Caller(Principal::management_canister()),
+            vec![parts[1].clone()],
+        )
+        .expect_err("another writer's part 1 needs its own part 0");
+    assert_eq!(err, TextWriteError::PartOutOfSequence { key: 7 });
+
+    // Sending the document again from part 0 succeeds, and the abandoned part is dropped.
+    stores
+        .enqueue_ingest(Writer::Backfill, other_value)
+        .expect("the whole value again");
+    let stats = stores.get_stats();
+    assert_eq!((stats.pending_ops, stats.staged_docs), (1, 0));
+
+    // A delete drops a staged value too.
+    stores
+        .enqueue_ingest(Writer::Backfill, vec![parts[0].clone()])
+        .expect("part 0");
+    stores
+        .enqueue_delete(Writer::Backfill, vec![7])
+        .expect("delete");
+    assert_eq!(stores.get_stats().staged_docs, 0);
+}
+
+#[test]
+fn a_document_longer_than_the_index_takes_is_left_out_and_counted() {
+    let mut stores = TextStores::init_with_options(
+        fresh_regions(),
+        None,
+        Vec::new(),
+        Some(CreationOptions {
+            document_limit: TextDocumentLimit::new(64).expect("in range"),
+            ..Default::default()
+        }),
+    );
+    stores
+        .enqueue_ingest(Writer::Backfill, vec![doc(1, "wombat"), doc(2, "platypus")])
+        .expect("short values");
+    flush_all(&mut stores);
+    // A longer value of key 1 leaves the index, earlier value and all; key 2 is untouched.
+    let long = format!("wombat {}", "x ".repeat(64));
+    stores
+        .enqueue_ingest(Writer::Backfill, vec![doc(1, &long), doc(3, "numbat")])
+        .expect("a long value is left out, not refused");
+    flush_all(&mut stores);
+    assert!(stores.search("wombat", 10).expect("search").is_empty());
+    assert_eq!(stores.search("platypus", 10).expect("search").len(), 1);
+    assert_eq!(stores.search("numbat", 10).expect("search").len(), 1);
+    let stats = stores.get_stats();
+    assert_eq!(stats.left_out_docs, 1);
+    assert_eq!(stats.ndocs, 2);
+
+    // A document too long for any index travels as its length alone, and is left out too.
+    let over = "x".repeat(TextDocumentLimit::MAX.bytes() as usize + 1);
+    stores
+        .enqueue_ingest(Writer::Backfill, TextDoc::parts(2, 0, &over))
+        .expect("left out");
+    flush_all(&mut stores);
+    assert!(stores.search("platypus", 10).expect("search").is_empty());
+    assert_eq!(stores.get_stats().left_out_docs, 2);
+}
+
+#[test]
+fn a_flush_step_stops_at_its_units_budget() {
+    let mut stores = TextStores::init(fresh_regions());
+    stores
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![
+                doc(1, "a b c"),
+                doc(2, "d e f"),
+                doc(3, "g h i"),
+                doc(4, "j"),
+            ],
+        )
+        .expect("ingest");
+    // The first op is always taken, even past the budget.
+    let first = stores.flush_within(u64::MAX, 1);
+    assert_eq!((first.drained_ops, first.done), (1, false));
+    // Three units and three more would pass five: the second op waits for the next step.
+    let second = stores.flush_within(u64::MAX, 5);
+    assert_eq!((second.drained_ops, second.done), (1, false));
+    let rest = stores.flush_within(u64::MAX, 4);
+    assert_eq!((rest.drained_ops, rest.done), (2, true));
+    assert_eq!(stores.get_stats().ndocs, 4);
 }
 
 #[test]
@@ -575,12 +853,15 @@ fn phrase_search_needs_positions_and_survives_reopen() {
         }),
     );
     stores
-        .enqueue_ingest(vec![
-            doc(1, "the quick brown fox"),
-            doc(2, "brown quick the fox"),
-            doc(3, "全文検索の位置情報"),
-            doc(4, "位置情報の全文検索"),
-        ])
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![
+                doc(1, "the quick brown fox"),
+                doc(2, "brown quick the fox"),
+                doc(3, "全文検索の位置情報"),
+                doc(4, "位置情報の全文検索"),
+            ],
+        )
         .expect("ingest");
     flush_all(&mut stores);
     let phrase = |stores: &TestStores, query: &str| {
@@ -634,6 +915,7 @@ fn a_language_matches_inflections_and_is_pinned() {
     let english = CreationOptions {
         positions: TextPositions::Kept,
         words: Words::stemmed(TextLanguage::English),
+        ..Default::default()
     };
     let regions = fresh_regions();
     let mut stores = TextStores::init_with_options(
@@ -643,11 +925,14 @@ fn a_language_matches_inflections_and_is_pinned() {
         Some(english),
     );
     stores
-        .enqueue_ingest(vec![
-            doc(1, "running dogs"),
-            doc(2, "a dog runs"),
-            doc(3, "cats sleep"),
-        ])
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![
+                doc(1, "running dogs"),
+                doc(2, "a dog runs"),
+                doc(3, "cats sleep"),
+            ],
+        )
         .expect("ingest");
     flush_all(&mut stores);
     let mut keys = keys_of(&stores.search("run", 10).expect("search"));
@@ -687,7 +972,7 @@ fn a_language_matches_inflections_and_is_pinned() {
     let mut plain =
         TextStores::init_with_analyzer(fresh_regions(), Some(ANALYZER_MULTILINGUAL), Vec::new());
     plain
-        .enqueue_ingest(vec![doc(1, "running dogs")])
+        .enqueue_ingest(Writer::Backfill, vec![doc(1, "running dogs")])
         .expect("ingest");
     flush_all(&mut plain);
     assert_eq!(plain.search("run", 10), Ok(Vec::new()));
@@ -701,6 +986,7 @@ fn dropped_stop_words_are_left_out_of_documents_and_queries() {
     let dropping = CreationOptions {
         positions: TextPositions::Kept,
         words: Words::new(TextLanguage::English, TextStopWords::Dropped).expect("a language"),
+        ..Default::default()
     };
     let regions = fresh_regions();
     let mut stores = TextStores::init_with_options(
@@ -710,12 +996,15 @@ fn dropped_stop_words_are_left_out_of_documents_and_queries() {
         Some(dropping),
     );
     stores
-        .enqueue_ingest(vec![
-            doc(1, "the theory of everything"),
-            doc(2, "a theory for everything"),
-            doc(3, "theory everything"),
-            doc(4, "the cat"),
-        ])
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![
+                doc(1, "the theory of everything"),
+                doc(2, "a theory for everything"),
+                doc(3, "theory everything"),
+                doc(4, "the cat"),
+            ],
+        )
         .expect("ingest");
     flush_all(&mut stores);
     assert_eq!(stores.search("the", 10), Ok(Vec::new()));
@@ -765,12 +1054,15 @@ fn quoted_runs_in_a_term_query_are_required_phrases() {
         }),
     );
     stores
-        .enqueue_ingest(vec![
-            doc(1, "the quick brown fox"),
-            doc(2, "brown quick the fox"),
-            doc(3, "quick brown dogs and a lazy cat"),
-            doc(4, "全文検索の位置情報"),
-        ])
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![
+                doc(1, "the quick brown fox"),
+                doc(2, "brown quick the fox"),
+                doc(3, "quick brown dogs and a lazy cat"),
+                doc(4, "全文検索の位置情報"),
+            ],
+        )
         .expect("ingest");
     flush_all(&mut stores);
     let ranked = |query: &str| keys_of(&stores.search(query, 10).expect("search"));
@@ -815,7 +1107,7 @@ fn applied_pending_ops_return_their_runs_to_the_arena() {
     seed_corpus(&mut stores);
     let cycle = |stores: &mut TestStores| {
         stores
-            .enqueue_delete((1_000..1_100).collect())
+            .enqueue_delete(Writer::Backfill, (1_000..1_100).collect())
             .expect("delete batch");
         flush_all(stores);
     };
@@ -1027,7 +1319,9 @@ fn analyzer2_dict_upload_finalize_and_gates() {
 
     // Pre-finalize fail-closed gates.
     assert!(
-        stores.enqueue_ingest(vec![doc(1, "走った")]).is_err(),
+        stores
+            .enqueue_ingest(Writer::Backfill, vec![doc(1, "走った")])
+            .is_err(),
         "ingest must hold until finalize"
     );
     assert!(
@@ -1087,7 +1381,11 @@ fn analyzer2_dict_upload_finalize_and_gates() {
     let hits = reopened.search("走った", 10).expect("post-reopen search");
     // (no documents ingested — the assertion is that analysis did not trap)
     assert!(hits.is_empty());
-    assert!(reopened.enqueue_ingest(vec![doc(1, "走った")]).is_ok());
+    assert!(
+        reopened
+            .enqueue_ingest(Writer::Backfill, vec![doc(1, "走った")])
+            .is_ok()
+    );
     flush_all(&mut reopened);
     let hits = reopened.search("走る", 10).expect("recall search");
     assert_eq!(hits.len(), 1, "走った doc recalls under query 走る");
@@ -1104,7 +1402,7 @@ fn analyzer1_rejects_dict_upload_and_search_serves_without_dictionary() {
     assert!(stores.finalize_dict_upload(1, None).is_err());
     // Analyzer 1 never needs the dictionary.
     stores
-        .enqueue_ingest(vec![doc(1, "hello")])
+        .enqueue_ingest(Writer::Backfill, vec![doc(1, "hello")])
         .expect("ingest");
     assert!(stores.search("hello", 10).is_ok());
 }
@@ -1141,7 +1439,9 @@ fn analyzer0_dict_gates_and_composite_recall() {
 
     // Pre-finalize fail-closed gates (the DICT_REQUIRED gate covers id 0).
     assert!(
-        stores.enqueue_ingest(vec![doc(1, "학교에서")]).is_err(),
+        stores
+            .enqueue_ingest(Writer::Backfill, vec![doc(1, "학교에서")])
+            .is_err(),
         "id-0 ingest must hold until finalize"
     );
     assert!(
@@ -1158,13 +1458,13 @@ fn analyzer0_dict_gates_and_composite_recall() {
 
     // Post-finalize: composite recall across the layers through the engine search.
     stores
-        .enqueue_ingest(vec![doc(1, "running fast")])
+        .enqueue_ingest(Writer::Backfill, vec![doc(1, "running fast")])
         .expect("latin ingest");
     stores
-        .enqueue_ingest(vec![doc(2, "학교에서 공부")])
+        .enqueue_ingest(Writer::Backfill, vec![doc(2, "학교에서 공부")])
         .expect("hangul ingest");
     stores
-        .enqueue_ingest(vec![doc(3, "数据库 应用")])
+        .enqueue_ingest(Writer::Backfill, vec![doc(3, "数据库 应用")])
         .expect("han ingest");
     flush_all(&mut stores);
     // Latin word recall: without an index language a word matches as written.
@@ -1188,7 +1488,11 @@ fn analyzer0_dict_gates_and_composite_recall() {
         vec![DictKind::Japanese],
     );
     assert!(crate::analyzer_mecab::dictionary_loaded());
-    assert!(reopened.enqueue_ingest(vec![doc(4, "走った")]).is_ok());
+    assert!(
+        reopened
+            .enqueue_ingest(Writer::Backfill, vec![doc(4, "走った")])
+            .is_ok()
+    );
     flush_all(&mut reopened);
     let hits = reopened.search("走る", 10).expect("mecab-layer recall");
     assert_eq!(
@@ -1911,7 +2215,9 @@ fn search_candidates_matches_restricted_oracle() {
 fn search_candidates_excludes_tombstoned_candidates() {
     let mut stores = TestStores::init(fresh_regions());
     seed_corpus(&mut stores);
-    stores.enqueue_delete(vec![101]).expect("delete");
+    stores
+        .enqueue_delete(Writer::Backfill, vec![101])
+        .expect("delete");
     flush_all(&mut stores);
     let got = stores
         .search_candidates("fox", &[101, 102, 103])

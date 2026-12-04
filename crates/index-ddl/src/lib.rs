@@ -20,7 +20,9 @@
 
 use gleaph_gql::types::EdgeDirection;
 use gleaph_graph_kernel::index::IndexedPropertyKind;
-use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
+use gleaph_graph_kernel::provisioning::init_args::{
+    TextDocumentLimit, TextLanguage, TextPositions, TextStopWords,
+};
 use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
 
 /// One parsed Gleaph property-index statement: `CREATE INDEX` or `DROP INDEX` (ADR 0009,
@@ -50,7 +52,7 @@ pub enum IndexDdlStatement {
 ///
 /// Grammar (recorded decision, 2026-08-26; analyzer clause per plan 0331; dictionary
 /// clause per plan 0343):
-/// `CREATE TEXT INDEX [IF NOT EXISTS] <name> FOR (<var>:<Label>) ON (<same var>.<prop>) [ ANALYZER <ident> [WITH DICTIONARY <lang>[, ...]] ] [LANGUAGE <name> [WITHOUT STOP WORDS]] [WITH POSITIONS]`
+/// `CREATE TEXT INDEX [IF NOT EXISTS] <name> FOR (<var>:<Label>) ON (<same var>.<prop>) [ ANALYZER <ident> [WITH DICTIONARY <lang>[, ...]] ] [LANGUAGE <name> [WITHOUT STOP WORDS]] [WITH POSITIONS] [MAX DOCUMENT BYTES <n>]`
 /// and `DROP TEXT INDEX <name> [IF EXISTS]`. The optional analyzer clause parses after
 /// the ON group, case-insensitive keyword, identifier token (implementation name, never
 /// a numeric id). An absent clause is `None` = the default analyzer — plan 0332
@@ -92,9 +94,12 @@ pub enum TextIndexDdlStatement {
         /// Whether the index drops its language's stop words (`WITHOUT STOP WORDS`, right
         /// after the language, which it needs); kept by default.
         stop_words: TextStopWords,
-        /// Whether the index keeps term positions for phrase queries (`WITH POSITIONS`, the
-        /// last clause); omitted by default, since positions grow the index.
+        /// Whether the index keeps term positions for phrase queries (`WITH POSITIONS`);
+        /// omitted by default, since positions grow the index.
         positions: TextPositions,
+        /// The longest document the index takes, in UTF-8 bytes (`MAX DOCUMENT BYTES <n>`, the
+        /// last clause); [`TextDocumentLimit::MAX`] by default.
+        document_limit: TextDocumentLimit,
     },
     /// `DROP TEXT INDEX <name> [IF EXISTS]`.
     Drop {
@@ -132,6 +137,12 @@ pub enum TextIndexDdlParseError {
     /// The `LANGUAGE` name is not one Snowball stems; carries the name as written.
     #[error("unknown LANGUAGE `{0}` (admitted set: Snowball's languages, e.g. english, german)")]
     UnknownLanguage(String),
+    /// `MAX DOCUMENT BYTES` is 0 or over the highest limit; carries the value as written.
+    #[error(
+        "MAX DOCUMENT BYTES `{0}` is out of range (1 to {max})",
+        max = TextDocumentLimit::MAX.bytes()
+    )]
+    DocumentLimitOutOfRange(String),
 }
 
 /// The property a `CREATE INDEX` covers, taken from its `FOR` pattern and `ON` reference.
@@ -388,6 +399,23 @@ fn parse_text_language(
     Ok((language, stop_words))
 }
 
+/// The optional `MAX DOCUMENT BYTES <n>` clause of a `CREATE TEXT INDEX`.
+fn parse_text_document_limit(
+    cur: &mut Cursor<'_>,
+) -> Result<TextDocumentLimit, TextIndexDdlParseError> {
+    if !cur.try_consume_ascii_ci("MAX") {
+        return Ok(TextDocumentLimit::MAX);
+    }
+    cur.expect_ascii_ci("DOCUMENT")?;
+    cur.expect_ascii_ci("BYTES")?;
+    let digits = cur.parse_digits()?;
+    digits
+        .parse::<u64>()
+        .ok()
+        .and_then(TextDocumentLimit::new)
+        .ok_or(TextIndexDdlParseError::DocumentLimitOutOfRange(digits))
+}
+
 fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseError> {
     let mut cur = Cursor::new(query);
     cur.skip_ws();
@@ -448,6 +476,7 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
         } else {
             TextPositions::Omitted
         };
+        let document_limit = parse_text_document_limit(&mut cur)?;
         cur.try_consume(';');
         cur.skip_ws();
         if !cur.is_eof() {
@@ -463,6 +492,7 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
             language,
             stop_words,
             positions,
+            document_limit,
         })
     } else if cur.consume_ascii_ci("DROP") {
         cur.expect_ascii_ci("TEXT")?;
@@ -867,16 +897,9 @@ fn parse_vector_option(
 }
 
 fn parse_vector_dimensions(cur: &mut Cursor<'_>) -> Result<u16, VectorIndexDdlParseError> {
-    cur.skip_ws();
-    let start = cur.pos;
-    while matches!(cur.peek(), Some(ch) if ch.is_ascii_digit()) {
-        cur.pos += 1;
-    }
-    if start == cur.pos {
-        return Err(VectorIndexDdlParseError::InvalidDimensions);
-    }
-    let value = std::str::from_utf8(&cur.bytes[start..cur.pos])
-        .expect("ASCII digits are valid UTF-8")
+    let value = cur
+        .parse_digits()
+        .map_err(|_| VectorIndexDdlParseError::InvalidDimensions)?
         .parse::<u16>()
         .map_err(|_| VectorIndexDdlParseError::InvalidDimensions)?;
     if value == 0 {
@@ -1288,6 +1311,21 @@ impl<'a> Cursor<'a> {
         } else {
             false
         }
+    }
+
+    /// A run of ASCII digits, as written.
+    fn parse_digits(&mut self) -> Result<String, CursorExpected> {
+        self.skip_ws();
+        let start = self.pos;
+        while matches!(self.peek(), Some(ch) if ch.is_ascii_digit()) {
+            self.pos += 1;
+        }
+        self.bytes
+            .get(start..self.pos)
+            .filter(|digits| !digits.is_empty())
+            .and_then(|digits| std::str::from_utf8(digits).ok())
+            .map(str::to_owned)
+            .ok_or_else(|| CursorExpected("a number".into()))
     }
 
     fn parse_ident(&mut self) -> Result<String, CursorExpected> {
@@ -1870,6 +1908,7 @@ mod tests {
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
+                document_limit: TextDocumentLimit::MAX,
             }
         );
         // Case-insensitive keywords, optional semicolon.
@@ -1907,6 +1946,7 @@ mod tests {
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
+                document_limit: TextDocumentLimit::MAX,
             }
         );
     }
@@ -1931,6 +1971,7 @@ mod tests {
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
+                document_limit: TextDocumentLimit::MAX,
             }
         );
         // Case-insensitive keyword; case-preserving identifier (admission resolves it).
@@ -1951,6 +1992,7 @@ mod tests {
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
+                document_limit: TextDocumentLimit::MAX,
             }
         );
         // Plan 0332: the composite's DDL identifier parses like any other name
@@ -1973,6 +2015,7 @@ mod tests {
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
+                document_limit: TextDocumentLimit::MAX,
             }
         );
         // Plan 0341: the Korean DDL identifier parses like any other name
@@ -1993,6 +2036,7 @@ mod tests {
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
+                document_limit: TextDocumentLimit::MAX,
             }
         );
     }
@@ -2068,6 +2112,7 @@ mod tests {
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
+                document_limit: TextDocumentLimit::MAX,
             }
         );
         // Single kind.
@@ -2088,6 +2133,7 @@ mod tests {
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
+                document_limit: TextDocumentLimit::MAX,
             }
         );
         // Multi-kind keeps order of appearance; keywords case-insensitive, kinds
@@ -2109,6 +2155,7 @@ mod tests {
                 language: TextLanguage::Unspecified,
                 stop_words: TextStopWords::Kept,
                 positions: TextPositions::Omitted,
+                document_limit: TextDocumentLimit::MAX,
             }
         );
         // Thai is a kind of the composite.
@@ -2218,6 +2265,51 @@ mod tests {
         assert_eq!(
             language(
                 "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) WITH POSITIONS LANGUAGE english"
+            ),
+            Err(TextIndexDdlParseError::TrailingInput)
+        );
+    }
+
+    #[test]
+    fn text_ddl_parses_a_document_limit_last() {
+        let limit = |query: &str| match try_parse_text(query).expect("text DDL") {
+            Ok(TextIndexDdlStatement::Create {
+                document_limit,
+                positions,
+                ..
+            }) => Ok((document_limit.bytes(), positions)),
+            Ok(other) => panic!("not a create: {other:?}"),
+            Err(error) => Err(error),
+        };
+        assert_eq!(
+            limit("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio)"),
+            Ok((TextDocumentLimit::MAX.bytes(), TextPositions::Omitted))
+        );
+        assert_eq!(
+            limit(
+                "create text index docs for (v:Person) on (v.bio) with positions max document bytes 65536;"
+            ),
+            Ok((65_536, TextPositions::Kept))
+        );
+        assert_eq!(
+            limit("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) MAX DOCUMENT BYTES 0"),
+            Err(TextIndexDdlParseError::DocumentLimitOutOfRange("0".into()))
+        );
+        let over = (TextDocumentLimit::MAX.bytes() + 1).to_string();
+        assert_eq!(
+            limit(&format!(
+                "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) MAX DOCUMENT BYTES {over}"
+            )),
+            Err(TextIndexDdlParseError::DocumentLimitOutOfRange(over))
+        );
+        assert_eq!(
+            limit("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) MAX DOCUMENT BYTES lots"),
+            Err(TextIndexDdlParseError::Expected("a number".into()))
+        );
+        // Positions come before the limit.
+        assert_eq!(
+            limit(
+                "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) MAX DOCUMENT BYTES 10 WITH POSITIONS"
             ),
             Err(TextIndexDdlParseError::TrailingInput)
         );

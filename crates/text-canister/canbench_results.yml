@@ -9,66 +9,110 @@ benches:
   bench_analyze_composite_per_doc:
     total:
       calls: 1
-      instructions: 57685
+      instructions: 63920
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_ingest_256_docs:
     total:
       calls: 1
-      instructions: 128759611
+      instructions: 130372318
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       enqueue:
         calls: 1
-        instructions: 59820110
+        instructions: 60691623
         heap_increase: 0
         stable_memory_increase: 0
       flush:
         calls: 1
-        instructions: 68937682
+        instructions: 69678870
         heap_increase: 0
+        stable_memory_increase: 0
+  bench_long_document_1mib_cjk:
+    total:
+      calls: 1
+      instructions: 3661668177
+      heap_increase: 573
+      stable_memory_increase: 0
+    scopes:
+      flush:
+        calls: 1
+        instructions: 1607343618
+        heap_increase: 0
+        stable_memory_increase: 0
+      last_part:
+        calls: 1
+        instructions: 807833402
+        heap_increase: 396
+        stable_memory_increase: 0
+      parts:
+        calls: 1
+        instructions: 1246458616
+        heap_increase: 177
+        stable_memory_increase: 0
+  bench_long_document_max_units:
+    total:
+      calls: 1
+      instructions: 26035227384
+      heap_increase: 5250
+      stable_memory_increase: 0
+    scopes:
+      flush:
+        calls: 1
+        instructions: 8707182994
+        heap_increase: 1024
+        stable_memory_increase: 0
+      last_part:
+        calls: 1
+        instructions: 5874644005
+        heap_increase: 3351
+        stable_memory_increase: 0
+      parts:
+        calls: 1
+        instructions: 11453385696
+        heap_increase: 875
         stable_memory_increase: 0
   bench_merge_one_tier:
     total:
       calls: 1
-      instructions: 187237113
+      instructions: 187774917
       heap_increase: 50
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_candidates_capped:
     total:
       calls: 1
-      instructions: 1557924
+      instructions: 1563057
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100:
     total:
       calls: 1
-      instructions: 2892307
+      instructions: 2889140
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100_unscored:
     total:
       calls: 1
-      instructions: 117679
+      instructions: 117475
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_terms_long_top100:
     total:
       calls: 1
-      instructions: 11220998
+      instructions: 11214473
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_terms_mixed_top100:
     total:
       calls: 1
-      instructions: 12078127
+      instructions: 12120121
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
