@@ -1,6 +1,6 @@
 # Graph types change in place, one difference at a time
 
-A graph type can change after it is created. `ALTER GRAPH TYPE <name>` (a Gleaph extension that leaph-gql parses) lists changes: add or drop a node or edge type, add or drop a property, and set or drop a property's default or `NOT NULL`. `leaph_gql::validate::alter_graph_type` applies them to the stored definition and checks that the result is still a valid graph type. The catalog stores the result as formatted source text, as it stores every definition.
+A graph type can change after it is created. `ALTER GRAPH TYPE <name>` changes a named type and every graph bound to it; `ALTER GRAPH <name>` changes the type a graph has of its own, and gives a graph without a type one. Both are Gleaph extensions that leaph-gql parses, and both list changes: add or drop a node or edge type, add or drop a property, and set or drop a property's default or `NOT NULL`. SQL `CREATE/ALTER/DROP TABLE` lowers to `ALTER GRAPH <default graph>` and takes the same catalog path, so SQL DDL has no rules of its own (ADR 0145). It never changes a named type, which other graphs may share. `leaph_gql::validate::alter_graph_type` applies them to the stored definition and checks that the result is still a valid graph type. The catalog stores the result as formatted source text, as it stores every definition.
 
 Before the catalog changes, the Router checks the data of every graph bound to the type. A change is one of three kinds:
 
@@ -19,3 +19,4 @@ A changed type invalidates every plan derived from the old one: the prepared-ope
 
 - An `INLINE` node property is refused until Gleaph stores inline vertex values.
 - A type created earlier in the same statement block cannot be altered in that block: the checks read the stored catalog.
+- SQL DDL refuses what no Gleaph catalog keeps yet (a primary key, `UNIQUE`, generated defaults, `STRICT`, `ON DELETE CASCADE`) instead of dropping it.

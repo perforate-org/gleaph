@@ -7,7 +7,7 @@ use gleaph_graph_catalog::{CatalogError, GraphNameLookup, object_name_key};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::plan_exec::EdgeOrderingPolicy;
 use leaph_gql::ast::{
-    GraphTypeDefinition, GraphTypeElement, GraphTypeSpec, Statement, StatementBlock,
+    AlteredType, GraphTypeDefinition, GraphTypeElement, GraphTypeSpec, Statement, StatementBlock,
 };
 use leaph_gql::type_check::{GraphTypePropertySchema, NoSchema, PropertySchema};
 use leaph_gql::validate::SessionGraphSeed;
@@ -124,32 +124,26 @@ fn schema_changed() {
     crate::policy_pushdown::invalidate_lowered_plan_cache();
 }
 
-/// Checks every `ALTER GRAPH TYPE` in `block`, in order, against the data of each graph bound to
-/// the type, before the catalog changes; returns those graphs. A type created earlier in the
-/// same block is not yet in the catalog, so altering it there is refused.
+/// Checks every `ALTER GRAPH TYPE` and `ALTER GRAPH` in `block`, in order, against the data of
+/// each graph whose type changes, before the catalog changes; returns those graphs. A type or
+/// graph created earlier in the same block is not yet in the catalog, so altering it there is
+/// refused.
 fn preflight_alter_graph_types(block: &StatementBlock) -> Result<Vec<GraphId>, RouterError> {
     let store = RouterStore::new();
-    let mut altered: BTreeMap<gleaph_graph_kernel::entry::GraphTypeId, GraphTypeDefinition> =
-        BTreeMap::new();
+    let mut altered: BTreeMap<AlteredKey, GraphTypeDefinition> = BTreeMap::new();
     let mut graphs = Vec::new();
     for stmt in block.iter_statements() {
         let Statement::AlterGraphType(alter) = stmt else {
             continue;
         };
-        let name = object_name_key(&alter.name);
-        let type_id = ROUTER_GRAPH_TYPE_CATALOG
-            .with_borrow(|catalog| catalog.get_id(&name))
-            .ok_or_else(|| RouterError::NotFound(format!("graph type `{name}`")))?;
-        let before = match altered.remove(&type_id) {
+        let (key, bound) = altered_target(&alter.target)?;
+        let before = match altered.remove(&key) {
             Some(definition) => definition,
-            None => parsed_graph_type_definition_for_type_id(type_id)?
-                .ok_or_else(|| RouterError::NotFound(format!("graph type `{name}`")))?,
+            None => current_definition(key, &alter.target)?,
         };
         let after = leaph_gql::validate::alter_graph_type(&before, &alter.alterations)
             .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
         super::graph_type_change::refuse_node_inline(&after)?;
-        let bound =
-            ROUTER_GQL_GRAPH_CATALOG.with_borrow(|catalog| catalog.graphs_bound_to_type(type_id));
         for graph_id in &bound {
             super::graph_type_change::check_graph_allows(
                 &store,
@@ -158,10 +152,56 @@ fn preflight_alter_graph_types(block: &StatementBlock) -> Result<Vec<GraphId>, R
                 &alter.alterations,
             )?;
         }
-        altered.insert(type_id, after);
+        altered.insert(key, after);
         graphs.extend(bound);
     }
     Ok(graphs)
+}
+
+/// The type an `ALTER` changes: a named type, or one graph's own.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum AlteredKey {
+    Named(gleaph_graph_kernel::entry::GraphTypeId),
+    OfGraph(GraphId),
+}
+
+/// The key of the type `target` changes, and the graphs that see the change.
+fn altered_target(target: &AlteredType) -> Result<(AlteredKey, Vec<GraphId>), RouterError> {
+    let name = object_name_key(target.name());
+    match target {
+        AlteredType::Named(_) => {
+            let type_id = ROUTER_GRAPH_TYPE_CATALOG
+                .with_borrow(|catalog| catalog.get_id(&name))
+                .ok_or_else(|| RouterError::NotFound(format!("graph type `{name}`")))?;
+            let bound = ROUTER_GQL_GRAPH_CATALOG
+                .with_borrow(|catalog| catalog.graphs_bound_to_type(type_id));
+            Ok((AlteredKey::Named(type_id), bound))
+        }
+        AlteredType::OfGraph(_) => {
+            let graph_id = lookup_graph_id(&name).ok_or_else(|| {
+                RouterError::NotFound(format!("graph `{name}` is not registered"))
+            })?;
+            Ok((AlteredKey::OfGraph(graph_id), vec![graph_id]))
+        }
+    }
+}
+
+/// The stored type `key` names; a graph without a type of its own starts from an empty one.
+fn current_definition(
+    key: AlteredKey,
+    target: &AlteredType,
+) -> Result<GraphTypeDefinition, RouterError> {
+    match key {
+        AlteredKey::Named(type_id) => parsed_graph_type_definition_for_type_id(type_id)?
+            .ok_or_else(|| {
+                RouterError::NotFound(format!("graph type `{}`", object_name_key(target.name())))
+            }),
+        AlteredKey::OfGraph(graph_id) => Ok(parsed_graph_type_definition_for_graph_id(graph_id)?
+            .unwrap_or(GraphTypeDefinition {
+                span: leaph_gql::token::Span::DUMMY,
+                elements: Vec::new(),
+            })),
+    }
 }
 
 /// Validates the per-label ordering policy declarations of a Graph Type definition

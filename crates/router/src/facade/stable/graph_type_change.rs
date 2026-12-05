@@ -74,6 +74,25 @@ fn check_one(
             property,
             change: PropertyChange::SetNotNull,
         } => refuse_live_elements(store, graph_id, current, element, property),
+        // Declaring a label that already has elements (an open graph's first `CREATE TABLE`)
+        // holds them to the new type's NOT NULL and INLINE properties.
+        GraphTypeAlteration::AddElement(element) => {
+            let (labels, properties) = match element {
+                GraphTypeElement::Node(node) => (node.label_set.as_ref(), &node.properties),
+                GraphTypeElement::Edge(edge) => (edge.label_set.as_ref(), &edge.properties),
+            };
+            let Some(property) = properties
+                .iter()
+                .find(|property| needs_empty_label(property))
+            else {
+                return Ok(());
+            };
+            let live = live_count(element);
+            for label in labels.into_iter().flat_map(|set| set.labels.iter()) {
+                refuse_live_label(live(store, graph_id, label), label, &property.name)?;
+            }
+            Ok(())
+        }
         GraphTypeAlteration::AlterProperty {
             change:
                 PropertyChange::SetDefault(_)
@@ -81,7 +100,6 @@ fn check_one(
                 | PropertyChange::DropNotNull,
             ..
         }
-        | GraphTypeAlteration::AddElement(_)
         | GraphTypeAlteration::DropElement(_)
         | GraphTypeAlteration::DropProperty { .. } => Ok(()),
     }
@@ -101,25 +119,34 @@ fn refuse_live_elements(
     property: &str,
 ) -> Result<(), RouterError> {
     for named in elements_named(current, element) {
-        let (labels, live) = match named {
-            GraphTypeElement::Node(node) => (
-                node.label_set.as_ref(),
-                live_vertices as fn(&RouterStore, GraphId, &str) -> u64,
-            ),
-            GraphTypeElement::Edge(edge) => (edge.label_set.as_ref(), live_edges as _),
+        let labels = match named {
+            GraphTypeElement::Node(node) => node.label_set.as_ref(),
+            GraphTypeElement::Edge(edge) => edge.label_set.as_ref(),
         };
+        let live = live_count(named);
         for label in labels.into_iter().flat_map(|set| set.labels.iter()) {
-            let count = live(store, graph_id, label);
-            if count > 0 {
-                return Err(RouterError::InvalidArgument(format!(
-                    "property `{property}` cannot become NOT NULL or INLINE while label \
-                     `{label}` has {count} live element(s); declare it nullable or empty the \
-                     label first"
-                )));
-            }
+            refuse_live_label(live(store, graph_id, label), label, property)?;
         }
     }
     Ok(())
+}
+
+/// How to count the live elements of a label of `element`'s kind.
+fn live_count(element: &GraphTypeElement) -> fn(&RouterStore, GraphId, &str) -> u64 {
+    match element {
+        GraphTypeElement::Node(_) => live_vertices,
+        GraphTypeElement::Edge(_) => live_edges,
+    }
+}
+
+fn refuse_live_label(count: u64, label: &str, property: &str) -> Result<(), RouterError> {
+    if count == 0 {
+        return Ok(());
+    }
+    Err(RouterError::InvalidArgument(format!(
+        "property `{property}` cannot be NOT NULL or INLINE while label `{label}` has {count} live \
+         element(s); declare it nullable or empty the label first"
+    )))
 }
 
 fn live_vertices(store: &RouterStore, graph_id: GraphId, label: &str) -> u64 {
