@@ -55,6 +55,8 @@ cypher = [
     "leaph-gql/cypher",
     "leaph-gql-planner/cypher",
     "gleaph-gql-integration/cypher",
+    # SQL `LIKE` / `ILIKE` lower to the cypher string predicate.
+    "leaph-sql/cypher",
 ]
 canbench = ["dep:canbench-rs"]
 pocket-ic-e2e = []

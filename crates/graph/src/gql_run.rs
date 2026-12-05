@@ -2730,6 +2730,48 @@ mod tests {
         );
     }
 
+    /// SQL `DELETE` (lowered by `leaph-sql`) takes the label off and deletes only a vertex left
+    /// with no label, so a vertex with another label stays in that label's table.
+    #[test]
+    fn sql_delete_takes_the_label_off_and_deletes_unlabelled_vertices() {
+        let store = GraphStore::new();
+        let params = BTreeMap::new();
+        let run = |gql: &str, mode| {
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &params,
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+        };
+        run(
+            "INSERT (:SqlStaff&SqlTemp {name: 'both'}), (:SqlTemp {name: 'temp'})",
+            GqlCanisterExecutionMode::Update,
+        );
+        let program =
+            leaph_sql::to_program("DELETE FROM \"SqlTemp\"", &NoSchema).expect("lower DELETE");
+        let block = program
+            .transaction_activity
+            .and_then(|activity| activity.body)
+            .expect("statement block");
+        pollster::block_on(run_transaction_block(
+            &store,
+            &block,
+            &params,
+            None,
+            GqlExecutionContext::default(),
+            TransactionReadMaterialize::Full,
+        ))
+        .expect("SQL DELETE");
+        let read = GqlCanisterExecutionMode::CompositeQuery;
+        assert_eq!(run("MATCH (n:SqlTemp) RETURN n", read).rows.len(), 0);
+        assert_eq!(run("MATCH (n:SqlStaff) RETURN n", read).rows.len(), 1);
+        assert_eq!(run("MATCH (n) RETURN n", read).rows.len(), 1);
+    }
+
     // Regression (exec defect #1, fixed): a MATCH-bound variable stays bound across a
     // following INSERT clause so a later DELETE can reference it. Before the read-phase
     // seeding fix the segment failed with `MissingVertexBinding { variable: "d" }`.

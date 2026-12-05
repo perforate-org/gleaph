@@ -394,6 +394,20 @@ pub(crate) async fn apply_mutation_ops_async(
                 *optional,
                 bindings,
             )?,
+            PlanOp::Filter { condition } => {
+                let holds = crate::plan::query::holds_for_mutation_row(
+                    store,
+                    parameters,
+                    &execution,
+                    (&bindings.vertices, &bindings.edges),
+                    condition,
+                )
+                .map_err(|err| PlanMutationError::Filter(Box::new(err)))?;
+                if !holds {
+                    // The row is dropped: no later statement of the tail sees it.
+                    return Ok(());
+                }
+            }
             other if !is_mutation_op(other) => {}
             other => return Err(PlanMutationError::UnsupportedOp(plan_op_name(other))),
         }

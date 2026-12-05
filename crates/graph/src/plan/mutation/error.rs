@@ -155,6 +155,8 @@ pub enum PlanMutationError {
         /// The yielded variable.
         variable: String,
     },
+    /// A `FILTER` between data-modifying statements failed to evaluate on a row.
+    Filter(Box<crate::plan::query::PlanQueryError>),
 }
 
 impl fmt::Display for PlanMutationError {
@@ -258,6 +260,7 @@ impl fmt::Display for PlanMutationError {
             Self::MissingProcedureYield { variable } => {
                 write!(f, "missing CALL YIELD binding '{variable}'")
             }
+            Self::Filter(err) => write!(f, "FILTER: {err}"),
         }
     }
 }
@@ -266,6 +269,7 @@ impl std::error::Error for PlanMutationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Store(err) => Some(err),
+            Self::Filter(err) => Some(err.as_ref()),
             _ => None,
         }
     }

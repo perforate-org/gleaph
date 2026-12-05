@@ -16,6 +16,7 @@ pub use error::PlanQueryError;
 pub use executor::EdgeBinding;
 pub use executor::PlanQueryExecutor;
 pub(crate) use executor::execute_plan_query_bindings_with_outcome;
+pub(crate) use executor::holds_for_mutation_row;
 pub(crate) use executor::param_map_key;
 pub(crate) use executor::validate_and_decode_inline_struct;
 pub use executor::{
