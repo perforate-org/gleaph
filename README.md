@@ -85,6 +85,8 @@ Supported today:
 
 - `SELECT` with `[INNER] JOIN`, `LEFT JOIN` and `CROSS JOIN`, `GRAPH_TABLE`, `EXISTS`, `IN`
   and scalar subqueries, `GROUP BY`/`HAVING`, aggregates, `CASE`, `CAST` and `LIKE`
+- vector and hybrid `SEARCH` inside `GRAPH_TABLE`, written between the pattern and `COLUMNS`
+  as GQL writes it between `MATCH` and `RETURN`
 - `INSERT`, `UPDATE` and `DELETE` on vertex and edge tables; edge endpoints are checked
   against the graph type's label constraints when written
   ([ADR 0147](design/adr/0147-edge-endpoints-are-checked-when-written.md))
@@ -95,7 +97,7 @@ Supported today:
   ([ADR 0149](design/adr/0149-defaults-fill-existing-vertices.md))
 - range conditions on vertex `INLINE` columns are pushed into the scan
 
-Not supported yet: text and vector `SEARCH` from SQL, `RIGHT` and `FULL JOIN`, `CASCADE`,
+Not supported yet: `RIGHT` and `FULL JOIN`, `CASCADE`,
 default values given by expressions, and the PostgreSQL wire protocol (pgwire).
 
 ## Storage: LARA

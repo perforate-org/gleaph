@@ -80,11 +80,10 @@ function highlightGql(source: string): string {
 // The question is one a reader of a team knowledge base would ask, answered by
 // a query the knowledge demo publishes: demo/knowledge/prepared/
 // team-readable-documents.gql (granted in demo/knowledge/grants/knowledge.gql).
-// The GQL text is that file; keep them in sync. The Cypher and SQL/PGQ texts
-// are the same query in each language's syntax with the same SEARCH extension
-// GQL uses. Nothing executes them yet: Cypher is planned, and SQL (ADR 0145)
-// does not take SEARCH inside GRAPH_TABLE, so the SQL/PGQ panel carries a
-// `stageNote` that says so.
+// The GQL text is that file; keep them in sync. The SQL/PGQ text is the same
+// query with SEARCH inside GRAPH_TABLE, and plans exactly as the GQL does
+// (leaph-sql's graph_table tests hold this text). The Cypher text is a draft
+// of a planned front end that nothing executes yet.
 type Status = 'available' | 'beta' | 'planned';
 const statusLabel: Record<Status, string> = { available: 'Available', beta: 'Beta', planned: 'Planned' };
 
@@ -92,8 +91,6 @@ type Language = {
   id: 'nl' | 'gql' | 'cypher' | 'pgq';
   name: string;
   status: Status;
-  // Shown beside the file name when the stage text itself does not run yet.
-  stageNote?: string;
   file: string;
   query: string;
   prose?: boolean;
@@ -139,7 +136,6 @@ ORDER BY similarity DESC`,
     id: 'pgq',
     name: 'SQL/PGQ',
     status: 'available',
-    stageNote: 'Vector SEARCH in SQL is planned',
     file: 'team-readable-documents.sql',
     query: `SELECT document_id, title, similarity
 FROM GRAPH_TABLE (knowledge
@@ -183,7 +179,7 @@ const languageStatusSentence = `${availableSentence} ${verbFor('available', 'run
 const plannedVerb = verbFor('planned', 'is', 'are');
 // What SQL covers, said once for the FAQ and the languages section.
 const sqlSentence =
-  'SQL/PGQ (SQL:2023 Part 16) lowers into the same plan: SELECT with joins, GRAPH_TABLE and subqueries, INSERT, UPDATE and DELETE on vertex and edge tables, and CREATE, ALTER and DROP TABLE. Text and vector SEARCH, RIGHT and FULL JOIN, CASCADE and the PostgreSQL wire protocol are not supported yet.';
+  'SQL/PGQ (SQL:2023 Part 16) lowers into the same plan: SELECT with joins and subqueries, GRAPH_TABLE with the same vector and hybrid SEARCH as GQL, INSERT, UPDATE and DELETE on vertex and edge tables, and CREATE, ALTER and DROP TABLE. RIGHT and FULL JOIN, CASCADE and the PostgreSQL wire protocol are not supported yet.';
 const routingSentence =
   'A question in natural language is matched, by a model that runs on chain, to one of the prepared queries the graph has published, and that query’s typed parameters are filled in. The beta never writes a query from free text.';
 
@@ -657,7 +653,6 @@ const faqJsonLd = JSON.stringify({
                       {language.status !== 'available' && (
                         <span class="stage-status caption-5">{statusLabel[language.status]}</span>
                       )}
-                      {language.stageNote && <span class="stage-status caption-5">{language.stageNote}</span>}
                     </span>
                     {language.prose ? (
                       <div class="stage-ask">
@@ -973,8 +968,8 @@ const faqJsonLd = JSON.stringify({
           <p class="body-3">
             GQL (ISO/IEC 39075) is the main interface today. The Gleaph dialect adds text and vector
             search, prepared queries and grants as ordinary syntax. SQL/PGQ reads and writes the same
-            graph as tables and reaches the same plan, grants and cost model; text and vector search
-            stay in GQL for now. Natural language is in beta and answers through the prepared queries
+            graph as tables, ranks with the same SEARCH inside GRAPH_TABLE, and reaches the same plan,
+            grants and cost model. Natural language is in beta and answers through the prepared queries
             you publish. {plannedSentence} {plannedVerb} planned as a further way into the same plan.
           </p>
           <a class="text-link" href={links.gql} target="_blank" rel="noreferrer">
