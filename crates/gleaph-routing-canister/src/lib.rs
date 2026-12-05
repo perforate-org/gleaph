@@ -404,7 +404,7 @@ mod general_route_tests {
             GeneralRouteDecision::Execute("films-by-year".into())
         );
         assert_eq!(result.slots.len(), 3);
-        assert_eq!(result.model_version, 5);
+        assert_eq!(result.model_version, 6);
         assert_eq!(result.probabilities.len(), 6);
     }
 
