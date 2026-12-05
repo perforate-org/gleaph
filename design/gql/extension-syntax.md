@@ -165,6 +165,9 @@ ORDER BY similarity DESC
   anchor is read under the caller's authorization and fetched from the Vector canister, so it cannot
   drift from the index's embedding space ([ADR 0121](../adr/0121-anchor-embedding-vector-search.md)).
   A missing or deleted anchor fails.
+- A vertex may hold several passage vectors in the index (a long document embedded as passages);
+  it ranks by its nearest passage and appears once
+  ([ADR 0152](../adr/0152-a-vertex-holds-several-passage-vectors.md)).
 - `WHERE` inside `SEARCH` filters before ranking: the result is the exact top-k among vertices that
   match, never a post-filter of the unfiltered top-k. It accepts equalities and one-sided or
   two-sided ranges on the searched vertex's own properties, against literals or parameters, combined

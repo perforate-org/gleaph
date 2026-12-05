@@ -128,9 +128,9 @@ fn fixture_with(
     }
 }
 
-/// d128: 126 rows per segment, splits at 256 rows.
+/// d128: 125 rows per segment (a full block with three-word keys), splits at 256 rows.
 fn fixture_d128() -> Fixture {
-    fixture(128, 1024, 16, 126, 4, 256)
+    fixture(128, 1024, 16, 125, 4, 256)
 }
 
 /// d1536: 10 rows per segment, splits at 128 rows.
@@ -349,6 +349,82 @@ fn core_search_d384_n20000_probes_cosine() -> BenchResult {
 #[bench(raw)]
 fn core_search_d384_n20000_probes_i8_cosine() -> BenchResult {
     search_d384_n20000(Encoding::I8)
+}
+
+/// The same 20,000 i8 cosine rows as 1,000 vertices of 20 passages each (ADR 0152): a search
+/// keeps one place per vertex.
+#[bench(raw)]
+fn core_search_d384_v1000x20_passages_i8_cosine() -> BenchResult {
+    let codec = Codec {
+        encoding: Encoding::I8,
+        metric: Metric::Cosine,
+        dims: 384,
+    };
+    let (rows, maxb) = Ann::geometry(codec, 4000).expect("geometry");
+    let mut m = StableWords::open();
+    let mut blocks = Blocks::format(&mut m).expect("format");
+    let mut ann = Ann::create(&mut blocks, &mut m, codec, rows, maxb, 4000).expect("create");
+    let points = clustered(20_000, 384, 2000);
+    for (vertex, passages) in (0u32..).zip(points.chunks(20)) {
+        let passages: Vec<&[f32]> = passages.iter().map(Vec::as_slice).collect();
+        let key = Key {
+            shard: 0,
+            vertex,
+            passage: 0,
+        };
+        assert_eq!(
+            ann.upsert_passages(&mut blocks, &mut m, key, 1, &passages),
+            Ok(Outcome::Applied)
+        );
+    }
+    loop {
+        let over = ann.oversized(&blocks, &m);
+        if over.is_empty() {
+            break;
+        }
+        for p in over {
+            ann.split(&mut blocks, &mut m, p);
+        }
+    }
+    let nprobe = ann.probes();
+    search_bench_on(
+        Fixture {
+            m,
+            blocks,
+            ann,
+            points,
+        },
+        nprobe,
+    )
+}
+
+/// Replacing one vertex's 21 passages (a 9,000-token document) with 21 new ones.
+#[bench(raw)]
+fn core_upsert_passages_d384_21_i8_cosine() -> BenchResult {
+    let codec = Codec {
+        encoding: Encoding::I8,
+        metric: Metric::Cosine,
+        dims: 384,
+    };
+    let (rows, maxb) = Ann::geometry(codec, 4000).expect("geometry");
+    let mut m = StableWords::open();
+    let mut blocks = Blocks::format(&mut m).expect("format");
+    let mut ann = Ann::create(&mut blocks, &mut m, codec, rows, maxb, 4000).expect("create");
+    let points = clustered(42, 384, 4);
+    let key = Key {
+        shard: 0,
+        vertex: 7,
+        passage: 0,
+    };
+    let first: Vec<&[f32]> = points[..21].iter().map(Vec::as_slice).collect();
+    let second: Vec<&[f32]> = points[21..].iter().map(Vec::as_slice).collect();
+    assert_eq!(
+        ann.upsert_passages(&mut blocks, &mut m, key, 1, &first),
+        Ok(Outcome::Applied)
+    );
+    bench_fn(|| {
+        black_box(ann.upsert_passages(&mut blocks, &mut m, key, 2, &second)).expect("upsert");
+    })
 }
 
 /// One collection step over a bucket full of deleted clocks, all collectable.

@@ -88,8 +88,12 @@ impl Ann {
             maxb,
         };
         let k = BLOCK_WORDS / (3 + maxb + dims);
+        let segment = KEY_WORDS * rows + rows.div_ceil(32) + rows * pg.seg.pw;
         assert!(
-            k >= 1 && split_at < maxb * rows,
+            k >= 1
+                && split_at < maxb * rows
+                && (1..=4096).contains(&rows)
+                && segment <= BLOCK_WORDS,
             "geometry does not fit a block"
         );
         let ig = IGeom { pg, k, cw: dims };
