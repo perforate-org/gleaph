@@ -292,7 +292,7 @@ impl EmbeddingModelId {
 
     /// Output dimensions; an index naming the model must declare exactly these.
     #[must_use]
-    pub const fn dims(self) -> u32 {
+    pub const fn dims(self) -> u16 {
         match self {
             Self::BekkoEmbeddingV1A8m => 384,
         }

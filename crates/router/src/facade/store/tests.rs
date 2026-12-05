@@ -7689,6 +7689,7 @@ pub(crate) mod graph_type_catalog_vocabulary {
                 metric: gleaph_graph_kernel::vector_index::VectorMetric::L2Squared,
                 encoding: gleaph_graph_kernel::vector_index::VectorEncoding::F32,
                 dims: 16,
+                model: None,
                 target: Some(
                     crate::facade::stable::vector_index_catalog::VectorIndexTarget {
                         canister: target,

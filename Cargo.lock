@@ -3885,6 +3885,7 @@ name = "gleaph-index-ddl"
 version = "0.1.0"
 dependencies = [
  "gleaph-graph-kernel",
+ "gleaph-routing-wire",
  "leaph-gql",
  "thiserror 2.0.21",
 ]

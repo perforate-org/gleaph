@@ -3988,30 +3988,25 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
     let mut result = async {
         match &v2 {
             crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan } => {
-                if let Some(result) =
-                    crate::gql_search::try_execute_gql_search_with_anchor_embedding(
-                        crate::gql_search::SearchEntry {
-                            plan,
-                            graph_id: dispatch.dispatch_graph_id,
-                            params_blob: params,
-                            mode,
-                            stats: &stats,
-                            store: &store,
-                            caller: msg_caller(),
-                        },
-                        |target, req| async move {
-                            crate::vector_sync::vector_search(target, req)
-                                .await
-                                .map_err(RouterError::Internal)
-                        },
-                        |target, index_id, subject| async move {
-                            crate::vector_sync::vector_embedding(target, index_id, subject)
-                                .await
-                                .map_err(RouterError::Internal)
-                        },
-                        crate::gql_text_scan::rank_text,
-                    )
-                    .await?
+                if let Some(result) = crate::gql_search::try_execute_gql_search_with_query_vector(
+                    crate::gql_search::SearchEntry {
+                        plan,
+                        graph_id: dispatch.dispatch_graph_id,
+                        params_blob: params,
+                        mode,
+                        stats: &stats,
+                        store: &store,
+                        caller: msg_caller(),
+                    },
+                    |target, req| async move {
+                        crate::vector_sync::vector_search(target, req)
+                            .await
+                            .map_err(RouterError::Internal)
+                    },
+                    crate::query_embedding::query_vector,
+                    crate::gql_text_scan::rank_text,
+                )
+                .await?
                 {
                     return Ok(result);
                 }
@@ -4034,30 +4029,25 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
             }
             crate::use_graph::UseGraphV2Dispatch::Single { graph_id, plan } => {
                 let focused_stats = graph_stats_for(*graph_id);
-                if let Some(result) =
-                    crate::gql_search::try_execute_gql_search_with_anchor_embedding(
-                        crate::gql_search::SearchEntry {
-                            plan,
-                            graph_id: *graph_id,
-                            params_blob: params,
-                            mode,
-                            stats: &focused_stats,
-                            store: &store,
-                            caller: msg_caller(),
-                        },
-                        |target, req| async move {
-                            crate::vector_sync::vector_search(target, req)
-                                .await
-                                .map_err(RouterError::Internal)
-                        },
-                        |target, index_id, subject| async move {
-                            crate::vector_sync::vector_embedding(target, index_id, subject)
-                                .await
-                                .map_err(RouterError::Internal)
-                        },
-                        crate::gql_text_scan::rank_text,
-                    )
-                    .await?
+                if let Some(result) = crate::gql_search::try_execute_gql_search_with_query_vector(
+                    crate::gql_search::SearchEntry {
+                        plan,
+                        graph_id: *graph_id,
+                        params_blob: params,
+                        mode,
+                        stats: &focused_stats,
+                        store: &store,
+                        caller: msg_caller(),
+                    },
+                    |target, req| async move {
+                        crate::vector_sync::vector_search(target, req)
+                            .await
+                            .map_err(RouterError::Internal)
+                    },
+                    crate::query_embedding::query_vector,
+                    crate::gql_text_scan::rank_text,
+                )
+                .await?
                 {
                     return Ok(result);
                 }

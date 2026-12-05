@@ -117,8 +117,8 @@ fn load_image(model: EmbeddingModelId, image_len: u64) -> Result<Loaded, String>
     let pack = at(layout.pack())?;
     let tokenizer = at(layout.tokenizer())?;
     let embedder = glev_infer::assets::load(&tokenizer, &pack)?;
-    let dims = u32::try_from(embedder.model().dims()).map_err(|_| "dims overflow".to_string())?;
-    if dims != model.dims() {
+    let dims = embedder.model().dims();
+    if dims != usize::from(model.dims()) {
         return Err(format!(
             "the image embeds {dims} dimensions, {} has {}",
             model.name(),

@@ -23,6 +23,7 @@ use gleaph_graph_kernel::provisioning::init_args::{
     TextDocumentLimit, TextLanguage, TextPositions, TextStopWords,
 };
 use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
+pub use gleaph_routing_wire::EmbeddingModelId;
 use leaph_gql::types::EdgeDirection;
 
 /// One parsed Gleaph property-index statement: `CREATE INDEX` or `DROP INDEX` (ADR 0009,
@@ -204,6 +205,10 @@ pub struct VectorIndexTarget {
     pub encoding: VectorEncoding,
     /// Index algorithm from the `algorithm` option; only `ivf_flat` is accepted.
     pub kind: VectorIndexKind,
+    /// Embedding model from the `model` option. An index that names one is searched with text:
+    /// `FOR $q` with a string embeds it with this model. `dimensions` may be omitted and must
+    /// otherwise equal the model's.
+    pub model: Option<EmbeddingModelId>,
 }
 
 /// Why a query recognized as vector-index DDL failed to parse.
@@ -243,6 +248,14 @@ pub enum VectorIndexDdlParseError {
     /// The `dimensions` value is zero, not an integer, or exceeds `u16::MAX`.
     #[error("dimensions must be a positive u16 integer")]
     InvalidDimensions,
+    /// `dimensions` differs from the output size of the named `model`.
+    #[error("model {} produces {} dimensions, not {dims}", model.name(), model.dims())]
+    ModelDimensionsMismatch {
+        /// The model the index names.
+        model: EmbeddingModelId,
+        /// The declared `dimensions`.
+        dims: u16,
+    },
 }
 
 /// Why a query recognized as property-index DDL failed to parse.
@@ -723,7 +736,13 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
         return Err(VectorIndexDdlParseError::VariableMismatch);
     }
     cur.expect_ascii_ci("OPTIONS")?;
-    let (dims, metric, encoding, kind) = parse_vector_options(&mut cur)?;
+    let VectorOptions {
+        dims,
+        metric,
+        encoding,
+        kind,
+        model,
+    } = parse_vector_options(&mut cur)?;
     cur.try_consume(';');
     cur.skip_ws();
     if !cur.is_eof() {
@@ -739,6 +758,7 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
             metric,
             encoding,
             kind,
+            model,
         },
     })
 }
@@ -767,27 +787,48 @@ fn parse_vector_embedding_ref(
     Ok((variable, embedding_name))
 }
 
-fn parse_vector_options(
-    cur: &mut Cursor<'_>,
-) -> Result<(u16, VectorMetric, VectorEncoding, VectorIndexKind), VectorIndexDdlParseError> {
+struct VectorOptions {
+    dims: u16,
+    metric: VectorMetric,
+    encoding: VectorEncoding,
+    kind: VectorIndexKind,
+    model: Option<EmbeddingModelId>,
+}
+
+fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorIndexDdlParseError> {
     cur.expect('{')?;
     let mut options = ParsedVectorOptions::default();
     parse_vector_option_map(cur, &mut options, true)?;
 
-    Ok((
-        options
-            .dims
-            .ok_or_else(|| VectorIndexDdlParseError::MissingOption("dimensions".into()))?,
-        options
+    let dims = vector_dims(options.dims, options.model)?;
+    Ok(VectorOptions {
+        dims,
+        metric: options
             .metric
             .ok_or_else(|| VectorIndexDdlParseError::MissingOption("metric".into()))?,
-        options
+        encoding: options
             .encoding
             .ok_or_else(|| VectorIndexDdlParseError::MissingOption("encoding".into()))?,
-        options
+        kind: options
             .kind
             .ok_or_else(|| VectorIndexDdlParseError::MissingOption("algorithm".into()))?,
-    ))
+        model: options.model,
+    })
+}
+
+/// The index's dimensions: as declared, else the model's; both given must agree.
+fn vector_dims(
+    declared: Option<u16>,
+    model: Option<EmbeddingModelId>,
+) -> Result<u16, VectorIndexDdlParseError> {
+    match (declared, model) {
+        (Some(dims), Some(model)) if dims != model.dims() => {
+            Err(VectorIndexDdlParseError::ModelDimensionsMismatch { model, dims })
+        }
+        (Some(dims), _) => Ok(dims),
+        (None, Some(model)) => Ok(model.dims()),
+        (None, None) => Err(VectorIndexDdlParseError::MissingOption("dimensions".into())),
+    }
 }
 
 #[derive(Default)]
@@ -796,6 +837,7 @@ struct ParsedVectorOptions {
     metric: Option<VectorMetric>,
     encoding: Option<VectorEncoding>,
     kind: Option<VectorIndexKind>,
+    model: Option<EmbeddingModelId>,
 }
 
 fn parse_vector_option_map(
@@ -890,6 +932,16 @@ fn parse_vector_option(
                     return Err(VectorIndexDdlParseError::InvalidOptionValue { option, value });
                 }
             });
+        }
+        "model" => {
+            if options.model.is_some() {
+                return Err(VectorIndexDdlParseError::DuplicateOption(option));
+            }
+            let value = parse_vector_option_string(cur)?;
+            options.model = Some(
+                EmbeddingModelId::from_name(&value)
+                    .ok_or(VectorIndexDdlParseError::InvalidOptionValue { option, value })?,
+            );
         }
         _ => return Err(VectorIndexDdlParseError::UnsupportedOption(option)),
     }
@@ -1554,6 +1606,7 @@ mod tests {
                     metric: VectorMetric::Cosine,
                     encoding: VectorEncoding::I8,
                     kind: VectorIndexKind::IvfFlat,
+                    model: None,
                 },
             }
         );
@@ -1657,8 +1710,63 @@ mod tests {
                     metric: VectorMetric::Cosine,
                     encoding: VectorEncoding::I8,
                     kind: VectorIndexKind::IvfFlat,
+                    model: None,
                 },
             }
+        );
+    }
+
+    #[test]
+    fn vector_index_model_fixes_or_checks_dimensions() {
+        let VectorIndexDdlStatement::Create { target, .. } = parse_vector_one(
+            r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
+               OPTIONS { model: "bekko-embedding-v1-a8m", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#,
+        ) else {
+            panic!("expected CREATE");
+        };
+        assert_eq!(target.dims, 384);
+        assert_eq!(target.model, Some(EmbeddingModelId::BekkoEmbeddingV1A8m));
+
+        let VectorIndexDdlStatement::Create { target, .. } = parse_vector_one(
+            r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
+               OPTIONS { dimensions: 384, model: 'bekko-embedding-v1-a8m', metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#,
+        ) else {
+            panic!("expected CREATE");
+        };
+        assert_eq!(target.dims, 384);
+
+        assert_eq!(
+            try_parse_vector(
+                r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
+                   OPTIONS { dimensions: 768, model: "bekko-embedding-v1-a8m", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#
+            )
+            .expect("recognized")
+            .expect_err("mismatch"),
+            VectorIndexDdlParseError::ModelDimensionsMismatch {
+                model: EmbeddingModelId::BekkoEmbeddingV1A8m,
+                dims: 768,
+            }
+        );
+        assert_eq!(
+            try_parse_vector(
+                r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
+                   OPTIONS { model: "e5-small", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#
+            )
+            .expect("recognized")
+            .expect_err("unknown model"),
+            VectorIndexDdlParseError::InvalidOptionValue {
+                option: "model".into(),
+                value: "e5-small".into(),
+            }
+        );
+        assert_eq!(
+            try_parse_vector(
+                r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
+                   OPTIONS { model: "bekko-embedding-v1-a8m", model: "bekko-embedding-v1-a8m", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#
+            )
+            .expect("recognized")
+            .expect_err("duplicate"),
+            VectorIndexDdlParseError::DuplicateOption("model".into())
         );
     }
 

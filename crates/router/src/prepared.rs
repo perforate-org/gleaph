@@ -874,7 +874,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
     if mode == GqlExecutionMode::Query
         && let Some(plan) = plans.first()
         && leaph_gql_planner::plan_contains_search(plan)
-        && let Some(result) = crate::gql_search::try_execute_gql_search_with_anchor_embedding(
+        && let Some(result) = crate::gql_search::try_execute_gql_search_with_query_vector(
             crate::gql_search::SearchEntry {
                 plan,
                 graph_id,
@@ -889,11 +889,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
                     .await
                     .map_err(RouterError::Internal)
             },
-            |target, index_id, subject| async move {
-                vector_sync::vector_embedding(target, index_id, subject)
-                    .await
-                    .map_err(RouterError::Internal)
-            },
+            crate::query_embedding::query_vector,
             crate::gql_text_scan::rank_text,
         )
         .await?
