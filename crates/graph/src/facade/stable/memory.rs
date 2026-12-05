@@ -72,9 +72,11 @@ const RETIRED_WATERMARK: MemoryId = MemoryId::new(19);
 /// was added, and the vertices a write touched meanwhile.
 const DEFAULT_FILLS: MemoryId = MemoryId::new(20);
 
-// --- Vertex columns (1 memory) ---
+// --- Vertex columns (2 memories) ---
 /// The properties kept in the topology store's node columns, and their scalars.
 const VERTEX_COLUMNS: MemoryId = MemoryId::new(21);
+/// The vertices whose value of a property with a column stays in the rows.
+const VERTEX_COLUMN_STRAYS: MemoryId = MemoryId::new(22);
 
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
@@ -196,6 +198,7 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("retired_watermark", 19, RETIRED_WATERMARK),
         ("default_fills", 20, DEFAULT_FILLS),
         ("vertex_columns", 21, VERTEX_COLUMNS),
+        ("vertex_column_strays", 22, VERTEX_COLUMN_STRAYS),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -319,6 +322,7 @@ pub(crate) fn init_default_fills() -> StableDefaultFills {
 pub(crate) fn init_vertex_columns() -> StableVertexColumns {
     super::vertex_columns::VertexColumns::init(
         MEMORY_MANAGER.with(|m| m.borrow().get(VERTEX_COLUMNS)),
+        MEMORY_MANAGER.with(|m| m.borrow().get(VERTEX_COLUMN_STRAYS)),
     )
 }
 
@@ -518,13 +522,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 22);
+        assert_eq!(stats.regions.len(), 23);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((21, "vertex_columns"))
+            Some((22, "vertex_column_strays"))
         );
     }
 }

@@ -286,7 +286,7 @@ const fn region(
 }
 
 /// Graph canister — facade (0–11) + topology store (12–16) + property bodies (17–18) + the Router's
-/// retired watermark (19), 20 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0136.
+/// retired watermark (19), default fills (20), vertex columns (21–22): 23 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0136.
 pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
     canister: "graph",
     regions: &[
@@ -495,8 +495,17 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             21,
             StableMemoryClass::Catalog,
             "properties",
-            "PropertyId -> vertex column and its scalar: the properties a node type declares INLINE, whose values live in the topology store's node columns",
+            "PropertyId -> vertex column, its scalar and how far the sweep of older row values got: the properties a node type declares INLINE, whose values live in the topology store's node columns",
             RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
+        ),
+        region(
+            "VERTEX_COLUMN_STRAYS",
+            22,
+            StableMemoryClass::Derived,
+            "properties",
+            "(PropertyId, VertexId) -> (): a superset of the vertices whose value of a property with a column is in the rows, so a column scan finds every value",
+            RebuildPath::SyncCoUpdate,
             ProductionCompat::VersionedSurvivor,
         ),
     ],
@@ -1540,8 +1549,8 @@ mod tests {
     #[test]
     fn graph_layout_registry_matches_baseline() {
         assert_layout(&GRAPH_STABLE_LAYOUT);
-        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 22);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(21));
+        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 23);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(22));
         let symbols: Vec<&str> = GRAPH_STABLE_LAYOUT
             .regions
             .iter()
@@ -1572,6 +1581,7 @@ mod tests {
                 "RETIRED_WATERMARK",
                 "DEFAULT_FILLS",
                 "VERTEX_COLUMNS",
+                "VERTEX_COLUMN_STRAYS",
             ]
         );
         assert_eq!(
