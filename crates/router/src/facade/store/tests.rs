@@ -8474,18 +8474,51 @@ pub(crate) mod graph_type_catalog_vocabulary {
                 .expect("empty label");
         }
 
+        /// A node property declared INLINE gets a vertex column: a plan writing it carries the
+        /// column's scalar, and one property has one type across node types (ADR 0150).
         #[test]
-        fn node_inline_is_refused_until_gleaph_stores_it() {
-            let (_store, _graph_id) = typed_graph();
+        fn node_inline_properties_resolve_to_vertex_columns() {
+            use gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding;
+            use leaph_gql::ast::{Expr, ExprKind};
+            use leaph_gql_planner::PhysicalPlan;
+            use leaph_gql_planner::plan::{PlanOp, PropertyAssignment};
+
+            let (store, graph_id) = typed_graph();
+            apply("ALTER GRAPH TYPE gt ALTER NODE TYPE City ADD PROPERTY population INT64 INLINE")
+                .expect("node inline on an empty label");
             let error = apply(
-                "ALTER GRAPH TYPE gt ALTER NODE TYPE City ADD PROPERTY population INT64 INLINE",
+                "ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY population FLOAT64 INLINE",
             )
-            .expect_err("node inline");
-            assert!(error.to_string().contains("INLINE"), "{error}");
+            .expect_err("a second type for the same column");
+            assert!(error.to_string().contains("population"), "{error}");
             let error =
-                apply("CREATE GRAPH TYPE other { NODE Town LABEL Town { size INT64 INLINE } }")
-                    .expect_err("node inline in a new type");
-            assert!(error.to_string().contains("INLINE"), "{error}");
+                apply("ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY bio STRING INLINE")
+                    .expect_err("not a fixed-width scalar");
+            assert!(error.to_string().contains("bio"), "{error}");
+
+            let assign = |name: &str| PropertyAssignment {
+                name: name.into(),
+                value: Expr::new(ExprKind::Literal(leaph_gql::Value::Int64(1))),
+            };
+            let write = PhysicalPlan::from_ops(vec![PlanOp::InsertVertex {
+                variable: None,
+                labels: vec!["City".into()],
+                properties: vec![assign("population"), assign("rank")],
+            }]);
+            let resolved = store
+                .resolve_plan_properties(graph_id, std::slice::from_ref(&write))
+                .expect("resolve");
+            let columns = store
+                .resolve_vertex_columns(graph_id, &resolved)
+                .expect("columns");
+            let population = store
+                .lookup_property_id(graph_id, "population")
+                .expect("interned");
+            assert_eq!(columns.len(), 1);
+            let column = &columns[0];
+            assert_eq!(column.property_id, population);
+            assert_eq!(column.profile.byte_width, 8);
+            assert_eq!(column.profile.encoding, EdgeInlinePropertyEncoding::RawI64);
         }
 
         #[test]

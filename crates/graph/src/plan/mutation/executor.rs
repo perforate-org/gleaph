@@ -197,6 +197,7 @@ pub(crate) async fn apply_mutation_ops_async(
     mutation_id: Option<MutationId>,
 ) -> Result<(), PlanMutationError> {
     let mutation_id = mutation_id.unwrap_or(0.into());
+    declare_vertex_columns(store, &execution)?;
     let evaluator = MutationPropertyExprEvaluator::new(parameters, execution.caller);
     for op in ops {
         match op {
@@ -1835,6 +1836,18 @@ fn insert_undirected_edge_with_inline(
     }
 }
 
+/// Gives each property the Router resolved as inline on vertices its column before anything is
+/// written, so its values go there (ADR 0150).
+fn declare_vertex_columns(
+    store: &GraphStore,
+    execution: &GqlExecutionContext,
+) -> Result<(), PlanMutationError> {
+    for column in &execution.vertex_columns {
+        store.declare_vertex_column(column.property_id, column.profile.clone())?;
+    }
+    Ok(())
+}
+
 fn property_name_or_id(execution: &GqlExecutionContext, property_id: PropertyId) -> String {
     execution
         .resolved_properties
@@ -2001,6 +2014,55 @@ mod tests {
     use leaph_gql::{ExtensionValue, Value};
     use leaph_gql_planner::plan::PropertyAssignment;
     use std::{any::Any, fmt};
+
+    /// A write declares the vertex columns the Router resolved before it writes, so the value
+    /// goes to the column.
+    #[test]
+    fn a_write_declares_its_vertex_columns_first() {
+        use gleaph_graph_kernel::entry::{EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile};
+        use gleaph_graph_kernel::plan_exec::{
+            ResolvedProperty, ResolvedPropertyTable, ResolvedVertexColumn,
+        };
+
+        let store = GraphStore::new();
+        let population = PropertyId::from_raw(77);
+        let execution = GqlExecutionContext {
+            resolved_properties: Some(ResolvedPropertyTable {
+                properties: vec![ResolvedProperty {
+                    name: "population".into(),
+                    id: population,
+                }],
+            }),
+            vertex_columns: vec![ResolvedVertexColumn {
+                property_id: population,
+                profile: EdgeInlinePropertyProfile {
+                    byte_width: 8,
+                    encoding: EdgeInlinePropertyEncoding::RawI64,
+                },
+            }],
+            ..GqlExecutionContext::default()
+        };
+        let plan = PhysicalPlan::from_ops(vec![PlanOp::InsertVertex {
+            variable: Some("c".into()),
+            labels: vec!["City".into()],
+            properties: vec![PropertyAssignment {
+                name: "population".into(),
+                value: Expr::new(ExprKind::Literal(Value::Int64(1_400))),
+            }],
+        }]);
+        let bindings = store
+            .execute_plan_mutations(&plan, execution)
+            .expect("execute plan mutations");
+        assert!(
+            crate::facade::stable::VERTEX_COLUMNS
+                .with_borrow(|columns| columns.get(population).is_some()),
+            "the column is declared"
+        );
+        assert_eq!(
+            store.vertex_property(bindings.vertices["c"], population),
+            Some(Value::Int64(1_400))
+        );
+    }
 
     #[test]
     fn executes_insert_vertex_and_edge_ops() {

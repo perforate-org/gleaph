@@ -40,7 +40,7 @@ use gleaph_graph_kernel::plan_exec::{
     OrderedMixedMutationRetirementAck, OrderedMutationRetirementAck, OrderedMutationRetirementArgs,
     OrderedVertexBatchGraphArgs, OrderedVertexBatchGraphArgsV1, OrderedVertexBatchGraphRequest,
     OrderedVertexMutationRetirementAck, OrderedVertexMutationRetirementArgs, ResolvedSearchWire,
-    ScalarMutationRetirementAck, ScalarMutationRetirementArgs, ShardEventSeq,
+    ResolvedVertexColumn, ScalarMutationRetirementAck, ScalarMutationRetirementArgs, ShardEventSeq,
 };
 
 use super::types::GraphInitArgs;
@@ -1622,6 +1622,8 @@ async fn execute_plan_impl(
         ),
         None => None,
     };
+    let vertex_columns = ResolvedVertexColumn::decode_all(args.vertex_columns_blob.as_deref())
+        .map_err(|e| format!("vertex_columns decode: {e}"))?;
     let resolved_search = match args.resolved_search_blob {
         Some(blob) => Some(
             Decode!(&blob, ResolvedSearchWire)
@@ -1670,6 +1672,7 @@ async fn execute_plan_impl(
                 caller: Some(args.caller),
                 resolved_labels: args.resolved_labels,
                 resolved_properties: args.resolved_properties,
+                vertex_columns,
                 element_id_encoding_key: Some(args.element_id_encoding_key),
                 unique_claims: args.unique_claims.unwrap_or_default(),
                 constrained_properties: args.constrained_properties.unwrap_or_default(),
@@ -4114,6 +4117,7 @@ mod tests {
             local_constrained_properties: None,
             indexed_embeddings: None,
             resolved_search_blob: None,
+            vertex_columns_blob: None,
         };
 
         let first = pollster::block_on(execute_plan_update(args.clone())).expect("first update");
@@ -4228,6 +4232,7 @@ mod tests {
                 local_constrained_properties: None,
                 indexed_embeddings: None,
                 resolved_search_blob: None,
+                vertex_columns_blob: None,
             };
             let first = pollster::block_on(execute_plan_update(args.clone())).expect(case);
             assert_eq!(first.row_count, expected, "{case}");
@@ -4293,6 +4298,7 @@ mod tests {
             local_constrained_properties: None,
             indexed_embeddings: None,
             resolved_search_blob: None,
+            vertex_columns_blob: None,
         };
         let request = ExecutePlanBatchArgs {
             operations: vec![args.clone(), args],
@@ -4386,6 +4392,7 @@ mod tests {
             local_constrained_properties: None,
             indexed_embeddings: None,
             resolved_search_blob: None,
+            vertex_columns_blob: None,
         };
 
         let result = pollster::block_on(execute_plan_query(args)).expect("execute_plan_query");
@@ -4446,6 +4453,7 @@ mod tests {
                 local_constrained_properties: None,
                 indexed_embeddings: None,
                 resolved_search_blob: None,
+                vertex_columns_blob: None,
             };
 
             let result =
@@ -4516,6 +4524,7 @@ mod tests {
             local_constrained_properties: None,
             indexed_embeddings: None,
             resolved_search_blob: None,
+            vertex_columns_blob: None,
         };
 
         let result = pollster::block_on(execute_plan_query(args)).expect("execute_plan_query");
@@ -4567,6 +4576,7 @@ mod tests {
             local_constrained_properties: None,
             indexed_embeddings: None,
             resolved_search_blob: None,
+            vertex_columns_blob: None,
         };
 
         let err = pollster::block_on(execute_plan_query(args)).expect_err("missing seeds");
@@ -4604,6 +4614,7 @@ mod tests {
             local_constrained_properties: None,
             indexed_embeddings: None,
             resolved_search_blob: None,
+            vertex_columns_blob: None,
         };
 
         let err = pollster::block_on(execute_plan_query(args)).expect_err("shard mismatch");

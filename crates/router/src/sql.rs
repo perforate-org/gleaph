@@ -508,10 +508,17 @@ mod tests {
         for sql in [
             "CREATE TABLE person (n serial)",
             "CREATE TABLE person (name text) STRICT",
-            "CREATE TABLE city (population int8 STORAGE INLINE)",
+            "CREATE TABLE city (name text STORAGE INLINE)",
         ] {
             assert!(ddl(sql, caller).is_err(), "{sql}");
         }
+    }
+
+    /// A fixed-width column declared `STORAGE INLINE` keeps its values in a vertex column.
+    #[test]
+    fn sql_storage_inline_declares_a_vertex_column() {
+        let caller = setup(None);
+        ddl("CREATE TABLE city (population int8 STORAGE INLINE)", caller).expect("create");
     }
 
     #[test]
