@@ -256,6 +256,106 @@ pub fn general_context_fingerprint(context: &GeneralRoutingContext) -> Vec<u8> {
     Sha256::digest(bytes).to_vec()
 }
 
+// ---------------------------------------------------------------------------------------------
+// Text embedding contract.
+// ---------------------------------------------------------------------------------------------
+
+/// An embedding model the inference canister can run for vector indexes that name it.
+///
+/// A vector index that names a model is searched with text: the Router has the inference canister
+/// embed the `FOR` string with this model. Documents must be embedded with the same model, so the
+/// index fixes it at creation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, CandidType, Deserialize)]
+pub enum EmbeddingModelId {
+    /// `hotchpotch/bekko-embedding-v1-a8m` (MIT): a `ModernBERT` encoder, 4 layers, mean pooling, L2
+    /// normalized, 384 dimensions, no prompts. Run as glev's INT8 pack.
+    BekkoEmbeddingV1A8m,
+}
+
+impl EmbeddingModelId {
+    /// Every model, for listing and parsing.
+    pub const ALL: [Self; 1] = [Self::BekkoEmbeddingV1A8m];
+
+    /// The name DDL uses (`OPTIONS { model: '...' }`).
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::BekkoEmbeddingV1A8m => "bekko-embedding-v1-a8m",
+        }
+    }
+
+    /// The model a DDL name denotes.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|model| model.name() == name)
+    }
+
+    /// Output dimensions; an index naming the model must declare exactly these.
+    #[must_use]
+    pub const fn dims(self) -> u32 {
+        match self {
+            Self::BekkoEmbeddingV1A8m => 384,
+        }
+    }
+}
+
+/// Maximum UTF-8 bytes of one text to embed.
+pub const MAX_EMBED_TEXT_BYTES: usize = 2 * 1024;
+/// Maximum tokens of one text to embed, special tokens included. A token costs about 11M
+/// instructions in bekko-a8m, and a search shares one 5B composite-query budget with the vector
+/// and graph reads, so a query text stays far below the model's own limit.
+pub const MAX_EMBED_TEXT_TOKENS: usize = 128;
+
+/// One text to embed with `model`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, CandidType, Deserialize)]
+pub struct EmbedTextRequest {
+    /// The model the caller's index names.
+    pub model: EmbeddingModelId,
+    /// The text, at most [`MAX_EMBED_TEXT_BYTES`].
+    pub text: String,
+}
+
+/// Why a text was not embedded.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, CandidType, Deserialize)]
+#[non_exhaustive]
+pub enum EmbedTextError {
+    /// No model is loaded yet: its assets were never uploaded or the upload is unfinished.
+    ModelNotLoaded,
+    /// The canister holds another model.
+    ModelMismatch {
+        /// The model the canister holds.
+        loaded: EmbeddingModelId,
+    },
+    /// The text is longer than [`MAX_EMBED_TEXT_BYTES`] or [`MAX_EMBED_TEXT_TOKENS`].
+    TextTooLong,
+    /// Tokenization or the forward pass failed.
+    Inference(String),
+}
+
+/// Starts replacing the canister's embedding model with an asset image (glev's `GLEVEMB1`
+/// image: tokenizer JSON and INT8 pack) of `image_len` bytes whose SHA-256 is `sha256`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, CandidType, Deserialize)]
+pub struct EmbeddingUploadBegin {
+    /// The model the image holds.
+    pub model: EmbeddingModelId,
+    /// The image's length in bytes.
+    pub image_len: u64,
+    /// SHA-256 of the whole image.
+    pub sha256: Vec<u8>,
+}
+
+/// Bytes of the image being uploaded, at `offset` from its start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, CandidType, Deserialize)]
+pub struct EmbeddingUploadChunk {
+    /// Offset of `bytes` in the image.
+    pub offset: u64,
+    /// At most [`MAX_EMBEDDING_UPLOAD_CHUNK_BYTES`].
+    pub bytes: Vec<u8>,
+}
+
+/// Largest upload chunk, below the 2 MiB ingress message limit.
+pub const MAX_EMBEDDING_UPLOAD_CHUNK_BYTES: usize = 1900 * 1024;
+
 #[cfg(test)]
 mod tests {
     use super::*;
