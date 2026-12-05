@@ -5923,7 +5923,7 @@ dependencies = [
 [[package]]
 name = "leaph-gql"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=15a01726f46f997534aba140df54b1921cbdc6d1#15a01726f46f997534aba140df54b1921cbdc6d1"
+source = "git+https://github.com/perforate-org/leaph?rev=809750cabb5571301f99b1ad6f4ce2d6b831c479#809750cabb5571301f99b1ad6f4ce2d6b831c479"
 dependencies = [
  "ethnum",
  "f256",
@@ -5942,12 +5942,12 @@ dependencies = [
 [[package]]
 name = "leaph-gql-keywords"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=15a01726f46f997534aba140df54b1921cbdc6d1#15a01726f46f997534aba140df54b1921cbdc6d1"
+source = "git+https://github.com/perforate-org/leaph?rev=809750cabb5571301f99b1ad6f4ce2d6b831c479#809750cabb5571301f99b1ad6f4ce2d6b831c479"
 
 [[package]]
 name = "leaph-gql-macros"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=15a01726f46f997534aba140df54b1921cbdc6d1#15a01726f46f997534aba140df54b1921cbdc6d1"
+source = "git+https://github.com/perforate-org/leaph?rev=809750cabb5571301f99b1ad6f4ce2d6b831c479#809750cabb5571301f99b1ad6f4ce2d6b831c479"
 dependencies = [
  "leaph-gql-keywords",
  "proc-macro2",
@@ -5958,7 +5958,7 @@ dependencies = [
 [[package]]
 name = "leaph-gql-planner"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=15a01726f46f997534aba140df54b1921cbdc6d1#15a01726f46f997534aba140df54b1921cbdc6d1"
+source = "git+https://github.com/perforate-org/leaph?rev=809750cabb5571301f99b1ad6f4ce2d6b831c479#809750cabb5571301f99b1ad6f4ce2d6b831c479"
 dependencies = [
  "leaph-gql",
  "rapidhash",
@@ -5969,7 +5969,7 @@ dependencies = [
 [[package]]
 name = "leaph-gql-value"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=15a01726f46f997534aba140df54b1921cbdc6d1#15a01726f46f997534aba140df54b1921cbdc6d1"
+source = "git+https://github.com/perforate-org/leaph?rev=809750cabb5571301f99b1ad6f4ce2d6b831c479#809750cabb5571301f99b1ad6f4ce2d6b831c479"
 dependencies = [
  "base64 0.23.1",
  "ethnum",
