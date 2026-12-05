@@ -1405,11 +1405,27 @@ fn execute_embed(
             }
             args.network = Some(network);
             let project_root = loaded.and_then(|l| l.path.parent()).map(Path::to_path_buf);
-            let (model, summary) = embed::text::execute(&args, project_root.as_deref())?;
-            println!(
-                "embed text: {} embedded with {model}, {} cut to {} tokens, {} without text",
-                summary.embedded, summary.truncated, args.max_tokens, summary.skipped
-            );
+            let (model, written) = embed::text::execute(&args, project_root.as_deref())?;
+            match written {
+                embed::text::Written::Whole(summary) => println!(
+                    "embed text: {} embedded with {model}, {} cut to {} tokens, {} without text",
+                    summary.embedded, summary.truncated, args.max_tokens, summary.skipped
+                ),
+                embed::text::Written::Passages(summary) => {
+                    println!(
+                        "embed text: {} vertices split into {} passages with {model}, {} without text",
+                        summary.vertices, summary.passages, summary.skipped
+                    );
+                    if let Some(dir) = &args.passages {
+                        let (vertices, edges) = embed::text::passage_files(dir);
+                        println!(
+                            "load first: gleaph load --vertices {} --edges {} ...",
+                            vertices.display(),
+                            edges.display()
+                        );
+                    }
+                }
+            }
             println!(
                 "next: gleaph embed ingest --embeddings {} --model {model} ...",
                 args.out.display()
