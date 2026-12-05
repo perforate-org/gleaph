@@ -22,6 +22,7 @@ gleaph-routing-wire = { path = "../gleaph-routing-wire" }
 gleaph-gql-ic-wire.workspace = true
 gleaph-router-wire.workspace = true
 leaph-gql-planner = { workspace = true, features = ["plan-wire"] }
+leaph-sql.workspace = true
 gleaph-graph-catalog.workspace = true
 gleaph-graph-kernel.workspace = true
 gleaph-index-ddl.workspace = true

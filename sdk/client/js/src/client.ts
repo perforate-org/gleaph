@@ -65,6 +65,10 @@ export interface GleaphTransport {
   /** Open a Router mutation session for the caller (`open_mutation_session`). */
   openMutationSession(): Promise<bigint>;
   gqlMutate(request: SessionMutation<ApiMutationRequest>): Promise<GqlQueryResult>;
+  /** One SQL statement (`sql_query`, ADR 0145): `query` holds SQL, `$1`… params are named "1"…. */
+  sqlQuery(request: ApiQueryRequest): Promise<GqlQueryResult>;
+  /** One idempotent SQL `INSERT`/`UPDATE`/`DELETE` (`sql_mutate`, ADR 0145). */
+  sqlMutate(request: SessionMutation<ApiMutationRequest>): Promise<GqlQueryResult>;
   prepare(request: ApiPrepareRequest): Promise<ApiPrepareResponse>;
   listPrepared(graphName: string): Promise<PreparedManifest>;
   preparedQuery(request: ApiPreparedQueryRequest): Promise<GqlQueryResult>;
@@ -109,6 +113,10 @@ export interface GleaphClient {
   ask(graphName: string, text: string, readMode?: ReadMode): Promise<Answer>;
   gqlQuery(request: ApiQueryRequest): Promise<GqlQueryResult>;
   gqlMutate(request: ApiMutationRequest): Promise<GqlQueryResult & { request: MutationRequest }>;
+  /** Run one SQL statement; the Router lowers it to GQL and serves it as `gqlQuery` (ADR 0145). */
+  sqlQuery(request: ApiQueryRequest): Promise<GqlQueryResult>;
+  /** Run one idempotent SQL `INSERT`/`UPDATE`/`DELETE` as `gqlMutate` runs GQL (ADR 0145). */
+  sqlMutate(request: ApiMutationRequest): Promise<GqlQueryResult & { request: MutationRequest }>;
   prepare(request: ApiPrepareRequest): Promise<ApiPrepareResponse>;
   listPrepared(graphName: string): Promise<PreparedManifest>;
   preparedQuery(request: ApiPreparedQueryRequest): Promise<GqlQueryResult>;
@@ -197,6 +205,19 @@ class TransportBackedGleaphClient implements GleaphClient {
   ): Promise<GqlQueryResult & { request: MutationRequest }> {
     const sent = await this.#send(request.request, (stamped) =>
       this.transport.gqlMutate({ ...request, request: stamped }),
+    );
+    return { ...sent.result, request: sent.request };
+  }
+
+  sqlQuery(request: ApiQueryRequest): Promise<GqlQueryResult> {
+    return this.transport.sqlQuery(request);
+  }
+
+  async sqlMutate(
+    request: ApiMutationRequest,
+  ): Promise<GqlQueryResult & { request: MutationRequest }> {
+    const sent = await this.#send(request.request, (stamped) =>
+      this.transport.sqlMutate({ ...request, request: stamped }),
     );
     return { ...sent.result, request: sent.request };
   }
@@ -359,6 +380,14 @@ export class GleaphClientWrapper implements GleaphClient {
 
   gqlMutate(request: ApiMutationRequest): Promise<GqlQueryResult & { request: MutationRequest }> {
     return this.inner.gqlMutate(request);
+  }
+
+  sqlQuery(request: ApiQueryRequest): Promise<GqlQueryResult> {
+    return this.inner.sqlQuery(request);
+  }
+
+  sqlMutate(request: ApiMutationRequest): Promise<GqlQueryResult & { request: MutationRequest }> {
+    return this.inner.sqlMutate(request);
   }
 
   prepare(request: ApiPrepareRequest): Promise<ApiPrepareResponse> {

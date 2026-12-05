@@ -23,6 +23,30 @@ async fn gql_query(
     gql::gql_query(query, params, read_mode).await
 }
 
+/// Read-only SQL (ADR 0145): lowered to the GQL program it means, then served exactly as
+/// [`gql_query`] serves GQL, under the same ADR 0029 read-consistency contract. A vertex label
+/// reads as a table; `GRAPH_TABLE ( … MATCH … COLUMNS ( … ) )` reads a GQL pattern.
+#[query(composite = true)]
+async fn sql_query(
+    sql: String,
+    params: Vec<u8>,
+    read_mode: gleaph_graph_kernel::plan_exec::ReadMode,
+) -> Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, RouterError> {
+    gql::sql_query(sql, params, read_mode).await
+}
+
+/// Idempotent SQL update (ADR 0145): `INSERT`, `UPDATE` and `DELETE` on a vertex label,
+/// lowered to GQL and run exactly as [`gql_mutate`] runs GQL. Retry under the same `request`
+/// only with the same statement.
+#[update]
+async fn sql_mutate(
+    sql: String,
+    params: Vec<u8>,
+    request: gleaph_graph_kernel::federation::MutationRequest,
+) -> Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, RouterError> {
+    gql::sql_execute_idempotent(sql, params, request).await
+}
+
 /// Opens a mutation session for the caller and returns its id. The caller numbers its
 /// idempotent mutations in it, on any graph
 /// ([`MutationRequest`](gleaph_graph_kernel::federation::MutationRequest)); a session lives a

@@ -8,9 +8,32 @@ use crate::state::RouterError;
 pub(crate) const REMEDY_WRITE_ON_QUERY: &str =
     "use gql_mutate (update call with a mutation request)";
 const REMEDY_READ_ON_UPDATE: &str = "use gql_query (composite query call)";
+const REMEDY_SQL_WRITE_ON_QUERY: &str = "use sql_mutate (update call with a mutation request)";
+const REMEDY_SQL_READ_ON_UPDATE: &str = "use sql_query (composite query call)";
 const REMEDY_PREPARED_WRITE_ON_QUERY: &str =
     "use prepared_mutate (update call with a mutation request)";
 const REMEDY_PREPARED_READ_ON_UPDATE: &str = "use prepared_query (composite query call)";
+
+/// The language the text of an ad hoc call is written in. SQL is lowered to the same GQL
+/// program before anything else looks at it, so the two differ only in how the text is read
+/// and which entrypoints a mismatch error points back to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QueryLanguage {
+    /// GQL text (`gql_query` / `gql_mutate`).
+    Gql,
+    /// SQL text (`sql_query` / `sql_mutate`), lowered by `leaph-sql`.
+    Sql,
+}
+
+impl QueryLanguage {
+    /// The remedies for a read sent to the update entrypoint and a write sent to the query one.
+    fn remedies(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Gql => (REMEDY_READ_ON_UPDATE, REMEDY_WRITE_ON_QUERY),
+            Self::Sql => (REMEDY_SQL_READ_ON_UPDATE, REMEDY_SQL_WRITE_ON_QUERY),
+        }
+    }
+}
 
 /// Returns whether the program requires the update (write) canister path.
 pub fn program_requires_write_path(flags: ProgramModificationFlags) -> bool {
@@ -51,13 +74,15 @@ pub fn check_adhoc_execution_path(
     entrypoint: &str,
     mode: GqlExecutionMode,
     flags: ProgramModificationFlags,
+    language: QueryLanguage,
 ) -> Result<(), RouterError> {
+    let (remedy_read_on_update, remedy_write_on_query) = language.remedies();
     check_execution_path(
         entrypoint,
         mode,
         program_requires_write_path(flags),
-        REMEDY_READ_ON_UPDATE,
-        REMEDY_WRITE_ON_QUERY,
+        remedy_read_on_update,
+        remedy_write_on_query,
     )
 }
 
@@ -86,8 +111,13 @@ mod tests {
             has_data_modification: true,
             ..Default::default()
         };
-        let err = check_adhoc_execution_path("gql_query", GqlExecutionMode::Query, flags)
-            .expect_err("write on query");
+        let err = check_adhoc_execution_path(
+            "gql_query",
+            GqlExecutionMode::Query,
+            flags,
+            QueryLanguage::Gql,
+        )
+        .expect_err("write on query");
         assert!(matches!(
             err,
             RouterError::ExecutionPathMismatch {
@@ -107,11 +137,42 @@ mod tests {
             "gql_mutate",
             GqlExecutionMode::Update,
             ProgramModificationFlags::default(),
+            QueryLanguage::Gql,
         )
         .expect_err("read on update");
         assert!(matches!(
             err,
             RouterError::ExecutionPathMismatch { call_kind, .. } if call_kind == "update"
+        ));
+    }
+
+    #[test]
+    fn sql_mismatch_points_back_to_the_sql_entrypoints() {
+        let flags = ProgramModificationFlags {
+            has_data_modification: true,
+            ..Default::default()
+        };
+        let err = check_adhoc_execution_path(
+            "sql_query",
+            GqlExecutionMode::Query,
+            flags,
+            QueryLanguage::Sql,
+        )
+        .expect_err("write on query");
+        assert!(matches!(
+            err,
+            RouterError::ExecutionPathMismatch { remedy, .. } if remedy.contains("sql_mutate")
+        ));
+        let err = check_adhoc_execution_path(
+            "sql_mutate",
+            GqlExecutionMode::Update,
+            ProgramModificationFlags::default(),
+            QueryLanguage::Sql,
+        )
+        .expect_err("read on update");
+        assert!(matches!(
+            err,
+            RouterError::ExecutionPathMismatch { remedy, .. } if remedy.contains("sql_query")
         ));
     }
 
