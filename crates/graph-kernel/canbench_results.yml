@@ -2,15 +2,15 @@ benches:
   bench_layout_memory_manager_cold_touch_graph:
     total:
       calls: 1
-      instructions: 908375
+      instructions: 316363
       heap_increase: 0
-      stable_memory_increase: 8577
+      stable_memory_increase: 2561
     scopes:
       layout_mm_touch:
         calls: 1
-        instructions: 907432
+        instructions: 315420
         heap_increase: 0
-        stable_memory_increase: 8577
+        stable_memory_increase: 2561
   bench_layout_memory_manager_cold_touch_index:
     total:
       calls: 1
@@ -26,15 +26,15 @@ benches:
   bench_layout_memory_manager_cold_touch_router:
     total:
       calls: 1
-      instructions: 832799
+      instructions: 820203
       heap_increase: 0
-      stable_memory_increase: 7809
+      stable_memory_increase: 7681
     scopes:
       layout_mm_touch:
         calls: 1
-        instructions: 831856
+        instructions: 819260
         heap_increase: 0
-        stable_memory_increase: 7809
+        stable_memory_increase: 7681
   bench_layout_router_three_catalog_intern_6vm:
     total:
       calls: 1

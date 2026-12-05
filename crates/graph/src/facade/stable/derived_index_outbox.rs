@@ -22,11 +22,11 @@ use ic_stable_structures::{Memory, StableBTreeMap, Storable};
 /// One durable derived-index operation awaiting its first delivery attempt.
 ///
 /// Build DML is intentionally a distinct outbox-only variant. Keeping it out of
-/// [`RepairPostingOp`] makes it impossible for the failure-only `MemoryId` 41 journal to persist
-/// or replay a Building envelope; exact build retries have one source of truth in `MemoryId` 46.
+/// [`RepairPostingOp`] makes it impossible for the failure-only `INDEX_REPAIR_JOURNAL` to persist
+/// or replay a Building envelope; exact build retries have one source of truth in `DERIVED_INDEX_OUTBOX`.
 ///
 /// Text work is likewise outbox-only: it is not a [`RepairPostingOp`], so the failure-only
-/// `MemoryId` 41 journal cannot hold a text row and its head-ordered drain cannot be blocked by
+/// `INDEX_REPAIR_JOURNAL` cannot hold a text row and its head-ordered drain cannot be blocked by
 /// one, and it never participates in the mutation-linked index pending floor.
 #[derive(Clone, Debug, PartialEq, Eq, candid::CandidType, serde::Deserialize, serde::Serialize)]
 pub enum DerivedIndexOutboxOp {
@@ -80,7 +80,7 @@ pub struct DerivedIndexOutboxEntry {
 
 /// Bounded reason why one outbox row cannot ever be admitted by its target.
 ///
-/// This is deliberately payload-free: `MemoryId` 46 never persists an unbounded target diagnostic.
+/// This is deliberately payload-free: `DERIVED_INDEX_OUTBOX` never persists an unbounded target diagnostic.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, candid::CandidType, serde::Deserialize, serde::Serialize,
 )]
@@ -89,7 +89,7 @@ pub enum DerivedIndexQuarantineReason {
     SubjectTablePressure,
 }
 
-/// Durable delivery state for one `MemoryId` 46 row.
+/// Durable delivery state for one `DERIVED_INDEX_OUTBOX` row.
 ///
 /// Rows persist as a layout byte and bincode body (`gleaph_graph_kernel::stable_record`, ADR
 /// 0135): a state-shape revision adds a layout and its reader (registry compat is

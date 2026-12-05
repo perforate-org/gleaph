@@ -38,13 +38,13 @@ benches:
   bench_bulk_load_status_page_max_public_projection:
     total:
       calls: 1
-      instructions: 60647939
+      instructions: 60641724
       heap_increase: 62
       stable_memory_increase: 0
     scopes:
       bulk_load_status_page_max_public_projection:
         calls: 1
-        instructions: 60646919
+        instructions: 60640704
         heap_increase: 62
         stable_memory_increase: 0
   bench_bulk_load_update_progress_64_rows:
@@ -119,49 +119,49 @@ benches:
   bench_inline_edge_scalar_schema_commit:
     total:
       calls: 1
-      instructions: 546415
+      instructions: 305840
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       inline_scalar_schema_commit:
         calls: 1
-        instructions: 545365
+        instructions: 304790
         heap_increase: 0
         stable_memory_increase: 0
   bench_inline_edge_scalar_schema_lookup:
     total:
       calls: 1
-      instructions: 1617
+      instructions: 1616
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       inline_scalar_schema_lookup:
         calls: 1
-        instructions: 567
+        instructions: 566
         heap_increase: 0
         stable_memory_increase: 0
   bench_inline_edge_struct_schema_commit:
     total:
       calls: 1
-      instructions: 1196779
+      instructions: 678470
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       inline_struct_schema_commit:
         calls: 1
-        instructions: 1194159
+        instructions: 675976
         heap_increase: 0
         stable_memory_increase: 0
   bench_layout_router_stable_reopen_touch:
     total:
       calls: 1
-      instructions: 344861
+      instructions: 343373
       heap_increase: 0
       stable_memory_increase: 27
     scopes:
       layout_router_reopen:
         calls: 1
-        instructions: 343878
+        instructions: 342390
         heap_increase: 0
         stable_memory_increase: 27
   bench_prepared_sorted_variant_cache_hit:
