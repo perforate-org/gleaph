@@ -8426,6 +8426,15 @@ pub(crate) mod graph_type_catalog_vocabulary {
             assert_eq!(resolved.edge.len(), 1);
             assert_eq!(resolved.edge[0].name, "LIVES_IN");
             assert_eq!(resolved.edge[0].endpoints, lives_in);
+            // Ordered edge batches and bulk loads resolve their labels here.
+            let (resolved, _) = store
+                .resolve_ordered_edge_catalogs(
+                    graph_id,
+                    [Some("LIVES_IN".to_owned())],
+                    std::iter::empty::<String>(),
+                )
+                .expect("resolve");
+            assert_eq!(resolved.edge[0].endpoints, lives_in);
         }
 
         #[test]
