@@ -10,7 +10,7 @@ use leaph_gql::ast::{
     GraphTypeDefinition, ObjectName, SimpleQueryStatement, Statement,
 };
 use leaph_gql::token::Span;
-use leaph_gql::type_check::{NoSchema, PropertySchema};
+use leaph_gql::type_check::{GraphTypePropertySchema, NoSchema, PropertySchema};
 use leaph_sql::Lowered;
 use leaph_sql::schema::{ColumnDefault, Mode, OnDelete, SchemaChange, Shape, Uniqueness};
 
@@ -31,10 +31,13 @@ pub(crate) fn program(sql: &str, caller: Principal) -> Result<(GqlProgram, Keys)
     let open = NoSchema;
     let store = RouterStore::new();
     let default = crate::graph_context::resolve_default_graph_id(&store, caller)?;
-    let mut typed = None;
-    let schema = crate::facade::stable::graph_type_catalog::property_schema_for_planning(
-        default, &open, &mut typed,
-    )?;
+    let typed =
+        crate::facade::stable::graph_type_catalog::try_property_schema_for_graph_id(default)?
+            .map(|schema| with_primary_keys(schema, &store, default));
+    let schema: &dyn PropertySchema = match &typed {
+        Some(typed) => typed,
+        None => &open,
+    };
     let program = match leaph_sql::lower(sql, schema).map_err(invalid)? {
         Lowered::Gql(statement) => leaph_sql::program(statement),
         Lowered::Schema(change) => return schema_program(&change, default),
@@ -48,6 +51,41 @@ pub(crate) fn program(sql: &str, caller: Principal) -> Result<(GqlProgram, Keys)
         return Ok((lower(sql, &open)?, Keys::default()));
     }
     Ok((program, Keys::default()))
+}
+
+/// `schema` with the primary key of each label that has one, the unique constraint
+/// `<label>_pkey` that SQL `CREATE TABLE` declares (ADR 0030), so an edge row can name its
+/// endpoints by it.
+fn with_primary_keys(
+    schema: GraphTypePropertySchema,
+    store: &RouterStore,
+    graph_id: GraphId,
+) -> GraphTypePropertySchema {
+    schema
+        .node_labels()
+        .into_iter()
+        .fold(schema, |schema, label| {
+            match primary_key(store, graph_id, &label) {
+                Some(property) => schema.with_node_key(label, property),
+                None => schema,
+            }
+        })
+}
+
+/// The property the active constraint `<label>_pkey` covers, if there is one.
+fn primary_key(store: &RouterStore, graph_id: GraphId, label: &str) -> Option<String> {
+    use crate::facade::stable::constraint_catalog::{
+        ConstraintLifecycle, find_unique_constraint_any_lifecycle,
+    };
+    let id = crate::facade::stable::constraint_name_catalog::lookup_constraint_name_id(
+        graph_id,
+        &format!("{label}_pkey"),
+    )?;
+    let record = find_unique_constraint_any_lifecycle(graph_id, id)
+        .filter(|record| record.state == ConstraintLifecycle::Active)?;
+    store
+        .reverse_property_name(graph_id, record.property_id)
+        .ok()
 }
 
 fn lower(sql: &str, schema: &dyn PropertySchema) -> Result<GqlProgram, RouterError> {
@@ -363,7 +401,7 @@ mod tests {
         };
         let mut aliases: Vec<_> = items.into_iter().filter_map(|item| item.alias).collect();
         aliases.sort();
-        assert_eq!(aliases, ["age", "name"]);
+        assert_eq!(aliases, ["age", "id", "name"]);
     }
 
     #[test]
