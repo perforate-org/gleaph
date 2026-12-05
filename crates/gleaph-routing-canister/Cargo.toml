@@ -15,12 +15,18 @@ bench = []
 
 [dependencies]
 gleaph-routing-wire = { path = "../gleaph-routing-wire" }
-glev-general-router = { git = "https://github.com/perforate-org/glev", rev = "f7964d4090e74d85fcf976276bead5e1ed97ef8c" }
-glev-student = { git = "https://github.com/perforate-org/glev", rev = "f7964d4090e74d85fcf976276bead5e1ed97ef8c" }
+glev-general-router = { git = "https://github.com/perforate-org/glev", rev = "58882317171f9fa83c566edb819a88a1ce7d257e" }
+glev-student = { git = "https://github.com/perforate-org/glev", rev = "58882317171f9fa83c566edb819a88a1ce7d257e" }
+glev-infer = { git = "https://github.com/perforate-org/glev", rev = "58882317171f9fa83c566edb819a88a1ce7d257e", features = ["tokenizer"] }
 candid.workspace = true
 ic-cdk.workspace = true
 ic-cdk-macros.workspace = true
 serde.workspace = true
+sha2.workspace = true
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+# The tokenizer reaches getrandom through its hash maps; `embedding.rs` supplies the backend.
+getrandom = "0.3"
 
 [dev-dependencies]
 pocket-ic = "15.0.0"

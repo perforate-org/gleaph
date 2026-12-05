@@ -26,6 +26,7 @@ use gleaph_graph_kernel::entry::{EmbeddingNameId, GraphId, IndexNameId, VertexLa
 use gleaph_graph_kernel::vector_index::{
     IndexedEmbeddingCatalog, IndexedEmbeddingSpec, VectorEncoding, VectorIndexKind, VectorMetric,
 };
+use gleaph_routing_wire::EmbeddingModelId;
 use ic_stable_structures::storable::{Bound as StorableBound, Storable};
 use serde::{Deserialize, Serialize};
 
@@ -152,6 +153,9 @@ pub(crate) struct VectorIndexDefRecord {
     pub metric: VectorMetric,
     pub encoding: VectorEncoding,
     pub dims: u16,
+    /// The embedding model a text `FOR` is embedded with; `None` for an index searched only with
+    /// vectors. Fixed at creation.
+    pub model: Option<EmbeddingModelId>,
     /// `None` while `Registered`; set via [`set_vector_index_target`]. Always non-anonymous when set.
     pub target: Option<VectorIndexTarget>,
     pub activation_state: VectorIndexActivationState,
@@ -305,6 +309,7 @@ pub(crate) struct VectorIndexDefinition {
     pub(crate) metric: VectorMetric,
     pub(crate) encoding: VectorEncoding,
     pub(crate) dims: u16,
+    pub(crate) model: Option<EmbeddingModelId>,
     pub(crate) target: Option<VectorIndexTarget>,
 }
 
@@ -326,6 +331,7 @@ pub(crate) fn register_vector_index(
         metric,
         encoding,
         dims,
+        model,
         target,
     } = definition;
     let key = VectorIndexKey::new(graph_id, index_id);
@@ -394,6 +400,7 @@ pub(crate) fn register_vector_index(
         metric,
         encoding,
         dims,
+        model,
         target,
         activation_state,
         lifecycle: VectorIndexLifecycle::Active,
@@ -778,6 +785,7 @@ mod tests {
                 metric: VectorMetric::L2Squared,
                 encoding: VectorEncoding::F32,
                 dims: 16,
+                model: None,
                 target,
             },
             false,
@@ -852,6 +860,7 @@ mod tests {
             metric: VectorMetric::L2Squared,
             encoding: VectorEncoding::F32,
             dims: 8,
+            model: None,
             target: Some(VectorIndexTarget {
                 canister: Principal::management_canister(),
             }),
@@ -878,6 +887,7 @@ mod tests {
                 metric: VectorMetric::L2Squared,
                 encoding: VectorEncoding::F32,
                 dims: 16,
+                model: None,
                 target: None,
             },
             false,
@@ -912,6 +922,7 @@ mod tests {
                 metric: VectorMetric::L2Squared,
                 encoding: VectorEncoding::I8,
                 dims: 16,
+                model: None,
                 target: None,
             },
             false,
@@ -1038,6 +1049,7 @@ mod tests {
                     metric: VectorMetric::L2Squared,
                     encoding: VectorEncoding::F32,
                     dims: 16,
+                    model: None,
                     target: anon,
                 },
                 false
@@ -1111,6 +1123,7 @@ mod tests {
                     metric: VectorMetric::L2Squared,
                     encoding: VectorEncoding::F32,
                     dims: 16,
+                    model: None,
                     target: None,
                 },
                 false
@@ -1130,6 +1143,7 @@ mod tests {
                     metric: VectorMetric::L2Squared,
                     encoding: VectorEncoding::F32,
                     dims: 16,
+                    model: None,
                     target: None,
                 },
                 true
@@ -1153,6 +1167,7 @@ mod tests {
                     metric: VectorMetric::L2Squared,
                     encoding: VectorEncoding::F32,
                     dims: 16,
+                    model: None,
                     target: None,
                 },
                 false
@@ -1172,6 +1187,7 @@ mod tests {
                     metric: VectorMetric::L2Squared,
                     encoding: VectorEncoding::F32,
                     dims: 16,
+                    model: None,
                     target: None,
                 },
                 false
@@ -1192,6 +1208,7 @@ mod tests {
                     metric: VectorMetric::L2Squared,
                     encoding: VectorEncoding::F32,
                     dims: 16,
+                    model: None,
                     target: None,
                 },
                 false
@@ -1336,6 +1353,7 @@ mod tests {
                     metric: VectorMetric::L2Squared,
                     encoding: VectorEncoding::F32,
                     dims: 16,
+                    model: None,
                     target: Some(target_b),
                 },
                 false

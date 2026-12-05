@@ -65,7 +65,7 @@ const bytes = encodeEmbeddingVector(embedder.contract, vector);
 ```
 
 The provider owns model loading and download progress. Model assets are not part of this package.
-See ADR 0120.
+An index that names a model embeds query strings itself; see ADR 0148.
 
 ## Usage
 

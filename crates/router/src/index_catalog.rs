@@ -129,7 +129,8 @@ async fn create_vector_index(
                 && existing.kind == target.kind
                 && existing.metric == target.metric
                 && existing.encoding == target.encoding
-                && existing.dims == target.dims;
+                && existing.dims == target.dims
+                && existing.model == target.model;
             if !exact {
                 return Err(RouterError::Conflict(format!(
                     "vector index definition already exists with a different declaration: {index_name}"
@@ -181,6 +182,7 @@ async fn create_vector_index(
             metric: target.metric,
             encoding: target.encoding,
             dims: target.dims,
+            model: target.model,
             target: provisioned_target
                 .map(|canister| vector_index_catalog::VectorIndexTarget { canister }),
         },
@@ -1439,6 +1441,7 @@ mod tests {
                 metric: VectorMetric::Cosine,
                 encoding: VectorEncoding::F32,
                 kind: VectorIndexKind::IvfFlat,
+                model: None,
             },
         }
     }
@@ -1524,6 +1527,7 @@ mod tests {
             metric: VectorMetric::Cosine,
             encoding: VectorEncoding::F32,
             kind: VectorIndexKind::IvfFlat,
+            model: None,
         };
         let mut label_mismatch = base.clone();
         label_mismatch.label = "OtherDocument".into();
@@ -1533,8 +1537,10 @@ mod tests {
         dims_mismatch.dims = 385;
         let mut metric_mismatch = base.clone();
         metric_mismatch.metric = VectorMetric::L2Squared;
-        let mut encoding_mismatch = base;
+        let mut encoding_mismatch = base.clone();
         encoding_mismatch.encoding = VectorEncoding::I8;
+        let mut model_mismatch = base;
+        model_mismatch.model = Some(gleaph_routing_wire::EmbeddingModelId::BekkoEmbeddingV1A8m);
         let original = vector_index_catalog::get_vector_index_by_name_id(
             graph_id,
             lookup_index_name_id(graph_id, "document_embedding_idx").expect("index name"),
@@ -1546,6 +1552,7 @@ mod tests {
             ("dimensions", dims_mismatch),
             ("metric", metric_mismatch),
             ("encoding", encoding_mismatch),
+            ("model", model_mismatch),
         ] {
             let result = futures::executor::block_on(execute_vector_index_ddl_for_graph(
                 graph_id,
@@ -1652,6 +1659,7 @@ mod tests {
                 metric: VectorMetric::Cosine,
                 encoding: VectorEncoding::F32,
                 dims: 16,
+                model: None,
                 target: None,
             },
             false,

@@ -47,8 +47,9 @@ A provider can be an HTTP sidecar, a hosted embedding API, browser Transformers.
 native ONNX backend. The SDK validates the contract before sending bytes; vectors from different
 contracts are never assumed comparable.
 
-See ADR 0120 and [`client/rust/src/embedding.rs`](client/rust/src/embedding.rs) /
-[`client/js/src/embedding.ts`](client/js/src/embedding.ts).
+A vector index created with `OPTIONS { model: ... }` embeds query text in the inference
+canister, so a provider is then needed only for documents, with the same model (ADR 0148). See
+[`client/rust/src/embedding.rs`](client/rust/src/embedding.rs) / [`client/js/src/embedding.ts`](client/js/src/embedding.ts).
 
 ## `gleaph-cdk`
 

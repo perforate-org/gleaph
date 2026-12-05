@@ -40,8 +40,11 @@ use gleaph_graph_kernel::vector_index::{
     MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorMetric, VectorOutputShape,
     VectorSearchHit, VectorSearchRequest, VectorSubject,
 };
+use gleaph_routing_wire::EmbeddingModelId;
 use leaph_gql::ast::ExprKind;
 use leaph_gql::{Value, value_to_index_key_bytes};
+
+use crate::query_embedding::QueryVectorSource;
 use leaph_gql_planner::plan::{
     NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, SearchOutputKind, SearchOutputPlan,
     SearchProviderPlan, Str, TextRetrieverPlan,
@@ -95,12 +98,12 @@ where
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
 {
-    try_execute_gql_search_with_anchor_embedding(
+    try_execute_gql_search_with_query_vector(
         entry,
         vector_search,
-        |_, _, _| {
+        |_| {
             std::future::ready(Err(RouterError::InvalidArgument(
-                "SEARCH FOR $anchor.embedding requires the vector-canister anchor read path".into(),
+                "SEARCH FOR $anchor.embedding or text requires the canister read path".into(),
             )))
         },
         |_| {
@@ -114,18 +117,19 @@ where
 
 /// Executes a plan with a `SEARCH`, or answers `Ok(None)` when it has none. The three sources are
 /// injected so tests can stand in for the canisters: `vector_search` ranks the vector index,
-/// `anchor_embedding` reads a stored anchor embedding, and `text_ranking` ranks the TEXT index of
-/// a hybrid search.
-pub(crate) async fn try_execute_gql_search_with_anchor_embedding<V, Vf, E, Ef, T, Tf>(
+/// `query_vector` reads a stored anchor embedding or embeds a text `FOR`
+/// ([`crate::query_embedding::query_vector`] in production), and `text_ranking` ranks the TEXT
+/// index of a hybrid search.
+pub(crate) async fn try_execute_gql_search_with_query_vector<V, Vf, E, Ef, T, Tf>(
     entry: SearchEntry<'_>,
     vector_search: V,
-    mut anchor_embedding: E,
+    mut query_vector: E,
     mut text_ranking: T,
 ) -> Result<Option<GqlQueryResult>, RouterError>
 where
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
-    E: FnMut(candid::Principal, u32, VectorSubject) -> Ef,
+    E: FnMut(QueryVectorSource) -> Ef,
     Ef: Future<Output = Result<Option<Vec<u8>>, RouterError>>,
     T: FnMut(TextRankingRequest) -> Tf,
     Tf: Future<Output = Result<Vec<TextHitWire>, RouterError>>,
@@ -253,9 +257,10 @@ where
             store,
             index_id,
             target,
+            model: def.model,
         },
         bound_anchor,
-        &mut anchor_embedding,
+        &mut query_vector,
     )
     .await?;
     // Model Y: the wire query bytes are always canonical F32 (`dims * 4`), independent of the stored
@@ -1782,9 +1787,10 @@ fn resolve_vector_index(
 }
 
 /// Resolves the `SEARCH ... FOR` source. A plain bytes literal/parameter keeps the existing
-/// client-supplied embedding path. A `$anchor.embedding` field access is the BY-ID anchor path:
-/// the vector canister owns the anchor bytes, so the Router reads them from the same index that
-/// will be searched instead of trusting a client-supplied vector.
+/// client-supplied embedding path. A string is embedded with the model the index names. A
+/// `$anchor.embedding` field access is the BY-ID anchor path: the vector canister owns the anchor
+/// bytes, so the Router reads them from the same index that will be searched instead of trusting
+/// a client-supplied vector.
 struct SearchQueryContext<'a> {
     expr: &'a leaph_gql::ast::Expr,
     params: &'a BTreeMap<String, Value>,
@@ -1792,15 +1798,16 @@ struct SearchQueryContext<'a> {
     store: &'a RouterStore,
     index_id: u32,
     target: candid::Principal,
+    model: Option<EmbeddingModelId>,
 }
 
 async fn resolve_search_query<E, Ef>(
     ctx: SearchQueryContext<'_>,
     bound_anchor: Option<VectorSubject>,
-    anchor_embedding: &mut E,
+    query_vector: &mut E,
 ) -> Result<Vec<u8>, RouterError>
 where
-    E: FnMut(candid::Principal, u32, VectorSubject) -> Ef,
+    E: FnMut(QueryVectorSource) -> Ef,
     Ef: Future<Output = Result<Option<Vec<u8>>, RouterError>>,
 {
     let subject = match bound_anchor {
@@ -1808,15 +1815,28 @@ where
         None => resolve_anchor_subject(ctx.expr, ctx.params, ctx.graph_id, ctx.store)?,
     };
     let Some(subject) = subject else {
-        return resolve_query_bytes(ctx.expr, ctx.params);
+        return match search_query_value(ctx.expr, ctx.params, ctx.model)? {
+            SearchQueryValue::Vector(bytes) => Ok(bytes),
+            SearchQueryValue::Text { model, text } => {
+                query_vector(QueryVectorSource::Text { model, text })
+                    .await?
+                    .ok_or_else(|| {
+                        RouterError::Internal("the inference canister returned no vector".into())
+                    })
+            }
+        };
     };
-    anchor_embedding(ctx.target, ctx.index_id, subject)
-        .await?
-        .ok_or_else(|| {
-            RouterError::InvalidArgument(
-                "SEARCH FOR anchor.embedding: anchor has no live embedding in this index".into(),
-            )
-        })
+    query_vector(QueryVectorSource::Anchor {
+        target: ctx.target,
+        index_id: ctx.index_id,
+        subject,
+    })
+    .await?
+    .ok_or_else(|| {
+        RouterError::InvalidArgument(
+            "SEARCH FOR anchor.embedding: anchor has no live embedding in this index".into(),
+        )
+    })
 }
 
 /// Returns the variable name when the source is `variable.embedding`.
@@ -2108,14 +2128,29 @@ fn search_operand_value(
     }
 }
 
-fn resolve_query_bytes(
+/// A `SEARCH FOR` literal or parameter: a vector, or a text for the index's model to embed.
+#[derive(Debug, PartialEq)]
+enum SearchQueryValue {
+    Vector(Vec<u8>),
+    Text {
+        model: EmbeddingModelId,
+        text: String,
+    },
+}
+
+fn search_query_value(
     expr: &leaph_gql::ast::Expr,
     params: &BTreeMap<String, Value>,
-) -> Result<Vec<u8>, RouterError> {
-    match search_operand_value(expr, params, "SEARCH FOR")? {
-        Value::Bytes(b) => Ok(b),
+    model: Option<EmbeddingModelId>,
+) -> Result<SearchQueryValue, RouterError> {
+    match (search_operand_value(expr, params, "SEARCH FOR")?, model) {
+        (Value::Bytes(bytes), _) => Ok(SearchQueryValue::Vector(bytes)),
+        (Value::Text(text), Some(model)) => Ok(SearchQueryValue::Text { model, text }),
+        (Value::Text(_), None) => Err(RouterError::InvalidArgument(
+            "SEARCH FOR a string needs a vector index created with OPTIONS { model: ... }".into(),
+        )),
         _ => Err(RouterError::InvalidArgument(
-            "SEARCH FOR must evaluate to bytes".into(),
+            "SEARCH FOR must evaluate to bytes or a string".into(),
         )),
     }
 }
@@ -3837,11 +3872,11 @@ mod tests {
     }
 
     #[test]
-    fn resolve_query_bytes_strips_dollar_prefix_for_router_params() {
+    fn search_query_value_strips_dollar_prefix_for_router_params() {
         let params = BTreeMap::from([("query".to_string(), Value::Bytes(vec![4, 5, 6]))]);
         assert_eq!(
-            resolve_query_bytes(&param_expr("$query"), &params).unwrap(),
-            vec![4, 5, 6]
+            search_query_value(&param_expr("$query"), &params, None).unwrap(),
+            SearchQueryValue::Vector(vec![4, 5, 6])
         );
     }
 
@@ -4467,23 +4502,75 @@ mod tests {
     }
 
     #[test]
-    fn resolve_query_bytes_accepts_literal_and_parameter() {
+    fn search_query_value_accepts_literal_and_parameter() {
         let params = BTreeMap::from([("q".to_string(), Value::Bytes(vec![4, 5, 6]))]);
         assert_eq!(
-            resolve_query_bytes(&bytes_expr(vec![1, 2, 3]), &params).unwrap(),
-            vec![1, 2, 3]
+            search_query_value(&bytes_expr(vec![1, 2, 3]), &params, None).unwrap(),
+            SearchQueryValue::Vector(vec![1, 2, 3])
         );
         assert_eq!(
-            resolve_query_bytes(&param_expr("q"), &params).unwrap(),
-            vec![4, 5, 6]
+            search_query_value(&param_expr("q"), &params, None).unwrap(),
+            SearchQueryValue::Vector(vec![4, 5, 6])
         );
     }
 
     #[test]
-    fn resolve_query_bytes_rejects_non_bytes() {
+    fn search_query_value_rejects_other_values() {
         let params = BTreeMap::from([("q".to_string(), Value::Int64(42))]);
-        let err = resolve_query_bytes(&param_expr("q"), &params).unwrap_err();
-        assert!(err.to_string().contains("must evaluate to bytes"));
+        let err = search_query_value(&param_expr("q"), &params, None).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("must evaluate to bytes or a string")
+        );
+    }
+
+    #[test]
+    fn resolve_search_query_embeds_text_with_the_index_model() {
+        let params = BTreeMap::from([("q".to_string(), Value::Text("猫".into()))]);
+        let store = RouterStore::new();
+        let expr = param_expr("q");
+        let model = EmbeddingModelId::BekkoEmbeddingV1A8m;
+        let mut seen = Vec::new();
+        let query = futures::executor::block_on(resolve_search_query(
+            SearchQueryContext {
+                expr: &expr,
+                params: &params,
+                graph_id: GraphId::from_raw(981_700),
+                store: &store,
+                index_id: 1,
+                target: Principal::from_slice(&[9]),
+                model: Some(model),
+            },
+            None,
+            &mut |source| {
+                seen.push(source);
+                std::future::ready(Ok(Some(vec![7u8; 8])))
+            },
+        ))
+        .unwrap();
+        assert_eq!(query, vec![7u8; 8]);
+        assert_eq!(
+            seen,
+            [QueryVectorSource::Text {
+                model,
+                text: "猫".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn search_query_text_needs_an_index_model() {
+        let params = BTreeMap::from([("q".to_string(), Value::Text("猫の写真".into()))]);
+        let model = EmbeddingModelId::BekkoEmbeddingV1A8m;
+        assert_eq!(
+            search_query_value(&param_expr("q"), &params, Some(model)).unwrap(),
+            SearchQueryValue::Text {
+                model,
+                text: "猫の写真".into(),
+            }
+        );
+        let err = search_query_value(&param_expr("q"), &params, None).unwrap_err();
+        assert!(err.to_string().contains("OPTIONS { model"));
     }
 
     #[test]
@@ -4728,6 +4815,7 @@ mod tests {
                 metric,
                 encoding,
                 dims: 3,
+                model: None,
                 target: None,
             },
             false,
@@ -4769,6 +4857,7 @@ mod tests {
                 metric: VectorMetric::Cosine,
                 encoding: VectorEncoding::F32,
                 dims: 3,
+                model: None,
                 target: None,
             },
             false,

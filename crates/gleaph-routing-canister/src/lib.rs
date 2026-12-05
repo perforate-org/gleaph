@@ -21,8 +21,12 @@ use glev_general_router::{
 use glev_student::frozen_hybrid;
 
 mod domains;
+mod embedding;
 
-use gleaph_routing_wire::WIRE_VERSION;
+use gleaph_routing_wire::{
+    EmbedTextError, EmbedTextRequest, EmbeddingModelId, EmbeddingUploadBegin, EmbeddingUploadChunk,
+    WIRE_VERSION,
+};
 pub use gleaph_routing_wire::{
     GENERAL_ROUTE_VERSION, GeneralRouteBatchRequest, GeneralRouteDecision, GeneralRouteRequest,
     GeneralRouteResult, GeneralRoutingContext, GeneralSlot, GeneralSlotLiteral,
@@ -259,6 +263,43 @@ fn init() {
 #[ic_cdk::post_upgrade]
 fn post_upgrade() {
     warm_models();
+    // A committed embedding model is reloaded here (about 10.7B instructions, inside the upgrade
+    // budget) so that queries find it in the heap.
+    if let Err(error) = embedding::restore() {
+        ic_cdk::trap(format!("embedding model failed to load: {error}"));
+    }
+}
+
+/// Embeds a search text with the model a vector index names. Query-only: the Router calls it
+/// inside its composite `gql_query`, whose whole call graph shares one 5B-instruction budget.
+#[ic_cdk::query]
+fn embed_text(request: EmbedTextRequest) -> Result<Vec<f32>, EmbedTextError> {
+    embedding::embed(&request)
+}
+
+/// The embedding model queries can use, if one is loaded.
+#[ic_cdk::query]
+fn embedding_model() -> Option<EmbeddingModelId> {
+    embedding::loaded_model()
+}
+
+/// Starts uploading an embedding model's asset image (controllers only).
+#[ic_cdk::update]
+fn admin_embedding_upload_begin(request: EmbeddingUploadBegin) -> Result<(), String> {
+    embedding::begin(request)
+}
+
+/// Writes one chunk of the image being uploaded (controllers only).
+#[ic_cdk::update]
+fn admin_embedding_upload_chunk(chunk: EmbeddingUploadChunk) -> Result<(), String> {
+    embedding::put(chunk)
+}
+
+/// Checks and loads the uploaded image and makes it the canister's embedding model
+/// (controllers only).
+#[ic_cdk::update]
+fn admin_embedding_upload_commit() -> Result<(), String> {
+    embedding::commit()
 }
 
 #[ic_cdk::query]

@@ -6,6 +6,10 @@
 rustflags = [
     "-C",
     "target-feature=+simd128",
+    # getrandom 0.3 has no wasm32-unknown-unknown backend; the inference canister's tokenizer
+    # reaches it and supplies a deterministic one (gleaph-routing-canister `embedding.rs`).
+    "--cfg",
+    "getrandom_backend=\"custom\"",
 ]
 
 # Kept for a possible future re-switch to wasm64 (not the current production target). Stable

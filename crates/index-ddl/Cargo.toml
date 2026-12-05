@@ -8,6 +8,7 @@ description = "Gleaph-specific index and constraint DDL parser"
 [dependencies]
 leaph-gql.workspace = true
 gleaph-graph-kernel.workspace = true
+gleaph-routing-wire = { path = "../gleaph-routing-wire" }
 thiserror.workspace = true
 
 [lints]
