@@ -28,7 +28,7 @@ use ic_stable_structures::{
     storable::{Bound, Storable},
 };
 use leaph_gql::ast::{
-    AlterGraphTypeStatement, CreateGraphStatement, CreateGraphTypeStatement, DropGraphStatement,
+    AlteredType, CreateGraphStatement, CreateGraphTypeStatement, DropGraphStatement,
     DropGraphTypeStatement, GraphTypeAlteration, GraphTypeDefinition, GraphTypeSpec, ObjectName,
     Statement, StatementBlock,
 };
@@ -189,10 +189,17 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
                 self.apply_drop_graph(d, graph_lookup);
                 Ok(())
             }
-            Statement::AlterGraphType(a) => {
-                self.alter_graph_type(a, type_lookup)?;
-                Ok(())
-            }
+            Statement::AlterGraphType(a) => match &a.target {
+                AlteredType::Named(name) => {
+                    self.alter_graph_type(name, &a.alterations, type_lookup)?;
+                    Ok(())
+                }
+                AlteredType::OfGraph(name) => {
+                    let graph_id = resolve_graph_id_for_name(name, graph_lookup)?;
+                    self.alter_graph_binding(graph_id, &a.alterations)?;
+                    Ok(())
+                }
+            },
             _ => Ok(()),
         }
     }
@@ -330,11 +337,10 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
         }
     }
 
-    /// Changes the named graph type in place (`ALTER GRAPH TYPE`, ADR 0146) and returns its id
-    /// with the new definition. Every graph bound to the type sees the change.
+    /// Changes the named graph type `type_name` in place (`ALTER GRAPH TYPE`, ADR 0146) and
+    /// returns its id with the new definition. Every graph bound to the type sees the change.
     ///
-    /// The catalog checks only the declaration; the caller checks the graphs' data against
-    /// `statement` first.
+    /// The catalog checks only the declaration; the caller checks the graphs' data first.
     ///
     /// # Errors
     ///
@@ -343,17 +349,18 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
     /// type.
     pub fn alter_graph_type(
         &mut self,
-        statement: &AlterGraphTypeStatement,
+        type_name: &ObjectName,
+        alterations: &[GraphTypeAlteration],
         type_lookup: &impl GraphTypeLookup,
     ) -> Result<(GraphTypeId, GraphTypeDefinition), CatalogError> {
-        let key: CatalogTypeKey = object_name_key(&statement.name);
+        let key: CatalogTypeKey = object_name_key(type_name);
         let type_id = type_lookup
             .lookup_graph_type_id(&key)
             .ok_or_else(|| CatalogError::GraphTypeNotFound(key.clone()))?;
         let current = self
             .graph_type_definition_for_type_id(type_id)?
             .ok_or(CatalogError::GraphTypeNotFound(key))?;
-        let altered = altered_definition(&current, &statement.alterations)?;
+        let altered = altered_definition(&current, alterations)?;
         self.type_map.insert(
             type_id,
             StorableGraphTypeDefinition::from(definition_text(&altered)?),
@@ -365,8 +372,9 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
         Ok((type_id, altered))
     }
 
-    /// Changes the graph type of `graph_id` alone (SQL DDL, ADR 0146) and returns the new
-    /// definition. A graph without a schema gets one, starting empty.
+    /// Changes the type `graph_id` has of its own (`ALTER GRAPH`, which SQL DDL lowers to;
+    /// ADR 0146) and returns the new definition. A graph without a schema gets one, starting
+    /// empty.
     ///
     /// # Errors
     ///

@@ -101,7 +101,8 @@ ALTER GRAPH TYPE Social
 ```
 
 A graph type changes one difference at a time, and every graph bound to it sees the change
-([ADR 0146](../adr/0146-graph-types-change-in-place.md)). A type is named by its type name or
+([ADR 0146](../adr/0146-graph-types-change-in-place.md)). `ALTER GRAPH <name> …` takes the same
+changes for the type a graph has of its own, which SQL `CREATE/ALTER/DROP TABLE` also changes. A type is named by its type name or
 alias, or else by its only label, which names every edge type that carries it. Making a property
 `NOT NULL` or adding an `INLINE` property needs labels with no live elements. Dropping a property
 or a type drops only the declaration: stored values stay and read as undeclared properties. Node

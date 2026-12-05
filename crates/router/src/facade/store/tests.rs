@@ -8451,6 +8451,25 @@ pub(crate) mod graph_type_catalog_vocabulary {
         }
 
         #[test]
+        fn alter_graph_declares_a_label_that_already_has_vertices_only_if_its_data_fits() {
+            let store = RouterStore::new();
+            store.init_from_args(&test_init_args());
+            let admin = Principal::from_slice(&[1; 29]);
+            crate::facade::auth::grant_admins(&[admin]);
+            register_test_graph(&store, admin, "g");
+            let graph_id = lookup_graph_id("g").expect("graph id");
+            store
+                .admin_intern_vertex_label(admin, "g", "Person")
+                .expect("label");
+            seed_vertex_live_count(&store, graph_id, "Person");
+            apply("ALTER GRAPH g ADD NODE Person LABEL Person { name STRING NOT NULL }")
+                .expect_err("live Person vertices may lack a name");
+            apply("ALTER GRAPH g ADD NODE Person LABEL Person { name STRING }")
+                .expect("a nullable declaration fits any data");
+            assert_eq!(person_properties(graph_id), [("name".to_owned(), false)]);
+        }
+
+        #[test]
         fn an_unknown_type_is_not_found() {
             let (_store, _graph_id) = typed_graph();
             assert!(matches!(
