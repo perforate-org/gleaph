@@ -129,12 +129,45 @@ impl EmbedError {
 
 // ──── input model ────
 
-/// One line of the embeddings NDJSON, as `gleaph embed text` writes it and `ingest` reads it.
+/// One line of the embeddings NDJSON, as `gleaph embed text` writes it and `ingest` reads it:
+/// one vector (`values`) or the vertex's passage vectors in order (`passages`), never both. The
+/// index ranks a vertex by its nearest passage (ADR 0152).
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EmbeddingLine {
     pub(crate) source_id: String,
-    pub(crate) values: Vec<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) values: Option<Vec<f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) passages: Option<Vec<Vec<f64>>>,
+}
+
+impl EmbeddingLine {
+    /// A line for one vertex's vectors: `values` for one, `passages` for several.
+    pub(crate) fn new(source_id: String, mut vectors: Vec<Vec<f64>>) -> Self {
+        if vectors.len() == 1 {
+            Self {
+                source_id,
+                values: vectors.pop(),
+                passages: None,
+            }
+        } else {
+            Self {
+                source_id,
+                values: None,
+                passages: Some(vectors),
+            }
+        }
+    }
+
+    /// The line's vectors, or `None` when it has both fields or neither.
+    fn vectors(self) -> Option<Vec<Vec<f64>>> {
+        match (self.values, self.passages) {
+            (Some(values), None) => Some(vec![values]),
+            (None, Some(passages)) => Some(passages),
+            _ => None,
+        }
+    }
 }
 
 /// One validated NDJSON embedding row.
@@ -142,9 +175,13 @@ pub(crate) struct EmbeddingLine {
 pub struct EmbeddingRow {
     /// The vertex's `source_id` in the vertices NDJSON.
     pub source_id: String,
-    /// The embedding vector components.
+    /// The embedding vector components: one vector, or the vertex's passage vectors
+    /// concatenated in order.
     pub values: Vec<f32>,
 }
+
+/// Most passage vectors one vertex may carry, as the vector index takes them.
+const MAX_PASSAGES: usize = 1024;
 
 /// Candid wire mirror of the Router's `AdminIngestVertexEmbeddingBatchArgs` record
 /// (`crates/router/src/types.rs`): field names and order are the wire contract. Kept local so
@@ -298,35 +335,48 @@ fn scan_embeddings(path: &Path) -> Result<(Vec<EmbeddingRow>, String), EmbedErro
                 row.source_id
             )));
         }
-        if row.values.is_empty() {
+        let source_id = row.source_id.clone();
+        let vectors = row.vectors().ok_or_else(|| {
+            EmbedError::Artifact(format!(
+                "embeddings line {line_index}: give exactly one of values and passages"
+            ))
+        })?;
+        if vectors.is_empty() || vectors.len() > MAX_PASSAGES {
             return Err(EmbedError::Artifact(format!(
-                "embeddings line {line_index}: values must not be empty"
+                "embeddings line {line_index}: 1 to {MAX_PASSAGES} vectors expected, got {}",
+                vectors.len()
             )));
         }
-        if let Some(expected) = dimension {
-            if row.values.len() != expected {
+        let mut values = Vec::new();
+        for vector in &vectors {
+            if vector.is_empty() {
                 return Err(EmbedError::Artifact(format!(
-                    "embeddings line {} carries {} values; earlier rows carry {expected}",
-                    line_index,
-                    row.values.len()
+                    "embeddings line {line_index}: values must not be empty"
                 )));
             }
-        } else {
-            dimension = Some(row.values.len());
-        }
-        for (index, value) in row.values.iter().enumerate() {
-            let converted = *value as f32;
-            // Reject non-finite input and values that overflow the canonical F32 wire form.
-            if !value.is_finite() || !converted.is_finite() {
-                return Err(EmbedError::Artifact(format!(
-                    "embeddings line {line_index} value {index} is not finite"
-                )));
+            if let Some(expected) = dimension {
+                if vector.len() != expected {
+                    return Err(EmbedError::Artifact(format!(
+                        "embeddings line {} carries a vector of {} values; earlier vectors carry {expected}",
+                        line_index,
+                        vector.len()
+                    )));
+                }
+            } else {
+                dimension = Some(vector.len());
+            }
+            for (index, value) in vector.iter().enumerate() {
+                let converted = *value as f32;
+                // Reject non-finite input and values that overflow the canonical F32 wire form.
+                if !value.is_finite() || !converted.is_finite() {
+                    return Err(EmbedError::Artifact(format!(
+                        "embeddings line {line_index} value {index} is not finite"
+                    )));
+                }
+                values.push(converted);
             }
         }
-        rows.push(EmbeddingRow {
-            source_id: row.source_id,
-            values: row.values.iter().map(|value| *value as f32).collect(),
-        });
+        rows.push(EmbeddingRow { source_id, values });
     }
     if rows.is_empty() {
         return Err(EmbedError::Artifact("no embedding rows found".to_owned()));
@@ -939,7 +989,7 @@ mod tests {
         );
         let error = scan_embeddings(&path).expect_err("ragged lengths must fail");
         assert!(
-            error.to_string().contains("earlier rows carry 2"),
+            error.to_string().contains("earlier vectors carry 2"),
             "unexpected error: {error}"
         );
 
@@ -972,6 +1022,30 @@ mod tests {
         let path = write_embeddings(&temp_path("empty"), r#"{"source_id":"a","values":[]}"#);
         let error = scan_embeddings(&path).expect_err("empty values must fail");
         assert!(error.to_string().contains("must not be empty"));
+        // Passages: each must have the index's width; a line holds values or passages.
+        let path = write_embeddings(
+            &temp_path("passages"),
+            r#"{"source_id":"a","values":[1.0,2.0]}
+{"source_id":"b","passages":[[3.0,4.0],[5.0,6.0]]}
+"#,
+        );
+        let (rows, _) = scan_embeddings(&path).expect("passages");
+        assert_eq!(rows[1].values, vec![3.0, 4.0, 5.0, 6.0]);
+        let path = write_embeddings(
+            &temp_path("ragged_passage"),
+            r#"{"source_id":"b","passages":[[3.0,4.0],[5.0]]}"#,
+        );
+        let error = scan_embeddings(&path).expect_err("ragged passage must fail");
+        assert!(
+            error.to_string().contains("earlier vectors carry 2"),
+            "{error}"
+        );
+        let path = write_embeddings(
+            &temp_path("both"),
+            r#"{"source_id":"b","values":[1.0],"passages":[[1.0]]}"#,
+        );
+        let error = scan_embeddings(&path).expect_err("both fields must fail");
+        assert!(error.to_string().contains("exactly one"), "{error}");
     }
 
     #[test]

@@ -2803,6 +2803,7 @@ mod tests {
             let key = Key {
                 shard: (r % 2) as u32,
                 vertex: ((r >> 4) % 300) as u32,
+                passage: 0,
             };
             let stamp = (r >> 12) % 4000;
             let before = model.get(&key).cloned();
@@ -2926,6 +2927,7 @@ mod tests {
             let key = Key {
                 shard: 0,
                 vertex: v,
+                passage: 0,
             };
             let payload = vec![v, v * 3, 1, 2];
             assert_eq!(
@@ -2938,6 +2940,7 @@ mod tests {
             let key = Key {
                 shard: 0,
                 vertex: v,
+                passage: 0,
             };
             assert_eq!(
                 Index::apply_remove(&mut blocks, &mut m, ix, ig, key, 11),
@@ -2970,6 +2973,7 @@ mod tests {
             let key = Key {
                 shard: 1,
                 vertex: v,
+                passage: 0,
             };
             let payload = vec![v, 0, 0, 0];
             assert_eq!(

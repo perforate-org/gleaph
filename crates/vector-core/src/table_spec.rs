@@ -27,9 +27,10 @@ pub open spec fn mix(x: u64) -> u64 {
     d ^ (d >> 31u64)
 }
 
-/// The key's hash: [`mix`] of shard and vertex packed into one `u64`.
+/// The key's hash: [`mix`] of shard and vertex packed into one `u64`, with the passage folded in
+/// through a second [`mix`] so a vertex's passages spread over the table.
 pub open spec fn spec_hash(k: Key) -> u64 {
-    mix(((k.shard as u64) << 32u64) | (k.vertex as u64))
+    mix((((k.shard as u64) << 32u64) | (k.vertex as u64)) ^ mix(k.passage as u64))
 }
 
 /// The key's hash ([`spec_hash`]): its low bits pick the directory slot, and bits 13 and up
@@ -39,7 +40,14 @@ pub fn hash(k: Key) -> (h: u64)
     ensures
         h == spec_hash(k),
 {
-    let x = (u64::from(k.shard) << 32u64) | u64::from(k.vertex);
+    mix_exec(((u64::from(k.shard) << 32u64) | u64::from(k.vertex)) ^ mix_exec(u64::from(k.passage)))
+}
+
+/// [`mix`], executable.
+fn mix_exec(x: u64) -> (r: u64)
+    ensures
+        r == mix(x),
+{
     let a = x ^ (x >> 30u64);
     proof {
         assert(a as u128 * MIX1 as u128 <= u128::MAX) by (nonlinear_arith);

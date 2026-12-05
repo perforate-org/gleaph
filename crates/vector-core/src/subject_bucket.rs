@@ -774,6 +774,7 @@ mod tests {
             let key = Key {
                 shard: (r % 3) as u32,
                 vertex: ((r >> 8) % 4000) as u32,
+                passage: 0,
             };
             let val = Val {
                 stamp: step,

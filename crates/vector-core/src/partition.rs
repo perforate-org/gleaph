@@ -904,6 +904,7 @@ mod tests {
             let key = Key {
                 shard: s % 3,
                 vertex: s,
+                passage: 0,
             };
             let payload = vec![s, s ^ 0xFFFF, s.wrapping_mul(31)];
             assert_eq!(
@@ -926,6 +927,7 @@ mod tests {
             Key {
                 shard: 0,
                 vertex: 0,
+                passage: 0,
             },
             &[0, 0, 0],
         );

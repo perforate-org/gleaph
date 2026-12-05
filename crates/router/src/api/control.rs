@@ -578,10 +578,17 @@ fn list_vector_indexes(
 }
 
 fn validate_embedding_values(values: &[f32], dims: u16) -> Result<(), RouterError> {
-    if values.len() != dims as usize {
+    // One vector, or several passage vectors of the vertex concatenated (ADR 0152).
+    if gleaph_graph_kernel::vector_index::embedding_passage_count(
+        values.len().saturating_mul(4),
+        dims,
+    )
+    .is_none()
+    {
         return Err(RouterError::InvalidArgument(format!(
-            "values length {} does not match vector index dims {}",
+            "values length {} is not 1 to {} vectors of the vector index dims {}",
             values.len(),
+            gleaph_graph_kernel::vector_index::MAX_EMBEDDING_PASSAGES,
             dims
         )));
     }
@@ -1561,9 +1568,14 @@ mod vertex_embedding_validation_tests {
         assert_eq!(
             error,
             RouterError::InvalidArgument(
-                "values length 3 does not match vector index dims 2".to_string()
+                "values length 3 is not 1 to 1024 vectors of the vector index dims 2".to_string()
             )
         );
+        assert!(
+            prepare(vec![item(4, vec![1.0, 2.0, 3.0, 4.0])]).is_ok(),
+            "two passage vectors of the index dims are one item"
+        );
+        vector_ingest_outbox::clear_for_test();
         assert_eq!(
             vector_ingest_outbox::total_len(),
             0,

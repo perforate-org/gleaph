@@ -103,6 +103,7 @@ fn fixture_with(
         let key = Key {
             shard: 0,
             vertex: i as u32,
+            passage: 0,
         };
         assert_eq!(
             ann.upsert(&mut blocks, &mut m, key, 1, v),
@@ -145,6 +146,7 @@ fn core_upsert_new_d128() -> BenchResult {
         let key = Key {
             shard: 0,
             vertex: 1_000_000,
+            passage: 0,
         };
         let _ = black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
     })
@@ -158,6 +160,7 @@ fn core_upsert_replace_d128() -> BenchResult {
         let key = Key {
             shard: 0,
             vertex: 3,
+            passage: 0,
         };
         let _ = black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
     })
@@ -171,6 +174,7 @@ fn core_upsert_new_d1536() -> BenchResult {
         let key = Key {
             shard: 0,
             vertex: 1_000_000,
+            passage: 0,
         };
         let _ = black_box(f.ann.upsert(&mut f.blocks, &mut f.m, key, 2, black_box(&v)));
     })
@@ -206,6 +210,7 @@ fn core_remove_d128() -> BenchResult {
         let key = Key {
             shard: 0,
             vertex: 0,
+            passage: 0,
         };
         black_box(f.ann.remove(&mut f.blocks, &mut f.m, key, 2));
     })
@@ -218,6 +223,7 @@ fn core_table_get_d128() -> BenchResult {
         let key = Key {
             shard: 0,
             vertex: 517,
+            passage: 0,
         };
         black_box(SubjectTable::get(
             &f.blocks,
@@ -235,6 +241,7 @@ fn core_table_insert_d128() -> BenchResult {
         let key = Key {
             shard: 7,
             vertex: 7,
+            passage: 0,
         };
         let val = Val {
             stamp: 1,
@@ -352,6 +359,7 @@ fn core_collect_step_full_bucket() -> BenchResult {
         let key = Key {
             shard: 0,
             vertex: i,
+            passage: 0,
         };
         f.ann.remove(&mut f.blocks, &mut f.m, key, 2);
     }

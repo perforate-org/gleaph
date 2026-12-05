@@ -1,6 +1,6 @@
 //! A row segment: an owned block holding a fixed number of rows of one index.
 //!
-//! Layout for geometry `g` (rows per block `R`, payload words per row `PW`): the keys (two words per
+//! Layout for geometry `g` (rows per block `R`, payload words per row `PW`): the keys (three words per
 //! row) come first, then a bitmap of dead rows (`ceil(R / 32)` words), then the payloads (`PW` words
 //! per row). The payload is the row's stored vector words (and code words), opaque to the core but
 //! tracked exactly, so moving a row can be proved to keep its bytes.
@@ -37,17 +37,17 @@ pub open spec fn bm(g: Geom) -> int {
 pub open spec fn geom_wf(g: Geom) -> bool {
     &&& 1 <= g.rows <= 4096
     &&& 1 <= g.pw <= BLOCK_WORDS
-    &&& 2 * g.rows + bm(g) + g.rows * g.pw <= BLOCK_WORDS
+    &&& 3 * g.rows + bm(g) + g.rows * g.pw <= BLOCK_WORDS
 }
 
 /// Bitmap word holding row `i`'s dead bit.
 pub open spec fn dead_word(g: Geom, i: int) -> int {
-    2 * g.rows + i / 32
+    3 * g.rows + i / 32
 }
 
 /// First payload word of row `i`.
 pub open spec fn pay_off(g: Geom, i: int) -> int {
-    2 * g.rows + bm(g) + i * g.pw
+    3 * g.rows + bm(g) + i * g.pw
 }
 
 /// A row as the model sees it (ghost: never built at run time).
@@ -68,7 +68,7 @@ pub open spec fn bit(w: u32, b: int) -> bool {
 /// Row `i` as read from segment block contents `s`.
 pub open spec fn row(s: Seq<u32>, g: Geom, i: int) -> Row {
     Row {
-        key: Key { shard: s[2 * i], vertex: s[2 * i + 1] },
+        key: Key { shard: s[3 * i], vertex: s[3 * i + 1], passage: s[3 * i + 2] },
         dead: bit(s[dead_word(g, i)], i % 32),
         payload: s.subrange(pay_off(g, i), pay_off(g, i) + g.pw),
     }
@@ -80,9 +80,9 @@ pub proof fn lemma_row_layout(g: Geom, i: int)
         geom_wf(g),
         0 <= i < g.rows,
     ensures
-        0 <= 2 * i + 1 < 2 * g.rows,
-        2 * g.rows <= dead_word(g, i) < 2 * g.rows + bm(g),
-        2 * g.rows + bm(g) <= pay_off(g, i),
+        0 <= 3 * i + 2 < 3 * g.rows,
+        3 * g.rows <= dead_word(g, i) < 3 * g.rows + bm(g),
+        3 * g.rows + bm(g) <= pay_off(g, i),
         pay_off(g, i) + g.pw <= BLOCK_WORDS,
         forall|j: int|
             0 <= j < g.rows && j != i ==> #[trigger] pay_off(g, j) + g.pw <= pay_off(g, i) || pay_off(
@@ -275,9 +275,10 @@ impl Segment {
         proof {
             lemma_row_layout(g, i as int);
         }
-        let shard = BlockIo::read(blocks, m, b, 2 * i);
-        let vertex = BlockIo::read(blocks, m, b, 2 * i + 1);
-        Key { shard, vertex }
+        let shard = BlockIo::read(blocks, m, b, 3 * i);
+        let vertex = BlockIo::read(blocks, m, b, 3 * i + 1);
+        let passage = BlockIo::read(blocks, m, b, 3 * i + 2);
+        Key { shard, vertex, passage }
     }
 
     /// Whether row `i` in segment block `b` is marked dead.
@@ -293,7 +294,7 @@ impl Segment {
         proof {
             lemma_row_layout(g, i as int);
         }
-        let w = BlockIo::read(blocks, m, b, 2 * g.rows + i / 32);
+        let w = BlockIo::read(blocks, m, b, 3 * g.rows + i / 32);
         (w >> ((i % 32) as u32)) & 1u32 == 1u32
     }
 
@@ -312,7 +313,7 @@ impl Segment {
         proof {
             lemma_row_layout(g, i as int);
         }
-        BlockIo::read_words(blocks, m, b, 2 * g.rows + (g.rows + 31) / 32 + i * g.pw, dst);
+        BlockIo::read_words(blocks, m, b, 3 * g.rows + (g.rows + 31) / 32 + i * g.pw, dst);
     }
 
     /// Reads `dst.len()` words of row `i`'s payload, from word `off` of it, into `dst`.
@@ -343,7 +344,7 @@ impl Segment {
         }
         let ghost n = dst@.len();
         let ghost s = bw(m.words(), b);
-        BlockIo::read_words(blocks, m, b, 2 * g.rows + (g.rows + 31) / 32 + i * g.pw + off, dst);
+        BlockIo::read_words(blocks, m, b, 3 * g.rows + (g.rows + 31) / 32 + i * g.pw + off, dst);
         proof {
             assert(dst@ =~= row(s, g, i as int).payload.subrange(off as int, off + n));
         }
@@ -364,7 +365,7 @@ impl Segment {
         proof {
             lemma_row_layout(g, i as int);
         }
-        let at = 2 * g.rows + i / 32;
+        let at = 3 * g.rows + i / 32;
         let w = BlockIo::read(blocks, m, b, at);
         let a = (i % 32) as u32;
         let nw = if dead { w | (1u32 << a) } else { w & !(1u32 << a) };
@@ -423,9 +424,10 @@ impl Segment {
         proof {
             lemma_row_layout(g, i as int);
         }
-        BlockIo::write(blocks, m, b, 2 * i, key.shard);
-        BlockIo::write(blocks, m, b, 2 * i + 1, key.vertex);
-        let p = 2 * g.rows + (g.rows + 31) / 32 + i * g.pw;
+        BlockIo::write(blocks, m, b, 3 * i, key.shard);
+        BlockIo::write(blocks, m, b, 3 * i + 1, key.vertex);
+        BlockIo::write(blocks, m, b, 3 * i + 2, key.passage);
+        let p = 3 * g.rows + (g.rows + 31) / 32 + i * g.pw;
         BlockIo::write_words(blocks, m, b, p, payload);
         let ghost s2 = bw(m.words(), b);
         proof {
@@ -466,6 +468,7 @@ mod tests {
             let key = Key {
                 shard: 1,
                 vertex: 100 + i as u32,
+                passage: 0,
             };
             Segment::put(&blocks, &mut m, b, g, i, key, &payload(i as u32));
         }
@@ -488,6 +491,7 @@ mod tests {
             Key {
                 shard: 2,
                 vertex: 7,
+                passage: 0,
             },
             &payload(77),
         );
