@@ -2953,7 +2953,11 @@ mod tests {
                     Some(&Value::Int64(2021)),
                     Some(&Value::Text("Tokyo".into()))
                 ),
-                (Some(&Value::Text("bob".into())), Some(&Value::Null), Some(&Value::Null)),
+                (
+                    Some(&Value::Text("bob".into())),
+                    Some(&Value::Null),
+                    Some(&Value::Null)
+                ),
             ]
         );
         let rows = sql(
