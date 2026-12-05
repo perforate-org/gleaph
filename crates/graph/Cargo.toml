@@ -74,6 +74,7 @@ sha2 = { version = "0.11", optional = true }
 canbench-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
+leaph-sql = { workspace = true, features = ["cypher"] }
 # The maintenance timer is armed in the canister build and in unit tests.
 ic-cdk-timers.workspace = true
 ethnum.workspace = true
