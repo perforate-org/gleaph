@@ -2931,6 +2931,41 @@ mod tests {
         assert_eq!(rows.len(), 1, "{rows:?}");
         assert_eq!(rows[0].get("name"), Some(&Value::Text("ann".into())));
         assert_eq!(rows[0].get("since"), Some(&Value::Int64(2021)));
+        // Starting from the vertex table, and keeping vertices without edges.
+        let rows = sql(
+            "SELECT p.name, l.since, c.name AS city FROM sqlp p \
+             LEFT JOIN sqllives l ON l.src = p.id LEFT JOIN sqlc c ON c.id = l.dst \
+             ORDER BY p.name",
+            &params,
+        )
+        .expect("left join")
+        .last_query_rows
+        .rows;
+        let read: Vec<_> = rows
+            .iter()
+            .map(|row| (row.get("name"), row.get("since"), row.get("city")))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                (
+                    Some(&Value::Text("ann".into())),
+                    Some(&Value::Int64(2021)),
+                    Some(&Value::Text("Tokyo".into()))
+                ),
+                (Some(&Value::Text("bob".into())), Some(&Value::Null), Some(&Value::Null)),
+            ]
+        );
+        let rows = sql(
+            "SELECT c.name FROM sqlp p JOIN sqllives l ON l.src = p.id \
+             JOIN sqlc c ON c.id = l.dst WHERE p.name = 'ann'",
+            &params,
+        )
+        .expect("inner join from the vertex")
+        .last_query_rows
+        .rows;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].get("name"), Some(&Value::Text("Tokyo".into())));
     }
 
     // Regression (exec defect #1, fixed): a MATCH-bound variable stays bound across a
