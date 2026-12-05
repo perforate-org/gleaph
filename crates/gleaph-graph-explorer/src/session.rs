@@ -517,6 +517,16 @@ mod tests {
             Box::pin(async { panic!("no Router call expected: sql_query") })
         }
 
+        fn cypher_query(
+            &self,
+            cypher: String,
+            params: Vec<u8>,
+            read_mode: ReadMode,
+        ) -> BoxFuture<'_, Result<GqlQueryResult, gleaph_sdk::CallError>> {
+            let _ = (cypher, params, read_mode);
+            Box::pin(async { panic!("no Router call expected: cypher_query") })
+        }
+
         fn open_mutation_session(&self) -> BoxFuture<'_, Result<u64, gleaph_sdk::CallError>> {
             Box::pin(async { panic!("no Router call expected: open_mutation_session") })
         }
@@ -539,6 +549,16 @@ mod tests {
         ) -> BoxFuture<'_, Result<GqlQueryResult, gleaph_sdk::CallError>> {
             let _ = (sql, params, request);
             Box::pin(async { panic!("no Router call expected: sql_mutate") })
+        }
+
+        fn cypher_mutate(
+            &self,
+            cypher: String,
+            params: Vec<u8>,
+            request: gleaph_sdk::types::MutationRequest,
+        ) -> BoxFuture<'_, Result<GqlQueryResult, gleaph_sdk::CallError>> {
+            let _ = (cypher, params, request);
+            Box::pin(async { panic!("no Router call expected: cypher_mutate") })
         }
 
         fn prepared_query(

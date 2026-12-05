@@ -1713,6 +1713,52 @@ pub async fn sql_execute_idempotent(
     result
 }
 
+/// openCypher read: the Cypher is read into the GQL program it means and then runs exactly as
+/// [`gql_query`] runs GQL, under the same read-consistency contract.
+#[cfg(feature = "opencypher")]
+pub async fn cypher_query(
+    cypher: String,
+    params: Vec<u8>,
+    read_mode: ReadMode,
+) -> Result<GqlQueryResult, RouterError> {
+    run_gql(GqlCall {
+        query: &cypher,
+        language: QueryLanguage::Cypher,
+        params: &params,
+        mode: GqlExecutionMode::Query,
+        entrypoint: "cypher_query",
+        client_mutation_key: None,
+        read_mode,
+        preflight: None,
+        bound_vertex: None,
+    })
+    .await
+}
+
+/// Idempotent openCypher write: read into GQL and then run exactly as
+/// [`gql_execute_idempotent`] runs GQL, under the same mutation request.
+#[cfg(feature = "opencypher")]
+pub async fn cypher_execute_idempotent(
+    cypher: String,
+    params: Vec<u8>,
+    request: gleaph_graph_kernel::federation::MutationRequest,
+) -> Result<GqlQueryResult, RouterError> {
+    let result = run_gql(GqlCall {
+        query: &cypher,
+        language: QueryLanguage::Cypher,
+        params: &params,
+        mode: GqlExecutionMode::Update,
+        entrypoint: "cypher_mutate",
+        client_mutation_key: Some(MutationKeyInput::Request(request)),
+        read_mode: ReadMode::Eventual,
+        preflight: None,
+        bound_vertex: None,
+    })
+    .await;
+    crate::recovery::arm_if_needed();
+    result
+}
+
 pub async fn gql_execute_idempotent(
     query: String,
     params: Vec<u8>,
@@ -3676,12 +3722,20 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
             crate::sql::Keys::default(),
         ),
         QueryLanguage::Sql => crate::sql::program(query, caller)?,
+        #[cfg(feature = "opencypher")]
+        QueryLanguage::Cypher => (
+            parser::parse_cypher(query).map_err(|e| RouterError::InvalidArgument(e.to_string()))?,
+            crate::sql::Keys::default(),
+        ),
     };
     // The per-ingress plan cache is keyed by text; SQL and GQL texts can coincide
-    // (`SELECT 1` is both), so SQL entries carry a prefix GQL text cannot start with.
+    // (`SELECT 1` is both), as can Cypher and GQL texts, so SQL and Cypher entries carry a
+    // prefix GQL text cannot start with.
     let cache_key = match language {
         QueryLanguage::Gql => std::borrow::Cow::Borrowed(query),
         QueryLanguage::Sql => std::borrow::Cow::Owned(format!("\0sql\0{query}")),
+        #[cfg(feature = "opencypher")]
+        QueryLanguage::Cypher => std::borrow::Cow::Owned(format!("\0cypher\0{query}")),
     };
     let flags = classify_program(&program);
     authorize_adhoc_gql(&caller, flags, &program)?;

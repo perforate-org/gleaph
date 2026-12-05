@@ -47,6 +47,30 @@ async fn sql_mutate(
     gql::sql_execute_idempotent(sql, params, request).await
 }
 
+/// Read-only openCypher: read into the GQL program it means, then served exactly as
+/// [`gql_query`] serves GQL, under the same ADR 0029 read-consistency contract.
+#[cfg(feature = "opencypher")]
+#[query(composite = true)]
+async fn cypher_query(
+    cypher: String,
+    params: Vec<u8>,
+    read_mode: gleaph_graph_kernel::plan_exec::ReadMode,
+) -> Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, RouterError> {
+    gql::cypher_query(cypher, params, read_mode).await
+}
+
+/// Idempotent openCypher update (`CREATE`, `SET`, `REMOVE`, `DELETE`), read into GQL and run
+/// exactly as [`gql_mutate`] runs GQL. Retry under the same `request` only with the same query.
+#[cfg(feature = "opencypher")]
+#[update]
+async fn cypher_mutate(
+    cypher: String,
+    params: Vec<u8>,
+    request: gleaph_graph_kernel::federation::MutationRequest,
+) -> Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, RouterError> {
+    gql::cypher_execute_idempotent(cypher, params, request).await
+}
+
 /// Opens a mutation session for the caller and returns its id. The caller numbers its
 /// idempotent mutations in it, on any graph
 /// ([`MutationRequest`](gleaph_graph_kernel::federation::MutationRequest)); a session lives a

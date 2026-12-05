@@ -40,6 +40,13 @@ pub trait GleaphTransport: Send + Sync {
         params: Vec<u8>,
         read_mode: types::ReadMode,
     ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
+    /// Execute one openCypher query with explicit read consistency (`cypher_query`, ADR 0151).
+    fn cypher_query(
+        &self,
+        cypher: String,
+        params: Vec<u8>,
+        read_mode: types::ReadMode,
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
 
     /// Open a Router mutation session for the caller (`open_mutation_session`).
     fn open_mutation_session(&self) -> BoxFuture<'_, Result<u64, crate::CallError>>;
@@ -56,6 +63,13 @@ pub trait GleaphTransport: Send + Sync {
     fn sql_mutate(
         &self,
         sql: String,
+        params: Vec<u8>,
+        request: types::MutationRequest,
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
+    /// Execute one idempotent openCypher write under one session request (`cypher_mutate`, ADR 0151).
+    fn cypher_mutate(
+        &self,
+        cypher: String,
         params: Vec<u8>,
         request: types::MutationRequest,
     ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
@@ -147,6 +161,13 @@ pub trait GleaphTransport {
         params: Vec<u8>,
         read_mode: types::ReadMode,
     ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
+    /// Execute one openCypher query with explicit read consistency (`cypher_query`, ADR 0151).
+    fn cypher_query<'a>(
+        &'a self,
+        cypher: String,
+        params: Vec<u8>,
+        read_mode: types::ReadMode,
+    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
 
     /// Open a Router mutation session for the caller (`open_mutation_session`).
     fn open_mutation_session<'a>(&'a self) -> BoxFuture<'a, Result<u64, crate::CallError>>;
@@ -163,6 +184,13 @@ pub trait GleaphTransport {
     fn sql_mutate<'a>(
         &'a self,
         sql: String,
+        params: Vec<u8>,
+        request: types::MutationRequest,
+    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
+    /// Execute one idempotent openCypher write under one session request (`cypher_mutate`, ADR 0151).
+    fn cypher_mutate<'a>(
+        &'a self,
+        cypher: String,
         params: Vec<u8>,
         request: types::MutationRequest,
     ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
@@ -394,6 +422,17 @@ impl GleaphTransport for IcAgentTransport {
         self.query("sql_query", args)
     }
 
+    fn cypher_query(
+        &self,
+        cypher: String,
+        params: Vec<u8>,
+        read_mode: types::ReadMode,
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>> {
+        let args = candid::utils::encode_args((cypher, params, read_mode))
+            .expect("Candid encode cypher_query arguments");
+        self.query("cypher_query", args)
+    }
+
     fn open_mutation_session(&self) -> BoxFuture<'_, Result<u64, crate::CallError>> {
         let args = candid::utils::encode_args(()).expect("Candid encode open_mutation_session");
         self.update("open_mutation_session", args)
@@ -419,6 +458,17 @@ impl GleaphTransport for IcAgentTransport {
         let args = candid::utils::encode_args((sql, params, request))
             .expect("Candid encode sql_mutate arguments");
         self.update("sql_mutate", args)
+    }
+
+    fn cypher_mutate(
+        &self,
+        cypher: String,
+        params: Vec<u8>,
+        request: types::MutationRequest,
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>> {
+        let args = candid::utils::encode_args((cypher, params, request))
+            .expect("Candid encode cypher_mutate arguments");
+        self.update("cypher_mutate", args)
     }
 
     fn prepared_query(

@@ -158,6 +158,33 @@ client
 # Ok(()) }
 ```
 
+## Cypher
+
+`cypher_query` and `cypher_mutate` take one openCypher query and return the same results as their
+GQL counterparts. The Router reads the Cypher into the GQL it means, so it plans and runs as that
+GQL does; `MERGE` and `CALL` are refused for now. `$name` parameters bind like GQL parameters.
+
+```rust,no_run
+# use gleaph_sdk::{connect, transport::GleaphClientOptions, gql};
+# async fn run() -> Result<(), Box<dyn std::error::Error>> {
+# let client = connect(GleaphClientOptions::new("rrkah-fqaaa-aaaaa-aaaaq-cai".parse()?))?;
+let rows = client
+    .cypher_query(gql!(
+        "MATCH (p:Person)-[:KNOWS*1..2]->(f:Person) WHERE p.name = $name RETURN f.name AS friend",
+        { name: "alice" }
+    ))
+    .await?;
+
+let request = client.mutation_request().await?;
+client
+    .cypher_mutate(
+        gql!("MATCH (p:Person {name: $name}) SET p.age = $age", { name: "alice", age: 31 }),
+        request,
+    )
+    .await?;
+# Ok(()) }
+```
+
 ## Idempotent mutations and retries
 
 `gql_mutate`, `prepared_mutate`, and bulk-load `Start` run under a `MutationRequest { session,

@@ -59,9 +59,10 @@ because the project tsconfig is not consumed when files are listed):
 - **Query languages have one source.** The `languages` array in `index.astro` gives each
   language a `status` (`available`, `beta` or `planned`) and its version of the stage question.
   The language band, the stage tabs, the stage caption, the GQL section and the FAQ all read it, so
-  moving a language to another status is a one-line change. GQL and SQL/PGQ are available,
-  natural language is in beta and Cypher is planned. `sqlSentence` states what SQL covers and what it does
-  not (RIGHT and FULL JOIN, CASCADE, the PostgreSQL wire protocol); update it with the leaph pin.
+  moving a language to another status is a one-line change. GQL, SQL/PGQ and Cypher are
+  available and natural language is in beta. `sqlSentence` states what SQL covers and what it does
+  not (RIGHT and FULL JOIN, CASCADE, the PostgreSQL wire protocol), and `cypherSentence` does the
+  same for Cypher (MERGE, CALL); update them with the leaph pin.
 - **Natural language is shown as the beta ships it.** The beta's routing model runs on chain, which is
   what the hero's "Native on-chain intelligence" refers to. It matches a question to one of the
   graph's published prepared queries and fills in its typed parameters; it never writes a query
@@ -190,7 +191,8 @@ rendered below the closing band.
   GQL section's query from `document-text-search.gql`; keep both in sync with those files. The
   SQL/PGQ text is the same query with `SEARCH` inside `GRAPH_TABLE`; leaph-sql's
   `search_ranks_the_matches` test plans that text against the GQL, so change both together. The
-  Cypher text is written for the page and nothing executes it yet. The stage's result row
+  Cypher text is the same query in openCypher; leaph's `reads_the_landing_page_query` test plans
+  it against the GQL, so change both together. The stage's result row
   and the traversal figure follow the demo's seed data; the other figures use example values,
   not benchmark claims.
 - The `FAQPage` JSON-LD is generated from the same `faq` array as the visible FAQ, so the

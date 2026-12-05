@@ -60,6 +60,11 @@ interface GleaphActorMethods {
     params: Uint8Array,
     read_mode: ReadMode,
   ): Promise<Result<GqlQueryWireResult>>;
+  cypher_query(
+    cypher: string,
+    params: Uint8Array,
+    read_mode: ReadMode,
+  ): Promise<Result<GqlQueryWireResult>>;
   open_mutation_session(): Promise<Result<bigint>>;
   mutation_status(
     graph_name: [] | [string],
@@ -79,6 +84,11 @@ interface GleaphActorMethods {
   ): Promise<Result<GqlQueryWireResult>>;
   sql_mutate(
     sql: string,
+    params: Uint8Array,
+    request: MutationRequest,
+  ): Promise<Result<GqlQueryWireResult>>;
+  cypher_mutate(
+    cypher: string,
     params: Uint8Array,
     request: MutationRequest,
   ): Promise<Result<GqlQueryWireResult>>;
@@ -341,6 +351,14 @@ class IcGleaphTransport implements GleaphTransport {
     );
   }
 
+  async cypherQuery(request: ApiQueryRequest): Promise<GqlQueryResult> {
+    return toGqlQueryResult(
+      unwrapResult<GqlQueryWireResult>(
+        await this.actor.cypher_query(request.query, encodeParams(request.params), { Eventual: null }),
+      ),
+    );
+  }
+
   async openMutationSession(): Promise<bigint> {
     return unwrapResult<bigint>(await this.actor.open_mutation_session());
   }
@@ -385,6 +403,14 @@ class IcGleaphTransport implements GleaphTransport {
     return toGqlQueryResult(
       unwrapResult<GqlQueryWireResult>(
         await this.actor.sql_mutate(request.query, encodeParams(request.params), request.request),
+      ),
+    );
+  }
+
+  async cypherMutate(request: SessionMutation<ApiMutationRequest>): Promise<GqlQueryResult> {
+    return toGqlQueryResult(
+      unwrapResult<GqlQueryWireResult>(
+        await this.actor.cypher_mutate(request.query, encodeParams(request.params), request.request),
       ),
     );
   }

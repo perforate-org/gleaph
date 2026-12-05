@@ -501,6 +501,11 @@ export const graphIdlFactory = ({ IDL: LocalIDL }: { IDL: typeof IDL }) =>
       [LocalIDL.Variant({ Ok: GqlQueryResult, Err: RouterError })],
       ["composite_query"],
     ),
+    cypher_query: LocalIDL.Func(
+      [LocalIDL.Text, LocalIDL.Vec(LocalIDL.Nat8), ReadMode],
+      [LocalIDL.Variant({ Ok: GqlQueryResult, Err: RouterError })],
+      ["composite_query"],
+    ),
     explain: LocalIDL.Func(
       [LocalIDL.Text],
       [LocalIDL.Variant({ Ok: ApiPlanResponse, Err: RouterError })],
@@ -542,6 +547,11 @@ export const graphIdlFactory = ({ IDL: LocalIDL }: { IDL: typeof IDL }) =>
       [],
     ),
     sql_mutate: LocalIDL.Func(
+      [LocalIDL.Text, LocalIDL.Vec(LocalIDL.Nat8), MutationRequest],
+      [LocalIDL.Variant({ Ok: GqlQueryResult, Err: RouterError })],
+      [],
+    ),
+    cypher_mutate: LocalIDL.Func(
       [LocalIDL.Text, LocalIDL.Vec(LocalIDL.Nat8), MutationRequest],
       [LocalIDL.Variant({ Ok: GqlQueryResult, Err: RouterError })],
       [],
