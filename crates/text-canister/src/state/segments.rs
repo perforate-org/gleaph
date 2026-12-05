@@ -58,7 +58,7 @@ use concorde_rank::{Bm25Params, CollectionStats};
 use concorde_segment::{
     Analyzer, Deletions, Document, FieldId, FieldSpec, FieldStats, Found, Merge, PhraseQuery,
     Positions, Progress, Schema, Segment, SegmentWriter, Source, Spool, SpoolError, Stream, View,
-    search, search_phrase,
+    WordQuery, search_phrase, search_words,
 };
 use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 
@@ -727,17 +727,17 @@ impl<M: Memory + Clone> SegmentIndex<M> {
         id
     }
 
-    /// The `k` live documents that score best for `terms` with BM25, best first (score
+    /// The `k` live documents that score best for `query` with BM25, best first (score
     /// descending, then key ascending). With `candidates` (ascending), only those keys rank.
     pub(crate) fn search(
         &self,
-        terms: &[String],
+        query: &WordQuery,
         k: usize,
         candidates: Option<&[u64]>,
     ) -> Vec<KeyScore> {
-        let terms: Vec<&[u8]> = terms.iter().map(String::as_bytes).collect();
         self.with_views(candidates, |views| {
-            search(views, BODY, &terms, Bm25Params::default(), k).expect("stored segments decode")
+            search_words(views, BODY, query, Bm25Params::default(), k)
+                .expect("stored segments decode")
         })
     }
 
@@ -1142,6 +1142,11 @@ mod tests {
     use super::*;
     use ic_stable_structures::VectorMemory;
 
+    /// A query for `term` alone.
+    fn exact(term: &str) -> WordQuery {
+        WordQuery::new([concorde_segment::Word::Exact(term.as_bytes())])
+    }
+
     fn memories() -> SegmentMemories<VectorMemory> {
         SegmentMemories {
             rows: VectorMemory::default(),
@@ -1215,7 +1220,7 @@ mod tests {
         assert!(index.late.is_empty() && index.spool.is_empty());
         for word in ["all", "fresh", "w3", "w11"] {
             let mut found: Vec<u64> = index
-                .search(&[word.to_owned()], usize::MAX >> 1, None)
+                .search(&exact(word), usize::MAX >> 1, None)
                 .into_iter()
                 .map(|hit| hit.0)
                 .collect();
@@ -1329,8 +1334,8 @@ mod tests {
             (2, None),
             (3, None),
         ]));
-        assert_eq!(index.search(&["old".to_owned()], 10, None), []);
-        let hits = index.search(&["words".to_owned()], 10, None);
+        assert_eq!(index.search(&exact("old"), 10, None), []);
+        let hits = index.search(&exact("words"), 10, None);
         assert_eq!(hits.iter().map(|hit| hit.0).collect::<Vec<_>>(), [1]);
         let totals = index.totals();
         assert_eq!((totals.segments, totals.docs, totals.deleted), (2, 3, 2));
@@ -1489,9 +1494,9 @@ mod tests {
             (3, units("b")),
         ]));
         index.seal(HeapMap::from([(4, units("a"))]));
-        let all = index.search(&["a".to_owned()], 10, None);
+        let all = index.search(&exact("a"), 10, None);
         assert_eq!(all.len(), 3);
-        let only = index.search(&["a".to_owned()], 10, Some(&[2, 3, 4, 9]));
+        let only = index.search(&exact("a"), 10, Some(&[2, 3, 4, 9]));
         let keys: Vec<u64> = only.iter().map(|hit| hit.0).collect();
         assert_eq!(keys.len(), 2);
         assert!(keys.contains(&2) && keys.contains(&4));

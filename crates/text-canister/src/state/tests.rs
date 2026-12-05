@@ -1100,6 +1100,58 @@ fn quoted_runs_in_a_term_query_are_required_phrases() {
 }
 
 #[test]
+fn star_and_tilde_expand_words_across_segments() {
+    let mut stores = TextStores::init_with_options(
+        fresh_regions(),
+        Some(ANALYZER_MULTILINGUAL),
+        Vec::new(),
+        Some(CreationOptions {
+            positions: TextPositions::Kept,
+            ..Default::default()
+        }),
+    );
+    stores
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![doc(1, "a graph database"), doc(2, "datasets of graphs")],
+        )
+        .expect("ingest");
+    flush_all(&mut stores);
+    stores
+        .enqueue_ingest(
+            Writer::Backfill,
+            vec![doc(3, "東京タワーの夜景"), doc(4, "data")],
+        )
+        .expect("ingest");
+    flush_all(&mut stores);
+    let ranked = |query: &str| {
+        let mut keys = keys_of(&stores.search(query, 10).expect("search"));
+        keys.sort_unstable();
+        keys
+    };
+    // A prefix reaches every segment's words that start with it, and no other.
+    assert_eq!(ranked("data*"), [1, 2, 4]);
+    assert_eq!(ranked("databa*"), [1]);
+    assert_eq!(ranked("databa"), [] as [u64; 0]);
+    // A typo finds the nearest words; `~0` forgives none.
+    assert_eq!(ranked("databse~"), [1]);
+    assert_eq!(ranked("grahp~1"), [1]);
+    assert_eq!(ranked("databse~0"), [] as [u64; 0]);
+    // A CJK run continues from its last character.
+    assert_eq!(ranked("東京タ*"), [3]);
+    // Operators outside quotes add to a phrase query's score; inside they are punctuation.
+    assert_eq!(ranked("\"graph database\" datase~"), [1]);
+    assert_eq!(ranked("\"data*\""), [4]);
+    // The candidate form expands the same way.
+    let candidates = keys_of(
+        &stores
+            .search_candidates("data*", &[2, 3])
+            .expect("candidates"),
+    );
+    assert_eq!(candidates, [2]);
+}
+
+#[test]
 fn applied_pending_ops_return_their_runs_to_the_arena() {
     // Each enqueued op takes an arena run; once applied it is freed and the next op reuses it,
     // so a log that keeps cycling leaves the arena where the first cycle took it.

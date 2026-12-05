@@ -121,6 +121,14 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
+/// True for a unit that is a word of a script written with spaces between words, whole:
+/// neither a bigram nor a stem, and no character of a run the analyzer splits itself. A
+/// prefix or a typo applies to such a word as written.
+pub(crate) fn is_spaced_word(unit: &str) -> bool {
+    !unit.starts_with([BIGRAM_FIELD, STEM_FIELD])
+        && unit.chars().all(|c| classify(c) == ScriptClass::Word)
+}
+
 /// The dispatch unit of the composite: a maximal run of characters of one class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ScriptClass {
