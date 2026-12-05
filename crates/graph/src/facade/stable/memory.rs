@@ -15,58 +15,38 @@ use ic_stable_structures::{Memory as StableMemory, StableCell};
 use ic_stable_variable_memory_manager::{MemoryManager, VirtualMemory};
 use std::cell::RefCell;
 
-// MemoryIds 0-30 held ic-stable-lara's forward and reverse graphs (vertices, buckets, edge slabs,
-// spill, free spans, inline value slabs) and its deferred maintenance queue; 53-54 its tree block
-// stores. lara-graph replaced it (ADR 0136); they remain reserved and are not allocated.
-// MemoryId 31 was formerly DIRTY_WORK_ITEMS. It remains reserved and is not allocated.
-
-// --- Graph facade core (7 memories) ---
-// MemoryId 32 was formerly VERTEX_LABEL_SETS; vertex labels live in the topology store (ADR 0136).
-// It remains reserved and is not allocated.
-const VERTEX_PROPERTIES: MemoryId = MemoryId::new(33);
-const EDGE_PROPERTIES: MemoryId = MemoryId::new(34);
-// MemoryId 35 was formerly EDGE_ALIASES. It remains reserved and is not allocated.
-const GRAPH_METADATA: MemoryId = MemoryId::new(36);
-const LABEL_STATS_DELTA_SEQ: MemoryId = MemoryId::new(37);
-const LABEL_STATS_DELTA_LOG: MemoryId = MemoryId::new(38);
-const GRAPH_MUTATION_JOURNAL: MemoryId = MemoryId::new(39);
-
-// MemoryId 40 was PENDING_VERTEX_PURGES (ADR 0021); a detaching vertex is the topology's own
-// `VertexState::Detaching` now (ADR 0136).
+// --- Graph facade core (6 memories) ---
+const VERTEX_PROPERTIES: MemoryId = MemoryId::new(0);
+const EDGE_PROPERTIES: MemoryId = MemoryId::new(1);
+const GRAPH_METADATA: MemoryId = MemoryId::new(2);
+const LABEL_STATS_DELTA_SEQ: MemoryId = MemoryId::new(3);
+const LABEL_STATS_DELTA_LOG: MemoryId = MemoryId::new(4);
+const GRAPH_MUTATION_JOURNAL: MemoryId = MemoryId::new(5);
 
 // --- Federated index repair journal (ADR 0023) (1 memory) ---
-const INDEX_REPAIR_JOURNAL: MemoryId = MemoryId::new(41);
+const INDEX_REPAIR_JOURNAL: MemoryId = MemoryId::new(6);
 
 // --- Cross-shard uniqueness: pinned unique-effect outbox (ADR 0030) (1 memory) ---
-const UNIQUE_EFFECT_OUTBOX: MemoryId = MemoryId::new(42);
+const UNIQUE_EFFECT_OUTBOX: MemoryId = MemoryId::new(7);
 
 // --- ShardLocalGlobal fast path: graph-shard-local unique value table (ADR 0030) (1 memory) ---
-const GRAPH_LOCAL_UNIQUE_VALUES: MemoryId = MemoryId::new(43);
-
-// MemoryIds 44-45 were formerly VERTEX_EMBEDDINGS / VERTEX_EMBEDDING_INCARNATIONS.
-// They remain reserved and are not allocated: the vector canister owns embedding bytes (ADR 0064).
+const GRAPH_LOCAL_UNIQUE_VALUES: MemoryId = MemoryId::new(8);
 
 // --- Durable derived-index outbox (0088) (1 memory) ---
-const DERIVED_INDEX_OUTBOX: MemoryId = MemoryId::new(46);
+const DERIVED_INDEX_OUTBOX: MemoryId = MemoryId::new(9);
 
-// MemoryIds 47-50 remain reserved after removal of the former adaptive counterpart substrate.
 // --- ADR 0059 canonical export scopes (1 memory) ---
-const CANONICAL_EXPORT_SCOPES: MemoryId = MemoryId::new(51);
+const CANONICAL_EXPORT_SCOPES: MemoryId = MemoryId::new(10);
 
 // --- Exact ordinary derived-index pending floor (1 memory) ---
-const INDEX_PENDING_FLOOR: MemoryId = MemoryId::new(52);
-
-// MemoryId 55 was formerly VERTEX_LABEL_POSTINGS (ADR 0123); the postings live in the topology
-// store with the label sets (ADR 0136). It remains reserved and is not allocated.
+const INDEX_PENDING_FLOOR: MemoryId = MemoryId::new(11);
 
 // --- Topology store: lara-graph's four memories, in `MemoryRole::ALL` order (ADR 0136) ---
-const TOPOLOGY_NODES: MemoryId = MemoryId::new(56);
-const TOPOLOGY_PAGES: MemoryId = MemoryId::new(57);
-// MemoryIds 58-60 were the edge directory and the label bucket lists' pages and directory;
-// lara-graph keeps them in the pages memory now. They remain reserved and are not allocated.
-const TOPOLOGY_NODE_LABELS: MemoryId = MemoryId::new(61);
+const TOPOLOGY_NODES: MemoryId = MemoryId::new(12);
+const TOPOLOGY_PAGES: MemoryId = MemoryId::new(13);
+const TOPOLOGY_NODE_LABELS: MemoryId = MemoryId::new(14);
 /// Proxy records; empty until sharding adds a proxy (ADR 0136).
-const TOPOLOGY_PROXIES: MemoryId = MemoryId::new(62);
+const TOPOLOGY_PROXIES: MemoryId = MemoryId::new(15);
 /// The memories of the topology store, indexed by `MemoryRole::index`.
 const TOPOLOGY_MEMORIES: [MemoryId; 4] = [
     TOPOLOGY_NODES,
@@ -76,16 +56,16 @@ const TOPOLOGY_MEMORIES: [MemoryId; 4] = [
 ];
 
 // --- Topology maintenance work list (ADR 0136) (1 memory) ---
-const TOPOLOGY_WORK_LIST: MemoryId = MemoryId::new(63);
+const TOPOLOGY_WORK_LIST: MemoryId = MemoryId::new(16);
 
 // --- Property bucket bodies: the slots `VERTEX_PROPERTIES` / `EDGE_PROPERTIES` point into (2) ---
-const VERTEX_PROPERTY_BODIES: MemoryId = MemoryId::new(64);
-const EDGE_PROPERTY_BODIES: MemoryId = MemoryId::new(65);
+const VERTEX_PROPERTY_BODIES: MemoryId = MemoryId::new(17);
+const EDGE_PROPERTY_BODIES: MemoryId = MemoryId::new(18);
 
 // --- Router retirement watermark (1 memory) ---
 /// The Router's retired watermark: every mutation id below it is settled for good, so the
-/// journal (`MemoryId` 39) holds none of them and refuses any request for them.
-const RETIRED_WATERMARK: MemoryId = MemoryId::new(66);
+/// journal (`GRAPH_MUTATION_JOURNAL`) holds none of them and refuses any request for them.
+const RETIRED_WATERMARK: MemoryId = MemoryId::new(19);
 
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
@@ -181,34 +161,26 @@ pub(crate) fn work_list_memory() -> Memory {
 pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::StableMemoryStats {
     const WASM_PAGE_SIZE: u64 = 65_536;
     const REGIONS: &[(&str, u8, MemoryId)] = &[
-        // MemoryIds 0-30 are reserved after ic-stable-lara's removal.
-        // MemoryId 31 is reserved after DIRTY_WORK_ITEMS removal.
-        // MemoryId 32 is reserved after VERTEX_LABEL_SETS removal.
-        ("vertex_properties", 33, VERTEX_PROPERTIES),
-        ("edge_properties", 34, EDGE_PROPERTIES),
-        // MemoryId 35 is reserved after EDGE_ALIASES removal.
-        ("graph_metadata", 36, GRAPH_METADATA),
-        ("label_stats_delta_seq", 37, LABEL_STATS_DELTA_SEQ),
-        ("label_stats_delta_log", 38, LABEL_STATS_DELTA_LOG),
-        ("graph_mutation_journal", 39, GRAPH_MUTATION_JOURNAL),
-        // MemoryId 40 is reserved after PENDING_VERTEX_PURGES removal.
-        ("index_repair_journal", 41, INDEX_REPAIR_JOURNAL),
-        ("unique_effect_outbox", 42, UNIQUE_EFFECT_OUTBOX),
-        ("graph_local_unique_values", 43, GRAPH_LOCAL_UNIQUE_VALUES),
-        // MemoryIds 44-45 are reserved after VERTEX_EMBEDDINGS / VERTEX_EMBEDDING_INCARNATIONS removal.
-        ("derived_index_outbox", 46, DERIVED_INDEX_OUTBOX),
-        ("canonical_export_scopes", 51, CANONICAL_EXPORT_SCOPES),
-        ("index_pending_floor", 52, INDEX_PENDING_FLOOR),
-        // MemoryIds 53-55 are reserved after ic-stable-lara's and VERTEX_LABEL_POSTINGS' removal.
-        ("topology_nodes", 56, TOPOLOGY_NODES),
-        ("topology_pages", 57, TOPOLOGY_PAGES),
-        // MemoryIds 58-60 are reserved: lara-graph folded them into its pages memory.
-        ("topology_node_labels", 61, TOPOLOGY_NODE_LABELS),
-        ("topology_proxies", 62, TOPOLOGY_PROXIES),
-        ("topology_work_list", 63, TOPOLOGY_WORK_LIST),
-        ("vertex_property_bodies", 64, VERTEX_PROPERTY_BODIES),
-        ("edge_property_bodies", 65, EDGE_PROPERTY_BODIES),
-        ("retired_watermark", 66, RETIRED_WATERMARK),
+        ("vertex_properties", 0, VERTEX_PROPERTIES),
+        ("edge_properties", 1, EDGE_PROPERTIES),
+        ("graph_metadata", 2, GRAPH_METADATA),
+        ("label_stats_delta_seq", 3, LABEL_STATS_DELTA_SEQ),
+        ("label_stats_delta_log", 4, LABEL_STATS_DELTA_LOG),
+        ("graph_mutation_journal", 5, GRAPH_MUTATION_JOURNAL),
+        ("index_repair_journal", 6, INDEX_REPAIR_JOURNAL),
+        ("unique_effect_outbox", 7, UNIQUE_EFFECT_OUTBOX),
+        ("graph_local_unique_values", 8, GRAPH_LOCAL_UNIQUE_VALUES),
+        ("derived_index_outbox", 9, DERIVED_INDEX_OUTBOX),
+        ("canonical_export_scopes", 10, CANONICAL_EXPORT_SCOPES),
+        ("index_pending_floor", 11, INDEX_PENDING_FLOOR),
+        ("topology_nodes", 12, TOPOLOGY_NODES),
+        ("topology_pages", 13, TOPOLOGY_PAGES),
+        ("topology_node_labels", 14, TOPOLOGY_NODE_LABELS),
+        ("topology_proxies", 15, TOPOLOGY_PROXIES),
+        ("topology_work_list", 16, TOPOLOGY_WORK_LIST),
+        ("vertex_property_bodies", 17, VERTEX_PROPERTY_BODIES),
+        ("edge_property_bodies", 18, EDGE_PROPERTY_BODIES),
+        ("retired_watermark", 19, RETIRED_WATERMARK),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -367,19 +339,19 @@ mod tests {
                 let mut floor = init_index_pending_floor();
 
                 let repair_rows = repair
-                    .prepare_append_all(41_041, [sentinel_op(41, 1)])
+                    .prepare_append_all(6_006, [sentinel_op(6, 1)])
                     .expect("prepare repair sentinel");
                 let repair_sequence = repair_rows[0].0;
                 repair.append_prepared(repair_rows);
 
                 let outbox_rows = outbox
-                    .prepare_append_all(46_046, [sentinel_op(46, 2)])
+                    .prepare_append_all(9_009, [sentinel_op(9, 2)])
                     .expect("prepare outbox sentinel");
                 let outbox_sequence = outbox_rows[0].0;
                 outbox.append_prepared(outbox_rows);
 
                 let floor_key = super::super::index_pending_floor::IndexPendingFloorKey::new(
-                    52_052,
+                    11_011,
                     super::super::index_pending_floor::IndexPendingFloorOwner::DerivedIndexOutbox,
                     52,
                 )
@@ -388,13 +360,13 @@ mod tests {
 
                 assert_eq!(
                     repair.get(repair_sequence).map(|row| row.mutation_id),
-                    Some(41_041)
+                    Some(6_006)
                 );
                 assert_eq!(
                     outbox.get(outbox_sequence).map(|row| row.mutation_id),
-                    Some(46_046)
+                    Some(9_009)
                 );
-                assert_eq!(floor.min_mutation_id(), Some(52_052));
+                assert_eq!(floor.min_mutation_id(), Some(11_011));
 
                 (repair_sequence, outbox_sequence, floor_key)
             };
@@ -407,31 +379,31 @@ mod tests {
             assert_eq!(outbox.len(), 1);
             assert_eq!(
                 repair.get(repair_sequence).map(|row| row.mutation_id),
-                Some(41_041)
+                Some(6_006)
             );
             assert_eq!(
                 outbox.get(outbox_sequence).map(|row| row.mutation_id),
-                Some(46_046)
+                Some(9_009)
             );
             assert!(floor.contains(&floor_key));
-            assert_eq!(floor.min_mutation_id(), Some(52_052));
+            assert_eq!(floor.min_mutation_id(), Some(11_011));
         }));
         MEMORY_MANAGER.with(|manager| manager.replace(previous_manager));
         result.expect("current layout stable regions must remain independent");
     }
 
     #[test]
-    fn nested_canonical_export_scope_reopens_on_memory_id_51() {
+    fn nested_canonical_export_scope_reopens_on_its_region() {
         // The region binding itself is part of the contract: the canonical-export scope store
-        // owns exactly MemoryId 51 and no other Graph region may claim it.
+        // owns exactly `CANONICAL_EXPORT_SCOPES` and no other Graph region may claim it.
         assert_eq!(
-            GRAPH_STABLE_LAYOUT.regions[51].symbol,
+            GRAPH_STABLE_LAYOUT.regions[10].symbol,
             "CANONICAL_EXPORT_SCOPES"
         );
         let previous_manager =
             MEMORY_MANAGER.with(|manager| manager.replace(init_memory_manager()));
         let result = catch_unwind(AssertUnwindSafe(|| {
-            let physical = PhysicalIndexId::new(51_051).expect("non-zero physical id");
+            let physical = PhysicalIndexId::new(10_010).expect("non-zero physical id");
             let record = CanonicalExportRecord {
                 scope: CanonicalExportScope {
                     graph_id: GraphId::from_raw(3),
@@ -455,12 +427,12 @@ mod tests {
             };
             init_canonical_export_scopes().insert(physical, record.clone());
 
-            // Reopen the same stable memory through the MemoryId 51 binding and require the
-            // exact nested `record_source` plus lifecycle watermarks — a kernel-only byte
-            // round trip does not satisfy this persistence gate.
+            // Reopen the same stable memory through the `CANONICAL_EXPORT_SCOPES` binding and
+            // require the exact nested `record_source` plus lifecycle watermarks — a kernel-only
+            // byte round trip does not satisfy this persistence gate.
             let reopened = init_canonical_export_scopes()
                 .get(physical)
-                .expect("canonical export record survives reopen on MemoryId 51");
+                .expect("canonical export record survives reopen on CANONICAL_EXPORT_SCOPES");
             assert_eq!(reopened, record);
             assert_eq!(
                 reopened.scope.target,
@@ -475,19 +447,14 @@ mod tests {
             );
         }));
         MEMORY_MANAGER.with(|manager| manager.replace(previous_manager));
-        result.expect("nested canonical export scope must reopen on MemoryId 51");
+        result.expect("nested canonical export scope must reopen on CANONICAL_EXPORT_SCOPES");
     }
 
     #[test]
     fn stable_memory_stats_covers_every_graph_region() {
         let stats = stable_memory_stats();
 
-        let allocated_region_count = GRAPH_STABLE_LAYOUT
-            .regions
-            .iter()
-            .filter(|region| region.owner_domain != "reserved")
-            .count();
-        assert_eq!(stats.regions.len(), allocated_region_count);
+        assert_eq!(stats.regions.len(), GRAPH_STABLE_LAYOUT.regions.len());
         assert_eq!(
             stats.logical_total_pages,
             stats
@@ -516,14 +483,13 @@ mod tests {
         );
         assert_eq!(
             stats.regions.first().map(|region| region.memory_id),
-            Some(33)
+            Some(0)
         );
         assert_eq!(
             stats.regions.last().map(|region| region.memory_id),
             GRAPH_STABLE_LAYOUT
                 .regions
                 .iter()
-                .filter(|region| region.owner_domain != "reserved")
                 .map(|region| region.memory_id)
                 .max()
         );
@@ -533,7 +499,7 @@ mod tests {
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((66, "retired_watermark"))
+            Some((19, "retired_watermark"))
         );
     }
 }

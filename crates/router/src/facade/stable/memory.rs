@@ -116,6 +116,11 @@ const ROUTER_VECTOR_INDEXES: MemoryId = MemoryId::new(42);
 // --- control: global vector dispatch activation flag ---
 const ROUTER_VECTOR_DISPATCH_ACTIVATION: MemoryId = MemoryId::new(43);
 
+// --- idempotency: unsettled client mutations ---
+/// `MutationId → ()`: the unsettled mutations of the client mutation journal (`MemoryId` 7), kept
+/// by the journal itself; the lowest is the retired watermark Graphs prune their journals to.
+const ROUTER_UNSETTLED_MUTATIONS: MemoryId = MemoryId::new(44);
+
 // --- provisioning: pre-creation issuance intent catalog (ADR 0035) ---
 const ROUTER_PROVISIONING_REQUESTS: MemoryId = MemoryId::new(45);
 const ROUTER_PROVISIONING_BY_GRAPH: MemoryId = MemoryId::new(46);
@@ -159,9 +164,6 @@ const ROUTER_TEXT_BACKFILL_BUILDS: MemoryId = MemoryId::new(58);
 /// `session id → MutationSession`: owner, lease end and acknowledgement mark of each live
 /// client mutation session; the client mutation journal (`MemoryId` 7) keys requests by session.
 const ROUTER_MUTATION_SESSIONS: MemoryId = MemoryId::new(59);
-/// `MutationId → ()`: the unsettled mutations of the client mutation journal (`MemoryId` 7), kept
-/// by the journal itself; the lowest is the retired watermark Graphs prune their journals to.
-const ROUTER_UNSETTLED_MUTATIONS: MemoryId = MemoryId::new(60);
 
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GraphShardList {
@@ -803,21 +805,16 @@ mod tests {
 
     #[test]
     fn initial_memory_policy_covers_each_router_region_once() {
-        // 44 is a hole: the retired vector maintenance policies.
-        const HOLES: [u8; 1] = [44];
-        assert_eq!(ROUTER_MEMORY_MANAGER_POLICIES.len(), 61 - HOLES.len());
+        assert_eq!(ROUTER_MEMORY_MANAGER_POLICIES.len(), 60);
         let ids: HashSet<u8> = ROUTER_MEMORY_MANAGER_POLICIES
             .iter()
             .map(|(id, _)| {
-                (0..=60)
+                (0..60)
                     .find(|candidate| *id == MemoryId::new(*candidate))
                     .expect("policy id is in the Router layout")
             })
             .collect();
-        assert_eq!(ids.len(), 61 - HOLES.len());
-        for id in 0..=60 {
-            assert_eq!(ids.contains(&id), !HOLES.contains(&id), "{id}");
-        }
+        assert_eq!(ids, (0..60).collect::<HashSet<u8>>());
     }
 
     #[test]

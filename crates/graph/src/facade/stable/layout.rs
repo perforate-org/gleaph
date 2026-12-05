@@ -13,10 +13,10 @@ mod tests {
     #[test]
     fn graph_canister_layout_registry() {
         validate_layout(&GRAPH_STABLE_LAYOUT).expect("graph layout invariants");
-        assert_eq!(STABLE_REGION_COUNT, 67);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(66));
+        assert_eq!(STABLE_REGION_COUNT, 20);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(19));
         assert_eq!(
-            GRAPH_STABLE_LAYOUT.regions[52].symbol,
+            GRAPH_STABLE_LAYOUT.regions[11].symbol,
             "INDEX_PENDING_FLOOR"
         );
     }
