@@ -12,6 +12,7 @@
 //!   list that compacts reports every move ([`work`], Decision 6).
 
 pub(crate) mod change;
+pub(crate) mod columns;
 pub(crate) mod counterpart;
 mod error;
 pub(crate) mod insert;

@@ -72,6 +72,10 @@ const RETIRED_WATERMARK: MemoryId = MemoryId::new(19);
 /// was added, and the vertices a write touched meanwhile.
 const DEFAULT_FILLS: MemoryId = MemoryId::new(20);
 
+// --- Vertex columns (1 memory) ---
+/// The properties kept in the topology store's node columns, and their scalars.
+const VERTEX_COLUMNS: MemoryId = MemoryId::new(21);
+
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
 /// First extent, in pages, of every graph region. A page each: the variable manager doubles a
@@ -126,6 +130,8 @@ pub(crate) type StableCanonicalExportScopes = CanonicalExportScopeStore<Memory>;
 pub(crate) type StableIndexPendingFloor = super::index_pending_floor::IndexPendingFloor<Memory>;
 /// Default fills and the vertices written during them (ADR 0149).
 pub(crate) type StableDefaultFills = super::default_fills::DefaultFills<Memory>;
+/// The properties kept in vertex columns.
+pub(crate) type StableVertexColumns = super::vertex_columns::VertexColumns<Memory>;
 
 #[cfg(feature = "canbench_standard_manager")]
 fn init_memory_manager() -> MemoryManager<DefaultMemoryImpl> {
@@ -189,6 +195,7 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("edge_property_bodies", 18, EDGE_PROPERTY_BODIES),
         ("retired_watermark", 19, RETIRED_WATERMARK),
         ("default_fills", 20, DEFAULT_FILLS),
+        ("vertex_columns", 21, VERTEX_COLUMNS),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -307,6 +314,12 @@ pub(crate) fn init_canonical_export_scopes() -> StableCanonicalExportScopes {
 
 pub(crate) fn init_default_fills() -> StableDefaultFills {
     super::default_fills::DefaultFills::init(MEMORY_MANAGER.with(|m| m.borrow().get(DEFAULT_FILLS)))
+}
+
+pub(crate) fn init_vertex_columns() -> StableVertexColumns {
+    super::vertex_columns::VertexColumns::init(
+        MEMORY_MANAGER.with(|m| m.borrow().get(VERTEX_COLUMNS)),
+    )
 }
 
 pub(crate) fn init_index_pending_floor() -> StableIndexPendingFloor {
@@ -505,13 +518,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 21);
+        assert_eq!(stats.regions.len(), 22);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((20, "default_fills"))
+            Some((21, "vertex_columns"))
         );
     }
 }

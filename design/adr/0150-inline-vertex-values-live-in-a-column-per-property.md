@@ -1,0 +1,16 @@
+# Inline vertex values live in a column per property
+
+A vertex property that a node type declares `INLINE` gets one lara-graph node column for the whole shard: every vertex whose value for it has the declared scalar type keeps that value in the column, whatever its labels, and any other value stays in the property rows. A write moves the value to its home and takes it out of the other, so a vertex has one value per property in exactly one place.
+
+The column follows the property, not the label, because GQL gives a vertex one value per property: a column per label would hold a vertex's value twice when two of its labels declare the property, and would have to move values whenever a label is added or removed. The scalar type decides membership because a value of another type (a string written to an `INT64` property of an open graph) has to be kept as written.
+
+## Considered Options
+
+- **A column per label (`label × property`).** Matches Kùzu's node tables, but duplicates multi-label vertices and makes label changes rewrite values.
+- **A slot in the 24-byte LARA node record.** Free reads, but every node pays for every inline property of the shard.
+
+## Consequences
+
+- Each read of a vertex property asks the column catalog first, and each read of all of a vertex's properties reads every column; both are cheap while few properties are inline.
+- Values already in the rows when a property becomes inline move to the column on their next write; a scan that relies on the column must move them first.
+- Column values are stored order-preserving, so lara-graph's per-block minimum and byte truncation also serve range filters.

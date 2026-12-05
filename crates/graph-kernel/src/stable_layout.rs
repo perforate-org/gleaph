@@ -490,6 +490,15 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
+        region(
+            "VERTEX_COLUMNS",
+            21,
+            StableMemoryClass::Catalog,
+            "properties",
+            "PropertyId -> vertex column and its scalar: the properties a node type declares INLINE, whose values live in the topology store's node columns",
+            RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
+        ),
     ],
 };
 
@@ -1531,8 +1540,8 @@ mod tests {
     #[test]
     fn graph_layout_registry_matches_baseline() {
         assert_layout(&GRAPH_STABLE_LAYOUT);
-        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 21);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(20));
+        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 22);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(21));
         let symbols: Vec<&str> = GRAPH_STABLE_LAYOUT
             .regions
             .iter()
@@ -1562,6 +1571,7 @@ mod tests {
                 "EDGE_PROPERTY_BODIES",
                 "RETIRED_WATERMARK",
                 "DEFAULT_FILLS",
+                "VERTEX_COLUMNS",
             ]
         );
         assert_eq!(
