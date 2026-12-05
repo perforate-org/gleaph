@@ -3890,6 +3890,9 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         Some(specialized) => specialized,
         None => plan,
     };
+    // `text_snippet` / `text_highlights` leave the plan here: the Graph reads (and the caller
+    // must be granted) the property itself, and the Router marks the final rows below.
+    let (plan, marked) = crate::gql_snippet::Marked::strip(&plan)?;
     // ADR 0074: plan-time data-plane enforcement. Every vertex label, edge
     // label × direction, projected property, and mutation the plan demands must be covered
     // by the caller's effective privileges (`caller ∪ PUBLIC`, ownership-derived tenancy);
@@ -3957,258 +3960,301 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         resolved.graph_id(),
     )?;
 
-    match &v2 {
-        crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan } => {
-            if let Some(result) = crate::gql_search::try_execute_gql_search_with_anchor_embedding(
-                crate::gql_search::SearchEntry {
-                    plan,
-                    graph_id: dispatch.dispatch_graph_id,
-                    params_blob: params,
-                    mode,
-                    stats: &stats,
-                    store: &store,
-                    caller: msg_caller(),
-                },
-                |target, req| async move {
-                    crate::vector_sync::vector_search(target, req)
-                        .await
-                        .map_err(RouterError::Internal)
-                },
-                |target, index_id, subject| async move {
-                    crate::vector_sync::vector_embedding(target, index_id, subject)
-                        .await
-                        .map_err(RouterError::Internal)
-                },
-                crate::gql_text_scan::rank_text,
-            )
-            .await?
-            {
-                return Ok(result);
+    // The graph and plan whose rows the marked calls read; marked plans are not cached (the
+    // cache keeps no record of the calls).
+    let marking = if marked.is_empty() {
+        None
+    } else {
+        match &v2 {
+            crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan } => {
+                Some((dispatch.dispatch_graph_id, plan.clone()))
             }
-            if let Some(result) = crate::gql_text_scan::try_execute_gql_text_scan(
-                crate::gql_search::SearchEntry {
-                    plan,
-                    graph_id: dispatch.dispatch_graph_id,
-                    params_blob: params,
-                    mode,
-                    stats: &stats,
-                    store: &store,
-                    caller: msg_caller(),
-                },
-                None,
-            )
-            .await?
-            {
-                return Ok(result);
+            crate::use_graph::UseGraphV2Dispatch::Single { graph_id, plan } => {
+                Some((*graph_id, plan.clone()))
             }
-        }
-        crate::use_graph::UseGraphV2Dispatch::Single { graph_id, plan } => {
-            let focused_stats = graph_stats_for(*graph_id);
-            if let Some(result) = crate::gql_search::try_execute_gql_search_with_anchor_embedding(
-                crate::gql_search::SearchEntry {
-                    plan,
-                    graph_id: *graph_id,
-                    params_blob: params,
-                    mode,
-                    stats: &focused_stats,
-                    store: &store,
-                    caller: msg_caller(),
-                },
-                |target, req| async move {
-                    crate::vector_sync::vector_search(target, req)
-                        .await
-                        .map_err(RouterError::Internal)
-                },
-                |target, index_id, subject| async move {
-                    crate::vector_sync::vector_embedding(target, index_id, subject)
-                        .await
-                        .map_err(RouterError::Internal)
-                },
-                crate::gql_text_scan::rank_text,
-            )
-            .await?
-            {
-                return Ok(result);
-            }
-            if let Some(result) = crate::gql_text_scan::try_execute_gql_text_scan(
-                crate::gql_search::SearchEntry {
-                    plan,
-                    graph_id: *graph_id,
-                    params_blob: params,
-                    mode,
-                    stats: &focused_stats,
-                    store: &store,
-                    caller: msg_caller(),
-                },
-                None,
-            )
-            .await?
-            {
-                return Ok(result);
-            }
-        }
-        crate::use_graph::UseGraphV2Dispatch::Multi { plan, .. }
-        | crate::use_graph::UseGraphV2Dispatch::Join { plan, .. } => {
-            if leaph_gql_planner::plan_contains_search(plan) {
+            crate::use_graph::UseGraphV2Dispatch::Multi { .. }
+            | crate::use_graph::UseGraphV2Dispatch::Join { .. } => {
                 return Err(RouterError::InvalidArgument(
-                    "GQL SEARCH is only supported for single-graph queries in this slice".into(),
-                ));
-            }
-            if crate::gql_text_scan::plan_mentions_text_score(plan) {
-                return Err(RouterError::InvalidArgument(
-                    "text_score is only supported for single-graph queries in this slice".into(),
+                    "text_snippet and text_highlights are only supported for single-graph queries"
+                        .into(),
                 ));
             }
         }
-    }
-
-    let pmap =
-        decode_gql_params_blob(params).map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
-
-    if let Some((graph_id, vertex_id, chunk)) = bound_vertex {
-        let crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan } = &v2 else {
-            return Err(RouterError::InvalidArgument(
-                "bound vertex mutation cannot change graph context".into(),
-            ));
-        };
-        let shards = store.list_live_shards_for_graph_id(graph_id)?;
-        let index = RouterIndexLookup::from_shards(graph_id, &shards)
-            .map_err(RouterError::InvalidArgument)?;
-        // Authorization/policy lowering above is unchanged. The ordinary mutation owner below
-        // reserves the row before any routing await and journals this exact seed for recovery.
-        let prepared = prepare_mutation_for_batch(
-            DispatchRequest {
-                graph_id,
-                plan_blob: &plan_blob,
-                plans: std::slice::from_ref(plan),
-                pmap: &pmap,
-                params,
-                mode,
-                client_mutation_key,
-                stats: &stats,
-                preflight: None,
-            },
-            &store,
-            shards,
-            &index,
-            caller,
-            None,
-            PrepareOptions {
-                persist_dispatch_envelope: true,
-                bound_vertex: Some((vertex_id, chunk)),
-                ..PrepareOptions::default()
-            },
-        )
-        .await?;
-        return match prepared {
-            PrepareOutcome::Early(result) => Ok(result),
-            PrepareOutcome::Prepared(prepared) => {
-                execute_prepared_mutation(
-                    *prepared,
-                    &store,
-                    caller,
-                    graph_id,
-                    client_mutation_key,
+    };
+    let preflight = if marking.is_some() { None } else { preflight };
+    let mut result = async {
+        match &v2 {
+            crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan } => {
+                if let Some(result) =
+                    crate::gql_search::try_execute_gql_search_with_anchor_embedding(
+                        crate::gql_search::SearchEntry {
+                            plan,
+                            graph_id: dispatch.dispatch_graph_id,
+                            params_blob: params,
+                            mode,
+                            stats: &stats,
+                            store: &store,
+                            caller: msg_caller(),
+                        },
+                        |target, req| async move {
+                            crate::vector_sync::vector_search(target, req)
+                                .await
+                                .map_err(RouterError::Internal)
+                        },
+                        |target, index_id, subject| async move {
+                            crate::vector_sync::vector_embedding(target, index_id, subject)
+                                .await
+                                .map_err(RouterError::Internal)
+                        },
+                        crate::gql_text_scan::rank_text,
+                    )
+                    .await?
+                {
+                    return Ok(result);
+                }
+                if let Some(result) = crate::gql_text_scan::try_execute_gql_text_scan(
+                    crate::gql_search::SearchEntry {
+                        plan,
+                        graph_id: dispatch.dispatch_graph_id,
+                        params_blob: params,
+                        mode,
+                        stats: &stats,
+                        store: &store,
+                        caller: msg_caller(),
+                    },
                     None,
                 )
-                .await
+                .await?
+                {
+                    return Ok(result);
+                }
             }
-        };
-    }
+            crate::use_graph::UseGraphV2Dispatch::Single { graph_id, plan } => {
+                let focused_stats = graph_stats_for(*graph_id);
+                if let Some(result) =
+                    crate::gql_search::try_execute_gql_search_with_anchor_embedding(
+                        crate::gql_search::SearchEntry {
+                            plan,
+                            graph_id: *graph_id,
+                            params_blob: params,
+                            mode,
+                            stats: &focused_stats,
+                            store: &store,
+                            caller: msg_caller(),
+                        },
+                        |target, req| async move {
+                            crate::vector_sync::vector_search(target, req)
+                                .await
+                                .map_err(RouterError::Internal)
+                        },
+                        |target, index_id, subject| async move {
+                            crate::vector_sync::vector_embedding(target, index_id, subject)
+                                .await
+                                .map_err(RouterError::Internal)
+                        },
+                        crate::gql_text_scan::rank_text,
+                    )
+                    .await?
+                {
+                    return Ok(result);
+                }
+                if let Some(result) = crate::gql_text_scan::try_execute_gql_text_scan(
+                    crate::gql_search::SearchEntry {
+                        plan,
+                        graph_id: *graph_id,
+                        params_blob: params,
+                        mode,
+                        stats: &focused_stats,
+                        store: &store,
+                        caller: msg_caller(),
+                    },
+                    None,
+                )
+                .await?
+                {
+                    return Ok(result);
+                }
+            }
+            crate::use_graph::UseGraphV2Dispatch::Multi { plan, .. }
+            | crate::use_graph::UseGraphV2Dispatch::Join { plan, .. } => {
+                if leaph_gql_planner::plan_contains_search(plan) {
+                    return Err(RouterError::InvalidArgument(
+                        "GQL SEARCH is only supported for single-graph queries in this slice"
+                            .into(),
+                    ));
+                }
+                if crate::gql_text_scan::plan_mentions_text_score(plan) {
+                    return Err(RouterError::InvalidArgument(
+                        "text_score is only supported for single-graph queries in this slice"
+                            .into(),
+                    ));
+                }
+            }
+        }
 
-    match v2 {
-        crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan } => {
-            if let Some(ctx) = preflight {
-                ctx.insert_cached_plan(
-                    caller,
-                    resolved.graph_id(),
-                    cache_key.to_string(),
-                    dispatch.dispatch_graph_id,
-                    crate::use_graph::UseGraphV2Dispatch::EffectiveGraph {
-                        plan: cached_plan.clone(),
-                    },
-                    plan_blob.clone(),
-                );
-            }
-            dispatch_plan_blob_with_batch(DispatchRequest {
-                graph_id: dispatch.dispatch_graph_id,
-                plan_blob: &plan_blob,
-                plans: std::slice::from_ref(&plan),
-                pmap: &pmap,
-                params,
-                mode,
-                client_mutation_key,
-                stats: &stats,
-                preflight,
-            })
-            .await
-        }
-        crate::use_graph::UseGraphV2Dispatch::Single { graph_id, plan } => {
-            let stats = graph_stats_for(graph_id);
-            if let Some(ctx) = preflight {
-                ctx.insert_cached_plan(
-                    caller,
-                    resolved.graph_id(),
-                    cache_key.to_string(),
+        let pmap = decode_gql_params_blob(params)
+            .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
+
+        if let Some((graph_id, vertex_id, chunk)) = bound_vertex {
+            let crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan } = &v2 else {
+                return Err(RouterError::InvalidArgument(
+                    "bound vertex mutation cannot change graph context".into(),
+                ));
+            };
+            let shards = store.list_live_shards_for_graph_id(graph_id)?;
+            let index = RouterIndexLookup::from_shards(graph_id, &shards)
+                .map_err(RouterError::InvalidArgument)?;
+            // Authorization/policy lowering above is unchanged. The ordinary mutation owner below
+            // reserves the row before any routing await and journals this exact seed for recovery.
+            let prepared = prepare_mutation_for_batch(
+                DispatchRequest {
                     graph_id,
-                    crate::use_graph::UseGraphV2Dispatch::Single {
-                        graph_id,
-                        plan: cached_plan.clone(),
-                    },
-                    plan_blob.clone(),
-                );
-            }
-            dispatch_plan_blob_with_batch(DispatchRequest {
-                graph_id,
-                plan_blob: &plan_blob,
-                plans: std::slice::from_ref(&plan),
-                pmap: &pmap,
-                params,
-                mode,
-                client_mutation_key,
-                stats: &stats,
-                preflight,
-            })
-            .await
-        }
-        crate::use_graph::UseGraphV2Dispatch::Multi { segments, plan } => {
-            dispatch_multi_graph_use_segments(
-                segments,
-                &plan,
-                UseGraphExecution {
-                    requires_write_path,
+                    plan_blob: &plan_blob,
+                    plans: std::slice::from_ref(plan),
                     pmap: &pmap,
                     params,
                     mode,
                     client_mutation_key,
+                    stats: &stats,
+                    preflight: None,
+                },
+                &store,
+                shards,
+                &index,
+                caller,
+                None,
+                PrepareOptions {
+                    persist_dispatch_envelope: true,
+                    bound_vertex: Some((vertex_id, chunk)),
+                    ..PrepareOptions::default()
                 },
             )
-            .await
+            .await?;
+            return match prepared {
+                PrepareOutcome::Early(result) => Ok(result),
+                PrepareOutcome::Prepared(prepared) => {
+                    execute_prepared_mutation(
+                        *prepared,
+                        &store,
+                        caller,
+                        graph_id,
+                        client_mutation_key,
+                        None,
+                    )
+                    .await
+                }
+            };
         }
-        crate::use_graph::UseGraphV2Dispatch::Join {
-            left,
-            right,
-            join,
-            tail_ops,
-            plan,
-        } => {
-            dispatch_use_graph_join(
+
+        match v2 {
+            crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan } => {
+                if let Some(ctx) = preflight {
+                    ctx.insert_cached_plan(
+                        caller,
+                        resolved.graph_id(),
+                        cache_key.to_string(),
+                        dispatch.dispatch_graph_id,
+                        crate::use_graph::UseGraphV2Dispatch::EffectiveGraph {
+                            plan: cached_plan.clone(),
+                        },
+                        plan_blob.clone(),
+                    );
+                }
+                dispatch_plan_blob_with_batch(DispatchRequest {
+                    graph_id: dispatch.dispatch_graph_id,
+                    plan_blob: &plan_blob,
+                    plans: std::slice::from_ref(&plan),
+                    pmap: &pmap,
+                    params,
+                    mode,
+                    client_mutation_key,
+                    stats: &stats,
+                    preflight,
+                })
+                .await
+            }
+            crate::use_graph::UseGraphV2Dispatch::Single { graph_id, plan } => {
+                let stats = graph_stats_for(graph_id);
+                if let Some(ctx) = preflight {
+                    ctx.insert_cached_plan(
+                        caller,
+                        resolved.graph_id(),
+                        cache_key.to_string(),
+                        graph_id,
+                        crate::use_graph::UseGraphV2Dispatch::Single {
+                            graph_id,
+                            plan: cached_plan.clone(),
+                        },
+                        plan_blob.clone(),
+                    );
+                }
+                dispatch_plan_blob_with_batch(DispatchRequest {
+                    graph_id,
+                    plan_blob: &plan_blob,
+                    plans: std::slice::from_ref(&plan),
+                    pmap: &pmap,
+                    params,
+                    mode,
+                    client_mutation_key,
+                    stats: &stats,
+                    preflight,
+                })
+                .await
+            }
+            crate::use_graph::UseGraphV2Dispatch::Multi { segments, plan } => {
+                dispatch_multi_graph_use_segments(
+                    segments,
+                    &plan,
+                    UseGraphExecution {
+                        requires_write_path,
+                        pmap: &pmap,
+                        params,
+                        mode,
+                        client_mutation_key,
+                    },
+                )
+                .await
+            }
+            crate::use_graph::UseGraphV2Dispatch::Join {
                 left,
                 right,
                 join,
                 tail_ops,
-                &plan,
-                UseGraphExecution {
-                    requires_write_path,
-                    pmap: &pmap,
-                    params,
-                    mode,
-                    client_mutation_key,
-                },
-            )
-            .await
+                plan,
+            } => {
+                dispatch_use_graph_join(
+                    left,
+                    right,
+                    join,
+                    tail_ops,
+                    &plan,
+                    UseGraphExecution {
+                        requires_write_path,
+                        pmap: &pmap,
+                        params,
+                        mode,
+                        client_mutation_key,
+                    },
+                )
+                .await
+            }
         }
     }
+    .await?;
+    if let Some((graph_id, plan)) = &marking {
+        marked
+            .mark(
+                crate::gql_snippet::MarkTarget {
+                    graph_id: *graph_id,
+                    plan,
+                    params_blob: params,
+                    store: &store,
+                },
+                &mut result,
+            )
+            .await?;
+    }
+    Ok(result)
 }
 
 /// What a multi-graph (`USE GRAPH`) dispatch carries for every branch it fans out.

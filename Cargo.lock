@@ -1742,14 +1742,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7439becb5fafc780b6f4de382b1a7a3e70234afe783854a4702ee8adbb838609"
 
 [[package]]
+name = "concorde-highlight"
+version = "0.1.0"
+source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
+
+[[package]]
 name = "concorde-index"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=88ed422#88ed42274cddf73fbd3bc8866292569db2e71c49"
+source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
 
 [[package]]
 name = "concorde-rank"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=88ed422#88ed42274cddf73fbd3bc8866292569db2e71c49"
+source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
 dependencies = [
  "concorde-index",
 ]
@@ -1757,7 +1762,7 @@ dependencies = [
 [[package]]
 name = "concorde-segment"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=88ed422#88ed42274cddf73fbd3bc8866292569db2e71c49"
+source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
 dependencies = [
  "concorde-index",
  "concorde-rank",
@@ -6466,7 +6471,7 @@ dependencies = [
 [[package]]
 name = "morph-dict"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/morph-dict?rev=52fef14239800a865986d37edd94f1496d7ea045#52fef14239800a865986d37edd94f1496d7ea045"
+source = "git+https://github.com/perforate-org/morph-dict?rev=4fca61ea6aba8610ea1855482e2945e3890f1fbd#4fca61ea6aba8610ea1855482e2945e3890f1fbd"
 dependencies = [
  "sha2 0.11.1",
  "unicode-normalization",
@@ -10471,7 +10476,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.5",
  "windows-sys 0.61.2",
@@ -10517,6 +10522,7 @@ version = "0.1.0"
 dependencies = [
  "canbench-rs",
  "candid",
+ "concorde-highlight",
  "concorde-index",
  "concorde-rank",
  "concorde-segment",

@@ -269,6 +269,32 @@ Outside the quotes, a trailing `*` or `~` changes what a word asks for
 - `*` or `~` with nothing before it, inside a word, or followed by anything but digits is
   punctuation. Inside quotes, and in `text_phrase_score`, both are punctuation.
 
+`text_snippet(prop, query [, length])` and `text_highlights(prop, query)` show where a query
+matched in the rows a query returns:
+
+```gql
+MATCH (d:Document)
+RETURN d.title, text_snippet(d.body, $q) AS snippet
+ORDER BY text_score(d.body, $q) DESC
+LIMIT 10
+```
+
+- `text_snippet` gives a record `{text, highlights}`: the window of the value, at most `length`
+  characters (160 by default, 1000 at most), that best covers the query's rarer words, with `…`
+  where it cuts the value, and the matches in it as `[start, end]` pairs. `text_highlights` gives
+  every match in the value as such pairs. Offsets count Unicode code points, so a client can cut a
+  string with them in any language. A value that is not text gives `NULL`.
+- The query reads as in `text_score`, quoted phrases and `*` / `~` words included. A match is any
+  unit the index would have made that the query asks for (a word, its stem or lemma, or a CJK
+  bigram), mapped back to the characters it came from in the original value (before NFKC and
+  lowercasing). A `*` or `~` word marks every unit it reaches, not only the few nearest the search
+  scored.
+- The index stores no offsets. The value is analyzed again, only for the returned rows, in the text
+  index's canister, which holds the analyzer and dictionary; the Router projects the property and
+  sends the final rows' values there. Each value is read up to its first 64 KiB.
+- The call must be a whole column of the final `RETURN`, with an alias. A text index on the
+  variable's label and property must be ready; a single-graph query only, like `text_score`.
+
 `ANALYZER` fixes tokenization when the index is created, and changing it needs a new index:
 `multilingual` (the default; script-dispatched), `unicode_bigram`, `japanese`, `korean`. An unknown
 name fails before anything is written. `WITH DICTIONARY` names the dictionary an analyzer loads:

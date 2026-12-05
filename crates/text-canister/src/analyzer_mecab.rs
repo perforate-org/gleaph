@@ -32,6 +32,9 @@
 //! (matrix.bin 3.46 + char.bin 0.26 + unk.dic ~0 + sys.dic trie/word-params ~17.7 MB).
 
 use std::cell::RefCell;
+use std::ops::Range;
+
+use crate::analyzer::{Located, Placing, Positioned};
 use std::sync::Arc;
 
 use gleaph_graph_kernel::provisioning::dictionary::DictKind;
@@ -178,17 +181,57 @@ pub fn analyze(text: &str) -> Vec<String> {
 
 /// [`analyze`] for text that is `input`.
 pub fn analyze_input(text: &str, input: Input) -> Vec<String> {
-    let analyzer_held = ANALYZER.with(|slot| slot.borrow().is_some());
-    assert!(
-        analyzer_held,
-        "analyzer 2 (mecab) used without a finalized MeCab-format dictionary — \
-         broken open/finalize invariant"
-    );
+    with_analyzer(|analyzer, workspace| analyze_with(analyzer, workspace, text, input))
+}
+
+/// Runs `f` with the resident analyzer and the thread's workspace. Panics fail-closed when the
+/// dictionary is not resident (see [`analyze`]).
+fn with_analyzer<T>(f: impl FnOnce(&morph_dict::Analyzer, &mut morph_dict::Workspace) -> T) -> T {
     ANALYZER.with(|slot| {
         let slot = slot.borrow();
-        let (analyzer, _) = slot.as_ref().expect("checked above");
-        WORKSPACE.with(|workspace| analyze_with(analyzer, &mut workspace.borrow_mut(), text, input))
+        let (analyzer, _) = slot.as_ref().expect(
+            "analyzer 2 (mecab) used without a finalized MeCab-format dictionary — \
+             broken open/finalize invariant",
+        );
+        WORKSPACE.with(|workspace| f(analyzer, &mut workspace.borrow_mut()))
     })
+}
+
+/// [`analyze_input`] with each unit's bytes in `text`.
+pub fn analyze_input_located(text: &str, input: Input) -> Vec<(String, Range<usize>)> {
+    with_analyzer(|analyzer, workspace| {
+        let prepassed = match input {
+            Input::Raw => Some(morph_dict::normalize::prepass_located(text)),
+            Input::Prepassed => None,
+        };
+        let normalized = prepassed.as_ref().map_or(text, |p| p.text());
+        let located = analyzer
+            .analyze_located_in(normalized, workspace)
+            .unwrap_or_else(|error| panic!("mecab analysis failed closed: {error}"));
+        located
+            .into_iter()
+            .map(|unit| {
+                let span = prepassed
+                    .as_ref()
+                    .map_or_else(|| unit.span(), |p| p.source_span(unit.span()));
+                let mut folded = unit.into_unit();
+                morph_dict::normalize::fold_unit(&mut folded);
+                (folded, span)
+            })
+            .collect()
+    })
+}
+
+/// The whole text through the dictionary, a slot per unit, each located in `text`: what
+/// [`crate::analyzer::Pipeline::locate`] gives for ids 2 and 3.
+pub fn locate(text: &str) -> Positioned<Located> {
+    let mut out = Positioned::locating();
+    for (unit, span) in analyze_input_located(text, Input::Raw) {
+        out.units_mut().push(unit);
+        out.locate(span);
+    }
+    out.place_from(0, Placing::SlotEach);
+    out
 }
 
 /// Analyzes pre-normalized text with `analyzer` (unit-testable core).

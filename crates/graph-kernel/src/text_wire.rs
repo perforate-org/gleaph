@@ -195,6 +195,54 @@ pub struct FlushReport {
     pub done: bool,
 }
 
+/// Bytes of one value that `snippets` and `highlights` read: the start of a longer value, cut
+/// at a character boundary by [`snippet_source`]. Matches past it are not marked; ranking still
+/// sees the whole value. Analysis costs about 2,000 instructions a byte with a dictionary, so one
+/// value costs at most about 130 million instructions.
+pub const MAX_SNIPPET_SOURCE_BYTES: usize = 64 * 1024;
+
+/// Bytes of values one `snippets` or `highlights` call carries: the Router sends more in
+/// several calls. At most about 2 billion instructions of analysis per call.
+pub const MAX_SNIPPET_CALL_BYTES: usize = 1024 * 1024;
+
+const _: () = assert!(
+    MAX_SNIPPET_CALL_BYTES <= gleaph_message_sizing::INTER_CANISTER_TARGET_PAYLOAD_BYTES,
+    "one call's values fit one message"
+);
+
+/// The longest snippet `snippets` returns, in characters: a longer request clamps to it.
+pub const MAX_SNIPPET_CHARS: u32 = 1_000;
+
+/// The part of `text` that `snippets` and `highlights` read: at most
+/// [`MAX_SNIPPET_SOURCE_BYTES`], ending on a character boundary.
+#[must_use]
+pub fn snippet_source(text: &str) -> &str {
+    let mut end = text.len().min(MAX_SNIPPET_SOURCE_BYTES);
+    while !text.is_char_boundary(end) {
+        end = end.saturating_sub(1);
+    }
+    text.get(..end).unwrap_or_default()
+}
+
+/// Characters `start..end` of a text (Unicode scalar values, as GQL's `SUBSTRING` counts).
+#[derive(CandidType, Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CharSpan {
+    /// The first character.
+    pub start: u32,
+    /// One past the last.
+    pub end: u32,
+}
+
+/// What `snippets` returns for one value: the window of it that best matches the query, with
+/// `…` where it cuts the value, and the matches in that window.
+#[derive(CandidType, Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct TextSnippet {
+    /// The window.
+    pub text: String,
+    /// The matches in [`Self::text`], in order and disjoint.
+    pub highlights: Vec<CharSpan>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -287,6 +335,16 @@ mod tests {
         assert!(part(0, 1).is_last());
         assert!(!part(0, 2).is_last());
         assert!(part(1, 2).is_last());
+    }
+
+    #[test]
+    fn snippet_sources_end_on_a_character_boundary() {
+        assert_eq!(snippet_source("short"), "short");
+        let long = "é".repeat(MAX_SNIPPET_SOURCE_BYTES);
+        let source = snippet_source(&long);
+        assert_eq!(source.len(), MAX_SNIPPET_SOURCE_BYTES);
+        let odd = format!("a{long}");
+        assert_eq!(snippet_source(&odd).len(), MAX_SNIPPET_SOURCE_BYTES - 1);
     }
 
     #[test]

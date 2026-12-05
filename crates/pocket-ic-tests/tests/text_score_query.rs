@@ -633,6 +633,131 @@ fn text_score_ranks_through_gql_after_ready_and_fails_closed_before() {
     );
 }
 
+// -- Snippets and highlights of the returned rows ---------------------------------------------
+
+/// The rows of `result` as column maps, in order.
+fn row_maps(result: &GqlQueryResult) -> Vec<BTreeMap<String, GqlWireValue>> {
+    let rows_blob = result.rows_blob.as_ref().expect("rows blob present");
+    GqlWireRows::decode_blob(rows_blob)
+        .expect("decode rows")
+        .rows
+        .into_iter()
+        .map(|row| row.columns.into_iter().collect())
+        .collect()
+}
+
+/// `[[start, end], ...]` as written by the Router.
+fn spans(pairs: &[(i64, i64)]) -> GqlWireValue {
+    GqlWireValue::List(
+        pairs
+            .iter()
+            .map(|&(start, end)| {
+                GqlWireValue::List(vec![GqlWireValue::Int64(start), GqlWireValue::Int64(end)])
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn text_snippet_and_text_highlights_mark_the_returned_rows() {
+    let wired = bootstrap_with_active_release();
+    let provision = wired.provision;
+    let env = Env {
+        provision,
+        fed: finish_provision_wired_single_shard_federation(wired),
+    };
+    gleaph_pocket_ic_tests::ensure_vertex_label(&env.fed, LABEL);
+    gleaph_pocket_ic_tests::ensure_property(&env.fed, PROPERTY);
+    let long = format!(
+        "{} a wombat digs its burrow at night. {}",
+        "Nothing here. ".repeat(20),
+        "Still nothing. ".repeat(20)
+    );
+    seed_text_vertex(&env, "wombat wombat wombat");
+    seed_text_vertex(&env, &long);
+    seed_text_vertex(&env, "unrelated zebra");
+
+    let info = create_text_index_definition(&env);
+    env.fed.pic.add_cycles(
+        info.canister.expect("provisioned canister attached"),
+        20_000_000_000_000,
+    );
+    env.fed
+        .pic
+        .add_cycles(env.fed.graph_source, 20_000_000_000_000);
+    let statement = format!(
+        "CREATE TEXT INDEX {INDEX_NAME} FOR (v:{LABEL}) ON (v.{PROPERTY}) ANALYZER unicode_bigram"
+    );
+    drive_to_ready(&env, &migration_args(MIGRATION_ID, &statement));
+    flush_until_done(&env);
+
+    // Ranked by text_score: the snippet window of each returned row, with its matches.
+    const RANKED: &str = "MATCH (d:Document) \
+         RETURN text_snippet(d.bio, $query, 40) AS s, text_score(d.bio, $query) AS score \
+         ORDER BY text_score(d.bio, $query) DESC LIMIT 10";
+    let ranked =
+        gql_query_with_params_as_admin(&env.fed, RANKED, scored_query_params("wombat", 10));
+    let rows = row_maps(&ranked);
+    assert_eq!(rows.len(), 2, "only matching docs rank");
+    assert_eq!(
+        rows[0]["s"],
+        GqlWireValue::Record(vec![
+            (
+                "text".to_owned(),
+                GqlWireValue::Text("wombat wombat wombat".to_owned())
+            ),
+            ("highlights".to_owned(), spans(&[(0, 6), (7, 13), (14, 20)])),
+        ]),
+        "a short value is its own snippet"
+    );
+    let GqlWireValue::Record(fields) = &rows[1]["s"] else {
+        panic!("snippet must be a record, got {:?}", rows[1]["s"]);
+    };
+    let GqlWireValue::Text(text) = &fields[0].1 else {
+        panic!("snippet text, got {fields:?}");
+    };
+    assert!(
+        text.starts_with('…') && text.ends_with('…'),
+        "the window cuts the long value on both sides: {text:?}"
+    );
+    assert!(text.chars().count() <= 42, "{text:?}");
+    let GqlWireValue::List(marks) = &fields[1].1 else {
+        panic!("highlights, got {fields:?}");
+    };
+    assert_eq!(marks.len(), 1, "{fields:?}");
+    let GqlWireValue::List(pair) = &marks[0] else {
+        panic!("pair, got {marks:?}");
+    };
+    let (GqlWireValue::Int64(start), GqlWireValue::Int64(end)) = (&pair[0], &pair[1]) else {
+        panic!("offsets, got {pair:?}");
+    };
+    let marked: String = text
+        .chars()
+        .skip(usize::try_from(*start).expect("start"))
+        .take(usize::try_from(end - start).expect("len"))
+        .collect();
+    assert_eq!(marked, "wombat", "offsets count characters of the snippet");
+
+    // Without text_score: every match in the whole value, a literal query, a plain scan. The
+    // variable carries no label (this fixture registers no label index for a labeled scan), so
+    // the one TEXT index over the property answers.
+    const PLAIN: &str = "MATCH (d) RETURN text_highlights(d.bio, 'wombat') AS h";
+    let plain = gql_query_with_params_as_admin(&env.fed, PLAIN, scored_query_params("", 0));
+    let mut highlights: Vec<GqlWireValue> = row_maps(&plain)
+        .into_iter()
+        .map(|mut row| row.remove("h").expect("h column"))
+        .collect();
+    highlights.sort_by_key(|value| format!("{value:?}"));
+    let wombat_at = i64::try_from(long.find("wombat").expect("wombat in long")).expect("offset");
+    let mut expected = vec![
+        spans(&[(0, 6), (7, 13), (14, 20)]),
+        spans(&[(wombat_at, wombat_at + 6)]),
+        spans(&[]),
+    ];
+    expected.sort_by_key(|value| format!("{value:?}"));
+    assert_eq!(highlights, expected, "offsets are over the whole value");
+}
+
 // -- Phrase search on an index declared WITH POSITIONS ----------------------------------------
 
 /// Calls the provisioned text canister's `search_phrase` as its controller (the Router).

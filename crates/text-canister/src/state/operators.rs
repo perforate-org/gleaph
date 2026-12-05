@@ -20,8 +20,9 @@ use std::collections::BTreeSet;
 
 use concorde_segment::{Edits, Fuzzy, Word, WordQuery};
 
-use crate::analyzer::Positioned;
+use crate::analyzer::{Pipeline, Positioned};
 use crate::analyzer_multilingual::{BIGRAM_FIELD, is_spaced_word};
+use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 
 /// What a word with an operator asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,14 +91,14 @@ impl Typos {
 /// A query's free text split into the words without operators, joined by spaces, and the
 /// words with one.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Operated<'q> {
+struct Operated<'q> {
     plain: String,
     operated: Vec<(&'q str, Operator)>,
 }
 
 impl<'q> Operated<'q> {
     /// Splits `text` at whitespace and reads each piece's trailing operator.
-    pub(crate) fn parse(text: &'q str) -> Self {
+    fn parse(text: &'q str) -> Self {
         let mut plain: Vec<&str> = Vec::new();
         let mut operated = Vec::new();
         for piece in text.split_whitespace() {
@@ -115,22 +116,27 @@ impl<'q> Operated<'q> {
     }
 
     /// The text of the words without operators.
-    pub(crate) fn plain(&self) -> &str {
+    fn plain(&self) -> &str {
         &self.plain
     }
 
     /// The words with operators, without them, each with what `analyze` makes of it.
-    pub(crate) fn into_wanted(
-        self,
-        plain_units: Vec<String>,
-        analyze: impl Fn(&str) -> Positioned,
-    ) -> Wanted {
+    fn into_wanted(self, plain_units: Vec<String>, analyze: impl Fn(&str) -> Positioned) -> Wanted {
         let mut wanted: BTreeSet<Want> = plain_units.into_iter().map(Want::Exact).collect();
         for (word, operator) in self.operated {
             wanted.extend(wants_of(&analyze(word), operator));
         }
         Wanted(wanted)
     }
+}
+
+/// Everything `text`, a query's free text, asks for under `pipeline`.
+pub(crate) fn wanted(pipeline: Pipeline, text: &str) -> Wanted {
+    let operated = Operated::parse(text);
+    let plain = pipeline.analyze(operated.plain());
+    operated.into_wanted(plain, |word| {
+        pipeline.analyze_positioned(word, TextPositions::Kept)
+    })
 }
 
 /// `piece` split into its word and its trailing operator, when it has one.
@@ -203,6 +209,13 @@ const WORDS_FROM: &[u8] = b" ";
 const WORDS_BEFORE: &[u8] = "\u{2E80}".as_bytes();
 
 impl Want {
+    /// The word as the query wrote it, without its operator.
+    fn term(&self) -> &str {
+        match self {
+            Self::Exact(term) | Self::Prefix(term) | Self::Fuzzy(term, _) => term,
+        }
+    }
+
     fn word(&self) -> Word<'_> {
         match self {
             Self::Exact(term) => Word::Exact(term.as_bytes()),
@@ -225,22 +238,23 @@ impl Wanted {
     pub(crate) fn query(&self) -> WordQuery {
         WordQuery::new(self.0.iter().map(Want::word))
     }
+
+    /// Each thing asked for: the word as written, and what it matches.
+    pub(crate) fn words(&self) -> impl Iterator<Item = (&str, Word<'_>)> {
+        self.0.iter().map(|want| (want.term(), want.word()))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::analyzer::Pipeline;
-    use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 
     fn wanted(query: &str) -> Vec<Want> {
-        let pipeline = Pipeline::of(crate::analyzer::ANALYZER_MULTILINGUAL);
-        let operated = Operated::parse(query);
-        let plain = pipeline.analyze(operated.plain());
-        let wanted = operated.into_wanted(plain, |word| {
-            pipeline.analyze_positioned(word, TextPositions::Kept)
-        });
-        wanted.0.into_iter().collect()
+        super::wanted(Pipeline::of(crate::analyzer::ANALYZER_MULTILINGUAL), query)
+            .0
+            .into_iter()
+            .collect()
     }
 
     fn exact(term: &str) -> Want {
