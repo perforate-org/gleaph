@@ -229,6 +229,10 @@ fn a_string_for_searches_with_the_index_model() {
     let image = std::fs::read(image_path).expect("read embedding image");
 
     let env = install_single_shard_federation();
+    // Binding the inference canister is controller-only.
+    env.pic
+        .set_controllers(env.router, None, vec![env.admin])
+        .expect("router controller");
     let inference = env.pic.create_canister();
     env.pic.add_cycles(inference, 1_000_000_000_000_000);
     env.pic
