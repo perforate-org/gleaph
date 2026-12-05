@@ -71,9 +71,9 @@ license = "MIT or Apache-2.0"
 [workspace.dependencies]
 # glev (perforate-org/glev): one pin for the inference canister and the SDK's document embedder,
 # so documents and queries are embedded by the same code.
-glev-general-router = { git = "https://github.com/perforate-org/glev", rev = "71e3fda53d1b9084b1b54df641f199d7a5b2837b" }
-glev-student = { git = "https://github.com/perforate-org/glev", rev = "71e3fda53d1b9084b1b54df641f199d7a5b2837b" }
-glev-infer = { git = "https://github.com/perforate-org/glev", rev = "71e3fda53d1b9084b1b54df641f199d7a5b2837b", features = ["tokenizer"] }
+glev-general-router = { git = "https://github.com/perforate-org/glev", rev = "073b00b2244e3ea62ee4ab3d79f9213d1dd48526" }
+glev-student = { git = "https://github.com/perforate-org/glev", rev = "073b00b2244e3ea62ee4ab3d79f9213d1dd48526" }
+glev-infer = { git = "https://github.com/perforate-org/glev", rev = "073b00b2244e3ea62ee4ab3d79f9213d1dd48526", features = ["tokenizer"] }
 gleaph-routing-wire = { path = "crates/gleaph-routing-wire" }
 gleaph-account = { path = "crates/account" }
 gleaph-artifact-api = { path = "crates/artifact-api" }
