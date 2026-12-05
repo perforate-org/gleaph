@@ -8585,6 +8585,42 @@ pub(crate) mod graph_type_catalog_vocabulary {
             clear_for_test();
         }
 
+        /// New rows get a declared default when they are written: the Router plans with the
+        /// graph's type, so an `INSERT` that leaves the property unset writes the default.
+        #[test]
+        fn an_insert_writes_the_defaults_the_type_declares() {
+            use leaph_gql_planner::plan::PlanOp;
+            let (_store, graph_id) = typed_graph();
+            apply("ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY score INT64 DEFAULT 7")
+                .expect("alter");
+            let open = leaph_gql::type_check::NoSchema;
+            let mut typed = None;
+            let schema = crate::facade::stable::graph_type_catalog::property_schema_for_planning(
+                graph_id, &open, &mut typed,
+            )
+            .expect("schema");
+            let plan = crate::gql::build_router_block_plan(
+                &catalog_block_from("INSERT (:Person {name: 'a'})"),
+                schema,
+                &crate::planner_stats::RouterGraphStats::default(),
+            )
+            .expect("plan");
+            let written: Vec<String> = plan
+                .ops()
+                .iter()
+                .find_map(|op| match op {
+                    PlanOp::InsertVertex { properties, .. } => Some(
+                        properties
+                            .iter()
+                            .map(|property| property.name.to_string())
+                            .collect(),
+                    ),
+                    _ => None,
+                })
+                .expect("insert");
+            assert_eq!(written, ["name", "score"]);
+        }
+
         #[test]
         fn a_default_old_elements_cannot_take_is_refused() {
             let (store, graph_id) = typed_graph();
