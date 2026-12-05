@@ -536,6 +536,9 @@ const faqJsonLd = JSON.stringify({
         <a class="title-4" href="#docs">Docs</a>
       </nav>
       <span class="spacer"></span>
+      <a class="btn primary caption-1 topbar-cta" href={links.quickstart} target="_blank" rel="noreferrer">
+        Quickstart
+      </a>
       <a class="icon-btn" href={links.repo} target="_blank" rel="noreferrer" aria-label="Source on GitHub">
         <Icon name="github" />
       </a>
@@ -577,17 +580,6 @@ const faqJsonLd = JSON.stringify({
           </h1>
 
           <p class="hero-claim heading-4">One engine. Every way to query.</p>
-
-          <p class="lede body-7">Query in natural language or use the query language you know.</p>
-
-          <ul class="hero-langs" aria-label="Query languages">
-            {languages.map((language) => (
-              <li class={`is-${language.status}`}>
-                <span class="lang-name title-4">{language.name}</span>
-                <span class="lang-status caption-5">{statusLabel[language.status]}</span>
-              </li>
-            ))}
-          </ul>
 
           <p class="lede body-7">
             Unified graph, vector and full-text search for dapps on the&#32;
@@ -718,6 +710,19 @@ const faqJsonLd = JSON.stringify({
           </div>
         </section>
       </div>
+
+      <div class="lang-strip">
+        <p class="lang-strip-label caption-2">Query in natural language or the language you know</p>
+        <ul class="hero-langs" aria-label="Query languages">
+          {languages.map((language) => (
+            <li class={`is-${language.status}`}>
+              <span class="lang-name title-4">{language.name}</span>
+              <span class="lang-status caption-5">{statusLabel[language.status]}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
 
       <section class="home-feature" id="capabilities" aria-labelledby="capabilities-title" data-reveal>
         <div class="feature-head">
