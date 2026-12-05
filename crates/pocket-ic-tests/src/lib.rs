@@ -3178,18 +3178,50 @@ pub fn create_vector_index_with_encoding_as_admin(
         VectorEncoding::U8 => "u8",
         VectorEncoding::Binary => "binary",
     };
-    let before: BTreeSet<u32> = list_vector_indexes_as_admin(env)
-        .iter()
-        .map(|info| info.index_id)
-        .collect();
-    gql_mutate_as_admin(
+    register_vector_index_as_admin(
         env,
+        embedding_name,
         &format!(
             "CREATE VECTOR INDEX {embedding_name} FOR (n:{label}) ON n.{embedding_name} \
              OPTIONS {{ dimensions: {dims}, metric: '{metric}', encoding: '{encoding}', algorithm: 'ivf_flat' }}"
         ),
-        &format!("create-vector-index-{embedding_name}"),
-    );
+        target,
+    )
+}
+
+/// `CREATE VECTOR INDEX <embedding_name> FOR (n:<label>) ON n.<embedding_name>` naming the embedding
+/// `model` (cosine, `i8`), so `SEARCH ... FOR` takes a string. Assigns `target` when given and
+/// returns the Router-allocated index id.
+pub fn create_model_vector_index_as_admin(
+    env: &FederationEnv,
+    embedding_name: &str,
+    label: &str,
+    model: &str,
+    target: Option<Principal>,
+) -> u32 {
+    register_vector_index_as_admin(
+        env,
+        embedding_name,
+        &format!(
+            "CREATE VECTOR INDEX {embedding_name} FOR (n:{label}) ON n.{embedding_name} \
+             OPTIONS {{ model: '{model}', metric: 'cosine', encoding: 'i8', algorithm: 'ivf_flat' }}"
+        ),
+        target,
+    )
+}
+
+/// Runs one `CREATE VECTOR INDEX` statement, finds the definition it added and assigns `target`.
+fn register_vector_index_as_admin(
+    env: &FederationEnv,
+    embedding_name: &str,
+    ddl: &str,
+    target: Option<Principal>,
+) -> u32 {
+    let before: BTreeSet<u32> = list_vector_indexes_as_admin(env)
+        .iter()
+        .map(|info| info.index_id)
+        .collect();
+    gql_mutate_as_admin(env, ddl, &format!("create-vector-index-{embedding_name}"));
     let index_id = list_vector_indexes_as_admin(env)
         .iter()
         .map(|info| info.index_id)
