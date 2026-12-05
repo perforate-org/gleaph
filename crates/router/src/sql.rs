@@ -413,6 +413,28 @@ mod tests {
     }
 
     #[test]
+    fn graph_table_search_lowers_to_gql_search() {
+        let caller = setup(None);
+        let (lowered, _) = program(
+            "SELECT title, similarity FROM GRAPH_TABLE (MATCH (d:Document) \
+             SEARCH d IN (VECTOR INDEX document_embedding FOR $query LIMIT 5) SCORE AS similarity \
+             COLUMNS (d.title AS title, similarity)) ORDER BY similarity DESC",
+            caller,
+        )
+        .expect("lower");
+        let Statement::Query(query) = first(lowered) else {
+            panic!("a SELECT lowers to a query");
+        };
+        assert!(
+            query
+                .left
+                .parts
+                .iter()
+                .any(|part| matches!(part, SimpleQueryStatement::Search(_)))
+        );
+    }
+
+    #[test]
     fn named_graph_keeps_the_open_lowering() {
         let caller = setup(None);
         let (lowered, _) = program(r#"SELECT name FROM g."Person""#, caller).expect("lower");
