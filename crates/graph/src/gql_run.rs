@@ -2772,6 +2772,77 @@ mod tests {
         assert_eq!(run("MATCH (n) RETURN n", read).rows.len(), 1);
     }
 
+    /// A declared edge label reads as a SQL table (lowered by `leaph-sql`), whose `src` and
+    /// `dst` are the element ids of its endpoints, so it joins to their tables.
+    #[test]
+    fn sql_edge_table_joins_its_endpoints_by_id() {
+        let store = GraphStore::new();
+        let params = BTreeMap::new();
+        let run = |gql: &str| {
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &params,
+                None,
+                GqlCanisterExecutionMode::Update,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+        };
+        run(
+            "INSERT (:SqlP {name: 'ann'})-[:SqlLives {since: 2020}]->(:SqlC {name: 'Tokyo'}), \
+             (:SqlP {name: 'bob'})-[:SqlLives {since: 2024}]->(:SqlC {name: 'Nara'})",
+        );
+        let program = parser::parse(
+            "CREATE GRAPH TYPE t { NODE SqlP LABEL SqlP { name STRING }, \
+             NODE SqlC LABEL SqlC { name STRING }, \
+             (:SqlP)-[:SqlLives { since INT64 }]->(:SqlC) }",
+        )
+        .expect("graph type");
+        let Statement::CreateGraphType(create) = &program
+            .transaction_activity
+            .as_ref()
+            .and_then(|activity| activity.body.as_ref())
+            .expect("body")
+            .first
+        else {
+            panic!("CREATE GRAPH TYPE");
+        };
+        let schema = leaph_gql::type_check::GraphTypePropertySchema::try_from_definition(
+            create.nested_definition().expect("definition"),
+        )
+        .expect("schema");
+        let program = leaph_sql::to_program(
+            "SELECT p.name, c.name AS city, l.since FROM sqllives l \
+             JOIN sqlp p ON p.id = l.src JOIN sqlc c ON c.id = l.dst WHERE l.since > 2021",
+            &schema,
+        )
+        .expect("lower");
+        let block = program
+            .transaction_activity
+            .and_then(|activity| activity.body)
+            .expect("statement block");
+        let result = pollster::block_on(run_transaction_block(
+            &store,
+            &block,
+            &params,
+            None,
+            GqlExecutionContext::default(),
+            TransactionReadMaterialize::Full,
+        ))
+        .expect("SQL SELECT");
+        assert_eq!(
+            result.last_query_rows.rows.len(),
+            1,
+            "{:?}",
+            result.last_query_rows.rows
+        );
+        let row = &result.last_query_rows.rows[0];
+        assert_eq!(row.get("name"), Some(&Value::Text("bob".into())));
+        assert_eq!(row.get("city"), Some(&Value::Text("Nara".into())));
+        assert_eq!(row.get("since"), Some(&Value::Int64(2024)));
+    }
+
     // Regression (exec defect #1, fixed): a MATCH-bound variable stays bound across a
     // following INSERT clause so a later DELETE can reference it. Before the read-phase
     // seeding fix the segment failed with `MissingVertexBinding { variable: "d" }`.

@@ -363,7 +363,7 @@ mod tests {
         };
         let mut aliases: Vec<_> = items.into_iter().filter_map(|item| item.alias).collect();
         aliases.sort();
-        assert_eq!(aliases, ["age", "name"]);
+        assert_eq!(aliases, ["age", "id", "name"]);
     }
 
     #[test]
