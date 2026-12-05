@@ -157,6 +157,13 @@ pub enum PlanMutationError {
     },
     /// A `FILTER` between data-modifying statements failed to evaluate on a row.
     Filter(Box<crate::plan::query::PlanQueryError>),
+    /// A value written to `property` that reads the row failed to evaluate.
+    RowValue {
+        /// The property the value is written to.
+        property: String,
+        /// Why it failed.
+        error: Box<crate::plan::query::PlanQueryError>,
+    },
 }
 
 impl fmt::Display for PlanMutationError {
@@ -261,6 +268,7 @@ impl fmt::Display for PlanMutationError {
                 write!(f, "missing CALL YIELD binding '{variable}'")
             }
             Self::Filter(err) => write!(f, "FILTER: {err}"),
+            Self::RowValue { property, error } => write!(f, "value of '{property}': {error}"),
         }
     }
 }
@@ -269,7 +277,7 @@ impl std::error::Error for PlanMutationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Store(err) => Some(err),
-            Self::Filter(err) => Some(err.as_ref()),
+            Self::Filter(err) | Self::RowValue { error: err, .. } => Some(err.as_ref()),
             _ => None,
         }
     }

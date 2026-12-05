@@ -118,6 +118,9 @@ fn seeded_mutation_row(row: &PlanQueryRow) -> SeededMutationRow {
             PlanBinding::Edge(edge) => {
                 seed.edges.insert(name.to_string(), edge.handle);
             }
+            PlanBinding::Value(value) => {
+                seed.values.insert(name.to_string(), value.clone());
+            }
             _ => {}
         }
     }
@@ -2846,6 +2849,113 @@ mod tests {
     /// SQL writes to an edge table (lowered by `leaph-sql`): `INSERT` names each endpoint by its
     /// label's key or by its id, fails as a whole when a value names no vertex, and `UPDATE`
     /// and `DELETE` change the edges a property filter picks.
+    #[test]
+    fn sql_labels_come_and_go_with_their_columns() {
+        let store = GraphStore::new();
+        let mut params = BTreeMap::new();
+        let gql = |gql: &str, mode: GqlCanisterExecutionMode| {
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &BTreeMap::new(),
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+        };
+        let query = |query: &str| gql(query, GqlCanisterExecutionMode::CompositeQuery).rows;
+        gql(
+            "INSERT (:SqlP {name: 'ann'}), (:SqlP {name: 'bob'})",
+            GqlCanisterExecutionMode::Update,
+        );
+        let program = parser::parse(
+            "CREATE GRAPH TYPE t { NODE SqlP LABEL SqlP { name STRING }, \
+             NODE SqlE LABEL SqlE { name STRING, salary INT64 } }",
+        )
+        .expect("graph type");
+        let Statement::CreateGraphType(create) = &program
+            .transaction_activity
+            .as_ref()
+            .and_then(|activity| activity.body.as_ref())
+            .expect("body")
+            .first
+        else {
+            panic!("CREATE GRAPH TYPE");
+        };
+        let schema = leaph_gql::type_check::GraphTypePropertySchema::try_from_definition(
+            create.nested_definition().expect("definition"),
+        )
+        .expect("schema");
+        let sql = |sql: &str, params: &BTreeMap<String, Value>| {
+            let block = leaph_sql::to_program(sql, &schema)
+                .unwrap_or_else(|err| panic!("{sql}: {err}"))
+                .transaction_activity
+                .and_then(|activity| activity.body)
+                .expect("statement block");
+            pollster::block_on(run_transaction_block(
+                &store,
+                &block,
+                params,
+                None,
+                GqlExecutionContext::default(),
+                TransactionReadMaterialize::Full,
+            ))
+        };
+        let ann = sql("SELECT id FROM sqlp WHERE name = 'ann'", &params)
+            .expect("ann's id")
+            .last_query_rows
+            .rows[0]
+            .get("id")
+            .cloned()
+            .expect("id");
+        params.insert("ann".to_owned(), ann);
+        // A row with an `id` adds the label to that vertex.
+        sql("INSERT INTO sqle (id, salary) VALUES ($ann, 100)", &params).expect("add label");
+        let rows = sql("SELECT name, salary FROM sqle", &params)
+            .expect("read")
+            .last_query_rows
+            .rows;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].get("name"), Some(&Value::Text("ann".into())));
+        assert_eq!(rows[0].get("salary"), Some(&Value::Int64(100)));
+        assert!(
+            sql("INSERT INTO sqle (id, salary) VALUES ($ann, 200)", &params).is_err(),
+            "a vertex that already has the label is refused"
+        );
+        assert!(
+            sql("INSERT INTO sqle (id) VALUES ('nobody')", &params).is_err(),
+            "an id that names no vertex is refused"
+        );
+        // Values read the row as it was before the statement.
+        sql(
+            "UPDATE sqle SET salary = salary + 1, name = name || '!'",
+            &params,
+        )
+        .expect("update from the row");
+        let rows = sql("SELECT name, salary FROM sqle", &params)
+            .expect("read")
+            .last_query_rows
+            .rows;
+        assert_eq!(rows[0].get("name"), Some(&Value::Text("ann!".into())));
+        assert_eq!(rows[0].get("salary"), Some(&Value::Int64(101)));
+        // Taking the label off clears its own column and keeps the one `SqlP` declares too.
+        sql("DELETE FROM sqle", &params).expect("take the label off");
+        let rows = query("MATCH (v:SqlP) RETURN v.name AS name, v.salary AS salary ORDER BY name");
+        let read: Vec<_> = rows
+            .iter()
+            .map(|row| (row.get("name"), row.get("salary")))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                (Some(&Value::Text("ann!".into())), Some(&Value::Null)),
+                (Some(&Value::Text("bob".into())), Some(&Value::Null)),
+            ]
+        );
+        assert!(query("MATCH (v:SqlE) RETURN v").is_empty());
+    }
+
     #[test]
     fn sql_edge_table_writes() {
         let store = GraphStore::new();

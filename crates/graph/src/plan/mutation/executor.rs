@@ -22,11 +22,12 @@ use gleaph_graph_kernel::plan_exec::{
     ResolvedInlineStructField,
 };
 use leaph_gql::Value;
-use leaph_gql::ast::ExprKind;
+use leaph_gql::ast::{Expr, ExprKind};
 use leaph_gql::types::EdgeDirection;
 use leaph_gql_planner::plan::{
-    PhysicalPlan, PlanOp, ProjectColumn, RemovePlanItem, SetPlanItem, Str,
+    PhysicalPlan, PlanOp, ProjectColumn, PropertyAssignment, RemovePlanItem, SetPlanItem, Str,
 };
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Runs the mutation operators of a physical plan against a graph.
@@ -67,6 +68,9 @@ pub struct PlanMutationBindings {
     pub vertices: BTreeMap<String, VertexId>,
     /// Edge variables bound by the segment, by variable name.
     pub edges: BTreeMap<String, EdgeHandle>,
+    /// Other variables of the current row (`LET`, projected values), by variable name: what a
+    /// written value or a `FILTER` may read besides the elements.
+    pub values: BTreeMap<String, Value>,
     /// Net per-label vertex and edge count changes of the segment.
     pub label_stats_delta: LabelStatsDelta,
     /// `CALL ... YIELD` columns from Gleaph finalize procedures in this plan.
@@ -201,7 +205,9 @@ pub(crate) async fn apply_mutation_ops_async(
                 labels,
                 properties,
             } => {
-                let properties = evaluator.resolve_assignments(properties)?;
+                let properties =
+                    assignments_read(store, parameters, &execution, bindings, properties)?;
+                let properties = evaluator.resolve_assignments(&properties)?;
                 let label_ids = resolve_vertex_labels(&execution, labels)?;
                 let property_ids = resolve_mutation_properties(&execution, properties)?;
                 let unique_labels = label_ids.iter().copied().collect::<BTreeSet<_>>();
@@ -233,7 +239,9 @@ pub(crate) async fn apply_mutation_ops_async(
                         variable: dst.to_string(),
                     }
                 })?;
-                let properties = evaluator.resolve_assignments(properties)?;
+                let properties =
+                    assignments_read(store, parameters, &execution, bindings, properties)?;
+                let properties = evaluator.resolve_assignments(&properties)?;
                 let resolved_label = resolve_edge_label(&execution, labels.first())?;
                 let property_ids = resolve_mutation_properties(&execution, properties)?;
                 let (inline_property, sidecar_properties) =
@@ -295,6 +303,7 @@ pub(crate) async fn apply_mutation_ops_async(
                 .await?;
             }
             PlanOp::SetProperties { items } => {
+                let items = &*set_items_read(store, parameters, &execution, bindings, items)?;
                 let mut at = 0;
                 while at < items.len() {
                     let end = set_property_run_end(items, at, &execution, bindings);
@@ -395,14 +404,9 @@ pub(crate) async fn apply_mutation_ops_async(
                 bindings,
             )?,
             PlanOp::Filter { condition } => {
-                let holds = crate::plan::query::holds_for_mutation_row(
-                    store,
-                    parameters,
-                    &execution,
-                    (&bindings.vertices, &bindings.edges),
-                    condition,
-                )
-                .map_err(|err| PlanMutationError::Filter(Box::new(err)))?;
+                let holds = row_reader(store, parameters, &execution, bindings)
+                    .and_then(|reader| reader.holds(condition))
+                    .map_err(|err| PlanMutationError::Filter(Box::new(err)))?;
                 if !holds {
                     // The row is dropped: no later statement of the tail sees it.
                     return Ok(());
@@ -436,6 +440,131 @@ async fn execute_ops_with_bindings_async(
     Ok(())
 }
 
+/// A reader of the current row of `bindings`.
+fn row_reader<'a>(
+    store: &'a GraphStore,
+    parameters: &'a BTreeMap<String, Value>,
+    execution: &'a GqlExecutionContext,
+    bindings: &PlanMutationBindings,
+) -> Result<crate::plan::query::MutationRowReader<'a>, crate::plan::query::PlanQueryError> {
+    crate::plan::query::MutationRowReader::new(
+        store,
+        parameters,
+        execution,
+        crate::plan::query::MutationRow {
+            vertices: &bindings.vertices,
+            edges: &bindings.edges,
+            values: &bindings.values,
+        },
+    )
+}
+
+/// Whether `value` reads the row: a value that names no variable is left for the mutation
+/// evaluator.
+fn reads_row(value: &Expr) -> bool {
+    !leaph_gql_planner::collect_expr_variables(value).is_empty()
+}
+
+/// The literal `value`, written to `property`, reads from the row now, so every value of one
+/// statement sees the row as it was before the statement.
+fn read_row_value(
+    reader: &crate::plan::query::MutationRowReader<'_>,
+    property: &str,
+    value: &Expr,
+) -> Result<Expr, PlanMutationError> {
+    let read = reader
+        .value(value)
+        .map_err(|error| row_value_error(property, error))?;
+    Ok(Expr::new(ExprKind::Literal(read)))
+}
+
+fn row_value_error(property: &str, error: crate::plan::query::PlanQueryError) -> PlanMutationError {
+    PlanMutationError::RowValue {
+        property: property.to_owned(),
+        error: Box::new(error),
+    }
+}
+
+/// `items` with every value that reads the row replaced by what it reads (see
+/// [`read_row_value`]); borrowed unchanged when none does.
+fn set_items_read<'i>(
+    store: &GraphStore,
+    parameters: &BTreeMap<String, Value>,
+    execution: &GqlExecutionContext,
+    bindings: &PlanMutationBindings,
+    items: &'i [SetPlanItem],
+) -> Result<Cow<'i, [SetPlanItem]>, PlanMutationError> {
+    let value_of = |item: &SetPlanItem| match item {
+        SetPlanItem::Property { value, .. } | SetPlanItem::AllProperties { value, .. } => {
+            Some(value.clone())
+        }
+        SetPlanItem::Label { .. } => None,
+    };
+    if !items
+        .iter()
+        .filter_map(value_of)
+        .any(|value| reads_row(&value))
+    {
+        return Ok(Cow::Borrowed(items));
+    }
+    let reader = row_reader(store, parameters, execution, bindings)
+        .map_err(|error| row_value_error("SET", error))?;
+    items
+        .iter()
+        .map(|item| {
+            Ok(match item {
+                SetPlanItem::Property {
+                    variable,
+                    property,
+                    value,
+                } if reads_row(value) => SetPlanItem::Property {
+                    variable: variable.clone(),
+                    property: property.clone(),
+                    value: read_row_value(&reader, property, value)?,
+                },
+                SetPlanItem::AllProperties { variable, value } if reads_row(value) => {
+                    SetPlanItem::AllProperties {
+                        variable: variable.clone(),
+                        value: read_row_value(&reader, variable, value)?,
+                    }
+                }
+                other => other.clone(),
+            })
+        })
+        .collect::<Result<Vec<_>, PlanMutationError>>()
+        .map(Cow::Owned)
+}
+
+/// `properties` with every value that reads the row replaced by what it reads (see
+/// [`read_row_value`]); borrowed unchanged when none does.
+fn assignments_read<'i>(
+    store: &GraphStore,
+    parameters: &BTreeMap<String, Value>,
+    execution: &GqlExecutionContext,
+    bindings: &PlanMutationBindings,
+    properties: &'i [PropertyAssignment],
+) -> Result<Cow<'i, [PropertyAssignment]>, PlanMutationError> {
+    if !properties
+        .iter()
+        .any(|assignment| reads_row(&assignment.value))
+    {
+        return Ok(Cow::Borrowed(properties));
+    }
+    let reader = row_reader(store, parameters, execution, bindings)
+        .map_err(|error| row_value_error("INSERT", error))?;
+    properties
+        .iter()
+        .map(|assignment| {
+            let mut assignment = assignment.clone();
+            if reads_row(&assignment.value) {
+                assignment.value = read_row_value(&reader, &assignment.name, &assignment.value)?;
+            }
+            Ok(assignment)
+        })
+        .collect::<Result<Vec<_>, PlanMutationError>>()
+        .map(Cow::Owned)
+}
+
 /// One read-phase binding row projected to the vertex/edge handles a mutation tail can seed.
 #[derive(Clone, Debug, Default)]
 pub struct SeededMutationRow {
@@ -443,6 +572,8 @@ pub struct SeededMutationRow {
     pub vertices: BTreeMap<String, VertexId>,
     /// Edge variables bound by the read phase, by variable name.
     pub edges: BTreeMap<String, EdgeHandle>,
+    /// Other variables bound by the read phase (`LET`, projected values), by variable name.
+    pub values: BTreeMap<String, Value>,
 }
 
 /// Number of leading read-prefix ops in a DML plan: everything before the first op the
@@ -503,6 +634,7 @@ pub async fn execute_mutation_tail_async(
         for row in seed_rows {
             bindings.vertices = row.vertices.clone();
             bindings.edges = row.edges.clone();
+            bindings.values = row.values.clone();
             Box::pin(apply_mutation_ops_async(
                 store,
                 mutation_ops,
@@ -717,7 +849,7 @@ fn execute_set_item(
 fn execute_set_all_properties(
     store: &GraphStore,
     variable: &Str,
-    value: &leaph_gql::ast::Expr,
+    value: &Expr,
     execution: &GqlExecutionContext,
     evaluator: &impl MutationPropertyExprEvaluation,
     bindings: &mut PlanMutationBindings,
@@ -999,7 +1131,7 @@ fn project_procedure_yields(
 }
 
 fn procedure_yield_projection_value(
-    expr: &leaph_gql::ast::Expr,
+    expr: &Expr,
     bindings: &PlanMutationBindings,
 ) -> Result<(String, Value), PlanMutationError> {
     match &expr.kind {

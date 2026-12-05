@@ -415,48 +415,83 @@ pub(crate) fn ensure_var_len_expand() -> Result<(), PlanQueryError> {
     Ok(())
 }
 
-/// Whether `condition` holds for one row of a mutation tail, whose variables are the vertices and
-/// edges the tail has bound so far: the `FILTER` that GQL allows between data-modifying
-/// statements. It reads the store as it is after the writes before it.
-///
-/// # Errors
-///
-/// Returns a [`PlanQueryError`] when the condition fails to evaluate or a bound edge cannot be read.
-pub(crate) fn holds_for_mutation_row(
-    store: &GraphStore,
-    parameters: &BTreeMap<String, Value>,
-    execution: &GqlExecutionContext,
-    elements: (
-        &BTreeMap<String, VertexId>,
-        &BTreeMap<String, crate::facade::EdgeHandle>,
-    ),
-    condition: &Expr,
-) -> Result<bool, PlanQueryError> {
-    let (vertices, edges) = elements;
-    let mut row = PlanRow::new();
-    for (variable, vertex) in vertices {
-        row.introduce(variable.clone(), PlanBinding::Vertex(*vertex))?;
-    }
-    for (variable, handle) in edges {
-        if let Some(edge) = store.find_outgoing_edge_record(*handle)? {
-            row.introduce(
-                variable.clone(),
-                PlanBinding::Edge(EdgeBinding::from_edge(*handle, edge)),
-            )?;
+/// One row of a mutation tail: the vertices, edges and values bound so far, by variable.
+#[derive(Clone, Copy)]
+pub(crate) struct MutationRow<'a> {
+    /// Vertex variables.
+    pub(crate) vertices: &'a BTreeMap<String, VertexId>,
+    /// Edge variables.
+    pub(crate) edges: &'a BTreeMap<String, crate::facade::EdgeHandle>,
+    /// Other variables the read phase bound (`LET`, projected values).
+    pub(crate) values: &'a BTreeMap<String, Value>,
+}
+
+/// Reads the rows of a mutation tail as the query evaluator does: GQL allows a `FILTER` between
+/// data-modifying statements, and a `SET` or `INSERT` value may read the row. It reads the store
+/// as it is after the writes before it.
+pub(crate) struct MutationRowReader<'a> {
+    evaluator: QueryExprEvaluator<'a>,
+    row: PlanRow,
+}
+
+impl<'a> MutationRowReader<'a> {
+    /// A reader of `row`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PlanQueryError`] when a bound edge cannot be read.
+    pub(crate) fn new(
+        store: &'a GraphStore,
+        parameters: &'a BTreeMap<String, Value>,
+        execution: &'a GqlExecutionContext,
+        bound: MutationRow<'_>,
+    ) -> Result<Self, PlanQueryError> {
+        let mut row = PlanRow::new();
+        for (variable, vertex) in bound.vertices {
+            row.introduce(variable.clone(), PlanBinding::Vertex(*vertex))?;
         }
+        for (variable, handle) in bound.edges {
+            if let Some(edge) = store.find_outgoing_edge_record(*handle)? {
+                row.introduce(
+                    variable.clone(),
+                    PlanBinding::Edge(EdgeBinding::from_edge(*handle, edge)),
+                )?;
+            }
+        }
+        for (variable, value) in bound.values {
+            row.introduce(variable.clone(), PlanBinding::Value(value.clone()))?;
+        }
+        let evaluator = QueryExprEvaluator {
+            store,
+            parameters,
+            aggregate_specs: None,
+            caller: execution.caller,
+            resolved_labels: execution.resolved_labels.as_ref(),
+            resolved_properties: execution.resolved_properties.as_ref(),
+            element_id_key: crate::element_id_encoding::resolve_or_host_fixture(
+                execution.element_id_encoding_key(),
+            ),
+        };
+        Ok(Self { evaluator, row })
     }
-    let evaluator = QueryExprEvaluator {
-        store,
-        parameters,
-        aggregate_specs: None,
-        caller: execution.caller,
-        resolved_labels: execution.resolved_labels.as_ref(),
-        resolved_properties: execution.resolved_properties.as_ref(),
-        element_id_key: crate::element_id_encoding::resolve_or_host_fixture(
-            execution.element_id_encoding_key(),
-        ),
-    };
-    row_matches_all(&evaluator, &row, std::slice::from_ref(condition))
+
+    /// Whether `condition` holds for the row.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PlanQueryError`] when the condition fails to evaluate.
+    pub(crate) fn holds(&self, condition: &Expr) -> Result<bool, PlanQueryError> {
+        row_matches_all(&self.evaluator, &self.row, std::slice::from_ref(condition))
+    }
+
+    /// The value of `expr` for the row.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PlanQueryError`] when the expression fails to evaluate.
+    pub(crate) fn value(&self, expr: &Expr) -> Result<Value, PlanQueryError> {
+        self.evaluator.eval_expr(&self.row, expr)
+    }
 }
 
 pub(crate) fn row_matches_all(
