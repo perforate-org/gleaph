@@ -17,7 +17,7 @@ use gleaph_migration_api::{
     SchemaMigrationProgressPhase, SchemaMigrationRecord, SchemaMigrationRecordState,
     SchemaMigrationStatementProfile, parse_schema_migration_id, schema_migration_checksum,
 };
-use leaph_gql::ast::{GraphTypeSpec, Statement};
+use leaph_gql::ast::{AlteredType, GraphTypeSpec, Statement};
 use leaph_gql::parser::parse;
 use leaph_gql::token::Token;
 use serde::{Deserialize, Serialize};
@@ -1629,6 +1629,15 @@ fn validate_gql(gql: &str) -> Result<Vec<SchemaMigrationStatementProfile>, Migra
             {
                 SchemaMigrationStatementProfile::CreateTypedGraph
             }
+            Statement::AlterGraphType(alter) if matches!(&alter.target, AlteredType::Named(name) if name.parts.len() == 1) => {
+                SchemaMigrationStatementProfile::AlterGraphType
+            }
+            Statement::AlterGraphType(_) => {
+                return Err(MigrationError::Gql(
+                    "ALTER migrations change a named graph type: ALTER GRAPH TYPE <simple name>"
+                        .into(),
+                ));
+            }
             Statement::CreateGraphType(_) => {
                 return Err(MigrationError::Gql(
                     "CREATE GRAPH TYPE migrations require one explicit body and forbid IF NOT EXISTS, OR REPLACE, and COPY".into(),
@@ -1642,7 +1651,7 @@ fn validate_gql(gql: &str) -> Result<Vec<SchemaMigrationStatementProfile>, Migra
             }
             _ => {
                 return Err(MigrationError::Gql(
-                    "only additive CREATE GRAPH TYPE or CREATE GRAPH ... TYPED ... is allowed"
+                    "only CREATE GRAPH TYPE, CREATE GRAPH ... TYPED ... or ALTER GRAPH TYPE is allowed"
                         .into(),
                 ));
             }
@@ -2063,6 +2072,10 @@ mod tests {
                 "CREATE TEXT INDEX document_text FOR (d:Document) ON (d.body)\n",
                 vec![SchemaMigrationStatementProfile::CreateTextBackfill],
             ),
+            (
+                "ALTER GRAPH TYPE Social ADD NODE City\n",
+                vec![SchemaMigrationStatementProfile::AlterGraphType],
+            ),
         ];
         for (statement, expected) in accepted {
             assert_eq!(
@@ -2084,6 +2097,7 @@ mod tests {
             "CREATE TEXT INDEX document_text IF NOT EXISTS FOR (d:Document) ON (d.body)\n",
             "DROP TEXT INDEX document_text\n",
             "CREATE GRAPH TYPE Social {} NEXT CREATE INDEX person_age FOR (n:Person) ON (n.age)\n",
+            "ALTER GRAPH social ADD NODE City\n",
         ];
         for statement in rejected {
             assert!(
