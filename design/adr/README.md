@@ -100,3 +100,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0143](0143-routing-student-ranks-frozen-router-sets-confidence.md) | The routing student ranks the operations and the frozen router sets the confidence |
 | [0144](0144-prefix-and-typo-operators-in-text-score.md) | Prefix and typo tolerance are operators in the text_score query string |
 | [0145](0145-sql-lowers-into-the-gql-pipeline.md) | SQL is a second entry that lowers into the GQL pipeline |
+| [0146](0146-graph-types-change-in-place.md) | Graph types change in place, one difference at a time |

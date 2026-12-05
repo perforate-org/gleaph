@@ -90,6 +90,23 @@ is rejected for unordered labels, ambiguous label expressions, or an edge bindin
 overwrote, rather than returning physical slot order. Ordering by time stays ordinary property
 ordering (`ORDER BY e.created_at DESC`).
 
+## Changing a graph type
+
+```gql
+ALTER GRAPH TYPE Social
+  ALTER NODE TYPE User ADD PROPERTY bio STRING,
+  ALTER NODE TYPE User ALTER PROPERTY name SET NOT NULL,
+  ADD NODE Group LABEL Group { title STRING },
+  DROP EDGE TYPE Blocks
+```
+
+A graph type changes one difference at a time, and every graph bound to it sees the change
+([ADR 0146](../adr/0146-graph-types-change-in-place.md)). A type is named by its type name or
+alias, or else by its only label, which names every edge type that carries it. Making a property
+`NOT NULL` or adding an `INLINE` property needs labels with no live elements. Dropping a property
+or a type drops only the declaration: stored values stay and read as undeclared properties. Node
+properties cannot be `INLINE` yet.
+
 ## Vector search
 
 ### Index DDL

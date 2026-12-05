@@ -17,6 +17,7 @@ ic-stable-structures.workspace = true
 leaph-gql = { workspace = true, features = [
     "f128",
     "f256",
+    "format",
     "gleaph",
 ] }
 gleaph-graph-kernel.workspace = true

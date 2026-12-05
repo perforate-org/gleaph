@@ -1409,6 +1409,7 @@ fn scan_statement(scan: &mut ProjectionScan, statement: &Statement) {
         | Statement::DropGraph(_)
         | Statement::CreateGraphType(_)
         | Statement::DropGraphType(_)
+        | Statement::AlterGraphType(_)
         | Statement::Session(_) => {}
         // This crate always enables `leaph-gql/gleaph`, so the diagnostic statement
         // exists here unconditionally; it names no element ids or bindings.

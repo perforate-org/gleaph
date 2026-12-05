@@ -8341,6 +8341,124 @@ pub(crate) mod graph_type_catalog_vocabulary {
         );
         vector_ingest_outbox::clear_for_test();
     }
+
+    mod alter_graph_type {
+        use super::*;
+        use crate::facade::stable::graph_type_catalog::try_property_schema_for_graph_id;
+        use leaph_gql::type_check::PropertySchema;
+
+        const SOCIAL: &str = "CREATE GRAPH TYPE gt { NODE Person LABEL Person { name STRING }, NODE City LABEL City, DIRECTED EDGE LivesIn LABEL LIVES_IN CONNECTING (Person -> City) } NEXT CREATE GRAPH g TYPED gt";
+
+        fn typed_graph() -> (RouterStore, GraphId) {
+            let store = RouterStore::new();
+            store.init_from_args(&test_init_args());
+            let admin = Principal::from_slice(&[1; 29]);
+            crate::facade::auth::grant_admins(&[admin]);
+            register_test_graph(&store, admin, "g");
+            let graph_id = lookup_graph_id("g").expect("graph id");
+            apply_catalog_statement_block(&catalog_block_from(SOCIAL), SOCIAL).expect("create");
+            (store, graph_id)
+        }
+
+        fn apply(ddl: &str) -> Result<(), RouterError> {
+            apply_catalog_statement_block(&catalog_block_from(ddl), ddl)
+        }
+
+        fn person_properties(graph_id: GraphId) -> Vec<(String, bool)> {
+            try_property_schema_for_graph_id(graph_id)
+                .expect("schema")
+                .expect("typed")
+                .node_property_types(&["Person".to_owned()])
+                .into_iter()
+                .map(|(name, _, required)| (name, required))
+                .collect()
+        }
+
+        fn seed_vertex_live_count(store: &RouterStore, graph_id: GraphId, label: &str) {
+            let label_id = store
+                .lookup_vertex_label_id(graph_id, label)
+                .expect("label id");
+            store.apply_label_stats_delta_payload(
+                graph_id,
+                ShardId::new(0),
+                &LabelStatsDelta {
+                    vertex: vec![(label_id, 1)],
+                    edge: vec![],
+                },
+            );
+        }
+
+        #[test]
+        fn a_new_property_reaches_every_bound_graph_and_its_vocabulary() {
+            let (store, graph_id) = typed_graph();
+            apply("ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY age INT64, ADD NODE Company LABEL Company")
+                .expect("alter");
+            assert_eq!(
+                person_properties(graph_id),
+                [("name".to_owned(), false), ("age".to_owned(), false)]
+            );
+            assert!(store.lookup_property_id(graph_id, "age").is_ok());
+            assert!(store.lookup_vertex_label_id(graph_id, "Company").is_ok());
+        }
+
+        #[test]
+        fn not_null_waits_for_an_empty_label() {
+            let (store, graph_id) = typed_graph();
+            seed_vertex_live_count(&store, graph_id, "Person");
+            let error = apply(
+                "ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY email STRING NOT NULL",
+            )
+            .expect_err("live vertices have no email");
+            assert!(error.to_string().contains("Person"), "{error}");
+            let error = apply(
+                "ALTER GRAPH TYPE gt ALTER NODE TYPE Person ALTER PROPERTY name SET NOT NULL",
+            )
+            .expect_err("live vertices may lack a name");
+            assert!(error.to_string().contains("name"), "{error}");
+            assert_eq!(person_properties(graph_id), [("name".to_owned(), false)]);
+            // Nothing about a nullable property depends on the data.
+            apply("ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY email STRING")
+                .expect("nullable");
+            // An empty label takes NOT NULL.
+            apply("ALTER GRAPH TYPE gt ALTER NODE TYPE City ADD PROPERTY code STRING NOT NULL")
+                .expect("empty label");
+        }
+
+        #[test]
+        fn node_inline_is_refused_until_gleaph_stores_it() {
+            let (_store, _graph_id) = typed_graph();
+            let error = apply(
+                "ALTER GRAPH TYPE gt ALTER NODE TYPE City ADD PROPERTY population INT64 INLINE",
+            )
+            .expect_err("node inline");
+            assert!(error.to_string().contains("INLINE"), "{error}");
+            let error =
+                apply("CREATE GRAPH TYPE other { NODE Town LABEL Town { size INT64 INLINE } }")
+                    .expect_err("node inline in a new type");
+            assert!(error.to_string().contains("INLINE"), "{error}");
+        }
+
+        #[test]
+        fn a_node_type_an_edge_type_connects_stays() {
+            let (_store, graph_id) = typed_graph();
+            apply("ALTER GRAPH TYPE gt DROP NODE TYPE City").expect_err("LIVES_IN connects City");
+            apply("ALTER GRAPH TYPE gt DROP EDGE TYPE LivesIn, DROP NODE TYPE City")
+                .expect("drop both");
+            let schema = try_property_schema_for_graph_id(graph_id)
+                .expect("schema")
+                .expect("typed");
+            assert!(schema.edge_endpoint_types("LIVES_IN").is_empty());
+        }
+
+        #[test]
+        fn an_unknown_type_is_not_found() {
+            let (_store, _graph_id) = typed_graph();
+            assert!(matches!(
+                apply("ALTER GRAPH TYPE nope DROP NODE TYPE City"),
+                Err(RouterError::NotFound(_))
+            ));
+        }
+    }
 }
 
 mod uniqueness_constraints {

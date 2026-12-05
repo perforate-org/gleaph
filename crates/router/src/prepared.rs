@@ -1080,6 +1080,13 @@ fn insert_prepared_sorted_cache(
     });
 }
 
+/// Drop every heap plan derived from any operation's record, so each rebuilds from its source
+/// against the catalog as it now is. Called when a graph type changes.
+pub(crate) fn invalidate_all_prepared_caches() {
+    PREPARED_QUERY_CACHE.with_borrow_mut(BTreeMap::clear);
+    PREPARED_SORTED_CACHE.with_borrow_mut(HeapLruCache::clear);
+}
+
 /// Drop every heap plan derived from one operation's record: its base cache entry and all of
 /// its sorted variants. Called when an upsert replaces the record (before the new base entry is
 /// cached) or `drop_prepared` removes it, so no derived plan outlives the record it came from.

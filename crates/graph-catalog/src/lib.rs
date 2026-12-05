@@ -28,8 +28,9 @@ use ic_stable_structures::{
     storable::{Bound, Storable},
 };
 use leaph_gql::ast::{
-    CreateGraphStatement, CreateGraphTypeStatement, DropGraphStatement, DropGraphTypeStatement,
-    GraphTypeDefinition, GraphTypeSpec, ObjectName, Statement, StatementBlock,
+    AlterGraphTypeStatement, CreateGraphStatement, CreateGraphTypeStatement, DropGraphStatement,
+    DropGraphTypeStatement, GraphTypeAlteration, GraphTypeDefinition, GraphTypeSpec, ObjectName,
+    Statement, StatementBlock,
 };
 use leaph_gql::type_check::GraphTypePropertySchema;
 use std::borrow::Cow;
@@ -143,7 +144,8 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
     /// `source` is the original GQL source corresponding to `block`. Definition spans are used
     /// to persist source slices rather than AST values, so a cache can be rebuilt after upgrade.
     ///
-    /// Handles `CREATE` / `DROP` for graph types and property graphs. Other [`Statement`] variants are ignored.
+    /// Handles `CREATE` / `DROP` for graph types and property graphs, and `ALTER GRAPH TYPE`.
+    /// Other [`Statement`] variants are ignored.
     ///
     /// # Errors
     ///
@@ -185,6 +187,10 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
             }
             Statement::DropGraph(d) => {
                 self.apply_drop_graph(d, graph_lookup);
+                Ok(())
+            }
+            Statement::AlterGraphType(a) => {
+                self.alter_graph_type(a, type_lookup)?;
                 Ok(())
             }
             _ => Ok(()),
@@ -322,6 +328,79 @@ impl<MT: Memory, MB: Memory> GraphCatalog<MT, MB> {
             self.binding_map.remove(&graph_id);
             self.binding_cache.borrow_mut().remove(&graph_id);
         }
+    }
+
+    /// Changes the named graph type in place (`ALTER GRAPH TYPE`, ADR 0146) and returns its id
+    /// with the new definition. Every graph bound to the type sees the change.
+    ///
+    /// The catalog checks only the declaration; the caller checks the graphs' data against
+    /// `statement` first.
+    ///
+    /// # Errors
+    ///
+    /// [`CatalogError::GraphTypeNotFound`] for an unknown type, and
+    /// [`CatalogError::InvalidDefinition`] when a change cannot be applied or leaves an invalid
+    /// type.
+    pub fn alter_graph_type(
+        &mut self,
+        statement: &AlterGraphTypeStatement,
+        type_lookup: &impl GraphTypeLookup,
+    ) -> Result<(GraphTypeId, GraphTypeDefinition), CatalogError> {
+        let key: CatalogTypeKey = object_name_key(&statement.name);
+        let type_id = type_lookup
+            .lookup_graph_type_id(&key)
+            .ok_or_else(|| CatalogError::GraphTypeNotFound(key.clone()))?;
+        let current = self
+            .graph_type_definition_for_type_id(type_id)?
+            .ok_or(CatalogError::GraphTypeNotFound(key))?;
+        let altered = altered_definition(&current, &statement.alterations)?;
+        self.type_map.insert(
+            type_id,
+            StorableGraphTypeDefinition::from(definition_text(&altered)?),
+        );
+        self.type_cache
+            .borrow_mut()
+            .insert(type_id, altered.clone());
+        self.binding_cache.borrow_mut().clear();
+        Ok((type_id, altered))
+    }
+
+    /// Changes the graph type of `graph_id` alone (SQL DDL, ADR 0146) and returns the new
+    /// definition. A graph without a schema gets one, starting empty.
+    ///
+    /// # Errors
+    ///
+    /// [`CatalogError::Unsupported`] when the graph is bound to a named type, which other graphs
+    /// may share: change that type with `ALTER GRAPH TYPE` instead.
+    /// [`CatalogError::InvalidDefinition`] when a change cannot be applied or leaves an invalid
+    /// type.
+    pub fn alter_graph_binding(
+        &mut self,
+        graph_id: GraphId,
+        alterations: &[GraphTypeAlteration],
+    ) -> Result<GraphTypeDefinition, CatalogError> {
+        let current = match self.binding_map.get(&graph_id) {
+            Some(binding) if binding_type_ref_id(&binding).is_some() => {
+                return Err(CatalogError::Unsupported(
+                    "this graph is bound to a named graph type; change it with ALTER GRAPH TYPE"
+                        .into(),
+                ));
+            }
+            Some(binding) => self.definition_for_binding(&binding)?,
+            None => GraphTypeDefinition {
+                span: leaph_gql::token::Span::DUMMY,
+                elements: Vec::new(),
+            },
+        };
+        let altered = altered_definition(&current, alterations)?;
+        self.binding_map.insert(
+            graph_id,
+            GraphSchemaBinding::inline(definition_text(&altered)?),
+        );
+        self.binding_cache
+            .borrow_mut()
+            .insert(graph_id, altered.clone());
+        Ok(altered)
     }
 
     /// Returns the property-graph schema for planning when `graph_id` identifies the logical graph.
@@ -597,6 +676,25 @@ fn definition_source(source: &str, span: leaph_gql::token::Span) -> Result<Strin
                 span.start, span.end
             ))
         })
+}
+
+/// `current` after `alterations`, as [`leaph_gql::validate::alter_graph_type`] applies them.
+fn altered_definition(
+    current: &GraphTypeDefinition,
+    alterations: &[GraphTypeAlteration],
+) -> Result<GraphTypeDefinition, CatalogError> {
+    leaph_gql::validate::alter_graph_type(current, alterations)
+        .map_err(|error| CatalogError::InvalidDefinition(error.to_string()))
+}
+
+/// The source text stored for a changed definition. Stable storage keeps source, never AST
+/// values, so a changed type is printed back to text (and parsed again after upgrade).
+fn definition_text(definition: &GraphTypeDefinition) -> Result<String, CatalogError> {
+    leaph_gql::format::format_graph_type_definition(
+        definition,
+        &leaph_gql::format::FormatOptions::default(),
+    )
+    .map_err(|error| CatalogError::InvalidDefinition(error.to_string()))
 }
 
 fn parse_definition_source(source: &str) -> Result<GraphTypeDefinition, CatalogError> {
