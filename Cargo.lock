@@ -1744,17 +1744,17 @@ checksum = "7439becb5fafc780b6f4de382b1a7a3e70234afe783854a4702ee8adbb838609"
 [[package]]
 name = "concorde-highlight"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=b635fc2#b635fc2ad1792602bc6f45c4b16db0399c4a28b3"
+source = "git+https://github.com/perforate-org/concorde?rev=17fba95#17fba95fd497f601feaf7c6ba6c0be201d6c022e"
 
 [[package]]
 name = "concorde-index"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=b635fc2#b635fc2ad1792602bc6f45c4b16db0399c4a28b3"
+source = "git+https://github.com/perforate-org/concorde?rev=17fba95#17fba95fd497f601feaf7c6ba6c0be201d6c022e"
 
 [[package]]
 name = "concorde-rank"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=b635fc2#b635fc2ad1792602bc6f45c4b16db0399c4a28b3"
+source = "git+https://github.com/perforate-org/concorde?rev=17fba95#17fba95fd497f601feaf7c6ba6c0be201d6c022e"
 dependencies = [
  "concorde-index",
 ]
@@ -1762,7 +1762,7 @@ dependencies = [
 [[package]]
 name = "concorde-segment"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=b635fc2#b635fc2ad1792602bc6f45c4b16db0399c4a28b3"
+source = "git+https://github.com/perforate-org/concorde?rev=17fba95#17fba95fd497f601feaf7c6ba6c0be201d6c022e"
 dependencies = [
  "concorde-index",
  "concorde-rank",
@@ -6460,7 +6460,7 @@ dependencies = [
 [[package]]
 name = "morph-dict"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/morph-dict?rev=e4bb05e2f330ac2550ce15c787dd683b4ff4338e#e4bb05e2f330ac2550ce15c787dd683b4ff4338e"
+source = "git+https://github.com/perforate-org/morph-dict?rev=4fca61ea6aba8610ea1855482e2945e3890f1fbd#4fca61ea6aba8610ea1855482e2945e3890f1fbd"
 dependencies = [
  "sha2 0.11.1",
  "unicode-normalization",
