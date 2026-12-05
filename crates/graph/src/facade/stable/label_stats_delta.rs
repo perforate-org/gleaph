@@ -4,10 +4,9 @@ use gleaph_graph_kernel::entry::{EdgeLabelId, VertexLabelId};
 use gleaph_graph_kernel::federation::LocalVertexId;
 use gleaph_graph_kernel::plan_exec::{
     GraphBulkMutationProgress, GraphBulkMutationProgressV1, GraphMutationJournalEntryWire,
-    GraphMutationRequestIdentityV1, GraphMutationRetirementV1, GraphMutationRetirementWireV1,
-    LabelStatsDeltaEventWire, MutationId, MutationJournalState, ShardEventSeq,
-    validate_allocated_vertex_id_count, validate_allocated_vertex_ids_appendix,
-    validate_graph_mutation_journal_fields,
+    GraphMutationRequestIdentityV1, GraphMutationRetirementV1, LabelStatsDeltaEventWire,
+    MutationId, MutationJournalState, ShardEventSeq, validate_allocated_vertex_id_count,
+    validate_allocated_vertex_ids_appendix, validate_graph_mutation_journal_fields,
 };
 use gleaph_message_sizing::MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES;
 use ic_stable_structures::{Memory, StableBTreeMap, Storable, storable::Bound};
@@ -33,19 +32,10 @@ pub struct GraphMutationJournalEntryV1 {
     /// Ordered vertex allocations in request-local vertex-operation order. `None` keeps the
     /// appendix absent for edge-only and plan-execution entries.
     pub allocated_vertex_ids: Option<Vec<LocalVertexId>>,
-    /// IC time (ns) when this entry was last recorded, the sole basis for time-based
-    /// retention. The current fixed-length stable layout writes the
-    /// timestamp slot for every persisted entry; `None` remains an in-memory
-    /// state used by retention tests and legacy-state handling is intentionally
-    /// outside the fresh-install layout contract.
-    #[serde(default)]
-    pub recorded_at_ns: Option<u64>,
     /// Bulk operation cursor: for a bulk mutation, points at the next unexecuted operation
     /// index. For a single mutation it is `None`.
-    #[serde(default)]
     pub next_index: Option<u32>,
     /// Bulk-specific progress metadata; present only when `next_index` is used.
-    #[serde(default)]
     pub bulk_progress: Option<GraphBulkMutationProgress>,
     pub request_identity: GraphMutationRequestIdentityV1,
     pub retirement: GraphMutationRetirementV1,
@@ -56,7 +46,6 @@ impl GraphMutationJournalEntry {
         mutation_id: MutationId,
         emitted_delta_first_seq: Option<ShardEventSeq>,
         emitted_delta_last_seq: Option<ShardEventSeq>,
-        recorded_at_ns: u64,
     ) -> Self {
         Self::V1(GraphMutationJournalEntryV1 {
             mutation_id,
@@ -66,13 +55,12 @@ impl GraphMutationJournalEntry {
             emitted_delta_last_seq,
             hot_forward_vertices: Vec::new(),
             allocated_vertex_ids: None,
-            recorded_at_ns: Some(recorded_at_ns),
             next_index: None,
             bulk_progress: None,
             request_identity: GraphMutationRequestIdentityV1::PlanExecution,
             // ADR 0137: a scalar entry is retained until its owner retires it. `Active` is what
-            // stops the age-only sweep from deleting dedup evidence while the Router may still re-dispatch the mutation;
-            // `NotApplicable` (the previous state) is the shape old rows still carry and the GC still ages out.
+            // stops the age-only sweep from deleting dedup evidence while the Router may still
+            // re-dispatch the mutation.
             retirement: GraphMutationRetirementV1::Active,
         })
     }
@@ -83,7 +71,6 @@ impl GraphMutationJournalEntry {
         emitted_delta_first_seq: Option<ShardEventSeq>,
         emitted_delta_last_seq: Option<ShardEventSeq>,
         hot_forward_vertices: Vec<LocalVertexId>,
-        recorded_at_ns: u64,
     ) -> Self {
         Self::V1(GraphMutationJournalEntryV1 {
             mutation_id,
@@ -93,7 +80,6 @@ impl GraphMutationJournalEntry {
             emitted_delta_last_seq,
             hot_forward_vertices,
             allocated_vertex_ids: None,
-            recorded_at_ns: Some(recorded_at_ns),
             next_index: None,
             bulk_progress: None,
             request_identity: GraphMutationRequestIdentityV1::PlanExecution,
@@ -134,9 +120,6 @@ impl GraphMutationJournalEntry {
     pub fn allocated_vertex_ids(&self) -> Option<&[LocalVertexId]> {
         self.as_v1().allocated_vertex_ids.as_deref()
     }
-    pub fn recorded_at_ns(&self) -> Option<u64> {
-        self.as_v1().recorded_at_ns
-    }
     pub fn next_index(&self) -> Option<u32> {
         self.as_v1().next_index
     }
@@ -168,9 +151,6 @@ impl GraphMutationJournalEntry {
     pub fn set_allocated_vertex_ids(&mut self, ids: Option<Vec<LocalVertexId>>) {
         self.as_v1_mut().allocated_vertex_ids = ids;
     }
-    pub fn set_recorded_at_ns(&mut self, recorded_at_ns: Option<u64>) {
-        self.as_v1_mut().recorded_at_ns = recorded_at_ns;
-    }
     pub fn set_next_index(&mut self, next_index: Option<u32>) {
         self.as_v1_mut().next_index = next_index;
     }
@@ -197,13 +177,7 @@ impl GraphMutationJournalEntry {
         wire.set_next_index(self.as_v1().next_index);
         wire.set_bulk_progress(self.as_v1().bulk_progress.clone());
         wire.set_request_identity(self.as_v1().request_identity.clone());
-        wire.set_retirement(match &self.as_v1().retirement {
-            GraphMutationRetirementV1::NotApplicable => {
-                GraphMutationRetirementWireV1::NotApplicable
-            }
-            GraphMutationRetirementV1::Active => GraphMutationRetirementWireV1::Active,
-            GraphMutationRetirementV1::Retired { .. } => GraphMutationRetirementWireV1::Retired,
-        });
+        wire.set_retirement(self.as_v1().retirement);
         wire.validate()
             .expect("invalid graph mutation journal entry");
         wire
@@ -224,25 +198,25 @@ const LABEL_DELTA_LAYOUT_VERSION: u8 = 1;
 // Primary record sizes.
 // Journal primary is fixed regardless of which Option fields are set: a validity
 // bitmap records which of the optional fixed-width slots are live.
-const JOURNAL_PRIMARY_SIZE: usize = 52;
+const JOURNAL_PRIMARY_SIZE: usize = 44;
 const LABEL_DELTA_PRIMARY_SIZE: usize = 21;
 
 // Validity bitmap bits inside the journal primary header.
 const VALID_FIRST_SEQ: u8 = 0x01;
 const VALID_LAST_SEQ: u8 = 0x02;
-const VALID_RECORDED_AT: u8 = 0x04;
-const VALID_NEXT_INDEX: u8 = 0x08;
+const VALID_NEXT_INDEX: u8 = 0x04;
 
 // Appendix flags for journal entries.
 const APPENDIX_HOT_FORWARD: u8 = 0x01;
 const APPENDIX_BULK_PROGRESS: u8 = 0x02;
 const APPENDIX_REQUEST_IDENTITY: u8 = 0x04;
-const APPENDIX_RETIREMENT: u8 = 0x08;
+/// Set for a retired entry; an entry without it is `Active`. The flag carries no appendix bytes.
+const FLAG_RETIRED: u8 = 0x08;
 const APPENDIX_ALLOCATED_VERTEX_IDS: u8 = 0x10;
 const KNOWN_APPENDIX_FLAGS: u8 = APPENDIX_HOT_FORWARD
     | APPENDIX_BULK_PROGRESS
     | APPENDIX_REQUEST_IDENTITY
-    | APPENDIX_RETIREMENT
+    | FLAG_RETIRED
     | APPENDIX_ALLOCATED_VERTEX_IDS;
 const LOCAL_VERTEX_ID_APPENDIX_BYTES: usize = 4;
 
@@ -280,14 +254,6 @@ fn request_identity_appendix_len(identity: &GraphMutationRequestIdentityV1) -> u
     }
 }
 
-fn retirement_appendix_len(retirement: &GraphMutationRetirementV1) -> usize {
-    match retirement {
-        GraphMutationRetirementV1::NotApplicable => 0,
-        GraphMutationRetirementV1::Active => 1,
-        GraphMutationRetirementV1::Retired { .. } => 1 + 8,
-    }
-}
-
 /// Compute the exact encoded `GRAPH_MUTATION_JOURNAL` record size from one canonical entry shape.
 ///
 /// The encoder and the ordered-handler admission both call this helper. The latter supplies
@@ -299,14 +265,8 @@ fn checked_journal_record_size(
     hot_forward_vertex_count: usize,
     allocated_vertex_id_count: Option<usize>,
 ) -> Result<usize, String> {
-    let retirement_wire = match &entry.retirement {
-        GraphMutationRetirementV1::NotApplicable => GraphMutationRetirementWireV1::NotApplicable,
-        GraphMutationRetirementV1::Active => GraphMutationRetirementWireV1::Active,
-        GraphMutationRetirementV1::Retired { .. } => GraphMutationRetirementWireV1::Retired,
-    };
     validate_graph_mutation_journal_fields(
         &entry.request_identity,
-        retirement_wire,
         entry.state,
         entry.row_count,
         entry.next_index,
@@ -355,13 +315,6 @@ fn checked_journal_record_size(
             "request identity",
         )?;
     }
-    if !matches!(entry.retirement, GraphMutationRetirementV1::NotApplicable) {
-        checked_appendix_add(
-            &mut appendix_len,
-            retirement_appendix_len(&entry.retirement),
-            "retirement",
-        )?;
-    }
     if let Some(count) = allocated_vertex_id_count {
         checked_appendix_add(
             &mut appendix_len,
@@ -407,7 +360,7 @@ pub(crate) fn preflight_ordered_journal_record_capacity(
         } => u64::from(*logical_operation_count),
     };
     let mut entry =
-        GraphMutationJournalEntry::completed(0.into(), row_count, None, None, Vec::new(), 0);
+        GraphMutationJournalEntry::completed(0.into(), row_count, None, None, Vec::new());
     entry.set_request_identity(request_identity.clone());
     entry.set_retirement(GraphMutationRetirementV1::Active);
     checked_journal_record_size(
@@ -583,28 +536,6 @@ fn decode_request_identity(bytes: &[u8], offset: &mut usize) -> GraphMutationReq
     }
 }
 
-fn encode_retirement(buf: &mut Vec<u8>, retirement: &GraphMutationRetirementV1) {
-    match retirement {
-        GraphMutationRetirementV1::NotApplicable => encode_u8(buf, 0),
-        GraphMutationRetirementV1::Active => encode_u8(buf, 1),
-        GraphMutationRetirementV1::Retired { at_ns } => {
-            encode_u8(buf, 2);
-            encode_u64_le(buf, *at_ns);
-        }
-    }
-}
-
-fn decode_retirement(bytes: &[u8], offset: &mut usize) -> GraphMutationRetirementV1 {
-    match decode_u8(bytes, offset) {
-        0 => GraphMutationRetirementV1::NotApplicable,
-        1 => GraphMutationRetirementV1::Active,
-        2 => GraphMutationRetirementV1::Retired {
-            at_ns: decode_u64_le(bytes, offset),
-        },
-        tag => panic!("unknown graph mutation retirement tag {tag}"),
-    }
-}
-
 fn encode_journal_v1(v1: &GraphMutationJournalEntryV1) -> Vec<u8> {
     let encoded_len = checked_journal_record_size(
         v1,
@@ -626,9 +557,6 @@ fn encode_journal_v1(v1: &GraphMutationJournalEntryV1) -> Vec<u8> {
     if v1.emitted_delta_last_seq.is_some() {
         validity |= VALID_LAST_SEQ;
     }
-    if v1.recorded_at_ns.is_some() {
-        validity |= VALID_RECORDED_AT;
-    }
     if v1.next_index.is_some() {
         validity |= VALID_NEXT_INDEX;
     }
@@ -646,7 +574,6 @@ fn encode_journal_v1(v1: &GraphMutationJournalEntryV1) -> Vec<u8> {
             .unwrap_or(ShardEventSeq::ZERO)
             .raw(),
     );
-    encode_u64_le(&mut buf, v1.recorded_at_ns.unwrap_or(0));
     encode_u32_le(&mut buf, v1.next_index.unwrap_or(0));
 
     let mut flags: u8 = 0;
@@ -662,8 +589,8 @@ fn encode_journal_v1(v1: &GraphMutationJournalEntryV1) -> Vec<u8> {
     ) {
         flags |= APPENDIX_REQUEST_IDENTITY;
     }
-    if !matches!(&v1.retirement, GraphMutationRetirementV1::NotApplicable) {
-        flags |= APPENDIX_RETIREMENT;
+    if v1.retirement == GraphMutationRetirementV1::Retired {
+        flags |= FLAG_RETIRED;
     }
     if v1.allocated_vertex_ids.is_some() {
         flags |= APPENDIX_ALLOCATED_VERTEX_IDS;
@@ -710,9 +637,6 @@ fn encode_journal_v1(v1: &GraphMutationJournalEntryV1) -> Vec<u8> {
 
     if flags & APPENDIX_REQUEST_IDENTITY != 0 {
         encode_request_identity(&mut buf, &v1.request_identity);
-    }
-    if flags & APPENDIX_RETIREMENT != 0 {
-        encode_retirement(&mut buf, &v1.retirement);
     }
     if let Some(allocated_vertex_ids) = &v1.allocated_vertex_ids {
         assert!(
@@ -767,12 +691,6 @@ fn decode_journal_v1(bytes: &[u8]) -> GraphMutationJournalEntryV1 {
         decode_u64_le(bytes, &mut offset);
         None
     };
-    let recorded_at_ns = if validity & VALID_RECORDED_AT != 0 {
-        Some(decode_u64_le(bytes, &mut offset))
-    } else {
-        decode_u64_le(bytes, &mut offset);
-        None
-    };
     let next_index = if validity & VALID_NEXT_INDEX != 0 {
         Some(decode_u32_le(bytes, &mut offset))
     } else {
@@ -812,7 +730,11 @@ fn decode_journal_v1(bytes: &[u8]) -> GraphMutationJournalEntryV1 {
     let mut allocated_vertex_ids = None;
     let mut bulk_progress = None;
     let mut request_identity = GraphMutationRequestIdentityV1::PlanExecution;
-    let mut retirement = GraphMutationRetirementV1::NotApplicable;
+    let retirement = if flags & FLAG_RETIRED != 0 {
+        GraphMutationRetirementV1::Retired
+    } else {
+        GraphMutationRetirementV1::Active
+    };
 
     let mut appendix_offset = JOURNAL_PRIMARY_SIZE;
     if flags & APPENDIX_HOT_FORWARD != 0 {
@@ -860,9 +782,6 @@ fn decode_journal_v1(bytes: &[u8]) -> GraphMutationJournalEntryV1 {
     if flags & APPENDIX_REQUEST_IDENTITY != 0 {
         request_identity = decode_request_identity(bytes, &mut appendix_offset);
     }
-    if flags & APPENDIX_RETIREMENT != 0 {
-        retirement = decode_retirement(bytes, &mut appendix_offset);
-    }
     if flags & APPENDIX_ALLOCATED_VERTEX_IDS != 0 {
         let count = decode_u32_le(bytes, &mut appendix_offset) as usize;
         let bytes_needed = count
@@ -895,20 +814,13 @@ fn decode_journal_v1(bytes: &[u8]) -> GraphMutationJournalEntryV1 {
         emitted_delta_last_seq: emitted_delta_last_seq.map(ShardEventSeq::from),
         hot_forward_vertices: hot_forward_vertices.into_iter().map(Into::into).collect(),
         allocated_vertex_ids: allocated_vertex_ids.map(|values| values.into_iter().collect()),
-        recorded_at_ns,
         next_index,
         bulk_progress,
         request_identity,
         retirement,
     };
-    let retirement_wire = match entry.retirement {
-        GraphMutationRetirementV1::NotApplicable => GraphMutationRetirementWireV1::NotApplicable,
-        GraphMutationRetirementV1::Active => GraphMutationRetirementWireV1::Active,
-        GraphMutationRetirementV1::Retired { .. } => GraphMutationRetirementWireV1::Retired,
-    };
     validate_graph_mutation_journal_fields(
         &entry.request_identity,
-        retirement_wire,
         entry.state,
         entry.row_count,
         entry.next_index,
@@ -1207,13 +1119,13 @@ mod tests {
         GraphMutationJournal::init(VectorMemory::default())
     }
 
-    fn completed_at(mutation_id: MutationId, recorded_at_ns: u64) -> GraphMutationJournalEntry {
-        GraphMutationJournalEntry::completed(mutation_id, 1, None, None, Vec::new(), recorded_at_ns)
+    fn completed_entry(mutation_id: MutationId) -> GraphMutationJournalEntry {
+        GraphMutationJournalEntry::completed(mutation_id, 1, None, None, Vec::new())
     }
 
     #[test]
     fn wire_preserves_bulk_cursor_and_progress() {
-        let mut entry = completed_at(9.into(), 0);
+        let mut entry = completed_entry(9.into());
         entry.set_next_index(Some(1));
         entry.set_bulk_progress(Some(GraphBulkMutationProgress::new(2, 1, vec![3])));
         let wire = entry.wire();
@@ -1228,19 +1140,12 @@ mod tests {
     #[test]
     fn evict_below_removes_entries_below_the_watermark_in_any_retirement_state() {
         let mut j = journal();
-        let mut retired = completed_at(1.into(), 0);
-        retired.set_retirement(GraphMutationRetirementV1::Retired { at_ns: 0 });
+        let mut retired = completed_entry(1.into());
+        retired.set_retirement(GraphMutationRetirementV1::Retired);
         j.insert(retired);
-        j.insert(completed_at(2.into(), 0)); // Active scalar
-        let mut legacy = GraphMutationJournalEntry::incomplete(3.into(), None, None, 0);
-        legacy.set_retirement(GraphMutationRetirementV1::NotApplicable);
-        j.insert(legacy);
-        j.insert(GraphMutationJournalEntry::incomplete(
-            4.into(),
-            None,
-            None,
-            0,
-        ));
+        j.insert(completed_entry(2.into())); // Active scalar
+        j.insert(GraphMutationJournalEntry::incomplete(3.into(), None, None));
+        j.insert(GraphMutationJournalEntry::incomplete(4.into(), None, None));
         assert_eq!(j.evict_below(4.into(), 8), 3);
         for id in 1..=3u64 {
             assert!(
@@ -1259,8 +1164,8 @@ mod tests {
     fn evict_below_keeps_entries_at_or_above_the_watermark() {
         let mut j = journal();
         for id in 5..=7u64 {
-            let mut entry = completed_at(id.into(), 0);
-            entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: 0 });
+            let mut entry = completed_entry(id.into());
+            entry.set_retirement(GraphMutationRetirementV1::Retired);
             j.insert(entry);
         }
         assert_eq!(j.evict_below(5.into(), 8), 0);
@@ -1273,7 +1178,7 @@ mod tests {
     fn evict_below_removes_lowest_first_within_budget() {
         let mut j = journal();
         for id in 1..=6u64 {
-            j.insert(completed_at(id.into(), 0));
+            j.insert(completed_entry(id.into()));
         }
         assert_eq!(j.evict_below(6.into(), 2), 2);
         assert!(j.get(1.into()).is_none());
@@ -1290,14 +1195,13 @@ mod tests {
     #[test]
     fn encoded_byte_lengths_are_printed() {
         let scalar_completed =
-            GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new(), 0);
+            GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new());
         let edge_completed = GraphMutationJournalEntry::completed(
             2.into(),
             3,
             Some(4.into()),
             Some(5.into()),
             vec![LocalVertexId::new(7), LocalVertexId::new(42)],
-            0,
         );
         let mut bulk = GraphMutationJournalEntry::completed(
             3.into(),
@@ -1305,7 +1209,6 @@ mod tests {
             Some(6.into()),
             Some(9.into()),
             vec![LocalVertexId::new(100)],
-            0,
         );
         bulk.set_next_index(Some(2));
         bulk.set_bulk_progress(Some(GraphBulkMutationProgress::new(4, 2, vec![1, 3, 5, 7])));
@@ -1330,8 +1233,7 @@ mod tests {
 
     #[test]
     fn roundtrip_journal_scalar_completed() {
-        let original =
-            GraphMutationJournalEntry::completed(42.into(), 7, None, None, Vec::new(), 12345);
+        let original = GraphMutationJournalEntry::completed(42.into(), 7, None, None, Vec::new());
         let bytes = original.clone().into_bytes();
         let decoded = GraphMutationJournalEntry::from_bytes(Cow::Owned(bytes));
         assert_eq!(decoded, original);
@@ -1340,7 +1242,7 @@ mod tests {
     #[test]
     fn roundtrip_journal_scalar_incomplete() {
         let original =
-            GraphMutationJournalEntry::incomplete(99.into(), Some(1.into()), Some(2.into()), 99999);
+            GraphMutationJournalEntry::incomplete(99.into(), Some(1.into()), Some(2.into()));
         let bytes = original.clone().into_bytes();
         let decoded = GraphMutationJournalEntry::from_bytes(Cow::Owned(bytes));
         assert_eq!(decoded, original);
@@ -1356,7 +1258,6 @@ mod tests {
             emitted_delta_last_seq: Some(11.into()),
             hot_forward_vertices: vec![3.into(), 9.into()],
             allocated_vertex_ids: None,
-            recorded_at_ns: Some(77),
             next_index: None,
             bulk_progress: None,
             request_identity: GraphMutationRequestIdentityV1::OrderedEdgeBatch {
@@ -1364,7 +1265,7 @@ mod tests {
                 graph_request_fingerprint: [5; 32],
                 logical_item_count: 2,
             },
-            retirement: GraphMutationRetirementV1::Retired { at_ns: 88 },
+            retirement: GraphMutationRetirementV1::Retired,
         });
         let bytes = original.clone().into_bytes();
         let decoded = GraphMutationJournalEntry::from_bytes(Cow::Owned(bytes));
@@ -1372,7 +1273,7 @@ mod tests {
 
         let wire = decoded.wire();
         assert_eq!(wire.request_identity(), original.request_identity());
-        assert_eq!(wire.retirement(), GraphMutationRetirementWireV1::Retired);
+        assert_eq!(wire.retirement(), GraphMutationRetirementV1::Retired);
     }
 
     #[test]
@@ -1385,7 +1286,6 @@ mod tests {
             emitted_delta_last_seq: Some(14.into()),
             hot_forward_vertices: vec![4.into(), 8.into()],
             allocated_vertex_ids: Some(vec![LocalVertexId::new(7)]),
-            recorded_at_ns: Some(78),
             next_index: None,
             bulk_progress: None,
             request_identity: GraphMutationRequestIdentityV1::OrderedMixedBatch {
@@ -1418,7 +1318,6 @@ mod tests {
             None,
             None,
             vec![3.into(), 9.into()],
-            80,
         );
         original.set_request_identity(GraphMutationRequestIdentityV1::OrderedVertexBatch {
             canonical_encoding_version: 1,
@@ -1445,7 +1344,6 @@ mod tests {
             None,
             None,
             vec![LocalVertexId::new(7)],
-            0,
         );
         entry.set_request_identity(GraphMutationRequestIdentityV1::OrderedVertexBatch {
             canonical_encoding_version: 1,
@@ -1455,11 +1353,14 @@ mod tests {
         entry.set_allocated_vertex_ids(Some(vec![LocalVertexId::new(7)]));
         entry.set_retirement(GraphMutationRetirementV1::Active);
         let mut bytes = entry.into_bytes();
-        let appendix_len = u32::from_le_bytes(bytes[48..52].try_into().expect("length slot"));
+        let flags = JOURNAL_PRIMARY_SIZE - 5;
+        let length_slot = JOURNAL_PRIMARY_SIZE - 4..JOURNAL_PRIMARY_SIZE;
+        let appendix_len =
+            u32::from_le_bytes(bytes[length_slot.clone()].try_into().expect("length slot"));
         let allocated_appendix_len = 4 + LOCAL_VERTEX_ID_APPENDIX_BYTES;
-        bytes[47] &= !APPENDIX_ALLOCATED_VERTEX_IDS;
+        bytes[flags] &= !APPENDIX_ALLOCATED_VERTEX_IDS;
         bytes.truncate(bytes.len() - allocated_appendix_len);
-        bytes[48..52]
+        bytes[length_slot]
             .copy_from_slice(&(appendix_len - allocated_appendix_len as u32).to_le_bytes());
         GraphMutationJournalEntry::from_bytes(Cow::Owned(bytes));
     }
@@ -1496,7 +1397,6 @@ mod tests {
             None,
             None,
             vec![LocalVertexId::new(0); low],
-            0,
         );
         entry.set_request_identity(identity.clone());
         entry.set_allocated_vertex_ids(Some(vec![LocalVertexId::new(0); low]));
@@ -1527,9 +1427,8 @@ mod tests {
     #[test]
     #[should_panic(expected = "unknown graph mutation journal appendix flags")]
     fn malformed_journal_unknown_appendix_flag_is_rejected() {
-        let mut bytes =
-            GraphMutationJournalEntry::completed(128.into(), 1, None, None, Vec::new(), 0)
-                .into_bytes();
+        let mut bytes = GraphMutationJournalEntry::completed(128.into(), 1, None, None, Vec::new())
+            .into_bytes();
         bytes[JOURNAL_PRIMARY_SIZE - 5] = 0x80;
         GraphMutationJournalEntry::from_bytes(Cow::Owned(bytes));
     }
@@ -1545,7 +1444,6 @@ mod tests {
             emitted_delta_last_seq: None,
             hot_forward_vertices: Vec::new(),
             allocated_vertex_ids: Some(vec![LocalVertexId::new(7)]),
-            recorded_at_ns: Some(79),
             next_index: None,
             bulk_progress: None,
             request_identity: GraphMutationRequestIdentityV1::OrderedMixedBatch {
@@ -1571,7 +1469,6 @@ mod tests {
             emitted_delta_last_seq: None,
             hot_forward_vertices: Vec::new(),
             allocated_vertex_ids: None,
-            recorded_at_ns: Some(77),
             next_index: None,
             bulk_progress: None,
             request_identity: GraphMutationRequestIdentityV1::OrderedEdgeBatch {
@@ -1595,7 +1492,7 @@ mod tests {
         let mut j = journal();
         for (id, retirement) in [
             (125u64, GraphMutationRetirementV1::Active),
-            (126, GraphMutationRetirementV1::Retired { at_ns: 0 }),
+            (126, GraphMutationRetirementV1::Retired),
             (127, GraphMutationRetirementV1::Active),
         ] {
             let mut entry = GraphMutationJournalEntry::completed(
@@ -1604,7 +1501,6 @@ mod tests {
                 None,
                 None,
                 vec![LocalVertexId::new(3)],
-                0,
             );
             entry.set_request_identity(identity.clone());
             entry.set_retirement(retirement);
@@ -1629,7 +1525,6 @@ mod tests {
                 LocalVertexId::new(3),
                 LocalVertexId::new(4),
             ],
-            5555,
         );
         let bytes = original.clone().into_bytes();
         let decoded = GraphMutationJournalEntry::from_bytes(Cow::Owned(bytes));
@@ -1644,7 +1539,6 @@ mod tests {
             Some(6.into()),
             Some(9.into()),
             vec![LocalVertexId::new(100)],
-            0,
         );
         original.set_next_index(Some(2));
         original.set_bulk_progress(Some(GraphBulkMutationProgress::new(4, 2, vec![1, 3, 5, 7])));
@@ -1705,8 +1599,7 @@ mod tests {
     #[should_panic(expected = "journal entry length mismatch")]
     fn malformed_journal_length_mismatch() {
         let mut bytes =
-            GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new(), 0)
-                .into_bytes();
+            GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new()).into_bytes();
         bytes.push(0);
         GraphMutationJournalEntry::from_bytes(Cow::Owned(bytes));
     }
@@ -1726,8 +1619,7 @@ mod tests {
 
     #[test]
     fn hot_forward_vertices_are_sized_by_payload() {
-        let mut entry =
-            GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new(), 0);
+        let mut entry = GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new());
         entry.set_hot_forward_vertices(vec![LocalVertexId::new(0); 4097]);
         let bytes = entry.clone().into_bytes();
         assert!(bytes.len() < MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES);
@@ -1759,8 +1651,7 @@ mod tests {
 
     #[test]
     fn bulk_progress_is_sized_by_payload() {
-        let mut entry =
-            GraphMutationJournalEntry::completed(2.into(), 1, None, None, Vec::new(), 0);
+        let mut entry = GraphMutationJournalEntry::completed(2.into(), 1, None, None, Vec::new());
         entry.set_next_index(Some(1));
         entry.set_bulk_progress(Some(GraphBulkMutationProgress::new(
             4097,
@@ -1793,7 +1684,6 @@ mod tests {
             None,
             None,
             vec![LocalVertexId::new(7)],
-            0,
         )
         .into_bytes();
         bytes.resize(MAX_SAFE_INTER_CANISTER_REQUEST_PAYLOAD_BYTES + 1, 0);

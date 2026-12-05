@@ -19,7 +19,7 @@ use gleaph_graph_kernel::index::{
 };
 use gleaph_graph_kernel::plan_exec::{
     ExecutePlanResult, GetMutationJournalEntriesArgs, GqlExecutionMode, GqlQueryResult,
-    GraphMutationJournalEntryWire, GraphMutationRequestIdentityV1, GraphMutationRetirementWireV1,
+    GraphMutationJournalEntryWire, GraphMutationRequestIdentityV1, GraphMutationRetirementV1,
     GraphOrderedEdgeBatchReceiptV1, GraphOrderedEdgeBatchResult, GraphOrderedEdgeBatchResultV1,
     GraphOrderedMixedBatchReceiptV1, GraphOrderedMixedBatchResult, GraphOrderedMixedBatchResultV1,
     GraphOrderedVertexBatchReceiptV1, GraphOrderedVertexBatchResult,
@@ -1741,7 +1741,7 @@ fn exact_edge_receipt_from_journal(
     }
     if entry.mutation_id() != mutation_id
         || entry.state() != MutationJournalState::Completed
-        || entry.retirement() != GraphMutationRetirementWireV1::Active
+        || entry.retirement() != GraphMutationRetirementV1::Active
     {
         return Err("journal is not the exact active completed edge receipt".into());
     }
@@ -1785,7 +1785,7 @@ fn exact_vertex_receipt_from_journal(
     }
     if entry.mutation_id() != mutation_id
         || entry.state() != MutationJournalState::Completed
-        || entry.retirement() != GraphMutationRetirementWireV1::Active
+        || entry.retirement() != GraphMutationRetirementV1::Active
     {
         return Err("journal is not the exact active completed vertex receipt".into());
     }
@@ -1859,7 +1859,7 @@ fn exact_mixed_receipt_from_journal(
     }
     if entry.mutation_id() != mutation_id
         || entry.state() != MutationJournalState::Completed
-        || entry.retirement() != GraphMutationRetirementWireV1::Active
+        || entry.retirement() != GraphMutationRetirementV1::Active
     {
         return Err("journal is not the exact active completed mixed receipt".into());
     }
@@ -6751,8 +6751,8 @@ mod tests {
     };
     use gleaph_graph_kernel::plan_exec::{
         ExecutePlanResult, GqlExecutionMode, GqlQueryResult, GraphMutationJournalEntryWire,
-        GraphMutationRequestIdentityV1, GraphMutationRetirementWireV1,
-        GraphOrderedEdgeBatchReceiptV1, GraphOrderedEdgeBatchResult, GraphOrderedEdgeBatchResultV1,
+        GraphMutationRequestIdentityV1, GraphMutationRetirementV1, GraphOrderedEdgeBatchReceiptV1,
+        GraphOrderedEdgeBatchResult, GraphOrderedEdgeBatchResultV1,
         GraphOrderedMixedBatchReceiptV1, GraphOrderedMixedBatchResult,
         GraphOrderedMixedBatchResultV1, GraphOrderedVertexBatchReceiptV1,
         GraphOrderedVertexBatchResult, GraphOrderedVertexBatchResultV1, LabelStatsDelta,
@@ -7690,7 +7690,7 @@ mod tests {
                 graph_request_fingerprint: [8; 32],
                 logical_item_count: 1,
             });
-            wrong_family.set_retirement(GraphMutationRetirementWireV1::Active);
+            wrong_family.set_retirement(GraphMutationRetirementV1::Active);
             for wrong in [wrong_id, wrong_family] {
                 wrong.validate().unwrap();
                 ctx.journal_entries
@@ -8093,7 +8093,7 @@ mod tests {
             Vec::new(),
         );
         entry.set_request_identity(identity);
-        entry.set_retirement(GraphMutationRetirementWireV1::Active);
+        entry.set_retirement(GraphMutationRetirementV1::Active);
         entry.set_allocated_vertex_ids(
             allocated_vertex_ids.map(|values| values.into_iter().map(Into::into).collect()),
         );
@@ -8621,10 +8621,7 @@ mod tests {
                     let mut invalid = completed_journal(mutation_id, exact_identity(), 1, None);
                     invalid.set_next_index(Some(1));
                     let mut retired = completed_journal(mutation_id, exact_identity(), 1, None);
-                    retired.set_retirement(GraphMutationRetirementWireV1::Retired);
-                    let mut not_applicable =
-                        completed_journal(mutation_id, exact_identity(), 1, None);
-                    not_applicable.set_retirement(GraphMutationRetirementWireV1::NotApplicable);
+                    retired.set_retirement(GraphMutationRetirementV1::Retired);
                     let mut incomplete = completed_journal(mutation_id, exact_identity(), 1, None);
                     incomplete.set_state(MutationJournalState::Incomplete);
                     let mut wrong_row = completed_journal(mutation_id, exact_identity(), 1, None);
@@ -8635,7 +8632,6 @@ mod tests {
                     let cases = vec![
                         ("invalid-wire", invalid),
                         ("retired", retired),
-                        ("not-applicable", not_applicable),
                         ("non-completed", incomplete),
                         (
                             "wrong-identity-variant",
@@ -8718,10 +8714,7 @@ mod tests {
                     invalid.set_next_index(Some(1));
                     let mut retired =
                         completed_journal(mutation_id, exact_identity(), 1, Some(vec![7]));
-                    retired.set_retirement(GraphMutationRetirementWireV1::Retired);
-                    let mut not_applicable =
-                        completed_journal(mutation_id, exact_identity(), 1, Some(vec![7]));
-                    not_applicable.set_retirement(GraphMutationRetirementWireV1::NotApplicable);
+                    retired.set_retirement(GraphMutationRetirementV1::Retired);
                     let mut incomplete =
                         completed_journal(mutation_id, exact_identity(), 1, Some(vec![7]));
                     incomplete.set_state(MutationJournalState::Incomplete);
@@ -8737,7 +8730,6 @@ mod tests {
                     let cases = vec![
                         ("invalid-wire", invalid),
                         ("retired", retired),
-                        ("not-applicable", not_applicable),
                         ("non-completed", incomplete),
                         (
                             "wrong-identity-variant",
@@ -8823,10 +8815,7 @@ mod tests {
                     invalid.set_next_index(Some(1));
                     let mut retired =
                         completed_journal(mutation_id, exact_identity(), 2, Some(vec![7]));
-                    retired.set_retirement(GraphMutationRetirementWireV1::Retired);
-                    let mut not_applicable =
-                        completed_journal(mutation_id, exact_identity(), 2, Some(vec![7]));
-                    not_applicable.set_retirement(GraphMutationRetirementWireV1::NotApplicable);
+                    retired.set_retirement(GraphMutationRetirementV1::Retired);
                     let mut incomplete =
                         completed_journal(mutation_id, exact_identity(), 2, Some(vec![7]));
                     incomplete.set_state(MutationJournalState::Incomplete);
@@ -8842,7 +8831,6 @@ mod tests {
                     let cases = vec![
                         ("invalid-wire", invalid),
                         ("retired", retired),
-                        ("not-applicable", not_applicable),
                         ("non-completed", incomplete),
                         (
                             "wrong-identity-variant",

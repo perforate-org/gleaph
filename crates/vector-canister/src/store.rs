@@ -384,7 +384,7 @@ pub fn attach_shard(
 /// # Errors
 ///
 /// Returns [`VectorCanisterError::Unauthorized`] unless `caller` is the Router,
-/// [`VectorCanisterError::LegacyOrStaleDetachCursor`] when `resume` does not match the shard's
+/// [`VectorCanisterError::StaleDetachCursor`] when `resume` does not match the shard's
 /// active session, and [`VectorCanisterError::StableGrowFailed`] when the metadata block is
 /// full.
 pub fn detach_shard_step(
@@ -402,7 +402,7 @@ pub fn detach_shard_step(
         {
             s
         }
-        (Some(_), _) => return Err(VectorCanisterError::LegacyOrStaleDetachCursor),
+        (Some(_), _) => return Err(VectorCanisterError::StaleDetachCursor),
         (None, Some(s)) => s,
         (None, None) => {
             let attached = META.with_borrow(|meta| meta.shards.iter().any(|(s, _)| *s == shard));

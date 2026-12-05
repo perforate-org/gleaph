@@ -64,8 +64,9 @@ pub(crate) struct IndexOwnershipConfig {
     pub graph_id: Option<GraphId>,
     pub index_group_size: u32,
     pub group_index: u32,
-    pub next_detach_generation: Option<u64>,
-    pub active_detaches: Option<Vec<ActiveShardDetach>>,
+    /// Generation the next shard detach takes; generations start at 1 and are never reused.
+    pub next_detach_generation: u64,
+    pub active_detaches: Vec<ActiveShardDetach>,
 }
 
 impl Default for IndexOwnershipConfig {
@@ -74,8 +75,8 @@ impl Default for IndexOwnershipConfig {
             graph_id: None,
             index_group_size: 1,
             group_index: 0,
-            next_detach_generation: None,
-            active_detaches: None,
+            next_detach_generation: 1,
+            active_detaches: Vec::new(),
         }
     }
 }
@@ -248,11 +249,11 @@ mod tests {
             graph_id: Some(GraphId::from_raw(7)),
             index_group_size: 4,
             group_index: 1,
-            next_detach_generation: Some(12),
-            active_detaches: Some(vec![ActiveShardDetach {
+            next_detach_generation: 12,
+            active_detaches: vec![ActiveShardDetach {
                 shard_id: ShardId::new(3),
                 generation: 11,
-            }]),
+            }],
         };
         let mut cell = Cell::init(memory.clone(), IndexOwnershipConfig::default());
         cell.set(expected.clone());

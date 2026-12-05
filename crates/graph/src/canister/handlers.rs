@@ -4148,16 +4148,13 @@ mod tests {
             saved
         );
 
-        store.commit_record_completed_mutation_journal_at(
-            123,
-            crate::facade::JournalDelta {
-                mutation_id: id,
-                row_count: 3,
-                emitted_delta_first_seq: None,
-                emitted_delta_last_seq: None,
-                hot_forward_vertices: vec![],
-            },
-        );
+        store.commit_record_completed_mutation_journal(crate::facade::JournalDelta {
+            mutation_id: id,
+            row_count: 3,
+            emitted_delta_first_seq: None,
+            emitted_delta_last_seq: None,
+            hot_forward_vertices: vec![],
+        });
         let scalar = store.mutation_journal_entry(id).unwrap();
         assert_eq!(
             pollster::block_on(execute_plan_update_batch(request)),
@@ -4483,8 +4480,7 @@ mod tests {
             "unexpected fresh-path error: {fresh_error}"
         );
 
-        GraphStore::new().commit_record_completed_ordered_edge_batch_journal_at(
-            0,
+        GraphStore::new().commit_record_completed_ordered_edge_batch_journal(
             crate::facade::JournalDelta {
                 mutation_id: 71_001.into(),
                 row_count: 1,
@@ -4520,16 +4516,13 @@ mod tests {
     }
 
     fn record_scalar_outcome(mutation_id: u64, row_count: u64) {
-        GraphStore::new().commit_record_completed_mutation_journal_at(
-            0,
-            crate::facade::JournalDelta {
-                mutation_id: mutation_id.into(),
-                row_count,
-                emitted_delta_first_seq: None,
-                emitted_delta_last_seq: None,
-                hot_forward_vertices: vec![],
-            },
-        );
+        GraphStore::new().commit_record_completed_mutation_journal(crate::facade::JournalDelta {
+            mutation_id: mutation_id.into(),
+            row_count,
+            emitted_delta_first_seq: None,
+            emitted_delta_last_seq: None,
+            hot_forward_vertices: vec![],
+        });
     }
 
     /// A retirement carries the Router's watermark, and the Graph raises its own to it and drops the entries below.
@@ -4563,8 +4556,7 @@ mod tests {
             graph_request_fingerprint: [5; 32],
             logical_item_count: 1,
         };
-        store.commit_record_completed_ordered_edge_batch_journal_at(
-            0,
+        store.commit_record_completed_ordered_edge_batch_journal(
             crate::facade::JournalDelta {
                 mutation_id: 13.into(),
                 row_count: 1,

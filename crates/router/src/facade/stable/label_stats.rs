@@ -928,11 +928,9 @@ pub struct RouterMutationRecordV1 {
     /// whenever `routing_in_progress` is flipped to `true`; lets a retry reclaim a routing
     /// reservation whose owner trapped before persisting the dispatch envelope. `None` for
     /// records that never held an active routing lease.
-    #[serde(default)]
     pub routing_lease_ns: Option<u64>,
     /// Last recovery diagnostic (ADR 0029), surfaced by `mutation_status` for
     /// operators. `None` until a recovery step records why a saga cannot yet converge.
-    #[serde(default)]
     pub last_error: Option<String>,
     /// **Irreversible** terminal-failure marker (ADR 0030). `Some(error)` means the
     /// mutation failed permanently and must **not** be re-dispatched under this client key — a
@@ -941,11 +939,9 @@ pub struct RouterMutationRecordV1 {
     /// completed_row_count.is_none()`), which a same-key retry can still re-route. It is the only
     /// state the reclaim reconciler may use as Cancel grounds: it guarantees no later canonical
     /// dispatch for this mutation can still arrive and commit after the proof's absence read.
-    #[serde(default)]
     pub terminal_failure: Option<String>,
     /// Sole retention anchor for every terminal mutation family. Non-terminal records must keep
     /// this unset; terminal records set it exactly once at the first irreversible transition.
-    #[serde(default)]
     pub terminal_at_ns: Option<u64>,
 }
 

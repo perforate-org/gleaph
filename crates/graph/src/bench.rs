@@ -3751,7 +3751,7 @@ use ic_stable_structures::{Storable, VectorMemory};
 #[cfg(feature = "canbench")]
 #[bench(raw)]
 fn bench_graph_journal_entry_encode_scalar_vertex() -> canbench_rs::BenchResult {
-    let entry = GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new(), 0);
+    let entry = GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new());
     canbench_rs::bench_fn(|| {
         black_box(entry.clone().into_bytes());
     })
@@ -3770,7 +3770,6 @@ fn bench_graph_journal_entry_encode_edge() -> canbench_rs::BenchResult {
             gleaph_graph_kernel::federation::LocalVertexId::new(7),
             gleaph_graph_kernel::federation::LocalVertexId::new(42),
         ],
-        0,
     );
     canbench_rs::bench_fn(|| {
         black_box(entry.clone().into_bytes());
@@ -3787,7 +3786,6 @@ fn bench_graph_journal_entry_encode_bulk_progress() -> canbench_rs::BenchResult 
         Some(6.into()),
         Some(9.into()),
         vec![gleaph_graph_kernel::federation::LocalVertexId::new(100)],
-        0,
     );
     entry.set_next_index(Some(2));
     entry.set_bulk_progress(Some(GraphBulkMutationProgress::new(4, 2, vec![1, 3, 5, 7])));
@@ -3817,7 +3815,6 @@ fn bench_atomic_insert_max_receipt() -> canbench_rs::BenchResult {
         None,
         None,
         allocated_vertex_ids.clone(),
-        0,
     );
     entry.set_request_identity(GraphMutationRequestIdentityV1::OrderedVertexBatch {
         canonical_encoding_version: 1,
@@ -3865,12 +3862,8 @@ fn bench_graph_label_stats_delta_event_encode_vertex() -> canbench_rs::BenchResu
 /// GAP-2026-09-22-001's option A adds one Router→Graph call per terminal scalar mutation: read the journal entry,
 /// confirm its identity, move `Active` to `Retired { at_ns }`, write it back and build the acknowledgement.
 ///
-/// The measured entry uses the **ordered** identity because `graph-kernel`'s
-/// `validate_graph_mutation_journal_fields` refuses a `PlanExecution` entry that carries a retirement state
-/// ("`PlanExecution` journal entry must not have retirement state"). That refusal is the schema half of option A: the
-/// wire format already encodes `NotApplicable | Active | Retired`, so relaxing the predicate is a semantics change, not a
-/// layout change. The durable work measured here - one stable get with its full decode, the identity comparison, and one
-/// stable overwrite - is the same work that endpoint performs for either family.
+/// The measured entry uses the **ordered** identity. The durable work measured here - one stable get with its full
+/// decode, the identity comparison, and one stable overwrite - is the same work a scalar retirement performs.
 #[cfg(feature = "canbench")]
 #[bench(raw)]
 fn bench_graph_journal_scalar_retirement_transition() -> canbench_rs::BenchResult {
@@ -3889,7 +3882,6 @@ fn bench_graph_journal_scalar_retirement_transition() -> canbench_rs::BenchResul
         Some(4.into()),
         Some(4.into()),
         Vec::new(),
-        0,
     );
     base.set_request_identity(identity.clone());
     base.set_retirement(GraphMutationRetirementV1::Active);
@@ -3901,7 +3893,7 @@ fn bench_graph_journal_scalar_retirement_transition() -> canbench_rs::BenchResul
         let mut entry = journal.get(9_001.into()).expect("journaled");
         assert_eq!(entry.request_identity(), &identity);
         // The retirement transition and its durable write.
-        entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: 77 });
+        entry.set_retirement(GraphMutationRetirementV1::Retired);
         journal.insert(black_box(entry));
         // The acknowledgement the caller validates.
         black_box((9_001u64, 1u64, 4u32));
@@ -3913,7 +3905,7 @@ fn bench_graph_journal_scalar_retirement_transition() -> canbench_rs::BenchResul
 #[bench(raw)]
 fn bench_graph_journal_stable_insert_fresh_key() -> canbench_rs::BenchResult {
     let mut journal = GraphMutationJournal::init(VectorMemory::default());
-    let entry = GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new(), 0);
+    let entry = GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new());
     canbench_rs::bench_fn(|| {
         journal.insert(black_box(entry.clone()));
     })
@@ -3924,7 +3916,7 @@ fn bench_graph_journal_stable_insert_fresh_key() -> canbench_rs::BenchResult {
 #[bench(raw)]
 fn bench_graph_journal_stable_insert_reused_key() -> canbench_rs::BenchResult {
     let mut journal = GraphMutationJournal::init(VectorMemory::default());
-    let entry = GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new(), 0);
+    let entry = GraphMutationJournalEntry::completed(1.into(), 1, None, None, Vec::new());
     journal.insert(entry.clone());
     canbench_rs::bench_fn(|| {
         journal.insert(black_box(entry.clone()));

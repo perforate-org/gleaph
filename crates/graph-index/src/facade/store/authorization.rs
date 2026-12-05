@@ -92,7 +92,7 @@ fn purge_postings_step<K: ShardScopedPostingKey>(
 impl IndexStore {
     fn assert_attach_allowed(&self, shard_id: ShardId) -> Result<(), IndexError> {
         INDEX_OWNERSHIP_CONFIG.with_borrow(|cell| {
-            let active = cell.get().active_detaches.as_deref().unwrap_or_default();
+            let active = &cell.get().active_detaches;
             if active.iter().any(|detach| detach.shard_id == shard_id) {
                 return Err(IndexError::DetachInProgress);
             }
@@ -105,30 +105,24 @@ impl IndexStore {
             let mut config = cell.get().clone();
             if let Some(generation) = config
                 .active_detaches
-                .as_deref()
-                .unwrap_or_default()
                 .iter()
                 .find_map(|detach| (detach.shard_id == shard_id).then_some(detach.generation))
             {
                 return Ok(generation);
             }
-            if config.active_detaches.as_ref().map_or(0, Vec::len) >= MAX_CONCURRENT_SHARD_DETACHES
-            {
+            if config.active_detaches.len() >= MAX_CONCURRENT_SHARD_DETACHES {
                 return Err(IndexError::TooManyActiveDetaches);
             }
 
-            let generation = config.next_detach_generation.unwrap_or(1);
+            let generation = config.next_detach_generation;
             let next_generation = generation
                 .checked_add(1)
                 .ok_or(IndexError::DetachGenerationExhausted)?;
-            config
-                .active_detaches
-                .get_or_insert_with(Vec::new)
-                .push(ActiveShardDetach {
-                    shard_id,
-                    generation,
-                });
-            config.next_detach_generation = Some(next_generation);
+            config.active_detaches.push(ActiveShardDetach {
+                shard_id,
+                generation,
+            });
+            config.next_detach_generation = next_generation;
             cell.set(config);
             Ok(generation)
         })
@@ -143,27 +137,22 @@ impl IndexStore {
             let valid = cell
                 .get()
                 .active_detaches
-                .as_deref()
-                .unwrap_or_default()
                 .iter()
                 .any(|detach| detach.shard_id == shard_id && detach.generation == generation);
             valid
                 .then_some(generation)
-                .ok_or(IndexError::LegacyOrStaleDetachCursor)
+                .ok_or(IndexError::StaleDetachCursor)
         })
     }
 
     fn finish_detach(&self, shard_id: ShardId, generation: u64) -> Result<(), IndexError> {
         INDEX_OWNERSHIP_CONFIG.with_borrow_mut(|cell| {
             let mut config = cell.get().clone();
-            let active = config
-                .active_detaches
-                .as_mut()
-                .ok_or(IndexError::LegacyOrStaleDetachCursor)?;
+            let active = &mut config.active_detaches;
             let position = active
                 .iter()
                 .position(|detach| detach.shard_id == shard_id && detach.generation == generation)
-                .ok_or(IndexError::LegacyOrStaleDetachCursor)?;
+                .ok_or(IndexError::StaleDetachCursor)?;
             active.remove(position);
             cell.set(config);
             Ok(())
@@ -372,7 +361,7 @@ impl IndexStore {
     /// # Errors
     ///
     /// Returns [`IndexError::NotAuthorized`] unless `caller` is the router,
-    /// [`IndexError::LegacyOrStaleDetachCursor`] when `resume` does not belong to the shard's
+    /// [`IndexError::StaleDetachCursor`] when `resume` does not belong to the shard's
     /// active session, [`IndexError::TooManyActiveDetaches`] when a new session would exceed the
     /// concurrent-detach limit, and [`IndexError::DetachGenerationExhausted`] when no new session
     /// generation is left.

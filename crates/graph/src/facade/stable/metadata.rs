@@ -47,14 +47,12 @@ pub struct FederationRouting {
     /// Derived vector canister. `None` on shards with no vector index attached;
     /// the Router owns target selection (no `VectorSyncSpec` is persisted here). When `Some`, it
     /// must not be the anonymous principal.
-    #[serde(default)]
     pub vector_canister: Option<Principal>,
     /// Derived text targets, one per TEXT definition the Router attached to or retired on this
     /// shard. An attached entry is the TEXT attach handshake (`admin_set_text_canister`) target
     /// for one (label, property) definition, so the DML and maintenance flushes deliver each
     /// index's pending document log to its own canister; a retired entry
     /// (`admin_retire_text_target`) discards that log. No attached canister may be anonymous.
-    #[serde(default)]
     pub text_targets: Vec<TextTargetEntry>,
 }
 

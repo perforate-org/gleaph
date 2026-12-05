@@ -1034,7 +1034,7 @@ fn detach_generation_fences_reattach_replay_and_later_sessions() {
     }
     assert_eq!(
         store.detach_shard_step_for_test(ShardId::new(0), Some(d1_cursor.clone()), 1),
-        Err(IndexError::LegacyOrStaleDetachCursor),
+        Err(IndexError::StaleDetachCursor),
         "a completed session rejects its last issued cursor"
     );
 
@@ -1053,7 +1053,7 @@ fn detach_generation_fences_reattach_replay_and_later_sessions() {
     assert!(d2_generation > d1_generation);
     assert_eq!(
         store.detach_shard_step_for_test(ShardId::new(0), Some(d1_cursor), 1),
-        Err(IndexError::LegacyOrStaleDetachCursor)
+        Err(IndexError::StaleDetachCursor)
     );
     assert_eq!(
         store
@@ -1076,7 +1076,7 @@ fn detach_generation_fences_reattach_replay_and_later_sessions() {
     );
     assert_eq!(
         store.detach_shard_step_for_test(ShardId::new(1), Some(d2_cursor.clone()), 1),
-        Err(IndexError::LegacyOrStaleDetachCursor),
+        Err(IndexError::StaleDetachCursor),
         "a cursor cannot cross shard sessions"
     );
     assert!(
@@ -1098,8 +1098,8 @@ fn detach_generation_exhaustion_is_an_exact_no_write_failure() {
         .expect("seed live posting");
     INDEX_OWNERSHIP_CONFIG.with_borrow_mut(|cell| {
         let mut config = cell.get().clone();
-        config.next_detach_generation = Some(u64::MAX);
-        config.active_detaches = Some(Vec::new());
+        config.next_detach_generation = u64::MAX;
+        config.active_detaches = Vec::new();
         cell.set(config);
     });
     let before = INDEX_OWNERSHIP_CONFIG.with_borrow(|cell| cell.get().clone());
@@ -1133,15 +1133,13 @@ fn detach_capacity_is_an_exact_no_write_failure() {
         .expect("seed live posting");
     INDEX_OWNERSHIP_CONFIG.with_borrow_mut(|cell| {
         let mut config = cell.get().clone();
-        config.next_detach_generation = Some(65);
-        config.active_detaches = Some(
-            (0..authorization::MAX_CONCURRENT_SHARD_DETACHES)
-                .map(|offset| ActiveShardDetach {
-                    shard_id: ShardId::new(1_000 + u32::try_from(offset).expect("bounded offset")),
-                    generation: u64::try_from(offset + 1).expect("bounded generation"),
-                })
-                .collect(),
-        );
+        config.next_detach_generation = 65;
+        config.active_detaches = (0..authorization::MAX_CONCURRENT_SHARD_DETACHES)
+            .map(|offset| ActiveShardDetach {
+                shard_id: ShardId::new(1_000 + u32::try_from(offset).expect("bounded offset")),
+                generation: u64::try_from(offset + 1).expect("bounded generation"),
+            })
+            .collect();
         cell.set(config);
     });
     let before: IndexOwnershipConfig =
@@ -3885,8 +3883,10 @@ fn edge_posting_insert_rejects_over_limit_without_stable_mutation() {
     );
 }
 
+/// Insert refuses an oversized value, so no such posting exists; removing one is an `Ok` no-op,
+/// which keeps a shard's maintenance from wedging on a value that was never indexable.
 #[test]
-fn posting_remove_accepts_oversized_key_for_legacy_cleanup() {
+fn posting_remove_of_oversized_value_is_a_no_op() {
     use gleaph_graph_kernel::index::MAX_INDEX_VALUE_KEY_BYTES;
 
     let store = IndexStore::new();
@@ -3895,29 +3895,19 @@ fn posting_remove_accepts_oversized_key_for_legacy_cleanup() {
     attach_shard_canister(&store, router, ShardId::new(0), shard);
 
     let oversized = bytes_index_key_of_len(MAX_INDEX_VALUE_KEY_BYTES + 1);
-    let legacy_key = crate::key::PostingKey {
-        physical_index_id: TEST_PHYSICAL_INDEX_ID,
-        property_id: 5,
-        value: oversized.clone(),
-        shard_id: ShardId::new(0),
-        vertex_id: 7,
-    };
-    INDEX_VERTEX_POSTINGS.with_borrow_mut(|postings| {
-        postings.insert(legacy_key.clone());
-    });
-
-    store
-        .test_posting_remove(shard, ShardId::new(0), 5, oversized.clone(), 7)
-        .expect("remove oversized legacy posting");
-    assert!(!INDEX_VERTEX_POSTINGS.with_borrow(|postings| postings.contains(&legacy_key)));
     assert_eq!(
-        store.test_lookup_equal(5, &oversized),
+        store.test_posting_insert(shard, ShardId::new(0), 5, oversized.clone(), 7),
         Err(IndexError::IndexValueKeyTooLarge)
     );
+    store
+        .test_posting_remove(shard, ShardId::new(0), 5, oversized, 7)
+        .expect("removing an oversized value is a no-op");
+    assert!(INDEX_VERTEX_POSTINGS.with_borrow(|postings| postings.len() == 0));
 }
 
+/// The edge counterpart of `posting_remove_of_oversized_value_is_a_no_op`.
 #[test]
-fn edge_posting_remove_accepts_oversized_key_for_legacy_cleanup() {
+fn edge_posting_remove_of_oversized_value_is_a_no_op() {
     use gleaph_graph_kernel::index::MAX_INDEX_VALUE_KEY_BYTES;
 
     let store = IndexStore::new();
@@ -3925,35 +3915,19 @@ fn edge_posting_remove_accepts_oversized_key_for_legacy_cleanup() {
     let shard = Principal::from_slice(&[5]);
     attach_shard_canister(&store, router, ShardId::new(0), shard);
 
-    let oversized = bytes_index_key_of_len(MAX_INDEX_VALUE_KEY_BYTES + 1);
-    let legacy_key = EdgePostingKey {
+    let key = EdgePostingKey {
         physical_index_id: TEST_PHYSICAL_INDEX_ID,
         property_id: 9,
-        value: oversized.clone(),
+        value: bytes_index_key_of_len(MAX_INDEX_VALUE_KEY_BYTES + 1),
         label_id: 3,
         shard_id: ShardId::new(0),
         owner_vertex_id: 10,
         slot_index: 0,
     };
-    INDEX_EDGE_POSTINGS.with_borrow_mut(|postings| {
-        postings.insert(legacy_key.clone());
-    });
-
     store
-        .test_edge_posting_remove(
-            shard,
-            EdgePostingKey {
-                physical_index_id: TEST_PHYSICAL_INDEX_ID,
-                property_id: 9,
-                value: oversized,
-                label_id: 3,
-                shard_id: ShardId::new(0),
-                owner_vertex_id: 10,
-                slot_index: 0,
-            },
-        )
-        .expect("remove oversized legacy edge posting");
-    assert!(!INDEX_EDGE_POSTINGS.with_borrow(|postings| postings.contains(&legacy_key)));
+        .test_edge_posting_remove(shard, key)
+        .expect("removing an oversized value is a no-op");
+    assert!(INDEX_EDGE_POSTINGS.with_borrow(|postings| postings.len() == 0));
 }
 
 #[test]
