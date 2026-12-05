@@ -21,7 +21,7 @@ use super::for_loop::execute_for;
 use super::join::{execute_cartesian_product, execute_hash_join, merge_rows};
 use super::path::execute_shortest_path;
 use super::scan::{
-    LIMITED_STREAMING_REMOTE_EXPAND_SOURCE, execute_conditional_index_scan,
+    LIMITED_STREAMING_REMOTE_EXPAND_SOURCE, ScanFilter, execute_conditional_index_scan,
     execute_edge_bind_endpoints, execute_edge_index_scan, execute_index_intersection,
     execute_index_scan, execute_limited_streaming_prefix, execute_node_scan,
     limited_streaming_prefix_limit_idx,
@@ -542,7 +542,23 @@ pub(crate) fn execute_ops_from<'a>(
                     variable,
                     label,
                     property_projection: _,
-                } => execute_node_scan(store, rows, variable, label.as_deref(), &ctx.execution)?,
+                } => {
+                    // The property filter right after the scan may narrow it by a vertex column.
+                    let filter = match ops.get(op_idx + 1) {
+                        Some(PlanOp::PropertyFilter { predicates, .. }) => Some(ScanFilter {
+                            predicates,
+                            parameters,
+                        }),
+                        _ => None,
+                    };
+                    execute_node_scan(
+                        store,
+                        rows,
+                        (variable, label.as_deref()),
+                        &ctx.execution,
+                        filter,
+                    )?
+                }
                 PlanOp::IndexScan {
                     variable,
                     property,

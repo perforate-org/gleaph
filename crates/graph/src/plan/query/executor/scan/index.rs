@@ -217,7 +217,7 @@ pub(crate) async fn execute_index_scan(
         // push down; the plan's residual filter enforces the predicate over the node scan.
         Err(ValueIndexKeyError::UnsupportedRangeDomain) => {
             let variable_str = Str::from(variable);
-            execute_node_scan(ctx.store, rows, &variable_str, None, &ctx.execution)
+            execute_node_scan(ctx.store, rows, (&variable_str, None), &ctx.execution, None)
         }
         Err(err) => Err(PlanQueryError::InvalidExpressionValue {
             expression: format!("index scan range bound: {err}"),
@@ -277,7 +277,7 @@ pub(crate) async fn execute_text_prefix_index_scan(
         // node scan.
         Err(ValueIndexKeyError::UnsupportedRangeDomain) => {
             let variable_str = Str::from(variable);
-            execute_node_scan(ctx.store, rows, &variable_str, None, &ctx.execution)
+            execute_node_scan(ctx.store, rows, (&variable_str, None), &ctx.execution, None)
         }
         Err(err) => Err(PlanQueryError::InvalidExpressionValue {
             expression: format!("index scan prefix bound: {err}"),
@@ -350,9 +350,9 @@ pub(crate) async fn execute_conditional_index_scan(
     execute_node_scan(
         ctx.store,
         rows,
-        fallback_variable,
-        fallback_label,
+        (fallback_variable, fallback_label),
         &ctx.execution,
+        None,
     )
 }
 
@@ -401,12 +401,18 @@ pub(crate) async fn execute_index_intersection(
         .bind_index_hits(ctx.store, &rows, variable, &hits))
 }
 
+/// The property filter right after a node scan, which a vertex column may narrow the scan by.
+pub(crate) struct ScanFilter<'a> {
+    pub(crate) predicates: &'a [leaph_gql::ast::Expr],
+    pub(crate) parameters: &'a BTreeMap<String, Value>,
+}
+
 pub(crate) fn execute_node_scan(
     store: &GraphStore,
     rows: Vec<PlanRow>,
-    variable: &Str,
-    label: Option<&str>,
+    (variable, label): (&Str, Option<&str>),
     execution: &GqlExecutionContext,
+    filter: Option<ScanFilter<'_>>,
 ) -> Result<Vec<PlanRow>, PlanQueryError> {
     use crate::plan::query::executor::PlanBinding;
 
@@ -420,10 +426,24 @@ pub(crate) fn execute_node_scan(
             })?,
         None => None,
     };
+    let narrowed = match filter {
+        Some(filter) if rows.iter().any(|row| row.get(variable).is_none()) => {
+            super::column::column_candidates(
+                store,
+                variable,
+                filter.predicates,
+                filter.parameters,
+                execution,
+            )?
+        }
+        _ => None,
+    };
 
     let mut out = Vec::new();
     for row in rows {
-        for vertex_id in super::node_scan_vertices(store, &row, variable, label_id) {
+        for vertex_id in
+            super::node_scan_vertices(store, &row, variable, label_id, narrowed.as_deref())
+        {
             out.extend(row.bind([(variable.as_ref(), PlanBinding::Vertex(vertex_id).into())]));
         }
     }

@@ -90,3 +90,21 @@ pub(crate) fn visit<B>(
             .map_err(|error| TopologyError::from_store(graph, error))
     })
 }
+
+/// Calls `f` with each vertex whose value in `column` is within `bounds` (each the column's
+/// width), ascending; lara-graph skips the blocks whose smallest and largest value leave them out.
+pub(crate) fn visit_in(
+    column: VertexColumn,
+    bounds: (core::ops::Bound<&[u8]>, core::ops::Bound<&[u8]>),
+    mut f: impl FnMut(VertexId),
+) -> Result<(), TopologyError> {
+    with_graph(|graph| {
+        graph
+            .visit_node_values_in(column.column(), None, bounds, |v, _| {
+                f(vertex_of(v));
+                ControlFlow::<()>::Continue(())
+            })
+            .map(|_| ())
+            .map_err(|error| TopologyError::from_store(graph, error))
+    })
+}

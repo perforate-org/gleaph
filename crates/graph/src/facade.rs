@@ -31,7 +31,9 @@ pub use store::{
     BulkIngestFinalizeReport, BulkIngestFinalizeSpec, EdgeHandle, GraphStore, GraphStoreError,
     canonical_undirected_owner, catalog_edge_label_from_wire,
 };
-pub(crate) use store::{FencedTransition, JournalDelta, PlannedBuildEnvelope};
+pub(crate) use store::{
+    ColumnRange, Comparison, FencedTransition, JournalDelta, PlannedBuildEnvelope,
+};
 
 #[expect(
     unused_imports,

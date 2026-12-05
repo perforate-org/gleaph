@@ -304,7 +304,7 @@ fn stream_node_scan(
         None => None,
     };
 
-    for vertex_id in super::node_scan_vertices(store, &row, variable, label_id) {
+    for vertex_id in super::node_scan_vertices(store, &row, variable, label_id, None) {
         let Some(scanned) = row.bind([(variable.as_ref(), PlanBinding::Vertex(vertex_id).into())])
         else {
             continue;
