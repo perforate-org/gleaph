@@ -2,9 +2,9 @@
 
 #![deny(clippy::wildcard_enum_match_arm, clippy::let_underscore_must_use)]
 
-use gleaph_gql::ast::{GqlProgram, SessionCommand, SessionResetCommand, SessionSetCommand};
-use gleaph_gql::parser;
 use gleaph_graph_kernel::entry::GraphId;
+use leaph_gql::ast::{GqlProgram, SessionCommand, SessionResetCommand, SessionSetCommand};
+use leaph_gql::parser;
 
 use crate::facade::stable::graph_catalog;
 use crate::facade::store::RouterStore;
@@ -59,7 +59,7 @@ pub fn session_current_after_activity(
 /// Resolve a focused graph name for physical-plan ingress (ADR 0011).
 pub fn resolve_graph_reference_for_plan(
     store: &RouterStore,
-    name: &gleaph_gql::ast::ObjectName,
+    name: &leaph_gql::ast::ObjectName,
     caller: candid::Principal,
     session_current: Option<GraphId>,
     effective: GraphId,
@@ -137,7 +137,7 @@ fn apply_session_reset(
 
 fn resolve_graph_reference(
     store: &RouterStore,
-    name: &gleaph_gql::ast::ObjectName,
+    name: &leaph_gql::ast::ObjectName,
     caller: candid::Principal,
     current: Option<GraphId>,
 ) -> Result<GraphId, RouterError> {
@@ -202,12 +202,12 @@ pub fn session_graph_seed(
     store: &RouterStore,
     resolved: ResolvedGraphContext,
     caller: candid::Principal,
-) -> gleaph_gql::validate::SessionGraphSeed {
+) -> leaph_gql::validate::SessionGraphSeed {
     let current_graph = graph_catalog::graph_name(resolved.graph_id());
     let home_graph = resolve_home_graph(store, caller)
         .ok()
         .and_then(graph_catalog::graph_name);
-    gleaph_gql::validate::SessionGraphSeed {
+    leaph_gql::validate::SessionGraphSeed {
         current_graph,
         home_graph,
     }

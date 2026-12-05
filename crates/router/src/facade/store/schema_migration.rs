@@ -9,16 +9,16 @@ mod vector;
 pub(crate) use driver::real_index_migration_driver;
 
 use candid::Principal;
-use gleaph_gql::ast::{GraphTypeDefinition, GraphTypeSpec, Statement, StatementBlock};
-use gleaph_gql::parser;
-use gleaph_gql::token::Span;
-use gleaph_gql::type_check::{GraphTypePropertySchema, collect_graph_type_vocabulary};
 use gleaph_migration_api::{
     ApplySchemaMigrationArgs, ApplySchemaMigrationArgsV1, ApplySchemaMigrationResult,
     ApplySchemaMigrationResultV1, MAX_SCHEMA_MIGRATION_STATEMENTS, SchemaMigrationApplyStatus,
     SchemaMigrationChecksumAlgorithm, SchemaMigrationGraphSelector, SchemaMigrationRecord,
     SchemaMigrationRecordState, SchemaMigrationRecordV1, SchemaMigrationStatementProfile,
 };
+use leaph_gql::ast::{GraphTypeDefinition, GraphTypeSpec, Statement, StatementBlock};
+use leaph_gql::parser;
+use leaph_gql::token::Span;
+use leaph_gql::type_check::{GraphTypePropertySchema, collect_graph_type_vocabulary};
 use std::collections::BTreeMap;
 
 use super::{RouterStore, validate_metadata_name};
@@ -451,7 +451,7 @@ fn parse_and_validate_statement(source: &str) -> Result<StatementBlock, RouterEr
     }
     let program = parser::parse(source)
         .map_err(|error| RouterError::InvalidArgument(format!("invalid migration GQL: {error}")))?;
-    gleaph_gql::validate::validate(&program)
+    leaph_gql::validate::validate(&program)
         .map_err(|error| RouterError::InvalidArgument(format!("invalid migration GQL: {error}")))?;
     if !program.session_activity.is_empty() {
         return Err(RouterError::InvalidArgument(
@@ -550,12 +550,12 @@ fn has_explicit_graph_type_body(source: &str, span: &Span) -> Result<bool, Route
     let statement_source = source.get(span.start..span.end).ok_or_else(|| {
         RouterError::InvalidArgument("invalid migration GQL statement span".into())
     })?;
-    let lexical = gleaph_gql::lexer::tokenize_with_comments(statement_source)
+    let lexical = leaph_gql::lexer::tokenize_with_comments(statement_source)
         .map_err(|error| RouterError::InvalidArgument(format!("invalid migration GQL: {error}")))?;
     Ok(lexical
         .tokens
         .iter()
-        .any(|token| matches!(token.token, gleaph_gql::token::Token::LBrace)))
+        .any(|token| matches!(token.token, leaph_gql::token::Token::LBrace)))
 }
 
 fn statement_profile(
@@ -587,7 +587,7 @@ fn statement_profile(
     Ok(profiles)
 }
 
-fn validate_simple_name(name: &gleaph_gql::ast::ObjectName, what: &str) -> Result<(), RouterError> {
+fn validate_simple_name(name: &leaph_gql::ast::ObjectName, what: &str) -> Result<(), RouterError> {
     if name.parts.len() != 1 {
         return Err(RouterError::InvalidArgument(format!(
             "schema migration {what} names must be unqualified"
@@ -696,10 +696,10 @@ mod tests {
     };
     use crate::facade::store::tests::{register_test_graph, test_init_args};
     use candid::Principal;
-    use gleaph_gql::types::EdgeDirection;
     use gleaph_graph_kernel::index::{EdgeIndexDirection, IndexedPropertyKind};
     use gleaph_migration_api::ResolvedSchemaMigrationGraph;
     use ic_stable_structures::{BTreeMap, Storable, VectorMemory};
+    use leaph_gql::types::EdgeDirection;
     use std::borrow::Cow;
     use std::cell::RefCell;
     use std::rc::Rc;

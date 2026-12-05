@@ -14,11 +14,11 @@ crate-type = ["cdylib", "rlib"]
 # `cypher` is part of the default canister build: the Gleaph router parses incoming GQL with
 # cypher, so Cypher-dialect constructs (list index/slice, STARTS/ENDS WITH, CONTAINS,
 # NODES/EDGES/LABELS, VALUE/EXISTS subqueries, ...) reach the graph shard and must execute here.
-# The general-purpose `gleaph-gql`/`gleaph-gql-planner` crates keep cypher optional; enabling it
+# The general-purpose `leaph-gql`/`leaph-gql-planner` crates keep cypher optional; enabling it
 # here is a Gleaph canister-side choice only.
 default = ["gql-parse", "plan-wire", "cypher"]
 gql-parse = []
-plan-wire = ["gleaph-gql-planner/plan-wire"]
+plan-wire = ["leaph-gql-planner/plan-wire"]
 canbench = ["dep:canbench-rs", "dep:serde_json", "dep:sha2"]
 canbench_uniform_4 = ["canbench"]
 canbench_uniform_8 = ["canbench"]
@@ -28,14 +28,14 @@ canbench_standard_manager = ["canbench"]
 # Extra-large query-call benchmarks. These build larger synthetic graphs before each
 # benchmark, so keep them out of the default canbench set.
 canbench_large = ["canbench"]
-sql-compat = ["gleaph-gql/sql-compat", "gleaph-gql-planner/sql-compat"]
+sql-compat = ["leaph-gql/sql-compat", "leaph-gql-planner/sql-compat"]
 # Cypher-dialect GQL extensions (list index/slice, STARTS/ENDS WITH, CONTAINS,
 # NODES/EDGES/LABELS, VALUE/EXISTS subqueries, ...). Part of the default canister build so
 # the executor runs Cypher constructs that the router's cypher-enabled parse passes through.
 # Kept as a named feature so it can be toggled independently of `gql-parse`/`plan-wire`.
 cypher = [
-    "gleaph-gql/cypher",
-    "gleaph-gql-planner/cypher",
+    "leaph-gql/cypher",
+    "leaph-gql-planner/cypher",
     "gleaph-gql-integration/cypher",
 ]
 # Test-only canister methods for PocketIC multi-canister E2E (not enabled in release benches).
@@ -47,9 +47,9 @@ batch-instr-log = []
 [dependencies]
 async-trait = "0.1"
 candid.workspace = true
-gleaph-gql = { workspace = true, features = ["f128", "f256"] }
+leaph-gql = { workspace = true, features = ["f128", "f256"] }
 gleaph-gql-ic.workspace = true
-gleaph-gql-planner = { workspace = true, features = ["plan-wire"] }
+leaph-gql-planner = { workspace = true, features = ["plan-wire"] }
 gleaph-prepared-runtime.workspace = true
 gleaph-graph-kernel.workspace = true
 gleaph-instruction-budget = { workspace = true, features = ["ic-cdk"] }

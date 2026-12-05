@@ -3,8 +3,8 @@
 use std::hash::Hasher;
 use std::sync::Arc;
 
-use gleaph_gql::hash_value_for_join;
-use gleaph_gql_planner::plan::{PlanOp, Str};
+use leaph_gql::hash_value_for_join;
+use leaph_gql_planner::plan::{PlanOp, Str};
 use nohash_hasher::IntMap;
 use rapidhash::fast::RapidHasher;
 
@@ -698,7 +698,7 @@ mod tests {
 
     #[test]
     fn hash_join_joins_equivalent_decimal_scales() {
-        use gleaph_gql::types::Decimal;
+        use leaph_gql::types::Decimal;
 
         let lit_decimal = |s: &str| {
             Expr::new(ExprKind::Literal(Value::Decimal(

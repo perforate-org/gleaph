@@ -20,14 +20,14 @@ use std::ops::Deref;
 use candid::{CandidType, Principal};
 #[cfg(any(feature = "i256", feature = "u256"))]
 use ethnum::{I256, U256};
-use gleaph_gql::extensions::gql_extension;
-use gleaph_gql::value::{ExtensionValue, Value, ValueBinaryError};
+use leaph_gql::extensions::gql_extension;
+use leaph_gql::value::{ExtensionValue, Value, ValueBinaryError};
 use serde::{Deserialize, Serialize};
 
 /// Sortable-index domain for [`PrincipalValue`] (not the GQL extension type string).
 pub const PRINCIPAL_EXTENSION_SORTABLE_DOMAIN: &str = "Pr";
 
-/// Internet Computer [`Principal`] as a [`gleaph_gql::Value::Extension`].
+/// Internet Computer [`Principal`] as a [`leaph_gql::Value::Extension`].
 ///
 /// Shared by `gleaph-gql-ic` and `gleaph-gql-ic-wire` so both Candid wire enums resolve to one
 /// Principal Extension type. Compact-binary encoding is tag 34 (see the `gql_extension!` block).
@@ -108,12 +108,12 @@ pub fn principal_to_value(p: Principal) -> Value {
 /// archives (e.g. AST or property [`Value`] blobs).
 ///
 /// Idempotent for the process: only the first successful
-/// [`gleaph_gql::try_install_global_rkyv_extension_binary_decode`] wins. Call during canister or
+/// [`leaph_gql::try_install_global_rkyv_extension_binary_decode`] wins. Call during canister or
 /// service startup before loading rkyv data that may contain [`Principal`]. Requires the `rkyv`
 /// feature.
 #[cfg(feature = "rkyv")]
 pub fn install_ic_extension_binary_decode_for_rkyv() {
-    let _ = gleaph_gql::try_install_global_rkyv_extension_binary_decode(
+    let _ = leaph_gql::try_install_global_rkyv_extension_binary_decode(
         &IcExtensionBinaryDecode::INSTANCE,
     );
 }
@@ -132,22 +132,22 @@ pub enum GqlWirePathElement {
     Edge(Vec<u8>),
 }
 
-impl From<&gleaph_gql::types::PathElement> for GqlWirePathElement {
-    fn from(value: &gleaph_gql::types::PathElement) -> Self {
+impl From<&leaph_gql::types::PathElement> for GqlWirePathElement {
+    fn from(value: &leaph_gql::types::PathElement) -> Self {
         match value {
-            gleaph_gql::types::PathElement::Vertex(id) => Self::Vertex(id.as_ref().to_vec()),
-            gleaph_gql::types::PathElement::Edge(id) => Self::Edge(id.as_ref().to_vec()),
+            leaph_gql::types::PathElement::Vertex(id) => Self::Vertex(id.as_ref().to_vec()),
+            leaph_gql::types::PathElement::Edge(id) => Self::Edge(id.as_ref().to_vec()),
         }
     }
 }
 
-impl From<&GqlWirePathElement> for gleaph_gql::types::PathElement {
+impl From<&GqlWirePathElement> for leaph_gql::types::PathElement {
     fn from(value: &GqlWirePathElement) -> Self {
         match value {
             GqlWirePathElement::Vertex(id) => {
-                gleaph_gql::types::PathElement::Vertex(id.clone().into())
+                leaph_gql::types::PathElement::Vertex(id.clone().into())
             }
-            GqlWirePathElement::Edge(id) => gleaph_gql::types::PathElement::Edge(id.clone().into()),
+            GqlWirePathElement::Edge(id) => leaph_gql::types::PathElement::Edge(id.clone().into()),
         }
     }
 }
@@ -253,10 +253,10 @@ pub enum GqlWireValue {
     ExtensionLeaf {
         /// Extension type name, as `ExtensionValue::type_name` returns it.
         type_name: String,
-        /// The value in the `gleaph_gql` compact binary encoding.
+        /// The value in the `leaph_gql` compact binary encoding.
         payload: Vec<u8>,
     },
-    /// Any value in the `gleaph_gql` compact binary encoding (`Value::to_binary_bytes`).
+    /// Any value in the `leaph_gql` compact binary encoding (`Value::to_binary_bytes`).
     ValueBinary(Vec<u8>),
     /// Ordered list of values.
     List(Vec<GqlWireValue>),
@@ -814,21 +814,21 @@ impl From<GqlFloat16> for half::f16 {
 #[cfg(feature = "i256")]
 impl From<GqlInt256> for Value {
     fn from(value: GqlInt256) -> Self {
-        Value::Int256(gleaph_gql::types::Int256(value.0))
+        Value::Int256(leaph_gql::types::Int256(value.0))
     }
 }
 
 #[cfg(feature = "u256")]
 impl From<GqlUint256> for Value {
     fn from(value: GqlUint256) -> Self {
-        Value::Uint256(gleaph_gql::types::Uint256(value.0))
+        Value::Uint256(leaph_gql::types::Uint256(value.0))
     }
 }
 
 #[cfg(feature = "decimal")]
 impl From<GqlDecimal> for Value {
     fn from(value: GqlDecimal) -> Self {
-        Value::Decimal(gleaph_gql::types::Decimal(value.0))
+        Value::Decimal(leaph_gql::types::Decimal(value.0))
     }
 }
 
@@ -919,7 +919,7 @@ pub enum GqlWireDecodeError {
     #[error("GQL value cannot be represented as JSON: {0}")]
     Json(String),
     /// The GQL binary codec failed while projecting a value to/from the wire form.
-    #[error("gleaph_gql binary codec: {0:?}")]
+    #[error("leaph_gql binary codec: {0:?}")]
     Binary(#[from] ValueBinaryError),
     /// An `ExtensionLeaf` payload could not be decoded.
     #[error("GQL wire ExtensionLeaf payload could not be decoded ({type_name}): {source:?}")]
@@ -977,7 +977,7 @@ impl GqlWireValue {
             Self::Int64(value) => Value::Int64(value),
             Self::Int128(value) => Value::Int128(value),
             #[cfg(feature = "i256")]
-            Self::Int256(value) => Value::Int256(gleaph_gql::types::Int256(
+            Self::Int256(value) => Value::Int256(leaph_gql::types::Int256(
                 i256_from_le_bytes(&value).ok_or(GqlWireDecodeError::InvalidNumeric("Int256"))?,
             )),
             #[cfg(not(feature = "i256"))]
@@ -990,7 +990,7 @@ impl GqlWireValue {
             Self::Uint64(value) => Value::Uint64(value),
             Self::Uint128(value) => Value::Uint128(value),
             #[cfg(feature = "u256")]
-            Self::Uint256(value) => Value::Uint256(gleaph_gql::types::Uint256(
+            Self::Uint256(value) => Value::Uint256(leaph_gql::types::Uint256(
                 u256_from_le_bytes(&value).ok_or(GqlWireDecodeError::InvalidNumeric("Uint256"))?,
             )),
             #[cfg(not(feature = "u256"))]
@@ -1008,7 +1008,7 @@ impl GqlWireValue {
             Self::Float128(bytes) => float128_into_value(&bytes)?,
             Self::Float256(bytes) => float256_into_value(&bytes)?,
             #[cfg(feature = "decimal")]
-            Self::Decimal(value) => Value::Decimal(gleaph_gql::types::Decimal(
+            Self::Decimal(value) => Value::Decimal(leaph_gql::types::Decimal(
                 decimal_from_le_bytes(&value)
                     .ok_or(GqlWireDecodeError::InvalidNumeric("Decimal"))?,
             )),
@@ -1048,7 +1048,7 @@ impl GqlWireValue {
             Self::Path(elements) => Value::Path(
                 elements
                     .into_iter()
-                    .map(|element| gleaph_gql::types::PathElement::from(&element))
+                    .map(|element| leaph_gql::types::PathElement::from(&element))
                     .collect(),
             ),
             Self::Record(fields) => Value::Record(
@@ -1182,7 +1182,7 @@ impl GqlWireValue {
             ),
             #[expect(
                 unreachable_patterns,
-                reason = "`gleaph-gql`'s numeric variants are gated per crate, and feature unification can enable one here that this crate's own features do not (any consumer building gql with its default features does). Reject it explicitly instead of failing to compile."
+                reason = "`leaph-gql`'s numeric variants are gated per crate, and feature unification can enable one here that this crate's own features do not (any consumer building gql with its default features does). Reject it explicitly instead of failing to compile."
             )]
             _ => {
                 return Err(GqlWireDecodeError::UnsupportedValue(

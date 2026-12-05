@@ -1,8 +1,8 @@
 //! Typed property value changes and derived index-maintenance operations.
 
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{PropertyEntity, PropertyId};
+use leaph_gql::Value;
 
 use super::index_key::sortable_index_key;
 
@@ -109,7 +109,7 @@ pub(crate) fn index_ops_for_value_change(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::Value;
+    use leaph_gql::Value;
 
     #[test]
     fn insert_emits_single_posting_for_indexable_value() {

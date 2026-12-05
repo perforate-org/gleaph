@@ -12,16 +12,8 @@ use std::fs::OpenOptions;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use gleaph_gql::ast::{
-    CompositeQueryExpr, Expr, ExprKind, GqlProgram, GraphPattern, GroupByClause, InsertElement,
-    InsertStatement, LimitClause, LinearQueryStatement, OffsetClause, OrderByClause,
-    PathPatternExpr, PathPrimary, PathTerm, ProcedureBindingInitializer, PropertySetting,
-    ResultStatement, ReturnBody, SelectBody, SelectQuerySpecification, SelectSource,
-    SelectStatement, SetItem, SetStatement, SimpleQueryStatement, Statement,
-};
 use gleaph_gql_ic_wire::{GqlWireRows, GqlWireValue};
 use gleaph_gql_params::{GqlParams, GqlValue, encode_gql_params, gql_param_value};
-use gleaph_gql_planner::for_each_immediate_child_expr;
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::{GqlQueryResult, MutationToken, ReadMode};
 use gleaph_prepared_api::{
@@ -30,6 +22,14 @@ use gleaph_prepared_api::{
 };
 use gleaph_prepared_runtime::parse_prepared_source;
 use gleaph_router_wire::gql_wire_value_to_json;
+use leaph_gql::ast::{
+    CompositeQueryExpr, Expr, ExprKind, GqlProgram, GraphPattern, GroupByClause, InsertElement,
+    InsertStatement, LimitClause, LinearQueryStatement, OffsetClause, OrderByClause,
+    PathPatternExpr, PathPrimary, PathTerm, ProcedureBindingInitializer, PropertySetting,
+    ResultStatement, ReturnBody, SelectBody, SelectQuerySpecification, SelectSource,
+    SelectStatement, SetItem, SetStatement, SimpleQueryStatement, Statement,
+};
+use leaph_gql_planner::for_each_immediate_child_expr;
 use serde::{Deserialize, Serialize};
 
 use crate::remote::RemoteTransport;
@@ -1410,7 +1410,7 @@ fn scan_statement(scan: &mut ProjectionScan, statement: &Statement) {
         | Statement::CreateGraphType(_)
         | Statement::DropGraphType(_)
         | Statement::Session(_) => {}
-        // This crate always enables `gleaph-gql/gleaph`, so the diagnostic statement
+        // This crate always enables `leaph-gql/gleaph`, so the diagnostic statement
         // exists here unconditionally; it names no element ids or bindings.
         Statement::ExplainAuthorization(_) => {}
     }
@@ -1586,7 +1586,7 @@ fn scan_element_pattern(
 fn scan_return_body(scan: &mut ProjectionScan, body: &ReturnBody) {
     match body {
         ReturnBody::Star => {}
-        // Cypher-dialect construct; the cli enables gleaph-gql's cypher feature.
+        // Cypher-dialect construct; the cli enables leaph-gql's cypher feature.
         ReturnBody::NoBindings => {}
         ReturnBody::Items {
             items,
@@ -2216,7 +2216,7 @@ mod tests {
             publication_statement("team-readable-documents", true).expect("grant"),
         ] {
             assert!(
-                gleaph_gql::parser::parse(&statement).is_ok(),
+                leaph_gql::parser::parse(&statement).is_ok(),
                 "publication statement must parse: {statement}"
             );
         }

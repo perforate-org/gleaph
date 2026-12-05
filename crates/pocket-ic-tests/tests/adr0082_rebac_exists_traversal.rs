@@ -47,7 +47,6 @@
 )]
 
 use candid::{Decode, Encode, Principal};
-use gleaph_gql::Value;
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;
 use gleaph_pocket_ic_tests::{
@@ -56,6 +55,7 @@ use gleaph_pocket_ic_tests::{
     prepared_query_with_params_as, publish_prepared_query_as,
 };
 use gleaph_router::types::{GrantOperationView, GrantSubjectView};
+use leaph_gql::Value;
 
 fn alice() -> Principal {
     Principal::from_slice(&[0xA1; 29])

@@ -3,13 +3,13 @@
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::collections::BTreeMap;
 
-use gleaph_gql::Value;
-use gleaph_gql::ValueIndexKeyError;
-use gleaph_gql::ast::CmpOp;
-use gleaph_gql::types::EdgeDirection;
-use gleaph_gql_planner::plan::{ScanValue, Str};
 use gleaph_graph_kernel::entry::{Edge, EdgeLabelId};
 use gleaph_graph_kernel::index::MAX_INDEX_VALUE_KEY_BYTES;
+use leaph_gql::Value;
+use leaph_gql::ValueIndexKeyError;
+use leaph_gql::ast::CmpOp;
+use leaph_gql::types::EdgeDirection;
+use leaph_gql_planner::plan::{ScanValue, Str};
 
 use crate::facade::catalog_edge_label_from_wire;
 use crate::facade::{EdgeHandle, GraphStore};
@@ -187,7 +187,7 @@ fn execute_edge_index_range_candidates(
     parameters: &BTreeMap<String, Value>,
 ) -> Result<Vec<edge_lookup::LocalEdgePosting>, PlanQueryError> {
     let value = super::index::resolve_scan_bound_value(scan_value, parameters)?;
-    match gleaph_gql::value_index_key::range_bounds(&value, cmp) {
+    match leaph_gql::value_index_key::range_bounds(&value, cmp) {
         Ok((low, high)) if low < high => {
             for bound in [&low, &high] {
                 if bound.len() > MAX_INDEX_VALUE_KEY_BYTES {
@@ -229,7 +229,7 @@ fn execute_edge_text_prefix_candidates(
     parameters: &BTreeMap<String, Value>,
 ) -> Result<Vec<edge_lookup::LocalEdgePosting>, PlanQueryError> {
     let pattern_value = super::index::resolve_scan_bound_value(pattern, parameters)?;
-    match gleaph_gql::value_index_key::text_prefix_range_bounds(&pattern_value) {
+    match leaph_gql::value_index_key::text_prefix_range_bounds(&pattern_value) {
         Ok((low, high)) => {
             for bound in [&low, &high] {
                 if bound.len() > MAX_INDEX_VALUE_KEY_BYTES {

@@ -28,10 +28,10 @@ use gleaph_bulk_load_api::{
     BulkLoadCommand, BulkLoadEdgeV1, BulkLoadEndpointV1, BulkLoadJobId, BulkLoadPropertyEndpointV1,
     BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage, BulkLoadUpdateV1, MutationRequest,
 };
-use gleaph_gql::value::Value;
-use gleaph_gql::value_to_index_key_bytes;
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_message_sizing::{FitError, SizeHint, SizingPolicy, adaptive_fitting_prefix};
+use leaph_gql::value::Value;
+use leaph_gql::value_to_index_key_bytes;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

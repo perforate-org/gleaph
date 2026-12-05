@@ -6,16 +6,8 @@ use std::rc::Rc;
 
 use crate::facade::stable::bulk_load::BulkLoadChunkReceiptKey;
 use candid::{Encode, Principal};
-use gleaph_gql::Value;
-use gleaph_gql::ast::{Expr, ExprKind, SetOp};
-use gleaph_gql::parser;
-use gleaph_gql::program_modification::classify_program;
-use gleaph_gql::type_check::NoSchema;
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_gql_ic::decode_gql_params_blob;
-use gleaph_gql_planner::plan::NodeLabelRef;
-use gleaph_gql_planner::wire::encode_block_plans;
-use gleaph_gql_planner::{PhysicalPlan, PlanOp};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::entry::VertexLabelId;
 use gleaph_graph_kernel::federation::{
@@ -38,6 +30,14 @@ use gleaph_graph_kernel::plan_exec::{
 use gleaph_graph_kernel::vector_index::IndexedEmbeddingCatalog;
 use gleaph_message_sizing::{FitError, SizeHint, SizingPolicy, adaptive_fitting_prefix};
 use ic_cdk::api::msg_caller;
+use leaph_gql::Value;
+use leaph_gql::ast::{Expr, ExprKind, SetOp};
+use leaph_gql::parser;
+use leaph_gql::program_modification::classify_program;
+use leaph_gql::type_check::NoSchema;
+use leaph_gql_planner::plan::NodeLabelRef;
+use leaph_gql_planner::wire::encode_block_plans;
+use leaph_gql_planner::{PhysicalPlan, PlanOp};
 
 #[cfg(feature = "batch-instr-log")]
 fn log_router_dispatch_phase(phase: &str, cost: u64) {
@@ -944,11 +944,11 @@ fn journal_batch_chunk_end(
 }
 
 pub(crate) fn build_router_block_plan(
-    block: &gleaph_gql::ast::StatementBlock,
-    schema: &dyn gleaph_gql::type_check::PropertySchema,
+    block: &leaph_gql::ast::StatementBlock,
+    schema: &dyn leaph_gql::type_check::PropertySchema,
     stats: &RouterGraphStats,
 ) -> Result<PhysicalPlan, RouterError> {
-    use gleaph_gql_planner::{PlanBuildOptions, build_block_plan_with_schema_and_options};
+    use leaph_gql_planner::{PlanBuildOptions, build_block_plan_with_schema_and_options};
     build_block_plan_with_schema_and_options(
         block,
         schema,
@@ -1241,7 +1241,7 @@ async fn lookup_anchor_hits<I: IndexLookup + ?Sized>(
         }) => {
             // Clamp the one-sided bound to the literal's comparison-domain interval so a
             // mixed-type property cannot leak wrong-domain rows through the seeded path.
-            let (low, high) = gleaph_gql::value_index_key::range_bounds_for_encoded_key(
+            let (low, high) = leaph_gql::value_index_key::range_bounds_for_encoded_key(
                 bound_bytes,
                 bound.to_cmp(),
             )
@@ -1272,10 +1272,8 @@ async fn lookup_anchor_hits<I: IndexLookup + ?Sized>(
             // interval is structurally non-empty (high extends low by one sentinel byte),
             // so no empty-clamp case exists here.
             let (low, high) =
-                gleaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(
-                    pattern_bytes,
-                )
-                .map_err(|e| format!("edge prefix seed probe pattern is not supported: {e}"))?;
+                leaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(pattern_bytes)
+                    .map_err(|e| format!("edge prefix seed probe pattern is not supported: {e}"))?;
             Ok(SeedHits::Edges(
                 lookup_edge_range_wires(
                     index,
@@ -1290,7 +1288,7 @@ async fn lookup_anchor_hits<I: IndexLookup + ?Sized>(
         IndexAnchor::Range(probe) => {
             // Clamp the one-sided bound to the literal's comparison-domain interval so a
             // mixed-type property cannot leak wrong-domain rows through the seeded path.
-            let (low, high) = gleaph_gql::value_index_key::range_bounds_for_encoded_key(
+            let (low, high) = leaph_gql::value_index_key::range_bounds_for_encoded_key(
                 &probe.bound_bytes,
                 probe.bound.to_cmp(),
             )
@@ -1313,11 +1311,10 @@ async fn lookup_anchor_hits<I: IndexLookup + ?Sized>(
             // Derive the encoded TEXT prefix interval from the stored pattern key. The
             // interval is structurally non-empty (high extends low by one sentinel byte),
             // so no empty-clamp case exists here.
-            let (low, high) =
-                gleaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(
-                    &probe.pattern_bytes,
-                )
-                .map_err(|e| format!("prefix seed probe pattern is not supported: {e}"))?;
+            let (low, high) = leaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(
+                &probe.pattern_bytes,
+            )
+            .map_err(|e| format!("prefix seed probe pattern is not supported: {e}"))?;
             Ok(SeedHits::Vertices(
                 index
                     .lookup_range(
@@ -3547,10 +3544,10 @@ where
 
 /// Whether any statement in the block is an `EXPLAIN AUTHORIZATION` diagnostic
 /// ([ADR 0084]); used to route standalone diagnostics and reject mixed blocks.
-fn block_contains_explain_authorization(block: &gleaph_gql::ast::StatementBlock) -> bool {
+fn block_contains_explain_authorization(block: &leaph_gql::ast::StatementBlock) -> bool {
     block
         .iter_statements()
-        .any(|stmt| matches!(stmt, gleaph_gql::ast::Statement::ExplainAuthorization(_)))
+        .any(|stmt| matches!(stmt, leaph_gql::ast::Statement::ExplainAuthorization(_)))
 }
 
 /// Execute one standalone `EXPLAIN AUTHORIZATION` statement ([ADR 0084]): resolve the
@@ -3558,7 +3555,7 @@ fn block_contains_explain_authorization(block: &gleaph_gql::ast::StatementBlock)
 /// return it as one `explanation` text row per report line. Dispatches nothing.
 fn execute_explain_authorization(
     caller: Principal,
-    stmt: &gleaph_gql::ast::ExplainAuthorizationStatement,
+    stmt: &leaph_gql::ast::ExplainAuthorizationStatement,
 ) -> Result<GqlQueryResult, RouterError> {
     let store = RouterStore::new();
     let (subject, owner_mode) = match &stmt.by_principal {
@@ -3643,10 +3640,10 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
     // binding is then written at the newly allocated `GraphId`. Pre-registered names skip
     // provisioning inside the bridge and keep the binding-only path.
     if crate::facade::stable::graph_type_catalog::block_is_catalog_ddl_only(block) {
-        gleaph_gql::validate::validate(&program)
+        leaph_gql::validate::validate(&program)
             .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
         for stmt in block.iter_statements() {
-            if let gleaph_gql::ast::Statement::CreateGraph(create) = stmt {
+            if let leaph_gql::ast::Statement::CreateGraph(create) = stmt {
                 let graph_name = gleaph_graph_catalog::object_name_key(&create.name);
                 crate::provisioning::graph::create_graph_admission(caller, &graph_name).await?;
             }
@@ -3666,7 +3663,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     .into(),
             ));
         }
-        gleaph_gql::validate::validate(&program)
+        leaph_gql::validate::validate(&program)
             .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
         crate::gql_grants::execute_authorization_block(block, caller)?;
         return Ok(GqlQueryResult::row_count_only(0));
@@ -3677,7 +3674,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
     // enforced inside the explanation path with indistinguishable NotFound failures.
     if block_contains_explain_authorization(block) {
         let stmt = match &block.first {
-            gleaph_gql::ast::Statement::ExplainAuthorization(stmt) if block.next.is_empty() => stmt,
+            leaph_gql::ast::Statement::ExplainAuthorization(stmt) if block.next.is_empty() => stmt,
             _ => {
                 return Err(RouterError::InvalidArgument(
                     "EXPLAIN AUTHORIZATION must be issued standalone and cannot be combined with \
@@ -3686,7 +3683,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                 ));
             }
         };
-        gleaph_gql::validate::validate(&program)
+        leaph_gql::validate::validate(&program)
             .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
         return execute_explain_authorization(caller, stmt);
     }
@@ -3699,7 +3696,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         None => crate::graph_context::resolve_graph_context(&store, &program, caller)?,
     };
     let seed = crate::graph_context::session_graph_seed(&store, resolved, caller);
-    gleaph_gql::validate::validate_with_seed(&program, Some(&seed))
+    leaph_gql::validate::validate_with_seed(&program, Some(&seed))
         .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
 
     // ADR 0029: enforce the read consistency contract before serving any
@@ -3991,7 +3988,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         }
         crate::use_graph::UseGraphV2Dispatch::Multi { plan, .. }
         | crate::use_graph::UseGraphV2Dispatch::Join { plan, .. } => {
-            if gleaph_gql_planner::plan_contains_search(plan) {
+            if leaph_gql_planner::plan_contains_search(plan) {
                 return Err(RouterError::InvalidArgument(
                     "GQL SEARCH is only supported for single-graph queries in this slice".into(),
                 ));
@@ -4311,9 +4308,9 @@ fn decode_wire_result(result: GqlQueryResult) -> Result<GqlWireRows, RouterError
 pub(crate) fn enforce_multi_dml_bundle_gate(
     store: &RouterStore,
     graph_id: GraphId,
-    block: &gleaph_gql::ast::StatementBlock,
+    block: &leaph_gql::ast::StatementBlock,
 ) -> Result<(), RouterError> {
-    let dml_statements = gleaph_gql::program_modification::count_dml_statements(block);
+    let dml_statements = leaph_gql::program_modification::count_dml_statements(block);
     if dml_statements <= 1 {
         return Ok(());
     }
@@ -6747,13 +6744,7 @@ mod tests {
     use crate::federation::SeedHits;
     use crate::index_lookup::IndexLookup;
     use candid::Principal;
-    use gleaph_gql::Value;
-    use gleaph_gql::ast::CmpOp;
-    use gleaph_gql::parser;
     use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
-    use gleaph_gql_planner::plan::ScanValue;
-    use gleaph_gql_planner::wire::encode_block_plans;
-    use gleaph_gql_planner::{NodeLabelRef, PhysicalPlan, PlanOp};
     use gleaph_graph_kernel::index::{
         EdgePostingHit, IndexLabelIntersectionRequest, LabelLookupPageResult, PhysicalIndexId,
         PostingHit, ValuePostingCount,
@@ -6777,6 +6768,12 @@ mod tests {
         ordered_mixed_batch_graph_request_fingerprint,
         ordered_vertex_batch_graph_request_fingerprint,
     };
+    use leaph_gql::Value;
+    use leaph_gql::ast::CmpOp;
+    use leaph_gql::parser;
+    use leaph_gql_planner::plan::ScanValue;
+    use leaph_gql_planner::wire::encode_block_plans;
+    use leaph_gql_planner::{NodeLabelRef, PhysicalPlan, PlanOp};
 
     #[test]
     fn gql_result_payload_guard_applies_the_ceiling_of_the_call_kind() {
@@ -9446,7 +9443,7 @@ mod tests {
         }
     }
 
-    fn parse_block(query: &str) -> gleaph_gql::ast::StatementBlock {
+    fn parse_block(query: &str) -> leaph_gql::ast::StatementBlock {
         let program = parser::parse(query).expect("parse query");
         program
             .transaction_activity
@@ -9833,9 +9830,9 @@ mod tests {
     }
 
     fn label_intersection_read_plan() -> PhysicalPlan {
-        use gleaph_gql::ast::{Expr, ExprKind};
-        use gleaph_gql::types::LabelExpr;
-        use gleaph_gql_planner::plan::ProjectColumn;
+        use leaph_gql::ast::{Expr, ExprKind};
+        use leaph_gql::types::LabelExpr;
+        use leaph_gql_planner::plan::ProjectColumn;
 
         PhysicalPlan::from_ops(vec![
             PlanOp::NodeScan {
@@ -10900,9 +10897,9 @@ mod tests {
 
     #[test]
     fn dispatch_plan_blob_decodes_for_multi_shard_seeded_read() {
-        use gleaph_gql::ast::Expr;
-        use gleaph_gql_planner::plan::ProjectColumn;
-        use gleaph_gql_planner::wire::decode_plan_bundle;
+        use leaph_gql::ast::Expr;
+        use leaph_gql_planner::plan::ProjectColumn;
+        use leaph_gql_planner::wire::decode_plan_bundle;
 
         use crate::federation::federated_dispatch_plan_blob;
 
@@ -11158,13 +11155,13 @@ mod tests {
         use crate::facade::stable::label_stats::RouterMutationShardV1;
         use crate::facade::stable::reservation_catalog::{self, ProofShard, ReservationClaim};
         use crate::facade::store::ClientMutationReservation;
-        use gleaph_gql::ast::{Expr, ExprKind};
         use gleaph_gql_ic::{UniqueKeyOutcome, encode_unique_value};
-        use gleaph_gql_planner::plan::PropertyAssignment;
         use gleaph_graph_kernel::federation::ShardId;
         use gleaph_graph_kernel::plan_exec::{
             ResolvedLabelTable, ResolvedProperty, ResolvedPropertyTable, ResolvedVertexLabel,
         };
+        use leaph_gql::ast::{Expr, ExprKind};
+        use leaph_gql_planner::plan::PropertyAssignment;
 
         let store = store_with_shards();
         let graph_id = tenant_main_graph_id();
@@ -11621,7 +11618,7 @@ mod tests {
     fn wave_4_multi_anchor_seed_extracts_two_variables() {
         use crate::gql::build_router_block_plan;
         use crate::planner_stats::RouterGraphStats;
-        use gleaph_gql::type_check::NoSchema;
+        use leaph_gql::type_check::NoSchema;
         use std::collections::BTreeMap;
 
         let store = store_with_one_shard();
@@ -11857,7 +11854,7 @@ mod tests {
             property: "p".to_owned(),
             property_id: 11,
             physical_index_id: PhysicalIndexId::new(3).expect("physical id"),
-            bound_bytes: gleaph_gql::value_to_index_key_bytes(&bound_value)
+            bound_bytes: leaph_gql::value_to_index_key_bytes(&bound_value)
                 .unwrap()
                 .unwrap(),
             bound,
@@ -11870,7 +11867,7 @@ mod tests {
             (
                 Value::Int64(5),
                 crate::seed::SeedRangeBound::Ge,
-                gleaph_gql::value_to_index_key_bytes(&Value::Int64(5))
+                leaph_gql::value_to_index_key_bytes(&Value::Int64(5))
                     .unwrap()
                     .unwrap(),
                 // NUMERIC domain ceiling (tag 2 + 1).
@@ -11879,7 +11876,7 @@ mod tests {
             (
                 Value::Text("b".to_owned()),
                 crate::seed::SeedRangeBound::Ge,
-                gleaph_gql::value_to_index_key_bytes(&Value::Text("b".into()))
+                leaph_gql::value_to_index_key_bytes(&Value::Text("b".into()))
                     .unwrap()
                     .unwrap(),
                 // TEXT domain ceiling (tag 6 + 1).
@@ -11890,7 +11887,7 @@ mod tests {
                 crate::seed::SeedRangeBound::Lt,
                 // TEMPORAL DateTime subtype floor.
                 vec![8, 4],
-                gleaph_gql::value_to_index_key_bytes(&Value::DateTime(100, 0))
+                leaph_gql::value_to_index_key_bytes(&Value::DateTime(100, 0))
                     .unwrap()
                     .unwrap(),
             ),
@@ -11964,7 +11961,7 @@ mod tests {
             property: "p".to_owned(),
             property_id: 11,
             physical_index_id: PhysicalIndexId::new(3).expect("physical id"),
-            pattern_bytes: gleaph_gql::value_to_index_key_bytes(&Value::Text("ab".into()))
+            pattern_bytes: leaph_gql::value_to_index_key_bytes(&Value::Text("ab".into()))
                 .unwrap()
                 .unwrap(),
         });
@@ -12009,7 +12006,7 @@ mod tests {
                 slot_index: slot,
             });
         }
-        let bound_bytes = gleaph_gql::value_to_index_key_bytes(&Value::Int64(5))
+        let bound_bytes = leaph_gql::value_to_index_key_bytes(&Value::Int64(5))
             .unwrap()
             .unwrap();
         let anchor = IndexAnchor::EdgeRange(crate::seed::EdgeRangeSeedProbe {
@@ -12078,7 +12075,7 @@ mod tests {
             property: "seen_at".into(),
             property_id: 4,
             physical_index_id: PhysicalIndexId::new(1).unwrap(),
-            bound_bytes: gleaph_gql::value_to_index_key_bytes(&Value::DateTime(i64::MAX, u32::MAX))
+            bound_bytes: leaph_gql::value_to_index_key_bytes(&Value::DateTime(i64::MAX, u32::MAX))
                 .unwrap()
                 .unwrap(),
             bound: crate::seed::SeedRangeBound::Gt,
@@ -12114,7 +12111,7 @@ mod tests {
             label_id: 0x8001,
             slot_index: 3,
         });
-        let pattern_bytes = gleaph_gql::value_to_index_key_bytes(&Value::Text("Str".into()))
+        let pattern_bytes = leaph_gql::value_to_index_key_bytes(&Value::Text("Str".into()))
             .unwrap()
             .unwrap();
         let anchor = IndexAnchor::EdgePrefix(crate::seed::EdgePrefixSeedProbe {
@@ -12218,7 +12215,7 @@ mod chunk_budget_tests {
 #[cfg(test)]
 mod specialize_plan_tests {
     use super::*;
-    use gleaph_gql_planner::plan::NodeLabelRef;
+    use leaph_gql_planner::plan::NodeLabelRef;
     use std::rc::Rc;
 
     /// ADR 0089: a plan with no unconstrained vertex scans needs no rewrite.

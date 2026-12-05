@@ -180,46 +180,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gleaph-gql"
-version = "0.0.1"
-dependencies = [
- "ethnum",
- "gleaph-gql-keywords",
- "gleaph-gql-macros",
- "gleaph-gql-value",
- "half",
- "num-bigint",
- "num-traits",
- "rapidhash",
- "rust_decimal",
- "thiserror",
-]
-
-[[package]]
-name = "gleaph-gql-keywords"
-version = "0.0.1"
-
-[[package]]
-name = "gleaph-gql-macros"
-version = "0.0.1"
-dependencies = [
- "gleaph-gql-keywords",
- "proc-macro2",
- "quote",
- "syn 3.0.3",
-]
-
-[[package]]
-name = "gleaph-gql-value"
-version = "0.0.1"
-dependencies = [
- "jiff",
- "num-bigint",
- "num-traits",
- "thiserror",
-]
-
-[[package]]
 name = "gleaph-message-sizing"
 version = "0.1.0"
 
@@ -227,9 +187,9 @@ version = "0.1.0"
 name = "gleaph-social-demo-gql-formatter"
 version = "0.1.0"
 dependencies = [
- "gleaph-gql",
  "gleaph-message-sizing",
  "js-sys",
+ "leaph-gql",
  "wasm-bindgen",
 ]
 
@@ -336,6 +296,50 @@ checksum = "2964e92d1d9dc3364cae4d718d93f227e3abb088e747d92e0395bfdedf1c12ca"
 dependencies = [
  "once_cell",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "leaph-gql"
+version = "0.0.1"
+source = "git+https://github.com/perforate-org/leaph?rev=809750cabb5571301f99b1ad6f4ce2d6b831c479#809750cabb5571301f99b1ad6f4ce2d6b831c479"
+dependencies = [
+ "ethnum",
+ "half",
+ "leaph-gql-keywords",
+ "leaph-gql-macros",
+ "leaph-gql-value",
+ "num-bigint",
+ "num-traits",
+ "rapidhash",
+ "rust_decimal",
+ "thiserror",
+]
+
+[[package]]
+name = "leaph-gql-keywords"
+version = "0.0.1"
+source = "git+https://github.com/perforate-org/leaph?rev=809750cabb5571301f99b1ad6f4ce2d6b831c479#809750cabb5571301f99b1ad6f4ce2d6b831c479"
+
+[[package]]
+name = "leaph-gql-macros"
+version = "0.0.1"
+source = "git+https://github.com/perforate-org/leaph?rev=809750cabb5571301f99b1ad6f4ce2d6b831c479#809750cabb5571301f99b1ad6f4ce2d6b831c479"
+dependencies = [
+ "leaph-gql-keywords",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.3",
+]
+
+[[package]]
+name = "leaph-gql-value"
+version = "0.0.1"
+source = "git+https://github.com/perforate-org/leaph?rev=809750cabb5571301f99b1ad6f4ce2d6b831c479#809750cabb5571301f99b1ad6f4ce2d6b831c479"
+dependencies = [
+ "jiff",
+ "num-bigint",
+ "num-traits",
+ "thiserror",
 ]
 
 [[package]]

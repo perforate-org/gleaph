@@ -24,12 +24,6 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use crate::planner_stats::RouterGraphStats;
-use gleaph_gql::ast::ExprKind;
-use gleaph_gql::{Value, value_to_index_key_bytes};
-use gleaph_gql_planner::plan::{
-    NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, SearchOutputKind, SearchOutputPlan,
-    SearchProviderPlan, Str, TextRetrieverPlan,
-};
 use gleaph_graph_kernel::entry::{GraphId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::federation::{EncodedVertexId, ShardId, decode_global_vertex_id};
 use gleaph_graph_kernel::index::{
@@ -45,6 +39,12 @@ use gleaph_graph_kernel::plan_exec::{
 use gleaph_graph_kernel::vector_index::{
     MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorMetric, VectorOutputShape,
     VectorSearchHit, VectorSearchRequest, VectorSubject,
+};
+use leaph_gql::ast::ExprKind;
+use leaph_gql::{Value, value_to_index_key_bytes};
+use leaph_gql_planner::plan::{
+    NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, SearchOutputKind, SearchOutputPlan,
+    SearchProviderPlan, Str, TextRetrieverPlan,
 };
 
 use crate::RouterStore;
@@ -139,7 +139,7 @@ where
         store,
         caller,
     } = entry;
-    if !gleaph_gql_planner::plan_contains_search(plan) {
+    if !leaph_gql_planner::plan_contains_search(plan) {
         return Ok(None);
     }
 
@@ -415,7 +415,7 @@ impl HybridWeights {
 
 /// The value of a `WEIGHT` operand: a finite, positive number; 1 without one.
 fn resolve_fusion_weight(
-    expr: Option<&gleaph_gql::ast::Expr>,
+    expr: Option<&leaph_gql::ast::Expr>,
     params: &BTreeMap<String, Value>,
 ) -> Result<FusionWeight, RouterError> {
     let Some(expr) = expr else {
@@ -824,7 +824,7 @@ where
     let leading_tail = match &position {
         SearchPosition::Leading(shape) => {
             let stripped_plan = strip_search_prefix(plan, shape)?;
-            let stripped_plan_blob = gleaph_gql_planner::wire::encode_block_plans(
+            let stripped_plan_blob = leaph_gql_planner::wire::encode_block_plans(
                 std::slice::from_ref(&stripped_plan),
                 false,
             )
@@ -841,7 +841,7 @@ where
     };
     let full_plan_blob = match position {
         SearchPosition::NonLeading(_) => Some(
-            gleaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(plan), false)
+            leaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(plan), false)
                 .map_err(|e| RouterError::InvalidArgument(e.to_string()))?,
         ),
         SearchPosition::Leading(_) => None,
@@ -1011,7 +1011,7 @@ fn search_shape_from_position(position: &SearchPosition) -> &SearchShape {
 #[derive(Debug)]
 struct SearchFilterArm {
     property_name: String,
-    value_expr: gleaph_gql::ast::Expr,
+    value_expr: leaph_gql::ast::Expr,
 }
 
 /// One accepted SEARCH ... WHERE range predicate on the searched binding.
@@ -1020,8 +1020,8 @@ struct SearchFilterArm {
 #[derive(Debug, Clone)]
 struct SearchFilterRange {
     property_name: String,
-    op: gleaph_gql::ast::CmpOp,
-    value_expr: gleaph_gql::ast::Expr,
+    op: leaph_gql::ast::CmpOp,
+    value_expr: leaph_gql::ast::Expr,
 }
 
 /// ADR 0034: any bounded number of same-binding equality conjuncts on distinct properties, exactly
@@ -1066,10 +1066,10 @@ const MAX_SEARCH_FILTER_DISJUNCTION_ARMS: usize = 16;
 struct SearchShape {
     binding: String,
     index_name: Vec<Str>,
-    query_expr: gleaph_gql::ast::Expr,
+    query_expr: leaph_gql::ast::Expr,
     /// The full-text index of a hybrid search, ranked alongside the vector index.
     text: Option<TextRetrieverPlan>,
-    limit_expr: gleaph_gql::ast::Expr,
+    limit_expr: leaph_gql::ast::Expr,
     output_alias: String,
     output_kind: SearchOutputKind,
     required_label_ids: Vec<VertexLabelId>,
@@ -1364,9 +1364,9 @@ fn op_writes_variable(op: &PlanOp, variable: &str) -> bool {
 /// A positive label proof must name exactly one simple label. Wildcard, conjunction, disjunction,
 /// and negation are rejected because the Router needs a single router-issued `VertexLabelId` to
 /// scope the Property Index candidate lookup.
-fn require_simple_label_name(expr: &gleaph_gql::types::LabelExpr) -> Result<&str, RouterError> {
+fn require_simple_label_name(expr: &leaph_gql::types::LabelExpr) -> Result<&str, RouterError> {
     match expr {
-        gleaph_gql::types::LabelExpr::Name(name) => Ok(name.as_str()),
+        leaph_gql::types::LabelExpr::Name(name) => Ok(name.as_str()),
         _ => Err(RouterError::InvalidArgument(
             "SEARCH ... WHERE label proof must be a simple positive label name".into(),
         )),
@@ -1421,7 +1421,7 @@ fn extract_shape_from_search_op(
 /// distinguishes equality arms from one or two range arms.
 fn extract_search_filter(
     binding: &str,
-    expr: &gleaph_gql::ast::Expr,
+    expr: &leaph_gql::ast::Expr,
 ) -> Result<SearchFilter, RouterError> {
     // First check for any OR-connected disjunction of comparison arms. This path now covers
     // pure equality disjunctions (Slices 15/16), pure range disjunctions (Slices 17/18), and
@@ -1555,11 +1555,11 @@ fn validate_pure_equality_arms(arms: &[SearchFilterArm]) -> Result<(), RouterErr
 }
 
 fn validate_search_filter_ranges(ranges: &[SearchFilterRange]) -> Result<(), String> {
-    fn is_lower(op: gleaph_gql::ast::CmpOp) -> bool {
-        matches!(op, gleaph_gql::ast::CmpOp::Gt | gleaph_gql::ast::CmpOp::Ge)
+    fn is_lower(op: leaph_gql::ast::CmpOp) -> bool {
+        matches!(op, leaph_gql::ast::CmpOp::Gt | leaph_gql::ast::CmpOp::Ge)
     }
-    fn is_upper(op: gleaph_gql::ast::CmpOp) -> bool {
-        matches!(op, gleaph_gql::ast::CmpOp::Lt | gleaph_gql::ast::CmpOp::Le)
+    fn is_upper(op: leaph_gql::ast::CmpOp) -> bool {
+        matches!(op, leaph_gql::ast::CmpOp::Lt | leaph_gql::ast::CmpOp::Le)
     }
 
     if ranges.len() == 1 {
@@ -1589,15 +1589,15 @@ fn validate_search_filter_ranges(ranges: &[SearchFilterRange]) -> Result<(), Str
 }
 
 enum SearchPredicate {
-    Equality(String, gleaph_gql::ast::Expr),
-    Range(String, gleaph_gql::ast::CmpOp, gleaph_gql::ast::Expr),
+    Equality(String, leaph_gql::ast::Expr),
+    Range(String, leaph_gql::ast::CmpOp, leaph_gql::ast::Expr),
 }
 
 fn split_search_predicate(
     binding: &str,
-    expr: &gleaph_gql::ast::Expr,
+    expr: &leaph_gql::ast::Expr,
 ) -> Result<SearchPredicate, RouterError> {
-    fn is_bound_property(expr: &gleaph_gql::ast::Expr, binding: &str) -> Option<String> {
+    fn is_bound_property(expr: &leaph_gql::ast::Expr, binding: &str) -> Option<String> {
         match &expr.kind {
             ExprKind::PropertyAccess {
                 expr: base,
@@ -1616,7 +1616,7 @@ fn split_search_predicate(
         }
     }
 
-    fn is_literal_or_parameter(expr: &gleaph_gql::ast::Expr) -> bool {
+    fn is_literal_or_parameter(expr: &leaph_gql::ast::Expr) -> bool {
         matches!(&expr.kind, ExprKind::Literal(_) | ExprKind::Parameter(_))
     }
 
@@ -1627,7 +1627,7 @@ fn split_search_predicate(
     };
 
     match op {
-        gleaph_gql::ast::CmpOp::Eq => {
+        leaph_gql::ast::CmpOp::Eq => {
             if let Some(property) = is_bound_property(left, binding)
                 && is_literal_or_parameter(right)
             {
@@ -1639,10 +1639,10 @@ fn split_search_predicate(
                 return Ok(SearchPredicate::Equality(property, *left.clone()));
             }
         }
-        gleaph_gql::ast::CmpOp::Lt
-        | gleaph_gql::ast::CmpOp::Le
-        | gleaph_gql::ast::CmpOp::Gt
-        | gleaph_gql::ast::CmpOp::Ge => {
+        leaph_gql::ast::CmpOp::Lt
+        | leaph_gql::ast::CmpOp::Le
+        | leaph_gql::ast::CmpOp::Gt
+        | leaph_gql::ast::CmpOp::Ge => {
             if let Some(property) = is_bound_property(left, binding)
                 && is_literal_or_parameter(right)
             {
@@ -1653,10 +1653,10 @@ fn split_search_predicate(
             {
                 // Normalize reversed operand order by inverting the operator.
                 let normalized_op = match op {
-                    gleaph_gql::ast::CmpOp::Lt => gleaph_gql::ast::CmpOp::Gt,
-                    gleaph_gql::ast::CmpOp::Le => gleaph_gql::ast::CmpOp::Ge,
-                    gleaph_gql::ast::CmpOp::Gt => gleaph_gql::ast::CmpOp::Lt,
-                    gleaph_gql::ast::CmpOp::Ge => gleaph_gql::ast::CmpOp::Le,
+                    leaph_gql::ast::CmpOp::Lt => leaph_gql::ast::CmpOp::Gt,
+                    leaph_gql::ast::CmpOp::Le => leaph_gql::ast::CmpOp::Ge,
+                    leaph_gql::ast::CmpOp::Gt => leaph_gql::ast::CmpOp::Lt,
+                    leaph_gql::ast::CmpOp::Ge => leaph_gql::ast::CmpOp::Le,
                     _ => unreachable!(),
                 };
                 return Ok(SearchPredicate::Range(
@@ -1666,7 +1666,7 @@ fn split_search_predicate(
                 ));
             }
         }
-        gleaph_gql::ast::CmpOp::Ne => {}
+        leaph_gql::ast::CmpOp::Ne => {}
     }
 
     Err(RouterError::InvalidArgument(
@@ -1674,8 +1674,8 @@ fn split_search_predicate(
     ))
 }
 
-fn collect_and_leaves(expr: &gleaph_gql::ast::Expr) -> Vec<gleaph_gql::ast::Expr> {
-    fn walk(expr: &gleaph_gql::ast::Expr, out: &mut Vec<gleaph_gql::ast::Expr>) {
+fn collect_and_leaves(expr: &leaph_gql::ast::Expr) -> Vec<leaph_gql::ast::Expr> {
+    fn walk(expr: &leaph_gql::ast::Expr, out: &mut Vec<leaph_gql::ast::Expr>) {
         match &expr.kind {
             ExprKind::And(left, right) => {
                 walk(left, out);
@@ -1689,8 +1689,8 @@ fn collect_and_leaves(expr: &gleaph_gql::ast::Expr) -> Vec<gleaph_gql::ast::Expr
     out
 }
 
-fn collect_or_leaves(expr: &gleaph_gql::ast::Expr) -> Vec<gleaph_gql::ast::Expr> {
-    fn walk(expr: &gleaph_gql::ast::Expr, out: &mut Vec<gleaph_gql::ast::Expr>) {
+fn collect_or_leaves(expr: &leaph_gql::ast::Expr) -> Vec<leaph_gql::ast::Expr> {
+    fn walk(expr: &leaph_gql::ast::Expr, out: &mut Vec<leaph_gql::ast::Expr>) {
         match &expr.kind {
             ExprKind::Or(left, right) => {
                 walk(left, out);
@@ -1712,7 +1712,7 @@ fn collect_or_leaves(expr: &gleaph_gql::ast::Expr) -> Vec<gleaph_gql::ast::Expr>
 /// left to the conjunction path.
 fn try_extract_disjunction(
     binding: &str,
-    expr: &gleaph_gql::ast::Expr,
+    expr: &leaph_gql::ast::Expr,
 ) -> Option<Vec<SearchFilterDisjunctionArm>> {
     let leaves = collect_or_leaves(expr);
     if leaves.len() < 2 {
@@ -1786,7 +1786,7 @@ fn resolve_vector_index(
 /// the vector canister owns the anchor bytes, so the Router reads them from the same index that
 /// will be searched instead of trusting a client-supplied vector.
 struct SearchQueryContext<'a> {
-    expr: &'a gleaph_gql::ast::Expr,
+    expr: &'a leaph_gql::ast::Expr,
     params: &'a BTreeMap<String, Value>,
     graph_id: GraphId,
     store: &'a RouterStore,
@@ -1820,7 +1820,7 @@ where
 }
 
 /// Returns the variable name when the source is `variable.embedding`.
-fn bound_anchor_variable(expr: &gleaph_gql::ast::Expr) -> Option<&str> {
+fn bound_anchor_variable(expr: &leaph_gql::ast::Expr) -> Option<&str> {
     let ExprKind::PropertyAccess {
         expr: base,
         property,
@@ -1884,7 +1884,7 @@ fn rewrite_bound_anchor_plan(
             ) =>
             {
                 *source =
-                    gleaph_gql::ast::Expr::new(ExprKind::Literal(Value::Bytes(query.to_vec())));
+                    leaph_gql::ast::Expr::new(ExprKind::Literal(Value::Bytes(query.to_vec())));
             }
             _ => {}
         }
@@ -1961,8 +1961,8 @@ async fn resolve_bound_anchor(
             _ => {}
         }
     }
-    let anchor_expr = gleaph_gql::ast::Expr::new(ExprKind::Variable(anchor.to_string()));
-    let element_id_expr = gleaph_gql::ast::Expr::new(ExprKind::ElementId(Box::new(anchor_expr)));
+    let anchor_expr = leaph_gql::ast::Expr::new(ExprKind::Variable(anchor.to_string()));
+    let element_id_expr = leaph_gql::ast::Expr::new(ExprKind::ElementId(Box::new(anchor_expr)));
     let columns = vec![ProjectColumn {
         expr: element_id_expr,
         alias: Some(Str::from("anchor_id")),
@@ -1973,7 +1973,7 @@ async fn resolve_bound_anchor(
     });
     let prefix_plan = PhysicalPlan::from_ops(prefix_ops);
     let prefix_blob =
-        gleaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&prefix_plan), false)
+        leaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&prefix_plan), false)
             .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
     let result = crate::gql::dispatch_plan_blob_with_search(
         crate::gql::DispatchRequest {
@@ -2043,7 +2043,7 @@ fn anchor_element_id(value: &GqlWireValue) -> Result<Vec<u8>, RouterError> {
 
 /// Recognizes `$anchor.embedding`, where the parameter value is the 8-byte encoded vertex id.
 fn resolve_anchor_subject(
-    expr: &gleaph_gql::ast::Expr,
+    expr: &leaph_gql::ast::Expr,
     params: &BTreeMap<String, Value>,
     graph_id: GraphId,
     store: &RouterStore,
@@ -2089,7 +2089,7 @@ fn resolve_anchor_subject(
 /// The value of a per-search `SEARCH` operand, which must be a literal or a parameter.
 /// `clause` names the operand in the error.
 fn search_operand_value(
-    expr: &gleaph_gql::ast::Expr,
+    expr: &leaph_gql::ast::Expr,
     params: &BTreeMap<String, Value>,
     clause: &str,
 ) -> Result<Value, RouterError> {
@@ -2109,7 +2109,7 @@ fn search_operand_value(
 }
 
 fn resolve_query_bytes(
-    expr: &gleaph_gql::ast::Expr,
+    expr: &leaph_gql::ast::Expr,
     params: &BTreeMap<String, Value>,
 ) -> Result<Vec<u8>, RouterError> {
     match search_operand_value(expr, params, "SEARCH FOR")? {
@@ -2121,7 +2121,7 @@ fn resolve_query_bytes(
 }
 
 fn resolve_limit_u32(
-    expr: &gleaph_gql::ast::Expr,
+    expr: &leaph_gql::ast::Expr,
     params: &BTreeMap<String, Value>,
 ) -> Result<u32, RouterError> {
     let n: u64 = match search_operand_value(expr, params, "SEARCH LIMIT")? {
@@ -2688,7 +2688,7 @@ fn resolve_search_filter_disjunction_sources(
                         range.property_name
                     )))?;
                 let value = resolve_filter_value(&range.value_expr, params)?;
-                let (low, high) = gleaph_gql::range_bounds(&value, range.op).map_err(|e| {
+                let (low, high) = leaph_gql::range_bounds(&value, range.op).map_err(|e| {
                     RouterError::InvalidArgument(format!(
                         "SEARCH ... WHERE range value is not supported: {e}"
                     ))
@@ -3003,7 +3003,7 @@ fn resolve_filtered_range_interval(
     let mut final_high: Option<Vec<u8>> = None;
     for range in ranges {
         let value = resolve_filter_value(&range.value_expr, params)?;
-        let (low, high) = gleaph_gql::range_bounds(&value, range.op).map_err(|e| {
+        let (low, high) = leaph_gql::range_bounds(&value, range.op).map_err(|e| {
             RouterError::InvalidArgument(format!(
                 "SEARCH ... WHERE range value is not supported: {e}"
             ))
@@ -3077,7 +3077,7 @@ fn resolve_search_property_id(
 }
 
 fn resolve_filter_value(
-    expr: &gleaph_gql::ast::Expr,
+    expr: &leaph_gql::ast::Expr,
     params: &BTreeMap<String, Value>,
 ) -> Result<Value, RouterError> {
     match &expr.kind {
@@ -3503,9 +3503,6 @@ mod tests {
     use crate::facade::stable::{embedding_name_catalog, vector_index_catalog};
     use crate::facade::store::catalog_test_support;
     use candid::Principal;
-    use gleaph_gql::Value;
-    use gleaph_gql::ast::{Expr, ExprKind};
-    use gleaph_gql_planner::plan::{SearchOutputKind, SearchOutputPlan, SearchProviderPlan};
     use gleaph_graph_kernel::entry::{GraphId, VertexLabelId};
     use gleaph_graph_kernel::federation::ShardId;
     use gleaph_graph_kernel::index::{PostingHit, PostingHitPage, PropertyPostingCursor};
@@ -3514,6 +3511,9 @@ mod tests {
         VectorEncoding, VectorIndexKind, VectorMetric, VectorSearchHit, VectorSearchRequest,
         VectorSearchResult, VectorSubject,
     };
+    use leaph_gql::Value;
+    use leaph_gql::ast::{Expr, ExprKind};
+    use leaph_gql_planner::plan::{SearchOutputKind, SearchOutputPlan, SearchProviderPlan};
     use std::collections::BTreeMap;
     use std::rc::Rc;
 
@@ -5510,14 +5510,14 @@ mod tests {
                 expr: Box::new(Expr::new(ExprKind::Variable("d".to_string()))),
                 property: property.to_string(),
             })),
-            op: gleaph_gql::ast::CmpOp::Eq,
+            op: leaph_gql::ast::CmpOp::Eq,
             right: Box::new(Expr::new(ExprKind::Literal(value))),
         })
     }
     fn filter_and_expr(left: Expr, right: Expr) -> Expr {
         Expr::new(ExprKind::And(Box::new(left), Box::new(right)))
     }
-    fn filter_range_expr(property: &str, op: gleaph_gql::ast::CmpOp, value: Value) -> Expr {
+    fn filter_range_expr(property: &str, op: leaph_gql::ast::CmpOp, value: Value) -> Expr {
         Expr::new(ExprKind::Compare {
             left: Box::new(Expr::new(ExprKind::PropertyAccess {
                 expr: Box::new(Expr::new(ExprKind::Variable("d".to_string()))),
@@ -5617,7 +5617,7 @@ mod tests {
     fn extract_search_filter_classifies_mixed_equality_range_disjunction() {
         let filter = filter_or_expr(
             filter_eq_expr("category", Value::Int64(1)),
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(10)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(10)),
         );
         let f = extract_search_filter("d", &filter).expect("mixed OR must be accepted");
         match f {
@@ -5644,8 +5644,8 @@ mod tests {
     #[test]
     fn extract_search_filter_classifies_same_property_range_disjunction() {
         let filter = filter_or_expr(
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(50)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(50)),
         );
         let f = extract_search_filter("d", &filter).expect("range disjunction");
         match f {
@@ -5663,8 +5663,8 @@ mod tests {
     #[test]
     fn extract_search_filter_classifies_cross_property_range_disjunction() {
         let filter = filter_or_expr(
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
-            filter_range_expr("rating", gleaph_gql::ast::CmpOp::Ge, Value::Int64(4)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
+            filter_range_expr("rating", leaph_gql::ast::CmpOp::Ge, Value::Int64(4)),
         );
         let f = extract_search_filter("d", &filter).expect("cross-property range disjunction");
         match f {
@@ -5687,7 +5687,7 @@ mod tests {
     fn extract_search_filter_classifies_heterogeneous_disjunction() {
         let filter = filter_or_expr(
             filter_eq_expr("category", Value::Int64(1)),
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
         );
         let f = extract_search_filter("d", &filter).expect("heterogeneous disjunction");
         match f {
@@ -5703,7 +5703,7 @@ mod tests {
     #[test]
     fn extract_search_filter_classifies_heterogeneous_disjunction_range_first() {
         let filter = filter_or_expr(
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(10)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(10)),
             filter_eq_expr("category", Value::Int64(1)),
         );
         let f = extract_search_filter("d", &filter).expect("heterogeneous disjunction range first");
@@ -5724,7 +5724,7 @@ mod tests {
                 if i % 2 == 0 {
                     filter_eq_expr("category", Value::Int64(i))
                 } else {
-                    filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(i))
+                    filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(i))
                 }
             })
             .collect();
@@ -5744,7 +5744,7 @@ mod tests {
                 if i % 2 == 0 {
                     filter_eq_expr("category", Value::Int64(i))
                 } else {
-                    filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(i))
+                    filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(i))
                 }
             })
             .collect();
@@ -5771,7 +5771,7 @@ mod tests {
     #[test]
     fn extract_search_filter_accepts_sixteen_arm_range_disjunction() {
         let arms: Vec<Expr> = (0..16)
-            .map(|i| filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(i)))
+            .map(|i| filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(i)))
             .collect();
         let filter = filter_or_n(arms);
         let f = extract_search_filter("d", &filter)
@@ -5796,7 +5796,7 @@ mod tests {
                 if i % 2 == 0 {
                     filter_eq_expr("category", Value::Int64(i))
                 } else {
-                    filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(i))
+                    filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(i))
                 }
             })
             .collect();
@@ -5812,7 +5812,7 @@ mod tests {
 
     #[test]
     fn extract_search_filter_single_range_remains_conjunction() {
-        let filter = filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10));
+        let filter = filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10));
         let f = extract_search_filter("d", &filter).expect("single range");
         assert!(
             matches!(f, SearchFilter::Range(_)),
@@ -5828,7 +5828,7 @@ mod tests {
             .admin_intern_vertex_label(admin, catalog_test_support::GRAPH, "Document")
             .expect("intern label");
         let arms: Vec<Expr> = (0..=MAX_SEARCH_FILTER_DISJUNCTION_ARMS)
-            .map(|i| filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(i as i64)))
+            .map(|i| filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(i as i64)))
             .collect();
         let plan = search_plan_with_filter(filter_or_n(arms));
         let err = analyze_search_shape(&plan, graph_id, &store)
@@ -5864,7 +5864,7 @@ mod tests {
     fn extract_search_filter_normalizes_reversed_operands() {
         let filter = Expr::new(ExprKind::Compare {
             left: Box::new(Expr::new(ExprKind::Literal(Value::Text("doc".into())))),
-            op: gleaph_gql::ast::CmpOp::Eq,
+            op: leaph_gql::ast::CmpOp::Eq,
             right: Box::new(Expr::new(ExprKind::PropertyAccess {
                 expr: Box::new(Expr::new(ExprKind::Variable("d".to_string()))),
                 property: "category".to_string(),
@@ -5989,8 +5989,8 @@ mod tests {
         .expect("create rating index");
 
         let filter = filter_or_expr(
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
-            filter_range_expr("rating", gleaph_gql::ast::CmpOp::Ge, Value::Int64(4)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
+            filter_range_expr("rating", leaph_gql::ast::CmpOp::Ge, Value::Int64(4)),
         );
         let plan = non_leading_search_plan_with_node_scan_label_proof(filter);
 
@@ -6034,8 +6034,8 @@ mod tests {
         .expect("create price index");
 
         let filter = filter_or_expr(
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
-            filter_range_expr("rating", gleaph_gql::ast::CmpOp::Ge, Value::Int64(4)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
+            filter_range_expr("rating", leaph_gql::ast::CmpOp::Ge, Value::Int64(4)),
         );
         let plan = non_leading_search_plan_with_node_scan_label_proof(filter);
         let err = pollster::block_on(try_execute_gql_search(
@@ -6085,8 +6085,8 @@ mod tests {
         .expect("create range index");
 
         let filter = filter_or_expr(
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(50)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(50)),
         );
         let plan = non_leading_search_plan_with_node_scan_label_proof(filter);
 
@@ -6110,8 +6110,8 @@ mod tests {
         let (store, _admin, graph_id) = catalog_test_support::setup();
         register_vector_index_for_test(&store, graph_id, VectorMetric::L2Squared);
         let filter = filter_or_expr(
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(50)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(50)),
         );
         let mut plan = non_leading_search_plan_with_distance();
         // Remove the leading Author label proof by clearing it.
@@ -6275,7 +6275,7 @@ mod tests {
     fn is_labeled_expr(var: &str, label: &str, negated: bool) -> Expr {
         Expr::new(ExprKind::IsLabeled {
             expr: Box::new(Expr::new(ExprKind::Variable(var.to_string()))),
-            label: gleaph_gql::types::LabelExpr::Name(label.to_string()),
+            label: leaph_gql::types::LabelExpr::Name(label.to_string()),
             negated,
         })
     }
@@ -6291,7 +6291,7 @@ mod tests {
                 src: "a".into(),
                 edge: "e".into(),
                 dst: "d".into(),
-                direction: gleaph_gql::types::EdgeDirection::PointingRight,
+                direction: leaph_gql::types::EdgeDirection::PointingRight,
                 label: Some("WROTE".into()),
                 label_expr: None,
                 var_len: None,
@@ -6543,8 +6543,8 @@ mod tests {
         plan.ops_mut().insert(
             2,
             PlanOp::Let {
-                bindings: vec![gleaph_gql::ast::LetBinding {
-                    span: gleaph_gql::token::Span::DUMMY,
+                bindings: vec![leaph_gql::ast::LetBinding {
+                    span: leaph_gql::token::Span::DUMMY,
                     variable: "d".to_string(),
                     value: Expr::new(ExprKind::Variable("a".to_string())),
                 }],
@@ -6579,7 +6579,7 @@ mod tests {
                 src: "d".into(),
                 edge: "e".into(),
                 dst: "x".into(),
-                direction: gleaph_gql::types::EdgeDirection::PointingRight,
+                direction: leaph_gql::types::EdgeDirection::PointingRight,
                 label: Some("CITES".into()),
                 label_expr: None,
                 var_len: None,
@@ -6881,10 +6881,10 @@ mod tests {
     #[test]
     fn extract_search_filter_accepts_numeric_range_operators() {
         for op in [
-            gleaph_gql::ast::CmpOp::Ge,
-            gleaph_gql::ast::CmpOp::Gt,
-            gleaph_gql::ast::CmpOp::Le,
-            gleaph_gql::ast::CmpOp::Lt,
+            leaph_gql::ast::CmpOp::Ge,
+            leaph_gql::ast::CmpOp::Gt,
+            leaph_gql::ast::CmpOp::Le,
+            leaph_gql::ast::CmpOp::Lt,
         ] {
             let f = extract_search_filter("d", &filter_range_expr("price", op, Value::Int64(5)))
                 .expect("range predicate must be accepted");
@@ -6903,7 +6903,7 @@ mod tests {
     fn extract_search_filter_normalizes_reversed_range_operands() {
         let filter = Expr::new(ExprKind::Compare {
             left: Box::new(Expr::new(ExprKind::Literal(Value::Int64(5)))),
-            op: gleaph_gql::ast::CmpOp::Lt,
+            op: leaph_gql::ast::CmpOp::Lt,
             right: Box::new(Expr::new(ExprKind::PropertyAccess {
                 expr: Box::new(Expr::new(ExprKind::Variable("d".to_string()))),
                 property: "price".to_string(),
@@ -6915,7 +6915,7 @@ mod tests {
                 assert_eq!(ranges.len(), 1);
                 assert_eq!(ranges[0].property_name, "price");
                 // 5 < d.price normalizes to d.price > 5.
-                assert_eq!(ranges[0].op, gleaph_gql::ast::CmpOp::Gt);
+                assert_eq!(ranges[0].op, leaph_gql::ast::CmpOp::Gt);
             }
             _ => panic!("expected range filter"),
         }
@@ -6923,8 +6923,8 @@ mod tests {
 
     #[test]
     fn extract_search_filter_accepts_two_sided_range() {
-        let lower = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
-        let upper = filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10));
+        let lower = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let upper = filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10));
         let f = extract_search_filter("d", &filter_and_expr(lower, upper))
             .expect("two-sided range must be accepted");
         match f {
@@ -6938,8 +6938,8 @@ mod tests {
 
     #[test]
     fn extract_search_filter_accepts_two_sided_range_reversed_order() {
-        let upper = filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10));
-        let lower = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let upper = filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10));
+        let lower = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
         let f = extract_search_filter("d", &filter_and_expr(upper, lower))
             .expect("two-sided range in any order must be accepted");
         match f {
@@ -6950,8 +6950,8 @@ mod tests {
 
     #[test]
     fn extract_search_filter_rejects_two_lower_bounds() {
-        let a = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
-        let b = filter_range_expr("price", gleaph_gql::ast::CmpOp::Gt, Value::Int64(2));
+        let a = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let b = filter_range_expr("price", leaph_gql::ast::CmpOp::Gt, Value::Int64(2));
         let err = extract_search_filter("d", &filter_and_expr(a, b))
             .expect_err("two lower bounds must fail");
         assert!(
@@ -6962,8 +6962,8 @@ mod tests {
 
     #[test]
     fn extract_search_filter_rejects_two_upper_bounds() {
-        let a = filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10));
-        let b = filter_range_expr("price", gleaph_gql::ast::CmpOp::Le, Value::Int64(8));
+        let a = filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10));
+        let b = filter_range_expr("price", leaph_gql::ast::CmpOp::Le, Value::Int64(8));
         let err = extract_search_filter("d", &filter_and_expr(a, b))
             .expect_err("two upper bounds must fail");
         assert!(
@@ -6974,8 +6974,8 @@ mod tests {
 
     #[test]
     fn extract_search_filter_rejects_two_sided_range_different_properties() {
-        let lower = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
-        let upper = filter_range_expr("score", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10));
+        let lower = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let upper = filter_range_expr("score", leaph_gql::ast::CmpOp::Lt, Value::Int64(10));
         let err = extract_search_filter("d", &filter_and_expr(lower, upper))
             .expect_err("different-property two-sided range must fail");
         assert!(
@@ -6987,7 +6987,7 @@ mod tests {
     #[test]
     fn extract_search_filter_accepts_mixed_equality_and_range_distinct_properties() {
         let eq = filter_eq_expr("category", Value::Text("doc".into()));
-        let range = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let range = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
         let f = extract_search_filter("d", &filter_and_expr(eq, range))
             .expect("mixed equality/range on distinct properties must be accepted");
         match f {
@@ -6996,7 +6996,7 @@ mod tests {
                 assert_eq!(arms[0].property_name, "category");
                 assert_eq!(ranges.len(), 1);
                 assert_eq!(ranges[0].property_name, "price");
-                assert_eq!(ranges[0].op, gleaph_gql::ast::CmpOp::Ge);
+                assert_eq!(ranges[0].op, leaph_gql::ast::CmpOp::Ge);
             }
             _ => panic!("expected Mixed filter"),
         }
@@ -7005,8 +7005,8 @@ mod tests {
     #[test]
     fn extract_search_filter_accepts_mixed_equality_plus_two_sided_range() {
         let eq = filter_eq_expr("category", Value::Text("doc".into()));
-        let lower = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
-        let upper = filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10));
+        let lower = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let upper = filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10));
         let inner = filter_and_expr(lower, upper);
         let f = extract_search_filter("d", &filter_and_expr(eq, inner))
             .expect("mixed equality plus two-sided range must be accepted");
@@ -7024,8 +7024,8 @@ mod tests {
     #[test]
     fn extract_search_filter_accepts_mixed_equality_plus_two_sided_range_reversed_order() {
         let eq = filter_eq_expr("category", Value::Text("doc".into()));
-        let lower = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
-        let upper = filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10));
+        let lower = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let upper = filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10));
         // Equality between the two range arms.
         let f = extract_search_filter("d", &filter_and_expr(filter_and_expr(lower, eq), upper))
             .expect("equality in the middle must be accepted");
@@ -7039,7 +7039,7 @@ mod tests {
     fn extract_search_filter_accepts_mixed_two_equalities_plus_range() {
         let a = filter_eq_expr("category", Value::Text("doc".into()));
         let b = filter_eq_expr("tenant", Value::Int64(7));
-        let range = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let range = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
         let inner = filter_and_expr(a, range);
         let f = extract_search_filter("d", &filter_and_expr(b, inner))
             .expect("two equalities plus range must be accepted");
@@ -7052,8 +7052,8 @@ mod tests {
     #[test]
     fn extract_search_filter_rejects_mixed_equality_plus_two_sided_range_same_property() {
         let eq = filter_eq_expr("price", Value::Int64(5));
-        let lower = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
-        let upper = filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10));
+        let lower = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let upper = filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10));
         let inner = filter_and_expr(lower, upper);
         let err = extract_search_filter("d", &filter_and_expr(eq, inner))
             .expect_err("same-property equality plus two-sided range must fail");
@@ -7066,7 +7066,7 @@ mod tests {
     #[test]
     fn extract_search_filter_accepts_mixed_equality_and_range_reversed_conjunct_order() {
         let eq = filter_eq_expr("category", Value::Text("doc".into()));
-        let range = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let range = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
         let f = extract_search_filter("d", &filter_and_expr(range, eq))
             .expect("range-then-equality order must be accepted");
         assert!(
@@ -7078,7 +7078,7 @@ mod tests {
     #[test]
     fn extract_search_filter_rejects_mixed_equality_and_range_same_property() {
         let eq = filter_eq_expr("price", Value::Int64(50));
-        let range = filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(5));
+        let range = filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(5));
         let err = extract_search_filter("d", &filter_and_expr(eq, range))
             .expect_err("same-property mixed equality/range must fail");
         assert!(
@@ -7090,7 +7090,7 @@ mod tests {
     #[test]
     fn extract_search_filter_accepts_mixed_nine_equality_arms_plus_range() {
         let mut conjunction =
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(0));
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(0));
         for i in 0..9 {
             let arm = filter_eq_expr(&format!("prop_{i}"), Value::Text(format!("v{i}")));
             conjunction = filter_and_expr(conjunction, arm);
@@ -7123,12 +7123,12 @@ mod tests {
         let filter = SearchFilter::Range(vec![
             SearchFilterRange {
                 property_name: "price".into(),
-                op: gleaph_gql::ast::CmpOp::Gt,
+                op: leaph_gql::ast::CmpOp::Gt,
                 value_expr: Expr::new(ExprKind::Literal(Value::Int64(10))),
             },
             SearchFilterRange {
                 property_name: "price".into(),
-                op: gleaph_gql::ast::CmpOp::Le,
+                op: leaph_gql::ast::CmpOp::Le,
                 value_expr: Expr::new(ExprKind::Literal(Value::Int64(10))),
             },
         ]);
@@ -7166,12 +7166,12 @@ mod tests {
         let ranges = vec![
             SearchFilterRange {
                 property_name: "price".into(),
-                op: gleaph_gql::ast::CmpOp::Ge,
+                op: leaph_gql::ast::CmpOp::Ge,
                 value_expr: Expr::new(ExprKind::Literal(Value::Int64(5))),
             },
             SearchFilterRange {
                 property_name: "price".into(),
-                op: gleaph_gql::ast::CmpOp::Lt,
+                op: leaph_gql::ast::CmpOp::Lt,
                 value_expr: Expr::new(ExprKind::Literal(Value::Float64(10.0))),
             },
         ];
@@ -7213,7 +7213,7 @@ mod tests {
         // Text range literals are now accepted and clamp to the TEXT comparison domain.
         let ranges = vec![SearchFilterRange {
             property_name: "category".into(),
-            op: gleaph_gql::ast::CmpOp::Ge,
+            op: leaph_gql::ast::CmpOp::Ge,
             value_expr: Expr::new(ExprKind::Literal(Value::Text("doc".into()))),
         }];
         let params = BTreeMap::new();
@@ -7262,7 +7262,7 @@ mod tests {
             "category",
             Value::Text("doc".into()),
             "price",
-            gleaph_gql::ast::CmpOp::Ge,
+            leaph_gql::ast::CmpOp::Ge,
             Value::Int64(5),
         );
         let plan = search_plan_with_filter(filter);
@@ -7321,7 +7321,7 @@ mod tests {
             "category",
             Value::Text("doc".into()),
             "price",
-            gleaph_gql::ast::CmpOp::Ge,
+            leaph_gql::ast::CmpOp::Ge,
             Value::Int64(5),
         );
         let plan = search_plan_with_filter(filter);
@@ -7371,7 +7371,7 @@ mod tests {
         // DateTime range literals pin the interval to the DateTime subtype (tag 8, subtype 4).
         let ranges = vec![SearchFilterRange {
             property_name: "price".into(),
-            op: gleaph_gql::ast::CmpOp::Lt,
+            op: leaph_gql::ast::CmpOp::Lt,
             value_expr: Expr::new(ExprKind::Literal(Value::DateTime(100, 0))),
         }];
         let params = BTreeMap::new();
@@ -7412,7 +7412,7 @@ mod tests {
         // not claim the value was rejected for being non-numeric.
         let plan = non_leading_search_plan_with_property_filter_proof(filter_range_expr(
             "price",
-            gleaph_gql::ast::CmpOp::Ge,
+            leaph_gql::ast::CmpOp::Ge,
             Value::Duration(1, 0),
         ));
         let result = pollster::block_on(try_execute_gql_search(
@@ -7489,7 +7489,7 @@ mod tests {
             "category",
             Value::Text("doc".into()),
             "price",
-            gleaph_gql::ast::CmpOp::Ge,
+            leaph_gql::ast::CmpOp::Ge,
             Value::Int64(5),
         );
         let plan = search_plan_with_filter(filter);
@@ -7560,12 +7560,12 @@ mod tests {
             vec![
                 SearchFilterRange {
                     property_name: "price".into(),
-                    op: gleaph_gql::ast::CmpOp::Gt,
+                    op: leaph_gql::ast::CmpOp::Gt,
                     value_expr: Expr::new(ExprKind::Literal(Value::Int64(10))),
                 },
                 SearchFilterRange {
                     property_name: "price".into(),
-                    op: gleaph_gql::ast::CmpOp::Le,
+                    op: leaph_gql::ast::CmpOp::Le,
                     value_expr: Expr::new(ExprKind::Literal(Value::Int64(10))),
                 },
             ],
@@ -7623,12 +7623,12 @@ mod tests {
             vec![
                 SearchFilterRange {
                     property_name: "price".into(),
-                    op: gleaph_gql::ast::CmpOp::Ge,
+                    op: leaph_gql::ast::CmpOp::Ge,
                     value_expr: Expr::new(ExprKind::Literal(Value::Int64(5))),
                 },
                 SearchFilterRange {
                     property_name: "price".into(),
-                    op: gleaph_gql::ast::CmpOp::Le,
+                    op: leaph_gql::ast::CmpOp::Le,
                     value_expr: Expr::new(ExprKind::Literal(Value::Int64(5))),
                 },
             ],
@@ -7691,12 +7691,12 @@ mod tests {
             vec![
                 SearchFilterRange {
                     property_name: "price".into(),
-                    op: gleaph_gql::ast::CmpOp::Ge,
+                    op: leaph_gql::ast::CmpOp::Ge,
                     value_expr: Expr::new(ExprKind::Literal(Value::Int64(5))),
                 },
                 SearchFilterRange {
                     property_name: "price".into(),
-                    op: gleaph_gql::ast::CmpOp::Lt,
+                    op: leaph_gql::ast::CmpOp::Lt,
                     value_expr: Expr::new(ExprKind::Literal(Value::Float64(10.0))),
                 },
             ],
@@ -7762,9 +7762,9 @@ mod tests {
             "category",
             Value::Text("doc".into()),
             "price",
-            gleaph_gql::ast::CmpOp::Ge,
+            leaph_gql::ast::CmpOp::Ge,
             Value::Int64(5),
-            gleaph_gql::ast::CmpOp::Lt,
+            leaph_gql::ast::CmpOp::Lt,
             Value::Int64(10),
         );
         let plan = search_plan_with_filter(filter);
@@ -7823,9 +7823,9 @@ mod tests {
             "category",
             Value::Text("doc".into()),
             "price",
-            gleaph_gql::ast::CmpOp::Ge,
+            leaph_gql::ast::CmpOp::Ge,
             Value::Int64(5),
-            gleaph_gql::ast::CmpOp::Lt,
+            leaph_gql::ast::CmpOp::Lt,
             Value::Int64(10),
         );
         let plan = search_plan_with_filter(filter);
@@ -7884,9 +7884,9 @@ mod tests {
             "category",
             Value::Text("doc".into()),
             "price",
-            gleaph_gql::ast::CmpOp::Ge,
+            leaph_gql::ast::CmpOp::Ge,
             Value::Int64(5),
-            gleaph_gql::ast::CmpOp::Lt,
+            leaph_gql::ast::CmpOp::Lt,
             Value::Int64(10),
         );
         let plan = search_plan_with_filter(filter);
@@ -7919,7 +7919,7 @@ mod tests {
         eq_property: &str,
         eq_value: Value,
         range_property: &str,
-        range_op: gleaph_gql::ast::CmpOp,
+        range_op: leaph_gql::ast::CmpOp,
         range_value: Value,
     ) -> Expr {
         filter_and_expr(
@@ -7932,9 +7932,9 @@ mod tests {
         eq_property: &str,
         eq_value: Value,
         range_property: &str,
-        lower_op: gleaph_gql::ast::CmpOp,
+        lower_op: leaph_gql::ast::CmpOp,
         lower_value: Value,
-        upper_op: gleaph_gql::ast::CmpOp,
+        upper_op: leaph_gql::ast::CmpOp,
         upper_value: Value,
     ) -> Expr {
         filter_and_expr(
@@ -9092,13 +9092,11 @@ mod tests {
         // Canonical numeric keys are normalized decimal encodings, not raw width-prefixed values.
         // Intervals from different scalar magnitudes can have different byte lengths and remain
         // disjoint in encoded order; the merge helper must operate on those canonical encoded bounds.
-        let int32_le_negative = gleaph_gql::value_index_key::range_bounds(
-            &Value::Int32(-1),
-            gleaph_gql::ast::CmpOp::Le,
-        )
-        .expect("Int32 negative upper bound");
+        let int32_le_negative =
+            leaph_gql::value_index_key::range_bounds(&Value::Int32(-1), leaph_gql::ast::CmpOp::Le)
+                .expect("Int32 negative upper bound");
         let int64_ge_zero =
-            gleaph_gql::value_index_key::range_bounds(&Value::Int64(0), gleaph_gql::ast::CmpOp::Ge)
+            leaph_gql::value_index_key::range_bounds(&Value::Int64(0), leaph_gql::ast::CmpOp::Ge)
                 .expect("Int64 zero lower bound");
 
         // The negative interval ends strictly before the non-negative interval starts.
@@ -9219,8 +9217,8 @@ mod tests {
             .expect("lookup Document label");
         let params = BTreeMap::new();
         let filter = filter_or_expr(
-            filter_range_expr("rating", gleaph_gql::ast::CmpOp::Ge, Value::Int64(4)),
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
+            filter_range_expr("rating", leaph_gql::ast::CmpOp::Ge, Value::Int64(4)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
         );
         let arms = match extract_search_filter("d", &filter).expect("filter shape") {
             SearchFilter::Disjunction(arms) => arms,
@@ -9270,10 +9268,10 @@ mod tests {
             filter_or_expr(
                 filter_eq_expr("category", Value::Int64(1)),
                 filter_or_expr(
-                    filter_range_expr("price", gleaph_gql::ast::CmpOp::Ge, Value::Int64(10)),
+                    filter_range_expr("price", leaph_gql::ast::CmpOp::Ge, Value::Int64(10)),
                     filter_or_expr(
-                        filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(20)),
-                        filter_range_expr("rating", gleaph_gql::ast::CmpOp::Ge, Value::Int64(3)),
+                        filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(20)),
+                        filter_range_expr("rating", leaph_gql::ast::CmpOp::Ge, Value::Int64(3)),
                     ),
                 ),
             ),
@@ -9336,10 +9334,10 @@ mod tests {
         let params = BTreeMap::new();
         let filter_ab = filter_or_expr(
             filter_eq_expr("category", Value::Int64(1)),
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
         );
         let filter_ba = filter_or_expr(
-            filter_range_expr("price", gleaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
+            filter_range_expr("price", leaph_gql::ast::CmpOp::Lt, Value::Int64(10)),
             filter_eq_expr("category", Value::Int64(1)),
         );
         let arms_ab = match extract_search_filter("d", &filter_ab).unwrap() {

@@ -328,13 +328,13 @@ mod tests {
     use crate::facade::FederationRouting;
     use async_trait::async_trait;
     use candid::Principal;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::PropertyId;
     use gleaph_graph_kernel::federation::ShardId;
     use gleaph_graph_kernel::index::{
         EdgeIndexDirection, IndexIntersectionRequest, IndexPostingBatchProgress,
         IndexPostingMutation, PhysicalIndexId, PostingHit, PostingRangeRequest,
     };
+    use leaph_gql::Value;
     use std::sync::Mutex;
 
     struct RecordingEdgeIndex {

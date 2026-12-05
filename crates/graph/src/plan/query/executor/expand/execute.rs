@@ -2,10 +2,10 @@ use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::collections::BTreeMap;
 
 use crate::facade::topology::EdgeInlinePropertyBatchScratch;
-use gleaph_gql::Value;
-use gleaph_gql::ast::Expr;
-use gleaph_gql::types::EdgeDirection;
 use gleaph_graph_kernel::entry::{Edge, EdgeLabelId};
+use leaph_gql::Value;
+use leaph_gql::ast::Expr;
+use leaph_gql::types::EdgeDirection;
 
 use super::candidates::{expand_candidates_for_expand_op_into, expand_vector_dst_only_rows_into};
 use super::label_expr::{edge_binding_matches_label_expr, edge_matches_label_expr};
@@ -18,7 +18,7 @@ use super::{
 use crate::federation::{TraversalExpandSource, resolve_traversal_expand_source};
 use crate::plan::query::error::PlanQueryError;
 use crate::plan::query::executor::context::ExecuteCtx;
-use gleaph_gql_planner::plan::PlanOp;
+use leaph_gql_planner::plan::PlanOp;
 
 use crate::plan::query::executor::expand::{ExpandCommon, expand_common};
 use crate::plan::query::executor::{

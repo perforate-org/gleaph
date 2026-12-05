@@ -10,13 +10,6 @@ use crate::plan::{
     execute_plan_query_bindings_with_initial_rows, execute_plan_query_bindings_with_outcome,
     plan_contains_gleaph_finalize_call, read_prefix_len, seed_anchor::SeededPlan,
 };
-use gleaph_gql::Value;
-use gleaph_gql::ast::{CmpOp, Statement, StatementBlock};
-use gleaph_gql::parser;
-use gleaph_gql::program_modification::classify_program;
-use gleaph_gql::type_check::NoSchema;
-use gleaph_gql_planner::plan::{PlanOp, ScanValue};
-use gleaph_gql_planner::{PlanBuildOptions, build_statement_plan_with_options};
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{ConstraintNameId, VertexLabelId};
@@ -28,6 +21,13 @@ use gleaph_graph_kernel::plan_exec::{
     SearchChainReceiptRecord, SeedBindingsWire, ShardEventSeq, UniqueClaimDispatch,
 };
 use gleaph_prepared_runtime::PreparedQueryRecord;
+use leaph_gql::Value;
+use leaph_gql::ast::{CmpOp, Statement, StatementBlock};
+use leaph_gql::parser;
+use leaph_gql::program_modification::classify_program;
+use leaph_gql::type_check::NoSchema;
+use leaph_gql_planner::plan::{PlanOp, ScanValue};
+use leaph_gql_planner::{PlanBuildOptions, build_statement_plan_with_options};
 
 #[cfg(feature = "canbench")]
 use canbench_rs::bench_scope as canbench_scope;
@@ -103,7 +103,7 @@ fn gleaph_plan_options() -> PlanBuildOptions<'static> {
     }
 }
 
-fn plan_needs_mutation_executor(plan: &gleaph_gql_planner::PhysicalPlan) -> bool {
+fn plan_needs_mutation_executor(plan: &leaph_gql_planner::PhysicalPlan) -> bool {
     plan.has_dml() || plan_contains_gleaph_finalize_call(plan.ops())
 }
 
@@ -127,9 +127,9 @@ fn seeded_mutation_row(row: &PlanQueryRow) -> SeededMutationRow {
 /// The read-prefix sub-plan (leading ops before the first mutation op). The full plan's
 /// binding layout and annotations are retained — the mutation-tail vars become unused slots.
 fn read_prefix_plan(
-    plan: &gleaph_gql_planner::PhysicalPlan,
+    plan: &leaph_gql_planner::PhysicalPlan,
     prefix_len: usize,
-) -> gleaph_gql_planner::PhysicalPlan {
+) -> leaph_gql_planner::PhysicalPlan {
     let mut read_plan = plan.clone();
     read_plan.ops_mut().truncate(prefix_len);
     read_plan
@@ -141,7 +141,7 @@ fn read_prefix_plan(
 /// leading-anchor skip flag; `None` means run the read prefix from a single empty row.
 async fn execute_dml_plan_async(
     store: &GraphStore,
-    plan: &gleaph_gql_planner::PhysicalPlan,
+    plan: &leaph_gql_planner::PhysicalPlan,
     parameters: &BTreeMap<String, Value>,
     index: Option<&dyn PropertyIndexLookup>,
     execution: GqlExecutionContext,
@@ -305,7 +305,7 @@ fn resolve_scan_value_to_value(
 /// when the plan has no read prefix (bare `INSERT`): the caller runs the tail once unseeded.
 async fn read_phase_seed_rows(
     store: &GraphStore,
-    plan: &gleaph_gql_planner::PhysicalPlan,
+    plan: &leaph_gql_planner::PhysicalPlan,
     parameters: &BTreeMap<String, Value>,
     index: Option<&dyn PropertyIndexLookup>,
     execution: &GqlExecutionContext,
@@ -355,7 +355,7 @@ async fn read_phase_seed_rows(
 
 fn plan_statement(
     stmt: &Statement,
-) -> Result<gleaph_gql_planner::PhysicalPlan, gleaph_gql_planner::PlannerError> {
+) -> Result<leaph_gql_planner::PhysicalPlan, leaph_gql_planner::PlannerError> {
     build_statement_plan_with_options(stmt, gleaph_plan_options(), &NoSchema)
 }
 
@@ -418,7 +418,7 @@ impl From<crate::plan::PlanMutationError> for GqlRunError {
 
 fn enforce_execution_mode(
     mode: GqlCanisterExecutionMode,
-    flags: gleaph_gql::program_modification::ProgramModificationFlags,
+    flags: leaph_gql::program_modification::ProgramModificationFlags,
 ) -> Result<(), GqlRunError> {
     match mode {
         GqlCanisterExecutionMode::CompositeQuery if flags.requires_write_path() => {
@@ -1355,7 +1355,7 @@ pub struct WirePlanRun<'a> {
 
 async fn run_wire_plans_inner(
     run: WirePlanRun<'_>,
-    plans: &[gleaph_gql_planner::PhysicalPlan],
+    plans: &[leaph_gql_planner::PhysicalPlan],
     requires_write_path: bool,
     materialize: TransactionReadMaterialize,
 ) -> Result<TransactionBlockRun, GqlRunError> {
@@ -1653,7 +1653,7 @@ fn replay_wire_plan(
 /// Run pre-decoded wire plans from the router (no parse/plan on graph).
 pub(crate) async fn run_wire_plans_last_read_row_count(
     run: WirePlanRun<'_>,
-    plans: &[gleaph_gql_planner::PhysicalPlan],
+    plans: &[leaph_gql_planner::PhysicalPlan],
     bundle_requires_write: bool,
     journal: JournalMode,
 ) -> Result<WirePlanRunResult, GqlRunError> {
@@ -1909,11 +1909,11 @@ pub async fn run_prepared_gql_last_read_plan_rows(
 mod tests {
     use super::*;
     use crate::gql_execution_context::GqlExecutionContext;
-    use gleaph_gql::Value;
-    use gleaph_gql_planner::plan::{PhysicalPlan, PlanOp};
-    use gleaph_gql_planner::wire::encode_block_plans;
     use gleaph_graph_kernel::plan_exec::SeedRelationWire;
     use gleaph_prepared_runtime::{PreparedQueryRecord, prepare};
+    use leaph_gql::Value;
+    use leaph_gql_planner::plan::{PhysicalPlan, PlanOp};
+    use leaph_gql_planner::wire::encode_block_plans;
 
     fn compile_prepared(source: &str) -> PreparedQueryRecord {
         prepare(source).expect("compile")
@@ -2035,7 +2035,7 @@ mod tests {
             .as_ref()
             .unwrap();
         let mut plan =
-            gleaph_gql_planner::build_block_plan_with_schema(block, None, &NoSchema).unwrap();
+            leaph_gql_planner::build_block_plan_with_schema(block, None, &NoSchema).unwrap();
         assert!(matches!(plan.ops()[0], PlanOp::NodeScan { .. }));
         plan.ops_mut()[0] = PlanOp::IndexScan {
             variable: "v".into(),
@@ -2046,7 +2046,7 @@ mod tests {
             ordered_by_sort: None,
         };
         let prefix_program = parser::parse("INSERT (:ContinuationVertex {age: 5})").unwrap();
-        let prefix = gleaph_gql_planner::build_block_plan_with_schema(
+        let prefix = leaph_gql_planner::build_block_plan_with_schema(
             prefix_program
                 .transaction_activity
                 .as_ref()
@@ -2573,8 +2573,8 @@ mod tests {
 
     // Helpers for the NEXT edge-endpoint binding regressions below.
     fn plan_block(gql: &str) -> PhysicalPlan {
-        use gleaph_gql::{parser, type_check::NoSchema};
-        use gleaph_gql_planner::build_block_plan_with_schema;
+        use leaph_gql::{parser, type_check::NoSchema};
+        use leaph_gql_planner::build_block_plan_with_schema;
         let program = parser::parse(gql).expect("parse");
         let block = program
             .transaction_activity
@@ -3041,10 +3041,10 @@ mod tests {
 
     #[test]
     fn wire_plan_seed_bindings_skip_label_intersection_prefix() {
-        use gleaph_gql::ast::{Expr, ExprKind};
-        use gleaph_gql::types::LabelExpr;
-        use gleaph_gql_planner::plan::ProjectColumn;
         use gleaph_graph_kernel::plan_exec::SeedBindingEntry;
+        use leaph_gql::ast::{Expr, ExprKind};
+        use leaph_gql::types::LabelExpr;
+        use leaph_gql_planner::plan::ProjectColumn;
 
         let store = GraphStore::new();
         let vid = store
@@ -3116,9 +3116,9 @@ mod tests {
 
     #[test]
     fn wire_plan_seed_bindings_apply_to_first_read_in_multi_plan_bundle() {
-        use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
-        use gleaph_gql_planner::plan::{ProjectColumn, ScanValue};
         use gleaph_graph_kernel::plan_exec::SeedBindingEntry;
+        use leaph_gql::ast::{CmpOp, Expr, ExprKind};
+        use leaph_gql_planner::plan::{ProjectColumn, ScanValue};
 
         let store = GraphStore::new();
         let vid = store
@@ -3180,11 +3180,11 @@ mod tests {
 
     #[test]
     fn wire_plan_row_shaped_seeds_hydrate_vertex_and_distance_alias() {
-        use gleaph_gql::ast::{Expr, ExprKind};
-        use gleaph_gql_planner::plan::{
+        use gleaph_graph_kernel::plan_exec::{SeedFloat64Binding, SeedRowWire, SeedVertexBinding};
+        use leaph_gql::ast::{Expr, ExprKind};
+        use leaph_gql_planner::plan::{
             ProjectColumn, SearchOutputKind, SearchOutputPlan, SearchProviderPlan,
         };
-        use gleaph_graph_kernel::plan_exec::{SeedFloat64Binding, SeedRowWire, SeedVertexBinding};
 
         let store = GraphStore::new();
         let vid = store
@@ -3280,11 +3280,11 @@ mod tests {
 
     #[test]
     fn wire_plan_row_shaped_seed_skips_vertex_with_missing_required_label() {
-        use gleaph_gql::ast::{Expr, ExprKind};
-        use gleaph_gql_planner::plan::{
+        use gleaph_graph_kernel::plan_exec::{SeedFloat64Binding, SeedRowWire, SeedVertexBinding};
+        use leaph_gql::ast::{Expr, ExprKind};
+        use leaph_gql_planner::plan::{
             ProjectColumn, SearchOutputKind, SearchOutputPlan, SearchProviderPlan,
         };
-        use gleaph_graph_kernel::plan_exec::{SeedFloat64Binding, SeedRowWire, SeedVertexBinding};
 
         let store = GraphStore::new();
         let matching_vid = store
@@ -3380,11 +3380,11 @@ mod tests {
 
     #[test]
     fn wire_plan_row_shaped_seed_skips_missing_and_tombstoned_vertices() {
-        use gleaph_gql::ast::{Expr, ExprKind};
-        use gleaph_gql_planner::plan::{
+        use gleaph_graph_kernel::plan_exec::{SeedFloat64Binding, SeedRowWire, SeedVertexBinding};
+        use leaph_gql::ast::{Expr, ExprKind};
+        use leaph_gql_planner::plan::{
             ProjectColumn, SearchOutputKind, SearchOutputPlan, SearchProviderPlan,
         };
-        use gleaph_graph_kernel::plan_exec::{SeedFloat64Binding, SeedRowWire, SeedVertexBinding};
 
         let store = GraphStore::new();
         let present_vid = store
@@ -3494,8 +3494,8 @@ mod tests {
 
     #[test]
     fn wire_plan_unstripped_search_rejected_by_executor() {
-        use gleaph_gql::ast::{Expr, ExprKind};
-        use gleaph_gql_planner::plan::{
+        use leaph_gql::ast::{Expr, ExprKind};
+        use leaph_gql_planner::plan::{
             ProjectColumn, SearchOutputKind, SearchOutputPlan, SearchProviderPlan,
         };
 
@@ -4100,8 +4100,8 @@ mod wave_4_regression_tests {
 
     #[test]
     fn wave_4_regression_match_two_post_return_a_next_insert_reply_to() {
-        use gleaph_gql::{parser, type_check::NoSchema};
-        use gleaph_gql_planner::build_block_plan_with_schema;
+        use leaph_gql::{parser, type_check::NoSchema};
+        use leaph_gql_planner::build_block_plan_with_schema;
         use std::collections::BTreeMap;
         let store = GraphStore::new();
         let params = BTreeMap::new();
@@ -4155,9 +4155,9 @@ mod wave_4_regression_tests {
 
     #[test]
     fn wave_4_regression_wire_block_match_two_post_return_a_next_insert_reply_to() {
-        use gleaph_gql::{parser, type_check::NoSchema};
-        use gleaph_gql_planner::build_block_plan_with_schema;
-        use gleaph_gql_planner::wire::encode_block_plans;
+        use leaph_gql::{parser, type_check::NoSchema};
+        use leaph_gql_planner::build_block_plan_with_schema;
+        use leaph_gql_planner::wire::encode_block_plans;
         use std::collections::BTreeMap;
         let store = GraphStore::new();
         let params = BTreeMap::new();
@@ -4216,12 +4216,12 @@ mod wave_4_regression_tests {
 
     #[test]
     fn wave_4_regression_complete_row_seed_skips_read_prefix() {
-        use gleaph_gql::{parser, type_check::NoSchema};
-        use gleaph_gql_planner::build_block_plan_with_schema;
-        use gleaph_gql_planner::wire::encode_block_plans;
         use gleaph_graph_kernel::plan_exec::{
             SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
         };
+        use leaph_gql::{parser, type_check::NoSchema};
+        use leaph_gql_planner::build_block_plan_with_schema;
+        use leaph_gql_planner::wire::encode_block_plans;
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4301,14 +4301,14 @@ mod wave_4_regression_tests {
         // The production feed-edge plan has IndexScan arms (demo_id indexed). With complete rows
         // the read phase must skip those scans entirely: no index client is attached, so the old
         // path failed with `IndexScan(no index client)` instead of inserting the edge.
-        use gleaph_gql::{parser, type_check::NoSchema};
-        use gleaph_gql_planner::build_block_plan_with_schema;
-        use gleaph_gql_planner::plan::PlanOp;
-        use gleaph_gql_planner::stats::TableStats;
-        use gleaph_gql_planner::wire::encode_block_plans;
         use gleaph_graph_kernel::plan_exec::{
             SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
         };
+        use leaph_gql::{parser, type_check::NoSchema};
+        use leaph_gql_planner::build_block_plan_with_schema;
+        use leaph_gql_planner::plan::PlanOp;
+        use leaph_gql_planner::stats::TableStats;
+        use leaph_gql_planner::wire::encode_block_plans;
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4400,12 +4400,12 @@ mod wave_4_regression_tests {
     }
     #[test]
     fn wave_4_complete_row_seed_drops_stale_property_value() {
-        use gleaph_gql::{parser, type_check::NoSchema};
-        use gleaph_gql_planner::build_block_plan_with_schema;
-        use gleaph_gql_planner::wire::encode_block_plans;
         use gleaph_graph_kernel::plan_exec::{
             SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
         };
+        use leaph_gql::{parser, type_check::NoSchema};
+        use leaph_gql_planner::build_block_plan_with_schema;
+        use leaph_gql_planner::wire::encode_block_plans;
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4494,12 +4494,12 @@ mod wave_4_regression_tests {
 
     #[test]
     fn wave_4_complete_row_seed_drops_missing_label() {
-        use gleaph_gql::{parser, type_check::NoSchema};
-        use gleaph_gql_planner::build_block_plan_with_schema;
-        use gleaph_gql_planner::wire::encode_block_plans;
         use gleaph_graph_kernel::plan_exec::{
             SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
         };
+        use leaph_gql::{parser, type_check::NoSchema};
+        use leaph_gql_planner::build_block_plan_with_schema;
+        use leaph_gql_planner::wire::encode_block_plans;
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4586,12 +4586,12 @@ mod wave_4_regression_tests {
 
     #[test]
     fn wave_4_complete_row_seed_drops_tombstoned_vertex() {
-        use gleaph_gql::{parser, type_check::NoSchema};
-        use gleaph_gql_planner::build_block_plan_with_schema;
-        use gleaph_gql_planner::wire::encode_block_plans;
         use gleaph_graph_kernel::plan_exec::{
             SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
         };
+        use leaph_gql::{parser, type_check::NoSchema};
+        use leaph_gql_planner::build_block_plan_with_schema;
+        use leaph_gql_planner::wire::encode_block_plans;
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4672,12 +4672,12 @@ mod wave_4_regression_tests {
 
     #[test]
     fn wave_4_complete_row_seed_intersection_filters_stale_arm() {
-        use gleaph_gql::{parser, type_check::NoSchema};
-        use gleaph_gql_planner::build_block_plan_with_schema;
-        use gleaph_gql_planner::wire::encode_block_plans;
         use gleaph_graph_kernel::plan_exec::{
             SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
         };
+        use leaph_gql::{parser, type_check::NoSchema};
+        use leaph_gql_planner::build_block_plan_with_schema;
+        use leaph_gql_planner::wire::encode_block_plans;
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();
@@ -4768,12 +4768,12 @@ mod wave_4_regression_tests {
 
     #[test]
     fn wave_4_complete_row_seed_keeps_matching_product_rows() {
-        use gleaph_gql::{parser, type_check::NoSchema};
-        use gleaph_gql_planner::build_block_plan_with_schema;
-        use gleaph_gql_planner::wire::encode_block_plans;
         use gleaph_graph_kernel::plan_exec::{
             SeedBindingsWire, SeedRelationWire, SeedRowWire, SeedVertexBinding,
         };
+        use leaph_gql::{parser, type_check::NoSchema};
+        use leaph_gql_planner::build_block_plan_with_schema;
+        use leaph_gql_planner::wire::encode_block_plans;
         use std::collections::BTreeMap;
 
         let store = GraphStore::new();

@@ -6,7 +6,7 @@
 //! - `path_extension::GLEAPH_PATH_EXTENSION_HANDLER` translates Gleaph path-extension clauses
 //!   (e.g. `GLEAPH COST`) into planner concepts consumed by Router and Graph planning.
 //!
-//! `gleaph_gql` and `gleaph_gql_planner` remain portable and gain no Router/Graph/ICP concepts.
+//! `leaph_gql` and `leaph_gql_planner` remain portable and gain no Router/Graph/ICP concepts.
 
 #![expect(
     clippy::exhaustive_structs,

@@ -1,6 +1,6 @@
-//! [`candid::Principal`] as [`gleaph_gql::Value::Extension`].
+//! [`candid::Principal`] as [`leaph_gql::Value::Extension`].
 //!
-//! Depends on `candid` only here — [`gleaph_gql`] stays free of IC crates.
+//! Depends on `candid` only here — [`leaph_gql`] stays free of IC crates.
 //!
 //! ## Binary wire encoding
 //!
@@ -50,10 +50,10 @@ pub use wire::{decode_gql_params_blob, encode_gql_params_blob};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::ExtensionBinaryDecode;
-    use gleaph_gql::value::cmp::compare_values;
-    use gleaph_gql::value::{Value, ValueBinaryError};
-    use gleaph_gql::value_to_index_key_bytes;
+    use leaph_gql::ExtensionBinaryDecode;
+    use leaph_gql::value::cmp::compare_values;
+    use leaph_gql::value::{Value, ValueBinaryError};
+    use leaph_gql::value_to_index_key_bytes;
 
     #[test]
     fn principal_binary_roundtrip() {

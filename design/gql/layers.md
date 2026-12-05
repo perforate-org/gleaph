@@ -2,20 +2,20 @@
 
 The portable GQL crates and Gleaph's execution are kept apart so that IC state, storage and canister
 calls never leak into ISO-oriented code (`AGENTS.md`: Gleaph- and IC-specific behavior stays out of
-`gleaph-gql` and `gleaph-gql-planner`).
+`leaph-gql` and `leaph-gql-planner`).
 
 ```mermaid
 flowchart TB
-    Q["Client query string"] --> GQL["gleaph-gql<br/>parse, validate, AST"]
-    GQL --> PL["gleaph-gql-planner<br/>PhysicalPlan"]
+    Q["Client query string"] --> GQL["leaph-gql<br/>parse, validate, AST"]
+    GQL --> PL["leaph-gql-planner<br/>PhysicalPlan"]
     PL -->|plan blob| RT["gleaph-router<br/>auth, resolve graph, dispatch"]
     RT --> GR["gleaph-graph<br/>execute"]
 ```
 
 | Layer | Must not contain |
 | --- | --- |
-| `gleaph-gql` | IC principals, shard ids, canister calls |
-| `gleaph-gql-planner` | Graph storage, federation, stable memory |
+| `leaph-gql` | IC principals, shard ids, canister calls |
+| `leaph-gql-planner` | Graph storage, federation, stable memory |
 | `gleaph-gql-integration` (Gleaph policy shared by Router and Graph) | IC principals, shard ids, canister calls, storage layout, generic GQL syntax, planner cost internals |
 | `gleaph-gql-ic-wire` (the one home of the Candid value and row types) | graph-kernel, planner, storage |
 | `gleaph-router` | Topology-store mutation |
@@ -51,6 +51,6 @@ are not supported.
 
 ## Program classification is a security input
 
-`gleaph_gql::program_modification::classify_program` decides whether a program needs the write path
+`leaph_gql::program_modification::classify_program` decides whether a program needs the write path
 (DML, catalog DDL or `CALL`). The Router authorizes from it, and rejects a write program sent as a
 query call or a read-only program sent as an update call.

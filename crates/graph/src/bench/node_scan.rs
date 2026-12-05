@@ -107,12 +107,12 @@ fn bench_graph_node_scan_steps_10k() -> canbench_rs::BenchResult {
 
 /// Plan one GQL DML statement the way the Router does before shipping it to the shard.
 fn dml_plan(gql: &str) -> PhysicalPlan {
-    let program = gleaph_gql::parser::parse(gql).expect("parse node-scan bench DML");
+    let program = leaph_gql::parser::parse(gql).expect("parse node-scan bench DML");
     let block = program
         .transaction_activity
         .and_then(|tx| tx.body)
         .expect("node-scan bench DML has a statement block");
-    gleaph_gql_planner::build_statement_plan(&block.first, None).expect("plan node-scan bench DML")
+    leaph_gql_planner::build_statement_plan(&block.first, None).expect("plan node-scan bench DML")
 }
 
 /// One Router-shaped mutation through the shard's canonical segment, in its own scope.

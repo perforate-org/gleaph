@@ -37,8 +37,8 @@ pub fn plan_query_result_from_ic_wire(
 mod tests {
     use std::collections::BTreeMap;
 
-    use gleaph_gql::Value;
     use gleaph_gql_ic::GqlWireRows;
+    use leaph_gql::Value;
 
     use super::*;
 

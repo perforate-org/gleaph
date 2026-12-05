@@ -3,11 +3,11 @@
 //! Translates generic GQL path-pattern extension clauses (e.g. `GLEAPH.COST`) into planner
 //! concepts consumed by both Router and Graph planning.
 
-use gleaph_gql::ast::{Expr, ExprKind};
-use gleaph_gql_planner::{
+use gleaph_graph_kernel::gql_dialect::{COST, GLEAPH_COST};
+use leaph_gql::ast::{Expr, ExprKind};
+use leaph_gql_planner::{
     PathPatternExtensionContext, PathPatternExtensionHandler, PlannerError, ShortestPathCost,
 };
-use gleaph_graph_kernel::gql_dialect::{COST, GLEAPH_COST};
 
 /// Gleaph-specific interpretation of generic path-pattern extension clauses.
 pub struct GleaphPathExtensionHandler;
@@ -58,7 +58,7 @@ impl PathPatternExtensionHandler for GleaphPathExtensionHandler {
 pub static GLEAPH_PATH_EXTENSION_HANDLER: GleaphPathExtensionHandler = GleaphPathExtensionHandler;
 
 fn plan_gleaph_cost_shortest_path(
-    single: &gleaph_gql_planner::SingleEdgePathInfo,
+    single: &leaph_gql_planner::SingleEdgePathInfo,
     edge_var: &str,
     expr: &Expr,
 ) -> Result<ShortestPathCost, PlannerError> {
@@ -68,7 +68,7 @@ fn plan_gleaph_cost_shortest_path(
 }
 
 fn plan_inline_property_cost_shortest_path(
-    single: &gleaph_gql_planner::SingleEdgePathInfo,
+    single: &leaph_gql_planner::SingleEdgePathInfo,
     edge_var: &str,
     expr: &Expr,
 ) -> Result<ShortestPathCost, PlannerError> {
@@ -148,14 +148,14 @@ fn is_cost_extension_name(parts: &[String]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::ast::{
+    use leaph_gql::ast::{
         ExprKind, ObjectName, PathPatternExtension, PathPatternPrefix, SearchPrefix,
     };
-    use gleaph_gql::token::Span;
-    use gleaph_gql::types::EdgeDirection;
-    use gleaph_gql::types::LabelExpr;
-    use gleaph_gql_planner::plan::{ShortestMode, VarLenSpec};
-    use gleaph_gql_planner::{PathPatternExtensionHandler, SingleEdgePathInfo};
+    use leaph_gql::token::Span;
+    use leaph_gql::types::EdgeDirection;
+    use leaph_gql::types::LabelExpr;
+    use leaph_gql_planner::plan::{ShortestMode, VarLenSpec};
+    use leaph_gql_planner::{PathPatternExtensionHandler, SingleEdgePathInfo};
 
     fn gleaph_cost_extension() -> ObjectName {
         ObjectName::qualified(vec!["GLEAPH".into(), "COST".into()])

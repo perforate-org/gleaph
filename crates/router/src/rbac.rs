@@ -12,9 +12,9 @@
 
 use candid::Principal;
 use gleaph_auth::{AdminCaps, GrantSubject, PreparedQueryName, Privilege};
-use gleaph_gql::ast::{GqlProgram, Statement};
-use gleaph_gql::program_modification::ProgramModificationFlags;
 use gleaph_graph_kernel::entry::GraphId;
+use leaph_gql::ast::{GqlProgram, Statement};
+use leaph_gql::program_modification::ProgramModificationFlags;
 
 use crate::facade::auth;
 use crate::facade::stable::ROUTER_AUTH_GRANTS;
@@ -264,7 +264,7 @@ pub fn authorize_prepared_execute(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::program_modification::ProgramModificationFlags;
+    use leaph_gql::program_modification::ProgramModificationFlags;
 
     fn principal(byte: u8) -> Principal {
         Principal::self_authenticating([byte; 32])
@@ -293,7 +293,7 @@ mod tests {
     }
 
     fn parser_program(query: &str) -> GqlProgram {
-        gleaph_gql::parser::parse(query).expect("parse")
+        leaph_gql::parser::parse(query).expect("parse")
     }
 
     #[test]

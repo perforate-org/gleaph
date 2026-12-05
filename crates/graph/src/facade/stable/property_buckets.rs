@@ -31,10 +31,10 @@
 
 use super::property_arena::{PropertyArena, Slot};
 use super::vertex_properties::StoredPropertyValue;
-use gleaph_gql::Value;
 use gleaph_gql_ic::IcExtensionBinaryDecode;
 use gleaph_graph_kernel::entry::PropertyId;
 use ic_stable_structures::{Memory, StableBTreeMap, Storable};
+use leaph_gql::Value;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::fmt::Debug;

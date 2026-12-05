@@ -7,17 +7,12 @@ members = [
     "crates/codegen",
     "crates/codegen/fixtures/rust-canister-basic",
     "crates/codegen/fixtures/rust-client-basic",
-    "crates/gql",
     "crates/gql-integration",
     "crates/gql-ic",
     "crates/gql-ic-wire",
     "crates/gleaph-routing-canister",
     "crates/gleaph-routing-wire",
-    "crates/gql-keywords",
-    "crates/gql-macros",
     "crates/gql-params",
-    "crates/gql-planner",
-    "crates/gql-value",
     "crates/graph",
     "crates/graph-catalog",
     "crates/graph-index",
@@ -90,13 +85,15 @@ graph-view-rune = { path = "crates/graph-view-rune" }
 rune = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 rune-motion = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
-gleaph-gql = { path = "crates/gql" }
+# The GQL front end shared with Oleaph (perforate-org/leaph).
+leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "809750cabb5571301f99b1ad6f4ce2d6b831c479" }
 gleaph-gql-integration = { path = "crates/gql-integration" }
 gleaph-gql-ic = { path = "crates/gql-ic" }
 gleaph-gql-ic-wire = { path = "crates/gql-ic-wire" }
 gleaph-gql-params = { path = "crates/gql-params", default-features = false }
-gleaph-gql-planner = { path = "crates/gql-planner" }
-gleaph-gql-value = { path = "crates/gql-value", default-features = false }
+leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "809750cabb5571301f99b1ad6f4ce2d6b831c479" }
+leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "809750cabb5571301f99b1ad6f4ce2d6b831c479", default-features = false }
+leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "809750cabb5571301f99b1ad6f4ce2d6b831c479" }
 gleaph-graph-catalog = { path = "crates/graph-catalog" }
 gleaph-graph-kernel = { path = "crates/graph-kernel" }
 gleaph-ingress-client = { path = "crates/ingress-client" }
@@ -148,8 +145,6 @@ ic-stable-structures = "0.7.2"
 jiff = "0.2.35"
 libc = "0.2"
 nohash-hasher = "0.2"
-num-bigint = "0.5"
-num-traits = "0.2"
 pollster = "1.0"
 rapidhash = "4"
 reqwest = { version = "0.13", default-features = false, features = [

@@ -80,7 +80,7 @@ fn bind_typed_schema(env: &FederationEnv) {
     gql_mutate_as_admin(env, &ddl, "adr0075-bind-schema");
 }
 
-fn params_blob(fields: Vec<(&str, gleaph_gql::Value)>) -> Vec<u8> {
+fn params_blob(fields: Vec<(&str, leaph_gql::Value)>) -> Vec<u8> {
     gleaph_gql_ic::encode_gql_params_blob(
         fields
             .into_iter()
@@ -95,8 +95,8 @@ fn params_blob(fields: Vec<(&str, gleaph_gql::Value)>) -> Vec<u8> {
 fn seed_post(env: &FederationEnv, owner: Principal, vis: &str, tag: &str) {
     let query = "INSERT (:Post {tag: $tag, visibility: $vis, owner: $owner})";
     let params = params_blob(vec![
-        ("tag", gleaph_gql::Value::Text(tag.to_string())),
-        ("vis", gleaph_gql::Value::Text(vis.to_string())),
+        ("tag", leaph_gql::Value::Text(tag.to_string())),
+        ("vis", leaph_gql::Value::Text(vis.to_string())),
         ("owner", gleaph_gql_ic::principal_to_value(owner)),
     ]);
     let bytes = env
@@ -250,8 +250,8 @@ fn authorization_verdict(
 }
 
 fn tags(result: &GqlQueryResult) -> Vec<String> {
-    use gleaph_gql::Value;
     use gleaph_gql_ic::GqlWireRows;
+    use leaph_gql::Value;
     let rows_blob = result.rows_blob.as_ref().expect("rows blob present");
     let wire = GqlWireRows::decode_blob(rows_blob).expect("decode rows");
     let mut out = Vec::new();

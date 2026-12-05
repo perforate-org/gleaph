@@ -1,6 +1,6 @@
 # Physical plan contract
 
-A `PhysicalPlan` built by `gleaph-gql-planner` is the single source of predicate and join semantics.
+A `PhysicalPlan` built by `leaph-gql-planner` is the single source of predicate and join semantics.
 The Router may add inputs alongside it (seeds, resolved search relations, resolved edge labels), and
 the Graph executor runs it. This page states what each side may assume of the other; the types are in
 `gql-planner` and `graph-kernel::plan_exec`.

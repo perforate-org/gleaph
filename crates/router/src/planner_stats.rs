@@ -5,12 +5,12 @@
 
 use std::collections::BTreeSet;
 
-use gleaph_gql::types::EdgeDirection;
-use gleaph_gql_planner::GraphStats;
 use gleaph_graph_kernel::entry::{GraphId, PropertyId};
 use gleaph_graph_kernel::index::{
     EdgeIndexDirection, IndexMaintenancePhase, IndexedPropertyKind, PhysicalIndexId,
 };
+use leaph_gql::types::EdgeDirection;
+use leaph_gql_planner::GraphStats;
 
 use crate::edge_index_direction::index_applies_to_query;
 use crate::facade::stable::ROUTER_EDGE_INLINE_PROPERTY_PROFILES;

@@ -5,7 +5,7 @@
 //! would allocate every visible cell every frame, and a console re-commits often (each adopted
 //! layout snapshot rebuilds the view).
 //!
-//! Rendering is GQL's own value display (`gleaph-gql-value`'s `Value`), which is the vocabulary the
+//! Rendering is GQL's own value display (`leaph-gql-value`'s `Value`), which is the vocabulary the
 //! console already speaks: text unquoted, bytes as `0x…`, lists bracketed, dates and times in ISO
 //! form. A value the wire cannot project is shown as `<invalid>` rather than failing the table, and
 //! a column missing from a row is `<missing>` rather than a lie such as `NULL`.

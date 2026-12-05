@@ -1,6 +1,6 @@
 //! Router-side execution of planner-lowered [`PlanOp::TextScan`] seed ops (plan 0297).
 //!
-//! Division of labor (plan 0297 planner-lowering): `gleaph-gql`/`gql-planner` lower covered
+//! Division of labor (plan 0297 planner-lowering): `leaph-gql`/`gql-planner` lower covered
 //! `text_score(...)` uses into a leading [`PlanOp::TextScan`] with a structured
 //! [`TextScanMode`] — this module is the Router-owned execution authority for that op. It
 //! resolves the definition against the TEXT catalog (`Ready` + attached canister only;
@@ -20,16 +20,6 @@
 use crate::gql::DispatchRequest;
 use std::collections::{BTreeMap, HashSet};
 
-use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
-use gleaph_gql_planner::plan::{
-    NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, ScanValue, TextMatch, TextQuery,
-    TextScanMode, TextTopkRank,
-};
-pub(crate) use gleaph_gql_planner::text_scan::plan_mentions_text_score;
-use gleaph_gql_planner::text_scan::{
-    contains_text_scan, expr_mentions_text_score, is_text_score_call, op_mentions_text_score,
-    text_score_call_match,
-};
 use gleaph_graph_kernel::entry::{GraphId, VertexLabelId};
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::plan_exec::{
@@ -38,6 +28,16 @@ use gleaph_graph_kernel::plan_exec::{
 };
 use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 use gleaph_graph_kernel::text_wire::text_score_value;
+use leaph_gql::ast::{CmpOp, Expr, ExprKind};
+use leaph_gql_planner::plan::{
+    NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, ScanValue, TextMatch, TextQuery,
+    TextScanMode, TextTopkRank,
+};
+pub(crate) use leaph_gql_planner::text_scan::plan_mentions_text_score;
+use leaph_gql_planner::text_scan::{
+    contains_text_scan, expr_mentions_text_score, is_text_score_call, op_mentions_text_score,
+    text_score_call_match,
+};
 
 use candid::Encode;
 
@@ -203,7 +203,7 @@ async fn execute_leading_text_scan(
         shape.skip_op_index,
     )?;
     let executable_plan_blob =
-        gleaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&executable_plan), false)
+        leaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&executable_plan), false)
             .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
 
     // The TEXT index ranks without the plan's filters (and without the caller's grants), so the
@@ -288,7 +288,7 @@ impl LeadingWant {
     fn resolve(
         mode: &TextScanMode,
         skip: u32,
-        params: &BTreeMap<String, gleaph_gql::Value>,
+        params: &BTreeMap<String, leaph_gql::Value>,
     ) -> Result<Self, RouterError> {
         let want = match mode {
             TextScanMode::TopK { limit, .. } => Self::Rows {
@@ -424,7 +424,7 @@ struct CandidateBarrierShape {
 /// Anything else fails closed.
 fn analyze_candidate_barrier_shape(
     plan: &PhysicalPlan,
-    params: &BTreeMap<String, gleaph_gql::Value>,
+    params: &BTreeMap<String, leaph_gql::Value>,
 ) -> Result<CandidateBarrierShape, RouterError> {
     let unsupported = |detail: &str| {
         RouterError::InvalidArgument(format!("candidate text_score unsupported: {detail}"))
@@ -513,7 +513,7 @@ fn analyze_candidate_barrier_shape(
     let tail = &plan.ops()[scan_idx + 1..];
     let mut tail_start = 0;
     while let Some(PlanOp::PropertyFilter { predicates, stage }) = tail.get(tail_start) {
-        if *stage != gleaph_gql_planner::plan::PROPERTY_FILTER_STAGE_POLICY_CHAIN {
+        if *stage != leaph_gql_planner::plan::PROPERTY_FILTER_STAGE_POLICY_CHAIN {
             break;
         }
         let duplicated = prefix.iter().any(|op| {
@@ -621,7 +621,7 @@ fn analyze_candidate_barrier_shape(
         // ambiguously labeled variable fails closed — the Router cannot key a
         // TEXT triple without an exact (label, property) index.
         let prefix = &plan.ops()[..scan_idx];
-        let Some(label2) = gleaph_gql_planner::text_scan::proven_prefix_label(prefix, &var2) else {
+        let Some(label2) = leaph_gql_planner::text_scan::proven_prefix_label(prefix, &var2) else {
             return Err(unsupported(
                 "the second scored variable needs a single proven label in the prefix",
             ));
@@ -721,8 +721,8 @@ fn resolve_residual_call(expr: &Expr) -> Option<(String, String, TextQuery)> {
         return None;
     };
     let query = match &query_arg.kind {
-        ExprKind::Literal(gleaph_gql::Value::Text(text)) => {
-            ScanValue::Literal(gleaph_gql::Value::Text(text.clone()))
+        ExprKind::Literal(leaph_gql::Value::Text(text)) => {
+            ScanValue::Literal(leaph_gql::Value::Text(text.clone()))
         }
         ExprKind::Parameter(name) => ScanValue::Parameter(name.as_str().into()),
         _ => return None,
@@ -1003,7 +1003,7 @@ async fn execute_candidate_text_scan(
     });
     // One row past the cap is enough to know the prefix is too large to score as candidates.
     prefix_ops.push(PlanOp::Limit {
-        count: Some(Expr::new(ExprKind::Literal(gleaph_gql::Value::Int64(
+        count: Some(Expr::new(ExprKind::Literal(leaph_gql::Value::Int64(
             i64::try_from(MAX_CANDIDATE_PREFIX_ROWS + 1).unwrap_or(i64::MAX),
         )))),
         offset: None,
@@ -1016,7 +1016,7 @@ async fn execute_candidate_text_scan(
         plan.annotations().clone(),
     );
     let prefix_blob =
-        gleaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&prefix_plan), false)
+        leaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&prefix_plan), false)
             .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
     if prefix_blob.len() > MAX_CANDIDATE_PREFIX_BYTES {
         return Err(RouterError::InvalidArgument(format!(
@@ -1734,14 +1734,14 @@ fn scan_value_param_name(value: &ScanValue) -> Option<&str> {
 
 fn resolve_scan_query(
     value: &ScanValue,
-    params: &BTreeMap<String, gleaph_gql::Value>,
+    params: &BTreeMap<String, leaph_gql::Value>,
 ) -> Result<String, RouterError> {
     let text = match value {
-        ScanValue::Literal(gleaph_gql::Value::Text(text)) => text.clone(),
+        ScanValue::Literal(leaph_gql::Value::Text(text)) => text.clone(),
         ScanValue::Parameter(_) => {
             let key = scan_value_param_name(value).expect("parameter checked above");
             match params.get(key) {
-                Some(gleaph_gql::Value::Text(text)) => text.clone(),
+                Some(leaph_gql::Value::Text(text)) => text.clone(),
                 Some(_) => {
                     return Err(RouterError::InvalidArgument(format!(
                         "text_score query parameter ${key} must evaluate to a string"
@@ -1763,16 +1763,16 @@ fn resolve_scan_query(
     Ok(text)
 }
 
-fn positive_u64(value: &gleaph_gql::Value) -> Option<u64> {
+fn positive_u64(value: &leaph_gql::Value) -> Option<u64> {
     match value {
-        gleaph_gql::Value::Int8(x) if *x > 0 => Some(*x as u64),
-        gleaph_gql::Value::Int16(x) if *x > 0 => Some(*x as u64),
-        gleaph_gql::Value::Int32(x) if *x > 0 => Some(*x as u64),
-        gleaph_gql::Value::Int64(x) if *x > 0 => Some(*x as u64),
-        gleaph_gql::Value::Uint8(x) => Some(u64::from(*x)).filter(|v| *v > 0),
-        gleaph_gql::Value::Uint16(x) => Some(u64::from(*x)),
-        gleaph_gql::Value::Uint32(x) => Some(u64::from(*x)),
-        gleaph_gql::Value::Uint64(x) if *x > 0 => Some(*x),
+        leaph_gql::Value::Int8(x) if *x > 0 => Some(*x as u64),
+        leaph_gql::Value::Int16(x) if *x > 0 => Some(*x as u64),
+        leaph_gql::Value::Int32(x) if *x > 0 => Some(*x as u64),
+        leaph_gql::Value::Int64(x) if *x > 0 => Some(*x as u64),
+        leaph_gql::Value::Uint8(x) => Some(u64::from(*x)).filter(|v| *v > 0),
+        leaph_gql::Value::Uint16(x) => Some(u64::from(*x)),
+        leaph_gql::Value::Uint32(x) => Some(u64::from(*x)),
+        leaph_gql::Value::Uint64(x) if *x > 0 => Some(*x),
         _ => None,
     }
 }
@@ -1783,7 +1783,7 @@ fn positive_u64(value: &gleaph_gql::Value) -> Option<u64> {
 fn resolve_skip_offset(offset: &Expr) -> Result<u32, RouterError> {
     let unsupported =
         |detail: &str| RouterError::InvalidArgument(format!("text_score unsupported: {detail}"));
-    let ExprKind::Literal(gleaph_gql::Value::Int64(n)) = &offset.kind else {
+    let ExprKind::Literal(leaph_gql::Value::Int64(n)) = &offset.kind else {
         return Err(unsupported(
             "skip Limit offset must be a non-negative integer literal",
         ));
@@ -1794,7 +1794,7 @@ fn resolve_skip_offset(offset: &Expr) -> Result<u32, RouterError> {
 
 fn resolve_scan_limit(
     value: &ScanValue,
-    params: &BTreeMap<String, gleaph_gql::Value>,
+    params: &BTreeMap<String, leaph_gql::Value>,
 ) -> Result<u32, RouterError> {
     let n: u64 = match value {
         ScanValue::Literal(v) => positive_u64(v).ok_or_else(|| {
@@ -1824,20 +1824,20 @@ fn resolve_scan_limit(
 /// Resolves the threshold bound to f64 for comparison against engine scores.
 fn resolve_scan_bound(
     value: &ScanValue,
-    params: &BTreeMap<String, gleaph_gql::Value>,
+    params: &BTreeMap<String, leaph_gql::Value>,
 ) -> Result<f64, RouterError> {
-    fn numeric_f64(value: &gleaph_gql::Value) -> Option<f64> {
+    fn numeric_f64(value: &leaph_gql::Value) -> Option<f64> {
         match value {
-            gleaph_gql::Value::Int8(x) => Some(f64::from(*x)),
-            gleaph_gql::Value::Int16(x) => Some(f64::from(*x)),
-            gleaph_gql::Value::Int32(x) => Some(f64::from(*x)),
-            gleaph_gql::Value::Int64(x) => Some(*x as f64),
-            gleaph_gql::Value::Uint8(x) => Some(f64::from(*x)),
-            gleaph_gql::Value::Uint16(x) => Some(f64::from(*x)),
-            gleaph_gql::Value::Uint32(x) => Some(f64::from(*x)),
-            gleaph_gql::Value::Uint64(x) => Some(*x as f64),
-            gleaph_gql::Value::Float32(x) => Some(f64::from(*x)),
-            gleaph_gql::Value::Float64(x) => Some(*x),
+            leaph_gql::Value::Int8(x) => Some(f64::from(*x)),
+            leaph_gql::Value::Int16(x) => Some(f64::from(*x)),
+            leaph_gql::Value::Int32(x) => Some(f64::from(*x)),
+            leaph_gql::Value::Int64(x) => Some(*x as f64),
+            leaph_gql::Value::Uint8(x) => Some(f64::from(*x)),
+            leaph_gql::Value::Uint16(x) => Some(f64::from(*x)),
+            leaph_gql::Value::Uint32(x) => Some(f64::from(*x)),
+            leaph_gql::Value::Uint64(x) => Some(*x as f64),
+            leaph_gql::Value::Float32(x) => Some(f64::from(*x)),
+            leaph_gql::Value::Float64(x) => Some(*x),
             _ => None,
         }
     }
@@ -2222,7 +2222,7 @@ fn rewrite_project_op(op: &PlanOp, alias: &str) -> PlanOp {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql_planner::plan::{NodeLabelRef, PhysicalPlan};
+    use leaph_gql_planner::plan::{NodeLabelRef, PhysicalPlan};
 
     #[test]
     fn ranked_text_vertices_orders_truncates_and_fails_closed() {
@@ -2281,12 +2281,12 @@ mod tests {
             label: NodeLabelRef::from("Document"),
             property: "body".into(),
             query: TextQuery::new(
-                ScanValue::Literal(gleaph_gql::Value::Text("index".into())),
+                ScanValue::Literal(leaph_gql::Value::Text("index".into())),
                 TextMatch::Terms,
             ),
             mode: TextScanMode::Threshold {
                 cmp: CmpOp::Gt,
-                bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
+                bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
             },
             property_projection: None,
         }
@@ -2296,13 +2296,13 @@ mod tests {
         PlanOp::Project {
             columns: vec![ProjectColumn {
                 expr: Expr::new(ExprKind::FunctionCall {
-                    name: gleaph_gql::ast::ObjectName::simple("text_score"),
+                    name: leaph_gql::ast::ObjectName::simple("text_score"),
                     args: vec![
                         Expr::new(ExprKind::PropertyAccess {
                             expr: Box::new(Expr::new(ExprKind::Variable("n".into()))),
                             property: "body".into(),
                         }),
-                        Expr::new(ExprKind::Literal(gleaph_gql::Value::Text("index".into()))),
+                        Expr::new(ExprKind::Literal(leaph_gql::Value::Text("index".into()))),
                     ],
                     distinct: false,
                 }),
@@ -2416,9 +2416,9 @@ mod tests {
     #[test]
     fn scan_queries_resolve_literals_and_parameters() {
         let mut params = BTreeMap::new();
-        params.insert("q".to_string(), gleaph_gql::Value::Text("needle".into()));
+        params.insert("q".to_string(), leaph_gql::Value::Text("needle".into()));
 
-        let literal = ScanValue::Literal(gleaph_gql::Value::Text("literal".into()));
+        let literal = ScanValue::Literal(leaph_gql::Value::Text("literal".into()));
         assert_eq!(
             resolve_scan_query(&literal, &params).expect("literal"),
             "literal"
@@ -2430,53 +2430,53 @@ mod tests {
         );
 
         let mut wrong_type = BTreeMap::new();
-        wrong_type.insert("q".to_string(), gleaph_gql::Value::Int64(7));
+        wrong_type.insert("q".to_string(), leaph_gql::Value::Int64(7));
         assert!(resolve_scan_query(&parameter, &wrong_type).is_err());
         assert!(resolve_scan_query(&parameter, &BTreeMap::new()).is_err());
-        let numeric = ScanValue::Literal(gleaph_gql::Value::Int64(7));
+        let numeric = ScanValue::Literal(leaph_gql::Value::Int64(7));
         assert!(resolve_scan_query(&numeric, &params).is_err());
     }
 
     #[test]
     fn topk_limits_resolve_positive_integers_with_clamp_headroom() {
         let mut params = BTreeMap::new();
-        params.insert("k".to_string(), gleaph_gql::Value::Int64(9));
+        params.insert("k".to_string(), leaph_gql::Value::Int64(9));
 
-        let literal = ScanValue::Literal(gleaph_gql::Value::Int64(5));
+        let literal = ScanValue::Literal(leaph_gql::Value::Int64(5));
         assert_eq!(resolve_scan_limit(&literal, &params).expect("literal"), 5);
         let parameter = ScanValue::Parameter("$k".into());
         assert_eq!(resolve_scan_limit(&parameter, &params).expect("param"), 9);
 
-        let zero = ScanValue::Literal(gleaph_gql::Value::Int64(0));
+        let zero = ScanValue::Literal(leaph_gql::Value::Int64(0));
         assert!(resolve_scan_limit(&zero, &params).is_err());
-        let negative = ScanValue::Literal(gleaph_gql::Value::Int64(-3));
+        let negative = ScanValue::Literal(leaph_gql::Value::Int64(-3));
         assert!(resolve_scan_limit(&negative, &params).is_err());
-        let overflowing = ScanValue::Literal(gleaph_gql::Value::Uint64(u64::MAX));
+        let overflowing = ScanValue::Literal(leaph_gql::Value::Uint64(u64::MAX));
         assert!(resolve_scan_limit(&overflowing, &params).is_err());
     }
 
     #[test]
     fn threshold_bounds_resolve_numeric_values_only() {
-        let float = ScanValue::Literal(gleaph_gql::Value::Float64(0.25));
+        let float = ScanValue::Literal(leaph_gql::Value::Float64(0.25));
         assert_eq!(
             resolve_scan_bound(&float, &BTreeMap::new()).expect("float"),
             0.25
         );
-        let int = ScanValue::Literal(gleaph_gql::Value::Int64(1));
+        let int = ScanValue::Literal(leaph_gql::Value::Int64(1));
         assert_eq!(
             resolve_scan_bound(&int, &BTreeMap::new()).expect("int"),
             1.0
         );
 
         let mut params = BTreeMap::new();
-        params.insert("t".to_string(), gleaph_gql::Value::Float64(0.75));
+        params.insert("t".to_string(), leaph_gql::Value::Float64(0.75));
         let parameter = ScanValue::Parameter("$t".into());
         assert_eq!(
             resolve_scan_bound(&parameter, &params).expect("param"),
             0.75
         );
 
-        let text = ScanValue::Literal(gleaph_gql::Value::Text("high".into()));
+        let text = ScanValue::Literal(leaph_gql::Value::Text("high".into()));
         assert!(resolve_scan_bound(&text, &params).is_err());
     }
 
@@ -2610,13 +2610,13 @@ mod tests {
             label: NodeLabelRef::from("Document"),
             property: "body".into(),
             query: TextQuery::new(
-                ScanValue::Literal(gleaph_gql::Value::Text("index".into())),
+                ScanValue::Literal(leaph_gql::Value::Text("index".into())),
                 TextMatch::Terms,
             ),
             mode: TextScanMode::ThresholdTopK {
                 cmp: CmpOp::Gt,
-                bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
-                limit: ScanValue::Literal(gleaph_gql::Value::Int64(2)),
+                bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
+                limit: ScanValue::Literal(leaph_gql::Value::Int64(2)),
                 rank: TextTopkRank::ScoreDescNullsLast,
             },
             property_projection: None,
@@ -2706,7 +2706,7 @@ mod tests {
         let ExprKind::FunctionCall { name, .. } = &mut columns[0].expr.kind else {
             unreachable!("project_call_op projects a call");
         };
-        *name = gleaph_gql::ast::ObjectName::simple("text_phrase_score");
+        *name = leaph_gql::ast::ObjectName::simple("text_phrase_score");
         let plan = PhysicalPlan::from_ops(vec![phrase_scan, PlanOp::Project { columns, distinct }]);
         let shape = analyze_text_scan_shape(&plan, graph_id, &store).expect("phrase shape");
         assert_eq!(shape.query.matching(), TextMatch::Phrase);
@@ -2731,7 +2731,7 @@ mod tests {
     #[test]
     fn leading_want_counts_the_offset_in_its_window() {
         let mut params = BTreeMap::new();
-        params.insert("k".to_string(), gleaph_gql::Value::Int64(500));
+        params.insert("k".to_string(), leaph_gql::Value::Int64(500));
         let top_k = TextScanMode::TopK {
             limit: ScanValue::Parameter("$k".into()),
             rank: TextTopkRank::ScoreDescNullsLast,
@@ -2749,7 +2749,7 @@ mod tests {
     fn leading_want_of_a_bare_threshold_asks_for_every_hit_at_once() {
         let mode = TextScanMode::Threshold {
             cmp: CmpOp::Gt,
-            bound: ScanValue::Literal(gleaph_gql::Value::Float64(1.5)),
+            bound: ScanValue::Literal(leaph_gql::Value::Float64(1.5)),
         };
         let want = LeadingWant::resolve(&mode, 0, &BTreeMap::new()).expect("threshold want");
         assert_eq!(want.window(), None);
@@ -2761,8 +2761,8 @@ mod tests {
     fn leading_want_of_a_compound_keeps_both_halves() {
         let mode = TextScanMode::ThresholdTopK {
             cmp: CmpOp::Ge,
-            bound: ScanValue::Literal(gleaph_gql::Value::Float64(2.0)),
-            limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+            bound: ScanValue::Literal(leaph_gql::Value::Float64(2.0)),
+            limit: ScanValue::Literal(leaph_gql::Value::Int64(10)),
             rank: TextTopkRank::ScoreDescNullsLast,
         };
         let want = LeadingWant::resolve(&mode, 0, &BTreeMap::new()).expect("compound want");
@@ -2903,8 +2903,8 @@ mod tests {
 #[cfg(test)]
 mod candidate_barrier_tests {
     use super::super::gql_text_scan::*;
-    use gleaph_gql::ast::{Expr, ExprKind};
-    use gleaph_gql_planner::plan::{
+    use leaph_gql::ast::{Expr, ExprKind};
+    use leaph_gql_planner::plan::{
         NodeLabelRef, PhysicalPlan, PlanAnnotations, PlanDiagnostics, PlanOp, ProjectColumn,
         ScanValue, TextScanMode,
     };
@@ -2932,11 +2932,11 @@ mod candidate_barrier_tests {
             label: NodeLabelRef::from("Document"),
             property: "body".into(),
             query: TextQuery::new(
-                ScanValue::Literal(gleaph_gql::Value::Text("hello".into())),
+                ScanValue::Literal(leaph_gql::Value::Text("hello".into())),
                 TextMatch::Terms,
             ),
             mode: TextScanMode::TopK {
-                limit: ScanValue::Literal(gleaph_gql::Value::Int64(limit)),
+                limit: ScanValue::Literal(leaph_gql::Value::Int64(limit)),
                 rank,
             },
             property_projection: None,
@@ -2945,13 +2945,13 @@ mod candidate_barrier_tests {
 
     fn score_call_expr() -> Expr {
         Expr::new(ExprKind::FunctionCall {
-            name: gleaph_gql::ast::ObjectName::simple("text_score"),
+            name: leaph_gql::ast::ObjectName::simple("text_score"),
             args: vec![
                 Expr::new(ExprKind::PropertyAccess {
                     expr: Box::new(Expr::new(ExprKind::Variable("d".into()))),
                     property: "body".into(),
                 }),
-                Expr::new(ExprKind::Literal(gleaph_gql::Value::Text("hello".into()))),
+                Expr::new(ExprKind::Literal(leaph_gql::Value::Text("hello".into()))),
             ],
             distinct: false,
         })
@@ -2963,12 +2963,12 @@ mod candidate_barrier_tests {
             label: NodeLabelRef::from("Document"),
             property: "body".into(),
             query: TextQuery::new(
-                ScanValue::Literal(gleaph_gql::Value::Text("hello".into())),
+                ScanValue::Literal(leaph_gql::Value::Text("hello".into())),
                 TextMatch::Terms,
             ),
             mode: TextScanMode::Threshold {
                 cmp: CmpOp::Gt,
-                bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
+                bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
             },
             property_projection: None,
         }
@@ -2980,13 +2980,13 @@ mod candidate_barrier_tests {
             label: NodeLabelRef::from("Document"),
             property: "body".into(),
             query: TextQuery::new(
-                ScanValue::Literal(gleaph_gql::Value::Text("hello".into())),
+                ScanValue::Literal(leaph_gql::Value::Text("hello".into())),
                 TextMatch::Terms,
             ),
             mode: TextScanMode::ThresholdTopK {
                 cmp: CmpOp::Gt,
-                bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
-                limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+                bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
+                limit: ScanValue::Literal(leaph_gql::Value::Int64(10)),
                 rank: TextTopkRank::ScoreDescNullsLast,
             },
             property_projection: None,
@@ -3035,7 +3035,7 @@ mod candidate_barrier_tests {
         }
     }
 
-    fn params() -> BTreeMap<String, gleaph_gql::Value> {
+    fn params() -> BTreeMap<String, leaph_gql::Value> {
         BTreeMap::new()
     }
 
@@ -3047,11 +3047,9 @@ mod candidate_barrier_tests {
                     property: property.into(),
                 })),
                 op: CmpOp::Gt,
-                right: Box::new(Expr::new(ExprKind::Literal(gleaph_gql::Value::Int64(
-                    value,
-                )))),
+                right: Box::new(Expr::new(ExprKind::Literal(leaph_gql::Value::Int64(value)))),
             })],
-            stage: gleaph_gql_planner::plan::PROPERTY_FILTER_STAGE_POLICY_CHAIN,
+            stage: leaph_gql_planner::plan::PROPERTY_FILTER_STAGE_POLICY_CHAIN,
         }
     }
 
@@ -3132,7 +3130,7 @@ mod candidate_barrier_tests {
             let ExprKind::FunctionCall { name, .. } = &mut columns[1].expr.kind else {
                 unreachable!("the score column is a call");
             };
-            *name = gleaph_gql::ast::ObjectName::simple("text_phrase_score");
+            *name = leaph_gql::ast::ObjectName::simple("text_phrase_score");
             PlanOp::Project { columns, distinct }
         };
         let plan = test_plan(vec![node_scan_d(), phrase(barrier_scan(20)), phrase_tail()]);
@@ -3180,7 +3178,7 @@ mod candidate_barrier_tests {
         PlanOp::IndexScan {
             variable: "d".into(),
             property: "year".into(),
-            value: ScanValue::Literal(gleaph_gql::Value::Int64(2000)),
+            value: ScanValue::Literal(leaph_gql::Value::Int64(2000)),
             cmp: CmpOp::Gt,
             property_projection: None,
             ordered_by_sort: None,
@@ -3191,7 +3189,7 @@ mod candidate_barrier_tests {
         PlanOp::PropertyFilter {
             predicates: vec![Expr::new(ExprKind::IsLabeled {
                 expr: Box::new(Expr::new(ExprKind::Variable("d".into()))),
-                label: gleaph_gql::types::LabelExpr::Name("Document".into()),
+                label: leaph_gql::types::LabelExpr::Name("Document".into()),
                 negated: false,
             })],
             stage: 0,
@@ -3298,7 +3296,7 @@ mod candidate_barrier_tests {
         let PlanOp::Project { columns, .. } = &mut project else {
             panic!("project");
         };
-        columns[1].expr = Expr::new(ExprKind::Literal(gleaph_gql::Value::Int64(1)));
+        columns[1].expr = Expr::new(ExprKind::Literal(leaph_gql::Value::Int64(1)));
         let plan = test_plan(vec![node_scan_d(), barrier_scan(20), project]);
         let shape = analyze_candidate_barrier_shape(&plan, &params()).expect("shape");
         assert_eq!(shape.score_col_idx, None);
@@ -3310,8 +3308,8 @@ mod candidate_barrier_tests {
         };
         columns[1].expr = Expr::new(ExprKind::BinaryOp {
             left: Box::new(score_call_expr()),
-            op: gleaph_gql::ast::BinaryOp::Add,
-            right: Box::new(Expr::new(ExprKind::Literal(gleaph_gql::Value::Int64(1)))),
+            op: leaph_gql::ast::BinaryOp::Add,
+            right: Box::new(Expr::new(ExprKind::Literal(leaph_gql::Value::Int64(1)))),
         });
         let plan = test_plan(vec![node_scan_d(), barrier_scan(20), project]);
         assert!(analyze_candidate_barrier_shape(&plan, &params()).is_err());
@@ -3356,8 +3354,8 @@ mod candidate_barrier_tests {
         };
         *mode = TextScanMode::ThresholdTopK {
             cmp: CmpOp::Gt,
-            bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
-            limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+            bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
+            limit: ScanValue::Literal(leaph_gql::Value::Int64(10)),
             rank: TextTopkRank::ScoreDescNullsLast,
         };
         let plan = test_plan(vec![node_scan_d(), scan, tail_project_no_score()]);
@@ -3378,8 +3376,8 @@ mod candidate_barrier_tests {
             };
             *mode = TextScanMode::ThresholdTopK {
                 cmp: CmpOp::Gt,
-                bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
-                limit: ScanValue::Literal(gleaph_gql::Value::Int64(bad_limit)),
+                bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
+                limit: ScanValue::Literal(leaph_gql::Value::Int64(bad_limit)),
                 rank: TextTopkRank::ScoreDescNullsLast,
             };
             let bad_plan = test_plan(vec![node_scan_d(), bad_scan, tail_project_no_score()]);
@@ -3393,7 +3391,7 @@ mod candidate_barrier_tests {
     fn skip_limit_op(skip: i64) -> PlanOp {
         PlanOp::Limit {
             count: None,
-            offset: Some(Expr::new(ExprKind::Literal(gleaph_gql::Value::Int64(skip)))),
+            offset: Some(Expr::new(ExprKind::Literal(leaph_gql::Value::Int64(skip)))),
         }
     }
 
@@ -3421,8 +3419,8 @@ mod candidate_barrier_tests {
             barrier_scan(15),
             tail_project(),
             PlanOp::Limit {
-                count: Some(Expr::new(ExprKind::Literal(gleaph_gql::Value::Int64(5)))),
-                offset: Some(Expr::new(ExprKind::Literal(gleaph_gql::Value::Int64(5)))),
+                count: Some(Expr::new(ExprKind::Literal(leaph_gql::Value::Int64(5)))),
+                offset: Some(Expr::new(ExprKind::Literal(leaph_gql::Value::Int64(5)))),
             },
         ]);
         assert!(analyze_candidate_barrier_shape(&plan, &params()).is_err());
@@ -3503,8 +3501,8 @@ mod candidate_barrier_tests {
         };
         *mode = TextScanMode::ThresholdTopK {
             cmp: CmpOp::Gt,
-            bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
-            limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+            bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
+            limit: ScanValue::Literal(leaph_gql::Value::Int64(10)),
             rank: TextTopkRank::ScoreDescNullsLast,
         };
         let PlanOp::Project { columns, .. } = tail_project_no_score() else {
@@ -3670,13 +3668,13 @@ mod candidate_barrier_tests {
 
     fn score_call_on(property: &str) -> Expr {
         Expr::new(ExprKind::FunctionCall {
-            name: gleaph_gql::ast::ObjectName::simple("text_score"),
+            name: leaph_gql::ast::ObjectName::simple("text_score"),
             args: vec![
                 Expr::new(ExprKind::PropertyAccess {
                     expr: Box::new(Expr::new(ExprKind::Variable("d".into()))),
                     property: property.into(),
                 }),
-                Expr::new(ExprKind::Literal(gleaph_gql::Value::Text("hello".into()))),
+                Expr::new(ExprKind::Literal(leaph_gql::Value::Text("hello".into()))),
             ],
             distinct: false,
         })
@@ -3782,13 +3780,13 @@ mod candidate_barrier_tests {
         // A second variable with no prefix binding stays out of slice 2: the
         // label cannot be proven.
         let other_var = Expr::new(ExprKind::FunctionCall {
-            name: gleaph_gql::ast::ObjectName::simple("text_score"),
+            name: leaph_gql::ast::ObjectName::simple("text_score"),
             args: vec![
                 Expr::new(ExprKind::PropertyAccess {
                     expr: Box::new(Expr::new(ExprKind::Variable("s".into()))),
                     property: "text".into(),
                 }),
-                Expr::new(ExprKind::Literal(gleaph_gql::Value::Text("hello".into()))),
+                Expr::new(ExprKind::Literal(leaph_gql::Value::Text("hello".into()))),
             ],
             distinct: false,
         });
@@ -3817,8 +3815,8 @@ mod candidate_barrier_tests {
             };
             *mode = TextScanMode::ThresholdTopK {
                 cmp: CmpOp::Gt,
-                bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
-                limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+                bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
+                limit: ScanValue::Literal(leaph_gql::Value::Int64(10)),
                 rank: TextTopkRank::ScoreDescNullsLast,
             };
             scan
@@ -3851,13 +3849,13 @@ mod candidate_barrier_tests {
 
     fn score_call_on_var(variable: &str, property: &str) -> Expr {
         Expr::new(ExprKind::FunctionCall {
-            name: gleaph_gql::ast::ObjectName::simple("text_score"),
+            name: leaph_gql::ast::ObjectName::simple("text_score"),
             args: vec![
                 Expr::new(ExprKind::PropertyAccess {
                     expr: Box::new(Expr::new(ExprKind::Variable(variable.into()))),
                     property: property.into(),
                 }),
-                Expr::new(ExprKind::Literal(gleaph_gql::Value::Text("hello".into()))),
+                Expr::new(ExprKind::Literal(leaph_gql::Value::Text("hello".into()))),
             ],
             distinct: false,
         })
@@ -3957,8 +3955,8 @@ mod candidate_barrier_tests {
             };
             *mode = TextScanMode::ThresholdTopK {
                 cmp: CmpOp::Gt,
-                bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
-                limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+                bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
+                limit: ScanValue::Literal(leaph_gql::Value::Int64(10)),
                 rank: TextTopkRank::ScoreDescNullsLast,
             };
             scan
@@ -4047,8 +4045,8 @@ mod candidate_barrier_tests {
         };
         *mode = TextScanMode::ThresholdTopK {
             cmp: CmpOp::Gt,
-            bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
-            limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+            bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
+            limit: ScanValue::Literal(leaph_gql::Value::Int64(10)),
             rank: TextTopkRank::ScoreDescNullsLast,
         };
         let plan = test_plan(vec![
@@ -4128,8 +4126,8 @@ mod candidate_barrier_tests {
         };
         *mode = TextScanMode::ThresholdTopK {
             cmp: CmpOp::Gt,
-            bound: ScanValue::Literal(gleaph_gql::Value::Float64(0.5)),
-            limit: ScanValue::Literal(gleaph_gql::Value::Int64(10)),
+            bound: ScanValue::Literal(leaph_gql::Value::Float64(0.5)),
+            limit: ScanValue::Literal(leaph_gql::Value::Int64(10)),
             rank: TextTopkRank::ScoreDescNullsLast,
         };
         let plan = test_plan(vec![
@@ -4333,12 +4331,12 @@ mod candidate_barrier_tests {
         assert_eq!(prop, "blurb");
         assert!(matches!(
             query.text(),
-            ScanValue::Literal(gleaph_gql::Value::Text(_))
+            ScanValue::Literal(leaph_gql::Value::Text(_))
         ));
         assert_eq!(query.matching(), TextMatch::Terms);
         // A wrapped call (score arithmetic) is not a joinable residual.
         let wrapped = Expr::new(ExprKind::BinaryOp {
-            op: gleaph_gql::ast::BinaryOp::Add,
+            op: leaph_gql::ast::BinaryOp::Add,
             left: Box::new(score_call_expr()),
             right: Box::new(score_call_on("blurb")),
         });

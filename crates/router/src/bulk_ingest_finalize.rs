@@ -1,11 +1,11 @@
 //! Router orchestration for post-DML bulk-ingest finalize on graph shards.
 
 use candid::Principal;
-use gleaph_gql_planner::plan::{PhysicalPlan, PlanOp};
 use gleaph_graph_kernel::federation::{
     BULK_INGEST_FINALIZE_MAX_DRAIN_RETRIES, BulkIngestFinalizeArgs, BulkIngestFinalizeResult,
     LocalVertexId, ShardId, is_gleaph_finalize_procedure_name,
 };
+use leaph_gql_planner::plan::{PhysicalPlan, PlanOp};
 
 use crate::graph_client;
 use crate::state::RouterError;
@@ -98,7 +98,7 @@ fn plan_ops_include_gleaph_finalize(ops: &[PlanOp]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql_planner::plan::YieldColumn;
+    use leaph_gql_planner::plan::YieldColumn;
 
     #[test]
     fn detects_finalize_call_nested_under_semi_apply() {

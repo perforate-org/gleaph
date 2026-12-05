@@ -40,7 +40,6 @@
 )]
 
 use candid::{Decode, Encode, Principal};
-use gleaph_gql::Value;
 use gleaph_gql_ic::wire::encode_gql_params_blob;
 use gleaph_gql_ic_wire::{GqlWireRows, GqlWireValue};
 use gleaph_graph_kernel::federation::RouterError;
@@ -57,6 +56,7 @@ use gleaph_pocket_ic_tests::{
     install_provision_wired_router, wasm_bytes,
 };
 use gleaph_router::types::{TextIndexInfo, TextIndexStatusView};
+use leaph_gql::Value;
 use pocket_ic::PocketIc;
 use std::collections::BTreeMap;
 use std::path::PathBuf;

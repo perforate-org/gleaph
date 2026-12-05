@@ -264,7 +264,7 @@ impl GraphStore {
         let mut sidecar_values: Vec<(
             crate::index::catalog_context::IndexMembershipRef,
             PropertyId,
-            gleaph_gql::Value,
+            leaph_gql::Value,
         )> = Vec::new();
         GraphStore::for_each_indexed_edge_property_value_on_edge(
             canonical.owner_vertex_id,
@@ -314,8 +314,8 @@ mod tests {
     use super::*;
     use crate::facade::store::MaintenanceBudget;
     use crate::facade::vertex_hidden_by_pending_purge;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::EdgeOrientation;
+    use leaph_gql::Value;
 
     fn one_step_delete_budget() -> MaintenanceBudget {
         MaintenanceBudget {
@@ -1007,7 +1007,7 @@ mod tests {
                 vertex_id: u32::from(loss_vertex),
             }
         );
-        let expected_payload = gleaph_gql::value_to_index_key_bytes(&Value::Int64(42))
+        let expected_payload = leaph_gql::value_to_index_key_bytes(&Value::Int64(42))
             .expect("sortable value")
             .expect("encoded value");
         assert_eq!(loss_request.removals, vec![expected_payload.clone()]);

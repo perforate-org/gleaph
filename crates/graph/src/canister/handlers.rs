@@ -26,9 +26,9 @@ use crate::index::vector_lookup::VectorCanisterLookup;
 use crate::plan::PlanQueryError;
 use crate::plan_wire_guard::ensure_federated_seeds_for_index_anchors;
 use candid::{Decode, Encode};
-use gleaph_gql::Value;
 use gleaph_gql_ic::decode_gql_params_blob;
-use gleaph_gql_planner::PhysicalPlan;
+use leaph_gql::Value;
+use leaph_gql_planner::PhysicalPlan;
 
 use gleaph_graph_kernel::plan_exec::{
     ExecutePlanArgs, ExecutePlanBatchArgs, ExecutePlanBatchMode, ExecutePlanBatchResult,
@@ -2166,8 +2166,8 @@ pub async fn e2e_insert_vertex_with_property(
     args: super::types::E2eInsertVertexWithPropertyArgs,
 ) -> Result<super::types::E2eInsertVertexResult, String> {
     use crate::index::pending;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::PropertyId;
+    use leaph_gql::Value;
 
     let store = GraphStore::new();
     let _catalog = e2e_router_catalog_guard(&store).await?;
@@ -2194,8 +2194,8 @@ pub async fn e2e_insert_vertex_with_two_properties(
     args: super::types::E2eInsertVertexWithTwoPropertiesArgs,
 ) -> Result<super::types::E2eInsertVertexResult, String> {
     use crate::index::pending;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::PropertyId;
+    use leaph_gql::Value;
 
     let store = GraphStore::new();
     let _catalog = e2e_router_catalog_guard(&store).await?;
@@ -2267,8 +2267,8 @@ pub async fn e2e_insert_vertex_with_label_and_property(
     args: super::types::E2eInsertVertexWithLabelAndPropertyArgs,
 ) -> Result<super::types::E2eInsertVertexResult, String> {
     use crate::index::{label_pending, pending};
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
+    use leaph_gql::Value;
 
     let store = GraphStore::new();
     let vertex_id = store.insert_vertex().map_err(|e| e.to_string())?;
@@ -2309,8 +2309,8 @@ pub async fn e2e_insert_vertex_with_label_and_text_property(
     args: super::types::E2eInsertVertexWithLabelAndTextPropertyArgs,
 ) -> Result<super::types::E2eInsertVertexResult, String> {
     use crate::index::label_pending;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
+    use leaph_gql::Value;
 
     let store = GraphStore::new();
     let vertex_id = store.insert_vertex().map_err(|e| e.to_string())?;
@@ -2346,8 +2346,8 @@ pub async fn e2e_insert_vertex_with_label_and_record(
 ) -> Result<super::types::E2eInsertVertexResult, String> {
     use super::types::E2eRecordFieldValue;
     use crate::index::{label_pending, pending};
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
+    use leaph_gql::Value;
 
     fn to_value(field: &E2eRecordFieldValue) -> Value {
         match field {
@@ -2407,8 +2407,8 @@ pub async fn e2e_insert_vertex_with_label_and_two_properties(
     args: super::types::E2eInsertVertexWithLabelAndTwoPropertiesArgs,
 ) -> Result<super::types::E2eInsertVertexResult, String> {
     use crate::index::{label_pending, pending};
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
+    use leaph_gql::Value;
 
     let store = GraphStore::new();
     let vertex_id = store.insert_vertex().map_err(|e| e.to_string())?;
@@ -2457,9 +2457,9 @@ pub async fn e2e_set_vertex_property(
     args: super::types::E2eSetVertexPropertyArgs,
 ) -> Result<(), String> {
     use crate::index::pending;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::PropertyId;
     use gleaph_graph_kernel::entry::VertexId;
+    use leaph_gql::Value;
 
     let store = GraphStore::new();
     let vertex_id = VertexId::from(args.local_vertex_id);
@@ -2489,9 +2489,9 @@ pub async fn e2e_set_vertex_record(
 ) -> Result<(), String> {
     use super::types::E2eRecordFieldValue;
     use crate::index::pending;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::PropertyId;
     use gleaph_graph_kernel::entry::VertexId;
+    use leaph_gql::Value;
 
     fn to_value(field: &E2eRecordFieldValue) -> Value {
         match field {
@@ -2616,8 +2616,8 @@ pub async fn e2e_insert_directed_edge_with_property(
 ) -> Result<(), String> {
     use crate::index::edge_pending;
     use crate::index::pending;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId};
+    use leaph_gql::Value;
 
     let store = GraphStore::new();
     let _catalog = e2e_router_catalog_guard(&store).await?;
@@ -2652,8 +2652,8 @@ pub async fn e2e_insert_undirected_edge_with_property(
 ) -> Result<(), String> {
     use crate::index::edge_pending;
     use crate::index::pending;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId};
+    use leaph_gql::Value;
 
     let store = GraphStore::new();
     let _catalog = e2e_router_catalog_guard(&store).await?;
@@ -2762,10 +2762,10 @@ pub async fn e2e_set_edge_property(
     args: super::types::E2eSetEdgePropertyArgs,
 ) -> Result<(), String> {
     use crate::facade::EdgeHandle;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::PropertyId;
     use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
     use gleaph_graph_kernel::entry::VertexId;
+    use leaph_gql::Value;
 
     let store = GraphStore::new();
     let source = VertexId::from(args.source_local_vertex_id);
@@ -2929,10 +2929,10 @@ pub fn e2e_reverse_resolved_edge_property(
     args: super::types::E2eReverseResolvedEdgePropertyArgs,
 ) -> Result<Option<i64>, String> {
     use crate::facade::EdgeHandle;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::PropertyId;
     use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
     use gleaph_graph_kernel::entry::VertexId;
+    use leaph_gql::Value;
 
     let store = GraphStore::new();
     let source = VertexId::from(args.source_local_vertex_id);
@@ -3075,13 +3075,7 @@ pub fn finalize_bulk_ingest(
 mod tests {
     use super::*;
     use candid::Principal;
-    use gleaph_gql::Value;
-    use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
-    use gleaph_gql::types::LabelExpr;
     use gleaph_gql_ic::encode_gql_params_blob;
-    use gleaph_gql_planner::plan::ScanValue;
-    use gleaph_gql_planner::plan::{PhysicalPlan, PlanOp, ProjectColumn};
-    use gleaph_gql_planner::wire::encode_block_plans;
     use gleaph_graph_kernel::entry::VertexId;
     use gleaph_graph_kernel::entry::{EdgeLabelId, GraphId, PropertyId};
     use gleaph_graph_kernel::federation::{BulkIngestFinalizeArgs, ElementIdEncodingKey, ShardId};
@@ -3098,6 +3092,12 @@ mod tests {
         ordered_mixed_batch_graph_request_fingerprint,
         ordered_vertex_batch_graph_request_fingerprint,
     };
+    use leaph_gql::Value;
+    use leaph_gql::ast::{CmpOp, Expr, ExprKind};
+    use leaph_gql::types::LabelExpr;
+    use leaph_gql_planner::plan::ScanValue;
+    use leaph_gql_planner::plan::{PhysicalPlan, PlanOp, ProjectColumn};
+    use leaph_gql_planner::wire::encode_block_plans;
 
     const TEST_SHARD_ID: ShardId = ShardId::new(0);
     const TEST_ELEMENT_ID_ENCODING_KEY: [u8; 16] = ElementIdEncodingKey::host_test_fixture().0;
@@ -3844,7 +3844,7 @@ mod tests {
             .expect("cataloged mixed edge");
         let expected_owner_vertex_id = u32::try_from(u64::from(source_vertex_id))
             .expect("source vertex id fits edge posting owner");
-        let expected_payload_bytes = gleaph_gql::value_to_index_key_bytes(&Value::Int64(5))
+        let expected_payload_bytes = leaph_gql::value_to_index_key_bytes(&Value::Int64(5))
             .expect("encode edge index key")
             .expect("edge index key present");
         let [
@@ -3985,7 +3985,7 @@ mod tests {
             } else {
                 ""
             };
-            let program = gleaph_gql::parser::parse(&format!(
+            let program = leaph_gql::parser::parse(&format!(
                 "MATCH (v:ExactVertex){predicate} SET v.nick = 'written' RETURN v.nick"
             ))
             .unwrap();
@@ -3996,10 +3996,10 @@ mod tests {
                 .body
                 .as_ref()
                 .unwrap();
-            let plan = gleaph_gql_planner::build_block_plan_with_schema(
+            let plan = leaph_gql_planner::build_block_plan_with_schema(
                 block,
                 None,
-                &gleaph_gql::type_check::NoSchema,
+                &leaph_gql::type_check::NoSchema,
             )
             .unwrap();
             // Leave hydration labels empty to prove the original NodeScan label is checked,
@@ -4212,7 +4212,7 @@ mod tests {
         use gleaph_gql_ic::value_as_principal;
 
         attach_test_federation(TEST_SHARD_ID);
-        let program = gleaph_gql::parser::parse("RETURN MSG_CALLER() AS c").unwrap();
+        let program = leaph_gql::parser::parse("RETURN MSG_CALLER() AS c").unwrap();
         let block = program
             .transaction_activity
             .as_ref()
@@ -4220,10 +4220,10 @@ mod tests {
             .body
             .as_ref()
             .unwrap();
-        let plan = gleaph_gql_planner::build_block_plan_with_schema(
+        let plan = leaph_gql_planner::build_block_plan_with_schema(
             block,
             None,
-            &gleaph_gql::type_check::NoSchema,
+            &leaph_gql::type_check::NoSchema,
         )
         .unwrap();
         let plan_blob = encode_block_plans(&[plan], false).expect("encode query plan");

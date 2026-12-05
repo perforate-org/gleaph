@@ -1,9 +1,9 @@
 //! Shared ORDER BY key comparison for query execution and aggregate ordering.
 
 use super::error::PlanQueryError;
-use gleaph_gql::Value;
-use gleaph_gql::ast::{NullOrder, OrderByClause, SortDirection};
-use gleaph_gql::value::cmp::compare_values;
+use leaph_gql::Value;
+use leaph_gql::ast::{NullOrder, OrderByClause, SortDirection};
+use leaph_gql::value::cmp::compare_values;
 use std::cmp::Ordering;
 
 pub(crate) fn compare_sort_keys(
@@ -74,7 +74,7 @@ pub(crate) fn compare_sort_values(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::ast::{NullOrder, SortDirection};
+    use leaph_gql::ast::{NullOrder, SortDirection};
     use std::cmp::Ordering;
 
     #[test]
@@ -133,21 +133,21 @@ mod tests {
 
     #[test]
     fn compare_sort_keys_uses_first_non_equal_key() {
-        use gleaph_gql::ast::{OrderByClause, SortItem};
-        use gleaph_gql::token::Span;
+        use leaph_gql::ast::{OrderByClause, SortItem};
+        use leaph_gql::token::Span;
 
         let order_by = OrderByClause {
             span: Span::DUMMY,
             items: vec![
                 SortItem {
                     span: Span::DUMMY,
-                    expr: gleaph_gql::ast::Expr::var("a"),
+                    expr: leaph_gql::ast::Expr::var("a"),
                     direction: None,
                     null_order: None,
                 },
                 SortItem {
                     span: Span::DUMMY,
-                    expr: gleaph_gql::ast::Expr::var("b"),
+                    expr: leaph_gql::ast::Expr::var("b"),
                     direction: None,
                     null_order: None,
                 },

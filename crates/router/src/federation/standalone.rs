@@ -289,17 +289,17 @@ mod tests {
 
     /// Two leading labeled scans — the shape ANY SHORTEST between two labeled endpoints
     /// always plans — as a synthetic physical plan for `SeedAnchorSet::from_plans`.
-    fn two_labeled_scan_plan() -> gleaph_gql_planner::PhysicalPlan {
-        use gleaph_gql_planner::plan::PlanOp;
+    fn two_labeled_scan_plan() -> leaph_gql_planner::PhysicalPlan {
+        use leaph_gql_planner::plan::PlanOp;
         use std::rc::Rc;
         let labeled_scan = |variable: &str| PlanOp::NodeScan {
             variable: Rc::from(variable),
-            label: Some(gleaph_gql_planner::NodeLabelRef {
+            label: Some(leaph_gql_planner::NodeLabelRef {
                 name: Rc::from("Person"),
             }),
             property_projection: None,
         };
-        gleaph_gql_planner::PhysicalPlan::from_ops(vec![labeled_scan("a"), labeled_scan("b")])
+        leaph_gql_planner::PhysicalPlan::from_ops(vec![labeled_scan("a"), labeled_scan("b")])
     }
 
     #[test]
@@ -380,10 +380,10 @@ mod tests {
         .expect("extract anchors");
         assert!(extracted.is_none(), "multi-shard keeps the None branch");
         // Single-variable label-only prefixes are unaffected by the topology gate.
-        let single = gleaph_gql_planner::PhysicalPlan::from_ops(vec![
-            gleaph_gql_planner::plan::PlanOp::NodeScan {
+        let single = leaph_gql_planner::PhysicalPlan::from_ops(vec![
+            leaph_gql_planner::plan::PlanOp::NodeScan {
                 variable: std::rc::Rc::from("a"),
-                label: Some(gleaph_gql_planner::NodeLabelRef {
+                label: Some(leaph_gql_planner::NodeLabelRef {
                     name: std::rc::Rc::from("Person"),
                 }),
                 property_projection: None,

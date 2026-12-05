@@ -38,7 +38,7 @@ flowchart TB
   ([ADR 0029](../adr/0029-shard-local-atomicity-and-cross-canister-consistency.md)).
 - A read runs as a Router composite query and may only call graph query methods, because an IC
   composite query cannot call an update method. Writes run as Router updates.
-- The portable GQL crates (`gleaph-gql`, `gleaph-gql-planner`) stay free of IC- and Gleaph-specific
+- The portable GQL crates (`leaph-gql`, `leaph-gql-planner`) stay free of IC- and Gleaph-specific
   semantics (see `AGENTS.md`); IC extensions such as `IC.PRINCIPAL` and `MSG_CALLER()` live in the
   IC bridge and the executor.
 - Deferred physical reclamation is drained by a maintenance timer and is visibility-neutral

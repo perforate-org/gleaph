@@ -63,7 +63,7 @@ plan instead of being stitched together across unrelated systems.
 Gleaph uses [GQL](https://www.gqlstandards.org/) (Graph Query Language,
 [ISO/IEC 39075](https://www.iso.org/standard/76120.html)) as its query language.
 
-The `gleaph-gql` and `gleaph-gql-planner` crates are intended to remain general-purpose
+The `leaph-gql` and `leaph-gql-planner` crates are intended to remain general-purpose
 GQL crates. Internet Computer-specific behavior is implemented outside those portable
 layers.
 

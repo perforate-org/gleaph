@@ -23,7 +23,6 @@
 
 use candid::{Decode, Encode};
 use gleaph_codegen::{generate_typescript, parse_manifest};
-use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::index::{
@@ -38,6 +37,7 @@ use gleaph_pocket_ic_tests::{
 };
 use gleaph_prepared_api::{OperationKind, PreparedOperation, PreparedRegistration, ResultSchema};
 use gleaph_router::types::BackfillKind;
+use leaph_gql::Value;
 use std::collections::BTreeSet;
 
 /// Distinct `edge_id` values returned by the upgrade fixture query.

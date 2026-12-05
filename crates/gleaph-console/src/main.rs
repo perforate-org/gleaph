@@ -246,7 +246,7 @@ impl State {
             .map_or_default(|started| started.elapsed().as_secs_f32() * 1000.0);
         self.last_run_ms = Some(elapsed);
         self.table.clear_selection();
-        let parsed = gleaph_gql::parser::parse(&self.query.text);
+        let parsed = leaph_gql::parser::parse(&self.query.text);
         let Ok(_program) = parsed else {
             let message = match parsed {
                 Err(error) => error.to_string(),
@@ -1875,13 +1875,13 @@ mod layout_audit {
 
 /// GQL token colours for the query field.
 ///
-/// The token classification comes from the repository's real lexer (`gleaph_gql::highlight`), so the
+/// The token classification comes from the repository's real lexer (`leaph_gql::highlight`), so the
 /// console and the parser cannot disagree about what is a keyword; only the *painting* is the kit's
 /// concern: map each kind to a `rune_kit::syntax::Syntax` and let `SyntaxTheme::from_kit` supply the
 /// hues, which follow the theme's lightness.
 fn query_spans(source: &str, theme: &rune_kit::syntax::SyntaxTheme) -> Vec<rune::Span> {
     use rune_kit::syntax::{Highlight, Paint, Syntax};
-    let Ok(found) = gleaph_gql::highlight::highlight(source) else {
+    let Ok(found) = leaph_gql::highlight::highlight(source) else {
         // A half-typed query that does not lex yet stays plain: colouring a guess would flicker.
         return Vec::new();
     };
@@ -1889,16 +1889,16 @@ fn query_spans(source: &str, theme: &rune_kit::syntax::SyntaxTheme) -> Vec<rune:
         .into_iter()
         .filter_map(|(range, kind)| {
             let syntax = match kind {
-                gleaph_gql::highlight::HighlightKind::Keyword => Syntax::Keyword,
-                gleaph_gql::highlight::HighlightKind::String => Syntax::String,
-                gleaph_gql::highlight::HighlightKind::Number => Syntax::Number,
-                gleaph_gql::highlight::HighlightKind::Parameter => Syntax::Property,
-                gleaph_gql::highlight::HighlightKind::QuotedIdentifier => Syntax::Type,
-                gleaph_gql::highlight::HighlightKind::Punctuation => Syntax::Punctuation,
-                gleaph_gql::highlight::HighlightKind::Comment => Syntax::Comment,
+                leaph_gql::highlight::HighlightKind::Keyword => Syntax::Keyword,
+                leaph_gql::highlight::HighlightKind::String => Syntax::String,
+                leaph_gql::highlight::HighlightKind::Number => Syntax::Number,
+                leaph_gql::highlight::HighlightKind::Parameter => Syntax::Property,
+                leaph_gql::highlight::HighlightKind::QuotedIdentifier => Syntax::Type,
+                leaph_gql::highlight::HighlightKind::Punctuation => Syntax::Punctuation,
+                leaph_gql::highlight::HighlightKind::Comment => Syntax::Comment,
                 // Variables are ordinary ink: colouring every identifier would make the query
                 // stripes of colour with no meaning.
-                gleaph_gql::highlight::HighlightKind::Identifier => return None,
+                leaph_gql::highlight::HighlightKind::Identifier => return None,
             };
             Some((range, Paint::Kind(syntax)))
         })

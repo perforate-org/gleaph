@@ -2,7 +2,7 @@
 //!
 //! This crate is the single parser owner for the vendor `CREATE INDEX` / `DROP INDEX` syntax
 //! (ADR 0009, ADR 0012) and `CREATE CONSTRAINT` / `DROP CONSTRAINT` syntax (ADR 0030). It
-//! intentionally does not extend the general-purpose `gleaph-gql` grammar; Router and migration
+//! intentionally does not extend the general-purpose `leaph-gql` grammar; Router and migration
 //! tooling consume parsed, Gleaph-specific statements through separate entrypoints at this
 //! boundary.
 
@@ -18,12 +18,12 @@
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
-use gleaph_gql::types::EdgeDirection;
 use gleaph_graph_kernel::index::IndexedPropertyKind;
 use gleaph_graph_kernel::provisioning::init_args::{
     TextDocumentLimit, TextLanguage, TextPositions, TextStopWords,
 };
 use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
+use leaph_gql::types::EdgeDirection;
 
 /// One parsed Gleaph property-index statement: `CREATE INDEX` or `DROP INDEX` (ADR 0009,
 /// ADR 0012).
@@ -313,7 +313,7 @@ pub fn try_parse(query: &str) -> Option<Result<Vec<IndexDdlStatement>, IndexDdlP
     if raw_upper.starts_with("CREATE INDEX") || raw_upper.starts_with("DROP INDEX") {
         return Some(parse(raw_trimmed));
     }
-    let lexical = gleaph_gql::lexer::tokenize_with_comments(query).ok()?;
+    let lexical = leaph_gql::lexer::tokenize_with_comments(query).ok()?;
     let is_index = first_two_idents_are(&lexical.tokens, "CREATE", "INDEX")
         || first_two_idents_are(&lexical.tokens, "DROP", "INDEX");
     if !is_index {
@@ -343,7 +343,7 @@ pub fn try_parse(query: &str) -> Option<Result<Vec<IndexDdlStatement>, IndexDdlP
 pub fn try_parse_vector(
     query: &str,
 ) -> Option<Result<VectorIndexDdlStatement, VectorIndexDdlParseError>> {
-    // `gleaph_gql` tokenization deliberately follows its ISO literal rules, while this vendor DDL
+    // `leaph_gql` tokenization deliberately follows its ISO literal rules, while this vendor DDL
     // contract uses quoted option values. Strip comments locally before recognition so comments
     // do not make an otherwise valid vector declaration look like ordinary GQL.
     let stripped = strip_vector_comments(query);
@@ -571,11 +571,11 @@ pub fn try_parse_constraint(
     }
 }
 
-fn ident_is(token: &gleaph_gql::token::Token, expected: &str) -> bool {
-    matches!(token, gleaph_gql::token::Token::Ident(value) if value.eq_ignore_ascii_case(expected))
+fn ident_is(token: &leaph_gql::token::Token, expected: &str) -> bool {
+    matches!(token, leaph_gql::token::Token::Ident(value) if value.eq_ignore_ascii_case(expected))
 }
 
-fn first_two_idents_are(tokens: &[gleaph_gql::token::Spanned], first: &str, second: &str) -> bool {
+fn first_two_idents_are(tokens: &[leaph_gql::token::Spanned], first: &str, second: &str) -> bool {
     tokens
         .first()
         .is_some_and(|token| ident_is(&token.token, first))

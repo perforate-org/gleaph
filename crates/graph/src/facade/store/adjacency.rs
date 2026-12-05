@@ -69,7 +69,7 @@ impl GraphStore {
             let mut sidecar_values: Vec<(
                 crate::index::catalog_context::IndexMembershipRef,
                 gleaph_graph_kernel::entry::PropertyId,
-                gleaph_gql::Value,
+                leaph_gql::Value,
             )> = Vec::new();
             GraphStore::for_each_indexed_edge_property_value_on_edge(
                 canonical.owner_vertex_id,

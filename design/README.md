@@ -22,7 +22,7 @@ written and kept is in `AGENTS.md` (Design Documents).
 
 - [GQL stack layers](gql/layers.md)
 - [Gleaph GQL extension syntax](gql/extension-syntax.md)
-- [GQL syntax support](gql/syntax-support.md)
+- [GQL syntax support](https://github.com/perforate-org/leaph/blob/main/docs/syntax-support.md) (in perforate-org/leaph, with the parser)
 - [Physical plan contract](gql/plan-format.md)
 - [Execution rules](execution/pipeline.md)
 - [Group variables](execution/group-variables.md)

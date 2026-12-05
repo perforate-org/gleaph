@@ -19,8 +19,6 @@
     )
 )]
 
-use gleaph_gql::value::Value;
-use gleaph_gql::value_to_index_key_bytes;
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_pocket_ic_tests::{
     FederationEnv, GRAPH_NAME, bulk_load_as_admin, bulk_load_status_as_admin, ensure_edge_label,
@@ -31,6 +29,8 @@ use gleaph_router::types::{
     AtomicInsertPropertyV1, AtomicInsertVertexV1, BulkLoadChunkV1, BulkLoadCommand, BulkLoadEdgeV1,
     BulkLoadEndpointV1, BulkLoadPropertyEndpointV1, BulkLoadPublicStateV1, BulkLoadStatusPage,
 };
+use leaph_gql::value::Value;
+use leaph_gql::value_to_index_key_bytes;
 
 fn graph(name: &str) -> Option<String> {
     Some(name.to_owned())

@@ -1,7 +1,7 @@
 //! §14.8 FOR statement: unnest a list expression into rows.
 
-use gleaph_gql::Value;
-use gleaph_gql::ast::Expr;
+use leaph_gql::Value;
+use leaph_gql::ast::Expr;
 
 use super::super::error::PlanQueryError;
 use super::super::row::PlanRow;
@@ -68,7 +68,7 @@ fn unnest_row(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::ast::{Expr, ExprKind};
+    use leaph_gql::ast::{Expr, ExprKind};
 
     use crate::facade::GraphStore;
 

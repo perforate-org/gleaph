@@ -8,12 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroUsize;
 
 use crate::gql::build_router_block_plan;
-use gleaph_gql::program_modification::classify_program;
-use gleaph_gql::type_check::NoSchema;
 use gleaph_gql_ic::decode_gql_params_blob;
-use gleaph_gql_planner::PhysicalPlan;
-use gleaph_gql_planner::plan::PlanOp;
-use gleaph_gql_planner::wire::encode_block_plans;
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::heap_cache::{CacheLimits, HeapLruCache};
 use gleaph_graph_kernel::plan_exec::{GqlExecutionMode, GqlQueryResult, ReadMode};
@@ -22,6 +17,11 @@ use gleaph_prepared_api::{
     PreparedOperationRecord, PreparedRegistration, PreparedSortSpec,
 };
 use gleaph_prepared_runtime::parse_prepared_source;
+use leaph_gql::program_modification::classify_program;
+use leaph_gql::type_check::NoSchema;
+use leaph_gql_planner::PhysicalPlan;
+use leaph_gql_planner::plan::PlanOp;
+use leaph_gql_planner::wire::encode_block_plans;
 
 use crate::execution_path::check_prepared_execution_path;
 use crate::facade::stable::ROUTER_PREPARED_PLANS;
@@ -54,8 +54,8 @@ pub use gleaph_prepared_api::MAX_PREPARED_BATCH;
 
 #[derive(Clone, Debug)]
 pub(crate) struct PreparedQueryCache {
-    _program: gleaph_gql::ast::GqlProgram,
-    _comments: Vec<gleaph_gql::token::Comment>,
+    _program: leaph_gql::ast::GqlProgram,
+    _comments: Vec<leaph_gql::token::Comment>,
     pub(crate) plan: PhysicalPlan,
     pub(crate) plan_blob: Vec<u8>,
     requires_write_path: bool,
@@ -122,7 +122,7 @@ pub(crate) fn plan_prepared_query(
 }
 
 fn plan_prepared_program(
-    program: &gleaph_gql::ast::GqlProgram,
+    program: &leaph_gql::ast::GqlProgram,
     caller: Principal,
     forced_graph_id: Option<GraphId>,
 ) -> Result<(PhysicalPlan, GraphId, bool), RouterError> {
@@ -132,7 +132,7 @@ fn plan_prepared_program(
         None => graph_context::resolve_graph_context(&store, program, caller)?,
     };
     let seed = graph_context::session_graph_seed(&store, resolved, caller);
-    gleaph_gql::validate::validate_with_seed(program, Some(&seed))
+    leaph_gql::validate::validate_with_seed(program, Some(&seed))
         .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
     let tx = program
         .transaction_activity
@@ -873,7 +873,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
     // use the default eventual-read consistency.
     if mode == GqlExecutionMode::Query
         && let Some(plan) = plans.first()
-        && gleaph_gql_planner::plan_contains_search(plan)
+        && leaph_gql_planner::plan_contains_search(plan)
         && let Some(result) = crate::gql_search::try_execute_gql_search_with_anchor_embedding(
             crate::gql_search::SearchEntry {
                 plan,
@@ -1011,7 +1011,7 @@ fn lower_prepared_for_execution(
 fn normalize_prepared_sort(
     metadata: &PreparedOperation,
     sort: &[PreparedSortSpec],
-) -> Result<(PreparedSortSignature, Vec<gleaph_gql::ast::SortItem>), RouterError> {
+) -> Result<(PreparedSortSignature, Vec<leaph_gql::ast::SortItem>), RouterError> {
     let allowed: BTreeSet<&str> = metadata
         .allowed_sorts
         .iter()
@@ -1047,13 +1047,13 @@ fn normalize_prepared_sort(
             key: spec.key.clone(),
             descending,
         });
-        items.push(gleaph_gql::ast::SortItem {
-            span: gleaph_gql::token::Span::DUMMY,
-            expr: gleaph_gql::ast::Expr::var(&spec.key),
+        items.push(leaph_gql::ast::SortItem {
+            span: leaph_gql::token::Span::DUMMY,
+            expr: leaph_gql::ast::Expr::var(&spec.key),
             direction: Some(if descending {
-                gleaph_gql::ast::SortDirection::Desc
+                leaph_gql::ast::SortDirection::Desc
             } else {
-                gleaph_gql::ast::SortDirection::Asc
+                leaph_gql::ast::SortDirection::Asc
             }),
             null_order: None,
         });
@@ -1140,7 +1140,7 @@ pub(crate) fn prepare_sorted_cache(
     let body = tx.body.as_mut().ok_or_else(|| {
         RouterError::InvalidArgument("prepared query has no statement body".into())
     })?;
-    let gleaph_gql::ast::Statement::Query(query) = &mut body.first else {
+    let leaph_gql::ast::Statement::Query(query) = &mut body.first else {
         return Err(RouterError::InvalidArgument(
             "prepared sort requires a query statement".into(),
         ));
@@ -1148,13 +1148,13 @@ pub(crate) fn prepare_sorted_cache(
     let result = query.left.result.as_mut().ok_or_else(|| {
         RouterError::InvalidArgument("prepared sort requires a result statement".into())
     })?;
-    let order_by = gleaph_gql::ast::OrderByClause {
-        span: gleaph_gql::token::Span::DUMMY,
+    let order_by = leaph_gql::ast::OrderByClause {
+        span: leaph_gql::token::Span::DUMMY,
         items,
     };
     match result {
-        gleaph_gql::ast::ResultStatement::Return(return_statement) => {
-            let gleaph_gql::ast::ReturnBody::Items {
+        leaph_gql::ast::ResultStatement::Return(return_statement) => {
+            let leaph_gql::ast::ReturnBody::Items {
                 order_by: existing, ..
             } = &mut return_statement.body
             else {
@@ -1164,14 +1164,14 @@ pub(crate) fn prepare_sorted_cache(
             };
             *existing = Some(order_by);
         }
-        gleaph_gql::ast::ResultStatement::Select(select_statement) => {
+        leaph_gql::ast::ResultStatement::Select(select_statement) => {
             let existing = match &mut select_statement.body {
-                gleaph_gql::ast::SelectBody::Items { order_by, .. }
-                | gleaph_gql::ast::SelectBody::Star { order_by, .. } => order_by,
+                leaph_gql::ast::SelectBody::Items { order_by, .. }
+                | leaph_gql::ast::SelectBody::Star { order_by, .. } => order_by,
             };
             *existing = Some(order_by);
         }
-        gleaph_gql::ast::ResultStatement::Finish => {
+        leaph_gql::ast::ResultStatement::Finish => {
             return Err(RouterError::InvalidArgument(
                 "prepared sort requires a result statement".into(),
             ));
@@ -1219,7 +1219,7 @@ mod tests {
 
     use candid::Principal;
     use gleaph_gql_ic::graph_registry::{GraphRegistryEntry, GraphStatus, ProvisioningState};
-    use gleaph_gql_planner::plan::{PlanOp, ShortestPathCost};
+    use leaph_gql_planner::plan::{PlanOp, ShortestPathCost};
 
     #[test]
     fn prepared_block_plan_accepts_cost_by_inline_property() {

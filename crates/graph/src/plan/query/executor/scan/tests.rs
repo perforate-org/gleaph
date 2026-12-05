@@ -1,17 +1,17 @@
 use super::super::test_support::*;
 use crate::plan::query::executor::execute_plan_query_bindings_with_initial_rows;
-use gleaph_gql::parser;
-use gleaph_gql::type_check::NoSchema;
-use gleaph_gql_planner::PhysicalPlan;
-use gleaph_gql_planner::{PlanBuildOptions, build_plan_with_schema_and_options};
 use gleaph_graph_kernel::entry::EdgeInlinePropertyProfile;
 use gleaph_graph_kernel::entry::EdgeOrientation;
 use gleaph_graph_kernel::plan_exec::{
     EdgeOrderingPolicy, ResolvedEdgeLabel, ResolvedLabelTable, ResolvedVertexLabel,
 };
+use leaph_gql::parser;
+use leaph_gql::type_check::NoSchema;
+use leaph_gql_planner::PhysicalPlan;
+use leaph_gql_planner::{PlanBuildOptions, build_plan_with_schema_and_options};
 use pollster;
 
-/// Posting-key domain tags from `gleaph_gql::value_index_key` (private there; these tests
+/// Posting-key domain tags from `leaph_gql::value_index_key` (private there; these tests
 /// assert exact encoded bytes, so they pin the constants locally).
 const TAG_NUMERIC: u8 = 2;
 const TAG_TEXT: u8 = 6;
@@ -314,7 +314,7 @@ fn executes_equality_index_scan_with_sortable_key() {
 fn equality_index_scan_unifies_decimal_and_integer_key_with_final_filter() {
     let store = GraphStore::new();
     configure_test_index(&store);
-    let price = gleaph_gql::types::Decimal::parse("5.00").expect("decimal");
+    let price = leaph_gql::types::Decimal::parse("5.00").expect("decimal");
     let vid = store
         .insert_vertex_named(["IndexScanDecimalEq"], [("price", Value::Decimal(price))])
         .expect("insert vertex");
@@ -371,7 +371,7 @@ fn equality_index_scan_unifies_decimal_and_integer_key_with_final_filter() {
 fn equality_index_scan_unifies_float_and_decimal_key_with_final_filter() {
     let store = GraphStore::new();
     configure_test_index(&store);
-    let bound = gleaph_gql::types::Decimal::parse("1.5").expect("decimal");
+    let bound = leaph_gql::types::Decimal::parse("1.5").expect("decimal");
     let vid = store
         .insert_vertex_named(["IndexScanFloatEq"], [("score", Value::Float64(1.5))])
         .expect("insert vertex");
@@ -428,7 +428,7 @@ fn equality_index_scan_unifies_float_and_decimal_key_with_final_filter() {
 fn equality_index_scan_final_filter_drops_inexact_float_decimal_candidate() {
     let store = GraphStore::new();
     configure_test_index(&store);
-    let bound = gleaph_gql::types::Decimal::parse("0.1").expect("decimal");
+    let bound = leaph_gql::types::Decimal::parse("0.1").expect("decimal");
     let vid = store
         .insert_vertex_named(["IndexScanFloatInexact"], [("score", Value::Float64(0.1))])
         .expect("insert vertex");
@@ -596,7 +596,7 @@ fn equality_index_scan_final_filter_drops_inexact_nested_numeric_candidate() {
     let stored = Value::Record(vec![("score".into(), Value::Float64(0.1))]);
     let bound = Value::Record(vec![(
         "score".into(),
-        Value::Decimal(gleaph_gql::types::Decimal::parse("0.1").expect("decimal")),
+        Value::Decimal(leaph_gql::types::Decimal::parse("0.1").expect("decimal")),
     )]);
     let vid = store
         .insert_vertex_named(["IndexScanRecordInexact"], [("profile", stored)])
@@ -826,7 +826,7 @@ fn executes_text_prefix_index_scan_with_between_and_dedup() {
 #[cfg(feature = "cypher")]
 #[test]
 fn executes_like_prefix_fusion_agrees_with_residual_only_scan() {
-    use gleaph_gql::ast::StringPredicateKind;
+    use leaph_gql::ast::StringPredicateKind;
 
     // The fused interval is a superset by construction; the residual full-
     // pattern check owns correctness. Feed the mock a uselessly wide hit set
@@ -1073,7 +1073,7 @@ fn text_prefix_non_text_parameter_falls_back_to_node_scan() {
 /// a TEXT prefix anchor for range-indexed properties.
 fn plan_query_with_table_stats(
     input: &str,
-    stats: &gleaph_gql_planner::stats::TableStats,
+    stats: &leaph_gql_planner::stats::TableStats,
 ) -> PhysicalPlan {
     let program = parser::parse(input).expect("parse");
     let tx = program
@@ -1100,8 +1100,8 @@ fn plan_query_with_table_stats(
 /// interval simulation over the seeded names, then the residual filter decides.
 #[test]
 fn executes_cypher_startswith_pushdown_boundary_row_sets() {
-    use gleaph_gql_planner::plan::ScanValue as SV;
-    use gleaph_gql_planner::stats::TableStats;
+    use leaph_gql_planner::plan::ScanValue as SV;
+    use leaph_gql_planner::stats::TableStats;
 
     let store = GraphStore::new();
     configure_test_index(&store);
@@ -1209,7 +1209,7 @@ fn executes_cypher_startswith_pushdown_boundary_row_sets() {
             )
             .expect("literal bound"),
         };
-        let (low, high) = gleaph_gql::value_index_key::text_prefix_range_bounds(&pattern_value)
+        let (low, high) = leaph_gql::value_index_key::text_prefix_range_bounds(&pattern_value)
             .expect("text pattern interval");
         let index = MockPropertyIndex::default();
         let mut interval_hits: Vec<(Vec<u8>, PostingHit)> = Vec::new();
@@ -1287,7 +1287,7 @@ fn executes_cypher_startswith_pushdown_boundary_row_sets() {
 
 #[test]
 fn executes_cypher_not_startswith_stays_residual_with_correct_rows() {
-    use gleaph_gql_planner::stats::TableStats;
+    use leaph_gql_planner::stats::TableStats;
 
     let store = GraphStore::new();
     configure_test_index(&store);
@@ -1699,7 +1699,7 @@ fn executes_edge_text_prefix_parameter_pattern_with_exact_between_bytes() {
 fn is_edge_startswith_residual_on(expr: &Expr, var: &str, property: &str) -> bool {
     let ExprKind::StringPredicate {
         expr: lhs,
-        kind: gleaph_gql::ast::StringPredicateKind::StartsWith,
+        kind: leaph_gql::ast::StringPredicateKind::StartsWith,
         negated: false,
         ..
     } = &expr.kind
@@ -1781,7 +1781,7 @@ fn executes_cypher_edge_surplus_startswith_conjunct_filters_through_residual() {
 /// planner can select the leading edge index anchor; passing `None` yields the
 /// unindexed plan used as the pushdown red-proof twin.
 fn plan_with_optional_edge_index_stats(input: &str, indexed_prop: Option<&str>) -> PhysicalPlan {
-    let mut stats = gleaph_gql_planner::TableStats::default();
+    let mut stats = leaph_gql_planner::TableStats::default();
     if let Some(prop) = indexed_prop {
         stats.indexed_edge_properties.insert(prop.to_string());
     }
@@ -1809,7 +1809,7 @@ fn plan_with_optional_edge_index_stats(input: &str, indexed_prop: Option<&str>) 
 fn is_edge_like_residual_on(expr: &Expr, var: &str, property: &str) -> bool {
     let ExprKind::StringPredicate {
         expr: lhs,
-        kind: gleaph_gql::ast::StringPredicateKind::Like,
+        kind: leaph_gql::ast::StringPredicateKind::Like,
         negated: false,
         ..
     } = &expr.kind
@@ -2179,7 +2179,7 @@ fn edge_inlist_with_non_equality_comparison_fails_closed() {
 /// Parses a Cypher-dialect query with `weight` registered as an indexed edge
 /// property so the planner can select the leading edge index anchor.
 fn plan_with_edge_inlist_stats(input: &str) -> PhysicalPlan {
-    let mut stats = gleaph_gql_planner::TableStats::default();
+    let mut stats = leaph_gql_planner::TableStats::default();
     stats.indexed_edge_properties.insert("weight".to_string());
     let program = parser::parse(input).unwrap_or_else(|err| panic!("parse error: {err}"));
     let tx = program
@@ -4861,8 +4861,8 @@ fn parsed_edge_range_path_level_where_binds_projected_rows() {
 
 use super::super::context::QueryExprEvaluator;
 
-fn ordered_delivery_stats() -> gleaph_gql_planner::stats::TableStats {
-    let mut stats = gleaph_gql_planner::stats::TableStats::default();
+fn ordered_delivery_stats() -> leaph_gql_planner::stats::TableStats {
+    let mut stats = leaph_gql_planner::stats::TableStats::default();
     stats.label_cardinality.insert("OrdDel".to_string(), 100);
     stats.range_indexed_vertex_properties.insert("score".into());
     stats
@@ -5020,7 +5020,7 @@ fn ordered_delivery_row_set_matches_residual_path() {
     let input = "MATCH (v:OrdDel) WHERE v.score >= 20 RETURN v.score AS score ORDER BY score";
     let eligible = plan_query_with_table_stats(input, &ordered_delivery_stats());
     let residual =
-        plan_query_with_table_stats(input, &gleaph_gql_planner::stats::TableStats::default());
+        plan_query_with_table_stats(input, &leaph_gql_planner::stats::TableStats::default());
 
     let (store, index) = ordered_delivery_fixture(20);
     let _catalog = crate::index::catalog_context::enter_vertex_indexed(&[
@@ -5061,7 +5061,7 @@ fn ordered_delivery_row_set_matches_residual_path() {
 /// the intent from the same plan falls back to the full sort and returns identical rows.
 #[test]
 fn topk_gate_routes_between_ordered_and_fallback_paths() {
-    use gleaph_gql_planner::ordered_delivery::mark_leading_index_scan_ordered;
+    use leaph_gql_planner::ordered_delivery::mark_leading_index_scan_ordered;
 
     let input =
         "MATCH (v:OrdDel) WHERE v.score >= 10 RETURN v.score AS score ORDER BY score LIMIT 3";

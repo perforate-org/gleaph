@@ -46,7 +46,6 @@ use gleaph_bulk_load_api::{
 use gleaph_cli::embed::{
     AdminIngestVertexEmbeddingBatchArgs, EmbedIngestTransport, IngestPlan, run_with_transport,
 };
-use gleaph_gql::Value;
 use gleaph_gql_ic::{GqlWireRows, wire::encode_gql_params_blob};
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
 use gleaph_pocket_ic_tests::{
@@ -56,6 +55,7 @@ use gleaph_pocket_ic_tests::{
 };
 use gleaph_prepared_api::PreparedRegistration;
 use gleaph_router::types::AdminAttachVectorIndexShardArgs;
+use leaph_gql::Value;
 
 const EMBEDDING_NAME: &str = "embedding";
 const DIMS: usize = 8;

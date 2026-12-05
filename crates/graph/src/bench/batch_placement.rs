@@ -8,12 +8,12 @@ use crate::facade::EdgeHandle;
 use crate::facade::mutation_executor::GraphMutationExecutor;
 use crate::facade::{BatchEdgeInput, GraphStore};
 use canbench_rs::bench;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::EdgeOrientation;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{
     EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId, PropertyId,
 };
+use leaph_gql::Value;
 use std::hint::black_box;
 
 fn label_id(name: &str) -> EdgeLabelId {

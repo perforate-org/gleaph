@@ -10,7 +10,7 @@
 use super::insert_bench_vertex_named;
 use crate::facade::GraphStore;
 use canbench_rs::bench;
-use gleaph_gql::Value;
+use leaph_gql::Value;
 use std::hint::black_box;
 
 const VERTEX_COUNT: u32 = 32_768;

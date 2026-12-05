@@ -9,7 +9,6 @@
 use crate::facade::GraphStore;
 use crate::facade::mutation_executor::GraphMutationExecutor;
 use canbench_rs::bench;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::canonical_export::{
     CanonicalExportRequest, CanonicalExportScope, CanonicalExportTarget, CanonicalInlineProjection,
     MAX_CANONICAL_EXPORT_PAGE_ITEMS,
@@ -19,6 +18,7 @@ use gleaph_graph_kernel::entry::{
     EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, GraphId, IndexNameId,
 };
 use gleaph_graph_kernel::index::{EdgeIndexDirection, PhysicalIndexId};
+use leaph_gql::Value;
 use std::hint::black_box;
 
 /// Seeded canonical facts per export page. Int64 facts are far below the page byte

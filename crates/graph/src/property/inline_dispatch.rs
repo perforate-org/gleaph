@@ -2,9 +2,9 @@
 
 use crate::edge_inline_property_scalar_codec::ScalarDecoder;
 use crate::facade::catalog_edge_label_from_wire;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::{PropertyId, TaggedEdgeLabelId};
 use gleaph_graph_kernel::plan_exec::{ResolvedInlineSchema, ResolvedInlineStructField};
+use leaph_gql::Value;
 
 use crate::index::catalog_context::IndexMembershipRef;
 

@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gleaph_gql::parser;
+use leaph_gql::parser;
 
 use crate::config::{self, LoadedConfig};
 use crate::remote::RemoteTransport;
@@ -83,7 +83,7 @@ pub enum GrantsError {
 fn validate(display: &str, source: &str) -> Result<(), GrantsError> {
     let program =
         parser::parse(source).map_err(|e| GrantsError::Invalid(display.into(), e.to_string()))?;
-    let flags = gleaph_gql::program_modification::classify_program(&program);
+    let flags = leaph_gql::program_modification::classify_program(&program);
     if flags.has_data_modification || flags.has_call_procedure || flags.has_catalog_modification {
         return Err(GrantsError::Invalid(
             display.into(),

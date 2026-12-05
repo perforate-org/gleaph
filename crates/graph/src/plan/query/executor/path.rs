@@ -5,16 +5,16 @@ use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gleaph_gql::Value;
+use leaph_gql::Value;
 
 use crate::facade::topology::EdgeInlinePropertyBatch;
 use crate::facade::topology::EdgeInlinePropertyBatchScratch;
-use gleaph_gql::types::EdgeDirection;
-use gleaph_gql_planner::BindingLayout;
-use gleaph_gql_planner::plan::{PlanOp, ShortestMode, ShortestPathCost, Str};
 use gleaph_graph_kernel::entry::EdgeOrder;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{Edge, EdgeDirectedness, EdgeLabelId};
+use leaph_gql::types::EdgeDirection;
+use leaph_gql_planner::BindingLayout;
+use leaph_gql_planner::plan::{PlanOp, ShortestMode, ShortestPathCost, Str};
 
 #[cfg(all(feature = "canbench", target_family = "wasm"))]
 use canbench_rs::bench_scope;

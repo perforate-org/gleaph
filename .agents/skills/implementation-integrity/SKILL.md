@@ -80,7 +80,7 @@ matches are better than wildcard arms when a new variant must force a decision.
 
 ## 4. Preserve boundaries
 
-- Keep Gleaph-specific syntax and execution rules out of `gleaph-gql` and `gleaph-gql-planner`.
+- Keep Gleaph-specific syntax and execution rules out of `leaph-gql` and `leaph-gql-planner`.
 - Router owns orchestration, catalogs, names, and global schema; Graph owns graph storage/execution;
   indexes own their lookup state.
 - Project only the minimum physical or resolved data needed across a wire. Do not create a second

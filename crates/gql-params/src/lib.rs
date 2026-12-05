@@ -16,9 +16,9 @@
 //!
 //! A blanket `impl<T: Into<GqlValue>> IntoGqlParam for T` cannot coexist with
 //! `impl IntoGqlParam for candid::Principal`: the orphan rule allows the `candid` crate to add
-//! `From<candid::Principal> for gleaph_gql_value::Value` in a future version, so the two impls
+//! `From<candid::Principal> for leaph_gql_value::Value` in a future version, so the two impls
 //! are treated as potentially overlapping (E0119). The explicit per-type impls mirror the
-//! `From` conversions `gleaph-gql-value` provides, and keep the `Principal` special case
+//! `From` conversions `leaph-gql-value` provides, and keep the `Principal` special case
 //! conflict-free.
 
 #![expect(
@@ -32,15 +32,15 @@ use serde::Serialize;
 use std::fmt;
 
 /// Logical GQL path element (opaque element ids, no Candid derives).
-pub use gleaph_gql_value::types::PathElement as GqlPathElement;
+pub use leaph_gql_value::types::PathElement as GqlPathElement;
 
 /// Principal extension used by named GQL parameters (wire-compatible with the Router's
 /// principal parameter decode).
 pub use gleaph_gql_ic_wire::PrincipalValue;
 /// Logical GQL value shared by dynamic GQL, prepared operations, and procedures.
-pub use gleaph_gql_value::Value as GqlValue;
+pub use leaph_gql_value::Value as GqlValue;
 /// Error returned when a logical GQL value cannot be compact-binary encoded.
-pub use gleaph_gql_value::ValueBinaryError;
+pub use leaph_gql_value::ValueBinaryError;
 
 /// Named GQL parameters: ordered `(name, value)` pairs.
 ///
@@ -77,7 +77,7 @@ impl From<String> for GqlQuery {
 /// Types that can be bound as a named GQL parameter.
 ///
 /// Implemented for the standard [`GqlValue`] conversions (mirroring the `From` impls in
-/// `gleaph-gql-value`) and for `candid::Principal`. Custom types — for example generated
+/// `leaph-gql-value`) and for `candid::Principal`. Custom types — for example generated
 /// binding parameter structs — implement this trait directly.
 pub trait IntoGqlParam {
     /// Convert this value into a logical GQL value.
@@ -484,7 +484,7 @@ mod tests {
 
     #[test]
     fn path_element_converts_to_logical_gql_element() {
-        use gleaph_gql_value::types::PathElementId;
+        use leaph_gql_value::types::PathElementId;
 
         let vertex = PathElement::Vertex(VertexPathElementId([9, 8, 7, 6, 5, 4, 3, 2]));
         let vertex_gql = vertex.clone().into_gql();

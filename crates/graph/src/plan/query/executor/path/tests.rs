@@ -11,9 +11,6 @@ use path_test_helpers::*;
 
 mod path_test_helpers {
     use crate::plan::query::executor::test_support::*;
-    use gleaph_gql::Value;
-    use gleaph_gql::types::PathElement;
-    use gleaph_gql_planner::plan::PhysicalPlan;
     use gleaph_graph_kernel::entry::{
         EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId, PropertyId,
     };
@@ -23,6 +20,9 @@ mod path_test_helpers {
         ResolvedEdgeLabel, ResolvedLabelTable, ResolvedProperty, ResolvedPropertyTable,
         ResolvedVertexLabel,
     };
+    use leaph_gql::Value;
+    use leaph_gql::types::PathElement;
+    use leaph_gql_planner::plan::PhysicalPlan;
 
     pub const PATH_ID_KEY: ElementIdEncodingKey = ElementIdEncodingKey::host_test_fixture();
 
@@ -301,8 +301,8 @@ mod path_test_helpers {
     pub fn cast_expr_to_float32(expr: Expr) -> Expr {
         Expr::new(ExprKind::Cast {
             expr: Box::new(expr),
-            target: gleaph_gql::ast::ValueType::Float32 {
-                keyword: gleaph_gql::ast::Keyword::new("FLOAT32"),
+            target: leaph_gql::ast::ValueType::Float32 {
+                keyword: leaph_gql::ast::Keyword::new("FLOAT32"),
             },
         })
     }
@@ -333,7 +333,7 @@ mod path_test_helpers {
     }
 
     pub fn weighted_decimal_precision_cost_expr() -> Expr {
-        use gleaph_gql::types::Decimal;
+        use leaph_gql::types::Decimal;
         Expr::new(ExprKind::CaseSimple {
             operand: Box::new(inline_property_cost_call("e")),
             when_clauses: vec![
@@ -933,7 +933,7 @@ fn shortest_k_group_returns_one_row_with_path_list() {
                 project(var("p"), "p"),
                 project(
                     Expr::new(ExprKind::Cardinality {
-                        keyword: gleaph_gql::ast::Keyword::new("CARDINALITY"),
+                        keyword: leaph_gql::ast::Keyword::new("CARDINALITY"),
                         expr: Box::new(Expr::new(ExprKind::Variable("p".into()))),
                     }),
                     "path_count",
@@ -1615,7 +1615,7 @@ fn setup_stale_mid_diamond_graph(store: &GraphStore) -> (VertexId, VertexId) {
 
 #[test]
 fn stale_mid_diamond_weighted_search_finds_cheaper_three_hop_path() {
-    use gleaph_gql_planner::plan::{ShortestMode, VarLenSpec};
+    use leaph_gql_planner::plan::{ShortestMode, VarLenSpec};
     let store = GraphStore::new();
     let (s, dst) = setup_stale_mid_diamond_graph(&store);
     let road = catalog_edge_label("WgtRoad");

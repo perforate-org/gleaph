@@ -3,9 +3,9 @@
 
 use super::helpers::lara_label;
 use super::{EdgeHandle, GraphStore};
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeLabelId};
 use gleaph_graph_kernel::entry::{EdgeOrientation, VertexId};
+use leaph_gql::Value;
 use std::{collections::BTreeMap, hint::black_box};
 
 #[cfg(all(feature = "canbench", target_family = "wasm"))]

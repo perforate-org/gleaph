@@ -8,7 +8,6 @@ use crate::facade::stable::INDEX_BUILD_TOUCHED_SUBJECTS;
 use crate::init::IndexInitArgs;
 use canbench_rs::bench;
 use candid::{Encode, Principal};
-use gleaph_gql::{Value, value_to_index_key_bytes};
 use gleaph_graph_kernel::canonical_export::CanonicalIndexableFact;
 use gleaph_graph_kernel::entry::{GraphId, IndexNameId, PropertyId};
 use gleaph_graph_kernel::federation::{IndexPurgeKind, ShardId};
@@ -20,6 +19,7 @@ use gleaph_graph_kernel::index::{
     MAX_INDEX_VALUE_KEY_BYTES, PhysicalIndexId, PostingHit, PostingHitPage, PostingRangeRequest,
     PropertyIntersectionPage, RegisterIndexBuildRequest,
 };
+use leaph_gql::{Value, value_to_index_key_bytes};
 use std::cell::Cell;
 use std::hint::black_box;
 
@@ -609,8 +609,8 @@ fn setup_numeric_range_store() -> (IndexStore, Principal) {
     (store, owner)
 }
 
-fn numeric_range_bounds(value: i64, op: gleaph_gql::ast::CmpOp) -> (Vec<u8>, Vec<u8>) {
-    gleaph_gql::range_bounds(&Value::Int64(value), op).expect("range bounds")
+fn numeric_range_bounds(value: i64, op: leaph_gql::ast::CmpOp) -> (Vec<u8>, Vec<u8>) {
+    leaph_gql::range_bounds(&Value::Int64(value), op).expect("range bounds")
 }
 
 /// Seed a TEXT posting domain: 1024 `user_%04d` postings plus 4 `sel_*`
@@ -652,7 +652,7 @@ fn text_prefix_lookup_request(low: Vec<u8>, high: Vec<u8>) -> LookupRangePageReq
 #[bench(raw)]
 fn bench_lookup_range_page_text_prefix_selective_first_page() -> canbench_rs::BenchResult {
     let (store, _owner) = setup_text_prefix_store();
-    let (low, high) = gleaph_gql::text_prefix_range_bounds(&Value::Text("sel".to_string()))
+    let (low, high) = leaph_gql::text_prefix_range_bounds(&Value::Text("sel".to_string()))
         .expect("selective prefix bounds");
     // Sanity receipt outside the measured closure: the narrow interval hits
     // exactly the 4 selective postings.
@@ -677,7 +677,7 @@ fn bench_lookup_range_page_text_prefix_selective_first_page() -> canbench_rs::Be
 #[bench(raw)]
 fn bench_lookup_range_page_text_domain_full_first_page() -> canbench_rs::BenchResult {
     let (store, _owner) = setup_text_prefix_store();
-    let (low, high) = gleaph_gql::text_prefix_range_bounds(&Value::Text(String::new()))
+    let (low, high) = leaph_gql::text_prefix_range_bounds(&Value::Text(String::new()))
         .expect("full-domain prefix bounds");
     let receipt = store
         .lookup_range_page(&text_prefix_lookup_request(low.clone(), high.clone()))
@@ -700,7 +700,7 @@ fn bench_lookup_range_page_text_domain_full_first_page() -> canbench_rs::BenchRe
 #[bench(raw)]
 fn bench_lookup_range_page_between_first_page() -> canbench_rs::BenchResult {
     let (store, _owner) = setup_numeric_range_store();
-    let (low, high) = numeric_range_bounds(1024, gleaph_gql::ast::CmpOp::Ge);
+    let (low, high) = numeric_range_bounds(1024, leaph_gql::ast::CmpOp::Ge);
     let req = LookupRangePageRequest {
         physical_index_id: BENCH_PHYSICAL_INDEX_ID,
         property_id: RANGE_BENCH_PROPERTY,
@@ -721,7 +721,7 @@ fn bench_lookup_range_page_between_first_page() -> canbench_rs::BenchResult {
 #[bench(raw)]
 fn bench_lookup_range_page_between_resumed_page() -> canbench_rs::BenchResult {
     let (store, _owner) = setup_numeric_range_store();
-    let (low, high) = numeric_range_bounds(1024, gleaph_gql::ast::CmpOp::Ge);
+    let (low, high) = numeric_range_bounds(1024, leaph_gql::ast::CmpOp::Ge);
     let first = store
         .lookup_range_page(&LookupRangePageRequest {
             physical_index_id: BENCH_PHYSICAL_INDEX_ID,
@@ -782,7 +782,7 @@ fn bench_lookup_range_page_between_sparse_range() -> canbench_rs::BenchResult {
 #[bench(raw)]
 fn bench_lookup_range_page_between_numeric_domain_boundary() -> canbench_rs::BenchResult {
     let (store, _owner) = setup_numeric_range_store();
-    let (low, high) = numeric_range_bounds(0, gleaph_gql::ast::CmpOp::Ge);
+    let (low, high) = numeric_range_bounds(0, leaph_gql::ast::CmpOp::Ge);
     let req = LookupRangePageRequest {
         physical_index_id: BENCH_PHYSICAL_INDEX_ID,
         property_id: RANGE_BENCH_PROPERTY,
@@ -855,7 +855,7 @@ fn setup_range_intersection_store(sieve_count: usize) -> (IndexStore, Principal,
 #[bench(raw)]
 fn bench_lookup_range_intersection_page_full_range_one_sieve() -> canbench_rs::BenchResult {
     let (store, _owner, eq_value) = setup_range_intersection_store(1);
-    let (low, high) = numeric_range_bounds(0, gleaph_gql::ast::CmpOp::Ge);
+    let (low, high) = numeric_range_bounds(0, leaph_gql::ast::CmpOp::Ge);
     let req = LookupRangeIntersectionPageRequest {
         range_physical_index_id: BENCH_PHYSICAL_INDEX_ID,
         range_property_id: RANGE_INTERSECTION_PROPERTY,
@@ -894,7 +894,7 @@ fn bench_lookup_range_intersection_page_full_range_one_sieve() -> canbench_rs::B
 #[bench(raw)]
 fn bench_lookup_range_intersection_page_full_range_four_sieves() -> canbench_rs::BenchResult {
     let (store, _owner, eq_value) = setup_range_intersection_store(4);
-    let (low, high) = numeric_range_bounds(0, gleaph_gql::ast::CmpOp::Ge);
+    let (low, high) = numeric_range_bounds(0, leaph_gql::ast::CmpOp::Ge);
     let equal_specs = (0..4)
         .map(|i| {
             IndexEqualSpec::vertex(
@@ -937,7 +937,7 @@ fn bench_lookup_range_intersection_page_full_range_four_sieves() -> canbench_rs:
 #[bench(raw)]
 fn bench_lookup_range_intersection_page_full_range_eight_sieves() -> canbench_rs::BenchResult {
     let (store, _owner, eq_value) = setup_range_intersection_store(8);
-    let (low, high) = numeric_range_bounds(0, gleaph_gql::ast::CmpOp::Ge);
+    let (low, high) = numeric_range_bounds(0, leaph_gql::ast::CmpOp::Ge);
     let equal_specs = (0..8)
         .map(|i| {
             IndexEqualSpec::vertex(
@@ -1031,7 +1031,7 @@ fn bench_lookup_range_intersection_page_sparse_survivor() -> canbench_rs::BenchR
 fn bench_lookup_range_intersection_page_scattered_survivor_four_sieves() -> canbench_rs::BenchResult
 {
     let (store, _owner, eq_value) = setup_range_intersection_scattered_store(4);
-    let (low, high) = numeric_range_bounds(-1, gleaph_gql::ast::CmpOp::Ge);
+    let (low, high) = numeric_range_bounds(-1, leaph_gql::ast::CmpOp::Ge);
     let equal_specs = (0..4)
         .map(|i| {
             IndexEqualSpec::vertex(
@@ -1211,7 +1211,7 @@ fn setup_range_intersection_adversarial_store() -> (IndexStore, Principal, Vec<u
 #[bench(raw)]
 fn bench_lookup_range_intersection_page_adversarial_span() -> canbench_rs::BenchResult {
     let (store, _owner, eq_value) = setup_range_intersection_adversarial_store();
-    let (low, high) = numeric_range_bounds(-1, gleaph_gql::ast::CmpOp::Ge);
+    let (low, high) = numeric_range_bounds(-1, leaph_gql::ast::CmpOp::Ge);
     let req = LookupRangeIntersectionPageRequest {
         range_physical_index_id: BENCH_PHYSICAL_INDEX_ID,
         range_property_id: RANGE_INTERSECTION_ADVERSARIAL_PROPERTY,
@@ -1519,7 +1519,7 @@ fn bench_posting_range_and_purge_with_physical_prefix() -> canbench_rs::BenchRes
             )
             .expect("purge bench posting insert");
     }
-    let (low, high) = numeric_range_bounds(1024, gleaph_gql::ast::CmpOp::Ge);
+    let (low, high) = numeric_range_bounds(1024, leaph_gql::ast::CmpOp::Ge);
     let range_request = LookupRangePageRequest {
         physical_index_id,
         property_id: PURGE_BENCH_PROPERTY,

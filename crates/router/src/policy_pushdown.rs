@@ -39,14 +39,14 @@ use gleaph_auth::{
     CompiledPredicate, GrantSubject, PredicateChain, PredicateChainHop, PredicateHopDirection,
     PredicateLiteral, PredicateOp, PredicateValue, Privilege,
 };
-use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
-use gleaph_gql::types::{EdgeDirection, LabelExpr};
-use gleaph_gql_planner::plan::{
+use gleaph_graph_kernel::entry::{EdgeLabelId, GraphId, PropertyId, VertexLabelId};
+use gleaph_graph_kernel::heap_cache::{CacheLimits, HeapLruCache};
+use leaph_gql::ast::{CmpOp, Expr, ExprKind};
+use leaph_gql::types::{EdgeDirection, LabelExpr};
+use leaph_gql_planner::plan::{
     EdgeLabelRef, NodeLabelRef, PROPERTY_FILTER_STAGE_POLICY_CHAIN, PhysicalPlan, PlanOp,
     ScanValue, SemiHop, Str,
 };
-use gleaph_graph_kernel::entry::{EdgeLabelId, GraphId, PropertyId, VertexLabelId};
-use gleaph_graph_kernel::heap_cache::{CacheLimits, HeapLruCache};
 
 use crate::facade::auth;
 use crate::facade::store::RouterStore;
@@ -66,7 +66,7 @@ pub(crate) struct ResolvedComparison {
     pub(crate) property_id: u32,
     pub(crate) property_name: String,
     pub(crate) op: PredicateOp,
-    pub(crate) value: gleaph_gql::Value,
+    pub(crate) value: leaph_gql::Value,
 }
 
 /// One resolved chain hop ([ADR 0082]): catalog names re-resolved, destination
@@ -100,7 +100,7 @@ impl ResolvedChain {
             return None;
         }
         let last_hop = self.hops.last()?;
-        matches!(terminal.value, gleaph_gql::Value::Extension(_)).then_some((terminal, last_hop))
+        matches!(terminal.value, leaph_gql::Value::Extension(_)).then_some((terminal, last_hop))
     }
 }
 
@@ -408,13 +408,13 @@ fn encode_fingerprint_row(
 fn resolve_constant(
     caller: &Principal,
     value: PredicateValue,
-) -> Result<gleaph_gql::Value, RouterError> {
+) -> Result<leaph_gql::Value, RouterError> {
     Ok(match value {
         PredicateValue::MsgCaller => gleaph_gql_ic::principal_to_value(*caller),
-        PredicateValue::Literal(PredicateLiteral::Bool(b)) => gleaph_gql::Value::Bool(b),
-        PredicateValue::Literal(PredicateLiteral::Int(i)) => gleaph_gql::Value::Int64(i),
-        PredicateValue::Literal(PredicateLiteral::Float(f)) => gleaph_gql::Value::Float64(f),
-        PredicateValue::Literal(PredicateLiteral::String(s)) => gleaph_gql::Value::Text(s),
+        PredicateValue::Literal(PredicateLiteral::Bool(b)) => leaph_gql::Value::Bool(b),
+        PredicateValue::Literal(PredicateLiteral::Int(i)) => leaph_gql::Value::Int64(i),
+        PredicateValue::Literal(PredicateLiteral::Float(f)) => leaph_gql::Value::Float64(f),
+        PredicateValue::Literal(PredicateLiteral::String(s)) => leaph_gql::Value::Text(s),
     })
 }
 
@@ -589,7 +589,7 @@ fn decide_site(
                 let mut right =
                     reverse_probe_ops(variable.as_ref(), group.label_name.as_str(), chain);
                 right.push(PlanOp::Materialize {
-                    columns: vec![gleaph_gql_planner::plan::ProjectColumn {
+                    columns: vec![leaph_gql_planner::plan::ProjectColumn {
                         expr: Expr::new(ExprKind::Variable(variable.as_ref().to_owned())),
                         alias: Some(variable.clone()),
                     }],
@@ -1072,7 +1072,7 @@ fn reverse_seed_indexed(
 /// caller's terminal vertices first, then reverse-expands each hop (flipped
 /// direction over the same edge label) to derive candidate source vertices.
 fn reverse_probe_ops(source: &str, source_label: &str, chain: &ResolvedChain) -> Vec<PlanOp> {
-    use gleaph_gql_planner::plan::ProjectColumn;
+    use leaph_gql_planner::plan::ProjectColumn;
 
     let last_hop = chain.hops.last().expect("chains hold at least one hop");
     let mut ops = vec![PlanOp::IndexScan {
@@ -1241,7 +1241,7 @@ fn unioned_probes(mut probes: Vec<Vec<PlanOp>>) -> Option<Vec<PlanOp>> {
     while let Some(prefix) = probes.pop() {
         let mut combined = prefix;
         combined.push(PlanOp::SetOperation {
-            op: gleaph_gql::ast::SetOp::UnionAll,
+            op: leaph_gql::ast::SetOp::UnionAll,
             right: Box::new(PhysicalPlan::from_ops(acc)),
         });
         acc = combined;
@@ -1565,8 +1565,8 @@ mod tests {
         // Constants differ per invoking caller ([ADR 0075]).
         let constant_a = &a.groups[0].rows[0].comparisons[0].value;
         let constant_b = &b.groups[0].rows[0].comparisons[0].value;
-        assert!(matches!(constant_a, gleaph_gql::Value::Extension(_)));
-        assert!(matches!(constant_b, gleaph_gql::Value::Extension(_)));
+        assert!(matches!(constant_a, leaph_gql::Value::Extension(_)));
+        assert!(matches!(constant_b, leaph_gql::Value::Extension(_)));
         assert_ne!(constant_a, constant_b);
 
         assert_ne!(a.fingerprint, b.fingerprint, "callers never share a key");
@@ -1602,7 +1602,7 @@ mod tests {
                     property_id: 30,
                     property_name: "visibility".to_owned(),
                     op: PredicateOp::Eq,
-                    value: gleaph_gql::Value::Text("public".to_owned()),
+                    value: leaph_gql::Value::Text("public".to_owned()),
                 }],
             }],
         });
@@ -1675,7 +1675,7 @@ mod tests {
                         property_id: 30,
                         property_name: "visibility".to_owned(),
                         op: PredicateOp::Eq,
-                        value: gleaph_gql::Value::Text("public".to_owned()),
+                        value: leaph_gql::Value::Text("public".to_owned()),
                     }],
                 }],
             }],
@@ -1880,7 +1880,7 @@ mod tests {
         let mut plan = PhysicalPlan::from_ops(vec![PlanOp::IndexScan {
             variable: "p".into(),
             property: "email".into(),
-            value: ScanValue::Literal(gleaph_gql::Value::Text("a@example.com".into())),
+            value: ScanValue::Literal(leaph_gql::Value::Text("a@example.com".into())),
             cmp: CmpOp::Eq,
             property_projection: None,
             ordered_by_sort: None,
@@ -2206,6 +2206,6 @@ mod tests {
     /// two crates that cannot depend on each other. Pin the values together here.
     #[test]
     fn conditional_policy_hop_bound_matches_the_parser() {
-        assert_eq!(gleaph_auth::MAX_CHAIN_HOPS, gleaph_gql::MAX_CHAIN_HOPS);
+        assert_eq!(gleaph_auth::MAX_CHAIN_HOPS, leaph_gql::MAX_CHAIN_HOPS);
     }
 }

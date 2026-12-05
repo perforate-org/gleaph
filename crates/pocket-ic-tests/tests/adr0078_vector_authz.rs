@@ -56,7 +56,6 @@
 )]
 
 use candid::{Decode, Encode, Principal};
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
 use gleaph_graph_kernel::plan_exec::{GqlQueryResult, ReadMode};
@@ -69,6 +68,7 @@ use gleaph_pocket_ic_tests::{
     ensure_property, ensure_vertex_label, install_single_shard_federation, install_vector_canister,
 };
 use gleaph_router::types::AdminAttachVectorIndexShardArgs;
+use leaph_gql::Value;
 
 const EMBEDDING_NAME: &str = "adr0078_doc_vec";
 const INDEX_ID: u32 = 1;

@@ -23,14 +23,14 @@ use crate::facade::stable::reservation_catalog::ProofShard;
 use crate::state::RouterError;
 use crate::types::{EdgeLabelId, PropertyId, VertexLabelId};
 use candid::Principal;
-use gleaph_gql::ast::{EdgeTypeDef, GraphTypeDefinition, GraphTypeElement, ValueType};
-use gleaph_gql::type_check::collect_graph_type_vocabulary;
-use gleaph_gql_planner::{LabelUseIntent, PhysicalPlan, PropertyUseIntent};
 use gleaph_graph_kernel::entry::{EdgeInlinePropertyProfile, GraphId};
 use gleaph_graph_kernel::plan_exec::{
     EdgeOrderingPolicy, ResolvedEdgeLabel, ResolvedInlineSchema, ResolvedLabelTable,
     ResolvedProperty, ResolvedPropertyTable, ResolvedVertexLabel,
 };
+use leaph_gql::ast::{EdgeTypeDef, GraphTypeDefinition, GraphTypeElement, ValueType};
+use leaph_gql::type_check::collect_graph_type_vocabulary;
+use leaph_gql_planner::{LabelUseIntent, PhysicalPlan, PropertyUseIntent};
 
 use super::{RouterStore, validate_metadata_name};
 
@@ -60,7 +60,7 @@ const MAX_INLINE_RECORD_DEPTH: usize = 4;
 
 fn flatten_inline_record_fields(
     prefix: &str,
-    fields: &[gleaph_gql::ast::RecordFieldType],
+    fields: &[leaph_gql::ast::RecordFieldType],
     depth: usize,
     output: &mut Vec<InlineStructFieldSpec>,
 ) -> Result<(), RouterError> {

@@ -11,10 +11,10 @@
     reason = "existing violations; remove each lint as the crate becomes clean of it"
 )]
 
-use gleaph_gql::ast::GqlProgram;
-use gleaph_gql::parser;
-use gleaph_gql::program_modification::classify_program;
-use gleaph_gql::token::Comment;
+use leaph_gql::ast::GqlProgram;
+use leaph_gql::parser;
+use leaph_gql::program_modification::classify_program;
+use leaph_gql::token::Comment;
 
 /// Failure while compiling a prepared GQL source string.
 #[derive(Debug, thiserror::Error)]

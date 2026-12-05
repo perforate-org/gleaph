@@ -19,14 +19,14 @@
 )]
 
 use candid::{Decode, Encode};
-use gleaph_gql::Value;
-use gleaph_gql::value_to_index_key_bytes;
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::index::{PhysicalIndexId, PostingHit};
 use gleaph_pocket_ic_tests::{
     create_vertex_property_index, ensure_property, gql_mutate_result_as_admin, gql_query_as_admin,
     install_single_shard_federation,
 };
+use leaph_gql::Value;
+use leaph_gql::value_to_index_key_bytes;
 
 const INDEX_NAME: &str = "adr0060_person_age";
 const BOUNDARY_OPS: usize = 300;

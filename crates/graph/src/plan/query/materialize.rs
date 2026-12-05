@@ -2,9 +2,9 @@
 
 use std::collections::HashMap;
 
-use gleaph_gql::Value;
-use gleaph_gql_planner::{OutputBindingKind, OutputColumn, OutputSchema};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
+use leaph_gql::Value;
+use leaph_gql_planner::{OutputBindingKind, OutputColumn, OutputSchema};
 
 use super::error::PlanQueryError;
 use super::executor::{
@@ -199,9 +199,9 @@ pub fn hydrate_plan_rows(
 mod tests {
     use super::*;
     use crate::facade::GraphStore;
-    use gleaph_gql::Value;
-    use gleaph_gql_planner::plan::Str;
-    use gleaph_gql_planner::{OutputBindingKind, OutputColumn};
+    use leaph_gql::Value;
+    use leaph_gql_planner::plan::Str;
+    use leaph_gql_planner::{OutputBindingKind, OutputColumn};
 
     #[test]
     fn hydrates_all_row_bindings_when_schema_empty() {

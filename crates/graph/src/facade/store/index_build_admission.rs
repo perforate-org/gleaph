@@ -35,7 +35,7 @@ use crate::facade::maintenance_timer;
 use crate::index::canonical_export::{reserve_build_dml, validate_build_dml};
 use crate::index::catalog_context::IndexMembershipRef;
 use crate::property::{PropertyIndexOp, PropertyValueChange, index_ops_for_value_change};
-use gleaph_gql::Value;
+use leaph_gql::Value;
 
 /// Traps an index-build fence rejection that occurs after the first canonical write of the
 /// mutation (for example a slot-move rekey), so the IC rolls the whole message back instead of

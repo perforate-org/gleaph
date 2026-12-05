@@ -16,7 +16,6 @@
 )]
 
 use candid::Encode;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::federation::{
     ENCODED_VERTEX_ID_BYTES, ElementIdEncodingKey, RouterError, encode_global_vertex_id,
 };
@@ -34,6 +33,7 @@ use gleaph_router::types::{
     AtomicInsertEdgeV1, AtomicInsertEndpointV1, AtomicInsertOperationV1, AtomicInsertPropertyV1,
     AtomicInsertRequest, AtomicInsertRequestV1, AtomicInsertResponse, AtomicInsertVertexV1,
 };
+use leaph_gql::Value;
 
 fn ordered_vertex_request(key: &str) -> AtomicInsertRequest {
     AtomicInsertRequest::V1(AtomicInsertRequestV1 {

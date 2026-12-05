@@ -16,16 +16,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gleaph_gql::Value;
-use gleaph_gql::ast::{Expr, ExprKind};
 use gleaph_gql_ic::{UniqueKeyOutcome, UniqueKeyRejection, encode_unique_value};
-use gleaph_gql_planner::PhysicalPlan;
-use gleaph_gql_planner::plan::{PlanOp, SetPlanItem};
 use gleaph_graph_kernel::entry::{GraphId, PropertyId, VertexLabelId};
 use gleaph_graph_kernel::plan_exec::{
     ConstrainedPropertyDispatch, MutationId, ResolvedLabelTable, ResolvedPropertyTable,
     UniqueClaimDispatch,
 };
+use leaph_gql::Value;
+use leaph_gql::ast::{Expr, ExprKind};
+use leaph_gql_planner::PhysicalPlan;
+use leaph_gql_planner::plan::{PlanOp, SetPlanItem};
 
 use crate::facade::stable::constraint_catalog::{
     UniqueEnforcementStrategy, active_constrained_properties_for_graph, bump_drop_scan_generation,
@@ -139,8 +139,8 @@ impl RouterStore {
         resolved_properties: &ResolvedPropertyTable,
     ) -> Result<PlannedUniqueClaims, RouterError> {
         let insert_vertices: Vec<(
-            &[gleaph_gql_planner::plan::NodeLabelRef],
-            &[gleaph_gql_planner::plan::PropertyAssignment],
+            &[leaph_gql_planner::plan::NodeLabelRef],
+            &[leaph_gql_planner::plan::PropertyAssignment],
         )> = plans
             .iter()
             .flat_map(|plan| plan.ops().iter())
@@ -766,16 +766,16 @@ mod tests {
     /// Plans a single statement block from GQL text (no stats / no schema), mirroring the dispatch
     /// path's plan source closely enough to exercise admission against real planner output.
     fn plans_for(query: &str) -> Vec<PhysicalPlan> {
-        let program = gleaph_gql::parser::parse(query).expect("parse");
+        let program = leaph_gql::parser::parse(query).expect("parse");
         let tx = program
             .transaction_activity
             .as_ref()
             .expect("transaction activity");
         let block = tx.body.as_ref().expect("statement block");
-        let plan = gleaph_gql_planner::build_block_plan_with_schema(
+        let plan = leaph_gql_planner::build_block_plan_with_schema(
             block,
             None,
-            &gleaph_gql::type_check::NoSchema,
+            &leaph_gql::type_check::NoSchema,
         )
         .expect("build plan");
         vec![plan]

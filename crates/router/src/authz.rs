@@ -8,7 +8,7 @@
 //! names the missing privilege or resource.
 //!
 //! Boundary rules:
-//! - `gleaph-gql` / `gleaph-gql-planner` stay generic; this module lives in the Router and
+//! - `leaph-gql` / `leaph-gql-planner` stay generic; this module lives in the Router and
 //!   consumes only their public types. Catalog ids are resolved through the graph-scoped
 //!   catalogs ([`RouterStore`]) at extraction time.
 //! - Every [`PlanOp`] variant is matched exhaustively with no wildcard op arm, so a future
@@ -57,15 +57,15 @@ use gleaph_auth::{
     Direction, GrantSubject, GraphOperation, GraphPrivilege, GraphResource, MetadataScope,
     Privilege,
 };
-use gleaph_gql::ast::{Expr, ExprKind};
-use gleaph_gql::type_check::PropertySchema as _;
-use gleaph_gql::types::{EdgeDirection, LabelExpr};
-use gleaph_gql_planner::expr_children::for_each_immediate_child_expr;
-use gleaph_gql_planner::plan::{
+use gleaph_graph_kernel::entry::{EdgeLabelId, GraphId, PropertyId, VertexLabelId};
+use leaph_gql::ast::{Expr, ExprKind};
+use leaph_gql::type_check::PropertySchema as _;
+use leaph_gql::types::{EdgeDirection, LabelExpr};
+use leaph_gql_planner::expr_children::for_each_immediate_child_expr;
+use leaph_gql_planner::plan::{
     EdgeLabelRef, NodeLabelRef, PhysicalPlan, PlanOp, RemovePlanItem, SearchProviderPlan,
     SetPlanItem, ShortestPathCost,
 };
-use gleaph_graph_kernel::entry::{EdgeLabelId, GraphId, PropertyId, VertexLabelId};
 
 use crate::facade::stable::graph_catalog;
 use crate::facade::store::RouterStore;
@@ -497,11 +497,11 @@ fn access_chain_root(expr: &Expr) -> Option<String> {
 /// Whether a `ProjectColumn` hydrates a vertex record (bare `Variable(v)` reference with
 /// no alias) — this is the shape `RETURN a` and `RETURN b, c` take, and it forces a full
 /// property read.
-fn col_has_vertex_hydration(col: &gleaph_gql_planner::plan::ProjectColumn) -> bool {
+fn col_has_vertex_hydration(col: &leaph_gql_planner::plan::ProjectColumn) -> bool {
     matches!(col.expr.kind, ExprKind::Variable(_)) && col.alias.is_none()
 }
 
-fn project_column_var(col: &gleaph_gql_planner::plan::ProjectColumn) -> Option<String> {
+fn project_column_var(col: &leaph_gql_planner::plan::ProjectColumn) -> Option<String> {
     match &col.expr.kind {
         ExprKind::Variable(v) => Some(v.clone()),
         _ => None,
@@ -1753,11 +1753,11 @@ fn collect_expr_reads(expr: &Expr, scope: &mut Scope) {
 /// and an aggregate still nested in an expression. `COUNT(v)` counts bindings and reads
 /// no value; every other aggregate carries its operand's value into the result.
 fn collect_aggregate_operand(
-    func: gleaph_gql::ast::AggregateFunc,
+    func: leaph_gql::ast::AggregateFunc,
     operand: &Expr,
     scope: &mut Scope,
 ) {
-    if func == gleaph_gql::ast::AggregateFunc::Count {
+    if func == leaph_gql::ast::AggregateFunc::Count {
         collect_identity_operand(operand, scope);
     } else {
         collect_expr_reads(operand, scope);
@@ -2752,8 +2752,8 @@ pub(crate) fn explain_prepared_authorization(
 mod tests {
     use super::*;
     use gleaph_auth::GrantState;
-    use gleaph_gql_planner::plan::Str;
     use ic_stable_structures::DefaultMemoryImpl;
+    use leaph_gql_planner::plan::Str;
     use std::collections::BTreeSet;
 
     const NOW_NS: u64 = 1_000;
@@ -3291,11 +3291,11 @@ mod tests {
     /// value is atomic and must be covered by a `READ_PROPERTY` row.
     #[test]
     fn unconstrained_output_with_property_access_stays_tenancy_only() {
-        use gleaph_gql::ast::Expr;
+        use leaph_gql::ast::Expr;
         let plan = PhysicalPlan::from_ops(vec![
             full_map_scan("n", None),
             PlanOp::Project {
-                columns: vec![gleaph_gql_planner::plan::ProjectColumn {
+                columns: vec![leaph_gql_planner::plan::ProjectColumn {
                     expr: Expr::new(ExprKind::PropertyAccess {
                         expr: Box::new(Expr::var("n")),
                         property: "name".into(),
@@ -3316,11 +3316,11 @@ mod tests {
     /// reads no physical property — it is topology-only and takes the marker path.
     #[test]
     fn unconstrained_output_with_element_id_takes_marker() {
-        use gleaph_gql::ast::Expr;
+        use leaph_gql::ast::Expr;
         let plan = PhysicalPlan::from_ops(vec![
             full_map_scan("a", None),
             PlanOp::Project {
-                columns: vec![gleaph_gql_planner::plan::ProjectColumn {
+                columns: vec![leaph_gql_planner::plan::ProjectColumn {
                     expr: Expr::new(ExprKind::ElementId(Box::new(Expr::var("a")))),
                     alias: None,
                 }],
@@ -3345,13 +3345,13 @@ mod tests {
     /// it is topology-only and takes the marker path.
     #[test]
     fn unconstrained_output_with_count_takes_marker() {
-        use gleaph_gql::ast::Expr;
+        use leaph_gql::ast::Expr;
         let plan = PhysicalPlan::from_ops(vec![
             full_map_scan("a", None),
             PlanOp::Aggregate {
                 group_by: vec![],
-                aggregates: vec![gleaph_gql_planner::plan::AggregateSpec {
-                    func: gleaph_gql::ast::AggregateFunc::Count,
+                aggregates: vec![leaph_gql_planner::plan::AggregateSpec {
+                    func: leaph_gql::ast::AggregateFunc::Count,
                     expr: Some(Expr::var("a")),
                     expr2: None,
                     distinct: false,
@@ -3378,7 +3378,7 @@ mod tests {
     #[test]
     fn property_reading_vars_descend_into_nested_plans() {
         let sub_plan = vec![PlanOp::Project {
-            columns: vec![gleaph_gql_planner::plan::ProjectColumn {
+            columns: vec![leaph_gql_planner::plan::ProjectColumn {
                 expr: Expr::new(ExprKind::PropertyAccess {
                     expr: Box::new(Expr::new(ExprKind::Variable("n".into()))),
                     property: "name".into(),
@@ -3468,7 +3468,7 @@ mod tests {
         PlanOp::Project {
             columns: exprs
                 .into_iter()
-                .map(|expr| gleaph_gql_planner::plan::ProjectColumn { expr, alias: None })
+                .map(|expr| leaph_gql_planner::plan::ProjectColumn { expr, alias: None })
                 .collect(),
             distinct: false,
         }
@@ -3561,8 +3561,8 @@ mod tests {
                 "collect operand",
                 PlanOp::Aggregate {
                     group_by: vec![],
-                    aggregates: vec![gleaph_gql_planner::plan::AggregateSpec {
-                        func: gleaph_gql::ast::AggregateFunc::Collect,
+                    aggregates: vec![leaph_gql_planner::plan::AggregateSpec {
+                        func: leaph_gql::ast::AggregateFunc::Collect,
                         expr: Some(Expr::var("n")),
                         expr2: None,
                         distinct: false,
@@ -3575,8 +3575,8 @@ mod tests {
             (
                 "let value",
                 PlanOp::Let {
-                    bindings: vec![gleaph_gql::ast::LetBinding {
-                        span: gleaph_gql::token::Span::DUMMY,
+                    bindings: vec![leaph_gql::ast::LetBinding {
+                        span: leaph_gql::token::Span::DUMMY,
                         variable: "x".to_owned(),
                         value: Expr::var("n"),
                     }],
@@ -3684,7 +3684,7 @@ mod tests {
                 stage: 0,
             },
             PlanOp::Project {
-                columns: vec![gleaph_gql_planner::plan::ProjectColumn {
+                columns: vec![leaph_gql_planner::plan::ProjectColumn {
                     expr: property_access("n", "name"),
                     alias: None,
                 }],
@@ -3719,13 +3719,13 @@ mod tests {
     }
 
     fn property_access(var: &str, property: &str) -> Expr {
-        use gleaph_gql::ast::ExprKind;
+        use leaph_gql::ast::ExprKind;
         Expr::new(ExprKind::Compare {
             left: Box::new(Expr::new(ExprKind::PropertyAccess {
                 expr: Box::new(Expr::new(ExprKind::Variable(var.into()))),
                 property: property.into(),
             })),
-            op: gleaph_gql::ast::CmpOp::Gt,
+            op: leaph_gql::ast::CmpOp::Gt,
             right: Box::new(Expr::new(ExprKind::Variable("x".into()))),
         })
     }
@@ -3743,8 +3743,8 @@ mod tests {
         PlanOp::IndexScan {
             variable: var.into(),
             property: property.into(),
-            value: gleaph_gql_planner::plan::ScanValue::Parameter("p".into()),
-            cmp: gleaph_gql::ast::CmpOp::Eq,
+            value: leaph_gql_planner::plan::ScanValue::Parameter("p".into()),
+            cmp: leaph_gql::ast::CmpOp::Eq,
             property_projection: projection_keys
                 .map(|keys| keys.iter().map(|k| Rc::from(*k)).collect::<Rc<[Str]>>()),
             ordered_by_sort: None,
@@ -3880,11 +3880,11 @@ mod tests {
         assert!(reqs.graphs.get(&GRAPH_RAW).expect("demands").unattributed);
     }
 
-    fn intersect_spec(property: &str) -> gleaph_gql_planner::plan::IndexScanSpec {
-        gleaph_gql_planner::plan::IndexScanSpec {
+    fn intersect_spec(property: &str) -> leaph_gql_planner::plan::IndexScanSpec {
+        leaph_gql_planner::plan::IndexScanSpec {
             property: property.into(),
-            value: gleaph_gql_planner::plan::ScanValue::Parameter("p".into()),
-            cmp: gleaph_gql::ast::CmpOp::Eq,
+            value: leaph_gql_planner::plan::ScanValue::Parameter("p".into()),
+            cmp: leaph_gql::ast::CmpOp::Eq,
         }
     }
 
@@ -3963,12 +3963,12 @@ mod tests {
         assert!(multi.graphs.get(&GRAPH_RAW).expect("demands").unattributed);
     }
 
-    fn conditional_candidate(property: &str) -> gleaph_gql_planner::plan::ConditionalScanCandidate {
-        gleaph_gql_planner::plan::ConditionalScanCandidate {
+    fn conditional_candidate(property: &str) -> leaph_gql_planner::plan::ConditionalScanCandidate {
+        leaph_gql_planner::plan::ConditionalScanCandidate {
             param_name: "p".into(),
             property: property.into(),
             variable: "n".into(),
-            cmp: gleaph_gql::ast::CmpOp::Eq,
+            cmp: leaph_gql::ast::CmpOp::Eq,
         }
     }
 
@@ -4190,8 +4190,8 @@ mod tests {
         grants
     }
 
-    fn assignment(name: &str, _var: &str) -> gleaph_gql_planner::plan::PropertyAssignment {
-        gleaph_gql_planner::plan::PropertyAssignment {
+    fn assignment(name: &str, _var: &str) -> leaph_gql_planner::plan::PropertyAssignment {
+        leaph_gql_planner::plan::PropertyAssignment {
             name: name.into(),
             // Literal values keep insert demands exactly CREATE; no expression reads.
             value: literal_text(name),
@@ -4199,7 +4199,7 @@ mod tests {
     }
 
     fn literal_text(text: &str) -> Expr {
-        Expr::new(ExprKind::Literal(gleaph_gql::Value::Text(text.into())))
+        Expr::new(ExprKind::Literal(leaph_gql::Value::Text(text.into())))
     }
 
     #[test]
@@ -4308,7 +4308,7 @@ mod tests {
             path_var: None,
             emit_edge_binding: false,
             emit_path_binding: false,
-            mode: gleaph_gql_planner::plan::ShortestMode::AnyShortest,
+            mode: leaph_gql_planner::plan::ShortestMode::AnyShortest,
             direction: EdgeDirection::PointingRight,
             label: node_label_of_edge("KNOWS"),
             label_expr: None,
@@ -4328,7 +4328,7 @@ mod tests {
             path_var: None,
             emit_edge_binding: false,
             emit_path_binding: false,
-            mode: gleaph_gql_planner::plan::ShortestMode::AnyShortest,
+            mode: leaph_gql_planner::plan::ShortestMode::AnyShortest,
             direction: EdgeDirection::PointingLeft,
             label: node_label_of_edge("KNOWS"),
             label_expr: None,
@@ -4416,13 +4416,13 @@ mod tests {
     // ───── ADR 0078: vector-search requirement extraction ─────
 
     fn vector_search_op(binding: &str, index_name: &str) -> PlanOp {
-        use gleaph_gql_planner::plan::{SearchOutputKind, SearchOutputPlan, SearchProviderPlan};
+        use leaph_gql_planner::plan::{SearchOutputKind, SearchOutputPlan, SearchProviderPlan};
         PlanOp::Search {
             binding: binding.into(),
             provider: SearchProviderPlan::VectorIndex {
                 text: None,
                 index_name: vec![Str::from(index_name)],
-                query: Expr::new(ExprKind::Literal(gleaph_gql::Value::Bytes(vec![0; 4]))),
+                query: Expr::new(ExprKind::Literal(leaph_gql::Value::Bytes(vec![0; 4]))),
                 limit: Expr::int(10),
                 filter: None,
             },
@@ -4567,7 +4567,7 @@ mod tests {
     }
 
     fn hybrid_search_op(binding: &str, vector_index: &str, text_index: &str) -> PlanOp {
-        use gleaph_gql_planner::plan::{SearchProviderPlan, TextRetrieverPlan};
+        use leaph_gql_planner::plan::{SearchProviderPlan, TextRetrieverPlan};
         let mut op = vector_search_op(binding, vector_index);
         if let PlanOp::Search {
             provider: SearchProviderPlan::VectorIndex { text, .. },
@@ -4576,7 +4576,7 @@ mod tests {
         {
             *text = Some(Box::new(TextRetrieverPlan {
                 index_name: vec![Str::from(text_index)],
-                query: Expr::new(ExprKind::Literal(gleaph_gql::Value::Text("q".into()))),
+                query: Expr::new(ExprKind::Literal(leaph_gql::Value::Text("q".into()))),
                 vector_weight: None,
                 text_weight: None,
             }));
@@ -4645,7 +4645,7 @@ mod tests {
 
     /// Expand hop carrying a fused `GLEAPH.VECTOR.*` edge-inline vector predicate.
     fn vector_predicate_expand(direction: EdgeDirection, label: Option<&str>) -> PlanOp {
-        use gleaph_gql_planner::plan::{EdgeVectorMetric, ScanValue};
+        use leaph_gql_planner::plan::{EdgeVectorMetric, ScanValue};
         let mut op = expand(direction, label);
         if let PlanOp::Expand {
             edge_inline_vector_predicate,
@@ -4653,11 +4653,11 @@ mod tests {
         } = &mut op
         {
             *edge_inline_vector_predicate =
-                Some(gleaph_gql_planner::plan::EdgeInlineVectorPredicate {
+                Some(leaph_gql_planner::plan::EdgeInlineVectorPredicate {
                     metric: EdgeVectorMetric::L2Squared,
                     query: ScanValue::Parameter("q".into()),
-                    op: gleaph_gql::ast::CmpOp::Le,
-                    threshold: ScanValue::Literal(gleaph_gql::Value::Float32(0.5)),
+                    op: leaph_gql::ast::CmpOp::Le,
+                    threshold: ScanValue::Literal(leaph_gql::Value::Float32(0.5)),
                 });
         }
         op
@@ -4729,8 +4729,8 @@ mod tests {
     /// with and without the op.
     #[test]
     fn semi_apply_chain_adds_no_requirements() {
-        use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
-        use gleaph_gql_planner::plan::SemiHop;
+        use leaph_gql::ast::{CmpOp, Expr, ExprKind};
+        use leaph_gql_planner::plan::SemiHop;
 
         let terminal = Expr::new(ExprKind::Compare {
             left: Box::new(Expr::new(ExprKind::PropertyAccess {
@@ -4738,7 +4738,7 @@ mod tests {
                 property: "age".to_owned(),
             })),
             op: CmpOp::Eq,
-            right: Box::new(Expr::new(ExprKind::Literal(gleaph_gql::Value::Int64(3)))),
+            right: Box::new(Expr::new(ExprKind::Literal(leaph_gql::Value::Int64(3)))),
         });
         let base_scan = scan("d", Some("Person"), &[]);
         let with_chain = vec![

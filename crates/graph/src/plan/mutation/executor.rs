@@ -11,13 +11,7 @@ use crate::facade::{EdgeHandle, GraphStore};
 use crate::gql_execution_context::GqlExecutionContext;
 use crate::plan::query::validate_and_decode_inline_struct;
 use crate::property::{ensure_persistable, ensure_property_id};
-use gleaph_gql::Value;
-use gleaph_gql::ast::ExprKind;
-use gleaph_gql::types::EdgeDirection;
 use gleaph_gql_ic::{UniqueKeyOutcome, encode_unique_value};
-use gleaph_gql_planner::plan::{
-    PhysicalPlan, PlanOp, ProjectColumn, RemovePlanItem, SetPlanItem, Str,
-};
 use gleaph_graph_kernel::entry::EdgeInlinePropertyProfile;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{ConstraintNameId, EdgeLabelId, PropertyId, VertexLabelId};
@@ -26,6 +20,12 @@ use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::plan_exec::{
     ConstrainedPropertyDispatch, LabelStatsDelta, MutationId, ResolvedInlineSchema,
     ResolvedInlineStructField,
+};
+use leaph_gql::Value;
+use leaph_gql::ast::ExprKind;
+use leaph_gql::types::EdgeDirection;
+use leaph_gql_planner::plan::{
+    PhysicalPlan, PlanOp, ProjectColumn, RemovePlanItem, SetPlanItem, Str,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -523,7 +523,7 @@ fn set_property_run_end(
             return false;
         };
         if variable.as_ref() != target
-            || !gleaph_gql_planner::collect_expr_variables(value).is_empty()
+            || !leaph_gql_planner::collect_expr_variables(value).is_empty()
         {
             return false;
         }
@@ -703,7 +703,7 @@ fn execute_set_item(
 fn execute_set_all_properties(
     store: &GraphStore,
     variable: &Str,
-    value: &gleaph_gql::ast::Expr,
+    value: &leaph_gql::ast::Expr,
     execution: &GqlExecutionContext,
     evaluator: &impl MutationPropertyExprEvaluation,
     bindings: &mut PlanMutationBindings,
@@ -985,7 +985,7 @@ fn project_procedure_yields(
 }
 
 fn procedure_yield_projection_value(
-    expr: &gleaph_gql::ast::Expr,
+    expr: &leaph_gql::ast::Expr,
     bindings: &PlanMutationBindings,
 ) -> Result<(String, Value), PlanMutationError> {
     match &expr.kind {
@@ -1702,7 +1702,7 @@ fn label_name_or_id(execution: &GqlExecutionContext, label_id: EdgeLabelId) -> S
 
 fn resolve_vertex_labels(
     execution: &GqlExecutionContext,
-    labels: &[gleaph_gql_planner::NodeLabelRef],
+    labels: &[leaph_gql_planner::NodeLabelRef],
 ) -> Result<Vec<VertexLabelId>, PlanMutationError> {
     labels
         .iter()
@@ -1719,7 +1719,7 @@ fn resolve_vertex_labels(
 
 fn resolve_edge_label(
     execution: &GqlExecutionContext,
-    label: Option<&gleaph_gql_planner::EdgeLabelRef>,
+    label: Option<&leaph_gql_planner::EdgeLabelRef>,
 ) -> Result<Option<EdgeLabelId>, PlanMutationError> {
     label
         .map(|label| {
@@ -1761,11 +1761,11 @@ mod tests {
     use crate::facade::canonical_undirected_owner;
     use crate::gql_execution_context::GqlExecutionContext;
     use crate::test_labels::install_test_edge_inline_property_profile;
-    use gleaph_gql::ast::{BinaryOp, CmpOp, Expr, ExprKind, TruthValue, UnaryOp};
-    use gleaph_gql::types::Decimal;
-    use gleaph_gql::{ExtensionValue, Value};
-    use gleaph_gql_planner::plan::PropertyAssignment;
     use gleaph_graph_kernel::entry::{EdgeSlotIndex, PropertyId, TaggedEdgeLabelId};
+    use leaph_gql::ast::{BinaryOp, CmpOp, Expr, ExprKind, TruthValue, UnaryOp};
+    use leaph_gql::types::Decimal;
+    use leaph_gql::{ExtensionValue, Value};
+    use leaph_gql_planner::plan::PropertyAssignment;
     use std::{any::Any, fmt};
 
     #[test]
@@ -3411,7 +3411,7 @@ mod tests {
 
     fn vertex_list_expr(var: &str) -> Expr {
         Expr::new(ExprKind::FunctionCall {
-            name: gleaph_gql::ast::ObjectName {
+            name: leaph_gql::ast::ObjectName {
                 parts: vec!["GLEAPH".into(), "VERTEX_LIST".into()],
             },
             args: vec![Expr::var(var)],
@@ -3421,7 +3421,7 @@ mod tests {
 
     fn empty_vertex_list_expr() -> Expr {
         Expr::new(ExprKind::FunctionCall {
-            name: gleaph_gql::ast::ObjectName {
+            name: leaph_gql::ast::ObjectName {
                 parts: vec!["GLEAPH".into(), "VERTEX_LIST".into()],
             },
             args: vec![],
@@ -3432,7 +3432,7 @@ mod tests {
     #[test]
     fn call_finalize_bulk_ingest_preserves_hot_forward_inline_properties() {
         use crate::facade::topology::EdgeInlinePropertyBatchScratch;
-        use gleaph_gql_planner::plan::YieldColumn;
+        use leaph_gql_planner::plan::YieldColumn;
 
         let store = GraphStore::new();
         let src = setup_finalize_call_hub_graph(&store);
@@ -3518,7 +3518,7 @@ mod tests {
 
     #[test]
     fn call_drain_deferred_maintenance_records_yield_columns() {
-        use gleaph_gql_planner::plan::{ProjectColumn, YieldColumn};
+        use leaph_gql_planner::plan::{ProjectColumn, YieldColumn};
 
         let store = GraphStore::new();
         let plan = PhysicalPlan::from_ops(vec![

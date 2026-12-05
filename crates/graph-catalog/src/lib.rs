@@ -22,16 +22,16 @@
 #[macro_use(concat_string)]
 extern crate concat_string;
 
-use gleaph_gql::ast::{
-    CreateGraphStatement, CreateGraphTypeStatement, DropGraphStatement, DropGraphTypeStatement,
-    GraphTypeDefinition, GraphTypeSpec, ObjectName, Statement, StatementBlock,
-};
-use gleaph_gql::type_check::GraphTypePropertySchema;
 use gleaph_graph_kernel::entry::{GraphId, GraphTypeId};
 use ic_stable_structures::{
     Memory, StableBTreeMap,
     storable::{Bound, Storable},
 };
+use leaph_gql::ast::{
+    CreateGraphStatement, CreateGraphTypeStatement, DropGraphStatement, DropGraphTypeStatement,
+    GraphTypeDefinition, GraphTypeSpec, ObjectName, Statement, StatementBlock,
+};
+use leaph_gql::type_check::GraphTypePropertySchema;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -587,7 +587,7 @@ impl Storable for GraphSchemaBinding {
     const BOUND: Bound = Bound::Unbounded;
 }
 
-fn definition_source(source: &str, span: gleaph_gql::token::Span) -> Result<String, CatalogError> {
+fn definition_source(source: &str, span: leaph_gql::token::Span) -> Result<String, CatalogError> {
     source
         .get(span.start..span.end)
         .map(str::to_owned)
@@ -601,7 +601,7 @@ fn definition_source(source: &str, span: gleaph_gql::token::Span) -> Result<Stri
 
 fn parse_definition_source(source: &str) -> Result<GraphTypeDefinition, CatalogError> {
     let query = format!("CREATE GRAPH TYPE __gleaph_cached_type {source}");
-    let program = gleaph_gql::parser::parse(&query)
+    let program = leaph_gql::parser::parse(&query)
         .map_err(|error| CatalogError::InvalidDefinition(error.to_string()))?;
     let body = program
         .transaction_activity
@@ -620,8 +620,8 @@ fn parse_definition_source(source: &str) -> Result<GraphTypeDefinition, CatalogE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::{ast::ObjectName, parser, type_check::PropertySchema};
     use ic_stable_structures::VectorMemory;
+    use leaph_gql::{ast::ObjectName, parser, type_check::PropertySchema};
     use std::collections::BTreeMap;
 
     const G: GraphId = GraphId::from_raw(1);

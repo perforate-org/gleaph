@@ -5,10 +5,10 @@ use super::error::PlanQueryError;
 use super::executor::{PlanBinding, PlanRow};
 use super::sort_keys::compare_sort_keys;
 use crate::plan::expr_evaluator::{eval_binary_expr, truthy};
-use gleaph_gql::Value;
-use gleaph_gql::ast::{AggregateFunc, BinaryOp, Expr, ExprKind, OrderByClause};
-use gleaph_gql::value::cmp::compare_values;
-use gleaph_gql_planner::plan::AggregateSpec;
+use leaph_gql::Value;
+use leaph_gql::ast::{AggregateFunc, BinaryOp, Expr, ExprKind, OrderByClause};
+use leaph_gql::value::cmp::compare_values;
+use leaph_gql_planner::plan::AggregateSpec;
 use std::cmp::Ordering;
 
 /// Row expression evaluation used while updating aggregate accumulators.
@@ -857,8 +857,8 @@ fn finalize_aggregate_row(
 mod tests {
     use super::*;
     use crate::plan::expr_evaluator::eval_compare_expr;
-    use gleaph_gql::ast::{AggregateFunc, CmpOp, SortDirection};
-    use gleaph_gql::token::Span;
+    use leaph_gql::ast::{AggregateFunc, CmpOp, SortDirection};
+    use leaph_gql::token::Span;
     use std::collections::BTreeMap;
 
     /// Minimal row evaluator for unit tests: `Variable` and `PropertyAccess` on
@@ -988,7 +988,7 @@ mod tests {
     fn validate_aggregate_specs_rejects_unknown_order_by_on_sum() {
         let ob = OrderByClause {
             span: Span::DUMMY,
-            items: vec![gleaph_gql::ast::SortItem {
+            items: vec![leaph_gql::ast::SortItem {
                 span: Span::DUMMY,
                 expr: Expr::new(ExprKind::Variable("x".into())),
                 direction: None,
@@ -1304,7 +1304,7 @@ mod tests {
         let eval = TestRowEval;
         let ob = OrderByClause {
             span: Span::DUMMY,
-            items: vec![gleaph_gql::ast::SortItem {
+            items: vec![leaph_gql::ast::SortItem {
                 span: Span::DUMMY,
                 expr: Expr::new(ExprKind::Variable("ord".into())),
                 direction: Some(SortDirection::Asc),

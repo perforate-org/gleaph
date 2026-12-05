@@ -5,11 +5,11 @@
 
 use std::collections::BTreeMap;
 
-use gleaph_gql::Value;
-use gleaph_gql::ast::{BinaryOp, CmpOp, Expr, ExprKind};
-use gleaph_gql::value::cmp::compare_values;
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::plan_exec::ExecutePlanResult;
+use leaph_gql::Value;
+use leaph_gql::ast::{BinaryOp, CmpOp, Expr, ExprKind};
+use leaph_gql::value::cmp::compare_values;
 
 use super::aggregate_merge::FederatedAggregateMerge;
 
@@ -204,8 +204,8 @@ fn eval_numeric_binary(op: BinaryOp, left: Value, right: Value) -> Result<Value,
 
 #[cfg(test)]
 mod tests {
-    use gleaph_gql::ast::{AggregateFunc, Expr, ExprKind};
     use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
+    use leaph_gql::ast::{AggregateFunc, Expr, ExprKind};
 
     use super::*;
     use crate::federation::aggregate_merge::AggregateMergeColumn;

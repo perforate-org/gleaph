@@ -22,7 +22,6 @@
 )]
 
 use candid::{Decode, Encode, Principal};
-use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::federation::{
     ElementIdEncodingKey, GlobalVertexId, RouterError, ShardId, encode_global_vertex_id,
@@ -43,6 +42,7 @@ use gleaph_router::types::{
     AdminAttachVectorIndexShardArgs, AdminIngestVertexEmbeddingBatchArgs,
     AdminIngestVertexEmbeddingBatchItem, VectorIndexActivationStatus,
 };
+use leaph_gql::Value;
 
 const EMBEDDING_NAME: &str = "ingest_title_vec";
 const INDEX_ID: u32 = 1;

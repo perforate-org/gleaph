@@ -1,6 +1,6 @@
 use crate::facade::GraphStoreError;
 use crate::gql_execution_context::RuntimeFunctionError;
-use gleaph_gql::types::EdgeDirection;
+use leaph_gql::types::EdgeDirection;
 use std::fmt;
 
 /// Why a plan mutation failed; raised before or during canonical writes.

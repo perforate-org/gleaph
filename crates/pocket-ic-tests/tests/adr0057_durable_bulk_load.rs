@@ -21,7 +21,6 @@
 use std::time::Duration;
 
 use candid::{Decode, Encode};
-use gleaph_gql::value::Value;
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_pocket_ic_tests::CanisterWasm;
@@ -38,6 +37,7 @@ use gleaph_router::types::{
     AtomicInsertPropertyV1, AtomicInsertVertexV1, BulkLoadChunkV1, BulkLoadCommand,
     BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadUpdateV1,
 };
+use leaph_gql::value::Value;
 
 fn vertices(labels: &[&str], count: usize) -> BulkLoadChunkV1 {
     BulkLoadChunkV1::Vertices(

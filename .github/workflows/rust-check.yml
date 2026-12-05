@@ -10,15 +10,15 @@ name: Rust
 #
 # The jobs run in parallel, each on its own runner and cache, so the wall time is the slowest of them
 # rather than their sum:
-#   static    - formatting and the dependency-direction gate; neither compiles anything.
+#   static    - formatting and the topology-seam gate; neither compiles anything.
 #   clippy    - `cargo clippy --all-targets`, split in two: the gpui desktop crates, whose dependency
 #               tree (gpui, wgpu, x11, fonts) is about as large as the rest of the workspace's, and
 #               everything else. Clippy type-checks every target it lints, so a separate
 #               `cargo check --tests` pass would only repeat its front half.
 #   features  - feature sets the clippy jobs do not see: the fail-open lint packages without the
 #               feature unification `gleaph-pocket-ic-tests` brings (it turns on `pocket-ic-e2e` in the
-#               router), the `pocket-ic-e2e` canisters on the host, and the portable GQL crates'
-#               non-default features; also the codegen tests that keep the checked-in Rust bindings
+#               router), the `pocket-ic-e2e` canisters on the host, and the GQL wire crate's rkyv
+#               feature (perforate-org/leaph gates the GQL crates' own features); also the codegen tests that keep the checked-in Rust bindings
 #               in step with the generator.
 #   wasm      - clippy over the canisters for wasm32, plain and with the `pocket-ic-e2e` test
 #               endpoints. The pointer width there is 4 bytes, so `trivially_copy_pass_by_ref` and
@@ -72,7 +72,7 @@ jobs:
       - name: Formatting
         run: cargo fmt --all -- --check
 
-      - name: Portable GQL crates stay free of workspace and Internet Computer dependencies
+      - name: The Graph shard reaches its topology store only through its seam
         run: scripts/check-dependency-direction.sh
 
   clippy:
@@ -151,20 +151,10 @@ jobs:
       - name: Fail-open lints
         run: scripts/check-fail-open-lints.sh
 
-      # The workspace build compiles default features only, which is how `gleaph-gql --features format`
-      # rotted after ADR 0089 added a grant resource variant the formatter did not handle
-      # (GAP-2026-11-11-001). These crates keep non-default feature surfaces, so compile them too.
-      - name: Portable GQL crates compile with their non-default feature surface
-        run: |
-          cargo check -p gleaph-gql --all-targets --features gleaph,format,cypher,sql-compat
-          cargo check -p gleaph-gql-planner --all-targets
-
       # The rkyv archive code is behind opt-in features that no workspace member turns on for the
       # host build, so its lints went unchecked.
-      - name: Portable GQL crates pass the workspace lints with rkyv
-        run: |
-          cargo clippy -p gleaph-gql --all-targets --features ast-rkyv-no-span
-          cargo clippy -p gleaph-gql-ic-wire --all-targets --features rkyv
+      - name: The GQL wire crate passes the workspace lints with rkyv
+        run: cargo clippy -p gleaph-gql-ic-wire --all-targets --features rkyv
 
       # The wasm job lints these for wasm32; the host build with the test endpoints is a different
       # cfg set (`not(target_family = "wasm")` stubs plus e2e code), and it once failed to compile

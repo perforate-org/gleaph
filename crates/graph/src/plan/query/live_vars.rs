@@ -2,8 +2,8 @@
 
 use std::collections::BTreeSet;
 
-use gleaph_gql_planner::collect_expr_variables;
-use gleaph_gql_planner::plan::PlanOp;
+use leaph_gql_planner::collect_expr_variables;
+use leaph_gql_planner::plan::PlanOp;
 
 /// Names of plan variables whose bindings must remain on each row for `ops`.
 pub fn variables_read_by_ops(ops: &[PlanOp]) -> BTreeSet<String> {
@@ -133,14 +133,14 @@ fn variables_read_by_op(op: &PlanOp, out: &mut BTreeSet<String>) {
         PlanOp::SetProperties { items } => {
             for item in items {
                 match item {
-                    gleaph_gql_planner::plan::SetPlanItem::Property {
+                    leaph_gql_planner::plan::SetPlanItem::Property {
                         variable, value, ..
                     }
-                    | gleaph_gql_planner::plan::SetPlanItem::AllProperties { variable, value } => {
+                    | leaph_gql_planner::plan::SetPlanItem::AllProperties { variable, value } => {
                         out.insert(variable.to_string());
                         collect_expr_vars(value, out);
                     }
-                    gleaph_gql_planner::plan::SetPlanItem::Label { variable, .. } => {
+                    leaph_gql_planner::plan::SetPlanItem::Label { variable, .. } => {
                         out.insert(variable.to_string());
                     }
                 }
@@ -149,8 +149,8 @@ fn variables_read_by_op(op: &PlanOp, out: &mut BTreeSet<String>) {
         PlanOp::RemoveProperties { items } => {
             for item in items {
                 match item {
-                    gleaph_gql_planner::plan::RemovePlanItem::Property { variable, .. }
-                    | gleaph_gql_planner::plan::RemovePlanItem::Label { variable, .. } => {
+                    leaph_gql_planner::plan::RemovePlanItem::Property { variable, .. }
+                    | leaph_gql_planner::plan::RemovePlanItem::Label { variable, .. } => {
                         out.insert(variable.to_string());
                     }
                 }
@@ -186,7 +186,7 @@ fn variables_read_by_op(op: &PlanOp, out: &mut BTreeSet<String>) {
     }
 }
 
-fn collect_expr_vars(expr: &gleaph_gql::ast::Expr, out: &mut BTreeSet<String>) {
+fn collect_expr_vars(expr: &leaph_gql::ast::Expr, out: &mut BTreeSet<String>) {
     for name in collect_expr_variables(expr) {
         out.insert(name);
     }
@@ -214,8 +214,8 @@ pub fn shortest_path_may_emit_path_only_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::ast::{Expr, ExprKind};
-    use gleaph_gql_planner::plan::{PhysicalPlan, PlanOp, ProjectColumn, ShortestMode};
+    use leaph_gql::ast::{Expr, ExprKind};
+    use leaph_gql_planner::plan::{PhysicalPlan, PlanOp, ProjectColumn, ShortestMode};
 
     #[test]
     fn all_shortest_bench_plan_allows_path_only_rows() {
@@ -238,11 +238,11 @@ mod tests {
                 emit_edge_binding: false,
                 emit_path_binding: true,
                 mode: ShortestMode::AllShortest,
-                direction: gleaph_gql::types::EdgeDirection::PointingRight,
+                direction: leaph_gql::types::EdgeDirection::PointingRight,
                 label: None,
                 label_expr: None,
                 var_len: None,
-                cost: gleaph_gql_planner::plan::ShortestPathCost::HopCount,
+                cost: leaph_gql_planner::plan::ShortestPathCost::HopCount,
             },
             PlanOp::Project {
                 columns: vec![ProjectColumn {

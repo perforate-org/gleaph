@@ -109,7 +109,6 @@
 )]
 
 use candid::{Decode, Encode};
-use gleaph_gql::{Value, value_to_index_key_bytes};
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::entry::{EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile};
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, RouterError, encode_global_vertex_id};
@@ -140,6 +139,7 @@ use gleaph_router::types::{
     AtomicInsertEdgeV1, AtomicInsertEndpointV1, AtomicInsertOperationV1, AtomicInsertRequest,
     AtomicInsertRequestV1,
 };
+use leaph_gql::{Value, value_to_index_key_bytes};
 
 const MIGRATION_ID: &str = "000101_adr0059_age";
 const AGE_INDEX_DDL: &str = "CREATE INDEX adr0059_person_age FOR (n:Person) ON (n.age)";

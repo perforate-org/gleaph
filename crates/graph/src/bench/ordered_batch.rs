@@ -16,12 +16,12 @@ use crate::canister::handlers::resumable_prefix_len;
 use crate::facade::GraphStore;
 use crate::facade::mutation_executor::insert_vertices_with;
 use canbench_rs::bench;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
 use gleaph_graph_kernel::{
     GRAPH_BATCH_INSTRUCTION_ESTIMATE_PER_OPERATION, MAX_DYNAMIC_UPDATE_INSTRUCTIONS,
 };
 use gleaph_instruction_budget::preflight_operation_count;
+use leaph_gql::Value;
 use std::hint::black_box;
 
 const BENCH_VERTEX_LABEL: u16 = 90;

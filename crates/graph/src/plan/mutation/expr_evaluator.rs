@@ -15,9 +15,9 @@ use crate::plan::time::{
     current_local_time_value, current_time_value,
 };
 use candid::Principal;
-use gleaph_gql::Value;
-use gleaph_gql::ast::{Expr, ExprKind, TruthValue};
-use gleaph_gql_planner::plan::PropertyAssignment;
+use leaph_gql::Value;
+use leaph_gql::ast::{Expr, ExprKind, TruthValue};
+use leaph_gql_planner::plan::PropertyAssignment;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 

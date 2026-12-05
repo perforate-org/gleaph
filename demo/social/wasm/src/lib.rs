@@ -1,4 +1,4 @@
-use gleaph_gql::{ClauseBreakPolicy, FormatOptions, ItemBreakPolicy, KeywordCase, format_query};
+use leaph_gql::{ClauseBreakPolicy, FormatOptions, ItemBreakPolicy, KeywordCase, format_query};
 use gleaph_message_sizing::{FitError, SizeHint, SizingPolicy, adaptive_fitting_prefix};
 use js_sys::{Object, Reflect};
 use wasm_bindgen::prelude::*;
@@ -190,11 +190,11 @@ fn property_bool(value: &JsValue, name: &str) -> Result<Option<bool>, JsValue> {
     })
 }
 
-fn format_error(error: gleaph_gql::FormatError) -> JsValue {
+fn format_error(error: leaph_gql::FormatError) -> JsValue {
     match error {
-        gleaph_gql::FormatError::Parse(message) => adapter_error("parse", &message),
-        gleaph_gql::FormatError::Unsupported(message) => adapter_error("unsupported", &message),
-        gleaph_gql::FormatError::InvalidOptions(message) => {
+        leaph_gql::FormatError::Parse(message) => adapter_error("parse", &message),
+        leaph_gql::FormatError::Unsupported(message) => adapter_error("unsupported", &message),
+        leaph_gql::FormatError::InvalidOptions(message) => {
             adapter_error("invalid-options", &message)
         }
     }

@@ -166,7 +166,7 @@ and decodes rows with the SDK's `decodeRows`.
 
 ## GQL formatter WASM
 
-The query panel uses the formatter owned by `gleaph-gql` through the thin adapter in
+The query panel uses the formatter owned by `leaph-gql` through the thin adapter in
 `wasm/`. Regenerate the browser bindings after changing the adapter or formatter API:
 
 ```sh

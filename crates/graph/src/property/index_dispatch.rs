@@ -1,11 +1,11 @@
 //! Routes derived index operations to federated vertex or local edge backends.
 
-use gleaph_gql::Value;
 use gleaph_graph_kernel::canonical_export::CanonicalExportError;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{PropertyEntity, PropertyId};
 use gleaph_graph_kernel::index::IndexBuildSubject;
 use gleaph_graph_kernel::plan_exec::MutationId;
+use leaph_gql::Value;
 
 use super::{PropertyValueChange, index_ops_for_value_change};
 use crate::facade::{FencedTransition, GraphStore, GraphStoreError, PlannedBuildEnvelope};

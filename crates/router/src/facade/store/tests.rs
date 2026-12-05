@@ -21,8 +21,6 @@ use crate::types::{
     GraphRegistryEntry, GraphStatus, ProvisioningState,
 };
 use candid::Principal;
-use gleaph_gql::types::EdgeDirection;
-use gleaph_gql_planner::{NodeLabelRef, PhysicalPlan, PlanOp};
 use gleaph_graph_kernel::entry::EdgeInlinePropertyProfile;
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::ShardId;
@@ -31,6 +29,8 @@ use gleaph_graph_kernel::plan_exec::{
     OrderedVertexBatchGraphItemV1, OrderedVertexBatchGraphRequestV1, ResolvedInlineSchema,
     ResolvedLabelTable, ResolvedPropertyTable,
 };
+use leaph_gql::types::EdgeDirection;
+use leaph_gql_planner::{NodeLabelRef, PhysicalPlan, PlanOp};
 use std::collections::BTreeSet;
 use std::ops::Bound;
 
@@ -7309,8 +7309,8 @@ fn router_mutation_journal_records_zero_shard_completion() {
 pub(crate) mod graph_type_catalog_vocabulary {
     use super::*;
     use crate::facade::stable::graph_type_catalog::apply_catalog_statement_block;
-    use gleaph_gql::ast::StatementBlock;
-    use gleaph_gql::parser;
+    use leaph_gql::ast::StatementBlock;
+    use leaph_gql::parser;
 
     const PERSON_KNOWS: &str = "NODE Person LABEL Person { name STRING }, DIRECTED EDGE KNOWS LABEL KNOWS CONNECTING (Person -> Person)";
 

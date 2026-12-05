@@ -6,7 +6,7 @@
 //! walker now asks this module for the children, and decides the policy for each edge itself
 //! (for example, authz deliberately stays blind to `SemiApply` policy machinery).
 
-use gleaph_gql_planner::PlanOp;
+use leaph_gql_planner::PlanOp;
 
 /// Calls `f` for every direct nested sub-plan slice of `op`.
 pub(crate) fn for_each_child<'a>(op: &'a PlanOp, mut f: impl FnMut(&'a [PlanOp])) {
@@ -59,7 +59,7 @@ mod tests {
     #[test]
     fn every_nested_plan_edge_is_enumerated() {
         let leaf = PlanOp::Filter {
-            condition: gleaph_gql::ast::Expr::var("x"),
+            condition: leaph_gql::ast::Expr::var("x"),
         };
         assert_eq!(
             child_of(&PlanOp::UseGraph {

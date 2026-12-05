@@ -10,10 +10,6 @@
 )]
 
 use candid::{Decode, Encode, Principal};
-use gleaph_gql::Value;
-use gleaph_gql::ast::CmpOp;
-use gleaph_gql_planner::plan::{PhysicalPlan, PlanOp, ProjectColumn, ScanValue};
-use gleaph_gql_planner::wire::encode_block_plans;
 use gleaph_graph_kernel::plan_exec::{
     ExecutePlanArgs, ExecutePlanResult, GqlExecutionMode, SeedBindingsWire, SeedRelationWire,
     SeedRowWire, SeedVertexBinding,
@@ -22,6 +18,10 @@ use gleaph_pocket_ic_tests::{
     SOURCE_SHARD, e2e_insert_vertex_with_property, ensure_property,
     federation_graph_element_id_encoding_key_bytes, install_single_shard_federation,
 };
+use leaph_gql::Value;
+use leaph_gql::ast::CmpOp;
+use leaph_gql_planner::plan::{PhysicalPlan, PlanOp, ProjectColumn, ScanValue};
+use leaph_gql_planner::wire::encode_block_plans;
 use std::rc::Rc;
 
 fn probe_plan_blob() -> Vec<u8> {
@@ -36,7 +36,7 @@ fn probe_plan_blob() -> Vec<u8> {
         },
         PlanOp::Project {
             columns: vec![ProjectColumn {
-                expr: gleaph_gql::ast::Expr::var("n"),
+                expr: leaph_gql::ast::Expr::var("n"),
                 alias: Some(Rc::from("n")),
             }],
             distinct: false,

@@ -1,7 +1,7 @@
 //! Sortable property-index keys for equality and range postings.
 
-use gleaph_gql::{Value, value_to_index_key_bytes};
 use gleaph_graph_kernel::index::validate_index_value_key_bytes;
+use leaph_gql::{Value, value_to_index_key_bytes};
 
 /// Returns the sortable index key for `value` when the value is indexable: not null, and within
 /// the index's key bounds. Encoding a number normalizes its decimal digits, so the key is encoded
@@ -17,8 +17,8 @@ pub(crate) fn sortable_index_key(value: &Value) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::index::MAX_INDEX_VALUE_KEY_BYTES;
+    use leaph_gql::Value;
 
     #[test]
     fn null_values_are_not_indexable() {

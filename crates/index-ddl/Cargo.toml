@@ -6,7 +6,7 @@ license.workspace = true
 description = "Gleaph-specific index and constraint DDL parser"
 
 [dependencies]
-gleaph-gql.workspace = true
+leaph-gql.workspace = true
 gleaph-graph-kernel.workspace = true
 thiserror.workspace = true
 

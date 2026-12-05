@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-gleaph-gql = { path = "../../../crates/gql", default-features = false, features = [
+leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "809750cabb5571301f99b1ad6f4ce2d6b831c479", default-features = false, features = [
     "format",
     "gleaph",
 ] }

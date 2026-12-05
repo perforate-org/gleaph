@@ -12,13 +12,13 @@ workspace = true
 
 [features]
 default = []
-canbench = ["dep:canbench-rs", "dep:gleaph-gql"]
+canbench = ["dep:canbench-rs", "dep:leaph-gql"]
 
 [dependencies]
 candid.workspace = true
 gleaph-graph-kernel.workspace = true
 gleaph-message-sizing.workspace = true
-gleaph-gql = { workspace = true, optional = true }
+leaph-gql = { workspace = true, optional = true }
 ic-cdk.workspace = true
 ic-cdk-macros.workspace = true
 ic-stable-memory-backend.workspace = true
@@ -32,5 +32,5 @@ canbench-rs = { workspace = true, optional = true }
 
 [dev-dependencies]
 futures.workspace = true
-gleaph-gql.workspace = true
+leaph-gql.workspace = true
 gleaph-gql-ic.workspace = true

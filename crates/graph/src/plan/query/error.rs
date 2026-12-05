@@ -1,7 +1,7 @@
 use crate::facade::GraphStoreError;
 use crate::gql_execution_context::RuntimeFunctionError;
 use crate::plan::expr_evaluator::ExprEvaluationError;
-use gleaph_gql::types::EdgeDirection;
+use leaph_gql::types::EdgeDirection;
 use std::fmt;
 
 /// Why a plan query (read) failed.
@@ -91,14 +91,14 @@ pub enum PlanQueryError {
     /// A `LIMIT` or `OFFSET` value is not a non-negative integer that fits `usize`.
     InvalidLimit {
         /// The value supplied.
-        value: gleaph_gql::Value,
+        value: leaph_gql::Value,
     },
     /// `ORDER BY` met two keys of incomparable types.
     IncomparableSortValues {
         /// One of the two keys.
-        left: gleaph_gql::Value,
+        left: leaph_gql::Value,
         /// The other key.
-        right: gleaph_gql::Value,
+        right: leaph_gql::Value,
     },
     /// A runtime function such as `MSG_CALLER()` failed.
     RuntimeFunction(RuntimeFunctionError),

@@ -18,5 +18,4 @@ cargo clippy \
   -p gleaph-provision \
   -p text-canister \
   -p gleaph-account \
-  -p gleaph-gql-planner \
   --lib

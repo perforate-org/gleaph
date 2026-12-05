@@ -19,12 +19,12 @@ use std::cell::RefCell;
 use std::num::NonZeroUsize;
 use std::rc::Rc;
 
-use gleaph_gql_planner::{
+use gleaph_graph_kernel::bytes::{WordBytes, WordKey};
+use gleaph_graph_kernel::heap_cache::{CacheLimits, HeapLruCache};
+use leaph_gql_planner::{
     PhysicalPlan,
     wire::{PlanBundleError, decode_plan_bundle},
 };
-use gleaph_graph_kernel::bytes::{WordBytes, WordKey};
-use gleaph_graph_kernel::heap_cache::{CacheLimits, HeapLruCache};
 
 /// Bounds of the decoded plan-bundle cache: 64 bundles and 4 MiB of blob bytes.
 pub(crate) const PLAN_BUNDLE_CACHE_LIMITS: CacheLimits =
@@ -112,7 +112,7 @@ pub(crate) fn take_hit_miss_counts() -> (u64, u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql_planner::wire::encode_statement_plans;
+    use leaph_gql_planner::wire::encode_statement_plans;
 
     /// A distinct valid blob per `count`: a bundle of `count` empty plans.
     fn blob(count: usize) -> Vec<u8> {

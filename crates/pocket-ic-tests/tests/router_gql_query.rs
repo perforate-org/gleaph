@@ -16,7 +16,6 @@
     )
 )]
 
-use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId};
 use gleaph_graph_kernel::path::{GraphPathEdgeId, GraphPathVertexId};
@@ -33,6 +32,7 @@ use gleaph_pocket_ic_tests::{
     mutation_status_as_admin, run_router_recovery_timer, start_graph_shard, stop_graph_shard,
     test_inject_projection_pending_saga,
 };
+use leaph_gql::Value;
 
 const INDEX_VERTEX_LABEL: &str = "Person";
 const INDEX_AGE_NAME: &str = "pocket_ic_vertex_age";
@@ -376,7 +376,7 @@ fn single_shard_vertex_index_match_domain_ranges() {
         "2024-06-01T00:00:00Z",
         "2025-01-01T00:00:00Z",
     ] {
-        let (seconds, nanos) = gleaph_gql::temporal::parse_datetime(at).expect("parse datetime");
+        let (seconds, nanos) = leaph_gql::temporal::parse_datetime(at).expect("parse datetime");
         gql_mutate_with_params_as_admin(
             &env,
             "INSERT (:Person { domain_range_seen_at: $ts })",
@@ -437,13 +437,13 @@ fn single_shard_vertex_index_match_domain_ranges() {
         got.sort_unstable();
         assert_eq!(&got, expected_seconds, "{context}");
     };
-    let jan = gleaph_gql::temporal::parse_datetime("2024-01-02T03:04:05Z")
+    let jan = leaph_gql::temporal::parse_datetime("2024-01-02T03:04:05Z")
         .expect("parse jan value")
         .0;
-    let jun = gleaph_gql::temporal::parse_datetime("2024-06-01T00:00:00Z")
+    let jun = leaph_gql::temporal::parse_datetime("2024-06-01T00:00:00Z")
         .expect("parse jun bound")
         .0;
-    let jan_next = gleaph_gql::temporal::parse_datetime("2025-01-01T00:00:00Z")
+    let jan_next = leaph_gql::temporal::parse_datetime("2025-01-01T00:00:00Z")
         .expect("parse 2025 value")
         .0;
     assert_datetime_column(

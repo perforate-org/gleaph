@@ -7,9 +7,9 @@
 
 use std::collections::BTreeSet;
 
-use gleaph_gql::{Value, ValueBinaryError};
 use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeLabelId, PropertyId};
 use gleaph_graph_kernel::entry::{EdgeOrientation, TaggedEdgeLabelId, VertexId};
+use leaph_gql::{Value, ValueBinaryError};
 
 use super::store::helpers::{canonical_undirected_owner, edge_storage_label, lara_label};
 use super::{GraphStore, GraphStoreError};

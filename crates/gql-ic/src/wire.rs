@@ -1,4 +1,4 @@
-//! Candid-oriented wire values: lossless bridge to [`gleaph_gql::Value`].
+//! Candid-oriented wire values: lossless bridge to [`leaph_gql::Value`].
 //!
 //! The wire value enum, path element, and error type are single-sourced in
 //! [`gleaph_gql_ic_wire`] and re-exported from the crate root. This module additionally owns
@@ -12,8 +12,8 @@
 
 use std::collections::BTreeMap;
 
-use gleaph_gql::Value;
 use gleaph_gql_ic_wire::GqlWireDecodeError;
+use leaph_gql::Value;
 
 /// Encode GQL named parameters for the graph canister: one compact-binary [`Value::Record`].
 ///

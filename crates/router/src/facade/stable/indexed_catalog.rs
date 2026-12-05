@@ -348,7 +348,7 @@ pub(crate) fn active_edge_physical_index(
     graph_id: GraphId,
     label_id: Option<u16>,
     property_id: PropertyId,
-    query_direction: Option<gleaph_gql::types::EdgeDirection>,
+    query_direction: Option<leaph_gql::types::EdgeDirection>,
 ) -> Result<PhysicalIndexId, RouterError> {
     let ids = active_physical_ids(graph_id, |def| {
         if !def.lifecycle.is_active()
@@ -1430,7 +1430,7 @@ mod tests {
             vertex_label: None,
             edge_label: Some("KNOWS".into()),
             property: "weight".into(),
-            edge_direction: Some(gleaph_gql::types::EdgeDirection::AnyDirection),
+            edge_direction: Some(leaph_gql::types::EdgeDirection::AnyDirection),
         }
     }
 
