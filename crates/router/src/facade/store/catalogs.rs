@@ -27,7 +27,7 @@ use gleaph_graph_kernel::entry::{EdgeInlinePropertyProfile, GraphId};
 use gleaph_graph_kernel::plan_exec::{
     EdgeOrderingPolicy, EndpointOrientation, ResolvedEdgeEndpoints, ResolvedEdgeLabel,
     ResolvedInlineSchema, ResolvedLabelTable, ResolvedProperty, ResolvedPropertyTable,
-    ResolvedVertexLabel,
+    ResolvedVertexColumn, ResolvedVertexLabel,
 };
 use leaph_gql::ast::{EdgeTypeDef, GraphTypeDefinition, GraphTypeElement, ValueType};
 use leaph_gql::type_check::{
@@ -37,6 +37,8 @@ use leaph_gql_planner::plan::{PlanOp, RemovePlanItem};
 use leaph_gql_planner::{LabelUseIntent, PhysicalPlan, PropertyUseIntent};
 
 use super::{RouterStore, validate_metadata_name};
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 /// One unique constraint to declare on a label: its name and the property it covers (ADR 0030).
 #[derive(Clone, Copy, Debug)]
@@ -155,6 +157,47 @@ fn inline_scalar_type(value_type: &ValueType) -> Result<InlineScalarType, Router
         }
     };
     Ok(scalar)
+}
+
+/// The scalar type of each node property `definition` declares `INLINE`, by name: the column
+/// its values live in on every shard (ADR 0150).
+///
+/// # Errors
+///
+/// [`RouterError::InvalidArgument`] when such a property is not a fixed-width scalar, or when
+/// two node types declare it `INLINE` with different types: a property has one column.
+pub(crate) fn vertex_column_types(
+    definition: &GraphTypeDefinition,
+) -> Result<BTreeMap<String, InlineScalarType>, RouterError> {
+    let mut columns = BTreeMap::new();
+    let nodes = definition
+        .elements
+        .iter()
+        .filter_map(|element| match element {
+            GraphTypeElement::Node(node) => Some(node),
+            GraphTypeElement::Edge(_) => None,
+        });
+    for property in nodes.flat_map(|node| &node.properties).filter(|p| p.inline) {
+        let scalar = inline_scalar_type(&property.value_type).map_err(|_| {
+            RouterError::InvalidArgument(format!(
+                "node property `{}` is declared INLINE but is not a fixed-width scalar",
+                property.name
+            ))
+        })?;
+        match columns.entry(property.name.clone()) {
+            Entry::Vacant(entry) => {
+                entry.insert(scalar);
+            }
+            Entry::Occupied(entry) if *entry.get() != scalar => {
+                return Err(RouterError::InvalidArgument(format!(
+                    "node property `{}` is declared INLINE with two types",
+                    property.name
+                )));
+            }
+            Entry::Occupied(_) => {}
+        }
+    }
+    Ok(columns)
 }
 
 impl RouterStore {
@@ -1298,5 +1341,38 @@ impl RouterStore {
             }
         }
         Ok(out)
+    }
+
+    /// The vertex columns of the resolved `properties` of a write, from the graph's type: a shard
+    /// declares them before it writes (ADR 0150). A graph without a type has none.
+    ///
+    /// # Errors
+    ///
+    /// A catalog error reading the graph's type, or [`vertex_column_types`]'s.
+    pub(crate) fn resolve_vertex_columns(
+        &self,
+        graph_id: GraphId,
+        properties: &ResolvedPropertyTable,
+    ) -> Result<Vec<ResolvedVertexColumn>, RouterError> {
+        let Some(definition) =
+            crate::facade::stable::graph_type_catalog::parsed_graph_type_definition_for_graph_id(
+                graph_id,
+            )?
+        else {
+            return Ok(Vec::new());
+        };
+        let types = vertex_column_types(&definition)?;
+        Ok(properties
+            .properties
+            .iter()
+            .filter_map(|property| {
+                types
+                    .get(&property.name)
+                    .map(|scalar| ResolvedVertexColumn {
+                        property_id: property.id,
+                        profile: scalar.edge_inline_property_profile(),
+                    })
+            })
+            .collect())
     }
 }

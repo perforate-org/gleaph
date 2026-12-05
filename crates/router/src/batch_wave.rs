@@ -45,6 +45,8 @@ pub(crate) struct PreparedMutation {
     pub resolved_labels: gleaph_graph_kernel::plan_exec::ResolvedLabelTable,
     /// Resolved properties.
     pub resolved_properties: gleaph_graph_kernel::plan_exec::ResolvedPropertyTable,
+    /// [`gleaph_graph_kernel::plan_exec::ExecutePlanArgs::vertex_columns_blob`] for every shard.
+    pub vertex_columns_blob: Option<Vec<u8>>,
     /// Encoded plan blob ready for Graph.
     pub plan_blob: Vec<u8>,
     /// Decoded parameter map.

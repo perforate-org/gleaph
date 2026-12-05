@@ -28,6 +28,9 @@ pub struct GqlExecutionContext {
     pub resolved_labels: Option<ResolvedLabelTable>,
     /// Router-resolved property names for this execution.
     pub resolved_properties: Option<ResolvedPropertyTable>,
+    /// The properties this write keeps in vertex columns: declared before anything is written
+    /// (ADR 0150).
+    pub vertex_columns: Vec<gleaph_graph_kernel::plan_exec::ResolvedVertexColumn>,
     /// Router-issued per-graph key for `ELEMENT_ID` and path element encoding.
     pub element_id_encoding_key: Option<[u8; 16]>,
     /// Cross-shard uniqueness claims the canonical segment must `Acquire` for the element it creates
@@ -60,6 +63,7 @@ impl Default for GqlExecutionContext {
             caller: None,
             resolved_labels: None,
             resolved_properties: None,
+            vertex_columns: Vec::new(),
             element_id_encoding_key: None,
             unique_claims: Vec::new(),
             constrained_properties: Vec::new(),
