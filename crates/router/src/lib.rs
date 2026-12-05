@@ -126,6 +126,7 @@ mod reclaim;
 mod recovery;
 mod retention;
 mod seed;
+mod sql;
 pub mod state;
 mod text_sync;
 pub mod types;

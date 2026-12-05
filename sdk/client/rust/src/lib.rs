@@ -232,6 +232,13 @@ impl GleaphClient<NoPrepared> {
     }
 }
 
+/// The wire form of query parameters, for `gql_*` and `sql_*` alike.
+fn encode_params(params: GqlParams) -> Result<Vec<u8>, CallError> {
+    encode_gql_params(params).map_err(|error| CallError::Decode {
+        message: format!("failed to encode query params: {error:?}"),
+    })
+}
+
 impl<Prepared> GleaphClient<Prepared> {
     /// Execute dynamic GQL through the configured Router canister.
     ///
@@ -258,11 +265,39 @@ impl<Prepared> GleaphClient<Prepared> {
         read_mode: ReadMode,
     ) -> Result<GqlQueryResult, CallError> {
         let query = query.into();
-        let params = encode_gql_params(query.params).map_err(|error| CallError::Decode {
-            message: format!("failed to encode GQL params: {error:?}"),
-        })?;
+        let params = encode_params(query.params)?;
         self.transport
             .gql_query(query.query, params, read_mode)
+            .await
+    }
+
+    /// Execute one SQL statement through the configured Router canister (ADR 0145).
+    ///
+    /// The Router lowers the SQL to the GQL it means and serves it exactly as
+    /// [`gql_query`](Self::gql_query) serves GQL. Positional `$1`, `$2`, … parameters are
+    /// passed under the names `"1"`, `"2"`, ….
+    ///
+    /// # Errors
+    ///
+    /// As [`gql_query`](Self::gql_query).
+    pub async fn sql_query(&self, query: impl Into<GqlQuery>) -> Result<GqlQueryResult, CallError> {
+        self.sql_query_with_mode(query, ReadMode::Eventual).await
+    }
+
+    /// Execute one SQL statement with an explicit read freshness contract.
+    ///
+    /// # Errors
+    ///
+    /// As [`gql_query_with_mode`](Self::gql_query_with_mode).
+    pub async fn sql_query_with_mode(
+        &self,
+        query: impl Into<GqlQuery>,
+        read_mode: ReadMode,
+    ) -> Result<GqlQueryResult, CallError> {
+        let query = query.into();
+        let params = encode_params(query.params)?;
+        self.transport
+            .sql_query(query.query, params, read_mode)
             .await
     }
 
@@ -343,11 +378,29 @@ impl<Prepared> GleaphClient<Prepared> {
         request: MutationRequest,
     ) -> Result<GqlQueryResult, CallError> {
         let query = query.into();
-        let params = encode_gql_params(query.params).map_err(|error| CallError::Decode {
-            message: format!("failed to encode GQL params: {error:?}"),
-        })?;
+        let params = encode_params(query.params)?;
         self.send_mutation(request, |stamped| {
             self.transport.gql_mutate(query.query, params, stamped)
+        })
+        .await
+    }
+
+    /// Execute one idempotent SQL `INSERT`, `UPDATE` or `DELETE` under `request` (ADR 0145);
+    /// the Router lowers it to GQL and runs it exactly as [`gql_mutate`](Self::gql_mutate) runs
+    /// GQL, with the same retry contract.
+    ///
+    /// # Errors
+    ///
+    /// As [`gql_mutate`](Self::gql_mutate).
+    pub async fn sql_mutate(
+        &self,
+        query: impl Into<GqlQuery>,
+        request: MutationRequest,
+    ) -> Result<GqlQueryResult, CallError> {
+        let query = query.into();
+        let params = encode_params(query.params)?;
+        self.send_mutation(request, |stamped| {
+            self.transport.sql_mutate(query.query, params, stamped)
         })
         .await
     }

@@ -6,10 +6,11 @@ not state.
 ## Message ceilings
 
 - Every client reply is checked against the ICP reply ceiling of its call kind: 3 MiB for
-  non-replicated execution (`gql_query`, `prepared_query`, `ask`) and 2 MiB for replicated
-  execution (`gql_mutate`, `prepared_mutate`). The Graph shard does not check its own reply, so the
-  Router checks each shard result and the merged result as it merges. An oversized result is a
-  `ResponseTooLarge` error the client can retry with a narrower query; rows are never truncated.
+  non-replicated execution (`gql_query`, `sql_query`, `prepared_query`, `ask`) and 2 MiB for
+  replicated execution (`gql_mutate`, `sql_mutate`, `prepared_mutate`). The Graph shard does not
+  check its own reply, so the Router checks each shard result and the merged result as it merges.
+  An oversized result is a `ResponseTooLarge` error the client can retry with a narrower query;
+  rows are never truncated.
 - Inter-canister requests are sized against the 2 MiB cross-subnet message limit, aiming 500 KiB
   below it, with a final encode check by the caller (`gleaph-message-sizing`).
 - `SEARCH`'s top-k bound limits search hits only, not the rows later expansion or joins produce.

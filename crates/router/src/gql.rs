@@ -146,7 +146,7 @@ impl PrepareInstrLogger {
 use nohash_hasher::IntSet;
 use std::collections::{HashMap, HashSet};
 
-use crate::execution_path::check_adhoc_execution_path;
+use crate::execution_path::{QueryLanguage, check_adhoc_execution_path};
 use crate::facade::stable::label_stats::RouterMutationShardV1;
 use crate::facade::stable::label_stats::{
     ClientMutationKey, OrderedEdgeBatchTargetProgressV1, OrderedMixedBatchTargetProgressV1,
@@ -1657,6 +1657,7 @@ pub async fn gql_query(
 ) -> Result<GqlQueryResult, RouterError> {
     run_gql(GqlCall {
         query: &query,
+        language: QueryLanguage::Gql,
         params: &params,
         mode: GqlExecutionMode::Query,
         entrypoint: "gql_query",
@@ -1666,6 +1667,50 @@ pub async fn gql_query(
         bound_vertex: None,
     })
     .await
+}
+
+/// SQL read (ADR 0145): the SQL is lowered by `leaph-sql` to the GQL program it means and then
+/// runs exactly as [`gql_query`] runs GQL, under the same read-consistency contract.
+pub async fn sql_query(
+    sql: String,
+    params: Vec<u8>,
+    read_mode: ReadMode,
+) -> Result<GqlQueryResult, RouterError> {
+    run_gql(GqlCall {
+        query: &sql,
+        language: QueryLanguage::Sql,
+        params: &params,
+        mode: GqlExecutionMode::Query,
+        entrypoint: "sql_query",
+        client_mutation_key: None,
+        read_mode,
+        preflight: None,
+        bound_vertex: None,
+    })
+    .await
+}
+
+/// Idempotent SQL write (ADR 0145): the SQL is lowered by `leaph-sql` and then runs exactly as
+/// [`gql_execute_idempotent`] runs GQL, under the same mutation request.
+pub async fn sql_execute_idempotent(
+    sql: String,
+    params: Vec<u8>,
+    request: gleaph_graph_kernel::federation::MutationRequest,
+) -> Result<GqlQueryResult, RouterError> {
+    let result = run_gql(GqlCall {
+        query: &sql,
+        language: QueryLanguage::Sql,
+        params: &params,
+        mode: GqlExecutionMode::Update,
+        entrypoint: "sql_mutate",
+        client_mutation_key: Some(MutationKeyInput::Request(request)),
+        read_mode: ReadMode::Eventual,
+        preflight: None,
+        bound_vertex: None,
+    })
+    .await;
+    crate::recovery::arm_if_needed();
+    result
 }
 
 pub async fn gql_execute_idempotent(
@@ -3161,6 +3206,7 @@ pub(crate) async fn gql_execute_idempotent_on_vertex(
 ) -> Result<GqlQueryResult, RouterError> {
     let result = run_gql(GqlCall {
         query: &query,
+        language: QueryLanguage::Gql,
         params: &params,
         mode: GqlExecutionMode::Update,
         entrypoint: "gql_mutate",
@@ -3192,6 +3238,7 @@ pub(crate) async fn gql_execute_idempotent_with_batch_outcome(
 ) -> Result<Option<GqlQueryResult>, RouterError> {
     let result = run_gql(GqlCall {
         query: &query,
+        language: QueryLanguage::Gql,
         params: &params,
         mode: GqlExecutionMode::Update,
         entrypoint: "gql_mutate",
@@ -3314,6 +3361,7 @@ where
 /// request makes the call sites read as requests and keeps the two entries from drifting apart.
 struct GqlCall<'a> {
     query: &'a str,
+    language: QueryLanguage,
     params: &'a [u8],
     mode: GqlExecutionMode,
     entrypoint: &'a str,
@@ -3596,6 +3644,7 @@ fn execute_explain_authorization(
 async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterError> {
     let GqlCall {
         query,
+        language,
         params,
         mode,
         entrypoint,
@@ -3604,26 +3653,38 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         preflight,
         bound_vertex,
     } = call;
-    if let Some(result) = try_execute_index_ddl(
-        query,
-        mode,
-        entrypoint,
-        msg_caller,
-        |caller, session_graph| {
-            let store = RouterStore::new();
-            crate::graph_context::resolve_graph_id_or_default(&store, caller, session_graph)
-        },
-    )
-    .await
+    if language == QueryLanguage::Gql
+        && let Some(result) = try_execute_index_ddl(
+            query,
+            mode,
+            entrypoint,
+            msg_caller,
+            |caller, session_graph| {
+                let store = RouterStore::new();
+                crate::graph_context::resolve_graph_id_or_default(&store, caller, session_graph)
+            },
+        )
+        .await
     {
         return result;
     }
 
-    let program = parser::parse(query).map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
-    let flags = classify_program(&program);
     let caller = msg_caller();
+    let program = match language {
+        QueryLanguage::Gql => {
+            parser::parse(query).map_err(|e| RouterError::InvalidArgument(e.to_string()))?
+        }
+        QueryLanguage::Sql => crate::sql::program(query, caller)?,
+    };
+    // The per-ingress plan cache is keyed by text; SQL and GQL texts can coincide
+    // (`SELECT 1` is both), so SQL entries carry a prefix GQL text cannot start with.
+    let cache_key = match language {
+        QueryLanguage::Gql => std::borrow::Cow::Borrowed(query),
+        QueryLanguage::Sql => std::borrow::Cow::Owned(format!("\0sql\0{query}")),
+    };
+    let flags = classify_program(&program);
     authorize_adhoc_gql(&caller, flags, &program)?;
-    check_adhoc_execution_path(entrypoint, mode, flags)?;
+    check_adhoc_execution_path(entrypoint, mode, flags, language)?;
 
     let tx = program
         .transaction_activity
@@ -3714,7 +3775,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
     // and enforcement below never sees policy-derived property demands.
     if read_mode == ReadMode::Eventual
         && let Some(ctx) = preflight
-        && let Some(entry) = ctx.get_cached_plan(caller, resolved.graph_id(), query)
+        && let Some(entry) = ctx.get_cached_plan(caller, resolved.graph_id(), &cache_key)
     {
         let pmap = decode_gql_params_blob(params)
             .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
@@ -4091,7 +4152,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     ctx.insert_cached_plan(
                         caller,
                         resolved.graph_id(),
-                        query.to_string(),
+                        cache_key.to_string(),
                         dispatch.dispatch_graph_id,
                         crate::use_graph::UseGraphV2Dispatch::EffectiveGraph {
                             plan: cached_plan.clone(),
@@ -4118,7 +4179,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     ctx.insert_cached_plan(
                         caller,
                         resolved.graph_id(),
-                        query.to_string(),
+                        cache_key.to_string(),
                         graph_id,
                         crate::use_graph::UseGraphV2Dispatch::Single {
                             graph_id,
