@@ -254,6 +254,21 @@ Inside a `text_score` query string, an ASCII double-quoted run is a phrase
 - Only the text canister parses quotes; the planner and the Router pass the string through, so every
   `text_score` form accepts them.
 
+Outside the quotes, a trailing `*` or `~` changes what a word asks for
+(`text_score(d.body, 'graph databse~ quer*')`):
+
+- `word*` matches every word that starts with `word`; `word~` matches the words nearest to `word`
+  within a few typos (insertions, deletions, substitutions, adjacent swaps): none up to 2
+  characters, 1 up to 5, 2 beyond. `word~0`, `word~1` and `word~2` set the number; a larger number
+  means 2. A word the index holds matches only itself.
+- The expanded words are alternatives for one word: their scores share that word's weight, so a
+  prefix that matches many words does not outweigh the rest of the query.
+- A word with an operator is analyzed alone and the operator applies to the last word it analyzes
+  to. In a CJK, Hangul or Thai run, `*` matches the units starting with the run's last character
+  and `~` adds nothing.
+- `*` or `~` with nothing before it, inside a word, or followed by anything but digits is
+  punctuation. Inside quotes, and in `text_phrase_score`, both are punctuation.
+
 `ANALYZER` fixes tokenization when the index is created, and changing it needs a new index:
 `multilingual` (the default; script-dispatched), `unicode_bigram`, `japanese`, `korean`. An unknown
 name fails before anything is written. `WITH DICTIONARY` names the dictionary an analyzer loads:

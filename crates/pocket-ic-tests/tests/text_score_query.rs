@@ -608,6 +608,20 @@ fn text_score_ranks_through_gql_after_ready_and_fails_closed_before() {
     let zebra_rows = scored_rows(&zebra);
     assert!(zebra_rows[0].1 > 0.0);
 
+    // A trailing `*` asks for every word starting with what precedes it, a trailing `~` for
+    // the nearest words within a few typos (here one transposition); neither needs positions.
+    let expanded = |query: &str| {
+        gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params(query, 10)).row_count
+    };
+    assert_eq!(expanded("wom*"), 2, "both wombat documents start with wom");
+    assert_eq!(
+        expanded("wom"),
+        0,
+        "without the star, wom is a word of its own"
+    );
+    assert_eq!(expanded("wombta~"), 2, "a typo finds wombat");
+    assert_eq!(expanded("zebr* wombta~1"), 3);
+
     // An index without positions refuses phrase queries before any TEXT call, rather than
     // answering them as term queries.
     let phrase_err = raw_gql_query(&env, PHRASE_QUERY, scored_query_params("wombat", 10))

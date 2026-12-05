@@ -81,6 +81,34 @@ benches:
       heap_increase: 50
       stable_memory_increase: 0
     scopes: {}
+  bench_query_fuzzy_known_word_top100:
+    total:
+      calls: 1
+      instructions: 2255185
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_query_fuzzy_typo_top100:
+    total:
+      calls: 1
+      instructions: 14928104
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_query_prefix_one_letter_top100:
+    total:
+      calls: 1
+      instructions: 15377264
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_query_prefix_top100:
+    total:
+      calls: 1
+      instructions: 1302686
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
   bench_query_term_candidates_capped:
     total:
       calls: 1
