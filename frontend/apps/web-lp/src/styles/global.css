@@ -572,7 +572,7 @@ body.menu-open {
   opacity: 0.58;
   --fade: linear-gradient(to bottom, #000 0%, #000 34%, transparent 94%);
   --calm: radial-gradient(
-    ellipse 620px 400px at calc(50% - min(50%, var(--page) / 2) + 332px) 330px,
+    ellipse 620px 400px at calc(50% - min(50%, var(--page) / 2) + 332px) 440px,
     rgb(0 0 0 / 0.06) 45%,
     #000 100%
   );
@@ -609,11 +609,13 @@ body.menu-open {
 }
 
 /* --------------------------------------------------------------- hero copy */
-/* Copy on the left, the query stage on the right. Both start on one line. */
+/* Copy on the left, the query stage on the right. The copy is shorter than
+   the stage, so it is centred on the stage's height rather than hung from its
+   top edge. */
 .hero-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;
+  align-items: center;
   gap: 48px;
 }
 
@@ -1903,15 +1905,9 @@ body.menu-open {
   padding: 64px 24px;
   overflow: hidden;
   border-radius: 24px;
-  /* The band carries data-theme="dark", so it closes the page on ink in
-     either theme; in the dark theme it lifts to the bezel tone. */
-  background: var(--bg);
-  box-shadow: 0 0 0 1px var(--bezel-edge);
-  color: var(--fg);
-  text-align: center;
-}
-:root[data-theme="dark"] .home-cta {
   background: var(--bezel);
+  box-shadow: 0 0 0 1px var(--bezel-edge);
+  text-align: center;
 }
 .home-cta-art {
   position: absolute;
@@ -1997,19 +1993,16 @@ body.menu-open {
 }
 
 /* ---------------------------------------------------------------- footer */
-/* A full-width ink band (data-theme="dark"); the content keeps the page width. */
 .site-footer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px 32px;
-  margin-top: 24px;
-  padding: 40px max(32px, (100% - var(--page)) / 2 + 32px) 48px;
-  background: var(--bg);
-  color: var(--fg-3);
-}
-:root[data-theme="dark"] .site-footer {
+  max-width: var(--page);
+  margin: 24px auto 0;
+  padding: 32px;
   border-top: 1px solid var(--border-subtle);
+  color: var(--fg-3);
 }
 .footer-brand {
   display: flex;
@@ -2377,7 +2370,7 @@ body.menu-open {
   }
   .site-footer {
     grid-template-columns: minmax(0, 1fr);
-    padding: 32px 16px 40px;
+    padding: 24px 16px 32px;
   }
   .site-footer nav {
     grid-row: 2;

@@ -5,7 +5,8 @@ The public landing page for Gleaph, served as a static Astro site.
 The page keeps the section order of [CUI's overview page](https://yappologistic.github.io/CUI/#/):
 a hero over a photograph printed as an ordered halftone, a prepared-query stage, a tagline, a
 query walkthrough and a closing CTA. The hero is a split, not CUI's centred stack: copy on the
-left, the query stage on the right, both starting on one line. The hero copy is three layers
+left, the query stage on the right, with the shorter copy centred on the stage's height (the
+halftone's calm spot follows it). The hero copy is three layers
 (headline, claim, one lede) over the actions; the query languages and their status sit in a
 full-width band under the split (`.lang-strip`). It is written against the
 `landing-page-design` and `frontend-design` skills and uses the Gleaph design tokens, not CUI's
@@ -126,9 +127,6 @@ because the project tsconfig is not consumed when files are listed):
 - **One primary action.** "Run the quickstart" appears in the hero and again in the closing
   CTA, and the topbar carries it as "Quickstart" so it stays in reach after the hero scrolls
   away; everything else is a text link or a documentation link.
-- **The page closes on ink.** The closing CTA band and the full-width footer carry
-  `data-theme="dark"`, so the dark tokens apply inside them in either theme (in the dark theme
-  the CTA lifts to the bezel tone so it still reads as a band).
 - **Plain-language framing.** The hero links the first mention of the Internet Computer to
   `https://internetcomputer.org/`; the FAQ defines the network and what a canister is (a smart
   contract holding code and data), and the facts repeat the on-chain consequence. Other
@@ -170,8 +168,7 @@ owns the painting, the light band that sweeps across the picture every 14 second
 reveal, and the theme repaint.
 
 - Light theme prints dark ink where the photograph is dark; dark theme prints pale ink
-  where it is light. The theme is the nearest `data-theme` above the mount target, so the
-  closing band, which pins `data-theme="dark"`, prints pale ink in both page themes.
+  where it is light.
 - The sweep pauses off-screen and when the document is hidden, repaints at ≤20 fps, and
   with `prefers-reduced-motion: reduce` the art is a single static frame.
 - `mountDither(target, options)` returns a cleanup function that removes the wrapper and
