@@ -16,6 +16,7 @@ use super::super::aggregate;
 use super::super::error::PlanQueryError;
 use super::super::row::PlanRow;
 use super::context::ExecuteCtx;
+use super::distinct_edges::binds_distinct_edges;
 use super::expand::{execute_expand, execute_var_len_expand, expand_common};
 use super::for_loop::execute_for;
 use super::join::{execute_cartesian_product, execute_hash_join, merge_rows};
@@ -268,6 +269,8 @@ fn extend_subplan_written_vars_from_op(op: &PlanOp, out: &mut BTreeSet<String>) 
         | PlanOp::SemiApply { .. } => {}
         // A projection narrows the row; it binds no new name.
         | PlanOp::KeepBindings { .. } => {}
+        // Edge-disjointness only drops rows.
+        PlanOp::DistinctEdges { .. } => {}
         PlanOp::Project { columns, .. } | PlanOp::Materialize { columns, .. } => {
             for col in columns {
                 if let Some(alias) = &col.alias {
@@ -662,6 +665,14 @@ pub(crate) fn execute_ops_from<'a>(
                     ordinality.as_deref(),
                     *offset_keyword,
                 )?,
+                PlanOp::DistinctEdges { edges } => rows
+                    .into_iter()
+                    .filter_map(|row| match binds_distinct_edges(ctx.store, &row, edges) {
+                        Ok(true) => Some(Ok(row)),
+                        Ok(false) => None,
+                        Err(err) => Some(Err(err)),
+                    })
+                    .collect::<Result<Vec<_>, _>>()?,
                 PlanOp::Filter { condition } => rows
                     .into_iter()
                     .filter_map(|row| {

@@ -8,3 +8,4 @@ ISO GQL leaves the implicit match mode implementation-defined (ID086). Gleaph de
 
 ## Consequences
 - Changing the default later is a silent behaviour change that the bare-pattern tests would not catch.
+- `DIFFERENT EDGES` and `TRAIL` are now planned with the `DistinctEdges` operator ([ADR 0151](0151-cypher-reads-into-the-gql-pipeline.md)); the implicit mode stays `REPEATABLE ELEMENTS`.

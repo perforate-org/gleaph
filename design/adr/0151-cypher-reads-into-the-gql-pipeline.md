@@ -10,6 +10,6 @@ Cypher is read by the GQL parser in a Cypher mode rather than by a parser of its
 
 ## Consequences
 - `MERGE`, `CALL`, `FOREACH`, `LOAD CSV`, `USE` and `id()` are refused by name until leaph reads them.
-- Cypher's `MATCH` never binds one relationship twice. Until the planner plans that (a plan operator that drops rows binding an edge twice, which also gives GQL `DIFFERENT EDGES` and `TRAIL`), a pattern that can walk one relationship twice may return rows Cypher would not.
+- Cypher's `MATCH` never binds one relationship twice, so a Cypher `MATCH` plans in GQL's `DIFFERENT EDGES` mode. The planner's `DistinctEdges` operator drops rows that bind one edge to two edge variables (every hop of a variable-length group counts), comparing canonical edge handles so a reverse or undirected traversal is the same edge. The graph executor runs it in the read phase, the streaming prefix and a statement's write tail; Router authorization treats it as reading no property. The same operator gives GQL `DIFFERENT EDGES` and `TRAIL`. Edges of a federated hit from another shard carry no shard of their own, so two such edges from different shards with the same handle would compare equal; the check does not yet tell them apart.
 - A Cypher feature reaches Gleaph when leaph reads it; Gleaph moves its leaph pin to pick it up.
 - The Cypher mode adds 36 KB to the Router's code section (11.51 MB to 11.55 MB, release wasm32), well inside the 12 MiB limit.

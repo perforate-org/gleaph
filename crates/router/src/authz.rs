@@ -380,6 +380,8 @@ fn collect_property_reading_vars_in_op(op: &PlanOp, out: &mut BTreeSet<Rc<str>>)
         // A binding-table projection keeps the values it names; dropped variables cannot be
         // read downstream, so they add no property-read requirement here.
         PlanOp::KeepBindings { .. } => {}
+        // Edge-disjointness compares edge identities only; it reads no property.
+        PlanOp::DistinctEdges { .. } => {}
 
         PlanOp::Project { columns, .. } | PlanOp::Materialize { columns, .. } => {
             for col in columns {
@@ -1483,6 +1485,8 @@ fn walk_op(
         // GQL 16.3 binding-table projection: only the named bindings survive, so drop the
         // label facts, deferred reads and property-read demand of every other variable. A later
         // op cannot reference a dropped binding (the planner validates scope).
+        // Edge-disjointness drops rows by edge identity: no label fact, no property read.
+        PlanOp::DistinctEdges { .. } => {}
         PlanOp::KeepBindings { bindings } => {
             let keep: BTreeSet<&str> = bindings.iter().map(AsRef::as_ref).collect();
             scope
@@ -1889,6 +1893,7 @@ fn note_bound_variables(op: &PlanOp, scope: &mut Scope) {
         | PlanOp::SemiApply { .. }
         | PlanOp::TopK { .. }
         | PlanOp::KeepBindings { .. }
+        | PlanOp::DistinctEdges { .. }
         | PlanOp::Materialize { .. }
         | PlanOp::SetProperties { .. }
         | PlanOp::RemoveProperties { .. }

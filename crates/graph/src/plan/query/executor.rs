@@ -1,5 +1,6 @@
 mod bindings;
 mod context;
+mod distinct_edges;
 mod eval;
 mod expand;
 mod for_loop;
@@ -891,6 +892,7 @@ pub(crate) fn plan_op_name(op: &PlanOp) -> &'static str {
         PlanOp::ConditionalIndexScan { .. } => "ConditionalIndexScan",
         PlanOp::PropertyFilter { .. } => "PropertyFilter",
         PlanOp::KeepBindings { .. } => "KeepBindings",
+        PlanOp::DistinctEdges { .. } => "DistinctEdges",
         PlanOp::Expand { .. } => "Expand",
         PlanOp::ExpandFilter { .. } => "ExpandFilter",
         PlanOp::ShortestPath { .. } => "ShortestPath",

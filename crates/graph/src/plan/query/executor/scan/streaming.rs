@@ -12,6 +12,7 @@ use crate::facade::GraphStore;
 use crate::gql_execution_context::GqlExecutionContext;
 use crate::plan::query::error::PlanQueryError;
 use crate::plan::query::executor::context::QueryExprEvaluator;
+use crate::plan::query::executor::distinct_edges::binds_distinct_edges;
 use crate::plan::query::executor::expand::{
     EdgeEqualityStreamFilter, ExpandDst, build_expanded_row, collect_var_len_expand_rows,
     csr_offset_fast_path_for_expand, edge_binding_for_scanned_expand,
@@ -98,6 +99,7 @@ fn streaming_prefix_op_supported(op: &PlanOp) -> bool {
         PlanOp::NodeScan { .. }
             | PlanOp::PropertyFilter { .. }
             | PlanOp::Filter { .. }
+            | PlanOp::DistinctEdges { .. }
             | PlanOp::Expand { .. }
             | PlanOp::ExpandFilter { .. }
     ) || streaming_op_preserves_row_cardinality(op)
@@ -235,6 +237,13 @@ fn stream_row_through_ops(
         }
         PlanOp::Filter { condition } => {
             if row_matches_all(evaluator, &row, std::slice::from_ref(condition))? {
+                stream_row_through_ops(at.next(), out, row, execution, evaluator)
+            } else {
+                Ok(false)
+            }
+        }
+        PlanOp::DistinctEdges { edges } => {
+            if binds_distinct_edges(evaluator.store, &row, edges)? {
                 stream_row_through_ops(at.next(), out, row, execution, evaluator)
             } else {
                 Ok(false)
