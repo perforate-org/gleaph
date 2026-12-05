@@ -74,15 +74,17 @@ function highlightGql(source: string): string {
 }
 
 // --- The stage: one question, four ways to ask it, one plan ---------------------
-// `languages` is the single list of ways in. GQL ships, natural language is the
-// beta router, Cypher and SQL/PGQ are planned; the hero list, the stage tabs,
+// `languages` is the single list of ways in. GQL and SQL/PGQ ship, natural
+// language is the beta router, Cypher is planned; the hero list, the stage tabs,
 // the GQL section and the FAQ all read their status from here.
 // The question is one a reader of a team knowledge base would ask, answered by
 // a query the knowledge demo publishes: demo/knowledge/prepared/
 // team-readable-documents.gql (granted in demo/knowledge/grants/knowledge.gql).
 // The GQL text is that file; keep them in sync. The Cypher and SQL/PGQ texts
 // are the same query in each language's syntax with the same SEARCH extension
-// GQL uses, drafts of planned front ends that nothing executes yet.
+// GQL uses. Nothing executes them yet: Cypher is planned, and SQL (ADR 0145)
+// does not take SEARCH inside GRAPH_TABLE, so the SQL/PGQ panel carries a
+// `stageNote` that says so.
 type Status = 'available' | 'beta' | 'planned';
 const statusLabel: Record<Status, string> = { available: 'Available', beta: 'Beta', planned: 'Planned' };
 
@@ -90,6 +92,8 @@ type Language = {
   id: 'nl' | 'gql' | 'cypher' | 'pgq';
   name: string;
   status: Status;
+  // Shown beside the file name when the stage text itself does not run yet.
+  stageNote?: string;
   file: string;
   query: string;
   prose?: boolean;
@@ -132,6 +136,21 @@ RETURN ELEMENT_ID(d) AS document_id, d.title AS title, similarity
 ORDER BY similarity DESC`,
   },
   {
+    id: 'pgq',
+    name: 'SQL/PGQ',
+    status: 'available',
+    stageNote: 'Vector SEARCH in SQL is planned',
+    file: 'team-readable-documents.sql',
+    query: `SELECT document_id, title, similarity
+FROM GRAPH_TABLE (knowledge
+  MATCH (t IS Team WHERE t.name = 'Platform')<-[IS BELONGS_TO]-(p IS Person)
+        -[IS OWNS]->(d IS Document WHERE d.is_public = TRUE)
+  SEARCH d IN (VECTOR INDEX document_embedding FOR $query LIMIT 5) SCORE AS similarity
+  COLUMNS (ELEMENT_ID(d) AS document_id, d.title AS title, similarity)
+)
+ORDER BY similarity DESC`,
+  },
+  {
     id: 'cypher',
     name: 'Cypher',
     status: 'planned',
@@ -144,20 +163,6 @@ SEARCH d IN (
   LIMIT 5
 ) SCORE AS similarity
 RETURN elementId(d) AS document_id, d.title AS title, similarity
-ORDER BY similarity DESC`,
-  },
-  {
-    id: 'pgq',
-    name: 'SQL/PGQ',
-    status: 'planned',
-    file: 'team-readable-documents.sql',
-    query: `SELECT document_id, title, similarity
-FROM GRAPH_TABLE (knowledge
-  MATCH (t IS Team WHERE t.name = 'Platform')<-[IS BELONGS_TO]-(p IS Person)
-        -[IS OWNS]->(d IS Document WHERE d.is_public = TRUE)
-  SEARCH d IN (VECTOR INDEX document_embedding FOR $query LIMIT 5) SCORE AS similarity
-  COLUMNS (ELEMENT_ID(d) AS document_id, d.title AS title, similarity)
-)
 ORDER BY similarity DESC`,
   },
 ];
@@ -173,7 +178,12 @@ const listSentence = (names: string[]) =>
 const availableSentence = listSentence(namesWith('available'));
 const betaSentence = listSentence(namesWith('beta'));
 const plannedSentence = listSentence(namesWith('planned'));
-const languageStatusSentence = `${availableSentence} runs today, ${betaSentence.toLowerCase()} is in beta, and ${plannedSentence} are planned.`;
+const verbFor = (status: Status, one: string, many: string) => (namesWith(status).length > 1 ? many : one);
+const languageStatusSentence = `${availableSentence} ${verbFor('available', 'runs', 'run')} today, ${betaSentence.toLowerCase()} ${verbFor('beta', 'is', 'are')} in beta, and ${plannedSentence} ${verbFor('planned', 'is', 'are')} planned.`;
+const plannedVerb = verbFor('planned', 'is', 'are');
+// What SQL covers, said once for the FAQ and the languages section.
+const sqlSentence =
+  'SQL/PGQ (SQL:2023 Part 16) lowers into the same plan: SELECT with joins, GRAPH_TABLE and subqueries, INSERT, UPDATE and DELETE on vertex and edge tables, and CREATE, ALTER and DROP TABLE. Text and vector SEARCH, RIGHT and FULL JOIN, CASCADE and the PostgreSQL wire protocol are not supported yet.';
 const routingSentence =
   'A question in natural language is matched, by a model that runs on chain, to one of the prepared queries the graph has published, and that query’s typed parameters are filled in. The beta never writes a query from free text.';
 
@@ -475,7 +485,7 @@ const faq: FaqItem[] = [
   },
   {
     q: 'Which query languages does it support?',
-    a: `GQL (ISO/IEC 39075) today, with the Gleaph dialect for text and vector search. Natural language is in beta. ${routingSentence} ${plannedSentence} are planned and not shipped yet.`,
+    a: `GQL (ISO/IEC 39075) and SQL/PGQ today, with the Gleaph dialect for text and vector search in GQL. ${sqlSentence} Natural language is in beta. ${routingSentence} ${plannedSentence} ${plannedVerb} planned and not shipped yet.`,
   },
   {
     q: 'What does authorization aware mean?',
@@ -647,6 +657,7 @@ const faqJsonLd = JSON.stringify({
                       {language.status !== 'available' && (
                         <span class="stage-status caption-5">{statusLabel[language.status]}</span>
                       )}
+                      {language.stageNote && <span class="stage-status caption-5">{language.stageNote}</span>}
                     </span>
                     {language.prose ? (
                       <div class="stage-ask">
@@ -960,10 +971,11 @@ const faqJsonLd = JSON.stringify({
         <div class="feature-head">
           <h2 class="heading-3" id="languages-title">Query in the language you know</h2>
           <p class="body-3">
-            GQL (ISO/IEC 39075) is the interface today. The Gleaph dialect adds text and vector
-            search, prepared queries and grants as ordinary syntax. Natural language is in beta and
-            answers through the prepared queries you publish. {plannedSentence} are planned as
-            further ways into the same plan, authorization and cost model.
+            GQL (ISO/IEC 39075) is the main interface today. The Gleaph dialect adds text and vector
+            search, prepared queries and grants as ordinary syntax. SQL/PGQ reads and writes the same
+            graph as tables and reaches the same plan, grants and cost model; text and vector search
+            stay in GQL for now. Natural language is in beta and answers through the prepared queries
+            you publish. {plannedSentence} {plannedVerb} planned as a further way into the same plan.
           </p>
           <a class="text-link" href={links.gql} target="_blank" rel="noreferrer">
             Read the GQL reference

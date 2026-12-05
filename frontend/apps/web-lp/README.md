@@ -59,8 +59,11 @@ because the project tsconfig is not consumed when files are listed):
 - **Query languages have one source.** The `languages` array in `index.astro` gives each
   language a `status` (`available`, `beta` or `planned`) and its version of the stage question.
   The language band, the stage tabs, the stage caption, the GQL section and the FAQ all read it, so
-  moving a language to another status is a one-line change. GQL is available, natural language
-  is in beta and Cypher and SQL/PGQ are planned.
+  moving a language to another status is a one-line change. GQL and SQL/PGQ are available,
+  natural language is in beta and Cypher is planned. A language whose stage text does not run yet
+  carries a `stageNote`: SQL (ADR 0145) does not take `SEARCH` inside `GRAPH_TABLE`, so its panel
+  says vector search in SQL is planned. `sqlSentence` states what SQL covers and what it does
+  not (RIGHT and FULL JOIN, CASCADE, the PostgreSQL wire protocol); update it with the leaph pin.
 - **Natural language is shown as the beta ships it.** The beta's routing model runs on chain, which is
   what the hero's "Native on-chain intelligence" refers to. It matches a question to one of the
   graph's published prepared queries and fills in its typed parameters; it never writes a query
@@ -188,7 +191,8 @@ rendered below the closing band.
 - The stage's GQL text is copied from `demo/knowledge` (`team-readable-documents.gql`), and the
   GQL section's query from `document-text-search.gql`; keep both in sync with those files. The
   Cypher and SQL/PGQ texts are the same query in each language's syntax with the same `SEARCH`
-  extension GQL uses, written for the page: nothing executes them yet. The stage's result row
+  extension GQL uses, written for the page: nothing executes them yet (Cypher is planned, and SQL
+  has no `SEARCH`). Drop the SQL/PGQ `stageNote` once SQL lowers `SEARCH`. The stage's result row
   and the traversal figure follow the demo's seed data; the other figures use example values,
   not benchmark claims.
 - The `FAQPage` JSON-LD is generated from the same `faq` array as the visible FAQ, so the

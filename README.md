@@ -14,6 +14,7 @@ reach what they are allowed to reach.
 Gleaph combines:
 
 - **GQL** (Graph Query Language, ISO/IEC 39075) as the standard query interface
+- **SQL/PGQ** (SQL:2023 Part 16) as a second entry that lowers into the same GQL plan
 - **LARA**, a CSR-derived stable graph storage layout optimized for canisters
 - **Full-text search** using varint postings and block-max pruning (derived from
   the MIT-licensed RISE reference implementation)
@@ -71,6 +72,31 @@ Gleaph-specific syntax — `SEARCH … IN (VECTOR INDEX …)`, `CREATE TEXT INDE
 edge properties, `GRANT`/`REVOKE`, `GLEAPH.*` procedures, and IC values — is a documented
 dialect layer ([gql/extension-syntax.md](design/gql/extension-syntax.md)) implemented
 outside the portable crates.
+
+## SQL
+
+The Router also answers SQL through `sql_query` and `sql_mutate`, available from the
+TypeScript, Rust and canister SDKs ([ADR 0145](design/adr/0145-sql-lowers-into-the-gql-pipeline.md)).
+SQL text is parsed by `leaph-sql` and lowered to a GQL program, so it shares the GQL
+planner, authorization, plan cache and executor; it has no rules of its own. A table is a
+vertex or edge label of the default graph, and `GRAPH_TABLE ( … )` runs a GQL pattern.
+
+Supported today:
+
+- `SELECT` with `[INNER] JOIN`, `LEFT JOIN` and `CROSS JOIN`, `GRAPH_TABLE`, `EXISTS`, `IN`
+  and scalar subqueries, `GROUP BY`/`HAVING`, aggregates, `CASE`, `CAST` and `LIKE`
+- `INSERT`, `UPDATE` and `DELETE` on vertex and edge tables; edge endpoints are checked
+  against the graph type's label constraints when written
+  ([ADR 0147](design/adr/0147-edge-endpoints-are-checked-when-written.md))
+- `CREATE TABLE`, `CREATE EDGE TABLE`, `ALTER TABLE … ADD | DROP COLUMN` and `DROP TABLE`,
+  with primary keys and `UNIQUE`, changing the graph type in place
+  ([ADR 0146](design/adr/0146-graph-types-change-in-place.md)); `ADD COLUMN … DEFAULT`
+  fills existing rows in the background
+  ([ADR 0149](design/adr/0149-defaults-fill-existing-vertices.md))
+- range conditions on vertex `INLINE` columns are pushed into the scan
+
+Not supported yet: text and vector `SEARCH` from SQL, `RIGHT` and `FULL JOIN`, `CASCADE`,
+default values given by expressions, and the PostgreSQL wire protocol (pgwire).
 
 ## Storage: LARA
 
@@ -137,10 +163,13 @@ ranking.
 This is different from positioning Gleaph as a standalone vector database. The important
 idea is graph-first retrieval: vectors become part of the graph execution model.
 
+Vector search is part of GQL (`SEARCH … IN (VECTOR INDEX …)`), and a `SEARCH` that names
+a `TEXT INDEX` beside the vector index fuses both rankings by reciprocal rank fusion
+([ADR 0142](design/adr/0142-hybrid-search-fuses-ranks.md)).
+
 Future work may include:
 
-- vector-aware GQL extensions or procedures
-- hybrid ranking over graph distance, edge weights, properties, and embedding distance
+- ranking that also weighs graph distance, edge weights, and properties
 - shard-aware vector retrieval for federated deployments
 
 ## GraphRAG Direction
