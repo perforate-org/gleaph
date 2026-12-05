@@ -5403,5 +5403,5 @@ fn provision_installs_the_active_release_and_pins_it_on_the_job() {
     assert_eq!(pinned("req-first").as_deref(), Some(TEST_RELEASE_ID));
 }
 
-mod embedding_relay;
+mod embedding_model;
 mod resource_deletion;

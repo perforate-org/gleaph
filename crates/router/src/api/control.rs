@@ -719,6 +719,14 @@ fn prepare_vertex_embedding_items(
     Ok(resolved)
 }
 
+/// How an ingestion error names a model, or the lack of one.
+fn model_label(model: Option<gleaph_routing_wire::EmbeddingModelId>) -> &'static str {
+    model.map_or(
+        "no named model",
+        gleaph_routing_wire::EmbeddingModelId::name,
+    )
+}
+
 /// Ingest finite F32 vertex embeddings via the Router-initiated two-call flow (ADR 0064):
 /// Router → Graph `stamp_embedding` (validate metadata against a `mutation_id`, no byte storage), then
 /// Router → Vector (bytes + stamp). The graph holds no embedding bytes; the vector canister is the
@@ -765,6 +773,14 @@ async fn ingest_vertex_embeddings(
         return Err(RouterError::Conflict(format!(
             "vector index for embedding name {} is being dropped",
             args.embedding_name
+        )));
+    }
+    if args.model != def.model {
+        return Err(RouterError::InvalidArgument(format!(
+            "vectors embedded with {} cannot go into the index for {}, which uses {}",
+            model_label(args.model),
+            args.embedding_name,
+            model_label(def.model)
         )));
     }
     let vector_canister = def

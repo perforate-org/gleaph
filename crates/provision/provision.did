@@ -472,6 +472,16 @@ type DictCatalogUploadChunkArgs = record {
   // xxh3_128 over `bytes` (frame i's digest, verified before the row is appended).
   frame_digest : nat;
 };
+// The embedding model image of the active release, as `embedding_model_image` reports it so a
+// client can download it chunk by chunk and embed documents with the same model.
+type EmbeddingModelImage = record {
+  // The image's artifact; its `sha256` is the whole image's digest.
+  artifact_id : ArtifactId;
+  // The image's length in bytes.
+  byte_length : nat64;
+  // Number of chunks, read with `embedding_model_image_chunk`.
+  chunk_count : nat32;
+};
 // Outcome of deleting one failed-job canister during repair.
 type FailedCanisterRepair = variant {
   // Stop/delete failed; the reason is retained for the operator.
@@ -789,43 +799,44 @@ type Result_12 = variant {
   Ok : opt DeploymentTermination;
   Err : DeploymentQueryError;
 };
-type Result_13 = variant {
+type Result_13 = variant { Ok : blob; Err : ArtifactError };
+type Result_14 = variant {
   Ok : vec DeploymentTermination;
   Err : DeploymentTerminationError;
 };
-type Result_14 = variant { Ok : DeploymentRecord; Err : DeploymentQueryError };
-type Result_15 = variant {
+type Result_15 = variant { Ok : DeploymentRecord; Err : DeploymentQueryError };
+type Result_16 = variant {
   Ok : vec DeploymentCanister;
   Err : DeploymentQueryError;
 };
-type Result_16 = variant { Ok : ServiceLedger; Err : WithdrawError };
-type Result_17 = variant { Ok : opt WithdrawalRecord; Err : WithdrawError };
-type Result_18 = variant { Ok : GrantCreditResult; Err : GrantCreditError };
-type Result_19 = variant {
+type Result_17 = variant { Ok : ServiceLedger; Err : WithdrawError };
+type Result_18 = variant { Ok : opt WithdrawalRecord; Err : WithdrawError };
+type Result_19 = variant { Ok : GrantCreditResult; Err : GrantCreditError };
+type Result_2 = variant { Ok : ServiceConfig; Err : ServiceConfigUpdateError };
+type Result_20 = variant {
   Ok : DeploymentRecord;
   Err : InitializeDeploymentError;
 };
-type Result_2 = variant { Ok : ServiceConfig; Err : ServiceConfigUpdateError };
-type Result_20 = variant { Ok : AdmissionQuote; Err : AdmissionQuoteError };
-type Result_21 = variant { Ok : ReleaseActivateResult; Err : ReleaseError };
-type Result_22 = variant { Ok : ReleaseInstallResult; Err : InstallError };
-type Result_23 = variant { Ok : ReleaseManifest; Err : ReleaseError };
-type Result_24 = variant {
+type Result_21 = variant { Ok : AdmissionQuote; Err : AdmissionQuoteError };
+type Result_22 = variant { Ok : ReleaseActivateResult; Err : ReleaseError };
+type Result_23 = variant { Ok : ReleaseInstallResult; Err : InstallError };
+type Result_24 = variant { Ok : ReleaseManifest; Err : ReleaseError };
+type Result_25 = variant {
   Ok : vec FailedCanisterRepair;
   Err : DeploymentQueryError;
 };
-type Result_25 = variant { Ok : vec CleanupSweepJob; Err : CleanupSweepError };
-type Result_26 = variant { Ok : GrantCreditResult; Err : ReverseCreditError };
-type Result_27 = variant { Ok : DeploymentRecord; Err : TakeOwnershipError };
-type Result_28 = variant {
+type Result_26 = variant { Ok : vec CleanupSweepJob; Err : CleanupSweepError };
+type Result_27 = variant { Ok : GrantCreditResult; Err : ReverseCreditError };
+type Result_28 = variant { Ok : DeploymentRecord; Err : TakeOwnershipError };
+type Result_29 = variant {
   Ok : BootstrapAuthEntry;
   Err : UpsertDeploymentGrantError;
 };
-type Result_29 = variant { Ok : WithdrawResult; Err : WithdrawError };
 type Result_3 = variant {
   Ok : DeploymentRecord;
   Err : SelfCustodyTransferError;
 };
+type Result_30 = variant { Ok : WithdrawResult; Err : WithdrawError };
 type Result_4 = variant { Ok : vec ArtifactAuditEntry; Err : ArtifactError };
 type Result_5 = variant { Ok : ArtifactMetadata; Err : ArtifactError };
 type Result_6 = variant { Ok : ArtifactUpload; Err : ArtifactError };
@@ -993,24 +1004,26 @@ service : (ProvisionInitArgs) -> {
   deployment_job : (principal, blob) -> (Result_10) query;
   deployment_jobs : (principal) -> (Result_11) query;
   deployment_termination : (principal) -> (Result_12) query;
-  expire_deployment_suspensions : (nat32) -> (Result_13);
-  get_deployment : (principal) -> (Result_14) query;
-  get_deployment_canisters : (principal) -> (Result_15) query;
-  get_service_ledger : () -> (Result_16) query;
-  get_withdrawal : (blob) -> (Result_17) query;
-  grant_credit : (GrantCreditArgs) -> (Result_18);
-  initialize_deployment : (InitializeDeploymentArgs) -> (Result_19);
+  embedding_model_image : () -> (opt EmbeddingModelImage) query;
+  embedding_model_image_chunk : (ArtifactId, nat32) -> (Result_13) query;
+  expire_deployment_suspensions : (nat32) -> (Result_14);
+  get_deployment : (principal) -> (Result_15) query;
+  get_deployment_canisters : (principal) -> (Result_16) query;
+  get_service_ledger : () -> (Result_17) query;
+  get_withdrawal : (blob) -> (Result_18) query;
+  grant_credit : (GrantCreditArgs) -> (Result_19);
+  initialize_deployment : (InitializeDeploymentArgs) -> (Result_20);
   query_job : (blob, principal) -> (opt ProvisionJobView) query;
-  quote_admission : (nat32) -> (Result_20) query;
-  release_activate : (ReleaseActivateArgs) -> (Result_21);
+  quote_admission : (nat32) -> (Result_21) query;
+  release_activate : (ReleaseActivateArgs) -> (Result_22);
   release_get_active : () -> (opt ReleaseActivateResult) query;
-  release_install : (ReleaseInstallArgs) -> (Result_22);
-  release_publish : (ReleasePublishArgs) -> (Result_23);
-  repair_failed_deployment_canisters : (principal) -> (Result_24);
+  release_install : (ReleaseInstallArgs) -> (Result_23);
+  release_publish : (ReleasePublishArgs) -> (Result_24);
+  repair_failed_deployment_canisters : (principal) -> (Result_25);
   request_deployment_termination : (principal, text) -> (Result_9);
-  resume_pending_cleanups : (nat32) -> (Result_25);
-  reverse_credit : (ReverseCreditArgs) -> (Result_26);
-  take_ownership : (principal) -> (Result_27);
-  upsert_deployment_grant : (UpsertDeploymentGrantArgs) -> (Result_28);
-  withdraw_fees : (WithdrawArgs) -> (Result_29);
+  resume_pending_cleanups : (nat32) -> (Result_26);
+  reverse_credit : (ReverseCreditArgs) -> (Result_27);
+  take_ownership : (principal) -> (Result_28);
+  upsert_deployment_grant : (UpsertDeploymentGrantArgs) -> (Result_29);
+  withdraw_fees : (WithdrawArgs) -> (Result_30);
 }

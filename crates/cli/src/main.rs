@@ -249,6 +249,9 @@ enum MigrationCommand {
 enum EmbedCommand {
     /// Ingest NDJSON embeddings into a registered vector index for a completed bulk load.
     Ingest(embed::EmbedIngestArgs),
+    /// Embed vertex text with the deployment's model (downloaded from Provision) into NDJSON
+    /// embeddings for `embed ingest`.
+    Text(embed::text::EmbedTextArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -1384,6 +1387,33 @@ fn execute_embed(
                     summary.failures.len()
                 )));
             }
+            Ok(())
+        }
+        EmbedCommand::Text(mut args) => {
+            let network = args
+                .network
+                .clone()
+                .or_else(|| env.network.clone())
+                .unwrap_or_else(|| config::DEFAULT_NETWORK.to_owned());
+            if args.provision.is_none()
+                && let Some(loaded) = loaded
+            {
+                let environment = config::effective_environment(env, &network);
+                args.provision = config::read_mapping(loaded, &environment)?
+                    .get("provision")
+                    .cloned();
+            }
+            args.network = Some(network);
+            let project_root = loaded.and_then(|l| l.path.parent()).map(Path::to_path_buf);
+            let (model, summary) = embed::text::execute(&args, project_root.as_deref())?;
+            println!(
+                "embed text: {} embedded with {model}, {} cut to {} tokens, {} without text",
+                summary.embedded, summary.truncated, args.max_tokens, summary.skipped
+            );
+            println!(
+                "next: gleaph embed ingest --embeddings {} --model {model} ...",
+                args.out.display()
+            );
             Ok(())
         }
     }

@@ -437,6 +437,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
     let plan = IngestPlan {
         graph_name: GRAPH_NAME,
         embedding_name: EMBEDDING_NAME,
+        model: None,
         job: gleaph_pocket_ic_tests::bulk_job(&env, BULK_KEY),
         vertices_path: &temp.join("vertices.jsonl"),
         embeddings_path: &temp.join("embeddings.jsonl"),
@@ -556,6 +557,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         .ingest_batch(&AdminIngestVertexEmbeddingBatchArgs {
             logical_graph_name: GRAPH_NAME.into(),
             embedding_name: EMBEDDING_NAME.into(),
+            model: None,
             items: vec![gleaph_cli::embed::AdminIngestVertexEmbeddingBatchItem {
                 encoded_vertex_id: vertex_ids[0].clone(),
                 values: embedding_values(1),

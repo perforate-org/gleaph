@@ -30,13 +30,13 @@ use crate::stable::store::{DeploymentGrantStore, ProvisionJobStore};
 use crate::types::{
     AdmissionQuote, AdmissionQuoteError, ArtifactAuditEntry, ArtifactError, ArtifactId,
     ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUploadChunkArgs,
-    DeploymentOwnerUpdateError, DeploymentQueryError, DeploymentRecord, GrantCreditArgs,
-    GrantCreditError, GrantCreditResult, InitializeDeploymentArgs, InitializeDeploymentError,
-    InstallError, ProvisionRequest, ReleaseActivateArgs, ReleaseActivateResult, ReleaseError,
-    ReleaseInstallArgs, ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs,
-    ReverseCreditArgs, ReverseCreditError, ReverseCreditResult, RouterRegistrationAck,
-    SelfCustodyTransferError, TakeOwnershipError, UpsertDeploymentGrantArgs, WithdrawArgs,
-    WithdrawError, WithdrawResult, WithdrawalRecord,
+    DeploymentOwnerUpdateError, DeploymentQueryError, DeploymentRecord, EmbeddingModelImage,
+    GrantCreditArgs, GrantCreditError, GrantCreditResult, InitializeDeploymentArgs,
+    InitializeDeploymentError, InstallError, ProvisionRequest, ReleaseActivateArgs,
+    ReleaseActivateResult, ReleaseError, ReleaseInstallArgs, ReleaseInstallResult, ReleaseManifest,
+    ReleasePublishArgs, ReverseCreditArgs, ReverseCreditError, ReverseCreditResult,
+    RouterRegistrationAck, SelfCustodyTransferError, TakeOwnershipError, UpsertDeploymentGrantArgs,
+    WithdrawArgs, WithdrawError, WithdrawResult, WithdrawalRecord,
 };
 
 /// Bootstrap the deployment trust store from init args.
@@ -565,6 +565,25 @@ pub fn release_activate_handler(
 #[must_use]
 pub fn release_get_active_handler() -> Option<ReleaseActivateResult> {
     release_get_active()
+}
+
+/// The active release's embedding model image, for clients that embed documents with it.
+#[must_use]
+pub fn embedding_model_image_handler() -> Option<EmbeddingModelImage> {
+    super::embedding_model::active_image()
+}
+
+/// One chunk of a published embedding model image.
+///
+/// # Errors
+///
+/// `ArtifactError::UnknownArtifact` when `artifact_id` is not a verified embedding model image,
+/// `ChunkOutOfRange` past its last chunk.
+pub fn embedding_model_image_chunk_handler(
+    artifact_id: &ArtifactId,
+    chunk_index: u32,
+) -> Result<Vec<u8>, ArtifactError> {
+    super::embedding_model::image_chunk(artifact_id, chunk_index)
 }
 
 /// Authorize `artifact_audit_history` from the IC runtime and forward to the handler.

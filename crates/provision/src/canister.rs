@@ -51,7 +51,7 @@ use crate::types::{
     RouterRegistrationAckResponse, UpsertDeploymentGrantArgs, sha256, state_name,
 };
 
-mod embedding_relay;
+mod embedding_model;
 pub mod handlers;
 pub mod init;
 
@@ -1960,7 +1960,7 @@ async fn deploy_job_resources(
         // The release's embedding model goes into the Inference canister before the job
         // completes, with the dictionary relay's failure vocabulary (ADR 0148).
         if kind == CanisterKind::Inference
-            && let Err(error) = embedding_relay::relay_embedding_model(&manifest, canister_id).await
+            && let Err(error) = embedding_model::relay_embedding_model(&manifest, canister_id).await
         {
             fail_job_with_cleanup(
                 store,
@@ -3339,7 +3339,7 @@ fn build_release_manifest(
     }
     let embedding_model_artifact = by_kind.remove(&CanisterKind::EmbeddingModel);
     if let Some(artifact_id) = &embedding_model_artifact
-        && embedding_relay::embedding_model_of(artifact_id).is_none()
+        && embedding_model::embedding_model_of(artifact_id).is_none()
     {
         return Err(ReleaseError::UnknownEmbeddingModel(artifact_id.clone()));
     }
@@ -4030,7 +4030,7 @@ pub(crate) async fn release_install_with_caller(
     // that already holds it is left alone (ADR 0148).
     if args.target_canister_kind == CanisterKind::Inference
         && let Err(error) =
-            embedding_relay::relay_embedding_model(&manifest, target_canister_id).await
+            embedding_model::relay_embedding_model(&manifest, target_canister_id).await
     {
         append_artifact_audit(
             caller,

@@ -24,11 +24,14 @@ use gleaph_graph_kernel::vector_index::{
     VertexEmbeddingIngestionResult, VertexEmbeddingProjectionOutcome,
 };
 use gleaph_message_sizing::{FitError, SizeHint, SizingPolicy, adaptive_fitting_prefix};
+use gleaph_routing_wire::EmbeddingModelId;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
 use crate::progress::ProgressLine;
+
+pub mod text;
 use crate::remote::RemoteTransport;
 
 /// Bounded status paging, mirroring `load`.
@@ -52,6 +55,10 @@ pub struct EmbedIngestArgs {
     /// Registered embedding (property) name; defaults to `embedding` (the DDL-interned name).
     #[arg(long, value_name = "NAME", default_value = "embedding")]
     pub embedding_name: String,
+    /// The model the embeddings come from, when the index names one (`OPTIONS { model: ... }`);
+    /// the Router rejects vectors whose model is not the index's.
+    #[arg(long, value_name = "MODEL", value_parser = parse_model)]
+    pub model: Option<EmbeddingModelId>,
     /// Completed durable bulk-load job, as `SESSION:SEQ` (printed by `gleaph load`), whose
     /// receipts define the id mapping. Defaults to the job the `--state-file` records.
     #[arg(long, value_name = "SESSION:SEQ", value_parser = crate::load::parse_job)]
@@ -68,6 +75,24 @@ pub struct EmbedIngestArgs {
     /// Load state file recording the job (`[load] state_file`).
     #[arg(long, value_name = "PATH")]
     pub state_file: Option<PathBuf>,
+}
+
+/// Parse a `--model` name as DDL writes it.
+///
+/// # Errors
+///
+/// Names the known models when `name` is none of them.
+pub fn parse_model(name: &str) -> Result<EmbeddingModelId, String> {
+    EmbeddingModelId::from_name(name).ok_or_else(|| {
+        let known: Vec<&str> = EmbeddingModelId::ALL
+            .iter()
+            .map(|model| model.name())
+            .collect();
+        format!(
+            "unknown model {name:?}; expected one of {}",
+            known.join(", ")
+        )
+    })
 }
 
 /// Failures raised by `gleaph embed ingest`, mapped to the documented exit codes:
@@ -104,6 +129,14 @@ impl EmbedError {
 
 // ──── input model ────
 
+/// One line of the embeddings NDJSON, as `gleaph embed text` writes it and `ingest` reads it.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EmbeddingLine {
+    pub(crate) source_id: String,
+    pub(crate) values: Vec<f64>,
+}
+
 /// One validated NDJSON embedding row.
 #[derive(Clone, Debug)]
 pub struct EmbeddingRow {
@@ -123,6 +156,8 @@ pub struct AdminIngestVertexEmbeddingBatchArgs {
     pub logical_graph_name: String,
     /// Registered embedding (property) name.
     pub embedding_name: String,
+    /// The model the vectors were embedded with; the Router requires the index's model.
+    pub model: Option<EmbeddingModelId>,
     /// The embeddings of this batch.
     pub items: Vec<AdminIngestVertexEmbeddingBatchItem>,
 }
@@ -249,13 +284,7 @@ fn scan_embeddings(path: &Path) -> Result<(Vec<EmbeddingRow>, String), EmbedErro
             continue;
         }
 
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Row {
-            source_id: String,
-            values: Vec<f64>,
-        }
-        let row: Row = serde_json::from_str(line).map_err(|error| {
+        let row: EmbeddingLine = serde_json::from_str(line).map_err(|error| {
             EmbedError::Artifact(format!("parse {path:?} line {line_index}: {error}"))
         })?;
         if row.source_id.is_empty() {
@@ -472,14 +501,15 @@ fn fitted_batch_sizes(
     Ok(sizes)
 }
 
-fn encode_batch_measure(
-    graph_name: &str,
-    embedding_name: &str,
+/// The Router call that ingests `items` for `plan`.
+fn batch_args(
+    plan: &IngestPlan<'_>,
     items: &[ResolvedEmbedding],
-) -> Result<usize, EmbedError> {
-    let args = AdminIngestVertexEmbeddingBatchArgs {
-        logical_graph_name: graph_name.to_owned(),
-        embedding_name: embedding_name.to_owned(),
+) -> AdminIngestVertexEmbeddingBatchArgs {
+    AdminIngestVertexEmbeddingBatchArgs {
+        logical_graph_name: plan.graph_name.to_owned(),
+        embedding_name: plan.embedding_name.to_owned(),
+        model: plan.model,
         items: items
             .iter()
             .map(|item| AdminIngestVertexEmbeddingBatchItem {
@@ -487,8 +517,14 @@ fn encode_batch_measure(
                 values: item.values.clone(),
             })
             .collect(),
-    };
-    Encode!(&args)
+    }
+}
+
+fn encode_batch_measure(
+    plan: &IngestPlan<'_>,
+    items: &[ResolvedEmbedding],
+) -> Result<usize, EmbedError> {
+    Encode!(&batch_args(plan, items))
         .map(|bytes| bytes.len())
         .map_err(|error| EmbedError::Artifact(format!("encode ingest batch: {error}")))
 }
@@ -511,13 +547,12 @@ pub struct IngestSummary {
 fn ingest_resolved<T: EmbedIngestTransport>(
     resolved: &[ResolvedEmbedding],
     transport: &mut T,
-    graph_name: &str,
-    embedding_name: &str,
+    plan: &IngestPlan<'_>,
     progress: &mut ProgressLine,
 ) -> Result<IngestSummary, EmbedError> {
     // Precompute the batch plan once so the progress denominator is exact.
     let measure = |count: usize| -> Result<usize, EmbedError> {
-        encode_batch_measure(graph_name, embedding_name, &resolved[..count])
+        encode_batch_measure(plan, &resolved[..count])
     };
     let sizes = fitted_batch_sizes(resolved.len(), measure)?;
     // Payload fitting bounds bytes, not rows; the Router's outbox bounds rows.
@@ -537,17 +572,7 @@ fn ingest_resolved<T: EmbedIngestTransport>(
     for size in sizes {
         let batch = &resolved[offset..offset + size];
         offset += size;
-        let args = AdminIngestVertexEmbeddingBatchArgs {
-            logical_graph_name: graph_name.to_owned(),
-            embedding_name: embedding_name.to_owned(),
-            items: batch
-                .iter()
-                .map(|item| AdminIngestVertexEmbeddingBatchItem {
-                    encoded_vertex_id: item.encoded_vertex_id.clone(),
-                    values: item.values.clone(),
-                })
-                .collect(),
-        };
+        let args = batch_args(plan, batch);
         let mut attempt = 0;
         let results = loop {
             match transport.ingest_batch(&args).map_err(EmbedError::Remote)? {
@@ -646,6 +671,8 @@ pub struct IngestPlan<'a> {
     pub graph_name: &'a str,
     /// Registered embedding (property) name.
     pub embedding_name: &'a str,
+    /// The model the embeddings come from; must be the index's model.
+    pub model: Option<EmbeddingModelId>,
     /// The Completed bulk-load job whose receipts define the id mapping.
     pub job: BulkLoadJobId,
     /// NDJSON vertices file, in the row order of the completed load.
@@ -675,13 +702,7 @@ pub fn run_with_transport<T: EmbedIngestTransport>(
     let resolved = resolve_embedding_ids(&vertex_source_ids, &receipts, &embeddings)?;
     let tty = std::io::stdout().is_terminal();
     let mut progress = ProgressLine::new(tty);
-    let summary = ingest_resolved(
-        &resolved,
-        transport,
-        plan.graph_name,
-        plan.embedding_name,
-        &mut progress,
-    )?;
+    let summary = ingest_resolved(&resolved, transport, plan, &mut progress)?;
     progress.close();
     Ok(summary)
 }
@@ -727,6 +748,7 @@ pub fn execute(
     let plan = IngestPlan {
         graph_name,
         embedding_name: &args.embedding_name,
+        model: args.model,
         job,
         vertices_path: &args.vertices,
         embeddings_path: &args.embeddings,

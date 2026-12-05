@@ -1,0 +1,372 @@
+//! Document embedding with the deployment's own model (ADR 0148).
+//!
+//! A vector index that names a model embeds query text in the inference canister; its documents
+//! must be embedded by the same model, outside the canister. The image (glev's `GLEVEMB1`:
+//! tokenizer JSON and INT8 pack) is the one the active release carries, downloaded from Provision
+//! and checked against its SHA-256, and [`GlevEmbedder`] runs it with glev-infer, the code the
+//! inference canister runs.
+
+use std::path::{Path, PathBuf};
+
+use candid::{Decode, Encode, Principal};
+use gleaph_artifact_api::types::{ArtifactError, EmbeddingModelImage};
+use gleaph_routing_wire::EmbeddingModelId;
+use glev_infer::assets::{HEADER_LEN, Layout};
+use glev_infer::text::TextEmbedder;
+use sha2::{Digest, Sha256};
+
+use super::{EMBEDDING_CONTRACT_VERSION, EmbeddingContract, EmbeddingError, EmbeddingProvider};
+
+/// Length of glev's image header, which [`Layout::parse`] takes as an array.
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    reason = "glev's header length is a 24-byte constant"
+)]
+const HEADER_BYTES: usize = HEADER_LEN as usize;
+
+/// Default document limit in tokens, special tokens included. Longer text is cut at the end.
+pub const DEFAULT_MAX_DOCUMENT_TOKENS: usize = 512;
+
+/// A failure to obtain or load a model image.
+#[derive(Debug, thiserror::Error)]
+pub enum ModelImageError {
+    /// The active release carries no embedding model.
+    #[error("the active release carries no embedding model")]
+    NoModel,
+    /// The release names a model this SDK does not know.
+    #[error("the release's embedding model {0:?} is unknown to this SDK")]
+    UnknownModel(String),
+    /// A Provision call failed or was refused.
+    #[error("Provision {method}: {message}")]
+    Provision {
+        /// The method called.
+        method: &'static str,
+        /// What went wrong.
+        message: String,
+    },
+    /// The downloaded bytes are not the image the release names.
+    #[error("the downloaded image does not match the release's SHA-256")]
+    DigestMismatch,
+    /// The image is not a loadable `GLEVEMB1` image of the model.
+    #[error("invalid model image: {0}")]
+    Invalid(String),
+    /// Reading or writing the local cache failed.
+    #[error("model cache {path}: {source}")]
+    Cache {
+        /// The file involved.
+        path: PathBuf,
+        /// The I/O failure.
+        source: std::io::Error,
+    },
+}
+
+/// A model image whose bytes match the SHA-256 the release names.
+pub struct ModelImage {
+    model: EmbeddingModelId,
+    version: String,
+    sha256: [u8; 32],
+    bytes: Vec<u8>,
+}
+
+impl ModelImage {
+    /// The model the image holds.
+    #[must_use]
+    pub const fn model(&self) -> EmbeddingModelId {
+        self.model
+    }
+
+    /// SHA-256 of the image, as the release names it.
+    #[must_use]
+    pub const fn sha256(&self) -> [u8; 32] {
+        self.sha256
+    }
+
+    /// Checks `bytes` (fetched by other means, such as a test harness) against the release's
+    /// description of the image.
+    ///
+    /// # Errors
+    ///
+    /// [`ModelImageError::UnknownModel`] when the release names no known model, and
+    /// `DigestMismatch` when `bytes` are not the image it names.
+    pub fn verified(image: &EmbeddingModelImage, bytes: Vec<u8>) -> Result<Self, ModelImageError> {
+        let artifact = &image.artifact_id;
+        let model = EmbeddingModelId::from_artifact_version(&artifact.semantic_version)
+            .ok_or_else(|| ModelImageError::UnknownModel(artifact.semantic_version.clone()))?;
+        let length_matches = u64::try_from(bytes.len()).is_ok_and(|len| len == image.byte_length);
+        if !length_matches || <[u8; 32]>::from(Sha256::digest(&bytes)) != artifact.sha256 {
+            return Err(ModelImageError::DigestMismatch);
+        }
+        Ok(Self {
+            model,
+            version: artifact.semantic_version.clone(),
+            sha256: artifact.sha256,
+            bytes,
+        })
+    }
+}
+
+/// Fetches the active release's model image from `provision`, reusing `cache_dir` (one file per
+/// image, named by its SHA-256) when it already holds it.
+///
+/// # Errors
+///
+/// [`ModelImageError::NoModel`] when the active release has no model, `Provision` when a call
+/// fails, `DigestMismatch` when the bytes do not match the release, and `Cache` for local I/O.
+pub async fn fetch_model_image(
+    agent: &ic_agent::Agent,
+    provision: Principal,
+    cache_dir: &Path,
+) -> Result<ModelImage, ModelImageError> {
+    let image =
+        query::<Option<EmbeddingModelImage>>(agent, provision, "embedding_model_image", Encode!())
+            .await?
+            .ok_or(ModelImageError::NoModel)?;
+    let path = cache_dir.join(format!("{}.glevemb1", hex(&image.artifact_id.sha256)));
+    if let Ok(bytes) = std::fs::read(&path)
+        && let Ok(cached) = ModelImage::verified(&image, bytes)
+    {
+        return Ok(cached);
+    }
+
+    let mut bytes = Vec::with_capacity(usize::try_from(image.byte_length).unwrap_or(0));
+    for chunk_index in 0..image.chunk_count {
+        let chunk = query::<Result<Vec<u8>, ArtifactError>>(
+            agent,
+            provision,
+            "embedding_model_image_chunk",
+            Encode!(&image.artifact_id, &chunk_index),
+        )
+        .await?
+        .map_err(|error| ModelImageError::Provision {
+            method: "embedding_model_image_chunk",
+            message: format!("{error:?}"),
+        })?;
+        bytes.extend_from_slice(&chunk);
+    }
+    let verified = ModelImage::verified(&image, bytes)?;
+    write_cache(cache_dir, &path, &verified.bytes)?;
+    Ok(verified)
+}
+
+/// Writes the image beside its final name and renames it, so a reader never sees half a file.
+fn write_cache(cache_dir: &Path, path: &Path, bytes: &[u8]) -> Result<(), ModelImageError> {
+    let io = |path: &Path| {
+        let path = path.to_path_buf();
+        move |source| ModelImageError::Cache { path, source }
+    };
+    std::fs::create_dir_all(cache_dir).map_err(io(cache_dir))?;
+    let partial = path.with_extension("partial");
+    std::fs::write(&partial, bytes).map_err(io(&partial))?;
+    std::fs::rename(&partial, path).map_err(io(path))
+}
+
+async fn query<T: candid::CandidType + for<'de> serde::Deserialize<'de>>(
+    agent: &ic_agent::Agent,
+    canister: Principal,
+    method: &'static str,
+    args: candid::Result<Vec<u8>>,
+) -> Result<T, ModelImageError> {
+    let fail = |message: String| ModelImageError::Provision { method, message };
+    let args = args.map_err(|error| fail(error.to_string()))?;
+    let reply = agent
+        .query(&canister, method)
+        .with_arg(args)
+        .call()
+        .await
+        .map_err(|error| fail(error.to_string()))?;
+    Decode!(&reply, T).map_err(|error| fail(error.to_string()))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+            text
+        })
+}
+
+/// An [`EmbeddingProvider`] that runs a release's model image with glev-infer.
+pub struct GlevEmbedder {
+    contract: EmbeddingContract,
+    model: EmbeddingModelId,
+    embedder: TextEmbedder,
+    max_tokens: usize,
+}
+
+impl GlevEmbedder {
+    /// Loads `image`; documents longer than `max_tokens` tokens (special tokens included, at least
+    /// 2) are cut at the end.
+    ///
+    /// # Errors
+    ///
+    /// [`ModelImageError::Invalid`] when the image does not load or embeds a different number of
+    /// dimensions than its model.
+    pub fn load(image: &ModelImage, max_tokens: usize) -> Result<Self, ModelImageError> {
+        if max_tokens < 2 {
+            return Err(ModelImageError::Invalid(
+                "max_tokens must leave room for the special tokens".to_owned(),
+            ));
+        }
+        let header: [u8; HEADER_BYTES] = image
+            .bytes
+            .first_chunk::<HEADER_BYTES>()
+            .copied()
+            .ok_or_else(|| ModelImageError::Invalid("short header".to_owned()))?;
+        let layout = Layout::parse(&header).map_err(ModelImageError::Invalid)?;
+        let section = |(offset, len): (u64, u64)| {
+            let start = usize::try_from(offset).ok()?;
+            let end = start.checked_add(usize::try_from(len).ok()?)?;
+            image.bytes.get(start..end)
+        };
+        let (Some(tokenizer), Some(pack)) = (section(layout.tokenizer()), section(layout.pack()))
+        else {
+            return Err(ModelImageError::Invalid(
+                "sections run past the image".to_owned(),
+            ));
+        };
+        let embedder =
+            glev_infer::assets::load(tokenizer, pack).map_err(ModelImageError::Invalid)?;
+        let model = image.model;
+        if embedder.model().dims() != usize::from(model.dims()) {
+            return Err(ModelImageError::Invalid(format!(
+                "the image embeds {} dimensions, {} has {}",
+                embedder.model().dims(),
+                model.name(),
+                model.dims()
+            )));
+        }
+        let contract = EmbeddingContract {
+            contract_version: EMBEDDING_CONTRACT_VERSION,
+            model: model.name().to_owned(),
+            model_revision: Some(format!("{}#{}", image.version, hex(&image.sha256))),
+            dimensions: u32::from(model.dims()),
+            query_prefix: String::new(),
+            passage_prefix: String::new(),
+            pooling: "mean".to_owned(),
+            normalized: true,
+            similarity: "cosine".to_owned(),
+            max_input_tokens: u32::try_from(max_tokens).ok(),
+        };
+        Ok(Self {
+            contract,
+            model,
+            embedder,
+            max_tokens,
+        })
+    }
+
+    /// The model, as DDL names it and as `embed ingest --model` claims it.
+    #[must_use]
+    pub const fn model(&self) -> EmbeddingModelId {
+        self.model
+    }
+
+    /// Embeds `text`, cut to the token limit, and reports whether it was cut.
+    ///
+    /// # Errors
+    ///
+    /// [`EmbeddingError::Provider`] when tokenizing or the forward pass fails.
+    pub fn embed_document(&self, text: &str) -> Result<Embedded, EmbeddingError> {
+        let mut ids = self
+            .embedder
+            .tokenize(text)
+            .map_err(EmbeddingError::Provider)?;
+        let truncated = ids.len() > self.max_tokens;
+        if truncated {
+            // Keep the closing special token, as the tokenizer's own truncation would.
+            let last = ids.last().copied();
+            ids.truncate(self.max_tokens - 1);
+            ids.extend(last);
+        }
+        let values = self
+            .embedder
+            .model()
+            .embed_ids(&ids)
+            .map_err(EmbeddingError::Provider)?;
+        Ok(Embedded { values, truncated })
+    }
+}
+
+/// One document's vector.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Embedded {
+    /// The L2-normalized vector.
+    pub values: Vec<f32>,
+    /// Whether the text was cut to the token limit.
+    pub truncated: bool,
+}
+
+impl EmbeddingProvider for GlevEmbedder {
+    fn contract(&self) -> &EmbeddingContract {
+        &self.contract
+    }
+
+    fn embed_query(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
+        self.embed_passage(text)
+    }
+
+    fn embed_passage(&self, text: &str) -> Result<Vec<f32>, EmbeddingError> {
+        self.embed_document(text).map(|embedded| embedded.values)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gleaph_artifact_api::types::{ArtifactId, CanisterKind};
+
+    fn description(bytes: &[u8], version: &str) -> EmbeddingModelImage {
+        EmbeddingModelImage {
+            artifact_id: ArtifactId::new(
+                CanisterKind::EmbeddingModel,
+                version.to_owned(),
+                Sha256::digest(bytes).into(),
+            ),
+            byte_length: u64::try_from(bytes.len()).unwrap(),
+            chunk_count: 1,
+        }
+    }
+
+    #[test]
+    fn an_image_is_accepted_only_with_the_release_digest_and_a_known_model() {
+        let bytes = b"GLEVEMB1 not really".to_vec();
+        let image = description(&bytes, "bekko-embedding-v1-a8m@1");
+        let verified = ModelImage::verified(&image, bytes.clone()).expect("verified");
+        assert_eq!(verified.model(), EmbeddingModelId::BekkoEmbeddingV1A8m);
+
+        let mut tampered = bytes.clone();
+        tampered[0] ^= 1;
+        assert!(matches!(
+            ModelImage::verified(&image, tampered),
+            Err(ModelImageError::DigestMismatch)
+        ));
+        assert!(matches!(
+            ModelImage::verified(&description(&bytes, "other-model"), bytes),
+            Err(ModelImageError::UnknownModel(_))
+        ));
+    }
+
+    #[test]
+    fn a_broken_image_does_not_load() {
+        let bytes = b"GLEVEMB1".to_vec();
+        let image =
+            ModelImage::verified(&description(&bytes, "bekko-embedding-v1-a8m"), bytes).unwrap();
+        assert!(matches!(
+            GlevEmbedder::load(&image, DEFAULT_MAX_DOCUMENT_TOKENS),
+            Err(ModelImageError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn the_cache_is_written_whole() {
+        let dir = std::env::temp_dir().join(format!("gleaph-sdk-glev-{}", std::process::id()));
+        let path = dir.join("image.glevemb1");
+        write_cache(&dir, &path, b"bytes").expect("write");
+        assert_eq!(std::fs::read(&path).expect("read"), b"bytes");
+        assert!(!path.with_extension("partial").exists());
+        std::fs::remove_dir_all(dir).expect("clean up");
+    }
+}

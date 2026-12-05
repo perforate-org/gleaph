@@ -2072,6 +2072,10 @@ pub struct AdminIngestVertexEmbeddingBatchArgs {
     pub logical_graph_name: String,
     /// Registered embedding name the vectors are stored under.
     pub embedding_name: String,
+    /// The model the vectors were embedded with; it must be the index's model (`None` for an
+    /// index that names none), because vectors from another model are not comparable with the
+    /// text queries the index embeds (ADR 0148).
+    pub model: Option<gleaph_routing_wire::EmbeddingModelId>,
     /// Vertices and their vectors.
     pub items: Vec<AdminIngestVertexEmbeddingBatchItem>,
 }

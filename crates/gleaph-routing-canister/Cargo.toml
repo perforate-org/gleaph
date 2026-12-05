@@ -15,9 +15,9 @@ bench = []
 
 [dependencies]
 gleaph-routing-wire = { path = "../gleaph-routing-wire" }
-glev-general-router = { git = "https://github.com/perforate-org/glev", rev = "176e8966cf616f1b4181628fb265fe7799006951" }
-glev-student = { git = "https://github.com/perforate-org/glev", rev = "176e8966cf616f1b4181628fb265fe7799006951" }
-glev-infer = { git = "https://github.com/perforate-org/glev", rev = "176e8966cf616f1b4181628fb265fe7799006951", features = ["tokenizer"] }
+glev-general-router.workspace = true
+glev-student.workspace = true
+glev-infer.workspace = true
 candid.workspace = true
 ic-cdk.workspace = true
 ic-cdk-macros.workspace = true
