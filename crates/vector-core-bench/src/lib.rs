@@ -310,6 +310,40 @@ fn core_search_d1536_n4096_nprobe4_bf16_cosine() -> BenchResult {
     search_bench_on(f, 4)
 }
 
+/// d384 cosine (a multilingual-e5-small or bekko vector), 20,000 rows split at the canister's
+/// 4,000 and probed at [`Ann::probes`]: every partition, so instructions / 20,000 is the cost of
+/// scoring one row. Points spread over 2,000 loose clusters so early abandon rarely helps.
+fn search_d384_n20000(encoding: Encoding) -> BenchResult {
+    let codec = Codec {
+        encoding,
+        metric: Metric::Cosine,
+        dims: 384,
+    };
+    let (rows, maxb) = Ann::geometry(codec, 4000).expect("geometry");
+    let f = fixture_with(
+        encoding,
+        Metric::Cosine,
+        384,
+        20_000,
+        2000,
+        rows,
+        maxb,
+        4000,
+    );
+    let nprobe = f.ann.probes();
+    search_bench_on(f, nprobe)
+}
+
+#[bench(raw)]
+fn core_search_d384_n20000_probes_cosine() -> BenchResult {
+    search_d384_n20000(Encoding::F32)
+}
+
+#[bench(raw)]
+fn core_search_d384_n20000_probes_i8_cosine() -> BenchResult {
+    search_d384_n20000(Encoding::I8)
+}
+
 /// One collection step over a bucket full of deleted clocks, all collectable.
 #[bench(raw)]
 fn core_collect_step_full_bucket() -> BenchResult {
