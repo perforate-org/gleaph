@@ -2,6 +2,7 @@
 
 use crate::plan::query::row::PlanRow;
 
+mod column;
 mod edge_index;
 pub(crate) use edge_index::{EdgeBindEndpoints, EdgeIndexScan};
 mod index;
@@ -9,7 +10,7 @@ mod streaming;
 
 pub(crate) use edge_index::{execute_edge_bind_endpoints, execute_edge_index_scan};
 pub(crate) use index::{
-    execute_conditional_index_scan, execute_index_intersection, execute_index_scan,
+    ScanFilter, execute_conditional_index_scan, execute_index_intersection, execute_index_scan,
     execute_node_scan, resolve_edge_equality_probe_payloads,
 };
 pub(crate) use streaming::{execute_limited_streaming_prefix, limited_streaming_prefix_limit_idx};
@@ -18,7 +19,8 @@ pub(crate) use streaming::{execute_limited_streaming_prefix, limited_streaming_p
 /// `label_id` (any label when `None`).
 ///
 /// A labeled scan of an unbound variable reads only the label's postings (ADR 0123), so its cost
-/// follows the label's cardinality rather than the vertex count. A row that already binds
+/// follows the label's cardinality rather than the vertex count; given `narrowed`, a superset of
+/// the vertices the scan's filter keeps (see `column`), it reads those instead. A row that already binds
 /// `variable` is checked against that one vertex instead - the scan then only decides whether the
 /// bound vertex matches, which is what [`PlanRow::bind`] would leave of a full scan anyway.
 pub(super) fn node_scan_vertices<'a>(
@@ -26,6 +28,7 @@ pub(super) fn node_scan_vertices<'a>(
     row: &PlanRow,
     variable: &str,
     label_id: Option<gleaph_graph_kernel::entry::VertexLabelId>,
+    narrowed: Option<&'a [gleaph_graph_kernel::entry::VertexId]>,
 ) -> impl Iterator<Item = gleaph_graph_kernel::entry::VertexId> + 'a {
     use gleaph_graph_kernel::entry::VertexId;
 
@@ -37,6 +40,9 @@ pub(super) fn node_scan_vertices<'a>(
         row.get(variable).map(super::PlanBinding::vertex_ref),
         label_id,
     ) {
+        (None, label) if let Some(narrowed) = narrowed => {
+            (Box::new(narrowed.iter().copied()), label)
+        }
         (None, Some(label)) => (Box::new(store.vertices_with_label(label)), None),
         (None, None) => (
             Box::new((0..store.vertex_count()).map(VertexId::from)),

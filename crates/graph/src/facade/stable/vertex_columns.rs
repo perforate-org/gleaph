@@ -78,6 +78,39 @@ impl ColumnRecord {
         Some(bytes)
     }
 
+    /// The integer `n` as the column holds it, for a column of integers: `Err` with the side
+    /// of the column's range it falls on when the column's type cannot hold it, and `None` for a
+    /// column of anything else. Comparing these bytes compares the integers.
+    pub(crate) fn integer(&self, n: i128) -> Option<Result<Vec<u8>, Outside>> {
+        use EdgeInlinePropertyEncoding::{
+            RawI8, RawI16, RawI32, RawI64, RawI128, RawU8, RawU16, RawU32, RawU64, RawU128,
+        };
+        let fits = |value: Option<Value>| {
+            value.ok_or(if n < 0 {
+                Outside::Below
+            } else {
+                Outside::Above
+            })
+        };
+        let value = match self.profile.encoding {
+            RawI8 => fits(i8::try_from(n).ok().map(Value::Int8)),
+            RawI16 => fits(i16::try_from(n).ok().map(Value::Int16)),
+            RawI32 => fits(i32::try_from(n).ok().map(Value::Int32)),
+            RawI64 => fits(i64::try_from(n).ok().map(Value::Int64)),
+            RawI128 => Ok(Value::Int128(n)),
+            RawU8 => fits(u8::try_from(n).ok().map(Value::Uint8)),
+            RawU16 => fits(u16::try_from(n).ok().map(Value::Uint16)),
+            RawU32 => fits(u32::try_from(n).ok().map(Value::Uint32)),
+            RawU64 => fits(u64::try_from(n).ok().map(Value::Uint64)),
+            RawU128 => fits(u128::try_from(n).ok().map(Value::Uint128)),
+            _ => return None,
+        };
+        match value {
+            Ok(value) => self.encode(&value).map(Ok),
+            Err(side) => Some(Err(side)),
+        }
+    }
+
     /// The value the column's `bytes` hold.
     pub(crate) fn decode(&self, bytes: &[u8]) -> Value {
         let mut bytes = bytes.to_vec();
@@ -85,6 +118,13 @@ impl ColumnRecord {
         decode_edge_inline_property_scalar(&self.profile, &bytes)
             .unwrap_or_else(|error| panic!("a vertex column holds an undecodable value: {error}"))
     }
+}
+
+/// Which side of a column's range an integer it cannot hold falls on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Outside {
+    Below,
+    Above,
 }
 
 /// Which way [`order_preserving`] converts.

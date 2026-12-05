@@ -3921,7 +3921,8 @@ fn labeled_node_scan_follows_label_insert_change_and_delete() {
     let scan = |label| {
         reset_node_scan_visits();
         let ids: Vec<_> =
-            super::node_scan_vertices(&store, &PlanRow::default(), "n", Some(label)).collect();
+            super::node_scan_vertices(&store, &PlanRow::default(), "n", Some(label), None)
+                .collect();
         (ids, node_scan_visits())
     };
 
@@ -5524,4 +5525,127 @@ fn seeded_skip_stops_at_a_leading_scan_of_an_unseeded_variable() {
         "f is scanned on the shard for the one seeded anchor"
     );
     assert!(rows.iter().all(|row| row.contains_key("f")));
+}
+
+/// A property filter on an integer vertex column narrows the scan before it to the column's
+/// values in range and its strays, and returns what an unnarrowed scan would: values of other
+/// types, values in the rows before the sweep, other labels and comparisons from either side.
+#[test]
+fn an_integer_vertex_column_narrows_a_filtered_node_scan() {
+    use gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding;
+
+    let store = GraphStore::new();
+    // 1,200 `Aged` vertices: mostly INT64 ages 0..1200, some floats, some none; and `Other`
+    // vertices with ages too, one of them text.
+    let mut model: Vec<Value> = Vec::new();
+    for i in 0..1200i64 {
+        let age = match i % 50 {
+            11 => Some(Value::Float64(i as f64 + 0.5)),
+            13 => None,
+            _ => Some(Value::Int64(i)),
+        };
+        let props: Vec<(&str, Value)> = age.iter().map(|age| ("age", age.clone())).collect();
+        store.insert_vertex_named(["Aged"], props).expect("vertex");
+        model.extend(age);
+        if i % 3 == 0 {
+            store
+                .insert_vertex_named(["Other"], [("age", Value::Int64(i))])
+                .expect("vertex");
+        }
+        if i == 600 {
+            store
+                .insert_vertex_named(["Other"], [("age", Value::Text("unknown".into()))])
+                .expect("vertex");
+        }
+    }
+    let age = store.get_or_insert_property_id("age").expect("age");
+    let profile = EdgeInlinePropertyProfile {
+        byte_width: 8,
+        encoding: EdgeInlinePropertyEncoding::RawI64,
+    };
+    store.declare_vertex_column(age, profile).expect("column");
+
+    let ages = |query: &str, parameters: &BTreeMap<String, Value>| {
+        let result = store
+            .execute_plan_query(&plan_gql(query), parameters, GqlExecutionContext::default())
+            .expect("query");
+        let mut out: Vec<String> = result
+            .rows
+            .iter()
+            .map(|row| format!("{:?}", row.get("age")))
+            .collect();
+        out.sort();
+        out
+    };
+    let expected = |keep: &dyn Fn(f64) -> bool| {
+        let mut out: Vec<String> = model
+            .iter()
+            .filter(|value| match value {
+                Value::Int64(n) => keep(*n as f64),
+                Value::Float64(x) => keep(*x),
+                _ => false,
+            })
+            .map(|value| format!("{:?}", Some(value)))
+            .collect();
+        out.sort();
+        out
+    };
+    let none = params();
+    let mut threshold = params();
+    threshold.insert("t".into(), Value::Int32(1190));
+    let cases: [(&str, &BTreeMap<String, Value>, &dyn Fn(f64) -> bool); 7] = [
+        (
+            "MATCH (a:Aged) WHERE a.age > 1100 RETURN a.age AS age",
+            &none,
+            &|x| x > 1100.0,
+        ),
+        (
+            "MATCH (a:Aged) WHERE a.age >= 1100 AND a.age < 1105 RETURN a.age AS age",
+            &none,
+            &|x| (1100.0..1105.0).contains(&x),
+        ),
+        (
+            "MATCH (a:Aged) WHERE 20 >= a.age RETURN a.age AS age",
+            &none,
+            &|x| x <= 20.0,
+        ),
+        (
+            "MATCH (a:Aged) WHERE a.age = 561 RETURN a.age AS age",
+            &none,
+            &|x| x == 561.0,
+        ),
+        (
+            "MATCH (a:Aged) WHERE a.age > $t RETURN a.age AS age",
+            &threshold,
+            &|x| x > 1190.0,
+        ),
+        (
+            "MATCH (a:Aged) WHERE a.age > 99999999999999999999 RETURN a.age AS age",
+            &none,
+            &|_| false,
+        ),
+        (
+            "MATCH (a:Aged) WHERE a.age < -5 RETURN a.age AS age",
+            &none,
+            &|_| false,
+        ),
+    ];
+    // Before the sweep the older values are in the rows: nothing is narrowed.
+    for (query, parameters, keep) in &cases {
+        assert_eq!(
+            ages(query, parameters),
+            expected(*keep),
+            "{query} before the sweep"
+        );
+    }
+    store.run_timer_maintenance_tick().expect("sweep");
+    for (query, parameters, keep) in &cases {
+        reset_node_scan_visits();
+        assert_eq!(ages(query, parameters), expected(*keep), "{query}");
+        assert!(
+            node_scan_visits() < 200,
+            "{query} visited {}",
+            node_scan_visits()
+        );
+    }
 }
