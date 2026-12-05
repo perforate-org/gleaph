@@ -9,12 +9,18 @@
 //! signed ones with the sign bit flipped, floats as their total order. lara-graph stores each
 //! block of values as differences from the block's smallest, read as big-endian unsigned
 //! integers, so close values take a byte or two. Wider scalars are kept as they are.
+//!
+//! A property's values written before its column was declared are still in the rows: a sweep
+//! moves them, a block of vertices at a time, and the record says how far it got. A value of
+//! another type stays in the rows for good; the vertex is then a stray of the column, noted
+//! here, so that a scan of the column can find every vertex with a value once the sweep is done.
+//! The strays are a superset: a vertex may stay noted after its value left the rows.
 
 use crate::edge_inline_property_scalar_codec::{
     decode_edge_inline_property_scalar, encode_edge_inline_property_scalar,
 };
 use gleaph_graph_kernel::entry::{
-    EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, PropertyId,
+    EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, PropertyId, VertexId,
 };
 use ic_stable_structures::{Memory, StableBTreeMap, Storable, storable::Bound};
 use leaph_gql::Value;
@@ -23,16 +29,36 @@ use std::collections::BTreeMap;
 
 use crate::facade::topology::columns::VertexColumn;
 
-/// A property's column and the scalar its values have there.
+/// A property's column, the scalar its values have there, and how far the sweep of the values
+/// written before it got.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ColumnRecord {
     column: VertexColumn,
+    sweep: Sweep,
     profile: EdgeInlinePropertyProfile,
 }
+
+/// How far the sweep of a column's values out of the rows got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Sweep {
+    /// The vertices from this one on may still have a value of the column's type in the rows.
+    From(VertexId),
+    /// Every value of the column's type is in the column; every other value's vertex is a stray.
+    Done,
+}
+
+const SWEEP_DONE: u8 = 0;
+const SWEEP_FROM: u8 = 1;
+/// Bytes of a stored record before the profile: the column, the sweep's tag and its vertex.
+const RECORD_HEAD_LEN: usize = 7;
 
 impl ColumnRecord {
     pub(crate) const fn column(&self) -> VertexColumn {
         self.column
+    }
+
+    pub(crate) const fn sweep(&self) -> Sweep {
+        self.sweep
     }
 
     /// Bytes of a value in the column.
@@ -118,15 +144,22 @@ fn order_preserving(encoding: &EdgeInlinePropertyEncoding, bytes: &mut [u8], way
     }
 }
 
-/// The stored record: the column (two bytes, big-endian) and the profile's own bytes.
+/// The stored record: the column (two bytes, big-endian), the sweep (a tag byte and a vertex,
+/// four bytes big-endian, zero when done) and the profile's own bytes.
 impl Storable for ColumnRecord {
     const BOUND: Bound = Bound::Bounded {
-        max_size: 2 + 512,
+        max_size: RECORD_HEAD_LEN as u32 + 512,
         is_fixed_size: false,
     };
 
     fn to_bytes(&self) -> Cow<'_, [u8]> {
         let mut bytes = self.column.get().to_be_bytes().to_vec();
+        let (tag, vertex) = match self.sweep {
+            Sweep::Done => (SWEEP_DONE, 0),
+            Sweep::From(vertex) => (SWEEP_FROM, u32::from(vertex)),
+        };
+        bytes.push(tag);
+        bytes.extend_from_slice(&vertex.to_be_bytes());
         bytes.extend_from_slice(&self.profile.to_bytes());
         Cow::Owned(bytes)
     }
@@ -136,10 +169,51 @@ impl Storable for ColumnRecord {
     }
 
     fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
-        let (column, profile) = bytes.split_at(2);
+        let (head, profile) = bytes.split_at(RECORD_HEAD_LEN);
+        let [c0, c1, tag, v0, v1, v2, v3] = head else {
+            unreachable!("a record head is seven bytes")
+        };
+        let sweep = match *tag {
+            SWEEP_DONE => Sweep::Done,
+            _ => Sweep::From(VertexId::from(u32::from_be_bytes([*v0, *v1, *v2, *v3]))),
+        };
         Self {
-            column: VertexColumn::new(u16::from_be_bytes([column[0], column[1]])),
+            column: VertexColumn::new(u16::from_be_bytes([*c0, *c1])),
+            sweep,
             profile: EdgeInlinePropertyProfile::from_bytes(Cow::Borrowed(profile)),
+        }
+    }
+}
+
+/// A vertex whose value of a property with a column may be in the rows for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct StrayKey {
+    property: u32,
+    vertex: u32,
+}
+
+impl Storable for StrayKey {
+    const BOUND: Bound = Bound::Bounded {
+        max_size: 8,
+        is_fixed_size: true,
+    };
+
+    fn to_bytes(&self) -> Cow<'_, [u8]> {
+        let mut bytes = self.property.to_be_bytes().to_vec();
+        bytes.extend_from_slice(&self.vertex.to_be_bytes());
+        Cow::Owned(bytes)
+    }
+
+    fn into_bytes(self) -> Vec<u8> {
+        self.to_bytes().into_owned()
+    }
+
+    fn from_bytes(bytes: Cow<'_, [u8]>) -> Self {
+        let (property, vertex) = bytes.split_at(4);
+        let word = |b: &[u8]| u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
+        Self {
+            property: word(property),
+            vertex: word(vertex),
         }
     }
 }
@@ -153,22 +227,66 @@ pub(crate) enum ColumnDeclarationError {
     Exhausted,
 }
 
-/// The properties with a column, in the stable map and mirrored in the heap: every vertex
-/// property read asks it.
+/// The properties with a column, in the stable map and mirrored in the heap (every vertex
+/// property read asks it), and their strays.
 pub(crate) struct VertexColumns<M: Memory> {
     stored: StableBTreeMap<PropertyId, ColumnRecord, M>,
     mirror: BTreeMap<PropertyId, ColumnRecord>,
+    strays: StableBTreeMap<StrayKey, (), M>,
 }
 
 impl<M: Memory> VertexColumns<M> {
-    pub(crate) fn init(memory: M) -> Self {
+    pub(crate) fn init(memory: M, strays: M) -> Self {
         let stored = StableBTreeMap::init(memory);
         let mut mirror = BTreeMap::new();
         for entry in stored.iter() {
             let (property, record) = entry.into_pair();
             mirror.insert(property, record);
         }
-        Self { stored, mirror }
+        Self {
+            stored,
+            mirror,
+            strays: StableBTreeMap::init(strays),
+        }
+    }
+
+    /// The first column whose sweep is not done, and the vertex it goes on from.
+    pub(crate) fn next_sweep(&self) -> Option<(PropertyId, ColumnRecord, VertexId)> {
+        self.mirror
+            .iter()
+            .find_map(|(property, record)| match record.sweep {
+                Sweep::From(vertex) => Some((*property, record.clone(), vertex)),
+                Sweep::Done => None,
+            })
+    }
+
+    /// Records how far `property`'s sweep got. A property without a column is left alone.
+    pub(crate) fn set_sweep(&mut self, property: PropertyId, sweep: Sweep) {
+        if let Some(record) = self.mirror.get_mut(&property) {
+            record.sweep = sweep;
+            self.stored.insert(property, record.clone());
+        }
+    }
+
+    /// Notes `vertex` as a stray of `property`'s column.
+    pub(crate) fn note_stray(&mut self, property: PropertyId, vertex: VertexId) {
+        self.strays.insert(stray(property, vertex), ());
+    }
+
+    /// Forgets `vertex` as a stray of `property`'s column.
+    pub(crate) fn forget_stray(&mut self, property: PropertyId, vertex: VertexId) {
+        self.strays.remove(&stray(property, vertex));
+    }
+
+    /// The vertices noted as strays of `property`'s column, ascending.
+    pub(crate) fn strays_of(&self, property: PropertyId) -> Vec<VertexId> {
+        let from = stray(property, VertexId::from(0));
+        self.strays
+            .range(from..)
+            .map(|entry| *entry.key())
+            .take_while(|key| key.property == property.raw())
+            .map(|key| VertexId::from(key.vertex))
+            .collect()
     }
 
     /// `property`'s column, if it has one.
@@ -189,12 +307,13 @@ impl<M: Memory> VertexColumns<M> {
     }
 
     /// Gives `property` a column of `profile`'s scalar, the next free number, once `place`
-    /// has made room for it; the record, and whether it is new. Declaring the same scalar again
-    /// changes nothing and does not call `place`; when `place` fails nothing is recorded.
+    /// has made room for it, its sweep starting at `sweep`; the record, and whether it is new.
+    /// Declaring the same scalar again changes nothing and does not call `place`; when `place`
+    /// fails nothing is recorded.
     pub(crate) fn declare<E: From<ColumnDeclarationError>>(
         &mut self,
         property: PropertyId,
-        profile: EdgeInlinePropertyProfile,
+        (profile, sweep): (EdgeInlinePropertyProfile, Sweep),
         place: impl FnOnce(&ColumnRecord) -> Result<(), E>,
     ) -> Result<(ColumnRecord, Novelty), E> {
         if let Some(record) = self.mirror.get(&property) {
@@ -213,6 +332,7 @@ impl<M: Memory> VertexColumns<M> {
             .ok_or(ColumnDeclarationError::Exhausted)?;
         let record = ColumnRecord {
             column: VertexColumn::new(next),
+            sweep,
             profile,
         };
         place(&record)?;
@@ -221,8 +341,15 @@ impl<M: Memory> VertexColumns<M> {
         Ok((record, Novelty::New))
     }
 
-    pub(crate) fn into_memory(self) -> M {
-        self.stored.into_memory()
+    pub(crate) fn into_memories(self) -> (M, M) {
+        (self.stored.into_memory(), self.strays.into_memory())
+    }
+}
+
+fn stray(property: PropertyId, vertex: VertexId) -> StrayKey {
+    StrayKey {
+        property: property.raw(),
+        vertex: u32::from(vertex),
     }
 }
 
@@ -241,6 +368,7 @@ mod tests {
     fn record(encoding: EdgeInlinePropertyEncoding, byte_width: u16) -> ColumnRecord {
         ColumnRecord {
             column: VertexColumn::new(0),
+            sweep: Sweep::Done,
             profile: EdgeInlinePropertyProfile {
                 byte_width,
                 encoding,
@@ -297,39 +425,82 @@ mod tests {
     #[test]
     fn columns_are_numbered_and_kept() {
         let memory = VectorMemory::default();
-        let mut columns = VertexColumns::init(memory.clone());
+        let strays = VectorMemory::default();
+        let mut columns = VertexColumns::init(memory.clone(), strays.clone());
         let int = record(EdgeInlinePropertyEncoding::RawI64, 8).profile;
         let float = record(EdgeInlinePropertyEncoding::F64, 8).profile;
         let room = |_: &ColumnRecord| Ok::<_, ColumnDeclarationError>(());
         let (a, novelty) = columns
-            .declare(PropertyId::from_raw(9), int.clone(), room)
+            .declare(PropertyId::from_raw(9), (int.clone(), Sweep::Done), room)
             .unwrap();
         assert_eq!((a.column(), novelty), (VertexColumn::new(0), Novelty::New));
         let (b, _) = columns
-            .declare(PropertyId::from_raw(3), float.clone(), room)
+            .declare(PropertyId::from_raw(3), (float.clone(), Sweep::Done), room)
             .unwrap();
         assert_eq!(b.column(), VertexColumn::new(1));
         assert_eq!(
             columns
-                .declare(PropertyId::from_raw(9), int.clone(), room)
+                .declare(PropertyId::from_raw(9), (int.clone(), Sweep::Done), room)
                 .unwrap()
                 .1,
             Novelty::Known
         );
         assert_eq!(
-            columns.declare(PropertyId::from_raw(9), float.clone(), room),
+            columns.declare(PropertyId::from_raw(9), (float.clone(), Sweep::Done), room),
             Err(ColumnDeclarationError::Conflict {
                 property: PropertyId::from_raw(9)
             })
         );
         // A column without room is not recorded.
-        let refused = columns.declare(PropertyId::from_raw(4), float.clone(), |_| {
-            Err(ColumnDeclarationError::Exhausted)
-        });
+        let refused = columns.declare(
+            PropertyId::from_raw(4),
+            (float.clone(), Sweep::Done),
+            |_| Err(ColumnDeclarationError::Exhausted),
+        );
         assert_eq!(refused, Err(ColumnDeclarationError::Exhausted));
         assert_eq!(columns.get(PropertyId::from_raw(4)), None);
-        let reopened = VertexColumns::init(memory);
+        let reopened = VertexColumns::init(memory, strays);
         assert_eq!(reopened.get(PropertyId::from_raw(9)), Some(&a));
         assert_eq!(reopened.get(PropertyId::from_raw(3)), Some(&b));
+    }
+
+    #[test]
+    fn sweeps_and_strays_are_kept() {
+        let memory = VectorMemory::default();
+        let strays = VectorMemory::default();
+        let mut columns = VertexColumns::init(memory.clone(), strays.clone());
+        let int = record(EdgeInlinePropertyEncoding::RawI64, 8).profile;
+        let room = |_: &ColumnRecord| Ok::<_, ColumnDeclarationError>(());
+        let (p, q) = (PropertyId::from_raw(5), PropertyId::from_raw(6));
+        let from = Sweep::From(VertexId::from(0));
+        columns
+            .declare(p, (int.clone(), Sweep::Done), room)
+            .unwrap();
+        columns.declare(q, (int, from), room).unwrap();
+        assert_eq!(
+            columns
+                .next_sweep()
+                .map(|(property, _, vertex)| (property, vertex)),
+            Some((q, VertexId::from(0)))
+        );
+        columns.set_sweep(q, Sweep::From(VertexId::from(70_000)));
+        for vertex in [3u32, 1, 9] {
+            columns.note_stray(q, VertexId::from(vertex));
+        }
+        columns.note_stray(p, VertexId::from(2));
+        columns.forget_stray(q, VertexId::from(9));
+        let reopened = VertexColumns::init(memory, strays);
+        assert_eq!(
+            reopened.get(q).map(ColumnRecord::sweep),
+            Some(Sweep::From(VertexId::from(70_000)))
+        );
+        assert_eq!(
+            reopened.strays_of(q),
+            vec![VertexId::from(1), VertexId::from(3)]
+        );
+        assert_eq!(reopened.strays_of(p), vec![VertexId::from(2)]);
+        let mut reopened = reopened;
+        reopened.set_sweep(q, Sweep::Done);
+        assert_eq!(reopened.next_sweep(), None);
     }
 }

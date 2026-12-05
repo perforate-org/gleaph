@@ -13,6 +13,7 @@ use gleaph_graph_kernel::entry::VertexId;
 use super::GraphStore;
 use super::error::GraphStoreError;
 use super::helpers::clear_removed_edge;
+use super::vertex_values::Swept;
 use crate::facade::store::index_build_admission::trap_post_fence_commit;
 
 /// How much maintenance one pass may do.
@@ -25,6 +26,15 @@ pub struct MaintenanceBudget {
     pub reserve_instructions: u64,
     /// At most this many store steps (one compaction or detach step each), when given.
     pub max_steps: Option<u32>,
+}
+
+/// What a maintenance pass takes steps of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PassScope {
+    /// The topology work list only.
+    WorkList,
+    /// The work list, then the sweeps of vertex columns.
+    WorkListAndSweeps,
 }
 
 /// What one maintenance pass did.
@@ -70,6 +80,15 @@ impl GraphStore {
         &self,
         budget: MaintenanceBudget,
     ) -> Result<MaintenanceReport, GraphStoreError> {
+        self.run_pass(budget, PassScope::WorkList)
+    }
+
+    /// Takes steps of `scope` within `budget`, applying each before the next.
+    fn run_pass(
+        &self,
+        budget: MaintenanceBudget,
+        scope: PassScope,
+    ) -> Result<MaintenanceReport, GraphStoreError> {
         let baseline = gleaph_instruction_budget::instruction_counter();
         let mut report = MaintenanceReport::default();
         loop {
@@ -90,20 +109,29 @@ impl GraphStore {
                     0,
                 )
             {
-                report.instruction_budget_exhausted =
-                    crate::facade::topology::change::maintenance_queue_len() > 0;
+                report.instruction_budget_exhausted = self.remaining_maintenance() > 0;
                 break;
             }
-            let Some(step) = crate::facade::topology::work::step()? else {
+            // The work list first; then the sweeps of vertex columns, which nothing waits on.
+            if let Some(step) = crate::facade::topology::work::step()? {
+                self.apply_work_step(step);
+            } else if scope == PassScope::WorkList
+                || self.sweep_vertex_columns_step()? == Swept::Nothing
+            {
                 break;
-            };
+            }
             report.processed_work_items = report.processed_work_items.saturating_add(1);
-            self.apply_work_step(step);
         }
         report.instructions_used =
             gleaph_instruction_budget::instruction_counter().saturating_sub(baseline);
-        report.remaining_queue_len = crate::facade::topology::change::maintenance_queue_len();
+        report.remaining_queue_len = self.remaining_maintenance();
         Ok(report)
+    }
+
+    /// Work list entries left, and one more while a vertex column's sweep is not done.
+    fn remaining_maintenance(&self) -> u64 {
+        crate::facade::topology::change::maintenance_queue_len()
+            + u64::from(self.vertex_column_sweep_pending())
     }
 
     /// Applies one work list step. The store has already changed, so a failure to follow it
@@ -126,13 +154,27 @@ impl GraphStore {
     /// # Errors
     ///
     /// Returns [`GraphStoreError::Graph`] when the topology store fails to take a work list step.
+    ///
+    /// Only a timer pass sweeps vertex columns: a sweep can take every vertex of a large graph,
+    /// and the passes at the end of a message share that message's instructions.
     pub fn run_timer_maintenance_tick(&self) -> Result<MaintenanceReport, GraphStoreError> {
-        self.run_maintenance_best_effort(crate::facade::timer_lara_maintenance_budget())
+        self.run_pass(
+            crate::facade::timer_lara_maintenance_budget(),
+            PassScope::WorkListAndSweeps,
+        )
     }
 
     /// Number of entries on the maintenance work list.
+    ///
+    /// The sweeps of vertex columns are not on it; see [`Self::maintenance_pending`].
     pub(crate) fn maintenance_queue_len(&self) -> u64 {
         crate::facade::topology::change::maintenance_queue_len()
+    }
+
+    /// Whether a maintenance pass has anything to do: work list entries or a vertex column's
+    /// sweep.
+    pub(crate) fn maintenance_pending(&self) -> bool {
+        self.remaining_maintenance() > 0
     }
 
     /// Takes work list steps after delete-style mutations under the delete budget, then arms the

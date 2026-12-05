@@ -5,18 +5,34 @@
 //! type, and in the rows otherwise; a write moves the value to its home and takes it out of the
 //! other, so a vertex has a value in at most one of them. Every read and write of a vertex
 //! property goes through here.
+//!
+//! A value in the rows of a property with a column marks its vertex a stray of the column, and
+//! the values written before the column was declared are swept into it by the maintenance pass,
+//! so that once the sweep is done the column and its strays hold every vertex with a value.
 
 use core::ops::ControlFlow;
 
 use gleaph_graph_kernel::entry::{EdgeInlinePropertyProfile, PropertyId, VertexId};
 use leaph_gql::Value;
 
-use super::super::stable::vertex_columns::{ColumnRecord, Novelty};
+use super::super::stable::vertex_columns::{ColumnRecord, Novelty, Sweep, VertexColumns};
 use super::super::stable::vertex_properties::VertexPropertyKey;
 use super::super::stable::{VERTEX_COLUMNS, VERTEX_PROPERTIES};
 use super::super::topology::columns;
 use super::GraphStore;
 use super::error::GraphStoreError;
+
+/// Vertices one sweep step looks at: a block of the node columns.
+pub(crate) const SWEEP_VERTICES: u32 = 512;
+
+/// What a sweep step did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Swept {
+    /// Every column's sweep was done; nothing was looked at.
+    Nothing,
+    /// One step was taken.
+    Step,
+}
 
 /// Where a written value goes.
 pub(super) enum Home {
@@ -119,6 +135,9 @@ fn put_in_column(
     let had = columns::read(vertex, record.column(), &mut previous)?;
     columns::write(vertex, record.column(), bytes)?;
     let from_rows = VERTEX_PROPERTIES.with_borrow_mut(|rows| rows.remove(vertex, property));
+    if from_rows.is_some() {
+        VERTEX_COLUMNS.with_borrow_mut(|catalog| catalog.forget_stray(property, vertex));
+    }
     Ok(if had {
         Some(record.decode(&previous))
     } else {
@@ -149,7 +168,10 @@ pub(super) fn settle(
 ) -> Result<Option<Value>, GraphStoreError> {
     match home {
         Home::Column(record, bytes) => put_in_column(vertex, property, record, bytes),
-        Home::Rows(Some(record)) => take_from_column(vertex, record),
+        Home::Rows(Some(record)) => {
+            VERTEX_COLUMNS.with_borrow_mut(|catalog| catalog.note_stray(property, vertex));
+            take_from_column(vertex, record)
+        }
         Home::Rows(None) => Ok(None),
     }
 }
@@ -159,11 +181,15 @@ pub(super) fn remove(
     vertex: VertexId,
     property: PropertyId,
 ) -> Result<Option<Value>, GraphStoreError> {
-    let from_column = match column_of(property) {
-        Some(record) => take_from_column(vertex, &record)?,
+    let record = column_of(property);
+    let from_column = match &record {
+        Some(record) => take_from_column(vertex, record)?,
         None => None,
     };
     let from_rows = VERTEX_PROPERTIES.with_borrow_mut(|rows| rows.remove(vertex, property));
+    if record.is_some() && from_rows.is_some() {
+        VERTEX_COLUMNS.with_borrow_mut(|catalog| catalog.forget_stray(property, vertex));
+    }
     Ok(from_column.or(from_rows))
 }
 
@@ -287,13 +313,72 @@ impl GraphStore {
                 super::super::stable::vertex_properties::VertexPropertyStoreError::ReservedPropertyId(id),
             )
         })?;
-        VERTEX_COLUMNS.with_borrow_mut(|catalog| {
+        // Values written before the column are in the rows until the sweep moves them.
+        let sweep = if self.vertex_count() == 0 {
+            Sweep::Done
+        } else {
+            Sweep::From(VertexId::from(0))
+        };
+        let novelty = VERTEX_COLUMNS.with_borrow_mut(|catalog| {
             catalog
-                .declare(property_id, profile, |record| {
+                .declare(property_id, (profile, sweep), |record| {
                     columns::declare(record.column(), record.width()).map_err(GraphStoreError::from)
                 })
                 .map(|(_, novelty)| novelty)
-        })
+        })?;
+        if novelty == Novelty::New && sweep != Sweep::Done {
+            crate::facade::maintenance_timer::arm_if_needed();
+        }
+        Ok(novelty)
+    }
+
+    /// One step of sweeping the values written before a column was declared out of the rows:
+    /// up to [`SWEEP_VERTICES`] vertices of the first column whose sweep is not done. Each value
+    /// of the column's type moves to the column; any other leaves its vertex a stray. Returns
+    /// whether a sweep was left to step.
+    ///
+    /// # Errors
+    ///
+    /// A topology error when a value cannot be written to its column; the step's earlier moves
+    /// stand (each is whole) and the sweep resumes from where it was.
+    pub(crate) fn sweep_vertex_columns_step(&self) -> Result<Swept, GraphStoreError> {
+        let Some((property, record, from)) = VERTEX_COLUMNS.with_borrow(VertexColumns::next_sweep)
+        else {
+            return Ok(Swept::Nothing);
+        };
+        let count = self.vertex_count();
+        let start = u32::from(from);
+        let end = start.saturating_add(SWEEP_VERTICES).min(count);
+        for raw in start..end {
+            let vertex = VertexId::from(raw);
+            if !self.is_vertex_live(vertex) {
+                continue;
+            }
+            let Some(value) = VERTEX_PROPERTIES.with_borrow(|rows| rows.get(vertex, property))
+            else {
+                continue;
+            };
+            match record.encode(&value) {
+                Some(bytes) => {
+                    put_in_column(vertex, property, &record, &bytes)?;
+                }
+                None => {
+                    VERTEX_COLUMNS.with_borrow_mut(|catalog| catalog.note_stray(property, vertex));
+                }
+            }
+        }
+        let sweep = if end >= count {
+            Sweep::Done
+        } else {
+            Sweep::From(VertexId::from(end))
+        };
+        VERTEX_COLUMNS.with_borrow_mut(|catalog| catalog.set_sweep(property, sweep));
+        Ok(Swept::Step)
+    }
+
+    /// Whether some column's sweep is not done.
+    pub(crate) fn vertex_column_sweep_pending(&self) -> bool {
+        VERTEX_COLUMNS.with_borrow(|catalog| catalog.next_sweep().is_some())
     }
 }
 
@@ -589,5 +674,102 @@ mod tests {
             }),
             0
         );
+    }
+
+    fn strays(property: PropertyId) -> Vec<VertexId> {
+        VERTEX_COLUMNS.with_borrow(|catalog| catalog.strays_of(property))
+    }
+
+    fn sweep_of(property: PropertyId) -> Sweep {
+        column_of(property).expect("column").sweep()
+    }
+
+    /// A value in the rows of a property with a column marks its vertex a stray, and a value
+    /// leaving the rows unmarks it.
+    #[test]
+    fn a_value_in_the_rows_marks_its_vertex_a_stray() {
+        let (store, _, age, vertices) = store_with_column(2);
+        let [a, b] = vertices[..] else { unreachable!() };
+        store
+            .set_vertex_property(a, age, Value::Text("old".into()))
+            .expect("age");
+        store
+            .set_vertex_property(b, age, Value::Int64(3))
+            .expect("age");
+        assert_eq!(strays(age), vec![a]);
+        store
+            .set_vertex_property(a, age, Value::Int64(4))
+            .expect("age");
+        assert_eq!(strays(age), Vec::<VertexId>::new());
+        store
+            .set_vertex_property(b, age, Value::Float64(0.5))
+            .expect("age");
+        assert_eq!(strays(age), vec![b]);
+        store.remove_vertex_property(b, age).expect("remove");
+        assert_eq!(strays(age), Vec::<VertexId>::new());
+    }
+
+    /// Values written before a column was declared stay in the rows until a timer pass sweeps
+    /// them: values of the column's type into the column, the rest marking strays.
+    #[test]
+    fn a_timer_pass_sweeps_older_values_into_the_column() {
+        let store = GraphStore::new();
+        let age = store.get_or_insert_property_id("age").expect("property");
+        let count = SWEEP_VERTICES as usize * 2 + 3;
+        let vertices: Vec<VertexId> = (0..count)
+            .map(|_| store.insert_vertex().expect("vertex"))
+            .collect();
+        for (i, vertex) in vertices.iter().enumerate() {
+            let value = match i % 3 {
+                0 => Value::Int64(i64::try_from(i).expect("small")),
+                1 => Value::Text("n/a".into()),
+                _ => continue,
+            };
+            store.set_vertex_property(*vertex, age, value).expect("age");
+        }
+        assert_eq!(
+            store.declare_vertex_column(age, int64()).expect("column"),
+            Novelty::New
+        );
+        assert_eq!(sweep_of(age), Sweep::From(VertexId::from(0)));
+        assert!(store.maintenance_pending());
+        // Reads see the values wherever they are, before and after.
+        assert_eq!(
+            store.vertex_property(vertices[3], age),
+            Some(Value::Int64(3))
+        );
+        // A pass at the end of a message does not sweep.
+        store.drain_maintenance_at_message_end().expect("drain");
+        assert_eq!(values_in_column(age), Vec::<VertexId>::new());
+
+        let report = store.run_timer_maintenance_tick().expect("tick");
+        assert_eq!(
+            report.processed_work_items, 3,
+            "one step a block of vertices"
+        );
+        assert_eq!(report.remaining_queue_len, 0);
+        assert_eq!(sweep_of(age), Sweep::Done);
+        assert!(!store.maintenance_pending());
+        let ints: Vec<VertexId> = vertices.iter().copied().step_by(3).collect();
+        let texts: Vec<VertexId> = vertices.iter().copied().skip(1).step_by(3).collect();
+        assert_eq!(values_in_column(age), ints);
+        assert_eq!(strays(age), texts);
+        assert_eq!(in_rows(vertices[3], age), None);
+        assert_eq!(
+            store.vertex_property(vertices[3], age),
+            Some(Value::Int64(3))
+        );
+        assert_eq!(
+            store.vertex_property(vertices[1], age),
+            Some(Value::Text("n/a".into()))
+        );
+    }
+
+    /// A column declared on a graph without vertices has nothing to sweep.
+    #[test]
+    fn a_column_of_an_empty_graph_is_swept_at_once() {
+        let (store, _, age, _) = store_with_column(0);
+        assert_eq!(sweep_of(age), Sweep::Done);
+        assert!(!store.maintenance_pending());
     }
 }

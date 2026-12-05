@@ -142,7 +142,7 @@ pub(crate) fn arm_if_needed() {
     {
         if !MAINTENANCE_SCHEDULER.with_borrow(|scheduler| scheduler.running) {
             let store = GraphStore::new();
-            if store.maintenance_queue_len() == 0 && !durable_delivery_pending(&store) {
+            if !store.maintenance_pending() && !durable_delivery_pending(&store) {
                 return;
             }
         }

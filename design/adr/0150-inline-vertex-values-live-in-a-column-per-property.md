@@ -12,5 +12,6 @@ The column follows the property, not the label, because GQL gives a vertex one v
 ## Consequences
 
 - Each read of a vertex property asks the column catalog first, and each read of all of a vertex's properties reads every column; both are cheap while few properties are inline.
-- Values already in the rows when a property becomes inline move to the column on their next write; a scan that relies on the column must move them first.
+- Values already in the rows when a property becomes inline are swept into the column by the maintenance timer, 512 vertices a step, and the column's record keeps how far the sweep got. Only timer passes sweep: the passes at the end of a message share that message's instructions.
+- A vertex whose value of the property stays in the rows (another type) is noted as a stray of the column (`VERTEX_COLUMN_STRAYS`, a superset kept with the rows). Once the sweep is done, the column and its strays hold every vertex with a value, which is what a scan of the column needs.
 - Column values are stored order-preserving, so lara-graph's per-block minimum and byte truncation also serve range filters.
