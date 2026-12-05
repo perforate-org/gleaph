@@ -129,6 +129,34 @@ let mutated = client
     .await?;
 ```
 
+## SQL
+
+`sql_query` and `sql_mutate` take one SQL statement (SQL/PGQ, with `GRAPH_TABLE`) and return the
+same results as their GQL counterparts. A table is a label of the default graph. SQL folds unquoted
+names to lower case, so CamelCase labels are quoted; `$name` placeholders bind like GQL parameters.
+Writes cover vertex tables (INSERT, UPDATE, DELETE).
+
+```rust,no_run
+# use gleaph_sdk::{connect, transport::GleaphClientOptions, gql};
+# async fn run() -> Result<(), Box<dyn std::error::Error>> {
+# let client = connect(GleaphClientOptions::new("rrkah-fqaaa-aaaaa-aaaaq-cai".parse()?))?;
+let rows = client
+    .sql_query(gql!(r#"SELECT name FROM "Person" WHERE age > $age"#, { age: 30 }))
+    .await?;
+
+let request = client.mutation_request().await?;
+client
+    .sql_mutate(
+        gql!(r#"UPDATE "Person" SET name = $name WHERE id = $id"#, {
+            id: "alice",
+            name: "alicia",
+        }),
+        request,
+    )
+    .await?;
+# Ok(()) }
+```
+
 ## Idempotent mutations and retries
 
 `gql_mutate`, `prepared_mutate`, and bulk-load `Start` run under a `MutationRequest { session,

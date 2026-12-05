@@ -33,6 +33,14 @@ pub trait GleaphTransport: Send + Sync {
         read_mode: types::ReadMode,
     ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
 
+    /// Execute one SQL statement with explicit read consistency (`sql_query`, ADR 0144).
+    fn sql_query(
+        &self,
+        sql: String,
+        params: Vec<u8>,
+        read_mode: types::ReadMode,
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
+
     /// Open a Router mutation session for the caller (`open_mutation_session`).
     fn open_mutation_session(&self) -> BoxFuture<'_, Result<u64, crate::CallError>>;
 
@@ -40,6 +48,14 @@ pub trait GleaphTransport: Send + Sync {
     fn gql_mutate(
         &self,
         query: String,
+        params: Vec<u8>,
+        request: types::MutationRequest,
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
+
+    /// Execute one idempotent SQL statement under one session request (`sql_mutate`, ADR 0144).
+    fn sql_mutate(
+        &self,
+        sql: String,
         params: Vec<u8>,
         request: types::MutationRequest,
     ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
@@ -124,6 +140,14 @@ pub trait GleaphTransport {
         read_mode: types::ReadMode,
     ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
 
+    /// Execute one SQL statement with explicit read consistency (`sql_query`, ADR 0144).
+    fn sql_query<'a>(
+        &'a self,
+        sql: String,
+        params: Vec<u8>,
+        read_mode: types::ReadMode,
+    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
+
     /// Open a Router mutation session for the caller (`open_mutation_session`).
     fn open_mutation_session<'a>(&'a self) -> BoxFuture<'a, Result<u64, crate::CallError>>;
 
@@ -131,6 +155,14 @@ pub trait GleaphTransport {
     fn gql_mutate<'a>(
         &'a self,
         query: String,
+        params: Vec<u8>,
+        request: types::MutationRequest,
+    ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
+
+    /// Execute one idempotent SQL statement under one session request (`sql_mutate`, ADR 0144).
+    fn sql_mutate<'a>(
+        &'a self,
+        sql: String,
         params: Vec<u8>,
         request: types::MutationRequest,
     ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
@@ -351,6 +383,17 @@ impl GleaphTransport for IcAgentTransport {
         self.query("gql_query", args)
     }
 
+    fn sql_query(
+        &self,
+        sql: String,
+        params: Vec<u8>,
+        read_mode: types::ReadMode,
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>> {
+        let args = candid::utils::encode_args((sql, params, read_mode))
+            .expect("Candid encode sql_query arguments");
+        self.query("sql_query", args)
+    }
+
     fn open_mutation_session(&self) -> BoxFuture<'_, Result<u64, crate::CallError>> {
         let args = candid::utils::encode_args(()).expect("Candid encode open_mutation_session");
         self.update("open_mutation_session", args)
@@ -365,6 +408,17 @@ impl GleaphTransport for IcAgentTransport {
         let args = candid::utils::encode_args((query, params, request))
             .expect("Candid encode gql_mutate arguments");
         self.update("gql_mutate", args)
+    }
+
+    fn sql_mutate(
+        &self,
+        sql: String,
+        params: Vec<u8>,
+        request: types::MutationRequest,
+    ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>> {
+        let args = candid::utils::encode_args((sql, params, request))
+            .expect("Candid encode sql_mutate arguments");
+        self.update("sql_mutate", args)
     }
 
     fn prepared_query(

@@ -117,18 +117,19 @@ assert_router_call_kind() {
   esac
 }
 
-for symbol in gql_query gql_mutate prepared_query prepared_mutate atomic_insert \
+for symbol in gql_query gql_mutate sql_query sql_mutate prepared_query prepared_mutate atomic_insert \
   mutation_status atomic_insert_status bulk_load bulk_load_status ensure_properties; do
   assert_router_symbol_present "$symbol" "^[[:space:]]*${symbol}[[:space:]]*:"
 done
 
 assert_router_call_kind ensure_properties update
 assert_router_call_kind gql_query composite_query
+assert_router_call_kind sql_query composite_query
 assert_router_call_kind prepared_query composite_query
 assert_router_call_kind mutation_status query
 assert_router_call_kind atomic_insert_status query
 assert_router_call_kind bulk_load_status query
-for symbol in gql_mutate prepared_mutate atomic_insert bulk_load; do
+for symbol in gql_mutate sql_mutate prepared_mutate atomic_insert bulk_load; do
   assert_router_call_kind "$symbol" update
 done
 
