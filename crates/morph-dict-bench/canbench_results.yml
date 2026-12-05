@@ -2,42 +2,49 @@ benches:
   analyze_ja_long:
     total:
       calls: 1
-      instructions: 184648994
+      instructions: 184880563
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   analyze_ja_short:
     total:
       calls: 1
-      instructions: 195362384
+      instructions: 195523906
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   analyze_ko_long:
     total:
       calls: 1
-      instructions: 101895866
+      instructions: 103215962
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   analyze_ko_short:
     total:
       calls: 1
-      instructions: 243981140
+      instructions: 246623996
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   analyze_th_long:
     total:
       calls: 1
-      instructions: 45138582
+      instructions: 46171699
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   analyze_th_short:
     total:
       calls: 1
-      instructions: 163563950
+      instructions: 166016441
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  locate_ja_long:
+    total:
+      calls: 1
+      instructions: 224269411
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
@@ -51,8 +58,8 @@ benches:
   open_ko_dic:
     total:
       calls: 1
-      instructions: 152080374
-      heap_increase: 1292
+      instructions: 152210746
+      heap_increase: 1295
       stable_memory_increase: 0
     scopes: {}
   open_thai:
