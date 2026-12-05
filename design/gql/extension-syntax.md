@@ -127,6 +127,12 @@ the Vector canister ([ADR 0064](../adr/0064-vector-canister-redesign-ownership-l
 `OPTIONS` may be flat or nested under `indexConfig`; `metric` is an alias of `similarity_function`
 (giving both is an error), and keys are unprefixed. `ivf_flat` is the only algorithm.
 
+`model: 'bekko-embedding-v1-a8m'` records the embedding model the index's vectors come from; then
+`dimensions` may be omitted and, if given, must equal the model's. Such an index is searched with
+text: a string `FOR` is embedded with that model by the inference canister
+([ADR 0147](../adr/0147-query-embedding-in-the-inference-canister.md)). Without `model`, `FOR` must be
+a vector.
+
 Dropping an index whose canister has unresolved ingestion fails with a conflict. A drop that fails
 part-way leaves the index dropping; repeating the statement resumes it, and until then creating a
 vector index on that graph is a conflict. After a drop, `SEARCH` on the name fails; it never falls
@@ -152,6 +158,8 @@ ORDER BY similarity DESC
 - `SCORE AS` (higher is better) or `DISTANCE AS` (lower is better) binds the result. An index exposes
   only the shape its metric defines honestly: a cosine index gives a score, an L2-squared index only
   a distance. There is no implicit `score` or `distance` binding.
+- `FOR` is a little-endian f32 vector (bytes), or a string when the index names a `model`. A string
+  is at most 2 KiB and 128 tokens; it is embedded once per query, with no prefix.
 - `FOR` may take the anchor from a stored embedding instead of a client vector: `$anchor.embedding`
   for an element-id parameter, or `anchor.embedding` for one anchor bound by a preceding `MATCH`. The
   anchor is read under the caller's authorization and fetched from the Vector canister, so it cannot

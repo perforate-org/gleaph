@@ -249,8 +249,9 @@ query encoding fail before touching the Router on a mismatch.
 target/venv/bin/python scripts/embedding_contract.py --check
 ```
 
-This is also the boundary the SDKs expose as an optional `EmbeddingProvider` (ADR 0120): the core
-SDK never downloads or bundles a model.
+This is also the boundary the SDKs expose as an optional `EmbeddingProvider`: the core SDK never
+downloads or bundles a model. An index that names a model embeds query strings in the inference
+canister instead (ADR 0147).
 
 ## Embedding relevance gate
 

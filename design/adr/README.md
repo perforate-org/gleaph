@@ -79,7 +79,6 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0115](0115-graph-owner-routing-authority.md) | Graph tenants manage their own graph's prepared operations; names stay global |
 | [0116](0116-query-only-general-routing.md) | General routing is a composite query with no quota and no tokenizer |
 | [0117](0117-parameter-value-domains.md) | Parameter value domains are graph-scoped routing data |
-| [0120](0120-optional-embedding-provider.md) | Embeddings are an optional SDK provider, never bundled |
 | [0121](0121-anchor-embedding-vector-search.md) | Vector search takes its anchor from the Vector canister through a virtual `embedding` field |
 | [0123](0123-shard-local-label-postings.md) | A shard keeps label membership in both directions, and labeled scans read the postings |
 | [0126](0126-operating-entity-managed-hosting-and-fiat-billing.md) | An operating company, not the DAO, is the customer counterparty |
@@ -101,3 +100,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0144](0144-prefix-and-typo-operators-in-text-score.md) | Prefix and typo tolerance are operators in the text_score query string |
 | [0145](0145-sql-lowers-into-the-gql-pipeline.md) | SQL is a second entry that lowers into the GQL pipeline |
 | [0146](0146-graph-types-change-in-place.md) | Graph types change in place, one difference at a time |
+| [0147](0147-query-embedding-in-the-inference-canister.md) | A vector index names its embedding model, and the inference canister embeds query text with it |

@@ -1,5 +1,5 @@
 /**
- * Optional text-embedding provider boundary (ADR 0120).
+ * Optional text-embedding provider boundary (ADR 0147: an index that names a model embeds query text itself).
  *
  * The core SDK never bundles, downloads or initialises a model. Applications implement
  * `EmbeddingProvider` with an HTTP sidecar, Transformers.js/ONNX, a hosted API, or their own
