@@ -978,6 +978,7 @@ fn kind_name(kind: gleaph_artifact_api::types::CanisterKind) -> &'static str {
         CanisterKind::VectorCanister => "VectorCanister",
         CanisterKind::TextCanister => "TextCanister",
         CanisterKind::Inference => "Inference",
+        CanisterKind::EmbeddingModel => "EmbeddingModel",
     }
 }
 

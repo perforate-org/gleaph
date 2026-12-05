@@ -17,7 +17,7 @@ A changed type invalidates every plan derived from the old one: the prepared-ope
 
 ## Consequences
 
-- An `INLINE` node property is refused until Gleaph stores inline vertex values.
+- An `INLINE` node property, like `NOT NULL`, needs labels with no live vertices; its values live in a vertex column (ADR 0150).
 - A type created earlier in the same statement block cannot be altered in that block: the checks read the stored catalog.
 - Schema migrations accept `ALTER GRAPH TYPE <name>` (ADR 0058), which makes them forward-only instead of additive-only.
 - SQL DDL refuses what no Gleaph catalog keeps yet (generated defaults, `STRICT`, `ON DELETE CASCADE`) instead of dropping it.

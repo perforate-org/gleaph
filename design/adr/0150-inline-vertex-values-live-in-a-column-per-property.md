@@ -4,6 +4,8 @@ A vertex property that a node type declares `INLINE` gets one lara-graph node co
 
 The column follows the property, not the label, because GQL gives a vertex one value per property: a column per label would hold a vertex's value twice when two of its labels declare the property, and would have to move values whenever a label is added or removed. The scalar type decides membership because a value of another type (a string written to an `INT64` property of an open graph) has to be kept as written.
 
+The Router checks that every node type declaring a property `INLINE` gives it the same fixed-width scalar, and sends the column with each plan that writes the property; a shard declares the column before it writes and keeps it.
+
 ## Considered Options
 
 - **A column per label (`label × property`).** Matches Kùzu's node tables, but duplicates multi-label vertices and makes label changes rewrite values.

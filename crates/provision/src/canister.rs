@@ -51,6 +51,7 @@ use crate::types::{
     RouterRegistrationAckResponse, UpsertDeploymentGrantArgs, sha256, state_name,
 };
 
+mod embedding_relay;
 pub mod handlers;
 pub mod init;
 
@@ -1956,6 +1957,21 @@ async fn deploy_job_resources(
             return Ok(Vec::new());
         }
 
+        // The release's embedding model goes into the Inference canister before the job
+        // completes, with the dictionary relay's failure vocabulary (ADR 0148).
+        if kind == CanisterKind::Inference
+            && let Err(error) = embedding_relay::relay_embedding_model(&manifest, canister_id).await
+        {
+            fail_job_with_cleanup(
+                store,
+                &key,
+                format!("embedding model relay failed for resource {index}: {error}"),
+                now_ns,
+            )
+            .await?;
+            return Ok(Vec::new());
+        }
+
         // Auto-grant: a freshly issued Router is authorized to request issuance for its own
         // deployment (it issues the graph resources afterwards). Every deploy is independent:
         // the issuer set simply gains one entry per issued Router.
@@ -2275,14 +2291,9 @@ async fn install_resource(
 ) -> Result<[u8; 32], InstallError> {
     let artifact_store = ProvisionArtifactStore::new();
 
-    let artifact_id = match kind {
-        CanisterKind::Router => &manifest.router_artifact,
-        CanisterKind::Graph => &manifest.graph_artifact,
-        CanisterKind::PropertyIndex => &manifest.property_index_artifact,
-        CanisterKind::VectorCanister => &manifest.vector_canister_artifact,
-        CanisterKind::TextCanister => &manifest.text_canister_artifact,
-        CanisterKind::Inference => &manifest.inference_artifact,
-    };
+    let artifact_id = manifest
+        .code_artifact(kind)
+        .ok_or(InstallError::TargetCanisterKindForbidden(kind))?;
 
     let metadata = artifact_store
         .get_metadata(artifact_id)
@@ -2527,7 +2538,7 @@ pub(crate) fn artifact_publish_metadata_with_caller(
         return Err(ArtifactError::Unauthorized);
     }
 
-    // Explicit 6-variant allowlist; Provision self-upgrade is forbidden.
+    // Explicit allowlist; Provision self-upgrade is forbidden.
     if !matches!(
         args.canister_kind,
         CanisterKind::Router
@@ -2536,6 +2547,7 @@ pub(crate) fn artifact_publish_metadata_with_caller(
             | CanisterKind::VectorCanister
             | CanisterKind::TextCanister
             | CanisterKind::Inference
+            | CanisterKind::EmbeddingModel
     ) {
         return Err(ArtifactError::NotProvision(args.canister_kind));
     }
@@ -3284,13 +3296,15 @@ fn require_bootstrap_authority(caller: Principal) -> Result<Principal, ReleaseEr
     Ok(authority)
 }
 
-/// Canonicalize a `Vec<ArtifactId>` into the six-field release manifest.
+/// Canonicalize a `Vec<ArtifactId>` into the release manifest: one artifact per code kind
+/// ([`CanisterKind::CODE`]) and at most one embedding model.
 fn build_release_manifest(
     release_id: ReleaseId,
     artifact_ids: Vec<ArtifactId>,
     artifact_store: &ProvisionArtifactStore,
 ) -> Result<ReleaseManifest, ReleaseError> {
-    if artifact_ids.len() != 6 {
+    let code_kinds = CanisterKind::CODE.len();
+    if artifact_ids.len() != code_kinds && artifact_ids.len() != code_kinds + 1 {
         return Err(ReleaseError::IncompleteManifest {
             release_id,
             missing: vec![],
@@ -3300,17 +3314,6 @@ fn build_release_manifest(
     use std::collections::BTreeMap;
     let mut by_kind: BTreeMap<CanisterKind, ArtifactId> = BTreeMap::new();
     for artifact_id in &artifact_ids {
-        if !matches!(
-            artifact_id.canister_kind,
-            CanisterKind::Router
-                | CanisterKind::Graph
-                | CanisterKind::PropertyIndex
-                | CanisterKind::VectorCanister
-                | CanisterKind::TextCanister
-                | CanisterKind::Inference
-        ) {
-            return Err(ReleaseError::ProvisionKindForbidden(artifact_id.clone()));
-        }
         if artifact_store.get_metadata(artifact_id).is_none() {
             return Err(ReleaseError::ArtifactNotFound(artifact_id.clone()));
         }
@@ -3323,30 +3326,22 @@ fn build_release_manifest(
         }
     }
 
-    let required = [
-        CanisterKind::Router,
-        CanisterKind::Graph,
-        CanisterKind::PropertyIndex,
-        CanisterKind::VectorCanister,
-        CanisterKind::TextCanister,
-        CanisterKind::Inference,
-    ];
-    let mut missing = Vec::new();
-    for kind in &required {
-        if !by_kind.contains_key(kind) {
-            missing.push(
-                by_kind
-                    .get(kind)
-                    .cloned()
-                    .unwrap_or_else(|| ArtifactId::new(*kind, String::new(), [0u8; 32])),
-            );
-        }
-    }
+    let missing: Vec<ArtifactId> = CanisterKind::CODE
+        .into_iter()
+        .filter(|kind| !by_kind.contains_key(kind))
+        .map(|kind| ArtifactId::new(kind, String::new(), [0u8; 32]))
+        .collect();
     if !missing.is_empty() {
         return Err(ReleaseError::IncompleteManifest {
             release_id,
             missing,
         });
+    }
+    let embedding_model_artifact = by_kind.remove(&CanisterKind::EmbeddingModel);
+    if let Some(artifact_id) = &embedding_model_artifact
+        && embedding_relay::embedding_model_of(artifact_id).is_none()
+    {
+        return Err(ReleaseError::UnknownEmbeddingModel(artifact_id.clone()));
     }
 
     Ok(ReleaseManifest {
@@ -3357,6 +3352,7 @@ fn build_release_manifest(
         vector_canister_artifact: by_kind.remove(&CanisterKind::VectorCanister).unwrap(),
         text_canister_artifact: by_kind.remove(&CanisterKind::TextCanister).unwrap(),
         inference_artifact: by_kind.remove(&CanisterKind::Inference).unwrap(),
+        embedding_model_artifact,
     })
 }
 
@@ -3481,23 +3477,21 @@ pub(crate) fn release_activate_with_caller(
 
     // Re-validate every referenced artifact against the derived verified predicate.
     let artifact_store = ProvisionArtifactStore::new();
-    for artifact_id in [
-        &manifest.router_artifact,
-        &manifest.graph_artifact,
-        &manifest.property_index_artifact,
-        &manifest.vector_canister_artifact,
-        &manifest.text_canister_artifact,
-        &manifest.inference_artifact,
-    ] {
-        if !matches!(
-            artifact_id.canister_kind,
-            CanisterKind::Router
-                | CanisterKind::Graph
-                | CanisterKind::PropertyIndex
-                | CanisterKind::VectorCanister
-                | CanisterKind::TextCanister
-                | CanisterKind::Inference
-        ) {
+    let slots = CanisterKind::CODE
+        .into_iter()
+        .filter_map(|kind| {
+            manifest
+                .code_artifact(kind)
+                .map(|artifact_id| (kind, artifact_id))
+        })
+        .chain(
+            manifest
+                .embedding_model_artifact
+                .as_ref()
+                .map(|artifact_id| (CanisterKind::EmbeddingModel, artifact_id)),
+        );
+    for (slot_kind, artifact_id) in slots {
+        if artifact_id.canister_kind != slot_kind {
             append_artifact_audit(
                 caller,
                 ArtifactAuditRow {
@@ -3843,15 +3837,7 @@ pub(crate) async fn release_install_with_caller(
         return Err(InstallError::Unauthorized);
     }
 
-    if !matches!(
-        args.target_canister_kind,
-        CanisterKind::Router
-            | CanisterKind::Graph
-            | CanisterKind::PropertyIndex
-            | CanisterKind::VectorCanister
-            | CanisterKind::TextCanister
-            | CanisterKind::Inference
-    ) {
+    if !args.target_canister_kind.is_code() {
         append_artifact_audit(
             caller,
             ArtifactAuditRow {
@@ -3928,13 +3914,10 @@ pub(crate) async fn release_install_with_caller(
         return Err(InstallError::NoActiveRelease);
     };
 
-    let artifact_id = match args.target_canister_kind {
-        CanisterKind::Router => &manifest.router_artifact,
-        CanisterKind::Graph => &manifest.graph_artifact,
-        CanisterKind::PropertyIndex => &manifest.property_index_artifact,
-        CanisterKind::VectorCanister => &manifest.vector_canister_artifact,
-        CanisterKind::TextCanister => &manifest.text_canister_artifact,
-        CanisterKind::Inference => &manifest.inference_artifact,
+    let Some(artifact_id) = manifest.code_artifact(args.target_canister_kind) else {
+        return Err(InstallError::TargetCanisterKindForbidden(
+            args.target_canister_kind,
+        ));
     };
 
     let metadata = if let Some(m) = artifact_store.get_metadata(artifact_id) {
@@ -4041,6 +4024,27 @@ pub(crate) async fn release_install_with_caller(
             now_ns,
         );
         return Err(e);
+    }
+
+    // An upgraded or reinstalled Inference canister gets the release's embedding model; one
+    // that already holds it is left alone (ADR 0148).
+    if args.target_canister_kind == CanisterKind::Inference
+        && let Err(error) =
+            embedding_relay::relay_embedding_model(&manifest, target_canister_id).await
+    {
+        append_artifact_audit(
+            caller,
+            ArtifactAuditRow {
+                action: ArtifactAuditAction::InstallRelease,
+                artifact_id: manifest.embedding_model_artifact.clone(),
+                release_id: Some(manifest.release_id.clone()),
+                target_canister: Some(target_canister_id),
+                outcome: ArtifactAuditOutcome::Failed,
+                reason: Some(error.clone()),
+            },
+            now_ns,
+        );
+        return Err(InstallError::EmbeddingModelRelayFailed(error));
     }
 
     let result = ReleaseInstallResult {

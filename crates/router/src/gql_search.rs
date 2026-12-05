@@ -2434,6 +2434,7 @@ pub(crate) async fn dispatch_search_read_plan(
                 local_constrained_properties: None,
                 indexed_embeddings: Some(indexed_embeddings.clone()),
                 resolved_search_blob: None,
+                vertex_columns_blob: None,
             },
         )
         .await

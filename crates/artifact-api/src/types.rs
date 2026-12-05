@@ -56,6 +56,29 @@ pub enum CanisterKind {
     TextCanister,
     /// Inference canister (one singleton per Router deployment).
     Inference,
+    /// An embedding model image (glev's `GLEVEMB1`), never installed as code: Provision relays
+    /// it into the Inference canister (ADR 0148). The artifact's `semantic_version` names the
+    /// model, optionally followed by `@` and a revision (`bekko-embedding-v1-a8m@1`).
+    EmbeddingModel,
+}
+
+impl CanisterKind {
+    /// Kinds whose artifact is WASM installed into a canister of that kind; a release carries
+    /// exactly one artifact of each.
+    pub const CODE: [Self; 6] = [
+        Self::Router,
+        Self::Graph,
+        Self::PropertyIndex,
+        Self::VectorCanister,
+        Self::TextCanister,
+        Self::Inference,
+    ];
+
+    /// Whether the artifact is WASM installed into a canister of this kind.
+    #[must_use]
+    pub const fn is_code(self) -> bool {
+        !matches!(self, Self::EmbeddingModel)
+    }
 }
 
 /// Composite stable key identifying one published artifact.
@@ -330,6 +353,25 @@ pub struct ReleaseManifest {
     pub property_index_artifact: ArtifactId,
     /// Inference-kind artifact of the release.
     pub inference_artifact: ArtifactId,
+    /// Embedding model Provision relays into the Inference canister after installing it, if the
+    /// release carries one (ADR 0148).
+    pub embedding_model_artifact: Option<ArtifactId>,
+}
+
+impl ReleaseManifest {
+    /// The code artifact for `kind`; `None` for a data kind ([`CanisterKind::EmbeddingModel`]).
+    #[must_use]
+    pub const fn code_artifact(&self, kind: CanisterKind) -> Option<&ArtifactId> {
+        match kind {
+            CanisterKind::Router => Some(&self.router_artifact),
+            CanisterKind::Graph => Some(&self.graph_artifact),
+            CanisterKind::PropertyIndex => Some(&self.property_index_artifact),
+            CanisterKind::VectorCanister => Some(&self.vector_canister_artifact),
+            CanisterKind::TextCanister => Some(&self.text_canister_artifact),
+            CanisterKind::Inference => Some(&self.inference_artifact),
+            CanisterKind::EmbeddingModel => None,
+        }
+    }
 }
 
 /// Arguments for `release_activate`.
@@ -411,6 +453,11 @@ pub enum ReleaseError {
         /// Release identifier.
         release_id: ReleaseId,
     },
+    /// An embedding-model artifact whose `semantic_version` names no known model.
+    UnknownEmbeddingModel(
+        /// The offending identity.
+        ArtifactId,
+    ),
 }
 
 // === Release install ========================================================
@@ -474,6 +521,12 @@ pub enum InstallError {
     ),
     /// Caller is not the resolved governance authority.
     Unauthorized,
+    /// The code installed, but relaying the release's embedding model into the Inference
+    /// canister failed; installing again retries the relay.
+    EmbeddingModelRelayFailed(
+        /// Failure text.
+        String,
+    ),
 }
 
 // === Artifact audit history =================================================

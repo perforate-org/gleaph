@@ -11,7 +11,7 @@
 mod backfill;
 pub(crate) mod bulk_load;
 mod catalogs;
-pub(crate) use catalogs::UniqueKey;
+pub(crate) use catalogs::{UniqueKey, vertex_column_types};
 mod idempotency;
 pub(crate) use idempotency::{ScalarDispatchGate, ScalarShardProgress};
 mod in_doubt;

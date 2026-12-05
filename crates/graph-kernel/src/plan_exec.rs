@@ -337,6 +337,10 @@ pub struct ExecutePlanArgs {
     /// Per-shard shard-local relation containing the bound vertex id and the user-visible scalar.
     /// `None` for plans without a supported non-leading `SEARCH`.
     pub resolved_search_blob: Option<Vec<u8>>,
+    /// The properties the plan writes that live in vertex columns, encoded by
+    /// [`ResolvedVertexColumn::encode_all`]. A blob keeps the column type out of every message's
+    /// Candid type table; `None` when there are none.
+    pub vertex_columns_blob: Option<Vec<u8>>,
 }
 
 /// A bounded group of independent plan executions sent in one Router → Graph call.
@@ -2374,6 +2378,36 @@ pub struct ResolvedPropertyTable {
     pub properties: Vec<ResolvedProperty>,
 }
 
+/// A property some node type of the graph declares `INLINE`: its values of `profile`'s scalar
+/// type live in a vertex column (ADR 0150). A shard declares the column before it writes the
+/// property and keeps it.
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct ResolvedVertexColumn {
+    pub property_id: PropertyId,
+    pub profile: EdgeInlinePropertyProfile,
+}
+
+impl ResolvedVertexColumn {
+    /// `columns` as [`ExecutePlanArgs::vertex_columns_blob`] carries them: `None` for none, so
+    /// a plan without inline vertex properties pays nothing on the wire.
+    #[must_use]
+    pub fn encode_all(columns: &[Self]) -> Option<Vec<u8>> {
+        if columns.is_empty() {
+            return None;
+        }
+        candid::encode_one(columns).ok()
+    }
+
+    /// The columns [`Self::encode_all`] wrote.
+    ///
+    /// # Errors
+    ///
+    /// The Candid error when `blob` is not such an encoding.
+    pub fn decode_all(blob: Option<&[u8]>) -> Result<Vec<Self>, candid::Error> {
+        blob.map_or_else(|| Ok(Vec::new()), candid::decode_one)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct ResolvedProperty {
     pub name: String,
@@ -3230,6 +3264,7 @@ mod tests {
                 }],
             }),
             resolved_search_blob: None,
+            vertex_columns_blob: None,
         };
         let bytes = Encode!(&args).expect("encode");
         let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode");
@@ -3298,6 +3333,7 @@ mod tests {
             local_constrained_properties: None,
             indexed_embeddings: None,
             resolved_search_blob: Some(search_blob),
+            vertex_columns_blob: None,
         };
         let bytes = Encode!(&args).expect("encode");
         let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode");

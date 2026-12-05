@@ -148,7 +148,6 @@ pub(crate) fn preflight_alter_graph_types(
         };
         let after = leaph_gql::validate::alter_graph_type(&before, &alter.alterations)
             .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
-        super::graph_type_change::refuse_node_inline(&after)?;
         validate_inline_graph_type_schemas(&after)?;
         validate_edge_ordering_policies(&after)?;
         for graph_id in &bound {
@@ -454,7 +453,7 @@ pub(crate) fn parsed_graph_type_definition_for_type_id(
 }
 
 fn validate_inline_graph_type_schemas(definition: &GraphTypeDefinition) -> Result<(), RouterError> {
-    super::graph_type_change::refuse_node_inline(definition)?;
+    crate::facade::store::vertex_column_types(definition)?;
     for element in &definition.elements {
         let GraphTypeElement::Edge(edge) = element else {
             continue;

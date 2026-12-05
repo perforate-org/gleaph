@@ -34,30 +34,12 @@ pub(crate) fn check_graph_allows(
         current = leaph_gql::validate::alter_graph_type(&current, std::slice::from_ref(alteration))
             .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
     }
-    refuse_node_inline(&current)?;
+    crate::facade::store::vertex_column_types(&current)?;
     RouterStore::preflight_graph_type_vocabulary(graph_id, &current)?;
     super::graph_type_catalog::reject_changed_policies_with_live_edges(
         store, graph_id, before, &current,
     )?;
     Ok(current)
-}
-
-/// Refuses an `INLINE` node property: Gleaph has no storage for inline vertex values yet (the
-/// per-label fixed-width columns of the SQL/PGQ design), so the declaration would promise a
-/// layout nothing keeps.
-pub(crate) fn refuse_node_inline(definition: &GraphTypeDefinition) -> Result<(), RouterError> {
-    for element in &definition.elements {
-        let GraphTypeElement::Node(node) = element else {
-            continue;
-        };
-        if let Some(property) = node.properties.iter().find(|property| property.inline) {
-            return Err(RouterError::InvalidArgument(format!(
-                "node property `{}` is declared INLINE, which Gleaph does not store yet",
-                property.name
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn check_one(

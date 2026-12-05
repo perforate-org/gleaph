@@ -5243,8 +5243,17 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     // Aggregate only dispatches targeting the same Graph canister. The batch endpoint returns one
     // outcome per operation, so the existing per-shard journal/recovery logic below remains the
     // source of truth for mutation lifecycle transitions.
+    // Inline vertex properties a write touches: each shard declares their columns first.
+    let vertex_columns_blob = if has_dml {
+        gleaph_graph_kernel::plan_exec::ResolvedVertexColumn::encode_all(
+            &store.resolve_vertex_columns(graph_id, &resolved_properties)?,
+        )
+    } else {
+        None
+    };
     Ok(PrepareOutcome::Prepared(Box::new(
         crate::batch_wave::PreparedMutation {
+            vertex_columns_blob,
             has_dml,
             merge_mode,
             dispatches,
@@ -5422,6 +5431,7 @@ async fn execute_prepared_mutation(
             local_constrained_properties: prepared.local_constrained_properties.clone(),
             indexed_embeddings: Some(prepared.indexed_embeddings.clone()),
             resolved_search_blob: dispatch.resolved_search_blob.clone(),
+            vertex_columns_blob: prepared.vertex_columns_blob.clone(),
         };
 
     #[cfg(feature = "batch-instr-log")]
@@ -7432,6 +7442,7 @@ mod tests {
             local_constrained_properties: None,
             indexed_embeddings: None,
             resolved_search_blob: None,
+            vertex_columns_blob: None,
         }
     }
 
