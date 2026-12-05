@@ -10,8 +10,8 @@ use gleaph_graph_kernel::entry::{
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::gql_dialect::MSG_CALLER;
 use gleaph_graph_kernel::plan_exec::{
-    ConstrainedPropertyDispatch, EdgeOrderingPolicy, ResolvedInlineSchema, ResolvedLabelTable,
-    ResolvedPropertyTable, ResolvedSearchWire, UniqueClaimDispatch,
+    ConstrainedPropertyDispatch, EdgeOrderingPolicy, ResolvedEdgeLabel, ResolvedInlineSchema,
+    ResolvedLabelTable, ResolvedPropertyTable, ResolvedSearchWire, UniqueClaimDispatch,
 };
 use leaph_gql::Value;
 use leaph_gql::ast::ObjectName;
@@ -72,6 +72,16 @@ impl Default for GqlExecutionContext {
 }
 
 impl GqlExecutionContext {
+    /// The Router-resolved entry of edge label `id`, if the Router sent one.
+    #[must_use]
+    pub fn resolved_edge_label(&self, id: EdgeLabelId) -> Option<&ResolvedEdgeLabel> {
+        self.resolved_labels
+            .as_ref()?
+            .edge
+            .iter()
+            .find(|entry| entry.id == id)
+    }
+
     /// Vertex label id the Router resolved for `name`, or `None` when it resolved none.
     /// Without a resolved table, test and `canbench` builds fall back to the host test registry;
     /// production builds return `None`.

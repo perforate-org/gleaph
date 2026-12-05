@@ -118,6 +118,9 @@ fn seeded_mutation_row(row: &PlanQueryRow) -> SeededMutationRow {
             PlanBinding::Edge(edge) => {
                 seed.edges.insert(name.to_string(), edge.handle);
             }
+            PlanBinding::Value(value) => {
+                seed.values.insert(name.to_string(), value.clone());
+            }
             _ => {}
         }
     }
@@ -2846,6 +2849,205 @@ mod tests {
     /// SQL writes to an edge table (lowered by `leaph-sql`): `INSERT` names each endpoint by its
     /// label's key or by its id, fails as a whole when a value names no vertex, and `UPDATE`
     /// and `DELETE` change the edges a property filter picks.
+    #[test]
+    fn sql_labels_come_and_go_with_their_columns() {
+        let store = GraphStore::new();
+        let mut params = BTreeMap::new();
+        let gql = |gql: &str, mode: GqlCanisterExecutionMode| {
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &BTreeMap::new(),
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+        };
+        let query = |query: &str| gql(query, GqlCanisterExecutionMode::CompositeQuery).rows;
+        gql(
+            "INSERT (:SqlP {name: 'ann'}), (:SqlP {name: 'bob'})",
+            GqlCanisterExecutionMode::Update,
+        );
+        let program = parser::parse(
+            "CREATE GRAPH TYPE t { NODE SqlP LABEL SqlP { name STRING }, \
+             NODE SqlE LABEL SqlE { name STRING, salary INT64 } }",
+        )
+        .expect("graph type");
+        let Statement::CreateGraphType(create) = &program
+            .transaction_activity
+            .as_ref()
+            .and_then(|activity| activity.body.as_ref())
+            .expect("body")
+            .first
+        else {
+            panic!("CREATE GRAPH TYPE");
+        };
+        let schema = leaph_gql::type_check::GraphTypePropertySchema::try_from_definition(
+            create.nested_definition().expect("definition"),
+        )
+        .expect("schema");
+        let sql = |sql: &str, params: &BTreeMap<String, Value>| {
+            let block = leaph_sql::to_program(sql, &schema)
+                .unwrap_or_else(|err| panic!("{sql}: {err}"))
+                .transaction_activity
+                .and_then(|activity| activity.body)
+                .expect("statement block");
+            pollster::block_on(run_transaction_block(
+                &store,
+                &block,
+                params,
+                None,
+                GqlExecutionContext::default(),
+                TransactionReadMaterialize::Full,
+            ))
+        };
+        let ann = sql("SELECT id FROM sqlp WHERE name = 'ann'", &params)
+            .expect("ann's id")
+            .last_query_rows
+            .rows[0]
+            .get("id")
+            .cloned()
+            .expect("id");
+        params.insert("ann".to_owned(), ann);
+        // A row with an `id` adds the label to that vertex.
+        sql("INSERT INTO sqle (id, salary) VALUES ($ann, 100)", &params).expect("add label");
+        let rows = sql("SELECT name, salary FROM sqle", &params)
+            .expect("read")
+            .last_query_rows
+            .rows;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].get("name"), Some(&Value::Text("ann".into())));
+        assert_eq!(rows[0].get("salary"), Some(&Value::Int64(100)));
+        assert!(
+            sql("INSERT INTO sqle (id, salary) VALUES ($ann, 200)", &params).is_err(),
+            "a vertex that already has the label is refused"
+        );
+        assert!(
+            sql("INSERT INTO sqle (id) VALUES ('nobody')", &params).is_err(),
+            "an id that names no vertex is refused"
+        );
+        // Values read the row as it was before the statement.
+        sql(
+            "UPDATE sqle SET salary = salary + 1, name = name || '!'",
+            &params,
+        )
+        .expect("update from the row");
+        let rows = sql("SELECT name, salary FROM sqle", &params)
+            .expect("read")
+            .last_query_rows
+            .rows;
+        assert_eq!(rows[0].get("name"), Some(&Value::Text("ann!".into())));
+        assert_eq!(rows[0].get("salary"), Some(&Value::Int64(101)));
+        // Taking the label off clears its own column and keeps the one `SqlP` declares too.
+        sql("DELETE FROM sqle", &params).expect("take the label off");
+        let rows = query("MATCH (v:SqlP) RETURN v.name AS name, v.salary AS salary ORDER BY name");
+        let read: Vec<_> = rows
+            .iter()
+            .map(|row| (row.get("name"), row.get("salary")))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                (Some(&Value::Text("ann!".into())), Some(&Value::Null)),
+                (Some(&Value::Text("bob".into())), Some(&Value::Null)),
+            ]
+        );
+        assert!(query("MATCH (v:SqlE) RETURN v").is_empty());
+    }
+
+    #[test]
+    fn label_expressions_select_vertices() {
+        let store = GraphStore::new();
+        let run = |gql: &str, mode| {
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &BTreeMap::new(),
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+        };
+        run(
+            "INSERT (:LxA), (:LxA), (:LxC), (:LxA&LxC)",
+            GqlCanisterExecutionMode::Update,
+        );
+        for (query, count) in [
+            ("MATCH (a:LxA&LxC) RETURN a", 1),
+            ("MATCH (a:LxA|LxC) RETURN a", 4),
+            ("MATCH (a:LxA&!LxC) RETURN a", 2),
+        ] {
+            let rows = run(query, GqlCanisterExecutionMode::CompositeQuery).rows;
+            assert_eq!(rows.len(), count, "{query}");
+        }
+    }
+
+    #[test]
+    fn edge_endpoint_labels_are_enforced() {
+        use crate::test_labels::{edge_label_id_for_name, vertex_label_id_for_name};
+        use gleaph_graph_kernel::plan_exec::{
+            EndpointOrientation, ResolvedEdgeEndpoints, ResolvedEdgeLabel, ResolvedLabelTable,
+            ResolvedVertexLabel,
+        };
+        let store = GraphStore::new();
+        let vertex = |name: &str| ResolvedVertexLabel {
+            name: name.to_owned(),
+            id: vertex_label_id_for_name(name),
+        };
+        let execution = GqlExecutionContext {
+            resolved_labels: Some(ResolvedLabelTable {
+                vertex: vec![vertex("EpA"), vertex("EpB"), vertex("EpC"), vertex("EpD")],
+                edge: vec![
+                    ResolvedEdgeLabel::new(
+                        "EpE",
+                        edge_label_id_for_name("EpE"),
+                        gleaph_graph_kernel::entry::EdgeInlinePropertyProfile::no_inline_property(),
+                    )
+                    .with_endpoints(vec![ResolvedEdgeEndpoints {
+                        source: vec![vertex_label_id_for_name("EpA")],
+                        destination: vec![vertex_label_id_for_name("EpB")],
+                        orientation: EndpointOrientation::Directed,
+                    }]),
+                ],
+            }),
+            ..GqlExecutionContext::default()
+        };
+        let run = |gql: &str| {
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &BTreeMap::new(),
+                None,
+                GqlCanisterExecutionMode::Update,
+                execution.clone(),
+            ))
+        };
+        run("INSERT (:EpA)-[:EpE]->(:EpB)").expect("the type allows A to B");
+        assert!(
+            run("INSERT (:EpA)-[:EpE]->(:EpC)").is_err(),
+            "the type does not allow A to C"
+        );
+        assert!(
+            run("INSERT (:EpB)<-[:EpE]-(:EpC)").is_err(),
+            "the direction of the pattern is the edge's"
+        );
+        run("INSERT (:EpB)<-[:EpE]-(:EpA)").expect("a left-pointing pattern from A to B");
+        assert!(
+            run("MATCH (a:EpA) REMOVE a:EpA").is_err(),
+            "the source would no longer be A"
+        );
+        assert!(
+            run("MATCH (b:EpB) REMOVE b:EpB").is_err(),
+            "the destination would no longer be B"
+        );
+        run("MATCH (b:EpB) SET b:EpC").expect("adding a label keeps the edge allowed");
+        run("MATCH (b:EpB) REMOVE b:EpC").expect("a label no endpoint needs comes off");
+        run("INSERT (:EpA&EpD)").expect("an unconnected vertex");
+        run("MATCH (a:EpD) REMOVE a:EpA").expect("a vertex without edges loses any label");
+    }
+
     #[test]
     fn sql_edge_table_writes() {
         let store = GraphStore::new();

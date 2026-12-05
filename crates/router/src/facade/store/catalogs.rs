@@ -25,11 +25,15 @@ use crate::types::{EdgeLabelId, PropertyId, VertexLabelId};
 use candid::Principal;
 use gleaph_graph_kernel::entry::{EdgeInlinePropertyProfile, GraphId};
 use gleaph_graph_kernel::plan_exec::{
-    EdgeOrderingPolicy, ResolvedEdgeLabel, ResolvedInlineSchema, ResolvedLabelTable,
-    ResolvedProperty, ResolvedPropertyTable, ResolvedVertexLabel,
+    EdgeOrderingPolicy, EndpointOrientation, ResolvedEdgeEndpoints, ResolvedEdgeLabel,
+    ResolvedInlineSchema, ResolvedLabelTable, ResolvedProperty, ResolvedPropertyTable,
+    ResolvedVertexLabel,
 };
 use leaph_gql::ast::{EdgeTypeDef, GraphTypeDefinition, GraphTypeElement, ValueType};
-use leaph_gql::type_check::collect_graph_type_vocabulary;
+use leaph_gql::type_check::{
+    GraphTypePropertySchema, PropertySchema, collect_graph_type_vocabulary,
+};
+use leaph_gql_planner::plan::{PlanOp, RemovePlanItem};
 use leaph_gql_planner::{LabelUseIntent, PhysicalPlan, PropertyUseIntent};
 
 use super::{RouterStore, validate_metadata_name};
@@ -1151,7 +1155,86 @@ impl RouterStore {
             }
         }
         self.enrich_edge_labels_for_predicate_fusion(graph_id, &mut out)?;
+        let removes_labels = plans.iter().any(|plan| {
+            plan.ops().iter().any(|op| {
+                matches!(op, PlanOp::RemoveProperties { items }
+                    if items.iter().any(|item| matches!(item, RemovePlanItem::Label { .. })))
+            })
+        });
+        self.resolve_edge_endpoints(graph_id, &mut out, removes_labels)?;
         Ok(out)
+    }
+
+    /// Gives every edge label of `table` the endpoints the graph's type allows it, so the shard
+    /// can refuse a write that leaves an edge between vertices its type does not connect. When
+    /// the plans take labels off vertices (`removes_labels`), the table also lists every edge
+    /// label the type constrains, since taking a label off a vertex can break an edge of any of
+    /// them. A graph without a type constrains nothing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the error of reading the graph type, or of resolving an endpoint label or an edge
+    /// label it names.
+    fn resolve_edge_endpoints(
+        &self,
+        graph_id: GraphId,
+        table: &mut ResolvedLabelTable,
+        removes_labels: bool,
+    ) -> Result<(), RouterError> {
+        let Some(definition) =
+            crate::facade::stable::graph_type_catalog::parsed_graph_type_definition_for_graph_id(
+                graph_id,
+            )?
+        else {
+            return Ok(());
+        };
+        let schema = GraphTypePropertySchema::try_from_definition(&definition)
+            .map_err(|err| RouterError::InvalidArgument(format!("graph type: {err}")))?;
+        if removes_labels {
+            for name in schema.edge_labels() {
+                if table.edge.iter().any(|entry| entry.name == name)
+                    || schema.edge_endpoint_types(&name).is_empty()
+                {
+                    continue;
+                }
+                let id = self.lookup_edge_label_id(graph_id, &name)?;
+                let (profile, inline_schema) =
+                    self.lookup_edge_inline_property_profile_and_inline_schema(graph_id, id);
+                let ordering = self.lookup_edge_ordering_policy(graph_id, &name)?;
+                table.edge.push(
+                    ResolvedEdgeLabel::with_inline_schema(name, id, profile, inline_schema)
+                        .with_ordering(ordering),
+                );
+            }
+        }
+        for entry in &mut table.edge {
+            let orientation = match schema.edge_is_undirected(&entry.name) {
+                Some(true) => EndpointOrientation::Either,
+                Some(false) | None => EndpointOrientation::Directed,
+            };
+            let mut endpoints = Vec::new();
+            for (source, destination) in schema.edge_endpoint_types(&entry.name) {
+                endpoints.push(ResolvedEdgeEndpoints {
+                    source: self.vertex_label_ids(graph_id, &source)?,
+                    destination: self.vertex_label_ids(graph_id, &destination)?,
+                    orientation,
+                });
+            }
+            entry.endpoints = endpoints;
+        }
+        Ok(())
+    }
+
+    /// The ids of the vertex labels `names`, which a graph type names and so has interned.
+    fn vertex_label_ids(
+        &self,
+        graph_id: GraphId,
+        names: &[String],
+    ) -> Result<Vec<VertexLabelId>, RouterError> {
+        names
+            .iter()
+            .map(|name| self.lookup_vertex_label_id(graph_id, name))
+            .collect()
     }
 
     fn enrich_edge_labels_for_predicate_fusion(
