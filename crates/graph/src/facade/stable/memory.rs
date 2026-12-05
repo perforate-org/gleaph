@@ -67,6 +67,11 @@ const EDGE_PROPERTY_BODIES: MemoryId = MemoryId::new(18);
 /// journal (`GRAPH_MUTATION_JOURNAL`) holds none of them and refuses any request for them.
 const RETIRED_WATERMARK: MemoryId = MemoryId::new(19);
 
+// --- Default fills (ADR 0149) (1 memory) ---
+/// Each property whose declared default is being written into the vertices that existed when it
+/// was added, and the vertices a write touched meanwhile.
+const DEFAULT_FILLS: MemoryId = MemoryId::new(20);
+
 pub(crate) const GRAPH_DEFAULT_EDGE_LABEL: TaggedEdgeLabelId =
     TaggedEdgeLabelId::UNLABELED_DIRECTED;
 /// First extent, in pages, of every graph region. A page each: the variable manager doubles a
@@ -119,6 +124,8 @@ pub(crate) type StableDerivedIndexOutbox = super::derived_index_outbox::DerivedI
 pub(crate) type StableCanonicalExportScopes = CanonicalExportScopeStore<Memory>;
 /// Exact owner-tagged floor for ordinary work in `MemoryIds` 41 and 46.
 pub(crate) type StableIndexPendingFloor = super::index_pending_floor::IndexPendingFloor<Memory>;
+/// Default fills and the vertices written during them (ADR 0149).
+pub(crate) type StableDefaultFills = super::default_fills::DefaultFills<Memory>;
 
 #[cfg(feature = "canbench_standard_manager")]
 fn init_memory_manager() -> MemoryManager<DefaultMemoryImpl> {
@@ -181,6 +188,7 @@ pub(crate) fn stable_memory_stats() -> gleaph_graph_kernel::stable_memory::Stabl
         ("vertex_property_bodies", 17, VERTEX_PROPERTY_BODIES),
         ("edge_property_bodies", 18, EDGE_PROPERTY_BODIES),
         ("retired_watermark", 19, RETIRED_WATERMARK),
+        ("default_fills", 20, DEFAULT_FILLS),
     ];
 
     let regions: Vec<_> = REGIONS
@@ -295,6 +303,10 @@ pub(crate) fn init_canonical_export_scopes() -> StableCanonicalExportScopes {
     CanonicalExportScopeStore::init(
         MEMORY_MANAGER.with(|m| m.borrow().get(CANONICAL_EXPORT_SCOPES)),
     )
+}
+
+pub(crate) fn init_default_fills() -> StableDefaultFills {
+    super::default_fills::DefaultFills::init(MEMORY_MANAGER.with(|m| m.borrow().get(DEFAULT_FILLS)))
 }
 
 pub(crate) fn init_index_pending_floor() -> StableIndexPendingFloor {
@@ -493,13 +505,13 @@ mod tests {
                 .map(|region| region.memory_id)
                 .max()
         );
-        assert_eq!(stats.regions.len(), 20);
+        assert_eq!(stats.regions.len(), 21);
         assert_eq!(
             stats
                 .regions
                 .last()
                 .map(|region| (region.memory_id, region.name.as_str())),
-            Some((19, "retired_watermark"))
+            Some((20, "default_fills"))
         );
     }
 }

@@ -8519,6 +8519,99 @@ pub(crate) mod graph_type_catalog_vocabulary {
             assert_eq!(person_properties(graph_id), [("name".to_owned(), false)]);
         }
 
+        fn fills() -> Vec<crate::facade::stable::default_fills::DefaultFillJob> {
+            crate::facade::stable::default_fills::scan_after(None, 64)
+                .0
+                .into_iter()
+                .map(|(_, job)| job)
+                .collect()
+        }
+
+        #[test]
+        fn a_default_for_a_label_with_vertices_starts_a_fill_and_dropping_it_stops_the_fill() {
+            use crate::facade::stable::default_fills::{DefaultFillStage, clear_for_test};
+            clear_for_test();
+            let (store, graph_id) = typed_graph();
+            let admin = Principal::from_slice(&[1; 29]);
+            futures::executor::block_on(store.admin_register_shard(
+                admin,
+                AdminRegisterShardArgs {
+                    shard_id: ShardId::new(0),
+                    graph_canister: graph_principal(1),
+                    logical_graph_name: "g".into(),
+                },
+            ))
+            .expect("register shard");
+            // An empty label has nothing to fill.
+            apply("ALTER GRAPH TYPE gt ALTER NODE TYPE City ADD PROPERTY code STRING DEFAULT 'x'")
+                .expect("empty label");
+            assert!(fills().is_empty());
+
+            seed_vertex_live_count(&store, graph_id, "Person");
+            apply("ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY score INT64 DEFAULT -3")
+                .expect("literal default");
+            let jobs = fills();
+            assert_eq!(jobs.len(), 1);
+            let job = &jobs[0];
+            assert_eq!(
+                job.label,
+                store.lookup_vertex_label_id(graph_id, "Person").unwrap()
+            );
+            assert_eq!(
+                job.property,
+                store.lookup_property_id(graph_id, "score").unwrap()
+            );
+            assert_eq!(
+                leaph_gql::Value::from_binary_bytes(&job.value).unwrap(),
+                leaph_gql::Value::Int64(-3)
+            );
+            assert_eq!(job.stage, DefaultFillStage::Filling);
+            assert_eq!(job.pending, vec![graph_principal(1)]);
+            // Setting a default on a declared property leaves old vertices as they are.
+            apply("ALTER GRAPH TYPE gt ALTER NODE TYPE Person ALTER PROPERTY name SET DEFAULT 'n'")
+                .expect("set default");
+            assert_eq!(fills().len(), 1);
+
+            apply("ALTER GRAPH TYPE gt ALTER NODE TYPE Person DROP PROPERTY score").expect("drop");
+            assert_eq!(fills()[0].stage, DefaultFillStage::Aborting);
+
+            // Added and dropped in one statement: nothing to fill.
+            apply(
+                "ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY tmp INT64 DEFAULT 1, \
+                 ALTER NODE TYPE Person DROP PROPERTY tmp",
+            )
+            .expect("add and drop");
+            assert_eq!(fills().len(), 1);
+            clear_for_test();
+        }
+
+        #[test]
+        fn a_default_old_elements_cannot_take_is_refused() {
+            let (store, graph_id) = typed_graph();
+            seed_vertex_live_count(&store, graph_id, "Person");
+            let error = apply(
+                "ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY seen DATETIME DEFAULT CURRENT_TIMESTAMP",
+            )
+            .expect_err("not a literal");
+            assert!(error.to_string().contains("literal"), "{error}");
+            let label = store.lookup_edge_label_id(graph_id, "LIVES_IN").unwrap();
+            store.apply_label_stats_delta_payload(
+                graph_id,
+                ShardId::new(0),
+                &LabelStatsDelta {
+                    vertex: vec![],
+                    edge: vec![(label, 1)],
+                },
+            );
+            let error = apply(
+                "ALTER GRAPH TYPE gt ALTER EDGE TYPE LivesIn ADD PROPERTY since INT64 DEFAULT 0",
+            )
+            .expect_err("live edges");
+            assert!(error.to_string().contains("edges"), "{error}");
+            apply("ALTER GRAPH TYPE gt ALTER EDGE TYPE LivesIn ADD PROPERTY since INT64")
+                .expect("no default");
+        }
+
         #[test]
         fn an_unknown_type_is_not_found() {
             let (_store, _graph_id) = typed_graph();

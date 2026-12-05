@@ -3024,6 +3024,28 @@ pub async fn backfill_label_postings(
     crate::index::label_backfill::backfill_label_postings(&store, &index, args).await
 }
 
+/// Router → Graph: one step of a default fill (ADR 0149). The vertices it fills queue their
+/// index work like any other write; it is delivered before the reply, or by the maintenance timer
+/// when delivery fails.
+pub async fn default_fill_step(
+    request: gleaph_graph_kernel::federation::DefaultFillRequest,
+) -> Result<gleaph_graph_kernel::federation::DefaultFillProgress, String> {
+    let store = GraphStore::new();
+    let _text_catalog = crate::index::text_catalog_context::enter_from_router(&store).await;
+    let _catalog = crate::index::catalog_context::enter(request.catalog);
+    let progress = store.default_fill_step(&request.step);
+    crate::index::text_pending::persist_pending(0);
+    #[cfg(target_family = "wasm")]
+    if let Some(index) = wasm_index_client_holder() {
+        let _ = crate::index::pending::flush_all_pending(
+            Some(&index as &dyn PropertyIndexLookup),
+            None,
+        )
+        .await;
+    }
+    progress
+}
+
 pub async fn backfill_vertex_property_postings(
     req: gleaph_graph_kernel::federation::VertexPropertyBackfillRequest,
 ) -> Result<gleaph_graph_kernel::federation::PostingBackfillResult, String> {

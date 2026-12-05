@@ -702,6 +702,13 @@ async fn backfill_label_postings(
 }
 
 #[update(guard = "guard_router_canister")]
+async fn default_fill_step(
+    request: gleaph_graph_kernel::federation::DefaultFillRequest,
+) -> Result<gleaph_graph_kernel::federation::DefaultFillProgress, String> {
+    canister::handlers::default_fill_step(request).await
+}
+
+#[update(guard = "guard_router_canister")]
 async fn backfill_vertex_property_postings(
     req: gleaph_graph_kernel::federation::VertexPropertyBackfillRequest,
 ) -> Result<gleaph_graph_kernel::federation::PostingBackfillResult, String> {

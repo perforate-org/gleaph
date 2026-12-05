@@ -354,6 +354,14 @@ pub async fn get_mutation_journal_entries(
     call_graph(graph, "get_mutation_journal_entries", args).await
 }
 
+/// Router → graph shard: one step of a default fill (ADR 0149).
+pub async fn default_fill_step(
+    graph: Principal,
+    request: gleaph_graph_kernel::federation::DefaultFillRequest,
+) -> Result<gleaph_graph_kernel::federation::DefaultFillProgress, String> {
+    call_graph_result(graph, "default_fill_step", request).await
+}
+
 pub async fn backfill_label_postings(
     graph: Principal,
     args: PostingBackfillArgs,

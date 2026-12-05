@@ -165,6 +165,12 @@ const ROUTER_TEXT_BACKFILL_BUILDS: MemoryId = MemoryId::new(58);
 /// client mutation session; the client mutation journal (`MemoryId` 7) keys requests by session.
 const ROUTER_MUTATION_SESSIONS: MemoryId = MemoryId::new(59);
 
+// --- maintenance: default fills (ADR 0149) ---
+/// `DefaultFillId → DefaultFillJob`: a declared default owed to a label's old vertices.
+const ROUTER_DEFAULT_FILLS: MemoryId = MemoryId::new(60);
+/// Next never-issued default-fill id.
+const ROUTER_NEXT_DEFAULT_FILL_ID: MemoryId = MemoryId::new(61);
+
 #[derive(CandidType, Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GraphShardList {
     pub shard_ids: Vec<ShardId>,
@@ -392,6 +398,9 @@ pub(crate) type StableVectorIngestOutboxMap = BTreeMap<
     super::vector_ingest_outbox::VectorIngestOutboxValue,
     Memory,
 >;
+pub(crate) type StableDefaultFillMap =
+    BTreeMap<super::default_fills::DefaultFillKey, super::default_fills::DefaultFillJob, Memory>;
+pub(crate) type StableDefaultFillIdAllocator = Cell<u64, Memory>;
 pub(crate) type StableIndexRetiredMap = BTreeMap<
     super::index_retirement::RetiredPhysicalIndexKey,
     super::index_retirement::RetiredIndexRecord,
@@ -499,6 +508,8 @@ const ROUTER_MEMORY_MANAGER_POLICIES: &[(MemoryId, u16)] = &[
     (ROUTER_TEXT_BACKFILL_BUILDS, 2),
     (ROUTER_MUTATION_SESSIONS, 1),
     (ROUTER_UNSETTLED_MUTATIONS, 1),
+    (ROUTER_DEFAULT_FILLS, 1),
+    (ROUTER_NEXT_DEFAULT_FILL_ID, 1),
 ];
 
 thread_local! {
@@ -685,6 +696,17 @@ pub(crate) fn init_vector_ingest_outbox() -> StableVectorIngestOutboxMap {
     BTreeMap::init(MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_VECTOR_INGEST_OUTBOX)))
 }
 
+pub(crate) fn init_default_fills() -> StableDefaultFillMap {
+    BTreeMap::init(MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_DEFAULT_FILLS)))
+}
+
+pub(crate) fn init_next_default_fill_id() -> StableDefaultFillIdAllocator {
+    Cell::init(
+        MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_NEXT_DEFAULT_FILL_ID)),
+        1,
+    )
+}
+
 pub(crate) fn init_index_retired() -> StableIndexRetiredMap {
     BTreeMap::init(MEMORY_MANAGER.with(|m| m.borrow().get(ROUTER_INDEX_RETIRED)))
 }
@@ -805,16 +827,16 @@ mod tests {
 
     #[test]
     fn initial_memory_policy_covers_each_router_region_once() {
-        assert_eq!(ROUTER_MEMORY_MANAGER_POLICIES.len(), 60);
+        assert_eq!(ROUTER_MEMORY_MANAGER_POLICIES.len(), 62);
         let ids: HashSet<u8> = ROUTER_MEMORY_MANAGER_POLICIES
             .iter()
             .map(|(id, _)| {
-                (0..60)
+                (0..62)
                     .find(|candidate| *id == MemoryId::new(*candidate))
                     .expect("policy id is in the Router layout")
             })
             .collect();
-        assert_eq!(ids, (0..60).collect::<HashSet<u8>>());
+        assert_eq!(ids, (0..62).collect::<HashSet<u8>>());
     }
 
     #[test]

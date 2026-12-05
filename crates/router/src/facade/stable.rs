@@ -5,6 +5,7 @@ use std::cell::RefCell;
 pub(crate) mod bulk_load;
 pub(crate) mod constraint_catalog;
 pub(crate) mod constraint_name_catalog;
+pub(crate) mod default_fills;
 pub(crate) mod edge_inline_property_profiles;
 pub(crate) mod embedding_name_catalog;
 pub(crate) mod graph_catalog;
@@ -180,6 +181,15 @@ thread_local! {
     /// target confirms completion.
     pub(crate) static ROUTER_INDEX_RETIRED: RefCell<memory::StableIndexRetiredMap> =
         RefCell::new(memory::init_index_retired());
+
+    /// `DefaultFillId → DefaultFillJob` (ADR 0149): a declared default owed to the vertices a
+    /// label had when the property was added, until every frozen shard reports it done.
+    pub(crate) static ROUTER_DEFAULT_FILLS: RefCell<memory::StableDefaultFillMap> =
+        RefCell::new(memory::init_default_fills());
+
+    /// Next never-issued default-fill id (ADR 0149).
+    pub(crate) static ROUTER_NEXT_DEFAULT_FILL_ID: RefCell<memory::StableDefaultFillIdAllocator> =
+        RefCell::new(memory::init_next_default_fill_id());
 
     /// `(request_id, deployment_id) → RouterProvisioningRequest` (ADR 0035). Canonical
     /// Router-owned issuance intent before any canister id exists.

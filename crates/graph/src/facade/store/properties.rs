@@ -76,6 +76,9 @@ impl GraphStore {
         for (subject, planned) in pending_commit {
             commit_property_index_ops(mutation_id, subject, planned);
         }
+        for (vertex_id, property_id, _) in assignments {
+            super::default_fill::note_written(*vertex_id, *property_id);
+        }
         // Each run of assignments sharing a bucket goes into it in one rewrite.
         VERTEX_PROPERTIES
             .with_borrow_mut(|store| store.set_all(assignments).map(|_| ()))
@@ -132,6 +135,9 @@ impl GraphStore {
             .iter()
             .map(|(property_id, value)| (vertex_id, *property_id, value.clone()))
             .collect();
+        for (property_id, _) in valid {
+            super::default_fill::note_written(vertex_id, *property_id);
+        }
         VERTEX_PROPERTIES
             .with_borrow_mut(|store| store.set_all(&assignments))
             .map_err(GraphStoreError::PropertyValue)?;
@@ -202,6 +208,7 @@ impl GraphStore {
         // Reject invalid input before a first access can initialize the stable map.
         validate_property_assignment(property_id, &value)
             .map_err(GraphStoreError::PropertyValue)?;
+        super::default_fill::note_written(vertex_id, property_id);
         let key = VertexPropertyKey::new(vertex_id, property_id);
         if !record_index_pending || !vertex_property_may_be_derived(property_id) {
             return Ok(VERTEX_PROPERTIES
@@ -248,6 +255,7 @@ impl GraphStore {
         property_id: PropertyId,
         mutation_id: MutationId,
     ) -> Result<Option<Value>, GraphStoreError> {
+        super::default_fill::note_written(vertex_id, property_id);
         let key = VertexPropertyKey::new(vertex_id, property_id);
         if !vertex_property_may_be_derived(property_id) {
             return Ok(VERTEX_PROPERTIES.with_borrow_mut(|properties| properties.remove_key(key)));

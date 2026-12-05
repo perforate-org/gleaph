@@ -29,6 +29,7 @@ pub(crate) mod layout;
 pub(crate) mod memory;
 
 pub(crate) mod canonical_export;
+pub(crate) mod default_fills;
 pub(crate) mod derived_index_outbox;
 pub(crate) mod edge_properties;
 pub(crate) mod index_pending_floor;
@@ -110,6 +111,10 @@ thread_local! {
 
     pub(crate) static INDEX_PENDING_FLOOR: RefCell<memory::StableIndexPendingFloor> =
         RefCell::new(memory::init_index_pending_floor());
+
+    /// Default fills on this shard (ADR 0149).
+    pub(crate) static DEFAULT_FILLS: RefCell<memory::StableDefaultFills> =
+        RefCell::new(memory::init_default_fills());
 }
 
 /// Forces the stable graph to initialize now. Called from `post_upgrade` so a
