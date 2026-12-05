@@ -49,3 +49,13 @@ Measured on glev's evaluation, against v4:
 - pooled/test top-1 rose from 96.6% to 97.0%, and blind/dev from 86.9% to 96.8%.
 
 Costs: one more card vector per context (cached like the others). Table size and format are unchanged.
+
+## Update (2026-12-05): hybrid v6 learns reach and shortest-path questions
+
+glev `f7964d4` (perforate-org/glev#9) ships `glev-hybrid` v6, and `routing_model_version` is now 6. The training catalogs had one reach card and no shortest-path card, so on catalogs with two reach cards (for example CITES and RELATED_TO) and a shortest-path card, v5 sent "follow citations two levels" to the wrong reach card and shortest-path questions elsewhere. The embedding is now also trained on reach and shortest-path questions over catalogs with a second reach card and a shortest-path card. Nothing else changes: same table format and size, same none-card margin, and confidence is still the frozen router's.
+
+Measured on glev's evaluation, against v5:
+
+- wild top-1 rose from 86.2% to 95.0% (all five shortest-path questions and both citation-reach questions), and pooled/test from 97.0% to 97.8%.
+- blind/dev fell from 96.8% to 94.2%, mostly seed noise in v5's favour (over three training seeds: 95.7% vs 94.5% on average). Short Japanese questions such as "Xが好きな人に合う…" now sometimes go to the access card.
+- In-scope abstention 2.5% → 2.2%; cue-free out-of-scope abstention unchanged (88.1% on the probe test split).

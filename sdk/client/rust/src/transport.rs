@@ -33,7 +33,7 @@ pub trait GleaphTransport: Send + Sync {
         read_mode: types::ReadMode,
     ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
 
-    /// Execute one SQL statement with explicit read consistency (`sql_query`, ADR 0144).
+    /// Execute one SQL statement with explicit read consistency (`sql_query`, ADR 0145).
     fn sql_query(
         &self,
         sql: String,
@@ -52,7 +52,7 @@ pub trait GleaphTransport: Send + Sync {
         request: types::MutationRequest,
     ) -> BoxFuture<'_, Result<types::GqlQueryResult, crate::CallError>>;
 
-    /// Execute one idempotent SQL statement under one session request (`sql_mutate`, ADR 0144).
+    /// Execute one idempotent SQL statement under one session request (`sql_mutate`, ADR 0145).
     fn sql_mutate(
         &self,
         sql: String,
@@ -140,7 +140,7 @@ pub trait GleaphTransport {
         read_mode: types::ReadMode,
     ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
 
-    /// Execute one SQL statement with explicit read consistency (`sql_query`, ADR 0144).
+    /// Execute one SQL statement with explicit read consistency (`sql_query`, ADR 0145).
     fn sql_query<'a>(
         &'a self,
         sql: String,
@@ -159,7 +159,7 @@ pub trait GleaphTransport {
         request: types::MutationRequest,
     ) -> BoxFuture<'a, Result<types::GqlQueryResult, crate::CallError>>;
 
-    /// Execute one idempotent SQL statement under one session request (`sql_mutate`, ADR 0144).
+    /// Execute one idempotent SQL statement under one session request (`sql_mutate`, ADR 0145).
     fn sql_mutate<'a>(
         &'a self,
         sql: String,

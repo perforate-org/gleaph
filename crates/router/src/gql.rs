@@ -1669,7 +1669,7 @@ pub async fn gql_query(
     .await
 }
 
-/// SQL read (ADR 0144): the SQL is lowered by `leaph-sql` to the GQL program it means and then
+/// SQL read (ADR 0145): the SQL is lowered by `leaph-sql` to the GQL program it means and then
 /// runs exactly as [`gql_query`] runs GQL, under the same read-consistency contract.
 pub async fn sql_query(
     sql: String,
@@ -1690,7 +1690,7 @@ pub async fn sql_query(
     .await
 }
 
-/// Idempotent SQL write (ADR 0144): the SQL is lowered by `leaph-sql` and then runs exactly as
+/// Idempotent SQL write (ADR 0145): the SQL is lowered by `leaph-sql` and then runs exactly as
 /// [`gql_execute_idempotent`] runs GQL, under the same mutation request.
 pub async fn sql_execute_idempotent(
     sql: String,

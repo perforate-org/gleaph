@@ -1,4 +1,4 @@
-//! SQL text as the GQL program it means (ADR 0144).
+//! SQL text as the GQL program it means (ADR 0145).
 //!
 //! `leaph-sql` lowers SQL to GQL; the result enters the same authorization, validation,
 //! planning and dispatch as GQL text does, so SQL adds no execution path of its own.

@@ -1744,12 +1744,12 @@ checksum = "7439becb5fafc780b6f4de382b1a7a3e70234afe783854a4702ee8adbb838609"
 [[package]]
 name = "concorde-index"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=196b763#196b76380a5bf67f03591e2b1c6c6e6e518dc267"
+source = "git+https://github.com/perforate-org/concorde?rev=88ed422#88ed42274cddf73fbd3bc8866292569db2e71c49"
 
 [[package]]
 name = "concorde-rank"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=196b763#196b76380a5bf67f03591e2b1c6c6e6e518dc267"
+source = "git+https://github.com/perforate-org/concorde?rev=88ed422#88ed42274cddf73fbd3bc8866292569db2e71c49"
 dependencies = [
  "concorde-index",
 ]
@@ -1757,7 +1757,7 @@ dependencies = [
 [[package]]
 name = "concorde-segment"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=196b763#196b76380a5bf67f03591e2b1c6c6e6e518dc267"
+source = "git+https://github.com/perforate-org/concorde?rev=88ed422#88ed42274cddf73fbd3bc8866292569db2e71c49"
 dependencies = [
  "concorde-index",
  "concorde-rank",
@@ -4143,12 +4143,12 @@ dependencies = [
 [[package]]
 name = "glev-decide"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=9549b170c6d3e69490722605c1813f844e910ed1#9549b170c6d3e69490722605c1813f844e910ed1"
+source = "git+https://github.com/perforate-org/glev?rev=f7964d4090e74d85fcf976276bead5e1ed97ef8c#f7964d4090e74d85fcf976276bead5e1ed97ef8c"
 
 [[package]]
 name = "glev-embed"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=9549b170c6d3e69490722605c1813f844e910ed1#9549b170c6d3e69490722605c1813f844e910ed1"
+source = "git+https://github.com/perforate-org/glev?rev=f7964d4090e74d85fcf976276bead5e1ed97ef8c#f7964d4090e74d85fcf976276bead5e1ed97ef8c"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -4159,7 +4159,7 @@ dependencies = [
 [[package]]
 name = "glev-general-router"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=9549b170c6d3e69490722605c1813f844e910ed1#9549b170c6d3e69490722605c1813f844e910ed1"
+source = "git+https://github.com/perforate-org/glev?rev=f7964d4090e74d85fcf976276bead5e1ed97ef8c#f7964d4090e74d85fcf976276bead5e1ed97ef8c"
 dependencies = [
  "glev-decide",
  "regex",
@@ -4171,7 +4171,7 @@ dependencies = [
 [[package]]
 name = "glev-student"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=9549b170c6d3e69490722605c1813f844e910ed1#9549b170c6d3e69490722605c1813f844e910ed1"
+source = "git+https://github.com/perforate-org/glev?rev=f7964d4090e74d85fcf976276bead5e1ed97ef8c#f7964d4090e74d85fcf976276bead5e1ed97ef8c"
 dependencies = [
  "glev-decide",
  "glev-embed",

@@ -65,9 +65,9 @@ export interface GleaphTransport {
   /** Open a Router mutation session for the caller (`open_mutation_session`). */
   openMutationSession(): Promise<bigint>;
   gqlMutate(request: SessionMutation<ApiMutationRequest>): Promise<GqlQueryResult>;
-  /** One SQL statement (`sql_query`, ADR 0144): `query` holds SQL, `$1`… params are named "1"…. */
+  /** One SQL statement (`sql_query`, ADR 0145): `query` holds SQL, `$1`… params are named "1"…. */
   sqlQuery(request: ApiQueryRequest): Promise<GqlQueryResult>;
-  /** One idempotent SQL `INSERT`/`UPDATE`/`DELETE` (`sql_mutate`, ADR 0144). */
+  /** One idempotent SQL `INSERT`/`UPDATE`/`DELETE` (`sql_mutate`, ADR 0145). */
   sqlMutate(request: SessionMutation<ApiMutationRequest>): Promise<GqlQueryResult>;
   prepare(request: ApiPrepareRequest): Promise<ApiPrepareResponse>;
   listPrepared(graphName: string): Promise<PreparedManifest>;
@@ -113,9 +113,9 @@ export interface GleaphClient {
   ask(graphName: string, text: string, readMode?: ReadMode): Promise<Answer>;
   gqlQuery(request: ApiQueryRequest): Promise<GqlQueryResult>;
   gqlMutate(request: ApiMutationRequest): Promise<GqlQueryResult & { request: MutationRequest }>;
-  /** Run one SQL statement; the Router lowers it to GQL and serves it as `gqlQuery` (ADR 0144). */
+  /** Run one SQL statement; the Router lowers it to GQL and serves it as `gqlQuery` (ADR 0145). */
   sqlQuery(request: ApiQueryRequest): Promise<GqlQueryResult>;
-  /** Run one idempotent SQL `INSERT`/`UPDATE`/`DELETE` as `gqlMutate` runs GQL (ADR 0144). */
+  /** Run one idempotent SQL `INSERT`/`UPDATE`/`DELETE` as `gqlMutate` runs GQL (ADR 0145). */
   sqlMutate(request: ApiMutationRequest): Promise<GqlQueryResult & { request: MutationRequest }>;
   prepare(request: ApiPrepareRequest): Promise<ApiPrepareResponse>;
   listPrepared(graphName: string): Promise<PreparedManifest>;

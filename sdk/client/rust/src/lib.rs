@@ -271,7 +271,7 @@ impl<Prepared> GleaphClient<Prepared> {
             .await
     }
 
-    /// Execute one SQL statement through the configured Router canister (ADR 0144).
+    /// Execute one SQL statement through the configured Router canister (ADR 0145).
     ///
     /// The Router lowers the SQL to the GQL it means and serves it exactly as
     /// [`gql_query`](Self::gql_query) serves GQL. Positional `$1`, `$2`, … parameters are
@@ -385,7 +385,7 @@ impl<Prepared> GleaphClient<Prepared> {
         .await
     }
 
-    /// Execute one idempotent SQL `INSERT`, `UPDATE` or `DELETE` under `request` (ADR 0144);
+    /// Execute one idempotent SQL `INSERT`, `UPDATE` or `DELETE` under `request` (ADR 0145);
     /// the Router lowers it to GQL and runs it exactly as [`gql_mutate`](Self::gql_mutate) runs
     /// GQL, with the same retry contract.
     ///
