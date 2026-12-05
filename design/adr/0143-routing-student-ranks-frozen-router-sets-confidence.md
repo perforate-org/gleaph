@@ -28,3 +28,13 @@ Costs:
 - Per question, about 6M instructions with card vectors cached, or 9M without. Query calls do not keep heap changes, so on mainnet a query pays the uncached cost.
 - Loading the embeddings takes 0.99B instructions in `init`/`post_upgrade`.
 - The wasm is about 14.8 MB; it installs through the chunked artifact catalog.
+
+## Update (2026-12-05): hybrid v4 fine-tunes the static embedding table
+
+glev `3ec232c` (perforate-org/glev#7) ships `glev-hybrid` v4, and `routing_model_version` is now 4. The embedding table was trained so that synthetic training questions land nearest their operation's card, and the cosine weight is 16. Shape, format and size are unchanged, so the costs above still hold, and confidence is still the frozen router's.
+
+Measured on glev's evaluation, against v3 on the same questions:
+
+- pooled/test top-1 rose from 95.0% to 96.7% (4 lost, 16 gained, exact McNemar p = 0.01).
+- blind/test rose from 94.4% to 97.9%.
+- wild fell from 88.8% to 86.2% (2 rows).
