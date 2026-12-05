@@ -86,6 +86,7 @@
 
 mod arena;
 mod highlight;
+mod operators;
 mod parts;
 mod quoted;
 mod segments;
@@ -96,7 +97,7 @@ use crate::DictState;
 use std::cell::RefCell;
 
 use candid::Principal;
-use concorde_segment::{Phrase, PhraseQuery};
+use concorde_segment::{Phrase, PhraseQuery, WordQuery};
 use gleaph_graph_kernel::text_wire::TEXT_SCORE_FRACTION_BITS;
 use ic_stable_memory_backend::DefaultMemoryImpl;
 use ic_stable_structures::memory_manager::MemoryId;
@@ -1301,7 +1302,7 @@ where
             .collect())
     }
 
-    /// What `text_score` asks for `query`: its terms, or, when a quoted run analyzes to
+    /// What `text_score` asks for `query`: its words, or, when a quoted run analyzes to
     /// something, its phrases with the words outside the quotes scoring.
     fn scored(&self, query: &str) -> Result<Ask, String> {
         let quoted = Quoted::parse(query);
@@ -1312,10 +1313,10 @@ where
             .collect::<Result<_, _>>()?;
         if phrases.iter().all(Phrase::is_empty) {
             // Quotes around nothing are punctuation, as an unclosed one is.
-            return Ok(Ask::Terms(self.query_terms(query)?));
+            return Ok(Ask::Words(self.query_words(query)?));
         }
-        let terms = self.query_terms(quoted.free())?;
-        Ok(Ask::Phrases(PhraseQuery::new(phrases, terms)))
+        let words = self.query_words(quoted.free())?;
+        Ok(Ask::Phrases(PhraseQuery::with_words(phrases, words)))
     }
 
     /// What `text_phrase_score` asks for `query`: the whole of it as one phrase.
@@ -1338,7 +1339,7 @@ where
     /// The `k` best live documents for `ask`, among `candidates` when given.
     fn hits(&self, ask: Ask, k: usize, candidates: Option<&[u64]>) -> Result<Vec<TextHit>, String> {
         match ask {
-            Ask::Terms(terms) => Ok(text_hits(self.index.search(&terms, k, candidates))),
+            Ask::Words(words) => Ok(text_hits(self.index.search(&words, k, candidates))),
             Ask::Phrases(query) => self
                 .index
                 .search_phrase(&query, k, candidates)
@@ -1377,8 +1378,16 @@ where
         Ok(())
     }
 
-    /// The distinct analyzed terms of `query`. Fails closed while a required dictionary is
-    /// not finalized.
+    /// What the free text `query` asks for: its analyzed terms, each once, and the words its
+    /// operators expand ([`operators`]). Fails closed while a required dictionary is not
+    /// finalized.
+    fn query_words(&self, query: &str) -> Result<WordQuery, String> {
+        self.check_dictionary()?;
+        Ok(operators::wanted(self.meta.get().pipeline(), query).query())
+    }
+
+    /// The distinct analyzed terms of `query`, for the exhaustive oracle.
+    #[cfg(any(test, feature = "canbench"))]
     fn query_terms(&self, query: &str) -> Result<Vec<String>, String> {
         self.check_dictionary()?;
         let meta = self.meta.get();
@@ -1539,8 +1548,8 @@ fn check_query_len(query: &str) -> Result<(), String> {
 
 /// What a query asks the index for.
 enum Ask {
-    /// Documents holding any of these terms.
-    Terms(Vec<String>),
+    /// Documents holding any of these words.
+    Words(WordQuery),
     /// Documents holding every phrase, scored with the other terms too.
     Phrases(PhraseQuery),
 }

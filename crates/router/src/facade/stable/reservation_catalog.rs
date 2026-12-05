@@ -163,7 +163,6 @@ pub(crate) struct ReservationRecord {
     /// cleared only after the ack succeeds, so a Router crash between commit and ack leaves a durable
     /// trail: a `Committed` record with `Some(..)` is the slice-6 reconciler's re-discovery handle
     /// for the still-pinned `Acquire`. `None` once acked (or for records that never committed).
-    #[serde(default)]
     pub pending_acquire_ack: Option<EffectId>,
 }
 

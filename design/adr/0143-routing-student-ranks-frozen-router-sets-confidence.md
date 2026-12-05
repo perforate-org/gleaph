@@ -28,3 +28,34 @@ Costs:
 - Per question, about 6M instructions with card vectors cached, or 9M without. Query calls do not keep heap changes, so on mainnet a query pays the uncached cost.
 - Loading the embeddings takes 0.99B instructions in `init`/`post_upgrade`.
 - The wasm is about 14.8 MB; it installs through the chunked artifact catalog.
+
+## Update (2026-12-05): hybrid v4 fine-tunes the static embedding table
+
+glev `3ec232c` (perforate-org/glev#7) ships `glev-hybrid` v4, and `routing_model_version` is now 4. The embedding table was trained so that synthetic training questions land nearest their operation's card, and the cosine weight is 16. Shape, format and size are unchanged, so the costs above still hold, and confidence is still the frozen router's.
+
+Measured on glev's evaluation, against v3 on the same questions:
+
+- pooled/test top-1 rose from 95.0% to 96.7% (4 lost, 16 gained, exact McNemar p = 0.01).
+- blind/test rose from 94.4% to 97.9%.
+- wild fell from 88.8% to 86.2% (2 rows).
+
+## Update (2026-12-05): hybrid v5 adds a "none of these" card
+
+glev `9549b17` (perforate-org/glev#8) ships `glev-hybrid` v5, and `routing_model_version` is now 5. The embedding is trained on more question wordings, and also on out-of-scope questions that must land nearest a "none of these" card text. `Hybrid::route` reports when a question is nearer that card than every operation card by more than 0.1 in cosine. The canister now abstains on that too, alongside the rule and the per-graph threshold. Confidence is still the frozen router's, so thresholds keep their meaning.
+
+Measured on glev's evaluation, against v4:
+
+- Out-of-scope questions without any of the rule's cue words (new probe suite) are abstained on 88.1% of the time, up from 77.4% (test split). In-scope questions abstained on rose from 5.6% to 5.9% (pooled/test).
+- pooled/test top-1 rose from 96.6% to 97.0%, and blind/dev from 86.9% to 96.8%.
+
+Costs: one more card vector per context (cached like the others). Table size and format are unchanged.
+
+## Update (2026-12-05): hybrid v6 learns reach and shortest-path questions
+
+glev `f7964d4` (perforate-org/glev#9) ships `glev-hybrid` v6, and `routing_model_version` is now 6. The training catalogs had one reach card and no shortest-path card, so on catalogs with two reach cards (for example CITES and RELATED_TO) and a shortest-path card, v5 sent "follow citations two levels" to the wrong reach card and shortest-path questions elsewhere. The embedding is now also trained on reach and shortest-path questions over catalogs with a second reach card and a shortest-path card. Nothing else changes: same table format and size, same none-card margin, and confidence is still the frozen router's.
+
+Measured on glev's evaluation, against v5:
+
+- wild top-1 rose from 86.2% to 95.0% (all five shortest-path questions and both citation-reach questions), and pooled/test from 97.0% to 97.8%.
+- blind/dev fell from 96.8% to 94.2%, mostly seed noise in v5's favour (over three training seeds: 95.7% vs 94.5% on average). Short Japanese questions such as "Xが好きな人に合う…" now sometimes go to the access card.
+- In-scope abstention 2.5% → 2.2%; cue-free out-of-scope abstention unchanged (88.1% on the probe test split).

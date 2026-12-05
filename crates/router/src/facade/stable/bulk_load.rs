@@ -267,7 +267,6 @@ pub struct BulkLoadChunkReceiptRecordV1 {
     pub graph_receipt: Option<BulkLoadGraphReceiptV1>,
     /// Vertex IDs resolved before admission. These are the execution targets for every initial
     /// dispatch and retry, not merely guards against changes to a mutable match key.
-    #[serde(default)]
     pub resolved_update_vertex_ids: Option<Vec<Vec<u8>>>,
     pub completed_at_ns: Option<u64>,
     /// `Some(n)` marks an update chunk with `n` committed rows. Insert chunks always use

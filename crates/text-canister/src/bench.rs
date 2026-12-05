@@ -51,8 +51,79 @@ struct Fixture {
     /// Sixteen terms from the head of the vocabulary to its tail: a long query (a pasted
     /// sentence, or one cut into CJK bigrams), where most lists stay essential to the driver.
     long_query: String,
+    /// The prefix and fuzzy queries.
+    expanded: Expanded,
     /// Brute-force top-k truth over live stored postings.
     truth: Vec<TextHit>,
+}
+
+/// Queries with the word operators, over the fixture's vocabulary.
+struct Expanded {
+    /// The first letter of the dense term with `*`: a one-letter prefix, the widest a search box
+    /// asks for, which expands to the most terms kept (50).
+    wide_prefix_query: String,
+    /// The first three letters of a mid-frequency word with `*`: a typical autocomplete.
+    prefix_query: String,
+    /// A word of six or more letters, its last letter changed, with `~`: one typo, so the
+    /// fuzzy walk runs over the dictionary.
+    typo_query: String,
+    /// The same word spelled right with `~`: the dictionary has it, so it asks for itself.
+    fuzzy_exact_query: String,
+    /// The word [`Self::fuzzy_exact_query`] spells, without the operator.
+    word: String,
+}
+
+impl Expanded {
+    fn new(vocab: &[String]) -> Self {
+        let wide_prefix_query = format!("{}*", &vocab[0][..1]);
+        let prefix_query = format!("{}*", &vocab[300][..3]);
+        // The first ASCII (even-slot) word past the head long enough for two typos; its last
+        // letter changed to one that makes no vocabulary word.
+        let word = (2..vocab.len())
+            .step_by(2)
+            .map(|rank| &vocab[rank])
+            .find(|word| word.len() >= 6)
+            .expect("the vocabulary has a word of six letters")
+            .clone();
+        let typo = (b'a'..=b'z')
+            .map(|letter| format!("{}{}", &word[..word.len() - 1], char::from(letter)))
+            .find(|typo| !vocab.contains(typo))
+            .expect("some last letter makes no vocabulary word");
+        Self {
+            wide_prefix_query,
+            prefix_query,
+            typo_query: format!("{typo}~"),
+            fuzzy_exact_query: format!("{word}~"),
+            word,
+        }
+    }
+
+    /// Checks the queries find what they stand for before any measurement.
+    fn check(&self, stores: &crate::state::TextStores<crate::state::Memory>) {
+        // A word the dictionary has asks for itself alone: `~` changes nothing.
+        assert_eq!(
+            stores
+                .search(&self.fuzzy_exact_query, TOP_K)
+                .expect("search"),
+            stores.search(&self.word, TOP_K).expect("search"),
+            "a known word with `~` must rank as the word"
+        );
+        assert!(
+            !stores
+                .search(&self.typo_query, TOP_K)
+                .expect("search")
+                .is_empty(),
+            "the typo must find the word"
+        );
+        assert_eq!(
+            stores
+                .search(&self.wide_prefix_query, TOP_K)
+                .expect("search")
+                .len(),
+            TOP_K as usize,
+            "the one-letter prefix must fill the heap"
+        );
+    }
 }
 
 static FIXTURE: OnceLock<Fixture> = OnceLock::new();
@@ -88,6 +159,7 @@ fn build_fixture() -> Fixture {
     ]
     .map(|rank| corpus.vocab[rank].as_str())
     .join(" ");
+    let expanded = Expanded::new(&corpus.vocab);
     let docs: Vec<TextDoc> = corpus
         .docs
         .iter()
@@ -141,10 +213,13 @@ fn build_fixture() -> Fixture {
             "long search must equal brute force before measurement"
         );
 
+        expanded.check(stores);
+
         Fixture {
             query: dense_query,
             mixed_query,
             long_query,
+            expanded,
             truth,
         }
     })
@@ -190,6 +265,53 @@ fn bench_query_terms_mixed_top100() -> canbench_rs::BenchResult {
 fn bench_query_terms_long_top100() -> canbench_rs::BenchResult {
     let f = black_box(fixture());
     let query = black_box(f.long_query.clone());
+    canbench_rs::bench_fn(move || {
+        let hits = with_stores(|stores| stores.search(&query, TOP_K).expect("search"));
+        black_box(hits);
+    })
+}
+
+/// Whole-path search for [`Expanded::wide_prefix_query`]: a one-letter prefix, whose dictionary
+/// walk covers every term starting with the letter and keeps the 50 most frequent.
+#[bench(raw)]
+fn bench_query_prefix_one_letter_top100() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let query = black_box(f.expanded.wide_prefix_query.clone());
+    canbench_rs::bench_fn(move || {
+        let hits = with_stores(|stores| stores.search(&query, TOP_K).expect("search"));
+        black_box(hits);
+    })
+}
+
+/// Whole-path search for [`Expanded::prefix_query`]: a three-letter prefix, as autocomplete asks.
+#[bench(raw)]
+fn bench_query_prefix_top100() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let query = black_box(f.expanded.prefix_query.clone());
+    canbench_rs::bench_fn(move || {
+        let hits = with_stores(|stores| stores.search(&query, TOP_K).expect("search"));
+        black_box(hits);
+    })
+}
+
+/// Whole-path search for [`Expanded::typo_query`]: a misspelled word with `~`, so the Levenshtein
+/// walk seeks through the dictionary for its nearest terms in every segment.
+#[bench(raw)]
+fn bench_query_fuzzy_typo_top100() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let query = black_box(f.expanded.typo_query.clone());
+    canbench_rs::bench_fn(move || {
+        let hits = with_stores(|stores| stores.search(&query, TOP_K).expect("search"));
+        black_box(hits);
+    })
+}
+
+/// Whole-path search for [`Expanded::fuzzy_exact_query`]: a word spelled right with `~`, which
+/// the dictionary has, so it costs one lookup more than the word alone.
+#[bench(raw)]
+fn bench_query_fuzzy_known_word_top100() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let query = black_box(f.expanded.fuzzy_exact_query.clone());
     canbench_rs::bench_fn(move || {
         let hits = with_stores(|stores| stores.search(&query, TOP_K).expect("search"));
         black_box(hits);

@@ -38,6 +38,10 @@ The engine decision, its alternatives and the measurements behind it are
   match the words adjacent and in order, over an index created `WITH POSITIONS`; over one without
   positions they fail closed rather than falling back to term matching. See
   [extension-syntax.md](../gql/extension-syntax.md).
+- **Prefix and typo operators.** Inside a `text_score` query, `word*` matches the words starting
+  with `word` and `word~` the nearest words within a few typos, over any index; the expansion
+  walks each segment's dictionary at query time, so no index option is needed. See
+  [extension-syntax.md](../gql/extension-syntax.md) and ADR 0144.
 - **Fusion across indexes.** A prepared query can declare `/// @text-fusion body,title` in its
   leading doc comment. The Router then runs the leading text scan against each listed property's
   own index, sums the scores per document and ranks the sum. The first listed property must be the

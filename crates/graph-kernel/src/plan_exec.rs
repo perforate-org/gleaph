@@ -1426,18 +1426,10 @@ pub enum GraphMutationRequestIdentityV1 {
     },
 }
 
-/// Stable Graph-owned retirement state for an ordered batch journal entry.
-#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
-pub enum GraphMutationRetirementV1 {
-    NotApplicable,
-    Active,
-    Retired { at_ns: u64 },
-}
-
-/// Wire projection of [`GraphMutationRetirementV1`] without the stable timestamp.
+/// Retirement state of a Graph journal entry: `Active` while the Router may still re-dispatch
+/// the mutation, `Retired` once it has said it will not.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
-pub enum GraphMutationRetirementWireV1 {
-    NotApplicable,
+pub enum GraphMutationRetirementV1 {
     Active,
     Retired,
 }
@@ -1448,24 +1440,19 @@ pub enum GraphMutationRetirementWireV1 {
 /// requests and therefore cannot carry partial-progress state.
 pub fn validate_graph_mutation_journal_fields(
     identity: &GraphMutationRequestIdentityV1,
-    retirement: GraphMutationRetirementWireV1,
     state: MutationJournalState,
     row_count: u64,
     next_index: Option<u32>,
     bulk_progress: &Option<GraphBulkMutationProgress>,
 ) -> Result<(), &'static str> {
     match identity {
-        // PlanExecution carries the same exact-retirement lifecycle the ordered families use: `Active` while the Router
-        // may still re-dispatch the mutation, `Retired` once it has said it will not. `NotApplicable` is accepted only for
-        // entries written before that rule existed; a reader must treat it as "no retirement evidence", which is why
-        // the Graph GC still ages those old rows out.
+        // PlanExecution carries the same exact-retirement lifecycle the ordered families use:
+        // `Active` while the Router may still re-dispatch the mutation, `Retired` once it has
+        // said it will not.
         GraphMutationRequestIdentityV1::PlanExecution => {}
         GraphMutationRequestIdentityV1::OrderedEdgeBatch {
             logical_item_count, ..
         } => {
-            if retirement == GraphMutationRetirementWireV1::NotApplicable {
-                return Err("ordered journal entry must have retirement state");
-            }
             if state != MutationJournalState::Completed {
                 return Err("ordered journal entry must be completed");
             }
@@ -1482,9 +1469,6 @@ pub fn validate_graph_mutation_journal_fields(
         GraphMutationRequestIdentityV1::OrderedVertexBatch {
             logical_item_count, ..
         } => {
-            if retirement == GraphMutationRetirementWireV1::NotApplicable {
-                return Err("ordered vertex journal entry must have retirement state");
-            }
             if state != MutationJournalState::Completed {
                 return Err("ordered vertex journal entry must be completed");
             }
@@ -1504,9 +1488,6 @@ pub fn validate_graph_mutation_journal_fields(
             logical_edge_count,
             ..
         } => {
-            if retirement == GraphMutationRetirementWireV1::NotApplicable {
-                return Err("ordered mixed journal entry must have retirement state");
-            }
             if state != MutationJournalState::Completed {
                 return Err("ordered mixed journal entry must be completed");
             }
@@ -1934,23 +1915,11 @@ pub struct GraphMutationJournalEntryWireV1 {
     /// edge-only and plan-execution entries must keep this `None` so the appendix remains absent.
     pub allocated_vertex_ids: Option<LocalVertexIds>,
     /// Internal plan-batch cursor: the first unexecuted operation.
-    #[serde(default)]
     pub next_index: Option<u32>,
     /// Internal plan-batch progress metadata.
-    #[serde(default)]
     pub bulk_progress: Option<GraphBulkMutationProgress>,
-    #[serde(default = "default_graph_mutation_request_identity")]
     pub request_identity: GraphMutationRequestIdentityV1,
-    #[serde(default = "default_graph_mutation_retirement_wire")]
-    pub retirement: GraphMutationRetirementWireV1,
-}
-
-fn default_graph_mutation_request_identity() -> GraphMutationRequestIdentityV1 {
-    GraphMutationRequestIdentityV1::PlanExecution
-}
-
-fn default_graph_mutation_retirement_wire() -> GraphMutationRetirementWireV1 {
-    GraphMutationRetirementWireV1::NotApplicable
+    pub retirement: GraphMutationRetirementV1,
 }
 
 /// Versioned internal plan-batch progress stored in a Graph journal entry.
@@ -1963,7 +1932,6 @@ pub enum GraphBulkMutationProgress {
 pub struct GraphBulkMutationProgressV1 {
     pub operation_count: u32,
     pub completed_count: u32,
-    #[serde(default)]
     pub operation_row_counts: Vec<u64>,
 }
 
@@ -1988,7 +1956,7 @@ impl GraphMutationJournalEntryWire {
             next_index: None,
             bulk_progress: None,
             request_identity: GraphMutationRequestIdentityV1::PlanExecution,
-            retirement: GraphMutationRetirementWireV1::NotApplicable,
+            retirement: GraphMutationRetirementV1::Active,
         })
     }
 
@@ -2047,7 +2015,7 @@ impl GraphMutationJournalEntryWire {
         &self.as_v1().request_identity
     }
     #[must_use]
-    pub fn retirement(&self) -> GraphMutationRetirementWireV1 {
+    pub fn retirement(&self) -> GraphMutationRetirementV1 {
         self.validate()
             .expect("invalid graph mutation journal wire entry");
         self.as_v1().retirement
@@ -2057,7 +2025,6 @@ impl GraphMutationJournalEntryWire {
         let entry = self.as_v1();
         validate_graph_mutation_journal_fields(
             &entry.request_identity,
-            entry.retirement,
             entry.state,
             entry.row_count,
             entry.next_index,
@@ -2096,7 +2063,7 @@ impl GraphMutationJournalEntryWire {
     pub fn set_request_identity(&mut self, identity: GraphMutationRequestIdentityV1) {
         self.as_v1_mut().request_identity = identity;
     }
-    pub fn set_retirement(&mut self, retirement: GraphMutationRetirementWireV1) {
+    pub fn set_retirement(&mut self, retirement: GraphMutationRetirementV1) {
         self.as_v1_mut().retirement = retirement;
     }
 }
@@ -2920,13 +2887,13 @@ mod tests {
             vec![],
         );
         entry.set_request_identity(identity.clone());
-        entry.set_retirement(GraphMutationRetirementWireV1::Retired);
+        entry.set_retirement(GraphMutationRetirementV1::Retired);
 
         let bytes = Encode!(&entry).expect("encode journal wire");
         let decoded: GraphMutationJournalEntryWire =
             Decode!(&bytes, GraphMutationJournalEntryWire).expect("decode journal wire");
         assert_eq!(decoded.request_identity(), &identity);
-        assert_eq!(decoded.retirement(), GraphMutationRetirementWireV1::Retired);
+        assert_eq!(decoded.retirement(), GraphMutationRetirementV1::Retired);
     }
 
     #[test]
@@ -2939,7 +2906,6 @@ mod tests {
         assert_eq!(
             validate_graph_mutation_journal_fields(
                 &identity,
-                GraphMutationRetirementWireV1::Active,
                 MutationJournalState::Completed,
                 1,
                 None,
@@ -2949,22 +2915,17 @@ mod tests {
         );
     }
 
-    /// A scalar entry may carry the exact-retirement lifecycle.
-    ///
-    /// The rule used to forbid it, which forced every `PlanExecution` entry to `NotApplicable` - the state the Graph GC is
-    /// allowed to age out - while the Router could still re-dispatch the mutation. The three wire states are now all
-    /// accepted; `Active` is what makes "evidence retained until the owner retires it" expressible.
+    /// A scalar entry carries the exact-retirement lifecycle: `Active` keeps its evidence until
+    /// the owner retires it.
     #[test]
     fn plan_execution_journal_validation_accepts_every_retirement_state() {
         for retirement in [
-            GraphMutationRetirementWireV1::NotApplicable,
-            GraphMutationRetirementWireV1::Active,
-            GraphMutationRetirementWireV1::Retired,
+            GraphMutationRetirementV1::Active,
+            GraphMutationRetirementV1::Retired,
         ] {
             assert_eq!(
                 validate_graph_mutation_journal_fields(
                     &GraphMutationRequestIdentityV1::PlanExecution,
-                    retirement,
                     MutationJournalState::Completed,
                     0,
                     None,

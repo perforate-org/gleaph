@@ -3,24 +3,30 @@
 //! The value is analyzed again, by the index's own pipeline, with each unit's bytes in the value
 //! ([`Pipeline::locate`]), so a match is exactly what ranking counted: a word or its stem, a CJK
 //! bigram, a dictionary lemma (marking the inflected surface it came from). The query reads as
-//! `text_score` reads it ([`Quoted`]): when it quotes a phrase, the phrases are marked where their
-//! surface units stand at their relative positions and the words outside the quotes are marked
-//! anywhere; otherwise every analyzed unit of the query is. Nothing is stored for this: the index
+//! `text_score` reads it ([`Quoted`](super::quoted::Quoted), then
+//! [`wanted`](super::operators::wanted)): when it quotes a phrase, the phrases are marked where
+//! their surface units stand at their relative positions and the words outside the quotes are
+//! marked anywhere; otherwise every word of the query is. A word with `*` or `~` marks every unit
+//! it asks for, by the rule the search expands it by ([`Word::matches`]). Nothing is stored for this: the index
 //! keeps no offsets, and only the few values a query returns are analyzed again.
 //!
 //! Each term weighs about its inverse document frequency, a phrase the sum of its units, so a
 //! snippet prefers the rare words of the query ([`concorde_highlight`] picks the window).
 
+use super::operators::{Wanted, wanted};
 use crate::analyzer::{Located, Pipeline, Positioned, Role};
 use concorde_highlight::Mark;
+use concorde_segment::Word;
 use gleaph_graph_kernel::provisioning::init_args::TextPositions;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 /// What a query asks to be marked: its terms and its phrases, each with a weight.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct Highlight {
-    /// Each term (an analyzed unit) and its weight.
-    terms: BTreeMap<String, u32>,
+    /// What the words outside the quotes ask for.
+    words: Wanted,
+    /// The weight of each of [`Self::words`], in order.
+    weights: Vec<u32>,
     /// Each phrase: its surface units at their slots counted from the first, and its weight.
     phrases: Vec<(Vec<(u32, String)>, u32)>,
 }
@@ -54,30 +60,32 @@ impl Highlight {
         } else {
             quoted.free()
         };
-        let terms = pipeline
-            .analyze(free)
-            .into_iter()
-            .map(|unit| {
-                let weight = weight(&unit);
-                (unit, weight)
-            })
-            .collect();
-        Self { terms, phrases }
+        let words = wanted(pipeline, free);
+        let weights = words.words().map(|(term, _)| weight(term)).collect();
+        Self {
+            words,
+            weights,
+            phrases,
+        }
     }
 
-    /// The marks of `located`, a value analyzed by [`Pipeline::locate`]. Parts number the terms
+    /// The marks of `located`, a value analyzed by [`Pipeline::locate`]. Parts number the words
     /// in order, then the phrases.
     pub(crate) fn marks(&self, located: &Positioned<Located>) -> Vec<Mark> {
         let mut marks = Vec::new();
-        let parts: HashMap<&str, (u32, u32)> = self
-            .terms
-            .iter()
-            .zip(0_u32..)
-            .map(|((term, weight), part)| (term.as_str(), (part, *weight)))
+        let words: Vec<(Word<'_>, u32)> = self
+            .words
+            .words()
+            .map(|(_, word)| word)
+            .zip(self.weights.iter().copied())
             .collect();
         for unit in located.located() {
-            if let Some(&(part, weight)) = parts.get(unit.unit()) {
-                marks.push(Mark::new(unit.span(), part, weight));
+            let found = words
+                .iter()
+                .zip(0_u32..)
+                .find(|((word, _), _)| word.matches(unit.unit().as_bytes()));
+            if let Some(((_, weight), part)) = found {
+                marks.push(Mark::new(unit.span(), part, *weight));
             }
         }
         if self.phrases.is_empty() {
@@ -92,7 +100,7 @@ impl Highlight {
                 starts.entry(unit.unit()).or_default().push(unit.slot());
             }
         }
-        let first_phrase = u32::try_from(self.terms.len()).unwrap_or(u32::MAX);
+        let first_phrase = u32::try_from(self.weights.len()).unwrap_or(u32::MAX);
         for ((units, weight), part) in self.phrases.iter().zip(first_phrase..) {
             let Some((_, head)) = units.first() else {
                 continue;
@@ -158,6 +166,25 @@ mod tests {
             marked("東京都", "私は東京都と京都に住む"),
             ["東京都", "京都"]
         );
+    }
+
+    #[test]
+    fn prefix_and_fuzzy_words_mark_what_they_ask_for() {
+        assert_eq!(
+            marked("data*", "data, a database, a dataset and a date"),
+            ["data", "database", "dataset"]
+        );
+        assert_eq!(
+            marked("databse~ graph", "a database, a databse, a graph"),
+            ["database", "databse", "graph"]
+        );
+        // A run asks for its bigrams and for the units starting with its last character.
+        assert_eq!(
+            marked("東京タ*", "東京タワーと東京駅"),
+            ["東京タワ", "東京"]
+        );
+        // `~` over a CJK run adds nothing to the run itself.
+        assert_eq!(marked("東京~", "東京と京都"), ["東京"]);
     }
 
     #[test]

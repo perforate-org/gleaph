@@ -832,8 +832,8 @@ pub enum VectorCanisterError {
     DetachGenerationExhausted,
     /// The bounded active-detach control set is full.
     TooManyActiveDetaches,
-    /// A legacy cursor or a cursor for another/completed detach session was supplied.
-    LegacyOrStaleDetachCursor,
+    /// The cursor belongs to another or a completed detach session.
+    StaleDetachCursor,
     /// The vector canister is already bound to a different graph (a vector target owns the whole
     /// graph, so attaching a shard of another graph is rejected).
     GraphOwnershipMismatch,
@@ -902,7 +902,7 @@ impl std::fmt::Display for VectorCanisterError {
             Self::DetachInProgress => "shard detach is still in progress",
             Self::DetachGenerationExhausted => "shard detach generation is exhausted",
             Self::TooManyActiveDetaches => "too many shard detaches are active",
-            Self::LegacyOrStaleDetachCursor => "shard detach cursor is legacy or stale",
+            Self::StaleDetachCursor => "shard detach cursor is stale",
             Self::GraphOwnershipMismatch => {
                 "vector index canister is already bound to a different graph"
             }

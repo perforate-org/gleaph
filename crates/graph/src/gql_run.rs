@@ -1970,14 +1970,8 @@ mod tests {
             "mutation must create at least one vertex"
         );
 
-        // Native execution time is zero. A distinct durable timestamp makes republication
-        // observable even when the count and canonical state happen to stay unchanged.
-        use crate::facade::stable::GRAPH_MUTATION_JOURNAL;
         use ic_stable_structures::Storable;
-        let mut recorded = journal;
-        recorded.set_recorded_at_ns(Some(123));
-        GRAPH_MUTATION_JOURNAL.with_borrow_mut(|entries| entries.insert(recorded.clone()));
-        let before = recorded.to_bytes().into_owned();
+        let before = journal.to_bytes().into_owned();
 
         let second = pollster::block_on(run_wire_plan_last_read_row_count(
             WirePlanRun {
@@ -2009,7 +2003,7 @@ mod tests {
                 .to_bytes()
                 .as_ref(),
             before,
-            "completed replay must not republish the journal or reset its lifetime"
+            "completed replay must not rewrite the journal entry"
         );
     }
 
@@ -2130,16 +2124,13 @@ mod tests {
                 .collect();
             assert_eq!(!prefix_intents.is_empty(), with_prefix);
             let saved = saved_count.map(|count| {
-                store.commit_record_completed_mutation_journal_at(
-                    123,
-                    crate::facade::JournalDelta {
-                        mutation_id: id,
-                        row_count: count,
-                        emitted_delta_first_seq: None,
-                        emitted_delta_last_seq: None,
-                        hot_forward_vertices: vec![],
-                    },
-                );
+                store.commit_record_completed_mutation_journal(crate::facade::JournalDelta {
+                    mutation_id: id,
+                    row_count: count,
+                    emitted_delta_first_seq: None,
+                    emitted_delta_last_seq: None,
+                    hot_forward_vertices: vec![],
+                });
                 store.mutation_journal_entry(id).unwrap()
             });
             index.pause_equal_lookup.set(false);

@@ -24,8 +24,8 @@ pub enum IndexError {
     DetachGenerationExhausted,
     /// The bounded active-detach control set is full.
     TooManyActiveDetaches,
-    /// A legacy cursor or a cursor for another/completed detach session was supplied.
-    LegacyOrStaleDetachCursor,
+    /// The cursor belongs to another or a completed detach session.
+    StaleDetachCursor,
     /// The canister is already bound to another graph, group size or group index.
     GraphOwnershipMismatch,
     /// The index group size is zero.
@@ -132,8 +132,8 @@ impl std::fmt::Display for IndexError {
             Self::TooManyActiveDetaches => {
                 write!(f, "too many shard detaches are active")
             }
-            Self::LegacyOrStaleDetachCursor => {
-                write!(f, "shard detach cursor is legacy or stale")
+            Self::StaleDetachCursor => {
+                write!(f, "shard detach cursor is stale")
             }
             Self::GraphOwnershipMismatch => {
                 write!(
@@ -308,7 +308,7 @@ impl From<IndexError> for gleaph_graph_kernel::index::IndexBuildStoreError {
             | IndexError::DetachInProgress
             | IndexError::DetachGenerationExhausted
             | IndexError::TooManyActiveDetaches
-            | IndexError::LegacyOrStaleDetachCursor
+            | IndexError::StaleDetachCursor
             | IndexError::GraphOwnershipMismatch
             | IndexError::InvalidIndexGroupConfig
             | IndexError::ShardOutOfRangeForGroup

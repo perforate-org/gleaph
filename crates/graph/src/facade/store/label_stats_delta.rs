@@ -111,10 +111,7 @@ impl GraphStore {
         // captured - and it fails closed instead of serving an outcome the family has closed. The ordered families keep
         // their own answer for this state (`…ReplayResult::MutationRetired`), so the refusal is scoped by identity.
         if expected_identity == &GraphMutationRequestIdentityV1::PlanExecution
-            && matches!(
-                entry.retirement(),
-                GraphMutationRetirementV1::Retired { .. }
-            )
+            && matches!(entry.retirement(), GraphMutationRetirementV1::Retired)
         {
             return Err("mutation journal entry is retired and cannot be replayed");
         }
@@ -262,15 +259,10 @@ impl GraphStore {
             GraphMutationRetirementV1::Active => {
                 GraphOrderedEdgeBatchResultV1::Completed(Self::ordered_receipt(entry)?)
             }
-            GraphMutationRetirementV1::Retired { .. } => {
-                GraphOrderedEdgeBatchResultV1::MutationRetired {
-                    mutation_id,
-                    graph_request_fingerprint: *fingerprint,
-                }
-            }
-            GraphMutationRetirementV1::NotApplicable => {
-                return Err("ordered replay entry has no retirement state");
-            }
+            GraphMutationRetirementV1::Retired => GraphOrderedEdgeBatchResultV1::MutationRetired {
+                mutation_id,
+                graph_request_fingerprint: *fingerprint,
+            },
         };
         let result = GraphOrderedEdgeBatchResult::V1(result);
         result.validate()?;
@@ -352,14 +344,11 @@ impl GraphStore {
             GraphMutationRetirementV1::Active => {
                 GraphOrderedVertexBatchResultV1::Completed(Self::ordered_vertex_receipt(entry)?)
             }
-            GraphMutationRetirementV1::Retired { .. } => {
+            GraphMutationRetirementV1::Retired => {
                 GraphOrderedVertexBatchResultV1::MutationRetired {
                     mutation_id,
                     graph_request_fingerprint: *fingerprint,
                 }
-            }
-            GraphMutationRetirementV1::NotApplicable => {
-                return Err("ordered vertex replay entry has no retirement state");
             }
         };
         let result = GraphOrderedVertexBatchResult::V1(result);
@@ -404,15 +393,10 @@ impl GraphStore {
                 receipt.validate()?;
                 GraphOrderedMixedBatchResultV1::Completed(receipt)
             }
-            GraphMutationRetirementV1::Retired { .. } => {
-                GraphOrderedMixedBatchResultV1::MutationRetired {
-                    mutation_id,
-                    graph_request_fingerprint: *graph_request_fingerprint,
-                }
-            }
-            GraphMutationRetirementV1::NotApplicable => {
-                return Err("ordered mixed replay entry has no retirement state");
-            }
+            GraphMutationRetirementV1::Retired => GraphOrderedMixedBatchResultV1::MutationRetired {
+                mutation_id,
+                graph_request_fingerprint: *graph_request_fingerprint,
+            },
         };
         let result = GraphOrderedMixedBatchResult::V1(result);
         result.validate()?;
@@ -460,7 +444,6 @@ impl GraphStore {
             emitted_delta_first_seq,
             emitted_delta_last_seq,
             hot_forward_vertices,
-            ic_time_ns(),
         );
         entry.set_request_identity(request_identity);
         entry.set_allocated_vertex_ids(Some(allocated_vertex_ids));
@@ -472,9 +455,8 @@ impl GraphStore {
         GRAPH_MUTATION_JOURNAL.with_borrow_mut(|m| m.insert(entry));
     }
 
-    pub(crate) fn commit_record_completed_ordered_vertex_batch_journal_at(
+    pub(crate) fn commit_record_completed_ordered_vertex_batch_journal(
         &self,
-        now_ns: u64,
         delta: JournalDelta,
         request_identity: GraphMutationRequestIdentityV1,
         allocated_vertex_ids: Vec<LocalVertexId>,
@@ -502,7 +484,6 @@ impl GraphStore {
             emitted_delta_first_seq,
             emitted_delta_last_seq,
             hot_forward_vertices,
-            now_ns,
         );
         entry.set_request_identity(request_identity);
         entry.set_allocated_vertex_ids(Some(allocated_vertex_ids));
@@ -512,33 +493,6 @@ impl GraphStore {
             .validate()
             .expect("invalid ordered vertex journal entry");
         GRAPH_MUTATION_JOURNAL.with_borrow_mut(|m| m.insert(entry));
-    }
-
-    pub(crate) fn commit_record_completed_ordered_vertex_batch_journal(
-        &self,
-        delta: JournalDelta,
-        request_identity: GraphMutationRequestIdentityV1,
-        allocated_vertex_ids: Vec<LocalVertexId>,
-    ) {
-        let JournalDelta {
-            mutation_id,
-            row_count,
-            emitted_delta_first_seq,
-            emitted_delta_last_seq,
-            hot_forward_vertices,
-        } = delta;
-        self.commit_record_completed_ordered_vertex_batch_journal_at(
-            ic_time_ns(),
-            JournalDelta {
-                mutation_id,
-                row_count,
-                emitted_delta_first_seq,
-                emitted_delta_last_seq,
-                hot_forward_vertices,
-            },
-            request_identity,
-            allocated_vertex_ids,
-        );
     }
 
     /// Journal record of `mutation_id` in wire form, or `None` when this shard has none (never
@@ -558,40 +512,16 @@ impl GraphStore {
         emitted_delta_first_seq: Option<ShardEventSeq>,
         emitted_delta_last_seq: Option<ShardEventSeq>,
     ) {
-        self.commit_record_incomplete_mutation_journal_at(
-            ic_time_ns(),
-            mutation_id,
-            emitted_delta_first_seq,
-            emitted_delta_last_seq,
-        );
-    }
-
-    pub(crate) fn commit_record_incomplete_mutation_journal_at(
-        &self,
-        now_ns: u64,
-        mutation_id: MutationId,
-        emitted_delta_first_seq: Option<ShardEventSeq>,
-        emitted_delta_last_seq: Option<ShardEventSeq>,
-    ) {
         GRAPH_MUTATION_JOURNAL.with_borrow_mut(|m| {
             m.insert(GraphMutationJournalEntry::incomplete(
                 mutation_id,
                 emitted_delta_first_seq,
                 emitted_delta_last_seq,
-                now_ns,
             ));
         });
     }
 
     pub(crate) fn commit_record_completed_mutation_journal(&self, delta: JournalDelta) {
-        self.commit_record_completed_mutation_journal_at(ic_time_ns(), delta);
-    }
-
-    pub(crate) fn commit_record_completed_mutation_journal_at(
-        &self,
-        now_ns: u64,
-        delta: JournalDelta,
-    ) {
         let JournalDelta {
             mutation_id,
             row_count,
@@ -607,7 +537,6 @@ impl GraphStore {
             emitted_delta_first_seq,
             emitted_delta_last_seq,
             hot_forward_vertices,
-            now_ns,
         );
         #[cfg(feature = "canbench")]
         drop(_scope_entry);
@@ -629,9 +558,8 @@ impl GraphStore {
 
     /// Atomically record the completed identity and receipt fields for an ordered edge batch.
     /// Ordered batches never use the `PlanExecution` continuation state.
-    pub(crate) fn commit_record_completed_ordered_edge_batch_journal_at(
+    pub(crate) fn commit_record_completed_ordered_edge_batch_journal(
         &self,
-        now_ns: u64,
         delta: JournalDelta,
         request_identity: GraphMutationRequestIdentityV1,
     ) {
@@ -655,7 +583,6 @@ impl GraphStore {
             emitted_delta_first_seq,
             emitted_delta_last_seq,
             hot_forward_vertices,
-            now_ns,
         );
         entry.set_request_identity(request_identity);
         entry.set_retirement(GraphMutationRetirementV1::Active);
@@ -668,28 +595,6 @@ impl GraphStore {
         });
     }
 
-    pub(crate) fn commit_record_completed_ordered_edge_batch_journal(
-        &self,
-        mutation_id: MutationId,
-        request_identity: GraphMutationRequestIdentityV1,
-        row_count: u64,
-        emitted_delta_first_seq: Option<ShardEventSeq>,
-        emitted_delta_last_seq: Option<ShardEventSeq>,
-        hot_forward_vertices: Vec<LocalVertexId>,
-    ) {
-        self.commit_record_completed_ordered_edge_batch_journal_at(
-            ic_time_ns(),
-            JournalDelta {
-                mutation_id,
-                row_count,
-                emitted_delta_first_seq,
-                emitted_delta_last_seq,
-                hot_forward_vertices,
-            },
-            request_identity,
-        );
-    }
-
     /// Retires one scalar mutation's journal evidence: the last step that lets retention reclaim it.
     ///
     /// **The caller states the receipt it captured**, and the transition refuses unless the journaled entry agrees with it
@@ -697,9 +602,8 @@ impl GraphStore {
     /// carry the id: a stale retirement (a retried attempt whose capture differs) fails instead of removing evidence for a
     /// different result. Retiring is idempotent - a second call with the same receipt answers the same ack - because the
     /// Router re-drives it until it succeeds.
-    pub(crate) fn retire_scalar_mutation_at(
+    pub(crate) fn retire_scalar_mutation(
         &self,
-        now_ns: u64,
         mutation_id: MutationId,
         row_count: u64,
     ) -> Result<Option<ScalarMutationRetirementAck>, &'static str> {
@@ -718,14 +622,11 @@ impl GraphStore {
             }
             match entry.retirement() {
                 GraphMutationRetirementV1::Active => {
-                    entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: now_ns });
+                    entry.set_retirement(GraphMutationRetirementV1::Retired);
                     journal.insert(entry);
                 }
                 // Idempotent: the Router may re-drive this after a lost reply.
-                GraphMutationRetirementV1::Retired { .. } => {}
-                GraphMutationRetirementV1::NotApplicable => {
-                    return Err("scalar journal entry has no retirement state");
-                }
+                GraphMutationRetirementV1::Retired => {}
             }
             let ack = ScalarMutationRetirementAck::V1(ScalarMutationRetirementAckV1 {
                 mutation_id,
@@ -736,17 +637,8 @@ impl GraphStore {
         })
     }
 
-    pub(crate) fn retire_scalar_mutation(
+    pub(crate) fn retire_ordered_mutation(
         &self,
-        mutation_id: MutationId,
-        row_count: u64,
-    ) -> Result<Option<ScalarMutationRetirementAck>, &'static str> {
-        self.retire_scalar_mutation_at(ic_time_ns(), mutation_id, row_count)
-    }
-
-    pub(crate) fn retire_ordered_mutation_at(
-        &self,
-        now_ns: u64,
         mutation_id: MutationId,
         graph_request_fingerprint: [u8; 32],
     ) -> Result<Option<OrderedMutationRetirementAck>, &'static str> {
@@ -767,13 +659,10 @@ impl GraphStore {
             let receipt = Self::ordered_receipt(&entry)?;
             match entry.retirement() {
                 GraphMutationRetirementV1::Active => {
-                    entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: now_ns });
+                    entry.set_retirement(GraphMutationRetirementV1::Retired);
                     journal.insert(entry);
                 }
-                GraphMutationRetirementV1::Retired { .. } => {}
-                GraphMutationRetirementV1::NotApplicable => {
-                    return Err("ordered journal entry has no retirement state");
-                }
+                GraphMutationRetirementV1::Retired => {}
             }
             let ack = OrderedMutationRetirementAck::V1(OrderedMutationRetirementAckV1 {
                 mutation_id,
@@ -785,17 +674,8 @@ impl GraphStore {
         })
     }
 
-    pub(crate) fn retire_ordered_mutation(
+    pub(crate) fn retire_ordered_mixed_mutation(
         &self,
-        mutation_id: MutationId,
-        graph_request_fingerprint: [u8; 32],
-    ) -> Result<Option<OrderedMutationRetirementAck>, &'static str> {
-        self.retire_ordered_mutation_at(ic_time_ns(), mutation_id, graph_request_fingerprint)
-    }
-
-    pub(crate) fn retire_ordered_mixed_mutation_at(
-        &self,
-        now_ns: u64,
         mutation_id: MutationId,
         graph_request_fingerprint: [u8; 32],
     ) -> Result<Option<OrderedMixedMutationRetirementAck>, &'static str> {
@@ -832,13 +712,10 @@ impl GraphStore {
             receipt.validate()?;
             match entry.retirement() {
                 GraphMutationRetirementV1::Active => {
-                    entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: now_ns });
+                    entry.set_retirement(GraphMutationRetirementV1::Retired);
                     journal.insert(entry);
                 }
-                GraphMutationRetirementV1::Retired { .. } => {}
-                GraphMutationRetirementV1::NotApplicable => {
-                    return Err("ordered mixed journal entry has no retirement state");
-                }
+                GraphMutationRetirementV1::Retired => {}
             }
             let ack = OrderedMixedMutationRetirementAck::V1(OrderedMixedMutationRetirementAckV1 {
                 mutation_id,
@@ -850,17 +727,8 @@ impl GraphStore {
         })
     }
 
-    pub(crate) fn retire_ordered_mixed_mutation(
+    pub(crate) fn retire_ordered_vertex_mutation(
         &self,
-        mutation_id: MutationId,
-        graph_request_fingerprint: [u8; 32],
-    ) -> Result<Option<OrderedMixedMutationRetirementAck>, &'static str> {
-        self.retire_ordered_mixed_mutation_at(ic_time_ns(), mutation_id, graph_request_fingerprint)
-    }
-
-    pub(crate) fn retire_ordered_vertex_mutation_at(
-        &self,
-        now_ns: u64,
         mutation_id: MutationId,
         graph_request_fingerprint: [u8; 32],
     ) -> Result<Option<OrderedVertexMutationRetirementAck>, &'static str> {
@@ -881,13 +749,10 @@ impl GraphStore {
             let receipt = Self::ordered_vertex_receipt(&entry)?;
             match entry.retirement() {
                 GraphMutationRetirementV1::Active => {
-                    entry.set_retirement(GraphMutationRetirementV1::Retired { at_ns: now_ns });
+                    entry.set_retirement(GraphMutationRetirementV1::Retired);
                     journal.insert(entry);
                 }
-                GraphMutationRetirementV1::Retired { .. } => {}
-                GraphMutationRetirementV1::NotApplicable => {
-                    return Err("ordered vertex journal entry has no retirement state");
-                }
+                GraphMutationRetirementV1::Retired => {}
             }
             let ack =
                 OrderedVertexMutationRetirementAck::V1(OrderedVertexMutationRetirementAckV1 {
@@ -898,14 +763,6 @@ impl GraphStore {
             ack.validate()?;
             Ok(Some(ack))
         })
-    }
-
-    pub(crate) fn retire_ordered_vertex_mutation(
-        &self,
-        mutation_id: MutationId,
-        graph_request_fingerprint: [u8; 32],
-    ) -> Result<Option<OrderedVertexMutationRetirementAck>, &'static str> {
-        self.retire_ordered_vertex_mutation_at(ic_time_ns(), mutation_id, graph_request_fingerprint)
     }
 
     /// Record an internal plan-batch journal entry with an operation cursor and progress metadata.
@@ -926,14 +783,12 @@ impl GraphStore {
             emitted_delta_last_seq,
             hot_forward_vertices,
         } = delta;
-        let now_ns = ic_time_ns();
         let mut entry = GraphMutationJournalEntry::completed(
             mutation_id,
             row_count,
             emitted_delta_first_seq,
             emitted_delta_last_seq,
             hot_forward_vertices,
-            now_ns,
         );
         entry.set_next_index(next_index);
         entry.set_bulk_progress(Some(GraphBulkMutationProgress::new(
@@ -1143,16 +998,13 @@ mod tests {
             ));
             let mut cx = Context::from_waker(Waker::noop());
             assert!(future.as_mut().poll(&mut cx).is_pending());
-            store.commit_record_completed_mutation_journal_at(
-                11,
-                JournalDelta {
-                    mutation_id: id,
-                    row_count: count,
-                    emitted_delta_first_seq: Some(7.into()),
-                    emitted_delta_last_seq: Some(8.into()),
-                    hot_forward_vertices: vec![3.into(), 9.into()],
-                },
-            );
+            store.commit_record_completed_mutation_journal(JournalDelta {
+                mutation_id: id,
+                row_count: count,
+                emitted_delta_first_seq: Some(7.into()),
+                emitted_delta_last_seq: Some(8.into()),
+                hot_forward_vertices: vec![3.into(), 9.into()],
+            });
             let saved = store.mutation_journal_entry(id).unwrap();
             let bytes = saved.to_bytes().into_owned();
             assert_eq!(
@@ -1199,16 +1051,13 @@ mod tests {
             ));
             let mut cx = Context::from_waker(Waker::noop());
             assert!(future.as_mut().poll(&mut cx).is_pending());
-            store.commit_record_completed_mutation_journal_at(
-                20,
-                JournalDelta {
-                    mutation_id: journaled.into(),
-                    row_count: 1,
-                    emitted_delta_first_seq: None,
-                    emitted_delta_last_seq: None,
-                    hot_forward_vertices: vec![],
-                },
-            );
+            store.commit_record_completed_mutation_journal(JournalDelta {
+                mutation_id: journaled.into(),
+                row_count: 1,
+                emitted_delta_first_seq: None,
+                emitted_delta_last_seq: None,
+                hot_forward_vertices: vec![],
+            });
             // The Router's watermark passes the mutation, and the real eviction erases its evidence. The fence under
             // test does not depend on how the evidence disappeared.
             store.advance_retired_watermark(MutationId::new(journaled + 1));
@@ -1271,30 +1120,25 @@ mod tests {
         let mut future = pin!(store.guard_plan_continuation_with_clock(
             Some(91_200.into()),
             async {
-                store.commit_record_incomplete_mutation_journal_at(
-                    1,
+                store.commit_record_incomplete_mutation_journal(
                     91_200.into(),
                     Some(1.into()),
                     Some(1.into()),
                 );
                 pause_once().await;
-                store.commit_record_incomplete_mutation_journal_at(
-                    2,
+                store.commit_record_incomplete_mutation_journal(
                     91_200.into(),
                     Some(1.into()),
                     Some(2.into()),
                 );
                 pause_once().await;
-                store.commit_record_completed_mutation_journal_at(
-                    3,
-                    JournalDelta {
-                        mutation_id: 91_200.into(),
-                        row_count: 2,
-                        emitted_delta_first_seq: Some(1.into()),
-                        emitted_delta_last_seq: Some(2.into()),
-                        hot_forward_vertices: vec![],
-                    },
-                );
+                store.commit_record_completed_mutation_journal(JournalDelta {
+                    mutation_id: 91_200.into(),
+                    row_count: 2,
+                    emitted_delta_first_seq: Some(1.into()),
+                    emitted_delta_last_seq: Some(2.into()),
+                    hot_forward_vertices: vec![],
+                });
                 pause_once().await; // e.g. the batch's post-journal outbox drain
                 2
             },
@@ -1308,12 +1152,11 @@ mod tests {
             future.as_mut().poll(&mut cx),
             Poll::Ready(Ok(ControlFlow::Continue(2)))
         );
-        assert_eq!(
+        assert!(
             store
                 .mutation_journal_entry(91_200.into())
                 .unwrap()
-                .recorded_at_ns(),
-            Some(3)
+                .is_completed()
         );
     }
 
@@ -1340,8 +1183,7 @@ mod tests {
             let mut cx = Context::from_waker(Waker::noop());
             assert!(future.as_mut().poll(&mut cx).is_pending());
             let error = if ordered {
-                store.commit_record_completed_ordered_edge_batch_journal_at(
-                    11,
+                store.commit_record_completed_ordered_edge_batch_journal(
                     JournalDelta {
                         mutation_id: id,
                         row_count: 1,
@@ -1357,7 +1199,7 @@ mod tests {
                 );
                 "mutation journal identity conflicts with replay request"
             } else {
-                store.commit_record_incomplete_mutation_journal_at(11, id, None, None);
+                store.commit_record_incomplete_mutation_journal(id, None, None);
                 "plan execution journal changed while suspended"
             };
             let saved = store.mutation_journal_entry(id);
@@ -1372,27 +1214,21 @@ mod tests {
     fn completed_write_path_evicts_entries_below_the_watermark() {
         let store = GraphStore::new();
         let record = |id: u64| {
-            store.commit_record_completed_mutation_journal_at(
-                0,
-                JournalDelta {
-                    mutation_id: id.into(),
-                    row_count: 3,
-                    emitted_delta_first_seq: None,
-                    emitted_delta_last_seq: None,
-                    hot_forward_vertices: Vec::new(),
-                },
-            );
+            store.commit_record_completed_mutation_journal(JournalDelta {
+                mutation_id: id.into(),
+                row_count: 3,
+                emitted_delta_first_seq: None,
+                emitted_delta_last_seq: None,
+                hot_forward_vertices: Vec::new(),
+            });
         };
         // The write path sweeps only once the journal reaches its minimum length.
         for id in 1..=MUTATION_JOURNAL_GC_MIN_LEN {
             record(id);
         }
-        assert_eq!(
-            store
-                .mutation_journal_entry(1.into())
-                .expect("entry recorded")
-                .recorded_at_ns(),
-            Some(0)
+        assert!(
+            store.mutation_journal_entry(1.into()).is_some(),
+            "entry recorded"
         );
         // Raise the stored watermark without the advance's own eviction, so only the write path can remove entries.
         GRAPH_RETIRED_WATERMARK.with_borrow_mut(|cell| cell.set(3));
@@ -1430,19 +1266,16 @@ mod tests {
     fn advancing_the_watermark_evicts_entries_below_it() {
         let store = GraphStore::new();
         for id in 1..=4u64 {
-            store.commit_record_completed_mutation_journal_at(
-                0,
-                JournalDelta {
-                    mutation_id: id.into(),
-                    row_count: 1,
-                    emitted_delta_first_seq: None,
-                    emitted_delta_last_seq: None,
-                    hot_forward_vertices: Vec::new(),
-                },
-            );
+            store.commit_record_completed_mutation_journal(JournalDelta {
+                mutation_id: id.into(),
+                row_count: 1,
+                emitted_delta_first_seq: None,
+                emitted_delta_last_seq: None,
+                hot_forward_vertices: Vec::new(),
+            });
         }
         store
-            .retire_scalar_mutation_at(5, 2.into(), 1)
+            .retire_scalar_mutation(2.into(), 1)
             .expect("retire")
             .expect("ack");
         store.advance_retired_watermark(3.into());
@@ -1468,16 +1301,13 @@ mod tests {
     fn replay_below_the_watermark_is_refused() {
         let store = GraphStore::new();
         let identity = GraphMutationRequestIdentityV1::PlanExecution;
-        store.commit_record_completed_mutation_journal_at(
-            0,
-            JournalDelta {
-                mutation_id: 7.into(),
-                row_count: 1,
-                emitted_delta_first_seq: None,
-                emitted_delta_last_seq: None,
-                hot_forward_vertices: Vec::new(),
-            },
-        );
+        store.commit_record_completed_mutation_journal(JournalDelta {
+            mutation_id: 7.into(),
+            row_count: 1,
+            emitted_delta_first_seq: None,
+            emitted_delta_last_seq: None,
+            hot_forward_vertices: Vec::new(),
+        });
         // Raise the cell without evicting, so the entry is still there below the watermark.
         GRAPH_RETIRED_WATERMARK.with_borrow_mut(|cell| cell.set(8));
         assert!(store.mutation_journal_entry(7.into()).is_some());
@@ -1550,16 +1380,13 @@ mod tests {
         let store = GraphStore::new();
         let identity = GraphMutationRequestIdentityV1::PlanExecution;
         let mutation_id = MutationId::new(4_242);
-        store.commit_record_completed_mutation_journal_at(
-            10,
-            JournalDelta {
-                mutation_id,
-                row_count: 2,
-                emitted_delta_first_seq: Some(1.into()),
-                emitted_delta_last_seq: Some(1.into()),
-                hot_forward_vertices: Vec::new(),
-            },
-        );
+        store.commit_record_completed_mutation_journal(JournalDelta {
+            mutation_id,
+            row_count: 2,
+            emitted_delta_first_seq: Some(1.into()),
+            emitted_delta_last_seq: Some(1.into()),
+            hot_forward_vertices: Vec::new(),
+        });
         assert_eq!(
             store
                 .mutation_journal_entry(mutation_id)
@@ -1593,34 +1420,28 @@ mod tests {
     fn scalar_retirement_requires_the_captured_receipt_and_is_idempotent() {
         let store = GraphStore::new();
         let mutation_id = MutationId::new(5_001);
-        store.commit_record_completed_mutation_journal_at(
-            10,
-            JournalDelta {
-                mutation_id,
-                row_count: 3,
-                emitted_delta_first_seq: Some(7.into()),
-                emitted_delta_last_seq: Some(9.into()),
-                hot_forward_vertices: Vec::new(),
-            },
-        );
-        store.commit_record_completed_mutation_journal_at(
-            10,
-            JournalDelta {
-                mutation_id: 5_002.into(),
-                row_count: 3,
-                emitted_delta_first_seq: Some(7.into()),
-                emitted_delta_last_seq: Some(9.into()),
-                hot_forward_vertices: Vec::new(),
-            },
-        );
+        store.commit_record_completed_mutation_journal(JournalDelta {
+            mutation_id,
+            row_count: 3,
+            emitted_delta_first_seq: Some(7.into()),
+            emitted_delta_last_seq: Some(9.into()),
+            hot_forward_vertices: Vec::new(),
+        });
+        store.commit_record_completed_mutation_journal(JournalDelta {
+            mutation_id: 5_002.into(),
+            row_count: 3,
+            emitted_delta_first_seq: Some(7.into()),
+            emitted_delta_last_seq: Some(9.into()),
+            hot_forward_vertices: Vec::new(),
+        });
 
         // A receipt that disagrees with the entry retires nothing.
         assert_eq!(
-            store.retire_scalar_mutation_at(20, mutation_id, 4),
+            store.retire_scalar_mutation(mutation_id, 4),
             Err("scalar retirement receipt conflicts with the journal entry")
         );
         assert_eq!(
-            store.retire_scalar_mutation_at(20, mutation_id, 0),
+            store.retire_scalar_mutation(mutation_id, 0),
             Err("scalar retirement receipt conflicts with the journal entry")
         );
         assert_eq!(
@@ -1633,11 +1454,11 @@ mod tests {
         );
 
         let ack = store
-            .retire_scalar_mutation_at(20, mutation_id, 3)
+            .retire_scalar_mutation(mutation_id, 3)
             .expect("exact receipt retires")
             .expect("acknowledged");
         let repeated = store
-            .retire_scalar_mutation_at(30, mutation_id, 3)
+            .retire_scalar_mutation(mutation_id, 3)
             .expect("repeat retirement")
             .expect("repeat ack");
         assert_eq!(
@@ -1649,7 +1470,7 @@ mod tests {
                 .mutation_journal_entry(mutation_id)
                 .expect("entry")
                 .retirement(),
-            &GraphMutationRetirementV1::Retired { at_ns: 20 },
+            &GraphMutationRetirementV1::Retired,
             "the first retirement's timestamp is the one that starts retention"
         );
 
@@ -1677,7 +1498,7 @@ mod tests {
         let store = GraphStore::new();
         assert!(
             store
-                .retire_scalar_mutation_at(20, 9_999.into(), 0)
+                .retire_scalar_mutation(9_999.into(), 0)
                 .expect("no entry is not a failure")
                 .is_none()
         );
@@ -1689,18 +1510,15 @@ mod tests {
     fn a_retired_scalar_entry_goes_once_the_watermark_passes_it() {
         let store = GraphStore::new();
         let mutation_id = MutationId::new(4_243);
-        store.commit_record_completed_mutation_journal_at(
-            10,
-            JournalDelta {
-                mutation_id,
-                row_count: 2,
-                emitted_delta_first_seq: Some(1.into()),
-                emitted_delta_last_seq: Some(1.into()),
-                hot_forward_vertices: Vec::new(),
-            },
-        );
+        store.commit_record_completed_mutation_journal(JournalDelta {
+            mutation_id,
+            row_count: 2,
+            emitted_delta_first_seq: Some(1.into()),
+            emitted_delta_last_seq: Some(1.into()),
+            hot_forward_vertices: Vec::new(),
+        });
         store
-            .retire_scalar_mutation_at(50, mutation_id, 2)
+            .retire_scalar_mutation(mutation_id, 2)
             .expect("retire")
             .expect("ack");
         // A lower mutation is still unsettled, so the watermark stays at or below it.
@@ -1724,8 +1542,7 @@ mod tests {
             graph_request_fingerprint: [8; 32],
             logical_item_count: 2,
         };
-        store.commit_record_completed_ordered_edge_batch_journal_at(
-            12,
+        store.commit_record_completed_ordered_edge_batch_journal(
             JournalDelta {
                 mutation_id: 12_000.into(),
                 row_count: 2,
@@ -1777,8 +1594,7 @@ mod tests {
             graph_request_fingerprint: [11; 32],
             logical_item_count: 2,
         };
-        store.commit_record_completed_ordered_edge_batch_journal_at(
-            12,
+        store.commit_record_completed_ordered_edge_batch_journal(
             JournalDelta {
                 mutation_id: 12_002.into(),
                 row_count: 2,
@@ -1799,11 +1615,11 @@ mod tests {
         ));
 
         let ack = store
-            .retire_ordered_mutation_at(20, 12_002.into(), [11; 32])
+            .retire_ordered_mutation(12_002.into(), [11; 32])
             .expect("retire ordered mutation")
             .expect("retirement ack");
         let repeated = store
-            .retire_ordered_mutation_at(21, 12_002.into(), [11; 32])
+            .retire_ordered_mutation(12_002.into(), [11; 32])
             .expect("repeat retirement")
             .expect("repeat ack");
         assert_eq!(ack, repeated);
@@ -1825,7 +1641,7 @@ mod tests {
             }
         }
         assert_eq!(
-            store.retire_ordered_mutation_at(22, 12_002.into(), [12; 32]),
+            store.retire_ordered_mutation(12_002.into(), [12; 32]),
             Err("retirement fingerprint conflicts with journal identity")
         );
         assert!(store.mutation_journal_entry(12_002.into()).is_some());

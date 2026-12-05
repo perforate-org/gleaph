@@ -181,12 +181,14 @@ impl GraphStore {
             .validate()
             .expect("ordered Graph receipt must satisfy its bounded contract");
         self.commit_record_completed_ordered_edge_batch_journal(
-            mutation_id,
+            crate::facade::JournalDelta {
+                mutation_id,
+                row_count,
+                emitted_delta_first_seq,
+                emitted_delta_last_seq,
+                hot_forward_vertices,
+            },
             request_identity,
-            row_count,
-            emitted_delta_first_seq,
-            emitted_delta_last_seq,
-            hot_forward_vertices,
         );
         GraphOrderedEdgeBatchResult::V1(GraphOrderedEdgeBatchResultV1::Completed(receipt))
     }

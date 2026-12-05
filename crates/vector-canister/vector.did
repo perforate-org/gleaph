@@ -49,8 +49,6 @@ type VectorCanisterError = variant {
   TooManyActiveDetaches;
   // The configured router principal is the anonymous principal.
   AnonymousRouter;
-  // A legacy cursor or a cursor for another/completed detach session was supplied.
-  LegacyOrStaleDetachCursor;
   // The op's `remove` flag disagrees with the invoked mutation endpoint (e.g. `vector_upsert`
   // received `remove = true`).
   MutationKindMismatch;
@@ -73,6 +71,8 @@ type VectorCanisterError = variant {
   ShardCanisterAlreadyAttached;
   // Stable memory could not grow, or the canister state outgrew its block.
   StableGrowFailed;
+  // The cursor belongs to another or a completed detach session.
+  StaleDetachCursor;
   // No index definition for `index_id`.
   UnknownIndex;
   // A same-`mutation_id` upsert arrived with a different payload on a live subject.

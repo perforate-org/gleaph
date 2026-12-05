@@ -128,7 +128,9 @@ fn route_text(
     // confidence, so the top probability (what the per-graph threshold and its calibration read)
     // is exactly the frozen router's.
     let hybrid = frozen_hybrid().map_err(|error| error.to_string())?;
-    let probabilities = hybrid.probabilities(text, router_context);
+    // The hybrid also abstains on its own when the question is nearer its "none of these" card
+    // than every operation card.
+    let (probabilities, abstain_model) = hybrid.route(text, router_context);
     let (top, maximum) = probabilities
         .iter()
         .max_by(|left, right| {
@@ -146,7 +148,7 @@ fn route_text(
     let abstain_rule = rule_abstain(text);
     let abstain_threshold = f64::from(context.abstain_threshold);
     let abstain_by_threshold = maximum <= abstain_threshold;
-    let selected = if abstain_rule || abstain_by_threshold {
+    let selected = if abstain_rule || abstain_model || abstain_by_threshold {
         None
     } else {
         top
@@ -402,7 +404,7 @@ mod general_route_tests {
             GeneralRouteDecision::Execute("films-by-year".into())
         );
         assert_eq!(result.slots.len(), 3);
-        assert_eq!(result.model_version, 3);
+        assert_eq!(result.model_version, 6);
         assert_eq!(result.probabilities.len(), 6);
     }
 
@@ -510,6 +512,30 @@ mod general_route_tests {
         assert_eq!(oos.decision, GeneralRouteDecision::Abstain);
         request.context.context_fingerprint = vec![0; 32];
         assert!(general_route_impl(request).is_err());
+    }
+
+    #[test]
+    fn general_route_abstains_when_the_model_prefers_none_of_these() {
+        // Neither the rule nor the threshold catches this one: the top probability is above 0.2.
+        let text = "Who last edited the entry for Alien?";
+        let context = context(6);
+        assert!(!rule_abstain(text));
+        let (_, router_context) = validate_route_context(&context).expect("context");
+        let (probabilities, abstain_model) = frozen_hybrid()
+            .expect("hybrid")
+            .route(text, &router_context);
+        assert!(abstain_model);
+        assert!(
+            probabilities
+                .iter()
+                .any(|(_, probability)| *probability > f64::from(context.abstain_threshold))
+        );
+        let result = general_route_impl(GeneralRouteRequest {
+            text: text.into(),
+            context,
+        })
+        .expect("route");
+        assert_eq!(result.decision, GeneralRouteDecision::Abstain);
     }
 
     #[test]

@@ -254,6 +254,21 @@ Inside a `text_score` query string, an ASCII double-quoted run is a phrase
 - Only the text canister parses quotes; the planner and the Router pass the string through, so every
   `text_score` form accepts them.
 
+Outside the quotes, a trailing `*` or `~` changes what a word asks for
+(`text_score(d.body, 'graph databse~ quer*')`):
+
+- `word*` matches every word that starts with `word`; `word~` matches the words nearest to `word`
+  within a few typos (insertions, deletions, substitutions, adjacent swaps): none up to 2
+  characters, 1 up to 5, 2 beyond. `word~0`, `word~1` and `word~2` set the number; a larger number
+  means 2. A word the index holds matches only itself.
+- The expanded words are alternatives for one word: their scores share that word's weight, so a
+  prefix that matches many words does not outweigh the rest of the query.
+- A word with an operator is analyzed alone and the operator applies to the last word it analyzes
+  to. In a CJK, Hangul or Thai run, `*` matches the units starting with the run's last character
+  and `~` adds nothing.
+- `*` or `~` with nothing before it, inside a word, or followed by anything but digits is
+  punctuation. Inside quotes, and in `text_phrase_score`, both are punctuation.
+
 `text_snippet(prop, query [, length])` and `text_highlights(prop, query)` show where a query
 matched in the rows a query returns:
 
@@ -269,9 +284,11 @@ LIMIT 10
   where it cuts the value, and the matches in it as `[start, end]` pairs. `text_highlights` gives
   every match in the value as such pairs. Offsets count Unicode code points, so a client can cut a
   string with them in any language. A value that is not text gives `NULL`.
-- The query reads as in `text_score`, quoted phrases included, and a match is any unit the index
-  would have made: a word, its stem or lemma, or a CJK bigram, mapped back to the characters it came
-  from in the original value (before NFKC and lowercasing).
+- The query reads as in `text_score`, quoted phrases and `*` / `~` words included. A match is any
+  unit the index would have made that the query asks for (a word, its stem or lemma, or a CJK
+  bigram), mapped back to the characters it came from in the original value (before NFKC and
+  lowercasing). A `*` or `~` word marks every unit it reaches, not only the few nearest the search
+  scored.
 - The index stores no offsets. The value is analyzed again, only for the returned rows, in the text
   index's canister, which holds the analyzer and dictionary; the Router projects the property and
   sends the final rows' values there. Each value is read up to its first 64 KiB.
