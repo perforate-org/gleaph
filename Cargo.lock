@@ -4021,6 +4021,7 @@ dependencies = [
  "gleaph-artifact-api",
  "gleaph-graph-kernel",
  "gleaph-provision-api",
+ "gleaph-routing-wire",
  "ic-cdk",
  "ic-cdk-macros",
  "ic-cdk-management-canister",

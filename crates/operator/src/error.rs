@@ -219,6 +219,11 @@ pub fn describe_release_error(error: &ReleaseError) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         ),
+        ReleaseError::UnknownEmbeddingModel(id) => format!(
+            "embedding model artifact names no known model; its version must be a model name, \
+             optionally followed by @revision ({})",
+            artifact_id_label(id)
+        ),
     }
 }
 
@@ -251,6 +256,9 @@ pub fn describe_install_error(error: &InstallError) -> String {
             "caller is not the resolved governance authority; pass --identity with the governance PEM"
                 .to_owned()
         }
+        InstallError::EmbeddingModelRelayFailed(reason) => format!(
+            "code installed, but the embedding model relay failed (install again to retry): {reason}"
+        ),
     }
 }
 

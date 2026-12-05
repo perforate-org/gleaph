@@ -24,8 +24,8 @@ mod domains;
 mod embedding;
 
 use gleaph_routing_wire::{
-    EmbedTextError, EmbedTextRequest, EmbeddingModelId, EmbeddingUploadBegin, EmbeddingUploadChunk,
-    WIRE_VERSION,
+    EmbedTextError, EmbedTextRequest, EmbeddingUploadBegin, EmbeddingUploadChunk,
+    LoadedEmbeddingModel, WIRE_VERSION,
 };
 pub use gleaph_routing_wire::{
     GENERAL_ROUTE_VERSION, GeneralRouteBatchRequest, GeneralRouteDecision, GeneralRouteRequest,
@@ -279,7 +279,7 @@ fn embed_text(request: EmbedTextRequest) -> Result<Vec<f32>, EmbedTextError> {
 
 /// The embedding model queries can use, if one is loaded.
 #[ic_cdk::query]
-fn embedding_model() -> Option<EmbeddingModelId> {
+fn embedding_model() -> Option<LoadedEmbeddingModel> {
     embedding::loaded_model()
 }
 

@@ -1629,6 +1629,7 @@ fn release_stable_layout_uses_separate_memory_ids() {
                 sha256(b"j-t"),
             ),
             inference_artifact: mk_artifact_id(CanisterKind::Inference, "0.0.0", sha256(b"j-i")),
+            embedding_model_artifact: None,
         },
     );
     active_cell.set(Some(r.clone()));

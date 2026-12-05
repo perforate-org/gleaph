@@ -332,6 +332,16 @@ pub enum EmbedTextError {
     Inference(String),
 }
 
+/// The embedding model a canister has loaded, and the image it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, CandidType, Deserialize)]
+pub struct LoadedEmbeddingModel {
+    /// The model.
+    pub model: EmbeddingModelId,
+    /// SHA-256 of the uploaded image; whoever supplies the model compares it before uploading
+    /// again.
+    pub sha256: [u8; 32],
+}
+
 /// Starts replacing the canister's embedding model with an asset image (glev's `GLEVEMB1`
 /// image: tokenizer JSON and INT8 pack) of `image_len` bytes whose SHA-256 is `sha256`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, CandidType, Deserialize)]
@@ -341,7 +351,7 @@ pub struct EmbeddingUploadBegin {
     /// The image's length in bytes.
     pub image_len: u64,
     /// SHA-256 of the whole image.
-    pub sha256: Vec<u8>,
+    pub sha256: [u8; 32],
 }
 
 /// Bytes of the image being uploaded, at `offset` from its start.

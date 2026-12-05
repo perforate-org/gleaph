@@ -279,6 +279,9 @@ type CanisterKind = variant {
   Inference;
   // Text index canister.
   TextCanister;
+  // An embedding model image, never installed as code: Provision relays it into the Inference
+  // canister. `semantic_version` is the model name, optionally followed by `@` and a revision.
+  EmbeddingModel;
 };
 // Errors from the cleanup sweep.
 type CleanupSweepError = variant { Unauthorized };
@@ -534,6 +537,9 @@ type InstallError = variant {
   ArtifactNotVerified : ArtifactId;
   // Caller is not the resolved governance authority.
   Unauthorized;
+  // The code installed, but relaying the release's embedding model into the Inference
+  // canister failed; installing again retries the relay.
+  EmbeddingModelRelayFailed : text;
 };
 // A provisionable resource within a deployment. The enum variant is the discriminator (it
 // doubles as the resource kind); the inner type is a shared newtype so the stable encoding is
@@ -700,6 +706,8 @@ type ReleaseError = variant {
     // Release identifier.
     release_id : text;
   };
+  // An embedding-model artifact whose `semantic_version` names no known model.
+  UnknownEmbeddingModel : ArtifactId;
 };
 // Arguments for `release_install`.
 type ReleaseInstallArgs = record {
@@ -744,6 +752,9 @@ type ReleaseManifest = record {
   text_canister_artifact : ArtifactId;
   // Property-index-kind artifact of the release.
   property_index_artifact : ArtifactId;
+  // Embedding model Provision relays into the Inference canister after installing it, if the
+  // release carries one.
+  embedding_model_artifact : opt ArtifactId;
 };
 // Arguments for `release_publish`.
 //

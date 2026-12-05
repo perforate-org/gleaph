@@ -112,15 +112,8 @@ fn validate(
         seen.push((kind, entry.version.as_str()));
         ids.push(ArtifactId::new(kind, entry.version.clone(), sha256));
     }
-    // Completeness: every non-Provision kind must appear exactly once.
-    for expected in [
-        gleaph_artifact_api::types::CanisterKind::Router,
-        gleaph_artifact_api::types::CanisterKind::Graph,
-        gleaph_artifact_api::types::CanisterKind::PropertyIndex,
-        gleaph_artifact_api::types::CanisterKind::VectorCanister,
-        gleaph_artifact_api::types::CanisterKind::TextCanister,
-        gleaph_artifact_api::types::CanisterKind::Inference,
-    ] {
+    // Completeness: every code kind must appear exactly once; the embedding model is optional.
+    for expected in gleaph_artifact_api::types::CanisterKind::CODE {
         if !seen.iter().any(|(kind, _)| *kind == expected) {
             return Err(format!(
                 "manifest is missing the {} artifact",
@@ -187,6 +180,26 @@ mod tests {
             .expect("router");
         assert_eq!(router.semantic_version, "1.0.0");
         assert_eq!(router.sha256[0], 0xba);
+    }
+
+    #[test]
+    fn an_embedding_model_entry_is_optional() {
+        let with_model = format!(
+            "{},{}",
+            all_five(),
+            r#"{"kind":"EmbeddingModel","version":"bekko-embedding-v1-a8m@1","sha256":""#
+                .to_owned()
+                + SHA_A
+                + r#""}"#
+        );
+        let args = load_release_manifest(&write_manifest(&with_model)).expect("load");
+        assert_eq!(args.artifact_ids.len(), 7);
+        let model = args
+            .artifact_ids
+            .iter()
+            .find(|id| id.canister_kind == CanisterKind::EmbeddingModel)
+            .expect("model");
+        assert_eq!(model.semantic_version, "bekko-embedding-v1-a8m@1");
     }
 
     #[test]
