@@ -5,7 +5,8 @@
  *
  * Adapted for Gleaph from the CUI landing page's dither engine (MIT); this
  * module owns the painting only — the page owns the masks, the opacity and the
- * fade, and the theme lives on `<html data-theme>`.
+ * fade, and the theme is the nearest `data-theme` above the target (a band
+ * can pin its own; otherwise `<html data-theme>`).
  *
  * Light theme: ink where the photo is dark (blue in the sky, clay and sand in
  * the valley). Dark theme: pale ink where the photo is light. The same picture
@@ -258,7 +259,7 @@ export function mountDither(target: HTMLElement, opts: DitherOptions = {}): () =
     smallCtx.drawImage(img, sx, sy, sw, sh, 0, 0, gw, gh);
     const px = smallCtx.getImageData(0, 0, gw, gh).data;
 
-    dark = document.documentElement.dataset.theme === 'dark';
+    dark = target.closest<HTMLElement>('[data-theme]')?.dataset.theme === 'dark';
     const palette = dark ? DARK_INK : LIGHT_INK;
     const n = gw * gh;
     density = new Float32Array(n);
