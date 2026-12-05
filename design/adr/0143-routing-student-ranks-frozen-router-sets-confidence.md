@@ -52,7 +52,7 @@ Costs: one more card vector per context (cached like the others). Table size and
 
 ## Update (2026-12-05): hybrid v6 learns reach and shortest-path questions
 
-glev `f44c557` (perforate-org/glev#9) ships `glev-hybrid` v6, and `routing_model_version` is now 6. The training catalogs had one reach card and no shortest-path card, so on catalogs with two reach cards (for example CITES and RELATED_TO) and a shortest-path card, v5 sent "follow citations two levels" to the wrong reach card and shortest-path questions elsewhere. The embedding is now also trained on reach and shortest-path questions over catalogs with a second reach card and a shortest-path card. Nothing else changes: same table format and size, same none-card margin, and confidence is still the frozen router's.
+glev `f7964d4` (perforate-org/glev#9) ships `glev-hybrid` v6, and `routing_model_version` is now 6. The training catalogs had one reach card and no shortest-path card, so on catalogs with two reach cards (for example CITES and RELATED_TO) and a shortest-path card, v5 sent "follow citations two levels" to the wrong reach card and shortest-path questions elsewhere. The embedding is now also trained on reach and shortest-path questions over catalogs with a second reach card and a shortest-path card. Nothing else changes: same table format and size, same none-card margin, and confidence is still the frozen router's.
 
 Measured on glev's evaluation, against v5:
 
