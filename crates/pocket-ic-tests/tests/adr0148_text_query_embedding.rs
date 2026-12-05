@@ -30,9 +30,9 @@ use gleaph_pocket_ic_tests::{
 };
 use gleaph_provision::types::{
     ArtifactId, ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload,
-    ArtifactUploadChunkArgs, CanisterKind, InstallError, MAX_CHUNK_BYTES, ReleaseActivateArgs,
-    ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs, ReleaseInstallResult,
-    ReleaseManifest, ReleasePublishArgs, sha256,
+    ArtifactUploadChunkArgs, CanisterKind, EmbeddingModelImage, InstallError, MAX_CHUNK_BYTES,
+    ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs,
+    ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs, sha256,
 };
 use gleaph_router::types::{
     AdminIngestVertexEmbeddingBatchArgs, AdminIngestVertexEmbeddingBatchItem,
@@ -40,6 +40,7 @@ use gleaph_router::types::{
 use gleaph_routing_wire::{
     EmbedTextError, EmbedTextRequest, EmbeddingModelId, LoadedEmbeddingModel,
 };
+use gleaph_sdk::embedding::glev::{DEFAULT_MAX_DOCUMENT_TOKENS, GlevEmbedder, ModelImage};
 use leaph_gql::Value;
 
 const EMBEDDING_NAME: &str = "doc_text";
@@ -210,6 +211,41 @@ fn embed(env: &FederationEnv, inference: Principal, text: &str) -> Vec<f32> {
         .expect("embed_text succeeds")
 }
 
+/// Downloads the active release's image from Provision the way the SDK does and loads it
+/// natively, as `gleaph embed text` embeds documents.
+fn native_embedder(env: &FederationEnv, provision: Principal) -> GlevEmbedder {
+    let query = |method: &str, args: Vec<u8>| {
+        env.pic
+            .query_call(provision, env.admin, method, args)
+            .unwrap_or_else(|error| panic!("{method}: {error}"))
+    };
+    let image = Decode!(
+        &query("embedding_model_image", Encode!().expect("encode")),
+        Option<EmbeddingModelImage>
+    )
+    .expect("decode image")
+    .expect("the release carries a model");
+    let mut bytes = Vec::new();
+    for chunk_index in 0..image.chunk_count {
+        let chunk = Decode!(
+            &query(
+                "embedding_model_image_chunk",
+                Encode!(&image.artifact_id, &chunk_index).expect("encode")
+            ),
+            Result<Vec<u8>, gleaph_provision::types::ArtifactError>
+        )
+        .expect("decode chunk")
+        .expect("chunk");
+        bytes.extend(chunk);
+    }
+    let image = ModelImage::verified(&image, bytes).expect("the release's image");
+    GlevEmbedder::load(&image, DEFAULT_MAX_DOCUMENT_TOKENS).expect("load natively")
+}
+
+fn cosine(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
 fn encoded_vertex(env: &FederationEnv, local: u32) -> Vec<u8> {
     let key = ElementIdEncodingKey(
         graph_element_id_encoding_key(&env.pic, env.admin, env.router, GRAPH_NAME).0,
@@ -222,6 +258,7 @@ fn ingest(env: &FederationEnv, encoded_vertex_id: Vec<u8>, values: Vec<f32>) {
     let args = AdminIngestVertexEmbeddingBatchArgs {
         logical_graph_name: GRAPH_NAME.to_string(),
         embedding_name: EMBEDDING_NAME.to_string(),
+        model: Some(MODEL),
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id,
             values,
@@ -278,8 +315,12 @@ fn report(step: &str, elapsed: Duration) {
 }
 
 /// Has Provision install a new inference canister from a release that carries `image`, and
-/// returns the canister and the model artifact.
-fn provision_inference(env: &FederationEnv, wasm: &[u8], image: &[u8]) -> (Principal, ArtifactId) {
+/// returns Provision, the canister and the model artifact.
+fn provision_inference(
+    env: &FederationEnv,
+    wasm: &[u8],
+    image: &[u8],
+) -> (Principal, Principal, ArtifactId) {
     let provision = install_provision_canister(&env.pic, env.admin, &[]);
     let started = Instant::now();
     let model = activate_release(env, provision, wasm, image);
@@ -306,7 +347,7 @@ fn provision_inference(env: &FederationEnv, wasm: &[u8], image: &[u8]) -> (Princ
     .expect("install inference with its model");
     assert_eq!(installed.target_canister_id, inference);
     report("install, relay and load image", started.elapsed());
-    (inference, model)
+    (provision, inference, model)
 }
 
 #[test]
@@ -327,7 +368,7 @@ fn a_string_for_searches_with_the_index_model() {
     env.pic
         .set_controllers(env.router, None, vec![env.admin])
         .expect("router controller");
-    let (inference, model) = provision_inference(&env, &wasm, &image);
+    let (provision, inference, model) = provision_inference(&env, &wasm, &image);
     let loaded = env
         .pic
         .query_call(
@@ -359,12 +400,32 @@ fn a_string_for_searches_with_the_index_model() {
 
     let label = user_vertex_label_id(&env);
     let mut locals = Vec::new();
+    // Documents are embedded outside the canister, with the image downloaded from Provision; the
+    // vectors must match what the canister computes for the same text.
+    let started = Instant::now();
+    let native = native_embedder(&env, provision);
+    report("download and load image natively", started.elapsed());
+    assert_eq!(native.model(), MODEL);
     for (doc, _) in DOCS {
         let local = e2e_insert_vertex_with_label(&env, env.graph_source, label).local_vertex_id;
         let started = Instant::now();
-        let values = embed(&env, inference, doc);
-        report("embed one document", started.elapsed());
+        let in_canister = embed(&env, inference, doc);
+        report("embed one document in the canister", started.elapsed());
+        let values = native.embed_document(doc).expect("embed natively").values;
         assert_eq!(values.len(), usize::from(MODEL.dims()));
+        let max_diff = values
+            .iter()
+            .zip(&in_canister)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0f32, f32::max);
+        eprintln!(
+            "[adr0148] native vs canister: cosine {:.7}, max |diff| {max_diff:e}",
+            cosine(&values, &in_canister)
+        );
+        assert!(
+            cosine(&values, &in_canister) > 0.9999,
+            "native and canister vectors diverge for {doc}"
+        );
         ingest(&env, encoded_vertex(&env, local), values);
         locals.push(local);
     }

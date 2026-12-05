@@ -8,6 +8,10 @@
 
 #![warn(missing_docs)]
 
+/// Document embedding with the deployment's own model, downloaded from Provision.
+#[cfg(feature = "glev")]
+pub mod glev;
+
 /// Version of the public embedding-contract shape.
 pub const EMBEDDING_CONTRACT_VERSION: u32 = 1;
 

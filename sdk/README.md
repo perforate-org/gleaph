@@ -51,6 +51,13 @@ A vector index created with `OPTIONS { model: ... }` embeds query text in the in
 canister, so a provider is then needed only for documents, with the same model (ADR 0148). See
 [`client/rust/src/embedding.rs`](client/rust/src/embedding.rs) / [`client/js/src/embedding.ts`](client/js/src/embedding.ts).
 
+For such an index, the Rust SDK's opt-in `glev` feature is that provider: `fetch_model_image`
+downloads the image the deployment's active release carries from Provision (cached by its
+SHA-256), and `GlevEmbedder` runs it with glev-infer, the code the inference canister runs. The
+CLI wraps it as `gleaph embed text --vertices v.jsonl --property body --out e.jsonl`, whose output
+`gleaph embed ingest --model <model>` loads; the Router refuses vectors whose model is not the
+index's.
+
 ## `gleaph-cdk`
 
 Location: `sdk/canister/rust`

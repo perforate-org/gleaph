@@ -74,12 +74,13 @@ use crate::types::{
     ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload, ArtifactUploadChunkArgs,
     BootstrapAuthEntry, DeploymentOwnerUpdateError, DeploymentQueryError, DeploymentRecord,
     DictCatalogError, DictCatalogFinalizeArgs, DictCatalogStatus, DictCatalogUploadChunkArgs,
-    GrantCreditArgs, GrantCreditError, GrantCreditResult, InitializeDeploymentArgs,
-    InitializeDeploymentError, InstallError, ProvisionRequest, ReleaseActivateArgs,
-    ReleaseActivateResult, ReleaseError, ReleaseInstallArgs, ReleaseInstallResult, ReleaseManifest,
-    ReleasePublishArgs, ReverseCreditArgs, ReverseCreditError, ReverseCreditResult,
-    RouterRegistrationAck, SelfCustodyTransferError, ServiceConfig, ServiceConfigUpdateError,
-    TakeOwnershipError, UpsertDeploymentGrantArgs, WithdrawArgs, WithdrawError, WithdrawResult,
+    EmbeddingModelImage, GrantCreditArgs, GrantCreditError, GrantCreditResult,
+    InitializeDeploymentArgs, InitializeDeploymentError, InstallError, ProvisionRequest,
+    ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseInstallArgs,
+    ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs, ReverseCreditArgs,
+    ReverseCreditError, ReverseCreditResult, RouterRegistrationAck, SelfCustodyTransferError,
+    ServiceConfig, ServiceConfigUpdateError, TakeOwnershipError, UpsertDeploymentGrantArgs,
+    WithdrawArgs, WithdrawError, WithdrawResult,
 };
 use ic_cdk_macros::{init, post_upgrade, query, update};
 
@@ -321,6 +322,19 @@ fn release_get_active() -> Option<ReleaseActivateResult> {
 }
 
 #[query]
+fn embedding_model_image() -> Option<EmbeddingModelImage> {
+    handlers::embedding_model_image_handler()
+}
+
+#[query]
+fn embedding_model_image_chunk(
+    artifact_id: ArtifactId,
+    chunk_index: u32,
+) -> Result<Vec<u8>, ArtifactError> {
+    handlers::embedding_model_image_chunk_handler(&artifact_id, chunk_index)
+}
+
+#[query]
 fn artifact_audit_history() -> Result<Vec<ArtifactAuditEntry>, ArtifactError> {
     handlers::artifact_audit_history_handler()
 }
@@ -365,9 +379,9 @@ mod candid_export {
         ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload, ArtifactUploadChunkArgs,
         BootstrapAuthEntry, DeploymentId, DeploymentOwnerUpdateError, DeploymentQueryError,
         DeploymentRecord, DictCatalogError, DictCatalogFinalizeArgs, DictCatalogStatus,
-        DictCatalogUploadChunkArgs, GrantCreditArgs, GrantCreditError, GrantCreditResult,
-        InitializeDeploymentArgs, InitializeDeploymentError, InstallError, Principal,
-        ProvisionIngressResult, ProvisionJobView, ProvisionRequest, ReleaseActivateArgs,
+        DictCatalogUploadChunkArgs, EmbeddingModelImage, GrantCreditArgs, GrantCreditError,
+        GrantCreditResult, InitializeDeploymentArgs, InitializeDeploymentError, InstallError,
+        Principal, ProvisionIngressResult, ProvisionJobView, ProvisionRequest, ReleaseActivateArgs,
         ReleaseActivateResult, ReleaseError, ReleaseInstallArgs, ReleaseInstallResult,
         ReleaseManifest, ReleasePublishArgs, ReverseCreditArgs, ReverseCreditError,
         ReverseCreditResult, RouterRegistrationAck, RouterRegistrationAckResult,

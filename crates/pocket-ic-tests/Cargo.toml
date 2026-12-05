@@ -115,6 +115,7 @@ zstd = "0.13"
 
 [dev-dependencies]
 gleaph-cli.workspace = true
+gleaph-sdk = { workspace = true, features = ["glev"] }
 gleaph-operator.workspace = true
 text-canister = { path = "../text-canister" }
 

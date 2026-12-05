@@ -4039,6 +4039,7 @@ pub fn ingest_social_embeddings(
     let args = AdminIngestVertexEmbeddingBatchArgs {
         logical_graph_name: GRAPH_NAME.to_string(),
         embedding_name: "post_vec".to_string(),
+        model: None,
         items: items.iter().map(|(_, item)| item.clone()).collect(),
     };
     let bytes = env

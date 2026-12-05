@@ -2,7 +2,7 @@
 //! Inference canister after installing that canister, unless the canister already holds it.
 
 use super::*;
-use crate::canister::embedding_relay::seam::{self, RelayCall};
+use crate::canister::embedding_model::seam::{self, RelayCall};
 use gleaph_routing_wire::{
     EmbeddingModelId, EmbeddingUploadBegin, EmbeddingUploadChunk, LoadedEmbeddingModel,
 };
@@ -320,4 +320,41 @@ fn a_failed_relay_fails_the_issuance_job() {
         "a failed job is reported in its state: {result:?}"
     );
     assert!(matches!(relay_job_state(&store), JobState::Failed { .. }));
+}
+
+#[test]
+fn the_active_release_serves_its_model_image_chunk_by_chunk() {
+    let model = activate_release_with_model(MODEL_VERSION);
+    let image = crate::canister::embedding_model::active_image().expect("active image");
+    assert_eq!(image.artifact_id, model);
+    assert_eq!(image.byte_length, 500);
+    assert_eq!(image.chunk_count, 2);
+    let mut bytes = Vec::new();
+    for chunk_index in 0..image.chunk_count {
+        bytes.extend(crate::canister::embedding_model::image_chunk(&model, chunk_index).unwrap());
+    }
+    assert_eq!(bytes, IMAGE.concat());
+    assert_eq!(sha256(&bytes), model.sha256);
+    assert!(matches!(
+        crate::canister::embedding_model::image_chunk(&model, 2),
+        Err(ArtifactError::ChunkOutOfRange { declared: 2, .. })
+    ));
+}
+
+#[test]
+fn code_artifacts_are_not_served_as_model_images() {
+    activate_release_with_model(MODEL_VERSION);
+    let router = artifact_id_for_kind(CanisterKind::Router, "0.1.0", sha256(b"r0"));
+    assert!(matches!(
+        crate::canister::embedding_model::image_chunk(&router, 0),
+        Err(ArtifactError::UnknownArtifact(_))
+    ));
+}
+
+#[test]
+fn no_image_without_an_active_release_carrying_one() {
+    reset_all_maps();
+    assert_eq!(crate::canister::embedding_model::active_image(), None);
+    seed_active_release();
+    assert_eq!(crate::canister::embedding_model::active_image(), None);
 }

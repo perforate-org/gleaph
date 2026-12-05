@@ -460,6 +460,18 @@ pub enum ReleaseError {
     ),
 }
 
+/// The embedding model image of the active release, as `embedding_model_image` reports it so a
+/// client can download it chunk by chunk and embed documents with the same model.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
+pub struct EmbeddingModelImage {
+    /// The image's artifact; its `sha256` is the whole image's digest.
+    pub artifact_id: ArtifactId,
+    /// The image's length in bytes.
+    pub byte_length: u64,
+    /// Number of chunks, read with `embedding_model_image_chunk`.
+    pub chunk_count: u32,
+}
+
 // === Release install ========================================================
 
 /// Arguments for `release_install`.

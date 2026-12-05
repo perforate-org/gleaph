@@ -190,6 +190,7 @@ fn ingest(
     let args = AdminIngestVertexEmbeddingBatchArgs {
         logical_graph_name: GRAPH_NAME.to_string(),
         embedding_name: EMBEDDING_NAME.to_string(),
+        model: None,
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id: encoded,
             values,
@@ -1413,6 +1414,7 @@ fn invalid_ingestion_fails_closed_before_graph_call() {
     let args = AdminIngestVertexEmbeddingBatchArgs {
         logical_graph_name: GRAPH_NAME.to_string(),
         embedding_name: EMBEDDING_NAME.to_string(),
+        model: None,
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id: encode_vertex(&env, inserted.local_vertex_id),
             values: vec![1.0, 2.0],
@@ -1441,6 +1443,37 @@ fn invalid_ingestion_fails_closed_before_graph_call() {
     assert!(
         matches!(result, Err(RouterError::InvalidArgument(_))),
         "dimension mismatch must fail closed: {result:?}"
+    );
+
+    // Vectors claimed to come from a model the index does not name are refused (ADR 0148).
+    let args = AdminIngestVertexEmbeddingBatchArgs {
+        model: Some(gleaph_routing_wire::EmbeddingModelId::BekkoEmbeddingV1A8m),
+        items: vec![AdminIngestVertexEmbeddingBatchItem {
+            encoded_vertex_id: encode_vertex(&env, inserted.local_vertex_id),
+            values: vec![6.0; DIMS as usize],
+        }],
+        ..args
+    };
+    let bytes = env
+        .pic
+        .update_call(
+            env.router,
+            env.admin,
+            "ingest_vertex_embeddings",
+            Encode!(&args).expect("encode"),
+        )
+        .expect("ingest call");
+    let result = Decode!(
+        &bytes,
+        Result<
+            Vec<Result<gleaph_graph_kernel::vector_index::VertexEmbeddingIngestionResult, String>>,
+            RouterError,
+        >
+    )
+    .expect("decode");
+    assert!(
+        matches!(&result, Err(RouterError::InvalidArgument(reason)) if reason.contains("bekko")),
+        "a model the index does not name must fail closed: {result:?}"
     );
 
     // A subsequent valid ingestion on the same vertex must still succeed, proving no partial state.

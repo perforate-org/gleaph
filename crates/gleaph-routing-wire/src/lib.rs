@@ -290,6 +290,13 @@ impl EmbeddingModelId {
         Self::ALL.into_iter().find(|model| model.name() == name)
     }
 
+    /// The model a release artifact's `semantic_version` names: the model's name, optionally
+    /// followed by `@` and a revision (`bekko-embedding-v1-a8m@1`).
+    #[must_use]
+    pub fn from_artifact_version(version: &str) -> Option<Self> {
+        Self::from_name(version.split_once('@').map_or(version, |(name, _)| name))
+    }
+
     /// Output dimensions; an index naming the model must declare exactly these.
     #[must_use]
     pub const fn dims(self) -> u16 {
@@ -370,6 +377,21 @@ pub const MAX_EMBEDDING_UPLOAD_CHUNK_BYTES: usize = 1900 * 1024;
 mod tests {
     use super::*;
     use candid::{Decode, Encode};
+
+    #[test]
+    fn an_artifact_version_names_its_model_with_an_optional_revision() {
+        let model = EmbeddingModelId::BekkoEmbeddingV1A8m;
+        assert_eq!(
+            EmbeddingModelId::from_artifact_version(model.name()),
+            Some(model)
+        );
+        assert_eq!(
+            EmbeddingModelId::from_artifact_version(&format!("{}@2", model.name())),
+            Some(model)
+        );
+        assert_eq!(EmbeddingModelId::from_artifact_version("0.1.0"), None);
+        assert_eq!(EmbeddingModelId::from_artifact_version("@bekko"), None);
+    }
 
     fn context() -> GeneralRoutingContext {
         GeneralRoutingContext {
