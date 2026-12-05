@@ -378,7 +378,7 @@ impl GraphStore {
 
     /// Whether some column's sweep is not done.
     pub(crate) fn vertex_column_sweep_pending(&self) -> bool {
-        VERTEX_COLUMNS.with_borrow(|catalog| catalog.next_sweep().is_some())
+        VERTEX_COLUMNS.with_borrow(VertexColumns::sweeping)
     }
 }
 

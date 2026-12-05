@@ -260,6 +260,13 @@ impl<M: Memory> VertexColumns<M> {
             })
     }
 
+    /// Whether some column's sweep is not done.
+    pub(crate) fn sweeping(&self) -> bool {
+        self.mirror
+            .values()
+            .any(|record| matches!(record.sweep, Sweep::From(_)))
+    }
+
     /// Records how far `property`'s sweep got. A property without a column is left alone.
     pub(crate) fn set_sweep(&mut self, property: PropertyId, sweep: Sweep) {
         if let Some(record) = self.mirror.get_mut(&property) {
