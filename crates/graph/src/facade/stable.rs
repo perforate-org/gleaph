@@ -41,6 +41,7 @@ pub(crate) mod property_buckets;
 pub(crate) mod property_catalog;
 pub(crate) mod repair_journal;
 pub(crate) mod unique_effect_outbox;
+pub(crate) mod vertex_columns;
 
 /// The next sequence of a stable FIFO keyed by a monotonic `u64` sequence: one past the last
 /// key, or `0` when the map is empty; `None` once the last key is `u64::MAX`.
@@ -115,6 +116,10 @@ thread_local! {
     /// Default fills on this shard (ADR 0149).
     pub(crate) static DEFAULT_FILLS: RefCell<memory::StableDefaultFills> =
         RefCell::new(memory::init_default_fills());
+
+    /// The properties kept in vertex columns.
+    pub(crate) static VERTEX_COLUMNS: RefCell<memory::StableVertexColumns> =
+        RefCell::new(memory::init_vertex_columns());
 }
 
 /// Forces the stable graph to initialize now. Called from `post_upgrade` so a
@@ -122,6 +127,8 @@ thread_local! {
 /// boundary with an actionable message, instead of lazily on the first query.
 pub(crate) fn ensure_graph_initialized() {
     crate::facade::topology::initialize();
+    // Every vertex property read asks the column catalog; load it here rather than in the first.
+    VERTEX_COLUMNS.with_borrow(|_| ());
 }
 
 #[cfg(test)]

@@ -14,7 +14,7 @@ impl GraphStore {
     /// The vertex's value for `property_id`, or `None` when it has none.
     #[must_use]
     pub fn vertex_property(&self, vertex_id: VertexId, property_id: PropertyId) -> Option<Value> {
-        VERTEX_PROPERTIES.with_borrow(|properties| properties.get(vertex_id, property_id))
+        super::vertex_values::get(vertex_id, property_id)
     }
 
     /// Write one vertex property and queue its index update, returning the previous value.
@@ -86,7 +86,7 @@ impl GraphStore {
     /// All properties of the vertex, in property-id order; empty for an unknown vertex.
     #[must_use]
     pub fn vertex_properties(&self, vertex_id: VertexId) -> Vec<(PropertyId, Value)> {
-        VERTEX_PROPERTIES.with_borrow(|properties| properties.properties_for(vertex_id))
+        super::vertex_values::properties_for(vertex_id)
     }
 
     pub(crate) fn vertex_property_cursor(key: VertexPropertyKey) -> Vec<u8> {
@@ -109,8 +109,9 @@ impl GraphStore {
                 )))
             }
         };
-        Ok(VERTEX_PROPERTIES
-            .with_borrow(|properties| properties.scan_properties_batch(after, max_entries)))
+        let rows = VERTEX_PROPERTIES
+            .with_borrow(|properties| properties.scan_properties_batch(after, max_entries));
+        Ok(super::vertex_values::merge_scan(after, max_entries, rows))
     }
 
     /// Whether the vertex property store is deep enough for reading ahead to pay at all.
@@ -136,39 +137,52 @@ impl GraphStore {
         &self,
         vertex_ids: &[VertexId],
     ) -> Option<Vec<Value>> {
-        let mut records: Vec<Vec<(String, Value)>> = vec![Vec::new(); vertex_ids.len()];
+        let mut records: Vec<Vec<(PropertyId, Value)>> = vec![Vec::new(); vertex_ids.len()];
         let mut at = 0;
         let swept = VERTEX_PROPERTIES.with_borrow(|properties| {
             properties.sweep_properties_of(vertex_ids, |vertex_id, property_id, value| {
                 while vertex_ids.get(at).is_some_and(|&id| id < vertex_id) {
                     at += 1;
                 }
-                let name = self
-                    .property_name(property_id)
-                    .unwrap_or_else(|| property_id.raw().to_string());
                 if let Some(fields) = records.get_mut(at) {
-                    fields.push((name, value));
+                    fields.push((property_id, value));
                 }
             })
         });
-        swept.then(|| records.into_iter().map(Value::Record).collect())
+        if !swept {
+            return None;
+        }
+        super::vertex_values::add_columns_of(vertex_ids, &mut records);
+        Some(
+            records
+                .into_iter()
+                .map(|fields| self.gql_record(fields))
+                .collect(),
+        )
+    }
+
+    /// A record of `fields` named by the property catalog.
+    fn gql_record(&self, fields: Vec<(PropertyId, Value)>) -> Value {
+        Value::Record(
+            fields
+                .into_iter()
+                .map(|(property_id, value)| (self.gql_field_name(property_id), value))
+                .collect(),
+        )
+    }
+
+    /// The record field name of `property_id`: its catalog name, else its number.
+    fn gql_field_name(&self, property_id: PropertyId) -> String {
+        self.property_name(property_id)
+            .unwrap_or_else(|| property_id.raw().to_string())
     }
 
     pub(crate) fn vertex_properties_gql_record(&self, vertex_id: VertexId) -> Value {
-        VERTEX_PROPERTIES.with_borrow(|properties| {
-            let mut fields: Vec<(String, Value)> = Vec::new();
-            properties.for_each_property_for(vertex_id, |property_id, value| {
-                let name = self
-                    .property_name(property_id)
-                    .unwrap_or_else(|| property_id.raw().to_string());
-                fields.push((name, value));
-            });
-            if fields.is_empty() {
-                Value::Record(Vec::new())
-            } else {
-                Value::Record(fields)
-            }
-        })
+        let mut fields = Vec::new();
+        super::vertex_values::for_each(vertex_id, |property_id, value| {
+            fields.push((self.gql_field_name(property_id), value));
+        });
+        Value::Record(fields)
     }
 }
 

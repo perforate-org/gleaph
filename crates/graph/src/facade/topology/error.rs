@@ -34,6 +34,16 @@ pub enum TopologyError {
         vertex_id: VertexId,
         label: TaggedEdgeLabelId,
     },
+    /// A vertex column's width is not 1 to 4096 bytes, or not the one it was declared with.
+    ColumnWidth { column: u16, width: u16 },
+    /// The vertex column was never declared.
+    UndeclaredColumn(u16),
+    /// A vertex column value does not have its column's width.
+    WrongColumnValueLength {
+        column: u16,
+        expected: u16,
+        actual: usize,
+    },
     /// Stable memory could not grow.
     OutOfMemory,
     /// The store's address space is used up.
@@ -72,6 +82,20 @@ impl TopologyError {
             } => Self::StaleValues {
                 vertex_id: vertex_of(node),
                 label: tagged(Adjacency::new(label, direction)).0,
+            },
+            Error::ColumnWidthConflict { column, declared } => Self::ColumnWidth {
+                column: column.get(),
+                width: declared.get(),
+            },
+            Error::UndeclaredColumn(column) => Self::UndeclaredColumn(column.get()),
+            Error::WrongColumnValueLength {
+                column,
+                expected,
+                actual,
+            } => Self::WrongColumnValueLength {
+                column: column.get(),
+                expected,
+                actual,
             },
             Error::OutOfMemory(_) => Self::OutOfMemory,
             Error::AddressSpaceExhausted => Self::AddressSpaceExhausted,
@@ -114,6 +138,18 @@ impl fmt::Display for TopologyError {
             Self::StaleValues { vertex_id, label } => write!(
                 f,
                 "vertex {vertex_id}'s edge label {label} bucket holds values of an older layout"
+            ),
+            Self::ColumnWidth { column, width } => {
+                write!(f, "vertex column {column} cannot take {width}-byte values")
+            }
+            Self::UndeclaredColumn(column) => write!(f, "vertex column {column} is not declared"),
+            Self::WrongColumnValueLength {
+                column,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "vertex column {column} takes values of {expected} bytes, not {actual}"
             ),
             Self::OutOfMemory => f.write_str("stable memory could not grow"),
             Self::AddressSpaceExhausted => f.write_str("the topology store is full"),
