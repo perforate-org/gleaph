@@ -178,10 +178,10 @@ pub(crate) mod catalog_test_support {
         AdminRegisterShardArgs, GraphRegistryEntry, GraphStatus, ProvisioningState,
     };
     use candid::Principal;
-    use gleaph_gql::types::EdgeDirection;
     use gleaph_graph_kernel::entry::{GraphId, PropertyId};
     use gleaph_graph_kernel::federation::ShardId;
     use gleaph_graph_kernel::index::{EdgeIndexDirection, IndexedPropertyKind};
+    use leaph_gql::types::EdgeDirection;
     use std::collections::BTreeSet;
 
     pub const GRAPH: &str = "tenant.main";

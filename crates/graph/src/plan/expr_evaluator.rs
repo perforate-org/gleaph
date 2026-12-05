@@ -4,15 +4,15 @@
 //! execution. It intentionally knows nothing about physical plans, graph
 //! storage, bindings, or planner optimization metadata.
 
-use gleaph_gql::Value;
+use leaph_gql::Value;
 #[cfg(feature = "cypher")]
-use gleaph_gql::ast::StringPredicateKind;
-use gleaph_gql::ast::{BinaryOp, CmpOp, UnaryOp, ValueType};
-use gleaph_gql::numeric_ops::{
+use leaph_gql::ast::StringPredicateKind;
+use leaph_gql::ast::{BinaryOp, CmpOp, UnaryOp, ValueType};
+use leaph_gql::numeric_ops::{
     NumericOpError, eval_abs_numeric, eval_binary_numeric, eval_unary_numeric,
 };
-use gleaph_gql::types::{narrow_signed, narrow_unsigned};
-use gleaph_gql::value::cmp::compare_values;
+use leaph_gql::types::{narrow_signed, narrow_unsigned};
+use leaph_gql::value::cmp::compare_values;
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -459,7 +459,7 @@ fn fits_unsigned_decimal_digits(v: u128, precision: u64) -> Result<(), ExprEvalu
 }
 
 fn fits_i256_decimal_digits(
-    value: &gleaph_gql::types::Int256,
+    value: &leaph_gql::types::Int256,
     precision: u64,
 ) -> Result<(), ExprEvaluationError> {
     if precision == 0 {
@@ -477,7 +477,7 @@ fn fits_i256_decimal_digits(
 }
 
 fn fits_u256_decimal_digits(
-    value: &gleaph_gql::types::Uint256,
+    value: &leaph_gql::types::Uint256,
     precision: u64,
 ) -> Result<(), ExprEvaluationError> {
     if precision == 0 {
@@ -543,7 +543,7 @@ fn cast_to_float64(value: Value) -> Result<Value, ExprEvaluationError> {
 fn cast_to_float128(value: Value) -> Result<Value, ExprEvaluationError> {
     if value.is_float() {
         if let Value::Float128(v) = &value {
-            if !gleaph_gql::value::f128_is_finite(*v) {
+            if !leaph_gql::value::f128_is_finite(*v) {
                 return Err(ExprEvaluationError::NonFiniteNumeric);
             }
         } else {
@@ -558,7 +558,7 @@ fn cast_to_float128(value: Value) -> Result<Value, ExprEvaluationError> {
     let narrowed = value
         .as_f128()
         .ok_or(ExprEvaluationError::UnsupportedNumericConversion)?;
-    if !gleaph_gql::value::f128_is_finite(narrowed) {
+    if !leaph_gql::value::f128_is_finite(narrowed) {
         return Err(ExprEvaluationError::NonFiniteNumeric);
     }
     Ok(Value::Float128(narrowed))
@@ -601,7 +601,7 @@ fn cast_to_float_precision(
     }
     if let Some(scale) = scale {
         let decimal =
-            gleaph_gql::types::Decimal::from_f64(v).ok_or(ExprEvaluationError::NumericOverflow)?;
+            leaph_gql::types::Decimal::from_f64(v).ok_or(ExprEvaluationError::NumericOverflow)?;
         let rounded = decimal.round_to_scale(scale as u32);
         if !rounded.fits_sql_precision_scale(precision, scale) {
             return Err(ExprEvaluationError::NumericPrecisionOverflow);
@@ -626,12 +626,12 @@ fn cast_to_float_precision(
     Ok(Value::Float64(v))
 }
 
-fn decimal_to_i128(d: gleaph_gql::types::Decimal) -> Result<i128, ExprEvaluationError> {
+fn decimal_to_i128(d: leaph_gql::types::Decimal) -> Result<i128, ExprEvaluationError> {
     d.trunc_to_i128()
         .ok_or(ExprEvaluationError::NumericOverflow)
 }
 
-fn decimal_to_u128(d: gleaph_gql::types::Decimal) -> Result<u128, ExprEvaluationError> {
+fn decimal_to_u128(d: leaph_gql::types::Decimal) -> Result<u128, ExprEvaluationError> {
     d.trunc_to_u128()
         .ok_or(ExprEvaluationError::NumericOverflow)
 }
@@ -684,7 +684,7 @@ fn cast_signed(value: Value, width: u16) -> Result<Value, ExprEvaluationError> {
     if width == 256
         && let Some(v) = value.as_i256()
     {
-        return Ok(Value::Int256(gleaph_gql::types::Int256::new(v)));
+        return Ok(Value::Int256(leaph_gql::types::Int256::new(v)));
     }
     let v = numeric_to_i128(&value)?;
     narrow_signed(v, width).ok_or(ExprEvaluationError::NumericOverflow)
@@ -694,7 +694,7 @@ fn cast_unsigned(value: Value, width: u16) -> Result<Value, ExprEvaluationError>
     if width == 256
         && let Some(v) = value.as_u256()
     {
-        return Ok(Value::Uint256(gleaph_gql::types::Uint256::new(v)));
+        return Ok(Value::Uint256(leaph_gql::types::Uint256::new(v)));
     }
     let v = numeric_to_u128(&value)?;
     narrow_unsigned(v, width).ok_or(ExprEvaluationError::NumericOverflow)
@@ -705,18 +705,18 @@ fn cast_to_decimal(value: Value) -> Result<Value, ExprEvaluationError> {
         return Ok(Value::Decimal(decimal));
     }
     if let Some(v) = value.as_i128() {
-        return Ok(Value::Decimal(gleaph_gql::types::Decimal::from_i128(v)));
+        return Ok(Value::Decimal(leaph_gql::types::Decimal::from_i128(v)));
     }
     if let Some(v) = value.as_u128() {
-        return Ok(Value::Decimal(gleaph_gql::types::Decimal::from_u128(v)));
+        return Ok(Value::Decimal(leaph_gql::types::Decimal::from_u128(v)));
     }
     if let Some(v) = value.as_i256() {
-        return gleaph_gql::types::Decimal::parse(&v.to_string())
+        return leaph_gql::types::Decimal::parse(&v.to_string())
             .map(Value::Decimal)
             .ok_or(ExprEvaluationError::NumericOverflow);
     }
     if let Some(v) = value.as_u256() {
-        return gleaph_gql::types::Decimal::parse(&v.to_string())
+        return leaph_gql::types::Decimal::parse(&v.to_string())
             .map(Value::Decimal)
             .ok_or(ExprEvaluationError::NumericOverflow);
     }
@@ -724,7 +724,7 @@ fn cast_to_decimal(value: Value) -> Result<Value, ExprEvaluationError> {
         if !f.is_finite() {
             return Err(ExprEvaluationError::NonFiniteNumeric);
         }
-        return gleaph_gql::types::Decimal::from_f64(f)
+        return leaph_gql::types::Decimal::from_f64(f)
             .map(Value::Decimal)
             .ok_or(ExprEvaluationError::NumericOverflow);
     }
@@ -899,7 +899,7 @@ fn invalid_expr_value() -> Result<Value, ExprEvaluationError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::types::{Decimal, Int256, Uint256};
+    use leaph_gql::types::{Decimal, Int256, Uint256};
 
     #[test]
     fn preserves_numeric_precision_when_evaluating_arithmetic() {
@@ -1141,7 +1141,7 @@ mod tests {
     #[cfg(feature = "cypher")]
     #[test]
     fn string_predicates_match_by_kind() {
-        use gleaph_gql::ast::StringPredicateKind as K;
+        use leaph_gql::ast::StringPredicateKind as K;
         let text = Value::Text("Ada Lovelace".into());
         for (kind, pattern, expected) in [
             (K::StartsWith, "Ada", true),
@@ -1165,7 +1165,7 @@ mod tests {
     #[cfg(feature = "cypher")]
     #[test]
     fn string_predicate_null_operand_is_unknown() {
-        use gleaph_gql::ast::StringPredicateKind as K;
+        use leaph_gql::ast::StringPredicateKind as K;
         for kind in [K::StartsWith, K::EndsWith, K::Contains, K::ILike, K::Like] {
             // Either side Null makes the predicate UNKNOWN.
             assert_eq!(
@@ -1186,7 +1186,7 @@ mod tests {
     #[cfg(feature = "cypher")]
     #[test]
     fn negated_string_predicate_follows_three_valued_logic() {
-        use gleaph_gql::ast::StringPredicateKind as K;
+        use leaph_gql::ast::StringPredicateKind as K;
         let negate = |value| eval_not_expr(value).expect("three-valued not");
         for kind in [K::StartsWith, K::EndsWith, K::Contains, K::ILike, K::Like] {
             let matched = eval_string_predicate_expr(
@@ -1219,8 +1219,8 @@ mod tests {
     #[cfg(feature = "cypher")]
     #[test]
     fn like_match_implies_extracted_literal_prefix() {
-        use gleaph_gql::ast::StringPredicateKind as K;
-        use gleaph_gql_planner::anchor::like_literal_prefix;
+        use leaph_gql::ast::StringPredicateKind as K;
+        use leaph_gql_planner::anchor::like_literal_prefix;
 
         // Differential fuzz: a LIKE match must start with the planner's
         // extracted prefix, or the fused interval could miss rows (fail
@@ -1272,7 +1272,7 @@ mod tests {
     #[cfg(feature = "cypher")]
     #[test]
     fn like_and_ilike_apply_sql_wildcard_semantics() {
-        use gleaph_gql::ast::StringPredicateKind as K;
+        use leaph_gql::ast::StringPredicateKind as K;
         // GAP-2026-08-24-009 resolved: `%`/`_` are wildcards; `\\` escapes them.
         // (text, pattern, like_expected, ilike_pattern, ilike_expected)
         for (text, pattern, like_expected) in [
@@ -1331,7 +1331,7 @@ mod tests {
     #[cfg(feature = "cypher")]
     #[test]
     fn ilike_folds_unicode_case_not_ascii_only() {
-        use gleaph_gql::ast::StringPredicateKind as K;
+        use leaph_gql::ast::StringPredicateKind as K;
         assert_eq!(
             eval_string_predicate_expr(
                 Value::Text("Müller".into()),
@@ -1347,7 +1347,7 @@ mod tests {
     #[cfg(feature = "cypher")]
     #[test]
     fn string_predicate_non_text_operand_fails_closed() {
-        use gleaph_gql::ast::StringPredicateKind as K;
+        use leaph_gql::ast::StringPredicateKind as K;
         for kind in [K::StartsWith, K::EndsWith, K::Contains, K::ILike, K::Like] {
             assert_eq!(
                 eval_string_predicate_expr(Value::Int64(1), kind, Value::Text("1".into()), None),
@@ -1365,7 +1365,7 @@ mod tests {
     #[cfg(feature = "cypher")]
     #[test]
     fn like_escape_clause_replaces_default_escape() {
-        use gleaph_gql::ast::StringPredicateKind as K;
+        use leaph_gql::ast::StringPredicateKind as K;
         let text = |s: &str| Value::Text(s.into());
         // (text, pattern, escape, expected)
         for (t, p, e, expected) in [
@@ -1392,7 +1392,7 @@ mod tests {
     #[cfg(feature = "cypher")]
     #[test]
     fn like_escape_clause_fail_closed() {
-        use gleaph_gql::ast::StringPredicateKind as K;
+        use leaph_gql::ast::StringPredicateKind as K;
         let text = |s: &str| Value::Text(s.into());
         // Empty, multi-scalar, and non-Text escapes never match — they error.
         for escape in [
@@ -1423,7 +1423,7 @@ mod tests {
     #[cfg(feature = "cypher")]
     #[test]
     fn ilike_escape_clause_folds_with_operands() {
-        use gleaph_gql::ast::StringPredicateKind as K;
+        use leaph_gql::ast::StringPredicateKind as K;
         let text = |s: &str| Value::Text(s.into());
         assert_eq!(
             eval_string_predicate_expr(text("100% X"), K::ILike, text("100#% x"), Some(text("#")))
@@ -1518,7 +1518,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Float64(1e40),
             &ValueType::Float32 {
-                keyword: gleaph_gql::ast::Keyword::new("FLOAT32"),
+                keyword: leaph_gql::ast::Keyword::new("FLOAT32"),
             },
         )
         .expect_err("large float32 cast");
@@ -1536,7 +1536,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Float64(42.0),
             &ValueType::Int8 {
-                keyword: gleaph_gql::ast::Keyword::new("INT8"),
+                keyword: leaph_gql::ast::Keyword::new("INT8"),
             },
         )
         .expect("int8 cast");
@@ -1548,7 +1548,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Float64(1e40),
             &ValueType::Int8 {
-                keyword: gleaph_gql::ast::Keyword::new("INT8"),
+                keyword: leaph_gql::ast::Keyword::new("INT8"),
             },
         )
         .expect_err("int8 overflow cast");
@@ -1560,7 +1560,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Float64(f64::NAN),
             &ValueType::Float64 {
-                keyword: gleaph_gql::ast::Keyword::new("FLOAT64"),
+                keyword: leaph_gql::ast::Keyword::new("FLOAT64"),
             },
         )
         .expect_err("nan float64 cast");
@@ -1572,7 +1572,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Float64(1.5),
             &ValueType::Float16 {
-                keyword: gleaph_gql::ast::Keyword::new("FLOAT16"),
+                keyword: leaph_gql::ast::Keyword::new("FLOAT16"),
             },
         )
         .expect("float16 cast");
@@ -1584,7 +1584,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Float64(1e40),
             &ValueType::Float16 {
-                keyword: gleaph_gql::ast::Keyword::new("FLOAT16"),
+                keyword: leaph_gql::ast::Keyword::new("FLOAT16"),
             },
         )
         .expect_err("large float16 cast");
@@ -1622,7 +1622,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Int32(42),
             &ValueType::IntPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("INT"),
+                keyword: leaph_gql::ast::Keyword::new("INT"),
                 precision: 9,
             },
         )
@@ -1635,7 +1635,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Int32(42),
             &ValueType::IntPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("INT"),
+                keyword: leaph_gql::ast::Keyword::new("INT"),
                 precision: 10,
             },
         )
@@ -1648,7 +1648,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Int32(999),
             &ValueType::IntPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("INT"),
+                keyword: leaph_gql::ast::Keyword::new("INT"),
                 precision: 2,
             },
         )
@@ -1661,7 +1661,7 @@ mod tests {
         let digit_err = eval_cast_expr(
             Value::Int32(999),
             &ValueType::IntPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("INT"),
+                keyword: leaph_gql::ast::Keyword::new("INT"),
                 precision: 2,
             },
         )
@@ -1671,7 +1671,7 @@ mod tests {
         let width_err = eval_cast_expr(
             Value::Int32(100_000),
             &ValueType::Int16 {
-                keyword: gleaph_gql::ast::Keyword::new("INT16"),
+                keyword: leaph_gql::ast::Keyword::new("INT16"),
             },
         )
         .expect_err("int16 width overflow");
@@ -1683,7 +1683,7 @@ mod tests {
         let digit_err = eval_cast_expr(
             Value::Uint32(999),
             &ValueType::UintPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("UINT"),
+                keyword: leaph_gql::ast::Keyword::new("UINT"),
                 precision: 2,
             },
         )
@@ -1693,7 +1693,7 @@ mod tests {
         let width_err = eval_cast_expr(
             Value::Uint32(100_000),
             &ValueType::Uint16 {
-                keyword: gleaph_gql::ast::Keyword::new("UINT16"),
+                keyword: leaph_gql::ast::Keyword::new("UINT16"),
             },
         )
         .expect_err("uint16 width overflow");
@@ -1705,7 +1705,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Float64(1e29),
             &ValueType::Decimal {
-                keyword: gleaph_gql::ast::Keyword::new("DECIMAL"),
+                keyword: leaph_gql::ast::Keyword::new("DECIMAL"),
                 precision: None,
                 scale: None,
             },
@@ -1719,7 +1719,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Uint32(42),
             &ValueType::UintPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("UINT"),
+                keyword: leaph_gql::ast::Keyword::new("UINT"),
                 precision: 9,
             },
         )
@@ -1732,7 +1732,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Uint32(999),
             &ValueType::UintPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("UINT"),
+                keyword: leaph_gql::ast::Keyword::new("UINT"),
                 precision: 2,
             },
         )
@@ -1746,7 +1746,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("INT"),
+                keyword: leaph_gql::ast::Keyword::new("INT"),
                 precision: 18,
             },
         )
@@ -1760,7 +1760,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::Decimal {
-                keyword: gleaph_gql::ast::Keyword::new("DECIMAL"),
+                keyword: leaph_gql::ast::Keyword::new("DECIMAL"),
                 precision: None,
                 scale: None,
             },
@@ -1831,7 +1831,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Int32(12_345),
             &ValueType::Decimal {
-                keyword: gleaph_gql::ast::Keyword::new("DECIMAL"),
+                keyword: leaph_gql::ast::Keyword::new("DECIMAL"),
                 precision: Some(4),
                 scale: Some(2),
             },
@@ -1845,7 +1845,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Int32(12_345),
             &ValueType::Decimal {
-                keyword: gleaph_gql::ast::Keyword::new("DECIMAL"),
+                keyword: leaph_gql::ast::Keyword::new("DECIMAL"),
                 precision: Some(4),
                 scale: None,
             },
@@ -1861,7 +1861,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Float64(rounded),
             &ValueType::Decimal {
-                keyword: gleaph_gql::ast::Keyword::new("DECIMAL"),
+                keyword: leaph_gql::ast::Keyword::new("DECIMAL"),
                 precision: Some(4),
                 scale: Some(2),
             },
@@ -1878,7 +1878,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Float64(999.9),
             &ValueType::Decimal {
-                keyword: gleaph_gql::ast::Keyword::new("DECIMAL"),
+                keyword: leaph_gql::ast::Keyword::new("DECIMAL"),
                 precision: Some(4),
                 scale: Some(2),
             },
@@ -1892,7 +1892,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Float64(99.99),
             &ValueType::Decimal {
-                keyword: gleaph_gql::ast::Keyword::new("DECIMAL"),
+                keyword: leaph_gql::ast::Keyword::new("DECIMAL"),
                 precision: Some(4),
                 scale: Some(2),
             },
@@ -1910,7 +1910,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("INT"),
+                keyword: leaph_gql::ast::Keyword::new("INT"),
                 precision: 2,
             },
         )
@@ -1924,7 +1924,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("INT"),
+                keyword: leaph_gql::ast::Keyword::new("INT"),
                 precision: 18,
             },
         )
@@ -1951,7 +1951,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Uint256(uint256),
             &ValueType::UintPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("UINT"),
+                keyword: leaph_gql::ast::Keyword::new("UINT"),
                 precision: 18,
             },
         )
@@ -1991,7 +1991,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Decimal(decimal),
             &ValueType::Int32 {
-                keyword: gleaph_gql::ast::Keyword::new("INT32"),
+                keyword: leaph_gql::ast::Keyword::new("INT32"),
             },
         )
         .expect("decimal to int32");
@@ -2004,7 +2004,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Decimal(decimal),
             &ValueType::Int32 {
-                keyword: gleaph_gql::ast::Keyword::new("INT32"),
+                keyword: leaph_gql::ast::Keyword::new("INT32"),
             },
         )
         .expect_err("decimal overflow");
@@ -2017,7 +2017,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("INT"),
+                keyword: leaph_gql::ast::Keyword::new("INT"),
                 precision: 38,
             },
         )
@@ -2031,7 +2031,7 @@ mod tests {
         let err = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("INT"),
+                keyword: leaph_gql::ast::Keyword::new("INT"),
                 precision: 76,
             },
         )
@@ -2045,7 +2045,7 @@ mod tests {
         let result = eval_cast_expr(
             Value::Int256(int256),
             &ValueType::IntPrecision {
-                keyword: gleaph_gql::ast::Keyword::new("INT"),
+                keyword: leaph_gql::ast::Keyword::new("INT"),
                 precision: 77,
             },
         )

@@ -1,7 +1,7 @@
-//! Internet Computer integration for [`gleaph_gql::Value`] extensions (e.g. [`Principal`](candid::Principal)).
+//! Internet Computer integration for [`leaph_gql::Value`] extensions (e.g. [`Principal`](candid::Principal)).
 //!
 //! Call [`init_ic_gql_extensions`] once when bringing up stable storage so rkyv archives containing
-//! [`Value::Extension`](gleaph_gql::Value::Extension) decode correctly, and so extension type names
+//! [`Value::Extension`](leaph_gql::Value::Extension) decode correctly, and so extension type names
 //! are available for allowlists / diagnostics.
 
 use std::sync::OnceLock;

@@ -42,17 +42,17 @@ use crate::index::lookup::PropertyIndexLookup;
 use crate::plan::expr_evaluator::truthy;
 use candid::Principal;
 use context::{ExecuteCtx, QueryExprEvaluator};
-use gleaph_gql::Value;
-use gleaph_gql::ast::{Expr, ExprKind, ObjectName, OrderByClause, SortDirection};
-use gleaph_gql::types::EdgeDirection;
-use gleaph_gql_planner::OutputSchema;
-use gleaph_gql_planner::collect_expr_variables;
-use gleaph_gql_planner::plan::{PhysicalPlan, PlanOp, Str};
 use gleaph_graph_kernel::entry::EdgeOrder;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId};
 use gleaph_graph_kernel::gql_dialect::INSERTION;
 use gleaph_graph_kernel::plan_exec::{EdgeOrderingPolicy, SearchChainReceiptRecord};
+use leaph_gql::Value;
+use leaph_gql::ast::{Expr, ExprKind, ObjectName, OrderByClause, SortDirection};
+use leaph_gql::types::EdgeDirection;
+use leaph_gql_planner::OutputSchema;
+use leaph_gql_planner::collect_expr_variables;
+use leaph_gql_planner::plan::{PhysicalPlan, PlanOp, Str};
 use std::collections::BTreeMap;
 
 #[cfg(all(feature = "canbench", target_family = "wasm"))]
@@ -403,7 +403,7 @@ pub(crate) fn vertex_row_matches_dst_filters(
 }
 
 pub(crate) fn ensure_simple_expand(
-    var_len: &Option<gleaph_gql_planner::plan::VarLenSpec>,
+    var_len: &Option<leaph_gql_planner::plan::VarLenSpec>,
 ) -> Result<(), PlanQueryError> {
     if var_len.is_some() {
         return Err(PlanQueryError::UnsupportedOp("Expand.var_len"));

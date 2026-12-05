@@ -3,14 +3,14 @@ use super::execute_var_len_expand;
 use super::predicates::{PreparedEdgeInlinePropertyPredicate, PreparedEdgeInlineVectorThreshold};
 use crate::federation::{TraversalExpandSource, resolve_traversal_expand_source};
 use crate::plan::time::current_datetime_value;
-use gleaph_gql_planner::plan::{
-    EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate, EdgeVectorMetric,
-};
 use gleaph_graph_kernel::entry::EdgeOrientation;
 use gleaph_graph_kernel::federation::{
     ElementIdEncodingKey, GlobalVertexId, LocalVertexId, ShardId,
 };
 use gleaph_graph_kernel::plan_exec::{ResolvedLabelTable, ResolvedVertexLabel};
+use leaph_gql_planner::plan::{
+    EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate, EdgeVectorMetric,
+};
 use pollster;
 
 #[test]

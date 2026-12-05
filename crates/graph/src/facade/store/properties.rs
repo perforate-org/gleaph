@@ -11,11 +11,11 @@ use crate::property::{
     dispatch_vertex_property_index_ops_bulk, index_build_subject_for_change,
     preflight_property_index_ops,
 };
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::PropertyId;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::index::IndexBuildSubject;
 use gleaph_graph_kernel::plan_exec::MutationId;
+use leaph_gql::Value;
 
 use super::GraphStore;
 use super::error::GraphStoreError;
@@ -533,17 +533,17 @@ mod tests {
         }
     }
 
-    impl gleaph_gql::ExtensionValue for Unencodable {
+    impl leaph_gql::ExtensionValue for Unencodable {
         fn type_name(&self) -> &'static str {
             "unencodable"
         }
-        fn clone_box(&self) -> Box<dyn gleaph_gql::ExtensionValue> {
+        fn clone_box(&self) -> Box<dyn leaph_gql::ExtensionValue> {
             Box::new(self.clone())
         }
-        fn eq_ext(&self, other: &dyn gleaph_gql::ExtensionValue) -> bool {
+        fn eq_ext(&self, other: &dyn leaph_gql::ExtensionValue) -> bool {
             other.as_any().is::<Self>()
         }
-        fn cmp_ext(&self, other: &dyn gleaph_gql::ExtensionValue) -> Option<std::cmp::Ordering> {
+        fn cmp_ext(&self, other: &dyn leaph_gql::ExtensionValue) -> Option<std::cmp::Ordering> {
             other
                 .as_any()
                 .is::<Self>()
@@ -613,7 +613,7 @@ mod tests {
                 PropertyId::from_raw(1),
                 Value::Extension(Box::new(Unencodable)),
                 VertexPropertyStoreError::InvalidValue(
-                    gleaph_gql::ValueBinaryError::InvalidExtensionType,
+                    leaph_gql::ValueBinaryError::InvalidExtensionType,
                 ),
             ),
         ] {

@@ -30,7 +30,6 @@
 )]
 
 use candid::{Decode, Encode, Principal};
-use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{RouterError, ShardId, VectorActivationBlockReason};
@@ -49,6 +48,7 @@ use gleaph_router::types::{
     AdminAttachVectorIndexShardArgs, SetVectorIndexTargetArgs, VectorIndexActivationStateView,
     VectorIndexActivationStatus, VectorIndexInfo,
 };
+use leaph_gql::Value;
 use std::collections::BTreeMap;
 
 const EMBEDDING_NAME: &str = "adr0031_title_vec";

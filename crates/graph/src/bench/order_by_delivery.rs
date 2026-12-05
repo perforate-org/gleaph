@@ -17,13 +17,13 @@ use std::hint::black_box;
 
 use async_trait::async_trait;
 use candid::Principal;
-use gleaph_gql::Value;
-use gleaph_gql::parser;
-use gleaph_gql::type_check::NoSchema;
-use gleaph_gql_planner::PhysicalPlan;
-use gleaph_gql_planner::{PlanBuildOptions, build_plan_with_schema_and_options};
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::index::{PhysicalIndexId, PostingHit, PostingRangeRequest};
+use leaph_gql::Value;
+use leaph_gql::parser;
+use leaph_gql::type_check::NoSchema;
+use leaph_gql_planner::PhysicalPlan;
+use leaph_gql_planner::{PlanBuildOptions, build_plan_with_schema_and_options};
 
 use crate::facade::FederationRouting;
 use crate::facade::GraphStore;
@@ -131,8 +131,8 @@ fn ordered_topk_query() -> &'static str {
      RETURN v.score AS score ORDER BY score LIMIT 10"
 }
 
-fn ordered_topk_stats() -> gleaph_gql_planner::stats::TableStats {
-    let mut stats = gleaph_gql_planner::stats::TableStats::default();
+fn ordered_topk_stats() -> leaph_gql_planner::stats::TableStats {
+    let mut stats = leaph_gql_planner::stats::TableStats::default();
     stats
         .label_cardinality
         .insert("BenchOrdDel".to_string(), ORDERED_TOPK_ROWS as u64);
@@ -147,7 +147,7 @@ fn ordered_topk_plan() -> PhysicalPlan {
         .expect("tx activity")
         .body
         .expect("block");
-    let gleaph_gql::ast::Statement::Query(composite) = &block.first else {
+    let leaph_gql::ast::Statement::Query(composite) = &block.first else {
         panic!("expected query statement");
     };
     build_plan_with_schema_and_options(
@@ -184,7 +184,7 @@ fn fixture() -> (GraphStore, BenchRangeIndex) {
                 ],
             )
             .expect("insert vertex");
-        let key = gleaph_gql::value_to_index_key_bytes(&Value::Int64(score))
+        let key = leaph_gql::value_to_index_key_bytes(&Value::Int64(score))
             .expect("encodable score")
             .expect("score key bytes");
         hits.push((
@@ -206,7 +206,7 @@ fn fixture() -> (GraphStore, BenchRangeIndex) {
 }
 
 fn strip_ordered_intent(plan: &mut PhysicalPlan) {
-    if let Some(gleaph_gql_planner::plan::PlanOp::IndexScan {
+    if let Some(leaph_gql_planner::plan::PlanOp::IndexScan {
         ordered_by_sort, ..
     }) = plan.ops_mut().first_mut()
     {
@@ -254,7 +254,7 @@ fn bench_graph_order_by_index_ordered_topk_residual_filter() -> canbench_rs::Ben
     let plan = ordered_topk_plan();
     if !matches!(
         plan.ops().first(),
-        Some(gleaph_gql_planner::plan::PlanOp::IndexScan {
+        Some(leaph_gql_planner::plan::PlanOp::IndexScan {
             ordered_by_sort: Some(_),
             ..
         })

@@ -95,10 +95,10 @@ fn merge_hot_forward_vertices(target: &mut LocalVertexIds, source: &[LocalVertex
 
 #[cfg(test)]
 mod tests {
-    use gleaph_gql::Value;
     use gleaph_gql_ic::{GqlWireRow, GqlWireRows, GqlWireValue};
     use gleaph_graph_kernel::federation::LocalVertexId;
     use gleaph_message_sizing::ReplyExecution;
+    use leaph_gql::Value;
 
     use crate::state::RouterError;
 
@@ -110,7 +110,7 @@ mod tests {
     use crate::federation::aggregate_merge::{
         AggregateMergeColumn, FederatedAggregateMerge, FederatedMergeMode,
     };
-    use gleaph_gql::ast::AggregateFunc;
+    use leaph_gql::ast::AggregateFunc;
 
     fn sample_rows_blob(values: &[i64]) -> Vec<u8> {
         GqlWireRows {

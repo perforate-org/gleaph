@@ -6,10 +6,10 @@
 //! time on hosts; the IC path uses a fixed UTC offset because system zoneinfo is
 //! unavailable in the canister environment.
 
-use gleaph_gql::Value;
 #[cfg(not(target_family = "wasm"))]
 use jiff::Zoned;
 use jiff::civil;
+use leaph_gql::Value;
 #[cfg(not(target_family = "wasm"))]
 use std::time::{SystemTime, UNIX_EPOCH};
 

@@ -2,9 +2,9 @@
 
 use std::cmp::Ordering;
 
-use gleaph_gql::ast::CmpOp;
 use gleaph_graph_kernel::entry::EdgeInlinePropertyEncoding;
 use half::f16;
+use leaph_gql::ast::CmpOp;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PreparedLabeledEdgeInlinePropertyBatchKernel {
@@ -423,7 +423,7 @@ fn cmp_bytes(op: CmpOp, left: &[u8], right: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::ast::CmpOp;
+    use leaph_gql::ast::CmpOp;
 
     #[test]
     fn equal_w1_collects_indices() {

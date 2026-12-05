@@ -1,6 +1,6 @@
 //! GRANT/REVOKE execution on the Router control path ([ADR 0074]).
 //!
-//! The statements parse generically in `gleaph-gql` behind its `gleaph` feature; this
+//! The statements parse generically in `leaph-gql` behind its `gleaph` feature; this
 //! module is the integration layer that binds them to Router reality (ADR 0034):
 //! registry ownership is the only grant authority for graph-scoped rows, `PRINCIPAL`
 //! literals bind to IC principals, and label/property names resolve through the target
@@ -25,14 +25,14 @@ use gleaph_auth::{
     PredicateComparison, PredicateHopDirection, PredicateLiteral, PredicateOp, PredicateValue,
     PreparedQueryName, Privilege,
 };
-use gleaph_gql::ast::{
+use gleaph_graph_kernel::entry::{EdgeLabelId, GraphId, PropertyId, VertexLabelId};
+use leaph_gql::ast::{
     CompositeQueryExpr, GrantChain, GrantChainDirection, GrantComparison, GrantCondition,
     GrantConditionSelector, GrantDirection, GrantMetadataScope, GrantPrivilege,
     GrantResourceSelector, GrantStatement, GrantSubjectLiteral, GrantTarget, GrantValueExpr,
     LinearQueryStatement, ProcedureBindingInitializer, RevokeStatement, SimpleQueryStatement,
     Statement, StatementBlock, ValueType,
 };
-use gleaph_graph_kernel::entry::{EdgeLabelId, GraphId, PropertyId, VertexLabelId};
 use std::rc::Rc;
 
 use crate::facade::auth;
@@ -257,7 +257,7 @@ fn resolve_resource(
         GrantResourceSelector::Edge { label } => {
             let id = store.lookup_edge_label_id(graph_id, label)?;
             // Directedness comes from the graph type schema (`PropertySchema` trait).
-            use gleaph_gql::type_check::PropertySchema as _;
+            use leaph_gql::type_check::PropertySchema as _;
             let undirected = try_property_schema_for_graph_id(graph_id)?
                 .and_then(|schema| schema.edge_is_undirected(label));
             Ok(ResolvedResource::EdgeLabel {
@@ -572,7 +572,7 @@ fn compile_condition(
 
     // Declared scalar types for this label, for compatibility checking. Open graphs or
     // labels absent from the binding keep the open world: any literal kind is accepted.
-    use gleaph_gql::type_check::PropertySchema as _;
+    use leaph_gql::type_check::PropertySchema as _;
     let declared: std::collections::BTreeMap<String, ValueType> =
         try_property_schema_for_graph_id(graph_id)?.map_or_default(|schema| {
             schema
@@ -657,7 +657,7 @@ fn compile_chain(
     chain: &GrantChain,
     selector_variable: &str,
 ) -> Result<PredicateChain, RouterError> {
-    use gleaph_gql::type_check::PropertySchema as _;
+    use leaph_gql::type_check::PropertySchema as _;
 
     if chain.source_variable != selector_variable {
         return Err(RouterError::Internal(
@@ -745,28 +745,28 @@ fn compile_chain(
 
 /// The resolved resource a conditional selector compiles against; always the statement's
 /// vertex resource (callers guarantee the selector is the vertex form).
-fn predicate_op(op: gleaph_gql::ast::CmpOp) -> PredicateOp {
+fn predicate_op(op: leaph_gql::ast::CmpOp) -> PredicateOp {
     match op {
-        gleaph_gql::ast::CmpOp::Eq => PredicateOp::Eq,
-        gleaph_gql::ast::CmpOp::Ne => PredicateOp::Ne,
-        gleaph_gql::ast::CmpOp::Lt => PredicateOp::Lt,
-        gleaph_gql::ast::CmpOp::Le => PredicateOp::Le,
-        gleaph_gql::ast::CmpOp::Gt => PredicateOp::Gt,
-        gleaph_gql::ast::CmpOp::Ge => PredicateOp::Ge,
+        leaph_gql::ast::CmpOp::Eq => PredicateOp::Eq,
+        leaph_gql::ast::CmpOp::Ne => PredicateOp::Ne,
+        leaph_gql::ast::CmpOp::Lt => PredicateOp::Lt,
+        leaph_gql::ast::CmpOp::Le => PredicateOp::Le,
+        leaph_gql::ast::CmpOp::Gt => PredicateOp::Gt,
+        leaph_gql::ast::CmpOp::Ge => PredicateOp::Ge,
     }
 }
 
 /// Converts an AST literal into the canonical predicate literal, enforcing the string
 /// encoding bound of the stable grant-row format.
 fn literal_to_predicate_literal(
-    value: &gleaph_gql::Value,
+    value: &leaph_gql::Value,
     property: &str,
 ) -> Result<PredicateLiteral, RouterError> {
     match value {
-        gleaph_gql::Value::Bool(b) => Ok(PredicateLiteral::Bool(*b)),
-        gleaph_gql::Value::Int64(i) => Ok(PredicateLiteral::Int(*i)),
-        gleaph_gql::Value::Float64(f) => Ok(PredicateLiteral::Float(*f)),
-        gleaph_gql::Value::Text(text) => {
+        leaph_gql::Value::Bool(b) => Ok(PredicateLiteral::Bool(*b)),
+        leaph_gql::Value::Int64(i) => Ok(PredicateLiteral::Int(*i)),
+        leaph_gql::Value::Float64(f) => Ok(PredicateLiteral::Float(*f)),
+        leaph_gql::Value::Text(text) => {
             if text.len() > 15 {
                 return Err(RouterError::InvalidArgument(format!(
                     "string literal for conditional policy on {property:?} exceeds the \
@@ -1804,7 +1804,7 @@ mod publication_tests {
 
     /// Executes one authorization statement through the production control path.
     pub(crate) fn execute_as(caller: Principal, text: &str) -> Result<(), RouterError> {
-        let program = gleaph_gql::parser::parse(text).expect("parse authorization statement");
+        let program = leaph_gql::parser::parse(text).expect("parse authorization statement");
         let tx = program.transaction_activity.expect("transaction");
         execute_authorization_block(tx.body.as_ref().expect("block"), caller)
     }
@@ -2251,7 +2251,7 @@ mod conditional_policy_tests {
              UNDIRECTED EDGE Friend LABEL FRIEND CONNECTING (Acct ~ Acct) }} \
              NEXT CREATE GRAPH {graph_name} TYPED chain_type"
         );
-        let program = gleaph_gql::parser::parse(&ddl).expect("parse schema ddl");
+        let program = leaph_gql::parser::parse(&ddl).expect("parse schema ddl");
         let tx = program.transaction_activity.expect("tx");
         crate::facade::stable::graph_type_catalog::apply_catalog_statement_block(
             tx.body.as_ref().expect("block"),
@@ -2497,13 +2497,13 @@ mod tests {
 
     // ── Conditional policy compilation (ADR 0075) ──
 
-    fn keyword(text: &str) -> gleaph_gql::ast::Keyword {
-        gleaph_gql::ast::Keyword(text.to_owned())
+    fn keyword(text: &str) -> leaph_gql::ast::Keyword {
+        leaph_gql::ast::Keyword(text.to_owned())
     }
 
     #[test]
     fn literal_type_compatibility_classes() {
-        use gleaph_gql::ast::ValueType as VT;
+        use leaph_gql::ast::ValueType as VT;
         let kw = || keyword("T");
         let string_ty = VT::String {
             min_length: None,

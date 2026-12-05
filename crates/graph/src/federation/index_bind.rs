@@ -40,7 +40,7 @@ mod tests {
     use super::*;
     use crate::facade::GraphStore;
     use crate::plan::query::empty_row_for_plan;
-    use gleaph_gql::Value;
+    use leaph_gql::Value;
 
     #[test]
     fn bind_local_index_hits_skips_foreign_shard() {
@@ -49,7 +49,7 @@ mod tests {
         let vid = store
             .insert_vertex_named(["Local"], [("k", Value::Int64(1))])
             .expect("insert");
-        let row = empty_row_for_plan(&gleaph_gql_planner::plan::PhysicalPlan::from_ops(vec![]));
+        let row = empty_row_for_plan(&leaph_gql_planner::plan::PhysicalPlan::from_ops(vec![]));
         let hits = vec![
             PostingHit {
                 shard_id: local_shard,
@@ -87,7 +87,7 @@ mod tests {
         store.delete_vertex(deleted).expect("delete");
         crate::facade::topology::change::begin_vertex_delete(detaching).expect("begin delete");
 
-        let row = empty_row_for_plan(&gleaph_gql_planner::plan::PhysicalPlan::from_ops(vec![]));
+        let row = empty_row_for_plan(&leaph_gql_planner::plan::PhysicalPlan::from_ops(vec![]));
         let hits: Vec<PostingHit> = [live, deleted, detaching]
             .into_iter()
             .map(|vid| PostingHit {

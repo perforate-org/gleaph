@@ -1,8 +1,8 @@
 //! Router index catalog mutations and shard fan-out (ADR 0009, ADR 0012).
 
-use gleaph_gql::ast::ValueType;
 use gleaph_graph_kernel::entry::{EdgeLabelId, GraphId, PropertyId};
 use gleaph_graph_kernel::index::IndexedPropertyKind;
+use leaph_gql::ast::ValueType;
 
 use gleaph_graph_kernel::federation::IndexPurgeKind;
 
@@ -1002,7 +1002,7 @@ fn validate_vertex_nested_leaf_kind(
 
 /// Pure typed-schema walk for one declared nested leaf path.
 fn nested_leaf_kind_error(
-    schema: &dyn gleaph_gql::type_check::PropertySchema,
+    schema: &dyn leaph_gql::type_check::PropertySchema,
     label: &str,
     property_path: &str,
     segments: &[&str],
@@ -1369,7 +1369,7 @@ mod tests {
 
     #[test]
     fn container_classification_rejects_unknown_types() {
-        use gleaph_gql::ast::{Keyword, ValueType};
+        use leaph_gql::ast::{Keyword, ValueType};
         assert!(!value_type_is_container(&ValueType::Int64 {
             keyword: Keyword::new("INT64")
         }));
@@ -1387,12 +1387,12 @@ mod tests {
         }));
     }
 
-    use gleaph_gql::types::EdgeDirection;
     use gleaph_gql_ic::graph_registry::{GraphRegistryEntry, GraphStatus, ProvisioningState};
-    use gleaph_gql_planner::GraphStats;
     use gleaph_graph_kernel::entry::GraphId;
     use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
     use gleaph_index_ddl::VectorIndexDdlParseError;
+    use leaph_gql::types::EdgeDirection;
+    use leaph_gql_planner::GraphStats;
 
     fn register_test_graph(store: &RouterStore, name: &str) -> GraphId {
         let owner = candid::Principal::from_slice(&[1; 29]);
@@ -2913,7 +2913,7 @@ mod tests {
         let graph_id = register_test_graph(&store, "tenant.nested_typed");
         let ddl = "CREATE GRAPH tenant.nested_typed { NODE Person LABEL Person { age INT64, stats RECORD { score INT64, tags LIST<STRING> } } }";
         crate::facade::stable::graph_type_catalog::apply_catalog_statement_block(
-            &gleaph_gql::parser::parse(ddl)
+            &leaph_gql::parser::parse(ddl)
                 .expect("parse")
                 .transaction_activity
                 .expect("tx")

@@ -2,11 +2,11 @@ use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::collections::BTreeMap;
 
 use candid::Principal;
-use gleaph_gql::Value;
-use gleaph_gql::ast::Expr;
-use gleaph_gql_planner::plan::{AggregateSpec, PlanOp};
 use gleaph_graph_kernel::entry::Edge;
 use gleaph_graph_kernel::entry::VertexId;
+use leaph_gql::Value;
+use leaph_gql::ast::Expr;
+use leaph_gql_planner::plan::{AggregateSpec, PlanOp};
 
 use crate::facade::GraphStore;
 use crate::gql_execution_context::GqlExecutionContext;

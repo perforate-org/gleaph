@@ -3,8 +3,6 @@
 use std::fmt;
 
 use candid::Principal;
-use gleaph_gql::Value;
-use gleaph_gql::ast::ObjectName;
 use gleaph_gql_ic::principal_to_value;
 use gleaph_graph_kernel::entry::{
     EdgeInlinePropertyProfile, EdgeLabelId, PropertyId, VertexLabelId,
@@ -15,6 +13,8 @@ use gleaph_graph_kernel::plan_exec::{
     ConstrainedPropertyDispatch, EdgeOrderingPolicy, ResolvedInlineSchema, ResolvedLabelTable,
     ResolvedPropertyTable, ResolvedSearchWire, UniqueClaimDispatch,
 };
+use leaph_gql::Value;
+use leaph_gql::ast::ObjectName;
 
 /// Carries data that is fixed for one GQL execution (adhoc, prepared, or plan replay).
 #[derive(Clone, Debug)]
@@ -342,7 +342,7 @@ impl fmt::Display for RuntimeFunctionError {
 
 impl std::error::Error for RuntimeFunctionError {}
 
-/// Evaluate a known runtime [`gleaph_gql::ast::ExprKind::FunctionCall`].
+/// Evaluate a known runtime [`leaph_gql::ast::ExprKind::FunctionCall`].
 ///
 /// Returns `Ok(None)` if the call is not a supported runtime function (caller should treat as
 /// unsupported expression).
@@ -357,7 +357,7 @@ impl std::error::Error for RuntimeFunctionError {}
 pub fn try_eval_runtime_function_call(
     caller: Option<Principal>,
     name: &ObjectName,
-    args: &[gleaph_gql::ast::Expr],
+    args: &[leaph_gql::ast::Expr],
     distinct: bool,
 ) -> Result<Option<Value>, RuntimeFunctionError> {
     let is_msg_caller = name

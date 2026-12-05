@@ -24,12 +24,12 @@ gleaph-codegen.workspace = true
 # `cypher` must stay enabled unconditionally: prepared.rs matches over AST variants
 # (e.g. `ReturnBody::NoBindings`) that only exist with the cypher dialect, and no
 # consumer of this crate toggles a cli-level feature flag.
-gleaph-gql = { workspace = true, features = ["gleaph", "serde", "cypher"] }
+leaph-gql = { workspace = true, features = ["gleaph", "serde", "cypher"] }
 # `for_each_immediate_child_expr` — the canonical Expr child traversal — powers the
 # prepared-source element-id projection detector below.
-gleaph-gql-planner = { workspace = true, features = ["cypher"] }
+leaph-gql-planner = { workspace = true, features = ["cypher"] }
 # Numeric vocabulary must match the rest of the cli graph (prepared-runtime enables
-# gleaph-gql f128/f256), so the shared wire enum compiles its matching variant arms.
+# leaph-gql f128/f256), so the shared wire enum compiles its matching variant arms.
 gleaph-gql-ic-wire = { workspace = true, features = ["f256", "nightly-f128"] }
 gleaph-gql-params.workspace = true
 gleaph-router-wire.workspace = true

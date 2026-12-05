@@ -123,8 +123,8 @@ fn query_err(env: &FederationEnv, caller: Principal, query: &str) -> RouterError
 }
 
 fn returned_names(result: &GqlQueryResult) -> Vec<String> {
-    use gleaph_gql::Value;
     use gleaph_gql_ic::GqlWireRows;
+    use leaph_gql::Value;
     let rows_blob = result.rows_blob.as_ref().expect("rows blob present");
     let wire = GqlWireRows::decode_blob(rows_blob).expect("decode rows");
     let mut names = Vec::new();

@@ -6,7 +6,7 @@
 //! false-rejects distinct values or false-admits equal ones.
 //!
 //! Rather than invent a second value encoding, this reuses the single source of truth,
-//! [`gleaph_gql::value_to_index_key_bytes`] (the order-preserving property-index key), which already
+//! [`leaph_gql::value_to_index_key_bytes`] (the order-preserving property-index key), which already
 //! guarantees the equality-injective contract: GQL-equal numbers across widths/types collapse to
 //! identical bytes, strings are byte-exact canonical UTF-8 with no implicit normalization, and
 //! non-finite floats are rejected. This module adds only the reservation-specific framing ADR 0030
@@ -21,8 +21,8 @@
 //! - **Over-length → rejected.** The encoding is bounded by [`MAX_UNIQUE_ENCODED_VALUE_LEN`]; an
 //!   over-long value is rejected rather than hashed (hashing would reintroduce collision risk).
 
-use gleaph_gql::value::Value;
-use gleaph_gql::{ValueIndexKeyError, value_to_index_key_bytes};
+use leaph_gql::value::Value;
+use leaph_gql::{ValueIndexKeyError, value_to_index_key_bytes};
 
 /// Maximum length, in bytes, of a canonical `encoded_value` admitted into a uniqueness
 /// reservation. The reservation key embeds these bytes, so this is the bound the Router reservation
@@ -92,8 +92,8 @@ pub fn encode_unique_value(value: &Value) -> UniqueKeyOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::types::Decimal;
-    use gleaph_gql::value::ExtensionValue;
+    use leaph_gql::types::Decimal;
+    use leaph_gql::value::ExtensionValue;
     use std::any::Any;
     use std::fmt;
 

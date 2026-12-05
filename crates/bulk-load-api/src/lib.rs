@@ -282,7 +282,7 @@ pub struct BulkLoadPropertyEndpointV1 {
     pub vertex_label: String,
     /// Indexed property compared for equality; 1..=256 bytes.
     pub property_name: String,
-    /// Sortable index key bytes for the GQL value (`gleaph_gql::value_to_index_key_bytes`).
+    /// Sortable index key bytes for the GQL value (`leaph_gql::value_to_index_key_bytes`).
     pub value: Vec<u8>,
 }
 

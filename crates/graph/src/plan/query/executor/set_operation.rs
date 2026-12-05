@@ -2,8 +2,8 @@
 
 use std::collections::BTreeMap;
 
-use gleaph_gql::ast::SetOp;
-use gleaph_gql_planner::plan::PhysicalPlan;
+use leaph_gql::ast::SetOp;
+use leaph_gql_planner::plan::PhysicalPlan;
 
 use super::super::error::PlanQueryError;
 use super::super::row::PlanRow;
@@ -177,10 +177,10 @@ fn count_for_key(counts: &[(RowKey, usize)], key: &RowKey) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::Value;
-    use gleaph_gql::ast::{Expr, ExprKind};
-    use gleaph_gql_planner::plan::{PlanOp, ProjectColumn, Str};
-    use gleaph_gql_planner::{BindingLayout, PhysicalPlan};
+    use leaph_gql::Value;
+    use leaph_gql::ast::{Expr, ExprKind};
+    use leaph_gql_planner::plan::{PlanOp, ProjectColumn, Str};
+    use leaph_gql_planner::{BindingLayout, PhysicalPlan};
     use std::rc::Rc;
 
     use super::super::PlanBinding;

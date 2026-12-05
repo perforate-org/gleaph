@@ -6,15 +6,15 @@
 
 use std::collections::BTreeMap;
 
-use gleaph_gql::ast::ValueType;
-use gleaph_gql::ast::{
+use gleaph_prepared_api::{Column, PreparedOperation, SemanticType};
+use leaph_gql::ast::ValueType;
+use leaph_gql::ast::{
     BindingTypeAnnotation, Expr, ExprKind, GqlProgram, LimitClause, OffsetClause,
     ProcedureBindingInitializer, ProcedureBindingKind, ResultStatement, ReturnBody, SearchProvider,
     SelectBody, SimpleQueryStatement, Statement,
 };
-use gleaph_gql::token::DocComment;
-use gleaph_gql::type_check::{PropertySchema, Type};
-use gleaph_prepared_api::{Column, PreparedOperation, SemanticType};
+use leaph_gql::token::DocComment;
+use leaph_gql::type_check::{PropertySchema, Type};
 
 /// Apply GQL source documentation to metadata fields that were not explicitly supplied.
 pub(crate) fn apply_to_operation(comments: &[DocComment], operation: &mut PreparedOperation) {
@@ -39,7 +39,7 @@ pub(crate) fn complete_parameter_metadata(
     operation: &mut PreparedOperation,
 ) -> Result<(), String> {
     let declarations = collect_typed_parameters(program)?;
-    let inferred = gleaph_gql::type_check::infer_parameter_types_with_schema(program, schema);
+    let inferred = leaph_gql::type_check::infer_parameter_types_with_schema(program, schema);
     let structural = collect_structural_parameters(program)?;
     let mut parameters = declarations;
     for (name, ty) in inferred {
@@ -121,7 +121,7 @@ pub(crate) fn complete_result_schema(
         return Ok(());
     }
     let inferred =
-        gleaph_gql::type_check::infer_statement_block_output_types_with_schema(block, schema);
+        leaph_gql::type_check::infer_statement_block_output_types_with_schema(block, schema);
     if operation.result.columns.is_empty() {
         operation.result.columns = inferred
             .into_iter()
@@ -484,8 +484,8 @@ fn parse_comments(comments: &[DocComment]) -> Documentation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::type_check::NoSchema;
     use gleaph_prepared_api::{Column, OperationKind, Parameter, ResultSchema, SemanticType};
+    use leaph_gql::type_check::NoSchema;
 
     fn operation() -> PreparedOperation {
         PreparedOperation {
@@ -520,7 +520,7 @@ mod tests {
 
     fn comment(text: &str, start: usize) -> DocComment {
         DocComment {
-            span: gleaph_gql::token::Span {
+            span: leaph_gql::token::Span {
                 start,
                 end: start + text.len(),
             },
@@ -594,7 +594,7 @@ mod tests {
     #[test]
     fn validates_typed_external_parameter_against_metadata() {
         let program =
-            gleaph_gql::parser::parse("VALUE term TYPED STRING = $term MATCH (n) RETURN n")
+            leaph_gql::parser::parse("VALUE term TYPED STRING = $term MATCH (n) RETURN n")
                 .expect("typed value binding should parse");
         let mut operation = operation();
         operation.parameters[0].semantic_type = SemanticType::Text;
@@ -616,7 +616,7 @@ mod tests {
                     vec![(
                         "age".into(),
                         ValueType::Int32 {
-                            keyword: gleaph_gql::ast::Keyword::new("INT32"),
+                            keyword: leaph_gql::ast::Keyword::new("INT32"),
                         },
                         true,
                     )]
@@ -630,7 +630,7 @@ mod tests {
             }
         }
 
-        let program = gleaph_gql::parser::parse("MATCH (u:User) WHERE u.age = $age RETURN u.age")
+        let program = leaph_gql::parser::parse("MATCH (u:User) WHERE u.age = $age RETURN u.age")
             .expect("query should parse");
         let mut operation = operation();
         operation.parameters.clear();
@@ -644,7 +644,7 @@ mod tests {
 
     #[test]
     fn adds_offset_parameter_from_structural_position() {
-        let program = gleaph_gql::parser::parse(
+        let program = leaph_gql::parser::parse(
             "MATCH (p:Post) RETURN p.body AS body LIMIT 20 OFFSET $offset",
         )
         .expect("query should parse");
@@ -661,7 +661,7 @@ mod tests {
 
     #[test]
     fn adds_search_vector_and_offset_parameters() {
-        let program = gleaph_gql::parser::parse(
+        let program = leaph_gql::parser::parse(
             "MATCH (p:Post) SEARCH p IN (VECTOR INDEX post_vec FOR $query LIMIT 10) \
              DISTANCE AS distance RETURN p.body AS body ORDER BY distance ASC LIMIT 20 OFFSET $offset",
         )
@@ -687,7 +687,7 @@ mod tests {
 
     #[test]
     fn rejects_conflicting_structural_parameter_type() {
-        let program = gleaph_gql::parser::parse(
+        let program = leaph_gql::parser::parse(
             "VALUE offset TYPED STRING = $offset MATCH (n) RETURN n LIMIT 20 OFFSET $offset",
         )
         .expect("query should parse");
@@ -702,7 +702,7 @@ mod tests {
     fn completes_offset_for_realistic_fan_out_query() {
         // The social-demo home-feed shape: `OPTIONAL MATCH` chain with the LIMIT/OFFSET clauses on
         // the final RETURN body. The structural collection must see through both.
-        let program = gleaph_gql::parser::parse(
+        let program = leaph_gql::parser::parse(
             "MATCH (u:User {user_id: 'alice'})<-[e:IN_HOME_FEED]-(p:Post)<-[:POSTED]-(author:User) \
              WHERE p.is_public = TRUE OPTIONAL MATCH (p)-[:REPLY_TO]->(parent:Post)<-[:POSTED]-(parent_author:User) \
              RETURN p.demo_id AS post_id, parent.demo_id AS parent_post_id, \
@@ -727,7 +727,7 @@ mod tests {
 
     #[test]
     fn fills_empty_result_columns_from_scalar_output() {
-        let program = gleaph_gql::parser::parse("MATCH (n) RETURN 'ok' AS tag")
+        let program = leaph_gql::parser::parse("MATCH (n) RETURN 'ok' AS tag")
             .expect("literal output should parse");
         let mut operation = operation();
         complete_result_schema(&program, &NoSchema, &mut operation)
@@ -743,7 +743,7 @@ mod tests {
     #[test]
     fn omits_unmappable_result_columns() {
         let program =
-            gleaph_gql::parser::parse("MATCH (n) RETURN n AS name").expect("node return parses");
+            leaph_gql::parser::parse("MATCH (n) RETURN n AS name").expect("node return parses");
         let mut operation = operation();
         complete_result_schema(&program, &NoSchema, &mut operation)
             .expect("node output completes with omitted columns");
@@ -755,7 +755,7 @@ mod tests {
         // Regression for the social demo: the graph type must declare its property types,
         // otherwise property accesses infer as Unknown and the manifest result schema stays
         // empty (generated clients then cannot decode rows into typed values).
-        let definition = gleaph_gql::parser::parse(
+        let definition = leaph_gql::parser::parse(
             "CREATE GRAPH TYPE SocialGraph { \
              NODE User { user_id STRING NOT NULL, name STRING NOT NULL }, \
              NODE Post { demo_id INT64 NOT NULL, body STRING NOT NULL, \
@@ -764,7 +764,7 @@ mod tests {
         )
         .expect("graph type should parse");
         let schema = graph_type_schema(&definition);
-        let program = gleaph_gql::parser::parse(
+        let program = leaph_gql::parser::parse(
             "MATCH (p:Post)<-[:POSTED]-(author:User) \
              RETURN p.demo_id AS post_id, author.name AS author_name, p.body AS body, \
              p.created_at AS created_at ORDER BY INSERTION(e) DESC LIMIT 20 OFFSET $offset",
@@ -801,7 +801,7 @@ mod tests {
         // Regression for the social demo home feed: `p` is the OPTIONAL MATCH anchor and also
         // carries RETURNed properties (p.demo_id, p.body, p.created_at). Property access on an
         // optional anchor must still resolve through the schema (it only strips non-null).
-        let definition = gleaph_gql::parser::parse(
+        let definition = leaph_gql::parser::parse(
             "CREATE GRAPH TYPE SocialGraph { \
              NODE User { user_id STRING NOT NULL, name STRING NOT NULL }, \
              NODE Post { demo_id INT64 NOT NULL, body STRING NOT NULL, \
@@ -810,7 +810,7 @@ mod tests {
         )
         .expect("graph type should parse");
         let schema = graph_type_schema(&definition);
-        let program = gleaph_gql::parser::parse(
+        let program = leaph_gql::parser::parse(
             "MATCH (u:User {user_id: 'alice'})<-[e:IN_HOME_FEED]-(p:Post)<-[:POSTED]-(author:User) \
              WHERE p.is_public = TRUE \
              OPTIONAL MATCH (p)-[:REPLY_TO]->(parent:Post)<-[:POSTED]-(parent_author:User) \
@@ -865,7 +865,7 @@ mod tests {
         );
     }
 
-    fn graph_type_schema(program: &GqlProgram) -> gleaph_gql::type_check::GraphTypePropertySchema {
+    fn graph_type_schema(program: &GqlProgram) -> leaph_gql::type_check::GraphTypePropertySchema {
         let statement = program
             .transaction_activity
             .as_ref()
@@ -885,7 +885,7 @@ mod tests {
         let Statement::CreateGraphType(create) = statement else {
             panic!("expected CREATE GRAPH TYPE");
         };
-        gleaph_gql::type_check::GraphTypePropertySchema::try_from_definition(
+        leaph_gql::type_check::GraphTypePropertySchema::try_from_definition(
             create
                 .nested_definition()
                 .expect("nested graph type source"),
@@ -894,8 +894,8 @@ mod tests {
     }
 
     /// The social demo's `CREATE GRAPH TYPE` (mirrors demo/social/migrations/000001).
-    fn demo_graph_type_schema() -> gleaph_gql::type_check::GraphTypePropertySchema {
-        let definition = gleaph_gql::parser::parse(
+    fn demo_graph_type_schema() -> leaph_gql::type_check::GraphTypePropertySchema {
+        let definition = leaph_gql::parser::parse(
             "CREATE GRAPH TYPE SocialGraph { \
              NODE User { user_id STRING NOT NULL, name STRING NOT NULL, demo_graph STRING NOT NULL }, \
              NODE Post { demo_id INT64 NOT NULL, body STRING NOT NULL, \
@@ -1029,7 +1029,7 @@ mod tests {
             ),
         ];
         for (name, query, expected) in cases {
-            let program = gleaph_gql::parser::parse(query)
+            let program = leaph_gql::parser::parse(query)
                 .unwrap_or_else(|error| panic!("{name}: query should parse: {error}"));
             let mut operation = operation();
             operation.parameters.clear();
@@ -1062,7 +1062,7 @@ mod tests {
 
     #[test]
     fn validates_explicit_result_column_type_fail_closed() {
-        let program = gleaph_gql::parser::parse("MATCH (n) RETURN 'ok' AS tag")
+        let program = leaph_gql::parser::parse("MATCH (n) RETURN 'ok' AS tag")
             .expect("literal output should parse");
         let mut operation = operation();
         operation.result.columns = vec![Column {
@@ -1078,7 +1078,7 @@ mod tests {
 
     #[test]
     fn rejects_explicit_result_column_not_in_output() {
-        let program = gleaph_gql::parser::parse("MATCH (n) RETURN 'ok' AS tag")
+        let program = leaph_gql::parser::parse("MATCH (n) RETURN 'ok' AS tag")
             .expect("literal output should parse");
         let mut operation = operation();
         operation.result.columns = vec![Column {
@@ -1101,7 +1101,7 @@ mod tests {
                     vec![(
                         "age".into(),
                         ValueType::Int32 {
-                            keyword: gleaph_gql::ast::Keyword::new("INT32"),
+                            keyword: leaph_gql::ast::Keyword::new("INT32"),
                         },
                         true,
                     )]
@@ -1115,7 +1115,7 @@ mod tests {
             }
         }
 
-        let program = gleaph_gql::parser::parse("MATCH (u:User) RETURN u.age AS age")
+        let program = leaph_gql::parser::parse("MATCH (u:User) RETURN u.age AS age")
             .expect("property output should parse");
         let mut operation = operation();
         operation.result.columns = vec![Column {
@@ -1130,7 +1130,7 @@ mod tests {
 
     #[test]
     fn accepts_explicit_result_columns_matching_output() {
-        let program = gleaph_gql::parser::parse("MATCH (n) RETURN 'ok' AS tag")
+        let program = leaph_gql::parser::parse("MATCH (n) RETURN 'ok' AS tag")
             .expect("literal output should parse");
         let mut operation = operation();
         operation.result.columns = vec![Column {
@@ -1159,7 +1159,7 @@ mod tests {
             }
         }
 
-        let program = gleaph_gql::parser::parse("MATCH (n:User) RETURN n NEXT INSERT (m)")
+        let program = leaph_gql::parser::parse("MATCH (n:User) RETURN n NEXT INSERT (m)")
             .expect("DML tail parses");
         let mut operation = operation();
         complete_result_schema(&program, &PanicSchema, &mut operation)

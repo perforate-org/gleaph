@@ -1,8 +1,8 @@
 //! Defense-in-depth checks for router-delivered [`PhysicalPlan`] wire blobs.
 
-use gleaph_gql_planner::PhysicalPlan;
-use gleaph_gql_planner::plan::PlanOp;
 use gleaph_graph_kernel::plan_exec::{GqlExecutionMode, SeedBindingsWire};
+use leaph_gql_planner::PhysicalPlan;
+use leaph_gql_planner::plan::PlanOp;
 
 /// Wire plan validation failure (mapped to [`crate::gql_run::GqlRunError`] at the boundary).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,7 +120,7 @@ pub(crate) fn validate_mutation_target_plan(
     plans: &[PhysicalPlan],
     target: &gleaph_graph_kernel::plan_exec::SeedVertexBinding,
 ) -> Result<(), PlanWireGuardError> {
-    use gleaph_gql_planner::plan::{RemovePlanItem, SetPlanItem};
+    use leaph_gql_planner::plan::{RemovePlanItem, SetPlanItem};
     let mutation_start = plans
         .first()
         .and_then(|plan| plan.ops().iter().position(PlanOp::is_dml));
@@ -171,11 +171,11 @@ pub fn validate_wire_plan_execution(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql_planner::plan::PlanOp;
+    use leaph_gql_planner::plan::PlanOp;
 
     #[test]
     fn exact_vertex_guard_rejects_broad_or_cross_binding_mutations() {
-        use gleaph_gql_planner::plan::RemovePlanItem;
+        use leaph_gql_planner::plan::RemovePlanItem;
         let target = gleaph_graph_kernel::plan_exec::SeedVertexBinding {
             variable: "v".into(),
             local_vertex_id: 7,
@@ -278,14 +278,14 @@ mod tests {
             PlanOp::IndexScan {
                 variable: "n".into(),
                 property: "age".into(),
-                value: gleaph_gql_planner::plan::ScanValue::Literal(gleaph_gql::Value::Int64(5)),
-                cmp: gleaph_gql::ast::CmpOp::Eq,
+                value: leaph_gql_planner::plan::ScanValue::Literal(leaph_gql::Value::Int64(5)),
+                cmp: leaph_gql::ast::CmpOp::Eq,
                 property_projection: None,
                 ordered_by_sort: None,
             },
             PlanOp::Project {
-                columns: vec![gleaph_gql_planner::plan::ProjectColumn {
-                    expr: gleaph_gql::ast::Expr::var("n"),
+                columns: vec![leaph_gql_planner::plan::ProjectColumn {
+                    expr: leaph_gql::ast::Expr::var("n"),
                     alias: Some("n".into()),
                 }],
                 distinct: false,

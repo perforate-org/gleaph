@@ -5,13 +5,13 @@
 //! outside this codec: they are owned by traversal/predicate or admin paths with distinct
 //! contracts.
 
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::{
     DecodedEdgeInlinePropertyBytes, EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile,
     EdgeInlinePropertyProfileError, PreparedEdgeInlinePropertyBytesDecoder,
     decode_edge_inline_property,
 };
 use half::f16;
+use leaph_gql::Value;
 use std::fmt;
 
 /// Error encoding or decoding a scalar edge inline property value.

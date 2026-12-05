@@ -3,16 +3,16 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::facade::topology::{EdgeInlinePropertyBatchScratch, InlinePropertyValueBatchScratch};
 use candid::Principal;
-use gleaph_gql::Value;
-use gleaph_gql::ast::Expr;
-use gleaph_gql::types::{EdgeDirection, LabelExpr};
-use gleaph_gql_planner::plan::{
-    EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate, ScanValue, Str,
-};
 use gleaph_graph_kernel::entry::EdgeOrder;
 use gleaph_graph_kernel::entry::EdgeSlotIndex;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{Edge, EdgeDirectedness, EdgeLabelId};
+use leaph_gql::Value;
+use leaph_gql::ast::Expr;
+use leaph_gql::types::{EdgeDirection, LabelExpr};
+use leaph_gql_planner::plan::{
+    EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate, ScanValue, Str,
+};
 
 use super::label_expr::{
     catalog_edge_label_ids_for_predicate_fusion, fusion_edge_label_ids_for_expr,

@@ -7,13 +7,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use gleaph_gql::Value;
-use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
-use gleaph_gql::types::{EdgeDirection, LabelExpr};
-use gleaph_gql::value_to_index_key_bytes;
-use gleaph_gql_planner::GraphStats;
-use gleaph_gql_planner::PhysicalPlan;
-use gleaph_gql_planner::plan::{PlanOp, ScanValue, Str};
 use gleaph_graph_kernel::entry::{GraphId, PropertyId};
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::index::{
@@ -22,6 +15,13 @@ use gleaph_graph_kernel::index::{
 use gleaph_graph_kernel::plan_exec::{
     LocalEdgePosting, SeedBindingEntry, SeedBindingsWire, SeedRelationWire,
 };
+use leaph_gql::Value;
+use leaph_gql::ast::{CmpOp, Expr, ExprKind};
+use leaph_gql::types::{EdgeDirection, LabelExpr};
+use leaph_gql::value_to_index_key_bytes;
+use leaph_gql_planner::GraphStats;
+use leaph_gql_planner::PhysicalPlan;
+use leaph_gql_planner::plan::{PlanOp, ScanValue, Str};
 
 use crate::edge_index_direction::wire_labels_for_query;
 use crate::facade::stable::indexed_catalog;
@@ -720,7 +720,7 @@ fn edge_range_anchor(
     };
     let bound_bytes = resolve_scan_value(value, params)?
         .ok_or_else(|| RouterError::InvalidArgument("missing seed parameter".into()))?;
-    if gleaph_gql::value_index_key::range_bounds_for_encoded_key(&bound_bytes, bound.to_cmp())
+    if leaph_gql::value_index_key::range_bounds_for_encoded_key(&bound_bytes, bound.to_cmp())
         .is_err()
     {
         return Ok(None);
@@ -794,8 +794,7 @@ fn edge_prefix_anchor(
         // filter path answers the predicate without a seed.
         return Ok(None);
     };
-    if gleaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(&pattern_bytes)
-        .is_err()
+    if leaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(&pattern_bytes).is_err()
     {
         return Ok(None);
     }
@@ -1346,7 +1345,7 @@ fn range_anchor(
     };
     let bound_bytes = resolve_scan_value(value, params)?
         .ok_or_else(|| RouterError::InvalidArgument("missing seed parameter".into()))?;
-    if gleaph_gql::value_index_key::range_bounds_for_encoded_key(&bound_bytes, bound.to_cmp())
+    if leaph_gql::value_index_key::range_bounds_for_encoded_key(&bound_bytes, bound.to_cmp())
         .is_err()
     {
         return Ok(None);
@@ -1390,8 +1389,7 @@ fn prefix_anchor(
         // filter path answers the predicate without a seed.
         return Ok(None);
     };
-    if gleaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(&pattern_bytes)
-        .is_err()
+    if leaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(&pattern_bytes).is_err()
     {
         return Ok(None);
     }
@@ -1919,16 +1917,16 @@ mod tests {
     use std::collections::BTreeMap;
     use std::rc::Rc;
 
-    use gleaph_gql::Value;
-    use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
-    use gleaph_gql::types::LabelExpr;
-    use gleaph_gql_planner::NodeLabelRef;
-    use gleaph_gql_planner::PhysicalPlan;
-    use gleaph_gql_planner::plan::{IndexScanSpec, PlanOp, ScanValue};
     use gleaph_graph_kernel::entry::GraphId;
     use gleaph_graph_kernel::federation::ShardId;
     use gleaph_graph_kernel::index::PostingHit;
     use gleaph_graph_kernel::plan_exec::SeedBindingsWire;
+    use leaph_gql::Value;
+    use leaph_gql::ast::{CmpOp, Expr, ExprKind};
+    use leaph_gql::types::LabelExpr;
+    use leaph_gql_planner::NodeLabelRef;
+    use leaph_gql_planner::PhysicalPlan;
+    use leaph_gql_planner::plan::{IndexScanSpec, PlanOp, ScanValue};
 
     use gleaph_graph_kernel::index::EdgePostingHit;
 
@@ -2212,10 +2210,10 @@ mod tests {
         };
         assert_eq!(variable, "n");
         assert_eq!(probes.len(), 2, "Null contributes no probe");
-        let us = gleaph_gql::value_to_index_key_bytes(&Value::Text("US".into()))
+        let us = leaph_gql::value_to_index_key_bytes(&Value::Text("US".into()))
             .expect("encode US")
             .expect("US bytes");
-        let eu = gleaph_gql::value_to_index_key_bytes(&Value::Text("EU".into()))
+        let eu = leaph_gql::value_to_index_key_bytes(&Value::Text("EU".into()))
             .expect("encode EU")
             .expect("EU bytes");
         assert!(probes.iter().any(|probe| probe.payload_bytes == us));
@@ -2271,7 +2269,7 @@ mod tests {
         // The probe carries the fully encoded pattern key including terminator.
         assert_eq!(
             probe.pattern_bytes,
-            gleaph_gql::value_to_index_key_bytes(&Value::Text("Str".into()))
+            leaph_gql::value_to_index_key_bytes(&Value::Text("Str".into()))
                 .unwrap()
                 .unwrap()
         );
@@ -2672,8 +2670,8 @@ mod tests {
 
     #[test]
     fn edge_index_scan_anchor_resolves_label_and_encodes_edge_seeds() {
-        use gleaph_gql::types::EdgeDirection;
-        use gleaph_gql_planner::plan::EdgeLabelRef;
+        use leaph_gql::types::EdgeDirection;
+        use leaph_gql_planner::plan::EdgeLabelRef;
 
         let (store, admin, graph_id) = crate::facade::store::catalog_test_support::setup();
         crate::facade::store::catalog_test_support::intern_property(
@@ -2752,8 +2750,8 @@ mod tests {
 
     #[test]
     fn edge_inlist_index_scan_extracts_edge_equal_union_with_per_element_probes() {
-        use gleaph_gql::types::EdgeDirection;
-        use gleaph_gql_planner::plan::EdgeLabelRef;
+        use leaph_gql::types::EdgeDirection;
+        use leaph_gql_planner::plan::EdgeLabelRef;
 
         let (store, admin, graph_id) = crate::facade::store::catalog_test_support::setup();
         crate::facade::store::catalog_test_support::intern_property(
@@ -2808,10 +2806,10 @@ mod tests {
         };
         assert_eq!(variable, "e");
         assert_eq!(probes.len(), 2, "Null contributes no probe");
-        let five = gleaph_gql::value_to_index_key_bytes(&Value::Int64(5))
+        let five = leaph_gql::value_to_index_key_bytes(&Value::Int64(5))
             .expect("encode 5")
             .expect("5 bytes");
-        let nine = gleaph_gql::value_to_index_key_bytes(&Value::Int64(9))
+        let nine = leaph_gql::value_to_index_key_bytes(&Value::Int64(9))
             .expect("encode 9")
             .expect("9 bytes");
         assert!(probes.iter().any(|probe| probe.payload_bytes == five));
@@ -2840,8 +2838,8 @@ mod tests {
 
     #[test]
     fn edge_range_scan_anchor_lowers_one_sided_bound_with_wire_labels() {
-        use gleaph_gql::types::EdgeDirection;
-        use gleaph_gql_planner::plan::EdgeLabelRef;
+        use leaph_gql::types::EdgeDirection;
+        use leaph_gql_planner::plan::EdgeLabelRef;
 
         let (store, admin, graph_id) = crate::facade::store::catalog_test_support::setup();
         crate::facade::store::catalog_test_support::intern_property(
@@ -2895,13 +2893,13 @@ mod tests {
         assert_eq!(probe.bound, SeedRangeBound::Gt);
         assert_eq!(
             probe.bound_bytes,
-            gleaph_gql::value_to_index_key_bytes(&Value::Int64(3))
+            leaph_gql::value_to_index_key_bytes(&Value::Int64(3))
                 .unwrap()
                 .unwrap()
         );
         // The bound must realize a domain-clamped interval; otherwise the anchor is invalid.
         assert!(
-            gleaph_gql::value_index_key::range_bounds_for_encoded_key(
+            leaph_gql::value_index_key::range_bounds_for_encoded_key(
                 &probe.bound_bytes,
                 probe.bound.to_cmp(),
             )
@@ -2915,8 +2913,8 @@ mod tests {
     /// wire-label subset. Null or non-TEXT resolved patterns seed no anchor.
     #[test]
     fn edge_prefix_scan_extracts_edge_prefix_anchor_with_wire_labels() {
-        use gleaph_gql::types::EdgeDirection;
-        use gleaph_gql_planner::plan::EdgeLabelRef;
+        use leaph_gql::types::EdgeDirection;
+        use leaph_gql_planner::plan::EdgeLabelRef;
 
         let (store, admin, graph_id) = crate::facade::store::catalog_test_support::setup();
         crate::facade::store::catalog_test_support::intern_property(
@@ -2974,13 +2972,13 @@ mod tests {
         assert_eq!(probe.property_id, 1);
         assert_eq!(
             probe.pattern_bytes,
-            gleaph_gql::value_to_index_key_bytes(&Value::Text("Str".into()))
+            leaph_gql::value_to_index_key_bytes(&Value::Text("Str".into()))
                 .unwrap()
                 .unwrap(),
             "the probe carries the stored TEXT key including its terminator"
         );
         // The interval derived at collection time must realize the encoded prefix bounds.
-        let (low, high) = gleaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(
+        let (low, high) = leaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(
             &probe.pattern_bytes,
         )
         .expect("encoded prefix interval");
@@ -3073,7 +3071,7 @@ mod tests {
         assert_eq!(probe.bound, SeedRangeBound::Ge);
         assert_eq!(
             probe.bound_bytes,
-            gleaph_gql::value_to_index_key_bytes(&Value::Int64(18))
+            leaph_gql::value_to_index_key_bytes(&Value::Int64(18))
                 .unwrap()
                 .unwrap()
         );
@@ -3081,8 +3079,8 @@ mod tests {
 
     #[test]
     fn edge_range_scan_anchor_skips_unsupported_comparison_domain() {
-        use gleaph_gql::types::EdgeDirection;
-        use gleaph_gql_planner::plan::EdgeLabelRef;
+        use leaph_gql::types::EdgeDirection;
+        use leaph_gql_planner::plan::EdgeLabelRef;
 
         let (store, admin, graph_id) = crate::facade::store::catalog_test_support::setup();
         crate::facade::store::catalog_test_support::intern_property(

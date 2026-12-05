@@ -871,7 +871,7 @@ impl GraphStore {
             if !canonical {
                 return;
             }
-            let values: Vec<(PropertyId, gleaph_gql::Value)> = values
+            let values: Vec<(PropertyId, leaph_gql::Value)> = values
                 .into_iter()
                 .map(|(_, property_id, value)| (property_id, value))
                 .collect();
@@ -965,5 +965,5 @@ pub(crate) struct InlinePropertyBackfillEntry {
     pub owner_vertex_raw: u32,
     pub slot_index: u32,
     /// Decoded indexed values, one per Active membership resolved from the current catalog.
-    pub values: Vec<(gleaph_graph_kernel::entry::PropertyId, gleaph_gql::Value)>,
+    pub values: Vec<(gleaph_graph_kernel::entry::PropertyId, leaph_gql::Value)>,
 }

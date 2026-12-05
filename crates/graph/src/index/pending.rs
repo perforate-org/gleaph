@@ -3,27 +3,27 @@
 //! ## Index posting keys (`payload_bytes`)
 //!
 //! Each [`PendingPostingOp`] carries a `payload_bytes` field: the **sortable property-index key** for
-//! that snapshot of the property value, from [`gleaph_gql::value_to_index_key_bytes`]. The federated
+//! that snapshot of the property value, from [`leaph_gql::value_to_index_key_bytes`]. The federated
 //! index uses these bytes (with `property_id`) for equality and range lookups.
 //!
 //! [`crate::property::dispatch_property_index_ops`] queues postings only when
-//! [`gleaph_gql::value_to_index_key_bytes`] returns `Ok(Some(key))`. For `Ok(None)` or `Err`, no
+//! [`leaph_gql::value_to_index_key_bytes`] returns `Ok(Some(key))`. For `Ok(None)` or `Err`, no
 //! insert/remove is queued for that snapshot:
 //!
-//! - `Ok(None)` is produced only for [`gleaph_gql::Value::Null`] (nulls are absent from the index).
+//! - `Ok(None)` is produced only for [`leaph_gql::Value::Null`] (nulls are absent from the index).
 //! - `Err` covers non-finite floats, values with no index-key encoding, extensions without
-//!   [`gleaph_gql::ExtensionValue::sortable_index_key`], and similar cases.
+//!   [`leaph_gql::ExtensionValue::sortable_index_key`], and similar cases.
 //!
 //! Vertices in those situations remain in the primary property store but can be missed by
 //! index-only equality or range scans.
 //!
 //! ## Persistence vs index
 //!
-//! Stable vertex storage serializes [`gleaph_gql::Value`] with [`gleaph_gql::Value::to_binary_bytes`].
+//! Stable vertex storage serializes [`leaph_gql::Value`] with [`leaph_gql::Value::to_binary_bytes`].
 //! That encoding is **not** what appears in `payload_bytes` here. A value can be persisted on the graph
-//! while producing no postings when [`gleaph_gql::value_to_index_key_bytes`] returns `None` or `Err`.
+//! while producing no postings when [`leaph_gql::value_to_index_key_bytes`] returns `None` or `Err`.
 //! Extensions such as [`gleaph_gql_ic::PrincipalValue`] participate in the index when they supply a
-//! sortable key so [`gleaph_gql::value_to_index_key_bytes`] succeeds.
+//! sortable key so [`leaph_gql::value_to_index_key_bytes`] succeeds.
 //!
 //! ## Sync failure semantics
 //!

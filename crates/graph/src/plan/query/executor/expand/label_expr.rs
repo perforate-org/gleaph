@@ -3,8 +3,8 @@
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::collections::BTreeSet;
 
-use gleaph_gql::types::{LabelExpr, matches_edge_label};
 use gleaph_graph_kernel::entry::{Edge, EdgeLabelId};
+use leaph_gql::types::{LabelExpr, matches_edge_label};
 
 use super::super::bindings::EdgeBinding;
 use crate::facade::catalog_edge_label_from_wire;

@@ -1,6 +1,6 @@
 //! Canonical Gleaph path element identifiers.
 //!
-//! `gleaph-gql` treats path element IDs as opaque bytes. This module defines
+//! `leaph-gql` treats path element IDs as opaque bytes. This module defines
 //! the graph-kernel interpretation of those bytes for Gleaph runtimes.
 
 use crate::entry::EdgeLabelId;

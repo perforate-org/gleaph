@@ -1,13 +1,13 @@
 //! `UseGraph` ingress routing (ADR 0011).
 
 use candid::Principal;
-use gleaph_gql::ast::{
+use gleaph_graph_kernel::entry::GraphId;
+use leaph_gql::ast::{
     CompositeQueryExpr, GqlProgram, ObjectName, SimpleQueryStatement, Statement, StatementBlock,
 };
-use gleaph_gql::type_check::NoSchema;
-use gleaph_gql_planner::plan::Str;
-use gleaph_gql_planner::{PhysicalPlan, PlanOp, analyze_remote_use_graph_pushdown};
-use gleaph_graph_kernel::entry::GraphId;
+use leaph_gql::type_check::NoSchema;
+use leaph_gql_planner::plan::Str;
+use leaph_gql_planner::{PhysicalPlan, PlanOp, analyze_remote_use_graph_pushdown};
 
 use crate::facade::store::RouterStore;
 use crate::graph_context;
@@ -239,7 +239,7 @@ fn try_defocus_top_level_use_graph(block: &StatementBlock) -> Option<(ObjectName
     if lq.parts.len() != 1 {
         return None;
     }
-    let inner_lq = gleaph_gql::ast::LinearQueryStatement {
+    let inner_lq = leaph_gql::ast::LinearQueryStatement {
         span: lq.span,
         at_schema: lq.at_schema.clone(),
         prefix_bindings: lq.prefix_bindings.clone(),
@@ -583,11 +583,11 @@ fn collect_use_graph_names_in_ops(ops: &[PlanOp], out: &mut Vec<Vec<String>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::parser;
     use gleaph_gql_ic::graph_registry::{GraphRegistryEntry, GraphStatus, ProvisioningState};
+    use leaph_gql::parser;
 
     use crate::facade::stable::graph_catalog;
-    use gleaph_gql_planner::plan::ShortestPathCost;
+    use leaph_gql_planner::plan::ShortestPathCost;
 
     #[test]
     fn use_graph_inside_semi_apply_policy_machinery_is_visible() {

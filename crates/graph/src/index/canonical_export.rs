@@ -13,7 +13,6 @@ use crate::{
     index::lookup::PropertyIndexLookup, property::sortable_index_key,
 };
 use candid::Principal;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::{
     canonical_export::{
@@ -28,6 +27,7 @@ use gleaph_graph_kernel::{
     index::{IndexBuildSealStatus, PhysicalIndexId},
     text_wire::document_parts,
 };
+use leaph_gql::Value;
 
 const CURSOR_TARGET_VERTEX: u8 = 0;
 const CURSOR_TARGET_EDGE: u8 = 1;
@@ -1681,7 +1681,6 @@ mod tests {
     use super::*;
     use async_trait::async_trait;
     use candid::Principal;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::canonical_export::CanonicalExportScope;
     use gleaph_graph_kernel::entry::EdgeOrientation;
     use gleaph_graph_kernel::entry::{
@@ -1693,6 +1692,7 @@ mod tests {
         IndexBuildDmlRequest, IndexMaintenancePhase, IndexedPropertyCatalog,
         IndexedVertexMembership,
     };
+    use leaph_gql::Value;
     use std::cell::RefCell;
 
     use crate::facade::mutation_executor::GraphMutationExecutor;

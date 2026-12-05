@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
 use crate::edge_inline_property_scalar_codec::encode_edge_inline_property_scalar;
-use gleaph_gql::Value;
-use gleaph_gql::ast::CmpOp;
-use gleaph_gql_planner::plan::{
-    EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate,
-    EdgeVectorMetric as PlanEdgeVectorMetric, ScanValue,
-};
 use gleaph_graph_kernel::entry::{
     EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId,
+};
+use leaph_gql::Value;
+use leaph_gql::ast::CmpOp;
+use leaph_gql_planner::plan::{
+    EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate,
+    EdgeVectorMetric as PlanEdgeVectorMetric, ScanValue,
 };
 
 use crate::plan::query::edge_inline_property_batch_kernel::PreparedLabeledEdgeInlinePropertyBatchKernel;

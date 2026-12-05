@@ -4,11 +4,11 @@ use super::inline_update_fixture::{
 };
 use super::*;
 use crate::facade::topology::EdgeInlinePropertyBatchScratch;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::{
     EdgeDirectedness, EdgeLabelId, EdgeSlotIndex, PropertyId, VertexRef,
 };
 use gleaph_graph_kernel::entry::{EdgeOrder, EdgeOrientation, VertexId};
+use leaph_gql::Value;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 

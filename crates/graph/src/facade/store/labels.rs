@@ -8,10 +8,10 @@ use crate::index::label_pending;
 use crate::property::{
     PropertyValueChange, dispatch_property_index_ops_for_physical, index_ops_for_value_change,
 };
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
 use gleaph_graph_kernel::plan_exec::MutationId;
+use leaph_gql::Value;
 use std::collections::BTreeMap;
 
 use super::GraphStore;
@@ -173,7 +173,6 @@ mod tests {
     use crate::facade::stable::derived_index_outbox::DerivedIndexOutboxOp;
     use crate::index::{catalog_context, label_pending, pending};
     use candid::Principal;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::canonical_export::{CanonicalExportScope, CanonicalExportTarget};
     use gleaph_graph_kernel::entry::VertexId;
     use gleaph_graph_kernel::entry::{GraphId, IndexNameId, PropertyId};
@@ -182,6 +181,7 @@ mod tests {
         IndexBuildSubject, IndexMaintenancePhase, IndexedPropertyCatalog, IndexedVertexMembership,
         PhysicalIndexId,
     };
+    use leaph_gql::Value;
 
     fn configure_routing(store: &GraphStore) {
         store
@@ -322,7 +322,7 @@ mod tests {
                 vertex_id: u32::from(vertex_id),
             }
         );
-        let payload = gleaph_gql::value_to_index_key_bytes(&Value::Int64(42))
+        let payload = leaph_gql::value_to_index_key_bytes(&Value::Int64(42))
             .expect("sortable value")
             .expect("encoded value");
         if insert {
@@ -358,7 +358,7 @@ mod tests {
             1,
             "unexpected ordinary property operations"
         );
-        let expected_payload = gleaph_gql::value_to_index_key_bytes(&Value::Int64(42))
+        let expected_payload = leaph_gql::value_to_index_key_bytes(&Value::Int64(42))
             .expect("sortable value")
             .expect("encoded value");
         match (remove, &operations[0]) {
@@ -397,7 +397,7 @@ mod tests {
 
     fn seed_preexisting_rejection_queues(vertex_id: VertexId) {
         let property_id = PropertyId::from_raw(910_199);
-        let payload = gleaph_gql::value_to_index_key_bytes(&Value::Int64(7))
+        let payload = leaph_gql::value_to_index_key_bytes(&Value::Int64(7))
             .expect("sortable value")
             .expect("encoded value");
         pending::push_vertex_index_op(
@@ -420,7 +420,7 @@ mod tests {
         labels: &[label_pending::PendingLabelOp],
         vertex_id: VertexId,
     ) {
-        let expected_payload = gleaph_gql::value_to_index_key_bytes(&Value::Int64(7))
+        let expected_payload = leaph_gql::value_to_index_key_bytes(&Value::Int64(7))
             .expect("sortable value")
             .expect("encoded value");
         assert_eq!(operations.len(), 1);

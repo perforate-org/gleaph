@@ -14,7 +14,7 @@ canbench = ["dep:candid", "dep:canbench-rs", "dep:ic-cdk"]
 [dependencies]
 concat-string.workspace = true
 ic-stable-structures.workspace = true
-gleaph-gql = { workspace = true, features = [
+leaph-gql = { workspace = true, features = [
     "f128",
     "f256",
     "gleaph",

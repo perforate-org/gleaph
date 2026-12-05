@@ -16,12 +16,12 @@ candid.workspace = true
 futures.workspace = true
 gleaph-auth.workspace = true
 gleaph-bulk-load-api.workspace = true
-gleaph-gql = { workspace = true, features = ["f128", "f256", "gleaph"] }
+leaph-gql = { workspace = true, features = ["f128", "f256", "gleaph"] }
 gleaph-gql-ic.workspace = true
 gleaph-routing-wire = { path = "../gleaph-routing-wire" }
 gleaph-gql-ic-wire.workspace = true
 gleaph-router-wire.workspace = true
-gleaph-gql-planner = { workspace = true, features = ["plan-wire"] }
+leaph-gql-planner = { workspace = true, features = ["plan-wire"] }
 gleaph-graph-catalog.workspace = true
 gleaph-graph-kernel.workspace = true
 gleaph-index-ddl.workspace = true
@@ -47,12 +47,12 @@ canbench-rs = { workspace = true, optional = true }
 # Cypher-dialect GQL extensions (list index/slice, STARTS/ENDS WITH, CONTAINS, NODES/EDGES/LABELS,
 # VALUE/EXISTS subqueries, ...). Part of the default canister build so the router parses and plans
 # Cypher constructs for the graph shard, whose executor also enables cypher by default. The
-# general-purpose `gleaph-gql`/`gleaph-gql-planner` crates keep cypher optional; enabling it here is
+# general-purpose `leaph-gql`/`leaph-gql-planner` crates keep cypher optional; enabling it here is
 # a Gleaph canister-side choice only.
 default = ["cypher"]
 cypher = [
-    "gleaph-gql/cypher",
-    "gleaph-gql-planner/cypher",
+    "leaph-gql/cypher",
+    "leaph-gql-planner/cypher",
     "gleaph-gql-integration/cypher",
 ]
 canbench = ["dep:canbench-rs"]

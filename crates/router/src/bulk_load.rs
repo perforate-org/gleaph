@@ -45,7 +45,7 @@ use crate::types::{
     BulkLoadEndpointV1, BulkLoadJobId, BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage,
     BulkLoadUpdateV1,
 };
-use gleaph_gql::{Value, value_to_index_key_bytes};
+use leaph_gql::{Value, value_to_index_key_bytes};
 
 fn invalid(message: impl Into<String>) -> RouterError {
     RouterError::InvalidArgument(message.into())

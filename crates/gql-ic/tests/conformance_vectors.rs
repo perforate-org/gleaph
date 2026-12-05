@@ -14,8 +14,8 @@
     )
 )]
 
-use gleaph_gql::Value;
 use gleaph_gql_ic::{IcExtensionBinaryDecode, Principal, PrincipalValue};
+use leaph_gql::Value;
 use serde_json::Value as JsonValue;
 
 #[derive(serde::Deserialize)]

@@ -24,15 +24,6 @@ use crate::gql_execution_context::GqlExecutionContext;
 use crate::gql_run::{GqlCanisterExecutionMode, WirePlanRun, run_wire_plan_last_read_row_count};
 use crate::plan::query::{PlanQueryResult, execute_plan_query};
 use canbench_rs::bench;
-use gleaph_gql::Value;
-use gleaph_gql::ast::{CmpOp, Expr, ExprKind};
-use gleaph_gql::types::EdgeDirection;
-use gleaph_gql_planner::plan::{
-    EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate, EdgeVectorMetric, PhysicalPlan, PlanOp,
-    ProjectColumn, PropertyAssignment, ScanValue, SearchOutputKind, SearchOutputPlan,
-    SearchProviderPlan, ShortestMode, ShortestPathCost, VarLenSpec,
-};
-use gleaph_gql_planner::wire::encode_block_plans;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{
     ConstraintNameId, EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId,
@@ -40,6 +31,15 @@ use gleaph_graph_kernel::entry::{
 };
 use gleaph_graph_kernel::federation::{ClaimId, EffectId, UniqueEffectOp, UniqueEffectReceipt};
 use gleaph_graph_kernel::plan_exec::{ResolvedSearchVertexHitWire, ResolvedSearchWire};
+use leaph_gql::Value;
+use leaph_gql::ast::{CmpOp, Expr, ExprKind};
+use leaph_gql::types::EdgeDirection;
+use leaph_gql_planner::plan::{
+    EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate, EdgeVectorMetric, PhysicalPlan, PlanOp,
+    ProjectColumn, PropertyAssignment, ScanValue, SearchOutputKind, SearchOutputPlan,
+    SearchProviderPlan, ShortestMode, ShortestPathCost, VarLenSpec,
+};
+use leaph_gql_planner::wire::encode_block_plans;
 #[cfg(feature = "canbench")]
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -2254,7 +2254,7 @@ fn insert_edge_mutation_plan() -> PhysicalPlan {
 #[bench(raw)]
 fn bench_graph_set_edge_4_properties_32() -> canbench_rs::BenchResult {
     use crate::plan::mutation::PlanMutationExecutor;
-    use gleaph_gql_planner::plan::SetPlanItem;
+    use leaph_gql_planner::plan::SetPlanItem;
     let store = GraphStore::new();
     let set = |name: &str, value: i64| SetPlanItem::Property {
         variable: "e".into(),
@@ -2303,8 +2303,8 @@ fn bench_graph_set_edge_4_properties_32() -> canbench_rs::BenchResult {
 /// Exact-target scalar SET, including plan decode and completed journal, excluding Router/index
 /// RPCs and fixture construction. Decoys detect accidental dependence on label population size.
 fn bench_exact_vertex_set(decoy_count: usize) -> canbench_rs::BenchResult {
-    use gleaph_gql_planner::plan::SetPlanItem;
     use gleaph_graph_kernel::plan_exec::{SeedBindingsWire, SeedVertexBinding};
+    use leaph_gql_planner::plan::SetPlanItem;
     let store = GraphStore::new();
     let target = store
         .insert_vertex_named(["BenchExactVertex"], [("weight", Value::Int64(0))])

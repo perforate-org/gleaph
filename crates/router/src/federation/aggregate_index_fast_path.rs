@@ -2,19 +2,19 @@
 
 use std::collections::BTreeMap;
 
-use gleaph_gql::Value;
-use gleaph_gql::ast::{AggregateFunc, CmpOp, Expr, ExprKind};
-use gleaph_gql::index_key_bytes_to_value;
-use gleaph_gql::types::LabelExpr;
-use gleaph_gql::value::cmp::compare_values;
-use gleaph_gql::value_to_index_key_bytes;
 use gleaph_gql_ic::GqlWireRows;
-use gleaph_gql_planner::GraphStats;
-use gleaph_gql_planner::plan::{PhysicalPlan, PlanOp};
 use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
 use gleaph_graph_kernel::index::PhysicalIndexId;
 use gleaph_graph_kernel::index::{ValuePostingCount, validate_index_value_key_bytes};
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;
+use leaph_gql::Value;
+use leaph_gql::ast::{AggregateFunc, CmpOp, Expr, ExprKind};
+use leaph_gql::index_key_bytes_to_value;
+use leaph_gql::types::LabelExpr;
+use leaph_gql::value::cmp::compare_values;
+use leaph_gql::value_to_index_key_bytes;
+use leaph_gql_planner::GraphStats;
+use leaph_gql_planner::plan::{PhysicalPlan, PlanOp};
 
 use crate::facade::store::RouterStore;
 use crate::planner_stats::RouterGraphStats;
@@ -436,7 +436,7 @@ fn equal_anchor(
     params: &BTreeMap<String, Value>,
     variable: impl AsRef<str>,
     property: &str,
-    value: &gleaph_gql_planner::plan::ScanValue,
+    value: &leaph_gql_planner::plan::ScanValue,
 ) -> Result<IndexAnchor, crate::state::RouterError> {
     let payload_bytes = resolve_scan_value(value, params)?.ok_or_else(|| {
         crate::state::RouterError::InvalidArgument("missing fast path parameter".into())
@@ -644,8 +644,8 @@ mod tests {
     use std::collections::BTreeSet;
     use std::rc::Rc;
 
-    use gleaph_gql::ast::{AggregateFunc, Expr, ExprKind};
-    use gleaph_gql_planner::plan::{
+    use leaph_gql::ast::{AggregateFunc, Expr, ExprKind};
+    use leaph_gql_planner::plan::{
         AggregateSpec, PhysicalPlan, PlanOp, ProjectColumn, ScanValue, Str,
     };
 
@@ -799,7 +799,7 @@ mod tests {
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::NodeScan {
                 variable: Rc::from("n"),
-                label: Some(gleaph_gql_planner::NodeLabelRef::from("Person")),
+                label: Some(leaph_gql_planner::NodeLabelRef::from("Person")),
                 property_projection: None,
             },
             PlanOp::Aggregate {
@@ -847,7 +847,7 @@ mod tests {
         let mut ops = vec![
             PlanOp::NodeScan {
                 variable: Rc::from("n"),
-                label: Some(gleaph_gql_planner::NodeLabelRef::from("Person")),
+                label: Some(leaph_gql_planner::NodeLabelRef::from("Person")),
                 property_projection: None,
             },
             PlanOp::IndexScan {
@@ -939,7 +939,7 @@ mod tests {
         let plan = PhysicalPlan::from_ops(vec![
             PlanOp::NodeScan {
                 variable: Rc::from("n"),
-                label: Some(gleaph_gql_planner::NodeLabelRef::from("Person")),
+                label: Some(leaph_gql_planner::NodeLabelRef::from("Person")),
                 property_projection: None,
             },
             PlanOp::Aggregate {

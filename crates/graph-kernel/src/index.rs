@@ -754,7 +754,7 @@ pub enum IndexSubject {
 
 /// One equality arm for [`IndexIntersectionRequest`].
 ///
-/// `value` must be the sortable index key from `gleaph_gql::value_to_index_key_bytes`.
+/// `value` must be the sortable index key from `leaph_gql::value_to_index_key_bytes`.
 #[derive(
     Clone, Debug, PartialEq, Eq, Hash, candid::CandidType, serde::Deserialize, serde::Serialize,
 )]

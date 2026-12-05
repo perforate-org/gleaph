@@ -3,10 +3,10 @@
 use super::super::stable::VERTEX_PROPERTIES;
 use super::super::stable::vertex_properties::VertexPropertyKey;
 use super::error::GraphStoreError;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::PropertyId;
 use gleaph_graph_kernel::entry::VertexId;
 use ic_stable_structures::Storable;
+use leaph_gql::Value;
 
 use super::GraphStore;
 

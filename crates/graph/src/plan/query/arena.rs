@@ -83,8 +83,8 @@ impl QueryArena {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql_planner::BindingLayout;
     use gleaph_graph_kernel::entry::VertexId;
+    use leaph_gql_planner::BindingLayout;
     use std::rc::Rc;
 
     use super::super::executor::PlanBinding;

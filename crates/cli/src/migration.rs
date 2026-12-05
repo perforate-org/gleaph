@@ -6,9 +6,6 @@
 //! internals.
 
 use clap::Args;
-use gleaph_gql::ast::{GraphTypeSpec, Statement};
-use gleaph_gql::parser::parse;
-use gleaph_gql::token::Token;
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::plan_exec::GqlQueryResult;
 use gleaph_migration_api::{
@@ -20,6 +17,9 @@ use gleaph_migration_api::{
     SchemaMigrationProgressPhase, SchemaMigrationRecord, SchemaMigrationRecordState,
     SchemaMigrationStatementProfile, parse_schema_migration_id, schema_migration_checksum,
 };
+use leaph_gql::ast::{GraphTypeSpec, Statement};
+use leaph_gql::parser::parse;
+use leaph_gql::token::Token;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions};
@@ -1572,7 +1572,7 @@ fn validate_gql(gql: &str) -> Result<Vec<SchemaMigrationStatementProfile>, Migra
         }
         return Ok(profiles);
     }
-    let lexical = gleaph_gql::lexer::tokenize_with_comments(gql)
+    let lexical = leaph_gql::lexer::tokenize_with_comments(gql)
         .map_err(|error| MigrationError::Gql(error.to_string()))?;
     if lexical
         .tokens
@@ -1584,7 +1584,7 @@ fn validate_gql(gql: &str) -> Result<Vec<SchemaMigrationStatementProfile>, Migra
         ));
     }
     let program = parse(gql).map_err(|error| MigrationError::Gql(error.to_string()))?;
-    gleaph_gql::validate::validate(&program)
+    leaph_gql::validate::validate(&program)
         .map_err(|error| MigrationError::Gql(error.to_string()))?;
     if !program.session_activity.is_empty() {
         return Err(MigrationError::Gql(
@@ -1661,11 +1661,11 @@ fn validate_gql(gql: &str) -> Result<Vec<SchemaMigrationStatementProfile>, Migra
 /// with the same empty definition. Migrations require the body to be present for every `CREATE
 /// GRAPH TYPE` statement, so retain this migration-owned lexical distinction per statement without
 /// changing the general-purpose GQL grammar or AST.
-fn has_explicit_graph_type_body(source: &str, span: gleaph_gql::token::Span) -> bool {
+fn has_explicit_graph_type_body(source: &str, span: leaph_gql::token::Span) -> bool {
     let Some(statement_source) = source.get(span.start..span.end) else {
         return false;
     };
-    gleaph_gql::lexer::tokenize_with_comments(statement_source).is_ok_and(|lexical| {
+    leaph_gql::lexer::tokenize_with_comments(statement_source).is_ok_and(|lexical| {
         lexical
             .tokens
             .iter()

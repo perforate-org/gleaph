@@ -6,7 +6,7 @@
 
 use std::borrow::Cow;
 
-use gleaph_gql_planner::PlanOp;
+use leaph_gql_planner::PlanOp;
 
 use super::query::PlanRow;
 
@@ -122,9 +122,9 @@ fn without_seeded_anchors<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::Value;
-    use gleaph_gql::ast::CmpOp;
-    use gleaph_gql_planner::plan::{NodeLabelRef, ScanValue};
+    use leaph_gql::Value;
+    use leaph_gql::ast::CmpOp;
+    use leaph_gql_planner::plan::{NodeLabelRef, ScanValue};
 
     fn node_scan(label: Option<&str>) -> PlanOp {
         PlanOp::NodeScan {

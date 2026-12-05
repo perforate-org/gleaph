@@ -1,9 +1,9 @@
 use super::property_buckets::{BUCKET_BITS, BucketedKey, PropertyBuckets, Visit};
-use gleaph_gql::{Value, ValueBinaryError};
 use gleaph_gql_ic::IcExtensionBinaryDecode;
 use gleaph_graph_kernel::entry::PropertyId;
 use gleaph_graph_kernel::entry::VertexId;
 use ic_stable_structures::{Memory, Storable, storable::Bound};
+use leaph_gql::{Value, ValueBinaryError};
 use std::{borrow::Cow, fmt, ops::Bound as RangeBound};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -432,9 +432,9 @@ impl<M: Memory> VertexPropertyStore<M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::value::types::Decimal;
     use gleaph_gql_ic::{Principal, PrincipalValue};
     use ic_stable_structures::VectorMemory;
+    use leaph_gql::value::types::Decimal;
 
     fn store() -> VertexPropertyStore<VectorMemory> {
         VertexPropertyStore::init(VectorMemory::default(), VectorMemory::default())

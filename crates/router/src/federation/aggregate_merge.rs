@@ -6,12 +6,12 @@
 
 use std::collections::BTreeMap;
 
-use gleaph_gql::Value;
-use gleaph_gql::ast::{AggregateFunc, Expr, ExprKind};
-use gleaph_gql::value::cmp::compare_values;
 use gleaph_gql_ic::{GqlWireRows, GqlWireValue};
-use gleaph_gql_planner::plan::{AggregateSpec, PhysicalPlan, PlanOp, ProjectColumn};
-use gleaph_gql_planner::wire::encode_block_plans;
+use leaph_gql::Value;
+use leaph_gql::ast::{AggregateFunc, Expr, ExprKind};
+use leaph_gql::value::cmp::compare_values;
+use leaph_gql_planner::plan::{AggregateSpec, PhysicalPlan, PlanOp, ProjectColumn};
+use leaph_gql_planner::wire::encode_block_plans;
 
 /// How partial shard results should be merged on the router.
 #[derive(Clone, Debug, PartialEq)]
@@ -446,8 +446,8 @@ impl IntegerLikeValue for Value {
 
 #[cfg(test)]
 mod tests {
-    use gleaph_gql::ast::{AggregateFunc, Expr, ExprKind};
-    use gleaph_gql_planner::plan::{AggregateSpec, PhysicalPlan, PlanOp, ProjectColumn, Str};
+    use leaph_gql::ast::{AggregateFunc, Expr, ExprKind};
+    use leaph_gql_planner::plan::{AggregateSpec, PhysicalPlan, PlanOp, ProjectColumn, Str};
 
     use super::*;
 
@@ -718,7 +718,7 @@ mod tests {
     fn federated_merge_mode_extracts_having_filter() {
         let having = Expr::new(ExprKind::Compare {
             left: Box::new(Expr::var("cnt")),
-            op: gleaph_gql::ast::CmpOp::Gt,
+            op: leaph_gql::ast::CmpOp::Gt,
             right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(1)))),
         });
         let country = Expr::var("n");
@@ -767,7 +767,7 @@ mod tests {
     fn strip_post_aggregate_having_removes_filter_after_aggregate() {
         let having = Expr::new(ExprKind::Compare {
             left: Box::new(Expr::var("cnt")),
-            op: gleaph_gql::ast::CmpOp::Gt,
+            op: leaph_gql::ast::CmpOp::Gt,
             right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(1)))),
         });
         let mut plan = PhysicalPlan::from_ops(vec![
@@ -810,11 +810,11 @@ mod tests {
 
     #[test]
     fn federated_dispatch_plan_blob_strips_having_and_decodes() {
-        use gleaph_gql_planner::wire::decode_plan_bundle;
+        use leaph_gql_planner::wire::decode_plan_bundle;
 
         let having = Expr::new(ExprKind::Compare {
             left: Box::new(Expr::var("cnt")),
-            op: gleaph_gql::ast::CmpOp::Gt,
+            op: leaph_gql::ast::CmpOp::Gt,
             right: Box::new(Expr::new(ExprKind::Literal(Value::Int64(1)))),
         });
         let plan = PhysicalPlan::from_ops(vec![

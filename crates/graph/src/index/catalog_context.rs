@@ -570,11 +570,11 @@ mod tests {
     use crate::facade::GraphStore;
     use crate::index::edge_lookup;
     use crate::property::{PropertyValueChange, dispatch_property_index_ops};
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::{
         EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId, VertexLabelId,
     };
     use gleaph_graph_kernel::index::IndexedEdgeMembership;
+    use leaph_gql::Value;
 
     #[test]
     fn unindexed_edge_property_skips_equality_scan() {
@@ -589,7 +589,7 @@ mod tests {
             None,
             Some(&Value::Int64(3)),
         ));
-        let key = gleaph_gql::value_to_index_key_bytes(&Value::Int64(3))
+        let key = leaph_gql::value_to_index_key_bytes(&Value::Int64(3))
             .unwrap()
             .unwrap();
         let hits =
@@ -614,7 +614,7 @@ mod tests {
                 Value::Int64(3),
             )
             .expect("set");
-        let key = gleaph_gql::value_to_index_key_bytes(&Value::Int64(3))
+        let key = leaph_gql::value_to_index_key_bytes(&Value::Int64(3))
             .unwrap()
             .unwrap();
         let hits =
@@ -681,7 +681,7 @@ mod tests {
                 ..
             }] if *property_id == property.raw()
                 && *label_id == wire_label.raw()
-                && *payload_bytes == gleaph_gql::value_to_index_key_bytes(&Value::Float32(1.5)).unwrap().unwrap()
+                && *payload_bytes == leaph_gql::value_to_index_key_bytes(&Value::Float32(1.5)).unwrap().unwrap()
         ));
 
         store
@@ -711,7 +711,7 @@ mod tests {
                 payload_bytes,
                 ..
             }] if *property_id == property.raw()
-                && *payload_bytes == gleaph_gql::value_to_index_key_bytes(&Value::Float32(2.5)).unwrap().unwrap()
+                && *payload_bytes == leaph_gql::value_to_index_key_bytes(&Value::Float32(2.5)).unwrap().unwrap()
         ));
         store.set_federation_routing(None).expect("clear routing");
     }
@@ -802,7 +802,7 @@ mod tests {
                 payload_bytes,
                 ..
             }] if *property_id == field_property.raw()
-                && *payload_bytes == gleaph_gql::value_to_index_key_bytes(&Value::Float32(1.5)).unwrap().unwrap()
+                && *payload_bytes == leaph_gql::value_to_index_key_bytes(&Value::Float32(1.5)).unwrap().unwrap()
         ));
         store.set_federation_routing(None).expect("clear routing");
     }
@@ -966,7 +966,7 @@ mod tests {
     }
 
     fn int_key(value: i64) -> Vec<u8> {
-        gleaph_gql::value_to_index_key_bytes(&Value::Int64(value))
+        leaph_gql::value_to_index_key_bytes(&Value::Int64(value))
             .unwrap()
             .expect("Int64 index key")
     }

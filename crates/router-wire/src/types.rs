@@ -253,8 +253,8 @@ pub fn take_gql_row_field(row: &mut GqlRow, name: &str) -> Result<GqlValue, GqlW
 /// [`GqlWireDecodeError::UnsupportedValue`] for an extension other than a principal or a wide
 /// numeric value whose crate feature is off, and [`GqlWireDecodeError::Json`] when a float
 /// cannot be represented in JSON.
-// The workspace can unify `gleaph-gql-value/f128` through another dependent crate (e.g.
-// `gleaph-gql` default features) even when this crate's `nightly-f128` feature is disabled,
+// The workspace can unify `leaph-gql-value/f128` through another dependent crate (e.g.
+// `leaph-gql` default features) even when this crate's `nightly-f128` feature is disabled,
 // while a standalone build has no Float128 variant.
 #[allow(
     unreachable_patterns,

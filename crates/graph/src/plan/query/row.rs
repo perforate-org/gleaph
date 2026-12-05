@@ -1,9 +1,9 @@
-//! Column-oriented plan row storage using [`gleaph_gql_planner::BindingLayout`].
+//! Column-oriented plan row storage using [`leaph_gql_planner::BindingLayout`].
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use gleaph_gql_planner::{BindingLayout, PhysicalPlan};
+use leaph_gql_planner::{BindingLayout, PhysicalPlan};
 
 use super::executor::{ExpandDst, PlanBinding};
 
@@ -225,7 +225,7 @@ impl PlanRow {
     pub fn pad_unbound_with_null<'a>(&mut self, names: impl IntoIterator<Item = &'a String>) {
         for name in names {
             if !self.contains_key(name) {
-                self.insert(name.clone(), PlanBinding::Value(gleaph_gql::Value::Null));
+                self.insert(name.clone(), PlanBinding::Value(leaph_gql::Value::Null));
             }
         }
     }
@@ -497,8 +497,8 @@ pub type PlanQueryRow = PlanRow;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql_planner::BindingLayout;
     use gleaph_graph_kernel::entry::VertexId;
+    use leaph_gql_planner::BindingLayout;
 
     #[test]
     fn singleton_binding_detects_single_slot() {
@@ -506,7 +506,7 @@ mod tests {
         let row = PlanRow::with_layout_and_binding(
             layout,
             "p",
-            PlanBinding::Value(gleaph_gql::Value::Null),
+            PlanBinding::Value(leaph_gql::Value::Null),
         );
         assert!(row.is_singleton_binding("p"));
         assert!(!row.is_singleton_binding("q"));
@@ -514,7 +514,7 @@ mod tests {
 
     #[test]
     fn try_merge_indexed_rows_combine_disjoint_slots() {
-        use gleaph_gql_planner::{PlanOp, derive_binding_layout};
+        use leaph_gql_planner::{PlanOp, derive_binding_layout};
         let layout = Rc::new(derive_binding_layout(&[
             PlanOp::NodeScan {
                 variable: "a".into(),
@@ -614,7 +614,7 @@ mod tests {
 
     #[test]
     fn bind_unifies_a_projected_record_by_the_vertex_it_stands_for() {
-        let record = PlanBinding::Value(gleaph_gql::Value::Record(Vec::new()));
+        let record = PlanBinding::Value(leaph_gql::Value::Record(Vec::new()));
         let same = ExpandDst::Local(VertexId::from(1));
         let out = bound_a(1)
             .bind([("a", Bound::vertex(same, record.clone()))])
@@ -635,13 +635,13 @@ mod tests {
     #[test]
     fn bind_unifies_non_vertex_bindings_by_equality() {
         let mut row = PlanRow::new();
-        row.insert("x".into(), PlanBinding::Value(gleaph_gql::Value::Int64(1)));
+        row.insert("x".into(), PlanBinding::Value(leaph_gql::Value::Int64(1)));
         assert!(
-            row.bind([("x", PlanBinding::Value(gleaph_gql::Value::Int64(1)).into())])
+            row.bind([("x", PlanBinding::Value(leaph_gql::Value::Int64(1)).into())])
                 .is_some()
         );
         assert!(
-            row.bind([("x", PlanBinding::Value(gleaph_gql::Value::Int64(2)).into())])
+            row.bind([("x", PlanBinding::Value(leaph_gql::Value::Int64(2)).into())])
                 .is_none()
         );
     }
@@ -661,11 +661,11 @@ mod tests {
     #[test]
     fn introduce_adds_a_new_variable_and_rejects_a_bound_one() {
         let mut row = bound_a(1);
-        row.introduce("x".into(), PlanBinding::Value(gleaph_gql::Value::Int64(1)))
+        row.introduce("x".into(), PlanBinding::Value(leaph_gql::Value::Int64(1)))
             .expect("new variable");
         assert!(row.get("x").is_some());
         let err = row
-            .introduce("a".into(), PlanBinding::Value(gleaph_gql::Value::Int64(2)))
+            .introduce("a".into(), PlanBinding::Value(leaph_gql::Value::Int64(2)))
             .expect_err("a is bound");
         assert!(matches!(
             err,
@@ -685,7 +685,7 @@ mod tests {
         assert_eq!(vertex_in(&row, "a"), Some(VertexId::from(1)));
         assert_eq!(
             row.get("b"),
-            Some(&PlanBinding::Value(gleaph_gql::Value::Null))
+            Some(&PlanBinding::Value(leaph_gql::Value::Null))
         );
     }
 
@@ -700,7 +700,7 @@ mod tests {
     #[test]
     fn spill_map_row_stores_bindings_outside_layout() {
         let mut row = PlanRow::new();
-        row.insert("extra".into(), PlanBinding::Value(gleaph_gql::Value::Null));
+        row.insert("extra".into(), PlanBinding::Value(leaph_gql::Value::Null));
         assert_eq!(row.binding_count(), 1);
         assert!(row.get("extra").is_some());
         assert!(!row.contains_key("missing"));
@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn empty_row_for_plan_uses_layout_when_present() {
-        use gleaph_gql_planner::{PhysicalPlan, PlanOp};
+        use leaph_gql_planner::{PhysicalPlan, PlanOp};
         let ops = vec![PlanOp::NodeScan {
             variable: "n".into(),
             label: None,

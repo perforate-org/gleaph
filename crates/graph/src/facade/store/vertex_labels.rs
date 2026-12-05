@@ -2,10 +2,10 @@
 
 use super::super::stable::vertex_labels::VertexLabelStore;
 use super::error::GraphStoreError;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::VertexLabelId;
 use gleaph_graph_kernel::plan_exec::{MutationId, ResolvedLabelTable};
+use leaph_gql::Value;
 
 use super::GraphStore;
 

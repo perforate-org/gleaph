@@ -7,10 +7,6 @@ use std::collections::BTreeMap;
 use jiff::Unit;
 
 use crate::edge_inline_property_scalar_codec::decode_edge_inline_property_scalar;
-use gleaph_gql::Value;
-use gleaph_gql::ast::{CmpOp, DurationQualifier, Expr, ExprKind, ObjectName, TruthValue};
-use gleaph_gql::types::LabelExpr;
-use gleaph_gql_planner::plan::{ProjectColumn, Str};
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{EdgeLabelId, EdgeSlotIndex, PropertyId};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
@@ -18,6 +14,10 @@ use gleaph_graph_kernel::path::GraphPathVertexId;
 use gleaph_graph_kernel::plan_exec::{
     ResolvedInlineSchema, ResolvedInlineStructField, ResolvedLabelTable,
 };
+use leaph_gql::Value;
+use leaph_gql::ast::{CmpOp, DurationQualifier, Expr, ExprKind, ObjectName, TruthValue};
+use leaph_gql::types::LabelExpr;
+use leaph_gql_planner::plan::{ProjectColumn, Str};
 
 use super::super::error::PlanQueryError;
 use super::super::row::PlanRow;
@@ -734,50 +734,50 @@ impl QueryExprEvaluator<'_> {
             ExprKind::CurrentLocalTime => Ok(current_local_time_value()),
             ExprKind::DateLiteral(args) | ExprKind::DateFunction(args) => self
                 .eval_temporal_constructor(row, args, "DATE", |s| {
-                    gleaph_gql::temporal::parse_date(s).map(Value::Date)
+                    leaph_gql::temporal::parse_date(s).map(Value::Date)
                 }),
             ExprKind::TimeLiteral(args) | ExprKind::TimeFunction(args) => self
                 .eval_temporal_constructor(row, args, "TIME", |s| {
-                    gleaph_gql::temporal::parse_time(s).map(Value::LocalTime)
+                    leaph_gql::temporal::parse_time(s).map(Value::LocalTime)
                 }),
             ExprKind::LocalTimeFunction(args) => {
                 self.eval_temporal_constructor(row, args, "LOCAL_TIME", |s| {
-                    gleaph_gql::temporal::parse_local_time(s).map(Value::LocalTime)
+                    leaph_gql::temporal::parse_local_time(s).map(Value::LocalTime)
                 })
             }
             ExprKind::ZonedTimeFunction(args) => {
                 self.eval_temporal_constructor(row, args, "ZONED_TIME", |s| {
-                    gleaph_gql::temporal::parse_zoned_time(s)
+                    leaph_gql::temporal::parse_zoned_time(s)
                         .map(|(nanos, tz)| Value::ZonedTime(nanos, tz))
                 })
             }
             ExprKind::DatetimeLiteral(args) => {
                 self.eval_temporal_constructor(row, args, "DATETIME", |s| {
-                    gleaph_gql::temporal::parse_datetime(s)
+                    leaph_gql::temporal::parse_datetime(s)
                         .map(|(secs, nanos)| Value::DateTime(secs, nanos))
                 })
             }
             ExprKind::LocalDatetimeFunction(args) => {
                 self.eval_temporal_constructor(row, args, "LOCAL_DATETIME", |s| {
-                    gleaph_gql::temporal::parse_local_datetime(s)
+                    leaph_gql::temporal::parse_local_datetime(s)
                         .map(|(secs, nanos)| Value::LocalDateTime(secs, nanos))
                 })
             }
             ExprKind::ZonedDatetimeFunction(args) => {
                 self.eval_temporal_constructor(row, args, "ZONED_DATETIME", |s| {
-                    gleaph_gql::temporal::parse_zoned_datetime(s)
+                    leaph_gql::temporal::parse_zoned_datetime(s)
                         .map(|(secs, nanos, tz)| Value::ZonedDateTime(secs, nanos, tz))
                 })
             }
             ExprKind::TimestampLiteral(args) => {
                 self.eval_temporal_constructor(row, args, "TIMESTAMP", |s| {
-                    gleaph_gql::temporal::parse_local_datetime(s)
+                    leaph_gql::temporal::parse_local_datetime(s)
                         .map(|(secs, nanos)| Value::LocalDateTime(secs, nanos))
                 })
             }
             ExprKind::DurationLiteral(args) | ExprKind::DurationFunction(args) => self
                 .eval_temporal_constructor(row, args, "DURATION", |s| {
-                    gleaph_gql::temporal::parse_duration(s)
+                    leaph_gql::temporal::parse_duration(s)
                         .map(|(months, nanos)| Value::Duration(months, nanos))
                 }),
             ExprKind::DurationBetween {
@@ -1610,7 +1610,7 @@ fn property_from_value(value: &Value, property: &str) -> Value {
 /// Operands must be the same kind (`Date`/`Date`, `LocalDateTime`/`LocalDateTime`,
 /// `ZonedDateTime`/`ZonedDateTime`). Time-only values and mixed types are rejected.
 fn temporal_year_month_span(left: &Value, right: &Value) -> Result<i32, PlanQueryError> {
-    use gleaph_gql::temporal::{date_to_jiff, datetime_to_jiff, zoned_datetime_to_jiff};
+    use leaph_gql::temporal::{date_to_jiff, datetime_to_jiff, zoned_datetime_to_jiff};
     let invalid = || PlanQueryError::InvalidExpressionValue {
         expression: "DURATION_BETWEEN operands must be matching temporal instant types".to_owned(),
     };
@@ -1671,7 +1671,7 @@ fn temporal_year_month_span(left: &Value, right: &Value) -> Result<i32, PlanQuer
 }
 
 fn temporal_nanos_between(left: &Value, right: &Value) -> Result<i64, PlanQueryError> {
-    use gleaph_gql::temporal::{date_to_jiff, datetime_to_jiff, zoned_datetime_to_jiff};
+    use leaph_gql::temporal::{date_to_jiff, datetime_to_jiff, zoned_datetime_to_jiff};
     let invalid = || PlanQueryError::InvalidExpressionValue {
         expression: "DURATION_BETWEEN operands must be matching temporal instant types".to_owned(),
     };
@@ -1779,8 +1779,6 @@ mod tests {
     use super::super::test_support::*;
     use super::try_read_inline_edge_property;
     use crate::plan::query::executor::eval::record_property;
-    #[cfg(feature = "cypher")]
-    use gleaph_gql::ast::StringPredicateKind;
     use gleaph_graph_kernel::entry::{
         Edge, EdgeInlinePropertyBytes, EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile,
         EdgeLabelId, EdgeSlotIndex, PropertyId,
@@ -1790,6 +1788,8 @@ mod tests {
         ResolvedVertexLabel,
     };
     use half::f16;
+    #[cfg(feature = "cypher")]
+    use leaph_gql::ast::StringPredicateKind;
 
     /// A one-slot layout row is not a one-binding row. A row with nothing bound materializes
     /// nothing, and an unbound slot with a binding kept outside the layout, or a bound slot with
@@ -1799,8 +1799,8 @@ mod tests {
     fn value_row_with_reads_every_binding_of_a_one_slot_layout_row() {
         use crate::plan::query::executor::PlanBinding;
         use crate::plan::query::row::PlanRow;
-        use gleaph_gql_planner::BindingLayout;
         use gleaph_graph_kernel::federation::ElementIdEncodingKey;
+        use leaph_gql_planner::BindingLayout;
         use std::rc::Rc;
 
         let store = GraphStore::new();
@@ -1935,7 +1935,7 @@ mod tests {
         assert_eq!(
             result.rows[0].get("d"),
             Some(&Value::Date(
-                gleaph_gql::temporal::parse_date("2025-07-13").unwrap()
+                leaph_gql::temporal::parse_date("2025-07-13").unwrap()
             ))
         );
     }
@@ -1954,7 +1954,7 @@ mod tests {
         assert_eq!(
             result.rows[0].get("t"),
             Some(&Value::LocalTime(
-                gleaph_gql::temporal::parse_time("14:30:00.123456789").unwrap()
+                leaph_gql::temporal::parse_time("14:30:00.123456789").unwrap()
             ))
         );
     }
@@ -1973,7 +1973,7 @@ mod tests {
         assert_eq!(
             result.rows[0].get("t"),
             Some(&Value::LocalTime(
-                gleaph_gql::temporal::parse_time("14:30:00").unwrap()
+                leaph_gql::temporal::parse_time("14:30:00").unwrap()
             ))
         );
     }
@@ -1993,7 +1993,7 @@ mod tests {
         assert_eq!(
             result.rows[0].get("t"),
             Some(&Value::LocalTime(
-                gleaph_gql::temporal::parse_local_time("14:30:00").unwrap()
+                leaph_gql::temporal::parse_local_time("14:30:00").unwrap()
             ))
         );
     }
@@ -2011,7 +2011,7 @@ mod tests {
             .execute_plan_query(&plan, &params(), GqlExecutionContext::default())
             .expect("execute zoned time constructor");
         assert_eq!(result.rows.len(), 1);
-        let (nanos, tz) = gleaph_gql::temporal::parse_zoned_time("14:30:00+09:00").unwrap();
+        let (nanos, tz) = leaph_gql::temporal::parse_zoned_time("14:30:00+09:00").unwrap();
         assert_eq!(result.rows[0].get("t"), Some(&Value::ZonedTime(nanos, tz)));
     }
 
@@ -2027,7 +2027,7 @@ mod tests {
             .execute_plan_query(&plan, &params(), GqlExecutionContext::default())
             .expect("execute datetime literal");
         assert_eq!(result.rows.len(), 1);
-        let (secs, nanos) = gleaph_gql::temporal::parse_datetime("2025-07-13T14:30:00").unwrap();
+        let (secs, nanos) = leaph_gql::temporal::parse_datetime("2025-07-13T14:30:00").unwrap();
         assert_eq!(
             result.rows[0].get("dt"),
             Some(&Value::DateTime(secs, nanos))
@@ -2051,7 +2051,7 @@ mod tests {
             .expect("execute local datetime constructor");
         assert_eq!(result.rows.len(), 1);
         let (secs, nanos) =
-            gleaph_gql::temporal::parse_local_datetime("2025-07-13T14:30:00").unwrap();
+            leaph_gql::temporal::parse_local_datetime("2025-07-13T14:30:00").unwrap();
         assert_eq!(
             result.rows[0].get("dt"),
             Some(&Value::LocalDateTime(secs, nanos))
@@ -2075,7 +2075,7 @@ mod tests {
             .expect("execute zoned datetime constructor");
         assert_eq!(result.rows.len(), 1);
         let (secs, nanos, tz) =
-            gleaph_gql::temporal::parse_zoned_datetime("2025-07-13T14:30:00+09:00").unwrap();
+            leaph_gql::temporal::parse_zoned_datetime("2025-07-13T14:30:00+09:00").unwrap();
         assert_eq!(
             result.rows[0].get("dt"),
             Some(&Value::ZonedDateTime(secs, nanos, tz))
@@ -2096,7 +2096,7 @@ mod tests {
             .expect("execute timestamp literal");
         assert_eq!(result.rows.len(), 1);
         let (secs, nanos) =
-            gleaph_gql::temporal::parse_local_datetime("2025-07-13T14:30:00").unwrap();
+            leaph_gql::temporal::parse_local_datetime("2025-07-13T14:30:00").unwrap();
         assert_eq!(
             result.rows[0].get("ts"),
             Some(&Value::LocalDateTime(secs, nanos))
@@ -2115,7 +2115,7 @@ mod tests {
             .execute_plan_query(&plan, &params(), GqlExecutionContext::default())
             .expect("execute duration constructor");
         assert_eq!(result.rows.len(), 1);
-        let (months, nanos) = gleaph_gql::temporal::parse_duration("P1DT2H3M4.5S").unwrap();
+        let (months, nanos) = leaph_gql::temporal::parse_duration("P1DT2H3M4.5S").unwrap();
         assert_eq!(
             result.rows[0].get("dur"),
             Some(&Value::Duration(months, nanos))
@@ -2990,12 +2990,12 @@ mod tests {
         let store = seed_in_list_store();
         let lhs = Expr::new(ExprKind::BinaryOp {
             left: Box::new(prop("n", "age")),
-            op: gleaph_gql::ast::BinaryOp::Sub,
+            op: leaph_gql::ast::BinaryOp::Sub,
             right: Box::new(literal(Value::Int64(25))),
         });
         let element_add = Expr::new(ExprKind::BinaryOp {
             left: Box::new(literal(Value::Int64(10))),
-            op: gleaph_gql::ast::BinaryOp::Add,
+            op: leaph_gql::ast::BinaryOp::Add,
             right: Box::new(literal(Value::Int64(2))),
         });
         let result = run_in_list_filter(
@@ -3270,7 +3270,7 @@ mod tests {
         let store = seed_string_predicate_store();
         let pattern = Expr::new(ExprKind::BinaryOp {
             left: Box::new(literal(Value::Text("Str".into()))),
-            op: gleaph_gql::ast::BinaryOp::Add,
+            op: leaph_gql::ast::BinaryOp::Add,
             right: Box::new(literal(Value::Text("Pred".into()))),
         });
         let result = run_string_pred_filter(
@@ -3712,7 +3712,7 @@ mod tests {
 
     #[test]
     fn case_searched_skips_untaken_invalid_result() {
-        use gleaph_gql::ast::WhenClause;
+        use leaph_gql::ast::WhenClause;
         let expr = Expr::new(ExprKind::CaseSearched {
             when_clauses: vec![WhenClause {
                 span: Span::DUMMY,
@@ -3728,7 +3728,7 @@ mod tests {
 
     #[test]
     fn case_searched_unknown_skips_invalid_then() {
-        use gleaph_gql::ast::WhenClause;
+        use leaph_gql::ast::WhenClause;
         let expr = Expr::new(ExprKind::CaseSearched {
             when_clauses: vec![
                 WhenClause {
@@ -3751,7 +3751,7 @@ mod tests {
 
     #[test]
     fn case_simple_skips_untaken_invalid_result() {
-        use gleaph_gql::ast::WhenClause;
+        use leaph_gql::ast::WhenClause;
         let expr = Expr::new(ExprKind::CaseSimple {
             operand: Box::new(Expr::new(ExprKind::Literal(Value::Int32(0)))),
             when_clauses: vec![WhenClause {
@@ -3768,7 +3768,7 @@ mod tests {
 
     #[test]
     fn case_searched_unknown_condition_falls_through() {
-        use gleaph_gql::ast::WhenClause;
+        use leaph_gql::ast::WhenClause;
         let expr = Expr::new(ExprKind::CaseSearched {
             when_clauses: vec![
                 WhenClause {
@@ -3789,7 +3789,7 @@ mod tests {
 
     #[test]
     fn case_searched_all_unknown_uses_else() {
-        use gleaph_gql::ast::WhenClause;
+        use leaph_gql::ast::WhenClause;
         let expr = Expr::new(ExprKind::CaseSearched {
             when_clauses: vec![WhenClause {
                 span: Span::DUMMY,
@@ -3803,7 +3803,7 @@ mod tests {
 
     #[test]
     fn case_simple_skips_incomparable_when_and_uses_else() {
-        use gleaph_gql::ast::WhenClause;
+        use leaph_gql::ast::WhenClause;
         let expr = Expr::new(ExprKind::CaseSimple {
             operand: Box::new(Expr::new(ExprKind::Literal(Value::Int32(1)))),
             when_clauses: vec![WhenClause {

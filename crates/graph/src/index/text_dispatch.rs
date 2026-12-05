@@ -29,9 +29,9 @@ use crate::facade::GraphStore;
 use crate::index::text_catalog_context::{self, IndexedTextSpec};
 use crate::index::text_pending::{self, TextDocumentOp, TextDocumentOpKind};
 use crate::property::PropertyValueChange;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::PropertyEntity;
 use gleaph_graph_kernel::entry::VertexId;
+use leaph_gql::Value;
 
 /// Enqueues the document mutation implied by one canonical **vertex** property transition.
 ///

@@ -13,12 +13,12 @@ use body_probe::probe::{self as chunks, BUDGET, Body, BodyMemory, LARGE};
 use chunks::extents::{self, Arena, BodyAddress};
 #[cfg(test)]
 use chunks::{Chunk, Io};
-use gleaph_gql::Value;
-#[cfg(test)]
-use gleaph_gql::ValueBinaryError;
 use gleaph_graph_kernel::entry::PropertyId;
 use gleaph_graph_kernel::entry::VertexId;
 use ic_stable_structures::{Memory, StableBTreeMap, Storable, storable::Bound};
+use leaph_gql::Value;
+#[cfg(test)]
+use leaph_gql::ValueBinaryError;
 #[cfg(test)]
 use std::rc::Rc;
 use std::{borrow::Cow, collections::BTreeMap, fmt::Debug};
@@ -1513,17 +1513,17 @@ mod native {
             f.write_str("unencodable fixture")
         }
     }
-    impl gleaph_gql::ExtensionValue for Unencodable {
+    impl leaph_gql::ExtensionValue for Unencodable {
         fn type_name(&self) -> &'static str {
             "unencodable fixture"
         }
-        fn clone_box(&self) -> Box<dyn gleaph_gql::ExtensionValue> {
+        fn clone_box(&self) -> Box<dyn leaph_gql::ExtensionValue> {
             Box::new(self.clone())
         }
-        fn eq_ext(&self, other: &dyn gleaph_gql::ExtensionValue) -> bool {
+        fn eq_ext(&self, other: &dyn leaph_gql::ExtensionValue) -> bool {
             other.as_any().is::<Self>()
         }
-        fn cmp_ext(&self, other: &dyn gleaph_gql::ExtensionValue) -> Option<std::cmp::Ordering> {
+        fn cmp_ext(&self, other: &dyn leaph_gql::ExtensionValue) -> Option<std::cmp::Ordering> {
             other
                 .as_any()
                 .is::<Self>()

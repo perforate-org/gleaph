@@ -23,7 +23,6 @@
 )]
 
 use candid::{Decode, Encode, Principal};
-use gleaph_gql::Value;
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
@@ -38,6 +37,7 @@ use gleaph_pocket_ic_tests::{
     gql_query_with_params_as_admin, install_federation, install_vector_canister,
 };
 use gleaph_router::types::AdminAttachVectorIndexShardArgs;
+use leaph_gql::Value;
 
 const EMBEDDING_NAME: &str = "adr0034_doc_vec";
 const INDEX_ID: u32 = 1;

@@ -7,7 +7,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use candid::Principal;
-use gleaph_gql::ast::{GraphTypeDefinition, GraphTypeElement, ValueType};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_prepared_api::{OperationKind, Parameter, PreparedOperation, SemanticType};
 use gleaph_routing_wire::{
@@ -15,6 +14,7 @@ use gleaph_routing_wire::{
     GeneralParameter, GeneralProperty, GeneralRoutingContext, MAX_GENERAL_OPERATIONS,
     general_context_fingerprint,
 };
+use leaph_gql::ast::{GraphTypeDefinition, GraphTypeElement, ValueType};
 
 use crate::facade::stable::ROUTER_PREPARED_PLANS;
 use crate::facade::stable::graph_type_catalog::parsed_graph_type_definition_for_graph_id;
@@ -125,7 +125,7 @@ fn value_type_name(value_type: &ValueType) -> &'static str {
 /// Node-type endpoints resolve through the labels declared on that node type. A named label
 /// endpoint is already a runtime label.
 fn endpoint_labels(
-    endpoint: &gleaph_gql::ast::EdgeEndpoint,
+    endpoint: &leaph_gql::ast::EdgeEndpoint,
     node_labels: &BTreeMap<String, BTreeSet<String>>,
 ) -> Vec<String> {
     if let Some(label) = &endpoint.label {
@@ -439,8 +439,8 @@ pub(crate) fn context_for_graph(
 
 #[cfg(test)]
 mod tests {
-    use gleaph_gql::ast::{Statement, StatementBlock};
-    use gleaph_gql::parser;
+    use leaph_gql::ast::{Statement, StatementBlock};
+    use leaph_gql::parser;
 
     use super::*;
 

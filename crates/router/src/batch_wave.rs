@@ -48,11 +48,11 @@ pub(crate) struct PreparedMutation {
     /// Encoded plan blob ready for Graph.
     pub plan_blob: Vec<u8>,
     /// Decoded parameter map.
-    pub pmap: BTreeMap<String, gleaph_gql::Value>,
+    pub pmap: BTreeMap<String, leaph_gql::Value>,
     /// Raw params blob.
     pub params: Vec<u8>,
     /// Execution mode.
     pub mode: gleaph_graph_kernel::plan_exec::GqlExecutionMode,
     /// Physical plans (needed for post-dispatch hot-vertex finalization).
-    pub plans: Vec<gleaph_gql_planner::PhysicalPlan>,
+    pub plans: Vec<leaph_gql_planner::PhysicalPlan>,
 }

@@ -3,7 +3,7 @@ name = "gleaph-gql-ic"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "Internet Computer types as gleaph-gql Value::Extension (Candid Principal, etc.)"
+description = "Internet Computer types as leaph-gql Value::Extension (Candid Principal, etc.)"
 
 [dependencies]
 candid.workspace = true
@@ -11,7 +11,7 @@ f256.workspace = true
 half.workspace = true
 ethnum.workspace = true
 rust_decimal.workspace = true
-gleaph-gql = { path = "../gql", features = [
+leaph-gql = { workspace = true, features = [
     "ast-rkyv-no-span",
     "f128",
     "f256",

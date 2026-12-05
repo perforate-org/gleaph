@@ -3,14 +3,14 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
-use gleaph_gql::ast::{
-    GraphTypeDefinition, GraphTypeElement, GraphTypeSpec, Statement, StatementBlock,
-};
-use gleaph_gql::type_check::{GraphTypePropertySchema, NoSchema, PropertySchema};
-use gleaph_gql::validate::SessionGraphSeed;
 use gleaph_graph_catalog::{CatalogError, GraphNameLookup, object_name_key};
 use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::plan_exec::EdgeOrderingPolicy;
+use leaph_gql::ast::{
+    GraphTypeDefinition, GraphTypeElement, GraphTypeSpec, Statement, StatementBlock,
+};
+use leaph_gql::type_check::{GraphTypePropertySchema, NoSchema, PropertySchema};
+use leaph_gql::validate::SessionGraphSeed;
 
 use super::ROUTER_GQL_GRAPH_CATALOG;
 use super::ROUTER_GRAPH_TYPE_CATALOG;
@@ -403,6 +403,6 @@ pub(crate) fn validate_block_schema_for_graph(
     let open = NoSchema;
     let mut typed = None;
     let schema = property_schema_for_planning(graph_id, &open, &mut typed)?;
-    gleaph_gql::validate::validate_block_schema_with_seed(block, Some(seed), schema)
+    leaph_gql::validate::validate_block_schema_with_seed(block, Some(seed), schema)
         .map_err(|e| RouterError::InvalidArgument(e.to_string()))
 }

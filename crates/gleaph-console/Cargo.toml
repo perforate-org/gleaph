@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [dependencies]
-gleaph-gql = { workspace = true }
+leaph-gql = { workspace = true }
 gleaph-result-table = { workspace = true }
 graph-view-core = { workspace = true, default-features = false }
 graph-view-rune = { workspace = true }

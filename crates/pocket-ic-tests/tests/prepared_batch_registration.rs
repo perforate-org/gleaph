@@ -10,7 +10,6 @@
 )]
 
 use candid::{Decode, Encode};
-use gleaph_gql::Value;
 use gleaph_gql_ic::wire::encode_gql_params_blob;
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_pocket_ic_tests::{
@@ -21,6 +20,7 @@ use gleaph_prepared_api::{
     OperationKind, PreparedOperation, PreparedOperationRecord, PreparedRegistration, ResultSchema,
     SemanticType,
 };
+use leaph_gql::Value;
 
 /// ADR 0061 batch bound; the Router rejects a batch above this many operations.
 const MAX_PREPARED_BATCH: usize = 32;

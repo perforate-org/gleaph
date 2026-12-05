@@ -6,8 +6,8 @@
 //! them 256 times.
 
 use canbench_rs::bench;
-use gleaph_gql_planner::plan::{PhysicalPlan, PlanOp};
-use gleaph_gql_planner::wire::encode_block_plans;
+use leaph_gql_planner::plan::{PhysicalPlan, PlanOp};
+use leaph_gql_planner::wire::encode_block_plans;
 use std::hint::black_box;
 
 use crate::index::plan_cache::{

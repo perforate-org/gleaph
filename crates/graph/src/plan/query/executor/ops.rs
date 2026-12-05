@@ -3,11 +3,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::pin::Pin;
 
-use gleaph_gql::Value;
-use gleaph_gql_planner::plan::{InlineProcedureScope, PhysicalPlan, PlanOp};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::plan_exec::ResolvedSearchWire;
 use gleaph_graph_kernel::vector_index::MAX_VECTOR_SEARCH_TOP_K;
+use leaph_gql::Value;
+use leaph_gql_planner::plan::{InlineProcedureScope, PhysicalPlan, PlanOp};
 
 #[cfg(all(feature = "canbench", target_family = "wasm"))]
 use canbench_rs::bench_scope;
@@ -774,7 +774,7 @@ pub(crate) fn execute_ops_from<'a>(
                     // When the pipeline prefix delivers rows ascending by
                     // this TopK's single key, stop consuming at the tie-group boundary
                     // past the survivors instead of materializing a full sort.
-                    if gleaph_gql_planner::ordered_delivery::index_ordered_delivery_active(
+                    if leaph_gql_planner::ordered_delivery::index_ordered_delivery_active(
                         &ops[..op_idx],
                         order_by,
                     )
@@ -2477,7 +2477,7 @@ mod tests {
 
     // ──── SemiApply execution matrix ([ADR 0082]) ────
 
-    use gleaph_gql_planner::plan::SemiHop;
+    use leaph_gql_planner::plan::SemiHop;
 
     /// Terminal conjunct `<variable>.principal_id = 'caller-x'`.
     fn principal_eq(variable: &str) -> Expr {
@@ -2523,7 +2523,7 @@ mod tests {
         }]
     }
 
-    fn semi_apply_doc_plan(sub_plan: Vec<PlanOp>) -> gleaph_gql_planner::PhysicalPlan {
+    fn semi_apply_doc_plan(sub_plan: Vec<PlanOp>) -> leaph_gql_planner::PhysicalPlan {
         let hops = vec![SemiHop {
             edge_label: "GRANTED_TO".into(),
             direction: EdgeDirection::PointingRight,

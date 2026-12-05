@@ -1,7 +1,7 @@
 //! GQL program kind vs IC call kind (query / update) validation.
 
-use gleaph_gql::program_modification::ProgramModificationFlags;
 use gleaph_graph_kernel::plan_exec::GqlExecutionMode;
+use leaph_gql::program_modification::ProgramModificationFlags;
 
 use crate::state::RouterError;
 
@@ -78,7 +78,7 @@ pub fn check_prepared_execution_path(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::program_modification::ProgramModificationFlags;
+    use leaph_gql::program_modification::ProgramModificationFlags;
 
     #[test]
     fn rejects_write_program_on_query_call() {

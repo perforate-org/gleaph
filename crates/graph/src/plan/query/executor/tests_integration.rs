@@ -1,8 +1,8 @@
 //! Cross-cutting planner integration tests.
 
 use super::test_support::*;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::plan_exec::{ResolvedLabelTable, ResolvedPropertyTable};
+use leaph_gql::Value;
 
 #[test]
 fn explicit_empty_resolved_table_fails_labeled_node_scan() {

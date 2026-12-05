@@ -5,12 +5,12 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use candid::Principal;
-use gleaph_gql::Value;
-use gleaph_gql_planner::plan::AggregateSpec;
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::plan_exec::{
     ResolvedLabelTable, ResolvedPropertyTable, SearchChainReceiptRecord,
 };
+use leaph_gql::Value;
+use leaph_gql_planner::plan::AggregateSpec;
 
 use crate::facade::{GraphStore, assert_no_canonical_segment};
 use crate::federation::StandaloneFederation;

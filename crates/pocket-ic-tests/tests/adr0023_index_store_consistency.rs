@@ -28,7 +28,6 @@
 )]
 
 use candid::{Decode, Encode};
-use gleaph_gql::{Value, value_to_index_key_bytes};
 use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId, RouterError};
 use gleaph_graph_kernel::index::{IndexedPropertyCatalog, PhysicalIndexId, PostingHit};
@@ -45,6 +44,7 @@ use gleaph_pocket_ic_tests::{
     gql_query_as_admin, gql_query_as_admin_with_read_mode, graph_index_pending_min_mutation_id,
     install_single_shard_federation, wasm_bytes,
 };
+use leaph_gql::{Value, value_to_index_key_bytes};
 
 const INDEX_VERTEX_LABEL: &str = "Person";
 const INDEX_AGE_NAME: &str = "adr0023_vertex_age";

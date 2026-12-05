@@ -2,13 +2,13 @@
 //!
 //! Cross-shard expand is not implemented; see `design/federation/query-semantics.md`.
 
-use gleaph_gql::Value;
-use gleaph_gql::types::EdgeDirection;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeLabelId};
 use gleaph_graph_kernel::federation::{
     FederatedExpandArgs, FederatedExpandDirection, FederatedExpandNeighbor, GlobalVertexId,
 };
+use leaph_gql::Value;
+use leaph_gql::types::EdgeDirection;
 
 use crate::facade::GraphStore;
 use crate::plan::{PlanBinding, PlanQueryError};

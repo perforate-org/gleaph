@@ -16,41 +16,11 @@
 //!
 //! See `design/gql/extension-syntax.md` and `design/adr/0034-gleaph-gql-extension-syntax.md`.
 
-/// A canonical dotted name such as `GLEAPH.VECTOR.L2_SQUARED`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct QualifiedName {
-    parts: &'static [&'static str],
-}
-
-impl QualifiedName {
-    #[must_use]
-    pub const fn new(parts: &'static [&'static str]) -> Self {
-        Self { parts }
-    }
-
-    #[must_use]
-    pub fn parts(&self) -> &'static [&'static str] {
-        self.parts
-    }
-
-    /// True when `parts` has the same length and each part matches exactly.
-    pub fn matches_exact(&self, parts: &[impl AsRef<str>]) -> bool {
-        parts.len() == self.parts.len()
-            && parts
-                .iter()
-                .zip(self.parts)
-                .all(|(part, expected)| part.as_ref() == *expected)
-    }
-
-    /// True when `parts` has the same length and each part matches ignoring ASCII case.
-    pub fn matches_ascii_case_insensitive(&self, parts: &[impl AsRef<str>]) -> bool {
-        parts.len() == self.parts.len()
-            && parts
-                .iter()
-                .zip(self.parts)
-                .all(|(part, expected)| part.as_ref().eq_ignore_ascii_case(expected))
-    }
-}
+// `QualifiedName` and the vector function names are defined with the GQL front end, whose
+// planner recognises them; this manifest records what they mean in Gleaph.
+pub use leaph_gql_keywords::dialect::{
+    GLEAPH_VECTOR_COSINE_DISTANCE, GLEAPH_VECTOR_DOT, GLEAPH_VECTOR_L2_SQUARED, QualifiedName,
+};
 
 /// Syntax class of a Gleaph GQL extension.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -136,17 +106,6 @@ pub const COST: QualifiedName = QualifiedName::new(&["COST"]);
 
 /// `INSERTION` — the query-time edge insertion-order key (`ORDER BY INSERTION(e)`, ADR 0052).
 pub const INSERTION: QualifiedName = QualifiedName::new(&["INSERTION"]);
-
-/// `GLEAPH.VECTOR.L2_SQUARED`
-pub const GLEAPH_VECTOR_L2_SQUARED: QualifiedName =
-    QualifiedName::new(&["GLEAPH", "VECTOR", "L2_SQUARED"]);
-
-/// `GLEAPH.VECTOR.COSINE_DISTANCE`
-pub const GLEAPH_VECTOR_COSINE_DISTANCE: QualifiedName =
-    QualifiedName::new(&["GLEAPH", "VECTOR", "COSINE_DISTANCE"]);
-
-/// `GLEAPH.VECTOR.DOT`
-pub const GLEAPH_VECTOR_DOT: QualifiedName = QualifiedName::new(&["GLEAPH", "VECTOR", "DOT"]);
 
 /// `GLEAPH.FINALIZE_BULK_INGEST`
 pub const GLEAPH_FINALIZE_BULK_INGEST: QualifiedName =

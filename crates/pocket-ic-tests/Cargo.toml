@@ -78,8 +78,8 @@ candid.workspace = true
 gleaph-artifact-api.workspace = true
 gleaph-bulk-load-api.workspace = true
 gleaph-codegen.workspace = true
-gleaph-gql = { workspace = true }
-gleaph-gql-planner = { path = "../gql-planner", features = ["plan-wire"] }
+leaph-gql = { workspace = true }
+leaph-gql-planner = { workspace = true, features = ["plan-wire"] }
 gleaph-gql-ic.workspace = true
 gleaph-gql-ic-wire.workspace = true
 gleaph-graph-kernel.workspace = true

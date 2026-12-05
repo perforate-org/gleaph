@@ -15,7 +15,7 @@ Use benchmarks for performance-sensitive paths, especially storage, traversal, i
 
 Use canbench by default for Rust code that is Internet Computer-facing or canister-relevant.
 
-For crates that are not directly tied to the Internet Computer, such as gleaph-gql and gleaph-gql-planner, consider using criterion when it is a better fit.
+For crates that are not directly tied to the Internet Computer, such as leaph-gql and leaph-gql-planner, consider using criterion when it is a better fit.
 
 ## Running Benchmarks
 

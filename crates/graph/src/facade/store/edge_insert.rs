@@ -1,11 +1,11 @@
 //! `GraphStore` `edge_insert` implementation.
 
 use crate::facade::topology::insert::{EdgeEnds, Placement};
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeLabelId, PropertyId};
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
 use gleaph_graph_kernel::index::IndexBuildSubject;
 use gleaph_graph_kernel::plan_exec::MutationId;
+use leaph_gql::Value;
 
 use super::GraphStore;
 use super::adjacency::{EdgeInsertSpec, journal_edge_insert};

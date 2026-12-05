@@ -3535,12 +3535,12 @@ dependencies = [
  "f256",
  "gleaph-gql-ic-wire",
  "gleaph-gql-params",
- "gleaph-gql-value",
  "gleaph-prepared-api",
  "gleaph-router-wire",
  "half 2.7.1",
  "ic-cdk",
  "ic_principal",
+ "leaph-gql-value",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -3558,11 +3558,9 @@ dependencies = [
  "gleaph-artifact-api",
  "gleaph-bulk-load-api",
  "gleaph-codegen",
- "gleaph-gql",
  "gleaph-gql-ic",
  "gleaph-gql-ic-wire",
  "gleaph-gql-params",
- "gleaph-gql-planner",
  "gleaph-graph-kernel",
  "gleaph-index-ddl",
  "gleaph-ingress-client",
@@ -3576,6 +3574,8 @@ dependencies = [
  "ic-agent",
  "ic-management-canister-types 0.9.0",
  "k256 0.14.0",
+ "leaph-gql",
+ "leaph-gql-planner",
  "libc",
  "rand 0.10.3",
  "reqwest 0.13.5",
@@ -3626,10 +3626,10 @@ name = "gleaph-console"
 version = "0.1.0"
 dependencies = [
  "glam",
- "gleaph-gql",
  "gleaph-result-table",
  "graph-view-core",
  "graph-view-rune",
+ "leaph-gql",
  "rune",
  "rune-kit",
  "rune-motion",
@@ -3655,36 +3655,17 @@ dependencies = [
 ]
 
 [[package]]
-name = "gleaph-gql"
-version = "0.0.1"
-dependencies = [
- "ethnum",
- "f256",
- "gleaph-gql-keywords",
- "gleaph-gql-macros",
- "gleaph-gql-value",
- "half 2.7.1",
- "num-bigint 0.5.1",
- "num-traits",
- "rapidhash",
- "rkyv",
- "rust_decimal",
- "serde_json",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "gleaph-gql-ic"
 version = "0.1.0"
 dependencies = [
  "candid",
  "ethnum",
  "f256",
- "gleaph-gql",
  "gleaph-gql-ic-wire",
  "gleaph-graph-kernel",
  "half 2.7.1",
  "ic-stable-structures",
+ "leaph-gql",
  "rkyv",
  "rust_decimal",
  "serde",
@@ -3700,10 +3681,10 @@ dependencies = [
  "chrono",
  "ethnum",
  "f256",
- "gleaph-gql",
- "gleaph-gql-value",
  "half 2.7.1",
  "jiff",
+ "leaph-gql",
+ "leaph-gql-value",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -3715,24 +3696,10 @@ name = "gleaph-gql-integration"
 version = "0.1.0"
 dependencies = [
  "candid",
- "gleaph-gql",
- "gleaph-gql-planner",
  "gleaph-graph-kernel",
  "gleaph-message-sizing",
-]
-
-[[package]]
-name = "gleaph-gql-keywords"
-version = "0.0.1"
-
-[[package]]
-name = "gleaph-gql-macros"
-version = "0.0.1"
-dependencies = [
- "gleaph-gql-keywords",
- "proc-macro2",
- "quote",
- "syn 3.0.9",
+ "leaph-gql",
+ "leaph-gql-planner",
 ]
 
 [[package]]
@@ -3743,41 +3710,11 @@ dependencies = [
  "ethnum",
  "f256",
  "gleaph-gql-ic-wire",
- "gleaph-gql-value",
  "half 2.7.1",
+ "leaph-gql-value",
  "rust_decimal",
  "serde",
  "serde_json",
-]
-
-[[package]]
-name = "gleaph-gql-planner"
-version = "0.0.1"
-dependencies = [
- "criterion",
- "gleaph-gql",
- "gleaph-graph-kernel",
- "rapidhash",
- "rkyv",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "gleaph-gql-value"
-version = "0.0.1"
-dependencies = [
- "base64 0.23.1",
- "ethnum",
- "f256",
- "half 2.7.1",
- "jiff",
- "num-bigint 0.5.1",
- "num-traits",
- "rkyv",
- "rust_decimal",
- "serde",
- "serde_json",
- "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -3789,10 +3726,8 @@ dependencies = [
  "candid",
  "ethnum",
  "f256",
- "gleaph-gql",
  "gleaph-gql-ic",
  "gleaph-gql-integration",
- "gleaph-gql-planner",
  "gleaph-graph-kernel",
  "gleaph-instruction-budget",
  "gleaph-message-sizing",
@@ -3806,6 +3741,8 @@ dependencies = [
  "ic-stable-variable-memory-manager",
  "jiff",
  "lara-graph",
+ "leaph-gql",
+ "leaph-gql-planner",
  "nohash-hasher",
  "pollster 1.0.1",
  "rapidhash",
@@ -3821,10 +3758,10 @@ dependencies = [
  "canbench-rs",
  "candid",
  "concat-string",
- "gleaph-gql",
  "gleaph-graph-kernel",
  "ic-cdk",
  "ic-stable-structures",
+ "leaph-gql",
  "rkyv",
  "thiserror 2.0.21",
 ]
@@ -3854,7 +3791,6 @@ dependencies = [
  "canbench-rs",
  "candid",
  "futures",
- "gleaph-gql",
  "gleaph-gql-ic",
  "gleaph-graph-kernel",
  "gleaph-message-sizing",
@@ -3863,6 +3799,7 @@ dependencies = [
  "ic-stable-memory-backend",
  "ic-stable-structures",
  "ic-stable-variable-memory-manager",
+ "leaph-gql",
  "nohash-hasher",
  "rapidhash",
  "serde",
@@ -3880,6 +3817,7 @@ dependencies = [
  "half 2.7.1",
  "ic-cdk",
  "ic-stable-structures",
+ "leaph-gql-keywords",
  "serde",
  "sha2 0.11.1",
  "thiserror 2.0.21",
@@ -3889,8 +3827,8 @@ dependencies = [
 name = "gleaph-index-ddl"
 version = "0.1.0"
 dependencies = [
- "gleaph-gql",
  "gleaph-graph-kernel",
+ "leaph-gql",
  "thiserror 2.0.21",
 ]
 
@@ -3974,10 +3912,8 @@ dependencies = [
  "gleaph-bulk-load-api",
  "gleaph-cli",
  "gleaph-codegen",
- "gleaph-gql",
  "gleaph-gql-ic",
  "gleaph-gql-ic-wire",
- "gleaph-gql-planner",
  "gleaph-graph-kernel",
  "gleaph-migration-api",
  "gleaph-operator",
@@ -3987,6 +3923,8 @@ dependencies = [
  "gleaph-router-wire",
  "gleaph-routing-wire",
  "ic-management-canister-types 0.9.0",
+ "leaph-gql",
+ "leaph-gql-planner",
  "morph-dict",
  "pocket-ic",
  "pollster 1.0.1",
@@ -4012,7 +3950,7 @@ dependencies = [
 name = "gleaph-prepared-runtime"
 version = "0.1.0"
 dependencies = [
- "gleaph-gql",
+ "leaph-gql",
  "thiserror 2.0.21",
 ]
 
@@ -4066,11 +4004,9 @@ dependencies = [
  "futures",
  "gleaph-auth",
  "gleaph-bulk-load-api",
- "gleaph-gql",
  "gleaph-gql-ic",
  "gleaph-gql-ic-wire",
  "gleaph-gql-integration",
- "gleaph-gql-planner",
  "gleaph-graph-catalog",
  "gleaph-graph-kernel",
  "gleaph-index-ddl",
@@ -4088,6 +4024,8 @@ dependencies = [
  "ic-stable-memory-backend",
  "ic-stable-structures",
  "ic-stable-variable-memory-manager",
+ "leaph-gql",
+ "leaph-gql-planner",
  "nohash-hasher",
  "pollster 1.0.1",
  "rapidhash",
@@ -4106,9 +4044,9 @@ dependencies = [
  "gleaph-bulk-load-api",
  "gleaph-gql-ic-wire",
  "gleaph-gql-params",
- "gleaph-gql-value",
  "gleaph-prepared-api",
  "half 2.7.1",
+ "leaph-gql-value",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -4146,12 +4084,12 @@ dependencies = [
  "candid",
  "gleaph-gql-ic-wire",
  "gleaph-gql-params",
- "gleaph-gql-value",
  "gleaph-prepared-api",
  "gleaph-router-wire",
  "gleaph-routing-wire",
  "ic-agent",
  "ic_principal",
+ "leaph-gql-value",
  "pollster 1.0.1",
  "serde",
  "serde_json",
@@ -5980,6 +5918,70 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "40a8225d44241fd324a8af2806ba635fc7c8a7e9a7de4d5cf3ef54e71f5926fc"
 dependencies = [
  "leak",
+]
+
+[[package]]
+name = "leaph-gql"
+version = "0.0.1"
+source = "git+https://github.com/perforate-org/leaph?rev=15a01726f46f997534aba140df54b1921cbdc6d1#15a01726f46f997534aba140df54b1921cbdc6d1"
+dependencies = [
+ "ethnum",
+ "f256",
+ "half 2.7.1",
+ "leaph-gql-keywords",
+ "leaph-gql-macros",
+ "leaph-gql-value",
+ "num-bigint 0.5.1",
+ "num-traits",
+ "rapidhash",
+ "rkyv",
+ "rust_decimal",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "leaph-gql-keywords"
+version = "0.0.1"
+source = "git+https://github.com/perforate-org/leaph?rev=15a01726f46f997534aba140df54b1921cbdc6d1#15a01726f46f997534aba140df54b1921cbdc6d1"
+
+[[package]]
+name = "leaph-gql-macros"
+version = "0.0.1"
+source = "git+https://github.com/perforate-org/leaph?rev=15a01726f46f997534aba140df54b1921cbdc6d1#15a01726f46f997534aba140df54b1921cbdc6d1"
+dependencies = [
+ "leaph-gql-keywords",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
+name = "leaph-gql-planner"
+version = "0.0.1"
+source = "git+https://github.com/perforate-org/leaph?rev=15a01726f46f997534aba140df54b1921cbdc6d1#15a01726f46f997534aba140df54b1921cbdc6d1"
+dependencies = [
+ "leaph-gql",
+ "rapidhash",
+ "rkyv",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "leaph-gql-value"
+version = "0.0.1"
+source = "git+https://github.com/perforate-org/leaph?rev=15a01726f46f997534aba140df54b1921cbdc6d1#15a01726f46f997534aba140df54b1921cbdc6d1"
+dependencies = [
+ "base64 0.23.1",
+ "ethnum",
+ "f256",
+ "half 2.7.1",
+ "jiff",
+ "num-bigint 0.5.1",
+ "num-traits",
+ "rkyv",
+ "rust_decimal",
+ "serde",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

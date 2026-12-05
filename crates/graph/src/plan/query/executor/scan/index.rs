@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 
-use gleaph_gql::ValueIndexKeyError;
-use gleaph_gql::ast::CmpOp;
-use gleaph_gql::{Value, value_to_index_key_bytes};
-use gleaph_gql_planner::plan::{ConditionalScanCandidate, IndexScanSpec, ScanValue, Str};
 use gleaph_graph_kernel::index::{
     IndexEqualSpec, IndexIntersectionRequest, MAX_INDEX_VALUE_KEY_BYTES, PostingRangeRequest,
     validate_index_value_key_bytes,
 };
+use leaph_gql::ValueIndexKeyError;
+use leaph_gql::ast::CmpOp;
+use leaph_gql::{Value, value_to_index_key_bytes};
+use leaph_gql_planner::plan::{ConditionalScanCandidate, IndexScanSpec, ScanValue, Str};
 
 use crate::facade::GraphStore;
 use crate::federation::FederationPort;
@@ -191,7 +191,7 @@ pub(crate) async fn execute_index_scan(
         .into_iter()
         .next()
         .ok_or_else(|| PlanQueryError::UnsupportedOp("IndexScan(range without bound)"))?;
-    match gleaph_gql::value_index_key::range_bounds(&value, cmp) {
+    match leaph_gql::value_index_key::range_bounds(&value, cmp) {
         Ok((low, high)) if low < high => {
             for bound in [&low, &high] {
                 if bound.len() > MAX_INDEX_VALUE_KEY_BYTES {
@@ -233,7 +233,7 @@ pub(crate) async fn execute_text_prefix_index_scan(
     variable: &str,
     pattern: Value,
 ) -> Result<Vec<PlanRow>, PlanQueryError> {
-    match gleaph_gql::value_index_key::text_prefix_range_bounds(&pattern) {
+    match leaph_gql::value_index_key::text_prefix_range_bounds(&pattern) {
         Ok((low, high)) => {
             for bound in [&low, &high] {
                 if bound.len() > MAX_INDEX_VALUE_KEY_BYTES {
@@ -305,7 +305,7 @@ pub(crate) async fn execute_conditional_index_scan(
             let range_request = if c.cmp == CmpOp::Eq {
                 None
             } else {
-                match gleaph_gql::value_index_key::range_bounds(&pv, c.cmp) {
+                match leaph_gql::value_index_key::range_bounds(&pv, c.cmp) {
                     Ok((low, high))
                         if low < high
                             && low.len() <= MAX_INDEX_VALUE_KEY_BYTES

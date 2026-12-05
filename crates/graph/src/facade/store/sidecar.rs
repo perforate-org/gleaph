@@ -278,8 +278,8 @@ impl EdgeMemberships {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::Value;
     use gleaph_graph_kernel::entry::EdgeOrientation;
+    use leaph_gql::Value;
 
     #[test]
     fn commit_clear_edge_sidecars_removes_properties_and_local_indexes() {

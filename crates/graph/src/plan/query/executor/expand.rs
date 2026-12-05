@@ -4,14 +4,14 @@ use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::facade::topology::CanonicalEdgeOccurrence;
-use gleaph_gql::types::{EdgeDirection, LabelExpr};
-use gleaph_gql::{Value, value_to_index_key_bytes};
-use gleaph_gql_planner::plan::{EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate, PlanOp};
-use gleaph_gql_planner::plan::{ScanValue, Str};
 use gleaph_graph_kernel::entry::EdgeOrientation;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{Edge, EdgeDirectedness, EdgeLabelId, EdgeSlotIndex, EdgeTarget};
 use gleaph_graph_kernel::federation::GlobalVertexId;
+use leaph_gql::types::{EdgeDirection, LabelExpr};
+use leaph_gql::{Value, value_to_index_key_bytes};
+use leaph_gql_planner::plan::{EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate, PlanOp};
+use leaph_gql_planner::plan::{ScanValue, Str};
 use nohash_hasher::IntSet;
 
 use super::super::error::PlanQueryError;
@@ -38,7 +38,7 @@ pub(crate) struct ExpandCommon<'a> {
     pub(crate) direction: EdgeDirection,
     pub(crate) label: Option<&'a str>,
     pub(crate) label_expr: Option<&'a LabelExpr>,
-    pub(crate) var_len: Option<&'a gleaph_gql_planner::plan::VarLenSpec>,
+    pub(crate) var_len: Option<&'a leaph_gql_planner::plan::VarLenSpec>,
     pub(crate) indexed_edge_equality: Option<&'a (Str, ScanValue)>,
     pub(crate) edge_inline_property_predicate: Option<&'a EdgeInlinePropertyPredicate>,
     pub(crate) edge_inline_vector_predicate: Option<&'a EdgeInlineVectorPredicate>,

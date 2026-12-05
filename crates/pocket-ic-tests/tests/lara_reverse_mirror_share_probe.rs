@@ -30,7 +30,6 @@
 )]
 
 use candid::{Decode, Encode};
-use gleaph_gql::Value;
 use gleaph_graph_kernel::stable_layout::{GRAPH_STABLE_LAYOUT, ProductionCompat};
 use gleaph_graph_kernel::stable_memory::StableMemoryStats;
 use gleaph_pocket_ic_tests::{
@@ -41,6 +40,7 @@ use gleaph_router::types::{
     AtomicInsertPropertyV1, AtomicInsertVertexV1, BulkLoadChunkV1, BulkLoadCommand, BulkLoadEdgeV1,
     BulkLoadEndpointV1, BulkLoadPublicStateV1, BulkLoadResponse,
 };
+use leaph_gql::Value;
 
 const VERTEX_COUNT: u64 = 8_192;
 /// Every vertex gets four outgoing directed edges (out-degree 4, in-degree 4).

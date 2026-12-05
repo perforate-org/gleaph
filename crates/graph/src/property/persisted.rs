@@ -1,7 +1,7 @@
 //! Primary-store property value validation and persisted encoding.
 
-use gleaph_gql::{Value, ValueBinaryError};
 use gleaph_graph_kernel::entry::PropertyId;
+use leaph_gql::{Value, ValueBinaryError};
 
 /// Rejects reserved property id `0` used by both vertex and edge property stores.
 pub(crate) fn ensure_property_id(property_id: PropertyId) -> Result<(), PropertyId> {
@@ -20,7 +20,7 @@ pub(crate) fn ensure_persistable(value: &Value) -> Result<(), ValueBinaryError> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleaph_gql::Value;
+    use leaph_gql::Value;
 
     #[test]
     fn reserved_property_id_is_rejected() {

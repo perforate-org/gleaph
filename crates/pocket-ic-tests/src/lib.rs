@@ -3810,8 +3810,8 @@ pub fn e2e_insert_vertex_via_router(
 
 /// Decode the first row's bytes column from a router `gql_query` `rows_blob` projection.
 pub fn element_id_bytes_from_gql_result(result: &GqlQueryResult, column: &str) -> Vec<u8> {
-    use gleaph_gql::Value;
     use gleaph_gql_ic::GqlWireRows;
+    use leaph_gql::Value;
 
     let rows_blob = result
         .rows_blob

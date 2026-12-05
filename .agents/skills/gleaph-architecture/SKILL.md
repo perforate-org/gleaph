@@ -147,7 +147,7 @@ Do not duplicate the same information in both systems without justification.
 
 ## GQL Boundaries
 
-gleaph-gql and gleaph-gql-planner are generic GQL crates.
+leaph-gql and leaph-gql-planner are generic GQL crates.
 
 They must remain independent from:
 

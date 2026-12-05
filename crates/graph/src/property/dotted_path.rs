@@ -1,7 +1,7 @@
 //! One canonical dotted-path resolver shared by every domain that reads leaves out of
 //! [`Value::Record`] trees (edge inline struct encoding, vertex nested record indexing).
 
-use gleaph_gql::Value;
+use leaph_gql::Value;
 
 /// Walks `path` (`a.b.c`) through [`Value::Record`] nodes.
 ///

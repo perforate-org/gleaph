@@ -325,7 +325,7 @@ export function decimalFromWireBytes(bytes: Uint8Array): GqlDecimal {
 }
 
 // ---------------------------------------------------------------------------
-// Proleptic Gregorian civil-date helpers (same algorithms as gleaph-gql-value)
+// Proleptic Gregorian civil-date helpers (same algorithms as leaph-gql-value)
 // ---------------------------------------------------------------------------
 
 const DAYS_FROM_CE_EPOCH = 719_468;

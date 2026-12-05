@@ -5,9 +5,9 @@
 //! whether an active index can answer a query. No Router-private numeric direction tags are
 //! persisted or projected.
 
-use gleaph_gql::types::EdgeDirection;
 use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeLabelId};
 use gleaph_graph_kernel::index::EdgeIndexDirection;
+use leaph_gql::types::EdgeDirection;
 
 /// Map one logical GQL edge direction to the shared catalog direction enum.
 pub const fn to_index_direction(direction: EdgeDirection) -> EdgeIndexDirection {

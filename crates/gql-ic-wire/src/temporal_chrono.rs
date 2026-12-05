@@ -9,7 +9,7 @@
 use candid::CandidType;
 use candid::types::{Type, TypeInner};
 use chrono::{Datelike, Timelike};
-use gleaph_gql::Value;
+use leaph_gql::Value;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, CandidType)]

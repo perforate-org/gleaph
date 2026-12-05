@@ -13,13 +13,13 @@
 
 use std::collections::BTreeMap;
 
-use gleaph_gql::ast::{Expr, ExprKind};
-use gleaph_gql::types::LabelExpr;
-use gleaph_gql_planner::collect_expr_variables;
-use gleaph_gql_planner::plan::{PROPERTY_FILTER_STAGE_POLICY_CHAIN, PlanOp};
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::VertexLabelId;
 use gleaph_graph_kernel::plan_exec::SearchChainReceiptRecord;
+use leaph_gql::ast::{Expr, ExprKind};
+use leaph_gql::types::LabelExpr;
+use leaph_gql_planner::collect_expr_variables;
+use leaph_gql_planner::plan::{PROPERTY_FILTER_STAGE_POLICY_CHAIN, PlanOp};
 
 use super::super::error::PlanQueryError;
 use super::super::row::PlanRow;
@@ -230,7 +230,7 @@ mod tests {
     use super::super::super::execute_plan_query_bindings_with_outcome;
     use super::super::test_support::*;
     use super::*;
-    use gleaph_gql_planner::plan::{
+    use leaph_gql_planner::plan::{
         EdgeLabelRef, NodeLabelRef, PROPERTY_FILTER_STAGE_POLICY_CHAIN, PhysicalPlan,
     };
     use std::collections::BTreeMap;

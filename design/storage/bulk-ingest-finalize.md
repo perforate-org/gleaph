@@ -23,5 +23,5 @@ DML never needs it: inserts and the maintenance timer keep the store correct on 
   source (the Graph reports these as `hot_forward_vertices`, and the hint is journaled so a retry
   after a lost reply still finalizes), unless the program already contains an explicit
   `GLEAPH.FINALIZE_*` call.
-- Gleaph procedure names stay out of the portable `gleaph-gql` and `gleaph-gql-planner` crates; the
+- Gleaph procedure names stay out of the portable `leaph-gql` and `leaph-gql-planner` crates; the
   Graph mutation executor recognizes them.

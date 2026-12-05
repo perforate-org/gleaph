@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use crate::facade::topology::CanonicalEdgeOccurrence;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{Edge, EdgeInlinePropertyBytes};
 use gleaph_graph_kernel::federation::{FederatedExpandNeighbor, ShardId};
+use leaph_gql::Value;
 
 use crate::facade::{EdgeHandle, GraphStore, GraphStoreError};
 

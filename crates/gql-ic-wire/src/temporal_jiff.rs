@@ -7,8 +7,8 @@
 
 use candid::CandidType;
 use candid::types::{Type, TypeInner};
-use gleaph_gql::Value;
-use gleaph_gql::temporal;
+use leaph_gql::Value;
+use leaph_gql::temporal;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, CandidType)]

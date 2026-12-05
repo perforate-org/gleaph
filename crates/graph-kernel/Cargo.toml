@@ -19,6 +19,7 @@ half.workspace = true
 ic-stable-structures.workspace = true
 gleaph-instruction-budget = { workspace = true, default-features = false }
 gleaph-message-sizing.workspace = true
+leaph-gql-keywords = { workspace = true, features = ["gleaph"] }
 serde.workspace = true
 sha2 = "0.11"
 thiserror.workspace = true

@@ -2,10 +2,10 @@ use super::property_buckets::{
     BUCKET_BITS, BucketedKey, PropertyBuckets, Visit, read_varint, write_varint,
 };
 use super::vertex_properties::{PreparedPropertyChange, VertexPropertyStoreError};
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::PropertyId;
 use gleaph_graph_kernel::entry::VertexId;
 use ic_stable_structures::{Memory, Storable, storable::Bound};
+use leaph_gql::Value;
 use std::{borrow::Cow, ops::Bound as RangeBound};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

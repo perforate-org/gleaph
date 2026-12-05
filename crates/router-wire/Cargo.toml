@@ -19,7 +19,7 @@ gleaph-gql-params = { workspace = true, features = [
     "f16",
     "decimal",
 ] }
-gleaph-gql-value.workspace = true
+leaph-gql-value.workspace = true
 half = { workspace = true, optional = true }
 rust_decimal = { workspace = true, optional = true }
 serde.workspace = true
@@ -27,16 +27,16 @@ serde_json.workspace = true
 
 [features]
 default = ["i256", "u256", "f16", "decimal"]
-i256 = ["dep:ethnum", "gleaph-gql-value/i256", "gleaph-gql-ic-wire/i256"]
-u256 = ["dep:ethnum", "gleaph-gql-value/u256", "gleaph-gql-ic-wire/u256"]
-f16 = ["dep:half", "gleaph-gql-value/f16", "gleaph-gql-ic-wire/f16"]
+i256 = ["dep:ethnum", "leaph-gql-value/i256", "gleaph-gql-ic-wire/i256"]
+u256 = ["dep:ethnum", "leaph-gql-value/u256", "gleaph-gql-ic-wire/u256"]
+f16 = ["dep:half", "leaph-gql-value/f16", "gleaph-gql-ic-wire/f16"]
 decimal = [
     "dep:rust_decimal",
-    "gleaph-gql-value/decimal",
+    "leaph-gql-value/decimal",
     "gleaph-gql-ic-wire/decimal",
 ]
-nightly-f128 = ["gleaph-gql-value/f128", "gleaph-gql-ic-wire/nightly-f128"]
-f256 = ["dep:f256", "gleaph-gql-value/f256", "gleaph-gql-ic-wire/f256"]
+nightly-f128 = ["leaph-gql-value/f128", "gleaph-gql-ic-wire/nightly-f128"]
+f256 = ["dep:f256", "leaph-gql-value/f256", "gleaph-gql-ic-wire/f256"]
 
 [lints]
 workspace = true

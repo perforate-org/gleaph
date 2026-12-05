@@ -3,9 +3,9 @@
 use super::super::stable::EDGE_PROPERTIES;
 use super::super::stable::edge_properties::EdgePropertyKey;
 use crate::facade::topology::CanonicalEdgeOccurrence;
-use gleaph_gql::Value;
 use gleaph_graph_kernel::entry::PropertyId;
 use ic_stable_structures::Storable;
+use leaph_gql::Value;
 
 use super::GraphStore;
 

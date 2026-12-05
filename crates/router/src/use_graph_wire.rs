@@ -2,12 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use gleaph_gql::Value;
-use gleaph_gql::ast::ExprKind;
-use gleaph_gql::hash_value_for_join;
-use gleaph_gql::value::cmp::compare_values;
 use gleaph_gql_ic::{GqlWireRow, GqlWireRows, GqlWireValue};
-use gleaph_gql_planner::plan::{PlanOp, ProjectColumn, Str};
+use leaph_gql::Value;
+use leaph_gql::ast::ExprKind;
+use leaph_gql::hash_value_for_join;
+use leaph_gql::value::cmp::compare_values;
+use leaph_gql_planner::plan::{PlanOp, ProjectColumn, Str};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::Hasher;
 

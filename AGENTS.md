@@ -219,9 +219,15 @@ For test placement and fixture cost, use
 [cost-aware-validation](.agents/skills/cost-aware-validation/SKILL.md); it does not define a
 separate execution sequence.
 
-## gql and gql-planner
+## GQL front end (perforate-org/leaph)
 
-gleaph-gql and gleaph-gql-planner must remain general-purpose GQL crates (ISO/IEC 39075). Do not introduce Gleaph-specific, ICP-specific, or canister-specific implementations, terminology, syntax, or semantic rules into them. Project-specific behavior belongs in planning, execution, integration, or extension layers owned by Gleaph.
+The GQL parser, values, planner, keywords and extension macros (`leaph-gql`, `leaph-gql-value`,
+`leaph-gql-planner`, `leaph-gql-keywords`, `leaph-gql-macros`) live in
+[perforate-org/leaph](https://github.com/perforate-org/leaph), shared with Oleaph, and are pinned by
+git revision in `Cargo.toml`. Change them there first, then move the pin here. They stay free of
+ICP-, canister- and storage-specific implementation; project-specific behaviour belongs in the
+planning, execution, integration or extension layers Gleaph owns (`gleaph-gql-ic`,
+`gleaph-gql-integration`, `gleaph-gql-params`, the Graph executor).
 
 ## Internet Computer
 

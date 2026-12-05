@@ -4,15 +4,15 @@
 
 use super::{GraphCatalog, GraphNameLookup, GraphTypeLookup, object_name_key};
 use canbench_rs::bench;
-use gleaph_gql::{
-    ast::{Statement, StatementBlock},
-    parser,
-    type_check::{GraphTypePropertySchema, PropertySchema},
-};
 use gleaph_graph_kernel::entry::{GraphId, GraphTypeId};
 use ic_stable_structures::{
     DefaultMemoryImpl,
     memory_manager::{MemoryId, MemoryManager, VirtualMemory},
+};
+use leaph_gql::{
+    ast::{Statement, StatementBlock},
+    parser,
+    type_check::{GraphTypePropertySchema, PropertySchema},
 };
 use std::cell::RefCell;
 use std::collections::BTreeMap;

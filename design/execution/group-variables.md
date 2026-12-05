@@ -20,5 +20,5 @@ query author relies on.
 - `WHERE e.prop = …` on an edge group holds only if every hop satisfies it, whether the planner
   pushes it into the expand or evaluates it afterwards.
 - Indexing a group (`e[-1].prop`, `u[0]`) uses Cypher list indexing; the canisters enable it,
-  while the portable `gleaph-gql` crates keep it optional.
+  while the portable `leaph-gql` crates keep it optional.
 - Inside `SHORTEST … COST BY e.prop`, `e` is the single edge being costed, not a group.
