@@ -36,6 +36,10 @@ const PAGE: u64 = 64 * 1024;
     unsafe_code,
     reason = "getrandom 0.3's custom backend is an unmangled extern function it calls"
 )]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "getrandom 0.3 fixes this signature"
+)]
 #[unsafe(no_mangle)]
 unsafe extern "Rust" fn __getrandom_v03_custom(
     dest: *mut u8,
