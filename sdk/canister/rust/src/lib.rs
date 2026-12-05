@@ -225,6 +225,21 @@ impl<Prepared> GleaphClient<Prepared> {
         self.sql_query_with_mode(query, ReadMode::Eventual).await
     }
 
+    /// Execute one openCypher query through the configured Router canister (ADR 0151).
+    ///
+    /// The Router reads the Cypher into the GQL it means and serves it exactly as
+    /// [`gql_query`](Self::gql_query) serves GQL. `$name` parameters bind as they do in GQL.
+    ///
+    /// # Errors
+    ///
+    /// As [`gql_query`](Self::gql_query).
+    pub async fn cypher_query(
+        &self,
+        query: impl Into<GqlQuery>,
+    ) -> Result<GqlQueryResult, CallError> {
+        self.cypher_query_with_mode(query, ReadMode::Eventual).await
+    }
+
     /// Execute one SQL statement with an explicit read freshness contract.
     ///
     /// # Errors
@@ -236,6 +251,20 @@ impl<Prepared> GleaphClient<Prepared> {
         read_mode: ReadMode,
     ) -> Result<GqlQueryResult, CallError> {
         self.text_query("sql_query", query.into(), read_mode).await
+    }
+
+    /// Execute one openCypher query with an explicit read freshness contract.
+    ///
+    /// # Errors
+    ///
+    /// As [`gql_query_with_mode`](Self::gql_query_with_mode).
+    pub async fn cypher_query_with_mode(
+        &self,
+        query: impl Into<GqlQuery>,
+        read_mode: ReadMode,
+    ) -> Result<GqlQueryResult, CallError> {
+        self.text_query("cypher_query", query.into(), read_mode)
+            .await
     }
 
     /// Send query text to the Router's `method` (`gql_query` or `sql_query`).
@@ -363,6 +392,22 @@ impl<Prepared> GleaphClient<Prepared> {
         request: MutationRequest,
     ) -> Result<GqlQueryResult, CallError> {
         self.text_mutate("sql_mutate", query.into(), request).await
+    }
+
+    /// Execute one idempotent openCypher write (`CREATE`, `SET`, `REMOVE`, `DELETE`) under
+    /// `request` (ADR 0151); the Router reads it into GQL and runs it exactly as
+    /// [`gql_mutate`](Self::gql_mutate) runs GQL, with the same retry contract.
+    ///
+    /// # Errors
+    ///
+    /// As [`gql_mutate`](Self::gql_mutate).
+    pub async fn cypher_mutate(
+        &self,
+        query: impl Into<GqlQuery>,
+        request: MutationRequest,
+    ) -> Result<GqlQueryResult, CallError> {
+        self.text_mutate("cypher_mutate", query.into(), request)
+            .await
     }
 
     /// Send mutation text to the Router's `method` (`gql_mutate` or `sql_mutate`).

@@ -50,7 +50,7 @@ canbench-rs = { workspace = true, optional = true }
 # Cypher constructs for the graph shard, whose executor also enables cypher by default. The
 # general-purpose `leaph-gql`/`leaph-gql-planner` crates keep cypher optional; enabling it here is
 # a Gleaph canister-side choice only.
-default = ["cypher"]
+default = ["cypher", "opencypher"]
 cypher = [
     "leaph-gql/cypher",
     "leaph-gql-planner/cypher",
@@ -58,6 +58,9 @@ cypher = [
     # SQL `LIKE` / `ILIKE` lower to the cypher string predicate.
     "leaph-sql/cypher",
 ]
+# Cypher text as a third entry point (`cypher_query` / `cypher_mutate`): `leaph-gql` reads it into
+# the GQL program it means, which then runs exactly as GQL does.
+opencypher = ["cypher", "leaph-gql/opencypher"]
 canbench = ["dep:canbench-rs"]
 pocket-ic-e2e = []
 batch-instr-log = []

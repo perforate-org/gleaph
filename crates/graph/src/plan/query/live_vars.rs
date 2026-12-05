@@ -18,6 +18,10 @@ fn variables_read_by_op(op: &PlanOp, out: &mut BTreeSet<String>) {
     match op {
         // A projection reads no variable; it only narrows which stay visible.
         PlanOp::KeepBindings { .. } => {}
+        // Edge-disjointness compares the edges these variables bind.
+        PlanOp::DistinctEdges { edges } => {
+            out.extend(edges.iter().map(ToString::to_string));
+        }
         PlanOp::PropertyFilter { predicates, .. } => {
             for predicate in predicates {
                 collect_expr_vars(predicate, out);

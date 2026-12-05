@@ -419,6 +419,19 @@ pub(crate) async fn apply_mutation_ops_async(
                     return Ok(());
                 }
             }
+            PlanOp::DistinctEdges { edges } => {
+                let mut seen = Vec::with_capacity(edges.len());
+                for handle in edges
+                    .iter()
+                    .filter_map(|name| bindings.edges.get(name.as_ref()))
+                {
+                    if seen.contains(handle) {
+                        // The row binds one edge twice: drop it, as the read phase does.
+                        return Ok(());
+                    }
+                    seen.push(*handle);
+                }
+            }
             other if !is_mutation_op(other) => {}
             other => return Err(PlanMutationError::UnsupportedOp(plan_op_name(other))),
         }

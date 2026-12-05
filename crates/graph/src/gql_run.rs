@@ -2846,6 +2846,59 @@ mod tests {
         assert_eq!(row.get("since"), Some(&Value::Int64(2024)));
     }
 
+    /// `DIFFERENT EDGES` and `TRAIL` (the planner's `DistinctEdges`) never bind one edge twice,
+    /// also when an undirected or variable-length walk comes back over it; the write tail of a
+    /// statement sees only the rows the check kept.
+    #[test]
+    fn different_edges_never_bind_one_edge_twice() {
+        let store = GraphStore::new();
+        let params = BTreeMap::new();
+        let run = |gql: &str| {
+            let mode = if gql.contains("INSERT") || gql.contains(" SET ") {
+                GqlCanisterExecutionMode::Update
+            } else {
+                GqlCanisterExecutionMode::CompositeQuery
+            };
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &params,
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+            .rows
+            .len()
+        };
+        run("INSERT (:DeA {name: 'a'})-[:DeK]->(:DeB {name: 'b'})");
+        // Walking the one edge there and back binds it to both `r` and `s`.
+        assert_eq!(run("MATCH (x)-[r:DeK]-(y)-[s:DeK]-(z) RETURN x"), 2);
+        assert_eq!(
+            run("MATCH DIFFERENT EDGES (x)-[r:DeK]-(y)-[s:DeK]-(z) RETURN x"),
+            0
+        );
+        assert_eq!(run("MATCH TRAIL (x)-[r:DeK]-(y)-[s:DeK]-(z) RETURN x"), 0);
+        // A variable-length group shares the edge with the single edge before it.
+        assert_eq!(
+            run("MATCH (x:DeA)-[r:DeK]-(y)-[s:DeK]-{1,2}(z) RETURN x"),
+            1
+        );
+        assert_eq!(
+            run("MATCH DIFFERENT EDGES (x:DeA)-[r:DeK]-(y)-[s:DeK]-{1,2}(z) RETURN x"),
+            0
+        );
+        assert_eq!(
+            run("MATCH DIFFERENT EDGES (x:DeA)-[r:DeK]-{1,3}(y) RETURN x"),
+            1
+        );
+        // The write tail runs only for the rows the check kept.
+        run("MATCH DIFFERENT EDGES (x:DeA)-[r:DeK]-(y)-[s:DeK]-(z) SET x.hit = TRUE");
+        assert_eq!(run("MATCH (x:DeA) FILTER x.hit IS NULL RETURN x"), 1);
+        run("MATCH (x:DeA)-[r:DeK]-(y)-[s:DeK]-(z) SET x.hit = TRUE");
+        assert_eq!(run("MATCH (x:DeA) FILTER x.hit = TRUE RETURN x"), 1);
+    }
+
     /// SQL writes to an edge table (lowered by `leaph-sql`): `INSERT` names each endpoint by its
     /// label's key or by its id, fails as a whole when a value names no vertex, and `UPDATE`
     /// and `DELETE` change the edges a property filter picks.

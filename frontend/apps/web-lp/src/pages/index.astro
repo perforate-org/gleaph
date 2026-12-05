@@ -74,16 +74,17 @@ function highlightGql(source: string): string {
 }
 
 // --- The stage: one question, four ways to ask it, one plan ---------------------
-// `languages` is the single list of ways in. GQL and SQL/PGQ ship, natural
-// language is the beta router, Cypher is planned; the hero list, the stage tabs,
+// `languages` is the single list of ways in. GQL, SQL/PGQ and Cypher ship, and
+// natural language is the beta router; the hero list, the stage tabs,
 // the GQL section and the FAQ all read their status from here.
 // The question is one a reader of a team knowledge base would ask, answered by
 // a query the knowledge demo publishes: demo/knowledge/prepared/
 // team-readable-documents.gql (granted in demo/knowledge/grants/knowledge.gql).
 // The GQL text is that file; keep them in sync. The SQL/PGQ text is the same
 // query with SEARCH inside GRAPH_TABLE, and plans exactly as the GQL does
-// (leaph-sql's graph_table tests hold this text). The Cypher text is a draft
-// of a planned front end that nothing executes yet.
+// (leaph-sql's graph_table tests hold this text). The Cypher text is the same
+// query in openCypher with the same SEARCH, and plans exactly as the GQL does
+// (leaph's cypher_plans tests hold this text).
 type Status = 'available' | 'beta' | 'planned';
 const statusLabel: Record<Status, string> = { available: 'Available', beta: 'Beta', planned: 'Planned' };
 
@@ -149,7 +150,7 @@ ORDER BY similarity DESC`,
   {
     id: 'cypher',
     name: 'Cypher',
-    status: 'planned',
+    status: 'available',
     file: 'team-readable-documents.cypher',
     query: `MATCH (t:Team {name: 'Platform'})<-[:BELONGS_TO]-(p:Person)-[:OWNS]->(d:Document)
 WHERE d.is_public = true
@@ -173,10 +174,20 @@ const listSentence = (names: string[]) =>
   names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
 const availableSentence = listSentence(namesWith('available'));
 const betaSentence = listSentence(namesWith('beta'));
-const plannedSentence = listSentence(namesWith('planned'));
 const verbFor = (status: Status, one: string, many: string) => (namesWith(status).length > 1 ? many : one);
-const languageStatusSentence = `${availableSentence} ${verbFor('available', 'runs', 'run')} today, ${betaSentence.toLowerCase()} ${verbFor('beta', 'is', 'are')} in beta, and ${plannedSentence} ${verbFor('planned', 'is', 'are')} planned.`;
-const plannedVerb = verbFor('planned', 'is', 'are');
+// The planned languages as a sentence of their own, or nothing when every language ships.
+const plannedNames = namesWith('planned');
+const plannedClause = (tail: string) =>
+  plannedNames.length > 0 ? ` ${listSentence(plannedNames)} ${verbFor('planned', 'is', 'are')} ${tail}` : '';
+const languageStatusParts = [
+  `${availableSentence} ${verbFor('available', 'runs', 'run')} today`,
+  `${betaSentence.toLowerCase()} ${verbFor('beta', 'is', 'are')} in beta`,
+  ...(plannedNames.length > 0 ? [`${listSentence(plannedNames)} ${verbFor('planned', 'is', 'are')} planned`] : []),
+];
+const languageStatusSentence = `${listSentence(languageStatusParts)}.`;
+// What Cypher covers, said once for the FAQ and the languages section.
+const cypherSentence =
+  'Cypher (openCypher) reads into the same plan: MATCH, OPTIONAL MATCH, WITH, UNWIND, RETURN and UNION, CREATE, SET, REMOVE and DELETE, variable length and shortestPath patterns, and the same SEARCH as GQL. MERGE and CALL are not supported yet.';
 // What SQL covers, said once for the FAQ and the languages section.
 const sqlSentence =
   'SQL/PGQ (SQL:2023 Part 16) lowers into the same plan: SELECT with joins and subqueries, GRAPH_TABLE with the same vector and hybrid SEARCH as GQL, INSERT, UPDATE and DELETE on vertex and edge tables, and CREATE, ALTER and DROP TABLE. RIGHT and FULL JOIN, CASCADE and the PostgreSQL wire protocol are not supported yet.';
@@ -481,7 +492,7 @@ const faq: FaqItem[] = [
   },
   {
     q: 'Which query languages does it support?',
-    a: `GQL (ISO/IEC 39075) and SQL/PGQ today, with the Gleaph dialect for text and vector search in GQL. ${sqlSentence} Natural language is in beta. ${routingSentence} ${plannedSentence} ${plannedVerb} planned and not shipped yet.`,
+    a: `GQL (ISO/IEC 39075), SQL/PGQ and Cypher today, with the Gleaph dialect for text and vector search. ${sqlSentence} ${cypherSentence} Natural language is in beta. ${routingSentence}${plannedClause('planned and not shipped yet.')}`,
   },
   {
     q: 'What does authorization aware mean?',
@@ -969,8 +980,8 @@ const faqJsonLd = JSON.stringify({
             GQL (ISO/IEC 39075) is the main interface today. The Gleaph dialect adds text and vector
             search, prepared queries and grants as ordinary syntax. SQL/PGQ reads and writes the same
             graph as tables, ranks with the same SEARCH inside GRAPH_TABLE, and reaches the same plan,
-            grants and cost model. Natural language is in beta and answers through the prepared queries
-            you publish. {plannedSentence} {plannedVerb} planned as a further way into the same plan.
+            grants and cost model, and Cypher reads into that same plan too. Natural language is in beta
+            and answers through the prepared queries you publish.{plannedClause('planned as a further way into the same plan.')}
           </p>
           <a class="text-link" href={links.gql} target="_blank" rel="noreferrer">
             Read the GQL reference

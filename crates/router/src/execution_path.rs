@@ -10,19 +10,27 @@ pub(crate) const REMEDY_WRITE_ON_QUERY: &str =
 const REMEDY_READ_ON_UPDATE: &str = "use gql_query (composite query call)";
 const REMEDY_SQL_WRITE_ON_QUERY: &str = "use sql_mutate (update call with a mutation request)";
 const REMEDY_SQL_READ_ON_UPDATE: &str = "use sql_query (composite query call)";
+#[cfg(feature = "opencypher")]
+const REMEDY_CYPHER_WRITE_ON_QUERY: &str =
+    "use cypher_mutate (update call with a mutation request)";
+#[cfg(feature = "opencypher")]
+const REMEDY_CYPHER_READ_ON_UPDATE: &str = "use cypher_query (composite query call)";
 const REMEDY_PREPARED_WRITE_ON_QUERY: &str =
     "use prepared_mutate (update call with a mutation request)";
 const REMEDY_PREPARED_READ_ON_UPDATE: &str = "use prepared_query (composite query call)";
 
-/// The language the text of an ad hoc call is written in. SQL is lowered to the same GQL
-/// program before anything else looks at it, so the two differ only in how the text is read
-/// and which entrypoints a mismatch error points back to.
+/// The language the text of an ad hoc call is written in. SQL and Cypher are read into the same
+/// GQL program before anything else looks at it, so the languages differ only in how the text is
+/// read and which entrypoints a mismatch error points back to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QueryLanguage {
     /// GQL text (`gql_query` / `gql_mutate`).
     Gql,
     /// SQL text (`sql_query` / `sql_mutate`), lowered by `leaph-sql`.
     Sql,
+    /// openCypher text (`cypher_query` / `cypher_mutate`), read by `leaph_gql::parser::parse_cypher`.
+    #[cfg(feature = "opencypher")]
+    Cypher,
 }
 
 impl QueryLanguage {
@@ -31,6 +39,8 @@ impl QueryLanguage {
         match self {
             Self::Gql => (REMEDY_READ_ON_UPDATE, REMEDY_WRITE_ON_QUERY),
             Self::Sql => (REMEDY_SQL_READ_ON_UPDATE, REMEDY_SQL_WRITE_ON_QUERY),
+            #[cfg(feature = "opencypher")]
+            Self::Cypher => (REMEDY_CYPHER_READ_ON_UPDATE, REMEDY_CYPHER_WRITE_ON_QUERY),
         }
     }
 }
@@ -173,6 +183,37 @@ mod tests {
         assert!(matches!(
             err,
             RouterError::ExecutionPathMismatch { remedy, .. } if remedy.contains("sql_query")
+        ));
+    }
+
+    #[cfg(feature = "opencypher")]
+    #[test]
+    fn cypher_mismatch_points_back_to_the_cypher_entrypoints() {
+        let flags = ProgramModificationFlags {
+            has_data_modification: true,
+            ..Default::default()
+        };
+        let err = check_adhoc_execution_path(
+            "cypher_query",
+            GqlExecutionMode::Query,
+            flags,
+            QueryLanguage::Cypher,
+        )
+        .expect_err("write on query");
+        assert!(matches!(
+            err,
+            RouterError::ExecutionPathMismatch { remedy, .. } if remedy.contains("cypher_mutate")
+        ));
+        let err = check_adhoc_execution_path(
+            "cypher_mutate",
+            GqlExecutionMode::Update,
+            ProgramModificationFlags::default(),
+            QueryLanguage::Cypher,
+        )
+        .expect_err("read on update");
+        assert!(matches!(
+            err,
+            RouterError::ExecutionPathMismatch { remedy, .. } if remedy.contains("cypher_query")
         ));
     }
 
