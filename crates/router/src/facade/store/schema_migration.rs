@@ -15,11 +15,11 @@ use gleaph_migration_api::{
     SchemaMigrationChecksumAlgorithm, SchemaMigrationGraphSelector, SchemaMigrationRecord,
     SchemaMigrationRecordState, SchemaMigrationRecordV1, SchemaMigrationStatementProfile,
 };
-use leaph_gql::ast::{GraphTypeDefinition, GraphTypeSpec, Statement, StatementBlock};
+use leaph_gql::ast::{AlteredType, GraphTypeDefinition, GraphTypeSpec, Statement, StatementBlock};
 use leaph_gql::parser;
 use leaph_gql::token::Span;
 use leaph_gql::type_check::{GraphTypePropertySchema, collect_graph_type_vocabulary};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{RouterStore, validate_metadata_name};
 use crate::facade::auth;
@@ -531,9 +531,18 @@ fn parse_and_validate_statement(source: &str) -> Result<StatementBlock, RouterEr
                     }
                 }
             }
+            Statement::AlterGraphType(statement) => match &statement.target {
+                AlteredType::Named(name) => validate_simple_name(name, "graph type")?,
+                AlteredType::OfGraph(_) => {
+                    return Err(RouterError::InvalidArgument(
+                        "schema migrations change named graph types: ALTER GRAPH TYPE <name>"
+                            .into(),
+                    ));
+                }
+            },
             _ => {
                 return Err(RouterError::InvalidArgument(
-                    "schema migrations allow only additive CREATE GRAPH TYPE or CREATE GRAPH statements"
+                    "schema migrations allow only CREATE GRAPH TYPE, CREATE GRAPH and ALTER GRAPH TYPE statements"
                         .into(),
                 ));
             }
@@ -565,6 +574,7 @@ fn statement_profile(
     for statement in block.iter_statements() {
         let profile = match statement {
             Statement::CreateGraphType(_) => SchemaMigrationStatementProfile::CreateGraphType,
+            Statement::AlterGraphType(_) => SchemaMigrationStatementProfile::AlterGraphType,
             Statement::CreateGraph(statement) => match &statement.graph_type {
                 Some(GraphTypeSpec::Typed {
                     typed_keyword: true,
@@ -617,8 +627,20 @@ fn preflight_catalog_statement(block: &StatementBlock) -> Result<(), RouterError
     // statements. The durable catalog is only mutated after the whole block preflights, so shadow
     // the in-block creations here instead of reading the persisted catalog.
     let mut created_types: BTreeMap<String, GraphTypeDefinition> = BTreeMap::new();
+    // A type altered earlier in the migration is read from the catalog as it was, so a graph
+    // created on it in the same migration would be checked against the old type.
+    let mut altered_types: BTreeSet<String> = BTreeSet::new();
     for statement in block.iter_statements() {
         match statement {
+            Statement::AlterGraphType(statement) => {
+                let name = gleaph_graph_catalog::object_name_key(statement.target.name());
+                if created_types.contains_key(&name) {
+                    return Err(RouterError::InvalidArgument(format!(
+                        "graph type `{name}` is created in this migration; alter it in a later one"
+                    )));
+                }
+                altered_types.insert(name);
+            }
             Statement::CreateGraphType(statement) => {
                 let name = gleaph_graph_catalog::object_name_key(&statement.name);
                 if ROUTER_GRAPH_TYPE_CATALOG
@@ -658,6 +680,11 @@ fn preflight_catalog_statement(block: &StatementBlock) -> Result<(), RouterError
                     unreachable!("parse_and_validate_statement enforces the migration allowlist")
                 };
                 let type_name = gleaph_graph_catalog::object_name_key(name);
+                if altered_types.contains(&type_name) {
+                    return Err(RouterError::InvalidArgument(format!(
+                        "graph type `{type_name}` is altered in this migration; create graphs on it in a later one"
+                    )));
+                }
                 let definition = match ROUTER_GRAPH_TYPE_CATALOG
                     .with_borrow(|catalog| catalog.get_id(&type_name))
                 {
@@ -682,6 +709,9 @@ fn preflight_catalog_statement(block: &StatementBlock) -> Result<(), RouterError
             _ => unreachable!("parse_and_validate_statement enforces the migration allowlist"),
         }
     }
+    // The data checks of every ALTER, so a refused change returns an error instead of trapping
+    // in the catalog commit below.
+    graph_type_catalog::preflight_alter_graph_types(block)?;
     Ok(())
 }
 
@@ -1091,6 +1121,66 @@ mod tests {
                 .is_some()
         );
         assert_eq!(ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len), 2);
+    }
+
+    #[test]
+    fn alter_graph_type_migration_changes_the_type_of_its_bound_graphs() {
+        let store = RouterStore::new();
+        store.init_from_args(&test_init_args());
+        let admin = Principal::self_authenticating([19; 32]);
+        auth::grant_admin(admin);
+        register_test_graph(&store, admin, "altered_graph");
+        let apply = |id: &str, parent: Option<&str>, statement: &str| {
+            store.admin_apply_schema_migration(admin, migration_args(id, parent, statement))
+        };
+        apply(
+            "000001_type",
+            None,
+            "CREATE GRAPH TYPE altered_type { NODE Person { name STRING } } \
+             NEXT CREATE GRAPH altered_graph TYPED altered_type",
+        )
+        .expect("type and graph");
+
+        // A type created in the same migration, a graph's own type, and a graph created on a
+        // type the migration alters are refused before anything is written.
+        for refused in [
+            "CREATE GRAPH TYPE fresh_type { NODE A } NEXT ALTER GRAPH TYPE fresh_type ADD NODE B",
+            "ALTER GRAPH altered_graph ADD NODE City",
+            "ALTER GRAPH TYPE altered_type ADD NODE City NEXT CREATE GRAPH other TYPED altered_type",
+            "ALTER GRAPH TYPE altered_type DROP NODE TYPE Missing",
+        ] {
+            assert!(
+                apply("000002_refused", Some("000001_type"), refused).is_err(),
+                "{refused}"
+            );
+        }
+        assert_eq!(ROUTER_SCHEMA_MIGRATIONS.with_borrow(BTreeMap::len), 1);
+
+        let result = apply(
+            "000002_city",
+            Some("000001_type"),
+            "ALTER GRAPH TYPE altered_type ADD NODE City { population INT64 } \
+             NEXT ALTER GRAPH TYPE altered_type ALTER NODE TYPE Person ADD PROPERTY age INT64",
+        )
+        .expect("alter migration applies");
+        assert!(matches!(
+            result,
+            ApplySchemaMigrationResult::V1(ApplySchemaMigrationResultV1 {
+                record: SchemaMigrationRecord::V1(SchemaMigrationRecordV1 { profile, .. }),
+                ..
+            }) if profile == [
+                SchemaMigrationStatementProfile::AlterGraphType,
+                SchemaMigrationStatementProfile::AlterGraphType,
+            ]
+        ));
+        let graph_id = lookup_graph_id("altered_graph").expect("registered graph");
+        assert!(store.lookup_vertex_label_id(graph_id, "City").is_ok());
+        let definition = graph_type_catalog::parsed_graph_type_definition_for_graph_id(graph_id)
+            .expect("binding")
+            .expect("typed");
+        let labels = collect_graph_type_vocabulary(&definition);
+        assert!(labels.vertex_labels.iter().any(|label| label == "City"));
+        assert!(labels.properties.iter().any(|property| property == "age"));
     }
 
     #[test]

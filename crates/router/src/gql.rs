@@ -3670,10 +3670,11 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
     }
 
     let caller = msg_caller();
-    let program = match language {
-        QueryLanguage::Gql => {
-            parser::parse(query).map_err(|e| RouterError::InvalidArgument(e.to_string()))?
-        }
+    let (program, keys) = match language {
+        QueryLanguage::Gql => (
+            parser::parse(query).map_err(|e| RouterError::InvalidArgument(e.to_string()))?,
+            crate::sql::Keys::default(),
+        ),
         QueryLanguage::Sql => crate::sql::program(query, caller)?,
     };
     // The per-ingress plan cache is keyed by text; SQL and GQL texts can coincide
@@ -3709,7 +3710,9 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                 crate::provisioning::graph::create_graph_admission(caller, &graph_name).await?;
             }
         }
+        keys.admit()?;
         crate::facade::stable::graph_type_catalog::apply_catalog_statement_block(block, query)?;
+        keys.settle()?;
         return Ok(GqlQueryResult::row_count_only(0));
     }
 

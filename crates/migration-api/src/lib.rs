@@ -163,6 +163,9 @@ pub enum SchemaMigrationStatementProfile {
     CreateGraphType,
     /// `CREATE GRAPH <name> TYPED <type>`.
     CreateTypedGraph,
+    /// `ALTER GRAPH TYPE <name> …`: a forward change to a named type and every graph bound to
+    /// it (ADR 0146), checked against their data before the catalog changes.
+    AlterGraphType,
     /// Gleaph `CREATE INDEX` migration, which requires a separate Router backfill lifecycle.
     CreateIndex,
     /// Gleaph `CREATE VECTOR INDEX` migration, which provisions and registers a vector index

@@ -128,7 +128,9 @@ fn schema_changed() {
 /// each graph whose type changes, before the catalog changes; returns those graphs. A type or
 /// graph created earlier in the same block is not yet in the catalog, so altering it there is
 /// refused.
-fn preflight_alter_graph_types(block: &StatementBlock) -> Result<Vec<GraphId>, RouterError> {
+pub(crate) fn preflight_alter_graph_types(
+    block: &StatementBlock,
+) -> Result<Vec<GraphId>, RouterError> {
     let store = RouterStore::new();
     let mut altered: BTreeMap<AlteredKey, GraphTypeDefinition> = BTreeMap::new();
     let mut graphs = Vec::new();
@@ -144,7 +146,10 @@ fn preflight_alter_graph_types(block: &StatementBlock) -> Result<Vec<GraphId>, R
         let after = leaph_gql::validate::alter_graph_type(&before, &alter.alterations)
             .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
         super::graph_type_change::refuse_node_inline(&after)?;
+        validate_inline_graph_type_schemas(&after)?;
+        validate_edge_ordering_policies(&after)?;
         for graph_id in &bound {
+            RouterStore::preflight_graph_type_vocabulary(*graph_id, &after)?;
             super::graph_type_change::check_graph_allows(
                 &store,
                 *graph_id,
