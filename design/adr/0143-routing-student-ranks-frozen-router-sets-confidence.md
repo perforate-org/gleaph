@@ -38,3 +38,14 @@ Measured on glev's evaluation, against v3 on the same questions:
 - pooled/test top-1 rose from 95.0% to 96.7% (4 lost, 16 gained, exact McNemar p = 0.01).
 - blind/test rose from 94.4% to 97.9%.
 - wild fell from 88.8% to 86.2% (2 rows).
+
+## Update (2026-12-05): hybrid v5 adds a "none of these" card
+
+glev `9549b17` (perforate-org/glev#8) ships `glev-hybrid` v5, and `routing_model_version` is now 5. The embedding is trained on more question wordings, and also on out-of-scope questions that must land nearest a "none of these" card text. `Hybrid::route` reports when a question is nearer that card than every operation card by more than 0.1 in cosine. The canister now abstains on that too, alongside the rule and the per-graph threshold. Confidence is still the frozen router's, so thresholds keep their meaning.
+
+Measured on glev's evaluation, against v4:
+
+- Out-of-scope questions without any of the rule's cue words (new probe suite) are abstained on 88.1% of the time, up from 77.4% (test split). In-scope questions abstained on rose from 5.6% to 5.9% (pooled/test).
+- pooled/test top-1 rose from 96.6% to 97.0%, and blind/dev from 86.9% to 96.8%.
+
+Costs: one more card vector per context (cached like the others). Table size and format are unchanged.
