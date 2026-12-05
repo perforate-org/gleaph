@@ -13,13 +13,13 @@ use crate::plan::query::validate_and_decode_inline_struct;
 use crate::property::{ensure_persistable, ensure_property_id};
 use gleaph_gql_ic::{UniqueKeyOutcome, encode_unique_value};
 use gleaph_graph_kernel::entry::EdgeInlinePropertyProfile;
-use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{ConstraintNameId, EdgeLabelId, PropertyId, VertexLabelId};
+use gleaph_graph_kernel::entry::{Edge, VertexId};
 use gleaph_graph_kernel::entry::{EdgeOrder, EdgeOrientation};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::plan_exec::{
-    ConstrainedPropertyDispatch, LabelStatsDelta, MutationId, ResolvedInlineSchema,
-    ResolvedInlineStructField,
+    ConstrainedPropertyDispatch, LabelStatsDelta, MutationId, ResolvedEdgeLabel,
+    ResolvedInlineSchema, ResolvedInlineStructField,
 };
 use leaph_gql::Value;
 use leaph_gql::ast::{Expr, ExprKind};
@@ -246,6 +246,12 @@ pub(crate) async fn apply_mutation_ops_async(
                 let property_ids = resolve_mutation_properties(&execution, properties)?;
                 let (inline_property, sidecar_properties) =
                     classify_edge_assignments(&execution, resolved_label, property_ids)?;
+                let (from, to) = match direction {
+                    EdgeDirection::PointingLeft => (dst_id, src_id),
+                    EdgeDirection::PointingRight | EdgeDirection::Undirected => (src_id, dst_id),
+                    other => return Err(PlanMutationError::UnsupportedDirection(*other)),
+                };
+                check_edge_endpoints(store, &execution, resolved_label, from, to)?;
                 let handle = match direction {
                     EdgeDirection::PointingRight => insert_directed_edge_with_inline(
                         store,
@@ -1000,6 +1006,9 @@ fn execute_remove_item(
                     });
                 }
                 let had_label = store.vertex_has_label(vertex_id, label_id);
+                if had_label {
+                    check_label_removal(store, execution, vertex_id, label_id)?;
+                }
                 // Capture the pre-removal label set only when the label was present, so the label-loss
                 // vector dispatch can compute the remaining labels (ADR 0064).
                 let old_labels = had_label.then(|| store.vertex_labels(vertex_id));
@@ -1861,6 +1870,85 @@ fn resolve_vertex_labels(
                 })
         })
         .collect()
+}
+
+/// Refuses an edge with `label` from `from` to `to` that the graph type does not let the label
+/// connect (the endpoints the Router resolved into the label's entry).
+fn check_edge_endpoints(
+    store: &GraphStore,
+    execution: &GqlExecutionContext,
+    label: Option<EdgeLabelId>,
+    from: VertexId,
+    to: VertexId,
+) -> Result<(), PlanMutationError> {
+    let Some(entry) = label.and_then(|label| execution.resolved_edge_label(label)) else {
+        return Ok(());
+    };
+    if entry.endpoints.is_empty()
+        || entry.admits(&store.vertex_labels(from), &store.vertex_labels(to))
+    {
+        return Ok(());
+    }
+    Err(PlanMutationError::EdgeEndpointLabels {
+        edge_label: entry.name.clone(),
+    })
+}
+
+/// Refuses taking `label` off `vertex` when an edge at the vertex would then connect vertices
+/// its label's graph type does not allow. Only the edge labels whose endpoints name `label` are
+/// looked at; an edge to a vertex on another shard is not, since its labels are not here.
+fn check_label_removal(
+    store: &GraphStore,
+    execution: &GqlExecutionContext,
+    vertex: VertexId,
+    label: VertexLabelId,
+) -> Result<(), PlanMutationError> {
+    let Some(table) = &execution.resolved_labels else {
+        return Ok(());
+    };
+    let constrained: Vec<&ResolvedEdgeLabel> = table
+        .edge
+        .iter()
+        .filter(|entry| entry.endpoints.iter().any(|pair| pair.mentions(label)))
+        .collect();
+    if constrained.is_empty() {
+        return Ok(());
+    }
+    let remaining: Vec<VertexLabelId> = store
+        .vertex_labels(vertex)
+        .into_iter()
+        .filter(|kept| *kept != label)
+        .collect();
+    let rule = |edge: &Edge| {
+        let id = EdgeLabelId::from_raw(edge.label_id);
+        constrained.iter().copied().find(|entry| entry.id == id)
+    };
+    let neighbour = |edge: &Edge| {
+        (!edge.target.is_remote() && !edge.target.is_tombstone())
+            .then(|| store.vertex_labels(edge.target.local_id()))
+    };
+    let broken = |entry: &ResolvedEdgeLabel| PlanMutationError::EdgeEndpointLabels {
+        edge_label: entry.name.clone(),
+    };
+    for edge in store.directed_out_edges(vertex)? {
+        if let (Some(entry), Some(other)) = (rule(&edge), neighbour(&edge))
+            && !entry.admits(&remaining, &other)
+        {
+            return Err(broken(entry));
+        }
+    }
+    for edge in store
+        .directed_in_edges(vertex)?
+        .into_iter()
+        .chain(store.undirected_edges(vertex)?)
+    {
+        if let (Some(entry), Some(other)) = (rule(&edge), neighbour(&edge))
+            && !entry.admits(&other, &remaining)
+        {
+            return Err(broken(entry));
+        }
+    }
+    Ok(())
 }
 
 fn resolve_edge_label(

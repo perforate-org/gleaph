@@ -8389,6 +8389,46 @@ pub(crate) mod graph_type_catalog_vocabulary {
         }
 
         #[test]
+        fn edge_labels_carry_the_endpoints_their_type_allows() {
+            use gleaph_graph_kernel::plan_exec::{EndpointOrientation, ResolvedEdgeEndpoints};
+            use leaph_gql_planner::plan::RemovePlanItem;
+            let (store, graph_id) = typed_graph();
+            let person = store.lookup_vertex_label_id(graph_id, "Person").unwrap();
+            let city = store.lookup_vertex_label_id(graph_id, "City").unwrap();
+            let lives_in = vec![ResolvedEdgeEndpoints {
+                source: vec![person],
+                destination: vec![city],
+                orientation: EndpointOrientation::Directed,
+            }];
+            let insert = PhysicalPlan::from_ops(vec![PlanOp::InsertEdge {
+                variable: Some("e".into()),
+                src: "a".into(),
+                dst: "b".into(),
+                direction: EdgeDirection::PointingRight,
+                labels: vec!["LIVES_IN".into()],
+                properties: vec![],
+            }]);
+            let resolved = store
+                .resolve_plan_labels(graph_id, &[insert])
+                .expect("resolve");
+            assert_eq!(resolved.edge.len(), 1);
+            assert_eq!(resolved.edge[0].endpoints, lives_in);
+            // Taking a label off can break an edge the plan never names.
+            let remove = PhysicalPlan::from_ops(vec![PlanOp::RemoveProperties {
+                items: vec![RemovePlanItem::Label {
+                    variable: "v".into(),
+                    label: "Person".into(),
+                }],
+            }]);
+            let resolved = store
+                .resolve_plan_labels(graph_id, &[remove])
+                .expect("resolve");
+            assert_eq!(resolved.edge.len(), 1);
+            assert_eq!(resolved.edge[0].name, "LIVES_IN");
+            assert_eq!(resolved.edge[0].endpoints, lives_in);
+        }
+
+        #[test]
         fn a_new_property_reaches_every_bound_graph_and_its_vocabulary() {
             let (store, graph_id) = typed_graph();
             apply("ALTER GRAPH TYPE gt ALTER NODE TYPE Person ADD PROPERTY age INT64, ADD NODE Company LABEL Company")

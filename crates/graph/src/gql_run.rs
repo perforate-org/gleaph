@@ -2957,6 +2957,98 @@ mod tests {
     }
 
     #[test]
+    fn label_expressions_select_vertices() {
+        let store = GraphStore::new();
+        let run = |gql: &str, mode| {
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &BTreeMap::new(),
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+        };
+        run(
+            "INSERT (:LxA), (:LxA), (:LxC), (:LxA&LxC)",
+            GqlCanisterExecutionMode::Update,
+        );
+        for (query, count) in [
+            ("MATCH (a:LxA&LxC) RETURN a", 1),
+            ("MATCH (a:LxA|LxC) RETURN a", 4),
+            ("MATCH (a:LxA&!LxC) RETURN a", 2),
+        ] {
+            let rows = run(query, GqlCanisterExecutionMode::CompositeQuery).rows;
+            assert_eq!(rows.len(), count, "{query}");
+        }
+    }
+
+    #[test]
+    fn edge_endpoint_labels_are_enforced() {
+        use crate::test_labels::{edge_label_id_for_name, vertex_label_id_for_name};
+        use gleaph_graph_kernel::plan_exec::{
+            EndpointOrientation, ResolvedEdgeEndpoints, ResolvedEdgeLabel, ResolvedLabelTable,
+            ResolvedVertexLabel,
+        };
+        let store = GraphStore::new();
+        let vertex = |name: &str| ResolvedVertexLabel {
+            name: name.to_owned(),
+            id: vertex_label_id_for_name(name),
+        };
+        let execution = GqlExecutionContext {
+            resolved_labels: Some(ResolvedLabelTable {
+                vertex: vec![vertex("EpA"), vertex("EpB"), vertex("EpC"), vertex("EpD")],
+                edge: vec![
+                    ResolvedEdgeLabel::new(
+                        "EpE",
+                        edge_label_id_for_name("EpE"),
+                        gleaph_graph_kernel::entry::EdgeInlinePropertyProfile::no_inline_property(),
+                    )
+                    .with_endpoints(vec![ResolvedEdgeEndpoints {
+                        source: vec![vertex_label_id_for_name("EpA")],
+                        destination: vec![vertex_label_id_for_name("EpB")],
+                        orientation: EndpointOrientation::Directed,
+                    }]),
+                ],
+            }),
+            ..GqlExecutionContext::default()
+        };
+        let run = |gql: &str| {
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &BTreeMap::new(),
+                None,
+                GqlCanisterExecutionMode::Update,
+                execution.clone(),
+            ))
+        };
+        run("INSERT (:EpA)-[:EpE]->(:EpB)").expect("the type allows A to B");
+        assert!(
+            run("INSERT (:EpA)-[:EpE]->(:EpC)").is_err(),
+            "the type does not allow A to C"
+        );
+        assert!(
+            run("INSERT (:EpB)<-[:EpE]-(:EpC)").is_err(),
+            "the direction of the pattern is the edge's"
+        );
+        run("INSERT (:EpB)<-[:EpE]-(:EpA)").expect("a left-pointing pattern from A to B");
+        assert!(
+            run("MATCH (a:EpA) REMOVE a:EpA").is_err(),
+            "the source would no longer be A"
+        );
+        assert!(
+            run("MATCH (b:EpB) REMOVE b:EpB").is_err(),
+            "the destination would no longer be B"
+        );
+        run("MATCH (b:EpB) SET b:EpC").expect("adding a label keeps the edge allowed");
+        run("MATCH (b:EpB) REMOVE b:EpC").expect("a label no endpoint needs comes off");
+        run("INSERT (:EpA&EpD)").expect("an unconnected vertex");
+        run("MATCH (a:EpD) REMOVE a:EpA").expect("a vertex without edges loses any label");
+    }
+
+    #[test]
     fn sql_edge_table_writes() {
         let store = GraphStore::new();
         let mut params = BTreeMap::new();

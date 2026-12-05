@@ -157,6 +157,12 @@ pub enum PlanMutationError {
     },
     /// A `FILTER` between data-modifying statements failed to evaluate on a row.
     Filter(Box<crate::plan::query::PlanQueryError>),
+    /// The write would leave an edge with this label between vertices whose labels its graph
+    /// type does not let it connect.
+    EdgeEndpointLabels {
+        /// The edge label.
+        edge_label: String,
+    },
     /// A value written to `property` that reads the row failed to evaluate.
     RowValue {
         /// The property the value is written to.
@@ -269,6 +275,10 @@ impl fmt::Display for PlanMutationError {
             }
             Self::Filter(err) => write!(f, "FILTER: {err}"),
             Self::RowValue { property, error } => write!(f, "value of '{property}': {error}"),
+            Self::EdgeEndpointLabels { edge_label } => write!(
+                f,
+                "the graph type does not let an edge labelled '{edge_label}' connect these vertices"
+            ),
         }
     }
 }
