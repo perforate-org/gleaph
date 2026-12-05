@@ -13,6 +13,8 @@
 //!   cleared, so splits also drop the dead rows the old partition carried. An upsert splits on
 //!   the spot only when its partition has no room left ([`Ann::hard_cap`]), as a backstop.
 //! - Search scans every centroid, then the `nprobe` nearest partitions' live rows exactly.
+//!   [`Ann::probes`] is the canister's `nprobe`: a share of the partitions in use, so recall does
+//!   not fall as the index grows.
 
 use crate::blocks::BLOCK_WORDS;
 use crate::blocks::Blocks;
@@ -24,6 +26,21 @@ use crate::mem::Mem;
 use crate::partition::{PGeom, Partition};
 use crate::rows::{Geom, Segment};
 use crate::subject_table::SubjectTable;
+
+/// The fewest partitions a search probes.
+pub const MIN_PROBES: usize = 8;
+/// A search probes one partition in this many (rounded up), and at least [`MIN_PROBES`].
+///
+/// Partitions hold about `split_at * 2 / 3` rows whatever the index size, so a fixed `nprobe`
+/// scans a shrinking share as the index grows. Measured on 1M real 384-dim embeddings
+/// (multilingual-e5-small, Japanese and English, `split_at` 4000, ~380 partitions), recall@10
+/// was 0.70 at `nprobe` 8, 0.80 at 16, 0.89 at 32 and 0.94 at 64; one in ten keeps it near 0.9.
+pub const PROBE_SHARE: usize = 10;
+/// The most partitions a search probes, so a query stays well inside the 5B-instruction query
+/// limit: scoring a d384 row costs about 2,400 instructions (canbench
+/// `core_search_d384_n20000_probes_cosine`), and 256 partitions of ~2,600 rows about 1.6B.
+/// Past ~2,560 partitions (~6.6M rows) the share falls below [`PROBE_SHARE`] again.
+pub const MAX_PROBES: usize = 256;
 
 fn to_words(v: &[f32]) -> Vec<u32> {
     v.iter().map(|x| x.to_bits()).collect()
@@ -524,6 +541,16 @@ impl Ann {
         Ok(top.hits)
     }
 
+    /// How many partitions a search should probe now: [`PROBE_SHARE`] of those in use, between
+    /// [`MIN_PROBES`] and [`MAX_PROBES`].
+    #[must_use]
+    pub fn probes(&self) -> usize {
+        self.cache
+            .len()
+            .div_ceil(PROBE_SHARE)
+            .clamp(MIN_PROBES, MAX_PROBES)
+    }
+
     /// Live rows per partition in use, for inspection.
     pub fn sizes<M: Mem>(&self, blocks: &Blocks, m: &M) -> Vec<u64> {
         self.cache
@@ -619,7 +646,7 @@ fn two_means(points: &[&[f32]]) -> (Vec<f32>, Vec<f32>, Vec<bool>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ann, sort_hits};
+    use super::{Ann, MAX_PROBES, MIN_PROBES, PROBE_SHARE, sort_hits};
     use crate::blocks::Blocks;
     use crate::bucket::Key;
     use crate::codec::{Codec, Encoding, Metric, l2, l2_within};
@@ -675,6 +702,39 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    /// The probe count stays at the floor for a small index and then grows with the partitions
+    /// in use, one in [`PROBE_SHARE`] rounded up.
+    #[test]
+    fn probes_grow_with_partitions_in_use() {
+        let mut m = VecMem::new();
+        let mut blocks = Blocks::format(&mut m).expect("format");
+        let mut ann = Ann::create_for(&mut blocks, &mut m, f32_l2(4), 8).expect("create");
+        assert_eq!(ann.probes(), MIN_PROBES);
+        let mut rng = Rng(0x0BAD_5EED_0000_0004);
+        let mut seen = Vec::new();
+        for (i, v) in data(&mut rng, 2000, 4, 50).iter().enumerate() {
+            let key = Key {
+                shard: 0,
+                vertex: i as u32,
+            };
+            assert_eq!(
+                ann.upsert(&mut blocks, &mut m, key, 1, v),
+                Ok(Outcome::Applied)
+            );
+            settle(&mut ann, &mut blocks, &mut m);
+            let parts = ann.sizes(&blocks, &m).len();
+            assert_eq!(
+                ann.probes(),
+                parts.div_ceil(PROBE_SHARE).clamp(MIN_PROBES, MAX_PROBES)
+            );
+            seen.push(ann.probes());
+        }
+        assert!(
+            seen.iter().any(|p| *p > MIN_PROBES),
+            "the index grew past the floor"
+        );
     }
 
     /// Rows of several parts, some dropped early: the answer is still the full scan's, distances

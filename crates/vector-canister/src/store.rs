@@ -41,8 +41,6 @@ pub const ROOT: u32 = 1;
 const MAGIC: u32 = 0x5645_4331;
 /// A partition that reaches this many rows splits into two of about half.
 pub const SPLIT_AT: u64 = 4000;
-/// Partitions a search scans exactly, nearest centroids first.
-pub const NPROBE: usize = 8;
 /// Buckets one collection step visits per index.
 const GC_BUCKETS: u64 = 4;
 /// Buckets one detach step visits.
@@ -989,7 +987,7 @@ fn trap(e: VectorCanisterError) -> ! {
 // Reads
 
 /// Returns the `req.top_k` nearest subjects to `req.query` (little-endian `f32` bytes), probing
-/// the nearest [`NPROBE`] partitions, or ranking exactly among `req.candidate_subjects` when
+/// the nearest [`Ann::probes`] partitions, or ranking exactly among `req.candidate_subjects` when
 /// given. An unknown or retired index yields no hits.
 ///
 /// # Errors
@@ -1034,7 +1032,7 @@ pub fn search(req: &VectorSearchRequest) -> Result<VectorSearchResult, VectorCan
                 let keys: Vec<Key> = c.iter().map(|s| key_of(*s)).collect();
                 ann.search_among(blocks, m, &keys, &query, top_k)
             }
-            None => ann.search(blocks, m, &query, top_k, NPROBE),
+            None => ann.search(blocks, m, &query, top_k, ann.probes()),
         })
     })
     .expect("a live index has a cache entry")
