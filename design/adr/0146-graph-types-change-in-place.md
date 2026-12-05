@@ -19,4 +19,5 @@ A changed type invalidates every plan derived from the old one: the prepared-ope
 
 - An `INLINE` node property is refused until Gleaph stores inline vertex values.
 - A type created earlier in the same statement block cannot be altered in that block: the checks read the stored catalog.
-- SQL DDL refuses what no Gleaph catalog keeps yet (a primary key, `UNIQUE`, generated defaults, `STRICT`, `ON DELETE CASCADE`) instead of dropping it.
+- SQL DDL refuses what no Gleaph catalog keeps yet (generated defaults, `STRICT`, `ON DELETE CASCADE`) instead of dropping it.
+- A SQL primary key or `UNIQUE` column of a vertex table is a unique constraint (ADR 0030), named as PostgreSQL names it: `<table>_pkey`, `<table>_<column>_key`. The constraints are admitted before the graph type changes and registered right after it, in the same message. Declare-on-empty proves a label empty by its never having been interned, and declaring the table interns it, so the keys of a table go in its `CREATE TABLE`; a later `ADD COLUMN … UNIQUE` is refused once the label is interned. Dropping a column or a table begins dropping the constraints on it. `UNIQUE` on an edge table is refused, since constraints cover vertex properties only.

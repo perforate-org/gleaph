@@ -34,6 +34,22 @@ use leaph_gql_planner::{LabelUseIntent, PhysicalPlan, PropertyUseIntent};
 
 use super::{RouterStore, validate_metadata_name};
 
+/// One unique constraint to declare on a label: its name and the property it covers (ADR 0030).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct UniqueKey<'a> {
+    pub name: &'a str,
+    pub property: &'a str,
+}
+
+/// Whether a unique constraint can be declared (ADR 0030).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Admission {
+    /// No constraint has the name; declaring it changes the catalog.
+    New,
+    /// An active constraint already has the name, and `IF NOT EXISTS` keeps it.
+    Declared,
+}
+
 fn map_edge_inline_property_profile_err(err: EdgeInlinePropertyProfileStoreError) -> RouterError {
     RouterError::InvalidArgument(err.to_string())
 }
@@ -838,31 +854,18 @@ impl RouterStore {
             .ok_or_else(|| RouterError::NotFound(format!("property id {}", property_id.raw())))
     }
 
-    /// Declares a vertex single-property uniqueness constraint (ADR 0030, first cut).
-    ///
-    /// Declare-on-empty contract: the target label must be brand-new — never interned in this
-    /// graph's vertex label catalog. Labels intern only on DML `CreateIfMissing` (read plans
-    /// never intern), so an absent label structurally guarantees an empty domain. An already
-    /// interned label is always rejected, even at live count 0, including admin/graph-type
-    /// interned labels and labels left behind by a prior `DROP CONSTRAINT` (re-enablement on a
-    /// populated label is deferred to the future validate path).
-    ///
-    /// Label, property, and constraint registration happen in one no-`await` region; every
-    /// validation runs first in the read-only preflight, so a rejected `CREATE` leaves no
-    /// partial label/property/constraint state. Id-exhaustion is part of that preflight: each
-    /// catalog the commit will allocate from is capacity-checked via `peek_next_id` before the
-    /// first mutation, so the commit region cannot fail half-way and strand a label/property/name.
-    // ADR 0030: published — reached from `CREATE CONSTRAINT` DDL (`gql::run_gql`) and from the
-    // `pocket-ic-e2e` declaration seam. Enforces the declare-on-empty (brand-new-label) contract.
-    pub(crate) fn create_unique_constraint(
+    /// The read-only preflight of [`Self::create_unique_constraint`]: whether the constraint is
+    /// new (and can be declared now) or, under `if_not_exists`, already declared. Every check that
+    /// can refuse the declaration runs here, so a caller that must change another catalog first
+    /// (SQL `CREATE TABLE … PRIMARY KEY`, ADR 0145) can refuse before that change.
+    pub(crate) fn admit_unique_constraint(
         &self,
         graph_id: GraphId,
         constraint_name: &str,
         if_not_exists: bool,
         label: &str,
         property: &str,
-    ) -> Result<(), RouterError> {
-        // --- preflight (read-only): all validation completes before any mutation ---
+    ) -> Result<Admission, RouterError> {
         validate_metadata_name(constraint_name)?;
         validate_metadata_name(label)?;
         validate_metadata_name(property)?;
@@ -883,7 +886,7 @@ impl RouterStore {
                 }
                 ConstraintLifecycle::Active => {
                     if if_not_exists {
-                        return Ok(());
+                        return Ok(Admission::Declared);
                     }
                     return Err(RouterError::Conflict(format!(
                         "constraint already exists: {constraint_name}"
@@ -911,6 +914,89 @@ impl RouterStore {
             .with_borrow(|catalog| catalog.peek_next_id(graph_id, constraint_name))
             .map_err(|e| catalog_error_to_router(e, "constraint"))?;
 
+        Ok(Admission::New)
+    }
+
+    /// Declares a vertex single-property uniqueness constraint (ADR 0030, first cut).
+    ///
+    /// Declare-on-empty contract: the target label must be brand-new — never interned in this
+    /// graph's vertex label catalog. Labels intern only on DML `CreateIfMissing` (read plans
+    /// never intern), so an absent label structurally guarantees an empty domain. An already
+    /// interned label is always rejected, even at live count 0, including admin/graph-type
+    /// interned labels and labels left behind by a prior `DROP CONSTRAINT` (re-enablement on a
+    /// populated label is deferred to the future validate path).
+    ///
+    /// Label, property, and constraint registration happen in one no-`await` region; every
+    /// validation runs first in the read-only preflight, so a rejected `CREATE` leaves no
+    /// partial label/property/constraint state. Id-exhaustion is part of that preflight: each
+    /// catalog the commit will allocate from is capacity-checked via `peek_next_id` before the
+    /// first mutation, so the commit region cannot fail half-way and strand a label/property/name.
+    // ADR 0030: published — reached from `CREATE CONSTRAINT` DDL (`gql::run_gql`) and from the
+    // `pocket-ic-e2e` declaration seam. Enforces the declare-on-empty (brand-new-label) contract.
+    pub(crate) fn create_unique_constraint(
+        &self,
+        graph_id: GraphId,
+        constraint_name: &str,
+        if_not_exists: bool,
+        label: &str,
+        property: &str,
+    ) -> Result<(), RouterError> {
+        // --- preflight (read-only): all validation completes before any mutation ---
+        if self.admit_unique_constraint(
+            graph_id,
+            constraint_name,
+            if_not_exists,
+            label,
+            property,
+        )? == Admission::Declared
+        {
+            return Ok(());
+        }
+
+        self.commit_unique_constraints(
+            graph_id,
+            label,
+            &[UniqueKey {
+                name: constraint_name,
+                property,
+            }],
+        )
+    }
+
+    /// Admits several unique constraints on one brand-new vertex `label` at once (a SQL table
+    /// with a primary key and `UNIQUE` columns, ADR 0145): refuses, before anything changes, a
+    /// constraint whose name is taken or whose label is not brand-new. Each is admitted against
+    /// the catalog as it is before any of them, since the first one interns the label.
+    pub(crate) fn admit_unique_constraints(
+        &self,
+        graph_id: GraphId,
+        label: &str,
+        keys: &[UniqueKey<'_>],
+    ) -> Result<(), RouterError> {
+        for (at, key) in keys.iter().enumerate() {
+            if keys.iter().take(at).any(|earlier| earlier.name == key.name) {
+                return Err(RouterError::Conflict(format!(
+                    "constraint {} is declared twice",
+                    key.name
+                )));
+            }
+            self.admit_unique_constraint(graph_id, key.name, false, label, key.property)?;
+        }
+        Ok(())
+    }
+
+    /// Registers constraints on `label` that [`Self::admit_unique_constraints`] admitted; also
+    /// the commit of [`Self::create_unique_constraint`].
+    ///
+    /// A caller that changes the graph type between the two (SQL `CREATE TABLE`, ADR 0145) must
+    /// do so without an `await`, so nothing else names the label in between; the graph type
+    /// change itself interns the label.
+    pub(crate) fn commit_unique_constraints(
+        &self,
+        graph_id: GraphId,
+        label: &str,
+        keys: &[UniqueKey<'_>],
+    ) -> Result<(), RouterError> {
         // ADR 0030: freeze the enforcement strategy at CREATE from the same live-shard
         // definition dispatch uses. A graph with exactly one live (index-attached) shard enforces
         // graph-wide uniqueness entirely inside that one shard's local table (the `ShardLocalGlobal`
@@ -928,15 +1014,22 @@ impl RouterStore {
         };
 
         // --- commit (single no-await region, all-or-nothing) ---
-        let property_id = Self::commit_intern_property_name(graph_id, property)?;
         let vertex_label_id = Self::commit_intern_vertex_label_name(graph_id, label)?;
-        let constraint_name_id = intern_constraint_name(graph_id, constraint_name)?;
-        constraint_store::create_unique_constraint(
-            graph_id,
-            constraint_name_id,
-            ConstraintDefRecord::new_active(vertex_label_id, property_id, strategy, owning_shard),
-            false,
-        )?;
+        for key in keys {
+            let property_id = Self::commit_intern_property_name(graph_id, key.property)?;
+            let constraint_name_id = intern_constraint_name(graph_id, key.name)?;
+            constraint_store::create_unique_constraint(
+                graph_id,
+                constraint_name_id,
+                ConstraintDefRecord::new_active(
+                    vertex_label_id,
+                    property_id,
+                    strategy,
+                    owning_shard.clone(),
+                ),
+                false,
+            )?;
+        }
         Ok(())
     }
 
@@ -964,6 +1057,39 @@ impl RouterStore {
         };
         constraint_store::begin_drop(graph_id, id, if_exists, super::ic_time_ns())?;
         Ok(())
+    }
+
+    /// Initiates `DROP CONSTRAINT` (as [`Self::begin_drop_unique_constraint`] does) for every
+    /// active unique constraint on vertex `label`, or only on its `property` when one is given:
+    /// what a dropped SQL table or column retires (ADR 0145). Returns how many it initiated; a
+    /// label or property never interned has none.
+    pub(crate) fn begin_drop_unique_constraints_on(
+        &self,
+        graph_id: GraphId,
+        label: &str,
+        property: Option<&str>,
+    ) -> Result<usize, RouterError> {
+        let Ok(label_id) = self.lookup_vertex_label_id(graph_id, label) else {
+            return Ok(0);
+        };
+        let property_id = match property {
+            Some(name) => match self.lookup_property_id(graph_id, name) {
+                Ok(id) => Some(id),
+                Err(_) => return Ok(0),
+            },
+            None => None,
+        };
+        let now_ns = super::ic_time_ns();
+        let mut initiated = 0;
+        for (on_label, on_property, name_id) in
+            constraint_store::active_constrained_properties_for_graph(graph_id)
+        {
+            if on_label == label_id && property_id.is_none_or(|id| id == on_property) {
+                constraint_store::begin_drop(graph_id, name_id, true, now_ns)?;
+                initiated += 1;
+            }
+        }
+        Ok(initiated)
     }
 
     /// Resolves every vertex and edge label `plans` use into ids for graph `graph_id`: labels a
