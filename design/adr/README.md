@@ -100,4 +100,5 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0144](0144-prefix-and-typo-operators-in-text-score.md) | Prefix and typo tolerance are operators in the text_score query string |
 | [0145](0145-sql-lowers-into-the-gql-pipeline.md) | SQL is a second entry that lowers into the GQL pipeline |
 | [0146](0146-graph-types-change-in-place.md) | Graph types change in place, one difference at a time |
-| [0147](0147-query-embedding-in-the-inference-canister.md) | A vector index names its embedding model, and the inference canister embeds query text with it |
+| [0147](0147-edge-endpoints-are-checked-when-written.md) | Edge endpoints are checked when written |
+| [0148](0148-query-embedding-in-the-inference-canister.md) | A vector index names its embedding model, and the inference canister embeds query text with it |

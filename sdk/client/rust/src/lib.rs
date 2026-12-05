@@ -32,7 +32,7 @@ pub mod transport;
 /// Client-side mutation session bookkeeping (RIFL-style exactly-once requests).
 pub mod session;
 
-/// Optional text-embedding provider boundary (ADR 0147). No model is bundled or downloaded.
+/// Optional text-embedding provider boundary (ADR 0148). No model is bundled or downloaded.
 pub mod embedding;
 
 /// Natural-language routing client (tokenisation, inference-canister wire contract, slot binding).

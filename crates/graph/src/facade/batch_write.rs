@@ -6,11 +6,12 @@
 //! caller before any canonical write so the existing scalar path can handle it.
 //! No LARA placement policy leaks outside this module.
 
+use gleaph_graph_kernel::entry::{EdgeLabelId, VertexLabelId};
 use gleaph_graph_kernel::federation::{HOT_FORWARD_EDGE_INSERT_THRESHOLD, LocalVertexId};
 use gleaph_graph_kernel::plan_exec::{
     GraphMutationRequestIdentityV1, GraphOrderedEdgeBatchReceiptV1, GraphOrderedEdgeBatchResult,
     GraphOrderedEdgeBatchResultV1, GraphOrderedMixedBatchReceiptV1, GraphOrderedMixedBatchResult,
-    GraphOrderedMixedBatchResultV1, LabelStatsDelta, MutationId,
+    GraphOrderedMixedBatchResultV1, LabelStatsDelta, MutationId, ResolvedLabelTable,
 };
 use std::collections::BTreeMap;
 
@@ -218,7 +219,7 @@ impl GraphStore {
 }
 
 pub(crate) fn vertex_label_stats_delta(
-    labels_per_vertex: &[Vec<gleaph_graph_kernel::entry::VertexLabelId>],
+    labels_per_vertex: &[Vec<VertexLabelId>],
 ) -> LabelStatsDelta {
     let mut vertex = Vec::new();
     for label in labels_per_vertex.iter().flatten() {
@@ -232,6 +233,37 @@ pub(crate) fn vertex_label_stats_delta(
         vertex,
         edge: Vec::new(),
     }
+}
+
+/// Refuses a batch with an edge its graph type does not let connect its ends (ADR 0147), before
+/// any of the batch is written. `edges` gives each edge's label and its source and destination
+/// in the edge's direction; `labels_of` reads an end's vertex labels, and is only called for an
+/// edge whose label constrains its endpoints.
+///
+/// # Errors
+///
+/// Names the first edge label whose endpoints the batch would break.
+pub(crate) fn refuse_unconnectable_edges<End>(
+    table: &ResolvedLabelTable,
+    edges: impl IntoIterator<Item = (Option<EdgeLabelId>, End, End)>,
+    mut labels_of: impl FnMut(End) -> Vec<VertexLabelId>,
+) -> Result<(), String> {
+    for (label, source, destination) in edges {
+        let Some(entry) = label.and_then(|id| table.edge.iter().find(|entry| entry.id == id))
+        else {
+            continue;
+        };
+        if entry.endpoints.is_empty() {
+            continue;
+        }
+        if !entry.admits(&labels_of(source), &labels_of(destination)) {
+            return Err(format!(
+                "edge label `{}` cannot connect these vertices: its graph type does not allow their labels",
+                entry.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn ordered_edge_label_stats_delta(edges: &[BatchEdgeInput]) -> LabelStatsDelta {

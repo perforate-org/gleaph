@@ -130,7 +130,7 @@ the Vector canister ([ADR 0064](../adr/0064-vector-canister-redesign-ownership-l
 `model: 'bekko-embedding-v1-a8m'` records the embedding model the index's vectors come from; then
 `dimensions` may be omitted and, if given, must equal the model's. Such an index is searched with
 text: a string `FOR` is embedded with that model by the inference canister
-([ADR 0147](../adr/0147-query-embedding-in-the-inference-canister.md)). Without `model`, `FOR` must be
+([ADR 0148](../adr/0148-query-embedding-in-the-inference-canister.md)). Without `model`, `FOR` must be
 a vector.
 
 Dropping an index whose canister has unresolved ingestion fails with a conflict. A drop that fails

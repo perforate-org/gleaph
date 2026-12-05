@@ -29,7 +29,7 @@ let bytes = provider.contract().encode_vector(&vector)?;
 A provider can call an HTTP sidecar, a hosted API, or a native ONNX runtime and owns its own
 explicit `load()` step. The contract is mandatory because vectors from different models, revisions
 or prefixes are not comparable. An index that names a model embeds query strings itself; see
-ADR 0147.
+ADR 0148.
 
 ## Adding the dependency
 

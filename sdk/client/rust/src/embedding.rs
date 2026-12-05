@@ -3,7 +3,7 @@
 //! The core SDK never bundles, downloads or initialises a model. Applications that need semantic
 //! search implement [`EmbeddingProvider`] (an HTTP sidecar, a browser ONNX runtime, a native
 //! ONNX/fastembed backend, or a hosted embedding API) and pass the resulting bytes to a prepared
-//! operation. A vector index that names a model (ADR 0147) embeds query text itself; documents
+//! operation. A vector index that names a model (ADR 0148) embeds query text itself; documents
 //! are still embedded here, with that same model.
 
 #![warn(missing_docs)]

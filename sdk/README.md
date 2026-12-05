@@ -48,7 +48,7 @@ native ONNX backend. The SDK validates the contract before sending bytes; vector
 contracts are never assumed comparable.
 
 A vector index created with `OPTIONS { model: ... }` embeds query text in the inference
-canister, so a provider is then needed only for documents, with the same model (ADR 0147). See
+canister, so a provider is then needed only for documents, with the same model (ADR 0148). See
 [`client/rust/src/embedding.rs`](client/rust/src/embedding.rs) / [`client/js/src/embedding.ts`](client/js/src/embedding.ts).
 
 ## `gleaph-cdk`

@@ -251,7 +251,7 @@ target/venv/bin/python scripts/embedding_contract.py --check
 
 This is also the boundary the SDKs expose as an optional `EmbeddingProvider`: the core SDK never
 downloads or bundles a model. An index that names a model embeds query strings in the inference
-canister instead (ADR 0147).
+canister instead (ADR 0148).
 
 ## Embedding relevance gate
 

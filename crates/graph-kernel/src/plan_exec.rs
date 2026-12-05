@@ -2197,6 +2197,54 @@ pub struct ResolvedEdgeLabel {
     /// (ADR 0052). `Unordered` is the default; `Insertion` declares that the
     /// bucket-local live order is the semantic insertion order.
     pub ordering: EdgeOrderingPolicy,
+    /// The endpoints the Graph Type lets an edge with this label connect, resolved by the
+    /// Router. Empty when the graph has no type or the type names no endpoint labels: then any
+    /// vertices may be connected. Graph checks it on every write that could break it (an inserted
+    /// edge, a label taken off an endpoint) and must not persist it.
+    pub endpoints: Vec<ResolvedEdgeEndpoints>,
+}
+
+/// One pair of endpoint label sets an edge type allows: the source has one of `source` and the
+/// destination one of `destination` (an empty set allows any vertex), or, for an undirected edge
+/// type, the two ends match the sets the other way round too.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct ResolvedEdgeEndpoints {
+    pub source: Vec<VertexLabelId>,
+    pub destination: Vec<VertexLabelId>,
+    pub orientation: EndpointOrientation,
+}
+
+/// Whether an edge type's endpoint sets are read in the edge's direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub enum EndpointOrientation {
+    /// The source matches `source` and the destination `destination`.
+    Directed,
+    /// Either end may match either set, as long as the other matches the other.
+    Either,
+}
+
+impl ResolvedEdgeEndpoints {
+    /// Whether an edge from a vertex with `source` labels to one with `destination` labels
+    /// satisfies this pair.
+    #[must_use]
+    pub fn admits(&self, source: &[VertexLabelId], destination: &[VertexLabelId]) -> bool {
+        let fits = |allowed: &[VertexLabelId], labels: &[VertexLabelId]| {
+            allowed.is_empty() || labels.iter().any(|label| allowed.contains(label))
+        };
+        let forward = fits(&self.source, source) && fits(&self.destination, destination);
+        match self.orientation {
+            EndpointOrientation::Directed => forward,
+            EndpointOrientation::Either => {
+                forward || (fits(&self.source, destination) && fits(&self.destination, source))
+            }
+        }
+    }
+
+    /// Whether taking `label` off a vertex can make an edge stop satisfying this pair.
+    #[must_use]
+    pub fn mentions(&self, label: VertexLabelId) -> bool {
+        self.source.contains(&label) || self.destination.contains(&label)
+    }
 }
 
 /// Per-label edge ordering policy resolved by the Router from the Graph Type
@@ -2237,7 +2285,26 @@ impl ResolvedEdgeLabel {
             inline_property_profile,
             inline_schema,
             ordering: EdgeOrderingPolicy::Unordered,
+            endpoints: Vec::new(),
         }
+    }
+
+    /// Sets the endpoints the Graph Type allows.
+    #[must_use]
+    pub fn with_endpoints(mut self, endpoints: Vec<ResolvedEdgeEndpoints>) -> Self {
+        self.endpoints = endpoints;
+        self
+    }
+
+    /// Whether an edge with this label may connect a vertex with `source` labels to one with
+    /// `destination` labels: always when the type names no endpoints.
+    #[must_use]
+    pub fn admits(&self, source: &[VertexLabelId], destination: &[VertexLabelId]) -> bool {
+        self.endpoints.is_empty()
+            || self
+                .endpoints
+                .iter()
+                .any(|pair| pair.admits(source, destination))
     }
 
     /// Sets the resolved ordering policy (ADR 0052).
@@ -2423,6 +2490,48 @@ mod tests {
     use crate::entry::EdgeInlinePropertyEncoding;
     use crate::federation::ElementIdEncodingKey;
     use candid::{Decode, Encode};
+
+    #[test]
+    fn edge_endpoints_admit_the_labels_their_type_names() {
+        let [a, b, c] = [1, 2, 3].map(VertexLabelId::from_raw);
+        let pair = |orientation| ResolvedEdgeEndpoints {
+            source: vec![a],
+            destination: vec![b, c],
+            orientation,
+        };
+        let directed = pair(EndpointOrientation::Directed);
+        assert!(directed.admits(&[a], &[c]));
+        assert!(
+            directed.admits(&[a, c], &[b]),
+            "one of the vertex's labels is enough"
+        );
+        assert!(
+            !directed.admits(&[b], &[a]),
+            "a directed edge is read one way"
+        );
+        assert!(
+            !directed.admits(&[], &[b]),
+            "a vertex without labels fits no set"
+        );
+        assert!(pair(EndpointOrientation::Either).admits(&[b], &[a]));
+        let open = ResolvedEdgeEndpoints {
+            source: vec![],
+            destination: vec![b],
+            orientation: EndpointOrientation::Directed,
+        };
+        assert!(open.admits(&[], &[b]), "an empty set allows any vertex");
+        assert!(open.mentions(b) && !open.mentions(a));
+        let label = ResolvedEdgeLabel::new(
+            "E",
+            EdgeLabelId::from_raw(1),
+            EdgeInlinePropertyProfile::no_inline_property(),
+        );
+        assert!(
+            label.admits(&[], &[]),
+            "a label without endpoints connects anything"
+        );
+        assert!(!label.with_endpoints(vec![directed]).admits(&[], &[]));
+    }
 
     #[test]
     fn mutation_target_roundtrips() {
