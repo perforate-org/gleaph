@@ -11,6 +11,8 @@ A vertex fits an endpoint when it has one of the labels the endpoint's node type
 
 A refused write fails the statement with `EdgeEndpointLabels`, and the message traps, so no row of the statement is applied.
 
+Ordered batches and bulk loads resolve their edge labels through `resolve_ordered_edge_catalogs`, which adds the same endpoints. Graph checks every edge of the request before its first write: an edge batch reads the labels of the stored vertices, and a mixed batch takes a new vertex's labels from the request, before the vertex phase. A `Resumable` edge batch checks the candidate it was sent; a refused edge refuses that chunk, and chunks earlier messages committed stay, as they do for any other error.
+
 ## Considered Options
 
 - **Check in the planner or the SQL front end.** It knows the labels a pattern names, not the labels a vertex has. `MATCH (v {id: $x}) INSERT (v)-[:LIVES_IN]->(c)` names no label at all.
@@ -20,6 +22,5 @@ A refused write fails the statement with `EdgeEndpointLabels`, and the message t
 ## Consequences
 
 - An edge to a vertex on another shard is not checked when a label comes off its local end: the remote vertex's labels are not on this shard. Edges a plan inserts have both ends on the shard.
-- The batch edge write and bulk-load paths take catalog label ids without the label table and are not checked yet.
 - Changing an edge type's endpoints with `ALTER GRAPH TYPE` (ADR 0146) does not check the edges already stored.
 - Plans whose node pattern has a label expression (`A&B`, `A|B`, `!A`) now filter on it after a full scan. The planner used to drop the expression there and return every vertex; leaph#18 fixes that, found while testing this check.

@@ -185,6 +185,7 @@ impl RouterStore {
                     .with_ordering(ordering),
             );
         }
+        self.resolve_edge_endpoints(graph_id, &mut labels, false)?;
 
         let mut properties = ResolvedPropertyTable::default();
         for name in property_names {

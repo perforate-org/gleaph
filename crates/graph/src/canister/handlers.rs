@@ -452,6 +452,7 @@ async fn execute_ordered_edge_batch_impl(
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
+    refuse_unconnectable_batch_edges(&store, &request.resolved_labels, &edges)?;
     crate::edge_inline_property_schema::set_execution_resolved_labels(Some(
         request.resolved_labels.clone(),
     ));
@@ -550,6 +551,9 @@ async fn execute_ordered_edge_batch_resumable(
             initial_edge_properties,
         });
     }
+    // The whole candidate is checked before its first edge is written: a refused edge refuses
+    // this chunk, and chunks committed by earlier messages stay (Resumable is not atomic).
+    refuse_unconnectable_batch_edges(&store, &request.resolved_labels, &edges)?;
     crate::edge_inline_property_schema::set_execution_resolved_labels(Some(
         request.resolved_labels.clone(),
     ));
@@ -709,6 +713,25 @@ async fn execute_ordered_vertex_batch_impl(
 /// `instruction_source` reads the current per-message instruction count; `perform(item_index)`
 /// executes one pre-validated item and must be infallible — an unexpected failure traps so the IC
 /// rolls back the whole message instead of exposing a partially committed prefix.
+/// Refuses an edge batch with an edge its graph type does not let connect its ends.
+fn refuse_unconnectable_batch_edges(
+    store: &GraphStore,
+    table: &gleaph_graph_kernel::plan_exec::ResolvedLabelTable,
+    edges: &[BatchEdgeInput],
+) -> Result<(), String> {
+    crate::facade::batch_write::refuse_unconnectable_edges(
+        table,
+        edges.iter().map(|edge| {
+            (
+                edge.catalog_label,
+                edge.source_vertex_id,
+                edge.target_vertex_id,
+            )
+        }),
+        |vertex| store.vertex_labels(vertex),
+    )
+}
+
 pub(crate) fn resumable_prefix_len(
     item_count: usize,
     mut instruction_source: impl FnMut() -> u64,
@@ -955,6 +978,31 @@ pub async fn execute_ordered_mixed_batch(
 
     let vertex_labels: Vec<Vec<gleaph_graph_kernel::entry::VertexLabelId>> =
         vertices.iter().map(|(labels, _)| labels.clone()).collect();
+    // A new vertex's labels are the ones it is about to be written with.
+    crate::facade::batch_write::refuse_unconnectable_edges(
+        &request.resolved_labels,
+        request
+            .operations
+            .iter()
+            .filter_map(|operation| match operation {
+                OrderedMixedGraphOperationV1::Edge(item) => {
+                    Some((item.catalog_edge_label_id, item.source, item.target))
+                }
+                OrderedMixedGraphOperationV1::Vertex(_) => None,
+            }),
+        |end| match end {
+            gleaph_graph_kernel::plan_exec::OrderedMixedGraphEndpointV1::Existing(vertex) => {
+                store.vertex_labels(vertex.into())
+            }
+            gleaph_graph_kernel::plan_exec::OrderedMixedGraphEndpointV1::NewVertexOrdinal(
+                ordinal,
+            ) => usize::try_from(ordinal)
+                .ok()
+                .and_then(|ordinal| vertex_labels.get(ordinal))
+                .cloned()
+                .unwrap_or_default(),
+        },
+    )?;
     let vertex_label_stats_delta =
         crate::facade::batch_write::vertex_label_stats_delta(&vertex_labels);
     let _catalog = crate::index::catalog_context::enter(args.indexed_property_catalog.clone());
@@ -3451,6 +3499,134 @@ mod tests {
         let replay =
             pollster::block_on(execute_ordered_vertex_batch(args)).expect("vertex batch replay");
         assert_eq!(result, replay);
+    }
+
+    /// An edge label `ROAD` that may only connect a `City` to a `City`.
+    fn city_roads() -> (ResolvedLabelTable, u16, u16, EdgeLabelId) {
+        use gleaph_graph_kernel::plan_exec::{
+            EndpointOrientation, ResolvedEdgeEndpoints, ResolvedEdgeLabel,
+        };
+        let (city, person) = (5, 6);
+        let road = EdgeLabelId::from_raw(7);
+        let table = ResolvedLabelTable {
+            edge: vec![
+                ResolvedEdgeLabel::new(
+                    "ROAD",
+                    road,
+                    gleaph_graph_kernel::entry::EdgeInlinePropertyProfile::no_inline_property(),
+                )
+                .with_endpoints(vec![ResolvedEdgeEndpoints {
+                    source: vec![gleaph_graph_kernel::entry::VertexLabelId::from_raw(city)],
+                    destination: vec![gleaph_graph_kernel::entry::VertexLabelId::from_raw(city)],
+                    orientation: EndpointOrientation::Directed,
+                }]),
+            ],
+            ..ResolvedLabelTable::default()
+        };
+        (table, city, person, road)
+    }
+
+    #[test]
+    fn ordered_batches_refuse_an_edge_the_graph_type_does_not_allow() {
+        let (table, city, person, road) = city_roads();
+        let vertex = |label: u16| {
+            OrderedMixedGraphOperationV1::Vertex(OrderedVertexBatchGraphItemV1 {
+                resolved_vertex_labels: vec![label],
+                resolved_initial_properties: Vec::new(),
+            })
+        };
+        let mixed = |operations| {
+            let request = OrderedMixedBatchGraphRequest::V1(OrderedMixedBatchGraphRequestV1 {
+                graph_id: GraphId::from_raw(74),
+                target_shard_id: TEST_SHARD_ID,
+                target_graph_canister: Principal::management_canister(),
+                resolved_labels: table.clone(),
+                resolved_properties: ResolvedPropertyTable::default(),
+                operations,
+            });
+            OrderedMixedBatchGraphArgs::V1(OrderedMixedBatchGraphArgsV1 {
+                mutation_id: 74_001.into(),
+                graph_request_fingerprint: ordered_mixed_batch_graph_request_fingerprint(&request)
+                    .expect("fingerprint"),
+                execution_mode: OrderedBatchExecutionModeV1::Atomic,
+                indexed_property_catalog:
+                    gleaph_graph_kernel::index::IndexedPropertyCatalog::default(),
+                request,
+            })
+        };
+        let edge = |source, target| {
+            OrderedMixedGraphOperationV1::Edge(OrderedMixedGraphEdgeItemV1 {
+                source,
+                target,
+                directed: true,
+                catalog_edge_label_id: Some(road),
+                inline_property_bytes: Vec::new(),
+                resolved_initial_edge_properties: Vec::new(),
+            })
+        };
+        let before = GraphStore::new().vertex_count();
+        let error = pollster::block_on(execute_ordered_mixed_batch(mixed(vec![
+            vertex(city),
+            vertex(person),
+            edge(
+                OrderedMixedGraphEndpointV1::NewVertexOrdinal(0),
+                OrderedMixedGraphEndpointV1::NewVertexOrdinal(1),
+            ),
+        ])))
+        .expect_err("a road to a person");
+        assert!(error.contains("ROAD"), "{error}");
+        assert_eq!(
+            GraphStore::new().vertex_count(),
+            before,
+            "the refusal comes before the vertex phase"
+        );
+
+        // The edge batch reads the labels of the vertices already stored.
+        let store = GraphStore::new();
+        let labelled = |label: u16| {
+            let vertex = store.insert_vertex().expect("vertex");
+            store
+                .add_vertex_label(
+                    vertex,
+                    gleaph_graph_kernel::entry::VertexLabelId::from_raw(label),
+                )
+                .expect("label");
+            vertex
+        };
+        let (tokyo, ann) = (labelled(city), labelled(person));
+        let request = OrderedEdgeBatchGraphRequest::V1(OrderedEdgeBatchGraphRequestV1 {
+            graph_id: GraphId::from_raw(74),
+            target_shard_id: TEST_SHARD_ID,
+            target_graph_canister: Principal::management_canister(),
+            resolved_labels: table,
+            resolved_properties: ResolvedPropertyTable::default(),
+            items: vec![OrderedEdgeBatchGraphItemV1 {
+                source_local_vertex_id: tokyo.into(),
+                target_local_vertex_id: ann.into(),
+                directed: true,
+                catalog_edge_label_id: Some(road),
+                inline_property_bytes: Vec::new(),
+                resolved_initial_edge_properties: Vec::new(),
+            }],
+        });
+        for execution_mode in [
+            OrderedBatchExecutionModeV1::Atomic,
+            OrderedBatchExecutionModeV1::Resumable,
+        ] {
+            let args = OrderedEdgeBatchGraphArgs::V1(OrderedEdgeBatchGraphArgsV1 {
+                mutation_id: 74_002.into(),
+                graph_request_fingerprint: ordered_edge_batch_graph_request_fingerprint(&request)
+                    .expect("fingerprint"),
+                execution_mode,
+                indexed_property_catalog:
+                    gleaph_graph_kernel::index::IndexedPropertyCatalog::default(),
+                request: request.clone(),
+            });
+            let error = pollster::block_on(execute_ordered_edge_batch(args))
+                .expect_err("a road from a city to a person");
+            assert!(error.contains("ROAD"), "{execution_mode:?}: {error}");
+        }
+        assert!(store.directed_out_edges(tokyo).expect("edges").is_empty());
     }
 
     #[test]
