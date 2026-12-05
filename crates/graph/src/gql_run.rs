@@ -2843,6 +2843,96 @@ mod tests {
         assert_eq!(row.get("since"), Some(&Value::Int64(2024)));
     }
 
+    /// SQL writes to an edge table (lowered by `leaph-sql`): `INSERT` names each endpoint by its
+    /// label's key or by its id, fails as a whole when a value names no vertex, and `UPDATE`
+    /// and `DELETE` change the edges a property filter picks.
+    #[test]
+    fn sql_edge_table_writes() {
+        let store = GraphStore::new();
+        let mut params = BTreeMap::new();
+        pollster::block_on(run_adhoc_gql(
+            store,
+            "INSERT (:SqlP {name: 'ann'}), (:SqlP {name: 'bob'}), (:SqlC {name: 'Tokyo'})",
+            &params,
+            None,
+            GqlCanisterExecutionMode::Update,
+            GqlExecutionContext::default(),
+        ))
+        .expect("seed");
+        let program = parser::parse(
+            "CREATE GRAPH TYPE t { NODE SqlP LABEL SqlP { name STRING }, \
+             NODE SqlC LABEL SqlC { name STRING }, \
+             (:SqlP)-[:SqlLives { since INT64 }]->(:SqlC) }",
+        )
+        .expect("graph type");
+        let Statement::CreateGraphType(create) = &program
+            .transaction_activity
+            .as_ref()
+            .and_then(|activity| activity.body.as_ref())
+            .expect("body")
+            .first
+        else {
+            panic!("CREATE GRAPH TYPE");
+        };
+        let schema = leaph_gql::type_check::GraphTypePropertySchema::try_from_definition(
+            create.nested_definition().expect("definition"),
+        )
+        .expect("schema")
+        .with_node_key("SqlP".to_owned(), "name".to_owned());
+        let sql = |sql: &str, params: &BTreeMap<String, Value>| {
+            let block = leaph_sql::to_program(sql, &schema)
+                .unwrap_or_else(|err| panic!("{sql}: {err}"))
+                .transaction_activity
+                .and_then(|activity| activity.body)
+                .expect("statement block");
+            pollster::block_on(run_transaction_block(
+                &store,
+                &block,
+                params,
+                None,
+                GqlExecutionContext::default(),
+                TransactionReadMaterialize::Full,
+            ))
+        };
+        let tokyo = sql("SELECT id FROM sqlc", &params)
+            .expect("city id")
+            .last_query_rows
+            .rows[0]
+            .get("id")
+            .cloned()
+            .expect("id");
+        params.insert("tokyo".to_owned(), tokyo);
+        sql(
+            "INSERT INTO sqllives (src, dst, since) VALUES ('ann', $tokyo, 2020), ('bob', $tokyo, 2024)",
+            &params,
+        )
+        .expect("insert edges");
+        assert!(
+            sql(
+                "INSERT INTO sqllives (src, dst, since) VALUES ('ann', $tokyo, 1), ('nobody', $tokyo, 2)",
+                &params,
+            )
+            .is_err(),
+            "an endpoint that names no vertex fails the whole INSERT"
+        );
+        sql(
+            "UPDATE sqllives SET since = 2021 WHERE since = 2020",
+            &params,
+        )
+        .expect("update");
+        sql("DELETE FROM sqllives WHERE since > 2022", &params).expect("delete");
+        let rows = sql(
+            "SELECT p.name, l.since FROM sqllives l JOIN sqlp p ON p.id = l.src",
+            &params,
+        )
+        .expect("read")
+        .last_query_rows
+        .rows;
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].get("name"), Some(&Value::Text("ann".into())));
+        assert_eq!(rows[0].get("since"), Some(&Value::Int64(2021)));
+    }
+
     // Regression (exec defect #1, fixed): a MATCH-bound variable stays bound across a
     // following INSERT clause so a later DELETE can reference it. Before the read-phase
     // seeding fix the segment failed with `MissingVertexBinding { variable: "d" }`.
