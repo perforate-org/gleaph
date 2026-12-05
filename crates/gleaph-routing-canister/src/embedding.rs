@@ -5,8 +5,8 @@
 //! 10.7B instructions, mostly the tokenizer JSON) runs once, when the upload is committed and
 //! again in `post_upgrade`; queries only read the loaded model.
 //!
-//! Stable memory holds one record: an 8-byte header (`GLEAPHEM`'s first six bytes, a format
-//! byte and the model's tag) followed by the image. The header is written last, after the image
+//! Stable memory holds one record: a 40-byte header (`GLEMB_`, a format byte, the model's tag
+//! and the image's SHA-256) followed by the image. The header is written last, after the image
 //! has been checked and loaded, so a canister that stops mid-upload holds no model rather than a
 //! half-written one.
 
@@ -14,18 +14,20 @@ use std::cell::RefCell;
 
 use gleaph_routing_wire::{
     EmbedTextError, EmbedTextRequest, EmbeddingModelId, EmbeddingUploadBegin, EmbeddingUploadChunk,
-    MAX_EMBED_TEXT_BYTES, MAX_EMBED_TEXT_TOKENS, MAX_EMBEDDING_UPLOAD_CHUNK_BYTES,
+    LoadedEmbeddingModel, MAX_EMBED_TEXT_BYTES, MAX_EMBED_TEXT_TOKENS,
+    MAX_EMBEDDING_UPLOAD_CHUNK_BYTES,
 };
 use glev_infer::assets::{HEADER_LEN, Layout};
 use glev_infer::text::TextEmbedder;
 use sha2::{Digest, Sha256};
 
-/// The record header's first bytes; the seventh is [`FORMAT`], the eighth the model tag.
+/// The record header's first bytes; the seventh is [`FORMAT`], the eighth the model tag, and the
+/// image's SHA-256 follows.
 const RECORD_MAGIC: &[u8; 6] = b"GLEMB_";
 /// The record layout's version.
-const FORMAT: u8 = 1;
+const FORMAT: u8 = 2;
 /// Bytes before the image.
-const RECORD_HEADER: u64 = 8;
+const RECORD_HEADER: u64 = 40;
 /// Bytes of one stable-memory page.
 const PAGE: u64 = 64 * 1024;
 
@@ -52,7 +54,7 @@ unsafe extern "Rust" fn __getrandom_v03_custom(
 
 /// The model in memory, ready for queries.
 struct Loaded {
-    model: EmbeddingModelId,
+    identity: LoadedEmbeddingModel,
     embedder: TextEmbedder,
 }
 
@@ -61,7 +63,7 @@ struct Loaded {
 struct Pending {
     model: EmbeddingModelId,
     image_len: u64,
-    sha256: Vec<u8>,
+    sha256: [u8; 32],
 }
 
 thread_local! {
@@ -81,12 +83,36 @@ fn model_of_tag(tag: u8) -> Option<EmbeddingModelId> {
         .find(|model| model_tag(*model) == tag)
 }
 
-fn record_header(model: EmbeddingModelId) -> [u8; RECORD_HEADER as usize] {
+fn record_header(identity: LoadedEmbeddingModel) -> [u8; RECORD_HEADER as usize] {
     let mut header = [0u8; RECORD_HEADER as usize];
     let (magic, rest) = header.split_at_mut(RECORD_MAGIC.len());
     magic.copy_from_slice(RECORD_MAGIC);
-    rest.copy_from_slice(&[FORMAT, model_tag(model)]);
+    let (tags, digest) = rest.split_at_mut(2);
+    tags.copy_from_slice(&[FORMAT, model_tag(identity.model)]);
+    digest.copy_from_slice(&identity.sha256);
     header
+}
+
+/// The identity a record header names, or `None` when it holds no committed model.
+fn parse_record_header(header: &[u8]) -> Result<Option<LoadedEmbeddingModel>, String> {
+    let Some((magic, rest)) = header.split_first_chunk::<6>() else {
+        return Err("short record header".into());
+    };
+    if magic != RECORD_MAGIC {
+        return Ok(None);
+    }
+    let Some(([format, tag], rest)) = rest.split_first_chunk::<2>() else {
+        return Err("short record header".into());
+    };
+    if *format != FORMAT {
+        return Err(format!("embedding record format {format} is not {FORMAT}"));
+    }
+    let model = model_of_tag(*tag).ok_or_else(|| format!("unknown embedding model tag {tag}"))?;
+    let sha256 = rest
+        .first_chunk::<32>()
+        .copied()
+        .ok_or("short record header")?;
+    Ok(Some(LoadedEmbeddingModel { model, sha256 }))
 }
 
 fn read(offset: u64, len: u64) -> Result<Vec<u8>, String> {
@@ -108,8 +134,10 @@ fn ensure_capacity(bytes: u64) -> Result<(), String> {
         .map_err(|error| format!("stable memory: {error:?}"))
 }
 
-/// Loads the image at [`RECORD_HEADER`] as `model`, checking its declared layout fits `image_len`.
-fn load_image(model: EmbeddingModelId, image_len: u64) -> Result<Loaded, String> {
+/// Loads the image at [`RECORD_HEADER`] as `identity`, checking its declared layout fits
+/// `image_len`.
+fn load_image(identity: LoadedEmbeddingModel, image_len: u64) -> Result<Loaded, String> {
+    let model = identity.model;
     let header: [u8; HEADER_LEN as usize] = read(RECORD_HEADER, HEADER_LEN)?
         .try_into()
         .map_err(|_| "short image header".to_string())?;
@@ -129,7 +157,7 @@ fn load_image(model: EmbeddingModelId, image_len: u64) -> Result<Loaded, String>
             model.dims()
         ));
     }
-    Ok(Loaded { model, embedder })
+    Ok(Loaded { identity, embedder })
 }
 
 /// Loads a committed model from stable memory, if there is one (install and upgrade).
@@ -141,21 +169,14 @@ pub(crate) fn restore() -> Result<(), String> {
     if ic_cdk::stable::stable_size() == 0 {
         return Ok(());
     }
-    let header = read(0, RECORD_HEADER)?;
-    let (magic, rest) = header.split_at(RECORD_MAGIC.len());
-    if magic != RECORD_MAGIC {
+    let Some(identity) = parse_record_header(&read(0, RECORD_HEADER)?)? else {
         return Ok(());
-    }
-    let (&[format, tag], _) = rest.split_first_chunk::<2>().ok_or("short record header")?;
-    if format != FORMAT {
-        return Err(format!("embedding record format {format} is not {FORMAT}"));
-    }
-    let model = model_of_tag(tag).ok_or_else(|| format!("unknown embedding model tag {tag}"))?;
+    };
     let image: [u8; HEADER_LEN as usize] = read(RECORD_HEADER, HEADER_LEN)?
         .try_into()
         .map_err(|_| "short image header".to_string())?;
     let image_len = Layout::parse(&image)?.image_len();
-    let loaded = load_image(model, image_len)?;
+    let loaded = load_image(identity, image_len)?;
     LOADED.with_borrow_mut(|slot| *slot = Some(loaded));
     Ok(())
 }
@@ -176,9 +197,6 @@ fn require_controller() -> Result<(), String> {
 /// The caller is not a controller, the digest is not 32 bytes, or stable memory cannot grow.
 pub(crate) fn begin(request: EmbeddingUploadBegin) -> Result<(), String> {
     require_controller()?;
-    if request.sha256.len() != 32 {
-        return Err("sha256 must be 32 bytes".into());
-    }
     if request.image_len < HEADER_LEN {
         return Err("image shorter than its header".into());
     }
@@ -240,16 +258,20 @@ pub(crate) fn commit() -> Result<(), String> {
     if digest.finalize().as_slice() != pending.sha256.as_slice() {
         return Err("image digest does not match".into());
     }
-    let loaded = load_image(pending.model, pending.image_len)?;
-    ic_cdk::stable::stable_write(0, &record_header(pending.model));
+    let identity = LoadedEmbeddingModel {
+        model: pending.model,
+        sha256: pending.sha256,
+    };
+    let loaded = load_image(identity, pending.image_len)?;
+    ic_cdk::stable::stable_write(0, &record_header(identity));
     LOADED.with_borrow_mut(|slot| *slot = Some(loaded));
     PENDING.with_borrow_mut(|slot| *slot = None);
     Ok(())
 }
 
 /// The model queries can use, if one is loaded.
-pub(crate) fn loaded_model() -> Option<EmbeddingModelId> {
-    LOADED.with_borrow(|slot| slot.as_ref().map(|loaded| loaded.model))
+pub(crate) fn loaded_model() -> Option<LoadedEmbeddingModel> {
+    LOADED.with_borrow(|slot| slot.as_ref().map(|loaded| loaded.identity))
 }
 
 /// Embeds `request.text` with the loaded model.
@@ -263,9 +285,9 @@ pub(crate) fn embed(request: &EmbedTextRequest) -> Result<Vec<f32>, EmbedTextErr
     }
     LOADED.with_borrow(|slot| {
         let loaded = slot.as_ref().ok_or(EmbedTextError::ModelNotLoaded)?;
-        if loaded.model != request.model {
+        if loaded.identity.model != request.model {
             return Err(EmbedTextError::ModelMismatch {
-                loaded: loaded.model,
+                loaded: loaded.identity.model,
             });
         }
         let ids = loaded
@@ -285,14 +307,26 @@ pub(crate) fn embed(request: &EmbedTextRequest) -> Result<Vec<f32>, EmbedTextErr
 
 #[cfg(test)]
 mod tests {
-    use super::{EmbeddingModelId, model_of_tag, model_tag, record_header};
+    use super::{
+        EmbeddingModelId, LoadedEmbeddingModel, model_of_tag, model_tag, parse_record_header,
+        record_header,
+    };
 
     #[test]
     fn every_model_has_its_own_tag_and_round_trips() {
         for model in EmbeddingModelId::ALL {
             assert_eq!(model_of_tag(model_tag(model)), Some(model));
-            assert_eq!(record_header(model).last(), Some(&model_tag(model)));
+            let identity = LoadedEmbeddingModel {
+                model,
+                sha256: [7; 32],
+            };
+            assert_eq!(
+                parse_record_header(&record_header(identity)),
+                Ok(Some(identity))
+            );
         }
         assert_eq!(model_of_tag(0), None);
+        assert_eq!(parse_record_header(&[0; 40]), Ok(None));
+        assert!(parse_record_header(b"GLEMB_").is_err());
     }
 }

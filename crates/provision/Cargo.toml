@@ -22,6 +22,7 @@ xxhash-rust = { version = "0.8", features = ["xxh3"] }
 gleaph-artifact-api = { workspace = true, features = ["stable"] }
 gleaph-graph-kernel = { workspace = true }
 gleaph-provision-api = { workspace = true, features = ["stable"] }
+gleaph-routing-wire = { path = "../gleaph-routing-wire" }
 
 [dev-dependencies]
 candid_parser = "0.4.0"

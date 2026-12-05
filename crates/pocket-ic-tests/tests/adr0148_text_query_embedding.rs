@@ -1,5 +1,7 @@
 //! PocketIC E2E for ADR 0148: a vector index that names its embedding model is searched with a
 //! string, which the Router has the inference canister embed inside the composite `gql_query`.
+//! The model reaches the inference canister the production way: it is an artifact of the active
+//! release, and Provision relays it after installing the canister.
 //!
 //! The model image (glev `GLEVEMB1`, about 140 MB) is not in the repository, so the test runs only
 //! when `GLEAPH_EMBEDDING_IMAGE` names it and the inference wasm is built
@@ -23,18 +25,22 @@ use gleaph_graph_kernel::vector_index::VertexEmbeddingIngestionResult;
 use gleaph_pocket_ic_tests::{
     FederationEnv, GRAPH_NAME, activate_vector_target, create_model_vector_index_as_admin,
     e2e_insert_vertex_with_label, ensure_user_graph_type, gql_query_with_params_as_admin,
-    graph_element_id_encoding_key, install_single_shard_federation, install_vector_canister,
-    user_vertex_label_id,
+    graph_element_id_encoding_key, install_provision_canister, install_single_shard_federation,
+    install_vector_canister, user_vertex_label_id,
+};
+use gleaph_provision::types::{
+    ArtifactId, ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload,
+    ArtifactUploadChunkArgs, CanisterKind, InstallError, MAX_CHUNK_BYTES, ReleaseActivateArgs,
+    ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs, ReleaseInstallResult,
+    ReleaseManifest, ReleasePublishArgs, sha256,
 };
 use gleaph_router::types::{
     AdminIngestVertexEmbeddingBatchArgs, AdminIngestVertexEmbeddingBatchItem,
 };
 use gleaph_routing_wire::{
-    EmbedTextError, EmbedTextRequest, EmbeddingModelId, EmbeddingUploadBegin, EmbeddingUploadChunk,
-    MAX_EMBEDDING_UPLOAD_CHUNK_BYTES,
+    EmbedTextError, EmbedTextRequest, EmbeddingModelId, LoadedEmbeddingModel,
 };
 use leaph_gql::Value;
-use sha2::{Digest, Sha256};
 
 const EMBEDDING_NAME: &str = "doc_text";
 const MODEL: EmbeddingModelId = EmbeddingModelId::BekkoEmbeddingV1A8m;
@@ -92,41 +98,97 @@ fn update<T: candid::CandidType + for<'de> candid::Deserialize<'de>>(
     Decode!(&bytes, T).unwrap_or_else(|error| panic!("decode {method}: {error}"))
 }
 
-fn upload_image(env: &FederationEnv, inference: Principal, image: &[u8]) {
-    let begin = EmbeddingUploadBegin {
-        model: MODEL,
-        image_len: u64::try_from(image.len()).expect("image length"),
-        sha256: Sha256::digest(image).to_vec(),
-    };
-    update::<Result<(), String>>(
+/// Publishes `bytes` to Provision's artifact catalog as a verified `kind` artifact.
+fn publish_artifact(
+    env: &FederationEnv,
+    provision: Principal,
+    kind: CanisterKind,
+    version: &str,
+    bytes: &[u8],
+) -> ArtifactId {
+    let chunks: Vec<&[u8]> = bytes.chunks(MAX_CHUNK_BYTES).collect();
+    let id = ArtifactId::new(kind, version.to_owned(), sha256(bytes));
+    update::<Result<ArtifactMetadata, gleaph_provision::types::ArtifactError>>(
         env,
-        inference,
-        "admin_embedding_upload_begin",
-        Encode!(&begin).expect("encode begin"),
+        provision,
+        "artifact_publish_metadata",
+        Encode!(&ArtifactPublishMetadataArgs {
+            canister_kind: kind,
+            semantic_version: version.to_owned(),
+            sha256: id.sha256,
+            byte_length: u64::try_from(bytes.len()).expect("artifact length"),
+            chunk_hashes: chunks.iter().map(|chunk| sha256(chunk)).collect(),
+        })
+        .expect("encode metadata"),
     )
-    .expect("upload begin");
-    let mut offset = 0u64;
-    for chunk in image.chunks(MAX_EMBEDDING_UPLOAD_CHUNK_BYTES) {
-        let request = EmbeddingUploadChunk {
-            offset,
-            bytes: chunk.to_vec(),
-        };
-        update::<Result<(), String>>(
+    .expect("publish metadata");
+    for (index, chunk) in chunks.iter().enumerate() {
+        update::<Result<ArtifactUpload, gleaph_provision::types::ArtifactError>>(
             env,
-            inference,
-            "admin_embedding_upload_chunk",
-            Encode!(&request).expect("encode chunk"),
+            provision,
+            "artifact_upload_chunk",
+            Encode!(&ArtifactUploadChunkArgs {
+                artifact_id: id.clone(),
+                chunk_index: u32::try_from(index).expect("chunk index"),
+                bytes: chunk.to_vec(),
+            })
+            .expect("encode chunk"),
         )
         .expect("upload chunk");
-        offset += u64::try_from(chunk.len()).expect("chunk length");
     }
-    update::<Result<(), String>>(
+    id
+}
+
+/// Publishes and activates a release whose Inference artifact is `wasm` and whose embedding
+/// model is `image` (the other code kinds are placeholders this test never installs). Returns
+/// the model artifact.
+fn activate_release(
+    env: &FederationEnv,
+    provision: Principal,
+    wasm: &[u8],
+    image: &[u8],
+) -> ArtifactId {
+    let mut ids: Vec<ArtifactId> = CanisterKind::CODE
+        .into_iter()
+        .filter(|kind| *kind != CanisterKind::Inference)
+        .map(|kind| publish_artifact(env, provision, kind, "0.1.0", &[0x5a]))
+        .collect();
+    ids.push(publish_artifact(
         env,
-        inference,
-        "admin_embedding_upload_commit",
-        Encode!().expect("encode commit"),
+        provision,
+        CanisterKind::Inference,
+        "0.1.0",
+        wasm,
+    ));
+    let model = publish_artifact(
+        env,
+        provision,
+        CanisterKind::EmbeddingModel,
+        &format!("{}@e2e", MODEL.name()),
+        image,
+    );
+    ids.push(model.clone());
+    let release_id = ReleaseId("adr0148".to_owned());
+    let manifest = update::<Result<ReleaseManifest, ReleaseError>>(
+        env,
+        provision,
+        "release_publish",
+        Encode!(&ReleasePublishArgs {
+            artifact_ids: ids,
+            release_id: release_id.clone(),
+        })
+        .expect("encode release"),
     )
-    .expect("upload commit");
+    .expect("publish release");
+    assert_eq!(manifest.embedding_model_artifact, Some(model.clone()));
+    update::<Result<ReleaseActivateResult, ReleaseError>>(
+        env,
+        provision,
+        "release_activate",
+        Encode!(&ReleaseActivateArgs { release_id }).expect("encode activate"),
+    )
+    .expect("activate release");
+    model
 }
 
 fn embed(env: &FederationEnv, inference: Principal, text: &str) -> Vec<f32> {
@@ -215,6 +277,38 @@ fn report(step: &str, elapsed: Duration) {
     eprintln!("[adr0148] {step}: {:.2}s", elapsed.as_secs_f64());
 }
 
+/// Has Provision install a new inference canister from a release that carries `image`, and
+/// returns the canister and the model artifact.
+fn provision_inference(env: &FederationEnv, wasm: &[u8], image: &[u8]) -> (Principal, ArtifactId) {
+    let provision = install_provision_canister(&env.pic, env.admin, &[]);
+    let started = Instant::now();
+    let model = activate_release(env, provision, wasm, image);
+    report("publish release with the image", started.elapsed());
+
+    let inference = env.pic.create_canister();
+    env.pic.add_cycles(inference, 1_000_000_000_000_000);
+    env.pic
+        .set_controllers(inference, None, vec![env.admin, env.router, provision])
+        .expect("inference controllers");
+    let started = Instant::now();
+    let installed = update::<Result<ReleaseInstallResult, InstallError>>(
+        env,
+        provision,
+        "release_install",
+        Encode!(&ReleaseInstallArgs {
+            target_canister_kind: CanisterKind::Inference,
+            registry_version: 1,
+            install_args: Encode!().expect("encode init"),
+            target_canister_id: Some(inference),
+        })
+        .expect("encode install"),
+    )
+    .expect("install inference with its model");
+    assert_eq!(installed.target_canister_id, inference);
+    report("install, relay and load image", started.elapsed());
+    (inference, model)
+}
+
 #[test]
 #[ignore = "needs GLEAPH_EMBEDDING_IMAGE (the bekko-a8m glev image) and the inference wasm"]
 fn a_string_for_searches_with_the_index_model() {
@@ -233,21 +327,7 @@ fn a_string_for_searches_with_the_index_model() {
     env.pic
         .set_controllers(env.router, None, vec![env.admin])
         .expect("router controller");
-    let inference = env.pic.create_canister();
-    env.pic.add_cycles(inference, 1_000_000_000_000_000);
-    env.pic
-        .set_controllers(inference, None, vec![env.admin, env.router])
-        .expect("inference controllers");
-    env.pic.install_canister(
-        inference,
-        wasm,
-        Encode!().expect("encode init"),
-        Some(env.admin),
-    );
-
-    let started = Instant::now();
-    upload_image(&env, inference, &image);
-    report("upload and load image", started.elapsed());
+    let (inference, model) = provision_inference(&env, &wasm, &image);
     let loaded = env
         .pic
         .query_call(
@@ -258,8 +338,11 @@ fn a_string_for_searches_with_the_index_model() {
         )
         .expect("embedding_model");
     assert_eq!(
-        Decode!(&loaded, Option<EmbeddingModelId>).expect("decode embedding_model"),
-        Some(MODEL)
+        Decode!(&loaded, Option<LoadedEmbeddingModel>).expect("decode embedding_model"),
+        Some(LoadedEmbeddingModel {
+            model: MODEL,
+            sha256: model.sha256,
+        })
     );
     update::<Result<(), RouterError>>(
         &env,
@@ -298,7 +381,7 @@ fn a_string_for_searches_with_the_index_model() {
         );
     }
 
-    // Upgrading the inference canister keeps the uploaded model.
+    // Upgrading the inference canister keeps the relayed model.
     let started = Instant::now();
     env.pic
         .upgrade_canister(

@@ -60,6 +60,7 @@ pub fn kind_name(kind: CanisterKind) -> &'static str {
         CanisterKind::VectorCanister => "VectorCanister",
         CanisterKind::TextCanister => "TextCanister",
         CanisterKind::Inference => "Inference",
+        CanisterKind::EmbeddingModel => "EmbeddingModel",
     }
 }
 
@@ -77,8 +78,9 @@ pub fn parse_kind(name: &str) -> Result<CanisterKind, String> {
         "VectorCanister" => Ok(CanisterKind::VectorCanister),
         "TextCanister" => Ok(CanisterKind::TextCanister),
         "Inference" => Ok(CanisterKind::Inference),
+        "EmbeddingModel" => Ok(CanisterKind::EmbeddingModel),
         other => Err(format!(
-            "unknown kind {other:?}; expected one of Router, Graph, PropertyIndex, VectorCanister, TextCanister, Inference"
+            "unknown kind {other:?}; expected one of Router, Graph, PropertyIndex, VectorCanister, TextCanister, Inference, EmbeddingModel"
         )),
     }
 }
