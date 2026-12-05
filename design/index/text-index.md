@@ -139,7 +139,7 @@ images, and timers run under consensus.
 
 ## Open
 
-- Proximity (slop) operators, highlighting, fuzzy matching, trigram substring indexes.
+- Proximity (slop) operators, fuzzy matching, trigram substring indexes.
 - Text indexes on edge properties.
 - Text fan-out across several shards.
 - Per-index BM25 parameters, once the definition catalog owns them.
