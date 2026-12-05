@@ -9,6 +9,7 @@ pub(crate) mod edge_inline_property_profiles;
 pub(crate) mod embedding_name_catalog;
 pub(crate) mod graph_catalog;
 pub(crate) mod graph_type_catalog;
+pub(crate) mod graph_type_change;
 pub(crate) mod graph_type_name_catalog;
 pub(crate) mod index_name_catalog;
 pub(crate) mod index_retirement;

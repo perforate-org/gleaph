@@ -55,6 +55,7 @@ fn is_catalog_ddl_statement(stmt: &Statement) -> bool {
             | Statement::CreateGraph(_)
             | Statement::DropGraphType(_)
             | Statement::DropGraph(_)
+            | Statement::AlterGraphType(_)
     )
 }
 
@@ -73,6 +74,7 @@ pub(crate) fn apply_catalog_statement_block(
             Statement::CreateGraphType(create) => {
                 // A `LIKE` / `COPY OF` source has no definition to validate; the catalog rejects it.
                 if let Some(definition) = create.nested_definition() {
+                    validate_inline_graph_type_schemas(definition)?;
                     validate_edge_ordering_policies(definition)?;
                 }
             }
@@ -80,6 +82,7 @@ pub(crate) fn apply_catalog_statement_block(
         }
     }
     enforce_policy_change_restrictions(block)?;
+    let altered_graphs = preflight_alter_graph_types(block)?;
     ROUTER_GRAPH_TYPE_CATALOG.with_borrow_mut(|type_catalog| {
         ROUTER_GQL_GRAPH_CATALOG.with_borrow_mut(|catalog| {
             let mut type_lookup = RouterGraphTypeLookup::new(type_catalog);
@@ -98,9 +101,67 @@ pub(crate) fn apply_catalog_statement_block(
                     }
                 }
             }
+            for graph_id in altered_graphs {
+                if let Some(definition) = catalog
+                    .graph_type_definition_for_graph_id(graph_id)
+                    .map_err(catalog_error_to_router)?
+                {
+                    RouterStore::commit_intern_graph_type_vocabulary(graph_id, &definition)?;
+                }
+            }
             Ok(())
         })
-    })
+    })?;
+    schema_changed();
+    Ok(())
+}
+
+/// Drops every plan derived from the catalog as it was, so prepared operations and lowered
+/// plans rebuild from their source against the changed types. Per-ingress plan caches never
+/// outlive a catalog change, so they need nothing.
+fn schema_changed() {
+    crate::prepared::invalidate_all_prepared_caches();
+    crate::policy_pushdown::invalidate_lowered_plan_cache();
+}
+
+/// Checks every `ALTER GRAPH TYPE` in `block`, in order, against the data of each graph bound to
+/// the type, before the catalog changes; returns those graphs. A type created earlier in the
+/// same block is not yet in the catalog, so altering it there is refused.
+fn preflight_alter_graph_types(block: &StatementBlock) -> Result<Vec<GraphId>, RouterError> {
+    let store = RouterStore::new();
+    let mut altered: BTreeMap<gleaph_graph_kernel::entry::GraphTypeId, GraphTypeDefinition> =
+        BTreeMap::new();
+    let mut graphs = Vec::new();
+    for stmt in block.iter_statements() {
+        let Statement::AlterGraphType(alter) = stmt else {
+            continue;
+        };
+        let name = object_name_key(&alter.name);
+        let type_id = ROUTER_GRAPH_TYPE_CATALOG
+            .with_borrow(|catalog| catalog.get_id(&name))
+            .ok_or_else(|| RouterError::NotFound(format!("graph type `{name}`")))?;
+        let before = match altered.remove(&type_id) {
+            Some(definition) => definition,
+            None => parsed_graph_type_definition_for_type_id(type_id)?
+                .ok_or_else(|| RouterError::NotFound(format!("graph type `{name}`")))?,
+        };
+        let after = leaph_gql::validate::alter_graph_type(&before, &alter.alterations)
+            .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
+        super::graph_type_change::refuse_node_inline(&after)?;
+        let bound =
+            ROUTER_GQL_GRAPH_CATALOG.with_borrow(|catalog| catalog.graphs_bound_to_type(type_id));
+        for graph_id in &bound {
+            super::graph_type_change::check_graph_allows(
+                &store,
+                *graph_id,
+                &before,
+                &alter.alterations,
+            )?;
+        }
+        altered.insert(type_id, after);
+        graphs.extend(bound);
+    }
+    Ok(graphs)
 }
 
 /// Validates the per-label ordering policy declarations of a Graph Type definition
@@ -274,7 +335,7 @@ fn enforce_policy_change_restrictions(block: &StatementBlock) -> Result<(), Rout
     Ok(())
 }
 
-fn reject_changed_policies_with_live_edges(
+pub(super) fn reject_changed_policies_with_live_edges(
     store: &RouterStore,
     graph_id: GraphId,
     old_definition: &GraphTypeDefinition,
@@ -344,6 +405,7 @@ pub(crate) fn parsed_graph_type_definition_for_type_id(
 }
 
 fn validate_inline_graph_type_schemas(definition: &GraphTypeDefinition) -> Result<(), RouterError> {
+    super::graph_type_change::refuse_node_inline(definition)?;
     for element in &definition.elements {
         let GraphTypeElement::Edge(edge) = element else {
             continue;
