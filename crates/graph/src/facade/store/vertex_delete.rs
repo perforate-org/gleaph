@@ -145,20 +145,8 @@ impl GraphStore {
                 len: self.vertex_count(),
             }));
         }
-        let props: Vec<PropertyId> = super::super::stable::VERTEX_PROPERTIES.with_borrow(|store| {
-            store
-                .properties_for(vertex_id)
-                .into_iter()
-                .map(|(pid, _)| pid)
-                .collect()
-        });
         let mut groups = Vec::new();
-        for property_id in props {
-            let value = super::super::stable::VERTEX_PROPERTIES
-                .with_borrow(|store| store.get(vertex_id, property_id));
-            let Some(value) = value else {
-                continue;
-            };
+        for (property_id, value) in super::vertex_values::properties_for(vertex_id) {
             let change = crate::property::PropertyValueChange::vertex(
                 vertex_id,
                 property_id,

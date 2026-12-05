@@ -66,6 +66,13 @@ pub enum GraphStoreError {
     /// A Building/Sealing index DML failed its Graph-owned phase, epoch, namespace, or capacity
     /// admission before canonical storage mutation.
     IndexBuildAdmission(CanonicalExportError),
+    /// The property already keeps its values in a vertex column of another scalar type.
+    VertexColumnConflict {
+        /// The property declared again.
+        property_id: PropertyId,
+    },
+    /// Every vertex column number is taken.
+    VertexColumnsExhausted,
 }
 
 impl fmt::Display for GraphStoreError {
@@ -137,6 +144,12 @@ impl fmt::Display for GraphStoreError {
             Self::IndexBuildAdmission(detail) => {
                 write!(f, "index build DML admission failed: {detail}")
             }
+            Self::VertexColumnConflict { property_id } => write!(
+                f,
+                "property {} already has a vertex column of another type",
+                property_id.raw()
+            ),
+            Self::VertexColumnsExhausted => write!(f, "every vertex column number is taken"),
         }
     }
 }
@@ -158,7 +171,9 @@ impl std::error::Error for GraphStoreError {
             | Self::FederatedExpandPayload { .. }
             | Self::VertexTombstoned => None,
             Self::IndexBuildAdmission(error) => Some(error),
-            Self::DuplicateBulkVertexProperty { .. } => None,
+            Self::DuplicateBulkVertexProperty { .. }
+            | Self::VertexColumnConflict { .. }
+            | Self::VertexColumnsExhausted => None,
         }
     }
 }
@@ -190,5 +205,17 @@ impl From<VertexPropertyStoreError> for GraphStoreError {
 impl From<CounterpartLookupError> for GraphStoreError {
     fn from(value: CounterpartLookupError) -> Self {
         Self::CounterpartLookup(value)
+    }
+}
+
+impl From<crate::facade::stable::vertex_columns::ColumnDeclarationError> for GraphStoreError {
+    fn from(value: crate::facade::stable::vertex_columns::ColumnDeclarationError) -> Self {
+        use crate::facade::stable::vertex_columns::ColumnDeclarationError;
+        match value {
+            ColumnDeclarationError::Conflict { property } => Self::VertexColumnConflict {
+                property_id: property,
+            },
+            ColumnDeclarationError::Exhausted => Self::VertexColumnsExhausted,
+        }
     }
 }

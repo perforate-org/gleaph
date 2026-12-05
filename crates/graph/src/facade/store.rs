@@ -54,6 +54,7 @@ mod vertex;
 mod vertex_delete;
 mod vertex_labels;
 mod vertex_properties;
+mod vertex_values;
 
 pub use error::GraphStoreError;
 pub use handle::EdgeHandle;

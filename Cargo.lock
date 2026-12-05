@@ -5988,7 +5988,7 @@ dependencies = [
 [[package]]
 name = "lara-graph"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/lara?rev=bff8eccaf30bf5271cda817a868e844eb8526e6b#bff8eccaf30bf5271cda817a868e844eb8526e6b"
+source = "git+https://github.com/perforate-org/lara?rev=79f54c585179e46bd6b71432a787d3c73ae8845c#79f54c585179e46bd6b71432a787d3c73ae8845c"
 dependencies = [
  "ic-stable-structures",
 ]

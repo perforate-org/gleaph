@@ -19,6 +19,15 @@ use leaph_gql::Value;
 
 use super::GraphStore;
 use super::error::GraphStoreError;
+use super::vertex_values::{self, Home};
+
+/// A change to a vertex property.
+enum Change {
+    /// Write the value to the home it has.
+    Write(Home, Value),
+    /// Remove the value.
+    Remove,
+}
 
 impl GraphStore {
     pub(crate) fn commit_vertex_property_writes_bulk(
@@ -39,18 +48,16 @@ impl GraphStore {
                 )
             })?;
         }
-        let previous = VERTEX_PROPERTIES.with_borrow(|store| {
-            assignments
-                .iter()
-                .map(|(vertex_id, property_id, _)| {
-                    (
-                        *vertex_id,
-                        *property_id,
-                        store.get(*vertex_id, *property_id),
-                    )
-                })
-                .collect::<Vec<_>>()
-        });
+        let previous = assignments
+            .iter()
+            .map(|(vertex_id, property_id, _)| {
+                (
+                    *vertex_id,
+                    *property_id,
+                    vertex_values::get(*vertex_id, *property_id),
+                )
+            })
+            .collect::<Vec<_>>();
         let changes = assignments
             .iter()
             .zip(previous.iter())
@@ -80,8 +87,7 @@ impl GraphStore {
             super::default_fill::note_written(*vertex_id, *property_id);
         }
         // Each run of assignments sharing a bucket goes into it in one rewrite.
-        VERTEX_PROPERTIES
-            .with_borrow_mut(|store| store.set_all(assignments).map(|_| ()))
+        vertex_values::put_all(assignments)
             .expect("bulk vertex property assignments were pre-validated and must be writable");
         let changes = assignments
             .iter()
@@ -138,9 +144,7 @@ impl GraphStore {
         for (property_id, _) in valid {
             super::default_fill::note_written(vertex_id, *property_id);
         }
-        VERTEX_PROPERTIES
-            .with_borrow_mut(|store| store.set_all(&assignments))
-            .map_err(GraphStoreError::PropertyValue)?;
+        vertex_values::put_all(&assignments)?;
         if let Some(at) = invalid {
             let (property_id, value) = &values[at];
             validate_property_assignment(*property_id, value)
@@ -209,6 +213,17 @@ impl GraphStore {
         validate_property_assignment(property_id, &value)
             .map_err(GraphStoreError::PropertyValue)?;
         super::default_fill::note_written(vertex_id, property_id);
+        let home = Home::of(property_id, &value);
+        if !matches!(home, Home::Rows(None)) {
+            let derived = record_index_pending && vertex_property_may_be_derived(property_id);
+            return self.commit_vertex_column_change(
+                vertex_id,
+                property_id,
+                Change::Write(home, value),
+                derived,
+                mutation_id,
+            );
+        }
         let key = VertexPropertyKey::new(vertex_id, property_id);
         if !record_index_pending || !vertex_property_may_be_derived(property_id) {
             return Ok(VERTEX_PROPERTIES
@@ -256,6 +271,15 @@ impl GraphStore {
         mutation_id: MutationId,
     ) -> Result<Option<Value>, GraphStoreError> {
         super::default_fill::note_written(vertex_id, property_id);
+        if vertex_values::column_of(property_id).is_some() {
+            return self.commit_vertex_column_change(
+                vertex_id,
+                property_id,
+                Change::Remove,
+                vertex_property_may_be_derived(property_id),
+                mutation_id,
+            );
+        }
         let key = VertexPropertyKey::new(vertex_id, property_id);
         if !vertex_property_may_be_derived(property_id) {
             return Ok(VERTEX_PROPERTIES.with_borrow_mut(|properties| properties.remove_key(key)));
@@ -283,6 +307,63 @@ impl GraphStore {
                 property_id,
                 Some(old),
                 None,
+            ));
+        }
+        Ok(previous)
+    }
+
+    /// Writes or removes a value of a property with a vertex column, wherever the vertex has
+    /// it, planning the index change from the value it replaces when `derived`.
+    fn commit_vertex_column_change(
+        &self,
+        vertex_id: VertexId,
+        property_id: PropertyId,
+        change: Change,
+        derived: bool,
+        mutation_id: MutationId,
+    ) -> Result<Option<Value>, GraphStoreError> {
+        let next = match &change {
+            Change::Write(_, value) => Some(value),
+            Change::Remove => None,
+        };
+        let planned = if derived {
+            let previous = vertex_values::get(vertex_id, property_id);
+            let change =
+                PropertyValueChange::vertex(vertex_id, property_id, previous.as_ref(), next);
+            let planned = preflight_property_index_ops(change)?;
+            if planned.is_empty() {
+                None
+            } else {
+                Some((index_build_subject_for_change(change)?, planned))
+            }
+        } else {
+            None
+        };
+        let previous = match &change {
+            Change::Write(home, value) => {
+                let from_column = vertex_values::settle(vertex_id, property_id, home)?;
+                let from_rows = match home {
+                    Home::Rows(_) => VERTEX_PROPERTIES.with_borrow_mut(|properties| {
+                        properties.insert_validated(
+                            VertexPropertyKey::new(vertex_id, property_id),
+                            value.clone(),
+                        )
+                    }),
+                    Home::Column(..) => None,
+                };
+                from_column.or(from_rows)
+            }
+            Change::Remove => vertex_values::remove(vertex_id, property_id)?,
+        };
+        if let Some((subject, planned)) = planned {
+            commit_property_index_ops(mutation_id, subject, planned);
+        }
+        if derived && (previous.is_some() || next.is_some()) {
+            dispatch_property_index_ops(PropertyValueChange::vertex(
+                vertex_id,
+                property_id,
+                previous.as_ref(),
+                next,
             ));
         }
         Ok(previous)
@@ -498,20 +579,22 @@ impl GraphStore {
     /// The vertex-delete entrypoint admits Building removals through the index-build fence
     /// before calling this; this method never lets Building/Sealing work into the ordinary queue.
     pub(super) fn commit_clear_vertex_properties(&self, vertex_id: VertexId) {
-        let props: Vec<PropertyId> = VERTEX_PROPERTIES.with_borrow(|store| {
-            store
-                .properties_for(vertex_id)
-                .into_iter()
-                .map(|(pid, _)| pid)
-                .collect()
-        });
-        for property_id in props {
-            let prev = VERTEX_PROPERTIES.with_borrow(|p| p.get(vertex_id, property_id));
-            if let Some(ref old) = prev {
-                let change = PropertyValueChange::vertex(vertex_id, property_id, Some(old), None);
-                let _ = VERTEX_PROPERTIES.with_borrow_mut(|p| p.remove(vertex_id, property_id));
-                dispatch_property_index_ops(change);
+        let rows = VERTEX_PROPERTIES.with_borrow_mut(|store| {
+            let rows = store.properties_for(vertex_id);
+            for (property_id, _) in &rows {
+                store.remove(vertex_id, *property_id);
             }
+            rows
+        });
+        let columns = vertex_values::clear_columns(vertex_id)
+            .expect("a deleted vertex's column values can be cleared");
+        for (property_id, old) in rows.iter().chain(&columns) {
+            dispatch_property_index_ops(PropertyValueChange::vertex(
+                vertex_id,
+                *property_id,
+                Some(old),
+                None,
+            ));
         }
     }
 }
