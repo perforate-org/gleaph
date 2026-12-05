@@ -85,6 +85,7 @@
 #![deny(clippy::wildcard_enum_match_arm, clippy::let_underscore_must_use)]
 
 mod arena;
+mod highlight;
 mod parts;
 mod quoted;
 mod segments;
@@ -114,7 +115,10 @@ use gleaph_graph_kernel::provisioning::dictionary::{
     MAX_DICT_COMPRESSED_CHUNK_BYTES,
 };
 use gleaph_graph_kernel::provisioning::init_args::{TextDocumentLimit, TextPositions};
-use gleaph_graph_kernel::text_wire::{TextPart, TextWriteError};
+use gleaph_graph_kernel::text_wire::{
+    CharSpan, MAX_SNIPPET_CALL_BYTES, MAX_SNIPPET_CHARS, TextPart, TextSnippet, TextWriteError,
+    snippet_source,
+};
 
 use arena::{BlobArena, BlobRef};
 pub(crate) use parts::Writer;
@@ -1233,6 +1237,70 @@ where
         self.hits(self.phrased(query)?, keys.len(), Some(keys))
     }
 
+    /// For each of `texts`, the window of at most `chars` characters (clamped to
+    /// [`MAX_SNIPPET_CHARS`]) that best matches `query`, read as `text_score` reads it, with the
+    /// matches marked (see [`highlight`]). Each text is read up to
+    /// [`MAX_SNIPPET_SOURCE_BYTES`](gleaph_graph_kernel::text_wire::MAX_SNIPPET_SOURCE_BYTES); together they carry at most [`MAX_SNIPPET_CALL_BYTES`].
+    pub fn snippets(
+        &self,
+        query: &str,
+        texts: &[String],
+        chars: u32,
+    ) -> Result<Vec<TextSnippet>, String> {
+        let length = concorde_highlight::Length::new(chars.min(MAX_SNIPPET_CHARS));
+        self.marked(query, texts, |text, marks| {
+            let (text, highlights) = concorde_highlight::snippet(text, marks, length).into_parts();
+            TextSnippet {
+                text,
+                highlights: highlights.into_iter().map(char_span).collect(),
+            }
+        })
+    }
+
+    /// For each of `texts`, every match of `query` in it, under the bounds of
+    /// [`Self::snippets`].
+    pub fn highlights(&self, query: &str, texts: &[String]) -> Result<Vec<Vec<CharSpan>>, String> {
+        self.marked(query, texts, |text, marks| {
+            concorde_highlight::highlights(text, marks)
+                .into_iter()
+                .map(char_span)
+                .collect()
+        })
+    }
+
+    /// `each(source, marks)` for each of `texts`: its [`snippet_source`] and where `query`
+    /// matched it.
+    fn marked<T>(
+        &self,
+        query: &str,
+        texts: &[String],
+        each: impl Fn(&str, &[concorde_highlight::Mark]) -> T,
+    ) -> Result<Vec<T>, String> {
+        check_query_len(query)?;
+        let bytes = texts
+            .iter()
+            .map(|text| snippet_source(text).len())
+            .fold(0_usize, usize::saturating_add);
+        if bytes > MAX_SNIPPET_CALL_BYTES {
+            return Err(format!(
+                "{bytes} bytes of text exceed MAX_SNIPPET_CALL_BYTES ({MAX_SNIPPET_CALL_BYTES})"
+            ));
+        }
+        self.check_dictionary()?;
+        let pipeline = self.meta.get().pipeline();
+        let docs = self.index.collection().docs();
+        let highlight = highlight::Highlight::new(pipeline, query, |unit| {
+            highlight::idf_weight(docs, self.index.df(unit))
+        });
+        Ok(texts
+            .iter()
+            .map(|text| {
+                let source = snippet_source(text);
+                each(source, &highlight.marks(&pipeline.locate(source)))
+            })
+            .collect())
+    }
+
     /// What `text_score` asks for `query`: its terms, or, when a quoted run analyzes to
     /// something, its phrases with the words outside the quotes scoring.
     fn scored(&self, query: &str) -> Result<Ask, String> {
@@ -1451,6 +1519,14 @@ fn text_hits(hits: Vec<segments::KeyScore>) -> Vec<TextHit> {
 }
 
 /// Rejects a query longer than [`MAX_QUERY_BYTES`] before any work.
+/// A highlight's characters on the wire.
+const fn char_span(span: std::ops::Range<u32>) -> CharSpan {
+    CharSpan {
+        start: span.start,
+        end: span.end,
+    }
+}
+
 fn check_query_len(query: &str) -> Result<(), String> {
     if query.len() > MAX_QUERY_BYTES {
         return Err(format!(

@@ -27,6 +27,7 @@ ic-stable-variable-memory-manager.workspace = true
 concorde-index.workspace = true
 concorde-rank.workspace = true
 concorde-segment.workspace = true
+concorde-highlight.workspace = true
 # Synthetic corpora for the canbench fixtures.
 ic-stable-text-postings = { path = "../ic-stable-text-postings", optional = true }
 ic-stable-vec-deque.workspace = true

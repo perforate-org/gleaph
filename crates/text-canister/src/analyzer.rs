@@ -23,6 +23,7 @@
 pub use crate::analyzer_multilingual::Words;
 use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
 use serde::{Deserialize, Serialize};
+use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Registered identity of the script-dispatched multilingual composite (plan 0332,
@@ -106,6 +107,25 @@ impl Pipeline {
         concorde_segment::Analyzer::new(self.id, language | stop_words)
     }
 
+    /// [`Self::analyze_positioned`] with each unit's bytes in `text`: what a highlighter marks.
+    /// The units, slots and roles are the ones indexing produces.
+    #[must_use]
+    pub fn locate(self, text: &str) -> Positioned<Located> {
+        match self.id {
+            ANALYZER_MULTILINGUAL => crate::analyzer_multilingual::locate(text, self.words),
+            ANALYZER_UNICODE_BIGRAM => {
+                let mut out = Positioned::locating();
+                analyze_into(text, &mut out);
+                out.place_from(0, Placing::SlotEach);
+                out
+            }
+            ANALYZER_MECAB | ANALYZER_KOREAN => crate::analyzer_mecab::locate(text),
+            other => unreachable!(
+                "unregistered analyzer id {other} passed open validation — broken invariant"
+            ),
+        }
+    }
+
     /// Dispatches one analysis by pinned pipeline id (plan 0331, plan 0332 widening). Ids
     /// are open-validated at the open/admission boundaries, so an unknown id reaching here
     /// is a broken invariant: fail closed loudly instead of silently misanalyzing.
@@ -166,10 +186,44 @@ pub(crate) enum Placing {
     Empty,
 }
 
-/// Analyzed text: the units in order and, when its positions are kept, each one's position
-/// (slot) and role. Several units may share a slot; slots never go back.
+/// Where analysis records each unit's bytes in the analyzed text: nowhere when indexing
+/// ([`Unlocated`]), in a list when a highlighter asks ([`Located`]). A type, so indexing
+/// compiles without any of the work.
+pub trait Spans: Clone + Default + std::fmt::Debug + PartialEq + Eq {
+    /// Whether the spans are kept: layers compute none when they are not.
+    const KEPT: bool;
+
+    /// Records the next unit's bytes.
+    fn push(&mut self, span: Range<usize>);
+}
+
+/// No spans: what indexing and query analysis use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unlocated;
+
+impl Spans for Unlocated {
+    const KEPT: bool = false;
+
+    fn push(&mut self, _: Range<usize>) {}
+}
+
+/// Each unit's bytes, in unit order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Positioned {
+pub struct Located(Vec<Range<usize>>);
+
+impl Spans for Located {
+    const KEPT: bool = true;
+
+    fn push(&mut self, span: Range<usize>) {
+        self.0.push(span);
+    }
+}
+
+/// Analyzed text: the units in order and, when its positions are kept, each one's position
+/// (slot) and role; with [`Located`] spans, each one's bytes too. Several units may share a
+/// slot; slots never go back.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Positioned<S: Spans = Unlocated> {
     units: Vec<String>,
     /// Whether `places` is kept: placing every unit costs the analysis an index without
     /// positions does not pay.
@@ -177,18 +231,11 @@ pub struct Positioned {
     places: Vec<(u32, Role)>,
     /// The slot the next run starts at.
     next: u32,
+    /// Each unit's bytes in the analyzed text, when `S` keeps them.
+    spans: S,
 }
 
 impl Positioned {
-    /// No units yet, placing the coming ones when `kept` says so.
-    #[must_use]
-    pub fn new(kept: TextPositions) -> Self {
-        Self {
-            kept,
-            ..Self::default()
-        }
-    }
-
     /// `units` at consecutive slots, every one a surface.
     #[must_use]
     pub fn consecutive(units: Vec<String>, kept: TextPositions) -> Self {
@@ -198,6 +245,60 @@ impl Positioned {
         };
         positioned.place_from(0, Placing::SlotEach);
         positioned
+    }
+
+    /// The units as the pending log carries them: with their positions when kept.
+    #[must_use]
+    pub fn stored(self) -> Analyzed {
+        Analyzed {
+            units: self.units,
+            positions: self.places.iter().map(|(position, _)| *position).collect(),
+            span: self.next,
+        }
+    }
+}
+
+impl Positioned<Located> {
+    /// No units yet, each coming one placed and located: what a highlighter reads.
+    #[must_use]
+    pub(crate) fn locating() -> Self {
+        Self::new(TextPositions::Kept)
+    }
+
+    /// Moves every span through `map` (from the analyzed text to its source).
+    pub(crate) fn map_spans(&mut self, map: impl Fn(Range<usize>) -> Range<usize>) {
+        for span in &mut self.spans.0 {
+            *span = map(span.clone());
+        }
+    }
+
+    /// Each unit with its slot, role and source bytes.
+    pub fn located(&self) -> impl Iterator<Item = LocatedUnit<'_>> {
+        self.units.iter().zip(&self.places).zip(&self.spans.0).map(
+            |((unit, (slot, role)), span)| LocatedUnit {
+                unit,
+                slot: *slot,
+                role: *role,
+                span: span.clone(),
+            },
+        )
+    }
+}
+
+impl<S: Spans> Positioned<S> {
+    /// No units yet, placing the coming ones when `kept` says so.
+    #[must_use]
+    pub fn new(kept: TextPositions) -> Self {
+        Self {
+            kept,
+            ..Self::default()
+        }
+    }
+
+    /// Records where the next unit without a span came from: layers call it once per unit
+    /// they emit, in order, when `S` keeps spans.
+    pub(crate) fn locate(&mut self, span: Range<usize>) {
+        self.spans.push(span);
     }
 
     /// Where a layer emits its units; [`Self::place_from`] places them after.
@@ -268,15 +369,41 @@ impl Positioned {
             .filter(|(_, (_, role))| *role == Role::Surface)
             .map(|(unit, (position, _))| (*position, unit.as_str()))
     }
+}
 
-    /// The units as the pending log carries them: with their positions when kept.
+/// One unit of a located analysis ([`Pipeline::locate`]): the unit, its slot and role, and the
+/// bytes of the source text it came from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocatedUnit<'a> {
+    unit: &'a str,
+    slot: u32,
+    role: Role,
+    span: Range<usize>,
+}
+
+impl<'a> LocatedUnit<'a> {
+    /// The unit, as the index holds it.
     #[must_use]
-    pub fn stored(self) -> Analyzed {
-        Analyzed {
-            units: self.units,
-            positions: self.places.iter().map(|(position, _)| *position).collect(),
-            span: self.next,
-        }
+    pub const fn unit(&self) -> &'a str {
+        self.unit
+    }
+
+    /// Its slot.
+    #[must_use]
+    pub const fn slot(&self) -> u32 {
+        self.slot
+    }
+
+    /// Its role.
+    #[must_use]
+    pub const fn role(&self) -> Role {
+        self.role
+    }
+
+    /// The bytes of the source text it came from.
+    #[must_use]
+    pub fn span(&self) -> Range<usize> {
+        self.span.clone()
     }
 }
 
@@ -351,14 +478,21 @@ fn is_word_char(c: char) -> bool {
 
 /// Tokenizes `text` into indexable units. Order follows input order and duplicates are
 /// preserved; callers count occurrences to derive term frequencies.
+#[must_use]
 pub fn analyze(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
+    let mut out: Positioned = Positioned::new(TextPositions::Omitted);
+    analyze_into(text, &mut out);
+    out.into_units()
+}
+
+/// [`analyze`] into `out`, locating each unit in `text` when `out` is locating.
+fn analyze_into<S: Spans>(text: &str, out: &mut Positioned<S>) {
     // Contiguous CJK characters awaiting bigram expansion. UAX #29 splits Han/Kana runs
     // per character, so the run accumulates across adjacent segments; a gap (any
     // intervening separator bytes) ends it via the adjacency check below.
-    let mut run = String::new();
+    let mut run = Pending::default();
     // Current non-CJK word; never crosses a word-boundary segment.
-    let mut token = String::new();
+    let mut token = Pending::default();
     let mut prev_segment_end: Option<usize> = None;
     for (start, segment) in text.split_word_bound_indices() {
         // Shared pre-pass (plan 0339 SSOT). NFKC must see the whole segment: canonical
@@ -377,52 +511,103 @@ pub fn analyze(text: &str) -> Vec<String> {
         {
             continue;
         }
-        let mut normalized = morph_dict::normalize::prepass(segment);
+        // Only a highlighter pays for the map back to the segment.
+        let located = S::KEPT.then(|| morph_dict::normalize::prepass_located(segment));
+        let mut normalized = located.as_ref().map_or_else(
+            || morph_dict::normalize::prepass(segment),
+            |located| located.text().to_owned(),
+        );
+        // The fold swaps one three-byte character for another: offsets stay put.
         morph_dict::normalize::fold_unit(&mut normalized);
         if !normalized.chars().any(is_word_char) {
             continue; // pure separator/symbol segment; the gap breaks CJK adjacency
         }
         if prev_segment_end != Some(start) {
-            flush_run(&mut out, &mut run);
+            run.flush_run(out);
         }
-        for c in normalized.chars() {
-            if is_cjk_char(c) {
-                flush_token(&mut out, &mut token);
-                run.push(c);
+        for (at, c) in normalized.char_indices() {
+            let span = if S::KEPT {
+                located.as_ref().map(|located| {
+                    let span = located.source_span(at..at.saturating_add(c.len_utf8()));
+                    start.saturating_add(span.start)..start.saturating_add(span.end)
+                })
             } else {
-                flush_run(&mut out, &mut run);
-                token.push(c);
+                None
+            };
+            if is_cjk_char(c) {
+                token.flush_token(out);
+                run.push(c, span);
+            } else {
+                run.flush_run(out);
+                token.push(c, span);
             }
         }
-        flush_token(&mut out, &mut token);
-        prev_segment_end = Some(start + segment.len());
+        token.flush_token(out);
+        prev_segment_end = Some(start.saturating_add(segment.len()));
     }
-    flush_run(&mut out, &mut run);
-    out
+    run.flush_run(out);
 }
 
-/// Bigram-expands an accumulated contiguous CJK run into `out` and clears it.
-fn flush_run(out: &mut Vec<String>, run: &mut String) {
-    if !run.is_empty() {
-        expand_cjk_run(out, run);
-        run.clear();
+/// Characters awaiting emission (a word or a CJK run) and, when locating, each one's bytes in
+/// the source.
+#[derive(Default)]
+struct Pending {
+    text: String,
+    spans: Vec<Range<usize>>,
+}
+
+impl Pending {
+    fn push(&mut self, c: char, span: Option<Range<usize>>) {
+        self.text.push(c);
+        if let Some(span) = span {
+            self.spans.push(span);
+        }
+    }
+
+    /// Emits the assembled non-CJK word and clears it.
+    fn flush_token<S: Spans>(&mut self, out: &mut Positioned<S>) {
+        if self.text.is_empty() {
+            return;
+        }
+        out.units_mut().push(std::mem::take(&mut self.text));
+        if let (Some(first), Some(last)) = (self.spans.first(), self.spans.last()) {
+            out.locate(first.start..last.end);
+        }
+        self.spans.clear();
+    }
+
+    /// Expands an accumulated contiguous CJK run: overlapping character bigrams, with a lone
+    /// character staying a unigram, then clears it.
+    fn flush_run<S: Spans>(&mut self, out: &mut Positioned<S>) {
+        if self.text.is_empty() {
+            return;
+        }
+        let chars: Vec<char> = self.text.chars().collect();
+        match chars.as_slice() {
+            [c] => out.units_mut().push(c.to_string()),
+            _ => out
+                .units_mut()
+                .extend(chars.windows(2).map(|pair| pair.iter().collect())),
+        }
+        locate_pieces(out, &self.spans);
+        self.text.clear();
+        self.spans.clear();
     }
 }
 
-/// Emits the assembled non-CJK word and clears it.
-fn flush_token(out: &mut Vec<String>, token: &mut String) {
-    if !token.is_empty() {
-        out.push(std::mem::take(token));
-    }
-}
-
-/// Expands one contiguous CJK run: overlapping character bigrams, with a lone character
-/// staying a unigram.
-fn expand_cjk_run(out: &mut Vec<String>, run: &str) {
-    let chars: Vec<char> = run.chars().collect();
-    match chars.as_slice() {
-        [c] => out.push(c.to_string()),
-        _ => out.extend(chars.windows(2).map(|pair| pair.iter().collect())),
+/// Locates the bigrams of pieces at `spans` (a lone piece being its own unit), as the layers
+/// emit them. Nothing when `spans` is empty (not locating).
+pub(crate) fn locate_pieces<S: Spans>(out: &mut Positioned<S>, spans: &[Range<usize>]) {
+    match spans {
+        [] => {}
+        [only] => out.locate(only.clone()),
+        _ => {
+            for pair in spans.windows(2) {
+                if let [first, second] = pair {
+                    out.locate(first.start..second.end);
+                }
+            }
+        }
     }
 }
 
@@ -499,6 +684,37 @@ mod tests {
                 "re-analysis of {fixture:?} must be idempotent"
             );
         }
+    }
+
+    #[test]
+    fn located_bigram_analysis_matches_indexing_and_points_at_its_source() {
+        let text = "GQL 東京都 FULLTEXT ﾊﾟﾈﾙ v2 ㍿ x3y 漢字a";
+        let located = Pipeline::of(ANALYZER_UNICODE_BIGRAM).locate(text);
+        assert_eq!(located.units(), units(text));
+        let sources: Vec<&str> = located
+            .located()
+            .map(|unit| text.get(unit.span()).unwrap())
+            .collect();
+        assert_eq!(
+            sources,
+            [
+                "GQL",
+                "東京",
+                "京都",
+                "FULLTEXT",
+                "ﾊﾟﾈ",
+                "ﾈﾙ",
+                "v2",
+                "㍿",
+                "㍿",
+                "㍿",
+                "x3y",
+                "漢字",
+                "a"
+            ]
+        );
+        let slots: Vec<u32> = located.located().map(|unit| unit.slot()).collect();
+        assert_eq!(slots, (0..13).collect::<Vec<_>>());
     }
 
     #[test]

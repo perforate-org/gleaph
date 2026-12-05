@@ -2,27 +2,34 @@ benches:
   bench_analyze_bigram_per_doc:
     total:
       calls: 1
-      instructions: 58058
+      instructions: 58147
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_analyze_composite_per_doc:
     total:
       calls: 1
-      instructions: 63920
+      instructions: 65114
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_highlights_one_max_value:
+    total:
+      calls: 1
+      instructions: 121094603
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_ingest_256_docs:
     total:
       calls: 1
-      instructions: 130372318
+      instructions: 130365849
       heap_increase: 0
       stable_memory_increase: 0
     scopes:
       enqueue:
         calls: 1
-        instructions: 60691623
+        instructions: 60685154
         heap_increase: 0
         stable_memory_increase: 0
       flush:
@@ -33,65 +40,65 @@ benches:
   bench_long_document_1mib_cjk:
     total:
       calls: 1
-      instructions: 3661668177
+      instructions: 3679406768
       heap_increase: 573
       stable_memory_increase: 0
     scopes:
       flush:
         calls: 1
-        instructions: 1607343618
+        instructions: 1607343615
         heap_increase: 0
         stable_memory_increase: 0
       last_part:
         calls: 1
-        instructions: 807833402
+        instructions: 812234770
         heap_increase: 396
         stable_memory_increase: 0
       parts:
         calls: 1
-        instructions: 1246458616
+        instructions: 1259795842
         heap_increase: 177
         stable_memory_increase: 0
   bench_long_document_max_units:
     total:
       calls: 1
-      instructions: 26035227384
+      instructions: 26072977452
       heap_increase: 5250
       stable_memory_increase: 0
     scopes:
       flush:
         calls: 1
-        instructions: 8707182994
+        instructions: 8707182982
         heap_increase: 1024
         stable_memory_increase: 0
       last_part:
         calls: 1
-        instructions: 5874644005
+        instructions: 5875823695
         heap_increase: 3351
         stable_memory_increase: 0
       parts:
         calls: 1
-        instructions: 11453385696
+        instructions: 11489956086
         heap_increase: 875
         stable_memory_increase: 0
   bench_merge_one_tier:
     total:
       calls: 1
-      instructions: 187774917
+      instructions: 187774908
       heap_increase: 50
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_candidates_capped:
     total:
       calls: 1
-      instructions: 21265169
+      instructions: 21265231
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_term_top100:
     total:
       calls: 1
-      instructions: 2889140
+      instructions: 2889202
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
@@ -105,35 +112,42 @@ benches:
   bench_query_term_top_max:
     total:
       calls: 1
-      instructions: 24777322
+      instructions: 24777384
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_terms_long_top100:
     total:
       calls: 1
-      instructions: 11214473
+      instructions: 11214589
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_terms_mixed_deepening_top10:
     total:
       calls: 1
-      instructions: 166631986
+      instructions: 166634866
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_terms_mixed_top100:
     total:
       calls: 1
-      instructions: 12120121
+      instructions: 12120409
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}
   bench_query_terms_mixed_top_max:
     total:
       calls: 1
-      instructions: 35734868
+      instructions: 35735156
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes: {}
+  bench_snippets_10_values_3k:
+    total:
+      calls: 1
+      instructions: 60898999
       heap_increase: 0
       stable_memory_increase: 0
     scopes: {}

@@ -13,6 +13,7 @@ use crate::analyzer::{
     ANALYZER_KOREAN, ANALYZER_MECAB, ANALYZER_MULTILINGUAL, ANALYZER_UNICODE_BIGRAM,
 };
 use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextStopWords};
+use gleaph_graph_kernel::text_wire::MAX_SNIPPET_SOURCE_BYTES;
 
 type TestStores = TextStores<VectorMemory>;
 type TestMemories = TextMemories<VectorMemory>;
@@ -2250,4 +2251,66 @@ fn search_candidates_rejects_bad_bounds() {
     let at_cap: Vec<u64> = (0..MAX_CANDIDATE_KEYS as u64).collect();
     let got = stores.search_candidates("fox", &at_cap).expect("cap ok");
     assert_eq!(got, brute_force_candidates(&stores, "fox", &at_cap));
+}
+
+#[test]
+fn snippets_mark_the_rare_words_of_the_query_and_highlights_mark_them_all() {
+    let mut stores = TextStores::init_with_options(
+        fresh_regions(),
+        Some(ANALYZER_MULTILINGUAL),
+        Vec::new(),
+        None,
+    );
+    let common = "the search engine ranks documents. ".repeat(4);
+    let docs: Vec<TextDoc> = (1..=20)
+        .map(|key| doc(key, &format!("{common}rust {key}")))
+        .chain([doc(21, "zebras are rare")])
+        .collect();
+    stores
+        .enqueue_ingest(Writer::Backfill, docs)
+        .expect("ingest");
+    flush_all(&mut stores);
+    let value = format!("{common}A zebra grazes. Zebras run with the engine.");
+    // `zebras` is in one document, `engine` in twenty: the window goes to the zebras.
+    let snippets = stores
+        .snippets("engine zebras", std::slice::from_ref(&value), 40)
+        .expect("snippets");
+    let [snippet] = snippets.as_slice() else {
+        panic!("one snippet per value");
+    };
+    assert!(snippet.text.contains("Zebras"), "{}", snippet.text);
+    let marked: Vec<String> = snippet
+        .highlights
+        .iter()
+        .map(|span| {
+            snippet
+                .text
+                .chars()
+                .skip(span.start as usize)
+                .take((span.end - span.start) as usize)
+                .collect()
+        })
+        .collect();
+    assert!(marked.contains(&"Zebras".to_owned()), "{marked:?}");
+    let all = stores
+        .highlights("engine zebras", &[value.clone(), "nothing here".to_owned()])
+        .expect("highlights");
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0].len(), 6, "five engines and one zebras");
+    assert!(all[1].is_empty());
+    // The bounds fail closed before any analysis.
+    let too_long = "x".repeat(MAX_QUERY_BYTES + 1);
+    assert!(
+        stores
+            .snippets(&too_long, std::slice::from_ref(&value), 40)
+            .is_err()
+    );
+    let many = vec![
+        "y".repeat(MAX_SNIPPET_SOURCE_BYTES);
+        MAX_SNIPPET_CALL_BYTES / MAX_SNIPPET_SOURCE_BYTES + 1
+    ];
+    assert!(stores.highlights("y", &many).is_err());
+    // A long value is read up to its first MAX_SNIPPET_SOURCE_BYTES.
+    let long = format!("{}zebras", "a ".repeat(MAX_SNIPPET_SOURCE_BYTES));
+    assert!(stores.highlights("zebras", &[long]).expect("long")[0].is_empty());
 }

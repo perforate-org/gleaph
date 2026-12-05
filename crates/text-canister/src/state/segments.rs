@@ -984,7 +984,6 @@ impl<M: Memory + Clone> SegmentIndex<M> {
     }
 
     /// The document frequency of `term` over every segment, deleted documents included.
-    #[cfg(test)]
     pub(crate) fn df(&self, term: &str) -> u64 {
         self.opened
             .values()

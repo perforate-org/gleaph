@@ -107,7 +107,7 @@ impl TextDoc {
     }
 }
 
-pub use gleaph_graph_kernel::text_wire::{TextPart, TextWriteError};
+pub use gleaph_graph_kernel::text_wire::{CharSpan, TextPart, TextSnippet, TextWriteError};
 
 /// One ranked hit. Ordering of the returned vector is the deterministic contract:
 /// score descending, then key ascending among equal scores.
@@ -280,6 +280,22 @@ fn delete_docs(keys: Vec<u64>) -> Result<(), TextWriteError> {
 #[query(guard = "guards::guard_controller")]
 fn search(query: String, k: u32) -> Result<Vec<TextHit>, String> {
     state::with_stores(|stores| stores.search(&query, k))
+}
+
+/// Read-only snippets: for each of `texts` (values of the indexed property, in the Router's row
+/// order), the window of at most `chars` characters that best matches `query`, read as `search`
+/// reads it, with its matches marked in characters. Bounds in
+/// [`gleaph_graph_kernel::text_wire`].
+#[query(guard = "guards::guard_controller")]
+fn snippets(query: String, texts: Vec<String>, chars: u32) -> Result<Vec<TextSnippet>, String> {
+    state::with_stores(|stores| stores.snippets(&query, &texts, chars))
+}
+
+/// Read-only highlights: for each of `texts`, every match of `query`, in characters, under the
+/// bounds of [`snippets`].
+#[query(guard = "guards::guard_controller")]
+fn highlights(query: String, texts: Vec<String>) -> Result<Vec<Vec<CharSpan>>, String> {
+    state::with_stores(|stores| stores.highlights(&query, &texts))
 }
 
 /// Read-only phrase search: the live documents holding `query`'s words (and CJK bigrams) at
@@ -520,9 +536,10 @@ mod wire_contract_tests {
 /// writes (`#[no_mangle]`, so still exported from the wasm) is not part of this crate's API.
 mod candid_export {
     use super::{
-        CompressedDictFinalize, CompressedDictUpload, DictStatus, FlushReport, MergeStepReport,
-        Principal, RegisterTextBackfillRequest, TextBackfillControl, TextBackfillSealProof,
-        TextBackfillStatus, TextDoc, TextHit, TextIndexStats, TextWriteError,
+        CharSpan, CompressedDictFinalize, CompressedDictUpload, DictStatus, FlushReport,
+        MergeStepReport, Principal, RegisterTextBackfillRequest, TextBackfillControl,
+        TextBackfillSealProof, TextBackfillStatus, TextDoc, TextHit, TextIndexStats, TextSnippet,
+        TextWriteError,
     };
 
     ic_cdk::export_candid!();

@@ -368,6 +368,70 @@ fn bench_analyze_composite_per_doc() -> canbench_rs::BenchResult {
     })
 }
 
+/// `n` values of about `bytes` bytes each, from the fixture family's documents (Latin words and
+/// synthetic Japanese), each a run of whole documents.
+fn snippet_values(n: usize, bytes: usize) -> Vec<String> {
+    let corpus = ic_stable_text_postings::corpus::generate(ic_stable_text_postings::CorpusConfig {
+        seed: CORPUS_SEED,
+        docs: 4_000,
+        avg_len: CORPUS_AVG_LEN,
+        vocab_size: CORPUS_VOCAB,
+        zipf_s: CORPUS_ZIPF_S,
+    });
+    let mut docs = corpus.docs.iter().map(|doc| {
+        doc.iter()
+            .map(|&token| corpus.vocab[token as usize].as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    });
+    (0..n)
+        .map(|_| {
+            let mut value = String::new();
+            for doc in docs.by_ref() {
+                value.push_str(&doc);
+                value.push_str(". ");
+                if value.len() >= bytes {
+                    break;
+                }
+            }
+            value
+        })
+        .collect()
+}
+
+/// Snippets for a page of results: ONE `snippets` call over ten values of about 3 KiB (a
+/// typical article body), the mixed query, the default 160-character window. Analysis of the
+/// values with offsets dominates.
+#[bench(raw)]
+fn bench_snippets_10_values_3k() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let values = black_box(snippet_values(10, 3 * 1024));
+    let query = f.mixed_query.clone();
+    canbench_rs::bench_fn(move || {
+        let snippets =
+            with_stores(|stores| stores.snippets(&query, &values, 160).expect("snippets"));
+        black_box(snippets);
+    })
+}
+
+/// The bound of one value: ONE `highlights` call over a value of
+/// [`MAX_SNIPPET_SOURCE_BYTES`](gleaph_graph_kernel::text_wire::MAX_SNIPPET_SOURCE_BYTES).
+#[bench(raw)]
+fn bench_highlights_one_max_value() -> canbench_rs::BenchResult {
+    let f = black_box(fixture());
+    let mut values = snippet_values(1, gleaph_graph_kernel::text_wire::MAX_SNIPPET_SOURCE_BYTES);
+    for value in &mut values {
+        *value = gleaph_graph_kernel::text_wire::snippet_source(value).to_owned();
+    }
+    let values = black_box(values);
+    let query = f.mixed_query.clone();
+    canbench_rs::bench_fn(move || {
+        let highlights =
+            with_stores(|stores| stores.highlights(&query, &values).expect("highlights"));
+        black_box(highlights);
+    })
+}
+
 /// The id-1 counterpart of the composite per-doc bench (same doc, pure bigram) — the
 /// measured DELTA between the two benches is the composite's per-doc rule-layer cost.
 #[bench(raw)]

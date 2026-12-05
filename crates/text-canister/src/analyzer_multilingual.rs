@@ -67,10 +67,11 @@
 //!
 //! Output order follows input order; duplicates are preserved.
 
-use crate::analyzer::{Placing, Positioned};
+use crate::analyzer::{Located, Placing, Positioned, Spans};
 use crate::analyzer_mecab::Input;
 use gleaph_graph_kernel::provisioning::dictionary::DictKind;
 use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
+use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// The prefix of every bigram unit: a control character no other unit contains
@@ -173,25 +174,55 @@ fn classify_cjk_run(run: &str) -> ScriptClass {
 /// dictionary is resident, the mecab layer's lemmas over the whole run (one Viterbi
 /// call; the dictionary decides word boundaries); then, for every run, its bigrams.
 /// Returns how many lemmas it emitted.
-fn layer_cjk(run: &str, input: Input, out: &mut Vec<String>) -> usize {
-    let before = out.len();
+fn layer_cjk<S: Spans>(run: &str, base: usize, input: Input, out: &mut Positioned<S>) -> usize {
+    let before = out.units().len();
     // Plan 0343: dict-less koine is a supported configuration, so without the Japanese
     // dictionary a Japanese run gets its bigrams alone (deterministic per the bigram
     // contract) instead of failing closed.
     if classify_cjk_run(run) == ScriptClass::Japanese
         && crate::analyzer_mecab::loaded_kind() == Some(DictKind::Japanese)
     {
-        out.extend(crate::analyzer_mecab::analyze_input(run, input));
+        layer_dictionary(run, base, input, out);
     }
-    let lemmas = out.len() - before;
+    let lemmas = out.units().len() - before;
     // The kana counter-variant fold (ヶ/ヵ → ケ) applies to the bigrams like id 1's, so
     // 3ヶ月 and 3ケ月 share them; it never reaches the mecab layer's input (dictionary
     // fidelity, plan 0339).
     let mut folded = run.to_owned();
     morph_dict::normalize::fold_unit(&mut folded);
     let chars: Vec<String> = folded.chars().map(String::from).collect();
-    emit_bigrams(&chars.iter().map(String::as_str).collect::<Vec<_>>(), out);
+    emit_bigrams(
+        &chars.iter().map(String::as_str).collect::<Vec<_>>(),
+        out.units_mut(),
+    );
+    if S::KEPT {
+        let spans = piece_spans(base, run.char_indices().map(|(at, c)| (at, c.len_utf8())));
+        crate::analyzer::locate_pieces(out, &spans);
+    }
     lemmas
+}
+
+/// The dictionary's units of `run`, located when `out` is locating.
+fn layer_dictionary<S: Spans>(run: &str, base: usize, input: Input, out: &mut Positioned<S>) {
+    if S::KEPT {
+        for (unit, span) in crate::analyzer_mecab::analyze_input_located(run, input) {
+            out.units_mut().push(unit);
+            out.locate(base.saturating_add(span.start)..base.saturating_add(span.end));
+        }
+    } else {
+        out.units_mut()
+            .extend(crate::analyzer_mecab::analyze_input(run, input));
+    }
+}
+
+/// The bytes of each piece (its offset in the run and its length), the run starting at `base`.
+fn piece_spans(base: usize, pieces: impl Iterator<Item = (usize, usize)>) -> Vec<Range<usize>> {
+    pieces
+        .map(|(at, len)| {
+            let start = base.saturating_add(at);
+            start..start.saturating_add(len)
+        })
+        .collect()
 }
 
 /// Overlapping bigrams of `pieces` (characters or grapheme clusters), a lone piece staying a
@@ -210,22 +241,30 @@ fn emit_bigrams(pieces: &[&str], out: &mut Vec<String>) {
 
 /// A Hangul or Thai run: the words of `kind`'s dictionary when it is resident (a slot
 /// each), otherwise its grapheme-cluster bigrams (Hangul syllables are one cluster each).
-fn layer_dictionary_or_bigrams(
+fn layer_dictionary_or_bigrams<S: Spans>(
     kind: DictKind,
     run: &str,
+    base: usize,
     input: Input,
-    out: &mut Vec<String>,
+    out: &mut Positioned<S>,
 ) -> Placing {
     if crate::analyzer_mecab::loaded_kind() == Some(kind) {
-        out.extend(crate::analyzer_mecab::analyze_input(run, input));
+        layer_dictionary(run, base, input, out);
         return Placing::SlotEach;
     }
-    layer_bigrams(run, out)
+    layer_bigrams(run, base, out)
 }
 
 /// A run's grapheme-cluster bigrams.
-fn layer_bigrams(run: &str, out: &mut Vec<String>) -> Placing {
-    emit_bigrams(&run.graphemes(true).collect::<Vec<_>>(), out);
+fn layer_bigrams<S: Spans>(run: &str, base: usize, out: &mut Positioned<S>) -> Placing {
+    emit_bigrams(&run.graphemes(true).collect::<Vec<_>>(), out.units_mut());
+    if S::KEPT {
+        let spans = piece_spans(
+            base,
+            run.grapheme_indices(true).map(|(at, g)| (at, g.len())),
+        );
+        crate::analyzer::locate_pieces(out, &spans);
+    }
     Placing::Cjk { lemmas: 0 }
 }
 
@@ -418,6 +457,21 @@ pub fn analyze(text: &str, words: Words) -> Vec<String> {
 pub fn analyze_positioned(text: &str, words: Words, kept: TextPositions) -> Positioned {
     let pre = morph_dict::normalize::prepass(text);
     let mut out = Positioned::new(kept);
+    analyze_prepassed(text, &pre, words, &mut out);
+    out
+}
+
+/// [`analyze_positioned`] with each unit's bytes in `text`: what a highlighter marks.
+pub fn locate(text: &str, words: Words) -> Positioned<Located> {
+    let pre = morph_dict::normalize::prepass_located(text);
+    let mut out = Positioned::locating();
+    analyze_prepassed(text, pre.text(), words, &mut out);
+    out.map_spans(|span| pre.source_span(span));
+    out
+}
+
+/// Analyzes `pre`, the pre-pass of `text`, into `out`; spans are bytes of `pre`.
+fn analyze_prepassed<S: Spans>(text: &str, pre: &str, words: Words, out: &mut Positioned<S>) {
     // The runs are cut from pre-passed text; without a variation selector to strip, the
     // dictionary layers need not pre-pass them again (see `Input::Prepassed`).
     let input = if text
@@ -434,30 +488,31 @@ pub fn analyze_positioned(text: &str, words: Words, kept: TextPositions) -> Posi
         // A segment without a word character (a space, punctuation, an emoji) ends the run
         // and contributes nothing.
         if !segment.chars().any(is_word_char) {
-            run.flush(words, &mut out);
+            run.flush(words, out);
             continue;
         }
         // A gap between segments ends the run: UAX #29 splits CJK and Thai per character,
         // so their runs accumulate across adjacent segments, but never across a gap.
         if prev_segment_end != Some(start) {
-            run.flush(words, &mut out);
+            run.flush(words, out);
         }
-        for c in segment.chars() {
-            run.push(c, words, &mut out);
+        for (at, c) in segment.char_indices() {
+            run.push(c, start.saturating_add(at), words, out);
         }
         // A word ends with its segment even when the next one is adjacent.
         if run.class == Some(ScriptClass::Word) {
-            run.flush(words, &mut out);
+            run.flush(words, out);
         }
-        prev_segment_end = Some(start + segment.len());
+        prev_segment_end = Some(start.saturating_add(segment.len()));
     }
-    run.flush(words, &mut out);
-    out
+    run.flush(words, out);
 }
 
 /// The run being accumulated and its class.
 struct Run {
     text: String,
+    /// Where the run starts in the analyzed text.
+    start: usize,
     class: Option<ScriptClass>,
     /// What the dictionary layers receive.
     input: Input,
@@ -467,44 +522,57 @@ impl Run {
     const fn new(input: Input) -> Self {
         Self {
             text: String::new(),
+            start: 0,
             class: None,
             input,
         }
     }
 
-    /// Adds `c`, first flushing a run of another class.
-    fn push(&mut self, c: char, words: Words, out: &mut Positioned) {
+    /// Adds `c`, at `at` in the analyzed text, first flushing a run of another class.
+    fn push<S: Spans>(&mut self, c: char, at: usize, words: Words, out: &mut Positioned<S>) {
         let class = classify(c);
         if self.class != Some(class) {
             self.flush(words, out);
             self.class = Some(class);
         }
+        if self.text.is_empty() {
+            self.start = at;
+        }
         self.text.push(c);
     }
 
     /// Dispatches the run to its layer and starts an empty one.
-    fn flush(&mut self, words: Words, positioned: &mut Positioned) {
+    fn flush<S: Spans>(&mut self, words: Words, positioned: &mut Positioned<S>) {
         let Some(class) = self.class.take() else {
             return;
         };
         let run = std::mem::take(&mut self.text);
+        let base = self.start;
         let from = positioned.units().len();
-        let out = positioned.units_mut();
         let placing = match class {
             ScriptClass::Japanese | ScriptClass::HanOnly => Placing::Cjk {
-                lemmas: layer_cjk(&run, self.input, out),
+                lemmas: layer_cjk(&run, base, self.input, positioned),
             },
             ScriptClass::Hangul => {
-                layer_dictionary_or_bigrams(DictKind::Korean, &run, self.input, out)
+                layer_dictionary_or_bigrams(DictKind::Korean, &run, base, self.input, positioned)
             }
-            ScriptClass::Thai => layer_dictionary_or_bigrams(DictKind::Thai, &run, self.input, out),
-            ScriptClass::Unspaced => layer_bigrams(&run, out),
+            ScriptClass::Thai => {
+                layer_dictionary_or_bigrams(DictKind::Thai, &run, base, self.input, positioned)
+            }
+            ScriptClass::Unspaced => layer_bigrams(&run, base, positioned),
             ScriptClass::Word => {
                 // Combining marks and joiners alone (no letter or digit) make no word.
                 if !run.chars().any(is_word_char) {
                     return;
                 }
-                match words.layer(&run, out) {
+                let emitted = words.layer(&run, positioned.units_mut());
+                // A word and its stem both come from the whole word.
+                if S::KEPT {
+                    for _ in from..positioned.units().len() {
+                        positioned.locate(base..base.saturating_add(run.len()));
+                    }
+                }
+                match emitted {
                     Emitted::Units => Placing::OneSlot,
                     Emitted::Nothing => Placing::Empty,
                 }
@@ -634,6 +702,82 @@ mod tests {
 
     fn with_ipadic_if_present() -> Option<()> {
         with_dictionary_if_present(DictKind::Japanese, "mecrab")
+    }
+
+    /// The source text each located unit came from.
+    fn located(text: &str, words: Words) -> Vec<(String, u32, String)> {
+        locate(text, words)
+            .located()
+            .map(|unit| {
+                (
+                    unit.unit().to_owned(),
+                    unit.slot(),
+                    text.get(unit.span()).unwrap().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    /// Located analysis gives the units and slots indexing gives, each span on character
+    /// boundaries of the source.
+    #[test]
+    fn located_analysis_matches_indexing() {
+        let fixtures = [
+            "",
+            "Running in 2019: Москва, القاهرة, हिन्दी, covid19, don't",
+            "GQL 東京都 FULLTEXT ﾊﾟﾈﾙ v2 ㍿ 3ヶ月",
+            "葛\u{E0100}飾区の Ｈｅｌｌｏ",
+            "학교에서 공부했다 ภาษาไทย ລາວ",
+            "L'homme ΟΔΟΣ the cats' café",
+        ];
+        for words in [NONE, ENGLISH, english_without_stop_words()] {
+            for text in fixtures {
+                let indexed = analyze_positioned(text, words, TextPositions::Kept);
+                let located = locate(text, words);
+                assert_eq!(located.units(), indexed.units(), "{text:?}");
+                assert_eq!(
+                    located.located().map(|u| u.slot()).collect::<Vec<_>>(),
+                    indexed
+                        .clone()
+                        .stored()
+                        .positioned()
+                        .map_or_else(Vec::new, |positioned| positioned
+                            .map(|(p, _)| p)
+                            .collect::<Vec<_>>()),
+                    "{text:?}"
+                );
+                assert_eq!(located.located().count(), located.units().len(), "{text:?}");
+                for unit in located.located() {
+                    assert!(
+                        text.get(unit.span()).is_some_and(|s| !s.is_empty()),
+                        "{text:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn located_units_point_at_their_source() {
+        assert_eq!(
+            located("Ｈｅｌｌｏ 東京都 Running", ENGLISH),
+            [
+                ("hello".to_owned(), 0, "Ｈｅｌｌｏ".to_owned()),
+                (format!("{STEM_FIELD}hello"), 0, "Ｈｅｌｌｏ".to_owned()),
+                (format!("{BIGRAM_FIELD}東京"), 1, "東京".to_owned()),
+                (format!("{BIGRAM_FIELD}京都"), 2, "京都".to_owned()),
+                ("running".to_owned(), 3, "Running".to_owned()),
+                (format!("{STEM_FIELD}run"), 3, "Running".to_owned()),
+            ]
+        );
+        // Composition and expansion map back to what was written.
+        let units = located("ﾊﾟﾈﾙ ㍿", NONE);
+        let sources: Vec<&str> = units.iter().map(|(_, _, s)| s.as_str()).collect();
+        assert_eq!(sources, ["ﾊﾟﾈ", "ﾈﾙ", "㍿", "㍿", "㍿"]);
+        // Hangul bigrams without a dictionary.
+        let units = located("학교에", NONE);
+        let sources: Vec<&str> = units.iter().map(|(_, _, s)| s.as_str()).collect();
+        assert_eq!(sources, ["학교", "교에"]);
     }
 
     /// Words stay whole in every script, numbers too: no script falls apart into characters.
@@ -780,6 +924,48 @@ mod tests {
         assert_eq!(analyze("東京都に住んでいる", NONE), expected);
         // A pure-Han run gets bigrams alone, dictionary or not.
         assert_eq!(analyze("東京都", NONE), bigrams(["東京", "京都"]));
+        crate::analyzer_mecab::reset();
+    }
+
+    #[test]
+    fn located_lemmas_point_at_their_morpheme() {
+        if with_ipadic_if_present().is_none() {
+            eprintln!("ipadic images absent under pocket-ic-tests/resources/mecrab: skipped");
+            return;
+        }
+        let units = located("ＧＱＬで東京都に住んでいる。走った", NONE);
+        let lemmas: Vec<(&str, &str)> = units
+            .iter()
+            .filter(|(unit, _, _)| !unit.starts_with(BIGRAM_FIELD))
+            .map(|(unit, _, source)| (unit.as_str(), source.as_str()))
+            .collect();
+        assert_eq!(
+            lemmas,
+            [
+                ("gql", "ＧＱＬ"),
+                // A run that opens with a particle keeps it (the dictionary sees no context).
+                ("で", "で"),
+                ("東京", "東京"),
+                ("都", "都"),
+                ("住む", "住ん"),
+                ("いる", "いる"),
+                ("走る", "走っ"),
+            ]
+        );
+        for text in ["東京都に住んでいる", "葛\u{E0100}飾区に住む", "ﾃｽﾄを走った"]
+        {
+            assert_eq!(locate(text, NONE).units(), analyze(text, NONE), "{text:?}");
+        }
+        // The whole-text dictionary pipelines (ids 2 and 3) locate the same way.
+        let pipeline = crate::analyzer::Pipeline::of(crate::analyzer::ANALYZER_MECAB);
+        let text = "昨日、公園を全力で走った。";
+        let located = pipeline.locate(text);
+        assert_eq!(located.units(), pipeline.analyze(text));
+        let sources: Vec<&str> = located
+            .located()
+            .map(|unit| text.get(unit.span()).unwrap())
+            .collect();
+        assert_eq!(sources, ["昨日", "公園", "全力", "走っ"]);
         crate::analyzer_mecab::reset();
     }
 

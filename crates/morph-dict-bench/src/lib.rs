@@ -106,6 +106,23 @@ fn whole(analyzer: &Analyzer, workspace: &mut Workspace, text: &str) -> Vec<Stri
     prepassed(analyzer, workspace, &normalize::prepass(text))
 }
 
+/// [`whole`] with each unit located in `text`: what the Text Index canister's snippets and
+/// highlights run on the values a query returns.
+fn located(analyzer: &Analyzer, workspace: &mut Workspace, text: &str) -> Vec<String> {
+    let prepassed = normalize::prepass_located(text);
+    analyzer
+        .analyze_located_in(prepassed.text(), workspace)
+        .expect("analysis succeeds")
+        .into_iter()
+        .map(|unit| {
+            black_box(prepassed.source_span(unit.span()));
+            let mut unit = unit.into_unit();
+            normalize::fold_unit(&mut unit);
+            unit
+        })
+        .collect()
+}
+
 /// Analysis and unit folding of pre-passed text.
 fn prepassed(analyzer: &Analyzer, workspace: &mut Workspace, text: &str) -> Vec<String> {
     let mut units = analyzer
@@ -192,6 +209,13 @@ fn analyze_ja_short() -> BenchResult {
 fn analyze_ja_long() -> BenchResult {
     let analyzer = open("dict/ipadic", DictionaryProfile::japanese_ipadic());
     batch(&analyzer, &documents("text/mldr-ja"), whole)
+}
+
+/// The located counterpart of [`analyze_ja_long`]: the cost of snippets over long values.
+#[bench(raw)]
+fn locate_ja_long() -> BenchResult {
+    let analyzer = open("dict/ipadic", DictionaryProfile::japanese_ipadic());
+    batch(&analyzer, &documents("text/mldr-ja"), located)
 }
 
 #[bench(raw)]
