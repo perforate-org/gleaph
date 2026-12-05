@@ -80,6 +80,7 @@ mod bulk_load;
 mod constraint_ddl;
 mod constraint_drop;
 mod deepening;
+mod default_fill;
 mod edge_backfill;
 mod edge_index_direction;
 mod effect_recovery;

@@ -4,7 +4,7 @@ A graph type can change after it is created. `ALTER GRAPH TYPE <name>` changes a
 
 Before the catalog changes, the Router checks the data of every graph bound to the type. A change is one of three kinds:
 
-- **Free:** a new type, a nullable property, a default, or dropping `NOT NULL`.
+- **Free:** a new type, a nullable property, a default, or dropping `NOT NULL`. A new property with a default on a label that has vertices also starts a fill of those vertices (ADR 0149).
 - **Depends on the data:** `NOT NULL` (added or set) and `INLINE` need labels with no live elements, read from the label stats projection.
 - **Declaration only:** dropping a property or a type removes the declaration. Stored values stay and read as undeclared properties.
 

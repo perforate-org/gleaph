@@ -481,6 +481,15 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             RebuildPath::None,
             ProductionCompat::VersionedSurvivor,
         ),
+        region(
+            "DEFAULT_FILLS",
+            20,
+            StableMemoryClass::Maintenance,
+            "properties/maintenance",
+            "Default fills (ADR 0149): per property, the fill's cursor and default, and the vertices a write touched while it ran",
+            RebuildPath::None,
+            ProductionCompat::VersionedSurvivor,
+        ),
     ],
 };
 
@@ -1043,6 +1052,25 @@ pub static ROUTER_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             RebuildPath::None,
             ProductionCompat::Unaudited,
         ),
+        // ADR 0149: a declared default owed to a label's old vertices.
+        region(
+            "ROUTER_DEFAULT_FILLS",
+            60,
+            StableMemoryClass::Maintenance,
+            "default fill lane",
+            "DefaultFillId → DefaultFillJob: graph, label, property, default value, Filling | Aborting, and the graph shards frozen at ALTER time that have not reported the fill done",
+            RebuildPath::None,
+            ProductionCompat::Unaudited,
+        ),
+        region(
+            "ROUTER_NEXT_DEFAULT_FILL_ID",
+            61,
+            StableMemoryClass::Canonical,
+            "default fill lane",
+            "Next never-issued default-fill id; zero is never issued",
+            RebuildPath::None,
+            ProductionCompat::Unaudited,
+        ),
     ],
 };
 
@@ -1503,8 +1531,8 @@ mod tests {
     #[test]
     fn graph_layout_registry_matches_baseline() {
         assert_layout(&GRAPH_STABLE_LAYOUT);
-        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 20);
-        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(19));
+        assert_eq!(GRAPH_STABLE_LAYOUT.region_count(), 21);
+        assert_eq!(GRAPH_STABLE_LAYOUT.max_memory_id(), Some(20));
         let symbols: Vec<&str> = GRAPH_STABLE_LAYOUT
             .regions
             .iter()
@@ -1533,6 +1561,7 @@ mod tests {
                 "VERTEX_PROPERTY_BODIES",
                 "EDGE_PROPERTY_BODIES",
                 "RETIRED_WATERMARK",
+                "DEFAULT_FILLS",
             ]
         );
         assert_eq!(
@@ -1621,8 +1650,8 @@ mod tests {
     #[test]
     fn router_layout_registry_matches_baseline() {
         assert_layout(&ROUTER_STABLE_LAYOUT);
-        assert_eq!(ROUTER_STABLE_LAYOUT.region_count(), 60);
-        assert_eq!(ROUTER_STABLE_LAYOUT.max_memory_id(), Some(59));
+        assert_eq!(ROUTER_STABLE_LAYOUT.region_count(), 62);
+        assert_eq!(ROUTER_STABLE_LAYOUT.max_memory_id(), Some(61));
         assert_eq!(
             ROUTER_STABLE_LAYOUT.regions[20].symbol,
             "ROUTER_NEXT_PHYSICAL_INDEX_ID"

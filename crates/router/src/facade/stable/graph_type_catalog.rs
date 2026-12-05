@@ -15,6 +15,7 @@ use leaph_gql::validate::SessionGraphSeed;
 use super::ROUTER_GQL_GRAPH_CATALOG;
 use super::ROUTER_GRAPH_TYPE_CATALOG;
 use super::graph_catalog::lookup_graph_id;
+use super::graph_type_change::FillChanges;
 use super::graph_type_name_catalog::RouterGraphTypeLookup;
 use crate::facade::store::RouterStore;
 use crate::state::RouterError;
@@ -82,7 +83,7 @@ pub(crate) fn apply_catalog_statement_block(
         }
     }
     enforce_policy_change_restrictions(block)?;
-    let altered_graphs = preflight_alter_graph_types(block)?;
+    let (altered_graphs, fills) = preflight_alter_graph_types(block)?;
     ROUTER_GRAPH_TYPE_CATALOG.with_borrow_mut(|type_catalog| {
         ROUTER_GQL_GRAPH_CATALOG.with_borrow_mut(|catalog| {
             let mut type_lookup = RouterGraphTypeLookup::new(type_catalog);
@@ -112,6 +113,7 @@ pub(crate) fn apply_catalog_statement_block(
             Ok(())
         })
     })?;
+    fills.commit(&RouterStore::new());
     schema_changed();
     Ok(())
 }
@@ -125,15 +127,16 @@ fn schema_changed() {
 }
 
 /// Checks every `ALTER GRAPH TYPE` and `ALTER GRAPH` in `block`, in order, against the data of
-/// each graph whose type changes, before the catalog changes; returns those graphs. A type or
-/// graph created earlier in the same block is not yet in the catalog, so altering it there is
-/// refused.
+/// each graph whose type changes, before the catalog changes; returns those graphs and the
+/// default fills the change starts and stops (ADR 0149). A type or graph created earlier in the
+/// same block is not yet in the catalog, so altering it there is refused.
 pub(crate) fn preflight_alter_graph_types(
     block: &StatementBlock,
-) -> Result<Vec<GraphId>, RouterError> {
+) -> Result<(Vec<GraphId>, FillChanges), RouterError> {
     let store = RouterStore::new();
     let mut altered: BTreeMap<AlteredKey, GraphTypeDefinition> = BTreeMap::new();
     let mut graphs = Vec::new();
+    let mut fills = FillChanges::default();
     for stmt in block.iter_statements() {
         let Statement::AlterGraphType(alter) = stmt else {
             continue;
@@ -156,11 +159,12 @@ pub(crate) fn preflight_alter_graph_types(
                 &before,
                 &alter.alterations,
             )?;
+            fills.plan(&store, *graph_id, &before, &after)?;
         }
         altered.insert(key, after);
         graphs.extend(bound);
     }
-    Ok(graphs)
+    Ok((graphs, fills))
 }
 
 /// The type an `ALTER` changes: a named type, or one graph's own.

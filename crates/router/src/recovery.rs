@@ -50,6 +50,11 @@ const CONSTRAINT_DROP_SCAN_BUDGET: usize = 8;
 #[cfg(target_family = "wasm")]
 const INDEX_RETIREMENT_SCAN_BUDGET: usize = 8;
 
+/// Default-fill jobs examined per tick (ADR 0149). Each job sends one bounded step to each of
+/// its pending shards.
+#[cfg(target_family = "wasm")]
+const DEFAULT_FILL_SCAN_BUDGET: usize = 4;
+
 /// Delay between ticks while a lap is still in progress (more keyspace to scan).
 #[cfg(any(target_family = "wasm", test))]
 const RECOVERY_FLOOR_DELAY: core::time::Duration = core::time::Duration::from_secs(2);
@@ -273,6 +278,7 @@ thread_local! {
         crate::facade::stable::constraint_catalog::UniqueConstraintKey,
     > = const { LaneCursor::new() };
     pub(super) static INDEX_RETIREMENT_CURSOR: LaneCursor<u64> = const { LaneCursor::new() };
+    pub(super) static DEFAULT_FILL_CURSOR: LaneCursor<u64> = const { LaneCursor::new() };
     /// Test-feature-only deterministic GC seam. It is heap-only and absent from production builds;
     /// the ADR 0057 PocketIC test clears the ordinary recovery timer before advancing simulated
     /// time so one explicit bulk receipt-GC step remains exactly observable.
@@ -506,6 +512,17 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
     }
     INDEX_RETIREMENT_CURSOR.set_next(retirement_next);
 
+    // ADR 0149: write declared defaults into the vertices a label had when the property was
+    // added. Best-effort: an unreachable shard stays pending for the next lap, and the shard
+    // keeps its own position.
+    let fill_start = DEFAULT_FILL_CURSOR.start();
+    let (fill_next, fill_found) =
+        crate::default_fill::run_default_fill_pass(fill_start, DEFAULT_FILL_SCAN_BUDGET).await;
+    if fill_found {
+        DEFAULT_FILL_CURSOR.mark_found();
+    }
+    DEFAULT_FILL_CURSOR.set_next(fill_next);
+
     // Advance the cursor. A short scan (fewer than the budget) means we reached the end of
     // the keyspace, so reset to start a fresh lap next time.
     let lap_complete = scanned < RECOVERY_SCAN_BUDGET as u32;
@@ -519,6 +536,9 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
         || VECTOR_INGEST_OUTBOX_CURSOR.pending()
         || CONSTRAINT_DROP_CURSOR.pending()
         || INDEX_RETIREMENT_CURSOR.pending()
+        || DEFAULT_FILL_CURSOR.pending()
+        // A running fill steps every tick rather than every relaxed lap.
+        || DEFAULT_FILL_CURSOR.found()
     {
         // Mid-lap on any driver: keep scanning promptly.
         return Some(RECOVERY_FLOOR_DELAY);
@@ -531,6 +551,7 @@ async fn run_recovery_pass() -> Option<core::time::Duration> {
         || VECTOR_INGEST_OUTBOX_CURSOR.found()
         || CONSTRAINT_DROP_CURSOR.found()
         || INDEX_RETIREMENT_CURSOR.found()
+        || DEFAULT_FILL_CURSOR.found()
     {
         return Some(RECOVERY_RELAXED_DELAY);
     }

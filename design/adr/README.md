@@ -102,3 +102,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0146](0146-graph-types-change-in-place.md) | Graph types change in place, one difference at a time |
 | [0147](0147-edge-endpoints-are-checked-when-written.md) | Edge endpoints are checked when written |
 | [0148](0148-query-embedding-in-the-inference-canister.md) | A vector index names its embedding model, and the inference canister embeds query text with it |
+| [0149](0149-defaults-fill-existing-vertices.md) | A new default fills the vertices a label already has |
