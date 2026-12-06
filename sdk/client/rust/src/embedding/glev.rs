@@ -6,13 +6,15 @@
 //! and checked against its SHA-256, and [`GlevEmbedder`] runs it with glev-infer, the code the
 //! inference canister runs.
 
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use candid::{Decode, Encode, Principal};
 use gleaph_artifact_api::types::{ArtifactError, EmbeddingModelImage};
 use gleaph_routing_wire::EmbeddingModelId;
 use glev_infer::assets::{HEADER_LEN, Layout};
-use glev_infer::text::{PassageSplitter, TextEmbedder};
+use glev_infer::text::{Passage, PassageSplitter, TextEmbedder};
 use sha2::{Digest, Sha256};
 
 use super::{EMBEDDING_CONTRACT_VERSION, EmbeddingContract, EmbeddingError, EmbeddingProvider};
@@ -321,6 +323,7 @@ impl GlevEmbedder {
         Ok(GlevPassages {
             embedder: self,
             splitter,
+            threads: std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN),
         })
     }
 }
@@ -329,33 +332,120 @@ impl GlevEmbedder {
 pub struct GlevPassages<'a> {
     embedder: &'a GlevEmbedder,
     splitter: PassageSplitter,
+    threads: NonZeroUsize,
 }
 
 impl GlevPassages<'_> {
+    /// Uses at most `threads` threads for the forward passes (default: the machine's available
+    /// parallelism). The vectors do not depend on it.
+    #[must_use]
+    pub fn with_threads(mut self, threads: NonZeroUsize) -> Self {
+        self.threads = threads;
+        self
+    }
+
     /// The passages of `text`, in order, each with its vector. Empty text gives none.
     ///
     /// # Errors
     ///
     /// [`EmbeddingError::Provider`] when tokenizing or the forward pass fails.
     pub fn embed(&self, text: &str) -> Result<Vec<EmbeddedPassage>, EmbeddingError> {
-        self.splitter
-            .split(text)
-            .map_err(EmbeddingError::Provider)?
+        self.embed_batch(&[text])
+            .pop()
+            .unwrap_or_else(|| Ok(Vec::new()))
+    }
+
+    /// [`Self::embed`] for several documents at once: the passages of all of them are spread
+    /// over the threads, so a batch of short documents is as parallel as one long document. The
+    /// results are in the order of `texts`.
+    #[must_use]
+    pub fn embed_batch(&self, texts: &[&str]) -> Vec<Result<Vec<EmbeddedPassage>, EmbeddingError>> {
+        let split: Vec<Result<Vec<Passage>, EmbeddingError>> = texts
+            .iter()
+            .map(|text| self.splitter.split(text).map_err(EmbeddingError::Provider))
+            .collect();
+        let jobs: Vec<&Passage> = split
+            .iter()
+            .filter_map(|passages| passages.as_ref().ok())
+            .flatten()
+            .collect();
+        let mut vectors = self.forward_all(&jobs).into_iter();
+        split
             .into_iter()
-            .map(|passage| {
-                let values = self
-                    .embedder
-                    .embedder
-                    .model()
-                    .embed_ids(&passage.ids)
-                    .map_err(EmbeddingError::Provider)?;
-                Ok(EmbeddedPassage {
-                    values,
-                    start: passage.start,
-                    end: passage.end,
-                })
+            .map(|passages| {
+                passages?
+                    .into_iter()
+                    .map(|passage| {
+                        let values = vectors.next().unwrap_or_else(|| {
+                            Err(EmbeddingError::Provider(
+                                "a passage was not embedded".into(),
+                            ))
+                        })?;
+                        Ok(EmbeddedPassage {
+                            values,
+                            start: passage.start,
+                            end: passage.end,
+                        })
+                    })
+                    .collect()
             })
             .collect()
+    }
+
+    /// The forward pass of every job, in job order, on up to `self.threads` threads that each
+    /// take the next unclaimed job.
+    fn forward_all(&self, jobs: &[&Passage]) -> Vec<Result<Vec<f32>, EmbeddingError>> {
+        let model = self.embedder.embedder.model();
+        let forward = |passage: &Passage| {
+            model
+                .embed_ids(&passage.ids)
+                .map_err(EmbeddingError::Provider)
+        };
+        let threads = self.threads.get().min(jobs.len());
+        if threads <= 1 {
+            return jobs.iter().map(|passage| forward(passage)).collect();
+        }
+        let next = AtomicUsize::new(0);
+        let mut done: Vec<(usize, Result<Vec<f32>, EmbeddingError>)> =
+            std::thread::scope(|scope| {
+                let workers: Vec<_> = (0..threads)
+                    .map(|_| {
+                        scope.spawn(|| {
+                            let mut done = Vec::new();
+                            loop {
+                                let index = next.fetch_add(1, Ordering::Relaxed);
+                                let Some(passage) = jobs.get(index) else {
+                                    return done;
+                                };
+                                done.push((index, forward(passage)));
+                            }
+                        })
+                    })
+                    .collect();
+                workers
+                    .into_iter()
+                    .flat_map(|worker| {
+                        worker.join().unwrap_or_else(|_| {
+                            vec![(
+                                usize::MAX,
+                                Err(EmbeddingError::Provider(
+                                    "an embedding thread panicked".into(),
+                                )),
+                            )]
+                        })
+                    })
+                    .collect()
+            });
+        done.sort_by_key(|(index, _)| *index);
+        if done.len() != jobs.len() || done.iter().any(|(index, _)| *index == usize::MAX) {
+            let failure = || {
+                Err(EmbeddingError::Provider(
+                    "an embedding thread panicked".into(),
+                ))
+            };
+            return jobs.iter().map(|_| failure()).collect();
+        }
+        done.into_iter().map(|(_, vector)| vector).collect()
     }
 }
 

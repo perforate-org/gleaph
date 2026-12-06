@@ -15,20 +15,29 @@
 //! ```
 //!
 //! Optional: `MLDR_OUT` (default `<dataset>/e2e`, holds the vector cache and the results),
-//! `MLDR_EMBED_THREADS` (default 4), `MLDR_ESTIMATE_DOCS` (embed that many documents, print the
-//! projected total and stop), `MLDR_MAX_EMBED_MINUTES` (default 90: refuse a longer projection).
+//! `MLDR_EMBED_THREADS` (default 4, the `--threads` of `gleaph embed text`), `MLDR_ESTIMATE_DOCS`
+//! (embed that many documents, print the projected total and stop), `MLDR_MAX_EMBED_MINUTES`
+//! (default 90: refuse a longer projection).
 
 #![expect(
     clippy::expect_used,
     reason = "test helpers report a failure by panicking, as the test itself would"
 )]
+#![expect(
+    clippy::as_conversions,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::indexing_slicing,
+    reason = "a measurement report: counts and timings become f64 means and percentiles, and \
+              ranks index the rankings they were computed from"
+)]
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::io::{BufRead, Read, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use candid::{Decode, Encode, Principal};
@@ -91,7 +100,8 @@ struct Dataset {
 }
 
 fn jsonl(path: &Path) -> Vec<serde_json::Value> {
-    let file = std::fs::File::open(path).unwrap_or_else(|error| panic!("{path:?}: {error}"));
+    let file =
+        std::fs::File::open(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     std::io::BufReader::new(file)
         .lines()
         .map(|line| serde_json::from_str(&line.expect("line")).expect("json line"))
@@ -150,7 +160,7 @@ fn load_dataset(dir: &Path) -> Dataset {
     }
 }
 
-/// nDCG@10 and Recall@100 of one ranking, as hybrid_eval.py and longdoc.py compute them.
+/// nDCG@10 and Recall@100 of one ranking, as `hybrid_eval.py` and `longdoc.py` compute them.
 fn quality(ranked: &[&str], grades: &HashMap<String, u32>) -> (f64, f64) {
     let gain = |doc: &str| f64::from(grades.get(doc).copied().unwrap_or(0));
     let dcg: f64 = ranked
@@ -245,8 +255,10 @@ fn read_cache(path: &Path, docs: usize) -> Option<Passages> {
         for _ in 0..count {
             let raw = take(DIMS * 4)?;
             doc.push(
-                raw.chunks_exact(4)
-                    .map(|c| f32::from_le_bytes(c.try_into().expect("4 bytes")))
+                raw.as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|c| f32::from_le_bytes(*c))
                     .collect(),
             );
         }
@@ -255,7 +267,8 @@ fn read_cache(path: &Path, docs: usize) -> Option<Passages> {
     Some(Passages { per_doc, seconds })
 }
 
-/// Embeds `texts` as passages on `threads` threads, printing progress and the projected total.
+/// Embeds `texts` as passages the way `gleaph embed text` does (batches of 64 documents through
+/// `GlevPassages::embed_batch` on `threads` threads), printing progress and the projected total.
 /// With `stop_after`, embeds that many documents only and returns `None` after projecting.
 fn embed_passages(
     embedder: &GlevEmbedder,
@@ -264,78 +277,54 @@ fn embed_passages(
     stop_after: Option<usize>,
     max_minutes: f64,
 ) -> Option<Passages> {
+    const BATCH: usize = 64;
     let splitter = embedder
         .passages(DEFAULT_PASSAGE_TOKENS, DEFAULT_PASSAGE_OVERLAP)
-        .expect("passage splitter");
+        .expect("passage splitter")
+        .with_threads(NonZeroUsize::new(threads).expect("MLDR_EMBED_THREADS > 0"));
     let total_bytes: usize = texts.iter().map(String::len).sum();
     let limit = stop_after.unwrap_or(texts.len()).min(texts.len());
-    let next = AtomicUsize::new(0);
-    let done_bytes = AtomicUsize::new(0);
-    let done_docs = AtomicUsize::new(0);
-    let results: Mutex<Vec<Option<Vec<Vec<f32>>>>> = Mutex::new(vec![None; limit]);
+    let mut per_doc: Vec<Vec<Vec<f32>>> = Vec::with_capacity(limit);
+    let mut done_bytes = 0usize;
     let started = Instant::now();
-    let projection_checked = std::sync::atomic::AtomicBool::new(false);
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| {
-                loop {
-                    let index = next.fetch_add(1, Ordering::Relaxed);
-                    if index >= limit {
-                        break;
-                    }
-                    let vectors: Vec<Vec<f32>> = splitter
-                        .embed(&texts[index])
-                        .expect("embed passages")
-                        .into_iter()
-                        .map(|passage| passage.values)
-                        .collect();
-                    results.lock().expect("results")[index] = Some(vectors);
-                    let bytes = done_bytes.fetch_add(texts[index].len(), Ordering::Relaxed)
-                        + texts[index].len();
-                    let docs = done_docs.fetch_add(1, Ordering::Relaxed) + 1;
-                    let elapsed = started.elapsed().as_secs_f64();
-                    let projected = elapsed * total_bytes as f64 / bytes as f64;
-                    if docs % 50 == 0 || docs == limit {
-                        log(&format!(
-                            "embedded {docs}/{} docs in {:.1} min; projected total {:.1} min",
-                            texts.len(),
-                            elapsed / 60.0,
-                            projected / 60.0
-                        ));
-                    }
-                    // Decide once, after enough text to project from.
-                    if stop_after.is_none()
-                        && docs == (threads * 8).min(limit)
-                        && !projection_checked.swap(true, Ordering::Relaxed)
-                        && projected / 60.0 > max_minutes
-                    {
-                        panic!(
-                            "embedding projects to {:.0} min (> {max_minutes} min); \
-                             stopping before the long run",
-                            projected / 60.0
-                        );
-                    }
-                }
-            });
+    for (batch_number, batch) in texts[..limit].chunks(BATCH).enumerate() {
+        let refs: Vec<&str> = batch.iter().map(String::as_str).collect();
+        for passages in splitter.embed_batch(&refs) {
+            per_doc.push(
+                passages
+                    .expect("embed passages")
+                    .into_iter()
+                    .map(|passage| passage.values)
+                    .collect(),
+            );
         }
-    });
+        done_bytes += batch.iter().map(String::len).sum::<usize>();
+        let elapsed = started.elapsed().as_secs_f64();
+        let projected = elapsed * total_bytes as f64 / done_bytes as f64;
+        log(&format!(
+            "embedded {}/{} docs in {:.1} min; projected total {:.1} min",
+            per_doc.len(),
+            texts.len(),
+            elapsed / 60.0,
+            projected / 60.0
+        ));
+        // Decide once, after the first batch.
+        assert!(
+            stop_after.is_some() || batch_number > 0 || projected / 60.0 <= max_minutes,
+            "embedding projects to {:.0} min (> {max_minutes} min); stopping before the long run",
+            projected / 60.0
+        );
+    }
     let seconds = started.elapsed().as_secs_f64();
     if stop_after.is_some() {
-        let bytes = done_bytes.load(Ordering::Relaxed);
         log(&format!(
-            "estimate: {limit} docs ({bytes} bytes) in {seconds:.1}s on {threads} threads; \
+            "estimate: {limit} docs ({done_bytes} bytes) in {seconds:.1}s on {threads} threads; \
              all {} docs ({total_bytes} bytes) project to {:.1} min",
             texts.len(),
-            seconds * total_bytes as f64 / bytes as f64 / 60.0
+            seconds * total_bytes as f64 / done_bytes as f64 / 60.0
         ));
         return None;
     }
-    let per_doc = results
-        .into_inner()
-        .expect("results")
-        .into_iter()
-        .map(|doc| doc.expect("every document embedded"))
-        .collect();
     Some(Passages { per_doc, seconds })
 }
 

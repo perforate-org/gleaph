@@ -1,15 +1,16 @@
 # Pinned Glev release consumed by the routing inference canister and its tests.
 #
-# The runtime is pinned in Cargo.toml by `runtime_revision`; there is no installable model asset.
+# The runtime is pinned in the workspace Cargo.toml at `runtime_revision`; there is no installable
+# model asset.
 # The general router and student artifacts are embedded in the `glev-general-router` and
 # `glev-student` crates/wasm (ADR 0114/0116). The text-embedding model is not embedded: its
-# asset image is uploaded to stable memory by a controller (`admin_embedding_upload_*`).
+# asset image comes from the release through Provision (ADR 0148).
 
 [release]
 repository = "perforate-org/glev"
 tag = "glev-0.1.0"
 version = "0.1.0"
-runtime_revision = "176e8966cf616f1b4181628fb265fe7799006951"
+runtime_revision = "9cb6dbc0737cff7b6cae7b406372719f09924240"
 
 [wire]
 version = 1

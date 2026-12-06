@@ -15,14 +15,15 @@ fn manifest_pins_the_runtime_and_matches_the_canister() {
     let revision = line_value(MANIFEST, "runtime_revision");
     assert!(revision.len() == 40 && revision.chars().all(|ch| ch.is_ascii_hexdigit()));
 
-    let cargo = include_str!("../Cargo.toml");
+    // The glev crates are pinned once, in the workspace's dependency table.
+    let cargo = include_str!("../../../Cargo.toml");
     let pinned = cargo
         .lines()
         .find(|line| line.contains("glev-general-router") && line.contains("rev = \""))
         .and_then(|line| line.split("rev = \"").nth(1))
         .and_then(|rest| rest.split('"').next())
-        .expect("Cargo.toml pins glev-general-router by revision");
-    assert_eq!(revision, pinned, "manifest revision must match Cargo.toml");
+        .expect("the workspace Cargo.toml pins glev-general-router by revision");
+    assert_eq!(revision, pinned, "manifest revision must match the workspace pin");
 
     let wire = MANIFEST
         .lines()
