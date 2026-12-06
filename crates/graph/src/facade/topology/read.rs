@@ -15,7 +15,7 @@ use lara_graph::{Adjacency, Cursor, Direction, EdgeRef, NodeId, Order, Position}
 
 use super::{
     CanonicalEdgeOccurrence, Store, TopologyError, bucket, edge_of, edge_ref, node, tagged,
-    with_graph,
+    vertex_of, with_graph,
 };
 
 /// How many edges one batch of [`visit_value_batches`] or [`visit_edge_value_batches`] holds at
@@ -593,5 +593,69 @@ pub(crate) fn has_incident_edges(vertex_id: VertexId) -> Result<bool, TopologyEr
         graph
             .has_edges(node(vertex_id))
             .map_err(|error| TopologyError::from_store(graph, error))
+    })
+}
+
+/// The three sides a vertex's edges sit on, every label: what an undirected walk reads.
+const ALL_SIDES: [Direction; 3] = [
+    Direction::Outgoing,
+    Direction::Incoming,
+    Direction::Undirected,
+];
+
+/// Appends the vertex at the far end of `vertex_id`'s edges, on every side and label, to `out`,
+/// stopping once `cap` are there, and returns how many it appended. A hub's edges past the cap
+/// are not read.
+pub(crate) fn neighbors_capped(
+    vertex_id: VertexId,
+    cap: u32,
+    out: &mut Vec<VertexId>,
+) -> Result<u32, TopologyError> {
+    let vertex = node(vertex_id);
+    with_graph(|graph| {
+        let map = |error| TopologyError::from_store(graph, error);
+        let mut read = 0u32;
+        for direction in ALL_SIDES {
+            if read >= cap {
+                break;
+            }
+            graph
+                .visit_all_neighbors(vertex, direction, Order::Ascending, |_, neighbor| {
+                    out.push(vertex_of(neighbor.node()));
+                    read += 1;
+                    if read >= cap {
+                        ControlFlow::Break(())
+                    } else {
+                        ControlFlow::Continue(())
+                    }
+                })
+                .map_err(map)?;
+        }
+        Ok(read)
+    })
+}
+
+/// The number of `vertex_id`'s edges on every side and label, read from bucket sizes without
+/// reading the edges.
+pub(crate) fn total_degree(vertex_id: VertexId) -> Result<u32, TopologyError> {
+    let vertex = node(vertex_id);
+    with_graph(|graph| {
+        let map = |error| TopologyError::from_store(graph, error);
+        let mut labels = Vec::new();
+        let mut degree = 0u32;
+        for direction in ALL_SIDES {
+            labels.clear();
+            graph
+                .edge_labels(vertex, direction, &mut labels)
+                .map_err(map)?;
+            for &label in &labels {
+                degree = degree.saturating_add(
+                    graph
+                        .degree(vertex, Adjacency::new(label, direction))
+                        .map_err(map)?,
+                );
+            }
+        }
+        Ok(degree)
     })
 }

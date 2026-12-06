@@ -607,6 +607,7 @@ mod tests {
                 dims: 16,
                 model: None,
                 target: None,
+                expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
             },
             false,
         )
@@ -647,6 +648,7 @@ mod tests {
                 dims: 16,
                 model: None,
                 target: None,
+                expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
             },
             false,
         )
@@ -729,6 +731,7 @@ mod tests {
                         canister: graph_principal(7),
                     },
                 ),
+                expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
             },
             false,
         )

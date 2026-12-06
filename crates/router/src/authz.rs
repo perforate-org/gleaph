@@ -1362,6 +1362,13 @@ fn walk_op(
                 .collect::<Vec<_>>()
                 .join(".");
             require_vector_search_rows(reqs, scope, catalog, binding.as_ref(), &index_name);
+            // ADR 0156: EXPAND walks every edge label in both directions from the hits and
+            // scores vertices by what it walked through; no grant row narrows that walk, so it
+            // demands the whole graph (fail closed).
+            if let Some(expand) = provider.expand() {
+                reqs.require_unattributed(scope.graph);
+                scope.note_vertex_label(&expand.binding, &expand.label);
+            }
         }
 
         // ──── Procedure calls ────
@@ -1861,7 +1868,14 @@ fn note_bound_variables(op: &PlanOp, scope: &mut Scope) {
                 scope.note_bound(&wcoj.dst, BoundKind::Vertex);
             }
         }
-        PlanOp::Search { binding, .. } => scope.note_bound(binding, BoundKind::Vertex),
+        PlanOp::Search {
+            binding, provider, ..
+        } => {
+            scope.note_bound(binding, BoundKind::Vertex);
+            if let Some(expand) = provider.expand() {
+                scope.note_bound(&expand.binding, BoundKind::Vertex);
+            }
+        }
         PlanOp::InsertVertex { variable, .. } => {
             if let Some(variable) = variable {
                 scope.note_bound(variable, BoundKind::Vertex);
@@ -4434,6 +4448,7 @@ mod tests {
                 query: Expr::new(ExprKind::Literal(leaph_gql::Value::Bytes(vec![0; 4]))),
                 limit: Expr::int(10),
                 filter: None,
+                expand: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Distance,

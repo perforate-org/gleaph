@@ -160,6 +160,14 @@ pub async fn execute_plan_on_graph(
     call_graph_result(graph, method, args).await
 }
 
+/// Router → Graph (ADR 0156): the `SEARCH … EXPAND TO` walk from one shard's hits.
+pub async fn search_expand_on_graph(
+    graph: Principal,
+    args: gleaph_graph_kernel::search_expand::SearchExpandArgs,
+) -> Result<gleaph_graph_kernel::search_expand::SearchExpandResult, String> {
+    call_graph_result(graph, "search_expand_query", args).await
+}
+
 pub async fn execute_plan_batch_on_graph(
     graph: Principal,
     args: ExecutePlanBatchArgs,

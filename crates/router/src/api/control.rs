@@ -1387,6 +1387,7 @@ mod model_image_tests {
             target: None,
             activation_state: VectorIndexActivationState::Registered,
             lifecycle: VectorIndexLifecycle::Active,
+            expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
         }
     }
 

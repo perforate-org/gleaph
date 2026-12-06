@@ -49,6 +49,7 @@ mod metadata;
 mod pending_purge;
 mod properties;
 mod repair_journal;
+mod search_expand;
 mod sidecar;
 #[cfg(test)]
 mod tests;

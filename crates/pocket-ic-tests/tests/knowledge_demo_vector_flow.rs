@@ -536,6 +536,57 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         "the private document must never surface despite ownership"
     );
 
+    // ADR 0156: EXPAND TO walks from the best hit over the graph's edges. One hop from d2 reaches
+    // its owner; two hops reach the owner's other documents, and d2 itself stays first.
+    let expand = |query: &str| -> Vec<Vec<(String, gleaph_gql_ic::GqlWireValue)>> {
+        let query_bytes: Vec<u8> = embedding_values(1)
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let params = encode_gql_params_blob(vec![("query".to_string(), Value::Bytes(query_bytes))])
+            .expect("encode params");
+        let result = gql_query_with_params_as_admin(&env, query, params);
+        let rows =
+            GqlWireRows::decode_blob(&result.rows_blob.expect("rows blob")).expect("decode rows");
+        rows.rows.into_iter().map(|row| row.columns).collect()
+    };
+    let owners = expand(
+        "MATCH (d:Document) \
+         SEARCH d IN (VECTOR INDEX document_embedding FOR $query LIMIT 1) \
+         EXPAND TO (p:Person) HOPS 1 LIMIT 5 SCORE AS s \
+         RETURN p.name AS name, s",
+    );
+    assert_eq!(owners.len(), 1, "d2 has one owner: {owners:?}");
+    assert_eq!(
+        owners[0]
+            .iter()
+            .find(|(name, _)| name == "name")
+            .map(|c| &c.1),
+        Some(&gleaph_gql_ic::GqlWireValue::Text("Alice".into()))
+    );
+    let related = expand(
+        "MATCH (d:Document) \
+         SEARCH d IN (VECTOR INDEX document_embedding FOR $query LIMIT 1) \
+         EXPAND TO (p:Document) HOPS 2 LIMIT 5 WEIGHTS { adjacent: 0 } SCORE AS s \
+         RETURN ELEMENT_ID(p) AS document_id, s",
+    );
+    let related_ids: Vec<&gleaph_gql_ic::GqlWireValue> = related
+        .iter()
+        .map(|row| {
+            &row.iter()
+                .find(|(name, _)| name == "document_id")
+                .expect("id")
+                .1
+        })
+        .collect();
+    assert_eq!(
+        related_ids.len(),
+        3,
+        "the owner's three documents: {related:?}"
+    );
+    assert_eq!(related_ids[0], &expected_d2, "the hit itself ranks first");
+    assert!(related_ids.contains(&&expected_d1) && related_ids.contains(&&excluded_d3));
+
     // DROP VECTOR INDEX retires the index on the shared vector canister, then removes the row.
     let index_id = first_index_id(&env);
     assert!(

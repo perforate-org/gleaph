@@ -3161,4 +3161,28 @@ benches:
         instructions: 10490693
         heap_increase: 0
         stable_memory_increase: 3
+  bench_search_expand_one_hop:
+    total:
+      calls: 1
+      instructions: 3930234
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes:
+      search_expand_one_hop:
+        calls: 1
+        instructions: 3929304
+        heap_increase: 0
+        stable_memory_increase: 0
+  bench_search_expand_two_hops_budget:
+    total:
+      calls: 1
+      instructions: 44655598
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes:
+      search_expand_two_hops:
+        calls: 1
+        instructions: 44654618
+        heap_increase: 0
+        stable_memory_increase: 0
 version: 0.7.0
