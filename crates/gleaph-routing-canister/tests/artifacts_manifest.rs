@@ -23,7 +23,10 @@ fn manifest_pins_the_runtime_and_matches_the_canister() {
         .and_then(|line| line.split("rev = \"").nth(1))
         .and_then(|rest| rest.split('"').next())
         .expect("the workspace Cargo.toml pins glev-general-router by revision");
-    assert_eq!(revision, pinned, "manifest revision must match the workspace pin");
+    assert_eq!(
+        revision, pinned,
+        "manifest revision must match the workspace pin"
+    );
 
     let wire = MANIFEST
         .lines()
