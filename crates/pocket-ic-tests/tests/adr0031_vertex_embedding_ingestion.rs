@@ -545,6 +545,90 @@ fn canonical_ingestion_reaches_router_vector_search_without_direct_seeding() {
     );
 }
 
+/// `(ELEMENT_ID, distance)` of `SEARCH ... FOR vec(value) LIMIT 10`, nearest first.
+fn router_vector_search_distances(
+    env: &FederationEnv,
+    value: f32,
+) -> Vec<(gleaph_gql_ic::GqlWireValue, f64)> {
+    let query = format!(
+        "MATCH (d) SEARCH d IN (VECTOR INDEX {EMBEDDING_NAME} FOR $query LIMIT 10) DISTANCE AS distance RETURN ELEMENT_ID(d) AS d_id, distance ORDER BY distance"
+    );
+    let params = gleaph_gql_ic::wire::encode_gql_params_blob(vec![(
+        "query".to_string(),
+        Value::Bytes(vec_bytes(value)),
+    )])
+    .expect("encode params");
+    let result = gql_query_with_params_as_admin(env, &query, params);
+    if result.row_count == 0 {
+        return Vec::new();
+    }
+    let wire = GqlWireRows::decode_blob(&result.rows_blob.expect("rows blob")).expect("rows");
+    wire.rows
+        .into_iter()
+        .map(|row| {
+            let columns: std::collections::BTreeMap<String, gleaph_gql_ic::GqlWireValue> =
+                row.columns.into_iter().collect();
+            let distance = match columns.get("distance").expect("distance") {
+                gleaph_gql_ic::GqlWireValue::Float64(d) => *d,
+                other => panic!("distance must be Float64, got {other:?}"),
+            };
+            (columns.get("d_id").cloned().expect("d_id"), distance)
+        })
+        .collect()
+}
+
+/// ADR 0152: one ingestion item carries a vertex's passage vectors; `SEARCH` returns the vertex
+/// once, at its nearest passage's distance, and a later item with fewer passages drops the rest.
+#[test]
+fn a_vertex_with_passages_is_found_once_by_its_nearest_passage() {
+    let env = install_single_shard_federation();
+    let vector = install_vector_canister(&env.pic, env.router);
+    ensure_user_graph_type(&env);
+    register(&env, vector);
+    fully_activate(&env, vector);
+
+    let label = user_vertex_label_id(&env);
+    let long = e2e_insert_vertex_with_label(&env, env.graph_source, label);
+    let short = e2e_insert_vertex_with_label(&env, env.graph_source, label);
+    let passages: Vec<f32> = [9.0f32, 2.0, 9.0]
+        .iter()
+        .flat_map(|v| vec![*v; DIMS as usize])
+        .collect();
+    let result = ingest(&env, encode_vertex(&env, long.local_vertex_id), passages);
+    assert_eq!(
+        result.projection_outcome,
+        VertexEmbeddingProjectionOutcome::Applied
+    );
+    ingest(
+        &env,
+        encode_vertex(&env, short.local_vertex_id),
+        vec![3.0; DIMS as usize],
+    );
+
+    let hits = router_vector_search_distances(&env, 2.0);
+    assert_eq!(hits.len(), 2, "each vertex once: {hits:?}");
+    assert!(
+        hits[0].1.abs() < 1e-6,
+        "the long vertex's second passage matches exactly"
+    );
+    assert!(
+        (hits[1].1 - f64::from(DIMS)).abs() < 1e-4,
+        "the short vertex is 1 per dim away"
+    );
+    let long_id = hits[0].0.clone();
+
+    // Re-embedded with one passage: the matching passage is gone.
+    ingest(
+        &env,
+        encode_vertex(&env, long.local_vertex_id),
+        vec![9.0; DIMS as usize],
+    );
+    let hits = router_vector_search_distances(&env, 2.0);
+    assert_eq!(hits.len(), 2);
+    assert_ne!(hits[0].0, long_id, "the short vertex now ranks first");
+    assert!((hits[1].1 - 49.0 * f64::from(DIMS)).abs() < 1e-3);
+}
+
 #[test]
 fn graph_delete_drains_vector_remove_through_typed_batch() {
     let env = install_single_shard_federation();

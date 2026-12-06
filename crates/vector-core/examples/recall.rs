@@ -195,6 +195,7 @@ fn build(rows: &[Vec<f32>], codec: Codec, split_at: u64) -> (VecMem, Blocks, Ann
         let key = Key {
             shard: 0,
             vertex: i as u32,
+            passage: 0,
         };
         ann.upsert(&mut blocks, &mut m, key, 1, v).expect("upsert");
         if (i + 1) % 1000 == 0 {

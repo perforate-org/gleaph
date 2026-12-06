@@ -2049,7 +2049,9 @@ pub struct AdminIngestVertexEmbeddingArgs {
     pub encoded_vertex_id: Vec<u8>,
     /// Registered embedding name the vector is stored under.
     pub embedding_name: String,
-    /// Vector components; length must equal the index dimension and every value must be finite.
+    /// Vector components, every value finite: one vector of the index dimension, or the vertex's
+    /// passage vectors concatenated in order (at most `MAX_EMBEDDING_PASSAGES`); the index ranks
+    /// the vertex by its nearest passage (ADR 0152).
     pub values: Vec<f32>,
 }
 
@@ -2058,7 +2060,9 @@ pub struct AdminIngestVertexEmbeddingArgs {
 pub struct AdminIngestVertexEmbeddingBatchItem {
     /// Opaque 8-byte graph-scoped vertex id (`ELEMENT_ID(v)`).
     pub encoded_vertex_id: Vec<u8>,
-    /// Vector components; length must equal the index dimension and every value must be finite.
+    /// Vector components, every value finite: one vector of the index dimension, or the vertex's
+    /// passage vectors concatenated in order (at most `MAX_EMBEDDING_PASSAGES`); the index ranks
+    /// the vertex by its nearest passage (ADR 0152).
     pub values: Vec<f32>,
 }
 

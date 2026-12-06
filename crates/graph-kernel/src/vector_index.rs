@@ -532,10 +532,26 @@ pub struct VectorEmbeddingSyncOp {
     pub dims: u16,
     /// Metric of the target index definition.
     pub metric: VectorMetric,
-    /// REQUIRED for upsert; EMPTY for remove. Same-stamp payload bytes are compared for
-    /// idempotency versus conflict.
+    /// REQUIRED for upsert; EMPTY for remove: the vertex's passage vectors, `dims * 4` bytes
+    /// each, concatenated in passage order (one passage for a vertex embedded whole; at most
+    /// [`MAX_EMBEDDING_PASSAGES`]). An upsert replaces every passage the subject had. Same-stamp
+    /// payload bytes are compared for idempotency versus conflict.
     pub bytes: Vec<u8>,
     pub remove: bool,
+}
+
+/// Most passage vectors one vertex may hold in a vector index; the index ranks a vertex by its
+/// nearest passage.
+pub const MAX_EMBEDDING_PASSAGES: u32 = 1024;
+
+/// How many passage vectors of `dims` components `byte_len` bytes hold: `None` unless it is a
+/// whole number from 1 to [`MAX_EMBEDDING_PASSAGES`].
+#[must_use]
+pub fn embedding_passage_count(byte_len: usize, dims: u16) -> Option<usize> {
+    let width = usize::from(dims).checked_mul(4).filter(|w| *w > 0)?;
+    let count = byte_len / width;
+    (byte_len.is_multiple_of(width) && (1..=MAX_EMBEDDING_PASSAGES as usize).contains(&count))
+        .then_some(count)
 }
 
 /// Terminal admission result for a vector index-definition table that cannot accept another row.
@@ -761,6 +777,8 @@ pub struct VectorSearchRequest {
 pub struct VectorSearchHit {
     pub subject: VectorSubject,
     pub distance: f32,
+    /// The subject's passage that scored `distance`, its nearest (0 for a vertex embedded whole).
+    pub passage: u32,
 }
 
 /// Top-k search result, ordered by `(distance ascending, subject ascending)` as a deterministic
@@ -1247,7 +1265,11 @@ mod tests {
             shard_id: ShardId::new(shard),
             vertex_id: vertex,
         };
-        let hit = |subject, distance| VectorSearchHit { subject, distance };
+        let hit = |subject, distance| VectorSearchHit {
+            subject,
+            distance,
+            passage: 0,
+        };
         let results = vec![
             VectorSearchResult {
                 hits: vec![hit(subject(0, 1), 0.5), hit(subject(0, 2), 0.3)],
@@ -1282,10 +1304,12 @@ mod tests {
                 VectorSearchHit {
                     subject: s1,
                     distance: 0.1,
+                    passage: 0,
                 },
                 VectorSearchHit {
                     subject: s2,
                     distance: 0.2,
+                    passage: 0,
                 },
             ],
         }];
@@ -1307,12 +1331,14 @@ mod tests {
                 hits: vec![VectorSearchHit {
                     subject,
                     distance: 0.5,
+                    passage: 0,
                 }],
             },
             VectorSearchResult {
                 hits: vec![VectorSearchHit {
                     subject,
                     distance: 0.2,
+                    passage: 0,
                 }],
             },
         ];
@@ -1392,6 +1418,7 @@ mod tests {
                     vertex_id: 42,
                 },
                 distance: 1.5,
+                passage: 0,
             }],
         };
         let bytes = Encode!(&result).expect("encode result");
@@ -1452,6 +1479,7 @@ mod tests {
                     vertex_id: 42,
                 },
                 distance: 0.25,
+                passage: 0,
             }],
         };
         let bytes = Encode!(&result).expect("encode result");

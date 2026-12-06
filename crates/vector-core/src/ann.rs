@@ -18,7 +18,7 @@
 
 use crate::blocks::BLOCK_WORDS;
 use crate::blocks::Blocks;
-use crate::bucket::{DELETED, Key};
+use crate::bucket::{DELETED, KEY_WORDS, Key};
 use crate::clock::Clock;
 use crate::codec::{Codec, CodecError, Scan, l2, l2_within};
 use crate::index::{IGeom, Index, Ix, Outcome};
@@ -88,8 +88,12 @@ impl Ann {
             maxb,
         };
         let k = BLOCK_WORDS / (3 + maxb + dims);
+        let segment = KEY_WORDS * rows + rows.div_ceil(32) + rows * pg.seg.pw;
         assert!(
-            k >= 1 && split_at < maxb * rows,
+            k >= 1
+                && split_at < maxb * rows
+                && (1..=4096).contains(&rows)
+                && segment <= BLOCK_WORDS,
             "geometry does not fit a block"
         );
         let ig = IGeom { pg, k, cw: dims };
@@ -109,10 +113,10 @@ impl Ann {
     #[must_use]
     pub fn geometry(codec: Codec, split_at: u64) -> Option<(u64, u64)> {
         let pw = codec.payload_words();
-        // 2 key words, a dead bit and the payload per row.
+        // The key words, a dead bit and the payload per row.
         let rows = (1..=4096u64)
             .rev()
-            .find(|r| 2 * r + r.div_ceil(32) + r * pw <= BLOCK_WORDS)?;
+            .find(|r| KEY_WORDS * r + r.div_ceil(32) + r * pw <= BLOCK_WORDS)?;
         let maxb = 2 * split_at / rows + 2;
         let rw = 3 + maxb + u64::from(codec.dims);
         (rw <= BLOCK_WORDS).then_some((rows, maxb))
@@ -241,21 +245,135 @@ impl Ann {
     ) -> Result<Outcome, CodecError> {
         // Place by what is stored, so centroids follow the stored rows.
         let (words, v) = self.codec.encode_placed(v)?;
+        Ok(self.place(blocks, m, key, stamp, &words, v.into_owned()))
+    }
+
+    /// Records `vectors` as the passages of `vertex` (whose `passage` is ignored) at `stamp`:
+    /// passage `i` holds `vectors[i]`, and live passages past the last are removed at `stamp`.
+    /// Passage 0's clock stands for the vertex: a delivery older than it changes nothing, so an
+    /// older delivery with more passages cannot bring back passages a newer one removed. Live
+    /// passages therefore always run `0..n` with no gap.
+    ///
+    /// The outcome is [`Outcome::Conflict`] if any passage conflicted, else
+    /// [`Outcome::Applied`] if any passage changed, else [`Outcome::Ignored`]. A full subject
+    /// table stops the delivery with [`Outcome::Full`]; passages written before it keep the new
+    /// stamp, and a retry of the same delivery completes it.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`Ann::upsert`] for any vector, checked before anything is written; an empty
+    /// `vectors` or more than [`MAX_PASSAGES`] is [`CodecError::Dims`].
+    pub fn upsert_passages<M: Mem>(
+        &mut self,
+        blocks: &mut Blocks,
+        m: &mut M,
+        vertex: Key,
+        stamp: u64,
+        vectors: &[&[f32]],
+    ) -> Result<Outcome, CodecError> {
+        if vectors.is_empty() || vectors.len() > MAX_PASSAGES as usize {
+            return Err(CodecError::Dims);
+        }
+        let encoded = vectors
+            .iter()
+            .map(|v| {
+                self.codec
+                    .encode_placed(v)
+                    .map(|(w, v)| (w, v.into_owned()))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        if self.is_older(blocks, m, vertex, stamp) {
+            return Ok(Outcome::Ignored);
+        }
+        let mut outcomes = Vec::with_capacity(encoded.len());
+        for (passage, (words, v)) in (0u32..).zip(encoded) {
+            let out = self.place(blocks, m, passage_key(vertex, passage), stamp, &words, v);
+            if out == Outcome::Full {
+                return Ok(Outcome::Full);
+            }
+            outcomes.push(out);
+        }
+        let from = vectors.len() as u32;
+        outcomes.extend(self.remove_from(blocks, m, vertex, from, stamp));
+        Ok(combine(&outcomes))
+    }
+
+    /// Records a remove of every passage of `vertex` at `stamp`. Passage 0 always takes the
+    /// stamp, as [`Ann::remove`] does for a subject it never saw, so it fences older upserts.
+    pub fn remove_passages<M: Mem>(
+        &self,
+        blocks: &mut Blocks,
+        m: &mut M,
+        vertex: Key,
+        stamp: u64,
+    ) -> Outcome {
+        if self.is_older(blocks, m, vertex, stamp) {
+            return Outcome::Ignored;
+        }
+        let first = self.remove(blocks, m, passage_key(vertex, 0), stamp);
+        if first == Outcome::Full {
+            return first;
+        }
+        let mut outcomes = vec![first];
+        outcomes.extend(self.remove_from(blocks, m, vertex, 1, stamp));
+        combine(&outcomes)
+    }
+
+    /// Whether `stamp` is older than the clock of `vertex`'s passage 0.
+    fn is_older<M: Mem>(&self, blocks: &Blocks, m: &M, vertex: Key, stamp: u64) -> bool {
+        self.clock_of(blocks, m, passage_key(vertex, 0))
+            .is_some_and(|clock| clock.stamp > stamp)
+    }
+
+    /// Removes, at `stamp`, the live passages of `vertex` from `from` up to the first that is not
+    /// live.
+    fn remove_from<M: Mem>(
+        &self,
+        blocks: &mut Blocks,
+        m: &mut M,
+        vertex: Key,
+        from: u32,
+        stamp: u64,
+    ) -> Vec<Outcome> {
+        let mut outcomes = Vec::new();
+        for passage in from..MAX_PASSAGES {
+            let key = passage_key(vertex, passage);
+            if !self
+                .clock_of(blocks, m, key)
+                .is_some_and(|clock| clock.live)
+            {
+                break;
+            }
+            outcomes.push(self.remove(blocks, m, key, stamp));
+        }
+        outcomes
+    }
+
+    /// Puts encoded `words` (placed as `v`) for `key` at `stamp` in the nearest partition.
+    fn place<M: Mem>(
+        &mut self,
+        blocks: &mut Blocks,
+        m: &mut M,
+        key: Key,
+        stamp: u64,
+        words: &[u32],
+        v: Vec<f32>,
+    ) -> Outcome {
         let p = match self.nearest(&v) {
             Some(p) => p,
             None => match self.fresh(blocks, m, &[]) {
                 Some(p) => {
-                    self.set_centroid(blocks, m, p, v.into_owned());
+                    self.set_centroid(blocks, m, p, v);
                     p
                 }
-                None => return Ok(Outcome::Full),
+                None => return Outcome::Full,
             },
         };
-        let out = Index::apply_upsert(blocks, m, self.ix, self.ig, key, stamp, &words, p);
+        let out = Index::apply_upsert(blocks, m, self.ix, self.ig, key, stamp, words, p);
         if out == Outcome::Applied && self.rows_in(blocks, m, p) >= self.hard_cap() {
             self.split(blocks, m, p);
         }
-        Ok(out)
+        out
     }
 
     /// Rows past which an upsert splits its partition itself: all segments but the last full.
@@ -360,8 +478,9 @@ impl Ann {
         SubjectTable::clock_of(blocks, m, self.ix.d, key)
     }
 
-    /// The `top_k` nearest of `keys`' live rows to `query`, scored exactly; nearest first, ties
-    /// by key. Keys without a live row are skipped.
+    /// The `top_k` nearest of the vertices `keys` (their `passage` is ignored) to `query`, each
+    /// scored by its nearest live passage, exactly; nearest first, ties by key. Vertices without
+    /// a live passage are skipped.
     ///
     /// # Errors
     ///
@@ -377,16 +496,17 @@ impl Ann {
         top_k: usize,
     ) -> Result<Vec<(Key, f32)>, CodecError> {
         let q = self.codec.query(query)?;
-        let mut hits: Vec<(Key, f32)> = keys
-            .iter()
-            .filter_map(|k| {
-                let w = self.payload_of(blocks, m, *k)?;
-                Some((*k, self.codec.distance(&w, &q)))
-            })
-            .collect();
-        sort_hits(&mut hits);
-        hits.truncate(top_k);
-        Ok(hits)
+        let mut top = Top::new(top_k);
+        for vertex in keys {
+            for passage in 0..MAX_PASSAGES {
+                let key = passage_key(*vertex, passage);
+                let Some(w) = self.payload_of(blocks, m, key) else {
+                    break;
+                };
+                top.offer(key, self.codec.distance(&w, &q));
+            }
+        }
+        Ok(top.hits)
     }
 
     /// One bounded step of tearing the index down, for an index no one uses any more: step
@@ -561,7 +681,7 @@ impl Ann {
 }
 
 /// Nearest first, ties by key.
-/// The `k` best hits so far, in [`sort_hits`] order.
+/// The `k` best hits so far, one per vertex, in [`rank`] order.
 struct Top {
     k: usize,
     hits: Vec<(Key, f32)>,
@@ -586,12 +706,16 @@ impl Top {
         }
     }
 
+    /// Offers one passage. A vertex holds one place, its nearest passage's: a passage of a vertex
+    /// already in replaces it only when it ranks before it.
     fn offer(&mut self, key: Key, d: f32) {
-        let before = |h: &(Key, f32)| {
-            h.1.total_cmp(&d)
-                .then((h.0.shard, h.0.vertex).cmp(&(key.shard, key.vertex)))
-                .is_lt()
-        };
+        let before = |h: &(Key, f32)| rank(h, &(key, d)).is_lt();
+        if let Some(i) = self.hits.iter().position(|h| same_vertex(h.0, key)) {
+            if before(&self.hits[i]) {
+                return;
+            }
+            self.hits.remove(i);
+        }
         let at = self.hits.partition_point(before);
         if at < self.k {
             self.hits.insert(at, (key, d));
@@ -600,12 +724,37 @@ impl Top {
     }
 }
 
-fn sort_hits(hits: &mut [(Key, f32)]) {
-    hits.sort_by(|a, b| {
-        a.1.total_cmp(&b.1)
-            .then((a.0.shard, a.0.vertex).cmp(&(b.0.shard, b.0.vertex)))
-    });
+/// Nearest first, ties by key.
+fn rank(a: &(Key, f32), b: &(Key, f32)) -> core::cmp::Ordering {
+    a.1.total_cmp(&b.1)
+        .then((a.0.shard, a.0.vertex, a.0.passage).cmp(&(b.0.shard, b.0.vertex, b.0.passage)))
 }
+
+/// Whether two passages belong to the same vertex.
+fn same_vertex(a: Key, b: Key) -> bool {
+    a.shard == b.shard && a.vertex == b.vertex
+}
+
+/// Passage `passage` of `vertex`.
+fn passage_key(vertex: Key, passage: u32) -> Key {
+    Key { passage, ..vertex }
+}
+
+/// The outcome of a delivery made of several passage outcomes.
+fn combine(outcomes: &[Outcome]) -> Outcome {
+    if outcomes.contains(&Outcome::Full) {
+        Outcome::Full
+    } else if outcomes.contains(&Outcome::Conflict) {
+        Outcome::Conflict
+    } else if outcomes.contains(&Outcome::Applied) {
+        Outcome::Applied
+    } else {
+        Outcome::Ignored
+    }
+}
+
+/// Most passages one vertex may hold.
+pub const MAX_PASSAGES: u32 = 1024;
 
 /// 2-means: seeds are the first point and the point farthest from it; a few Lloyd rounds.
 /// Returns the two centres and, per point, whether it belongs to the second.
@@ -646,7 +795,7 @@ fn two_means(points: &[&[f32]]) -> (Vec<f32>, Vec<f32>, Vec<bool>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ann, MAX_PROBES, MIN_PROBES, PROBE_SHARE, sort_hits};
+    use super::{Ann, MAX_PROBES, MIN_PROBES, PROBE_SHARE, rank};
     use crate::blocks::Blocks;
     use crate::bucket::Key;
     use crate::codec::{Codec, Encoding, Metric, l2, l2_within};
@@ -654,6 +803,181 @@ mod tests {
     use crate::mem::VecMem;
     use crate::subject_table::SubjectTable;
     use std::collections::HashMap;
+
+    fn sort_hits(hits: &mut [(Key, f32)]) {
+        hits.sort_by(rank);
+    }
+
+    fn vertex(v: u32) -> Key {
+        Key {
+            shard: 1,
+            vertex: v,
+            passage: 0,
+        }
+    }
+
+    fn live_passages(ann: &Ann, blocks: &Blocks, m: &VecMem, v: u32) -> Vec<u32> {
+        (0..8)
+            .filter(|p| {
+                ann.payload_of(
+                    blocks,
+                    m,
+                    Key {
+                        passage: *p,
+                        ..vertex(v)
+                    },
+                )
+                .is_some()
+            })
+            .collect()
+    }
+
+    /// A vertex ranks by its nearest passage and appears once, naming that passage.
+    #[test]
+    fn a_vertex_ranks_once_by_its_nearest_passage() {
+        let mut m = VecMem::new();
+        let mut blocks = Blocks::format(&mut m).expect("format");
+        let mut ann = Ann::create_for(&mut blocks, &mut m, f32_l2(2), 64).expect("create");
+        let far: &[f32] = &[100.0, 100.0];
+        let near: &[f32] = &[1.0, 0.0];
+        let mid: &[f32] = &[3.0, 0.0];
+        assert_eq!(
+            ann.upsert_passages(&mut blocks, &mut m, vertex(1), 5, &[far, near, far])
+                .expect("upsert"),
+            Outcome::Applied
+        );
+        ann.upsert_passages(&mut blocks, &mut m, vertex(2), 5, &[mid])
+            .expect("upsert");
+        let hits = ann
+            .search(&blocks, &m, &[0.0, 0.0], 2, usize::MAX)
+            .expect("search");
+        assert_eq!(hits.len(), 2);
+        assert_eq!(
+            hits[0].0,
+            Key {
+                passage: 1,
+                ..vertex(1)
+            }
+        );
+        assert_eq!(hits[1].0, vertex(2));
+        let among = ann
+            .search_among(&blocks, &m, &[vertex(2), vertex(1)], &[0.0, 0.0], 1)
+            .expect("search");
+        assert_eq!(
+            among,
+            vec![(
+                Key {
+                    passage: 1,
+                    ..vertex(1)
+                },
+                1.0
+            )]
+        );
+    }
+
+    /// Fewer passages remove the rest; an older delivery, even with more passages, changes
+    /// nothing; a remove takes every passage and fences older upserts.
+    #[test]
+    fn passages_follow_the_newest_delivery_of_their_vertex() {
+        let mut m = VecMem::new();
+        let mut blocks = Blocks::format(&mut m).expect("format");
+        let mut ann = Ann::create_for(&mut blocks, &mut m, f32_l2(2), 64).expect("create");
+        let a: &[f32] = &[1.0, 2.0];
+        let b: &[f32] = &[3.0, 4.0];
+        ann.upsert_passages(&mut blocks, &mut m, vertex(7), 10, &[a, b, a, b])
+            .expect("upsert");
+        assert_eq!(live_passages(&ann, &blocks, &m, 7), vec![0, 1, 2, 3]);
+        ann.upsert_passages(&mut blocks, &mut m, vertex(7), 20, &[b, a])
+            .expect("upsert");
+        assert_eq!(live_passages(&ann, &blocks, &m, 7), vec![0, 1]);
+        assert_eq!(
+            ann.upsert_passages(&mut blocks, &mut m, vertex(7), 15, &[a, a, a, a, a])
+                .expect("upsert"),
+            Outcome::Ignored
+        );
+        assert_eq!(live_passages(&ann, &blocks, &m, 7), vec![0, 1]);
+        assert_eq!(
+            ann.upsert_passages(&mut blocks, &mut m, vertex(7), 20, &[b, a])
+                .expect("retry"),
+            Outcome::Ignored
+        );
+        assert_eq!(
+            ann.upsert_passages(&mut blocks, &mut m, vertex(7), 20, &[a, a])
+                .expect("conflict"),
+            Outcome::Conflict
+        );
+        assert_eq!(
+            ann.remove_passages(&mut blocks, &mut m, vertex(7), 30),
+            Outcome::Applied
+        );
+        assert!(live_passages(&ann, &blocks, &m, 7).is_empty());
+        assert_eq!(
+            ann.upsert_passages(&mut blocks, &mut m, vertex(7), 25, &[a])
+                .expect("upsert"),
+            Outcome::Ignored
+        );
+        assert!(live_passages(&ann, &blocks, &m, 7).is_empty());
+        assert!(
+            ann.upsert_passages(&mut blocks, &mut m, vertex(7), 40, &[])
+                .is_err()
+        );
+    }
+
+    /// With every partition probed, search over multi-passage vertices is the brute-force top-k
+    /// of each vertex's nearest passage.
+    #[test]
+    fn multi_passage_search_matches_brute_force() {
+        let mut m = VecMem::new();
+        let mut blocks = Blocks::format(&mut m).expect("format");
+        let codec = f32_l2(6);
+        let mut ann = Ann::create_for(&mut blocks, &mut m, codec, 40).expect("create");
+        let mut rng = Rng(0x0BAD_5EED_0000_0042);
+        let points = data(&mut rng, 900, 6, 12);
+        let mut vertices = Vec::new();
+        let mut at = 0;
+        for v in 0..150u32 {
+            let n = 1 + (rng.next() % 9) as usize;
+            let passages: Vec<&[f32]> = points[at..at + n].iter().map(Vec::as_slice).collect();
+            at += n;
+            ann.upsert_passages(&mut blocks, &mut m, vertex(v), 1, &passages)
+                .expect("upsert");
+            vertices.push((v, passages.iter().map(|p| p.to_vec()).collect::<Vec<_>>()));
+            if at + 9 > points.len() {
+                break;
+            }
+        }
+        settle(&mut ann, &mut blocks, &mut m);
+        for query in data(&mut rng, 5, 6, 3) {
+            let q = codec.query(&query).expect("query");
+            let mut all: Vec<(Key, f32)> = vertices
+                .iter()
+                .map(|(v, passages)| {
+                    let mut best: Option<(Key, f32)> = None;
+                    for (p, w) in (0u32..).zip(passages) {
+                        let words = codec.encode_placed(w).expect("encode").0;
+                        let hit = (
+                            Key {
+                                passage: p,
+                                ..vertex(*v)
+                            },
+                            codec.distance(&words, &q),
+                        );
+                        if best.is_none_or(|b| rank(&hit, &b).is_lt()) {
+                            best = Some(hit);
+                        }
+                    }
+                    best.expect("one passage")
+                })
+                .collect();
+            sort_hits(&mut all);
+            for k in [1, 10, 40] {
+                let got = ann
+                    .search(&blocks, &m, &query, k, usize::MAX)
+                    .expect("search");
+                assert_eq!(got, all[..k].to_vec(), "k {k}");
+            }
+        }
+    }
 
     /// Runs maintenance until no partition is oversized.
     fn settle(ann: &mut Ann, blocks: &mut Blocks, m: &mut VecMem) {
@@ -718,6 +1042,7 @@ mod tests {
             let key = Key {
                 shard: 0,
                 vertex: i as u32,
+                passage: 0,
             };
             assert_eq!(
                 ann.upsert(&mut blocks, &mut m, key, 1, v),
@@ -761,6 +1086,7 @@ mod tests {
                 let key = Key {
                     shard: (i % 2) as u32,
                     vertex: i as u32,
+                    passage: 0,
                 };
                 assert_eq!(
                     ann.upsert(&mut blocks, &mut m, key, 1, v),
@@ -772,6 +1098,7 @@ mod tests {
             let twin = Key {
                 shard: 9,
                 vertex: 0,
+                passage: 0,
             };
             assert_eq!(
                 ann.upsert(&mut blocks, &mut m, twin, 1, &points[0]),
@@ -852,6 +1179,7 @@ mod tests {
             let key = Key {
                 shard: 0,
                 vertex: i as u32,
+                passage: 0,
             };
             assert_eq!(
                 ann.upsert(&mut blocks, &mut m, key, 1, v),
@@ -864,6 +1192,7 @@ mod tests {
             let key = Key {
                 shard: 0,
                 vertex: i,
+                passage: 0,
             };
             assert_eq!(ann.remove(&mut blocks, &mut m, key, 2), Outcome::Applied);
             live.remove(&key);
@@ -872,6 +1201,7 @@ mod tests {
             let key = Key {
                 shard: 0,
                 vertex: i,
+                passage: 0,
             };
             if live.contains_key(&key) {
                 let v = points[((i * 13) % 3000) as usize].clone();
@@ -957,6 +1287,7 @@ mod tests {
             let key = Key {
                 shard: 0,
                 vertex: i as u32,
+                passage: 0,
             };
             assert_eq!(
                 ann.upsert(&mut blocks, &mut m, key, 1, v),
@@ -1022,6 +1353,7 @@ mod tests {
                     let key = Key {
                         shard: 0,
                         vertex: i as u32,
+                        passage: 0,
                     };
                     assert_eq!(
                         ann.upsert(&mut blocks, &mut m, key, 1, v),
@@ -1072,6 +1404,7 @@ mod tests {
         let key = |i: usize| Key {
             shard: (i % 3) as u32,
             vertex: i as u32,
+            passage: 0,
         };
         for (i, v) in points.iter().enumerate() {
             assert_eq!(
@@ -1157,6 +1490,7 @@ mod tests {
         let key = |i: usize| Key {
             shard: (i % 2) as u32,
             vertex: i as u32,
+            passage: 0,
         };
         for (i, v) in points.iter().enumerate() {
             assert_eq!(
@@ -1173,6 +1507,7 @@ mod tests {
             .chain([Key {
                 shard: 9,
                 vertex: 9,
+                passage: 0,
             }])
             .collect();
         let got = ann

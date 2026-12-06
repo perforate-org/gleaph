@@ -124,8 +124,10 @@ type VectorEmbeddingSyncOp = record {
   dims : nat16;
   // Routing filter; resolved against the Router catalog at activation (Slice 3+).
   embedding_name_id : nat16;
-  // REQUIRED for upsert; EMPTY for remove. Same-stamp payload bytes are compared for
-  // idempotency versus conflict.
+  // REQUIRED for upsert; EMPTY for remove: the vertex's passage vectors, `dims * 4` bytes
+  // each, concatenated in passage order (one passage for a vertex embedded whole; at most
+  // [`MAX_EMBEDDING_PASSAGES`]). An upsert replaces every passage the subject had. Same-stamp
+  // payload bytes are compared for idempotency versus conflict.
   bytes : blob;
   index_id : nat32;
 };
@@ -195,7 +197,12 @@ type VectorMetric = variant {
 // nearer), not necessarily a public distance. For `L2Squared` it is the squared Euclidean distance;
 // for `Cosine` it is `1 - cosine_similarity`. The Router converts this raw value to the
 // user-facing scalar requested by `SCORE AS` or `DISTANCE AS`.
-type VectorSearchHit = record { subject : VectorSubject; distance : float32 };
+type VectorSearchHit = record {
+  subject : VectorSubject;
+  distance : float32;
+  // The subject's passage that scored `distance`, its nearest (0 for a vertex embedded whole).
+  passage : nat32;
+};
 // Read-only exact top-k vector search over a derived `ivf_flat` index.
 // 
 // `query` carries canonical F32 components (`dims * 4` bytes), independent of the stored index

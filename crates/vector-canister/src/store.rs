@@ -19,13 +19,14 @@ use gleaph_graph_kernel::federation::{
     ShardDetachCursor, ShardDetachPhase, ShardDetachStepResult, ShardId,
 };
 use gleaph_graph_kernel::vector_index::{
-    MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorCanisterError,
-    VectorEmbeddingSyncOp, VectorEncoding, VectorIndexRetireCursor, VectorIndexRetireStep,
-    VectorIndexStatus, VectorMaintenanceProgress, VectorMetric, VectorSearchHit,
-    VectorSearchRequest, VectorSearchResult, VectorSubject, VectorSyncBatchOutcome,
-    VectorSyncBatchUnavailable, VectorSyncTerminalError,
+    MAX_EMBEDDING_PASSAGES, MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K,
+    VectorCanisterError, VectorEmbeddingSyncOp, VectorEncoding, VectorIndexRetireCursor,
+    VectorIndexRetireStep, VectorIndexStatus, VectorMaintenanceProgress, VectorMetric,
+    VectorSearchHit, VectorSearchRequest, VectorSearchResult, VectorSubject,
+    VectorSyncBatchOutcome, VectorSyncBatchUnavailable, VectorSyncTerminalError,
+    embedding_passage_count,
 };
-use gleaph_vector_core::ann::Ann;
+use gleaph_vector_core::ann::{Ann, MAX_PASSAGES};
 use gleaph_vector_core::blocks::{BLOCK_WORDS, Blocks};
 use gleaph_vector_core::bucket::Key;
 use gleaph_vector_core::codec::{Codec, Encoding, Metric};
@@ -309,6 +310,9 @@ fn assert_router(caller: Principal) -> Result<(), VectorCanisterError> {
     }
 }
 
+// The wire's passage limit is the core's.
+const _: () = assert!(MAX_EMBEDDING_PASSAGES == MAX_PASSAGES);
+
 fn key_of(subject: VectorSubject) -> Key {
     let VectorSubject::Vertex {
         shard_id,
@@ -317,6 +321,7 @@ fn key_of(subject: VectorSubject) -> Key {
     Key {
         shard: shard_id.raw(),
         vertex: vertex_id,
+        passage: 0,
     }
 }
 
@@ -731,7 +736,7 @@ fn apply(
     if writer.is_some_and(|s| s != op.subject.shard_id()) {
         return Err(OpError::Fatal(VectorCanisterError::ShardMismatch));
     }
-    if !op.remove && op.bytes.len() != op.dims as usize * 4 {
+    if !op.remove && embedding_passage_count(op.bytes.len(), op.dims).is_none() {
         return Err(OpError::Fatal(VectorCanisterError::ByteWidthMismatch));
     }
     let key = key_of(op.subject);
@@ -750,7 +755,7 @@ fn apply(
             index_for(blocks, m, op)?;
         }
         return Ok(with_ann(op.index_id, |ann| {
-            ann.remove(blocks, m, key, op.mutation_id)
+            ann.remove_passages(blocks, m, key, op.mutation_id)
         })
         .expect("a live index has a cache entry"));
     }
@@ -758,8 +763,9 @@ fn apply(
         return Err(OpError::Fatal(VectorCanisterError::IndexRetired));
     }
     let v = decode_f32(&op.bytes);
+    let passages: Vec<&[f32]> = v.chunks_exact(usize::from(op.dims)).collect();
     with_ann(op.index_id, |ann| {
-        ann.upsert(blocks, m, key, op.mutation_id, &v)
+        ann.upsert_passages(blocks, m, key, op.mutation_id, &passages)
     })
     .expect("a live index has a cache entry")
     .map_err(|_| OpError::Fatal(VectorCanisterError::InvalidQueryVector))
@@ -1043,6 +1049,7 @@ pub fn search(req: &VectorSearchRequest) -> Result<VectorSearchResult, VectorCan
             .map(|(k, distance)| VectorSearchHit {
                 subject: subject_of(k),
                 distance,
+                passage: k.passage,
             })
             .collect(),
     })
@@ -1075,20 +1082,47 @@ pub fn frontier_probe(
 }
 
 /// A live subject's vector as little-endian `f32` bytes, as stored (normalized for cosine,
-/// rounded by the encoding).
+/// rounded by the encoding). A subject with several passages answers with their mean, so an
+/// anchor stands for the whole vertex; one passage is returned as stored.
 #[must_use]
 pub fn embedding(index_id: u32, subject: VectorSubject) -> Option<Vec<u8>> {
     with_ann(index_id, |ann| {
-        let words = with_mem(|blocks, m| ann.payload_of(blocks, m, key_of(subject)))?;
-        Some(
-            ann.codec
-                .decode(&words)
-                .iter()
-                .flat_map(|x| x.to_le_bytes())
-                .collect(),
-        )
+        let passages: Vec<Vec<f32>> = with_mem(|blocks, m| {
+            (0..MAX_EMBEDDING_PASSAGES)
+                .map_while(|passage| {
+                    let key = Key {
+                        passage,
+                        ..key_of(subject)
+                    };
+                    ann.payload_of(blocks, m, key)
+                })
+                .map(|words| ann.codec.decode(&words))
+                .collect()
+        });
+        let mean = mean_vector(&passages)?;
+        Some(mean.iter().flat_map(|x| x.to_le_bytes()).collect())
     })
     .flatten()
+}
+
+/// The component-wise mean of `vectors`; `None` for none. One vector is returned unchanged.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "at most MAX_EMBEDDING_PASSAGES vectors, exact in f32"
+)]
+fn mean_vector(vectors: &[Vec<f32>]) -> Option<Vec<f32>> {
+    let (first, rest) = vectors.split_first()?;
+    if rest.is_empty() {
+        return Some(first.clone());
+    }
+    let mut sum = first.clone();
+    for v in rest {
+        for (s, x) in sum.iter_mut().zip(v) {
+            *s += x;
+        }
+    }
+    let n = vectors.len() as f32;
+    Some(sum.into_iter().map(|s| s / n).collect())
 }
 
 #[cfg(all(test, not(target_family = "wasm")))]
@@ -1150,6 +1184,57 @@ mod tests {
         sync_batch(caller, ops, || 0).expect("available")
     }
 
+    /// A vertex synced with several passages is found once, by its nearest passage; its anchor
+    /// embedding is their mean; fewer passages later drop the rest, and a bad width is refused.
+    /// Runs inside [`the_shell_follows_the_sync_contract`], which owns the canister state, on an
+    /// index of its own.
+    fn a_vertex_with_passages_is_searched_by_its_nearest(router: Principal, graph: Principal) {
+        let passages = [
+            [10.0f32, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 2.0, 0.0],
+            [0.0, 4.0, 0.0, 0.0],
+        ]
+        .concat();
+        let mut ops = vec![
+            op(9, 1, 10, Some(&passages)),
+            op(9, 2, 10, Some(&[0.0, 0.0, 3.0, 0.0])),
+        ];
+        assert_eq!(
+            batch(graph, &ops),
+            VectorSyncBatchOutcome::Progress { applied: 2 }
+        );
+        let hits = search(&search_req(9, [0.0, 0.0, 2.0, 0.0], None))
+            .unwrap()
+            .hits;
+        let found: Vec<(u32, u32)> = hits
+            .iter()
+            .map(|h| (key_of(h.subject).vertex, h.passage))
+            .collect();
+        assert_eq!(found, vec![(1, 1), (2, 0)]);
+        let among = search(&search_req(9, [0.0, 4.0, 0.0, 0.0], Some(vec![1]))).unwrap();
+        assert_eq!(among.hits[0].passage, 2);
+        let mean: Vec<u8> = [10.0f32 / 3.0, 4.0 / 3.0, 2.0 / 3.0, 0.0]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        assert_eq!(embedding(9, op(9, 1, 0, None).subject), Some(mean));
+        ops = vec![op(9, 1, 11, Some(&[10.0, 0.0, 0.0, 0.0]))];
+        batch(graph, &ops);
+        let hits = search(&search_req(9, [0.0, 0.0, 2.0, 0.0], None))
+            .unwrap()
+            .hits;
+        assert_eq!(hits[0].subject, op(9, 2, 0, None).subject);
+        assert_eq!(hits[1].passage, 0);
+        assert_eq!(
+            sync_one(
+                router,
+                &op(9, 3, 12, Some(&[1.0, 2.0, 3.0, 4.0, 5.0])),
+                false
+            ),
+            Err(VectorCanisterError::ByteWidthMismatch)
+        );
+    }
+
     #[test]
     fn the_shell_follows_the_sync_contract() {
         verus_ic::bridge::reset_native_memory(0);
@@ -1164,6 +1249,7 @@ mod tests {
             attach_shard(graph, GraphId::from_raw(1), ShardId::new(1), principal(3)),
             Err(VectorCanisterError::Unauthorized)
         );
+        a_vertex_with_passages_is_searched_by_its_nearest(router, graph);
 
         // Upserts, a remove, a stale upsert and a same-stamp conflict in one batch.
         let ops = vec![
@@ -1227,6 +1313,7 @@ mod tests {
                         Key {
                             shard: 0,
                             vertex: 2,
+                            passage: 0,
                         },
                     )
                 })

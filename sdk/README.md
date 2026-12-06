@@ -58,13 +58,11 @@ CLI wraps it as `gleaph embed text --vertices v.jsonl --property body --out e.js
 `gleaph embed ingest --model <model>` loads; the Router refuses vectors whose model is not the
 index's.
 
-Text longer than one 512-token window is cut by default. `--passages DIR` embeds it whole as
-overlapping passages instead (`GlevEmbedder::passages`: 510 content tokens, 64 overlap): it writes
-`DIR/vertices.jsonl` (the input vertices plus a `Passage` vertex per window, with its `text` and
-`ordinal`) and `DIR/edges.jsonl` (the `--edges` input plus a `PASSAGE_OF` edge from each passage to
-its vertex) for `gleaph load`, and the passages' vectors to `--out`. Index the passages and rank
-each document by its best passage: on MLDR-ja (bekko-a8m) that scored nDCG@10 0.549, against 0.320
-for the first 512 tokens and 0.450 for one vector over up to 8192 tokens.
+Text is embedded whole, as overlapping passages (`GlevEmbedder::passages`: 510 content tokens, 64
+overlap): a vertex whose text fits one passage gets `values`, a longer one `passages`, and the
+vector index keeps every passage under the vertex and ranks it by its nearest (ADR 0152). On
+MLDR-ja (bekko-a8m) that scored nDCG@10 0.549, against 0.320 for the first 512 tokens and 0.450
+for one vector over up to 8192 tokens.
 
 ## `gleaph-cdk`
 

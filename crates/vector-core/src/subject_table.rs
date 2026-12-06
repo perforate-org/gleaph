@@ -1153,6 +1153,7 @@ mod tests {
             let key = Key {
                 shard: (r % 5) as u32,
                 vertex: ((r >> 8) % 30_000) as u32,
+                passage: 0,
             };
             let val = Val {
                 stamp: step,
