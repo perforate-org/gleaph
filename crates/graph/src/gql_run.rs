@@ -2931,6 +2931,50 @@ mod tests {
         assert_eq!(run("MATCH (n:Mp) RETURN n"), 2);
     }
 
+    /// `SET v += map` sets the properties the map names and keeps the others, whether the map is
+    /// a literal or a parameter.
+    #[test]
+    fn merging_properties_keeps_the_others() {
+        let store = GraphStore::new();
+        let mut params = BTreeMap::new();
+        params.insert(
+            "p".to_owned(),
+            Value::Record(vec![
+                ("b".to_owned(), Value::Int64(3)),
+                ("c".to_owned(), Value::Int64(4)),
+            ]),
+        );
+        let run = |gql: &str| {
+            let mode = if gql.contains("INSERT") || gql.contains("SET") {
+                GqlCanisterExecutionMode::Update
+            } else {
+                GqlCanisterExecutionMode::CompositeQuery
+            };
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &params,
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+            .rows
+            .len()
+        };
+        run("INSERT (:Pm {a: 1, b: 2})");
+        run("MATCH (n:Pm) SET n += $p");
+        assert_eq!(
+            run("MATCH (n:Pm) FILTER n.a = 1 AND n.b = 3 AND n.c = 4 RETURN n"),
+            1
+        );
+        run("MATCH (n:Pm) SET n += {d: 5}");
+        assert_eq!(
+            run("MATCH (n:Pm) FILTER n.a = 1 AND n.b = 3 AND n.d = 5 RETURN n"),
+            1
+        );
+    }
+
     /// A write after independent groups runs on the joined rows: `FOR` before an unrelated
     /// `MATCH`, and two unrelated `MATCH`es, both reach the write with every variable bound.
     #[test]

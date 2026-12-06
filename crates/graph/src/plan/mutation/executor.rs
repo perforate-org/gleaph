@@ -22,7 +22,7 @@ use gleaph_graph_kernel::plan_exec::{
     ResolvedInlineSchema, ResolvedInlineStructField,
 };
 use leaph_gql::Value;
-use leaph_gql::ast::{Expr, ExprKind};
+use leaph_gql::ast::{Expr, ExprKind, PropertyMapWrite};
 use leaph_gql::types::EdgeDirection;
 use leaph_gql_planner::plan::{
     PhysicalPlan, PlanOp, ProjectColumn, PropertyAssignment, RemovePlanItem, SetPlanItem, Str,
@@ -633,12 +633,15 @@ fn set_items_read<'i>(
                     property: property.clone(),
                     value: read_row_value(&reader, property, value)?,
                 },
-                SetPlanItem::AllProperties { variable, value } if reads_row(value) => {
-                    SetPlanItem::AllProperties {
-                        variable: variable.clone(),
-                        value: read_row_value(&reader, variable, value)?,
-                    }
-                }
+                SetPlanItem::AllProperties {
+                    variable,
+                    value,
+                    write,
+                } if reads_row(value) => SetPlanItem::AllProperties {
+                    variable: variable.clone(),
+                    value: read_row_value(&reader, variable, value)?,
+                    write: *write,
+                },
                 other => other.clone(),
             })
         })
@@ -938,7 +941,11 @@ fn execute_set_item(
                 variable: variable.to_string(),
             })
         }
-        SetPlanItem::AllProperties { variable, value } => execute_set_all_properties(
+        SetPlanItem::AllProperties {
+            variable,
+            value,
+            write: PropertyMapWrite::Replace,
+        } => execute_set_all_properties(
             store,
             variable,
             value,
@@ -947,6 +954,34 @@ fn execute_set_item(
             bindings,
             mutation_id,
         ),
+        SetPlanItem::AllProperties {
+            variable,
+            value,
+            write: PropertyMapWrite::Merge,
+        } => {
+            // `SET v += map`: each property the map names is set as `SET v.k = x` sets it; the
+            // others are kept.
+            let Value::Record(fields) = evaluator.eval(variable.as_ref(), value)? else {
+                return Err(PlanMutationError::InvalidPropertyReplacement {
+                    variable: variable.to_string(),
+                });
+            };
+            for (property, value) in fields {
+                execute_set_item(
+                    store,
+                    &SetPlanItem::Property {
+                        variable: variable.clone(),
+                        property: property.as_str().into(),
+                        value: Expr::new(ExprKind::Literal(value)),
+                    },
+                    execution,
+                    evaluator,
+                    bindings,
+                    mutation_id,
+                )?;
+            }
+            Ok(())
+        }
         SetPlanItem::Label { variable, label } => {
             let label_id = execution
                 .resolved_vertex_label_id(label.as_ref())
@@ -2436,6 +2471,7 @@ mod tests {
                         ),
                         ("age".into(), Expr::new(ExprKind::Literal(Value::Int64(42)))),
                     ])),
+                    write: PropertyMapWrite::Replace,
                 }],
             },
         ]);
@@ -2497,6 +2533,7 @@ mod tests {
                         "weight".into(),
                         Expr::new(ExprKind::Literal(Value::Int64(9))),
                     )])),
+                    write: PropertyMapWrite::Replace,
                 }],
             },
         ]);
@@ -2614,6 +2651,7 @@ mod tests {
                 items: vec![SetPlanItem::AllProperties {
                     variable: "a".into(),
                     value: Expr::new(ExprKind::RecordLiteral(vec![])),
+                    write: PropertyMapWrite::Replace,
                 }],
             },
         ]);
@@ -2639,6 +2677,7 @@ mod tests {
                 items: vec![SetPlanItem::AllProperties {
                     variable: "a".into(),
                     value: Expr::new(ExprKind::Literal(Value::Int64(1))),
+                    write: PropertyMapWrite::Replace,
                 }],
             },
         ]);
@@ -4500,6 +4539,7 @@ mod tests {
                             Expr::new(ExprKind::Literal(Value::Text("new".into()))),
                         ),
                     ])),
+                    write: PropertyMapWrite::Replace,
                 }],
             },
         ]);
@@ -4758,6 +4798,7 @@ mod tests {
                         Expr::new(ExprKind::Literal(unpersistable_value())),
                     ),
                 ])),
+                write: PropertyMapWrite::Replace,
             }],
         }];
         let parameters = BTreeMap::<String, Value>::new();
@@ -5046,6 +5087,7 @@ mod tests {
                         ),
                     ])),
                 )])),
+                write: PropertyMapWrite::Replace,
             }],
         }];
         let parameters = BTreeMap::<String, Value>::new();
@@ -5129,6 +5171,7 @@ mod tests {
                     "note".into(),
                     Expr::new(ExprKind::Literal(Value::Text("sidecar".into()))),
                 )])),
+                write: PropertyMapWrite::Replace,
             }],
         }];
         let parameters = BTreeMap::<String, Value>::new();

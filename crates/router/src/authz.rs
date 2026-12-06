@@ -1559,7 +1559,9 @@ fn walk_op(
                         );
                         collect_expr_reads(value, scope);
                     }
-                    SetPlanItem::AllProperties { variable, value } => {
+                    SetPlanItem::AllProperties {
+                        variable, value, ..
+                    } => {
                         require_mutation_on_variable(
                             reqs,
                             scope,
