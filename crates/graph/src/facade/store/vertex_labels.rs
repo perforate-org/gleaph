@@ -4,7 +4,8 @@ use super::super::stable::vertex_labels::VertexLabelStore;
 use super::error::GraphStoreError;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::VertexLabelId;
-use gleaph_graph_kernel::plan_exec::{MutationId, ResolvedLabelTable};
+use gleaph_graph_kernel::name_index::LabelIndex;
+use gleaph_graph_kernel::plan_exec::MutationId;
 use leaph_gql::Value;
 
 use super::GraphStore;
@@ -22,20 +23,17 @@ impl GraphStore {
     pub(crate) fn vertex_label_gql_list(
         &self,
         vertex_id: VertexId,
-        resolved_labels: Option<&ResolvedLabelTable>,
+        resolved_labels: Option<&LabelIndex>,
     ) -> Vec<Value> {
         VertexLabelStore::labels_for(vertex_id)
             .into_iter()
             .map(|label| {
                 resolved_labels
-                    .and_then(|labels| {
-                        labels
-                            .vertex
-                            .iter()
-                            .find(|entry| entry.id == label)
-                            .map(|entry| Value::Text(entry.name.clone()))
-                    })
-                    .unwrap_or_else(|| Value::Uint64(u64::from(label.raw())))
+                    .and_then(|labels| labels.vertex_name(label))
+                    .map_or_else(
+                        || Value::Uint64(u64::from(label.raw())),
+                        |name| Value::Text(name.to_owned()),
+                    )
             })
             .collect()
     }

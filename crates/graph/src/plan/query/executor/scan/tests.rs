@@ -26,26 +26,29 @@ fn resolved_execution_ctx(
     edges: &[(&str, EdgeOrderingPolicy)],
 ) -> GqlExecutionContext {
     GqlExecutionContext {
-        resolved_labels: Some(ResolvedLabelTable {
-            vertex: vertices
-                .iter()
-                .map(|name| ResolvedVertexLabel {
-                    name: (*name).into(),
-                    id: crate::test_labels::vertex_label_id_for_name(name),
-                })
-                .collect(),
-            edge: edges
-                .iter()
-                .map(|(name, policy)| {
-                    ResolvedEdgeLabel::new(
-                        *name,
-                        crate::test_labels::edge_label_id_for_name(name),
-                        EdgeInlinePropertyProfile::no_inline_property(),
-                    )
-                    .with_ordering(*policy)
-                })
-                .collect(),
-        }),
+        resolved_labels: Some(
+            gleaph_graph_kernel::name_index::LabelIndex::try_from(ResolvedLabelTable {
+                vertex: vertices
+                    .iter()
+                    .map(|name| ResolvedVertexLabel {
+                        name: (*name).into(),
+                        id: crate::test_labels::vertex_label_id_for_name(name),
+                    })
+                    .collect(),
+                edge: edges
+                    .iter()
+                    .map(|(name, policy)| {
+                        ResolvedEdgeLabel::new(
+                            *name,
+                            crate::test_labels::edge_label_id_for_name(name),
+                            EdgeInlinePropertyProfile::no_inline_property(),
+                        )
+                        .with_ordering(*policy)
+                    })
+                    .collect(),
+            })
+            .expect("labels"),
+        ),
         ..GqlExecutionContext::default()
     }
 }

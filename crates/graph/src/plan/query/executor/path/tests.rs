@@ -105,8 +105,13 @@ mod path_test_helpers {
             }],
         };
         GqlExecutionContext {
-            resolved_labels: Some(labels),
-            resolved_properties: Some(properties),
+            resolved_labels: Some(
+                gleaph_graph_kernel::name_index::LabelIndex::try_from(labels).expect("labels"),
+            ),
+            resolved_properties: Some(
+                gleaph_graph_kernel::name_index::PropertyIndex::try_from(properties)
+                    .expect("properties"),
+            ),
             ..GqlExecutionContext::with_host_test_element_id_key()
         }
     }
@@ -2070,7 +2075,12 @@ fn inline_cost_shortest_rejects_missing_property_projection() {
     // Execution context with an empty resolved property table.
     let mut execution =
         inline_cost_execution_context(catalog_edge_label("InlineRoad"), PropertyId::from_raw(1));
-    execution.resolved_properties = Some(ResolvedPropertyTable { properties: vec![] });
+    execution.resolved_properties = Some(
+        gleaph_graph_kernel::name_index::PropertyIndex::try_from(ResolvedPropertyTable {
+            properties: vec![],
+        })
+        .expect("properties"),
+    );
     let err = store
         .execute_plan_query(&plan, &params(), execution)
         .expect_err("missing property projection should fail");
@@ -2093,12 +2103,15 @@ fn inline_cost_shortest_rejects_non_inline_property() {
     }
     let mut execution =
         inline_cost_execution_context(catalog_edge_label("InlineRoad"), PropertyId::from_raw(1));
-    execution.resolved_properties = Some(ResolvedPropertyTable {
-        properties: vec![ResolvedProperty {
-            name: "name".to_string(),
-            id: PropertyId::from_raw(2),
-        }],
-    });
+    execution.resolved_properties = Some(
+        gleaph_graph_kernel::name_index::PropertyIndex::try_from(ResolvedPropertyTable {
+            properties: vec![ResolvedProperty {
+                name: "name".to_string(),
+                id: PropertyId::from_raw(2),
+            }],
+        })
+        .expect("properties"),
+    );
     let err = store
         .execute_plan_query(&plan, &params(), execution)
         .expect_err("non-inline property cost should fail");

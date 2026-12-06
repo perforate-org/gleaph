@@ -8,10 +8,11 @@
 
 use gleaph_graph_kernel::entry::{EdgeLabelId, VertexLabelId};
 use gleaph_graph_kernel::federation::{HOT_FORWARD_EDGE_INSERT_THRESHOLD, LocalVertexId};
+use gleaph_graph_kernel::name_index::LabelIndex;
 use gleaph_graph_kernel::plan_exec::{
     GraphMutationRequestIdentityV1, GraphOrderedEdgeBatchReceiptV1, GraphOrderedEdgeBatchResult,
     GraphOrderedEdgeBatchResultV1, GraphOrderedMixedBatchReceiptV1, GraphOrderedMixedBatchResult,
-    GraphOrderedMixedBatchResultV1, LabelStatsDelta, MutationId, ResolvedLabelTable,
+    GraphOrderedMixedBatchResultV1, LabelStatsDelta, MutationId,
 };
 use std::collections::BTreeMap;
 
@@ -244,13 +245,12 @@ pub(crate) fn vertex_label_stats_delta(
 ///
 /// Names the first edge label whose endpoints the batch would break.
 pub(crate) fn refuse_unconnectable_edges<End>(
-    table: &ResolvedLabelTable,
+    table: &LabelIndex,
     edges: impl IntoIterator<Item = (Option<EdgeLabelId>, End, End)>,
     mut labels_of: impl FnMut(End) -> Vec<VertexLabelId>,
 ) -> Result<(), String> {
     for (label, source, destination) in edges {
-        let Some(entry) = label.and_then(|id| table.edge.iter().find(|entry| entry.id == id))
-        else {
+        let Some(entry) = label.and_then(|id| table.edge(id)) else {
             continue;
         };
         if entry.endpoints.is_empty() {

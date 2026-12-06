@@ -232,3 +232,93 @@ mod seed_wire_benches {
         decode(complete_rows_2048())
     }
 }
+
+/// The Router's name lists indexed for a call: building the index, then 16,000 lookups each way
+/// (naming the properties of returned elements, and reading `n.prop` per row).
+mod name_index {
+    use crate::entry::PropertyId;
+    use crate::name_index::PropertyIndex;
+    use crate::plan_exec::{ResolvedProperty, ResolvedPropertyTable};
+    use canbench_rs::{bench, bench_fn};
+    use std::hint::black_box;
+
+    const LOOKUPS: u32 = 16_000;
+
+    fn table(properties: u32) -> ResolvedPropertyTable {
+        ResolvedPropertyTable {
+            properties: (0..properties)
+                .map(|i| ResolvedProperty {
+                    name: format!("property_name_{i:05}"),
+                    id: PropertyId::from_raw(i + 1),
+                })
+                .collect(),
+        }
+    }
+
+    fn index(properties: u32) -> PropertyIndex {
+        PropertyIndex::try_from(table(properties)).unwrap_or_default()
+    }
+
+    fn build(properties: u32) -> canbench_rs::BenchResult {
+        let table = table(properties);
+        bench_fn(|| {
+            black_box(PropertyIndex::try_from(black_box(table.clone())).ok());
+        })
+    }
+
+    fn names_by_id(properties: u32) -> canbench_rs::BenchResult {
+        let index = index(properties);
+        bench_fn(|| {
+            let mut total = 0usize;
+            for lookup in 0..LOOKUPS {
+                let id = PropertyId::from_raw(lookup % properties + 1);
+                total += index.name(black_box(id)).map_or(0, str::len);
+            }
+            black_box(total);
+        })
+    }
+
+    fn ids_by_name(properties: u32) -> canbench_rs::BenchResult {
+        let index = index(properties);
+        let names: Vec<String> = (0..16u32)
+            .map(|i| format!("property_name_{:05}", (i * 7919) % properties))
+            .collect();
+        bench_fn(|| {
+            let mut total = 0u32;
+            for name in names.iter().cycle().take(LOOKUPS as usize) {
+                total = total.wrapping_add(index.id(black_box(name)).map_or(0, PropertyId::raw));
+            }
+            black_box(total);
+        })
+    }
+
+    #[bench(raw)]
+    fn name_index_build_256() -> canbench_rs::BenchResult {
+        build(256)
+    }
+
+    #[bench(raw)]
+    fn name_index_build_4096() -> canbench_rs::BenchResult {
+        build(4096)
+    }
+
+    #[bench(raw)]
+    fn name_index_names_by_id_256() -> canbench_rs::BenchResult {
+        names_by_id(256)
+    }
+
+    #[bench(raw)]
+    fn name_index_names_by_id_4096() -> canbench_rs::BenchResult {
+        names_by_id(4096)
+    }
+
+    #[bench(raw)]
+    fn name_index_ids_by_name_256() -> canbench_rs::BenchResult {
+        ids_by_name(256)
+    }
+
+    #[bench(raw)]
+    fn name_index_ids_by_name_4096() -> canbench_rs::BenchResult {
+        ids_by_name(4096)
+    }
+}
