@@ -390,8 +390,13 @@ fn inline_cost_execution_context(
         }],
     };
     GqlExecutionContext {
-        resolved_labels: Some(labels),
-        resolved_properties: Some(properties),
+        resolved_labels: Some(
+            gleaph_graph_kernel::name_index::LabelIndex::try_from(labels).expect("labels"),
+        ),
+        resolved_properties: Some(
+            gleaph_graph_kernel::name_index::PropertyIndex::try_from(properties)
+                .expect("properties"),
+        ),
         ..GqlExecutionContext::with_host_test_element_id_key()
     }
 }
@@ -2824,8 +2829,13 @@ fn inline_read_execution_context(
         }],
     };
     GqlExecutionContext {
-        resolved_labels: Some(labels),
-        resolved_properties: Some(properties),
+        resolved_labels: Some(
+            gleaph_graph_kernel::name_index::LabelIndex::try_from(labels).expect("labels"),
+        ),
+        resolved_properties: Some(
+            gleaph_graph_kernel::name_index::PropertyIndex::try_from(properties)
+                .expect("properties"),
+        ),
         ..GqlExecutionContext::with_host_test_element_id_key()
     }
 }
@@ -3125,8 +3135,13 @@ fn inline_struct_read_execution_context(
         }],
     };
     GqlExecutionContext {
-        resolved_labels: Some(labels),
-        resolved_properties: Some(properties),
+        resolved_labels: Some(
+            gleaph_graph_kernel::name_index::LabelIndex::try_from(labels).expect("labels"),
+        ),
+        resolved_properties: Some(
+            gleaph_graph_kernel::name_index::PropertyIndex::try_from(properties)
+                .expect("properties"),
+        ),
         ..GqlExecutionContext::with_host_test_element_id_key()
     }
 }

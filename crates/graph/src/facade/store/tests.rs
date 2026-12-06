@@ -1647,7 +1647,9 @@ fn resolved_insertion_policy_preserves_append_order() {
             .with_ordering(EdgeOrderingPolicy::Insertion),
         ],
     };
-    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(resolved));
+    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(
+        gleaph_graph_kernel::name_index::LabelIndex::try_from(resolved).expect("labels"),
+    ));
     let first = store
         .insert_directed_edge(source, target, Some(label_id))
         .expect("first");

@@ -2039,14 +2039,8 @@ fn property_name_or_id(execution: &GqlExecutionContext, property_id: PropertyId)
     execution
         .resolved_properties
         .as_ref()
-        .and_then(|table| {
-            table
-                .properties
-                .iter()
-                .find(|p| p.id == property_id)
-                .map(|p| p.name.clone())
-        })
-        .unwrap_or_else(|| property_id.raw().to_string())
+        .and_then(|table| table.name(property_id))
+        .map_or_else(|| property_id.raw().to_string(), str::to_owned)
 }
 
 fn label_name_or_id(execution: &GqlExecutionContext, label_id: EdgeLabelId) -> String {
@@ -2107,7 +2101,7 @@ fn check_label_removal(
         return Ok(());
     };
     let constrained: Vec<&ResolvedEdgeLabel> = table
-        .edge
+        .edges()
         .iter()
         .filter(|entry| entry.endpoints.iter().any(|pair| pair.mentions(label)))
         .collect();
@@ -2214,12 +2208,15 @@ mod tests {
         let store = GraphStore::new();
         let population = PropertyId::from_raw(77);
         let execution = GqlExecutionContext {
-            resolved_properties: Some(ResolvedPropertyTable {
-                properties: vec![ResolvedProperty {
-                    name: "population".into(),
-                    id: population,
-                }],
-            }),
+            resolved_properties: Some(
+                gleaph_graph_kernel::name_index::PropertyIndex::try_from(ResolvedPropertyTable {
+                    properties: vec![ResolvedProperty {
+                        name: "population".into(),
+                        id: population,
+                    }],
+                })
+                .expect("properties"),
+            ),
             vertex_columns: vec![ResolvedVertexColumn {
                 property_id: population,
                 profile: EdgeInlinePropertyProfile {

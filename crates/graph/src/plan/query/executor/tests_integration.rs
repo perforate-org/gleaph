@@ -14,8 +14,18 @@ fn explicit_empty_resolved_table_fails_labeled_node_scan() {
             &params(),
             GqlExecutionContext {
                 caller: None,
-                resolved_labels: Some(ResolvedLabelTable::default()),
-                resolved_properties: Some(ResolvedPropertyTable::default()),
+                resolved_labels: Some(
+                    gleaph_graph_kernel::name_index::LabelIndex::try_from(
+                        ResolvedLabelTable::default(),
+                    )
+                    .expect("labels"),
+                ),
+                resolved_properties: Some(
+                    gleaph_graph_kernel::name_index::PropertyIndex::try_from(
+                        ResolvedPropertyTable::default(),
+                    )
+                    .expect("properties"),
+                ),
                 vertex_columns: Vec::new(),
                 element_id_encoding_key: None,
                 unique_claims: Vec::new(),
@@ -50,8 +60,19 @@ fn explicit_empty_resolved_table_fails_labeled_expand() {
         None,
         GqlExecutionContext {
             caller: None,
-            resolved_labels: Some(ResolvedLabelTable::default()),
-            resolved_properties: Some(ResolvedPropertyTable::default()),
+            resolved_labels:
+                Some(
+                    gleaph_graph_kernel::name_index::LabelIndex::try_from(
+                        ResolvedLabelTable::default(),
+                    )
+                    .expect("labels"),
+                ),
+            resolved_properties: Some(
+                gleaph_graph_kernel::name_index::PropertyIndex::try_from(
+                    ResolvedPropertyTable::default(),
+                )
+                .expect("properties"),
+            ),
             vertex_columns: Vec::new(),
             element_id_encoding_key: None,
             unique_claims: Vec::new(),

@@ -1,5 +1,6 @@
 //! Request bodies for canister methods (called from `lib.rs` ic-cdk entrypoints).
 
+use gleaph_graph_kernel::name_index::{LabelIndex, PropertyIndex};
 use std::collections::BTreeMap;
 
 #[cfg(test)]
@@ -452,10 +453,10 @@ async fn execute_ordered_edge_batch_impl(
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    refuse_unconnectable_batch_edges(&store, &request.resolved_labels, &edges)?;
-    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(
-        request.resolved_labels.clone(),
-    ));
+    let labels =
+        LabelIndex::try_from(request.resolved_labels.clone()).map_err(|e| e.to_string())?;
+    refuse_unconnectable_batch_edges(&store, &labels, &edges)?;
+    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(labels));
     let _catalog = crate::index::catalog_context::enter(args.indexed_property_catalog.clone());
     store
         .classify_batch_edge_insertion(&edges)
@@ -553,10 +554,10 @@ async fn execute_ordered_edge_batch_resumable(
     }
     // The whole candidate is checked before its first edge is written: a refused edge refuses
     // this chunk, and chunks committed by earlier messages stay (Resumable is not atomic).
-    refuse_unconnectable_batch_edges(&store, &request.resolved_labels, &edges)?;
-    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(
-        request.resolved_labels.clone(),
-    ));
+    let labels =
+        LabelIndex::try_from(request.resolved_labels.clone()).map_err(|e| e.to_string())?;
+    refuse_unconnectable_batch_edges(&store, &labels, &edges)?;
+    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(labels));
     let _catalog = crate::index::catalog_context::enter(args.indexed_property_catalog.clone());
     let committed = resumable_prefix_len(request.items.len(), instruction_source, |index| {
         store.execute_ordered_scalar_edges(&edges[index..=index], args.mutation_id);
@@ -716,7 +717,7 @@ async fn execute_ordered_vertex_batch_impl(
 /// Refuses an edge batch with an edge its graph type does not let connect its ends.
 fn refuse_unconnectable_batch_edges(
     store: &GraphStore,
-    table: &gleaph_graph_kernel::plan_exec::ResolvedLabelTable,
+    table: &LabelIndex,
     edges: &[BatchEdgeInput],
 ) -> Result<(), String> {
     crate::facade::batch_write::refuse_unconnectable_edges(
@@ -980,7 +981,7 @@ pub async fn execute_ordered_mixed_batch(
         vertices.iter().map(|(labels, _)| labels.clone()).collect();
     // A new vertex's labels are the ones it is about to be written with.
     crate::facade::batch_write::refuse_unconnectable_edges(
-        &request.resolved_labels,
+        &LabelIndex::try_from(request.resolved_labels.clone()).map_err(|e| e.to_string())?,
         request
             .operations
             .iter()
@@ -1670,8 +1671,16 @@ async fn execute_plan_impl(
             index: ix,
             execution: GqlExecutionContext {
                 caller: Some(args.caller),
-                resolved_labels: args.resolved_labels,
-                resolved_properties: args.resolved_properties,
+                resolved_labels: args
+                    .resolved_labels
+                    .map(LabelIndex::try_from)
+                    .transpose()
+                    .map_err(|e| e.to_string())?,
+                resolved_properties: args
+                    .resolved_properties
+                    .map(PropertyIndex::try_from)
+                    .transpose()
+                    .map_err(|e| e.to_string())?,
                 vertex_columns,
                 element_id_encoding_key: Some(args.element_id_encoding_key),
                 unique_claims: args.unique_claims.unwrap_or_default(),
@@ -2628,7 +2637,9 @@ pub async fn e2e_insert_directed_edge_with_inline_property(
         )],
         ..ResolvedLabelTable::default()
     };
-    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(resolved));
+    crate::edge_inline_property_schema::set_execution_resolved_labels(Some(
+        LabelIndex::try_from(resolved).map_err(|e| e.to_string())?,
+    ));
     let result = store
         .insert_directed_edge_with_inline_property_bytes(
             source,

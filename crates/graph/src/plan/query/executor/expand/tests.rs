@@ -358,26 +358,29 @@ fn union_label_expr_edge_inline_property_predicate_fuses_per_label() {
     // against other parallel tests that mutate the process-global test label registry.
     let a_label_id = crate::test_labels::vertex_label_id_for_name("UnionPayloadFusionA");
     let execution = GqlExecutionContext {
-        resolved_labels: Some(ResolvedLabelTable {
-            vertex: vec![ResolvedVertexLabel {
-                name: "UnionPayloadFusionA".to_string(),
-                id: a_label_id,
-            }],
-            edge: vec![
-                ResolvedEdgeLabel::with_inline_property(
-                    "UnionPayloadFusionKnows".to_string(),
-                    knows_label,
-                    profile.clone(),
-                    None,
-                ),
-                ResolvedEdgeLabel::with_inline_property(
-                    "UnionPayloadFusionLikes".to_string(),
-                    likes_label,
-                    profile,
-                    None,
-                ),
-            ],
-        }),
+        resolved_labels: Some(
+            gleaph_graph_kernel::name_index::LabelIndex::try_from(ResolvedLabelTable {
+                vertex: vec![ResolvedVertexLabel {
+                    name: "UnionPayloadFusionA".to_string(),
+                    id: a_label_id,
+                }],
+                edge: vec![
+                    ResolvedEdgeLabel::with_inline_property(
+                        "UnionPayloadFusionKnows".to_string(),
+                        knows_label,
+                        profile.clone(),
+                        None,
+                    ),
+                    ResolvedEdgeLabel::with_inline_property(
+                        "UnionPayloadFusionLikes".to_string(),
+                        likes_label,
+                        profile,
+                        None,
+                    ),
+                ],
+            })
+            .expect("labels"),
+        ),
         ..GqlExecutionContext::with_host_test_element_id_key()
     };
 
@@ -520,7 +523,10 @@ fn wildcard_label_expr_edge_inline_property_predicate_fuses_via_catalog_fallback
             &plan,
             &params(),
             GqlExecutionContext {
-                resolved_labels: Some(resolved_labels),
+                resolved_labels: Some(
+                    gleaph_graph_kernel::name_index::LabelIndex::try_from(resolved_labels)
+                        .expect("labels"),
+                ),
                 ..Default::default()
             },
         )
@@ -629,7 +635,10 @@ fn not_label_expr_edge_inline_property_predicate_fuses_via_catalog_fallback() {
             &plan,
             &params(),
             GqlExecutionContext {
-                resolved_labels: Some(resolved_labels),
+                resolved_labels: Some(
+                    gleaph_graph_kernel::name_index::LabelIndex::try_from(resolved_labels)
+                        .expect("labels"),
+                ),
                 ..Default::default()
             },
         )
@@ -3371,7 +3380,9 @@ fn vertex_label_filter_fails_closed_when_the_router_did_not_resolve_the_label() 
         edge: Vec::new(),
     };
     let context = GqlExecutionContext {
-        resolved_labels: Some(table),
+        resolved_labels: Some(
+            gleaph_graph_kernel::name_index::LabelIndex::try_from(table).expect("labels"),
+        ),
         ..GqlExecutionContext::default()
     };
     let error = store
@@ -3414,7 +3425,9 @@ fn vertex_label_filter_uses_the_resolved_table_when_it_is_present() {
         edge: Vec::new(),
     };
     let context = GqlExecutionContext {
-        resolved_labels: Some(table),
+        resolved_labels: Some(
+            gleaph_graph_kernel::name_index::LabelIndex::try_from(table).expect("labels"),
+        ),
         ..GqlExecutionContext::default()
     };
     let rows = store

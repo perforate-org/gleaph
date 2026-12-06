@@ -2346,33 +2346,6 @@ impl ResolvedEdgeLabel {
     }
 }
 
-impl ResolvedLabelTable {
-    #[must_use]
-    pub fn edge_inline_property_profile(
-        &self,
-        id: EdgeLabelId,
-    ) -> Option<&EdgeInlinePropertyProfile> {
-        self.edge
-            .iter()
-            .find(|entry| entry.id == id)
-            .map(|entry| &entry.inline_property_profile)
-    }
-
-    #[must_use]
-    pub fn resolved_edge_label(&self, id: EdgeLabelId) -> Option<&ResolvedEdgeLabel> {
-        self.edge.iter().find(|entry| entry.id == id)
-    }
-
-    #[must_use]
-    pub fn edge_label_ids_with_nonzero_inline_property_bytes(&self) -> Vec<EdgeLabelId> {
-        self.edge
-            .iter()
-            .filter(|entry| entry.inline_property_profile.required_byte_width() > 0)
-            .map(|entry| entry.id)
-            .collect()
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct ResolvedPropertyTable {
     pub properties: Vec<ResolvedProperty>,
@@ -3518,9 +3491,7 @@ mod tests {
                 Some(PropertyId::from_raw(42)),
             )],
         };
-        let entry = table
-            .resolved_edge_label(EdgeLabelId::from_raw(7))
-            .expect("label");
+        let entry = table.edge.first().expect("label");
         assert_eq!(entry.inline_property_id(), Some(PropertyId::from_raw(42)));
         assert!(matches!(
             entry.inline_schema,

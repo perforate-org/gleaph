@@ -1,14 +1,13 @@
 //! Per-query execution context threaded through plan operators.
 
+use gleaph_graph_kernel::name_index::{LabelIndex, PropertyIndex};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use candid::Principal;
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
-use gleaph_graph_kernel::plan_exec::{
-    ResolvedLabelTable, ResolvedPropertyTable, SearchChainReceiptRecord,
-};
+use gleaph_graph_kernel::plan_exec::SearchChainReceiptRecord;
 use leaph_gql::Value;
 use leaph_gql_planner::plan::AggregateSpec;
 
@@ -98,9 +97,9 @@ pub(crate) struct QueryExprEvaluator<'a> {
     /// IC caller for runtime functions such as `MSG_CALLER()`.
     pub caller: Option<Principal>,
     /// Router-resolved labels available to this execution.
-    pub resolved_labels: Option<&'a ResolvedLabelTable>,
+    pub resolved_labels: Option<&'a LabelIndex>,
     /// Router-resolved properties available to this execution.
-    pub resolved_properties: Option<&'a ResolvedPropertyTable>,
+    pub resolved_properties: Option<&'a PropertyIndex>,
     /// Router-issued per-graph element-id encoding key (ADR 0019), owned by this evaluator so
     /// `ELEMENT_ID`/path encoding never reads ambient thread-local state across an `await`.
     pub element_id_key: ElementIdEncodingKey,
@@ -117,11 +116,7 @@ impl QueryExprEvaluator<'_> {
         name: &str,
     ) -> Option<gleaph_graph_kernel::entry::PropertyId> {
         if let Some(properties) = self.resolved_properties {
-            return properties
-                .properties
-                .iter()
-                .find(|property| property.name == name)
-                .map(|property| property.id);
+            return properties.id(name);
         }
         #[cfg(any(test, feature = "canbench"))]
         {
