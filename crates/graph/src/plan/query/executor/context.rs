@@ -107,6 +107,18 @@ pub(crate) struct QueryExprEvaluator<'a> {
 }
 
 impl QueryExprEvaluator<'_> {
+    /// The name the Router resolved for property `id`, if it sent one.
+    pub(crate) fn resolved_property_name(
+        &self,
+        id: gleaph_graph_kernel::entry::PropertyId,
+    ) -> Option<&str> {
+        self.resolved_properties?
+            .properties
+            .iter()
+            .find(|property| property.id == id)
+            .map(|property| property.name.as_str())
+    }
+
     pub(crate) fn resolved_property_id(
         &self,
         name: &str,

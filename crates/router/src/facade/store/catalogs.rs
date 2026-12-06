@@ -34,7 +34,7 @@ use leaph_gql::type_check::{
     GraphTypePropertySchema, PropertySchema, collect_graph_type_vocabulary,
 };
 use leaph_gql_planner::plan::{PlanOp, RemovePlanItem};
-use leaph_gql_planner::{LabelUseIntent, PhysicalPlan, PropertyUseIntent};
+use leaph_gql_planner::{LabelUseIntent, PhysicalPlan, PropertyNameUse, PropertyUseIntent};
 
 use super::{RouterStore, validate_metadata_name};
 use std::collections::BTreeMap;
@@ -1305,7 +1305,9 @@ impl RouterStore {
     }
 
     /// Resolves every property name `plans` use into ids for graph `graph_id`: properties a plan
-    /// only reads must already exist, properties it may create are interned.
+    /// only reads must already exist, properties it may create are interned. A plan that reads
+    /// the names of whatever properties an element has (`keys`, `properties`) gets every property
+    /// of the graph, as a shard keeps no names.
     ///
     /// # Errors
     ///
@@ -1318,8 +1320,12 @@ impl RouterStore {
         plans: &[PhysicalPlan],
     ) -> Result<ResolvedPropertyTable, RouterError> {
         let mut out = ResolvedPropertyTable::default();
+        let mut names = PropertyNameUse::Listed;
         for plan in plans {
             let uses = plan.property_uses();
+            if uses.names == PropertyNameUse::Every {
+                names = PropertyNameUse::Every;
+            }
             for (name, intent) in uses.properties {
                 validate_metadata_name(&name)?;
                 let id = match intent {
@@ -1339,6 +1345,18 @@ impl RouterStore {
                     });
                 }
             }
+        }
+        if names == PropertyNameUse::Every {
+            ROUTER_PROPERTY_CATALOG.with_borrow(|catalog| {
+                for id in catalog.iter_ids_for_graph(graph_id) {
+                    if out.properties.iter().any(|entry| entry.id == id) {
+                        continue;
+                    }
+                    if let Some(name) = catalog.get_name(graph_id, id) {
+                        out.properties.push(ResolvedProperty { name, id });
+                    }
+                }
+            });
         }
         Ok(out)
     }

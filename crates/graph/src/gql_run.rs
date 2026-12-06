@@ -3096,6 +3096,95 @@ mod tests {
         );
     }
 
+    /// Cypher's string and list functions, on values, on bound elements and in written values.
+    #[test]
+    fn cypher_string_and_list_functions_evaluate() {
+        let store = GraphStore::new();
+        let params = BTreeMap::new();
+        // The Router's table for a plan that calls `keys` or `properties`: every property.
+        let properties = gleaph_graph_kernel::plan_exec::ResolvedPropertyTable {
+            properties: ["name", "age", "w", "l", "s"]
+                .into_iter()
+                .map(|name| gleaph_graph_kernel::plan_exec::ResolvedProperty {
+                    name: name.to_owned(),
+                    id: crate::test_labels::property_id_for_name(name),
+                })
+                .collect(),
+        };
+        let run = |gql: &str| {
+            let context = GqlExecutionContext {
+                resolved_properties: Some(properties.clone()),
+                ..GqlExecutionContext::default()
+            };
+            let mode = if gql.contains("INSERT") || gql.contains("SET") {
+                GqlCanisterExecutionMode::Update
+            } else {
+                GqlCanisterExecutionMode::CompositeQuery
+            };
+            pollster::block_on(run_adhoc_gql(store, gql, &params, None, mode, context))
+                .map(|outcome| outcome.rows)
+        };
+        let value = |gql: &str| {
+            let rows = run(gql).unwrap_or_else(|err| panic!("{gql}: {err:?}"));
+            let [row] = rows.as_slice() else {
+                panic!("{gql}: one row expected, got {rows:?}");
+            };
+            row.get("v")
+                .cloned()
+                .unwrap_or_else(|| panic!("{gql}: no column v"))
+        };
+        let text = |s: &str| Value::Text(s.to_owned());
+        let texts = |items: &[&str]| Value::List(items.iter().map(|s| text(s)).collect());
+        let ints = |items: &[i64]| Value::List(items.iter().copied().map(Value::Int64).collect());
+        for (query, expected) in [
+            ("RETURN replace('banana', 'an', 'o') AS v", text("booa")),
+            ("RETURN split('a,b,c', ',') AS v", texts(&["a", "b", "c"])),
+            ("RETURN substring('hello', 1, 3) AS v", text("ell")),
+            ("RETURN substring('hello', 2) AS v", text("llo")),
+            ("RETURN reverse('abc') AS v", text("cba")),
+            ("RETURN reverse([1, 2, 3]) AS v", ints(&[3, 2, 1])),
+            ("RETURN range(1, 5, 2) AS v", ints(&[1, 3, 5])),
+            ("RETURN head([4, 5]) AS v", Value::Int64(4)),
+            ("RETURN last([4, 5]) AS v", Value::Int64(5)),
+            ("RETURN head([]) AS v", Value::Null),
+            ("RETURN tail([4, 5, 6]) AS v", ints(&[5, 6])),
+            ("RETURN replace(NULL, 'a', 'b') AS v", Value::Null),
+            (
+                "RETURN [x IN range(1, 4) WHERE mod(x, 2) = 0 | x * 10] AS v",
+                ints(&[20, 40]),
+            ),
+        ] {
+            assert_eq!(value(query), expected, "{query}");
+        }
+        assert!(run("RETURN range(1, 3, 0) AS v").is_err());
+        assert!(run("RETURN substring('abc', -1) AS v").is_err());
+
+        // Elements: keys and properties read the stored properties.
+        run("INSERT (:Fp {name: 'a', age: 3})-[:Fk {w: 1}]->(:Fp {name: 'b'})").unwrap();
+        let keys = value("MATCH (n:Fp {name: 'a'}) RETURN keys(n) AS v");
+        let Value::List(mut keys) = keys else {
+            panic!("keys(n) is a list, got {keys:?}");
+        };
+        keys.sort_by_key(|key| format!("{key:?}"));
+        assert_eq!(keys, [text("age"), text("name")]);
+        assert_eq!(
+            value("MATCH (n:Fp {name: 'b'}) RETURN properties(n).name AS v"),
+            text("b")
+        );
+        assert_eq!(
+            value("MATCH (:Fp)-[e:Fk]->(:Fp) RETURN keys(e) AS v"),
+            texts(&["w"])
+        );
+        assert_eq!(value("RETURN keys({x: 1, y: 2}) AS v"), texts(&["x", "y"]));
+
+        // Written values: alone, and reading the row.
+        run("INSERT (:Fw {l: tail([1, 2, 3]), s: reverse('ab')})").unwrap();
+        assert_eq!(value("MATCH (n:Fw) RETURN n.l AS v"), ints(&[2, 3]));
+        assert_eq!(value("MATCH (n:Fw) RETURN n.s AS v"), text("ba"));
+        run("MATCH (n:Fw) SET n.s = replace(n.s, 'b', 'c')").unwrap();
+        assert_eq!(value("MATCH (n:Fw) RETURN n.s AS v"), text("ca"));
+    }
+
     /// A write after independent groups runs on the joined rows: `FOR` before an unrelated
     /// `MATCH`, and two unrelated `MATCH`es, both reach the write with every variable bound.
     #[test]
