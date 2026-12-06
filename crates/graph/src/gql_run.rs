@@ -3066,6 +3066,22 @@ mod tests {
         ] {
             assert_eq!(value(query), expected, "{query}");
         }
+        assert_eq!(
+            value("RETURN reduce(acc = 0, x IN [1, 2, 3] | acc + x) AS v"),
+            Value::Int64(6)
+        );
+        assert_eq!(
+            value("RETURN reduce(s = '', x IN ['a', 'b'] | s || x) AS v"),
+            Value::Text("ab".into())
+        );
+        assert_eq!(
+            value("RETURN reduce(acc = 1, x IN NULL | acc + x) AS v"),
+            Value::Null
+        );
+        assert_eq!(
+            value("LET acc = 100 RETURN reduce(acc = 0, x IN [1, 2] | acc + x) + acc AS v"),
+            Value::Int64(103)
+        );
         run("INSERT (:Lw {l: [x IN [1, 2] | x * 3]})");
         assert_eq!(value("MATCH (n:Lw) RETURN n.l AS v"), ints(&[3, 6]));
         // Over properties of matched vertices, in a filter and a projection.

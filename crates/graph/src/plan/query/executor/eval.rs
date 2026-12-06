@@ -787,6 +787,23 @@ impl QueryExprEvaluator<'_> {
                 list,
                 predicate,
             } => eval_list_predicate(self, row, *quantifier, variable, list, predicate),
+            #[cfg(feature = "cypher")]
+            ExprKind::Reduce {
+                accumulator,
+                init,
+                variable,
+                list,
+                step,
+            } => {
+                let mut value = self.eval_expr(row, init)?;
+                let Some(rows) = element_rows(self, row, variable, list)? else {
+                    return Ok(Value::Null);
+                };
+                for element in rows {
+                    value = self.eval_expr(&element.with_element(accumulator, value), step)?;
+                }
+                Ok(value)
+            }
             ExprKind::Cardinality { expr, .. } => {
                 if let ExprKind::Variable(name) = &expr.kind {
                     match row.get(name.as_str()) {

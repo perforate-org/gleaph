@@ -582,7 +582,9 @@ fn binds_elements(expr: &Expr) -> bool {
     #[cfg(feature = "cypher")]
     if matches!(
         expr.kind,
-        ExprKind::ListComprehension { .. } | ExprKind::ListPredicate { .. }
+        ExprKind::ListComprehension { .. }
+            | ExprKind::ListPredicate { .. }
+            | ExprKind::Reduce { .. }
     ) {
         return true;
     }
