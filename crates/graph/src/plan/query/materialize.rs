@@ -8,7 +8,7 @@ use leaph_gql_planner::{OutputBindingKind, OutputColumn, OutputSchema};
 
 use super::error::PlanQueryError;
 use super::executor::{
-    PlanQueryRow, VertexProperties, binding_to_value_with, path_binding_to_value,
+    ElementNames, PlanQueryRow, VertexProperties, binding_to_value_with, path_binding_to_value,
 };
 use crate::facade::GraphStore;
 use crate::plan::query::{PathBinding, PlanBinding};
@@ -24,24 +24,31 @@ pub struct PlanQueryBindings {
 pub(crate) struct MaterializeCtx<'a> {
     store: &'a GraphStore,
     element_id_key: &'a ElementIdEncodingKey,
+    names: ElementNames<'a>,
     path_cache: HashMap<(usize, usize), Value>,
     /// The rows' vertex properties, read ahead in one sweep.
     vertex_properties: VertexProperties,
 }
 
 impl<'a> MaterializeCtx<'a> {
-    pub(crate) fn new(store: &'a GraphStore, element_id_key: &'a ElementIdEncodingKey) -> Self {
-        Self::reading_ahead(store, element_id_key, VertexProperties::default())
+    pub(crate) fn new(
+        store: &'a GraphStore,
+        element_id_key: &'a ElementIdEncodingKey,
+        names: ElementNames<'a>,
+    ) -> Self {
+        Self::reading_ahead(store, element_id_key, names, VertexProperties::default())
     }
 
     fn reading_ahead(
         store: &'a GraphStore,
         element_id_key: &'a ElementIdEncodingKey,
+        names: ElementNames<'a>,
         vertex_properties: VertexProperties,
     ) -> Self {
         Self {
             store,
             element_id_key,
+            names,
             path_cache: HashMap::new(),
             vertex_properties,
         }
@@ -51,7 +58,7 @@ impl<'a> MaterializeCtx<'a> {
         binding_to_value_with(
             self.store,
             self.element_id_key,
-            None,
+            self.names,
             binding,
             &self.vertex_properties,
         )
@@ -105,6 +112,7 @@ fn single_path_output_column(schema: &OutputSchema) -> Option<&OutputColumn> {
 pub(crate) fn materialize_plan_rows(
     store: &GraphStore,
     element_id_key: &ElementIdEncodingKey,
+    names: ElementNames<'_>,
     rows: &[PlanQueryRow],
     schema: &OutputSchema,
 ) -> Result<Vec<std::collections::BTreeMap<String, Value>>, PlanQueryError> {
@@ -132,7 +140,7 @@ pub(crate) fn materialize_plan_rows(
             .collect()
     };
     let vertex_properties = VertexProperties::of_bindings(store, output);
-    let mut ctx = MaterializeCtx::reading_ahead(store, element_id_key, vertex_properties);
+    let mut ctx = MaterializeCtx::reading_ahead(store, element_id_key, names, vertex_properties);
     let mut out = Vec::with_capacity(rows.len());
 
     if schema.hydrates_all_row_bindings() {
@@ -140,6 +148,7 @@ pub(crate) fn materialize_plan_rows(
             out.push(super::executor::value_row_with(
                 store,
                 element_id_key,
+                names,
                 row,
                 &ctx.vertex_properties,
             )?);
@@ -187,11 +196,12 @@ pub(crate) fn materialize_plan_rows(
 pub fn hydrate_plan_rows(
     store: &GraphStore,
     element_id_key: &ElementIdEncodingKey,
+    names: ElementNames<'_>,
     bindings: &PlanQueryBindings,
     schema: &OutputSchema,
 ) -> Result<super::executor::PlanQueryResult, PlanQueryError> {
     Ok(super::executor::PlanQueryResult {
-        rows: materialize_plan_rows(store, element_id_key, &bindings.rows, schema)?,
+        rows: materialize_plan_rows(store, element_id_key, names, &bindings.rows, schema)?,
     })
 }
 
@@ -213,6 +223,7 @@ mod tests {
         let out = materialize_plan_rows(
             &store,
             &ElementIdEncodingKey::host_test_fixture(),
+            ElementNames::default(),
             &[row],
             &OutputSchema::default(),
         )
@@ -238,6 +249,7 @@ mod tests {
         let out = materialize_plan_rows(
             &store,
             &ElementIdEncodingKey::host_test_fixture(),
+            ElementNames::default(),
             &[row],
             &schema,
         )
@@ -263,6 +275,7 @@ mod tests {
         let out = materialize_plan_rows(
             &store,
             &ElementIdEncodingKey::host_test_fixture(),
+            ElementNames::default(),
             &[row],
             &schema,
         )
@@ -287,6 +300,7 @@ mod tests {
         let out = materialize_plan_rows(
             &store,
             &ElementIdEncodingKey::host_test_fixture(),
+            ElementNames::default(),
             &[row],
             &schema,
         )
@@ -313,6 +327,7 @@ mod tests {
         let out = materialize_plan_rows(
             &store,
             &ElementIdEncodingKey::host_test_fixture(),
+            ElementNames::default(),
             &[row],
             &schema,
         )

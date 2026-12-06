@@ -1563,6 +1563,7 @@ async fn run_wire_plans_inner(
                             &crate::element_id_encoding::resolve_or_host_fixture(
                                 execution.element_id_encoding_key(),
                             ),
+                            execution.element_names(),
                             &outcome.rows,
                         )?,
                     };
@@ -1666,6 +1667,8 @@ pub(crate) async fn run_wire_plans_last_read_row_count(
             let element_id_key = crate::element_id_encoding::resolve_or_host_fixture(
                 execution.element_id_encoding_key(),
             );
+            let resolved_labels = execution.resolved_labels.clone();
+            let resolved_properties = execution.resolved_properties.clone();
             let _phase_t0 = current_instruction_counter();
             let run_result = run_wire_plans_inner(
                 WirePlanRun {
@@ -1727,6 +1730,10 @@ pub(crate) async fn run_wire_plans_last_read_row_count(
                 let materialized = PlanQueryResult::try_from_plan_rows(
                     store,
                     &element_id_key,
+                    crate::plan::ElementNames::new(
+                        resolved_labels.as_ref(),
+                        resolved_properties.as_ref(),
+                    ),
                     &run.last_read_plan_rows,
                 )?;
                 let wire = crate::plan::ic_wire_from_plan_query_result(&materialized)
@@ -3356,6 +3363,88 @@ mod tests {
         }
     }
 
+    /// A vertex or edge returned whole is named from the Router's tables, which list every label
+    /// and property for such a plan: its labels and property names, not their numbers.
+    #[test]
+    fn whole_elements_are_named_from_the_router_tables() {
+        use crate::test_labels::{edge_label_id_for_name, vertex_label_id_for_name};
+        use gleaph_graph_kernel::plan_exec::{
+            ResolvedEdgeLabel, ResolvedLabelTable, ResolvedProperty, ResolvedPropertyTable,
+            ResolvedVertexLabel,
+        };
+        let store = GraphStore::new();
+        let execution = GqlExecutionContext {
+            resolved_labels: Some(ResolvedLabelTable {
+                vertex: vec![ResolvedVertexLabel {
+                    name: "Wn".to_owned(),
+                    id: vertex_label_id_for_name("Wn"),
+                }],
+                edge: vec![ResolvedEdgeLabel::new(
+                    "Wk",
+                    edge_label_id_for_name("Wk"),
+                    gleaph_graph_kernel::entry::EdgeInlinePropertyProfile::no_inline_property(),
+                )],
+            }),
+            resolved_properties: Some(ResolvedPropertyTable {
+                properties: ["name", "w"]
+                    .into_iter()
+                    .map(|name| ResolvedProperty {
+                        name: name.to_owned(),
+                        id: crate::test_labels::property_id_for_name(name),
+                    })
+                    .collect(),
+            }),
+            ..GqlExecutionContext::default()
+        };
+        let run = |gql: &str, mode| {
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &BTreeMap::new(),
+                None,
+                mode,
+                execution.clone(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+            .rows
+        };
+        run(
+            "INSERT (:Wn {name: 'a'})-[:Wk {w: 1}]->(:Wn {name: 'b'})",
+            GqlCanisterExecutionMode::Update,
+        );
+        let field = |record: &Value, name: &str| -> Value {
+            let Value::Record(fields) = record else {
+                panic!("a record, got {record:?}");
+            };
+            fields
+                .iter()
+                .find_map(|(field, value)| (field == name).then(|| value.clone()))
+                .unwrap_or_else(|| panic!("no field {name} in {record:?}"))
+        };
+        let rows = run(
+            "MATCH (n:Wn {name: 'a'})-[e:Wk]->() RETURN n, e",
+            GqlCanisterExecutionMode::CompositeQuery,
+        );
+        let [row] = rows.as_slice() else {
+            panic!("one row, got {rows:?}");
+        };
+        let vertex = row.get("n").expect("n");
+        assert_eq!(
+            field(vertex, "labels"),
+            Value::List(vec![Value::Text("Wn".into())])
+        );
+        assert_eq!(
+            field(vertex, "properties"),
+            Value::Record(vec![("name".into(), Value::Text("a".into()))])
+        );
+        let edge = row.get("e").expect("e");
+        assert_eq!(field(edge, "label"), Value::Text("Wk".into()));
+        assert_eq!(
+            field(edge, "properties"),
+            Value::Record(vec![("w".into(), Value::Int64(1))])
+        );
+    }
+
     #[test]
     fn edge_endpoint_labels_are_enforced() {
         use crate::test_labels::{edge_label_id_for_name, vertex_label_id_for_name};
@@ -4569,6 +4658,7 @@ mod tests {
         let from_rows = PlanQueryResult::try_from_plan_rows(
             &store,
             &ElementIdEncodingKey::host_test_fixture(),
+            crate::plan::ElementNames::default(),
             &binding_rows,
         )
         .expect("materialize");

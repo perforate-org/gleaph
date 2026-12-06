@@ -593,11 +593,11 @@ mod tests {
             assert_eq!(scanned, expected, "limit {limit}");
         }
         let ids: Vec<VertexId> = vertices[5..30].to_vec();
-        let alone: Vec<Value> = ids
+        let alone: Vec<Vec<(PropertyId, Value)>> = ids
             .iter()
-            .map(|&vertex| store.vertex_properties_gql_record(vertex))
+            .map(|&vertex| store.vertex_property_fields(vertex))
             .collect();
-        assert_eq!(store.vertex_properties_gql_records(&ids), Some(alone));
+        assert_eq!(store.vertex_property_fields_swept(&ids), Some(alone));
     }
 
     /// An index on a property with a column sees each change against the value it replaces,

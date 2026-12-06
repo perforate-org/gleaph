@@ -107,16 +107,9 @@ pub(crate) struct QueryExprEvaluator<'a> {
 }
 
 impl QueryExprEvaluator<'_> {
-    /// The name the Router resolved for property `id`, if it sent one.
-    pub(crate) fn resolved_property_name(
-        &self,
-        id: gleaph_graph_kernel::entry::PropertyId,
-    ) -> Option<&str> {
-        self.resolved_properties?
-            .properties
-            .iter()
-            .find(|property| property.id == id)
-            .map(|property| property.name.as_str())
+    /// How this evaluation names the labels and properties of elements it hands over.
+    pub(crate) fn names(&self) -> super::eval::ElementNames<'_> {
+        super::eval::ElementNames::new(self.resolved_labels, self.resolved_properties)
     }
 
     pub(crate) fn resolved_property_id(

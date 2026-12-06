@@ -14,6 +14,7 @@ mod wcoj;
 
 pub(crate) use super::sort_keys::compare_sort_keys;
 pub use bindings::EdgeBinding;
+pub use eval::ElementNames;
 pub(crate) use eval::{
     VertexProperties, binding_to_value, binding_to_value_with, eval_sort_expr, project_row,
     try_read_inline_edge_property, validate_and_decode_inline_struct, value_row_with,
@@ -106,10 +107,11 @@ impl PlanQueryResult {
     pub fn try_from_plan_rows(
         store: &GraphStore,
         element_id_key: &ElementIdEncodingKey,
+        names: ElementNames<'_>,
         rows: &[PlanQueryRow],
     ) -> Result<Self, PlanQueryError> {
         Ok(Self {
-            rows: materialize_plan_rows(store, element_id_key, rows)?,
+            rows: materialize_plan_rows(store, element_id_key, names, rows)?,
         })
     }
 }
@@ -239,9 +241,16 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
 pub fn materialize_plan_rows(
     store: &GraphStore,
     element_id_key: &ElementIdEncodingKey,
+    names: ElementNames<'_>,
     rows: &[PlanRow],
 ) -> Result<Vec<BTreeMap<String, Value>>, PlanQueryError> {
-    super::materialize::materialize_plan_rows(store, element_id_key, rows, &OutputSchema::default())
+    super::materialize::materialize_plan_rows(
+        store,
+        element_id_key,
+        names,
+        rows,
+        &OutputSchema::default(),
+    )
 }
 
 /// Hydrate binding rows into value rows shaped by `schema`'s output columns (all bindings when
@@ -254,10 +263,11 @@ pub fn materialize_plan_rows(
 pub fn materialize_plan_rows_for_schema(
     store: &GraphStore,
     element_id_key: &ElementIdEncodingKey,
+    names: ElementNames<'_>,
     rows: &[PlanRow],
     schema: &OutputSchema,
 ) -> Result<Vec<BTreeMap<String, Value>>, PlanQueryError> {
-    super::materialize::materialize_plan_rows(store, element_id_key, rows, schema)
+    super::materialize::materialize_plan_rows(store, element_id_key, names, rows, schema)
 }
 
 /// Execute a read plan and hydrate its rows against the plan's output schema.
@@ -278,10 +288,13 @@ pub async fn execute_plan_query(
 ) -> Result<PlanQueryResult, PlanQueryError> {
     let element_id_key =
         crate::element_id_encoding::resolve_or_host_fixture(execution.element_id_encoding_key());
+    let resolved_labels = execution.resolved_labels.clone();
+    let resolved_properties = execution.resolved_properties.clone();
     let bindings = execute_plan_query_bindings(store, plan, parameters, index, execution).await?;
     super::materialize::hydrate_plan_rows(
         store,
         &element_id_key,
+        ElementNames::new(resolved_labels.as_ref(), resolved_properties.as_ref()),
         &super::materialize::PlanQueryBindings { rows: bindings },
         plan.output(),
     )

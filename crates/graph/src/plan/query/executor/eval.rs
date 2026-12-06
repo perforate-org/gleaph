@@ -16,7 +16,7 @@ use gleaph_graph_kernel::entry::{EdgeLabelId, EdgeSlotIndex, PropertyId};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::path::GraphPathVertexId;
 use gleaph_graph_kernel::plan_exec::{
-    ResolvedInlineSchema, ResolvedInlineStructField, ResolvedLabelTable,
+    ResolvedInlineSchema, ResolvedInlineStructField, ResolvedLabelTable, ResolvedPropertyTable,
 };
 use leaph_gql::Value;
 #[cfg(feature = "cypher")]
@@ -40,7 +40,7 @@ use super::path::{
     catalog_label_from_lara, edge_element_id_bytes, local_shard_id, path_binding_to_value,
     vertex_element_id_bytes,
 };
-use crate::facade::GraphStore;
+use crate::facade::{GraphStore, PropertyNames};
 use crate::gql_execution_context::try_eval_runtime_function_call;
 #[cfg(feature = "cypher")]
 use crate::plan::expr_evaluator::eval_string_predicate_expr;
@@ -72,7 +72,7 @@ pub(crate) fn eval_sort_expr(
                 Some(binding) => binding_to_value(
                     evaluator.store,
                     &evaluator.element_id_key,
-                    evaluator.resolved_labels,
+                    evaluator.names(),
                     binding,
                 ),
                 None => Err(PlanQueryError::MissingBinding {
@@ -186,7 +186,7 @@ fn eval_list_index_value(
         let idx = list_index_to_i64(&index_value)?;
         return match row.get(name.as_str()) {
             Some(PlanBinding::EdgeGroup(edges)) => edge_group_element_at_index(edges, idx)
-                .map(|edge| edge_to_value(evaluator.store, evaluator.resolved_labels, edge.clone()))
+                .map(|edge| edge_to_value(evaluator.store, evaluator.names(), edge.clone()))
                 .transpose()?
                 .map_or(Ok(Value::Null), Ok),
             Some(PlanBinding::VertexGroup(vertices)) => {
@@ -194,7 +194,7 @@ fn eval_list_index_value(
                     .map(|vertex_id| {
                         vertex_to_value(
                             evaluator.store,
-                            evaluator.resolved_labels,
+                            evaluator.names(),
                             vertex_id,
                             &VertexProperties::default(),
                         )
@@ -214,7 +214,7 @@ fn eval_list_index_value(
                 let value = binding_to_value(
                     evaluator.store,
                     &evaluator.element_id_key,
-                    evaluator.resolved_labels,
+                    evaluator.names(),
                     binding,
                 )?;
                 list_index_into_value(&value, idx)
@@ -462,7 +462,7 @@ impl QueryExprEvaluator<'_> {
             ExprKind::Variable(name) => binding_to_value(
                 self.store,
                 &self.element_id_key,
-                self.resolved_labels,
+                self.names(),
                 row.get(name)
                     .ok_or_else(|| PlanQueryError::MissingBinding {
                         variable: name.clone(),
@@ -824,7 +824,7 @@ impl QueryExprEvaluator<'_> {
                             let value = binding_to_value(
                                 self.store,
                                 &self.element_id_key,
-                                self.resolved_labels,
+                                self.names(),
                                 binding,
                             )?;
                             if let Value::List(items) = value {
@@ -1313,9 +1313,8 @@ impl QueryExprEvaluator<'_> {
         })
     }
 
-    /// The properties of the vertex or edge `name` binds, as a record named by the Router's
-    /// property table (the Router sends every name for a plan that calls `keys` or
-    /// `properties`); any other binding's value.
+    /// The properties of the vertex or edge `name` binds, as a record; any other binding's
+    /// value.
     #[cfg(feature = "cypher")]
     fn element_properties(&self, row: &PlanRow, name: &str) -> Result<Value, PlanQueryError> {
         let binding = row
@@ -1329,25 +1328,10 @@ impl QueryExprEvaluator<'_> {
                 edge.resolved_canonical_handle(self.store)?,
             ),
             other => {
-                return binding_to_value(
-                    self.store,
-                    &self.element_id_key,
-                    self.resolved_labels,
-                    other,
-                );
+                return binding_to_value(self.store, &self.element_id_key, self.names(), other);
             }
         };
-        Ok(Value::Record(
-            fields
-                .into_iter()
-                .map(|(id, value)| {
-                    let name = self
-                        .resolved_property_name(id)
-                        .map_or_else(|| self.store.gql_field_name(id), str::to_owned);
-                    (name, value)
-                })
-                .collect(),
-        ))
+        Ok(self.store.gql_record(fields, self.names().properties))
     }
 
     /// Evaluate the GQL `type()` runtime function (a [`ExprKind::FunctionCall`]).
@@ -1449,7 +1433,7 @@ pub(crate) fn project_row(
             let value = binding_to_value(
                 evaluator.store,
                 &evaluator.element_id_key,
-                evaluator.resolved_labels,
+                evaluator.names(),
                 binding,
             )?;
             out.introduce(name.to_string(), PlanBinding::Value(value))?;
@@ -1525,20 +1509,21 @@ pub(crate) fn expression_name(expr: &Expr) -> String {
 pub(crate) fn value_row_with(
     store: &GraphStore,
     key: &ElementIdEncodingKey,
+    names: ElementNames<'_>,
     row: &PlanRow,
     properties: &VertexProperties,
 ) -> Result<BTreeMap<String, Value>, PlanQueryError> {
     if row.binding_count() == 1
         && let Some((name, binding)) = row.iter().next()
     {
-        let value = binding_to_value_with(store, key, None, binding, properties)?;
+        let value = binding_to_value_with(store, key, names, binding, properties)?;
         let mut out = BTreeMap::new();
         out.insert(name.to_string(), value);
         return Ok(out);
     }
     row.iter()
         .map(|(name, binding)| {
-            binding_to_value_with(store, key, None, binding, properties)
+            binding_to_value_with(store, key, names, binding, properties)
                 .map(|value| (name.to_string(), value))
         })
         .collect()
@@ -1553,7 +1538,7 @@ const READ_AHEAD_MIN_VERTICES: usize = 64;
 #[derive(Default)]
 pub(crate) struct VertexProperties {
     ids: Vec<VertexId>,
-    records: RefCell<Vec<Option<Value>>>,
+    records: RefCell<Vec<Option<Vec<(PropertyId, Value)>>>>,
 }
 
 impl VertexProperties {
@@ -1572,7 +1557,7 @@ impl VertexProperties {
         }
         vertex_ids.sort_unstable();
         vertex_ids.dedup();
-        match store.vertex_properties_gql_records(&vertex_ids) {
+        match store.vertex_property_fields_swept(&vertex_ids) {
             Some(records) => Self {
                 ids: vertex_ids,
                 records: RefCell::new(records.into_iter().map(Some).collect()),
@@ -1604,42 +1589,59 @@ impl VertexProperties {
         Self::read_ahead(store, ids)
     }
 
-    fn of(&self, store: &GraphStore, vertex_id: VertexId) -> Value {
-        self.ids
+    /// The properties record of `vertex_id`, named by `names`.
+    fn of(&self, store: &GraphStore, vertex_id: VertexId, names: PropertyNames<'_>) -> Value {
+        let fields = self
+            .ids
             .binary_search(&vertex_id)
             .ok()
             .and_then(|at| self.records.borrow_mut().get_mut(at).and_then(Option::take))
-            .unwrap_or_else(|| store.vertex_properties_gql_record(vertex_id))
+            .unwrap_or_else(|| store.vertex_property_fields(vertex_id));
+        store.gql_record(fields, names)
+    }
+}
+
+/// How a shard names the labels and properties of the elements it hands over: from the
+/// Router's tables for the plan, else by number.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ElementNames<'a> {
+    labels: Option<&'a ResolvedLabelTable>,
+    properties: PropertyNames<'a>,
+}
+
+impl<'a> ElementNames<'a> {
+    /// Names from the Router's `labels` and `properties` tables, when it sent them.
+    #[must_use]
+    pub fn new(
+        labels: Option<&'a ResolvedLabelTable>,
+        properties: Option<&'a ResolvedPropertyTable>,
+    ) -> Self {
+        Self {
+            labels,
+            properties: PropertyNames::new(properties),
+        }
     }
 }
 
 pub(crate) fn binding_to_value(
     store: &GraphStore,
     key: &ElementIdEncodingKey,
-    resolved_labels: Option<&ResolvedLabelTable>,
+    names: ElementNames<'_>,
     binding: &PlanBinding,
 ) -> Result<Value, PlanQueryError> {
-    binding_to_value_with(
-        store,
-        key,
-        resolved_labels,
-        binding,
-        &VertexProperties::default(),
-    )
+    binding_to_value_with(store, key, names, binding, &VertexProperties::default())
 }
 
 /// [`binding_to_value`] with vertex properties read ahead for many rows.
 pub(crate) fn binding_to_value_with(
     store: &GraphStore,
     key: &ElementIdEncodingKey,
-    resolved_labels: Option<&ResolvedLabelTable>,
+    names: ElementNames<'_>,
     binding: &PlanBinding,
     properties: &VertexProperties,
 ) -> Result<Value, PlanQueryError> {
     match binding {
-        PlanBinding::Vertex(vertex_id) => {
-            vertex_to_value(store, resolved_labels, *vertex_id, properties)
-        }
+        PlanBinding::Vertex(vertex_id) => vertex_to_value(store, names, *vertex_id, properties),
         PlanBinding::RemoteVertex(vertex_id) => Ok(Value::Record(vec![
             (
                 "id".to_owned(),
@@ -1651,19 +1653,19 @@ pub(crate) fn binding_to_value_with(
             ),
             ("remote".to_owned(), Value::Bool(true)),
         ])),
-        PlanBinding::Edge(edge) => edge_to_value(store, resolved_labels, edge.clone()),
+        PlanBinding::Edge(edge) => edge_to_value(store, names, edge.clone()),
         PlanBinding::EdgeGroup(edges) => Ok(Value::List(
             edges
                 .iter()
                 .cloned()
-                .map(|edge| edge_to_value(store, resolved_labels, edge))
+                .map(|edge| edge_to_value(store, names, edge))
                 .collect::<Result<Vec<_>, _>>()?,
         )),
         PlanBinding::VertexGroup(vertices) => Ok(Value::List(
             vertices
                 .iter()
                 .copied()
-                .map(|vertex_id| vertex_to_value(store, resolved_labels, vertex_id, properties))
+                .map(|vertex_id| vertex_to_value(store, names, vertex_id, properties))
                 .collect::<Result<Vec<_>, _>>()?,
         )),
         PlanBinding::Value(value) => Ok(value.clone()),
@@ -1679,7 +1681,7 @@ pub(crate) fn binding_to_value_with(
 
 fn vertex_to_value(
     store: &GraphStore,
-    resolved_labels: Option<&ResolvedLabelTable>,
+    names: ElementNames<'_>,
     vertex_id: VertexId,
     properties: &VertexProperties,
 ) -> Result<Value, PlanQueryError> {
@@ -1690,9 +1692,9 @@ fn vertex_to_value(
             variable: format!("vertex {vertex_id:?}"),
         })?;
 
-    let labels = store.vertex_label_gql_list(vertex_id, resolved_labels);
+    let labels = store.vertex_label_gql_list(vertex_id, names.labels);
 
-    let properties_value = properties.of(store, vertex_id);
+    let properties_value = properties.of(store, vertex_id, names.properties);
 
     Ok(Value::Record(vec![
         ("id".to_owned(), Value::Uint64(u64::from(vertex_id))),
@@ -1703,7 +1705,7 @@ fn vertex_to_value(
 
 fn edge_to_value(
     store: &GraphStore,
-    resolved_labels: Option<&ResolvedLabelTable>,
+    names: ElementNames<'_>,
     binding: EdgeBinding,
 ) -> Result<Value, PlanQueryError> {
     let handle = binding.handle;
@@ -1732,7 +1734,8 @@ fn edge_to_value(
             if catalog_id.raw() == 0 {
                 Value::Null
             } else {
-                resolved_labels
+                names
+                    .labels
                     .and_then(|labels| {
                         labels
                             .edge
@@ -1747,11 +1750,15 @@ fn edge_to_value(
             "undirected".to_owned(),
             Value::Bool(storage.is_undirected()),
         ),
-        ("properties".to_owned(), {
-            store.edge_properties_gql_record_at_canonical_handle(
-                binding.resolved_canonical_handle(store)?,
-            )
-        }),
+        (
+            "properties".to_owned(),
+            store.gql_record(
+                store.edge_property_fields_at_canonical_handle(
+                    binding.resolved_canonical_handle(store)?,
+                ),
+                names.properties,
+            ),
+        ),
     ]))
 }
 
@@ -2011,15 +2018,28 @@ mod tests {
         let layout = Rc::new(BindingLayout::single("slot".into()));
 
         let empty = PlanRow::with_layout(Rc::clone(&layout));
-        let values = super::value_row_with(&store, &key, &empty, &properties).expect("values");
+        let values = super::value_row_with(
+            &store,
+            &key,
+            super::ElementNames::default(),
+            &empty,
+            &properties,
+        )
+        .expect("values");
         assert!(values.is_empty());
 
         let mut unbound_slot = PlanRow::with_layout(Rc::clone(&layout));
         unbound_slot
             .introduce("extra".into(), PlanBinding::Value(Value::Int64(1)))
             .expect("introduce");
-        let values =
-            super::value_row_with(&store, &key, &unbound_slot, &properties).expect("values");
+        let values = super::value_row_with(
+            &store,
+            &key,
+            super::ElementNames::default(),
+            &unbound_slot,
+            &properties,
+        )
+        .expect("values");
         assert_eq!(values.get("extra"), Some(&Value::Int64(1)));
         assert_eq!(values.len(), 1);
 
@@ -2028,7 +2048,14 @@ mod tests {
         bound_slot
             .introduce("extra".into(), PlanBinding::Value(Value::Int64(3)))
             .expect("introduce");
-        let values = super::value_row_with(&store, &key, &bound_slot, &properties).expect("values");
+        let values = super::value_row_with(
+            &store,
+            &key,
+            super::ElementNames::default(),
+            &bound_slot,
+            &properties,
+        )
+        .expect("values");
         assert_eq!(values.get("slot"), Some(&Value::Int64(2)));
         assert_eq!(values.get("extra"), Some(&Value::Int64(3)));
     }

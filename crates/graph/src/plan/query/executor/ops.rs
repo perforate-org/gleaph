@@ -409,7 +409,9 @@ fn inline_bindings_match(
     if left == right {
         return Ok(true);
     }
-    Ok(binding_to_value(store, key, None, left)? == binding_to_value(store, key, None, right)?)
+    // Element identity: names do not matter.
+    let names = crate::plan::ElementNames::default();
+    Ok(binding_to_value(store, key, names, left)? == binding_to_value(store, key, names, right)?)
 }
 
 async fn execute_inline_procedure_call(

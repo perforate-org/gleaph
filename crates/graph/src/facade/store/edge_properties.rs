@@ -277,13 +277,6 @@ impl GraphStore {
         }))
     }
 
-    pub(crate) fn edge_properties_gql_record_at_canonical_handle(
-        &self,
-        handle: super::handle::EdgeHandle,
-    ) -> Value {
-        self.gql_record(self.edge_property_fields_at_canonical_handle(handle))
-    }
-
     /// The side-table properties of the edge at canonical `handle` by id, in stored order.
     pub(crate) fn edge_property_fields_at_canonical_handle(
         &self,
