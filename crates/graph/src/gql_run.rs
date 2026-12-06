@@ -2931,6 +2931,39 @@ mod tests {
         assert_eq!(run("MATCH (n:Mp) RETURN n"), 2);
     }
 
+    /// A write after independent groups runs on the joined rows: `FOR` before an unrelated
+    /// `MATCH`, and two unrelated `MATCH`es, both reach the write with every variable bound.
+    #[test]
+    fn writes_after_independent_groups_see_every_group() {
+        let store = GraphStore::new();
+        let params = BTreeMap::new();
+        let run = |gql: &str| {
+            let mode = if gql.contains("INSERT") || gql.contains("MERGE") {
+                GqlCanisterExecutionMode::Update
+            } else {
+                GqlCanisterExecutionMode::CompositeQuery
+            };
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &params,
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+            .rows
+            .len()
+        };
+        run("INSERT (:Ig {name: 'a'}), (:Ih {name: 'b'})");
+        run("FOR x IN [1, 2] MATCH (a:Ig), (b:Ih) INSERT (a)-[:IgK {x: x}]->(b)");
+        assert_eq!(run("MATCH (a:Ig)-[r:IgK]->(b:Ih) RETURN r"), 2);
+        run("MATCH (a:Ig) MATCH (b:Ih) INSERT (a)-[:IgL]->(b)");
+        assert_eq!(run("MATCH (a:Ig)-[r:IgL]->(b:Ih) RETURN r"), 1);
+        run("FOR x IN [1, 2] MATCH (a:Ig), (b:Ih) MERGE (a)-[r:IgM]->(b) ON MATCH SET r.again = x");
+        assert_eq!(run("MATCH (a)-[r:IgM]->(b) FILTER r.again = 2 RETURN r"), 1);
+    }
+
     /// SQL writes to an edge table (lowered by `leaph-sql`): `INSERT` names each endpoint by its
     /// label's key or by its id, fails as a whole when a value names no vertex, and `UPDATE`
     /// and `DELETE` change the edges a property filter picks.
