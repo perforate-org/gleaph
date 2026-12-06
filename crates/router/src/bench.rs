@@ -1423,7 +1423,7 @@ fn bench_graph_batch_chunk_len_for_dispatches_adversarial() -> canbench_rs::Benc
 }
 
 /// Two rankings of `window` vertices each, half of them in both lists (in another order), as a
-/// hybrid `SEARCH` round fuses them (ADR 0142).
+/// hybrid `SEARCH` round fuses them (ADR 0153).
 fn bench_rank_fusion(window: u32, scope: &'static str) -> canbench_rs::BenchResult {
     use gleaph_graph_kernel::federation::ShardId;
     use gleaph_graph_kernel::vector_index::VectorSubject;
@@ -1456,4 +1456,48 @@ fn bench_hybrid_rank_fusion_100() -> canbench_rs::BenchResult {
 #[bench(raw)]
 fn bench_hybrid_rank_fusion_4096() -> canbench_rs::BenchResult {
     bench_rank_fusion(4096, "hybrid_rank_fusion_4096")
+}
+
+/// The same two rankings with scores, fused by normalized score (`FUSE BY SCORE`, ADR 0153).
+fn bench_score_fusion(window: u32, scope: &'static str) -> canbench_rs::BenchResult {
+    use gleaph_graph_kernel::federation::ShardId;
+    use gleaph_graph_kernel::vector_index::VectorSubject;
+    let vertex = |vertex_id: u32| VectorSubject::Vertex {
+        shard_id: ShardId::new(0),
+        vertex_id,
+    };
+    let vector: Vec<(VectorSubject, f64)> = (0..window)
+        .map(|rank| (vertex(rank), -f64::from(rank) / f64::from(window)))
+        .collect();
+    let text: Vec<(VectorSubject, f64)> = (0..window)
+        .map(|rank| {
+            (
+                vertex(window / 2 + rank.wrapping_mul(7919) % window),
+                f64::from(window - rank) * 1000.0,
+            )
+        })
+        .collect();
+    canbench_rs::bench_fn(|| {
+        let _scope = canbench_rs::bench_scope(scope);
+        black_box(crate::rank_fusion::normalized_score_fusion(&[
+            crate::rank_fusion::Scored {
+                hits: black_box(&vector),
+                weight: crate::rank_fusion::FusionWeight::SCORE_VECTOR,
+            },
+            crate::rank_fusion::Scored {
+                hits: black_box(&text),
+                weight: crate::rank_fusion::FusionWeight::SCORE_TEXT,
+            },
+        ]));
+    })
+}
+
+#[bench(raw)]
+fn bench_hybrid_score_fusion_100() -> canbench_rs::BenchResult {
+    bench_score_fusion(100, "hybrid_score_fusion_100")
+}
+
+#[bench(raw)]
+fn bench_hybrid_score_fusion_4096() -> canbench_rs::BenchResult {
+    bench_score_fusion(4096, "hybrid_score_fusion_4096")
 }

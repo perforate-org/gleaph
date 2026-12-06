@@ -1986,14 +1986,21 @@ pub(crate) async fn rank_text(
     .map_err(RouterError::Internal)
 }
 
-/// The TEXT hits of one hybrid round as local vertex ids, best first under the `(score desc,
-/// key asc)` contract, at most `window` of them. Hits outside `among` (when the ranking was
-/// candidate-scoped) or repeated fail closed.
+/// One vertex of a TEXT ranking and its BM25 score (the text canister's fixed-point value).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct RankedText {
+    pub(crate) vertex: u32,
+    pub(crate) score: u32,
+}
+
+/// The TEXT hits of one hybrid round as local vertex ids with their scores, best first under
+/// the `(score desc, key asc)` contract, at most `window` of them. Hits outside `among` (when
+/// the ranking was candidate-scoped) or repeated fail closed.
 pub(crate) fn ranked_text_vertices(
     mut hits: Vec<TextHitWire>,
     among: Option<&[u64]>,
     window: u32,
-) -> Result<Vec<u32>, RouterError> {
+) -> Result<Vec<RankedText>, RouterError> {
     sort_hits_deterministically(&mut hits);
     let mut seen: HashSet<u64> = HashSet::new();
     let mut ranked = Vec::with_capacity(hits.len());
@@ -2010,12 +2017,16 @@ pub(crate) fn ranked_text_vertices(
                 hit.key
             )));
         }
-        ranked.push(u32::try_from(hit.key).map_err(|_| {
+        let vertex = u32::try_from(hit.key).map_err(|_| {
             RouterError::InvalidArgument(format!(
                 "text search document key {} does not fit a local vertex id",
                 hit.key
             ))
-        })?);
+        })?;
+        ranked.push(RankedText {
+            vertex,
+            score: hit.score,
+        });
     }
     ranked.truncate(usize::try_from(window).unwrap_or(usize::MAX));
     Ok(ranked)
@@ -2224,6 +2235,10 @@ mod tests {
     use super::*;
     use leaph_gql_planner::plan::{NodeLabelRef, PhysicalPlan};
 
+    fn vertices(ranked: Vec<RankedText>) -> Vec<u32> {
+        ranked.into_iter().map(|r| r.vertex).collect()
+    }
+
     #[test]
     fn ranked_text_vertices_orders_truncates_and_fails_closed() {
         let hits = vec![
@@ -2232,13 +2247,27 @@ mod tests {
             TextHitWire { key: 2, score: 4 },
         ];
         assert_eq!(
-            ranked_text_vertices(hits.clone(), None, 2).expect("ranked"),
+            vertices(ranked_text_vertices(hits.clone(), None, 2).expect("ranked")),
             vec![1, 2],
             "score desc, then key asc, cut to the window"
         );
         assert_eq!(
             ranked_text_vertices(hits.clone(), Some(&[1, 2, 3]), 10).expect("ranked"),
-            vec![1, 2, 3]
+            vec![
+                RankedText {
+                    vertex: 1,
+                    score: 4
+                },
+                RankedText {
+                    vertex: 2,
+                    score: 4
+                },
+                RankedText {
+                    vertex: 3,
+                    score: 1
+                },
+            ],
+            "each vertex keeps its score"
         );
         let outside = ranked_text_vertices(hits, Some(&[1, 2]), 10).expect_err("unrequested");
         assert!(outside.to_string().contains("unrequested document key 3"));

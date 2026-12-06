@@ -166,8 +166,9 @@ This is different from positioning Gleaph as a standalone vector database. The i
 idea is graph-first retrieval: vectors become part of the graph execution model.
 
 Vector search is part of GQL (`SEARCH … IN (VECTOR INDEX …)`), and a `SEARCH` that names
-a `TEXT INDEX` beside the vector index fuses both rankings by reciprocal rank fusion
-([ADR 0142](design/adr/0142-hybrid-search-fuses-ranks.md)).
+a `TEXT INDEX` beside the vector index fuses both rankings, by default as a weighted sum of
+normalized scores
+([ADR 0153](design/adr/0153-hybrid-search-fuses-normalized-scores-by-default.md)).
 
 Future work may include:
 

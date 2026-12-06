@@ -192,17 +192,19 @@ ORDER BY score DESC
 ```
 
 A `TEXT INDEX` after the vector index makes the search hybrid: both indexes rank the searched
-vertices and the two rankings are fused by reciprocal rank fusion (RRF)
-([ADR 0142](../adr/0142-hybrid-search-fuses-ranks.md)).
+vertices and the two rankings are fused
+([ADR 0153](../adr/0153-hybrid-search-fuses-normalized-scores-by-default.md)).
 
-- A document at rank `r` in one index's list earns `1 / (60 + r)`; `score` is the sum over the two
-  lists, and ties rank by element key. Only positions count, so a cosine similarity and a BM25
-  score never have to share a scale, and the vector metric does not matter: a hybrid search binds
-  `SCORE AS`, never `DISTANCE AS`.
-- `WEIGHT w` after either index's `FOR` scales what that list's ranks earn to `w / (60 + r)`
-  (`VECTOR INDEX e FOR $vec, TEXT INDEX t FOR $q WEIGHT 0.3`). A weight is a positive number,
-  literal or parameter, and defaults to 1; a vector `WEIGHT` needs a `TEXT INDEX`. Equal weights
-  are the default because the better index changes with the corpus and the language.
+- By default (`FUSE BY SCORE`), each index's scores over its window are min-max normalized to
+  `[0, 1]` (a vector hit by its distance, so the metric does not matter) and `score` is
+  `0.7 × vector + 0.3 × text`; a document missing from one list earns 0 there. Ties rank by
+  element key. A hybrid search binds `SCORE AS`, never `DISTANCE AS`.
+- `FUSE BY RANK` after the text index's `FOR` (and `WEIGHT`) fuses positions instead, by
+  reciprocal rank fusion: a document at rank `r` earns `1 / (60 + r)` from each list.
+- `WEIGHT w` after either index's `FOR` replaces that list's default weight: 0.7 for the vector
+  and 0.3 for the text index under `FUSE BY SCORE`, 1 for each under `FUSE BY RANK`
+  (`VECTOR INDEX e FOR $vec, TEXT INDEX t FOR $q WEIGHT 0.5`). A weight is a positive number,
+  literal or parameter; a vector `WEIGHT` needs a `TEXT INDEX`.
 - Each index ranks its best `max(LIMIT, 20)` documents, so a document that one index ranks just
   outside the limit still fuses; graph filters after `SEARCH` double that window like a vector
   search does, up to 4096.

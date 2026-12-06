@@ -95,7 +95,6 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0139](0139-virtual-memories-grow-in-doubling-extents.md) | Virtual memories grow in doubling extents from a per-region first extent |
 | [0140](0140-vector-state-in-a-verified-core.md) | Vector canister state changes go through a Verus-verified core |
 | [0141](0141-filtered-text-score-top-k.md) | Filtered text_score top-k widens the TEXT request, and only small prefixes are scored as candidates |
-| [0142](0142-hybrid-search-fuses-ranks.md) | Hybrid SEARCH fuses the vector and TEXT rankings by reciprocal rank fusion |
 | [0143](0143-routing-student-ranks-frozen-router-sets-confidence.md) | The routing student ranks the operations and the frozen router sets the confidence |
 | [0144](0144-prefix-and-typo-operators-in-text-score.md) | Prefix and typo tolerance are operators in the text_score query string |
 | [0145](0145-sql-lowers-into-the-gql-pipeline.md) | SQL is a second entry that lowers into the GQL pipeline |
@@ -105,3 +104,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0149](0149-defaults-fill-existing-vertices.md) | A new default fills the vertices a label already has |
 | [0151](0151-cypher-reads-into-the-gql-pipeline.md) | Cypher is a third entry that reads into the GQL pipeline |
 | [0152](0152-a-vertex-holds-several-passage-vectors.md) | A vertex holds several passage vectors, and a vector index ranks it by its nearest |
+| [0153](0153-hybrid-search-fuses-normalized-scores-by-default.md) | Hybrid SEARCH fuses normalized scores by default, 0.7 vector to 0.3 TEXT |
