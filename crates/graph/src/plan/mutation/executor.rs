@@ -199,7 +199,7 @@ pub(crate) async fn apply_mutation_ops_async(
     let mutation_id = mutation_id.unwrap_or(0.into());
     declare_vertex_columns(store, &execution)?;
     let evaluator = MutationPropertyExprEvaluator::new(parameters, execution.caller);
-    for op in ops {
+    for (at, op) in ops.iter().enumerate() {
         match op {
             PlanOp::InsertVertex {
                 variable,
@@ -432,11 +432,102 @@ pub(crate) async fn apply_mutation_ops_async(
                     seen.push(*handle);
                 }
             }
+            PlanOp::Merge {
+                matcher,
+                on_match,
+                on_create,
+            } => {
+                let rest = ops.get(at + 1..).unwrap_or_default();
+                return Box::pin(apply_merge_async(
+                    store,
+                    MergeOps {
+                        matcher,
+                        on_match,
+                        on_create,
+                        rest,
+                    },
+                    parameters,
+                    execution,
+                    bindings,
+                    mutation_id,
+                ))
+                .await;
+            }
             other if !is_mutation_op(other) => {}
             other => return Err(PlanMutationError::UnsupportedOp(plan_op_name(other))),
         }
     }
     Ok(())
+}
+
+/// The parts of a `MERGE` and the ops of its statement after it.
+struct MergeOps<'p> {
+    matcher: &'p [PlanOp],
+    on_match: &'p [PlanOp],
+    on_create: &'p [PlanOp],
+    rest: &'p [PlanOp],
+}
+
+/// Run a `MERGE` on the current row: read its pattern from the store as the writes before it
+/// left it, then either create it (`on_create`) or continue once per match (`on_match`), and
+/// run `rest` of the statement on each resulting row. The matcher reads the store, so a pattern
+/// an earlier row created is found rather than created twice.
+async fn apply_merge_async(
+    store: &GraphStore,
+    merge: MergeOps<'_>,
+    parameters: &BTreeMap<String, Value>,
+    execution: GqlExecutionContext,
+    bindings: &mut PlanMutationBindings,
+    mutation_id: MutationId,
+) -> Result<(), PlanMutationError> {
+    let merge_error = |err| PlanMutationError::Merge(Box::new(err));
+    let matches = row_reader(store, parameters, &execution, bindings)
+        .map_err(merge_error)?
+        .matches(merge.matcher, execution.clone())
+        .await
+        .map_err(merge_error)?;
+    if matches.is_empty() {
+        let tail = merge_tail(merge.on_create, merge.rest);
+        return Box::pin(apply_mutation_ops_async(
+            store,
+            &tail,
+            parameters,
+            execution,
+            bindings,
+            Some(mutation_id),
+        ))
+        .await;
+    }
+    let base = SeededMutationRow {
+        vertices: bindings.vertices.clone(),
+        edges: bindings.edges.clone(),
+        values: bindings.values.clone(),
+    };
+    let tail = merge_tail(merge.on_match, merge.rest);
+    for found in &matches {
+        let found = SeededMutationRow::from_row(found);
+        bindings.vertices.clone_from(&base.vertices);
+        bindings.edges.clone_from(&base.edges);
+        bindings.values.clone_from(&base.values);
+        bindings.vertices.extend(found.vertices);
+        bindings.edges.extend(found.edges);
+        bindings.values.extend(found.values);
+        Box::pin(apply_mutation_ops_async(
+            store,
+            &tail,
+            parameters,
+            execution.clone(),
+            bindings,
+            Some(mutation_id),
+        ))
+        .await?;
+    }
+    Ok(())
+}
+
+/// The ops a `MERGE` row runs: its `actions`, then the rest of the statement.
+fn merge_tail(actions: &[PlanOp], rest: &[PlanOp]) -> Vec<PlanOp> {
+    actions.iter().chain(rest).cloned().collect()
 }
 
 async fn execute_ops_with_bindings_async(
@@ -594,6 +685,29 @@ pub struct SeededMutationRow {
     pub edges: BTreeMap<String, EdgeHandle>,
     /// Other variables bound by the read phase (`LET`, projected values), by variable name.
     pub values: BTreeMap<String, Value>,
+}
+
+impl SeededMutationRow {
+    /// The vertex, edge and value bindings of a read-phase `row`.
+    #[must_use]
+    pub fn from_row(row: &crate::plan::query::PlanRow) -> Self {
+        let mut seed = Self::default();
+        for (name, binding) in row.iter() {
+            match binding {
+                crate::plan::query::PlanBinding::Vertex(vertex_id) => {
+                    seed.vertices.insert(name.to_string(), *vertex_id);
+                }
+                crate::plan::query::PlanBinding::Edge(edge) => {
+                    seed.edges.insert(name.to_string(), edge.handle);
+                }
+                crate::plan::query::PlanBinding::Value(value) => {
+                    seed.values.insert(name.to_string(), value.clone());
+                }
+                _ => {}
+            }
+        }
+        seed
+    }
 }
 
 /// Number of leading read-prefix ops in a DML plan: everything before the first op the
@@ -1183,6 +1297,7 @@ fn is_mutation_op(op: &PlanOp) -> bool {
             | PlanOp::DeleteVertex { .. }
             | PlanOp::DetachDeleteVertex { .. }
             | PlanOp::DeleteEdge { .. }
+            | PlanOp::Merge { .. }
     )
 }
 
@@ -1194,6 +1309,7 @@ fn plan_op_name(op: &PlanOp) -> &'static str {
         PlanOp::DetachDeleteVertex { .. } => "DetachDeleteVertex",
         PlanOp::DeleteEdge { .. } => "DeleteEdge",
         PlanOp::CallProcedure { .. } => "CallProcedure",
+        PlanOp::Merge { .. } => "Merge",
         _ => "PlanOp",
     }
 }

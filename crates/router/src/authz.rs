@@ -1377,6 +1377,7 @@ fn walk_op(
         | PlanOp::CartesianProduct { .. }
         | PlanOp::SetOperation { .. }
         | PlanOp::OptionalMatch { .. }
+        | PlanOp::Merge { .. }
         | PlanOp::SemiApply { .. } => {}
 
         // ──── Aggregation / Output ────
@@ -1890,6 +1891,7 @@ fn note_bound_variables(op: &PlanOp, scope: &mut Scope) {
         | PlanOp::Limit { .. }
         | PlanOp::SetOperation { .. }
         | PlanOp::OptionalMatch { .. }
+        | PlanOp::Merge { .. }
         | PlanOp::SemiApply { .. }
         | PlanOp::TopK { .. }
         | PlanOp::KeepBindings { .. }

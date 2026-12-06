@@ -224,6 +224,14 @@ fn extend_subplan_written_vars_from_op(op: &PlanOp, out: &mut BTreeSet<String>) 
             }
         }
         PlanOp::UseGraph { sub_plan: None, .. } => {}
+        // The pattern's elements are bound by a match or by the inserts.
+        PlanOp::Merge {
+            matcher, on_create, ..
+        } => {
+            for child in matcher.iter().chain(on_create) {
+                extend_subplan_written_vars_from_op(child, out);
+            }
+        }
         PlanOp::HashJoin { left, right, .. } | PlanOp::CartesianProduct { left, right } => {
             for child in left {
                 extend_subplan_written_vars_from_op(child, out);

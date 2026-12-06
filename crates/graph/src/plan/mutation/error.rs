@@ -157,6 +157,8 @@ pub enum PlanMutationError {
     },
     /// A `FILTER` between data-modifying statements failed to evaluate on a row.
     Filter(Box<crate::plan::query::PlanQueryError>),
+    /// A `MERGE` pattern failed to match against a row.
+    Merge(Box<crate::plan::query::PlanQueryError>),
     /// The write would leave an edge with this label between vertices whose labels its graph
     /// type does not let it connect.
     EdgeEndpointLabels {
@@ -274,6 +276,7 @@ impl fmt::Display for PlanMutationError {
                 write!(f, "missing CALL YIELD binding '{variable}'")
             }
             Self::Filter(err) => write!(f, "FILTER: {err}"),
+            Self::Merge(err) => write!(f, "MERGE: {err}"),
             Self::RowValue { property, error } => write!(f, "value of '{property}': {error}"),
             Self::EdgeEndpointLabels { edge_label } => write!(
                 f,
@@ -287,7 +290,9 @@ impl std::error::Error for PlanMutationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Store(err) => Some(err),
-            Self::Filter(err) | Self::RowValue { error: err, .. } => Some(err.as_ref()),
+            Self::Filter(err) | Self::Merge(err) | Self::RowValue { error: err, .. } => {
+                Some(err.as_ref())
+            }
             _ => None,
         }
     }
