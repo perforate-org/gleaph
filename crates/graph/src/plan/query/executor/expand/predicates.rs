@@ -4,6 +4,7 @@ use crate::edge_inline_property_scalar_codec::encode_edge_inline_property_scalar
 use gleaph_graph_kernel::entry::{
     EdgeInlinePropertyEncoding, EdgeInlinePropertyProfile, EdgeLabelId,
 };
+use gleaph_graph_kernel::name_index::LabelIndex;
 use leaph_gql::Value;
 use leaph_gql::ast::CmpOp;
 use leaph_gql_planner::plan::{
@@ -16,7 +17,6 @@ use crate::plan::query::edge_vector_kernel::{
     EdgeVectorMetric as KernelEdgeVectorMetric, PreparedEdgeVectorKernel,
 };
 use crate::plan::query::error::PlanQueryError;
-use gleaph_graph_kernel::plan_exec::ResolvedLabelTable;
 #[derive(Clone, Debug)]
 pub(crate) struct PreparedEdgeInlinePropertyPredicate {
     pub(crate) kernel: PreparedLabeledEdgeInlinePropertyBatchKernel,
@@ -35,7 +35,7 @@ pub(crate) struct PreparedEdgeInlineVectorThreshold {
 
 impl PreparedEdgeInlineVectorThreshold {
     pub(crate) fn prepare(
-        resolved_labels: Option<&ResolvedLabelTable>,
+        resolved_labels: Option<&LabelIndex>,
         label_id: EdgeLabelId,
         predicate: &EdgeInlineVectorPredicate,
         parameters: &BTreeMap<String, Value>,
@@ -128,7 +128,7 @@ fn kernel_edge_vector_metric(metric: PlanEdgeVectorMetric) -> KernelEdgeVectorMe
 
 impl PreparedEdgeInlinePropertyPredicate {
     pub(crate) fn prepare(
-        resolved_labels: Option<&ResolvedLabelTable>,
+        resolved_labels: Option<&LabelIndex>,
         label_id: EdgeLabelId,
         predicate: &EdgeInlinePropertyPredicate,
         parameters: &BTreeMap<String, Value>,

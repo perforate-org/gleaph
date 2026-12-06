@@ -1,6 +1,7 @@
 //! Expression evaluation, projection, and binding materialization.
 
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
+use gleaph_graph_kernel::name_index::{LabelIndex, PropertyIndex};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -15,9 +16,7 @@ use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{EdgeLabelId, EdgeSlotIndex, PropertyId};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::path::GraphPathVertexId;
-use gleaph_graph_kernel::plan_exec::{
-    ResolvedInlineSchema, ResolvedInlineStructField, ResolvedLabelTable, ResolvedPropertyTable,
-};
+use gleaph_graph_kernel::plan_exec::{ResolvedInlineSchema, ResolvedInlineStructField};
 use leaph_gql::Value;
 #[cfg(feature = "cypher")]
 use leaph_gql::ast::CypherFunction;
@@ -270,7 +269,7 @@ fn list_index_into_value(list: &Value, index: i64) -> Result<Value, PlanQueryErr
 pub(crate) fn try_read_inline_edge_property(
     edge: &EdgeBinding,
     property_id: PropertyId,
-    resolved_labels: Option<&ResolvedLabelTable>,
+    resolved_labels: Option<&LabelIndex>,
 ) -> Result<Option<Value>, PlanQueryError> {
     let Some(label) = crate::edge_inline_property_schema::resolved_edge_label_with(
         resolved_labels,
@@ -1400,14 +1399,11 @@ impl QueryExprEvaluator<'_> {
             Value::Null
         } else {
             self.resolved_labels
-                .and_then(|labels| {
-                    labels
-                        .edge
-                        .iter()
-                        .find(|entry| entry.id == catalog_id)
-                        .map(|entry| Value::Text(entry.name.clone()))
-                })
-                .unwrap_or_else(|| Value::Uint64(u64::from(catalog_id.raw())))
+                .and_then(|labels| labels.edge(catalog_id))
+                .map_or_else(
+                    || Value::Uint64(u64::from(catalog_id.raw())),
+                    |entry| Value::Text(entry.name.clone()),
+                )
         })
     }
 }
@@ -1605,17 +1601,14 @@ impl VertexProperties {
 /// Router's tables for the plan, else by number.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ElementNames<'a> {
-    labels: Option<&'a ResolvedLabelTable>,
+    labels: Option<&'a LabelIndex>,
     properties: PropertyNames<'a>,
 }
 
 impl<'a> ElementNames<'a> {
     /// Names from the Router's `labels` and `properties` tables, when it sent them.
     #[must_use]
-    pub fn new(
-        labels: Option<&'a ResolvedLabelTable>,
-        properties: Option<&'a ResolvedPropertyTable>,
-    ) -> Self {
+    pub fn new(labels: Option<&'a LabelIndex>, properties: Option<&'a PropertyIndex>) -> Self {
         Self {
             labels,
             properties: PropertyNames::new(properties),
@@ -1736,14 +1729,11 @@ fn edge_to_value(
             } else {
                 names
                     .labels
-                    .and_then(|labels| {
-                        labels
-                            .edge
-                            .iter()
-                            .find(|entry| entry.id == catalog_id)
-                            .map(|entry| Value::Text(entry.name.clone()))
-                    })
-                    .unwrap_or_else(|| Value::Uint64(u64::from(catalog_id.raw())))
+                    .and_then(|labels| labels.edge(catalog_id))
+                    .map_or_else(
+                        || Value::Uint64(u64::from(catalog_id.raw())),
+                        |entry| Value::Text(entry.name.clone()),
+                    )
             },
         ),
         (
@@ -1927,7 +1917,7 @@ fn temporal_nanos_between(left: &Value, right: &Value) -> Result<i64, PlanQueryE
 /// already fails closed this way (`resolved_edge_label_id`); this keeps the two symmetric.
 fn vertex_matches_label_expr(
     store: &GraphStore,
-    resolved_labels: Option<&ResolvedLabelTable>,
+    resolved_labels: Option<&LabelIndex>,
     vertex_id: VertexId,
     expr: &LabelExpr,
 ) -> Result<bool, PlanQueryError> {
@@ -1937,11 +1927,7 @@ fn vertex_matches_label_expr(
             // absence. The fixture fallback applies only when no table was supplied at all, so a
             // test can never mask the production contract.
             let resolved = match resolved_labels {
-                Some(labels) => labels
-                    .vertex
-                    .iter()
-                    .find(|entry| entry.name == name.as_ref())
-                    .map(|entry| entry.id),
+                Some(labels) => labels.vertex_id(name.as_ref()),
                 None => {
                     #[cfg(any(test, feature = "canbench"))]
                     {
@@ -4625,9 +4611,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::F32,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Float32(3.5));
         // Scalar path still produces the exact value, not a single-field record.
         assert!(!matches!(value, Value::Record(_)));
@@ -4644,8 +4637,15 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::F32,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(99), Some(&table))
-            .expect("decode");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(99),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode");
         assert_eq!(value, None);
     }
 
@@ -4660,8 +4660,15 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::F32,
             },
         );
-        let err = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect_err("width mismatch");
+        let err = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect_err("width mismatch");
         assert!(matches!(err, PlanQueryError::InvalidExpressionValue { .. }));
     }
 
@@ -4737,9 +4744,16 @@ mod tests {
                 ),
             ],
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode struct")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode struct")
+        .expect("inline property bytes");
         let Value::Record(fields) = value else {
             panic!("expected Value::Record, got {value:?}");
         };
@@ -4781,9 +4795,16 @@ mod tests {
                 ),
             ],
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode nested struct")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode nested struct")
+        .expect("inline property bytes");
         assert_eq!(
             value,
             Value::Record(vec![
@@ -4813,9 +4834,16 @@ mod tests {
                 },
             )],
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode struct")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode struct")
+        .expect("inline property bytes");
         let Value::Record(ref fields) = value else {
             panic!("expected Value::Record, got {value:?}");
         };
@@ -4842,8 +4870,15 @@ mod tests {
                 }),
             )],
         };
-        let err = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect_err("empty struct projection must fail closed");
+        let err = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect_err("empty struct projection must fail closed");
         assert!(matches!(err, PlanQueryError::InvalidExpressionValue { .. }));
     }
 
@@ -4874,8 +4909,15 @@ mod tests {
                 ),
             ],
         );
-        let err = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect_err("overlapping fields must fail closed");
+        let err = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect_err("overlapping fields must fail closed");
         assert!(matches!(err, PlanQueryError::InvalidExpressionValue { .. }));
     }
 
@@ -4906,8 +4948,15 @@ mod tests {
                 ),
             ],
         );
-        let err = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect_err("inline property byte width mismatch must fail closed");
+        let err = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect_err("inline property byte width mismatch must fail closed");
         assert!(matches!(err, PlanQueryError::InvalidExpressionValue { .. }));
     }
 
@@ -4938,8 +4987,15 @@ mod tests {
                 ),
             ],
         );
-        let err = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect_err("duplicate field names must fail closed");
+        let err = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect_err("duplicate field names must fail closed");
         assert!(matches!(err, PlanQueryError::InvalidExpressionValue { .. }));
     }
 
@@ -5009,9 +5065,16 @@ mod tests {
                 ),
             ],
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode mixed struct")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode mixed struct")
+        .expect("inline property bytes");
         let Value::Record(fields) = value else {
             panic!("expected Value::Record, got {value:?}");
         };
@@ -5046,9 +5109,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::F64,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Float64(1.234_567_89));
     }
 
@@ -5063,9 +5133,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawI64,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Int64(-7));
     }
 
@@ -5083,8 +5160,15 @@ mod tests {
                 },
             )],
         };
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode");
         assert_eq!(value, None);
     }
 
@@ -5099,9 +5183,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::F16,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Float16(f16::from_f32(1.5)));
     }
 
@@ -5116,9 +5207,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawU8,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Uint8(42));
     }
 
@@ -5133,9 +5231,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawU16,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Uint16(1000));
     }
 
@@ -5150,9 +5255,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawU32,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Uint32(123_456_789));
     }
 
@@ -5167,9 +5279,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawU64,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Uint64(u64::MAX));
     }
 
@@ -5184,9 +5303,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawU128,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Uint128(u128::MAX));
     }
 
@@ -5201,9 +5327,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawI8,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Int8(i8::MIN));
     }
 
@@ -5218,9 +5351,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawI16,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Int16(i16::MIN));
     }
 
@@ -5235,9 +5375,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawI32,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Int32(i32::MIN));
     }
 
@@ -5252,9 +5399,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawI64,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Int64(i64::MIN));
     }
 
@@ -5273,10 +5427,16 @@ mod tests {
                     encoding: EdgeInlinePropertyEncoding::RawI128,
                 },
             );
-            let value =
-                try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-                    .expect("decode")
-                    .expect("inline property bytes");
+            let value = try_read_inline_edge_property(
+                &binding,
+                PropertyId::from_raw(42),
+                Some(
+                    &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                        .expect("labels"),
+                ),
+            )
+            .expect("decode")
+            .expect("inline property bytes");
             assert_eq!(value, expected);
         }
     }
@@ -5293,9 +5453,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawFixed32,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Bytes(inline_property.to_vec()));
     }
 
@@ -5311,9 +5478,16 @@ mod tests {
                 encoding: EdgeInlinePropertyEncoding::RawFixed64,
             },
         );
-        let value = try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-            .expect("decode")
-            .expect("inline property bytes");
+        let value = try_read_inline_edge_property(
+            &binding,
+            PropertyId::from_raw(42),
+            Some(
+                &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                    .expect("labels"),
+            ),
+        )
+        .expect("decode")
+        .expect("inline property bytes");
         assert_eq!(value, Value::Bytes(inline_property.to_vec()));
     }
 
@@ -5339,9 +5513,15 @@ mod tests {
                     encoding: encoding.clone(),
                 },
             );
-            let err =
-                try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-                    .expect_err("width mismatch");
+            let err = try_read_inline_edge_property(
+                &binding,
+                PropertyId::from_raw(42),
+                Some(
+                    &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                        .expect("labels"),
+                ),
+            )
+            .expect_err("width mismatch");
             assert!(
                 matches!(err, PlanQueryError::InvalidExpressionValue { .. }),
                 "encoding {encoding:?} should fail with width mismatch: {err:?}"
@@ -5365,9 +5545,15 @@ mod tests {
                     encoding: encoding.clone(),
                 },
             );
-            let err =
-                try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-                    .expect_err("width mismatch");
+            let err = try_read_inline_edge_property(
+                &binding,
+                PropertyId::from_raw(42),
+                Some(
+                    &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                        .expect("labels"),
+                ),
+            )
+            .expect_err("width mismatch");
             assert!(
                 matches!(err, PlanQueryError::InvalidExpressionValue { .. }),
                 "encoding {encoding:?} should fail with width mismatch: {err:?}"
@@ -5392,9 +5578,15 @@ mod tests {
                     encoding: encoding.clone(),
                 },
             );
-            let err =
-                try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-                    .expect_err("width mismatch");
+            let err = try_read_inline_edge_property(
+                &binding,
+                PropertyId::from_raw(42),
+                Some(
+                    &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                        .expect("labels"),
+                ),
+            )
+            .expect_err("width mismatch");
             assert!(
                 matches!(err, PlanQueryError::InvalidExpressionValue { .. }),
                 "encoding {encoding:?} should fail with width mismatch: {err:?}"
@@ -5418,9 +5610,15 @@ mod tests {
                     encoding: encoding.clone(),
                 },
             );
-            let err =
-                try_read_inline_edge_property(&binding, PropertyId::from_raw(42), Some(&table))
-                    .expect_err("width mismatch");
+            let err = try_read_inline_edge_property(
+                &binding,
+                PropertyId::from_raw(42),
+                Some(
+                    &gleaph_graph_kernel::name_index::LabelIndex::try_from(table.clone())
+                        .expect("labels"),
+                ),
+            )
+            .expect_err("width mismatch");
             assert!(
                 matches!(err, PlanQueryError::InvalidExpressionValue { .. }),
                 "encoding {encoding:?} should fail with width mismatch: {err:?}"
@@ -5442,19 +5640,22 @@ mod tests {
                 &plan,
                 &params(),
                 GqlExecutionContext {
-                    resolved_labels: Some(ResolvedLabelTable {
-                        vertex: vec![
-                            ResolvedVertexLabel {
-                                name: "Person".to_string(),
-                                id: crate::test_labels::vertex_label_id_for_name("Person"),
-                            },
-                            ResolvedVertexLabel {
-                                name: "Employee".to_string(),
-                                id: crate::test_labels::vertex_label_id_for_name("Employee"),
-                            },
-                        ],
-                        edge: Vec::new(),
-                    }),
+                    resolved_labels: Some(
+                        gleaph_graph_kernel::name_index::LabelIndex::try_from(ResolvedLabelTable {
+                            vertex: vec![
+                                ResolvedVertexLabel {
+                                    name: "Person".to_string(),
+                                    id: crate::test_labels::vertex_label_id_for_name("Person"),
+                                },
+                                ResolvedVertexLabel {
+                                    name: "Employee".to_string(),
+                                    id: crate::test_labels::vertex_label_id_for_name("Employee"),
+                                },
+                            ],
+                            edge: Vec::new(),
+                        })
+                        .expect("labels"),
+                    ),
                     ..Default::default()
                 },
             )
@@ -5489,13 +5690,16 @@ mod tests {
                 &plan,
                 &params(),
                 GqlExecutionContext {
-                    resolved_labels: Some(ResolvedLabelTable {
-                        vertex: vec![ResolvedVertexLabel {
-                            name: "Person".to_string(),
-                            id: crate::test_labels::vertex_label_id_for_name("Person"),
-                        }],
-                        edge: Vec::new(),
-                    }),
+                    resolved_labels: Some(
+                        gleaph_graph_kernel::name_index::LabelIndex::try_from(ResolvedLabelTable {
+                            vertex: vec![ResolvedVertexLabel {
+                                name: "Person".to_string(),
+                                id: crate::test_labels::vertex_label_id_for_name("Person"),
+                            }],
+                            edge: Vec::new(),
+                        })
+                        .expect("labels"),
+                    ),
                     ..Default::default()
                 },
             )
@@ -5561,26 +5765,29 @@ mod tests {
                 &plan,
                 &params(),
                 GqlExecutionContext {
-                    resolved_labels: Some(ResolvedLabelTable {
-                        vertex: vec![
-                            ResolvedVertexLabel {
-                                name: "Src".to_string(),
-                                id: crate::test_labels::vertex_label_id_for_name("Src"),
-                            },
-                            ResolvedVertexLabel {
-                                name: "Dst".to_string(),
-                                id: crate::test_labels::vertex_label_id_for_name("Dst"),
-                            },
-                        ],
-                        edge: vec![ResolvedEdgeLabel::new(
-                            "Knows",
-                            crate::test_labels::edge_label_id_for_name("Knows"),
-                            EdgeInlinePropertyProfile {
-                                byte_width: 0,
-                                encoding: EdgeInlinePropertyEncoding::RawBytes,
-                            },
-                        )],
-                    }),
+                    resolved_labels: Some(
+                        gleaph_graph_kernel::name_index::LabelIndex::try_from(ResolvedLabelTable {
+                            vertex: vec![
+                                ResolvedVertexLabel {
+                                    name: "Src".to_string(),
+                                    id: crate::test_labels::vertex_label_id_for_name("Src"),
+                                },
+                                ResolvedVertexLabel {
+                                    name: "Dst".to_string(),
+                                    id: crate::test_labels::vertex_label_id_for_name("Dst"),
+                                },
+                            ],
+                            edge: vec![ResolvedEdgeLabel::new(
+                                "Knows",
+                                crate::test_labels::edge_label_id_for_name("Knows"),
+                                EdgeInlinePropertyProfile {
+                                    byte_width: 0,
+                                    encoding: EdgeInlinePropertyEncoding::RawBytes,
+                                },
+                            )],
+                        })
+                        .expect("labels"),
+                    ),
                     ..Default::default()
                 },
             )

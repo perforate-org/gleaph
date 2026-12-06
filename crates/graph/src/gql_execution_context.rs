@@ -9,9 +9,10 @@ use gleaph_graph_kernel::entry::{
 };
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::gql_dialect::MSG_CALLER;
+use gleaph_graph_kernel::name_index::{LabelIndex, PropertyIndex};
 use gleaph_graph_kernel::plan_exec::{
     ConstrainedPropertyDispatch, EdgeOrderingPolicy, ResolvedEdgeLabel, ResolvedInlineSchema,
-    ResolvedLabelTable, ResolvedPropertyTable, ResolvedSearchWire, UniqueClaimDispatch,
+    ResolvedSearchWire, UniqueClaimDispatch,
 };
 use leaph_gql::Value;
 use leaph_gql::ast::ObjectName;
@@ -25,9 +26,9 @@ pub struct GqlExecutionContext {
     /// without a Router dispatch, where `MSG_CALLER()` fails closed.
     pub caller: Option<Principal>,
     /// Router-resolved label names for this execution.
-    pub resolved_labels: Option<ResolvedLabelTable>,
+    pub resolved_labels: Option<LabelIndex>,
     /// Router-resolved property names for this execution.
-    pub resolved_properties: Option<ResolvedPropertyTable>,
+    pub resolved_properties: Option<PropertyIndex>,
     /// The properties this write keeps in vertex columns: declared before anything is written
     /// (ADR 0150).
     pub vertex_columns: Vec<gleaph_graph_kernel::plan_exec::ResolvedVertexColumn>,
@@ -79,11 +80,7 @@ impl GqlExecutionContext {
     /// The Router-resolved entry of edge label `id`, if the Router sent one.
     #[must_use]
     pub fn resolved_edge_label(&self, id: EdgeLabelId) -> Option<&ResolvedEdgeLabel> {
-        self.resolved_labels
-            .as_ref()?
-            .edge
-            .iter()
-            .find(|entry| entry.id == id)
+        self.resolved_labels.as_ref()?.edge(id)
     }
 
     /// Vertex label id the Router resolved for `name`, or `None` when it resolved none.
@@ -92,11 +89,7 @@ impl GqlExecutionContext {
     #[must_use]
     pub fn resolved_vertex_label_id(&self, name: &str) -> Option<VertexLabelId> {
         if let Some(labels) = &self.resolved_labels {
-            return labels
-                .vertex
-                .iter()
-                .find(|label| label.name == name)
-                .map(|label| label.id);
+            return labels.vertex_id(name);
         }
         #[cfg(any(test, feature = "canbench"))]
         {
@@ -114,11 +107,7 @@ impl GqlExecutionContext {
     #[must_use]
     pub fn resolved_edge_label_id(&self, name: &str) -> Option<EdgeLabelId> {
         if let Some(labels) = &self.resolved_labels {
-            return labels
-                .edge
-                .iter()
-                .find(|label| label.name == name)
-                .map(|label| label.id);
+            return labels.edge_named(name).map(|label| label.id);
         }
         #[cfg(any(test, feature = "canbench"))]
         {
@@ -136,11 +125,7 @@ impl GqlExecutionContext {
     #[must_use]
     pub fn resolved_edge_label_name(&self, id: EdgeLabelId) -> Option<String> {
         if let Some(labels) = &self.resolved_labels {
-            return labels
-                .edge
-                .iter()
-                .find(|label| label.id == id)
-                .map(|label| label.name.clone());
+            return labels.edge(id).map(|label| label.name.clone());
         }
         #[cfg(any(test, feature = "canbench"))]
         {
@@ -159,13 +144,10 @@ impl GqlExecutionContext {
         // No host-test fallback: the ordering policy is projected by the Router from the Graph
         // Type declaration (ADR 0052), so an unknown label must read as `None` (and fail
         // closed at the INSERTION(e) guard) rather than being invented from a test registry.
-        self.resolved_labels.as_ref().and_then(|labels| {
-            labels
-                .edge
-                .iter()
-                .find(|label| label.name == name)
-                .map(|label| label.ordering)
-        })
+        self.resolved_labels
+            .as_ref()
+            .and_then(|labels| labels.edge_named(name))
+            .map(|label| label.ordering)
     }
 
     /// Whether the Router supplied a label table, so names it lacks must fail closed.
@@ -199,7 +181,7 @@ impl GqlExecutionContext {
         label_id: EdgeLabelId,
     ) -> Option<(PropertyId, EdgeInlinePropertyProfile)> {
         if let Some(labels) = &self.resolved_labels {
-            let entry = labels.resolved_edge_label(label_id)?;
+            let entry = labels.edge(label_id)?;
             let schema = entry.inline_schema()?;
             if !schema.is_scalar() {
                 return None;
@@ -238,7 +220,7 @@ impl GqlExecutionContext {
     ) -> Option<ResolvedInlineSchema> {
         if let Some(labels) = &self.resolved_labels {
             return labels
-                .resolved_edge_label(label_id)
+                .edge(label_id)
                 .and_then(|entry| entry.inline_schema().cloned());
         }
         #[cfg(any(test, feature = "canbench"))]
@@ -260,11 +242,7 @@ impl GqlExecutionContext {
     #[must_use]
     pub fn resolved_property_id(&self, name: &str) -> Option<PropertyId> {
         if let Some(properties) = &self.resolved_properties {
-            return properties
-                .properties
-                .iter()
-                .find(|property| property.name == name)
-                .map(|property| property.id);
+            return properties.id(name);
         }
         #[cfg(any(test, feature = "canbench"))]
         {

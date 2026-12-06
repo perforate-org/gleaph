@@ -39,6 +39,7 @@ pub mod federation;
 pub mod gql_dialect;
 pub mod heap_cache;
 pub mod index;
+pub mod name_index;
 pub mod path;
 pub mod plan_exec;
 pub mod scoped_name_catalog;

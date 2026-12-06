@@ -3120,7 +3120,10 @@ mod tests {
         };
         let run = |gql: &str| {
             let context = GqlExecutionContext {
-                resolved_properties: Some(properties.clone()),
+                resolved_properties: Some(
+                    gleaph_graph_kernel::name_index::PropertyIndex::try_from(properties.clone())
+                        .expect("properties"),
+                ),
                 ..GqlExecutionContext::default()
             };
             let mode = if gql.contains("INSERT") || gql.contains("SET") {
@@ -3374,26 +3377,32 @@ mod tests {
         };
         let store = GraphStore::new();
         let execution = GqlExecutionContext {
-            resolved_labels: Some(ResolvedLabelTable {
-                vertex: vec![ResolvedVertexLabel {
-                    name: "Wn".to_owned(),
-                    id: vertex_label_id_for_name("Wn"),
-                }],
-                edge: vec![ResolvedEdgeLabel::new(
-                    "Wk",
-                    edge_label_id_for_name("Wk"),
-                    gleaph_graph_kernel::entry::EdgeInlinePropertyProfile::no_inline_property(),
-                )],
-            }),
-            resolved_properties: Some(ResolvedPropertyTable {
-                properties: ["name", "w"]
-                    .into_iter()
-                    .map(|name| ResolvedProperty {
-                        name: name.to_owned(),
-                        id: crate::test_labels::property_id_for_name(name),
-                    })
-                    .collect(),
-            }),
+            resolved_labels: Some(
+                gleaph_graph_kernel::name_index::LabelIndex::try_from(ResolvedLabelTable {
+                    vertex: vec![ResolvedVertexLabel {
+                        name: "Wn".to_owned(),
+                        id: vertex_label_id_for_name("Wn"),
+                    }],
+                    edge: vec![ResolvedEdgeLabel::new(
+                        "Wk",
+                        edge_label_id_for_name("Wk"),
+                        gleaph_graph_kernel::entry::EdgeInlinePropertyProfile::no_inline_property(),
+                    )],
+                })
+                .expect("labels"),
+            ),
+            resolved_properties: Some(
+                gleaph_graph_kernel::name_index::PropertyIndex::try_from(ResolvedPropertyTable {
+                    properties: ["name", "w"]
+                        .into_iter()
+                        .map(|name| ResolvedProperty {
+                            name: name.to_owned(),
+                            id: crate::test_labels::property_id_for_name(name),
+                        })
+                        .collect(),
+                })
+                .expect("properties"),
+            ),
             ..GqlExecutionContext::default()
         };
         let run = |gql: &str, mode| {
@@ -3458,9 +3467,10 @@ mod tests {
             id: vertex_label_id_for_name(name),
         };
         let execution = GqlExecutionContext {
-            resolved_labels: Some(ResolvedLabelTable {
-                vertex: vec![vertex("EpA"), vertex("EpB"), vertex("EpC"), vertex("EpD")],
-                edge: vec![
+            resolved_labels: Some(
+                gleaph_graph_kernel::name_index::LabelIndex::try_from(ResolvedLabelTable {
+                    vertex: vec![vertex("EpA"), vertex("EpB"), vertex("EpC"), vertex("EpD")],
+                    edge: vec![
                     ResolvedEdgeLabel::new(
                         "EpE",
                         edge_label_id_for_name("EpE"),
@@ -3472,7 +3482,9 @@ mod tests {
                         orientation: EndpointOrientation::Directed,
                     }]),
                 ],
-            }),
+                })
+                .expect("labels"),
+            ),
             ..GqlExecutionContext::default()
         };
         let run = |gql: &str| {

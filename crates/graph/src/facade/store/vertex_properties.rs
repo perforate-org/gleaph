@@ -5,7 +5,7 @@ use super::super::stable::vertex_properties::VertexPropertyKey;
 use super::error::GraphStoreError;
 use gleaph_graph_kernel::entry::PropertyId;
 use gleaph_graph_kernel::entry::VertexId;
-use gleaph_graph_kernel::plan_exec::ResolvedPropertyTable;
+use gleaph_graph_kernel::name_index::PropertyIndex;
 use ic_stable_structures::Storable;
 use leaph_gql::Value;
 
@@ -15,12 +15,12 @@ use super::GraphStore;
 /// them from the Router's table for the plan, else by number.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct PropertyNames<'a> {
-    resolved: Option<&'a ResolvedPropertyTable>,
+    resolved: Option<&'a PropertyIndex>,
 }
 
 impl<'a> PropertyNames<'a> {
     /// Names from the Router's `resolved` table, when it sent one.
-    pub(crate) fn new(resolved: Option<&'a ResolvedPropertyTable>) -> Self {
+    pub(crate) fn new(resolved: Option<&'a PropertyIndex>) -> Self {
         Self { resolved }
     }
 
@@ -28,13 +28,8 @@ impl<'a> PropertyNames<'a> {
     /// store's own name for it, else its number.
     pub(crate) fn field_name(self, store: &GraphStore, property_id: PropertyId) -> String {
         self.resolved
-            .and_then(|table| {
-                table
-                    .properties
-                    .iter()
-                    .find(|property| property.id == property_id)
-                    .map(|property| property.name.clone())
-            })
+            .and_then(|table| table.name(property_id))
+            .map(str::to_owned)
             .or_else(|| store.property_name(property_id))
             .unwrap_or_else(|| property_id.raw().to_string())
     }

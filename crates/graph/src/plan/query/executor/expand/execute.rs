@@ -1,4 +1,5 @@
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
+use gleaph_graph_kernel::name_index::LabelIndex;
 use std::collections::BTreeMap;
 
 use crate::facade::topology::EdgeInlinePropertyBatchScratch;
@@ -306,7 +307,7 @@ pub(crate) async fn execute_expand(
 fn prepare_vector_dst_only_expand_predicate(
     op: &PlanOp,
     label_id: Option<EdgeLabelId>,
-    resolved_labels: Option<&gleaph_graph_kernel::plan_exec::ResolvedLabelTable>,
+    resolved_labels: Option<&LabelIndex>,
     parameters: &BTreeMap<String, Value>,
 ) -> Result<Option<(EdgeLabelId, PreparedEdgeInlineVectorThreshold)>, PlanQueryError> {
     let common = expand_common(op);
