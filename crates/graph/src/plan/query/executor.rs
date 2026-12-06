@@ -485,6 +485,27 @@ impl<'a> MutationRowReader<'a> {
         row_matches_all(&self.evaluator, &self.row, std::slice::from_ref(condition))
     }
 
+    /// The rows `matcher` binds from the row: the matches of a `MERGE` pattern, read from the
+    /// store as the writes before it left it.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`PlanQueryError`] when the matcher fails.
+    pub(crate) async fn matches(
+        &self,
+        matcher: &[PlanOp],
+        execution: GqlExecutionContext,
+    ) -> Result<Vec<PlanRow>, PlanQueryError> {
+        execute_plan_query_bindings_with_initial_rows(
+            self.evaluator.store,
+            SeededPlan::plain(matcher, vec![self.row.clone()]),
+            self.evaluator.parameters,
+            None,
+            execution,
+        )
+        .await
+    }
+
     /// The value of `expr` for the row.
     ///
     /// # Errors
@@ -893,6 +914,7 @@ pub(crate) fn plan_op_name(op: &PlanOp) -> &'static str {
         PlanOp::PropertyFilter { .. } => "PropertyFilter",
         PlanOp::KeepBindings { .. } => "KeepBindings",
         PlanOp::DistinctEdges { .. } => "DistinctEdges",
+        PlanOp::Merge { .. } => "Merge",
         PlanOp::Expand { .. } => "Expand",
         PlanOp::ExpandFilter { .. } => "ExpandFilter",
         PlanOp::ShortestPath { .. } => "ShortestPath",

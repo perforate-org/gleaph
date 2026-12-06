@@ -24,10 +24,10 @@ use gleaph_prepared_runtime::parse_prepared_source;
 use gleaph_router_wire::gql_wire_value_to_json;
 use leaph_gql::ast::{
     CompositeQueryExpr, Expr, ExprKind, GqlProgram, GraphPattern, GroupByClause, InsertElement,
-    InsertStatement, LimitClause, LinearQueryStatement, OffsetClause, OrderByClause,
-    PathPatternExpr, PathPrimary, PathTerm, ProcedureBindingInitializer, PropertySetting,
-    ResultStatement, ReturnBody, SelectBody, SelectQuerySpecification, SelectSource,
-    SelectStatement, SetItem, SetStatement, SimpleQueryStatement, Statement,
+    InsertPathPattern, InsertStatement, LimitClause, LinearQueryStatement, OffsetClause,
+    OrderByClause, PathPatternExpr, PathPrimary, PathTerm, ProcedureBindingInitializer,
+    PropertySetting, ResultStatement, ReturnBody, SelectBody, SelectQuerySpecification,
+    SelectSource, SelectStatement, SetItem, SetStatement, SimpleQueryStatement, Statement,
 };
 use leaph_gql_planner::for_each_immediate_child_expr;
 use serde::{Deserialize, Serialize};
@@ -1476,6 +1476,11 @@ fn scan_simple_part(scan: &mut ProjectionScan, part: &SimpleQueryStatement) {
             }
         }
         SimpleQueryStatement::Insert(insert) => scan_insert(scan, insert),
+        SimpleQueryStatement::Merge(merge) => {
+            scan_insert_path(scan, &merge.pattern);
+            scan_set_items(scan, &merge.on_match);
+            scan_set_items(scan, &merge.on_create);
+        }
         SimpleQueryStatement::Set(set) => scan_set(scan, set),
         SimpleQueryStatement::Remove(_) => {}
         SimpleQueryStatement::Delete(delete) => {
@@ -1486,20 +1491,28 @@ fn scan_simple_part(scan: &mut ProjectionScan, part: &SimpleQueryStatement) {
 
 fn scan_insert(scan: &mut ProjectionScan, insert: &InsertStatement) {
     for pattern in &insert.patterns {
-        for element in &pattern.elements {
-            let properties = match element {
-                InsertElement::Node(node) => &node.properties,
-                InsertElement::Edge(edge) => &edge.properties,
-            };
-            for setting in properties {
-                scan_expr(scan, &setting.value);
-            }
+        scan_insert_path(scan, pattern);
+    }
+}
+
+fn scan_insert_path(scan: &mut ProjectionScan, pattern: &InsertPathPattern) {
+    for element in &pattern.elements {
+        let properties = match element {
+            InsertElement::Node(node) => &node.properties,
+            InsertElement::Edge(edge) => &edge.properties,
+        };
+        for setting in properties {
+            scan_expr(scan, &setting.value);
         }
     }
 }
 
 fn scan_set(scan: &mut ProjectionScan, set: &SetStatement) {
-    for item in &set.items {
+    scan_set_items(scan, &set.items);
+}
+
+fn scan_set_items(scan: &mut ProjectionScan, items: &[SetItem]) {
+    for item in items {
         match item {
             SetItem::Property { value, .. } | SetItem::AllProperties { value, .. } => {
                 scan_expr(scan, value);

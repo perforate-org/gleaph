@@ -4691,6 +4691,17 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     // ADR 0029: a completely-new INSERT-only write has no index anchor and
     // no existing-state reads, so it is placed on the graph's latest shard rather than rejected.
     let pure_insert_write = has_dml && plans.iter().all(PhysicalPlan::is_pure_insert);
+    // ADR 0151: a shard runs `MERGE` against its own store only, so on a federated graph each
+    // shard would miss the matches on the others and create the pattern again.
+    if shards.len() > 1
+        && plans.iter().any(|plan| {
+            crate::plan_subplans::any_op(plan.ops(), &|op| matches!(op, PlanOp::Merge { .. }))
+        })
+    {
+        return Err(RouterError::NotImplemented(
+            "MERGE on a graph with more than one shard is not supported yet (ADR 0151)".into(),
+        ));
+    }
     if mode == GqlExecutionMode::Query && !has_dml {
         if let Some(label_path) = try_label_count_telemetry_fast_path(plans, stats, store, pmap) {
             let live_count = vertex_label_live_count(store, graph_id, label_path.vertex_label_id);

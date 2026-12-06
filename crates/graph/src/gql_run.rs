@@ -107,26 +107,6 @@ fn plan_needs_mutation_executor(plan: &leaph_gql_planner::PhysicalPlan) -> bool 
     plan.has_dml() || plan_contains_gleaph_finalize_call(plan.ops())
 }
 
-/// Project a read-phase binding row to the vertex/edge handles its mutation tail can seed.
-fn seeded_mutation_row(row: &PlanQueryRow) -> SeededMutationRow {
-    let mut seed = SeededMutationRow::default();
-    for (name, binding) in row.iter() {
-        match binding {
-            PlanBinding::Vertex(vertex_id) => {
-                seed.vertices.insert(name.to_string(), *vertex_id);
-            }
-            PlanBinding::Edge(edge) => {
-                seed.edges.insert(name.to_string(), edge.handle);
-            }
-            PlanBinding::Value(value) => {
-                seed.values.insert(name.to_string(), value.clone());
-            }
-            _ => {}
-        }
-    }
-    seed
-}
-
 /// The read-prefix sub-plan (leading ops before the first mutation op). The full plan's
 /// binding layout and annotations are retained — the mutation-tail vars become unused slots.
 fn read_prefix_plan(
@@ -353,7 +333,7 @@ async fn read_phase_seed_rows(
         _phase_v1.saturating_sub(_phase_v0),
     );
 
-    Ok(Some(rows.iter().map(seeded_mutation_row).collect()))
+    Ok(Some(rows.iter().map(SeededMutationRow::from_row).collect()))
 }
 
 fn plan_statement(
@@ -2897,6 +2877,58 @@ mod tests {
         assert_eq!(run("MATCH (x:DeA) FILTER x.hit IS NULL RETURN x"), 1);
         run("MATCH (x:DeA)-[r:DeK]-(y)-[s:DeK]-(z) SET x.hit = TRUE");
         assert_eq!(run("MATCH (x:DeA) FILTER x.hit = TRUE RETURN x"), 1);
+    }
+
+    /// `MERGE` reads its pattern on each row from the store as the rows before it left it: a
+    /// pattern an earlier row created is matched, not created again; `ON CREATE` and `ON MATCH`
+    /// run on the rows they name; an edge between bound endpoints is created once.
+    #[test]
+    fn merge_creates_each_pattern_once() {
+        let store = GraphStore::new();
+        let params = BTreeMap::new();
+        let run = |gql: &str| {
+            let mode = if gql.contains("MERGE") || gql.contains("INSERT") {
+                GqlCanisterExecutionMode::Update
+            } else {
+                GqlCanisterExecutionMode::CompositeQuery
+            };
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &params,
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+            .rows
+            .len()
+        };
+        run("FOR x IN ['a', 'b', 'a'] MERGE (n:Mp {name: x}) \
+             ON CREATE SET n.created = TRUE ON MATCH SET n.matched = TRUE");
+        assert_eq!(run("MATCH (n:Mp) RETURN n"), 2);
+        assert_eq!(run("MATCH (n:Mp) FILTER n.created = TRUE RETURN n"), 2);
+        assert_eq!(
+            run("MATCH (n:Mp {name: 'a'}) FILTER n.matched = TRUE RETURN n"),
+            1
+        );
+        assert_eq!(
+            run("MATCH (n:Mp {name: 'b'}) FILTER n.matched IS NULL RETURN n"),
+            1
+        );
+        // Both rows bind the same endpoints: the second finds the edge the first made.
+        run(
+            "MATCH (a:Mp {name: 'a'}), (b:Mp {name: 'b'}) FOR x IN [1, 2] \
+             MERGE (a)-[r:MpK]->(b) ON CREATE SET r.n = x ON MATCH SET r.again = x",
+        );
+        assert_eq!(run("MATCH (a)-[r:MpK]->(b) RETURN r"), 1);
+        assert_eq!(
+            run("MATCH (a)-[r:MpK]->(b) FILTER r.n = 1 AND r.again = 2 RETURN r"),
+            1
+        );
+        // A pattern already there is not created again.
+        run("MERGE (n:Mp {name: 'b'})");
+        assert_eq!(run("MATCH (n:Mp) RETURN n"), 2);
     }
 
     /// SQL writes to an edge table (lowered by `leaph-sql`): `INSERT` names each endpoint by its

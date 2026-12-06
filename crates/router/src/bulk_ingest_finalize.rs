@@ -82,17 +82,9 @@ async fn drain_finalize_on_shard(
 }
 
 fn plan_ops_include_gleaph_finalize(ops: &[PlanOp]) -> bool {
-    ops.iter().any(|op| {
-        if let PlanOp::CallProcedure { name, .. } = op {
-            return is_gleaph_finalize_procedure_name(
-                &name.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
-            );
-        }
-        let mut found = false;
-        crate::plan_subplans::for_each_child(op, |child| {
-            found |= plan_ops_include_gleaph_finalize(child);
-        });
-        found
+    crate::plan_subplans::any_op(ops, &|op| {
+        matches!(op, PlanOp::CallProcedure { name, .. }
+            if is_gleaph_finalize_procedure_name(&name.iter().map(AsRef::as_ref).collect::<Vec<_>>()))
     })
 }
 #[cfg(test)]
