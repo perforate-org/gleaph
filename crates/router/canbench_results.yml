@@ -116,6 +116,30 @@ benches:
         instructions: 28744805
         heap_increase: 6
         stable_memory_increase: 0
+  bench_hybrid_score_fusion_100:
+    total:
+      calls: 1
+      instructions: 486369
+      heap_increase: 0
+      stable_memory_increase: 0
+    scopes:
+      hybrid_score_fusion_100:
+        calls: 1
+        instructions: 485434
+        heap_increase: 0
+        stable_memory_increase: 0
+  bench_hybrid_score_fusion_4096:
+    total:
+      calls: 1
+      instructions: 30863788
+      heap_increase: 6
+      stable_memory_increase: 0
+    scopes:
+      hybrid_score_fusion_4096:
+        calls: 1
+        instructions: 30862853
+        heap_increase: 6
+        stable_memory_increase: 0
   bench_inline_edge_scalar_schema_commit:
     total:
       calls: 1

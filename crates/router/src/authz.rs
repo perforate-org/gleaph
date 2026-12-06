@@ -4586,6 +4586,7 @@ mod tests {
                 query: Expr::new(ExprKind::Literal(leaph_gql::Value::Text("q".into()))),
                 vector_weight: None,
                 text_weight: None,
+                fusion: None,
             }));
         }
         op

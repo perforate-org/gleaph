@@ -46,8 +46,8 @@ use leaph_gql::{Value, value_to_index_key_bytes};
 
 use crate::query_embedding::QueryVectorSource;
 use leaph_gql_planner::plan::{
-    NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, SearchOutputKind, SearchOutputPlan,
-    SearchProviderPlan, Str, TextRetrieverPlan,
+    NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, SearchFusion, SearchOutputKind,
+    SearchOutputPlan, SearchProviderPlan, Str, TextRetrieverPlan,
 };
 
 use crate::RouterStore;
@@ -56,11 +56,14 @@ use crate::federation::{
     empty_execute_plan_result, federated_merge_mode_from_plans, merge_execute_plan_result,
 };
 use crate::gql_text_scan::{
-    TextHitWire, TextRanking, TextRankingRequest, ranked_text_vertices, resolve_named_text_index,
+    RankedText, TextHitWire, TextRanking, TextRankingRequest, ranked_text_vertices,
+    resolve_named_text_index,
 };
 use crate::graph_client::execute_plan_on_graph;
 use crate::index_client::RouterIndexClient;
-use crate::rank_fusion::{FusionWeight, Ranking, reciprocal_rank_fusion};
+use crate::rank_fusion::{
+    FusionWeight, Ranking, Scored, normalized_score_fusion, reciprocal_rank_fusion,
+};
 use crate::state::RouterError;
 use gleaph_graph_kernel::text_wire::MAX_SEARCH_K;
 
@@ -359,11 +362,11 @@ where
 // Hybrid SEARCH: a TEXT ranking fused with the vector ranking
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// The smallest window each index of a hybrid search ranks: RRF over two top-10 lists misses
+/// The smallest window each index of a hybrid search ranks: fusing two top-10 lists misses
 /// documents that one index ranks 11th and the other 1st, so a short `LIMIT` still fuses
 /// deeper lists. Larger limits rank `LIMIT` candidates per index, and filters double it.
 /// On nine BEIR and MIRACL sets, a window of 20 fused as well as 100 (mean nDCG@10 within
-/// 0.002) at a fifth of the ranking work (ADR 0142).
+/// 0.002) at a fifth of the ranking work (ADR 0153).
 const HYBRID_MIN_RANK_WINDOW: u32 = 20;
 
 /// The per-call candidate cap of a hybrid search: both indexes rank the same window.
@@ -380,7 +383,7 @@ const HYBRID_MAX_RANK_WINDOW: u32 = {
 enum Retrieval {
     /// The vector index alone; each candidate binds its converted score or distance.
     Vector,
-    /// The vector index fused with a TEXT index by RRF; each candidate binds its RRF score.
+    /// The vector index fused with a TEXT index; each candidate binds its fused score.
     Hybrid(HybridText),
 }
 
@@ -399,7 +402,9 @@ struct HybridText {
     /// The one live shard: TEXT document keys are its local vertex ids.
     shard_id: ShardId,
     source: HybridTextSource,
-    /// The `WEIGHT`s of the vector and TEXT rankings (1 each without one).
+    /// `FUSE BY`: score fusion unless the query asks for rank fusion (ADR 0153).
+    fusion: SearchFusion,
+    /// The `WEIGHT`s of the vector and TEXT rankings (the fusion's defaults without one).
     weights: HybridWeights,
 }
 
@@ -410,21 +415,34 @@ struct HybridWeights {
     text: FusionWeight,
 }
 
-#[cfg(test)]
 impl HybridWeights {
-    const EQUAL: Self = Self {
-        vector: FusionWeight::ONE,
-        text: FusionWeight::ONE,
-    };
+    /// The weights of rankings without a `WEIGHT`: equal under rank fusion, 0.7 / 0.3 for the
+    /// vector / TEXT scores under score fusion (ADR 0153).
+    const fn defaults(fusion: SearchFusion) -> Self {
+        match fusion {
+            SearchFusion::Rank => Self {
+                vector: FusionWeight::ONE,
+                text: FusionWeight::ONE,
+            },
+            SearchFusion::Score => Self {
+                vector: FusionWeight::SCORE_VECTOR,
+                text: FusionWeight::SCORE_TEXT,
+            },
+        }
+    }
 }
 
-/// The value of a `WEIGHT` operand: a finite, positive number; 1 without one.
+/// A hybrid search's fusion when the query names none: score fusion (ADR 0153).
+const DEFAULT_SEARCH_FUSION: SearchFusion = SearchFusion::Score;
+
+/// The value of a `WEIGHT` operand: a finite, positive number; `default` without one.
 fn resolve_fusion_weight(
     expr: Option<&leaph_gql::ast::Expr>,
     params: &BTreeMap<String, Value>,
+    default: FusionWeight,
 ) -> Result<FusionWeight, RouterError> {
     let Some(expr) = expr else {
-        return Ok(FusionWeight::ONE);
+        return Ok(default);
     };
     search_operand_value(expr, params, "SEARCH WEIGHT")?
         .as_f64()
@@ -444,7 +462,7 @@ enum HybridTextSource {
     },
     /// `SEARCH ... WHERE`: TEXT scored every candidate once, best first; each round takes the
     /// first `n`.
-    Among(Vec<u32>),
+    Among(Vec<RankedText>),
 }
 
 struct HybridTextContext<'a> {
@@ -499,9 +517,11 @@ where
             ));
         }
     };
+    let fusion = text.fusion.unwrap_or(DEFAULT_SEARCH_FUSION);
+    let defaults = HybridWeights::defaults(fusion);
     let weights = HybridWeights {
-        vector: resolve_fusion_weight(text.vector_weight.as_ref(), params)?,
-        text: resolve_fusion_weight(text.text_weight.as_ref(), params)?,
+        vector: resolve_fusion_weight(text.vector_weight.as_ref(), params, defaults.vector)?,
+        text: resolve_fusion_weight(text.text_weight.as_ref(), params, defaults.text)?,
     };
     let _ = crate::text_sync::admin_flush_text_canister(target).await;
     let source = match candidate_subjects {
@@ -529,17 +549,25 @@ where
     Ok(HybridText {
         shard_id: shard.shard_id,
         source,
+        fusion,
         weights,
     })
 }
 
-/// One round of a hybrid search: the TEXT index's best `window` vertices and whether it has no
-/// more.
+/// One TEXT hit of a hybrid search round: the vertex and its BM25 score.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TextCandidate {
+    subject: VectorSubject,
+    score: u32,
+}
+
+/// One round of a hybrid search: the TEXT index's best `window` vertices with their scores, and
+/// whether it has no more.
 async fn hybrid_text_round<T, Tf>(
     text: &HybridText,
     window: u32,
     text_ranking: &mut T,
-) -> Result<(Vec<VectorSubject>, bool), RouterError>
+) -> Result<(Vec<TextCandidate>, bool), RouterError>
 where
     T: FnMut(TextRankingRequest) -> Tf,
     Tf: Future<Output = Result<Vec<TextHitWire>, RouterError>>,
@@ -561,40 +589,72 @@ where
             .collect(),
     };
     let exhausted = vertices.len() < usize::try_from(window).unwrap_or(usize::MAX);
-    let subjects = vertices
+    let candidates = vertices
         .into_iter()
-        .map(|vertex_id| VectorSubject::Vertex {
-            shard_id: text.shard_id,
-            vertex_id,
+        .map(|ranked| TextCandidate {
+            subject: VectorSubject::Vertex {
+                shard_id: text.shard_id,
+                vertex_id: ranked.vertex,
+            },
+            score: ranked.score,
         })
         .collect();
-    Ok((subjects, exhausted))
+    Ok((candidates, exhausted))
 }
 
-/// Fuses the vector and TEXT rankings of one round by weighted RRF; each candidate binds its
-/// RRF score.
+/// Fuses the vector and TEXT rankings of one round by the search's fusion and weights; each
+/// candidate binds its fused score.
 fn hybrid_candidates(
     vector: &[VectorSearchHit],
-    text: &[VectorSubject],
+    text: &[TextCandidate],
+    fusion: SearchFusion,
     weights: HybridWeights,
 ) -> Vec<SearchCandidate> {
-    let vector: Vec<VectorSubject> = vector.iter().map(|hit| hit.subject).collect();
-    reciprocal_rank_fusion(&[
-        Ranking {
-            keys: &vector,
-            weight: weights.vector,
-        },
-        Ranking {
-            keys: text,
-            weight: weights.text,
-        },
-    ])
-    .into_iter()
-    .map(|fused| SearchCandidate {
-        subject: fused.key,
-        value: fused.score,
-    })
-    .collect()
+    let fused = match fusion {
+        SearchFusion::Rank => {
+            let vector: Vec<VectorSubject> = vector.iter().map(|hit| hit.subject).collect();
+            let text: Vec<VectorSubject> = text.iter().map(|hit| hit.subject).collect();
+            reciprocal_rank_fusion(&[
+                Ranking {
+                    keys: &vector,
+                    weight: weights.vector,
+                },
+                Ranking {
+                    keys: &text,
+                    weight: weights.text,
+                },
+            ])
+        }
+        SearchFusion::Score => {
+            // A smaller distance is a better hit under every metric, so its negation is a
+            // higher-is-better score; min-max normalization makes the scale irrelevant.
+            let vector: Vec<(VectorSubject, f64)> = vector
+                .iter()
+                .map(|hit| (hit.subject, -f64::from(hit.distance)))
+                .collect();
+            let text: Vec<(VectorSubject, f64)> = text
+                .iter()
+                .map(|hit| (hit.subject, f64::from(hit.score)))
+                .collect();
+            normalized_score_fusion(&[
+                Scored {
+                    hits: &vector,
+                    weight: weights.vector,
+                },
+                Scored {
+                    hits: &text,
+                    weight: weights.text,
+                },
+            ])
+        }
+    };
+    fused
+        .into_iter()
+        .map(|fused| SearchCandidate {
+            subject: fused.key,
+            value: fused.score,
+        })
+        .collect()
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -883,7 +943,7 @@ where
                 let (text_ranked, text_exhausted) =
                     hybrid_text_round(text, request_size, &mut text_ranking).await?;
                 (
-                    hybrid_candidates(&hits, &text_ranked, text.weights),
+                    hybrid_candidates(&hits, &text_ranked, text.fusion, text.weights),
                     vector_exhausted && text_exhausted,
                 )
             }
@@ -4234,12 +4294,21 @@ mod tests {
         }
     }
 
+    fn text_hit(vertex_id: u32, score: u32) -> TextCandidate {
+        TextCandidate {
+            subject: vertex(vertex_id),
+            score,
+        }
+    }
+
+    const EQUAL: HybridWeights = HybridWeights::defaults(SearchFusion::Rank);
+
     #[test]
     fn hybrid_candidates_rank_by_rrf_and_bind_the_fused_score() {
         // Vector: 1, 3, 4. Text: 2, 3. Vertex 3 is second in both.
         let vector = [vector_hit(1, 0.0), vector_hit(3, 1.0), vector_hit(4, 2.0)];
-        let text = [vertex(2), vertex(3)];
-        let fused = hybrid_candidates(&vector, &text, HybridWeights::EQUAL);
+        let text = [text_hit(2, 9), text_hit(3, 1)];
+        let fused = hybrid_candidates(&vector, &text, SearchFusion::Rank, EQUAL);
         let order: Vec<VectorSubject> = fused.iter().map(|c| c.subject).collect();
         assert_eq!(
             order,
@@ -4254,14 +4323,42 @@ mod tests {
     fn hybrid_candidates_scale_each_ranking_by_its_weight() {
         // Vector: 1, 2. Text: 2, 1. Equal weights tie; a heavier TEXT puts 2 first.
         let vector = [vector_hit(1, 0.0), vector_hit(2, 1.0)];
-        let text = [vertex(2), vertex(1)];
+        let text = [text_hit(2, 5), text_hit(1, 4)];
         let weights = HybridWeights {
             vector: FusionWeight::new(0.5).expect("weight"),
             text: FusionWeight::new(2.0).expect("weight"),
         };
-        let fused = hybrid_candidates(&vector, &text, weights);
+        let fused = hybrid_candidates(&vector, &text, SearchFusion::Rank, weights);
         assert_eq!(fused[0].subject, vertex(2));
         assert_eq!(fused[0].value, 0.5 / 62.0 + 2.0 / 61.0);
+    }
+
+    #[test]
+    fn hybrid_candidates_by_score_weigh_normalized_scores_seventy_thirty() {
+        // Vector distances 0.1 / 0.2 / 0.5 -> similarity 1, 0.75, 0. TEXT 40 / 10 -> 1, 0.
+        let vector = [vector_hit(1, 0.1), vector_hit(2, 0.2), vector_hit(3, 0.5)];
+        let text = [text_hit(3, 40), text_hit(2, 10)];
+        let weights = HybridWeights::defaults(SearchFusion::Score);
+        let fused = hybrid_candidates(&vector, &text, SearchFusion::Score, weights);
+        let order: Vec<VectorSubject> = fused.iter().map(|c| c.subject).collect();
+        assert_eq!(order, vec![vertex(1), vertex(2), vertex(3)]);
+        assert!((fused[0].value - 0.7).abs() < 1e-9);
+        assert!((fused[1].value - 0.7 * 0.75).abs() < 1e-6);
+        assert!((fused[2].value - 0.3).abs() < 1e-9);
+        // Rank fusion over the same lists ignores the margins: 3, last by vector distance but
+        // first by TEXT, beats the vector's clear top hit.
+        let ranked = hybrid_candidates(&vector, &text, SearchFusion::Rank, EQUAL);
+        assert_eq!(ranked[0].subject, vertex(3));
+    }
+
+    #[test]
+    fn score_fusion_is_the_default_and_its_weights_default_to_seventy_thirty() {
+        assert_eq!(DEFAULT_SEARCH_FUSION, SearchFusion::Score);
+        let score = HybridWeights::defaults(SearchFusion::Score);
+        assert_eq!(score.vector, FusionWeight::new(0.7).expect("weight"));
+        assert_eq!(score.text, FusionWeight::new(0.3).expect("weight"));
+        assert_eq!(EQUAL.vector, FusionWeight::ONE);
+        assert_eq!(EQUAL.text, FusionWeight::ONE);
     }
 
     #[test]
@@ -4269,16 +4366,25 @@ mod tests {
         let literal = |value: Value| Expr::new(ExprKind::Literal(value));
         let params = BTreeMap::from([("w".to_string(), Value::Int64(3))]);
         assert_eq!(
-            resolve_fusion_weight(None, &params).expect("default"),
-            FusionWeight::ONE
+            resolve_fusion_weight(None, &params, FusionWeight::SCORE_TEXT).expect("default"),
+            FusionWeight::SCORE_TEXT
         );
         assert_eq!(
-            resolve_fusion_weight(Some(&literal(Value::Float64(0.3))), &params).expect("float"),
+            resolve_fusion_weight(
+                Some(&literal(Value::Float64(0.3))),
+                &params,
+                FusionWeight::ONE
+            )
+            .expect("float"),
             FusionWeight::new(0.3).expect("weight")
         );
         assert_eq!(
-            resolve_fusion_weight(Some(&Expr::new(ExprKind::Parameter("w".into()))), &params)
-                .expect("parameter"),
+            resolve_fusion_weight(
+                Some(&Expr::new(ExprKind::Parameter("w".into()))),
+                &params,
+                FusionWeight::ONE
+            )
+            .expect("parameter"),
             FusionWeight::new(3.0).expect("weight")
         );
         for bad in [
@@ -4288,7 +4394,7 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    resolve_fusion_weight(Some(&literal(bad.clone())), &params),
+                    resolve_fusion_weight(Some(&literal(bad.clone())), &params, FusionWeight::ONE),
                     Err(RouterError::InvalidArgument(_))
                 ),
                 "{bad:?}"
@@ -4304,7 +4410,8 @@ mod tests {
                 target: Principal::anonymous(),
                 query: "wombat".into(),
             },
-            weights: HybridWeights::EQUAL,
+            fusion: SearchFusion::Rank,
+            weights: EQUAL,
         };
         let mut asked = Vec::new();
         let mut ranking = |request: TextRankingRequest| {
@@ -4316,7 +4423,11 @@ mod tests {
         };
         let (subjects, exhausted) =
             pollster::block_on(hybrid_text_round(&text, 2, &mut ranking)).expect("round");
-        assert_eq!(subjects, vec![vertex(4), vertex(9)], "best score first");
+        assert_eq!(
+            subjects,
+            vec![text_hit(4, 7), text_hit(9, 5)],
+            "best score first, scores kept"
+        );
         assert!(!exhausted, "a full window may have more behind it");
         let (_, exhausted) =
             pollster::block_on(hybrid_text_round(&text, 4, &mut ranking)).expect("round");
@@ -4328,8 +4439,14 @@ mod tests {
     fn hybrid_text_round_slices_candidates_scored_once() {
         let text = HybridText {
             shard_id: ShardId::new(0),
-            source: HybridTextSource::Among(vec![8, 2, 5]),
-            weights: HybridWeights::EQUAL,
+            source: HybridTextSource::Among(
+                [(8, 9), (2, 6), (5, 1)]
+                    .into_iter()
+                    .map(|(vertex, score)| RankedText { vertex, score })
+                    .collect(),
+            ),
+            fusion: SearchFusion::Rank,
+            weights: EQUAL,
         };
         let mut ranking =
             |_: TextRankingRequest| -> std::future::Ready<Result<Vec<TextHitWire>, RouterError>> {
@@ -4337,7 +4454,7 @@ mod tests {
             };
         let (subjects, exhausted) =
             pollster::block_on(hybrid_text_round(&text, 2, &mut ranking)).expect("round");
-        assert_eq!(subjects, vec![vertex(8), vertex(2)]);
+        assert_eq!(subjects, vec![text_hit(8, 9), text_hit(2, 6)]);
         assert!(!exhausted);
         let (subjects, exhausted) =
             pollster::block_on(hybrid_text_round(&text, 4, &mut ranking)).expect("round");
@@ -4350,7 +4467,8 @@ mod tests {
         let hybrid = Retrieval::Hybrid(HybridText {
             shard_id: ShardId::new(0),
             source: HybridTextSource::Among(Vec::new()),
-            weights: HybridWeights::EQUAL,
+            fusion: SearchFusion::Rank,
+            weights: EQUAL,
         });
         assert_eq!(
             hybrid.window(10),
