@@ -1,10 +1,14 @@
 //! ADR 0148: a release may carry one embedding model, and Provision relays it into the
 //! Inference canister after installing that canister, unless the canister already holds it.
+//! ADR 0155: the canister keeps up to two images side by side; the release's becomes the default,
+//! and an image no index uses is retired through Provision.
 
 use super::*;
 use crate::canister::embedding_model::seam::{self, RelayCall};
+use crate::types::EmbeddingModelRetireArgs;
 use gleaph_routing_wire::{
-    EmbeddingModelId, EmbeddingUploadBegin, EmbeddingUploadChunk, LoadedEmbeddingModel,
+    EmbeddingImages, EmbeddingModelId, EmbeddingUploadBegin, EmbeddingUploadChunk,
+    LoadedEmbeddingModel,
 };
 
 const MODEL_VERSION: &str = "bekko-embedding-v1-a8m@1";
@@ -55,6 +59,7 @@ fn install(kind: CanisterKind) -> Result<crate::types::ReleaseInstallResult, Ins
         ReleaseInstallArgs {
             target_canister_kind: kind,
             target_canister_id: Some(install_target()),
+            mode: None,
             install_args: vec![],
             registry_version: 1,
         },
@@ -66,8 +71,22 @@ fn ok() -> Option<Vec<u8>> {
     Some(Encode!(&Ok::<(), String>(())).unwrap())
 }
 
-fn loaded(model: Option<LoadedEmbeddingModel>) -> Option<Vec<u8>> {
-    Some(Encode!(&model).unwrap())
+/// The `embedding_images` reply of a canister holding `images`, newest first.
+fn held(images: Vec<LoadedEmbeddingModel>) -> Option<Vec<u8>> {
+    Some(
+        Encode!(&EmbeddingImages {
+            images,
+            numerics: 2,
+        })
+        .unwrap(),
+    )
+}
+
+fn other_image(sha: u8) -> LoadedEmbeddingModel {
+    LoadedEmbeddingModel {
+        model: EmbeddingModelId::BekkoEmbeddingV1A8m,
+        sha256: [sha; 32],
+    }
 }
 
 fn call(method: &'static str, args: Vec<u8>) -> RelayCall {
@@ -162,7 +181,7 @@ fn release_still_requires_every_code_kind_beside_a_model() {
 #[test]
 fn installing_inference_streams_the_model_chunk_by_chunk() {
     let model = activate_release_with_model(MODEL_VERSION);
-    seam::script(loaded(None));
+    seam::script(held(vec![]));
     seam::script(ok());
     seam::script(ok());
     seam::script(ok());
@@ -173,7 +192,7 @@ fn installing_inference_streams_the_model_chunk_by_chunk() {
     assert_eq!(
         seam::calls(),
         vec![
-            call("embedding_model", Encode!().unwrap()),
+            call("embedding_images", Encode!().unwrap()),
             call(
                 "admin_embedding_upload_begin",
                 Encode!(&EmbeddingUploadBegin {
@@ -207,35 +226,133 @@ fn installing_inference_streams_the_model_chunk_by_chunk() {
 #[test]
 fn installing_inference_that_already_holds_the_model_uploads_nothing() {
     let model = activate_release_with_model(MODEL_VERSION);
-    seam::script(loaded(Some(wanted(&model))));
+    seam::script(held(vec![wanted(&model), other_image(0x99)]));
 
     install(CanisterKind::Inference).unwrap();
 
     assert_eq!(
         seam::calls(),
-        vec![call("embedding_model", Encode!().unwrap())]
+        vec![call("embedding_images", Encode!().unwrap())]
     );
 }
 
 #[test]
-fn installing_inference_replaces_a_different_image() {
+fn installing_inference_adds_the_image_beside_an_older_one() {
     let model = activate_release_with_model(MODEL_VERSION);
-    let mut older = wanted(&model);
-    older.sha256 = [0x99; 32];
-    seam::script(loaded(Some(older)));
+    seam::script(held(vec![other_image(0x99)]));
     for _ in 0..4 {
         seam::script(ok());
     }
 
     install(CanisterKind::Inference).unwrap();
 
-    assert_eq!(seam::calls().len(), 5);
+    let calls = seam::calls();
+    assert_eq!(calls.len(), 5);
+    assert_eq!(calls[1].method, "admin_embedding_upload_begin");
+    assert_eq!(calls[4].method, "admin_embedding_upload_commit");
+    assert_ne!(model.sha256, [0x99; 32]);
+}
+
+#[test]
+fn installing_inference_promotes_the_image_it_already_holds_behind_another() {
+    let model = activate_release_with_model(MODEL_VERSION);
+    seam::script(held(vec![other_image(0x99), wanted(&model)]));
+    seam::script(ok());
+
+    install(CanisterKind::Inference).unwrap();
+
+    assert_eq!(
+        seam::calls(),
+        vec![
+            call("embedding_images", Encode!().unwrap()),
+            call("admin_embedding_promote", Encode!(&model.sha256).unwrap()),
+        ]
+    );
+}
+
+#[test]
+fn installing_inference_with_both_slots_taken_asks_to_retire_one() {
+    activate_release_with_model(MODEL_VERSION);
+    seam::script(held(vec![other_image(0x98), other_image(0x99)]));
+
+    let err = install(CanisterKind::Inference).unwrap_err();
+
+    assert!(matches!(
+        &err,
+        InstallError::EmbeddingModelRelayFailed(reason) if reason.contains("retire")
+    ));
+    assert_eq!(seam::calls().len(), 1);
+}
+
+fn retire(caller: Principal, sha256: [u8; 32]) -> Result<(), InstallError> {
+    block_on(crate::canister::embedding_model_retire_with_caller(
+        caller,
+        EmbeddingModelRetireArgs {
+            inference_canister_id: install_target(),
+            router_canister_id: router_principal(),
+            sha256,
+        },
+        400,
+    ))
+}
+
+#[test]
+fn retiring_an_image_is_governance_only() {
+    activate_release_with_model(MODEL_VERSION);
+    assert_eq!(
+        retire(router_principal(), [0x99; 32]),
+        Err(InstallError::Unauthorized)
+    );
+    assert!(seam::calls().is_empty());
+}
+
+#[test]
+fn retiring_an_image_an_index_uses_is_refused() {
+    activate_release_with_model(MODEL_VERSION);
+    seam::script(Some(Encode!(&vec![[0x99u8; 32]]).unwrap()));
+
+    assert_eq!(
+        retire(gov_principal(), [0x99; 32]),
+        Err(InstallError::EmbeddingModelInUse)
+    );
+    assert_eq!(seam::calls().len(), 1);
+    assert_eq!(seam::calls()[0].target, router_principal());
+    assert_eq!(seam::calls()[0].method, "embedding_images_in_use");
+}
+
+#[test]
+fn retiring_an_unused_image_drops_it_from_the_inference_canister() {
+    activate_release_with_model(MODEL_VERSION);
+    seam::script(Some(Encode!(&vec![[0x11u8; 32]]).unwrap()));
+    seam::script(ok());
+
+    retire(gov_principal(), [0x99; 32]).unwrap();
+
+    assert_eq!(
+        seam::calls()[1],
+        call("admin_embedding_retire", Encode!(&[0x99u8; 32]).unwrap())
+    );
+    let history = ProvisionArtifactStore::new().audit_history(gov_principal());
+    let last = history.last().unwrap();
+    assert_eq!(
+        last.action,
+        crate::types::ArtifactAuditAction::RetireEmbeddingModel
+    );
+    assert_eq!(last.outcome, crate::types::ArtifactAuditOutcome::Success);
+}
+
+#[test]
+fn every_verified_model_image_is_listed() {
+    let model = activate_release_with_model(MODEL_VERSION);
+    let listed = crate::canister::embedding_model::images();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].artifact_id, model);
 }
 
 #[test]
 fn a_refused_upload_fails_the_install_and_stops_the_relay() {
     let model = activate_release_with_model(MODEL_VERSION);
-    seam::script(loaded(None));
+    seam::script(held(vec![]));
     seam::script(Some(
         Encode!(&Err::<(), String>("not a controller".to_owned())).unwrap(),
     ));
@@ -277,7 +394,7 @@ fn the_model_cannot_be_installed_as_code() {
 #[test]
 fn issuing_an_inference_canister_relays_the_model_before_the_job_completes() {
     let model = activate_release_with_model(MODEL_VERSION);
-    seam::script(loaded(Some(wanted(&model))));
+    seam::script(held(vec![wanted(&model)]));
     let (deployment_store, store) = init_and_grant(deployment_issuer());
     let req = relay_request(
         vec![test_resource(LogicalResource::Inference)],
@@ -295,7 +412,7 @@ fn issuing_an_inference_canister_relays_the_model_before_the_job_completes() {
 
     assert_eq!(relay_job_state(&store), JobState::RouterRegistrationPending);
     assert_eq!(seam::calls().len(), 1);
-    assert_eq!(seam::calls()[0].method, "embedding_model");
+    assert_eq!(seam::calls()[0].method, "embedding_images");
 }
 
 #[test]

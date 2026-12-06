@@ -914,10 +914,10 @@ pub use gleaph_artifact_api::types::{
     ArtifactAuditAction, ArtifactAuditEntry, ArtifactAuditOutcome, ArtifactError, ArtifactId,
     ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactStorageId, ArtifactUpload,
     ArtifactUploadChunkArgs, ArtifactUploadState, ArtifactVerification, CanisterKind,
-    EmbeddingModelImage, InstallError, MAX_ARTIFACT_BYTES, MAX_ARTIFACT_CHUNKS,
-    MAX_ARTIFACT_SEMANTIC_VERSION_LEN, MAX_CHUNK_BYTES, ReleaseActivateArgs, ReleaseActivateResult,
-    ReleaseError, ReleaseId, ReleaseInstallArgs, ReleaseInstallResult, ReleaseManifest,
-    ReleasePublishArgs,
+    EmbeddingModelImage, EmbeddingModelRetireArgs, InstallError, MAX_ARTIFACT_BYTES,
+    MAX_ARTIFACT_CHUNKS, MAX_ARTIFACT_SEMANTIC_VERSION_LEN, MAX_CHUNK_BYTES, ReleaseActivateArgs,
+    ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs, ReleaseInstallMode,
+    ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs,
 };
 
 /// Stable key for one chunk of one artifact: fixed-length `(storage_id, chunk_index)` so the
@@ -1300,6 +1300,7 @@ mod shared_wire_tests {
             registry_version: 9,
             install_args: vec![1, 2, 3],
             target_canister_id: Some(Principal::anonymous()),
+            mode: None,
         };
         let shared_args: shared::ReleaseInstallArgs = Decode!(
             &Encode!(&args).expect("encode install args"),

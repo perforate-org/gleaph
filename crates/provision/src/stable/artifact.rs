@@ -124,6 +124,21 @@ impl ProvisionArtifactStore {
         })
     }
 
+    /// The verified artifacts of `kind`, in catalog order.
+    #[must_use]
+    pub fn verified_ids_of_kind(&self, kind: crate::types::CanisterKind) -> Vec<ArtifactId> {
+        ARTIFACT_CATALOG.with_borrow(|map| {
+            map.iter()
+                .map(|entry| entry.value())
+                .filter(|metadata| {
+                    metadata.artifact_id.canister_kind == kind
+                        && metadata.verification == ArtifactVerification::Verified
+                })
+                .map(|metadata| metadata.artifact_id)
+                .collect()
+        })
+    }
+
     /// Return `true` if the artifact has been durably marked verified (chunks present and full
     /// SHA-256 matched). The flag is persisted on the metadata row, so this is O(1) and does not
     /// re-scan or re-hash the chunk store.

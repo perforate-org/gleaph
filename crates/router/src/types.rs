@@ -1967,6 +1967,8 @@ pub struct VectorIndexInfo {
     pub target: Option<Principal>,
     /// Current activation state.
     pub activation_state: VectorIndexActivationStateView,
+    /// SHA-256 of the model image the index's vectors were embedded with (ADR 0155).
+    pub model_image: Option<[u8; 32]>,
 }
 
 /// Activation status + fail-closed explanation for one vector-index definition.
@@ -2080,6 +2082,10 @@ pub struct AdminIngestVertexEmbeddingBatchArgs {
     /// index that names none), because vectors from another model are not comparable with the
     /// text queries the index embeds (ADR 0148).
     pub model: Option<gleaph_routing_wire::EmbeddingModelId>,
+    /// SHA-256 of the model image the vectors were embedded with. Required when `model` is set and
+    /// absent otherwise. The first ingestion records it on the index, later ones must match, and
+    /// text queries on the index are embedded with this image (ADR 0155).
+    pub model_image: Option<[u8; 32]>,
     /// Vertices and their vectors.
     pub items: Vec<AdminIngestVertexEmbeddingBatchItem>,
 }

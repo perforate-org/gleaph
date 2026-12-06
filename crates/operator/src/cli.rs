@@ -482,6 +482,32 @@ pub struct BootstrapStatusArgs {
 pub enum CanisterCommand {
     /// Install the active release's artifact into an explicit target canister.
     Install(CanisterInstallArgs),
+    /// Drop an embedding image no vector index uses from a deployment's Inference canister.
+    RetireEmbeddingImage(CanisterRetireEmbeddingImageArgs),
+}
+
+/// How `canister install` puts the code into the target.
+#[derive(Debug, Clone, Copy, Default, clap::ValueEnum)]
+pub enum InstallMode {
+    /// Install into a canister with no code.
+    #[default]
+    Install,
+    /// Upgrade a running canister and keep its stable memory.
+    Upgrade,
+}
+
+/// Arguments of `canister retire-embedding-image`.
+#[derive(Debug, clap::Args)]
+pub struct CanisterRetireEmbeddingImageArgs {
+    /// The deployment's Inference canister.
+    #[arg(long, value_name = "PRINCIPAL")]
+    pub inference: String,
+    /// The deployment's Router, which must report no vector index using the image.
+    #[arg(long, value_name = "PRINCIPAL")]
+    pub router: String,
+    /// SHA-256 (hex) of the image to drop.
+    #[arg(long, value_name = "HEX")]
+    pub sha256: String,
 }
 
 /// Deployment grant commands.
@@ -569,6 +595,9 @@ pub struct CanisterInstallArgs {
     /// Registry version recorded on the install call.
     #[arg(long, value_name = "N", default_value_t = 0)]
     pub registry_version: u64,
+    /// `install` for an empty canister, `upgrade` to replace a running canister's code.
+    #[arg(long, value_enum, default_value_t = InstallMode::Install)]
+    pub mode: InstallMode,
 }
 
 /// Arguments of `grant upsert`.

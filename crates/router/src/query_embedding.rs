@@ -28,6 +28,9 @@ pub(crate) enum QueryVectorSource {
     Text {
         /// The model the index names.
         model: EmbeddingModelId,
+        /// The image the index's vectors were embedded with; `None` uses the inference canister's
+        /// default image (an index that has not ingested yet).
+        image: Option<[u8; 32]>,
         /// The `FOR` string.
         text: String,
     },
@@ -46,7 +49,7 @@ pub(crate) async fn query_vector(
         } => crate::vector_sync::vector_embedding(target, index_id, subject)
             .await
             .map_err(RouterError::Internal),
-        QueryVectorSource::Text { model, text } => {
+        QueryVectorSource::Text { model, image, text } => {
             let canister =
                 crate::facade::stable::router_config::inference_canister().ok_or_else(|| {
                     RouterError::InvalidState(format!(
@@ -55,7 +58,7 @@ pub(crate) async fn query_vector(
                         model.name()
                     ))
                 })?;
-            let vector = embed_text(canister, model, text).await?;
+            let vector = embed_text(canister, model, image, text).await?;
             Ok(Some(f32_le_bytes(&vector)))
         }
     }
@@ -85,6 +88,12 @@ fn embed_error(model: EmbeddingModelId, error: EmbedTextError) -> RouterError {
             gleaph_routing_wire::MAX_EMBED_TEXT_BYTES,
             gleaph_routing_wire::MAX_EMBED_TEXT_TOKENS
         )),
+        EmbedTextError::ImageNotLoaded { image } => RouterError::InvalidState(format!(
+            "the inference canister no longer holds the {} image {} this index was embedded with; \
+             upload it again or move the index to a loaded image",
+            model.name(),
+            crate::facade::stable::vector_index_catalog::hex_sha(&image)
+        )),
         other => RouterError::Internal(format!("embed_text failed: {other:?}")),
     }
 }
@@ -93,6 +102,7 @@ fn embed_error(model: EmbeddingModelId, error: EmbedTextError) -> RouterError {
 async fn embed_text(
     canister: Principal,
     model: EmbeddingModelId,
+    image: Option<[u8; 32]>,
     text: String,
 ) -> Result<Vec<f32>, RouterError> {
     use gleaph_routing_wire::EmbedTextRequest;
@@ -102,7 +112,7 @@ async fn embed_text(
         return Err(embed_error(model, EmbedTextError::TextTooLong));
     }
     Call::bounded_wait(canister, "embed_text")
-        .with_arg(&EmbedTextRequest { model, text })
+        .with_arg(&EmbedTextRequest { model, image, text })
         .await
         .map_err(|error| RouterError::Internal(format!("embed_text call failed: {error}")))?
         .candid::<Result<Vec<f32>, EmbedTextError>>()
@@ -114,6 +124,7 @@ async fn embed_text(
 async fn embed_text(
     _: Principal,
     model: EmbeddingModelId,
+    _: Option<[u8; 32]>,
     text: String,
 ) -> Result<Vec<f32>, RouterError> {
     if text.len() > gleaph_routing_wire::MAX_EMBED_TEXT_BYTES {

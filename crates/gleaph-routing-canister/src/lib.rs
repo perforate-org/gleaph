@@ -24,8 +24,8 @@ mod domains;
 mod embedding;
 
 use gleaph_routing_wire::{
-    EmbedTextError, EmbedTextRequest, EmbeddingImages, EmbeddingUploadBegin,
-    EmbeddingUploadChunk, LoadedEmbeddingModel, WIRE_VERSION,
+    EmbedTextError, EmbedTextRequest, EmbeddingImages, EmbeddingUploadBegin, EmbeddingUploadChunk,
+    LoadedEmbeddingModel, WIRE_VERSION,
 };
 pub use gleaph_routing_wire::{
     GENERAL_ROUTE_VERSION, GeneralRouteBatchRequest, GeneralRouteDecision, GeneralRouteRequest,

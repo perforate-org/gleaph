@@ -497,6 +497,7 @@ fn provision_inference(env: &FederationEnv, wasm: &[u8], image: &[u8]) -> (Princ
             registry_version: 1,
             install_args: Encode!().expect("encode init"),
             target_canister_id: Some(inference),
+            mode: None,
         })
         .expect("encode install"),
     )
@@ -505,12 +506,17 @@ fn provision_inference(env: &FederationEnv, wasm: &[u8], image: &[u8]) -> (Princ
     (inference, model)
 }
 
-fn ingest_batch(env: &FederationEnv, items: Vec<AdminIngestVertexEmbeddingBatchItem>) -> usize {
+fn ingest_batch(
+    env: &FederationEnv,
+    image: [u8; 32],
+    items: Vec<AdminIngestVertexEmbeddingBatchItem>,
+) -> usize {
     let count = items.len();
     let args = AdminIngestVertexEmbeddingBatchArgs {
         logical_graph_name: GRAPH_NAME.to_string(),
         embedding_name: EMBEDDING_NAME.to_string(),
         model: Some(MODEL),
+        model_image: Some(image),
         items,
     };
     let encoded = Encode!(&args).expect("encode ingest");
@@ -764,7 +770,7 @@ fn mldr_passages_rank_through_the_production_path() {
             && (items.len() == MAX_ITEMS_PER_BATCH
                 || values_in_batch + values.len() > MAX_VALUES_PER_BATCH)
         {
-            pending += ingest_batch(&env, std::mem::take(&mut items));
+            pending += ingest_batch(&env, embedder.image_sha256(), std::mem::take(&mut items));
             batches += 1;
             values_in_batch = 0;
         }
@@ -775,7 +781,7 @@ fn mldr_passages_rank_through_the_production_path() {
         });
     }
     if !items.is_empty() {
-        pending += ingest_batch(&env, items);
+        pending += ingest_batch(&env, embedder.image_sha256(), items);
         batches += 1;
     }
     for _ in 0..20 {

@@ -4040,6 +4040,7 @@ pub fn ingest_social_embeddings(
         logical_graph_name: GRAPH_NAME.to_string(),
         embedding_name: "post_vec".to_string(),
         model: None,
+        model_image: None,
         items: items.iter().map(|(_, item)| item.clone()).collect(),
     };
     let bytes = env

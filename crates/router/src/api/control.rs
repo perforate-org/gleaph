@@ -577,6 +577,13 @@ fn list_vector_indexes(
         .collect())
 }
 
+/// The model images the vector indexes of every graph embed their text queries with (ADR 0155).
+/// An image of the inference canister missing from this list serves no index and can be retired.
+#[query]
+fn embedding_images_in_use() -> Vec<[u8; 32]> {
+    crate::facade::stable::vector_index_catalog::model_images_in_use()
+}
+
 fn validate_embedding_values(values: &[f32], dims: u16) -> Result<(), RouterError> {
     // One vector, or several passage vectors of the vertex concatenated (ADR 0152).
     if gleaph_graph_kernel::vector_index::embedding_passage_count(
@@ -734,6 +741,36 @@ fn model_label(model: Option<gleaph_routing_wire::EmbeddingModelId>) -> &'static
     )
 }
 
+/// The image an ingestion records on its index (ADR 0155): an index with a model takes vectors only
+/// with the image they were embedded with, and only the image it already recorded, if any; an index
+/// without a model takes no image.
+fn checked_model_image(
+    embedding_name: &str,
+    def: &crate::facade::stable::vector_index_catalog::VectorIndexDefRecord,
+    image: Option<[u8; 32]>,
+) -> Result<Option<[u8; 32]>, RouterError> {
+    use crate::facade::stable::vector_index_catalog::hex_sha;
+    match (def.model, image, def.model_image) {
+        (None, None, _) => Ok(None),
+        (None, Some(_), _) => Err(RouterError::InvalidArgument(format!(
+            "the index for {embedding_name} names no model, so its vectors carry no model image"
+        ))),
+        (Some(model), None, _) => Err(RouterError::InvalidArgument(format!(
+            "vectors for {embedding_name} must name the {} image they were embedded with",
+            model.name()
+        ))),
+        (Some(_), Some(image), Some(recorded)) if image != recorded => {
+            Err(RouterError::Conflict(format!(
+                "the index for {embedding_name} holds vectors from model image {}, not {}; \
+                 create a new index for the new image",
+                hex_sha(&recorded),
+                hex_sha(&image)
+            )))
+        }
+        (Some(_), Some(image), _) => Ok(Some(image)),
+    }
+}
+
 /// Ingest finite F32 vertex embeddings via the Router-initiated two-call flow (ADR 0064):
 /// Router → Graph `stamp_embedding` (validate metadata against a `mutation_id`, no byte storage), then
 /// Router → Vector (bytes + stamp). The graph holds no embedding bytes; the vector canister is the
@@ -790,6 +827,7 @@ async fn ingest_vertex_embeddings(
             model_label(def.model)
         )));
     }
+    let model_image = checked_model_image(&args.embedding_name, &def, args.model_image)?;
     let vector_canister = def
         .target
         .ok_or_else(|| {
@@ -846,6 +884,12 @@ async fn ingest_vertex_embeddings(
             },
         )
     };
+
+    // Record the image in the same synchronous segment as the admission, so a concurrent ingest
+    // with another image cannot interleave between the check above and the first intent.
+    if let Some(image) = model_image {
+        vector_index_catalog::record_vector_index_model_image(graph_id, def.index_id, image)?;
+    }
 
     // Allocate every stamp together with its exact durable intent before the first Graph await.
     let (inputs, original_indices): (Vec<_>, Vec<_>) = prepared.into_iter().unzip();
@@ -1315,6 +1359,69 @@ fn test_force_reclaiming(
     let store = RouterStore::new();
     let graph_id = store.resolve_graph_id_authorized(&logical_graph_name, caller)?;
     store.test_force_reclaiming_text(graph_id, &label, &property, &value)
+}
+
+#[cfg(test)]
+mod model_image_tests {
+    use super::checked_model_image;
+    use crate::facade::stable::vector_index_catalog::{
+        VectorIndexActivationState, VectorIndexDefRecord, VectorIndexLifecycle,
+    };
+    use crate::state::RouterError;
+    use gleaph_graph_kernel::entry::{EmbeddingNameId, IndexNameId};
+    use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
+    use gleaph_routing_wire::EmbeddingModelId;
+
+    fn def(model: Option<EmbeddingModelId>, model_image: Option<[u8; 32]>) -> VectorIndexDefRecord {
+        VectorIndexDefRecord {
+            index_id: 1,
+            index_name_id: IndexNameId::from_raw(1),
+            embedding_name_id: EmbeddingNameId::from_raw(1),
+            labels: Vec::new(),
+            kind: VectorIndexKind::IvfFlat,
+            metric: VectorMetric::Cosine,
+            encoding: VectorEncoding::I8,
+            dims: 384,
+            model,
+            model_image,
+            target: None,
+            activation_state: VectorIndexActivationState::Registered,
+            lifecycle: VectorIndexLifecycle::Active,
+        }
+    }
+
+    #[test]
+    fn an_index_with_a_model_takes_only_its_image() {
+        let model = Some(EmbeddingModelId::BekkoEmbeddingV1A8m);
+        assert_eq!(
+            checked_model_image("e", &def(model, None), Some([1; 32])).unwrap(),
+            Some([1; 32])
+        );
+        assert_eq!(
+            checked_model_image("e", &def(model, Some([1; 32])), Some([1; 32])).unwrap(),
+            Some([1; 32])
+        );
+        assert!(matches!(
+            checked_model_image("e", &def(model, Some([1; 32])), Some([2; 32])),
+            Err(RouterError::Conflict(_))
+        ));
+        assert!(matches!(
+            checked_model_image("e", &def(model, None), None),
+            Err(RouterError::InvalidArgument(message)) if message.contains("image")
+        ));
+    }
+
+    #[test]
+    fn an_index_without_a_model_takes_no_image() {
+        assert_eq!(
+            checked_model_image("e", &def(None, None), None).unwrap(),
+            None
+        );
+        assert!(matches!(
+            checked_model_image("e", &def(None, None), Some([1; 32])),
+            Err(RouterError::InvalidArgument(_))
+        ));
+    }
 }
 
 #[cfg(test)]

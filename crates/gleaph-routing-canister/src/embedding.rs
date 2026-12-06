@@ -410,6 +410,9 @@ pub(crate) fn promote(sha256: [u8; 32]) -> Result<(), String> {
 pub(crate) fn retire(sha256: [u8; 32]) -> Result<(), String> {
     require_controller()?;
     let slot = slot_of(&sha256).ok_or("the canister does not hold this image")?;
+    if loaded_model().is_some_and(|default| default.sha256 == sha256) {
+        return Err("this image is the default; promote or upload another image first".into());
+    }
     ic_cdk::stable::stable_write(slot_base(slot), &[0u8; RECORD_HEADER as usize]);
     LOADED.with_borrow_mut(|slots| {
         if let Some(entry) = slots.get_mut(slot) {
@@ -428,7 +431,7 @@ pub(crate) fn images() -> EmbeddingImages {
             .map(|loaded| (loaded.sequence, loaded.identity))
             .collect()
     });
-    records.sort_by(|left, right| right.0.cmp(&left.0));
+    records.sort_by_key(|record| std::cmp::Reverse(record.0));
     EmbeddingImages {
         images: records.into_iter().map(|(_, identity)| identity).collect(),
         numerics: glev_infer::embedding::EMBEDDING_NUMERICS,
@@ -451,11 +454,7 @@ pub(crate) fn embed(request: &EmbedTextRequest) -> Result<Vec<f32>, EmbedTextErr
     }
     let image = match request.image {
         Some(image) => image,
-        None => {
-            loaded_model()
-                .ok_or(EmbedTextError::ModelNotLoaded)?
-                .sha256
-        }
+        None => loaded_model().ok_or(EmbedTextError::ModelNotLoaded)?.sha256,
     };
     let slot = slot_of(&image).ok_or(EmbedTextError::ImageNotLoaded { image })?;
     LOADED.with_borrow(|slots| {

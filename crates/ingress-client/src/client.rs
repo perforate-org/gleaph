@@ -18,12 +18,12 @@ use crate::ingress::{IcIngress, IngressError};
 use crate::wire::{
     ArtifactAuditEntry, BillingGrantView, BootstrapAuthEntry, CleanupSweepError, CleanupSweepJob,
     DeploymentCanister, DeploymentJobSummary, DeploymentOwnerUpdateError, DeploymentQueryError,
-    DeploymentRecord, DeploymentTermination, DeploymentTerminationError, FailedCanisterRepair,
-    GrantCreditArgs, GrantCreditError, GrantCreditResult, InstallError, ProvisionJobView,
-    ReleaseInstallArgs, ReleaseInstallResult, ReverseCreditArgs, ReverseCreditError,
-    ReverseCreditResult, SelfCustodyTransferError, ServiceLedger, TakeOwnershipError,
-    UpsertDeploymentGrantArgs, UpsertDeploymentGrantError, WithdrawArgs, WithdrawError,
-    WithdrawResult, WithdrawalRecord,
+    DeploymentRecord, DeploymentTermination, DeploymentTerminationError, EmbeddingModelRetireArgs,
+    FailedCanisterRepair, GrantCreditArgs, GrantCreditError, GrantCreditResult, InstallError,
+    ProvisionJobView, ReleaseInstallArgs, ReleaseInstallResult, ReverseCreditArgs,
+    ReverseCreditError, ReverseCreditResult, SelfCustodyTransferError, ServiceLedger,
+    TakeOwnershipError, UpsertDeploymentGrantArgs, UpsertDeploymentGrantError, WithdrawArgs,
+    WithdrawError, WithdrawResult, WithdrawalRecord,
 };
 
 /// Typed Provision artifact/release surface over an [`IcIngress`].
@@ -124,6 +124,21 @@ impl<'a> ProvisionClient<'a> {
     ) -> Result<Result<ReleaseInstallResult, InstallError>, IngressError> {
         self.ingress
             .update_result(self.provision, "release_install", &args)
+            .await
+    }
+
+    /// Typed `embedding_model_retire` (ADR 0155).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails. Provision's own rejection arrives as the inner `Err(InstallError)`.
+    pub async fn embedding_model_retire(
+        &self,
+        args: EmbeddingModelRetireArgs,
+    ) -> Result<Result<(), InstallError>, IngressError> {
+        self.ingress
+            .update_result(self.provision, "embedding_model_retire", &args)
             .await
     }
 

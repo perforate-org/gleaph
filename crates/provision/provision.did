@@ -23,6 +23,8 @@ type ArtifactAuditAction = variant {
   VerifyArtifact;
   // Release install attempt.
   InstallRelease;
+  // Embedding image retirement attempt (ADR 0155).
+  RetireEmbeddingModel;
 };
 // One durable audit row in PROVISION_ARTIFACT_AUDIT_LOG.
 type ArtifactAuditEntry = record {
@@ -482,6 +484,15 @@ type EmbeddingModelImage = record {
   // Number of chunks, read with `embedding_model_image_chunk`.
   chunk_count : nat32;
 };
+// Arguments for `embedding_model_retire` (ADR 0155).
+type EmbeddingModelRetireArgs = record {
+  // The Inference canister holding the image.
+  inference_canister_id : principal;
+  // The deployment's Router, asked first whether any vector index still embeds with the image.
+  router_canister_id : principal;
+  // SHA-256 of the image to drop.
+  sha256 : blob;
+};
 // Outcome of deleting one failed-job canister during repair.
 type FailedCanisterRepair = variant {
   // Stop/delete failed; the reason is retained for the operator.
@@ -550,6 +561,10 @@ type InstallError = variant {
   // The code installed, but relaying the release's embedding model into the Inference
   // canister failed; installing again retries the relay.
   EmbeddingModelRelayFailed : text;
+  // A vector index still embeds its text queries with the image, so it cannot be retired.
+  EmbeddingModelInUse;
+  // Dropping the image from the Inference canister failed.
+  EmbeddingModelRetireFailed : text;
 };
 // A provisionable resource within a deployment. The enum variant is the discriminator (it
 // doubles as the resource kind); the inner type is a shared newtype so the stable encoding is
@@ -729,6 +744,17 @@ type ReleaseInstallArgs = record {
   install_args : blob;
   // Explicit target canister; the handler rejects `None`.
   target_canister_id : opt principal;
+  // `Install` (the default) for an empty canister, `Upgrade` to replace the code of a running
+  // one and keep its stable memory.
+  mode : opt ReleaseInstallMode;
+};
+// How `release_install` puts the code into the target canister.
+type ReleaseInstallMode = variant {
+  // Install into a canister with no code.
+  Install;
+  // Upgrade a running canister, keeping its stable memory (for the Inference canister: its
+  // embedding images, ADR 0155).
+  Upgrade;
 };
 // Return value of `release_install`.
 type ReleaseInstallResult = record {
@@ -800,35 +826,36 @@ type Result_12 = variant {
   Err : DeploymentQueryError;
 };
 type Result_13 = variant { Ok : blob; Err : ArtifactError };
-type Result_14 = variant {
+type Result_14 = variant { Ok; Err : InstallError };
+type Result_15 = variant {
   Ok : vec DeploymentTermination;
   Err : DeploymentTerminationError;
 };
-type Result_15 = variant { Ok : DeploymentRecord; Err : DeploymentQueryError };
-type Result_16 = variant {
+type Result_16 = variant { Ok : DeploymentRecord; Err : DeploymentQueryError };
+type Result_17 = variant {
   Ok : vec DeploymentCanister;
   Err : DeploymentQueryError;
 };
-type Result_17 = variant { Ok : ServiceLedger; Err : WithdrawError };
-type Result_18 = variant { Ok : opt WithdrawalRecord; Err : WithdrawError };
-type Result_19 = variant { Ok : GrantCreditResult; Err : GrantCreditError };
+type Result_18 = variant { Ok : ServiceLedger; Err : WithdrawError };
+type Result_19 = variant { Ok : opt WithdrawalRecord; Err : WithdrawError };
+type Result_20 = variant { Ok : GrantCreditResult; Err : GrantCreditError };
 type Result_2 = variant { Ok : ServiceConfig; Err : ServiceConfigUpdateError };
-type Result_20 = variant {
+type Result_21 = variant {
   Ok : DeploymentRecord;
   Err : InitializeDeploymentError;
 };
-type Result_21 = variant { Ok : AdmissionQuote; Err : AdmissionQuoteError };
-type Result_22 = variant { Ok : ReleaseActivateResult; Err : ReleaseError };
-type Result_23 = variant { Ok : ReleaseInstallResult; Err : InstallError };
-type Result_24 = variant { Ok : ReleaseManifest; Err : ReleaseError };
-type Result_25 = variant {
+type Result_22 = variant { Ok : AdmissionQuote; Err : AdmissionQuoteError };
+type Result_23 = variant { Ok : ReleaseActivateResult; Err : ReleaseError };
+type Result_24 = variant { Ok : ReleaseInstallResult; Err : InstallError };
+type Result_25 = variant { Ok : ReleaseManifest; Err : ReleaseError };
+type Result_26 = variant {
   Ok : vec FailedCanisterRepair;
   Err : DeploymentQueryError;
 };
-type Result_26 = variant { Ok : vec CleanupSweepJob; Err : CleanupSweepError };
-type Result_27 = variant { Ok : GrantCreditResult; Err : ReverseCreditError };
-type Result_28 = variant { Ok : DeploymentRecord; Err : TakeOwnershipError };
-type Result_29 = variant {
+type Result_27 = variant { Ok : vec CleanupSweepJob; Err : CleanupSweepError };
+type Result_28 = variant { Ok : GrantCreditResult; Err : ReverseCreditError };
+type Result_29 = variant { Ok : DeploymentRecord; Err : TakeOwnershipError };
+type Result_30 = variant {
   Ok : BootstrapAuthEntry;
   Err : UpsertDeploymentGrantError;
 };
@@ -836,7 +863,7 @@ type Result_3 = variant {
   Ok : DeploymentRecord;
   Err : SelfCustodyTransferError;
 };
-type Result_30 = variant { Ok : WithdrawResult; Err : WithdrawError };
+type Result_31 = variant { Ok : WithdrawResult; Err : WithdrawError };
 type Result_4 = variant { Ok : vec ArtifactAuditEntry; Err : ArtifactError };
 type Result_5 = variant { Ok : ArtifactMetadata; Err : ArtifactError };
 type Result_6 = variant { Ok : ArtifactUpload; Err : ArtifactError };
@@ -1006,24 +1033,26 @@ service : (ProvisionInitArgs) -> {
   deployment_termination : (principal) -> (Result_12) query;
   embedding_model_image : () -> (opt EmbeddingModelImage) query;
   embedding_model_image_chunk : (ArtifactId, nat32) -> (Result_13) query;
-  expire_deployment_suspensions : (nat32) -> (Result_14);
-  get_deployment : (principal) -> (Result_15) query;
-  get_deployment_canisters : (principal) -> (Result_16) query;
-  get_service_ledger : () -> (Result_17) query;
-  get_withdrawal : (blob) -> (Result_18) query;
-  grant_credit : (GrantCreditArgs) -> (Result_19);
-  initialize_deployment : (InitializeDeploymentArgs) -> (Result_20);
+  embedding_model_images : () -> (vec EmbeddingModelImage) query;
+  embedding_model_retire : (EmbeddingModelRetireArgs) -> (Result_14);
+  expire_deployment_suspensions : (nat32) -> (Result_15);
+  get_deployment : (principal) -> (Result_16) query;
+  get_deployment_canisters : (principal) -> (Result_17) query;
+  get_service_ledger : () -> (Result_18) query;
+  get_withdrawal : (blob) -> (Result_19) query;
+  grant_credit : (GrantCreditArgs) -> (Result_20);
+  initialize_deployment : (InitializeDeploymentArgs) -> (Result_21);
   query_job : (blob, principal) -> (opt ProvisionJobView) query;
-  quote_admission : (nat32) -> (Result_21) query;
-  release_activate : (ReleaseActivateArgs) -> (Result_22);
+  quote_admission : (nat32) -> (Result_22) query;
+  release_activate : (ReleaseActivateArgs) -> (Result_23);
   release_get_active : () -> (opt ReleaseActivateResult) query;
-  release_install : (ReleaseInstallArgs) -> (Result_23);
-  release_publish : (ReleasePublishArgs) -> (Result_24);
-  repair_failed_deployment_canisters : (principal) -> (Result_25);
+  release_install : (ReleaseInstallArgs) -> (Result_24);
+  release_publish : (ReleasePublishArgs) -> (Result_25);
+  repair_failed_deployment_canisters : (principal) -> (Result_26);
   request_deployment_termination : (principal, text) -> (Result_9);
-  resume_pending_cleanups : (nat32) -> (Result_26);
-  reverse_credit : (ReverseCreditArgs) -> (Result_27);
-  take_ownership : (principal) -> (Result_28);
-  upsert_deployment_grant : (UpsertDeploymentGrantArgs) -> (Result_29);
-  withdraw_fees : (WithdrawArgs) -> (Result_30);
+  resume_pending_cleanups : (nat32) -> (Result_27);
+  reverse_credit : (ReverseCreditArgs) -> (Result_28);
+  take_ownership : (principal) -> (Result_29);
+  upsert_deployment_grant : (UpsertDeploymentGrantArgs) -> (Result_30);
+  withdraw_fees : (WithdrawArgs) -> (Result_31);
 }

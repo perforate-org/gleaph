@@ -4,8 +4,8 @@
 //! by its SHA-256) and run with glev-infer, the code the inference canister embeds query text
 //! with. Text is embedded whole, as overlapping passages (ADR 0152); a vertex whose text fits
 //! one passage gets one vector. The output is the embeddings NDJSON `gleaph embed ingest` reads,
-//! so the two steps can be checked and rerun separately; ingest with `--model` set to the model
-//! this command prints.
+//! so the two steps can be checked and rerun separately; ingest with `--model` and
+//! `--model-image` set to the model and image this command prints (ADR 0155).
 
 use std::fs;
 use std::io::{BufRead, BufReader, BufWriter, Write};
@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use gleaph_sdk::embedding::EmbeddingError;
 use gleaph_sdk::embedding::glev::{
-    DEFAULT_PASSAGE_OVERLAP, DEFAULT_PASSAGE_TOKENS, EmbeddedPassage, GlevEmbedder,
+    DEFAULT_PASSAGE_OVERLAP, DEFAULT_PASSAGE_TOKENS, EmbeddedPassage, GlevEmbedder, ImageChoice,
     fetch_model_image,
 };
 use serde::Deserialize;
@@ -45,6 +45,10 @@ pub struct EmbedTextArgs {
     /// Fetch the network root key before querying a custom endpoint.
     #[arg(long, action = clap::ArgAction::SetTrue)]
     pub fetch_root_key: Option<bool>,
+    /// SHA-256 (hex) of the model image to embed with, such as the one an existing index
+    /// recorded; defaults to the active release's image (ADR 0155).
+    #[arg(long, value_name = "SHA256", value_parser = super::parse_sha256)]
+    pub image: Option<[u8; 32]>,
     /// Directory holding downloaded model images; defaults to `~/.cache/gleaph/models`.
     #[arg(long, value_name = "DIR")]
     pub cache_dir: Option<PathBuf>,
@@ -71,8 +75,18 @@ pub struct EmbedTextSummary {
     pub skipped: usize,
 }
 
-/// Downloads the model and embeds every vertex of `args.vertices`. Returns the model's name (for
-/// `embed ingest --model`) and the summary.
+/// What the vectors of one `gleaph embed text` run were embedded with: `embed ingest --model`
+/// and `--model-image` take these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmbeddedWith {
+    /// The model, as DDL names it.
+    pub model: &'static str,
+    /// SHA-256 of the image.
+    pub image: [u8; 32],
+}
+
+/// Downloads the model and embeds every vertex of `args.vertices`. Returns what the vectors were
+/// embedded with and the summary.
 ///
 /// # Errors
 ///
@@ -82,7 +96,7 @@ pub struct EmbedTextSummary {
 pub fn execute(
     args: &EmbedTextArgs,
     project_root: Option<&Path>,
-) -> Result<(&'static str, EmbedTextSummary), EmbedError> {
+) -> Result<(EmbeddedWith, EmbedTextSummary), EmbedError> {
     let provision = args.provision.as_deref().ok_or_else(|| {
         EmbedError::Usage(
             "--provision is required when the network has no Provision mapping".into(),
@@ -105,7 +119,12 @@ pub fn execute(
     let principal = candid::Principal::from_text(provision)
         .map_err(|error| EmbedError::Usage(format!("invalid Provision principal: {error}")))?;
     let image = transport
-        .block_on(fetch_model_image(&transport.agent(), principal, &cache_dir))
+        .block_on(fetch_model_image(
+            &transport.agent(),
+            principal,
+            &cache_dir,
+            args.image.map_or(ImageChoice::Active, ImageChoice::Sha256),
+        ))
         .map_err(|error| EmbedError::Remote(error.to_string()))?;
     let embedder = GlevEmbedder::load(&image, args.passage_tokens.saturating_add(2))
         .map_err(|error| EmbedError::Remote(error.to_string()))?;
@@ -130,7 +149,11 @@ pub fn execute(
     output
         .flush()
         .map_err(|error| EmbedError::Artifact(format!("write {:?}: {error}", args.out)))?;
-    Ok((embedder.model().name(), summary))
+    let embedded_with = EmbeddedWith {
+        model: embedder.model().name(),
+        image: embedder.image_sha256(),
+    };
+    Ok((embedded_with, summary))
 }
 
 /// `$XDG_CACHE_HOME/gleaph/models`, else `~/.cache/gleaph/models`.

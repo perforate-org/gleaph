@@ -31,12 +31,13 @@ use crate::types::{
     AdmissionQuote, AdmissionQuoteError, ArtifactAuditEntry, ArtifactError, ArtifactId,
     ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUploadChunkArgs,
     DeploymentOwnerUpdateError, DeploymentQueryError, DeploymentRecord, EmbeddingModelImage,
-    GrantCreditArgs, GrantCreditError, GrantCreditResult, InitializeDeploymentArgs,
-    InitializeDeploymentError, InstallError, ProvisionRequest, ReleaseActivateArgs,
-    ReleaseActivateResult, ReleaseError, ReleaseInstallArgs, ReleaseInstallResult, ReleaseManifest,
-    ReleasePublishArgs, ReverseCreditArgs, ReverseCreditError, ReverseCreditResult,
-    RouterRegistrationAck, SelfCustodyTransferError, TakeOwnershipError, UpsertDeploymentGrantArgs,
-    WithdrawArgs, WithdrawError, WithdrawResult, WithdrawalRecord,
+    EmbeddingModelRetireArgs, GrantCreditArgs, GrantCreditError, GrantCreditResult,
+    InitializeDeploymentArgs, InitializeDeploymentError, InstallError, ProvisionRequest,
+    ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseInstallArgs,
+    ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs, ReverseCreditArgs,
+    ReverseCreditError, ReverseCreditResult, RouterRegistrationAck, SelfCustodyTransferError,
+    TakeOwnershipError, UpsertDeploymentGrantArgs, WithdrawArgs, WithdrawError, WithdrawResult,
+    WithdrawalRecord,
 };
 
 /// Bootstrap the deployment trust store from init args.
@@ -573,6 +574,12 @@ pub fn embedding_model_image_handler() -> Option<EmbeddingModelImage> {
     super::embedding_model::active_image()
 }
 
+/// Every verified embedding model image in the catalog (ADR 0155).
+#[must_use]
+pub fn embedding_model_images_handler() -> Vec<EmbeddingModelImage> {
+    super::embedding_model::images()
+}
+
 /// One chunk of a published embedding model image.
 ///
 /// # Errors
@@ -608,6 +615,19 @@ pub async fn release_install_handler(
 ) -> Result<ReleaseInstallResult, InstallError> {
     let caller = ic_cdk::api::msg_caller();
     release_install_with_caller(caller, args, crate::ic_time_ns()).await
+}
+
+/// Authorize `embedding_model_retire` from the IC runtime and forward to the handler.
+///
+/// # Errors
+///
+/// `InstallError::Unauthorized` when the caller is not governance, `EmbeddingModelInUse` when a
+/// vector index still embeds with the image, `EmbeddingModelRetireFailed` when a call fails.
+pub async fn embedding_model_retire_handler(
+    args: EmbeddingModelRetireArgs,
+) -> Result<(), InstallError> {
+    let caller = ic_cdk::api::msg_caller();
+    super::embedding_model_retire_with_caller(caller, args, crate::ic_time_ns()).await
 }
 
 /// Authorize `admin_upload_dict_catalog_chunk` from the IC runtime and forward to the handler.
