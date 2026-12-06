@@ -24,8 +24,8 @@ mod domains;
 mod embedding;
 
 use gleaph_routing_wire::{
-    EmbedTextError, EmbedTextRequest, EmbeddingUploadBegin, EmbeddingUploadChunk,
-    LoadedEmbeddingModel, WIRE_VERSION,
+    EmbedTextError, EmbedTextRequest, EmbeddingImages, EmbeddingUploadBegin,
+    EmbeddingUploadChunk, LoadedEmbeddingModel, WIRE_VERSION,
 };
 pub use gleaph_routing_wire::{
     GENERAL_ROUTE_VERSION, GeneralRouteBatchRequest, GeneralRouteDecision, GeneralRouteRequest,
@@ -263,8 +263,8 @@ fn init() {
 #[ic_cdk::post_upgrade]
 fn post_upgrade() {
     warm_models();
-    // A committed embedding model is reloaded here (about 10.7B instructions, inside the upgrade
-    // budget) so that queries find it in the heap.
+    // Committed embedding images are reloaded here (about 10.7B instructions each, inside the
+    // upgrade budget) so that queries find them in the heap.
     if let Err(error) = embedding::restore() {
         ic_cdk::trap(format!("embedding model failed to load: {error}"));
     }
@@ -277,13 +277,31 @@ fn embed_text(request: EmbedTextRequest) -> Result<Vec<f32>, EmbedTextError> {
     embedding::embed(&request)
 }
 
-/// The embedding model queries can use, if one is loaded.
+/// The default embedding image (the newest), if one is loaded.
 #[ic_cdk::query]
 fn embedding_model() -> Option<LoadedEmbeddingModel> {
     embedding::loaded_model()
 }
 
-/// Starts uploading an embedding model's asset image (controllers only).
+/// Every loaded embedding image, newest first, and the runtime's numerics revision.
+#[ic_cdk::query]
+fn embedding_images() -> EmbeddingImages {
+    embedding::images()
+}
+
+/// Makes a loaded image the default (controllers only).
+#[ic_cdk::update]
+fn admin_embedding_promote(sha256: [u8; 32]) -> Result<(), String> {
+    embedding::promote(sha256)
+}
+
+/// Drops a loaded image and frees its slot (controllers only); check first that no index uses it.
+#[ic_cdk::update]
+fn admin_embedding_retire(sha256: [u8; 32]) -> Result<(), String> {
+    embedding::retire(sha256)
+}
+
+/// Starts uploading an embedding model's asset image into a free slot (controllers only).
 #[ic_cdk::update]
 fn admin_embedding_upload_begin(request: EmbeddingUploadBegin) -> Result<(), String> {
     embedding::begin(request)
@@ -295,8 +313,7 @@ fn admin_embedding_upload_chunk(chunk: EmbeddingUploadChunk) -> Result<(), Strin
     embedding::put(chunk)
 }
 
-/// Checks and loads the uploaded image and makes it the canister's embedding model
-/// (controllers only).
+/// Checks and loads the uploaded image and makes it the default (controllers only).
 #[ic_cdk::update]
 fn admin_embedding_upload_commit() -> Result<(), String> {
     embedding::commit()

@@ -318,6 +318,10 @@ pub const MAX_EMBED_TEXT_TOKENS: usize = 128;
 pub struct EmbedTextRequest {
     /// The model the caller's index names.
     pub model: EmbeddingModelId,
+    /// SHA-256 of the image the index's vectors were embedded with, so the text is embedded by the
+    /// same image while a newer one is installed beside it (ADR 0155). `None` (an index that has
+    /// no vectors yet) takes the canister's default image.
+    pub image: Option<[u8; 32]>,
     /// The text, at most [`MAX_EMBED_TEXT_BYTES`].
     pub text: String,
 }
@@ -332,6 +336,12 @@ pub enum EmbedTextError {
     ModelMismatch {
         /// The model the canister holds.
         loaded: EmbeddingModelId,
+    },
+    /// The canister holds no image with the requested SHA-256 (it was retired, or never
+    /// installed).
+    ImageNotLoaded {
+        /// The requested image.
+        image: [u8; 32],
     },
     /// The text is longer than [`MAX_EMBED_TEXT_BYTES`] or [`MAX_EMBED_TEXT_TOKENS`].
     TextTooLong,
@@ -349,8 +359,24 @@ pub struct LoadedEmbeddingModel {
     pub sha256: [u8; 32],
 }
 
-/// Starts replacing the canister's embedding model with an asset image (glev's `GLEVEMB1`
-/// image: tokenizer JSON and INT8 pack) of `image_len` bytes whose SHA-256 is `sha256`.
+/// Most images an inference canister holds at once: the one new indexes use and the one existing
+/// indexes still need while they are embedded again (ADR 0155).
+pub const MAX_EMBEDDING_IMAGES: usize = 2;
+
+/// Every image an inference canister holds, and the numerics of its runtime.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, CandidType, Deserialize)]
+pub struct EmbeddingImages {
+    /// The loaded images, newest first; the first is the default, which a text is embedded with
+    /// when its index has no vectors yet.
+    pub images: Vec<LoadedEmbeddingModel>,
+    /// glev's `EMBEDDING_NUMERICS` revision of the canister's runtime: the same image embeds
+    /// bit-identically wherever this revision matches.
+    pub numerics: u32,
+}
+
+/// Starts adding an asset image (glev's `GLEVEMB1` image: tokenizer JSON and INT8 pack) of
+/// `image_len` bytes whose SHA-256 is `sha256`, in a free image slot. Committing it makes it the
+/// default.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, CandidType, Deserialize)]
 pub struct EmbeddingUploadBegin {
     /// The model the image holds.
