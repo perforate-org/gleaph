@@ -9,6 +9,7 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, BufWriter, Write};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
@@ -53,6 +54,10 @@ pub struct EmbedTextArgs {
     /// Tokens shared by consecutive passages.
     #[arg(long, value_name = "TOKENS", default_value_t = DEFAULT_PASSAGE_OVERLAP)]
     pub passage_overlap: usize,
+    /// Threads for the forward passes; defaults to every available core. The vectors do not
+    /// depend on it.
+    #[arg(long, value_name = "N")]
+    pub threads: Option<NonZeroUsize>,
 }
 
 /// What one `gleaph embed text` run wrote.
@@ -104,9 +109,12 @@ pub fn execute(
         .map_err(|error| EmbedError::Remote(error.to_string()))?;
     let embedder = GlevEmbedder::load(&image, args.passage_tokens.saturating_add(2))
         .map_err(|error| EmbedError::Remote(error.to_string()))?;
-    let passages = embedder
+    let mut passages = embedder
         .passages(args.passage_tokens, args.passage_overlap)
         .map_err(|error| EmbedError::Usage(error.to_string()))?;
+    if let Some(threads) = args.threads {
+        passages = passages.with_threads(threads);
+    }
 
     let input = fs::File::open(&args.vertices)
         .map_err(|error| EmbedError::Artifact(format!("read {:?}: {error}", args.vertices)))?;
@@ -117,7 +125,7 @@ pub fn execute(
         BufReader::new(input),
         &mut output,
         &args.properties,
-        |text| passages.embed(text),
+        |texts| passages.embed_batch(texts),
     )?;
     output
         .flush()
@@ -152,15 +160,20 @@ fn vertex_text(row: &VertexRow, properties: &[String]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
 
+/// Vertices embedded together, so the passages of short texts still fill every thread.
+const BATCH_ROWS: usize = 64;
+
 /// Embeds every vertex of the NDJSON `input` that has text and writes one embeddings row each,
-/// holding its passages' vectors.
+/// holding its passages' vectors, in input order. `embed` takes a batch of texts and returns one
+/// result per text, in order.
 fn embed_rows(
     input: impl BufRead,
     output: &mut impl Write,
     properties: &[String],
-    embed: impl Fn(&str) -> Result<Vec<EmbeddedPassage>, EmbeddingError>,
+    embed: impl Fn(&[&str]) -> Vec<Result<Vec<EmbeddedPassage>, EmbeddingError>>,
 ) -> Result<EmbedTextSummary, EmbedError> {
     let mut summary = EmbedTextSummary::default();
+    let mut batch: Vec<(String, String)> = Vec::with_capacity(BATCH_ROWS);
     for (index, line) in input.lines().enumerate() {
         let line_number = index + 1;
         let line =
@@ -174,8 +187,37 @@ fn embed_rows(
             summary.skipped += 1;
             continue;
         };
-        let passages = embed(&text)
-            .map_err(|error| EmbedError::Artifact(format!("embed {:?}: {error}", row.source_id)))?;
+        batch.push((row.source_id, text));
+        if batch.len() == BATCH_ROWS {
+            write_batch(&mut batch, output, &embed, &mut summary)?;
+        }
+    }
+    write_batch(&mut batch, output, &embed, &mut summary)?;
+    Ok(summary)
+}
+
+/// Embeds the `(source_id, text)` rows of `batch`, writes them, and empties the batch.
+fn write_batch(
+    batch: &mut Vec<(String, String)>,
+    output: &mut impl Write,
+    embed: &impl Fn(&[&str]) -> Vec<Result<Vec<EmbeddedPassage>, EmbeddingError>>,
+    summary: &mut EmbedTextSummary,
+) -> Result<(), EmbedError> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    let texts: Vec<&str> = batch.iter().map(|(_, text)| text.as_str()).collect();
+    let results = embed(&texts);
+    if results.len() != batch.len() {
+        return Err(EmbedError::Artifact(format!(
+            "the embedder returned {} results for {} texts",
+            results.len(),
+            batch.len()
+        )));
+    }
+    for ((source_id, _), passages) in batch.drain(..).zip(results) {
+        let passages = passages
+            .map_err(|error| EmbedError::Artifact(format!("embed {source_id:?}: {error}")))?;
         if passages.is_empty() {
             summary.skipped += 1;
             continue;
@@ -185,22 +227,27 @@ fn embed_rows(
             .into_iter()
             .map(|passage| passage.values.into_iter().map(f64::from).collect())
             .collect();
-        serde_json::to_writer(&mut *output, &EmbeddingLine::new(row.source_id, vectors))
+        serde_json::to_writer(&mut *output, &EmbeddingLine::new(source_id, vectors))
             .map_err(|error| EmbedError::Artifact(format!("write row: {error}")))?;
         output
             .write_all(b"\n")
             .map_err(|error| EmbedError::Artifact(format!("write row: {error}")))?;
         summary.embedded += 1;
     }
-    Ok(summary)
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// [`fake_one`] over a batch.
+    fn fake(texts: &[&str]) -> Vec<Result<Vec<EmbeddedPassage>, EmbeddingError>> {
+        texts.iter().map(|text| fake_one(text)).collect()
+    }
+
     /// Splits text into 4-byte passages with the passage length as the vector.
-    fn fake(text: &str) -> Result<Vec<EmbeddedPassage>, EmbeddingError> {
+    fn fake_one(text: &str) -> Result<Vec<EmbeddedPassage>, EmbeddingError> {
         Ok((0..text.len())
             .step_by(4)
             .map(|start| {
@@ -249,6 +296,33 @@ mod tests {
             rows[1],
             serde_json::json!({"source_id": "b", "values": [4.0]})
         );
+    }
+
+    #[test]
+    fn rows_keep_their_order_across_batches() {
+        let input: String = (0..BATCH_ROWS * 2 + 3)
+            .map(|n| {
+                format!(
+                    r#"{{"source_id":"v{n}","properties":{{"t":{{"Text":"{}"}}}}}}"#,
+                    "x".repeat(n % 7 + 1)
+                ) + "\n"
+            })
+            .collect();
+        let mut output = Vec::new();
+        let summary = embed_rows(input.as_bytes(), &mut output, &["t".to_owned()], fake).unwrap();
+        assert_eq!(summary.embedded, BATCH_ROWS * 2 + 3);
+        let ids: Vec<String> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| {
+                serde_json::from_str::<serde_json::Value>(line).unwrap()["source_id"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect();
+        let expected: Vec<String> = (0..BATCH_ROWS * 2 + 3).map(|n| format!("v{n}")).collect();
+        assert_eq!(ids, expected);
     }
 
     #[test]
