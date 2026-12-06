@@ -10457,10 +10457,11 @@ mod graph_summary_views {
     }
 }
 
-/// A plan that calls `keys` or `properties` gets every property of the graph, since the shard
-/// names the properties it returns from this table; any other plan gets only what it names.
+/// A plan that hands over whole elements (`RETURN n`, `keys(n)`) gets every property and label of
+/// the graph, since the shard names what it returns from these tables; any other plan gets only
+/// what it names.
 #[test]
-fn resolve_plan_properties_names_every_property_for_keys() {
+fn resolve_plan_names_every_property_and_label_for_whole_elements() {
     let store = RouterStore::new();
     store.init_from_args(&test_init_args());
     let admin = Principal::from_slice(&[1; 29]);
@@ -10490,9 +10491,34 @@ fn resolve_plan_properties_names_every_property_for_keys() {
         names
     };
     assert_eq!(names("MATCH (n) RETURN keys(n) AS k"), ["age", "name"]);
+    assert_eq!(names("MATCH (n) RETURN n"), ["age", "name"]);
     assert_eq!(
         names("MATCH (n) RETURN properties(n).age AS a"),
         ["age", "name"]
     );
     assert_eq!(names("MATCH (n) RETURN n.age AS a"), ["age"]);
+
+    RouterStore::commit_intern_vertex_label_name(graph_id, "Person").expect("vertex label");
+    RouterStore::commit_intern_vertex_label_name(graph_id, "City").expect("vertex label");
+    RouterStore::commit_intern_edge_label_name(graph_id, "LIVES_IN").expect("edge label");
+    let labels = |gql: &str| {
+        let table = store
+            .resolve_plan_labels(graph_id, &[plan(gql)])
+            .expect("resolve labels");
+        let mut vertex: Vec<String> = table.vertex.into_iter().map(|label| label.name).collect();
+        vertex.sort();
+        let edge: Vec<String> = table.edge.into_iter().map(|label| label.name).collect();
+        (vertex, edge)
+    };
+    assert_eq!(
+        labels("MATCH (n:Person) RETURN n"),
+        (
+            vec!["City".to_owned(), "Person".to_owned()],
+            vec!["LIVES_IN".to_owned()]
+        )
+    );
+    assert_eq!(
+        labels("MATCH (n:Person) RETURN n.age AS a"),
+        (vec!["Person".to_owned()], Vec::new())
+    );
 }

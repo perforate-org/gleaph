@@ -1198,6 +1198,12 @@ impl RouterStore {
                 }
             }
         }
+        if plans
+            .iter()
+            .any(|plan| plan.property_uses().names == PropertyNameUse::Every)
+        {
+            self.add_every_label(graph_id, &mut out)?;
+        }
         self.enrich_edge_labels_for_predicate_fusion(graph_id, &mut out)?;
         let removes_labels = plans.iter().any(|plan| {
             plan.ops().iter().any(|op| {
@@ -1289,25 +1295,62 @@ impl RouterStore {
         let fusion_ids = ROUTER_EDGE_INLINE_PROPERTY_PROFILES
             .with_borrow(|store| store.label_ids_with_nonzero_inline_property_bytes(graph_id));
         for id in fusion_ids {
-            if table.edge.iter().any(|entry| entry.id == id) {
-                continue;
+            self.add_edge_label(graph_id, table, id)?;
+        }
+        Ok(())
+    }
+
+    /// Adds edge label `id` to `table`, with its inline property profile and ordering policy,
+    /// unless the table already lists it.
+    fn add_edge_label(
+        &self,
+        graph_id: GraphId,
+        table: &mut ResolvedLabelTable,
+        id: EdgeLabelId,
+    ) -> Result<(), RouterError> {
+        if table.edge.iter().any(|entry| entry.id == id) {
+            return Ok(());
+        }
+        let name = self.reverse_edge_label_name(graph_id, id)?;
+        let (profile, inline_schema) =
+            self.lookup_edge_inline_property_profile_and_inline_schema(graph_id, id);
+        let ordering = self.lookup_edge_ordering_policy(graph_id, &name)?;
+        table.edge.push(
+            ResolvedEdgeLabel::with_inline_schema(name, id, profile, inline_schema)
+                .with_ordering(ordering),
+        );
+        Ok(())
+    }
+
+    /// Adds every vertex and edge label of graph `graph_id` to `table`: a plan that hands over
+    /// whole elements names their labels, and a shard keeps no names.
+    fn add_every_label(
+        &self,
+        graph_id: GraphId,
+        table: &mut ResolvedLabelTable,
+    ) -> Result<(), RouterError> {
+        ROUTER_VERTEX_LABEL_CATALOG.with_borrow(|catalog| {
+            for id in catalog.iter_ids_for_graph(graph_id) {
+                if table.vertex.iter().any(|entry| entry.id == id) {
+                    continue;
+                }
+                if let Some(name) = catalog.get_name(graph_id, id) {
+                    table.vertex.push(ResolvedVertexLabel { name, id });
+                }
             }
-            let name = self.reverse_edge_label_name(graph_id, id)?;
-            let (profile, inline_schema) =
-                self.lookup_edge_inline_property_profile_and_inline_schema(graph_id, id);
-            let ordering = self.lookup_edge_ordering_policy(graph_id, &name)?;
-            table.edge.push(
-                ResolvedEdgeLabel::with_inline_schema(name, id, profile, inline_schema)
-                    .with_ordering(ordering),
-            );
+        });
+        let edge_ids: Vec<EdgeLabelId> = ROUTER_EDGE_LABEL_CATALOG
+            .with_borrow(|catalog| catalog.iter_ids_for_graph(graph_id).collect());
+        for id in edge_ids {
+            self.add_edge_label(graph_id, table, id)?;
         }
         Ok(())
     }
 
     /// Resolves every property name `plans` use into ids for graph `graph_id`: properties a plan
-    /// only reads must already exist, properties it may create are interned. A plan that reads
-    /// the names of whatever properties an element has (`keys`, `properties`) gets every property
-    /// of the graph, as a shard keeps no names.
+    /// only reads must already exist, properties it may create are interned. A plan that hands
+    /// over whole elements (`RETURN n`, `keys(n)`) gets every property of the graph, as a shard
+    /// keeps no names.
     ///
     /// # Errors
     ///

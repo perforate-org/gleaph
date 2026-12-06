@@ -306,6 +306,7 @@ mod tests {
                 crate::plan::materialize_plan_rows(
                     store,
                     &crate::element_id_encoding::resolve_or_host_fixture(None),
+                    crate::plan::ElementNames::default(),
                     &outcome.rows,
                 )
                 .expect("materialize"),

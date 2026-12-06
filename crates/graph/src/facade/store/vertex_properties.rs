@@ -5,10 +5,40 @@ use super::super::stable::vertex_properties::VertexPropertyKey;
 use super::error::GraphStoreError;
 use gleaph_graph_kernel::entry::PropertyId;
 use gleaph_graph_kernel::entry::VertexId;
+use gleaph_graph_kernel::plan_exec::ResolvedPropertyTable;
 use ic_stable_structures::Storable;
 use leaph_gql::Value;
 
 use super::GraphStore;
+
+/// How a shard names the properties of a record it hands over: it keeps only ids, so it names
+/// them from the Router's table for the plan, else by number.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PropertyNames<'a> {
+    resolved: Option<&'a ResolvedPropertyTable>,
+}
+
+impl<'a> PropertyNames<'a> {
+    /// Names from the Router's `resolved` table, when it sent one.
+    pub(crate) fn new(resolved: Option<&'a ResolvedPropertyTable>) -> Self {
+        Self { resolved }
+    }
+
+    /// The record field name of `property_id`: its name in the Router's table, else the
+    /// store's own name for it, else its number.
+    pub(crate) fn field_name(self, store: &GraphStore, property_id: PropertyId) -> String {
+        self.resolved
+            .and_then(|table| {
+                table
+                    .properties
+                    .iter()
+                    .find(|property| property.id == property_id)
+                    .map(|property| property.name.clone())
+            })
+            .or_else(|| store.property_name(property_id))
+            .unwrap_or_else(|| property_id.raw().to_string())
+    }
+}
 
 impl GraphStore {
     /// The vertex's value for `property_id`, or `None` when it has none.
@@ -131,12 +161,12 @@ impl GraphStore {
         VERTEX_PROPERTIES.with_borrow(|properties| properties.sweep_pays(first, last, count))
     }
 
-    /// [`Self::vertex_properties_gql_record`] of each of `vertex_ids` (ascending and distinct),
-    /// in their order, read in one sweep; `None` when they are too sparse for a sweep to pay.
-    pub(crate) fn vertex_properties_gql_records(
+    /// [`Self::vertex_property_fields`] of each of `vertex_ids` (ascending and distinct), in
+    /// their order, read in one sweep; `None` when they are too sparse for a sweep to pay.
+    pub(crate) fn vertex_property_fields_swept(
         &self,
         vertex_ids: &[VertexId],
-    ) -> Option<Vec<Value>> {
+    ) -> Option<Vec<Vec<(PropertyId, Value)>>> {
         let mut records: Vec<Vec<(PropertyId, Value)>> = vec![Vec::new(); vertex_ids.len()];
         let mut at = 0;
         let swept = VERTEX_PROPERTIES.with_borrow(|properties| {
@@ -153,32 +183,21 @@ impl GraphStore {
             return None;
         }
         super::vertex_values::add_columns_of(vertex_ids, &mut records);
-        Some(
-            records
-                .into_iter()
-                .map(|fields| self.gql_record(fields))
-                .collect(),
-        )
+        Some(records)
     }
 
-    /// A record of `fields` named by the property catalog.
-    pub(super) fn gql_record(&self, fields: Vec<(PropertyId, Value)>) -> Value {
+    /// A record of `fields` named by `names`.
+    pub(crate) fn gql_record(
+        &self,
+        fields: Vec<(PropertyId, Value)>,
+        names: PropertyNames<'_>,
+    ) -> Value {
         Value::Record(
             fields
                 .into_iter()
-                .map(|(property_id, value)| (self.gql_field_name(property_id), value))
+                .map(|(property_id, value)| (names.field_name(self, property_id), value))
                 .collect(),
         )
-    }
-
-    /// The record field name of `property_id`: its catalog name, else its number.
-    pub(crate) fn gql_field_name(&self, property_id: PropertyId) -> String {
-        self.property_name(property_id)
-            .unwrap_or_else(|| property_id.raw().to_string())
-    }
-
-    pub(crate) fn vertex_properties_gql_record(&self, vertex_id: VertexId) -> Value {
-        self.gql_record(self.vertex_property_fields(vertex_id))
     }
 
     /// The properties of `vertex_id` by id, in stored order.
@@ -211,7 +230,7 @@ mod tests {
                 .expect("name");
         }
         assert!(
-            store.vertex_properties_gql_records(&small).is_none(),
+            store.vertex_property_fields_swept(&small).is_none(),
             "a shallow store is left to single reads"
         );
         // Enough entries for a lookup to descend three levels: a sweep pays.
@@ -233,23 +252,23 @@ mod tests {
         let dense: Vec<VertexId> = vertices[5..30].to_vec();
         let sparse: Vec<VertexId> = vec![vertices[0], vertices[1099]];
         for ids in [dense, sparse] {
-            let alone: Vec<Value> = ids
+            let alone: Vec<Vec<(PropertyId, Value)>> = ids
                 .iter()
-                .map(|&vertex| store.vertex_properties_gql_record(vertex))
+                .map(|&vertex| store.vertex_property_fields(vertex))
                 .collect();
-            if let Some(swept) = store.vertex_properties_gql_records(&ids) {
+            if let Some(swept) = store.vertex_property_fields_swept(&ids) {
                 assert_eq!(swept, alone);
             }
         }
         assert!(
             store
-                .vertex_properties_gql_records(&vertices[5..30])
+                .vertex_property_fields_swept(&vertices[5..30])
                 .is_some(),
             "dense ids are swept"
         );
         assert!(
             store
-                .vertex_properties_gql_records(&[vertices[0], vertices[1099]])
+                .vertex_property_fields_swept(&[vertices[0], vertices[1099]])
                 .is_none(),
             "sparse ids are left to single reads"
         );

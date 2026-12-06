@@ -276,6 +276,15 @@ impl GqlExecutionContext {
         }
     }
 
+    /// How a shard names the labels and properties of the elements this execution hands over.
+    #[must_use]
+    pub fn element_names(&self) -> crate::plan::ElementNames<'_> {
+        crate::plan::ElementNames::new(
+            self.resolved_labels.as_ref(),
+            self.resolved_properties.as_ref(),
+        )
+    }
+
     /// Whether the Router supplied a property table, so names it lacks must fail closed.
     #[must_use]
     pub fn requires_resolved_properties(&self) -> bool {

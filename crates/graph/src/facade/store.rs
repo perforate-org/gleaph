@@ -38,6 +38,7 @@ mod inline_update_fixture;
 mod label_stats_delta;
 pub(crate) use column_scan::{ColumnRange, Comparison};
 pub(crate) use label_stats_delta::JournalDelta;
+pub(crate) use vertex_properties::PropertyNames;
 mod column_scan;
 mod labels;
 mod local_indexes;

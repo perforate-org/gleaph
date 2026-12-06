@@ -105,3 +105,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0151](0151-cypher-reads-into-the-gql-pipeline.md) | Cypher is a third entry that reads into the GQL pipeline |
 | [0152](0152-a-vertex-holds-several-passage-vectors.md) | A vertex holds several passage vectors, and a vector index ranks it by its nearest |
 | [0153](0153-hybrid-search-fuses-normalized-scores-by-default.md) | Hybrid SEARCH fuses normalized scores by default, 0.7 vector to 0.3 TEXT |
+| [0154](0154-the-router-names-whole-elements-for-the-shard.md) | The Router sends every name for a plan that hands over whole elements |
