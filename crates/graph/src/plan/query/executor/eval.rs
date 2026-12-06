@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 use jiff::Unit;
 
 use crate::edge_inline_property_scalar_codec::decode_edge_inline_property_scalar;
+#[cfg(feature = "cypher")]
+use crate::plan::expr_evaluator::truthy;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{EdgeLabelId, EdgeSlotIndex, PropertyId};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
@@ -15,6 +17,8 @@ use gleaph_graph_kernel::plan_exec::{
     ResolvedInlineSchema, ResolvedInlineStructField, ResolvedLabelTable,
 };
 use leaph_gql::Value;
+#[cfg(feature = "cypher")]
+use leaph_gql::ast::ListQuantifier;
 use leaph_gql::ast::{CmpOp, DurationQualifier, Expr, ExprKind, ObjectName, TruthValue};
 use leaph_gql::types::LabelExpr;
 use leaph_gql_planner::plan::{ProjectColumn, Str};
@@ -77,6 +81,96 @@ pub(crate) fn eval_sort_expr(
 }
 
 #[cfg(feature = "cypher")]
+/// The rows a list comprehension's or list predicate's body runs on: `row` with `variable` bound
+/// to each element of `list`, or `None` when `list` is null.
+#[cfg(feature = "cypher")]
+fn element_rows(
+    evaluator: &QueryExprEvaluator<'_>,
+    row: &PlanRow,
+    variable: &str,
+    list: &Expr,
+) -> Result<Option<Vec<PlanRow>>, PlanQueryError> {
+    match evaluator.eval_expr(row, list)? {
+        Value::Null => Ok(None),
+        Value::List(items) => Ok(Some(
+            items
+                .into_iter()
+                .map(|item| row.with_element(variable, item))
+                .collect(),
+        )),
+        other => Err(PlanQueryError::UnsupportedExpression {
+            expression: format!("iteration over a non-list value {other:?}"),
+        }),
+    }
+}
+
+/// `[x IN list WHERE filter | project]`: the elements `filter` keeps, each mapped by `project`.
+#[cfg(feature = "cypher")]
+fn eval_list_comprehension(
+    evaluator: &QueryExprEvaluator<'_>,
+    row: &PlanRow,
+    variable: &str,
+    list: &Expr,
+    filter: Option<&Expr>,
+    project: Option<&Expr>,
+) -> Result<Value, PlanQueryError> {
+    let Some(rows) = element_rows(evaluator, row, variable, list)? else {
+        return Ok(Value::Null);
+    };
+    let mut out = Vec::with_capacity(rows.len());
+    for element in rows {
+        if let Some(filter) = filter
+            && truthy(evaluator.eval_expr(&element, filter)?).map_err(PlanQueryError::from)?
+                != Some(true)
+        {
+            continue;
+        }
+        out.push(match project {
+            Some(project) => evaluator.eval_expr(&element, project)?,
+            None => evaluator.eval_expr(&element, &Expr::var(variable))?,
+        });
+    }
+    Ok(Value::List(out))
+}
+
+/// `all|any|none|single(x IN list WHERE predicate)` in three-valued logic: a null list or a
+/// null predicate that could change the answer gives null.
+#[cfg(feature = "cypher")]
+fn eval_list_predicate(
+    evaluator: &QueryExprEvaluator<'_>,
+    row: &PlanRow,
+    quantifier: ListQuantifier,
+    variable: &str,
+    list: &Expr,
+    predicate: &Expr,
+) -> Result<Value, PlanQueryError> {
+    let Some(rows) = element_rows(evaluator, row, variable, list)? else {
+        return Ok(Value::Null);
+    };
+    let (mut holds, mut unknown) = (0_usize, 0_usize);
+    for element in &rows {
+        match truthy(evaluator.eval_expr(element, predicate)?).map_err(PlanQueryError::from)? {
+            Some(true) => holds += 1,
+            Some(false) => {}
+            None => unknown += 1,
+        }
+    }
+    let fails = rows.len().saturating_sub(holds).saturating_sub(unknown);
+    let answer = match quantifier {
+        ListQuantifier::All if fails > 0 => Some(false),
+        ListQuantifier::Any | ListQuantifier::None if holds > 0 => {
+            Some(quantifier == ListQuantifier::Any)
+        }
+        ListQuantifier::Single if holds > 1 => Some(false),
+        _ if unknown > 0 => None,
+        ListQuantifier::All => Some(true),
+        ListQuantifier::Any => Some(false),
+        ListQuantifier::None => Some(true),
+        ListQuantifier::Single => Some(holds == 1),
+    };
+    Ok(answer.map_or(Value::Null, Value::Bool))
+}
+
 fn eval_list_index_value(
     evaluator: &QueryExprEvaluator<'_>,
     row: &PlanRow,
@@ -672,6 +766,44 @@ impl QueryExprEvaluator<'_> {
             }
             #[cfg(feature = "cypher")]
             ExprKind::ListIndex { list, index } => eval_list_index_value(self, row, list, index),
+            #[cfg(feature = "cypher")]
+            ExprKind::ListComprehension {
+                variable,
+                list,
+                filter,
+                project,
+            } => eval_list_comprehension(
+                self,
+                row,
+                variable,
+                list,
+                filter.as_deref(),
+                project.as_deref(),
+            ),
+            #[cfg(feature = "cypher")]
+            ExprKind::ListPredicate {
+                quantifier,
+                variable,
+                list,
+                predicate,
+            } => eval_list_predicate(self, row, *quantifier, variable, list, predicate),
+            #[cfg(feature = "cypher")]
+            ExprKind::Reduce {
+                accumulator,
+                init,
+                variable,
+                list,
+                step,
+            } => {
+                let mut value = self.eval_expr(row, init)?;
+                let Some(rows) = element_rows(self, row, variable, list)? else {
+                    return Ok(Value::Null);
+                };
+                for element in rows {
+                    value = self.eval_expr(&element.with_element(accumulator, value), step)?;
+                }
+                Ok(value)
+            }
             ExprKind::Cardinality { expr, .. } => {
                 if let ExprKind::Variable(name) = &expr.kind {
                     match row.get(name.as_str()) {

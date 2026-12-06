@@ -220,6 +220,15 @@ impl PlanRow {
         Ok(())
     }
 
+    /// A copy of this row that binds `name` to `value`, hiding any binding of `name` it has: the
+    /// scope of a list comprehension's or list predicate's body, where `name` is the element.
+    #[must_use]
+    pub fn with_element(&self, name: &str, value: leaph_gql::Value) -> Self {
+        let mut out = self.clone();
+        out.insert(name.to_owned(), PlanBinding::Value(value));
+        out
+    }
+
     /// Bind each name in `names` this row leaves unbound to NULL: the row an OPTIONAL subquery
     /// passes through when it matched nothing.
     pub fn pad_unbound_with_null<'a>(&mut self, names: impl IntoIterator<Item = &'a String>) {
