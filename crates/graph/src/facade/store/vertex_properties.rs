@@ -162,7 +162,7 @@ impl GraphStore {
     }
 
     /// A record of `fields` named by the property catalog.
-    fn gql_record(&self, fields: Vec<(PropertyId, Value)>) -> Value {
+    pub(super) fn gql_record(&self, fields: Vec<(PropertyId, Value)>) -> Value {
         Value::Record(
             fields
                 .into_iter()
@@ -172,17 +172,22 @@ impl GraphStore {
     }
 
     /// The record field name of `property_id`: its catalog name, else its number.
-    fn gql_field_name(&self, property_id: PropertyId) -> String {
+    pub(crate) fn gql_field_name(&self, property_id: PropertyId) -> String {
         self.property_name(property_id)
             .unwrap_or_else(|| property_id.raw().to_string())
     }
 
     pub(crate) fn vertex_properties_gql_record(&self, vertex_id: VertexId) -> Value {
+        self.gql_record(self.vertex_property_fields(vertex_id))
+    }
+
+    /// The properties of `vertex_id` by id, in stored order.
+    pub(crate) fn vertex_property_fields(&self, vertex_id: VertexId) -> Vec<(PropertyId, Value)> {
         let mut fields = Vec::new();
         super::vertex_values::for_each(vertex_id, |property_id, value| {
-            fields.push((self.gql_field_name(property_id), value));
+            fields.push((property_id, value));
         });
-        Value::Record(fields)
+        fields
     }
 }
 

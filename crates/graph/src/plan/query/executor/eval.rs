@@ -8,6 +8,8 @@ use jiff::Unit;
 
 use crate::edge_inline_property_scalar_codec::decode_edge_inline_property_scalar;
 #[cfg(feature = "cypher")]
+use crate::plan::cypher_function::eval_cypher_function;
+#[cfg(feature = "cypher")]
 use crate::plan::expr_evaluator::truthy;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{EdgeLabelId, EdgeSlotIndex, PropertyId};
@@ -17,6 +19,8 @@ use gleaph_graph_kernel::plan_exec::{
     ResolvedInlineSchema, ResolvedInlineStructField, ResolvedLabelTable,
 };
 use leaph_gql::Value;
+#[cfg(feature = "cypher")]
+use leaph_gql::ast::CypherFunction;
 #[cfg(feature = "cypher")]
 use leaph_gql::ast::ListQuantifier;
 use leaph_gql::ast::{CmpOp, DurationQualifier, Expr, ExprKind, ObjectName, TruthValue};
@@ -848,6 +852,10 @@ impl QueryExprEvaluator<'_> {
                 args,
                 distinct,
             } => {
+                #[cfg(feature = "cypher")]
+                if let Some(function) = CypherFunction::of_call(name, *distinct) {
+                    return self.eval_cypher_function(row, function, args);
+                }
                 if let Some(value) = self.eval_element_label_function(row, name, args, *distinct)? {
                     return Ok(value);
                 }
@@ -1278,6 +1286,68 @@ impl QueryExprEvaluator<'_> {
                 expression: format!("label() for unexpected value {other:?}"),
             }),
         }
+    }
+
+    /// Evaluate a [`CypherFunction`] call. `keys` and `properties` of a bound vertex or edge read
+    /// its properties, not the record the element evaluates to.
+    #[cfg(feature = "cypher")]
+    fn eval_cypher_function(
+        &self,
+        row: &PlanRow,
+        function: CypherFunction,
+        args: &[Expr],
+    ) -> Result<Value, PlanQueryError> {
+        let reads_properties =
+            matches!(function, CypherFunction::Keys | CypherFunction::Properties);
+        let values = args
+            .iter()
+            .map(|arg| match (reads_properties, &arg.kind) {
+                (true, ExprKind::Variable(name)) => self.element_properties(row, name),
+                _ => self.eval_expr(row, arg),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        eval_cypher_function(function, values).map_err(|error| {
+            PlanQueryError::InvalidExpressionValue {
+                expression: error.to_string(),
+            }
+        })
+    }
+
+    /// The properties of the vertex or edge `name` binds, as a record named by the Router's
+    /// property table (the Router sends every name for a plan that calls `keys` or
+    /// `properties`); any other binding's value.
+    #[cfg(feature = "cypher")]
+    fn element_properties(&self, row: &PlanRow, name: &str) -> Result<Value, PlanQueryError> {
+        let binding = row
+            .get(name)
+            .ok_or_else(|| PlanQueryError::MissingBinding {
+                variable: name.to_owned(),
+            })?;
+        let fields = match binding {
+            PlanBinding::Vertex(vertex_id) => self.store.vertex_property_fields(*vertex_id),
+            PlanBinding::Edge(edge) => self.store.edge_property_fields_at_canonical_handle(
+                edge.resolved_canonical_handle(self.store)?,
+            ),
+            other => {
+                return binding_to_value(
+                    self.store,
+                    &self.element_id_key,
+                    self.resolved_labels,
+                    other,
+                );
+            }
+        };
+        Ok(Value::Record(
+            fields
+                .into_iter()
+                .map(|(id, value)| {
+                    let name = self
+                        .resolved_property_name(id)
+                        .map_or_else(|| self.store.gql_field_name(id), str::to_owned);
+                    (name, value)
+                })
+                .collect(),
+        ))
     }
 
     /// Evaluate the GQL `type()` runtime function (a [`ExprKind::FunctionCall`]).

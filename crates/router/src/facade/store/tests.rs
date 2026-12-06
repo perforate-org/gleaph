@@ -10456,3 +10456,43 @@ mod graph_summary_views {
         assert!(health.notes.is_empty());
     }
 }
+
+/// A plan that calls `keys` or `properties` gets every property of the graph, since the shard
+/// names the properties it returns from this table; any other plan gets only what it names.
+#[test]
+fn resolve_plan_properties_names_every_property_for_keys() {
+    let store = RouterStore::new();
+    store.init_from_args(&test_init_args());
+    let admin = Principal::from_slice(&[1; 29]);
+    crate::facade::auth::grant_admins(&[admin]);
+    register_test_graph(&store, admin, "tenant.main");
+    let graph_id = tenant_main_graph_id();
+    for name in ["name", "age"] {
+        RouterStore::commit_intern_property_name(graph_id, name).expect("property");
+    }
+    let plan = |gql: &str| {
+        let program = leaph_gql::parser::parse(gql).expect("parse");
+        let block = program
+            .transaction_activity
+            .and_then(|activity| activity.body)
+            .expect("statement block");
+        leaph_gql_planner::build_block_plan(&block, None).expect("plan")
+    };
+    let names = |gql: &str| {
+        let mut names: Vec<String> = store
+            .resolve_plan_properties(graph_id, &[plan(gql)])
+            .expect("resolve")
+            .properties
+            .into_iter()
+            .map(|property| property.name)
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names("MATCH (n) RETURN keys(n) AS k"), ["age", "name"]);
+    assert_eq!(
+        names("MATCH (n) RETURN properties(n).age AS a"),
+        ["age", "name"]
+    );
+    assert_eq!(names("MATCH (n) RETURN n.age AS a"), ["age"]);
+}

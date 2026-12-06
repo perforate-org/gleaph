@@ -281,20 +281,23 @@ impl GraphStore {
         &self,
         handle: super::handle::EdgeHandle,
     ) -> Value {
+        self.gql_record(self.edge_property_fields_at_canonical_handle(handle))
+    }
+
+    /// The side-table properties of the edge at canonical `handle` by id, in stored order.
+    pub(crate) fn edge_property_fields_at_canonical_handle(
+        &self,
+        handle: super::handle::EdgeHandle,
+    ) -> Vec<(PropertyId, Value)> {
         EDGE_PROPERTIES.with_borrow(|properties| {
             let mut fields = Vec::new();
             properties.for_each_property_for_edge(
                 handle.owner_vertex_id,
                 handle.label_id.raw(),
                 handle.slot_index.raw(),
-                |property_id, value| {
-                    let name = self
-                        .property_name(property_id)
-                        .unwrap_or_else(|| property_id.raw().to_string());
-                    fields.push((name, value));
-                },
+                |property_id, value| fields.push((property_id, value)),
             );
-            Value::Record(fields)
+            fields
         })
     }
 }

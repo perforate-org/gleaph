@@ -571,22 +571,26 @@ fn row_reader<'a>(
 }
 
 /// Whether `value` reads the row: a value that names no variable is left for the mutation
-/// evaluator. A list comprehension or list predicate binds a variable of its own, which only the
-/// row reader evaluates, so a value holding one reads the row too.
+/// evaluator. A list comprehension or list predicate binds a variable of its own, and a Cypher
+/// function is evaluated by the row reader only, so a value holding one reads the row too.
 fn reads_row(value: &Expr) -> bool {
     !leaph_gql_planner::collect_expr_variables(value).is_empty() || binds_elements(value)
 }
 
-/// Whether `expr` holds a list comprehension or list predicate.
+/// Whether `expr` holds a list comprehension, list predicate, `reduce` or Cypher function call,
+/// which only the row reader evaluates.
 fn binds_elements(expr: &Expr) -> bool {
     #[cfg(feature = "cypher")]
-    if matches!(
-        expr.kind,
+    match &expr.kind {
         ExprKind::ListComprehension { .. }
-            | ExprKind::ListPredicate { .. }
-            | ExprKind::Reduce { .. }
-    ) {
-        return true;
+        | ExprKind::ListPredicate { .. }
+        | ExprKind::Reduce { .. } => return true,
+        ExprKind::FunctionCall { name, distinct, .. }
+            if leaph_gql::ast::CypherFunction::of_call(name, *distinct).is_some() =>
+        {
+            return true;
+        }
+        _ => {}
     }
     let mut found = false;
     leaph_gql_planner::for_each_immediate_child_expr(expr, |child| {
