@@ -2975,6 +2975,111 @@ mod tests {
         );
     }
 
+    /// List comprehensions and list predicates bind their element in their body only, and the
+    /// predicates follow three-valued logic.
+    #[test]
+    fn list_comprehensions_and_predicates_evaluate() {
+        let store = GraphStore::new();
+        let params = BTreeMap::new();
+        let run = |gql: &str| {
+            let mode = if gql.contains("INSERT") {
+                GqlCanisterExecutionMode::Update
+            } else {
+                GqlCanisterExecutionMode::CompositeQuery
+            };
+            pollster::block_on(run_adhoc_gql(
+                store,
+                gql,
+                &params,
+                None,
+                mode,
+                GqlExecutionContext::default(),
+            ))
+            .unwrap_or_else(|err| panic!("{gql}: {err:?}"))
+            .rows
+        };
+        let value = |gql: &str| {
+            let rows = run(gql);
+            let [row] = rows.as_slice() else {
+                panic!("{gql}: one row expected, got {rows:?}");
+            };
+            row.get("v")
+                .cloned()
+                .unwrap_or_else(|| panic!("{gql}: no column v"))
+        };
+        let ints = |items: &[i64]| Value::List(items.iter().copied().map(Value::Int64).collect());
+        assert_eq!(
+            value("RETURN [x IN [1, 2, 3] WHERE x > 1 | x * 10] AS v"),
+            ints(&[20, 30])
+        );
+        assert_eq!(
+            value("RETURN [x IN [1, 2, 3] | x + 1] AS v"),
+            ints(&[2, 3, 4])
+        );
+        assert_eq!(
+            value("RETURN [x IN [1, 2, 3] WHERE x <> 2] AS v"),
+            ints(&[1, 3])
+        );
+        assert_eq!(value("RETURN [x IN NULL | x] AS v"), Value::Null);
+        // The element hides a row variable of the same name in the body only.
+        assert_eq!(
+            value("LET x = 5 RETURN [x IN [1, 2] | x] AS v"),
+            ints(&[1, 2])
+        );
+        for (query, expected) in [
+            (
+                "RETURN all(x IN [1, 2] WHERE x > 0) AS v",
+                Value::Bool(true),
+            ),
+            ("RETURN all(x IN [1, NULL] WHERE x > 0) AS v", Value::Null),
+            (
+                "RETURN all(x IN [0, NULL] WHERE x > 0) AS v",
+                Value::Bool(false),
+            ),
+            ("RETURN any(x IN [0, NULL] WHERE x > 0) AS v", Value::Null),
+            (
+                "RETURN any(x IN [1, NULL] WHERE x > 0) AS v",
+                Value::Bool(true),
+            ),
+            (
+                "RETURN none(x IN [0, -1] WHERE x > 0) AS v",
+                Value::Bool(true),
+            ),
+            (
+                "RETURN none(x IN [1, 0] WHERE x > 0) AS v",
+                Value::Bool(false),
+            ),
+            (
+                "RETURN single(x IN [1, 0] WHERE x > 0) AS v",
+                Value::Bool(true),
+            ),
+            (
+                "RETURN single(x IN [1, 2] WHERE x > 0) AS v",
+                Value::Bool(false),
+            ),
+            (
+                "RETURN single(x IN [1, NULL] WHERE x > 0) AS v",
+                Value::Null,
+            ),
+            ("RETURN all(x IN [] WHERE x > 0) AS v", Value::Bool(true)),
+            ("RETURN any(x IN [] WHERE x > 0) AS v", Value::Bool(false)),
+        ] {
+            assert_eq!(value(query), expected, "{query}");
+        }
+        run("INSERT (:Lw {l: [x IN [1, 2] | x * 3]})");
+        assert_eq!(value("MATCH (n:Lw) RETURN n.l AS v"), ints(&[3, 6]));
+        // Over properties of matched vertices, in a filter and a projection.
+        run("INSERT (:Lc {name: 'a', scores: [1, 5, 9]}), (:Lc {name: 'b', scores: [2, 3]})");
+        assert_eq!(
+            run("MATCH (n:Lc) FILTER any(s IN n.scores WHERE s > 4) RETURN n.name AS name").len(),
+            1
+        );
+        assert_eq!(
+            value("MATCH (n:Lc {name: 'b'}) RETURN [s IN n.scores | s * n.scores[0]] AS v"),
+            ints(&[4, 6])
+        );
+    }
+
     /// A write after independent groups runs on the joined rows: `FOR` before an unrelated
     /// `MATCH`, and two unrelated `MATCH`es, both reach the write with every variable bound.
     #[test]

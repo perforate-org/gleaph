@@ -571,9 +571,26 @@ fn row_reader<'a>(
 }
 
 /// Whether `value` reads the row: a value that names no variable is left for the mutation
-/// evaluator.
+/// evaluator. A list comprehension or list predicate binds a variable of its own, which only the
+/// row reader evaluates, so a value holding one reads the row too.
 fn reads_row(value: &Expr) -> bool {
-    !leaph_gql_planner::collect_expr_variables(value).is_empty()
+    !leaph_gql_planner::collect_expr_variables(value).is_empty() || binds_elements(value)
+}
+
+/// Whether `expr` holds a list comprehension or list predicate.
+fn binds_elements(expr: &Expr) -> bool {
+    #[cfg(feature = "cypher")]
+    if matches!(
+        expr.kind,
+        ExprKind::ListComprehension { .. } | ExprKind::ListPredicate { .. }
+    ) {
+        return true;
+    }
+    let mut found = false;
+    leaph_gql_planner::for_each_immediate_child_expr(expr, |child| {
+        found |= binds_elements(child);
+    });
+    found
 }
 
 /// The literal `value`, written to `property`, reads from the row now, so every value of one
