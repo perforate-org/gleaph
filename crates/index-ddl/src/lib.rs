@@ -22,6 +22,7 @@ use gleaph_graph_kernel::index::IndexedPropertyKind;
 use gleaph_graph_kernel::provisioning::init_args::{
     TextDocumentLimit, TextLanguage, TextPositions, TextStopWords,
 };
+use gleaph_graph_kernel::search_expand::{ExpandWeight, ExpandWeights};
 use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
 pub use gleaph_routing_wire::EmbeddingModelId;
 use leaph_gql::types::EdgeDirection;
@@ -209,6 +210,9 @@ pub struct VectorIndexTarget {
     /// `FOR $q` with a string embeds it with this model. `dimensions` may be omitted and must
     /// otherwise equal the model's.
     pub model: Option<EmbeddingModelId>,
+    /// The `expand_pagerank` and `expand_adjacent` options: how `SEARCH … EXPAND TO` over this
+    /// index scores what it reaches; the defaults without them.
+    pub expand_weights: ExpandWeights,
 }
 
 /// Why a query recognized as vector-index DDL failed to parse.
@@ -742,6 +746,7 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
         encoding,
         kind,
         model,
+        expand_weights,
     } = parse_vector_options(&mut cur)?;
     cur.try_consume(';');
     cur.skip_ws();
@@ -759,6 +764,7 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
             encoding,
             kind,
             model,
+            expand_weights,
         },
     })
 }
@@ -793,6 +799,7 @@ struct VectorOptions {
     encoding: VectorEncoding,
     kind: VectorIndexKind,
     model: Option<EmbeddingModelId>,
+    expand_weights: ExpandWeights,
 }
 
 fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorIndexDdlParseError> {
@@ -813,6 +820,14 @@ fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorInd
             .kind
             .ok_or_else(|| VectorIndexDdlParseError::MissingOption("algorithm".into()))?,
         model: options.model,
+        expand_weights: ExpandWeights {
+            pagerank: options
+                .expand_pagerank
+                .unwrap_or(ExpandWeights::default().pagerank),
+            adjacent: options
+                .expand_adjacent
+                .unwrap_or(ExpandWeights::default().adjacent),
+        },
     })
 }
 
@@ -838,6 +853,8 @@ struct ParsedVectorOptions {
     encoding: Option<VectorEncoding>,
     kind: Option<VectorIndexKind>,
     model: Option<EmbeddingModelId>,
+    expand_pagerank: Option<ExpandWeight>,
+    expand_adjacent: Option<ExpandWeight>,
 }
 
 fn parse_vector_option_map(
@@ -943,9 +960,41 @@ fn parse_vector_option(
                     .ok_or(VectorIndexDdlParseError::InvalidOptionValue { option, value })?,
             );
         }
+        "expand_pagerank" => {
+            if options.expand_pagerank.is_some() {
+                return Err(VectorIndexDdlParseError::DuplicateOption(option));
+            }
+            options.expand_pagerank = Some(parse_expand_weight(cur, option)?);
+        }
+        "expand_adjacent" => {
+            if options.expand_adjacent.is_some() {
+                return Err(VectorIndexDdlParseError::DuplicateOption(option));
+            }
+            options.expand_adjacent = Some(parse_expand_weight(cur, option)?);
+        }
         _ => return Err(VectorIndexDdlParseError::UnsupportedOption(option)),
     }
     Ok(())
+}
+
+/// An `expand_*` weight: a non-negative decimal number such as `0`, `5` or `0.25`.
+fn parse_expand_weight(
+    cur: &mut Cursor<'_>,
+    option: String,
+) -> Result<ExpandWeight, VectorIndexDdlParseError> {
+    cur.skip_ws();
+    let start = cur.pos;
+    while matches!(cur.peek(), Some(ch) if ch.is_ascii_digit() || ch == '.') {
+        cur.pos += 1;
+    }
+    let value = std::str::from_utf8(&cur.bytes[start..cur.pos])
+        .expect("ASCII digits and dots are UTF-8")
+        .to_owned();
+    value
+        .parse::<f64>()
+        .ok()
+        .and_then(ExpandWeight::new)
+        .ok_or(VectorIndexDdlParseError::InvalidOptionValue { option, value })
 }
 
 fn parse_vector_dimensions(cur: &mut Cursor<'_>) -> Result<u16, VectorIndexDdlParseError> {
@@ -1607,6 +1656,7 @@ mod tests {
                     encoding: VectorEncoding::I8,
                     kind: VectorIndexKind::IvfFlat,
                     model: None,
+                    expand_weights: ExpandWeights::default(),
                 },
             }
         );
@@ -1711,6 +1761,7 @@ mod tests {
                     encoding: VectorEncoding::I8,
                     kind: VectorIndexKind::IvfFlat,
                     model: None,
+                    expand_weights: ExpandWeights::default(),
                 },
             }
         );
@@ -1767,6 +1818,64 @@ mod tests {
             .expect("recognized")
             .expect_err("duplicate"),
             VectorIndexDdlParseError::DuplicateOption("model".into())
+        );
+    }
+
+    #[test]
+    fn vector_index_stores_expand_weights_and_defaults_the_rest() {
+        let VectorIndexDdlStatement::Create { target, .. } = parse_vector_one(
+            r#"CREATE VECTOR INDEX doc FOR (d:Document) ON d.embedding
+               OPTIONS { dimensions: 4, metric: "cosine", encoding: "f32", algorithm: "ivf_flat",
+                         expand_pagerank: 0.25 }"#,
+        ) else {
+            panic!("expected CREATE");
+        };
+        assert_eq!(
+            target.expand_weights.pagerank,
+            ExpandWeight::new(0.25).unwrap()
+        );
+        assert_eq!(
+            target.expand_weights.adjacent,
+            ExpandWeights::default().adjacent
+        );
+
+        let VectorIndexDdlStatement::Create { target, .. } = parse_vector_one(
+            r#"CREATE VECTOR INDEX doc FOR (d:Document) ON d.embedding
+               OPTIONS { dimensions: 4, metric: "cosine", encoding: "f32", algorithm: "ivf_flat",
+                         expand_pagerank: 5, expand_adjacent: 0 }"#,
+        ) else {
+            panic!("expected CREATE");
+        };
+        assert_eq!(
+            target.expand_weights.pagerank,
+            ExpandWeight::new(5.0).unwrap()
+        );
+        assert_eq!(
+            target.expand_weights.adjacent,
+            ExpandWeight::new(0.0).unwrap()
+        );
+
+        for bad in ["-1", "'x'", "1e999"] {
+            assert!(
+                try_parse_vector(&format!(
+                    r#"CREATE VECTOR INDEX doc FOR (d:Document) ON d.embedding
+                       OPTIONS {{ dimensions: 4, metric: "cosine", encoding: "f32",
+                                  algorithm: "ivf_flat", expand_pagerank: {bad} }}"#
+                ))
+                .expect("recognized")
+                .is_err(),
+                "{bad} is not a weight"
+            );
+        }
+        assert_eq!(
+            try_parse_vector(
+                r#"CREATE VECTOR INDEX doc FOR (d:Document) ON d.embedding
+                   OPTIONS { dimensions: 4, metric: "cosine", encoding: "f32", algorithm: "ivf_flat",
+                             expand_adjacent: 1, expand_adjacent: 1 }"#
+            )
+            .expect("recognized")
+            .expect_err("duplicate"),
+            VectorIndexDdlParseError::DuplicateOption("expand_adjacent".into())
         );
     }
 

@@ -18,6 +18,7 @@
 //! target, else `DispatchBlocked`); the effective state and the catalog export are recomputed from
 //! `dispatch_ready` on every read so flipping the flag (or attaching shards) takes effect at once.
 
+use gleaph_graph_kernel::search_expand::ExpandWeights;
 use std::borrow::Cow;
 use std::ops::Bound;
 
@@ -161,6 +162,9 @@ pub(crate) struct VectorIndexDefRecord {
     /// hold an old and a new image side by side while indexes migrate (ADR 0155). `None` for an index
     /// with no model, and for one that has not ingested yet (queries then use the default image).
     pub model_image: Option<[u8; 32]>,
+    /// How `SEARCH … EXPAND TO` over this index scores what it reaches (ADR 0156). Fixed at
+    /// creation; a query's `WEIGHTS` overrides it.
+    pub expand_weights: ExpandWeights,
     /// `None` while `Registered`; set via [`set_vector_index_target`]. Always non-anonymous when set.
     pub target: Option<VectorIndexTarget>,
     pub activation_state: VectorIndexActivationState,
@@ -315,6 +319,7 @@ pub(crate) struct VectorIndexDefinition {
     pub(crate) encoding: VectorEncoding,
     pub(crate) dims: u16,
     pub(crate) model: Option<EmbeddingModelId>,
+    pub(crate) expand_weights: ExpandWeights,
     pub(crate) target: Option<VectorIndexTarget>,
 }
 
@@ -337,6 +342,7 @@ pub(crate) fn register_vector_index(
         encoding,
         dims,
         model,
+        expand_weights,
         target,
     } = definition;
     let key = VectorIndexKey::new(graph_id, index_id);
@@ -407,6 +413,7 @@ pub(crate) fn register_vector_index(
         dims,
         model,
         model_image: None,
+        expand_weights,
         target,
         activation_state,
         lifecycle: VectorIndexLifecycle::Active,
@@ -848,6 +855,7 @@ mod tests {
                 dims: 16,
                 model: None,
                 target,
+                expand_weights: ExpandWeights::default(),
             },
             false,
         )
@@ -953,6 +961,7 @@ mod tests {
             }),
             activation_state: VectorIndexActivationState::DispatchBlocked,
             lifecycle: VectorIndexLifecycle::Dropping,
+            expand_weights: ExpandWeights::default(),
         };
         assert_eq!(
             VectorIndexDefRecord::from_bytes(Cow::Owned(record.clone().into_bytes())),
@@ -976,6 +985,7 @@ mod tests {
                 dims: 16,
                 model: None,
                 target: None,
+                expand_weights: ExpandWeights::default(),
             },
             false,
         )
@@ -1011,6 +1021,7 @@ mod tests {
                 dims: 16,
                 model: None,
                 target: None,
+                expand_weights: ExpandWeights::default(),
             },
             false,
         )
@@ -1138,6 +1149,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: anon,
+                    expand_weights: ExpandWeights::default(),
                 },
                 false
             ),
@@ -1212,6 +1224,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: None,
+                    expand_weights: ExpandWeights::default(),
                 },
                 false
             ),
@@ -1232,6 +1245,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: None,
+                    expand_weights: ExpandWeights::default(),
                 },
                 true
             )
@@ -1256,6 +1270,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: None,
+                    expand_weights: ExpandWeights::default(),
                 },
                 false
             )
@@ -1276,6 +1291,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: None,
+                    expand_weights: ExpandWeights::default(),
                 },
                 false
             ),
@@ -1297,6 +1313,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: None,
+                    expand_weights: ExpandWeights::default(),
                 },
                 false
             )
@@ -1442,6 +1459,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: Some(target_b),
+                    expand_weights: ExpandWeights::default(),
                 },
                 false
             ),

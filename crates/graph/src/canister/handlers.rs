@@ -2160,6 +2160,22 @@ pub fn ack_unique_effects(effect_ids: Vec<gleaph_graph_kernel::federation::Effec
 /// (ADR 0029 watermark). Graph maintains the exact floor in the owner-local stable index;
 /// Router uses it to resolve a mutation token's index barrier, so a read for mutation `M` is
 /// index-satisfied iff the result is `None` or `M < value`.
+/// Router → graph (ADR 0156): the `SEARCH … EXPAND TO` walk from this shard's hits.
+pub fn search_expand_query(
+    args: gleaph_graph_kernel::search_expand::SearchExpandArgs,
+) -> Result<gleaph_graph_kernel::search_expand::SearchExpandResult, String> {
+    use gleaph_graph_kernel::search_expand::MAX_HITS;
+    if args.hits.len() > MAX_HITS {
+        return Err(format!(
+            "EXPAND takes at most {MAX_HITS} hits per shard, got {}",
+            args.hits.len()
+        ));
+    }
+    GraphStore::new()
+        .search_expand(&args)
+        .map_err(|error| error.to_string())
+}
+
 pub fn index_pending_min_mutation_id() -> Option<MutationId> {
     GraphStore::new()
         .index_pending_min_mutation_id()

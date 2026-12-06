@@ -130,7 +130,8 @@ async fn create_vector_index(
                 && existing.metric == target.metric
                 && existing.encoding == target.encoding
                 && existing.dims == target.dims
-                && existing.model == target.model;
+                && existing.model == target.model
+                && existing.expand_weights == target.expand_weights;
             if !exact {
                 return Err(RouterError::Conflict(format!(
                     "vector index definition already exists with a different declaration: {index_name}"
@@ -183,6 +184,7 @@ async fn create_vector_index(
             encoding: target.encoding,
             dims: target.dims,
             model: target.model,
+            expand_weights: target.expand_weights,
             target: provisioned_target
                 .map(|canister| vector_index_catalog::VectorIndexTarget { canister }),
         },
@@ -1442,6 +1444,7 @@ mod tests {
                 encoding: VectorEncoding::F32,
                 kind: VectorIndexKind::IvfFlat,
                 model: None,
+                expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
             },
         }
     }
@@ -1528,6 +1531,7 @@ mod tests {
             encoding: VectorEncoding::F32,
             kind: VectorIndexKind::IvfFlat,
             model: None,
+            expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
         };
         let mut label_mismatch = base.clone();
         label_mismatch.label = "OtherDocument".into();
@@ -1661,6 +1665,7 @@ mod tests {
                 dims: 16,
                 model: None,
                 target: None,
+                expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
             },
             false,
         )

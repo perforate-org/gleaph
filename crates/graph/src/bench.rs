@@ -2015,6 +2015,7 @@ fn search_join_plan() -> PhysicalPlan {
                 query: Expr::new(ExprKind::Literal(Value::Bytes(vec![0; 12]))),
                 limit: Expr::int(SEARCH_JOIN_HITS_M as i64),
                 filter: None,
+                expand: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Distance,
@@ -3935,5 +3936,105 @@ fn bench_graph_journal_stable_insert_reused_key() -> canbench_rs::BenchResult {
     journal.insert(entry.clone());
     canbench_rs::bench_fn(|| {
         journal.insert(black_box(entry.clone()));
+    })
+}
+
+// ── ADR 0156: SEARCH … EXPAND TO ───────────────────────────────────────────────
+
+const SEARCH_EXPAND_VERTICES: u32 = 6_000;
+const SEARCH_EXPAND_OUT_DEGREE: u32 = 12;
+const SEARCH_EXPAND_HUBS: u32 = 8;
+const SEARCH_EXPAND_HUB_OUT: u32 = 1_000;
+
+/// A graph whose two-hop neighbourhood of 20 seeds exceeds the walk's edge budget: every vertex
+/// has 12 outgoing edges (about 24 in total), every other vertex carries the target label, and
+/// eight hubs with 1,000 more outgoing edges each sit next to the seeds.
+fn setup_search_expand_graph(store: &GraphStore) -> Vec<VertexId> {
+    let target = crate::test_labels::vertex_label_id_for_name("BenchExpandTarget");
+    let vertices: Vec<VertexId> = (0..SEARCH_EXPAND_VERTICES)
+        .map(|_| store.insert_vertex().expect("vertex"))
+        .collect();
+    for (i, &vertex) in vertices.iter().enumerate() {
+        if i % 2 == 0 {
+            store.add_vertex_label(vertex, target).expect("label");
+        }
+    }
+    let n = SEARCH_EXPAND_VERTICES as usize;
+    for i in 0..n {
+        for k in 1..=SEARCH_EXPAND_OUT_DEGREE as usize {
+            let j = (i * 7 + k * 131) % n;
+            store
+                .insert_directed_edge(vertices[i], vertices[j], None)
+                .expect("edge");
+        }
+    }
+    for hub in 0..SEARCH_EXPAND_HUBS as usize {
+        let at = 100 + hub;
+        for k in 0..SEARCH_EXPAND_HUB_OUT as usize {
+            let j = (at * 31 + k * 17) % n;
+            store
+                .insert_directed_edge(vertices[at], vertices[j], None)
+                .expect("hub edge");
+        }
+        // Each hub neighbours a seed.
+        store
+            .insert_directed_edge(vertices[hub], vertices[at], None)
+            .expect("seed to hub");
+    }
+    vertices
+}
+
+fn search_expand_args(
+    vertices: &[VertexId],
+    hops: gleaph_graph_kernel::search_expand::ExpandHops,
+) -> gleaph_graph_kernel::search_expand::SearchExpandArgs {
+    use gleaph_graph_kernel::search_expand::{ExpandHit, SearchExpandArgs};
+    let hits = (0..50u32)
+        .map(|rank| ExpandHit {
+            local_vertex_id: u32::from(vertices[rank as usize]),
+            score: 1.0 - f64::from(rank) / 50.0,
+        })
+        .collect();
+    SearchExpandArgs {
+        hits,
+        target_label_id: crate::test_labels::vertex_label_id_for_name("BenchExpandTarget").raw(),
+        hops,
+    }
+}
+
+/// 50 hits, 20 seeds, one hop.
+#[bench(raw)]
+fn bench_search_expand_one_hop() -> canbench_rs::BenchResult {
+    let store = GraphStore::new();
+    let vertices = setup_search_expand_graph(&store);
+    let args = search_expand_args(
+        &vertices,
+        gleaph_graph_kernel::search_expand::ExpandHops::One,
+    );
+    canbench_rs::bench_fn(|| {
+        let _scope = canbench_rs::bench_scope("search_expand_one_hop");
+        let result = black_box(&store)
+            .search_expand(black_box(&args))
+            .expect("walk");
+        black_box(result.candidates.len())
+    })
+}
+
+/// 50 hits, 20 seeds, two hops until the 32,768-edge budget ends.
+#[bench(raw)]
+fn bench_search_expand_two_hops_budget() -> canbench_rs::BenchResult {
+    let store = GraphStore::new();
+    let vertices = setup_search_expand_graph(&store);
+    let args = search_expand_args(
+        &vertices,
+        gleaph_graph_kernel::search_expand::ExpandHops::Two,
+    );
+    canbench_rs::bench_fn(|| {
+        let _scope = canbench_rs::bench_scope("search_expand_two_hops");
+        let result = black_box(&store)
+            .search_expand(black_box(&args))
+            .expect("walk");
+        assert!(result.truncated, "two hops must reach the edge budget");
+        black_box(result.candidates.len())
     })
 }

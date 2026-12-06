@@ -4114,6 +4114,7 @@ mod tests {
                     query: Expr::var("query"),
                     limit: Expr::int(10),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4219,6 +4220,7 @@ mod tests {
                     query: Expr::var("query"),
                     limit: Expr::int(10),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4322,6 +4324,7 @@ mod tests {
                     query: Expr::var("query"),
                     limit: Expr::int(10),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4422,6 +4425,7 @@ mod tests {
                     query: Expr::var("query"),
                     limit: Expr::int(10),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,

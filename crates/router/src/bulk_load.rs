@@ -1403,8 +1403,16 @@ async fn append_bulk_load(
             BulkLoadChunkEnvelopeV1::from_chunk(&BulkLoadChunkV1::Updates(items.clone()))
                 .fingerprint()
                 .map_err(invalid)?;
-        return append_bulk_load_updates(graph_name, job, chunk_index, chunk_fingerprint, items)
-            .await;
+        // The update path runs GQL statements, whose plan-holding futures are large; boxing keeps
+        // that state off the stack of every other chunk kind.
+        return Box::pin(append_bulk_load_updates(
+            graph_name,
+            job,
+            chunk_index,
+            chunk_fingerprint,
+            items,
+        ))
+        .await;
     }
     let chunk_envelope = BulkLoadChunkEnvelopeV1::from_chunk(&chunk);
     let chunk_fingerprint = chunk_envelope.fingerprint().map_err(invalid)?;

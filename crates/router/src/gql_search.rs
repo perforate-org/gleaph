@@ -36,6 +36,9 @@ use gleaph_graph_kernel::plan_exec::{
     ResolvedSearchWire, SeedBindingsWire, SeedFloat64Binding, SeedRelationWire, SeedRowWire,
     SeedVertexBinding,
 };
+use gleaph_graph_kernel::search_expand::{
+    self, ExpandCandidate, ExpandHit, ExpandHops, ExpandWeight, ExpandWeights, SearchExpandArgs,
+};
 use gleaph_graph_kernel::vector_index::{
     MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorMetric, VectorOutputShape,
     VectorSearchHit, VectorSearchRequest, VectorSubject,
@@ -206,20 +209,35 @@ where
     // metric defines, and a hybrid search binds its RRF score, which ranks higher-is-better
     // whatever the vector metric.
     let output_kind = shape.output_kind;
-    match (&shape.text, output_kind, def.metric.output_shape()) {
-        (Some(_), SearchOutputKind::Score, _)
-        | (None, SearchOutputKind::Score, VectorOutputShape::Score)
-        | (None, SearchOutputKind::Distance, VectorOutputShape::Distance) => {}
-        (Some(_), SearchOutputKind::Distance, _) => {
+    let expand = shape
+        .expand
+        .as_ref()
+        .map(|expand| resolve_expand(expand, &params, def.expand_weights))
+        .transpose()?;
+    if expand.is_some() {
+        // The rows are the reached vertices, ranked by the expansion score.
+        if output_kind != SearchOutputKind::Score {
             return Err(RouterError::InvalidArgument(
-                "a hybrid SEARCH binds its fused score: use SCORE AS, not DISTANCE AS".into(),
+                "SEARCH ... EXPAND TO binds its expansion score: use SCORE AS, not DISTANCE AS"
+                    .into(),
             ));
         }
-        (None, _, _) => {
-            return Err(RouterError::InvalidArgument(format!(
-                "SEARCH output shape {:?} is not supported for metric {:?}",
-                output_kind, def.metric
-            )));
+    } else {
+        match (&shape.text, output_kind, def.metric.output_shape()) {
+            (Some(_), SearchOutputKind::Score, _)
+            | (None, SearchOutputKind::Score, VectorOutputShape::Score)
+            | (None, SearchOutputKind::Distance, VectorOutputShape::Distance) => {}
+            (Some(_), SearchOutputKind::Distance, _) => {
+                return Err(RouterError::InvalidArgument(
+                    "a hybrid SEARCH binds its fused score: use SCORE AS, not DISTANCE AS".into(),
+                ));
+            }
+            (None, _, _) => {
+                return Err(RouterError::InvalidArgument(format!(
+                    "SEARCH output shape {:?} is not supported for metric {:?}",
+                    output_kind, def.metric
+                )));
+            }
         }
     }
 
@@ -351,6 +369,7 @@ where
             candidate_subjects,
             target,
             retrieval,
+            expand,
         },
         vector_search,
         text_ranking,
@@ -659,6 +678,257 @@ fn hybrid_candidates(
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
+// ADR 0156: SEARCH … EXPAND TO, a bounded PageRank walk from the hits
+// ════════════════════════════════════════════════════════════════════════════════
+
+/// The floor a search's worst hit is scaled to, so that every hit seeds the walk: the graph
+/// seeds only hits with a positive score.
+const EXPAND_HIT_FLOOR: f64 = 0.05;
+
+/// An `EXPAND TO` with its limit and weights evaluated.
+#[derive(Debug, PartialEq)]
+struct ResolvedExpand {
+    binding: String,
+    label_id: VertexLabelId,
+    hops: ExpandHops,
+    limit: u32,
+    weights: ExpandWeights,
+}
+
+fn resolve_expand(
+    shape: &ExpandShape,
+    params: &BTreeMap<String, Value>,
+    index_weights: ExpandWeights,
+) -> Result<ResolvedExpand, RouterError> {
+    let limit = resolve_limit_u32(&shape.limit_expr, params)?;
+    let max = u32::try_from(search_expand::MAX_CANDIDATES).unwrap_or(u32::MAX);
+    if limit > max {
+        return Err(RouterError::InvalidArgument(format!(
+            "EXPAND LIMIT must be in 1..={max}"
+        )));
+    }
+    let weights = match &shape.weights_expr {
+        None => index_weights,
+        Some(expr) => resolve_expand_weights(expr, params, index_weights)?,
+    };
+    Ok(ResolvedExpand {
+        binding: shape.binding.clone(),
+        label_id: shape.label_id,
+        hops: shape.hops,
+        limit,
+        weights,
+    })
+}
+
+/// `WEIGHTS { pagerank: g, adjacent: b }`, a record literal or a record parameter; a field it
+/// leaves out keeps the index's weight.
+fn resolve_expand_weights(
+    expr: &leaph_gql::ast::Expr,
+    params: &BTreeMap<String, Value>,
+    index_weights: ExpandWeights,
+) -> Result<ExpandWeights, RouterError> {
+    let fields: Vec<(String, Value)> = match &expr.kind {
+        ExprKind::RecordLiteral(fields) | ExprKind::RecordConstructor(fields) => fields
+            .iter()
+            .map(|(name, value)| {
+                Ok((
+                    name.clone(),
+                    search_operand_value(value, params, "EXPAND WEIGHTS field")?,
+                ))
+            })
+            .collect::<Result<_, RouterError>>()?,
+        _ => match search_operand_value(expr, params, "EXPAND WEIGHTS")? {
+            Value::Record(fields) => fields,
+            _ => {
+                return Err(RouterError::InvalidArgument(
+                    "EXPAND WEIGHTS must be a record such as { pagerank: 1.0, adjacent: 0.3 }"
+                        .into(),
+                ));
+            }
+        },
+    };
+    let mut weights = index_weights;
+    for (name, value) in fields {
+        let weight = value.as_f64().and_then(ExpandWeight::new).ok_or_else(|| {
+            RouterError::InvalidArgument(format!(
+                "EXPAND WEIGHTS {name} must be a finite number that is not negative"
+            ))
+        })?;
+        match name.as_str() {
+            "pagerank" => weights.pagerank = weight,
+            "adjacent" => weights.adjacent = weight,
+            _ => {
+                return Err(RouterError::InvalidArgument(format!(
+                    "EXPAND WEIGHTS has no field {name}: use pagerank and adjacent"
+                )));
+            }
+        }
+    }
+    Ok(weights)
+}
+
+/// The first `top_k` candidates, best first, with their scores scaled into
+/// `[EXPAND_HIT_FLOOR, 1]` over those hits.
+fn expand_hits(
+    candidates: &[SearchCandidate],
+    top_k: u32,
+    lower_is_better: bool,
+) -> Vec<(VectorSubject, f64)> {
+    let taken: Vec<(VectorSubject, f64)> = candidates
+        .iter()
+        .take(top_k as usize)
+        .map(|candidate| {
+            let goodness = if lower_is_better {
+                -candidate.value
+            } else {
+                candidate.value
+            };
+            (candidate.subject, goodness)
+        })
+        .collect();
+    let (low, high) = taken.iter().fold(
+        (f64::INFINITY, f64::NEG_INFINITY),
+        |(low, high), &(_, v)| (low.min(v), high.max(v)),
+    );
+    let span = high - low;
+    taken
+        .into_iter()
+        .map(|(subject, v)| {
+            let unit = if span > 0.0 { (v - low) / span } else { 1.0 };
+            (subject, EXPAND_HIT_FLOOR + (1.0 - EXPAND_HIT_FLOOR) * unit)
+        })
+        .collect()
+}
+
+/// Scores the reached vertices of every shard and keeps the best `limit`:
+/// `hit score + pagerank·minmax(page rank) + adjacent·[neighbours a seed]`, ties by shard and id.
+fn score_expanded(
+    reached: &[(ShardId, ExpandCandidate)],
+    weights: ExpandWeights,
+    limit: u32,
+) -> Vec<SearchCandidate> {
+    let (low, high) = reached
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (_, c)| {
+            (low.min(c.pagerank), high.max(c.pagerank))
+        });
+    let span = high - low;
+    let mut scored: Vec<SearchCandidate> = reached
+        .iter()
+        .map(|&(shard_id, candidate)| {
+            let pagerank = if span > 0.0 {
+                (candidate.pagerank - low) / span
+            } else {
+                0.0
+            };
+            let adjacent = if candidate.adjacent { 1.0 } else { 0.0 };
+            SearchCandidate {
+                subject: VectorSubject::Vertex {
+                    shard_id,
+                    vertex_id: candidate.local_vertex_id,
+                },
+                value: candidate.hit_score
+                    + weights.pagerank.get() * pagerank
+                    + weights.adjacent.get() * adjacent,
+            }
+        })
+        .collect();
+    scored.sort_by(|a, b| {
+        b.value
+            .total_cmp(&a.value)
+            .then_with(|| subject_key(a.subject).cmp(&subject_key(b.subject)))
+    });
+    scored.truncate(limit as usize);
+    scored
+}
+
+fn subject_key(subject: VectorSubject) -> (ShardId, u32) {
+    let VectorSubject::Vertex {
+        shard_id,
+        vertex_id,
+    } = subject;
+    (shard_id, vertex_id)
+}
+
+/// Sends each live shard its hits, scores what the walks reached, and runs the tail plan over
+/// the best `limit` reached vertices. The walk reads edges the caller may not see, so authz has
+/// already demanded the whole graph (ADR 0156); the result is truncated when a shard's walk hit
+/// its edge budget or candidate cap.
+async fn dispatch_expanded_search(
+    dispatch: SearchDispatch<'_>,
+    shape: &SearchShape,
+    expand: &ResolvedExpand,
+    hits: &[(VectorSubject, f64)],
+) -> Result<GqlQueryResult, RouterError> {
+    let SearchDispatch {
+        plan,
+        graph_id,
+        params_blob,
+        mode,
+        store,
+        caller,
+        ..
+    } = dispatch;
+    let mut by_shard: BTreeMap<ShardId, Vec<ExpandHit>> = BTreeMap::new();
+    for &(subject, score) in hits {
+        let (shard_id, local_vertex_id) = subject_key(subject);
+        by_shard.entry(shard_id).or_default().push(ExpandHit {
+            local_vertex_id,
+            score,
+        });
+    }
+    let mut reached = Vec::new();
+    let mut truncated = false;
+    for shard in store.list_live_shards_for_graph_id(graph_id)? {
+        let Some(hits) = by_shard.remove(&shard.shard_id) else {
+            continue;
+        };
+        let result = crate::graph_client::search_expand_on_graph(
+            shard.graph_canister,
+            SearchExpandArgs {
+                hits,
+                target_label_id: expand.label_id.raw(),
+                hops: expand.hops,
+            },
+        )
+        .await
+        .map_err(RouterError::InvalidArgument)?;
+        truncated |= result.truncated;
+        reached.extend(
+            result
+                .candidates
+                .into_iter()
+                .map(|candidate| (shard.shard_id, candidate)),
+        );
+    }
+    let candidates = score_expanded(&reached, expand.weights, expand.limit);
+
+    let stripped_plan = strip_search_prefix(plan, shape)?;
+    let stripped_plan_blob =
+        leaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&stripped_plan), false)
+            .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
+    let seeds_by_shard = build_search_seeds(
+        &expand.binding,
+        &shape.output_alias,
+        &[expand.label_id],
+        &candidates,
+    )?;
+    let mut result = dispatch_search_read_plan(SearchReadPlan {
+        graph_id,
+        stripped_plan_blob: &stripped_plan_blob,
+        stripped_plan: &stripped_plan,
+        seeds_by_shard,
+        params_blob,
+        mode,
+        store,
+        caller,
+    })
+    .await?;
+    cap_result_rows(&mut result, expand.limit)?;
+    Ok(result.with_truncated(truncated))
+}
+
+// ════════════════════════════════════════════════════════════════════════════════
 // ADR 0078: authz-aware iterative deepening
 // ════════════════════════════════════════════════════════════════════════════════
 
@@ -849,6 +1119,8 @@ struct DeepeningTarget {
     candidate_subjects: Option<Vec<VectorSubject>>,
     target: candid::Principal,
     retrieval: Retrieval,
+    /// `EXPAND TO`: one round of hits seeds a walk whose reached vertices are the rows.
+    expand: Option<ResolvedExpand>,
 }
 
 async fn dispatch_deepening_search<V, Vf, T, Tf>(
@@ -881,7 +1153,58 @@ where
         candidate_subjects,
         target,
         retrieval,
+        expand,
     } = target_search;
+    if let Some(expand) = expand {
+        let SearchPosition::Leading(shape) = &position else {
+            return Err(RouterError::InvalidArgument(
+                "SEARCH ... EXPAND TO must lead the query: its rows are the reached vertices"
+                    .into(),
+            ));
+        };
+        let hits = if matches!(&candidate_subjects, Some(subjects) if subjects.is_empty()) {
+            Vec::new()
+        } else {
+            let (window, _) = retrieval.window(top_k);
+            let search_req = VectorSearchRequest {
+                index_id: def.index_id,
+                query,
+                encoding: def.encoding,
+                dims: def.dims,
+                metric: def.metric,
+                top_k: window,
+                candidate_subjects,
+            };
+            let hits = vector_search(target, search_req).await?.hits;
+            let candidates = match &retrieval {
+                Retrieval::Vector => vector_candidates(&hits, def.metric)?,
+                Retrieval::Hybrid(text) => {
+                    let (text_ranked, _) =
+                        hybrid_text_round(text, window, &mut text_ranking).await?;
+                    hybrid_candidates(&hits, &text_ranked, text.fusion, text.weights)
+                }
+            };
+            let lower_is_better = matches!(&retrieval, Retrieval::Vector)
+                && def.metric.output_shape() == VectorOutputShape::Distance;
+            expand_hits(&candidates, top_k, lower_is_better)
+        };
+        return dispatch_expanded_search(
+            SearchDispatch {
+                plan,
+                graph_id,
+                params_blob,
+                params,
+                mode,
+                stats,
+                store,
+                caller,
+            },
+            shape,
+            &expand,
+            &hits,
+        )
+        .await;
+    }
     let (first_window, window_cap) = retrieval.window(top_k);
     // Position-static dispatch artifacts are prepared once: the leading tail plan is
     // stripped and encoded a single time, and every round re-seeds it with fresh
@@ -1145,6 +1468,18 @@ struct SearchShape {
     /// searched binding.
     filter_label_id: Option<VertexLabelId>,
     filter: Option<SearchFilter>,
+    /// `EXPAND TO`: the walk from the hits to the vertices the search returns (ADR 0156).
+    expand: Option<ExpandShape>,
+}
+
+/// `EXPAND TO (binding:label) HOPS n LIMIT k [WEIGHTS w]` with its label resolved.
+#[derive(Debug)]
+struct ExpandShape {
+    binding: String,
+    label_id: VertexLabelId,
+    hops: ExpandHops,
+    limit_expr: leaph_gql::ast::Expr,
+    weights_expr: Option<leaph_gql::ast::Expr>,
 }
 
 #[derive(Debug)]
@@ -1280,6 +1615,11 @@ fn analyze_search_shape(
         None,
         filter_label_id,
     )?;
+    if shape.expand.is_some() {
+        return Err(RouterError::InvalidArgument(
+            "SEARCH ... EXPAND TO must lead the query: its rows are the reached vertices".into(),
+        ));
+    }
     Ok(SearchPosition::NonLeading(shape))
 }
 
@@ -1454,6 +1794,7 @@ fn extract_shape_from_search_op(
         text,
         limit,
         filter,
+        expand,
     } = provider;
 
     let required_label_ids = node_scan_label
@@ -1467,6 +1808,27 @@ fn extract_shape_from_search_op(
         .map(|expr| extract_search_filter(binding, expr))
         .transpose()?;
 
+    let expand = expand
+        .as_deref()
+        .map(|expand| -> Result<ExpandShape, RouterError> {
+            let label_id = store
+                .lookup_vertex_label_id(graph_id, expand.label.as_ref())
+                .map_err(|e| {
+                    RouterError::InvalidArgument(format!("EXPAND label {}: {e}", expand.label))
+                })?;
+            Ok(ExpandShape {
+                binding: expand.binding.to_string(),
+                label_id,
+                hops: match expand.hops {
+                    leaph_gql_planner::plan::SearchExpandHops::One => ExpandHops::One,
+                    leaph_gql_planner::plan::SearchExpandHops::Two => ExpandHops::Two,
+                },
+                limit_expr: expand.limit.clone(),
+                weights_expr: expand.weights.clone(),
+            })
+        })
+        .transpose()?;
+
     Ok(SearchShape {
         binding: binding.to_string(),
         index_name: index_name.clone(),
@@ -1478,6 +1840,7 @@ fn extract_shape_from_search_op(
         required_label_ids,
         filter_label_id,
         filter,
+        expand,
     })
 }
 
@@ -3720,6 +4083,7 @@ mod tests {
                             }),
                             limit: Expr::int(8),
                             filter: None,
+                            expand: None,
                         },
                         output: SearchOutputPlan {
                             kind: SearchOutputKind::Score,
@@ -3860,6 +4224,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -3888,6 +4253,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Score,
@@ -3924,6 +4290,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3]),
                     limit: Expr::int(10),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4532,6 +4899,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3]),
                     limit: Expr::int(1),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4589,6 +4957,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3]),
                     limit: Expr::int(1),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4815,6 +5184,7 @@ mod tests {
             required_label_ids: vec![],
             filter_label_id: None,
             filter: None,
+            expand: None,
         };
         let stripped = strip_search_prefix(&plan, &shape).unwrap();
         assert_eq!(stripped.ops().len(), 1);
@@ -4837,6 +5207,7 @@ mod tests {
                     query: bytes_expr(vec![]),
                     limit: Expr::int(1),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4855,6 +5226,7 @@ mod tests {
             required_label_ids: vec![],
             filter_label_id: None,
             filter: None,
+            expand: None,
         };
         let err = strip_search_prefix(&plan, &shape).unwrap_err();
         assert!(err.to_string().contains("no tail"));
@@ -4870,6 +5242,7 @@ mod tests {
                 query: bytes_expr(vec![]),
                 limit: Expr::int(1),
                 filter: None,
+                expand: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Distance,
@@ -4907,6 +5280,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind,
@@ -4949,6 +5323,7 @@ mod tests {
                 dims: 3,
                 model: None,
                 target: None,
+                expand_weights: ExpandWeights::default(),
             },
             false,
         )
@@ -4991,6 +5366,7 @@ mod tests {
                 dims: 3,
                 model: None,
                 target: None,
+                expand_weights: ExpandWeights::default(),
             },
             false,
         )
@@ -5382,6 +5758,7 @@ mod tests {
                 query: bytes_expr(vec![1, 2, 3]),
                 limit: Expr::int(10),
                 filter: None,
+                expand: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Distance,
@@ -5414,6 +5791,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3]),
                     limit: Expr::int(10),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -5428,6 +5806,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3]),
                     limit: Expr::int(10),
                     filter: None,
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -5459,6 +5838,7 @@ mod tests {
                 query: bytes_expr(vec![1, 2, 3]),
                 limit: Expr::int(10),
                 filter: None,
+                expand: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Distance,
@@ -5775,6 +6155,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
                     filter: Some(filter),
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -6134,6 +6515,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
                     filter: Some(filter_eq_expr("category", Value::Text("doc".into()))),
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -6551,6 +6933,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
                     filter: Some(filter),
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -6584,6 +6967,7 @@ mod tests {
                     query: bytes_expr(vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]),
                     limit: Expr::int(10),
                     filter: Some(filter),
+                    expand: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -9724,5 +10108,135 @@ mod tests {
             cursors.iter().all(Option::is_none),
             "each source must start with a fresh cursor"
         );
+    }
+
+    // ── ADR 0156: SEARCH … EXPAND TO ───────────────────────────────────────────────
+
+    fn shard_vertex(shard: u32, id: u32) -> VectorSubject {
+        VectorSubject::Vertex {
+            shard_id: ShardId::new(shard),
+            vertex_id: id,
+        }
+    }
+
+    fn weight(value: f64) -> ExpandWeight {
+        ExpandWeight::new(value).unwrap()
+    }
+
+    #[test]
+    fn expand_hits_scale_the_first_k_best_first_with_a_positive_floor() {
+        let candidates = [
+            SearchCandidate {
+                subject: shard_vertex(0, 1),
+                value: 0.1,
+            },
+            SearchCandidate {
+                subject: shard_vertex(0, 2),
+                value: 0.3,
+            },
+            SearchCandidate {
+                subject: shard_vertex(1, 3),
+                value: 0.5,
+            },
+        ];
+        // A distance: the smallest is the best hit and scales to 1.
+        let hits = expand_hits(&candidates, 2, true);
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0], (shard_vertex(0, 1), 1.0));
+        assert_eq!(hits[1], (shard_vertex(0, 2), EXPAND_HIT_FLOOR));
+        // A score: the largest is the best.
+        let hits = expand_hits(&candidates, 3, false);
+        assert_eq!(hits[2], (shard_vertex(1, 3), 1.0));
+        assert_eq!(hits[0], (shard_vertex(0, 1), EXPAND_HIT_FLOOR));
+        // Equal scores all seed with full weight.
+        let hits = expand_hits(&candidates[..1], 5, false);
+        assert_eq!(hits, vec![(shard_vertex(0, 1), 1.0)]);
+    }
+
+    #[test]
+    fn score_expanded_adds_weighted_pagerank_and_adjacency_and_keeps_the_limit() {
+        let candidate = |id, hit_score, pagerank, adjacent| ExpandCandidate {
+            local_vertex_id: id,
+            hit_score,
+            pagerank,
+            adjacent,
+        };
+        let reached = [
+            (ShardId::new(0), candidate(1, 1.0, 0.0, false)),
+            (ShardId::new(0), candidate(2, 0.0, 0.4, true)),
+            (ShardId::new(1), candidate(3, 0.0, 0.2, false)),
+        ];
+        let weights = ExpandWeights {
+            pagerank: weight(1.0),
+            adjacent: weight(0.3),
+        };
+        let scored = score_expanded(&reached, weights, 2);
+        assert_eq!(scored.len(), 2);
+        // 0 + 1·1 + 0.3 = 1.3 beats the hit's 1 + 0.
+        assert_eq!(scored[0].subject, shard_vertex(0, 2));
+        assert!((scored[0].value - 1.3).abs() < 1e-12);
+        assert_eq!(scored[1].subject, shard_vertex(0, 1));
+        // Without the walk's weights the hit leads.
+        let hits_only = ExpandWeights {
+            pagerank: weight(0.0),
+            adjacent: weight(0.0),
+        };
+        let scored = score_expanded(&reached, hits_only, 3);
+        assert_eq!(scored[0].subject, shard_vertex(0, 1));
+        // Ties break by shard and id.
+        assert_eq!(scored[1].subject, shard_vertex(0, 2));
+        assert_eq!(scored[2].subject, shard_vertex(1, 3));
+    }
+
+    #[test]
+    fn expand_weights_come_from_the_index_unless_the_query_overrides_them() {
+        let index = ExpandWeights {
+            pagerank: weight(0.2),
+            adjacent: weight(0.5),
+        };
+        let record = Expr::new(ExprKind::RecordLiteral(vec![(
+            "pagerank".into(),
+            Expr::new(ExprKind::Literal(Value::Float64(5.0))),
+        )]));
+        let params = BTreeMap::new();
+        let weights = resolve_expand_weights(&record, &params, index).unwrap();
+        assert_eq!(weights.pagerank, weight(5.0));
+        assert_eq!(weights.adjacent, weight(0.5));
+
+        let params = BTreeMap::from([(
+            "w".to_string(),
+            Value::Record(vec![("adjacent".into(), Value::Int64(1))]),
+        )]);
+        let weights = resolve_expand_weights(&param_expr("w"), &params, index).unwrap();
+        assert_eq!(weights.pagerank, weight(0.2));
+        assert_eq!(weights.adjacent, weight(1.0));
+
+        let bad = BTreeMap::from([(
+            "w".to_string(),
+            Value::Record(vec![("gamma".into(), Value::Float64(1.0))]),
+        )]);
+        assert!(resolve_expand_weights(&param_expr("w"), &bad, index).is_err());
+        let negative = BTreeMap::from([(
+            "w".to_string(),
+            Value::Record(vec![("pagerank".into(), Value::Float64(-1.0))]),
+        )]);
+        assert!(resolve_expand_weights(&param_expr("w"), &negative, index).is_err());
+    }
+
+    #[test]
+    fn expand_limit_is_bounded_by_what_a_shard_returns() {
+        let shape = |limit| ExpandShape {
+            binding: "p".into(),
+            label_id: VertexLabelId::from_raw(1),
+            hops: ExpandHops::Two,
+            limit_expr: Expr::int(limit),
+            weights_expr: None,
+        };
+        let params = BTreeMap::new();
+        let resolved = resolve_expand(&shape(50), &params, ExpandWeights::default()).unwrap();
+        assert_eq!(resolved.limit, 50);
+        assert_eq!(resolved.weights, ExpandWeights::default());
+        assert!(resolve_expand(&shape(1_001), &params, ExpandWeights::default()).is_err());
+        assert!(resolve_expand(&shape(0), &params, ExpandWeights::default()).is_err());
     }
 }

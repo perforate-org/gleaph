@@ -138,6 +138,15 @@ async fn execute_plan_query(
     canister::handlers::execute_plan_query(args).await
 }
 
+/// Router → graph (ADR 0156): walk from a search's hits for `SEARCH … EXPAND TO`. A query,
+/// because the Router calls it inside its composite `gql_query`.
+#[query(guard = "guard_router_canister")]
+fn search_expand_query(
+    args: gleaph_graph_kernel::search_expand::SearchExpandArgs,
+) -> Result<gleaph_graph_kernel::search_expand::SearchExpandResult, String> {
+    canister::handlers::search_expand_query(args)
+}
+
 /// Router → graph: plan wire with DML.
 #[update(guard = "guard_router_canister")]
 async fn execute_plan_update(
