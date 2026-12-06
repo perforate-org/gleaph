@@ -149,7 +149,9 @@ fn variables_read_by_op(op: &PlanOp, out: &mut BTreeSet<String>) {
                     leaph_gql_planner::plan::SetPlanItem::Property {
                         variable, value, ..
                     }
-                    | leaph_gql_planner::plan::SetPlanItem::AllProperties { variable, value } => {
+                    | leaph_gql_planner::plan::SetPlanItem::AllProperties {
+                        variable, value, ..
+                    } => {
                         out.insert(variable.to_string());
                         collect_expr_vars(value, out);
                     }
