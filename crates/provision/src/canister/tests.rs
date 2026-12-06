@@ -2228,6 +2228,7 @@ fn release_install_rejects_no_active_release() {
     let args = ReleaseInstallArgs {
         target_canister_kind: CanisterKind::Router,
         target_canister_id: Some(install_target()),
+        mode: None,
         install_args: vec![],
         registry_version: 1,
     };
@@ -2253,6 +2254,7 @@ fn release_install_rejects_unauthorized_caller() {
     let args = ReleaseInstallArgs {
         target_canister_kind: CanisterKind::Router,
         target_canister_id: Some(install_target()),
+        mode: None,
         install_args: vec![],
         registry_version: 1,
     };
@@ -2314,6 +2316,7 @@ fn release_install_rejects_unverified_artifact() {
     let args = ReleaseInstallArgs {
         target_canister_kind: CanisterKind::VectorCanister,
         target_canister_id: Some(install_target()),
+        mode: None,
         install_args: vec![],
         registry_version: 1,
     };
@@ -2359,6 +2362,7 @@ fn release_install_audit_log_survives_handler_return() {
     let args = ReleaseInstallArgs {
         target_canister_kind: CanisterKind::Router,
         target_canister_id: Some(target),
+        mode: None,
         install_args: vec![],
         registry_version: 1,
     };

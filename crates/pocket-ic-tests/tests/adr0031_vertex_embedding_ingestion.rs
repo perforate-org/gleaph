@@ -191,6 +191,7 @@ fn ingest(
         logical_graph_name: GRAPH_NAME.to_string(),
         embedding_name: EMBEDDING_NAME.to_string(),
         model: None,
+        model_image: None,
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id: encoded,
             values,
@@ -1499,6 +1500,7 @@ fn invalid_ingestion_fails_closed_before_graph_call() {
         logical_graph_name: GRAPH_NAME.to_string(),
         embedding_name: EMBEDDING_NAME.to_string(),
         model: None,
+        model_image: None,
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id: encode_vertex(&env, inserted.local_vertex_id),
             values: vec![1.0, 2.0],
@@ -1532,6 +1534,7 @@ fn invalid_ingestion_fails_closed_before_graph_call() {
     // Vectors claimed to come from a model the index does not name are refused (ADR 0148).
     let args = AdminIngestVertexEmbeddingBatchArgs {
         model: Some(gleaph_routing_wire::EmbeddingModelId::BekkoEmbeddingV1A8m),
+        model_image: Some([0x5a; 32]),
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id: encode_vertex(&env, inserted.local_vertex_id),
             values: vec![6.0; DIMS as usize],

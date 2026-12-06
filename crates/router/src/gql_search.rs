@@ -261,6 +261,7 @@ where
             index_id,
             target,
             model: def.model,
+            model_image: def.model_image,
         },
         bound_anchor,
         &mut query_vector,
@@ -1859,6 +1860,8 @@ struct SearchQueryContext<'a> {
     index_id: u32,
     target: candid::Principal,
     model: Option<EmbeddingModelId>,
+    /// The image the index's vectors were embedded with; a text is embedded with the same one.
+    model_image: Option<[u8; 32]>,
 }
 
 async fn resolve_search_query<E, Ef>(
@@ -1877,13 +1880,15 @@ where
     let Some(subject) = subject else {
         return match search_query_value(ctx.expr, ctx.params, ctx.model)? {
             SearchQueryValue::Vector(bytes) => Ok(bytes),
-            SearchQueryValue::Text { model, text } => {
-                query_vector(QueryVectorSource::Text { model, text })
-                    .await?
-                    .ok_or_else(|| {
-                        RouterError::Internal("the inference canister returned no vector".into())
-                    })
-            }
+            SearchQueryValue::Text { model, text } => query_vector(QueryVectorSource::Text {
+                model,
+                image: ctx.model_image,
+                text,
+            })
+            .await?
+            .ok_or_else(|| {
+                RouterError::Internal("the inference canister returned no vector".into())
+            }),
         };
     };
     query_vector(QueryVectorSource::Anchor {
@@ -4660,6 +4665,7 @@ mod tests {
                 index_id: 1,
                 target: Principal::from_slice(&[9]),
                 model: Some(model),
+                model_image: Some([3; 32]),
             },
             None,
             &mut |source| {
@@ -4673,6 +4679,7 @@ mod tests {
             seen,
             [QueryVectorSource::Text {
                 model,
+                image: Some([3; 32]),
                 text: "猫".into(),
             }]
         );

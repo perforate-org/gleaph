@@ -42,6 +42,9 @@ pub enum ModelImageError {
     /// The active release carries no embedding model.
     #[error("the active release carries no embedding model")]
     NoModel,
+    /// Provision holds no verified model image with this SHA-256.
+    #[error("Provision holds no embedding model image {0}")]
+    NoSuchImage(String),
     /// The release names a model this SDK does not know.
     #[error("the release's embedding model {0:?} is unknown to this SDK")]
     UnknownModel(String),
@@ -67,6 +70,16 @@ pub enum ModelImageError {
         /// The I/O failure.
         source: std::io::Error,
     },
+}
+
+/// Which of Provision's model images to fetch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageChoice {
+    /// The image the active release carries: the one new indexes are embedded with.
+    Active,
+    /// The image with this SHA-256, such as the one an existing index recorded (ADR 0155), from
+    /// any release Provision holds.
+    Sha256([u8; 32]),
 }
 
 /// A model image whose bytes match the SHA-256 the release names.
@@ -114,22 +127,37 @@ impl ModelImage {
     }
 }
 
-/// Fetches the active release's model image from `provision`, reusing `cache_dir` (one file per
+/// Fetches the model image `choice` names from `provision`, reusing `cache_dir` (one file per
 /// image, named by its SHA-256) when it already holds it.
 ///
 /// # Errors
 ///
-/// [`ModelImageError::NoModel`] when the active release has no model, `Provision` when a call
-/// fails, `DigestMismatch` when the bytes do not match the release, and `Cache` for local I/O.
+/// [`ModelImageError::NoModel`] when the active release has no model, `NoSuchImage` when
+/// Provision holds no image with the chosen SHA-256, `Provision` when a call fails,
+/// `DigestMismatch` when the bytes do not match the release, and `Cache` for local I/O.
 pub async fn fetch_model_image(
     agent: &ic_agent::Agent,
     provision: Principal,
     cache_dir: &Path,
+    choice: ImageChoice,
 ) -> Result<ModelImage, ModelImageError> {
-    let image =
-        query::<Option<EmbeddingModelImage>>(agent, provision, "embedding_model_image", Encode!())
-            .await?
-            .ok_or(ModelImageError::NoModel)?;
+    let image = match choice {
+        ImageChoice::Active => query::<Option<EmbeddingModelImage>>(
+            agent,
+            provision,
+            "embedding_model_image",
+            Encode!(),
+        )
+        .await?
+        .ok_or(ModelImageError::NoModel)?,
+        ImageChoice::Sha256(sha256) => {
+            query::<Vec<EmbeddingModelImage>>(agent, provision, "embedding_model_images", Encode!())
+                .await?
+                .into_iter()
+                .find(|image| image.artifact_id.sha256 == sha256)
+                .ok_or_else(|| ModelImageError::NoSuchImage(hex(&sha256)))?
+        }
+    };
     let path = cache_dir.join(format!("{}.glevemb1", hex(&image.artifact_id.sha256)));
     if let Ok(bytes) = std::fs::read(&path)
         && let Ok(cached) = ModelImage::verified(&image, bytes)
@@ -186,7 +214,9 @@ async fn query<T: candid::CandidType + for<'de> serde::Deserialize<'de>>(
     Decode!(&reply, T).map_err(|error| fail(error.to_string()))
 }
 
-fn hex(bytes: &[u8]) -> String {
+/// Lower-case hex of `bytes`, as image SHA-256s are written.
+#[must_use]
+pub fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     bytes
         .iter()
@@ -200,6 +230,7 @@ fn hex(bytes: &[u8]) -> String {
 pub struct GlevEmbedder {
     contract: EmbeddingContract,
     model: EmbeddingModelId,
+    image: [u8; 32],
     embedder: TextEmbedder,
     max_tokens: usize,
 }
@@ -261,6 +292,7 @@ impl GlevEmbedder {
         Ok(Self {
             contract,
             model,
+            image: image.sha256,
             embedder,
             max_tokens,
         })
@@ -270,6 +302,12 @@ impl GlevEmbedder {
     #[must_use]
     pub const fn model(&self) -> EmbeddingModelId {
         self.model
+    }
+
+    /// SHA-256 of the image, which `embed ingest --model-image` records on the index (ADR 0155).
+    #[must_use]
+    pub const fn image_sha256(&self) -> [u8; 32] {
+        self.image
     }
 
     /// Embeds `text`, cut to the token limit, and reports whether it was cut.

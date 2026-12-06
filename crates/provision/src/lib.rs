@@ -74,9 +74,9 @@ use crate::types::{
     ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload, ArtifactUploadChunkArgs,
     BootstrapAuthEntry, DeploymentOwnerUpdateError, DeploymentQueryError, DeploymentRecord,
     DictCatalogError, DictCatalogFinalizeArgs, DictCatalogStatus, DictCatalogUploadChunkArgs,
-    EmbeddingModelImage, GrantCreditArgs, GrantCreditError, GrantCreditResult,
-    InitializeDeploymentArgs, InitializeDeploymentError, InstallError, ProvisionRequest,
-    ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseInstallArgs,
+    EmbeddingModelImage, EmbeddingModelRetireArgs, GrantCreditArgs, GrantCreditError,
+    GrantCreditResult, InitializeDeploymentArgs, InitializeDeploymentError, InstallError,
+    ProvisionRequest, ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseInstallArgs,
     ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs, ReverseCreditArgs,
     ReverseCreditError, ReverseCreditResult, RouterRegistrationAck, SelfCustodyTransferError,
     ServiceConfig, ServiceConfigUpdateError, TakeOwnershipError, UpsertDeploymentGrantArgs,
@@ -327,6 +327,16 @@ fn embedding_model_image() -> Option<EmbeddingModelImage> {
 }
 
 #[query]
+fn embedding_model_images() -> Vec<EmbeddingModelImage> {
+    handlers::embedding_model_images_handler()
+}
+
+#[update]
+async fn embedding_model_retire(args: EmbeddingModelRetireArgs) -> Result<(), InstallError> {
+    handlers::embedding_model_retire_handler(args).await
+}
+
+#[query]
 fn embedding_model_image_chunk(
     artifact_id: ArtifactId,
     chunk_index: u32,
@@ -379,15 +389,15 @@ mod candid_export {
         ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload, ArtifactUploadChunkArgs,
         BootstrapAuthEntry, DeploymentId, DeploymentOwnerUpdateError, DeploymentQueryError,
         DeploymentRecord, DictCatalogError, DictCatalogFinalizeArgs, DictCatalogStatus,
-        DictCatalogUploadChunkArgs, EmbeddingModelImage, GrantCreditArgs, GrantCreditError,
-        GrantCreditResult, InitializeDeploymentArgs, InitializeDeploymentError, InstallError,
-        Principal, ProvisionIngressResult, ProvisionJobView, ProvisionRequest, ReleaseActivateArgs,
-        ReleaseActivateResult, ReleaseError, ReleaseInstallArgs, ReleaseInstallResult,
-        ReleaseManifest, ReleasePublishArgs, ReverseCreditArgs, ReverseCreditError,
-        ReverseCreditResult, RouterRegistrationAck, RouterRegistrationAckResult,
-        SelfCustodyTransferError, ServiceConfig, ServiceConfigUpdateError, TakeOwnershipError,
-        UpsertDeploymentGrantArgs, UpsertDeploymentGrantError, WithdrawArgs, WithdrawError,
-        WithdrawResult, canister, types,
+        DictCatalogUploadChunkArgs, EmbeddingModelImage, EmbeddingModelRetireArgs, GrantCreditArgs,
+        GrantCreditError, GrantCreditResult, InitializeDeploymentArgs, InitializeDeploymentError,
+        InstallError, Principal, ProvisionIngressResult, ProvisionJobView, ProvisionRequest,
+        ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseInstallArgs,
+        ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs, ReverseCreditArgs,
+        ReverseCreditError, ReverseCreditResult, RouterRegistrationAck,
+        RouterRegistrationAckResult, SelfCustodyTransferError, ServiceConfig,
+        ServiceConfigUpdateError, TakeOwnershipError, UpsertDeploymentGrantArgs,
+        UpsertDeploymentGrantError, WithdrawArgs, WithdrawError, WithdrawResult, canister, types,
     };
 
     ic_cdk::export_candid!();

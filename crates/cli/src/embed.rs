@@ -57,8 +57,12 @@ pub struct EmbedIngestArgs {
     pub embedding_name: String,
     /// The model the embeddings come from, when the index names one (`OPTIONS { model: ... }`);
     /// the Router rejects vectors whose model is not the index's.
-    #[arg(long, value_name = "MODEL", value_parser = parse_model)]
+    #[arg(long, value_name = "MODEL", value_parser = parse_model, requires = "model_image")]
     pub model: Option<EmbeddingModelId>,
+    /// SHA-256 (hex) of the model image the embeddings come from, as `embed text` prints it. The
+    /// index records it on the first ingest and embeds text queries with it (ADR 0155).
+    #[arg(long, value_name = "SHA256", value_parser = parse_sha256, requires = "model")]
+    pub model_image: Option<[u8; 32]>,
     /// Completed durable bulk-load job, as `SESSION:SEQ` (printed by `gleaph load`), whose
     /// receipts define the id mapping. Defaults to the job the `--state-file` records.
     #[arg(long, value_name = "SESSION:SEQ", value_parser = crate::load::parse_job)]
@@ -75,6 +79,28 @@ pub struct EmbedIngestArgs {
     /// Load state file recording the job (`[load] state_file`).
     #[arg(long, value_name = "PATH")]
     pub state_file: Option<PathBuf>,
+}
+
+/// Parse a model image SHA-256 written as 64 hex digits.
+///
+/// # Errors
+///
+/// Says what is wrong when `text` is not 64 hex digits.
+pub fn parse_sha256(text: &str) -> Result<[u8; 32], String> {
+    let digits = text.as_bytes();
+    if digits.len() != 64 {
+        return Err(format!(
+            "a SHA-256 is 64 hex digits, not {} characters",
+            digits.len()
+        ));
+    }
+    let mut sha = [0u8; 32];
+    let (pairs, _) = digits.as_chunks::<2>();
+    for (byte, pair) in sha.iter_mut().zip(pairs) {
+        let pair = std::str::from_utf8(pair).map_err(|_| "not hex".to_owned())?;
+        *byte = u8::from_str_radix(pair, 16).map_err(|_| format!("{text:?} is not hex"))?;
+    }
+    Ok(sha)
 }
 
 /// Parse a `--model` name as DDL writes it.
@@ -195,6 +221,8 @@ pub struct AdminIngestVertexEmbeddingBatchArgs {
     pub embedding_name: String,
     /// The model the vectors were embedded with; the Router requires the index's model.
     pub model: Option<EmbeddingModelId>,
+    /// SHA-256 of the model image the vectors were embedded with (ADR 0155).
+    pub model_image: Option<[u8; 32]>,
     /// The embeddings of this batch.
     pub items: Vec<AdminIngestVertexEmbeddingBatchItem>,
 }
@@ -560,6 +588,7 @@ fn batch_args(
         logical_graph_name: plan.graph_name.to_owned(),
         embedding_name: plan.embedding_name.to_owned(),
         model: plan.model,
+        model_image: plan.model_image,
         items: items
             .iter()
             .map(|item| AdminIngestVertexEmbeddingBatchItem {
@@ -723,6 +752,8 @@ pub struct IngestPlan<'a> {
     pub embedding_name: &'a str,
     /// The model the embeddings come from; must be the index's model.
     pub model: Option<EmbeddingModelId>,
+    /// SHA-256 of the model image the embeddings come from; must be the index's, once recorded.
+    pub model_image: Option<[u8; 32]>,
     /// The Completed bulk-load job whose receipts define the id mapping.
     pub job: BulkLoadJobId,
     /// NDJSON vertices file, in the row order of the completed load.
@@ -799,6 +830,7 @@ pub fn execute(
         graph_name,
         embedding_name: &args.embedding_name,
         model: args.model,
+        model_image: args.model_image,
         job,
         vertices_path: &args.vertices,
         embeddings_path: &args.embeddings,
@@ -846,6 +878,16 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static NEXT_TEMP: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn model_image_shas_are_64_hex_digits() {
+        let text = "00ff".repeat(16);
+        let sha = parse_sha256(&text).unwrap();
+        assert_eq!(sha[0], 0x00);
+        assert_eq!(sha[1], 0xff);
+        assert!(parse_sha256("00ff").is_err());
+        assert!(parse_sha256(&"zz".repeat(32)).is_err());
+    }
 
     fn temp_path(tag: &str) -> PathBuf {
         let nonce = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);

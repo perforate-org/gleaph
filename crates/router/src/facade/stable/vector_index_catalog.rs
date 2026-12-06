@@ -156,6 +156,11 @@ pub(crate) struct VectorIndexDefRecord {
     /// The embedding model a text `FOR` is embedded with; `None` for an index searched only with
     /// vectors. Fixed at creation.
     pub model: Option<EmbeddingModelId>,
+    /// SHA-256 of the model image the index's vectors were embedded with, recorded by the first
+    /// ingestion that names it; text queries are embedded with this exact image, so a deployment can
+    /// hold an old and a new image side by side while indexes migrate (ADR 0155). `None` for an index
+    /// with no model, and for one that has not ingested yet (queries then use the default image).
+    pub model_image: Option<[u8; 32]>,
     /// `None` while `Registered`; set via [`set_vector_index_target`]. Always non-anonymous when set.
     pub target: Option<VectorIndexTarget>,
     pub activation_state: VectorIndexActivationState,
@@ -401,6 +406,7 @@ pub(crate) fn register_vector_index(
         encoding,
         dims,
         model,
+        model_image: None,
         target,
         activation_state,
         lifecycle: VectorIndexLifecycle::Active,
@@ -450,6 +456,60 @@ pub(crate) fn set_vector_index_target(
         map.insert(key, def);
     });
     Ok(())
+}
+
+/// Record the model image an index's vectors are embedded with (ADR 0155). The first ingestion
+/// that names an image records it; a replay of the same image is a no-op, and a different image is
+/// rejected: vectors from two images in one index would not be comparable with one query vector.
+/// To move an index to a new image, create a new index and ingest into it.
+pub(crate) fn record_vector_index_model_image(
+    graph_id: GraphId,
+    index_id: u32,
+    image: [u8; 32],
+) -> Result<(), RouterError> {
+    let key = VectorIndexKey::new(graph_id, index_id);
+    let mut def = ROUTER_VECTOR_INDEXES
+        .with_borrow(|map| map.get(&key))
+        .ok_or_else(|| RouterError::NotFound(format!("vector index {index_id}")))?;
+    match def.model_image {
+        Some(current) if current == image => Ok(()),
+        Some(current) => Err(RouterError::Conflict(format!(
+            "vector index {index_id} holds vectors from model image {}, not {}; \
+             create a new index for the new image",
+            hex_sha(&current),
+            hex_sha(&image)
+        ))),
+        None => {
+            def.model_image = Some(image);
+            ROUTER_VECTOR_INDEXES.with_borrow_mut(|map| {
+                map.insert(key, def);
+            });
+            Ok(())
+        }
+    }
+}
+
+/// The distinct model images the vector indexes of every graph query with (ADR 0155): an image absent
+/// from this list (across every graph) can be retired from the inference canister.
+pub(crate) fn model_images_in_use() -> Vec<[u8; 32]> {
+    let mut images: Vec<[u8; 32]> = ROUTER_VECTOR_INDEXES.with_borrow(|map| {
+        map.iter()
+            .filter_map(|entry| entry.value().model_image)
+            .collect()
+    });
+    images.sort_unstable();
+    images.dedup();
+    images
+}
+
+/// Lower-case hex of a SHA-256, for error messages.
+pub(crate) fn hex_sha(sha: &[u8; 32]) -> String {
+    use std::fmt::Write as _;
+    sha.iter()
+        .fold(String::with_capacity(64), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+            text
+        })
 }
 
 /// Test-only override of the stored activation state. Production dispatch paths must never use
@@ -680,6 +740,7 @@ pub(crate) fn vector_index_info(
         metric: def.metric,
         target: def.target.map(|t| t.canister),
         activation_state: definition_state_view(def, dispatch_ready),
+        model_image: def.model_image,
     }
 }
 
@@ -793,6 +854,31 @@ mod tests {
         .expect("register vector index")
     }
 
+    #[test]
+    fn the_first_model_image_sticks_and_a_different_one_is_refused() {
+        let graph = GraphId::from_raw(915_501);
+        sample_def(graph, 1, None);
+        sample_def(graph, 2, None);
+        assert_eq!(get_vector_index(graph, 1).unwrap().model_image, None);
+
+        record_vector_index_model_image(graph, 1, [5; 32]).unwrap();
+        record_vector_index_model_image(graph, 1, [5; 32]).unwrap();
+        assert_eq!(
+            get_vector_index(graph, 1).unwrap().model_image,
+            Some([5; 32])
+        );
+        let err = record_vector_index_model_image(graph, 1, [6; 32]).unwrap_err();
+        assert!(matches!(err, RouterError::Conflict(message) if message.contains("new index")));
+
+        record_vector_index_model_image(graph, 2, [6; 32]).unwrap();
+        let in_use = model_images_in_use();
+        assert!(in_use.contains(&[5; 32]) && in_use.contains(&[6; 32]));
+        assert!(matches!(
+            record_vector_index_model_image(graph, 9, [5; 32]),
+            Err(RouterError::NotFound(_))
+        ));
+    }
+
     fn pending_intent(
         graph: GraphId,
         index_id: u32,
@@ -861,6 +947,7 @@ mod tests {
             encoding: VectorEncoding::F32,
             dims: 8,
             model: None,
+            model_image: Some([7; 32]),
             target: Some(VectorIndexTarget {
                 canister: Principal::management_canister(),
             }),

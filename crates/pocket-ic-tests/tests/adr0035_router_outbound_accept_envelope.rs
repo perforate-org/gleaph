@@ -685,6 +685,7 @@ fn release_install_succeeds() {
         &ReleaseInstallArgs {
             target_canister_kind: CanisterKind::Router,
             target_canister_id: Some(target),
+            mode: None,
             install_args: vec![],
             registry_version: 1,
         },

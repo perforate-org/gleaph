@@ -10,7 +10,8 @@
 use candid::Principal;
 use candid::utils::ArgumentEncoder;
 use gleaph_routing_wire::{
-    EmbeddingModelId, EmbeddingUploadBegin, EmbeddingUploadChunk, LoadedEmbeddingModel,
+    EmbeddingImages, EmbeddingModelId, EmbeddingUploadBegin, EmbeddingUploadChunk,
+    LoadedEmbeddingModel, MAX_EMBEDDING_IMAGES,
 };
 use serde::de::DeserializeOwned;
 
@@ -81,6 +82,18 @@ pub(crate) fn active_image() -> Option<EmbeddingModelImage> {
     ModelImage::active().map(|image| image.describe())
 }
 
+/// Every verified embedding model image in the catalog (`embedding_model_images`): the active
+/// release's and those of earlier releases, which indexes embedded with them still query with
+/// until they move to the new image (ADR 0155).
+pub(crate) fn images() -> Vec<EmbeddingModelImage> {
+    ProvisionArtifactStore::new()
+        .verified_ids_of_kind(CanisterKind::EmbeddingModel)
+        .iter()
+        .filter_map(ModelImage::open)
+        .map(|image| image.describe())
+        .collect()
+}
+
 /// One chunk of a published embedding model image (`embedding_model_image_chunk`). Only
 /// verified `EmbeddingModel` artifacts are readable; code artifacts are not served here.
 ///
@@ -123,9 +136,21 @@ pub(crate) async fn relay_embedding_model(
         model: image.model,
         sha256: artifact_id.sha256,
     };
-    let loaded: Option<LoadedEmbeddingModel> = call(inference, "embedding_model", ()).await?;
-    if loaded == Some(wanted) {
-        return Ok(());
+    // The inference canister keeps up to two images side by side (ADR 0155): the release's image
+    // becomes the default, and the other one stays for the indexes still embedded with it.
+    let held: EmbeddingImages = call(inference, "embedding_images", ()).await?;
+    match held.images.iter().position(|loaded| *loaded == wanted) {
+        Some(0) => return Ok(()),
+        Some(_) => {
+            return reply(call(inference, "admin_embedding_promote", (artifact_id.sha256,)).await?);
+        }
+        None if held.images.len() >= MAX_EMBEDDING_IMAGES => {
+            return Err(format!(
+                "the inference canister already holds {MAX_EMBEDDING_IMAGES} embedding images; \
+                 retire one that no index uses (embedding_model_retire) and install again"
+            ));
+        }
+        None => {}
     }
 
     reply(
@@ -160,6 +185,20 @@ pub(crate) async fn relay_embedding_model(
             .ok_or_else(|| "embedding model offset overflows".to_owned())?;
     }
     reply(call(inference, "admin_embedding_upload_commit", ()).await?)
+}
+
+/// The images the vector indexes behind `router` embed their text queries with.
+pub(crate) async fn images_in_use(router: Principal) -> Result<Vec<[u8; 32]>, String> {
+    call(router, "embedding_images_in_use", ()).await
+}
+
+/// Drops the image `sha256` from `inference` (`embedding_model_retire`). The inference canister
+/// refuses its default image; the caller checks with the Router that no index embeds with it.
+pub(crate) async fn retire_embedding_model(
+    inference: Principal,
+    sha256: [u8; 32],
+) -> Result<(), String> {
+    reply(call(inference, "admin_embedding_retire", (sha256,)).await?)
 }
 
 /// Unwraps an upload endpoint's own `Result`.

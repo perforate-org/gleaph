@@ -1405,14 +1405,17 @@ fn execute_embed(
             }
             args.network = Some(network);
             let project_root = loaded.and_then(|l| l.path.parent()).map(Path::to_path_buf);
-            let (model, summary) = embed::text::execute(&args, project_root.as_deref())?;
+            let (with, summary) = embed::text::execute(&args, project_root.as_deref())?;
+            let image = gleaph_sdk::embedding::glev::hex(&with.image);
             println!(
-                "embed text: {} vertices embedded with {model} as {} passages, {} without text",
-                summary.embedded, summary.passages, summary.skipped
+                "embed text: {} vertices embedded with {} (image {image}) as {} passages, {} \
+                 without text",
+                with.model, summary.embedded, summary.passages, summary.skipped
             );
             println!(
-                "next: gleaph embed ingest --embeddings {} --model {model} ...",
-                args.out.display()
+                "next: gleaph embed ingest --embeddings {} --model {} --model-image {image} ...",
+                args.out.display(),
+                with.model
             );
             Ok(())
         }

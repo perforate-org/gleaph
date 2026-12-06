@@ -27,12 +27,12 @@ use crate::stable::store::{
 use crate::types::{
     AdmissionCharge, ArtifactAuditAction, ArtifactAuditEntry, ArtifactAuditOutcome,
     BillingGrantKey, BillingGrantView, ControllerMode, DeploymentOwnerUpdateError,
-    DeploymentQueryError, DeploymentRecord, GrantCreditArgs, GrantCreditError, GrantCreditResult,
-    InitializeDeploymentArgs, InitializeDeploymentError, InstallError, ReleaseInstallArgs,
-    ReleaseInstallResult, ReverseCreditArgs, ReverseCreditError, ReverseCreditResult,
-    SelfCustodyTransferError, ServiceConfig, ServiceConfigUpdateError, ServiceLedger,
-    TakeOwnershipError, WithdrawArgs, WithdrawError, WithdrawResult, WithdrawalKey,
-    WithdrawalRecord,
+    DeploymentQueryError, DeploymentRecord, EmbeddingModelRetireArgs, GrantCreditArgs,
+    GrantCreditError, GrantCreditResult, InitializeDeploymentArgs, InitializeDeploymentError,
+    InstallError, ReleaseInstallArgs, ReleaseInstallMode, ReleaseInstallResult, ReverseCreditArgs,
+    ReverseCreditError, ReverseCreditResult, SelfCustodyTransferError, ServiceConfig,
+    ServiceConfigUpdateError, ServiceLedger, TakeOwnershipError, WithdrawArgs, WithdrawError,
+    WithdrawResult, WithdrawalKey, WithdrawalRecord,
 };
 use crate::types::{
     ArtifactChunk, ArtifactChunkKey, ArtifactError, ArtifactId, ArtifactMetadata,
@@ -2321,6 +2321,7 @@ async fn install_resource(
 
     install_chunked_code_call(
         target_canister_id,
+        ReleaseInstallMode::Install,
         chunk_hashes,
         metadata.artifact_id.sha256,
         install_args.to_vec(),
@@ -3756,6 +3757,7 @@ async fn install_upload_chunk(
 #[cfg(target_family = "wasm")]
 async fn install_chunked_code_call(
     target_canister_id: Principal,
+    mode: ReleaseInstallMode,
     chunk_hashes: Vec<Vec<u8>>,
     wasm_module_hash: [u8; 32],
     install_args: Vec<u8>,
@@ -3764,7 +3766,10 @@ async fn install_chunked_code_call(
         CanisterInstallMode, ChunkHash, InstallChunkedCodeArgs, install_chunked_code,
     };
     let arg = InstallChunkedCodeArgs {
-        mode: CanisterInstallMode::Install,
+        mode: match mode {
+            ReleaseInstallMode::Install => CanisterInstallMode::Install,
+            ReleaseInstallMode::Upgrade => CanisterInstallMode::Upgrade(None),
+        },
         target_canister: target_canister_id,
         store_canister: Some(target_canister_id),
         chunk_hashes_list: chunk_hashes
@@ -3785,10 +3790,84 @@ async fn install_chunked_code_call(
 #[cfg(not(target_family = "wasm"))]
 async fn install_chunked_code_call(
     _target_canister_id: Principal,
+    _mode: ReleaseInstallMode,
     _chunk_hashes: Vec<Vec<u8>>,
     _wasm_module_hash: [u8; 32],
     _install_args: Vec<u8>,
 ) -> Result<(), InstallError> {
+    Ok(())
+}
+
+/// Drop an embedding image from a deployment's Inference canister (ADR 0155). Governance-only.
+/// The Router is asked first: an image that a vector index still embeds its text queries with is
+/// refused, as is the Inference canister's default image.
+pub(crate) async fn embedding_model_retire_with_caller(
+    caller: Principal,
+    args: EmbeddingModelRetireArgs,
+    now_ns: u64,
+) -> Result<(), InstallError> {
+    use crate::stable::bootstrap_auth::ProvisionBootstrapAuthStore;
+
+    let reject = |outcome: ArtifactAuditOutcome, reason: String| {
+        append_artifact_audit(
+            caller,
+            ArtifactAuditRow {
+                action: ArtifactAuditAction::RetireEmbeddingModel,
+                artifact_id: None,
+                release_id: None,
+                target_canister: Some(args.inference_canister_id),
+                outcome,
+                reason: Some(reason),
+            },
+            now_ns,
+        );
+    };
+    let Some(authority) = ProvisionBootstrapAuthStore::new().get_authority() else {
+        reject(
+            ArtifactAuditOutcome::Rejected,
+            "bootstrap authority not seeded".to_owned(),
+        );
+        return Err(InstallError::NoBootstrapAuthority);
+    };
+    if caller != authority.governance_principal {
+        reject(
+            ArtifactAuditOutcome::Rejected,
+            "caller is not bootstrap governance principal".to_owned(),
+        );
+        return Err(InstallError::Unauthorized);
+    }
+    let in_use = match embedding_model::images_in_use(args.router_canister_id).await {
+        Ok(in_use) => in_use,
+        Err(error) => {
+            reject(ArtifactAuditOutcome::Failed, error.clone());
+            return Err(InstallError::EmbeddingModelRetireFailed(error));
+        }
+    };
+    if in_use.contains(&args.sha256) {
+        reject(
+            ArtifactAuditOutcome::Rejected,
+            "a vector index still embeds with the image".to_owned(),
+        );
+        return Err(InstallError::EmbeddingModelInUse);
+    }
+    if let Err(error) =
+        embedding_model::retire_embedding_model(args.inference_canister_id, args.sha256).await
+    {
+        reject(ArtifactAuditOutcome::Failed, error.clone());
+        return Err(InstallError::EmbeddingModelRetireFailed(error));
+    }
+    append_artifact_audit(
+        caller,
+        ArtifactAuditRow {
+            action: ArtifactAuditAction::RetireEmbeddingModel,
+            artifact_id: None,
+            release_id: None,
+            target_canister: Some(args.inference_canister_id),
+            outcome: ArtifactAuditOutcome::Success,
+            reason: None,
+        },
+        now_ns,
+    );
     Ok(())
 }
 
@@ -4005,6 +4084,7 @@ pub(crate) async fn release_install_with_caller(
 
     if let Err(e) = install_chunked_code_call(
         target_canister_id,
+        args.mode.unwrap_or_default(),
         chunk_hashes,
         metadata.artifact_id.sha256,
         args.install_args,

@@ -259,6 +259,14 @@ pub fn describe_install_error(error: &InstallError) -> String {
         InstallError::EmbeddingModelRelayFailed(reason) => format!(
             "code installed, but the embedding model relay failed (install again to retry): {reason}"
         ),
+        InstallError::EmbeddingModelInUse => {
+            "a vector index still embeds its text queries with this image; move it to the new \
+             image first"
+                .to_owned()
+        }
+        InstallError::EmbeddingModelRetireFailed(reason) => {
+            format!("dropping the embedding image failed: {reason}")
+        }
     }
 }
 

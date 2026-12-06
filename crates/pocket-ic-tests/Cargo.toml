@@ -116,6 +116,8 @@ zstd = "0.13"
 [dev-dependencies]
 gleaph-cli.workspace = true
 gleaph-sdk = { workspace = true, features = ["glev"] }
+# ADR 0155 E2E: a second image of the model, built from the first.
+glev-infer.workspace = true
 gleaph-operator.workspace = true
 text-canister = { path = "../text-canister" }
 

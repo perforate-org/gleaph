@@ -30,9 +30,10 @@ use crate::manifest::load_release_manifest;
 use crate::transport::{IcIngress, ProvisionClient};
 use crate::wire::{
     ArtifactAuditAction, ArtifactAuditOutcome, BillingGrantView, CleanupSweepOutcome,
-    DeploymentGrantScope, GrantCreditArgs, GrantCreditError, ProvisionDeploymentTermination,
-    ReleaseInstallArgs, ReverseCreditArgs, ReverseCreditError, UpsertDeploymentGrantArgs,
-    WithdrawArgs as WireWithdrawArgs, WithdrawError, WithdrawalKind, WithdrawalStatus,
+    DeploymentGrantScope, EmbeddingModelRetireArgs, GrantCreditArgs, GrantCreditError,
+    ProvisionDeploymentTermination, ReleaseInstallArgs, ReleaseInstallMode, ReverseCreditArgs,
+    ReverseCreditError, UpsertDeploymentGrantArgs, WithdrawArgs as WireWithdrawArgs, WithdrawError,
+    WithdrawalKind, WithdrawalStatus,
 };
 
 /// How many times `artifact ingest` polls a still-verifying artifact before handing control
@@ -144,6 +145,9 @@ pub async fn execute(command: Command, connection: &Connection) -> Result<(), Op
         Command::Release(ReleaseCommand::GetActive) => run_release_get_active(connection).await,
         Command::Canister(CanisterCommand::Install(args)) => {
             run_canister_install(connection, args).await
+        }
+        Command::Canister(CanisterCommand::RetireEmbeddingImage(args)) => {
+            run_retire_embedding_image(connection, args).await
         }
         Command::Grant(GrantCommand::Upsert(args)) => run_grant_upsert(connection, args).await,
         Command::Audit(AuditCommand::History) => run_audit_history(connection).await,
@@ -422,6 +426,29 @@ async fn run_release_get_active(connection: &Connection) -> Result<(), OperatorE
 }
 
 /// `canister install`: install the active release's artifact into an explicit target.
+async fn run_retire_embedding_image(
+    connection: &Connection,
+    args: crate::cli::CanisterRetireEmbeddingImageArgs,
+) -> Result<(), OperatorError> {
+    let inference = parse_principal("--inference", &args.inference)?;
+    let router = parse_principal("--router", &args.router)?;
+    let sha256 = parse_sha256_hex(&args.sha256)?;
+    let ingress = connection.connect_ingress().await?;
+    let client = ProvisionClient::new(&ingress, connection.provision());
+    client
+        .embedding_model_retire(EmbeddingModelRetireArgs {
+            inference_canister_id: inference,
+            router_canister_id: router,
+            sha256,
+        })
+        .await??;
+    println!(
+        "retired embedding image {} from {inference}",
+        to_hex(&sha256)
+    );
+    Ok(())
+}
+
 async fn run_canister_install(
     connection: &Connection,
     args: CanisterInstallArgs,
@@ -437,6 +464,10 @@ async fn run_canister_install(
             registry_version: args.registry_version,
             install_args,
             target_canister_id: Some(target),
+            mode: Some(match args.mode {
+                crate::cli::InstallMode::Install => ReleaseInstallMode::Install,
+                crate::cli::InstallMode::Upgrade => ReleaseInstallMode::Upgrade,
+            }),
         })
         .await??;
     println!(
@@ -496,6 +527,7 @@ fn print_audit_row(index: usize, row: &crate::wire::ArtifactAuditEntry) {
         ArtifactAuditAction::UploadChunk => "UploadChunk",
         ArtifactAuditAction::VerifyArtifact => "VerifyArtifact",
         ArtifactAuditAction::InstallRelease => "InstallRelease",
+        ArtifactAuditAction::RetireEmbeddingModel => "RetireEmbeddingModel",
     };
     let outcome = match row.outcome {
         ArtifactAuditOutcome::Success => "Success",

@@ -12,10 +12,10 @@ use serde::{Deserialize, Serialize};
 pub use gleaph_artifact_api::types::{
     ArtifactAuditAction, ArtifactAuditEntry, ArtifactAuditOutcome, ArtifactError, ArtifactId,
     ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactStorageId, ArtifactUpload,
-    ArtifactUploadChunkArgs, ArtifactUploadState, CanisterKind, InstallError, MAX_ARTIFACT_BYTES,
-    MAX_ARTIFACT_CHUNKS, MAX_ARTIFACT_SEMANTIC_VERSION_LEN, ReleaseActivateArgs,
-    ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs, ReleaseInstallResult,
-    ReleaseManifest, ReleasePublishArgs,
+    ArtifactUploadChunkArgs, ArtifactUploadState, CanisterKind, EmbeddingModelRetireArgs,
+    InstallError, MAX_ARTIFACT_BYTES, MAX_ARTIFACT_CHUNKS, MAX_ARTIFACT_SEMANTIC_VERSION_LEN,
+    ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs,
+    ReleaseInstallMode, ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs,
 };
 
 // === Deployment grant and bootstrap authority ============================

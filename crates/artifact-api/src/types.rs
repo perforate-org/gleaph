@@ -485,6 +485,31 @@ pub struct ReleaseInstallArgs {
     pub install_args: Vec<u8>,
     /// Explicit target canister; the handler rejects `None`.
     pub target_canister_id: Option<candid::Principal>,
+    /// `Install` (the default) for an empty canister, `Upgrade` to replace the code of a running
+    /// one and keep its stable memory.
+    pub mode: Option<ReleaseInstallMode>,
+}
+
+/// How `release_install` puts the code into the target canister.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, CandidType)]
+pub enum ReleaseInstallMode {
+    /// Install into a canister with no code.
+    #[default]
+    Install,
+    /// Upgrade a running canister, keeping its stable memory (for the Inference canister: its
+    /// embedding images, ADR 0155).
+    Upgrade,
+}
+
+/// Arguments for `embedding_model_retire` (ADR 0155).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, CandidType)]
+pub struct EmbeddingModelRetireArgs {
+    /// The Inference canister holding the image.
+    pub inference_canister_id: candid::Principal,
+    /// The deployment's Router, asked first whether any vector index still embeds with the image.
+    pub router_canister_id: candid::Principal,
+    /// SHA-256 of the image to drop.
+    pub sha256: [u8; 32],
 }
 
 /// Return value of `release_install`.
@@ -539,6 +564,13 @@ pub enum InstallError {
         /// Failure text.
         String,
     ),
+    /// A vector index still embeds its text queries with the image, so it cannot be retired.
+    EmbeddingModelInUse,
+    /// Dropping the image from the Inference canister failed.
+    EmbeddingModelRetireFailed(
+        /// Failure text.
+        String,
+    ),
 }
 
 // === Artifact audit history =================================================
@@ -581,6 +613,8 @@ pub enum ArtifactAuditAction {
     VerifyArtifact,
     /// Release install attempt.
     InstallRelease,
+    /// Embedding image retirement attempt (ADR 0155).
+    RetireEmbeddingModel,
 }
 
 /// Outcome of an audited operation.

@@ -8,6 +8,10 @@
 //! (`cargo build -p gleaph-routing-canister --target wasm32-unknown-unknown --release`, or
 //! `INFERENCE_WASM`). It prints the wall time of each step, since the mainnet cost of a text search
 //! is the composite query's.
+//!
+//! The second test swaps the model the ADR 0155 way: a later release carries another image, the
+//! inference canister is upgraded through Provision and holds both, the old index keeps querying
+//! with its own image, and the old image is retired once no index uses it.
 
 #![expect(
     clippy::expect_used,
@@ -24,21 +28,22 @@ use gleaph_graph_kernel::federation::{
 use gleaph_graph_kernel::vector_index::VertexEmbeddingIngestionResult;
 use gleaph_pocket_ic_tests::{
     FederationEnv, GRAPH_NAME, activate_vector_target, create_model_vector_index_as_admin,
-    e2e_insert_vertex_with_label, ensure_user_graph_type, gql_query_with_params_as_admin,
-    graph_element_id_encoding_key, install_provision_canister, install_single_shard_federation,
-    install_vector_canister, user_vertex_label_id,
+    e2e_insert_vertex_with_label, ensure_user_graph_type, gql_mutate_as_admin,
+    gql_query_with_params_as_admin, graph_element_id_encoding_key, install_provision_canister,
+    install_single_shard_federation, install_vector_canister, user_vertex_label_id,
 };
 use gleaph_provision::types::{
     ArtifactId, ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload,
-    ArtifactUploadChunkArgs, CanisterKind, EmbeddingModelImage, InstallError, MAX_CHUNK_BYTES,
-    ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs,
-    ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs, sha256,
+    ArtifactUploadChunkArgs, CanisterKind, EmbeddingModelImage, EmbeddingModelRetireArgs,
+    InstallError, MAX_CHUNK_BYTES, ReleaseActivateArgs, ReleaseActivateResult, ReleaseError,
+    ReleaseId, ReleaseInstallArgs, ReleaseInstallMode, ReleaseInstallResult, ReleaseManifest,
+    ReleasePublishArgs, sha256,
 };
 use gleaph_router::types::{
     AdminIngestVertexEmbeddingBatchArgs, AdminIngestVertexEmbeddingBatchItem,
 };
 use gleaph_routing_wire::{
-    EmbedTextError, EmbedTextRequest, EmbeddingModelId, LoadedEmbeddingModel,
+    EmbedTextError, EmbedTextRequest, EmbeddingImages, EmbeddingModelId, LoadedEmbeddingModel,
 };
 use gleaph_sdk::embedding::glev::{DEFAULT_MAX_DOCUMENT_TOKENS, GlevEmbedder, ModelImage};
 use leaph_gql::Value;
@@ -146,30 +151,31 @@ fn publish_artifact(
 fn activate_release(
     env: &FederationEnv,
     provision: Principal,
+    release: &str,
     wasm: &[u8],
     image: &[u8],
 ) -> ArtifactId {
     let mut ids: Vec<ArtifactId> = CanisterKind::CODE
         .into_iter()
         .filter(|kind| *kind != CanisterKind::Inference)
-        .map(|kind| publish_artifact(env, provision, kind, "0.1.0", &[0x5a]))
+        .map(|kind| publish_artifact(env, provision, kind, release, &[0x5a]))
         .collect();
     ids.push(publish_artifact(
         env,
         provision,
         CanisterKind::Inference,
-        "0.1.0",
+        release,
         wasm,
     ));
     let model = publish_artifact(
         env,
         provision,
         CanisterKind::EmbeddingModel,
-        &format!("{}@e2e", MODEL.name()),
+        &format!("{}@{release}", MODEL.name()),
         image,
     );
     ids.push(model.clone());
-    let release_id = ReleaseId("adr0148".to_owned());
+    let release_id = ReleaseId(release.to_owned());
     let manifest = update::<Result<ReleaseManifest, ReleaseError>>(
         env,
         provision,
@@ -195,6 +201,7 @@ fn activate_release(
 fn embed(env: &FederationEnv, inference: Principal, text: &str) -> Vec<f32> {
     let request = EmbedTextRequest {
         model: MODEL,
+        image: None,
         text: text.to_owned(),
     };
     let bytes = env
@@ -242,6 +249,23 @@ fn native_embedder(env: &FederationEnv, provision: Principal) -> GlevEmbedder {
     GlevEmbedder::load(&image, DEFAULT_MAX_DOCUMENT_TOKENS).expect("load natively")
 }
 
+fn assert_native_matches_canister(values: &[f32], in_canister: &[f32], doc: &str) {
+    assert_eq!(values.len(), usize::from(MODEL.dims()));
+    let max_diff = values
+        .iter()
+        .zip(in_canister)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0f32, f32::max);
+    eprintln!(
+        "[adr0148] native vs canister: cosine {:.7}, max |diff| {max_diff:e}",
+        cosine(values, in_canister)
+    );
+    assert!(
+        cosine(values, in_canister) > 0.9999,
+        "native and canister vectors diverge for {doc}"
+    );
+}
+
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
     a.iter().zip(b).map(|(x, y)| x * y).sum()
 }
@@ -254,11 +278,18 @@ fn encoded_vertex(env: &FederationEnv, local: u32) -> Vec<u8> {
     encode_global_vertex_id(&key, global).0.to_vec()
 }
 
-fn ingest(env: &FederationEnv, encoded_vertex_id: Vec<u8>, values: Vec<f32>) {
+/// What vectors are embedded with and where they go.
+struct Target<'a> {
+    embedding_name: &'a str,
+    image: [u8; 32],
+}
+
+fn ingest(env: &FederationEnv, target: &Target<'_>, encoded_vertex_id: Vec<u8>, values: Vec<f32>) {
     let args = AdminIngestVertexEmbeddingBatchArgs {
         logical_graph_name: GRAPH_NAME.to_string(),
-        embedding_name: EMBEDDING_NAME.to_string(),
+        embedding_name: target.embedding_name.to_string(),
         model: Some(MODEL),
+        model_image: Some(target.image),
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id,
             values,
@@ -278,9 +309,13 @@ fn ingest(env: &FederationEnv, encoded_vertex_id: Vec<u8>, values: Vec<f32>) {
 }
 
 /// The element ids of a text search's hits, nearest first.
-fn search(env: &FederationEnv, text: &str) -> Vec<gleaph_gql_ic::GqlWireValue> {
+fn search(
+    env: &FederationEnv,
+    embedding_name: &str,
+    text: &str,
+) -> Vec<gleaph_gql_ic::GqlWireValue> {
     let query = format!(
-        "MATCH (d) SEARCH d IN (VECTOR INDEX {EMBEDDING_NAME} FOR $q LIMIT 4) SCORE AS score \
+        "MATCH (d) SEARCH d IN (VECTOR INDEX {embedding_name} FOR $q LIMIT 4) SCORE AS score \
          RETURN ELEMENT_ID(d) AS d_id, score ORDER BY score DESC"
     );
     let params = gleaph_gql_ic::wire::encode_gql_params_blob(vec![(
@@ -323,7 +358,7 @@ fn provision_inference(
 ) -> (Principal, Principal, ArtifactId) {
     let provision = install_provision_canister(&env.pic, env.admin, &[]);
     let started = Instant::now();
-    let model = activate_release(env, provision, wasm, image);
+    let model = activate_release(env, provision, "adr0148", wasm, image);
     report("publish release with the image", started.elapsed());
 
     let inference = env.pic.create_canister();
@@ -341,6 +376,7 @@ fn provision_inference(
             registry_version: 1,
             install_args: Encode!().expect("encode init"),
             target_canister_id: Some(inference),
+            mode: None,
         })
         .expect("encode install"),
     )
@@ -348,6 +384,33 @@ fn provision_inference(
     assert_eq!(installed.target_canister_id, inference);
     report("install, relay and load image", started.elapsed());
     (provision, inference, model)
+}
+
+/// Inserts one vertex per document, embeds each natively and in the canister (they must agree),
+/// and ingests the native vectors into `embedding_name`'s index. Returns the vertices.
+fn embed_and_ingest_docs(
+    env: &FederationEnv,
+    inference: Principal,
+    native: &GlevEmbedder,
+    embedding_name: &str,
+) -> Vec<u32> {
+    let label = user_vertex_label_id(env);
+    let target = Target {
+        embedding_name,
+        image: native.image_sha256(),
+    };
+    let mut locals = Vec::new();
+    for (doc, _) in DOCS {
+        let local = e2e_insert_vertex_with_label(env, env.graph_source, label).local_vertex_id;
+        let started = Instant::now();
+        let in_canister = embed(env, inference, doc);
+        report("embed one document in the canister", started.elapsed());
+        let values = native.embed_document(doc).expect("embed natively").values;
+        assert_native_matches_canister(&values, &in_canister, doc);
+        ingest(env, &target, encoded_vertex(env, local), values);
+        locals.push(local);
+    }
+    locals
 }
 
 #[test]
@@ -398,41 +461,17 @@ fn a_string_for_searches_with_the_index_model() {
     create_model_vector_index_as_admin(&env, EMBEDDING_NAME, "User", MODEL.name(), Some(vector));
     activate_vector_target(&env, vector);
 
-    let label = user_vertex_label_id(&env);
-    let mut locals = Vec::new();
     // Documents are embedded outside the canister, with the image downloaded from Provision; the
     // vectors must match what the canister computes for the same text.
     let started = Instant::now();
     let native = native_embedder(&env, provision);
     report("download and load image natively", started.elapsed());
     assert_eq!(native.model(), MODEL);
-    for (doc, _) in DOCS {
-        let local = e2e_insert_vertex_with_label(&env, env.graph_source, label).local_vertex_id;
-        let started = Instant::now();
-        let in_canister = embed(&env, inference, doc);
-        report("embed one document in the canister", started.elapsed());
-        let values = native.embed_document(doc).expect("embed natively").values;
-        assert_eq!(values.len(), usize::from(MODEL.dims()));
-        let max_diff = values
-            .iter()
-            .zip(&in_canister)
-            .map(|(a, b)| (a - b).abs())
-            .fold(0f32, f32::max);
-        eprintln!(
-            "[adr0148] native vs canister: cosine {:.7}, max |diff| {max_diff:e}",
-            cosine(&values, &in_canister)
-        );
-        assert!(
-            cosine(&values, &in_canister) > 0.9999,
-            "native and canister vectors diverge for {doc}"
-        );
-        ingest(&env, encoded_vertex(&env, local), values);
-        locals.push(local);
-    }
+    let locals = embed_and_ingest_docs(&env, inference, &native, EMBEDDING_NAME);
 
     for ((_, query), local) in DOCS.iter().zip(&locals) {
         let started = Instant::now();
-        let hits = search(&env, query);
+        let hits = search(&env, EMBEDDING_NAME, query);
         report("text search (gql_query)", started.elapsed());
         assert_eq!(hits.len(), DOCS.len(), "every document is a hit");
         assert_eq!(
@@ -455,7 +494,172 @@ fn a_string_for_searches_with_the_index_model() {
     report("upgrade (reload image)", started.elapsed());
     let (_, query) = DOCS[0];
     assert_eq!(
-        search(&env, query).first(),
+        search(&env, EMBEDDING_NAME, query).first(),
         Some(&element_id(&env, locals[0]))
+    );
+}
+
+/// Another loadable image of the same model: one byte of whitespace after the tokenizer JSON,
+/// which glev ignores, so the vectors stay the same and only the SHA-256 differs.
+fn respun_image(image: &[u8]) -> Vec<u8> {
+    use glev_infer::assets::{HEADER_LEN, Layout};
+    let header_len = usize::try_from(HEADER_LEN).expect("header length");
+    let header: [u8; 24] = image
+        .get(..header_len)
+        .and_then(|header| header.try_into().ok())
+        .expect("image header");
+    let layout = Layout::parse(&header).expect("image layout");
+    let (start, len) = layout.tokenizer();
+    let end = usize::try_from(start + len).expect("tokenizer end");
+    let (_, pack_len) = layout.pack();
+    let respun = Layout::new(len + 1, pack_len).expect("respun layout");
+    let mut bytes = respun.header().to_vec();
+    bytes.extend_from_slice(image.get(header_len..end).expect("tokenizer"));
+    bytes.push(b' ');
+    bytes.extend_from_slice(image.get(end..).expect("pack"));
+    bytes
+}
+
+fn held_images(env: &FederationEnv, inference: Principal) -> Vec<[u8; 32]> {
+    let bytes = env
+        .pic
+        .query_call(
+            inference,
+            env.admin,
+            "embedding_images",
+            Encode!().expect("encode"),
+        )
+        .expect("embedding_images");
+    Decode!(&bytes, EmbeddingImages)
+        .expect("decode embedding_images")
+        .images
+        .iter()
+        .map(|image| image.sha256)
+        .collect()
+}
+
+fn retire(
+    env: &FederationEnv,
+    provision: Principal,
+    inference: Principal,
+    sha256: [u8; 32],
+) -> Result<(), InstallError> {
+    update::<Result<(), InstallError>>(
+        env,
+        provision,
+        "embedding_model_retire",
+        Encode!(&EmbeddingModelRetireArgs {
+            inference_canister_id: inference,
+            router_canister_id: env.router,
+            sha256,
+        })
+        .expect("encode retire"),
+    )
+}
+
+/// Activates a release carrying `image` and upgrades the inference canister through Provision,
+/// which relays the new image beside the old one.
+fn upgrade_to_release(
+    env: &FederationEnv,
+    provision: Principal,
+    inference: Principal,
+    wasm: &[u8],
+    image: &[u8],
+) -> ArtifactId {
+    let model = activate_release(env, provision, "adr0155", wasm, image);
+    let started = Instant::now();
+    update::<Result<ReleaseInstallResult, InstallError>>(
+        env,
+        provision,
+        "release_install",
+        Encode!(&ReleaseInstallArgs {
+            target_canister_kind: CanisterKind::Inference,
+            registry_version: 2,
+            install_args: Encode!().expect("encode init"),
+            target_canister_id: Some(inference),
+            mode: Some(ReleaseInstallMode::Upgrade),
+        })
+        .expect("encode install"),
+    )
+    .expect("upgrade inference and relay the new image");
+    report(
+        "upgrade, relay and load the second image",
+        started.elapsed(),
+    );
+    model
+}
+
+#[test]
+#[ignore = "needs GLEAPH_EMBEDDING_IMAGE (the bekko-a8m glev image) and the inference wasm"]
+fn a_new_model_image_runs_beside_the_old_one_until_retired() {
+    const NEW_EMBEDDING: &str = "doc_text_v2";
+    let Some(image_path) = std::env::var_os("GLEAPH_EMBEDDING_IMAGE") else {
+        eprintln!("GLEAPH_EMBEDDING_IMAGE is unset; skipping");
+        return;
+    };
+    let Some(wasm) = inference_wasm() else {
+        eprintln!("inference wasm is not built; skipping");
+        return;
+    };
+    let old_image = std::fs::read(image_path).expect("read embedding image");
+    let new_image = respun_image(&old_image);
+
+    let env = install_single_shard_federation();
+    env.pic
+        .set_controllers(env.router, None, vec![env.admin])
+        .expect("router controller");
+    let (provision, inference, old_model) = provision_inference(&env, &wasm, &old_image);
+    update::<Result<(), RouterError>>(
+        &env,
+        env.router,
+        "admin_set_inference_canister",
+        Encode!(&Some(inference)).expect("encode"),
+    )
+    .expect("bind inference canister");
+    let vector = install_vector_canister(&env.pic, env.router);
+    ensure_user_graph_type(&env);
+    create_model_vector_index_as_admin(&env, EMBEDDING_NAME, "User", MODEL.name(), Some(vector));
+    activate_vector_target(&env, vector);
+    let old_native = native_embedder(&env, provision);
+    let old_locals = embed_and_ingest_docs(&env, inference, &old_native, EMBEDDING_NAME);
+
+    // The new release's image becomes the default; the old one stays for the old index.
+    let new_model = upgrade_to_release(&env, provision, inference, &wasm, &new_image);
+    assert_eq!(
+        held_images(&env, inference),
+        vec![new_model.sha256, old_model.sha256]
+    );
+    let (_, query) = DOCS[0];
+    assert_eq!(
+        search(&env, EMBEDDING_NAME, query).first(),
+        Some(&element_id(&env, old_locals[0])),
+        "the old index still embeds its queries with the old image"
+    );
+
+    // A new index takes the new image's vectors; the old index refuses them.
+    let new_native = native_embedder(&env, provision);
+    assert_eq!(new_native.image_sha256(), new_model.sha256);
+    create_model_vector_index_as_admin(&env, NEW_EMBEDDING, "User", MODEL.name(), Some(vector));
+    let new_locals = embed_and_ingest_docs(&env, inference, &new_native, NEW_EMBEDDING);
+    assert_eq!(
+        search(&env, NEW_EMBEDDING, query).first(),
+        Some(&element_id(&env, new_locals[0]))
+    );
+
+    // The old image cannot go while the old index uses it; once the index is dropped, it can.
+    assert_eq!(
+        retire(&env, provision, inference, old_model.sha256),
+        Err(InstallError::EmbeddingModelInUse)
+    );
+    gql_mutate_as_admin(
+        &env,
+        &format!("DROP VECTOR INDEX {EMBEDDING_NAME}"),
+        "adr0155-drop-old",
+    );
+    retire(&env, provision, inference, old_model.sha256).expect("retire the old image");
+    assert_eq!(held_images(&env, inference), vec![new_model.sha256]);
+    assert_eq!(
+        search(&env, NEW_EMBEDDING, query).first(),
+        Some(&element_id(&env, new_locals[0]))
     );
 }

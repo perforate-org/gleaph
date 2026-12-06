@@ -416,6 +416,7 @@ fn operator_mirrors_round_trip_through_server_types() {
         registry_version: 7,
         install_args: vec![1, 2, 3],
         target_canister_id: Some(Principal::from_slice(&[0x04; 29])),
+        mode: None,
     };
     let decoded: server::ReleaseInstallArgs = Decode!(
         &Encode!(&op_args).expect("encode"),
@@ -429,6 +430,7 @@ fn operator_mirrors_round_trip_through_server_types() {
         &Encode!(&server::ReleaseInstallArgs {
             target_canister_kind: kind,
             target_canister_id: decoded.target_canister_id,
+            mode: None,
             install_args: decoded.install_args.clone(),
             registry_version: 7,
         })
