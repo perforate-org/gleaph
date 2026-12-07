@@ -1179,8 +1179,8 @@ where
     /// Query terms analyze through the production analyzer; duplicates collapse (each
     /// matched term contributes once). Double-quoted runs are phrases (see [`Quoted`]): when
     /// the query has one, only documents holding every phrase match, and the words outside
-    /// the quotes add to their scores; that needs positions. Unflushed documents are not yet
-    /// searchable (the documented under-posted-until-flush lag).
+    /// the quotes add to their scores. Without positions, quotes are punctuation. Unflushed
+    /// documents are not yet searchable (the documented under-posted-until-flush lag).
     pub fn search(&self, query: &str, k: u32) -> Result<Vec<TextHit>, String> {
         check_query_len(query)?;
         let k = k.min(MAX_SEARCH_K);
@@ -1303,8 +1303,13 @@ where
     }
 
     /// What `text_score` asks for `query`: its words, or, when a quoted run analyzes to
-    /// something, its phrases with the words outside the quotes scoring.
+    /// something, its phrases with the words outside the quotes scoring. An index without
+    /// positions reads quotes as punctuation: free text such as a question that quotes a
+    /// name still ranks, by its words.
     fn scored(&self, query: &str) -> Result<Ask, String> {
+        if self.meta.get().positions == TextPositions::Omitted {
+            return Ok(Ask::Words(self.query_words(query)?));
+        }
         let quoted = Quoted::parse(query);
         let phrases: Vec<Phrase> = quoted
             .phrases()
