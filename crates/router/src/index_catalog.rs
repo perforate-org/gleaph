@@ -132,7 +132,8 @@ async fn create_vector_index(
                 && existing.dims == target.dims
                 && existing.model == target.model
                 && existing.expand_weights == target.expand_weights
-                && existing.late == target.late;
+                && existing.late == target.late
+                && existing.source == target.source;
             if !exact {
                 return Err(RouterError::Conflict(format!(
                     "vector index definition already exists with a different declaration: {index_name}"
@@ -187,6 +188,7 @@ async fn create_vector_index(
             model: target.model,
             expand_weights: target.expand_weights,
             late: target.late,
+            source: target.source.clone(),
             target: provisioned_target
                 .map(|canister| vector_index_catalog::VectorIndexTarget { canister }),
         },
@@ -1448,6 +1450,7 @@ mod tests {
                 model: None,
                 expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
                 late: None,
+                source: None,
             },
         }
     }
@@ -1536,6 +1539,7 @@ mod tests {
             model: None,
             expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
             late: None,
+            source: None,
         };
         let mut label_mismatch = base.clone();
         label_mismatch.label = "OtherDocument".into();
@@ -1547,6 +1551,8 @@ mod tests {
         metric_mismatch.metric = VectorMetric::L2Squared;
         let mut encoding_mismatch = base.clone();
         encoding_mismatch.encoding = VectorEncoding::I8;
+        let mut source_mismatch = base.clone();
+        source_mismatch.source = Some("body".into());
         let mut model_mismatch = base;
         model_mismatch.model = Some(gleaph_routing_wire::EmbeddingModelId::BekkoEmbeddingV1A8m);
         let original = vector_index_catalog::get_vector_index_by_name_id(
@@ -1561,6 +1567,7 @@ mod tests {
             ("metric", metric_mismatch),
             ("encoding", encoding_mismatch),
             ("model", model_mismatch),
+            ("source", source_mismatch),
         ] {
             let result = futures::executor::block_on(execute_vector_index_ddl_for_graph(
                 graph_id,
@@ -1671,6 +1678,7 @@ mod tests {
                 target: None,
                 expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
                 late: None,
+                source: None,
             },
             false,
         )

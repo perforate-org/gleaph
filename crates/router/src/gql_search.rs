@@ -40,8 +40,8 @@ use gleaph_graph_kernel::search_expand::{
     self, ExpandCandidate, ExpandHit, ExpandHops, ExpandWeight, ExpandWeights, SearchExpandArgs,
 };
 use gleaph_graph_kernel::vector_index::{
-    LateFormat, MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorMetric,
-    VectorOutputShape, VectorSearchHit, VectorSearchRequest, VectorSubject,
+    MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorMetric, VectorOutputShape,
+    VectorSearchHit, VectorSearchRequest, VectorSubject,
 };
 use gleaph_routing_wire::EmbeddingModelId;
 use leaph_gql::ast::ExprKind;
@@ -228,7 +228,7 @@ where
     let mut rerank = shape
         .rerank
         .as_ref()
-        .map(|rerank| resolve_rerank(rerank, &params, def.late, top_k))
+        .map(|rerank| resolve_rerank(rerank, &params, &def, top_k))
         .transpose()?;
     if expand.is_none() && rerank.is_some() {
         // The rows are the hits, ranked by the mixed score.
@@ -988,15 +988,32 @@ struct ResolvedRerank {
 fn resolve_rerank(
     shape: &RerankShape,
     params: &BTreeMap<String, Value>,
-    late: Option<LateFormat>,
+    def: &vector_index_catalog::VectorIndexDefRecord,
     top_k: u32,
 ) -> Result<ResolvedRerank, RouterError> {
-    if late.is_none() {
+    if def.late.is_none() {
         return Err(RouterError::InvalidArgument(
             "SEARCH ... RERANK needs a vector index created with OPTIONS { late_interaction: \
              'residual2_d64_c128' }, which keeps each passage's token vectors"
                 .into(),
         ));
+    }
+    // The token vectors were encoded from one text property; reading them for another would
+    // score the hits against the wrong text.
+    match def.source.as_deref() {
+        Some(source) if source == shape.property => {}
+        Some(source) => {
+            return Err(RouterError::InvalidArgument(format!(
+                "RERANK ... ON reads the index's source property {source}, not {}",
+                shape.property
+            )));
+        }
+        None => {
+            return Err(RouterError::InvalidArgument(
+                "SEARCH ... RERANK needs a vector index whose OPTIONS name its source property"
+                    .into(),
+            ));
+        }
     }
     let text = match search_operand_value(&shape.query_expr, params, "RERANK FOR")? {
         Value::Text(text) => text,
@@ -1740,6 +1757,8 @@ struct SearchShape {
 #[derive(Debug)]
 struct RerankShape {
     query_expr: leaph_gql::ast::Expr,
+    /// The property `ON` names; it must be the index's `source`.
+    property: String,
     weight_expr: Option<leaph_gql::ast::Expr>,
 }
 
@@ -2106,10 +2125,9 @@ fn extract_shape_from_search_op(
         })
         .transpose()?;
 
-    // The index does not record which text property its token vectors were encoded from, so
-    // `ON b.p` names it for the reader and is not checked against the index.
     let rerank = rerank.as_deref().map(|rerank| RerankShape {
         query_expr: rerank.query.clone(),
+        property: rerank.property.to_string(),
         weight_expr: rerank.weight.clone(),
     });
 
@@ -5685,6 +5703,7 @@ mod tests {
                 target: None,
                 expand_weights: ExpandWeights::default(),
                 late: None,
+                source: None,
             },
             false,
         )
@@ -5729,6 +5748,7 @@ mod tests {
                 target: None,
                 expand_weights: ExpandWeights::default(),
                 late: None,
+                source: None,
             },
             false,
         )
@@ -10650,14 +10670,36 @@ mod tests {
     }
 
     #[test]
-    fn rerank_needs_token_vectors_a_text_and_a_weight_in_range() {
-        let late = Some(LateFormat::Residual2Dims64Cap128);
-        let shape = |weight: Option<Expr>| RerankShape {
+    fn rerank_needs_token_vectors_its_source_a_text_and_a_weight_in_range() {
+        use gleaph_graph_kernel::vector_index::LateFormat;
+        let index = |late: Option<LateFormat>, source: Option<&str>| {
+            vector_index_catalog::VectorIndexDefRecord {
+                index_id: 1,
+                index_name_id: gleaph_graph_kernel::entry::IndexNameId::from_raw(1),
+                embedding_name_id: gleaph_graph_kernel::entry::EmbeddingNameId::from_raw(1),
+                labels: vec![gleaph_graph_kernel::entry::VertexLabelId::from_raw(1)],
+                kind: VectorIndexKind::IvfFlat,
+                metric: VectorMetric::Cosine,
+                encoding: VectorEncoding::I8,
+                dims: 384,
+                model: Some(EmbeddingModelId::BekkoEmbeddingV1A8m),
+                model_image: None,
+                expand_weights: ExpandWeights::default(),
+                late,
+                source: source.map(str::to_string),
+                target: None,
+                activation_state: vector_index_catalog::VectorIndexActivationState::Registered,
+                lifecycle: vector_index_catalog::VectorIndexLifecycle::Active,
+            }
+        };
+        let def = index(Some(LateFormat::Residual2Dims64Cap128), Some("body"));
+        let shape = |property: &str, weight: Option<Expr>| RerankShape {
             query_expr: param_expr("q"),
+            property: property.into(),
             weight_expr: weight,
         };
         let params = BTreeMap::from([("q".to_string(), Value::Text("kobe port".into()))]);
-        let resolved = resolve_rerank(&shape(None), &params, late, 50).unwrap();
+        let resolved = resolve_rerank(&shape("body", None), &params, &def, 50).unwrap();
         assert_eq!(
             resolved,
             ResolvedRerank {
@@ -10666,18 +10708,33 @@ mod tests {
                 passages: RERANK_PASSAGES,
             }
         );
-        let weighted = shape(Some(Expr::new(ExprKind::Literal(Value::Float64(0.3)))));
+        let weighted = shape(
+            "body",
+            Some(Expr::new(ExprKind::Literal(Value::Float64(0.3)))),
+        );
         assert_eq!(
-            resolve_rerank(&weighted, &params, late, 50).unwrap().weight,
+            resolve_rerank(&weighted, &params, &def, 50).unwrap().weight,
             0.3
         );
-        assert!(resolve_rerank(&shape(None), &params, None, 50).is_err());
-        let too_heavy = shape(Some(Expr::new(ExprKind::Literal(Value::Float64(1.5)))));
-        assert!(resolve_rerank(&too_heavy, &params, late, 50).is_err());
+        assert!(resolve_rerank(&shape("body", None), &params, &index(None, None), 50).is_err());
+        let wrong = resolve_rerank(&shape("title", None), &params, &def, 50).unwrap_err();
+        assert!(
+            wrong
+                .to_string()
+                .contains("source property body, not title"),
+            "{wrong}"
+        );
+        let unnamed = index(Some(LateFormat::Residual2Dims64Cap128), None);
+        assert!(resolve_rerank(&shape("body", None), &params, &unnamed, 50).is_err());
+        let too_heavy = shape(
+            "body",
+            Some(Expr::new(ExprKind::Literal(Value::Float64(1.5)))),
+        );
+        assert!(resolve_rerank(&too_heavy, &params, &def, 50).is_err());
         let vector = BTreeMap::from([("q".to_string(), Value::Int64(1))]);
-        assert!(resolve_rerank(&shape(None), &vector, late, 50).is_err());
+        assert!(resolve_rerank(&shape("body", None), &vector, &def, 50).is_err());
         let max_hits = MAX_RERANK_PASSAGES / RERANK_PASSAGES;
-        assert!(resolve_rerank(&shape(None), &params, late, max_hits).is_ok());
-        assert!(resolve_rerank(&shape(None), &params, late, max_hits + 1).is_err());
+        assert!(resolve_rerank(&shape("body", None), &params, &def, max_hits).is_ok());
+        assert!(resolve_rerank(&shape("body", None), &params, &def, max_hits + 1).is_err());
     }
 }

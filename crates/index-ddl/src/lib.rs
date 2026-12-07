@@ -216,8 +216,11 @@ pub struct VectorIndexTarget {
     /// index scores what it reaches; the defaults without them.
     pub expand_weights: ExpandWeights,
     /// The `late_interaction` option: the token-vector format each passage keeps for `RERANK`.
-    /// Needs a `model`, whose image produces the token vectors.
+    /// Needs a `model`, whose image produces the token vectors, and a `source`.
     pub late: Option<LateFormat>,
+    /// The `source` option: the text property the vectors (and token vectors) are embedded from,
+    /// which `RERANK … ON <var>.<source>` must name. Needs a `model`.
+    pub source: Option<String>,
 }
 
 /// Why a query recognized as vector-index DDL failed to parse.
@@ -753,6 +756,7 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
         model,
         expand_weights,
         late,
+        source,
     } = parse_vector_options(&mut cur)?;
     cur.try_consume(';');
     cur.skip_ws();
@@ -772,6 +776,7 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
             model,
             expand_weights,
             late,
+            source,
         },
     })
 }
@@ -808,6 +813,7 @@ struct VectorOptions {
     model: Option<EmbeddingModelId>,
     expand_weights: ExpandWeights,
     late: Option<LateFormat>,
+    source: Option<String>,
 }
 
 fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorIndexDdlParseError> {
@@ -819,6 +825,16 @@ fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorInd
     if options.late.is_some() && options.model.is_none() {
         return Err(VectorIndexDdlParseError::MissingOption(
             "model (late_interaction needs the model that embeds the token vectors)".into(),
+        ));
+    }
+    if options.late.is_some() && options.source.is_none() {
+        return Err(VectorIndexDdlParseError::MissingOption(
+            "source (late_interaction needs the text property RERANK ... ON reads)".into(),
+        ));
+    }
+    if options.source.is_some() && options.model.is_none() {
+        return Err(VectorIndexDdlParseError::MissingOption(
+            "model (source names the text property the model embeds)".into(),
         ));
     }
     Ok(VectorOptions {
@@ -842,6 +858,7 @@ fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorInd
                 .unwrap_or(ExpandWeights::default().adjacent),
         },
         late: options.late,
+        source: options.source,
     })
 }
 
@@ -870,6 +887,7 @@ struct ParsedVectorOptions {
     expand_pagerank: Option<ExpandWeight>,
     expand_adjacent: Option<ExpandWeight>,
     late: Option<LateFormat>,
+    source: Option<String>,
 }
 
 fn parse_vector_option_map(
@@ -999,9 +1017,28 @@ fn parse_vector_option(
                 }
             });
         }
+        "source" => {
+            if options.source.is_some() {
+                return Err(VectorIndexDdlParseError::DuplicateOption(option));
+            }
+            let value = parse_vector_option_string(cur)?;
+            if !is_property_name(&value) {
+                return Err(VectorIndexDdlParseError::InvalidOptionValue { option, value });
+            }
+            options.source = Some(value);
+        }
         _ => return Err(VectorIndexDdlParseError::UnsupportedOption(option)),
     }
     Ok(())
+}
+
+/// Whether `name` is a plain property name, as `<var>.<name>` would write it unquoted.
+fn is_property_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first == '_' || first.is_alphabetic())
+        && chars.all(|ch| ch == '_' || ch.is_alphanumeric())
 }
 
 /// An `expand_*` weight: a non-negative decimal number such as `0`, `5` or `0.25`.
@@ -1685,6 +1722,7 @@ mod tests {
                     model: None,
                     expand_weights: ExpandWeights::default(),
                     late: None,
+                    source: None,
                 },
             }
         );
@@ -1791,42 +1829,71 @@ mod tests {
                     model: None,
                     expand_weights: ExpandWeights::default(),
                     late: None,
+                    source: None,
                 },
             }
         );
     }
 
     #[test]
-    fn vector_index_late_interaction_needs_a_model() {
+    fn vector_index_late_interaction_needs_a_model_and_a_source() {
         let VectorIndexDdlStatement::Create { target, .. } = parse_vector_one(
             r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
-               OPTIONS { model: "bekko-embedding-v1-a8m", late_interaction: "residual2_d64_c128", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#,
+               OPTIONS { model: "bekko-embedding-v1-a8m", late_interaction: "residual2_d64_c128", source: "body", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#,
         ) else {
             panic!("expected CREATE");
         };
         assert_eq!(target.late, Some(LateFormat::Residual2Dims64Cap128));
-        assert_eq!(
-            try_parse_vector(
-                r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
-                   OPTIONS { dimensions: 384, late_interaction: "residual2_d64_c128", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#
-            )
+        assert_eq!(target.source.as_deref(), Some("body"));
+        let error = |options: &str| {
+            try_parse_vector(&format!(
+                "CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding OPTIONS {{ {options}, metric: \"cosine\", encoding: \"i8\", algorithm: \"ivf_flat\" }}"
+            ))
             .expect("recognized")
-            .expect_err("no model"),
+            .expect_err("rejected")
+        };
+        assert_eq!(
+            error(r#"dimensions: 384, late_interaction: "residual2_d64_c128", source: "body""#),
             VectorIndexDdlParseError::MissingOption(
                 "model (late_interaction needs the model that embeds the token vectors)".into()
             )
         );
         assert_eq!(
-            try_parse_vector(
-                r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
-                   OPTIONS { model: "bekko-embedding-v1-a8m", late_interaction: "int8", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#
+            error(r#"model: "bekko-embedding-v1-a8m", late_interaction: "residual2_d64_c128""#),
+            VectorIndexDdlParseError::MissingOption(
+                "source (late_interaction needs the text property RERANK ... ON reads)".into()
             )
-            .expect("recognized")
-            .expect_err("unknown format"),
+        );
+        assert_eq!(
+            error(r#"dimensions: 384, source: "body""#),
+            VectorIndexDdlParseError::MissingOption(
+                "model (source names the text property the model embeds)".into()
+            )
+        );
+        assert_eq!(
+            error(r#"model: "bekko-embedding-v1-a8m", source: "d.body""#),
+            VectorIndexDdlParseError::InvalidOptionValue {
+                option: "source".into(),
+                value: "d.body".into(),
+            }
+        );
+        assert_eq!(
+            error(r#"model: "bekko-embedding-v1-a8m", late_interaction: "int8", source: "body""#),
             VectorIndexDdlParseError::InvalidOptionValue {
                 option: "late_interaction".into(),
                 value: "int8".into(),
             }
+        );
+        // A text index without token vectors may still name its source.
+        let VectorIndexDdlStatement::Create { target, .. } = parse_vector_one(
+            r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
+               OPTIONS { model: "bekko-embedding-v1-a8m", source: "本文", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#,
+        ) else {
+            panic!("expected CREATE");
+        };
+        assert_eq!(
+            (target.late, target.source.as_deref()),
+            (None, Some("本文"))
         );
     }
 

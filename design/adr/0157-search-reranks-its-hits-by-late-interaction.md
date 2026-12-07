@@ -15,7 +15,7 @@ The rows are the `LIMIT` hits, reordered by `s = (1 − β)·minmax(search score
 
 ## Storage
 
-A vector index opts in at creation: `OPTIONS { model: 'bekko-embedding-v1-a8m', late_interaction: 'residual2_d64_c128' }` (a model is required, since its image produces the token vectors). Each passage row then carries a fixed-width tail after its vector in the vector canister (`LateFormat::tail_words`, 577 words): the passage's tokens projected by a trained 384 × 64 head and normalized, reduced to at most 128 vectors by Ward clustering, and stored ColBERTv2-style as one of 1,024 centroids plus a 2-bit residual per dimension (2.3 KB per passage). The verified vector core treats the tail as opaque payload, so clocks, conflicts, garbage collection and partition splits carry it unchanged; search reads only the vector prefix. The head, centroids and residual buckets ship in the embedding model image, so `gleaph embed text --late-interaction` (native glev-infer) and the inference canister encode and score with the same numbers. The vector sync wire changed (`VECTOR_WIRE_VERSION` 2).
+A vector index opts in at creation: `OPTIONS { model: 'bekko-embedding-v1-a8m', late_interaction: 'residual2_d64_c128', source: 'body' }` (a model is required, since its image produces the token vectors, and so is `source`, the text property the vectors are embedded from). Each passage row then carries a fixed-width tail after its vector in the vector canister (`LateFormat::tail_words`, 577 words): the passage's tokens projected by a trained 384 × 64 head and normalized, reduced to at most 128 vectors by Ward clustering, and stored ColBERTv2-style as one of 1,024 centroids plus a 2-bit residual per dimension (2.3 KB per passage). The verified vector core treats the tail as opaque payload, so clocks, conflicts, garbage collection and partition splits carry it unchanged; search reads only the vector prefix. The head, centroids and residual buckets ship in the embedding model image, so `gleaph embed text --late-interaction` (native glev-infer) and the inference canister encode and score with the same numbers. The vector sync wire changed (`VECTOR_WIRE_VERSION` 2).
 
 ## How it runs
 
@@ -51,7 +51,7 @@ Offline, on held-out MIRACL-ja, MIRACL-fr and MLDR-en pages, with the hybrid fus
 - Uncompressed int8 tails (9.6 KB per passage at 154 tokens) or no cap: four times the storage for at most 0.003.
 
 ## Consequences
-- `ON d.body` names the text the token vectors were encoded from. The index does not record that property, so it is not checked.
+- `ON d.body` must name the index's `source`; another property is an error, since the token vectors could only score the text they were encoded from. The source is declared, not observed: `gleaph embed text` reads whatever field it is given.
 - The weight default and the 2 passages are engine constants for now; a query's `WEIGHT` overrides the weight. Per-index defaults (like `expand_pagerank`) can follow once a graph needs another.
 - When the `RERANK FOR` text equals the `SEARCH FOR` text, one `embed_text_late` call returns both the search vector and the projected tokens, so the query is embedded once; a different `RERANK FOR` text costs a second pass (about 120M instructions).
 - Ingestion of a late-interaction index requires the tails (`late`), and an index without the option refuses them.

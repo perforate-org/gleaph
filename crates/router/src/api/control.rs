@@ -1412,6 +1412,7 @@ mod model_image_tests {
             lifecycle: VectorIndexLifecycle::Active,
             expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
             late: None,
+            source: None,
         }
     }
 
