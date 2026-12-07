@@ -4,7 +4,7 @@
 use core::fmt;
 
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
-use lara_graph::{Adjacency, Error};
+use lara_graph::{Error, Width};
 
 use super::{CanonicalEdgeOccurrence, Store, tagged, vertex_of};
 
@@ -72,16 +72,12 @@ impl TopologyError {
                 actual,
             } => Self::WrongValueLength {
                 label: label.get(),
-                expected,
+                expected: expected.map_or(0, Width::get),
                 actual,
             },
-            Error::StaleValues {
-                node,
-                label,
-                direction,
-            } => Self::StaleValues {
+            Error::StaleValues { node, adjacency } => Self::StaleValues {
                 vertex_id: vertex_of(node),
-                label: tagged(Adjacency::new(label, direction)).0,
+                label: tagged(adjacency).0,
             },
             Error::ColumnWidthConflict { column, declared } => Self::ColumnWidth {
                 column: column.get(),
@@ -94,7 +90,7 @@ impl TopologyError {
                 actual,
             } => Self::WrongColumnValueLength {
                 column: column.get(),
-                expected,
+                expected: expected.get(),
                 actual,
             },
             Error::OutOfMemory(_) => Self::OutOfMemory,

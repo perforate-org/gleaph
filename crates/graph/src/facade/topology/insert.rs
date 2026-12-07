@@ -84,7 +84,7 @@ pub(crate) fn insert_edge(
             EdgeEnds::Undirected { a, b } => Edge::undirected(node(a), store_label, node(b)),
         };
         let halves = graph
-            .add_edge_with(edge.value(value), placement.store())
+            .add_edge(edge.value(value).placement(placement.store()))
             .map_err(|error| TopologyError::from_store(graph, error))?;
         Ok(occurrence_of(halves.canonical()).into())
     })
