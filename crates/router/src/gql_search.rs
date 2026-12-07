@@ -69,8 +69,8 @@ use crate::graph_client::execute_plan_on_graph;
 use crate::index_client::RouterIndexClient;
 use crate::state::RouterError;
 use gleaph_graph_kernel::search_scoring::{
-    ExpandParts, FusionWeight, LatePart, LateParts, PartsFusion, Ranking, ReachedPart, Scored,
-    SearchScoreParts, TextPart, TextParts, VectorPart, best_passage, mix_rerank,
+    ExpandParts, FusionWeight, LatePart, LateParts, PartsFusion, PartsVertex, Ranking, ReachedPart,
+    Scored, SearchScoreParts, TextPart, TextParts, VectorPart, best_passage, mix_rerank,
     normalized_score_fusion, reciprocal_rank_fusion, score_reached, seed_scores,
 };
 use gleaph_graph_kernel::text_wire::MAX_SEARCH_K;
@@ -1223,17 +1223,6 @@ where
         &mut text_ranking,
     )
     .await?;
-    let key = store.graph_element_id_encoding_key(graph_id)?;
-    let element_id = |subject: VectorSubject| {
-        let (shard_id, local_vertex_id) = subject_key(subject);
-        gleaph_graph_kernel::federation::encode_global_vertex_id(
-            &key,
-            gleaph_graph_kernel::federation::GlobalVertexId::new(shard_id, local_vertex_id.into()),
-        )
-        .0
-        .to_vec()
-    };
-
     // Every vertex either window holds can reach RERANK's window under some fusion weight.
     let mut union: Vec<VectorSubject> = hits.iter().map(|hit| hit.subject).collect();
     for candidate in text.iter().flatten() {
@@ -1303,26 +1292,47 @@ where
             };
             let seeds = expand_hits(&seeded, top_k, lower_is_better);
             let (reached, truncated) = walk_expand(graph_id, store, expand, &seeds).await?;
-            Some(ExpandParts {
-                reached: reached
-                    .into_iter()
-                    .map(|(shard_id, candidate)| ReachedPart {
-                        element_id: element_id(VectorSubject::Vertex {
-                            shard_id,
-                            vertex_id: candidate.local_vertex_id,
-                        }),
-                        candidate,
-                    })
-                    .collect(),
-                truncated,
-            })
+            Some((expand.limit, reached, truncated))
         }
-        Some(_) => Some(ExpandParts {
-            reached: Vec::new(),
-            truncated: false,
-        }),
+        Some(expand) => Some((expand.limit, Vec::new(), false)),
         None => None,
     };
+
+    // The vertex table, in the order the Router breaks ties by.
+    let mut subjects: Vec<VectorSubject> = union.clone();
+    if let Some((_, reached, _)) = &expand_parts {
+        subjects.extend(
+            reached
+                .iter()
+                .map(|(shard_id, candidate)| VectorSubject::Vertex {
+                    shard_id: *shard_id,
+                    vertex_id: candidate.local_vertex_id,
+                }),
+        );
+    }
+    subjects.sort_unstable();
+    subjects.dedup();
+    // Every subject above is in the table, so the search always finds it.
+    let vertex = |subject: VectorSubject| -> PartsVertex {
+        let position = subjects.binary_search(&subject).unwrap_or_default();
+        PartsVertex::try_from(position).unwrap_or(PartsVertex::MAX)
+    };
+    let key = store.graph_element_id_encoding_key(graph_id)?;
+    let vertices = subjects
+        .iter()
+        .map(|&subject| {
+            let (shard_id, local_vertex_id) = subject_key(subject);
+            gleaph_graph_kernel::federation::encode_global_vertex_id(
+                &key,
+                gleaph_graph_kernel::federation::GlobalVertexId::new(
+                    shard_id,
+                    local_vertex_id.into(),
+                ),
+            )
+            .0
+            .to_vec()
+        })
+        .collect();
 
     let index_name = index_name_catalog::index_name(graph_id, def.index_name_id)
         .ok_or_else(|| RouterError::Internal("vector index has no name".into()))?;
@@ -1334,7 +1344,7 @@ where
         vector: hits
             .iter()
             .map(|hit| VectorPart {
-                element_id: element_id(hit.subject),
+                vertex: vertex(hit.subject),
                 distance: hit.distance,
             })
             .collect(),
@@ -1347,7 +1357,7 @@ where
                 hits: text
                     .iter()
                     .map(|hit| TextPart {
-                        element_id: element_id(hit.subject),
+                        vertex: vertex(hit.subject),
                         score: hit.score,
                     })
                     .collect(),
@@ -1360,12 +1370,26 @@ where
                 .into_iter()
                 .zip(scores)
                 .map(|(subject, passages)| LatePart {
-                    element_id: element_id(subject),
+                    vertex: vertex(subject),
                     passages,
                 })
                 .collect(),
         }),
-        expand: expand_parts,
+        expand: expand_parts.map(|(limit, reached, truncated)| ExpandParts {
+            limit,
+            reached: reached
+                .into_iter()
+                .map(|(shard_id, candidate)| ReachedPart {
+                    vertex: vertex(VectorSubject::Vertex {
+                        shard_id,
+                        vertex_id: candidate.local_vertex_id,
+                    }),
+                    candidate,
+                })
+                .collect(),
+            truncated,
+        }),
+        vertices,
     })
 }
 
@@ -6786,15 +6810,16 @@ mod tests {
         assert_eq!(parts.index_name, "doc_vec");
         assert_eq!(parts.limit, 10);
         assert_eq!(parts.metric, VectorMetric::L2Squared);
+        assert_eq!(parts.vertices, vec![element(7), element(8)]);
         assert_eq!(
             parts.vector,
             vec![
                 VectorPart {
-                    element_id: element(7),
+                    vertex: 0,
                     distance: 0.5
                 },
                 VectorPart {
-                    element_id: element(8),
+                    vertex: 1,
                     distance: 1.5
                 },
             ]
@@ -6807,16 +6832,189 @@ mod tests {
                 passages: PARTS_MAX_PASSAGES,
                 hits: vec![
                     LatePart {
-                        element_id: element(7),
+                        vertex: 0,
                         passages: vec![0.25, 0.75],
                     },
                     LatePart {
-                        element_id: element(8),
+                        vertex: 1,
                         passages: vec![],
                     },
                 ],
             })
         );
+        assert_eq!(parts.ranking(parts.weights), vec![0, 1]);
+    }
+
+    /// The Router's order of a first round, as the rows path ranks it.
+    fn router_order(
+        hits: &[VectorSearchHit],
+        text: Option<(&[TextCandidate], SearchFusion)>,
+        metric: VectorMetric,
+        weights: gleaph_graph_kernel::search_weights::SearchWeights,
+        late: Option<&BTreeMap<VectorSubject, Vec<f32>>>,
+        top_k: u32,
+    ) -> Vec<VectorSubject> {
+        let (candidates, lower_is_better) = match text {
+            None => (
+                vector_candidates(hits, metric).unwrap(),
+                metric.output_shape() == VectorOutputShape::Distance,
+            ),
+            Some((text, fusion)) => (
+                hybrid_candidates(
+                    hits,
+                    text,
+                    fusion,
+                    HybridWeights::defaults(fusion, weights.text_share()),
+                ),
+                false,
+            ),
+        };
+        let window = window_goodness(&candidates, top_k, lower_is_better);
+        match late {
+            None => window.into_iter().map(|(subject, _)| subject).collect(),
+            Some(late) => {
+                let passages = usize::from(weights.rerank_passages().get());
+                let best: Vec<Option<f32>> = window
+                    .iter()
+                    .map(|(subject, _)| {
+                        late.get(subject)
+                            .and_then(|scores| best_passage(scores, passages))
+                    })
+                    .collect();
+                mix_rerank(&window, &best, weights.rerank_weight().get())
+                    .into_iter()
+                    .map(|fused| fused.key)
+                    .collect()
+            }
+        }
+    }
+
+    #[test]
+    fn score_parts_rank_every_weight_as_the_router_ranks_rows() {
+        use gleaph_graph_kernel::search_weights::{
+            RerankPassages, RerankWeight, SearchWeights, TextShare,
+        };
+        let vertex = |shard: u32, vertex_id| VectorSubject::Vertex {
+            shard_id: ShardId::new(shard),
+            vertex_id,
+        };
+        // Equal distances and equal BM25 scores so that ties fall to the vertex order.
+        let hits: Vec<VectorSearchHit> = [
+            (vertex(0, 5), 0.1),
+            (vertex(0, 3), 0.2),
+            (vertex(1, 2), 0.2),
+            (vertex(0, 9), 0.35),
+            (vertex(0, 1), 0.9),
+        ]
+        .into_iter()
+        .map(|(subject, distance)| VectorSearchHit {
+            subject,
+            distance,
+            passage: 0,
+        })
+        .collect();
+        let text: Vec<TextCandidate> = [(vertex(0, 9), 10), (vertex(0, 4), 10), (vertex(0, 3), 7)]
+            .into_iter()
+            .map(|(subject, score)| TextCandidate { subject, score })
+            .collect();
+        let late: BTreeMap<VectorSubject, Vec<f32>> = [
+            (vertex(0, 5), vec![0.2, 0.9]),
+            (vertex(0, 3), vec![0.6, 0.1, 0.3]),
+            (vertex(1, 2), vec![]),
+            (vertex(0, 9), vec![0.5]),
+            (vertex(0, 4), vec![0.4, 0.95]),
+            (vertex(0, 1), vec![0.7]),
+        ]
+        .into_iter()
+        .collect();
+
+        let mut subjects: Vec<VectorSubject> = late.keys().copied().collect();
+        subjects.sort_unstable();
+        let index = |subject: VectorSubject| {
+            PartsVertex::try_from(subjects.binary_search(&subject).unwrap()).unwrap()
+        };
+        let parts = |metric, fusion: Option<PartsFusion>, reranked: bool| SearchScoreParts {
+            index_name: "doc_vec".into(),
+            weights: SearchWeights::default(),
+            limit: 3,
+            metric,
+            vertices: subjects
+                .iter()
+                .map(|s| vec![subject_key(*s).1 as u8])
+                .collect(),
+            vector: hits
+                .iter()
+                .map(|hit| VectorPart {
+                    vertex: index(hit.subject),
+                    distance: hit.distance,
+                })
+                .collect(),
+            text: fusion.map(|fusion| TextParts {
+                fusion,
+                hits: text
+                    .iter()
+                    .map(|hit| TextPart {
+                        vertex: index(hit.subject),
+                        score: hit.score,
+                    })
+                    .collect(),
+            }),
+            late: reranked.then(|| LateParts {
+                passages: 4,
+                hits: late
+                    .iter()
+                    .map(|(subject, passages)| LatePart {
+                        vertex: index(*subject),
+                        passages: passages.clone(),
+                    })
+                    .collect(),
+            }),
+            expand: None,
+        };
+
+        for metric in [VectorMetric::L2Squared, VectorMetric::Cosine] {
+            for fusion in [None, Some(SearchFusion::Score), Some(SearchFusion::Rank)] {
+                for reranked in [false, true] {
+                    for share in [0.05, 0.3, 0.5, 0.95] {
+                        for (beta, passages) in [(0.0, 1), (0.5, 2), (0.8, 1), (1.0, 4)] {
+                            let patch = SearchWeightsPatch {
+                                text_share: TextShare::new(share),
+                                rerank_weight: RerankWeight::new(beta),
+                                rerank_passages: RerankPassages::new(passages),
+                                ..SearchWeightsPatch::default()
+                            };
+                            let weights = SearchWeights::default().patched(&patch);
+                            let parts = parts(
+                                metric,
+                                fusion.map(|fusion| match fusion {
+                                    SearchFusion::Score => PartsFusion::Score,
+                                    SearchFusion::Rank => PartsFusion::Rank,
+                                }),
+                                reranked,
+                            );
+                            let expected = router_order(
+                                &hits,
+                                fusion.map(|fusion| (text.as_slice(), fusion)),
+                                metric,
+                                weights,
+                                reranked.then_some(&late),
+                                parts.limit,
+                            );
+                            let ranked: Vec<VectorSubject> = parts
+                                .ranking(weights)
+                                .into_iter()
+                                .map(|vertex| subjects[vertex as usize])
+                                .collect();
+                            assert_eq!(
+                                ranked, expected,
+                                "{metric:?} {fusion:?} rerank {reranked} share {share} \
+                                 beta {beta} passages {passages}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

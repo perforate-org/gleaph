@@ -21,7 +21,8 @@ use candid::CandidType;
 use serde::{Deserialize, Serialize};
 
 use crate::search_expand::{ExpandCandidate, ExpandWeights};
-use crate::search_weights::TextShare;
+use crate::search_weights::{SearchWeights, TextShare};
+use crate::vector_index::{VectorMetric, VectorOutputShape};
 
 /// The rank constant `k` of RRF. 60 is the value of the original paper and the default of
 /// `Elasticsearch`, `OpenSearch` and Azure AI Search; it damps the gap between the first ranks so
@@ -249,32 +250,35 @@ pub enum PartsFusion {
     Rank,
 }
 
-/// A vector hit of a `search_score_parts` window: the vertex's encoded element id and the
-/// index's internal distance (smaller is nearer under every metric).
-#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+/// A vertex of [`SearchScoreParts`]: its position in [`SearchScoreParts::vertices`].
+pub type PartsVertex = u32;
+
+/// A vector hit of a `search_score_parts` window: the vertex and the index's internal distance
+/// (smaller is nearer under every metric).
+#[derive(Clone, Copy, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct VectorPart {
-    pub element_id: Vec<u8>,
+    pub vertex: PartsVertex,
     pub distance: f32,
 }
 
 /// A TEXT hit of a `search_score_parts` window: the vertex and its BM25 score.
-#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct TextPart {
-    pub element_id: Vec<u8>,
+    pub vertex: PartsVertex,
     pub score: u32,
 }
 
 /// A vertex's `MaxSim` per passage, nearest to the query first; empty without token vectors.
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct LatePart {
-    pub element_id: Vec<u8>,
+    pub vertex: PartsVertex,
     pub passages: Vec<f32>,
 }
 
 /// A vertex `EXPAND` reached and what the walk found about it.
-#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct ReachedPart {
-    pub element_id: Vec<u8>,
+    pub vertex: PartsVertex,
     pub candidate: ExpandCandidate,
 }
 
@@ -292,14 +296,16 @@ pub struct LateParts {
     /// How many passages each vertex reports: at most the largest `rerank_passages`, fewer
     /// when the windows are wide (a call reads at most 400 passages).
     pub passages: u32,
-    /// Every vertex of the vector and TEXT windows, the vector window's first.
+    /// Every vertex of the vector and TEXT windows.
     pub hits: Vec<LatePart>,
 }
 
 /// The `EXPAND` side of [`SearchScoreParts`]: the walk seeded by the search ranked with the
-/// call's weights.
+/// parts' weights.
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct ExpandParts {
+    /// `EXPAND`'s `LIMIT`.
+    pub limit: u32,
     pub reached: Vec<ReachedPart>,
     /// A shard's walk hit its edge budget or candidate cap.
     pub truncated: bool,
@@ -307,20 +313,23 @@ pub struct ExpandParts {
 
 /// What one `SEARCH` sees before it weighs anything (`search_score_parts`, ADR 0159): each
 /// index's window with its raw scores, each candidate's late-interaction scores, and what
-/// `EXPAND` reached. [`normalized_score_fusion`], [`mix_rerank`] and [`score_reached`] rank them
-/// exactly as the Router ranks a query with the same weights.
+/// `EXPAND` reached. [`SearchScoreParts::ranking`] ranks them exactly as the Router ranks a query
+/// with the same weights.
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
 pub struct SearchScoreParts {
     /// The vector index the SEARCH reads, the one `ALTER VECTOR INDEX` writes tuned weights to.
     pub index_name: String,
     /// The weights the index holds now, with the request's overrides applied: the ones the parts
     /// below were collected with.
-    pub weights: crate::search_weights::SearchWeights,
+    pub weights: SearchWeights,
     /// The query's `LIMIT`: the hits `RERANK` reorders and `EXPAND` seeds from.
     pub limit: u32,
     /// The vector index's metric, which turns a distance into the score a vector-only search
     /// ranks by.
-    pub metric: crate::vector_index::VectorMetric,
+    pub metric: VectorMetric,
+    /// Every vertex the parts name, as encoded element ids, in the Router's tie order (by shard,
+    /// then shard-local id); the parts below name a vertex by its position here.
+    pub vertices: Vec<Vec<u8>>,
     /// The vector index's best `window` vertices, nearest first.
     pub vector: Vec<VectorPart>,
     /// Present for a hybrid search.
@@ -329,6 +338,119 @@ pub struct SearchScoreParts {
     pub late: Option<LateParts>,
     /// Present when the query has `EXPAND TO`.
     pub expand: Option<ExpandParts>,
+}
+
+impl SearchScoreParts {
+    /// The vertices a query over these parts returns with `weights`, best first: the search's
+    /// `LIMIT` hits, re-scored by `RERANK` when the query has it, or what `EXPAND` ranks.
+    ///
+    /// `EXPAND`'s hit scores come from the walk the Router seeded with [`Self::weights`], so
+    /// with `EXPAND` only its own weights take effect; the others must equal the parts' to
+    /// match the Router.
+    #[must_use]
+    pub fn ranking(&self, weights: SearchWeights) -> Vec<PartsVertex> {
+        if let Some(expand) = &self.expand {
+            let reached: Vec<(PartsVertex, ExpandCandidate)> = expand
+                .reached
+                .iter()
+                .map(|part| (part.vertex, part.candidate))
+                .collect();
+            let limit = usize::try_from(expand.limit).unwrap_or(usize::MAX);
+            return score_reached(&reached, weights.expand(), limit)
+                .into_iter()
+                .map(|fused| fused.key)
+                .collect();
+        }
+        let window = self.window(weights);
+        match &self.late {
+            None => window.into_iter().map(|(vertex, _)| vertex).collect(),
+            Some(late) => {
+                let passages = usize::from(weights.rerank_passages().get());
+                let best: Vec<Option<f32>> = window
+                    .iter()
+                    .map(|(vertex, _)| {
+                        late.hits
+                            .iter()
+                            .find(|hit| hit.vertex == *vertex)
+                            .and_then(|hit| best_passage(&hit.passages, passages))
+                    })
+                    .collect();
+                mix_rerank(&window, &best, weights.rerank_weight().get())
+                    .into_iter()
+                    .map(|fused| fused.key)
+                    .collect()
+            }
+        }
+    }
+
+    /// The search's first `limit` candidates, best first, with higher-is-better scores.
+    fn window(&self, weights: SearchWeights) -> Vec<(PartsVertex, f64)> {
+        let limit = usize::try_from(self.limit).unwrap_or(usize::MAX);
+        let Some(text) = &self.text else {
+            return self
+                .vector
+                .iter()
+                .take(limit)
+                .filter_map(|hit| {
+                    vector_goodness(self.metric, hit.distance).map(|score| (hit.vertex, score))
+                })
+                .collect();
+        };
+        let fused = match text.fusion {
+            PartsFusion::Rank => {
+                let vector: Vec<PartsVertex> = self.vector.iter().map(|hit| hit.vertex).collect();
+                let text: Vec<PartsVertex> = text.hits.iter().map(|hit| hit.vertex).collect();
+                reciprocal_rank_fusion(&[
+                    Ranking {
+                        keys: &vector,
+                        weight: FusionWeight::ONE,
+                    },
+                    Ranking {
+                        keys: &text,
+                        weight: FusionWeight::ONE,
+                    },
+                ])
+            }
+            PartsFusion::Score => {
+                let [vector_weight, text_weight] = FusionWeight::score_shares(weights.text_share());
+                let vector: Vec<(PartsVertex, f64)> = self
+                    .vector
+                    .iter()
+                    .map(|hit| (hit.vertex, -f64::from(hit.distance)))
+                    .collect();
+                let text: Vec<(PartsVertex, f64)> = text
+                    .hits
+                    .iter()
+                    .map(|hit| (hit.vertex, f64::from(hit.score)))
+                    .collect();
+                normalized_score_fusion(&[
+                    Scored {
+                        hits: &vector,
+                        weight: vector_weight,
+                    },
+                    Scored {
+                        hits: &text,
+                        weight: text_weight,
+                    },
+                ])
+            }
+        };
+        fused
+            .into_iter()
+            .take(limit)
+            .map(|fused| (fused.key, fused.score))
+            .collect()
+    }
+}
+
+/// A vector hit's higher-is-better score: the negated distance, or the similarity of a metric
+/// that reports one; `None` for a non-finite distance.
+#[must_use]
+pub fn vector_goodness(metric: VectorMetric, distance: f32) -> Option<f64> {
+    match metric.output_shape() {
+        VectorOutputShape::Distance => metric.to_user_distance(distance).map(|d| -f64::from(d)),
+        VectorOutputShape::Score => metric.to_user_score(distance).map(f64::from),
+    }
 }
 
 #[cfg(test)]
