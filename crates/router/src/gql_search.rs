@@ -215,6 +215,25 @@ where
 
     let (index_id, mut def) = resolve_vector_index(graph_id, &shape.index_name)?;
     if let SearchOutput::ScoreParts(request) = output {
+        // The parts are ranked again under other weights, so the statement must not fix any.
+        let fixed = shape
+            .text
+            .as_ref()
+            .is_some_and(|text| text.vector_weight.is_some() || text.text_weight.is_some())
+            || shape
+                .rerank
+                .as_ref()
+                .is_some_and(|rerank| rerank.weight_expr.is_some())
+            || shape
+                .expand
+                .as_ref()
+                .is_some_and(|expand| expand.weights_expr.is_some());
+        if fixed {
+            return Err(RouterError::InvalidArgument(
+                "search_score_parts ranks with the index's weights: remove WEIGHT and WEIGHTS"
+                    .into(),
+            ));
+        }
         def.search_weights = def.search_weights.patched(&request.weights);
     }
     let top_k = resolve_limit_u32(&shape.limit_expr, &params)?;
