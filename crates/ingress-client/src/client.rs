@@ -10,7 +10,7 @@ use std::sync::Arc;
 use gleaph_artifact_api::ArtifactTransport;
 use gleaph_artifact_api::types::{
     ArtifactError, ArtifactId, ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload,
-    ArtifactUploadChunkArgs, ReleaseActivateArgs, ReleaseActivateResult, ReleaseError,
+    ArtifactUploadChunkArgs, ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseId,
     ReleaseManifest, ReleasePublishArgs,
 };
 
@@ -79,6 +79,21 @@ impl<'a> ProvisionClient<'a> {
     pub async fn release_get_active(&self) -> Result<Option<ReleaseActivateResult>, IngressError> {
         self.ingress
             .query_value(self.provision, "release_get_active", &())
+            .await
+    }
+
+    /// Typed `release_get_manifest`: the manifest published as `release_id`, if any.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IngressError`] when the call fails in transport or its Candid encoding or
+    /// decoding fails; this method has no server-side error.
+    pub async fn release_get_manifest(
+        &self,
+        release_id: ReleaseId,
+    ) -> Result<Option<ReleaseManifest>, IngressError> {
+        self.ingress
+            .query_value(self.provision, "release_get_manifest", &(release_id,))
             .await
     }
 

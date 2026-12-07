@@ -76,11 +76,11 @@ use crate::types::{
     DictCatalogError, DictCatalogFinalizeArgs, DictCatalogStatus, DictCatalogUploadChunkArgs,
     EmbeddingModelImage, EmbeddingModelRetireArgs, GrantCreditArgs, GrantCreditError,
     GrantCreditResult, InitializeDeploymentArgs, InitializeDeploymentError, InstallError,
-    ProvisionRequest, ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseInstallArgs,
-    ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs, ReverseCreditArgs,
-    ReverseCreditError, ReverseCreditResult, RouterRegistrationAck, SelfCustodyTransferError,
-    ServiceConfig, ServiceConfigUpdateError, TakeOwnershipError, UpsertDeploymentGrantArgs,
-    WithdrawArgs, WithdrawError, WithdrawResult,
+    ProvisionRequest, ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseId,
+    ReleaseInstallArgs, ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs,
+    ReverseCreditArgs, ReverseCreditError, ReverseCreditResult, RouterRegistrationAck,
+    SelfCustodyTransferError, ServiceConfig, ServiceConfigUpdateError, TakeOwnershipError,
+    UpsertDeploymentGrantArgs, WithdrawArgs, WithdrawError, WithdrawResult,
 };
 use ic_cdk_macros::{init, post_upgrade, query, update};
 
@@ -322,6 +322,11 @@ fn release_get_active() -> Option<ReleaseActivateResult> {
 }
 
 #[query]
+fn release_get_manifest(release_id: ReleaseId) -> Option<ReleaseManifest> {
+    handlers::release_get_manifest_handler(&release_id)
+}
+
+#[query]
 fn embedding_model_image() -> Option<EmbeddingModelImage> {
     handlers::embedding_model_image_handler()
 }
@@ -392,7 +397,7 @@ mod candid_export {
         DictCatalogUploadChunkArgs, EmbeddingModelImage, EmbeddingModelRetireArgs, GrantCreditArgs,
         GrantCreditError, GrantCreditResult, InitializeDeploymentArgs, InitializeDeploymentError,
         InstallError, Principal, ProvisionIngressResult, ProvisionJobView, ProvisionRequest,
-        ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseInstallArgs,
+        ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs,
         ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs, ReverseCreditArgs,
         ReverseCreditError, ReverseCreditResult, RouterRegistrationAck,
         RouterRegistrationAckResult, SelfCustodyTransferError, ServiceConfig,

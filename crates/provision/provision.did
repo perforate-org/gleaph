@@ -1046,6 +1046,7 @@ service : (ProvisionInitArgs) -> {
   quote_admission : (nat32) -> (Result_22) query;
   release_activate : (ReleaseActivateArgs) -> (Result_23);
   release_get_active : () -> (opt ReleaseActivateResult) query;
+  release_get_manifest : (text) -> (opt ReleaseManifest) query;
   release_install : (ReleaseInstallArgs) -> (Result_24);
   release_publish : (ReleasePublishArgs) -> (Result_25);
   repair_failed_deployment_canisters : (principal) -> (Result_26);

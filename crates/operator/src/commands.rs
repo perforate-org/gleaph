@@ -8,8 +8,11 @@
 use std::path::{Path, PathBuf};
 
 use gleaph_artifact_api::driver::{IngestError, IngestOutcome, ingest_artifact};
-use gleaph_artifact_api::pipeline::plan_artifact;
-use gleaph_artifact_api::types::{ArtifactId, ArtifactUploadState, ReleaseActivateArgs, ReleaseId};
+use gleaph_artifact_api::pipeline::{ArtifactPlan, plan_artifact};
+use gleaph_artifact_api::types::{
+    ArtifactId, ArtifactUploadState, CanisterKind, ReleaseActivateArgs, ReleaseId, ReleaseManifest,
+    ReleasePublishArgs,
+};
 
 use crate::cli::{
     ArtifactCommand, ArtifactIngestArgs, ArtifactStatusArgs, AuditCommand, BillingCommand,
@@ -19,8 +22,8 @@ use crate::cli::{
     DeploymentReconcileArgs, DeploymentRepairArgs, DeploymentResumeArgs, DeploymentSetOwnerArgs,
     DeploymentShowArgs, DeploymentSuspendArgs, DeploymentTakeOwnershipArgs,
     DeploymentTerminationArgs, DeploymentTransferSelfCustodyArgs, GrantCommand, GrantUpsertArgs,
-    ReleaseActivateCliArgs, ReleaseCommand, ReleasePublishCliArgs, TreasuryCommand,
-    TreasuryStatusArgs, TreasuryWithdrawArgs,
+    ReleaseActivateCliArgs, ReleaseCommand, ReleaseEmbeddingModelArgs, ReleasePublishCliArgs,
+    TreasuryCommand, TreasuryStatusArgs, TreasuryWithdrawArgs,
 };
 use crate::encoding::{
     artifact_id_label, kind_name, parse_hex_blob, parse_kind, parse_sha256_hex, to_hex,
@@ -143,6 +146,9 @@ pub async fn execute(command: Command, connection: &Connection) -> Result<(), Op
             run_release_activate(connection, args).await
         }
         Command::Release(ReleaseCommand::GetActive) => run_release_get_active(connection).await,
+        Command::Release(ReleaseCommand::EmbeddingModel(args)) => {
+            run_release_embedding_model(connection, args).await
+        }
         Command::Canister(CanisterCommand::Install(args)) => {
             run_canister_install(connection, args).await
         }
@@ -257,6 +263,34 @@ async fn run_ingest(
 
     let ingress = connection.connect_ingress().await?;
     let mut client = ProvisionClient::new(&ingress, connection.provision());
+    match upload(&mut client, &plan).await? {
+        Verification::Verified => Ok(()),
+        Verification::StillRunning => {
+            println!(
+                "verification is still running server-side after {} polls; re-run \
+                 `gleaph-operator artifact status --kind {} --version {} --sha256 {}` later",
+                VERIFICATION_POLLS,
+                kind_name(plan.artifact_id.canister_kind),
+                plan.artifact_id.semantic_version,
+                to_hex(&plan.artifact_id.sha256)
+            );
+            Ok(())
+        }
+    }
+}
+
+/// Where an upload stands when [`upload`] returns.
+enum Verification {
+    Verified,
+    StillRunning,
+}
+
+/// Uploads a planned artifact through the shared driver, printing chunk progress, and polls a
+/// fully chunked but unverified one until Provision settles it or the polls run out.
+async fn upload(
+    client: &mut ProvisionClient<'_>,
+    plan: &ArtifactPlan<'_>,
+) -> Result<Verification, OperatorError> {
     // Typed preflight: surfaces endpoint/identity/authorization problems through the normal
     // error channel before the driver takes over.
     let _preflight = client.artifact_status(plan.artifact_id.clone()).await?;
@@ -268,13 +302,13 @@ async fn run_ingest(
         }));
     }
 
-    match ingest_artifact(&plan, &client).await? {
+    match ingest_artifact(plan, &*client).await? {
         IngestOutcome::Verified { verified_at_ns } => {
             print_verified(&plan.artifact_id, verified_at_ns);
-            Ok(())
+            Ok(Verification::Verified)
         }
         IngestOutcome::AwaitingVerification { artifact_id } => {
-            poll_verification(&client, &artifact_id).await
+            poll_verification(client, &artifact_id).await
         }
     }
 }
@@ -283,7 +317,7 @@ async fn run_ingest(
 async fn poll_verification(
     client: &ProvisionClient<'_>,
     artifact_id: &ArtifactId,
-) -> Result<(), OperatorError> {
+) -> Result<Verification, OperatorError> {
     for _ in 0..VERIFICATION_POLLS {
         tokio::time::sleep(VERIFICATION_POLL_DELAY).await;
         let status = client.artifact_status(artifact_id.clone()).await?;
@@ -291,12 +325,12 @@ async fn poll_verification(
             // Verified uploads reclaim their row: `None` means done.
             None => {
                 print_verified(artifact_id, None);
-                return Ok(());
+                return Ok(Verification::Verified);
             }
             Some(upload) => match upload.state {
                 ArtifactUploadState::Verified { verified_at_ns } => {
                     print_verified(artifact_id, Some(verified_at_ns));
-                    return Ok(());
+                    return Ok(Verification::Verified);
                 }
                 ArtifactUploadState::Failed { reason } => {
                     return Err(IngestError::UploadFailed { reason }.into());
@@ -305,15 +339,95 @@ async fn poll_verification(
             },
         }
     }
+    Ok(Verification::StillRunning)
+}
+
+/// The first bytes of an embedding model image (`glev_infer::assets::MAGIC`).
+const EMBEDDING_IMAGE_MAGIC: &[u8; 8] = b"GLEVEMB1";
+
+/// `release embedding-model`: upload the image, then publish the active release's code artifacts
+/// with it as the next release.
+async fn run_release_embedding_model(
+    connection: &Connection,
+    args: ReleaseEmbeddingModelArgs,
+) -> Result<(), OperatorError> {
+    let bytes = std::fs::read(&args.image).map_err(|error| {
+        OperatorError::Message(format!("read image {}: {error}", args.image.display()))
+    })?;
+    if !bytes.starts_with(EMBEDDING_IMAGE_MAGIC) {
+        return Err(OperatorError::Message(format!(
+            "{} is not an embedding model image (GLEVEMB1); write one with glev's \
+             `export_embedding_pack --image`",
+            args.image.display()
+        )));
+    }
+    let plan = plan_artifact(&bytes, CanisterKind::EmbeddingModel, &args.model)?;
+    println!("planned artifact: {}", artifact_id_label(&plan.artifact_id));
+
+    let ingress = connection.connect_ingress().await?;
+    let mut client = ProvisionClient::new(&ingress, connection.provision());
+    let active = client.release_get_active().await?.ok_or_else(|| {
+        OperatorError::Message(
+            "no active release to take the code artifacts from; publish and activate one first"
+                .to_owned(),
+        )
+    })?;
+    let base = client
+        .release_get_manifest(active.release_id.clone())
+        .await?
+        .ok_or_else(|| {
+            OperatorError::Message(format!(
+                "Provision has no manifest for the active release {:?}",
+                active.release_id.0
+            ))
+        })?;
+    if let Verification::StillRunning = upload(&mut client, &plan).await? {
+        return Err(OperatorError::Message(format!(
+            "the image is uploaded but still verifying; run this command again once \
+             `gleaph-operator artifact status --kind EmbeddingModel --version {} --sha256 {}` \
+             reports it verified",
+            plan.artifact_id.semantic_version,
+            to_hex(&plan.artifact_id.sha256)
+        )));
+    }
+    let manifest = client
+        .release_publish(with_embedding_model(
+            &base,
+            plan.artifact_id.clone(),
+            ReleaseId(args.release_id),
+        ))
+        .await??;
     println!(
-        "verification is still running server-side after {} polls; re-run \
-         `gleaph-operator artifact status --kind {} --version {} --sha256 {}` later",
-        VERIFICATION_POLLS,
-        kind_name(artifact_id.canister_kind),
-        artifact_id.semantic_version,
-        to_hex(&artifact_id.sha256)
+        "published release {:?}: the code of {:?} with embedding model {}",
+        manifest.release_id.0,
+        base.release_id.0,
+        artifact_id_label(&plan.artifact_id)
+    );
+    println!(
+        "next: `gleaph-operator release activate --release-id {}`, then \
+         `gleaph-operator canister install --kind Inference --mode upgrade --target <inference>` \
+         for each deployment; it keeps the image it had beside the new one (ADR 0155)",
+        manifest.release_id.0
     );
     Ok(())
+}
+
+/// Publish arguments for a release with `base`'s code artifacts and `model` as its embedding
+/// model.
+fn with_embedding_model(
+    base: &ReleaseManifest,
+    model: ArtifactId,
+    release_id: ReleaseId,
+) -> ReleasePublishArgs {
+    let mut artifact_ids: Vec<ArtifactId> = CanisterKind::CODE
+        .iter()
+        .filter_map(|kind| base.code_artifact(*kind).cloned())
+        .collect();
+    artifact_ids.push(model);
+    ReleasePublishArgs {
+        artifact_ids,
+        release_id,
+    }
 }
 
 fn print_verified(artifact_id: &ArtifactId, verified_at_ns: Option<u64>) {
@@ -1352,4 +1466,43 @@ async fn run_deployment_show(
     );
     println!("credit_cycles: {}", record.credit_cycles);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(kind: CanisterKind, version: &str) -> ArtifactId {
+        ArtifactId::new(kind, version.to_owned(), [7; 32])
+    }
+
+    #[test]
+    fn an_embedding_model_release_keeps_the_base_code_and_replaces_the_model() {
+        let base = ReleaseManifest {
+            graph_artifact: id(CanisterKind::Graph, "1"),
+            router_artifact: id(CanisterKind::Router, "1"),
+            vector_canister_artifact: id(CanisterKind::VectorCanister, "1"),
+            release_id: ReleaseId("base".to_owned()),
+            text_canister_artifact: id(CanisterKind::TextCanister, "1"),
+            property_index_artifact: id(CanisterKind::PropertyIndex, "1"),
+            inference_artifact: id(CanisterKind::Inference, "1"),
+            embedding_model_artifact: Some(id(CanisterKind::EmbeddingModel, "old@1")),
+        };
+        let model = id(CanisterKind::EmbeddingModel, "new@2");
+        let args = with_embedding_model(&base, model.clone(), ReleaseId("next".to_owned()));
+        assert_eq!(args.release_id.0, "next");
+        assert_eq!(args.artifact_ids.len(), CanisterKind::CODE.len() + 1);
+        for kind in CanisterKind::CODE {
+            assert_eq!(
+                args.artifact_ids.iter().find(|a| a.canister_kind == kind),
+                base.code_artifact(kind)
+            );
+        }
+        let models: Vec<_> = args
+            .artifact_ids
+            .iter()
+            .filter(|a| a.canister_kind == CanisterKind::EmbeddingModel)
+            .collect();
+        assert_eq!(models, [&model]);
+    }
 }

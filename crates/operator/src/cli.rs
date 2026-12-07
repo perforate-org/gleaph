@@ -562,6 +562,22 @@ pub enum ReleaseCommand {
     Activate(ReleaseActivateCliArgs),
     /// Print the currently active release, if any.
     GetActive,
+    /// Upload an embedding model image and publish a release that is the active one with this
+    /// model (ADR 0148, 0155); `release activate` and an Inference install relay it.
+    EmbeddingModel(ReleaseEmbeddingModelArgs),
+}
+
+/// Arguments of `release embedding-model`.
+#[derive(Debug, clap::Args)]
+pub struct ReleaseEmbeddingModelArgs {
+    /// `GLEVEMB1` model image (`export_embedding_pack --image` in glev).
+    pub image: PathBuf,
+    /// Model name as DDL names it, with an optional `@revision` (`bekko-embedding-v1-a8m@2`).
+    #[arg(long, value_name = "NAME[@REV]")]
+    pub model: String,
+    /// Identifier of the release to publish.
+    #[arg(long, value_name = "ID")]
+    pub release_id: String,
 }
 
 /// Arguments of `release publish`.
@@ -805,6 +821,24 @@ mod tests {
             parse(&["release", "get-active"]).command,
             Command::Release(ReleaseCommand::GetActive)
         ));
+
+        let cli = parse(&[
+            "release",
+            "embedding-model",
+            "a8m.glevemb1",
+            "--model",
+            "bekko-embedding-v1-a8m@2",
+            "--release-id",
+            "rel-10",
+        ]);
+        match cli.command {
+            Command::Release(ReleaseCommand::EmbeddingModel(args)) => {
+                assert_eq!(args.image, PathBuf::from("a8m.glevemb1"));
+                assert_eq!(args.model, "bekko-embedding-v1-a8m@2");
+                assert_eq!(args.release_id, "rel-10");
+            }
+            other => panic!("wrong command mapping: {other:?}"),
+        }
     }
 
     #[test]

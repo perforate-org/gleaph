@@ -2205,6 +2205,22 @@ fn release_get_active_returns_none_when_no_release() {
     assert_eq!(active.previous_release_id, None);
 }
 
+/// `release_get_manifest` returns what `release_publish` stored, and `None` for an unknown id.
+#[test]
+fn release_get_manifest_reads_a_published_release() {
+    reset_all_maps();
+    seed_bootstrap();
+    let r = release_id("release-manifest");
+    publish_compatible_release(r.clone());
+
+    let manifest =
+        crate::canister::handlers::release_get_manifest_handler(&r).expect("published manifest");
+    assert_eq!(manifest.release_id, r);
+    assert!(
+        crate::canister::handlers::release_get_manifest_handler(&release_id("absent")).is_none()
+    );
+}
+
 /// Block on an immediately-ready future without adding an async runtime dependency.
 fn block_on<F: Future>(f: F) -> F::Output {
     let waker = Waker::noop();

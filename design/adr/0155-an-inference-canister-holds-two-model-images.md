@@ -17,3 +17,4 @@ The image SHA-256 pins the weights and tokenizer. The arithmetic that runs them 
 - `VectorIndexDefRecord`, `VectorIndexInfo` and `AdminIngestVertexEmbeddingBatchArgs` gained `model_image`; an ingestion into an index with a model must name its image.
 - Provision can now upgrade any canister kind through `release_install`, not only the inference canister.
 - The old index's documents must be embedded again with the new image; nothing converts vectors between images.
+- An operator publishes a new image with `gleaph-operator release embedding-model IMAGE --model NAME[@REV] --release-id ID`: it uploads the image as an `EmbeddingModel` artifact and publishes the active release's code artifacts (read with Provision's `release_get_manifest`) with it. Activation and the Inference upgrade stay separate steps. glev's `export_embedding_pack --image` writes the image.
