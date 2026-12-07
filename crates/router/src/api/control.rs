@@ -369,6 +369,18 @@ fn list_graphs() -> Result<Vec<types::GraphSummary>, RouterError> {
     RouterStore::new().list_graph_summaries(msg_caller())
 }
 
+/// `gleaph search tune` (ADR 0159): the raw parts of a query's `SEARCH` (both windows' scores,
+/// passage `MaxSim`, what `EXPAND` reached) under `weights` over the index's own. Needs
+/// `MANAGE_CATALOG`.
+#[query(composite = true)]
+async fn search_score_parts(
+    query: String,
+    params: Vec<u8>,
+    weights: gleaph_graph_kernel::search_weights::SearchWeightsPatch,
+) -> Result<gleaph_graph_kernel::search_scoring::SearchScoreParts, RouterError> {
+    crate::gql::search_score_parts(query, params, weights).await
+}
+
 /// Best-effort graph-level operational snapshot (ADR 0056): shard reachability, index-sync
 /// convergence, and vector-index health summary. Composite query: probes every shard's index-sync
 /// status (reachability + convergence) and summarizes vector-index health. Per-shard and physical

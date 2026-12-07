@@ -216,11 +216,9 @@ pub(crate) struct LateRerankRequest {
     pub(crate) passages: u32,
 }
 
-/// Each hit's late-interaction score (`MaxSim` of its best scored passage), in request order;
-/// `None` for a hit with no stored token vectors.
-pub(crate) async fn late_rerank(
-    request: LateRerankRequest,
-) -> Result<Vec<Option<f32>>, RouterError> {
+/// Each hit's `MaxSim` per scored passage, nearest to the query first, in request order; empty
+/// for a hit with no stored token vectors.
+pub(crate) async fn late_rerank(request: LateRerankRequest) -> Result<Vec<Vec<f32>>, RouterError> {
     let canister = inference_canister(request.model, "RERANK")?;
     let tokens = match request.query_tokens {
         RerankQuery::Tokens(tokens) => tokens,
@@ -242,7 +240,7 @@ pub(crate) async fn late_rerank(
     .await
     .map_err(RouterError::Internal)?;
     if tails.passages.is_empty() {
-        return Ok(vec![None; request.subjects.len()]);
+        return Ok(vec![Vec::new(); request.subjects.len()]);
     }
     let owners: Vec<VectorSubject> = tails.passages.iter().map(|p| p.subject).collect();
     let scores = late_scores(
@@ -255,15 +253,16 @@ pub(crate) async fn late_rerank(
         },
     )
     .await?;
-    Ok(best_per_subject(&request.subjects, &owners, &scores))
+    Ok(scores_per_subject(&request.subjects, &owners, &scores))
 }
 
-/// The best score of each subject's passages, in `subjects` order.
-fn best_per_subject(
+/// Each subject's passage scores, in `subjects` order; the vector canister returns a subject's
+/// passages nearest first, and this keeps that order.
+fn scores_per_subject(
     subjects: &[VectorSubject],
     owners: &[VectorSubject],
     scores: &[f32],
-) -> Vec<Option<f32>> {
+) -> Vec<Vec<f32>> {
     subjects
         .iter()
         .map(|subject| {
@@ -272,7 +271,7 @@ fn best_per_subject(
                 .zip(scores)
                 .filter(|(owner, _)| *owner == subject)
                 .map(|(_, score)| *score)
-                .reduce(f32::max)
+                .collect()
         })
         .collect()
 }
@@ -351,18 +350,18 @@ mod tests {
     }
 
     #[test]
-    fn a_hit_scores_its_best_passage() {
+    fn each_hit_keeps_its_passage_scores_in_order() {
         let hit = |vertex_id| VectorSubject::Vertex {
             shard_id: gleaph_graph_kernel::federation::ShardId::new(0),
             vertex_id,
         };
         assert_eq!(
-            best_per_subject(
+            scores_per_subject(
                 &[hit(1), hit(2), hit(3)],
                 &[hit(1), hit(1), hit(3)],
                 &[0.5, 0.75, 0.25]
             ),
-            vec![Some(0.75), None, Some(0.25)]
+            vec![vec![0.5, 0.75], vec![], vec![0.25]]
         );
     }
 

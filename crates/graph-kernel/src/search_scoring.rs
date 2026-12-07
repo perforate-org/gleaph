@@ -1,4 +1,7 @@
-//! Fusion of ranked candidate lists, for hybrid `SEARCH` (ADR 0153).
+//! How `SEARCH` scores its candidates once the indexes have answered: the fusion of a hybrid
+//! search (ADR 0153), `RERANK`'s mix (ADR 0157) and `EXPAND`'s score (ADR 0156). The Router ranks
+//! live queries with these functions and `gleaph search tune` re-ranks the parts the Router
+//! returns with them (ADR 0159), so a tuned weight ranks offline exactly as it will online.
 //!
 //! A hybrid search ranks the same vertices twice, once by vector similarity and once by BM25,
 //! and the two scores live on unrelated scales (a cosine score in `[-1, 1]`, an unbounded BM25
@@ -14,51 +17,57 @@
 
 use std::collections::BTreeMap;
 
-use gleaph_graph_kernel::search_weights::TextShare;
+use candid::CandidType;
+use serde::{Deserialize, Serialize};
+
+use crate::search_expand::{ExpandCandidate, ExpandWeights};
+use crate::search_weights::TextShare;
 
 /// The rank constant `k` of RRF. 60 is the value of the original paper and the default of
 /// `Elasticsearch`, `OpenSearch` and Azure AI Search; it damps the gap between the first ranks so
 /// that one list's top hit does not outweigh agreement between the lists.
-pub(crate) const RRF_RANK_CONSTANT: u32 = 60;
+pub const RRF_RANK_CONSTANT: u32 = 60;
 
 /// How much one list's ranks count: a finite, positive factor on `1 / (k + r)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct FusionWeight(f64);
+pub struct FusionWeight(f64);
 
 impl FusionWeight {
     /// The weight of a list without a `WEIGHT` under rank fusion.
-    pub(crate) const ONE: Self = Self(1.0);
+    pub const ONE: Self = Self(1.0);
 
     /// The vector and TEXT lists' weights of a score fusion that gives TEXT `share`.
-    pub(crate) fn score_shares(share: TextShare) -> [Self; 2] {
+    #[must_use]
+    pub fn score_shares(share: TextShare) -> [Self; 2] {
         [Self(share.vector()), Self(share.text())]
     }
 
     /// `value` as a weight, or `None` when it is not finite and positive.
-    pub(crate) fn new(value: f64) -> Option<Self> {
+    #[must_use]
+    pub fn new(value: f64) -> Option<Self> {
         (value.is_finite() && value > 0.0).then_some(Self(value))
     }
 }
 
 /// One best-first list to fuse and its weight.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Ranking<'a, K> {
-    pub(crate) keys: &'a [K],
-    pub(crate) weight: FusionWeight,
+pub struct Ranking<'a, K> {
+    pub keys: &'a [K],
+    pub weight: FusionWeight,
 }
 
 /// One best-first list with each key's own score (higher is better) and its weight.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Scored<'a, K> {
-    pub(crate) hits: &'a [(K, f64)],
-    pub(crate) weight: FusionWeight,
+pub struct Scored<'a, K> {
+    pub hits: &'a [(K, f64)],
+    pub weight: FusionWeight,
 }
 
 /// One fused candidate and its fused score.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Fused<K> {
-    pub(crate) key: K,
-    pub(crate) score: f64,
+pub struct Fused<K> {
+    pub key: K,
+    pub score: f64,
 }
 
 /// What 1-based rank `rank` earns in a list of weight `weight`.
@@ -70,7 +79,8 @@ fn contribution(rank: usize, weight: FusionWeight) -> f64 {
 
 /// Fuses best-first `rankings` into one list ordered by RRF score descending, then key
 /// ascending. A key repeated within one ranking counts at its first (best) position only.
-pub(crate) fn reciprocal_rank_fusion<K: Ord + Copy>(rankings: &[Ranking<'_, K>]) -> Vec<Fused<K>> {
+#[must_use]
+pub fn reciprocal_rank_fusion<K: Ord + Copy>(rankings: &[Ranking<'_, K>]) -> Vec<Fused<K>> {
     let mut scores: BTreeMap<K, f64> = BTreeMap::new();
     for ranking in rankings {
         let mut seen = std::collections::BTreeSet::new();
@@ -94,7 +104,8 @@ pub(crate) fn reciprocal_rank_fusion<K: Ord + Copy>(rankings: &[Ranking<'_, K>])
 /// descending, then key ascending. Within a list the best score maps to 1 and the worst to 0;
 /// a list whose scores are all equal maps every key to 1. A key repeated within one list counts
 /// at its first occurrence only. Non-finite scores are ignored.
-pub(crate) fn normalized_score_fusion<K: Ord + Copy>(lists: &[Scored<'_, K>]) -> Vec<Fused<K>> {
+#[must_use]
+pub fn normalized_score_fusion<K: Ord + Copy>(lists: &[Scored<'_, K>]) -> Vec<Fused<K>> {
     let mut scores: BTreeMap<K, f64> = BTreeMap::new();
     for list in lists {
         let mut seen = std::collections::BTreeSet::new();
@@ -124,6 +135,200 @@ pub(crate) fn normalized_score_fusion<K: Ord + Copy>(lists: &[Scored<'_, K>]) ->
         .collect();
     fused.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.key.cmp(&b.key)));
     fused
+}
+
+/// Min-max scaled into `[0, 1]`; every value is 1 when they are all equal.
+fn min_max(values: impl Iterator<Item = f64> + Clone) -> impl Fn(f64) -> f64 {
+    let (low, high) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| {
+        (low.min(v), high.max(v))
+    });
+    let span = high - low;
+    move |v| if span > 0.0 { (v - low) / span } else { 1.0 }
+}
+
+/// `RERANK`'s order: `(1 - weight)·minmax(search score) + weight·minmax(MaxSim)` over the window,
+/// best first, ties keeping the search's order. `window` is best first with higher-is-better
+/// scores; `late` holds each hit's `MaxSim` in window order, and a hit without token vectors takes
+/// the window's lowest.
+#[must_use]
+pub fn mix_rerank<K: Copy>(
+    window: &[(K, f64)],
+    late: &[Option<f32>],
+    weight: f64,
+) -> Vec<Fused<K>> {
+    let search = min_max(window.iter().map(|&(_, v)| v));
+    let late_values = late.iter().flatten().map(|&v| f64::from(v));
+    let floor = late_values.clone().fold(f64::INFINITY, f64::min);
+    let maxsim = min_max(late_values);
+    let mut mixed: Vec<Fused<K>> = window
+        .iter()
+        .zip(late.iter().copied().chain(std::iter::repeat(None)))
+        .map(|(&(key, value), late)| {
+            let late = late.map_or(
+                if floor.is_finite() {
+                    maxsim(floor)
+                } else {
+                    0.0
+                },
+                |v| maxsim(f64::from(v)),
+            );
+            Fused {
+                key,
+                score: (1.0 - weight) * search(value) + weight * late,
+            }
+        })
+        .collect();
+    mixed.sort_by(|a, b| b.score.total_cmp(&a.score));
+    mixed
+}
+
+/// A hit's `MaxSim` when `RERANK` scores its first `passages` passages, nearest to the query
+/// first: the best of them, `None` without any.
+#[must_use]
+pub fn best_passage(scores: &[f32], passages: usize) -> Option<f32> {
+    scores.iter().take(passages).copied().reduce(f32::max)
+}
+
+/// The floor a search's worst hit is scaled to, so that every hit seeds the walk: the graph
+/// seeds only hits with a positive score.
+pub const EXPAND_HIT_FLOOR: f64 = 0.05;
+
+/// The hits that seed `EXPAND`, best first, with their higher-is-better scores scaled into
+/// `[EXPAND_HIT_FLOOR, 1]` over those hits.
+#[must_use]
+pub fn seed_scores<K: Copy>(hits: &[(K, f64)]) -> Vec<(K, f64)> {
+    let scale = min_max(hits.iter().map(|&(_, v)| v));
+    hits.iter()
+        .map(|&(key, v)| (key, EXPAND_HIT_FLOOR + (1.0 - EXPAND_HIT_FLOOR) * scale(v)))
+        .collect()
+}
+
+/// `EXPAND`'s order over every shard's reached vertices, best first, ties by key, the best
+/// `limit` kept: `hit score + pagerank·minmax(page rank) + adjacent·[neighbours a seed]`. A walk
+/// whose page ranks are all equal adds nothing for page rank.
+#[must_use]
+pub fn score_reached<K: Ord + Copy>(
+    reached: &[(K, ExpandCandidate)],
+    weights: ExpandWeights,
+    limit: usize,
+) -> Vec<Fused<K>> {
+    let (low, high) = reached
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (_, c)| {
+            (low.min(c.pagerank), high.max(c.pagerank))
+        });
+    let span = high - low;
+    let mut scored: Vec<Fused<K>> = reached
+        .iter()
+        .map(|&(key, candidate)| {
+            let pagerank = if span > 0.0 {
+                (candidate.pagerank - low) / span
+            } else {
+                0.0
+            };
+            let adjacent = if candidate.adjacent { 1.0 } else { 0.0 };
+            Fused {
+                key,
+                score: candidate.hit_score
+                    + weights.pagerank.get() * pagerank
+                    + weights.adjacent.get() * adjacent,
+            }
+        })
+        .collect();
+    scored.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.key.cmp(&b.key)));
+    scored.truncate(limit);
+    scored
+}
+
+/// The fusion of a hybrid search, as `search_score_parts` reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub enum PartsFusion {
+    /// `FUSE BY SCORE`: min-max normalized scores, weighted by the TEXT share.
+    Score,
+    /// `FUSE BY RANK`: reciprocal rank fusion, equal weights.
+    Rank,
+}
+
+/// A vector hit of a `search_score_parts` window: the vertex's encoded element id and the
+/// index's internal distance (smaller is nearer under every metric).
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct VectorPart {
+    pub element_id: Vec<u8>,
+    pub distance: f32,
+}
+
+/// A TEXT hit of a `search_score_parts` window: the vertex and its BM25 score.
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct TextPart {
+    pub element_id: Vec<u8>,
+    pub score: u32,
+}
+
+/// A vertex's `MaxSim` per passage, nearest to the query first; empty without token vectors.
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct LatePart {
+    pub element_id: Vec<u8>,
+    pub passages: Vec<f32>,
+}
+
+/// A vertex `EXPAND` reached and what the walk found about it.
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct ReachedPart {
+    pub element_id: Vec<u8>,
+    pub candidate: ExpandCandidate,
+}
+
+/// The hybrid side of [`SearchScoreParts`].
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct TextParts {
+    pub fusion: PartsFusion,
+    /// The TEXT index's best `window` vertices, best first.
+    pub hits: Vec<TextPart>,
+}
+
+/// The `RERANK` side of [`SearchScoreParts`].
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct LateParts {
+    /// How many passages each vertex reports: at most the largest `rerank_passages`, fewer
+    /// when the windows are wide (a call reads at most 400 passages).
+    pub passages: u32,
+    /// Every vertex of the vector and TEXT windows, the vector window's first.
+    pub hits: Vec<LatePart>,
+}
+
+/// The `EXPAND` side of [`SearchScoreParts`]: the walk seeded by the search ranked with the
+/// call's weights.
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct ExpandParts {
+    pub reached: Vec<ReachedPart>,
+    /// A shard's walk hit its edge budget or candidate cap.
+    pub truncated: bool,
+}
+
+/// What one `SEARCH` sees before it weighs anything (`search_score_parts`, ADR 0159): each
+/// index's window with its raw scores, each candidate's late-interaction scores, and what
+/// `EXPAND` reached. [`normalized_score_fusion`], [`mix_rerank`] and [`score_reached`] rank them
+/// exactly as the Router ranks a query with the same weights.
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct SearchScoreParts {
+    /// The vector index the SEARCH reads, the one `ALTER VECTOR INDEX` writes tuned weights to.
+    pub index_name: String,
+    /// The weights the index holds now, with the request's overrides applied: the ones the parts
+    /// below were collected with.
+    pub weights: crate::search_weights::SearchWeights,
+    /// The query's `LIMIT`: the hits `RERANK` reorders and `EXPAND` seeds from.
+    pub limit: u32,
+    /// The vector index's metric, which turns a distance into the score a vector-only search
+    /// ranks by.
+    pub metric: crate::vector_index::VectorMetric,
+    /// The vector index's best `window` vertices, nearest first.
+    pub vector: Vec<VectorPart>,
+    /// Present for a hybrid search.
+    pub text: Option<TextParts>,
+    /// Present when the query has `RERANK`.
+    pub late: Option<LateParts>,
+    /// Present when the query has `EXPAND TO`.
+    pub expand: Option<ExpandParts>,
 }
 
 #[cfg(test)]
@@ -264,5 +469,14 @@ mod tests {
         assert_eq!(keys(&fused), vec![1, 3]);
         assert_eq!(fused[0].score, 1.0);
         assert_eq!(fused[1].score, 0.0);
+    }
+
+    #[test]
+    fn a_hit_takes_its_best_of_the_first_passages() {
+        let scores = [0.25, 0.75, 0.5];
+        assert_eq!(best_passage(&scores, 1), Some(0.25));
+        assert_eq!(best_passage(&scores, 2), Some(0.75));
+        assert_eq!(best_passage(&scores, 8), Some(0.75));
+        assert_eq!(best_passage(&[], 2), None);
     }
 }
