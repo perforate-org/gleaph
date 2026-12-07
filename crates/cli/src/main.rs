@@ -23,7 +23,7 @@ use gleaph_cli::{
     migration::{self, MigrationDirArgs, MigrationError},
     network,
     prepared::{self, PreparedDirArgs, RouterPreparedTransport},
-    remote, text_index, vector,
+    remote, search_tune, text_index, vector,
 };
 use gleaph_graph_kernel::plan_exec::ReadMode;
 
@@ -107,6 +107,9 @@ enum TopLevelCommand {
     TextIndex(text_index::TextIndexArgs),
     /// Run one read-only GQL query through Router.
     Gql(gql::GqlArgs),
+    /// Tune a vector index's search weights to labelled questions.
+    #[command(subcommand)]
+    Search(SearchCommand),
     /// Answer a natural-language question by executing a read-only prepared query.
     Ask(ask::AskArgs),
     /// Interpret a natural-language question without executing anything.
@@ -243,6 +246,13 @@ enum MigrationCommand {
     Status(RemoteMigrationArgs),
     /// Apply pending migrations through Router in parent order.
     Apply(RemoteMigrationArgs),
+}
+
+#[derive(Debug, Subcommand)]
+enum SearchCommand {
+    /// Fit the hybrid TEXT share, RERANK's weight and passages, or EXPAND's weights of the
+    /// statement's vector index to labelled questions; `--apply` writes the adopted values.
+    Tune(search_tune::SearchTuneArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -560,6 +570,33 @@ fn dispatch(
                     println!("{table}");
                 }
                 println!("{} rows", result.row_count);
+            }
+            Ok(())
+        }
+        TopLevelCommand::Search(SearchCommand::Tune(args)) => {
+            let remote = required_remote(
+                args.canister.as_deref(),
+                args.network.as_deref(),
+                args.identity.as_deref(),
+                Some(args.fetch_root_key),
+                env,
+                loaded,
+            )?;
+            let transport = remote::RemoteTransport::connect(
+                &remote.canister,
+                &remote.network,
+                remote.identity.as_deref(),
+                remote.fetch_root_key,
+                remote.project_root.as_deref(),
+            )
+            .map_err(CliError::Message)?;
+            let outcome = search_tune::execute(&args, &transport).map_err(CliError::Message)?;
+            if args.json {
+                let json = serde_json::to_string_pretty(&outcome)
+                    .map_err(|error| CliError::Message(format!("encode report: {error}")))?;
+                println!("{json}");
+            } else {
+                println!("{}", search_tune::render(&outcome));
             }
             Ok(())
         }

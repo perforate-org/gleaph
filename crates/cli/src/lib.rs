@@ -60,6 +60,7 @@ pub mod prepared;
 pub mod progress;
 pub mod remote;
 pub mod routing_log;
+pub mod search_tune;
 pub mod slots;
 pub mod text_index;
 pub mod vector;
