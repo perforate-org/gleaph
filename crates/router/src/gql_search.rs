@@ -39,6 +39,7 @@ use gleaph_graph_kernel::plan_exec::{
 use gleaph_graph_kernel::search_expand::{
     self, ExpandCandidate, ExpandHit, ExpandHops, ExpandWeight, ExpandWeights, SearchExpandArgs,
 };
+use gleaph_graph_kernel::search_weights::TextShare;
 use gleaph_graph_kernel::vector_index::{
     MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorMetric, VectorOutputShape,
     VectorSearchHit, VectorSearchRequest, VectorSubject,
@@ -223,7 +224,7 @@ where
     let expand = shape
         .expand
         .as_ref()
-        .map(|expand| resolve_expand(expand, &params, def.expand_weights))
+        .map(|expand| resolve_expand(expand, &params, def.search_weights.expand()))
         .transpose()?;
     let mut rerank = shape
         .rerank
@@ -469,18 +470,18 @@ struct HybridWeights {
 }
 
 impl HybridWeights {
-    /// The weights of rankings without a `WEIGHT`: equal under rank fusion, 0.7 / 0.3 for the
-    /// vector / TEXT scores under score fusion (ADR 0153).
-    const fn defaults(fusion: SearchFusion) -> Self {
+    /// The weights of rankings without a `WEIGHT`: equal under rank fusion, the vector index's
+    /// TEXT share and the rest under score fusion (ADR 0153, ADR 0159).
+    fn defaults(fusion: SearchFusion, share: TextShare) -> Self {
         match fusion {
             SearchFusion::Rank => Self {
                 vector: FusionWeight::ONE,
                 text: FusionWeight::ONE,
             },
-            SearchFusion::Score => Self {
-                vector: FusionWeight::SCORE_VECTOR,
-                text: FusionWeight::SCORE_TEXT,
-            },
+            SearchFusion::Score => {
+                let [vector, text] = FusionWeight::score_shares(share);
+                Self { vector, text }
+            }
         }
     }
 }
@@ -571,7 +572,7 @@ where
         }
     };
     let fusion = text.fusion.unwrap_or(DEFAULT_SEARCH_FUSION);
-    let defaults = HybridWeights::defaults(fusion);
+    let defaults = HybridWeights::defaults(fusion, vector_index.search_weights.text_share());
     let weights = HybridWeights {
         vector: resolve_fusion_weight(text.vector_weight.as_ref(), params, defaults.vector)?,
         text: resolve_fusion_weight(text.text_weight.as_ref(), params, defaults.text)?,
@@ -965,14 +966,6 @@ async fn dispatch_expanded_search(
 // ADR 0157: SEARCH … RERANK, late interaction over the search's window
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// `RERANK`'s share of the mixed score when the query gives no `WEIGHT`: on MIRACL-ja/fr and
-/// MLDR-en, 0.5 gained +0.074 / +0.049 / +0.033 nDCG@10 over the fused ranking (ADR 0157).
-const RERANK_DEFAULT_WEIGHT: f64 = 0.5;
-
-/// How many of each hit's passages nearest to the query are scored; the hit takes the best. On
-/// long MLDR pages, scoring every passage lost to the fused ranking and the nearest two won.
-const RERANK_PASSAGES: u32 = 2;
-
 /// Most passages one `RERANK` scores: each carries 2.3 KB of token vectors through the vector and
 /// inference canisters' 2 MB replies, and about 0.13M multiply-adds of `MaxSim` per query token.
 const MAX_RERANK_PASSAGES: u32 = 400;
@@ -1024,7 +1017,7 @@ fn resolve_rerank(
         }
     };
     let weight = match &shape.weight_expr {
-        None => RERANK_DEFAULT_WEIGHT,
+        None => def.search_weights.rerank_weight().get(),
         Some(expr) => search_operand_value(expr, params, "RERANK WEIGHT")?
             .as_f64()
             .filter(|w| (0.0..=1.0).contains(w))
@@ -1032,7 +1025,7 @@ fn resolve_rerank(
                 RouterError::InvalidArgument("RERANK WEIGHT must be a number in 0..=1".into())
             })?,
     };
-    let passages = RERANK_PASSAGES;
+    let passages = u32::from(def.search_weights.rerank_passages().get());
     if top_k.saturating_mul(passages) > MAX_RERANK_PASSAGES {
         return Err(RouterError::InvalidArgument(format!(
             "SEARCH ... RERANK reads at most {} hits (LIMIT)",
@@ -4288,6 +4281,7 @@ mod tests {
     use gleaph_graph_kernel::entry::{GraphId, VertexLabelId};
     use gleaph_graph_kernel::federation::ShardId;
     use gleaph_graph_kernel::index::{PostingHit, PostingHitPage, PropertyPostingCursor};
+    use gleaph_graph_kernel::search_weights::{RerankPassages, RerankWeight, SearchWeightsPatch};
     use gleaph_graph_kernel::vector_index::MAX_VECTOR_SEARCH_FILTER_CANDIDATES;
     use gleaph_graph_kernel::vector_index::{
         VectorEncoding, VectorIndexKind, VectorMetric, VectorSearchHit, VectorSearchRequest,
@@ -4999,7 +4993,10 @@ mod tests {
         }
     }
 
-    const EQUAL: HybridWeights = HybridWeights::defaults(SearchFusion::Rank);
+    const EQUAL: HybridWeights = HybridWeights {
+        vector: FusionWeight::ONE,
+        text: FusionWeight::ONE,
+    };
 
     #[test]
     fn hybrid_candidates_rank_by_rrf_and_bind_the_fused_score() {
@@ -5036,7 +5033,7 @@ mod tests {
         // Vector distances 0.1 / 0.2 / 0.5 -> similarity 1, 0.75, 0. TEXT 40 / 10 -> 1, 0.
         let vector = [vector_hit(1, 0.1), vector_hit(2, 0.2), vector_hit(3, 0.5)];
         let text = [text_hit(3, 40), text_hit(2, 10)];
-        let weights = HybridWeights::defaults(SearchFusion::Score);
+        let weights = HybridWeights::defaults(SearchFusion::Score, TextShare::default());
         let fused = hybrid_candidates(&vector, &text, SearchFusion::Score, weights);
         let order: Vec<VectorSubject> = fused.iter().map(|c| c.subject).collect();
         assert_eq!(order, vec![vertex(1), vertex(2), vertex(3)]);
@@ -5052,11 +5049,17 @@ mod tests {
     #[test]
     fn score_fusion_is_the_default_and_its_weights_default_to_seventy_thirty() {
         assert_eq!(DEFAULT_SEARCH_FUSION, SearchFusion::Score);
-        let score = HybridWeights::defaults(SearchFusion::Score);
+        let score = HybridWeights::defaults(SearchFusion::Score, TextShare::default());
         assert_eq!(score.vector, FusionWeight::new(0.7).expect("weight"));
         assert_eq!(score.text, FusionWeight::new(0.3).expect("weight"));
-        assert_eq!(EQUAL.vector, FusionWeight::ONE);
-        assert_eq!(EQUAL.text, FusionWeight::ONE);
+        let rank = HybridWeights::defaults(SearchFusion::Rank, TextShare::default());
+        assert_eq!(rank, EQUAL);
+        // An index's TEXT share replaces the score fusion's split, not rank fusion's.
+        let tuned = TextShare::new(0.2).expect("share");
+        let score = HybridWeights::defaults(SearchFusion::Score, tuned);
+        assert_eq!(score.vector, FusionWeight::new(1.0 - 0.2).expect("weight"));
+        assert_eq!(score.text, FusionWeight::new(0.2).expect("weight"));
+        assert_eq!(HybridWeights::defaults(SearchFusion::Rank, tuned), EQUAL);
     }
 
     #[test]
@@ -5064,8 +5067,8 @@ mod tests {
         let literal = |value: Value| Expr::new(ExprKind::Literal(value));
         let params = BTreeMap::from([("w".to_string(), Value::Int64(3))]);
         assert_eq!(
-            resolve_fusion_weight(None, &params, FusionWeight::SCORE_TEXT).expect("default"),
-            FusionWeight::SCORE_TEXT
+            resolve_fusion_weight(None, &params, FusionWeight::ONE).expect("default"),
+            FusionWeight::ONE
         );
         assert_eq!(
             resolve_fusion_weight(
@@ -5709,7 +5712,7 @@ mod tests {
                 dims: 3,
                 model: None,
                 target: None,
-                expand_weights: ExpandWeights::default(),
+                search_weights: gleaph_graph_kernel::search_weights::SearchWeights::default(),
                 late: None,
                 source: None,
             },
@@ -5754,7 +5757,7 @@ mod tests {
                 dims: 3,
                 model: None,
                 target: None,
-                expand_weights: ExpandWeights::default(),
+                search_weights: gleaph_graph_kernel::search_weights::SearchWeights::default(),
                 late: None,
                 source: None,
             },
@@ -10692,7 +10695,7 @@ mod tests {
                 dims: 384,
                 model: Some(EmbeddingModelId::BekkoEmbeddingV1A8m),
                 model_image: None,
-                expand_weights: ExpandWeights::default(),
+                search_weights: gleaph_graph_kernel::search_weights::SearchWeights::default(),
                 late,
                 source: source.map(str::to_string),
                 target: None,
@@ -10712,8 +10715,8 @@ mod tests {
             resolved,
             ResolvedRerank {
                 query: RerankQuery::Text("kobe port".into()),
-                weight: RERANK_DEFAULT_WEIGHT,
-                passages: RERANK_PASSAGES,
+                weight: 0.5,
+                passages: 2,
             }
         );
         let weighted = shape(
@@ -10741,8 +10744,24 @@ mod tests {
         assert!(resolve_rerank(&too_heavy, &params, &def, 50).is_err());
         let vector = BTreeMap::from([("q".to_string(), Value::Int64(1))]);
         assert!(resolve_rerank(&shape("body", None), &vector, &def, 50).is_err());
-        let max_hits = MAX_RERANK_PASSAGES / RERANK_PASSAGES;
+        let max_hits = MAX_RERANK_PASSAGES / 2;
         assert!(resolve_rerank(&shape("body", None), &params, &def, max_hits).is_ok());
         assert!(resolve_rerank(&shape("body", None), &params, &def, max_hits + 1).is_err());
+        // The index's weight and passages replace the engine defaults; a query WEIGHT still wins.
+        let mut tuned = def.clone();
+        tuned.search_weights = tuned.search_weights.patched(&SearchWeightsPatch {
+            rerank_weight: RerankWeight::new(0.7),
+            rerank_passages: RerankPassages::new(4),
+            ..SearchWeightsPatch::default()
+        });
+        let resolved = resolve_rerank(&shape("body", None), &params, &tuned, 100).unwrap();
+        assert_eq!((resolved.weight, resolved.passages), (0.7, 4));
+        assert!(resolve_rerank(&shape("body", None), &params, &tuned, 101).is_err());
+        assert_eq!(
+            resolve_rerank(&weighted, &params, &tuned, 50)
+                .unwrap()
+                .weight,
+            0.3
+        );
     }
 }

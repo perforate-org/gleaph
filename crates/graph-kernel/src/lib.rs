@@ -45,6 +45,7 @@ pub mod path;
 pub mod plan_exec;
 pub mod scoped_name_catalog;
 pub mod search_expand;
+pub mod search_weights;
 pub mod seed_wire;
 pub mod stable_layout;
 pub mod stable_memory;

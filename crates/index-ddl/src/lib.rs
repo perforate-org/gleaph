@@ -22,7 +22,10 @@ use gleaph_graph_kernel::index::IndexedPropertyKind;
 use gleaph_graph_kernel::provisioning::init_args::{
     TextDocumentLimit, TextLanguage, TextPositions, TextStopWords,
 };
-use gleaph_graph_kernel::search_expand::{ExpandWeight, ExpandWeights};
+use gleaph_graph_kernel::search_expand::ExpandWeight;
+use gleaph_graph_kernel::search_weights::{
+    RerankPassages, RerankWeight, SearchWeights, SearchWeightsPatch, TextShare,
+};
 use gleaph_graph_kernel::vector_index::{
     LateFormat, VectorEncoding, VectorIndexKind, VectorMetric,
 };
@@ -191,6 +194,14 @@ pub enum VectorIndexDdlStatement {
         /// `IF EXISTS` was given: a missing index is not an error.
         if_exists: bool,
     },
+    /// `ALTER VECTOR INDEX <name> SET OPTIONS {...}`: changes the index's search weights, the
+    /// only options that do not fix what the index stores.
+    Alter {
+        /// Name of the vector index to change.
+        index_name: String,
+        /// The weights the statement sets; never empty.
+        weights: SearchWeightsPatch,
+    },
 }
 
 /// The complete, immutable shape declared by `CREATE VECTOR INDEX`.
@@ -212,9 +223,10 @@ pub struct VectorIndexTarget {
     /// `FOR $q` with a string embeds it with this model. `dimensions` may be omitted and must
     /// otherwise equal the model's.
     pub model: Option<EmbeddingModelId>,
-    /// The `expand_pagerank` and `expand_adjacent` options: how `SEARCH … EXPAND TO` over this
-    /// index scores what it reaches; the defaults without them.
-    pub expand_weights: ExpandWeights,
+    /// The `hybrid_text_weight`, `rerank_weight`, `rerank_passages`, `expand_pagerank` and
+    /// `expand_adjacent` options: the weights searches over this index use without a query
+    /// `WEIGHT`; the engine defaults without them. `ALTER VECTOR INDEX` changes them later.
+    pub search_weights: SearchWeights,
     /// The `late_interaction` option: the token-vector format each passage keeps for `RERANK`.
     /// Needs a `model`, whose image produces the token vectors, and a `source`.
     pub late: Option<LateFormat>,
@@ -260,6 +272,9 @@ pub enum VectorIndexDdlParseError {
     /// The `dimensions` value is zero, not an integer, or exceeds `u16::MAX`.
     #[error("dimensions must be a positive u16 integer")]
     InvalidDimensions,
+    /// `ALTER VECTOR INDEX` names an option that fixes what the index stores; carries the key.
+    #[error("OPTIONS key {0} is fixed at creation; drop and recreate the index to change it")]
+    FixedOption(String),
     /// `dimensions` differs from the output size of the named `model`.
     #[error("model {} produces {} dimensions, not {dims}", model.name(), model.dims())]
     ModelDimensionsMismatch {
@@ -360,7 +375,7 @@ pub fn try_parse(query: &str) -> Option<Result<Vec<IndexDdlStatement>, IndexDdlP
     Some(parse(&parse_input))
 }
 
-/// Returns `None` when the query is not `CREATE VECTOR INDEX` / `DROP VECTOR INDEX` DDL.
+/// Returns `None` when the query is not `CREATE` / `DROP` / `ALTER VECTOR INDEX` DDL.
 ///
 /// Vector DDL has its own AST because its target names a vertex embedding field and its complete
 /// physical shape, rather than an ordinary property-index target.
@@ -616,7 +631,9 @@ struct StrippedVectorComments {
 
 fn starts_with_vector_ddl(input: &str) -> bool {
     let mut cur = Cursor::new(input);
-    (cur.consume_ascii_ci("CREATE") || cur.consume_ascii_ci("DROP"))
+    (cur.consume_ascii_ci("CREATE")
+        || cur.consume_ascii_ci("DROP")
+        || cur.consume_ascii_ci("ALTER"))
         && cur.consume_ascii_ci("VECTOR")
         && cur.consume_ascii_ci("INDEX")
 }
@@ -729,6 +746,9 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
             if_exists,
         });
     }
+    if cur.consume_ascii_ci("ALTER") {
+        return parse_vector_alter(&mut cur);
+    }
     cur.expect_ascii_ci("CREATE")?;
     cur.expect_ascii_ci("VECTOR")?;
     cur.expect_ascii_ci("INDEX")?;
@@ -754,7 +774,7 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
         encoding,
         kind,
         model,
-        expand_weights,
+        search_weights,
         late,
         source,
     } = parse_vector_options(&mut cur)?;
@@ -774,10 +794,42 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
             encoding,
             kind,
             model,
-            expand_weights,
+            search_weights,
             late,
             source,
         },
+    })
+}
+
+/// `ALTER VECTOR INDEX <name> SET OPTIONS {...}`, after `ALTER`.
+fn parse_vector_alter(
+    cur: &mut Cursor<'_>,
+) -> Result<VectorIndexDdlStatement, VectorIndexDdlParseError> {
+    cur.expect_ascii_ci("VECTOR")?;
+    cur.expect_ascii_ci("INDEX")?;
+    let index_name = cur.parse_ident()?;
+    cur.expect_ascii_ci("SET")?;
+    cur.expect_ascii_ci("OPTIONS")?;
+    cur.expect('{')?;
+    let mut options = ParsedVectorOptions::default();
+    parse_vector_option_map(cur, &mut options, false)?;
+    cur.try_consume(';');
+    cur.skip_ws();
+    if !cur.is_eof() {
+        return Err(VectorIndexDdlParseError::TrailingInput);
+    }
+    if let Some(fixed) = options.fixed_option() {
+        return Err(VectorIndexDdlParseError::FixedOption(fixed.into()));
+    }
+    let weights = options.weights;
+    if weights.is_empty() {
+        return Err(VectorIndexDdlParseError::Expected(
+            "a search weight option".into(),
+        ));
+    }
+    Ok(VectorIndexDdlStatement::Alter {
+        index_name,
+        weights,
     })
 }
 
@@ -811,7 +863,7 @@ struct VectorOptions {
     encoding: VectorEncoding,
     kind: VectorIndexKind,
     model: Option<EmbeddingModelId>,
-    expand_weights: ExpandWeights,
+    search_weights: SearchWeights,
     late: Option<LateFormat>,
     source: Option<String>,
 }
@@ -849,14 +901,7 @@ fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorInd
             .kind
             .ok_or_else(|| VectorIndexDdlParseError::MissingOption("algorithm".into()))?,
         model: options.model,
-        expand_weights: ExpandWeights {
-            pagerank: options
-                .expand_pagerank
-                .unwrap_or(ExpandWeights::default().pagerank),
-            adjacent: options
-                .expand_adjacent
-                .unwrap_or(ExpandWeights::default().adjacent),
-        },
+        search_weights: SearchWeights::default().patched(&options.weights),
         late: options.late,
         source: options.source,
     })
@@ -884,10 +929,26 @@ struct ParsedVectorOptions {
     encoding: Option<VectorEncoding>,
     kind: Option<VectorIndexKind>,
     model: Option<EmbeddingModelId>,
-    expand_pagerank: Option<ExpandWeight>,
-    expand_adjacent: Option<ExpandWeight>,
+    weights: SearchWeightsPatch,
     late: Option<LateFormat>,
     source: Option<String>,
+}
+
+impl ParsedVectorOptions {
+    /// The first option given that fixes what the index stores, which only `CREATE` may set.
+    fn fixed_option(&self) -> Option<&'static str> {
+        [
+            (self.dims.is_some(), "dimensions"),
+            (self.metric.is_some(), "metric"),
+            (self.encoding.is_some(), "encoding"),
+            (self.kind.is_some(), "algorithm"),
+            (self.model.is_some(), "model"),
+            (self.late.is_some(), "late_interaction"),
+            (self.source.is_some(), "source"),
+        ]
+        .into_iter()
+        .find_map(|(given, key)| given.then_some(key))
+    }
 }
 
 fn parse_vector_option_map(
@@ -993,18 +1054,6 @@ fn parse_vector_option(
                     .ok_or(VectorIndexDdlParseError::InvalidOptionValue { option, value })?,
             );
         }
-        "expand_pagerank" => {
-            if options.expand_pagerank.is_some() {
-                return Err(VectorIndexDdlParseError::DuplicateOption(option));
-            }
-            options.expand_pagerank = Some(parse_expand_weight(cur, option)?);
-        }
-        "expand_adjacent" => {
-            if options.expand_adjacent.is_some() {
-                return Err(VectorIndexDdlParseError::DuplicateOption(option));
-            }
-            options.expand_adjacent = Some(parse_expand_weight(cur, option)?);
-        }
         "late_interaction" => {
             if options.late.is_some() {
                 return Err(VectorIndexDdlParseError::DuplicateOption(option));
@@ -1027,6 +1076,44 @@ fn parse_vector_option(
             }
             options.source = Some(value);
         }
+        _ => parse_search_weight_option(cur, &mut options.weights, option)?,
+    }
+    Ok(())
+}
+
+/// One of the search weight options, the only ones `ALTER VECTOR INDEX` takes (ADR 0159).
+fn parse_search_weight_option(
+    cur: &mut Cursor<'_>,
+    weights: &mut SearchWeightsPatch,
+    option: String,
+) -> Result<(), VectorIndexDdlParseError> {
+    match option.as_str() {
+        "hybrid_text_weight" => {
+            let value =
+                parse_option_number(cur, &option, |v| v.parse().ok().and_then(TextShare::new))?;
+            set_once(&mut weights.text_share, value, option)?;
+        }
+        "rerank_weight" => {
+            let value =
+                parse_option_number(cur, &option, |v| v.parse().ok().and_then(RerankWeight::new))?;
+            set_once(&mut weights.rerank_weight, value, option)?;
+        }
+        "rerank_passages" => {
+            let value = parse_option_number(cur, &option, |v| {
+                v.parse().ok().and_then(RerankPassages::new)
+            })?;
+            set_once(&mut weights.rerank_passages, value, option)?;
+        }
+        "expand_pagerank" => {
+            let value =
+                parse_option_number(cur, &option, |v| v.parse().ok().and_then(ExpandWeight::new))?;
+            set_once(&mut weights.expand_pagerank, value, option)?;
+        }
+        "expand_adjacent" => {
+            let value =
+                parse_option_number(cur, &option, |v| v.parse().ok().and_then(ExpandWeight::new))?;
+            set_once(&mut weights.expand_adjacent, value, option)?;
+        }
         _ => return Err(VectorIndexDdlParseError::UnsupportedOption(option)),
     }
     Ok(())
@@ -1041,11 +1128,26 @@ fn is_property_name(name: &str) -> bool {
         && chars.all(|ch| ch == '_' || ch.is_alphanumeric())
 }
 
-/// An `expand_*` weight: a non-negative decimal number such as `0`, `5` or `0.25`.
-fn parse_expand_weight(
-    cur: &mut Cursor<'_>,
+/// Puts `value` in `slot`, refusing a second occurrence of the key.
+fn set_once<T>(
+    slot: &mut Option<T>,
+    value: T,
     option: String,
-) -> Result<ExpandWeight, VectorIndexDdlParseError> {
+) -> Result<(), VectorIndexDdlParseError> {
+    if slot.is_some() {
+        return Err(VectorIndexDdlParseError::DuplicateOption(option));
+    }
+    *slot = Some(value);
+    Ok(())
+}
+
+/// A numeric option: a non-negative decimal number such as `0`, `5` or `0.25`, accepted when
+/// `build` admits its text.
+fn parse_option_number<T>(
+    cur: &mut Cursor<'_>,
+    option: &str,
+    build: impl FnOnce(&str) -> Option<T>,
+) -> Result<T, VectorIndexDdlParseError> {
     cur.skip_ws();
     let start = cur.pos;
     while matches!(cur.peek(), Some(ch) if ch.is_ascii_digit() || ch == '.') {
@@ -1054,11 +1156,10 @@ fn parse_expand_weight(
     let value = std::str::from_utf8(&cur.bytes[start..cur.pos])
         .expect("ASCII digits and dots are UTF-8")
         .to_owned();
-    value
-        .parse::<f64>()
-        .ok()
-        .and_then(ExpandWeight::new)
-        .ok_or(VectorIndexDdlParseError::InvalidOptionValue { option, value })
+    build(&value).ok_or_else(|| VectorIndexDdlParseError::InvalidOptionValue {
+        option: option.to_owned(),
+        value,
+    })
 }
 
 fn parse_vector_dimensions(cur: &mut Cursor<'_>) -> Result<u16, VectorIndexDdlParseError> {
@@ -1720,7 +1821,7 @@ mod tests {
                     encoding: VectorEncoding::I8,
                     kind: VectorIndexKind::IvfFlat,
                     model: None,
-                    expand_weights: ExpandWeights::default(),
+                    search_weights: SearchWeights::default(),
                     late: None,
                     source: None,
                 },
@@ -1827,7 +1928,7 @@ mod tests {
                     encoding: VectorEncoding::I8,
                     kind: VectorIndexKind::IvfFlat,
                     model: None,
-                    expand_weights: ExpandWeights::default(),
+                    search_weights: SearchWeights::default(),
                     late: None,
                     source: None,
                 },
@@ -1961,12 +2062,12 @@ mod tests {
             panic!("expected CREATE");
         };
         assert_eq!(
-            target.expand_weights.pagerank,
+            target.search_weights.expand().pagerank,
             ExpandWeight::new(0.25).unwrap()
         );
         assert_eq!(
-            target.expand_weights.adjacent,
-            ExpandWeights::default().adjacent
+            target.search_weights.expand().adjacent,
+            SearchWeights::default().expand().adjacent
         );
 
         let VectorIndexDdlStatement::Create { target, .. } = parse_vector_one(
@@ -1977,11 +2078,11 @@ mod tests {
             panic!("expected CREATE");
         };
         assert_eq!(
-            target.expand_weights.pagerank,
+            target.search_weights.expand().pagerank,
             ExpandWeight::new(5.0).unwrap()
         );
         assert_eq!(
-            target.expand_weights.adjacent,
+            target.search_weights.expand().adjacent,
             ExpandWeight::new(0.0).unwrap()
         );
 
@@ -2007,6 +2108,88 @@ mod tests {
             .expect_err("duplicate"),
             VectorIndexDdlParseError::DuplicateOption("expand_adjacent".into())
         );
+    }
+
+    #[test]
+    fn vector_index_stores_rerank_and_hybrid_weights() {
+        let VectorIndexDdlStatement::Create { target, .. } = parse_vector_one(
+            r#"CREATE VECTOR INDEX doc FOR (d:Document) ON d.embedding
+               OPTIONS { dimensions: 4, metric: "cosine", encoding: "f32", algorithm: "ivf_flat",
+                         hybrid_text_weight: 0.2, rerank_weight: 0.65, rerank_passages: 3 }"#,
+        ) else {
+            panic!("expected CREATE");
+        };
+        let weights = target.search_weights;
+        assert_eq!(weights.text_share(), TextShare::new(0.2).unwrap());
+        assert_eq!(weights.rerank_weight(), RerankWeight::new(0.65).unwrap());
+        assert_eq!(weights.rerank_passages(), RerankPassages::new(3).unwrap());
+        assert_eq!(weights.expand(), SearchWeights::default().expand());
+
+        for bad in [
+            "hybrid_text_weight: 0",
+            "hybrid_text_weight: 1",
+            "rerank_weight: 1.5",
+            "rerank_passages: 0",
+            "rerank_passages: 5",
+            "rerank_passages: 1.5",
+        ] {
+            assert!(
+                matches!(
+                    try_parse_vector(&format!(
+                        r#"CREATE VECTOR INDEX doc FOR (d:Document) ON d.embedding
+                           OPTIONS {{ dimensions: 4, metric: "cosine", encoding: "f32",
+                                      algorithm: "ivf_flat", {bad} }}"#
+                    ))
+                    .expect("recognized"),
+                    Err(VectorIndexDdlParseError::InvalidOptionValue { .. })
+                ),
+                "{bad} is out of range"
+            );
+        }
+    }
+
+    #[test]
+    fn alter_vector_index_sets_only_search_weights() {
+        assert_eq!(
+            parse_vector_one(
+                "ALTER VECTOR INDEX doc SET OPTIONS { hybrid_text_weight: 0.25, expand_pagerank: 0.2 };",
+            ),
+            VectorIndexDdlStatement::Alter {
+                index_name: "doc".into(),
+                weights: SearchWeightsPatch {
+                    text_share: TextShare::new(0.25),
+                    expand_pagerank: ExpandWeight::new(0.2),
+                    ..SearchWeightsPatch::default()
+                },
+            }
+        );
+        assert_eq!(
+            try_parse_vector(
+                r#"ALTER VECTOR INDEX doc SET OPTIONS { model: "bekko-embedding-v1-a8m" }"#
+            )
+            .expect("recognized")
+            .expect_err("fixed"),
+            VectorIndexDdlParseError::FixedOption("model".into())
+        );
+        assert_eq!(
+            try_parse_vector(
+                "ALTER VECTOR INDEX doc SET OPTIONS { dimensions: 8, rerank_weight: 0.4 }"
+            )
+            .expect("recognized")
+            .expect_err("fixed"),
+            VectorIndexDdlParseError::FixedOption("dimensions".into())
+        );
+        assert!(
+            try_parse_vector("ALTER VECTOR INDEX doc SET OPTIONS { }")
+                .expect("recognized")
+                .is_err()
+        );
+        assert!(
+            try_parse_vector("ALTER VECTOR INDEX doc SET OPTIONS { rerank_weight: 0.4 } extra")
+                .expect("recognized")
+                .is_err()
+        );
+        assert!(try_parse_vector("ALTER TABLE doc").is_none());
     }
 
     #[test]

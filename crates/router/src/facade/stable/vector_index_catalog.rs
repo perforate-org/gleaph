@@ -18,7 +18,7 @@
 //! target, else `DispatchBlocked`); the effective state and the catalog export are recomputed from
 //! `dispatch_ready` on every read so flipping the flag (or attaching shards) takes effect at once.
 
-use gleaph_graph_kernel::search_expand::ExpandWeights;
+use gleaph_graph_kernel::search_weights::{SearchWeights, SearchWeightsPatch};
 use std::borrow::Cow;
 use std::ops::Bound;
 
@@ -163,9 +163,10 @@ pub(crate) struct VectorIndexDefRecord {
     /// hold an old and a new image side by side while indexes migrate (ADR 0155). `None` for an index
     /// with no model, and for one that has not ingested yet (queries then use the default image).
     pub model_image: Option<[u8; 32]>,
-    /// How `SEARCH … EXPAND TO` over this index scores what it reaches (ADR 0156). Fixed at
-    /// creation; a query's `WEIGHTS` overrides it.
-    pub expand_weights: ExpandWeights,
+    /// The weights searches over this index use without a query `WEIGHT`: hybrid TEXT share,
+    /// `RERANK` weight and passages, `EXPAND` weights (ADR 0159). Set at creation and changed by
+    /// `ALTER VECTOR INDEX`, the only part of a definition that changes after it.
+    pub search_weights: SearchWeights,
     /// The token-vector format each passage row keeps for `RERANK`; `None` without late
     /// interaction. Fixed at creation.
     pub late: Option<LateFormat>,
@@ -326,7 +327,7 @@ pub(crate) struct VectorIndexDefinition {
     pub(crate) encoding: VectorEncoding,
     pub(crate) dims: u16,
     pub(crate) model: Option<EmbeddingModelId>,
-    pub(crate) expand_weights: ExpandWeights,
+    pub(crate) search_weights: SearchWeights,
     pub(crate) late: Option<LateFormat>,
     pub(crate) source: Option<String>,
     pub(crate) target: Option<VectorIndexTarget>,
@@ -368,7 +369,7 @@ pub(crate) fn register_vector_index(
         encoding,
         dims,
         model,
-        expand_weights,
+        search_weights,
         late,
         source,
         target,
@@ -441,7 +442,7 @@ pub(crate) fn register_vector_index(
         dims,
         model,
         model_image: None,
-        expand_weights,
+        search_weights,
         late,
         source,
         target,
@@ -524,6 +525,25 @@ pub(crate) fn record_vector_index_model_image(
             Ok(())
         }
     }
+}
+
+/// Replace the values `patch` sets in an index's search weights (`ALTER VECTOR INDEX`, ADR 0159)
+/// and return the weights now stored. Searches read them per query, so nothing else changes.
+pub(crate) fn patch_vector_index_search_weights(
+    graph_id: GraphId,
+    index_id: u32,
+    patch: &SearchWeightsPatch,
+) -> Result<SearchWeights, RouterError> {
+    let key = VectorIndexKey::new(graph_id, index_id);
+    ROUTER_VECTOR_INDEXES.with_borrow_mut(|map| {
+        let mut def = map
+            .get(&key)
+            .ok_or_else(|| RouterError::NotFound(format!("vector index {index_id}")))?;
+        def.search_weights = def.search_weights.patched(patch);
+        let weights = def.search_weights;
+        map.insert(key, def);
+        Ok(weights)
+    })
 }
 
 /// The distinct model images the vector indexes of every graph query with (ADR 0155): an image absent
@@ -877,7 +897,7 @@ mod tests {
                 dims: 16,
                 model: None,
                 target,
-                expand_weights: ExpandWeights::default(),
+                search_weights: SearchWeights::default(),
                 late: None,
                 source: None,
             },
@@ -987,7 +1007,7 @@ mod tests {
             }),
             activation_state: VectorIndexActivationState::DispatchBlocked,
             lifecycle: VectorIndexLifecycle::Dropping,
-            expand_weights: ExpandWeights::default(),
+            search_weights: SearchWeights::default(),
             late: None,
             source: Some("body".into()),
         };
@@ -1013,7 +1033,7 @@ mod tests {
                 dims: 16,
                 model: None,
                 target: None,
-                expand_weights: ExpandWeights::default(),
+                search_weights: SearchWeights::default(),
                 late: None,
                 source: None,
             },
@@ -1051,7 +1071,7 @@ mod tests {
                 dims: 16,
                 model: None,
                 target: None,
-                expand_weights: ExpandWeights::default(),
+                search_weights: SearchWeights::default(),
                 late: None,
                 source: None,
             },
@@ -1181,7 +1201,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: anon,
-                    expand_weights: ExpandWeights::default(),
+                    search_weights: SearchWeights::default(),
                     late: None,
                     source: None,
                 },
@@ -1258,7 +1278,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: None,
-                    expand_weights: ExpandWeights::default(),
+                    search_weights: SearchWeights::default(),
                     late: None,
                     source: None,
                 },
@@ -1281,7 +1301,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: None,
-                    expand_weights: ExpandWeights::default(),
+                    search_weights: SearchWeights::default(),
                     late: None,
                     source: None,
                 },
@@ -1308,7 +1328,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: None,
-                    expand_weights: ExpandWeights::default(),
+                    search_weights: SearchWeights::default(),
                     late: None,
                     source: None,
                 },
@@ -1331,7 +1351,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: None,
-                    expand_weights: ExpandWeights::default(),
+                    search_weights: SearchWeights::default(),
                     late: None,
                     source: None,
                 },
@@ -1355,7 +1375,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: None,
-                    expand_weights: ExpandWeights::default(),
+                    search_weights: SearchWeights::default(),
                     late: None,
                     source: None,
                 },
@@ -1503,7 +1523,7 @@ mod tests {
                     dims: 16,
                     model: None,
                     target: Some(target_b),
-                    expand_weights: ExpandWeights::default(),
+                    search_weights: SearchWeights::default(),
                     late: None,
                     source: None,
                 },

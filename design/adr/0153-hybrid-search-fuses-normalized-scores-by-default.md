@@ -16,13 +16,13 @@ A dense share of 0.65 to 0.8 was best on every set and 0.7 is within 0.01 of the
 - Equal-weight RRF as the default (the previous decision): with e5-small it beat both indexes on five of six English BEIR sets (mean nDCG@10 0.465 against BM25 0.420 and dense 0.450), but with a strong dense model it sits 0.07 to 0.08 below dense alone on MIRACL. It stays available as `FUSE BY RANK`.
 - Weighted RRF with a BM25 weight of 0.3 as the default: the best BM25 weight ranged from 0 to 0.5 across the sets and its best was at or below the score sum's on each; rank fusion also discards how far apart two hits are.
 - z-score normalization: needs a mean and spread over a window of 20 to a few hundred hits, which a few outliers move; min-max needs only the ends and is what we measured.
-- A default weight per language or per index fixed at DDL time: the measured optimum moved by 0.15 between sets with one model, too little data to fix per-language defaults; `WEIGHT` stays per query.
+- A default weight per language fixed in the engine: the measured optimum moved by 0.15 between sets with one model, too little data to fix per-language defaults. The vector index carries its own TEXT share instead, tuned on the application's questions (ADR 0159).
 - A function in `ORDER BY` (`hybrid_score(d.body, $q, e, $vec)`), like `text_score`: retrieval of a top-k from two indexes is what `SEARCH` already means, and the function form has no place for `SEARCH ... WHERE` or the vector index's name.
 - Fusing only each index's top `k`: a document ranked 1st by one index and 11th by the other is lost for `LIMIT 10`. Floors of 10, 20, 50 and 100 gave mean nDCG@10 0.463, 0.465, 0.464 and 0.465 on six English BEIR sets, so the floor is 20: a fifth of the work of 100 for the same quality.
 - Leaving fusion to the application: two round trips, and graph filters and grants could not deepen a fused list.
 
 ## Consequences
 - The fused ranking is over each index's window, so a deeper round can reorder documents: a document's second-list rank or score may have been outside the earlier window, and min-max normalization moves with the window's ends.
-- The default weight 0.7 was measured with bekko-embedding-v1-a8m; another embedding model may want another weight, which a query sets with `WEIGHT`.
+- The default weight 0.7 was measured with bekko-embedding-v1-a8m; another embedding model may want another weight, which the index's `hybrid_text_weight` or a query's `WEIGHT` sets (ADR 0159).
 - TEXT keys are local vertex ids of the single live shard, so a hybrid search, like `text_score`, fails on a graph with more than one live shard.
 - Fusion quality is measured with `concorde-eval --trec` and `crates/eval/scripts/hybrid_eval.py` in concorde and with `fusion.py` in glev.
