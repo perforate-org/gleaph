@@ -222,6 +222,9 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
     // (`QueryExprEvaluator::element_id_key`), never parked in ambient thread-local state across the
     // `await`s in `execute_ops_from`. Materialization resolves the same key explicitly from
     // `execution` (see `execute_plan_query`).
+    let source = start
+        .seeded_variable()
+        .map_or(scan::PageSource::LeadingScan, scan::PageSource::Seeds);
     let (ops, initial_rows) = start.into_parts();
     let page = execution.page;
     let ctx = ExecuteCtx::new(store, parameters, index, execution);
@@ -243,7 +246,7 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
                 initial_rows,
                 parameters,
                 &ctx.execution,
-                resume,
+                (source, resume),
             )?;
             let rest = ops.get(page.rest..).unwrap_or_default();
             (execute_ops_from(&ctx, rest, page.rows).await?, page.next)

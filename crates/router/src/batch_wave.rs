@@ -59,4 +59,7 @@ pub(crate) struct PreparedMutation {
     pub plans: Vec<leaph_gql_planner::PhysicalPlan>,
     /// Run the read as one page (ADR 0158); `None` runs it whole.
     pub page: Option<gleaph_graph_kernel::page::PageRequest>,
+    /// The index batch an index-anchored page runs over (ADR 0158): it turns where the shard
+    /// ended into the page's cursor.
+    pub index_page: Option<crate::index_page::IndexPage>,
 }

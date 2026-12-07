@@ -72,6 +72,14 @@ impl<'a> SeededPlan<'a> {
         }
     }
 
+    /// The variable the seed rows bind in place of the plan's first anchor; `None` when no seed
+    /// rows replaced one.
+    pub fn seeded_variable(&self) -> Option<&'a str> {
+        self.replaced
+            .first()
+            .and_then(|op| seeded_anchor_variable(op))
+    }
+
     /// The anchors the seed rows replaced, in plan order.
     pub fn replaced_anchors(&self) -> &[&'a PlanOp] {
         &self.replaced

@@ -1579,9 +1579,34 @@ struct BulkState {
 struct PagedRun {
     mode: GqlExecutionMode,
     shard: gleaph_graph_kernel::federation::ShardId,
-    /// The Router answered the leading pattern from an index and sent its rows.
-    seeded: bool,
+    seeds: PageSeeds,
     statements: usize,
+}
+
+/// What the Router sent in place of the plan's leading pattern.
+enum PageSeeds {
+    /// Nothing: the shard scans its own label postings.
+    None,
+    /// One variable's vertices from one index walk, in index order: the page runs over them.
+    IndexWalk,
+    /// Anything else (edges, row-shaped seeds, several variables, a mutation target).
+    Other,
+}
+
+impl PageSeeds {
+    fn of(seeds: Option<&gleaph_graph_kernel::plan_exec::SeedBindingsWire>) -> Self {
+        use gleaph_graph_kernel::plan_exec::SeedBindingsWire;
+        match seeds {
+            None => Self::None,
+            Some(SeedBindingsWire::Relation(relation))
+                if relation.rows.is_empty()
+                    && matches!(relation.entries.as_slice(), [entry] if entry.local_edge_postings.is_empty()) =>
+            {
+                Self::IndexWalk
+            }
+            Some(_) => Self::Other,
+        }
+    }
 }
 
 /// Where a paged read starts its leading vertex scan: the request's cursor, read with the graph's
@@ -1599,8 +1624,11 @@ fn page_start(
             mode: GqlExecutionMode::Update,
             ..
         } => Some("a paged read is a query, not a mutation"),
-        PagedRun { seeded: true, .. } => Some(
-            "the query's leading pattern is answered from an index; page a query that matches vertices by label",
+        PagedRun {
+            seeds: PageSeeds::Other,
+            ..
+        } => Some(
+            "the query's leading pattern is answered by more than one vertex property index walk; page a query that matches vertices by label or from one property index",
         ),
         PagedRun { statements, .. } if statements != 1 => Some("a paged read is one statement"),
         PagedRun { .. } => None,
@@ -1692,7 +1720,7 @@ async fn execute_plan_impl(
         PagedRun {
             mode: args.mode,
             shard: args.target_shard_id,
-            seeded: seeds.is_some(),
+            seeds: PageSeeds::of(seeds.as_ref()),
             statements: plans.len(),
         },
         &page_key,
@@ -1704,9 +1732,9 @@ async fn execute_plan_impl(
         &format!("decode hits={hits} misses={misses}"),
         _phase_t1.saturating_sub(_phase_t0),
     );
-    // A page scans this shard's own label postings (ADR 0123) instead of Router seeds, and its
-    // leading op must be that scan, so it needs none (ADR 0158).
-    if page.is_none() {
+    // A label page scans this shard's own label postings (ADR 0123) instead of Router seeds, and
+    // its leading op must be that scan, so it needs none; an index page is seeded (ADR 0158).
+    if page.is_none() || seeds.is_some() {
         ensure_federated_seeds_for_index_anchors(
             seeds.as_ref(),
             store.federation_routing().is_some(),

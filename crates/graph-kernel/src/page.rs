@@ -83,6 +83,170 @@ impl PagePosition {
     }
 }
 
+/// Where a page of an index-anchored read ended (ADR 0158): the Router reads the index's postings
+/// in batches and seeds the shard with them, so its cursor names the posting its batch started
+/// after and, when the page ended inside that batch, where in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexPagePosition {
+    batch_after: Option<IndexPosting>,
+    resume: Option<BatchResume>,
+}
+
+/// Where a page ended inside an index batch: the batch's postings before the one it ended on, and
+/// the shard's [`PagePosition`] on that one. The count finds the posting again when its vertex
+/// left the index between the pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BatchResume {
+    hits_before: u32,
+    at: PagePosition,
+}
+
+impl BatchResume {
+    /// The page ended at `at`, after `hits_before` postings of its batch.
+    #[must_use]
+    pub const fn new(hits_before: u32, at: PagePosition) -> Self {
+        Self { hits_before, at }
+    }
+
+    /// The batch's postings before the one the page ended on.
+    #[must_use]
+    pub const fn hits_before(self) -> u32 {
+        self.hits_before
+    }
+
+    /// The shard's position on that posting's vertex.
+    #[must_use]
+    pub const fn at(self) -> PagePosition {
+        self.at
+    }
+}
+
+/// One index posting: its encoded property value and its vertex.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexPosting {
+    value: Vec<u8>,
+    vertex: GlobalVertexId,
+}
+
+impl IndexPosting {
+    /// The posting of `vertex` under the encoded property `value`.
+    #[must_use]
+    pub const fn new(value: Vec<u8>, vertex: GlobalVertexId) -> Self {
+        Self { value, vertex }
+    }
+
+    /// The encoded property value.
+    #[must_use]
+    pub fn value(&self) -> &[u8] {
+        &self.value
+    }
+
+    /// The posting's vertex.
+    #[must_use]
+    pub const fn vertex(&self) -> GlobalVertexId {
+        self.vertex
+    }
+}
+
+/// Flag bits of [`IndexPagePosition::encode`]'s first byte.
+const HAS_BATCH_AFTER: u8 = 1;
+const HAS_RESUME: u8 = 2;
+
+impl IndexPagePosition {
+    /// The page starts in the batch after `batch_after` (the walk's start when `None`), at
+    /// `resume` inside it (the batch's start when `None`).
+    #[must_use]
+    pub const fn new(batch_after: Option<IndexPosting>, resume: Option<BatchResume>) -> Self {
+        Self {
+            batch_after,
+            resume,
+        }
+    }
+
+    /// The posting the page's first batch starts after.
+    #[must_use]
+    pub const fn batch_after(&self) -> Option<&IndexPosting> {
+        self.batch_after.as_ref()
+    }
+
+    /// Where the page starts inside its first batch.
+    #[must_use]
+    pub const fn resume(&self) -> Option<BatchResume> {
+        self.resume
+    }
+
+    /// The opaque cursor a caller passes back for the next page: a flag byte, then the batch's
+    /// posting (value length little endian, value, encoded vertex), then the position in it
+    /// (postings before it little endian, then the shard's position).
+    #[must_use]
+    pub fn encode(&self, key: &ElementIdEncodingKey) -> Vec<u8> {
+        let mut flags = 0;
+        if self.batch_after.is_some() {
+            flags |= HAS_BATCH_AFTER;
+        }
+        if self.resume.is_some() {
+            flags |= HAS_RESUME;
+        }
+        let mut out = vec![flags];
+        if let Some(posting) = &self.batch_after {
+            // An index key is far below 4 GiB (`MAX_INDEX_VALUE_KEY_BYTES`).
+            let len = u32::try_from(posting.value.len()).unwrap_or(u32::MAX);
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(&posting.value);
+            out.extend_from_slice(&encode_global_vertex_id(key, posting.vertex).0);
+        }
+        if let Some(resume) = self.resume {
+            out.extend_from_slice(&resume.hits_before.to_le_bytes());
+            out.extend_from_slice(&resume.at.encode(key));
+        }
+        out
+    }
+
+    /// Reads a cursor [`Self::encode`] wrote with the same key.
+    ///
+    /// # Errors
+    ///
+    /// [`PageCursorError`] when `bytes` is not a cursor of this layout.
+    pub fn decode(bytes: &[u8], key: &ElementIdEncodingKey) -> Result<Self, PageCursorError> {
+        let (&flags, mut rest) = bytes.split_first().ok_or(PageCursorError)?;
+        if flags & !(HAS_BATCH_AFTER | HAS_RESUME) != 0 {
+            return Err(PageCursorError);
+        }
+        let batch_after = if flags & HAS_BATCH_AFTER == 0 {
+            None
+        } else {
+            let (len, tail) = rest.split_first_chunk::<4>().ok_or(PageCursorError)?;
+            let len = usize::try_from(u32::from_le_bytes(*len)).map_err(|_| PageCursorError)?;
+            let value = tail.get(..len).ok_or(PageCursorError)?;
+            let tail = tail.get(len..).ok_or(PageCursorError)?;
+            let (vertex, tail) = tail
+                .split_first_chunk::<ENCODED_VERTEX_ID_BYTES>()
+                .ok_or(PageCursorError)?;
+            rest = tail;
+            Some(IndexPosting {
+                value: value.to_vec(),
+                vertex: decode_global_vertex_id(key, EncodedVertexId(*vertex)),
+            })
+        };
+        let resume = if flags & HAS_RESUME == 0 {
+            if !rest.is_empty() {
+                return Err(PageCursorError);
+            }
+            None
+        } else {
+            let (hits_before, at) = rest.split_first_chunk::<4>().ok_or(PageCursorError)?;
+            Some(BatchResume {
+                hits_before: u32::from_le_bytes(*hits_before),
+                at: PagePosition::decode(at, key)?,
+            })
+        };
+        Ok(Self {
+            batch_after,
+            resume,
+        })
+    }
+}
+
 /// A page cursor that cannot be read: not the length of one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageCursorError;
@@ -125,6 +289,53 @@ mod tests {
         let key = ElementIdEncodingKey::host_test_fixture();
         let cursor = position(42, 0).encode(&key);
         assert_ne!(cursor.get(4..8), Some(&42u32.to_le_bytes()[..]));
+    }
+
+    fn posting(value: &[u8], local: u32) -> IndexPosting {
+        IndexPosting::new(
+            value.to_vec(),
+            GlobalVertexId::new(ShardId::new(3), LocalVertexId::new(local)),
+        )
+    }
+
+    #[test]
+    fn index_cursor_round_trips_every_shape() {
+        let key = ElementIdEncodingKey::host_test_fixture();
+        for batch_after in [
+            None,
+            Some(posting(&[], 0)),
+            Some(posting(b"\x06abc\0\0", 77)),
+        ] {
+            for resume in [None, Some(BatchResume::new(4, position(5, 2)))] {
+                let cursor = IndexPagePosition::new(batch_after.clone(), resume);
+                assert_eq!(
+                    IndexPagePosition::decode(&cursor.encode(&key), &key),
+                    Ok(cursor)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_index_cursors_are_rejected() {
+        let key = ElementIdEncodingKey::host_test_fixture();
+        let cursor = IndexPagePosition::new(
+            Some(posting(b"v", 1)),
+            Some(BatchResume::new(1, position(2, 3))),
+        )
+        .encode(&key);
+        for cut in 0..cursor.len() {
+            assert_eq!(
+                IndexPagePosition::decode(cursor.get(..cut).unwrap_or(&[]), &key),
+                Err(PageCursorError),
+                "{cut}"
+            );
+        }
+        assert_eq!(IndexPagePosition::decode(&[4], &key), Err(PageCursorError));
+        assert_eq!(
+            IndexPagePosition::decode(&[0, 0], &key),
+            Err(PageCursorError)
+        );
     }
 
     #[test]

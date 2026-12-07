@@ -40,6 +40,9 @@ struct LimitedRows {
 /// from.
 struct PageScan {
     resume: Option<ScanPosition>,
+    /// The seed variable whose vertex each initial row is anchored on; `None` when the leading
+    /// scan anchors the page.
+    seeds: Option<String>,
     /// The vertex being scanned, the rows of it the page skipped, and the rows it took.
     anchor: Option<VertexId>,
     skipped: u32,
@@ -172,23 +175,35 @@ pub(crate) struct PagePrefix {
     pub(crate) rest: usize,
 }
 
+/// What a page's rows come from (ADR 0158).
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum PageSource<'a> {
+    /// The plan's leading vertex scan, over this shard's label postings.
+    LeadingScan,
+    /// The Router's seed rows, one per index posting in index order, binding this variable.
+    Seeds(&'a str),
+}
+
 /// Runs the leading streaming prefix of `ops` as one page (ADR 0158).
 ///
 /// # Errors
 ///
-/// [`PlanQueryError::NotPageable`] when the plan does not start with a vertex scan whose rows
-/// stream to a `LIMIT` without `OFFSET`, and what the walk returns.
+/// [`PlanQueryError::NotPageable`] when the plan does not start with a vertex scan (or, seeded,
+/// with rows) that stream to a `LIMIT` without `OFFSET`, and what the walk returns.
 pub(crate) fn execute_page_prefix(
     store: &GraphStore,
     ops: &[PlanOp],
     initial_rows: Vec<PlanRow>,
     parameters: &BTreeMap<String, Value>,
     execution: &GqlExecutionContext,
-    resume: Option<ScanPosition>,
+    page: (PageSource<'_>, Option<ScanPosition>),
 ) -> Result<PagePrefix, PlanQueryError> {
-    if !matches!(ops.first(), Some(PlanOp::NodeScan { .. })) {
+    let (source, resume) = page;
+    if matches!(source, PageSource::LeadingScan)
+        && !matches!(ops.first(), Some(PlanOp::NodeScan { .. }))
+    {
         return Err(PlanQueryError::NotPageable(
-            "the query must start by matching vertices without an index",
+            "the query must start by matching vertices by label or from one property index",
         ));
     }
     let Some(limit_idx) = limited_streaming_prefix_limit_idx(ops, 0) else {
@@ -217,6 +232,10 @@ pub(crate) fn execute_page_prefix(
     };
     let page = PageScan {
         resume,
+        seeds: match source {
+            PageSource::LeadingScan => None,
+            PageSource::Seeds(variable) => Some(variable.to_owned()),
+        },
         anchor: None,
         skipped: 0,
         taken: 0,
@@ -297,6 +316,15 @@ impl PrefixWalk<'_> {
                 clears_active_aggregate: &mut clears_active_aggregate,
             };
             for row in initial_rows {
+                // A seeded page anchors on each seed row's vertex, as a scanned one does on each
+                // scanned vertex.
+                if let Some(page) = &mut out.sink.page
+                    && let Some(variable) = page.seeds.as_deref()
+                    && let Some(PlanBinding::Vertex(vertex)) = row.get(variable)
+                {
+                    out.sink.offset_remaining =
+                        page.enter(*vertex).try_into().unwrap_or(usize::MAX);
+                }
                 if stream_row_through_ops(at, &mut out, row, execution, &evaluator)? {
                     break;
                 }
@@ -458,7 +486,12 @@ fn stream_node_scan(
 
     // A paged read's leading scan starts where the previous page ended and skips, of that vertex,
     // the rows that page returned; the sink's OFFSET does the skipping, as it does for `OFFSET`.
-    let paged = at.op_idx == 0 && out.sink.page.is_some();
+    let paged = at.op_idx == 0
+        && out
+            .sink
+            .page
+            .as_ref()
+            .is_some_and(|page| page.seeds.is_none());
     let from = out
         .sink
         .page

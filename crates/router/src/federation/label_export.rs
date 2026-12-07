@@ -101,6 +101,18 @@ mod tests {
     }
 
     impl IndexLookup for PageIndex {
+        fn lookup_property_page(
+            &self,
+            _req: crate::index_lookup::PropertyPageRequest,
+        ) -> Pin<
+            Box<
+                dyn Future<Output = Result<gleaph_graph_kernel::index::PostingHitPage, String>>
+                    + '_,
+            >,
+        > {
+            Box::pin(async { Err("this fake does not walk property pages".into()) })
+        }
+
         fn lookup_equal(
             &self,
             _physical_index_id: PhysicalIndexId,
