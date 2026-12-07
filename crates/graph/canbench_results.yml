@@ -686,68 +686,73 @@ benches:
   bench_graph_doc_pages_100k:
     total:
       calls: 1
-      instructions: 883758543
+      instructions: 1053586472
       heap_increase: 3
       stable_memory_increase: 0
     scopes:
       doc_page_cursor_50k:
         calls: 1
-        instructions: 2535673
+        instructions: 2537926
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_cursor_99936:
         calls: 1
-        instructions: 2241109
+        instructions: 2250255
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_cursor_first:
         calls: 1
-        instructions: 1236208
+        instructions: 1229101
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_index_batch_50k:
         calls: 1
-        instructions: 826692
+        instructions: 830055
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_index_batch_99936:
         calls: 1
-        instructions: 655474
+        instructions: 667941
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_index_batch_first:
         calls: 1
-        instructions: 825284
+        instructions: 834228
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_offset_0:
         calls: 1
-        instructions: 1208586
+        instructions: 1212954
         heap_increase: 1
         stable_memory_increase: 0
       doc_page_offset_50k:
         calls: 1
-        instructions: 281291092
+        instructions: 280745952
         heap_increase: 0
         stable_memory_increase: 0
       doc_page_offset_99936:
         calls: 1
-        instructions: 592412483
+        instructions: 593600280
+        heap_increase: 0
+        stable_memory_increase: 0
+      doc_page_sparse_budget:
+        calls: 1
+        instructions: 169116439
         heap_increase: 0
         stable_memory_increase: 0
       plan_op_project:
-        calls: 9
-        instructions: 4651912
+        calls: 10
+        instructions: 4659685
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_execute_ops:
-        calls: 9
-        instructions: 880125716
+        calls: 10
+        instructions: 1049912370
         heap_increase: 0
         stable_memory_increase: 0
       plan_query_materialize_value_rows:
         calls: 6
-        instructions: 1553919
+        instructions: 1559260
         heap_increase: 1
         stable_memory_increase: 0
   bench_graph_exact_vertex_set_1024_decoys:

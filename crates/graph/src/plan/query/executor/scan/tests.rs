@@ -5935,3 +5935,37 @@ fn paged_seeds_run_in_the_order_sent_and_resume_inside_a_seed_rows() {
         ]
     );
 }
+
+#[test]
+fn a_page_whose_filter_few_vertices_pass_ends_at_its_vertex_budget() {
+    use crate::plan::query::executor::scan::streaming::PAGE_ANCHOR_BUDGET;
+    let store = GraphStore::new();
+    let budget = usize::try_from(PAGE_ANCHOR_BUDGET).expect("budget");
+    let count = 2 * budget + 10;
+    let matches = [5, budget + 100, count - 1];
+    for i in 0..count {
+        let name = if matches.contains(&i) {
+            format!("hit{i}")
+        } else {
+            "miss".into()
+        };
+        store
+            .insert_vertex_named(["PagedSparseDoc"], [("name", Value::Text(name))])
+            .expect("insert");
+    }
+    let pages = paged_texts(
+        &store,
+        "MATCH (d:PagedSparseDoc) WHERE d.name <> 'miss' RETURN d.name AS name LIMIT 2",
+        "name",
+    );
+    // Each page scans at most the budget's vertices and ends short of its LIMIT; together the
+    // pages still return every match once.
+    assert_eq!(
+        pages,
+        vec![
+            vec![format!("hit{}", matches[0])],
+            vec![format!("hit{}", matches[1])],
+            vec![format!("hit{}", matches[2])],
+        ]
+    );
+}
