@@ -17,6 +17,7 @@ use gleaph_graph_kernel::index::{
     IndexIntersectionRequest, IndexIntersectionResult, IndexedPropertyCatalog, PhysicalIndexId,
     PostingHit, PostingRangeRequest, ValuePostingCount,
 };
+use gleaph_graph_kernel::page::{NOT_PAGEABLE_WIRE_PREFIX, PageRequest};
 use gleaph_graph_kernel::plan_exec::{
     ExecutePlanResult, GetMutationJournalEntriesArgs, GqlExecutionMode, GqlQueryResult,
     GraphMutationJournalEntryWire, GraphMutationRequestIdentityV1, GraphMutationRetirementV1,
@@ -1665,6 +1666,32 @@ pub async fn gql_query(
         read_mode,
         preflight: None,
         bound_vertex: None,
+        page: None,
+    })
+    .await
+}
+
+/// Paged GQL read (ADR 0158): the query's rows one page at a time, each page resuming its
+/// leading vertex scan after the cursor the previous page returned (`after`; `None` for the
+/// first page). The query's `LIMIT` is the page size. Served under the same read-consistency
+/// contract as [`gql_query`].
+pub async fn gql_query_page(
+    query: String,
+    params: Vec<u8>,
+    read_mode: ReadMode,
+    after: Option<Vec<u8>>,
+) -> Result<GqlQueryResult, RouterError> {
+    run_gql(GqlCall {
+        query: &query,
+        language: QueryLanguage::Gql,
+        params: &params,
+        mode: GqlExecutionMode::Query,
+        entrypoint: "gql_query_page",
+        client_mutation_key: None,
+        read_mode,
+        preflight: None,
+        bound_vertex: None,
+        page: Some(PageRequest { after }),
     })
     .await
 }
@@ -1686,6 +1713,7 @@ pub async fn sql_query(
         read_mode,
         preflight: None,
         bound_vertex: None,
+        page: None,
     })
     .await
 }
@@ -1707,6 +1735,7 @@ pub async fn sql_execute_idempotent(
         read_mode: ReadMode::Eventual,
         preflight: None,
         bound_vertex: None,
+        page: None,
     })
     .await;
     crate::recovery::arm_if_needed();
@@ -1731,6 +1760,7 @@ pub async fn cypher_query(
         read_mode,
         preflight: None,
         bound_vertex: None,
+        page: None,
     })
     .await
 }
@@ -1753,6 +1783,7 @@ pub async fn cypher_execute_idempotent(
         read_mode: ReadMode::Eventual,
         preflight: None,
         bound_vertex: None,
+        page: None,
     })
     .await;
     crate::recovery::arm_if_needed();
@@ -3260,6 +3291,7 @@ pub(crate) async fn gql_execute_idempotent_on_vertex(
         read_mode: ReadMode::Eventual,
         preflight: None,
         bound_vertex: Some((graph_id, vertex_id, bulk_load_chunk)),
+        page: None,
     })
     .await;
     crate::recovery::arm_if_needed();
@@ -3292,6 +3324,7 @@ pub(crate) async fn gql_execute_idempotent_with_batch_outcome(
         read_mode: ReadMode::Eventual,
         preflight,
         bound_vertex: None,
+        page: None,
     })
     .await;
     // ADR 0029: a federated mutation that committed canonically but could not
@@ -3415,6 +3448,8 @@ struct GqlCall<'a> {
     read_mode: ReadMode,
     preflight: Option<&'a PreflightContext>,
     bound_vertex: Option<(GraphId, GlobalVertexId, BulkLoadChunkReceiptKey)>,
+    /// `gql_query_page` (ADR 0158): the page to return; `None` for every other call.
+    page: Option<PageRequest>,
 }
 
 async fn run_gql(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterError> {
@@ -3684,6 +3719,7 @@ fn execute_explain_authorization(
         token: None,
         truncated: None,
         search_chain_receipt: None,
+        next_page: None,
     })
 }
 
@@ -3698,6 +3734,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         read_mode,
         preflight,
         bound_vertex,
+        page,
     } = call;
     if language == QueryLanguage::Gql
         && let Some(result) = try_execute_index_ddl(
@@ -3866,6 +3903,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     client_mutation_key,
                     stats: &stats,
                     preflight: Some(ctx),
+                    page: page.as_ref(),
                 })
                 .await
             }
@@ -3890,6 +3928,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     client_mutation_key,
                     stats: &stats,
                     preflight: Some(ctx),
+                    page: page.as_ref(),
                 })
                 .await
             }
@@ -4039,6 +4078,9 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         }
     };
     let preflight = if marking.is_some() { None } else { preflight };
+    if page.is_some() {
+        ensure_pageable(&v2)?;
+    }
     let mut result = async {
         match &v2 {
             crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan } => {
@@ -4166,6 +4208,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     client_mutation_key,
                     stats: &stats,
                     preflight: None,
+                    page: None,
                 },
                 &store,
                 shards,
@@ -4219,6 +4262,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     client_mutation_key,
                     stats: &stats,
                     preflight,
+                    page: page.as_ref(),
                 })
                 .await
             }
@@ -4247,6 +4291,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     client_mutation_key,
                     stats: &stats,
                     preflight,
+                    page: page.as_ref(),
                 })
                 .await
             }
@@ -4306,6 +4351,30 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
     Ok(result)
 }
 
+/// ADR 0158: what the Router can tell before dispatch about a paged read. A page resumes one
+/// graph's vertex scan; a ranked search has no scan to resume.
+fn ensure_pageable(dispatch: &crate::use_graph::UseGraphV2Dispatch) -> Result<(), RouterError> {
+    let plan = match dispatch {
+        crate::use_graph::UseGraphV2Dispatch::EffectiveGraph { plan }
+        | crate::use_graph::UseGraphV2Dispatch::Single { plan, .. } => plan,
+        crate::use_graph::UseGraphV2Dispatch::Multi { .. }
+        | crate::use_graph::UseGraphV2Dispatch::Join { .. } => {
+            return Err(RouterError::NotImplemented(
+                "this query cannot be paged: a paged read reads one graph".into(),
+            ));
+        }
+    };
+    if leaph_gql_planner::plan_contains_search(plan)
+        || crate::gql_text_scan::plan_mentions_text_score(plan)
+    {
+        return Err(RouterError::NotImplemented(
+            "this query cannot be paged: SEARCH and text_score rank their rows instead of scanning"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
 /// What a multi-graph (`USE GRAPH`) dispatch carries for every branch it fans out.
 ///
 /// Both USE GRAPH dispatchers - the segment fan-out and the join - spelled four of these out at their own level while only the
@@ -4353,6 +4422,7 @@ async fn dispatch_multi_graph_use_segments(
             client_mutation_key,
             stats: &stats,
             preflight: None,
+            page: None,
         })
         .await?;
         merge_execute_plan_result(
@@ -4362,6 +4432,7 @@ async fn dispatch_multi_graph_use_segments(
                 rows_blob: result.rows_blob,
                 hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
                 search_chain_receipt: None,
+                next_page: None,
             },
             FederatedMergeMode::UnionRows,
             mode.reply_execution(),
@@ -4410,6 +4481,7 @@ async fn dispatch_use_graph_join(
         client_mutation_key,
         stats: &left_stats,
         preflight: None,
+        page: None,
     })
     .await?;
     let right_result = dispatch_plan_blob(DispatchRequest {
@@ -4422,6 +4494,7 @@ async fn dispatch_use_graph_join(
         client_mutation_key,
         stats: &right_stats,
         preflight: None,
+        page: None,
     })
     .await?;
     let left_wire = decode_wire_result(left_result)?;
@@ -4446,6 +4519,7 @@ async fn dispatch_use_graph_join(
                 .encode_blob()
                 .map_err(|e| RouterError::InvalidArgument(e.to_string()))?,
         ),
+        next_page: None,
     })
 }
 
@@ -4496,6 +4570,8 @@ pub(crate) struct DispatchRequest<'a> {
     pub(crate) client_mutation_key: Option<MutationKeyInput>,
     pub(crate) stats: &'a RouterGraphStats,
     pub(crate) preflight: Option<&'a PreflightContext>,
+    /// Run the read as one page (ADR 0158); `None` runs it whole.
+    pub(crate) page: Option<&'a PageRequest>,
 }
 
 /// A Router-resolved non-leading `SEARCH` relation per dispatched shard (ADR 0034).
@@ -4682,12 +4758,20 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         client_mutation_key,
         stats,
         preflight,
+        page,
     } = request;
     let PrepareOptions {
         pre_reserved_mutation,
         persist_dispatch_envelope,
         bound_vertex,
     } = options;
+    // ADR 0158: a page's cursor is a position in one shard's scan; walking several shards' scans
+    // in turn is not built yet.
+    if page.is_some() && shards.len() > 1 {
+        return Err(RouterError::NotImplemented(
+            "this query cannot be paged: a paged read runs on a graph with one shard".to_string(),
+        ));
+    }
     let mut _instr_logger = PrepareInstrLogger::new(client_mutation_key);
     let has_dml = plans.iter().any(PhysicalPlan::has_dml);
     // ADR 0029: a completely-new INSERT-only write has no index anchor and
@@ -4973,6 +5057,10 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         }
     } else {
         let seed_anchors = match SeedAnchorSet::from_plans(plans, pmap, store, stats) {
+            // ADR 0158: a page resumes the shard's own label postings (ADR 0123), so its label
+            // anchors are not read from the index; an index anchor stays a seed, which the shard
+            // refuses to page.
+            Ok(Some(seed_anchors)) if page.is_some() && seed_anchors.is_label_only() => None,
             Ok(seed_anchors) => seed_anchors,
             Err(err) => {
                 release_routing_if_owner(
@@ -5343,6 +5431,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             params: params.to_vec(),
             mode,
             plans: plans.to_vec(),
+            page: page.cloned(),
         },
     )))
 }
@@ -5499,6 +5588,7 @@ async fn execute_prepared_mutation(
             indexed_embeddings: Some(prepared.indexed_embeddings.clone()),
             resolved_search_blob: dispatch.resolved_search_blob.clone(),
             vertex_columns_blob: prepared.vertex_columns_blob.clone(),
+            page: prepared.page.clone(),
         };
 
     #[cfg(feature = "batch-instr-log")]
@@ -5639,6 +5729,7 @@ async fn execute_prepared_mutation(
                     rows_blob: None,
                     hot_forward_vertices: entry.hot_forward_vertices().to_vec().into(),
                     search_chain_receipt: None,
+                    next_page: None,
                 }
             }
             PlanDispatchOutcome::Reply(Err(err)) => {
@@ -5646,6 +5737,11 @@ async fn execute_prepared_mutation(
                     .strip_prefix(gleaph_graph_kernel::federation::UNIQUENESS_VIOLATION_WIRE_PREFIX)
                 {
                     return Err(RouterError::UniquenessViolation(detail.to_string()));
+                }
+                if let Some((_, reason)) = err.split_once(NOT_PAGEABLE_WIRE_PREFIX) {
+                    return Err(RouterError::NotImplemented(format!(
+                        "this query cannot be paged: {reason}"
+                    )));
                 }
                 return Err(RouterError::InvalidArgument(err));
             }
@@ -5907,6 +6003,7 @@ async fn dispatch_plan_blob_with_index_and_batch<I: IndexLookup + ?Sized>(
         client_mutation_key,
         stats,
         preflight,
+        page,
     } = request;
     let prepared = prepare_mutation_for_batch(
         DispatchRequest {
@@ -5919,6 +6016,7 @@ async fn dispatch_plan_blob_with_index_and_batch<I: IndexLookup + ?Sized>(
             client_mutation_key,
             stats,
             preflight,
+            page,
         },
         store,
         shards,
@@ -6964,6 +7062,7 @@ mod tests {
             token: None,
             truncated: None,
             search_chain_receipt: None,
+            next_page: None,
         };
         // Between the two ceilings: a query reply fits, an update reply does not.
         let between = result_with_rows(MAX_REPLICATED_REPLY_BYTES + 64 * 1024);
@@ -7510,6 +7609,7 @@ mod tests {
             indexed_embeddings: None,
             resolved_search_blob: None,
             vertex_columns_blob: None,
+            page: None,
         }
     }
 
@@ -10352,6 +10452,7 @@ mod tests {
                 )),
                 stats: &tenant_main_stats(),
                 preflight: None,
+                page: None,
             },
             store,
             shards,
@@ -10411,6 +10512,7 @@ mod tests {
                         client_mutation_key: Some(super::MutationKeyInput::Row(key)),
                         stats: &stats,
                         preflight: None,
+                        page: None,
                     },
                     &store,
                     store.list_live_shards_for_graph_id(graph_id).unwrap(),
@@ -10635,6 +10737,7 @@ mod tests {
             rows_blob: Some(rows_blob.clone()),
             hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
             search_chain_receipt: None,
+            next_page: None,
         };
         let out = GqlQueryResult::from_merged(&merged);
         assert_eq!(out.row_count, 1);
@@ -10937,6 +11040,7 @@ mod tests {
                 client_mutation_key: None,
                 stats: &stats,
                 preflight: None,
+                page: None,
             },
             &store,
             shards,
@@ -11047,6 +11151,7 @@ mod tests {
                 client_mutation_key: None,
                 stats: &tenant_main_stats(),
                 preflight: None,
+                page: None,
             },
             &store,
             shards,

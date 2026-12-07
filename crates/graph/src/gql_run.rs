@@ -437,6 +437,8 @@ struct TransactionBlockRun {
     /// ADR 0092 chain-survivor receipt recorded by the plan's `PlanOp::Search` arm
     /// (`None` when the bundle carries no SEARCH binding).
     search_chain_receipt: Option<SearchChainReceiptRecord>,
+    /// Where a paged read's page ended (ADR 0158).
+    next_page: Option<crate::gql_execution_context::ScanPosition>,
 }
 
 /// How the scalar mutation journal participates in one plan execution.
@@ -488,6 +490,8 @@ pub struct WirePlanRunResult {
     pub emitted_delta_last_seq: Option<ShardEventSeq>,
     /// ADR 0092 chain-survivor receipt for one SEARCH-bearing execution round.
     pub search_chain_receipt: Option<SearchChainReceiptRecord>,
+    /// Where a paged read's page ended when it filled its `LIMIT` (ADR 0158); `None` otherwise.
+    pub next_page: Option<crate::gql_execution_context::ScanPosition>,
 }
 
 fn merge_hot_forward_vertices(target: &mut Vec<u32>, source: &[VertexId]) {
@@ -863,6 +867,7 @@ async fn run_transaction_block_inner(
         emitted_delta_last_seq: None,
         hot_forward_vertices,
         search_chain_receipt: None,
+        next_page: None,
     })
 }
 
@@ -1390,6 +1395,7 @@ async fn run_wire_plans_inner(
     // ADR 0092: the SEARCH-bearing plan's chain-survivor receipt (last SEARCH wins for
     // multi-plan bundles; each plan execution owns exactly one receipt slot).
     let mut search_chain_receipt = None;
+    let mut next_page = None;
     // ADR 0030: the mutation-wide `Release` `effect_ordinal` cursor, carried across every
     // canonical segment so a multi-statement DELETE/REMOVE never re-mints an `EffectId`. Starts past
     // the mutation's `Acquire` ordinals (which occupy `0..unique_claims.len()`).
@@ -1568,6 +1574,7 @@ async fn run_wire_plans_inner(
                         )?,
                     };
                     search_chain_receipt = outcome.search_chain_receipt;
+                    next_page = outcome.next_page;
                 }
                 TransactionReadMaterialize::LastReadRowCountOnly => {
                     let outcome = execute_plan_query_bindings_with_outcome(
@@ -1580,6 +1587,7 @@ async fn run_wire_plans_inner(
                     .await?;
                     last_read_row_count = outcome.rows.len();
                     search_chain_receipt = outcome.search_chain_receipt;
+                    next_page = outcome.next_page;
                 }
                 TransactionReadMaterialize::LastReadBindingsOnly => {
                     let outcome = execute_plan_query_bindings_with_outcome(
@@ -1593,6 +1601,7 @@ async fn run_wire_plans_inner(
                     last_read_row_count = outcome.rows.len();
                     last_read_plan_rows = outcome.rows;
                     search_chain_receipt = outcome.search_chain_receipt;
+                    next_page = outcome.next_page;
                 }
             }
         }
@@ -1606,6 +1615,7 @@ async fn run_wire_plans_inner(
         emitted_delta_last_seq,
         hot_forward_vertices,
         search_chain_receipt,
+        next_page,
     })
 }
 
@@ -1631,6 +1641,7 @@ fn replay_wire_plan(
         emitted_delta_first_seq: journal.emitted_delta_first_seq(),
         emitted_delta_last_seq: journal.emitted_delta_last_seq(),
         search_chain_receipt: None,
+        next_page: None,
     })
 }
 
@@ -1758,6 +1769,7 @@ pub(crate) async fn run_wire_plans_last_read_row_count(
                 emitted_delta_first_seq: run.emitted_delta_first_seq,
                 emitted_delta_last_seq: run.emitted_delta_last_seq,
                 search_chain_receipt: run.search_chain_receipt,
+                next_page: run.next_page,
             })
         };
     let result = if mode == GqlCanisterExecutionMode::Update {

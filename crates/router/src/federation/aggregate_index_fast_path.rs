@@ -124,6 +124,7 @@ pub fn gql_query_result_from_label_live_count(
             token: None,
             truncated: None,
             search_chain_receipt: None,
+            next_page: None,
         });
     }
     let mut row = BTreeMap::new();
@@ -145,6 +146,7 @@ pub fn gql_query_result_from_label_live_count(
         token: None,
         truncated: None,
         search_chain_receipt: None,
+        next_page: None,
     })
 }
 
@@ -262,6 +264,7 @@ pub fn gql_query_result_from_posting_counts(
         token: None,
         truncated: None,
         search_chain_receipt: None,
+        next_page: None,
     })
 }
 

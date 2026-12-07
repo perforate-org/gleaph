@@ -1356,6 +1356,7 @@ fn bench_execute_args(
         indexed_embeddings: None,
         resolved_search_blob: dispatch.resolved_search_blob.clone(),
         vertex_columns_blob: None,
+        page: None,
     }
 }
 

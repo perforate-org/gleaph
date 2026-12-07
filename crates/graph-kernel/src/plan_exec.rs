@@ -341,6 +341,8 @@ pub struct ExecutePlanArgs {
     /// [`ResolvedVertexColumn::encode_all`]. A blob keeps the column type out of every message's
     /// Candid type table; `None` when there are none.
     pub vertex_columns_blob: Option<Vec<u8>>,
+    /// Run the read plan as one page (ADR 0158); `None` runs it whole.
+    pub page: Option<crate::page::PageRequest>,
 }
 
 /// A bounded group of independent plan executions sent in one Router → Graph call.
@@ -1140,6 +1142,9 @@ pub struct ExecutePlanResult {
     /// executed plan carries a `PlanOp::Search` (`None` otherwise). Ephemeral
     /// deepening-control metadata — never persisted, never client-visible.
     pub search_chain_receipt: Option<Vec<SearchChainReceiptRecord>>,
+    /// Cursor of the page's last row, for the next page (ADR 0158): `None` when the read was not
+    /// paged or this page ran out of rows.
+    pub next_page: Option<Vec<u8>>,
 }
 
 /// Federated mutation lifecycle phase (ADR 0029).
@@ -1266,6 +1271,9 @@ pub struct GqlQueryResult {
     /// execution whose plan carries no `PlanOp::Search`. Ephemeral deepening-control
     /// metadata — never persisted, never client-visible.
     pub search_chain_receipt: Option<Vec<SearchChainReceiptRecord>>,
+    /// `gql_query_page` (ADR 0158): the cursor to pass for the next page, `None` once the query
+    /// has no more rows. `None` for every other call.
+    pub next_page: Option<Vec<u8>>,
 }
 
 /// ADR 0092: one shard's chain-survivor counts for one deepening round.
@@ -1293,6 +1301,7 @@ impl GqlQueryResult {
             token: None,
             truncated: None,
             search_chain_receipt: merged.search_chain_receipt.clone(),
+            next_page: merged.next_page.clone(),
         }
     }
 
@@ -1305,6 +1314,7 @@ impl GqlQueryResult {
             token: None,
             truncated: None,
             search_chain_receipt: None,
+            next_page: None,
         }
     }
 
@@ -2561,6 +2571,7 @@ mod tests {
             rows_blob: None,
             hot_forward_vertices: vec![7.into(), 42.into()].into(),
             search_chain_receipt: None,
+            next_page: None,
         };
         let bytes = Encode!(&result).expect("encode");
         let decoded: ExecutePlanResult = Decode!(&bytes, ExecutePlanResult).expect("decode");
@@ -2610,6 +2621,7 @@ mod tests {
             token: None,
             truncated: Some(false),
             search_chain_receipt: Some(receipt.clone()),
+            next_page: None,
         };
         let bytes = Encode!(&result).expect("encode search receipt");
         let decoded: GqlQueryResult =
@@ -2629,6 +2641,7 @@ mod tests {
             rows_blob: None,
             hot_forward_vertices: LocalVertexIds::new(),
             search_chain_receipt: Some(receipt),
+            next_page: None,
         };
         let bytes = Encode!(&shard_result).expect("encode shard result");
         let decoded: ExecutePlanResult =
@@ -3060,6 +3073,7 @@ mod tests {
             rows_blob: Some(vec![1, 2, 3]),
             hot_forward_vertices: LocalVertexIds::new(),
             search_chain_receipt: None,
+            next_page: None,
         };
         let bytes = Encode!(&result).expect("encode");
         let decoded: ExecutePlanResult = Decode!(&bytes, ExecutePlanResult).expect("decode");
@@ -3075,6 +3089,7 @@ mod tests {
                     rows_blob: None,
                     hot_forward_vertices: vec![9.into()].into(),
                     search_chain_receipt: None,
+                    next_page: None,
                 }),
                 Err("item failed".to_string()),
             ],
@@ -3239,6 +3254,7 @@ mod tests {
             }),
             resolved_search_blob: None,
             vertex_columns_blob: None,
+            page: None,
         };
         let bytes = Encode!(&args).expect("encode");
         let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode");
@@ -3308,6 +3324,7 @@ mod tests {
             indexed_embeddings: None,
             resolved_search_blob: Some(search_blob),
             vertex_columns_blob: None,
+            page: None,
         };
         let bytes = Encode!(&args).expect("encode");
         let decoded: ExecutePlanArgs = Decode!(&bytes, ExecutePlanArgs).expect("decode");

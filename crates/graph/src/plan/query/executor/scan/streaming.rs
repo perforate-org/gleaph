@@ -9,7 +9,7 @@ use leaph_gql::ast::Expr;
 use leaph_gql_planner::plan::{AggregateSpec, PlanOp};
 
 use crate::facade::GraphStore;
-use crate::gql_execution_context::GqlExecutionContext;
+use crate::gql_execution_context::{GqlExecutionContext, ScanPosition};
 use crate::plan::query::error::PlanQueryError;
 use crate::plan::query::executor::context::QueryExprEvaluator;
 use crate::plan::query::executor::distinct_edges::binds_distinct_edges;
@@ -32,6 +32,39 @@ struct LimitedRows {
     offset_remaining: usize,
     take_remaining: usize,
     rows: Vec<PlanRow>,
+    /// A paged read's leading scan (ADR 0158); `None` for every other walk.
+    page: Option<PageScan>,
+}
+
+/// Where a paged read's leading scan is: where it resumes, and the vertex the latest rows came
+/// from.
+struct PageScan {
+    resume: Option<ScanPosition>,
+    /// The vertex being scanned, the rows of it the page skipped, and the rows it took.
+    anchor: Option<VertexId>,
+    skipped: u32,
+    taken: u32,
+}
+
+impl PageScan {
+    /// The scan moves to `anchor`: the rows of it to skip, those an earlier page returned.
+    fn enter(&mut self, anchor: VertexId) -> u32 {
+        self.anchor = Some(anchor);
+        self.skipped = self
+            .resume
+            .filter(|resume| resume.anchor == anchor)
+            .map_or(0, |resume| resume.rows);
+        self.taken = 0;
+        self.skipped
+    }
+
+    /// The position after the last row the page took.
+    fn position(&self) -> Option<ScanPosition> {
+        Some(ScanPosition {
+            anchor: self.anchor?,
+            rows: self.skipped.saturating_add(self.taken),
+        })
+    }
 }
 
 impl LimitedRows {
@@ -40,6 +73,7 @@ impl LimitedRows {
             offset_remaining: offset,
             take_remaining: count,
             rows: Vec::new(),
+            page: None,
         }
     }
 
@@ -56,6 +90,9 @@ impl LimitedRows {
             return true;
         }
         self.rows.push(row);
+        if let Some(page) = &mut self.page {
+            page.taken = page.taken.saturating_add(1);
+        }
         self.take_remaining -= 1;
         self.take_remaining == 0
     }
@@ -114,64 +151,170 @@ pub(crate) fn execute_limited_streaming_prefix(
     execution: &GqlExecutionContext,
     aggregate_specs: Option<&[AggregateSpec]>,
 ) -> Result<super::LimitedStreamingPrefixResult, PlanQueryError> {
-    let Some((PlanOp::Limit { count, offset }, streaming_ops)) = ops.split_last() else {
-        return Ok(super::LimitedStreamingPrefixResult {
-            rows: initial_rows,
-            clears_active_aggregate: false,
-        });
-    };
-    let evaluator = QueryExprEvaluator {
+    let walk = PrefixWalk {
         store,
         parameters,
-        aggregate_specs,
         caller,
-        resolved_labels: execution.resolved_labels.as_ref(),
-        resolved_properties: execution.resolved_properties.as_ref(),
-        element_id_key: crate::element_id_encoding::resolve_or_host_fixture(
-            execution.element_id_encoding_key(),
-        ),
+        execution,
+        aggregate_specs,
     };
-    let offset = match offset {
-        Some(expr) => limit_value(&evaluator.eval_expr(&PlanRow::new(), expr)?)?,
-        None => 0,
-    };
-    let count = match count {
-        Some(expr) => limit_value(&evaluator.eval_expr(&PlanRow::new(), expr)?)?,
-        None => {
-            return Ok(super::LimitedStreamingPrefixResult {
-                rows: initial_rows,
-                clears_active_aggregate: false,
-            });
-        }
-    };
-    let mut sink = LimitedRows::new(offset, count);
-    let mut clears_active_aggregate = false;
-    if sink.is_done() {
-        return Ok(super::LimitedStreamingPrefixResult {
-            rows: sink.rows,
-            clears_active_aggregate,
-        });
-    }
+    walk.run(ops, initial_rows, None).map(|(result, _)| result)
+}
 
-    let at = OpAt {
-        ops: streaming_ops,
-        op_idx: 0,
-    };
-    let mut out = StreamOut {
-        sink: &mut sink,
-        clears_active_aggregate: &mut clears_active_aggregate,
-    };
-    for row in initial_rows {
-        if stream_row_through_ops(at, &mut out, row, execution, &evaluator)? {
-            break;
-        }
-    }
-    let StreamOut { .. } = out;
+/// A paged read's first page or its next one (ADR 0158): the plan's leading vertex scan and the
+/// streaming ops up to its `LIMIT`, run from `resume`.
+pub(crate) struct PagePrefix {
+    /// The page's rows, before the ops after the `LIMIT`.
+    pub(crate) rows: Vec<PlanRow>,
+    /// Where the page ended, when it filled its `LIMIT`: more rows may follow.
+    pub(crate) next: Option<ScanPosition>,
+    /// The index of the first op after the `LIMIT`.
+    pub(crate) rest: usize,
+}
 
-    Ok(super::LimitedStreamingPrefixResult {
-        rows: sink.rows,
-        clears_active_aggregate,
+/// Runs the leading streaming prefix of `ops` as one page (ADR 0158).
+///
+/// # Errors
+///
+/// [`PlanQueryError::NotPageable`] when the plan does not start with a vertex scan whose rows
+/// stream to a `LIMIT` without `OFFSET`, and what the walk returns.
+pub(crate) fn execute_page_prefix(
+    store: &GraphStore,
+    ops: &[PlanOp],
+    initial_rows: Vec<PlanRow>,
+    parameters: &BTreeMap<String, Value>,
+    execution: &GqlExecutionContext,
+    resume: Option<ScanPosition>,
+) -> Result<PagePrefix, PlanQueryError> {
+    if !matches!(ops.first(), Some(PlanOp::NodeScan { .. })) {
+        return Err(PlanQueryError::NotPageable(
+            "the query must start by matching vertices without an index",
+        ));
+    }
+    let Some(limit_idx) = limited_streaming_prefix_limit_idx(ops, 0) else {
+        return Err(PlanQueryError::NotPageable(
+            "the query needs a LIMIT that rows reach in scan order (no ORDER BY, aggregate or DISTINCT before it)",
+        ));
+    };
+    let prefix = ops.get(..=limit_idx).unwrap_or_default();
+    if matches!(
+        prefix.last(),
+        Some(PlanOp::Limit {
+            offset: Some(_),
+            ..
+        })
+    ) {
+        return Err(PlanQueryError::NotPageable(
+            "a paged query takes no OFFSET: the cursor says where the page starts",
+        ));
+    }
+    let walk = PrefixWalk {
+        store,
+        parameters,
+        caller: execution.caller,
+        execution,
+        aggregate_specs: None,
+    };
+    let page = PageScan {
+        resume,
+        anchor: None,
+        skipped: 0,
+        taken: 0,
+    };
+    let (result, next) = walk.run(prefix, initial_rows, Some(page))?;
+    Ok(PagePrefix {
+        rows: result.rows,
+        next,
+        rest: limit_idx.saturating_add(1),
     })
+}
+
+/// What a limited streaming walk reads besides its ops and rows.
+struct PrefixWalk<'a> {
+    store: &'a GraphStore,
+    parameters: &'a BTreeMap<String, Value>,
+    caller: Option<Principal>,
+    execution: &'a GqlExecutionContext,
+    aggregate_specs: Option<&'a [AggregateSpec]>,
+}
+
+impl PrefixWalk<'_> {
+    /// Streams `initial_rows` through `ops` (ending in their `LIMIT`); with `page`, also where the
+    /// page ended when it filled the `LIMIT`.
+    fn run(
+        &self,
+        ops: &[PlanOp],
+        initial_rows: Vec<PlanRow>,
+        page: Option<PageScan>,
+    ) -> Result<(super::LimitedStreamingPrefixResult, Option<ScanPosition>), PlanQueryError> {
+        let Some((PlanOp::Limit { count, offset }, streaming_ops)) = ops.split_last() else {
+            return Ok((
+                super::LimitedStreamingPrefixResult {
+                    rows: initial_rows,
+                    clears_active_aggregate: false,
+                },
+                None,
+            ));
+        };
+        let execution = self.execution;
+        let evaluator = QueryExprEvaluator {
+            store: self.store,
+            parameters: self.parameters,
+            aggregate_specs: self.aggregate_specs,
+            caller: self.caller,
+            resolved_labels: execution.resolved_labels.as_ref(),
+            resolved_properties: execution.resolved_properties.as_ref(),
+            element_id_key: crate::element_id_encoding::resolve_or_host_fixture(
+                execution.element_id_encoding_key(),
+            ),
+        };
+        let offset = match offset {
+            Some(expr) => limit_value(&evaluator.eval_expr(&PlanRow::new(), expr)?)?,
+            None => 0,
+        };
+        let count = match count {
+            Some(expr) => limit_value(&evaluator.eval_expr(&PlanRow::new(), expr)?)?,
+            None => {
+                return Ok((
+                    super::LimitedStreamingPrefixResult {
+                        rows: initial_rows,
+                        clears_active_aggregate: false,
+                    },
+                    None,
+                ));
+            }
+        };
+        let mut sink = LimitedRows::new(offset, count);
+        sink.page = page;
+        let mut clears_active_aggregate = false;
+        if !sink.is_done() {
+            let at = OpAt {
+                ops: streaming_ops,
+                op_idx: 0,
+            };
+            let mut out = StreamOut {
+                sink: &mut sink,
+                clears_active_aggregate: &mut clears_active_aggregate,
+            };
+            for row in initial_rows {
+                if stream_row_through_ops(at, &mut out, row, execution, &evaluator)? {
+                    break;
+                }
+            }
+        }
+        let next = if sink.is_done() {
+            sink.page.as_ref().and_then(PageScan::position)
+        } else {
+            None
+        };
+        Ok((
+            super::LimitedStreamingPrefixResult {
+                rows: sink.rows,
+                clears_active_aggregate,
+            },
+            next,
+        ))
+    }
 }
 
 /// The op list plus the position the walk is at, passed **by value** so advancing cannot leak between calls.
@@ -313,11 +456,24 @@ fn stream_node_scan(
         None => None,
     };
 
-    for vertex_id in super::node_scan_vertices(store, &row, variable, label_id, None) {
+    // A paged read's leading scan starts where the previous page ended and skips, of that vertex,
+    // the rows that page returned; the sink's OFFSET does the skipping, as it does for `OFFSET`.
+    let paged = at.op_idx == 0 && out.sink.page.is_some();
+    let from = out
+        .sink
+        .page
+        .as_ref()
+        .filter(|_| paged)
+        .and_then(|page| page.resume)
+        .map_or_else(VertexId::default, |resume| resume.anchor);
+    for vertex_id in super::node_scan_vertices(store, &row, variable, label_id, None, from) {
         let Some(scanned) = row.bind([(variable.as_ref(), PlanBinding::Vertex(vertex_id).into())])
         else {
             continue;
         };
+        if paged && let Some(page) = &mut out.sink.page {
+            out.sink.offset_remaining = page.enter(vertex_id).try_into().unwrap_or(usize::MAX);
+        }
         if stream_row_through_ops(at.next(), out, scanned, execution, evaluator)? {
             return Ok(true);
         }

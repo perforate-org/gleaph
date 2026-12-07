@@ -223,6 +223,14 @@ impl SeedAnchorSet {
         Ok(Some(Self { variables: all }))
     }
 
+    /// Whether every variable is anchored by labels alone, which the shard's own label postings
+    /// answer (ADR 0123).
+    pub fn is_label_only(&self) -> bool {
+        self.variables
+            .iter()
+            .all(|variable| all_anchors_label_only(&variable.anchors))
+    }
+
     /// Variable of the first anchored variable (backward-compatible accessor).
     #[cfg_attr(not(test), expect(dead_code, reason = "backward-compatible accessor"))]
     pub fn variable(&self) -> &str {

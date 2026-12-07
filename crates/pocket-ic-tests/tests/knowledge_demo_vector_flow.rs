@@ -51,8 +51,8 @@ use gleaph_gql_ic::{GqlWireRows, wire::encode_gql_params_blob};
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
 use gleaph_pocket_ic_tests::{
     FederationEnv, GRAPH_NAME, bulk_load_as_admin, ensure_vertex_label, gql_mutate_as_admin,
-    gql_query_with_params_as_admin, install_single_shard_federation, install_vector_canister,
-    prepare_batch_as_admin, prepared_query_with_params_as,
+    gql_query_page_as_admin, gql_query_with_params_as_admin, install_single_shard_federation,
+    install_vector_canister, prepare_batch_as_admin, prepared_query_with_params_as,
 };
 use gleaph_prepared_api::PreparedRegistration;
 use gleaph_router::types::AdminAttachVectorIndexShardArgs;
@@ -602,18 +602,26 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
     let page_query = "MATCH (d:Document) WHERE d.title = 'Inserted later' OR d.title = 'Secret notes' \
                       RETURN ELEMENT_ID(d) AS id, d.title AS title";
     let mut late_lines = Vec::new();
-    let summary = gleaph_cli::embed::text::embed_query_rows(
-        |offset, limit| {
-            let result = gql_query_with_params_as_admin(
-                &env,
-                &gleaph_cli::embed::text::paged_query(page_query, offset, limit),
-                encode_gql_params_blob(Vec::new()).expect("no params"),
-            );
-            Ok(result.rows_blob.map_or_else(GqlWireRows::default, |blob| {
-                GqlWireRows::decode_blob(&blob).expect("decode rows")
-            }))
-        },
+    let page_text = gleaph_cli::embed::text::paged_query(
+        page_query,
         std::num::NonZeroUsize::new(1).expect("one row per page"),
+    );
+    let summary = gleaph_cli::embed::text::embed_query_rows(
+        |after| {
+            let result = gql_query_page_as_admin(
+                &env,
+                &page_text,
+                encode_gql_params_blob(Vec::new()).expect("no params"),
+                after,
+            )
+            .expect("page");
+            Ok(gleaph_cli::embed::text::QueryPage {
+                rows: result.rows_blob.map_or_else(GqlWireRows::default, |blob| {
+                    GqlWireRows::decode_blob(&blob).expect("decode rows")
+                }),
+                next: result.next_page,
+            })
+        },
         &mut late_lines,
         |texts| {
             texts

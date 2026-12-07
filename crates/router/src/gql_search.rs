@@ -1589,6 +1589,7 @@ where
                         client_mutation_key: None,
                         stats,
                         preflight: None,
+                        page: None,
                     },
                     Some(resolved_search_by_shard),
                     caller,
@@ -2749,6 +2750,7 @@ async fn resolve_bound_anchor(
             client_mutation_key: None,
             stats: ctx.stats,
             preflight: None,
+            page: None,
         },
         None,
         ctx.caller,
@@ -3178,6 +3180,7 @@ pub(crate) async fn dispatch_search_read_plan(
                 indexed_embeddings: Some(indexed_embeddings.clone()),
                 resolved_search_blob: None,
                 vertex_columns_blob: None,
+                page: None,
             },
         )
         .await
@@ -4901,6 +4904,7 @@ mod tests {
                 dispatched: 1,
                 chain_survivors: 1,
             }]),
+            next_page: None,
         };
         assert_eq!(
             search_chain_receipt_totals(&with_receipt).expect("receipt"),
@@ -4934,6 +4938,7 @@ mod tests {
             token: None,
             truncated: None,
             search_chain_receipt: None,
+            next_page: None,
         };
         cap_result_rows(&mut result, 4).expect("cap");
         assert_eq!(result.row_count, 4);
@@ -4952,6 +4957,7 @@ mod tests {
             token: None,
             truncated: None,
             search_chain_receipt: None,
+            next_page: None,
         };
         let mut passthrough = exact.clone();
         cap_result_rows(&mut passthrough, 4).expect("cap");
@@ -4965,6 +4971,7 @@ mod tests {
             token: None,
             truncated: None,
             search_chain_receipt: None,
+            next_page: None,
         };
         cap_result_rows(&mut count_only, 4).expect("cap");
         assert_eq!(count_only.row_count, 9);
@@ -5191,6 +5198,7 @@ mod tests {
             token: None,
             truncated: None,
             search_chain_receipt: None,
+            next_page: None,
         }
         .with_truncated(true);
         assert_eq!(truncated.truncated, Some(true));

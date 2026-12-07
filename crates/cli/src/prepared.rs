@@ -2315,6 +2315,7 @@ mod tests {
             token: None,
             truncated: None,
             search_chain_receipt: None,
+            next_page: None,
         }
     }
 
@@ -2503,6 +2504,7 @@ mod tests {
             token: None,
             truncated: None,
             search_chain_receipt: None,
+            next_page: None,
         };
         assert_eq!(
             render_rows_table(&count_only).expect("count-only table"),
@@ -2515,6 +2517,7 @@ mod tests {
             token: None,
             truncated: None,
             search_chain_receipt: None,
+            next_page: None,
         };
         assert_eq!(
             render_rows_table(&empty_rows).expect("empty table"),

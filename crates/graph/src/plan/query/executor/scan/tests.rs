@@ -3923,9 +3923,15 @@ fn labeled_node_scan_follows_label_insert_change_and_delete() {
     }
     let scan = |label| {
         reset_node_scan_visits();
-        let ids: Vec<_> =
-            super::node_scan_vertices(&store, &PlanRow::default(), "n", Some(label), None)
-                .collect();
+        let ids: Vec<_> = super::node_scan_vertices(
+            &store,
+            &PlanRow::default(),
+            "n",
+            Some(label),
+            None,
+            VertexId::default(),
+        )
+        .collect();
         (ids, node_scan_visits())
     };
 
@@ -5649,6 +5655,193 @@ fn an_integer_vertex_column_narrows_a_filtered_node_scan() {
             node_scan_visits() < 200,
             "{query} visited {}",
             node_scan_visits()
+        );
+    }
+}
+
+/// Runs `query` as pages (ADR 0158) until a page ends without a next position, returning each
+/// page's `column` texts.
+fn paged_texts(store: &GraphStore, query: &str, column: &str) -> Vec<Vec<String>> {
+    use crate::gql_execution_context::PageStart;
+    let plan = plan_gql(query);
+    let mut start = PageStart::First;
+    let mut pages = Vec::new();
+    loop {
+        let outcome = pollster::block_on(
+            crate::plan::query::executor::execute_plan_query_bindings_with_outcome(
+                store,
+                crate::plan::query::executor::SeededPlan::plain(
+                    plan.ops(),
+                    vec![crate::plan::empty_row_for_plan(&plan)],
+                ),
+                &params(),
+                None,
+                GqlExecutionContext {
+                    page: Some(start),
+                    ..GqlExecutionContext::default()
+                },
+            ),
+        )
+        .expect("page");
+        let rows = crate::plan::materialize_plan_rows(
+            store,
+            &gleaph_graph_kernel::federation::ElementIdEncodingKey::host_test_fixture(),
+            crate::plan::ElementNames::new(None, None),
+            &outcome.rows,
+        )
+        .expect("materialize");
+        pages.push(
+            rows.iter()
+                .map(|row| match row.get(column) {
+                    Some(Value::Text(text)) => text.clone(),
+                    other => panic!("expected text column {column}, got {other:?}"),
+                })
+                .collect(),
+        );
+        match outcome.next_page {
+            Some(position) => start = PageStart::After(position),
+            None => return pages,
+        }
+        assert!(pages.len() < 100, "paging does not terminate");
+    }
+}
+
+#[test]
+fn paged_scan_returns_every_vertex_once_in_scan_order() {
+    let store = GraphStore::new();
+    for i in 0..10 {
+        store
+            .insert_vertex_named(["PagedScanDoc"], [("name", Value::Text(format!("d{i}")))])
+            .expect("insert");
+        store
+            .insert_vertex_named(["PagedScanOther"], [("name", Value::Text(format!("o{i}")))])
+            .expect("insert");
+    }
+    let pages = paged_texts(
+        &store,
+        "MATCH (d:PagedScanDoc) WHERE d.name <> 'd4' RETURN d.name AS name LIMIT 3",
+        "name",
+    );
+    assert_eq!(
+        pages,
+        vec![
+            vec!["d0", "d1", "d2"],
+            vec!["d3", "d5", "d6"],
+            vec!["d7", "d8", "d9"],
+            vec![],
+        ]
+    );
+}
+
+#[test]
+fn paged_expansion_resumes_inside_a_vertex_rows() {
+    let store = GraphStore::new();
+    for i in 0..3 {
+        let src = store
+            .insert_vertex_named(["PagedExpandSrc"], [("name", Value::Text(format!("s{i}")))])
+            .expect("insert");
+        for j in 0..3 {
+            let dst = store
+                .insert_vertex_named(
+                    ["PagedExpandDst"],
+                    [("name", Value::Text(format!("s{i}t{j}")))],
+                )
+                .expect("insert");
+            store
+                .insert_directed_edge_named(
+                    src,
+                    dst,
+                    Some("PagedExpandRel"),
+                    Vec::<(&str, Value)>::new(),
+                )
+                .expect("edge");
+        }
+    }
+    let pages = paged_texts(
+        &store,
+        "MATCH (a:PagedExpandSrc)-[:PagedExpandRel]->(b) RETURN b.name AS name LIMIT 4",
+        "name",
+    );
+    assert_eq!(
+        pages,
+        vec![
+            vec!["s0t0", "s0t1", "s0t2", "s1t0"],
+            vec!["s1t1", "s1t2", "s2t0", "s2t1"],
+            vec!["s2t2"],
+        ]
+    );
+}
+
+#[test]
+fn paged_scan_skips_nothing_of_the_next_vertex_when_its_anchor_is_gone() {
+    use crate::gql_execution_context::{PageStart, ScanPosition};
+    let store = GraphStore::new();
+    let mut ids = Vec::new();
+    for i in 0..4 {
+        ids.push(
+            store
+                .insert_vertex_named(["PagedGoneDoc"], [("name", Value::Text(format!("g{i}")))])
+                .expect("insert"),
+        );
+    }
+    store.delete_vertex(ids[1]).expect("delete");
+    // The previous page ended after g1's one row; g1 is gone, so the page starts at g2 whole.
+    let plan = plan_gql("MATCH (d:PagedGoneDoc) RETURN d.name AS name LIMIT 10");
+    let outcome = pollster::block_on(
+        crate::plan::query::executor::execute_plan_query_bindings_with_outcome(
+            &store,
+            crate::plan::query::executor::SeededPlan::plain(
+                plan.ops(),
+                vec![crate::plan::empty_row_for_plan(&plan)],
+            ),
+            &params(),
+            None,
+            GqlExecutionContext {
+                page: Some(PageStart::After(ScanPosition {
+                    anchor: ids[1],
+                    rows: 1,
+                })),
+                ..GqlExecutionContext::default()
+            },
+        ),
+    )
+    .expect("page");
+    assert_eq!(outcome.rows.len(), 2);
+    assert_eq!(outcome.next_page, None);
+}
+
+#[test]
+fn paged_read_refuses_plans_that_cannot_resume() {
+    use crate::gql_execution_context::PageStart;
+    let store = GraphStore::new();
+    store
+        .insert_vertex_named(["PagedRefuseDoc"], [("name", Value::Text("r".into()))])
+        .expect("insert");
+    for query in [
+        "MATCH (d:PagedRefuseDoc) RETURN d.name AS name",
+        "MATCH (d:PagedRefuseDoc) RETURN d.name AS name LIMIT 2 OFFSET 1",
+        "MATCH (d:PagedRefuseDoc) RETURN d.name AS name ORDER BY name LIMIT 2",
+    ] {
+        let plan = plan_gql(query);
+        let error = pollster::block_on(
+            crate::plan::query::executor::execute_plan_query_bindings_with_outcome(
+                &store,
+                crate::plan::query::executor::SeededPlan::plain(
+                    plan.ops(),
+                    vec![crate::plan::empty_row_for_plan(&plan)],
+                ),
+                &params(),
+                None,
+                GqlExecutionContext {
+                    page: Some(PageStart::First),
+                    ..GqlExecutionContext::default()
+                },
+            ),
+        )
+        .err();
+        assert!(
+            matches!(error, Some(PlanQueryError::NotPageable(_))),
+            "{query}: {error:?}"
         );
     }
 }

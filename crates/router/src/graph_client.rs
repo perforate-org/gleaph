@@ -585,6 +585,7 @@ mod tests {
                 indexed_embeddings: None,
                 resolved_search_blob: None,
                 vertex_columns_blob: None,
+                page: None,
             },
         );
         let err = futures::executor::block_on(fut).expect_err("native unavailable");

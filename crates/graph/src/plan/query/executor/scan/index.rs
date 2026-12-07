@@ -441,9 +441,14 @@ pub(crate) fn execute_node_scan(
 
     let mut out = Vec::new();
     for row in rows {
-        for vertex_id in
-            super::node_scan_vertices(store, &row, variable, label_id, narrowed.as_deref())
-        {
+        for vertex_id in super::node_scan_vertices(
+            store,
+            &row,
+            variable,
+            label_id,
+            narrowed.as_deref(),
+            gleaph_graph_kernel::entry::VertexId::default(),
+        ) {
             out.extend(row.bind([(variable.as_ref(), PlanBinding::Vertex(vertex_id).into())]));
         }
     }

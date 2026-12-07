@@ -308,6 +308,7 @@ mod tests {
             rows_blob: Some(rows_blob),
             hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
             search_chain_receipt: None,
+            next_page: None,
         };
         apply_federated_aggregate_having(&mut result, &spec, &BTreeMap::new()).expect("apply");
         assert_eq!(result.row_count, 1);

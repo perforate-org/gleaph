@@ -23,6 +23,20 @@ async fn gql_query(
     gql::gql_query(query, params, read_mode).await
 }
 
+/// Read-only GQL, one page at a time (ADR 0158): the query's `LIMIT` rows after the cursor
+/// `after` (`None` for the first page). The result's `next_page` is the cursor for the next page,
+/// `None` once the rows run out. Each page resumes the query's vertex scan where the last one
+/// ended, so every page costs what the first does, unlike `OFFSET`.
+#[query(composite = true)]
+async fn gql_query_page(
+    query: String,
+    params: Vec<u8>,
+    read_mode: gleaph_graph_kernel::plan_exec::ReadMode,
+    after: Option<Vec<u8>>,
+) -> Result<gleaph_graph_kernel::plan_exec::GqlQueryResult, RouterError> {
+    gql::gql_query_page(query, params, read_mode, after).await
+}
+
 /// Read-only SQL (ADR 0145): lowered to the GQL program it means, then served exactly as
 /// [`gql_query`] serves GQL, under the same ADR 0029 read-consistency contract. A vertex label
 /// reads as a table; `GRAPH_TABLE ( … MATCH … COLUMNS ( … ) )` reads a GQL pattern.

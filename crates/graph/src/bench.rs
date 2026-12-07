@@ -5,6 +5,7 @@
 mod batch_placement;
 #[cfg(feature = "canbench_large")]
 mod capacity;
+mod doc_pages;
 mod index_export;
 mod index_pending_floor;
 #[cfg(feature = "canbench_large")]

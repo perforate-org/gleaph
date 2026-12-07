@@ -57,4 +57,6 @@ pub(crate) struct PreparedMutation {
     pub mode: gleaph_graph_kernel::plan_exec::GqlExecutionMode,
     /// Physical plans (needed for post-dispatch hot-vertex finalization).
     pub plans: Vec<leaph_gql_planner::PhysicalPlan>,
+    /// Run the read as one page (ADR 0158); `None` runs it whole.
+    pub page: Option<gleaph_graph_kernel::page::PageRequest>,
 }

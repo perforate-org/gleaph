@@ -47,6 +47,10 @@ pub fn merge_execute_plan_result(
         let entries = acc.search_chain_receipt.get_or_insert_with(Vec::new);
         entries.extend(shard_receipt);
     }
+    // ADR 0158: a page runs on one shard, so that shard's cursor is the page's.
+    if shard.next_page.is_some() {
+        acc.next_page = shard.next_page;
+    }
     acc.rows_blob = match &mode {
         FederatedMergeMode::UnionRows => {
             acc.row_count = merge_add_row_count(acc.row_count, shard.row_count);
@@ -82,6 +86,7 @@ pub fn empty_execute_plan_result() -> ExecutePlanResult {
         rows_blob: None,
         hot_forward_vertices: LocalVertexIds::new(),
         search_chain_receipt: None,
+        next_page: None,
     }
 }
 
@@ -141,6 +146,7 @@ mod tests {
                     dispatched: 2,
                     chain_survivors: 1,
                 }]),
+                next_page: None,
             },
             FederatedMergeMode::UnionRows,
             ReplyExecution::NonReplicated,
@@ -157,6 +163,7 @@ mod tests {
                     dispatched: 2,
                     chain_survivors: 2,
                 }]),
+                next_page: None,
             },
             FederatedMergeMode::UnionRows,
             ReplyExecution::NonReplicated,
@@ -189,6 +196,7 @@ mod tests {
             rows_blob: Some(vec![0; bytes]),
             hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
             search_chain_receipt: None,
+            next_page: None,
         };
         let between = gleaph_message_sizing::MAX_REPLICATED_REPLY_BYTES + 64 * 1024;
 
@@ -253,6 +261,7 @@ mod tests {
                 rows_blob: Some(sample_rows_blob(&[1])),
                 hot_forward_vertices: vec![1.into()].into(),
                 search_chain_receipt: None,
+                next_page: None,
             },
             FederatedMergeMode::UnionRows,
             ReplyExecution::NonReplicated,
@@ -265,6 +274,7 @@ mod tests {
                 rows_blob: Some(sample_rows_blob(&[2, 3])),
                 hot_forward_vertices: vec![2.into(), 3.into()].into(),
                 search_chain_receipt: None,
+                next_page: None,
             },
             FederatedMergeMode::UnionRows,
             ReplyExecution::NonReplicated,
@@ -321,6 +331,7 @@ mod tests {
                 rows_blob: Some(count_blob(5)),
                 hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
                 search_chain_receipt: None,
+                next_page: None,
             },
             FederatedMergeMode::Aggregate(spec.clone()),
             ReplyExecution::NonReplicated,
@@ -333,6 +344,7 @@ mod tests {
                 rows_blob: Some(count_blob(3)),
                 hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
                 search_chain_receipt: None,
+                next_page: None,
             },
             FederatedMergeMode::Aggregate(spec),
             ReplyExecution::NonReplicated,

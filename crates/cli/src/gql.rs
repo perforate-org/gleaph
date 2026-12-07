@@ -108,6 +108,30 @@ pub fn execute(
     }
 }
 
+/// Read one page of a GQL query through Router (`gql_query_page`, ADR 0158): the query's `LIMIT`
+/// rows after the cursor `after` (`None` for the first page).
+///
+/// # Errors
+///
+/// Returns a message when the call fails or the Router rejects the query.
+pub fn execute_page(
+    transport: &RemoteTransport,
+    query: &str,
+    params_blob: Vec<u8>,
+    after: Option<Vec<u8>>,
+) -> Result<GqlQueryResult, String> {
+    match transport
+        .query_args::<GqlQueryResult, RouterError>(
+            "gql_query_page",
+            (query.to_owned(), params_blob, ReadMode::Eventual, after),
+        )
+        .map_err(|error| format!("query gql_query_page: {error}"))?
+    {
+        Ok(result) => Ok(result),
+        Err(error) => Err(format!("Router rejected gql_query_page: {error:?}")),
+    }
+}
+
 /// Execute one GQL update through Router (`gql_mutate`).
 ///
 /// # Errors
