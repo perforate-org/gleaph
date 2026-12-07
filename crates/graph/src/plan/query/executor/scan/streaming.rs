@@ -47,18 +47,56 @@ struct PageScan {
     anchor: Option<VertexId>,
     skipped: u32,
     taken: u32,
+    budget: ScanBudget,
+}
+
+/// Vertices one page may anchor on, so a filter few vertices pass cannot make one page scan the
+/// whole label: past them the page ends with the rows it has, and the cursor goes on from there.
+pub(crate) const PAGE_ANCHOR_BUDGET: u32 = 16_384;
+
+/// How many more vertices a page may anchor on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ScanBudget {
+    Left(u32),
+    /// The page wanted another vertex and had none left: it ends short of its `LIMIT`.
+    Spent,
 }
 
 impl PageScan {
-    /// The scan moves to `anchor`: the rows of it to skip, those an earlier page returned.
-    fn enter(&mut self, anchor: VertexId) -> u32 {
+    fn new(resume: Option<ScanPosition>, seeds: Option<String>) -> Self {
+        Self {
+            resume,
+            seeds,
+            anchor: None,
+            skipped: 0,
+            taken: 0,
+            budget: ScanBudget::Left(PAGE_ANCHOR_BUDGET),
+        }
+    }
+
+    /// The scan moves to `anchor`: the rows of it to skip, those an earlier page returned; `None`
+    /// when the page has anchored on as many vertices as it may, and ends before this one.
+    fn enter(&mut self, anchor: VertexId) -> Option<u32> {
+        let ScanBudget::Left(left) = self.budget else {
+            return None;
+        };
+        let Some(left) = left.checked_sub(1) else {
+            self.budget = ScanBudget::Spent;
+            return None;
+        };
+        self.budget = ScanBudget::Left(left);
         self.anchor = Some(anchor);
         self.skipped = self
             .resume
             .filter(|resume| resume.anchor == anchor)
             .map_or(0, |resume| resume.rows);
         self.taken = 0;
-        self.skipped
+        Some(self.skipped)
+    }
+
+    /// Whether the page ended because it ran out of vertices to anchor on.
+    fn is_spent(&self) -> bool {
+        self.budget == ScanBudget::Spent
     }
 
     /// The position after the last row the page took.
@@ -230,16 +268,13 @@ pub(crate) fn execute_page_prefix(
         execution,
         aggregate_specs: None,
     };
-    let page = PageScan {
+    let page = PageScan::new(
         resume,
-        seeds: match source {
+        match source {
             PageSource::LeadingScan => None,
             PageSource::Seeds(variable) => Some(variable.to_owned()),
         },
-        anchor: None,
-        skipped: 0,
-        taken: 0,
-    };
+    );
     let (result, next) = walk.run(prefix, initial_rows, Some(page))?;
     Ok(PagePrefix {
         rows: result.rows,
@@ -322,19 +357,22 @@ impl PrefixWalk<'_> {
                     && let Some(variable) = page.seeds.as_deref()
                     && let Some(PlanBinding::Vertex(vertex)) = row.get(variable)
                 {
-                    out.sink.offset_remaining =
-                        page.enter(*vertex).try_into().unwrap_or(usize::MAX);
+                    let Some(skip) = page.enter(*vertex) else {
+                        break;
+                    };
+                    out.sink.offset_remaining = skip.try_into().unwrap_or(usize::MAX);
                 }
                 if stream_row_through_ops(at, &mut out, row, execution, &evaluator)? {
                     break;
                 }
             }
         }
-        let next = if sink.is_done() {
-            sink.page.as_ref().and_then(PageScan::position)
-        } else {
-            None
-        };
+        // A page that filled its `LIMIT` or spent its vertex budget may have more rows after it.
+        let next = sink
+            .page
+            .as_ref()
+            .filter(|page| sink.is_done() || page.is_spent())
+            .and_then(PageScan::position);
         Ok((
             super::LimitedStreamingPrefixResult {
                 rows: sink.rows,
@@ -505,7 +543,10 @@ fn stream_node_scan(
             continue;
         };
         if paged && let Some(page) = &mut out.sink.page {
-            out.sink.offset_remaining = page.enter(vertex_id).try_into().unwrap_or(usize::MAX);
+            let Some(skip) = page.enter(vertex_id) else {
+                return Ok(true);
+            };
+            out.sink.offset_remaining = skip.try_into().unwrap_or(usize::MAX);
         }
         if stream_row_through_ops(at.next(), out, scanned, execution, evaluator)? {
             return Ok(true);

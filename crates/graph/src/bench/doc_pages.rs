@@ -48,6 +48,26 @@ fn doc_page_plan(offset: Option<i64>) -> PhysicalPlan {
     ])
 }
 
+/// [`doc_page_plan`] with a filter no document passes: a page ends at its vertex budget.
+fn sparse_doc_page_plan() -> PhysicalPlan {
+    let mut ops = doc_page_plan(None).ops().to_vec();
+    ops.insert(
+        1,
+        PlanOp::PropertyFilter {
+            predicates: vec![Expr::new(ExprKind::Compare {
+                left: Box::new(Expr::new(ExprKind::PropertyAccess {
+                    expr: Box::new(var("d")),
+                    property: "body".into(),
+                })),
+                op: leaph_gql::ast::CmpOp::Eq,
+                right: Box::new(Expr::new(ExprKind::Literal(Value::Text("none".into())))),
+            })],
+            stage: 0,
+        },
+    );
+    plan(ops)
+}
+
 fn run(store: &GraphStore, plan: &PhysicalPlan, page: Option<PageStart>) {
     let result = pollster::block_on(execute_plan_query(
         store,
@@ -115,6 +135,8 @@ fn bench_graph_doc_pages_100k() -> canbench_rs::BenchResult {
         ("doc_page_index_batch_99936", last, after(last)),
     ];
 
+    let sparse_plan = sparse_doc_page_plan();
+
     canbench_rs::bench_fn(|| {
         for (scope, plan) in &offsets {
             let _scope = canbench_rs::bench_scope(scope);
@@ -123,6 +145,26 @@ fn bench_graph_doc_pages_100k() -> canbench_rs::BenchResult {
         for (scope, start) in cursors {
             let _scope = canbench_rs::bench_scope(scope);
             run(black_box(&store), black_box(&cursor_plan), Some(start));
+        }
+        {
+            // A page whose filter nothing passes scans its vertex budget and ends empty.
+            let _scope = canbench_rs::bench_scope("doc_page_sparse_budget");
+            let outcome =
+                pollster::block_on(crate::plan::execute_plan_query_bindings_with_outcome(
+                    black_box(&store),
+                    crate::plan::seed_anchor::SeededPlan::plain(
+                        sparse_plan.ops(),
+                        vec![crate::plan::empty_row_for_plan(&sparse_plan)],
+                    ),
+                    &params(),
+                    None,
+                    GqlExecutionContext {
+                        page: Some(PageStart::First),
+                        ..GqlExecutionContext::default()
+                    },
+                ))
+                .expect("sparse page");
+            assert!(outcome.rows.is_empty() && outcome.next_page.is_some());
         }
         for (scope, n, start) in &index_pages {
             let seeds = index_batch(*n);
