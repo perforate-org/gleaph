@@ -1430,17 +1430,22 @@ fn walk_op(
 
         PlanOp::IndexIntersection {
             variable,
-            scans,
+            scans: specs,
+            property_projection,
+        }
+        | PlanOp::IndexUnion {
+            variable,
+            arms: specs,
             property_projection,
         } => {
-            for spec in scans {
+            for spec in specs {
                 scope.defer_vertex_property(variable, &spec.property);
             }
-            // Intersected index scans all bind the same variable, so the deferred reads
-            // attribute like a labeled scan only when EVERY scanned property resolves to
+            // Intersected or united index scans all bind the same variable, so the deferred
+            // reads attribute like a labeled scan only when EVERY scanned property resolves to
             // the same uniquely-indexed label; any disagreement or unresolvable property
             // leaves no label fact (fail closed).
-            if let Some(label) = unique_index_bound_label(scans.iter().map(|spec| {
+            if let Some(label) = unique_index_bound_label(specs.iter().map(|spec| {
                 catalog
                     .property(graph, &spec.property)
                     .and_then(|property_id| catalog.vertex_property_index_label(graph, property_id))
@@ -1796,7 +1801,8 @@ fn note_bound_variables(op: &PlanOp, scope: &mut Scope) {
         PlanOp::NodeScan { variable, .. }
         | PlanOp::IndexScan { variable, .. }
         | PlanOp::TextScan { variable, .. }
-        | PlanOp::IndexIntersection { variable, .. } => {
+        | PlanOp::IndexIntersection { variable, .. }
+        | PlanOp::IndexUnion { variable, .. } => {
             scope.note_bound(variable, BoundKind::Vertex);
         }
         PlanOp::ConditionalIndexScan {

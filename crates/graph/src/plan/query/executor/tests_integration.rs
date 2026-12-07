@@ -35,6 +35,7 @@ fn explicit_empty_resolved_table_fails_labeled_node_scan() {
                 resolved_search: None,
                 write_journal: true,
                 page: None,
+                union_arms_read: 0,
             },
         )
         .expect_err("missing resolved node label must fail");
@@ -83,6 +84,7 @@ fn explicit_empty_resolved_table_fails_labeled_expand() {
             resolved_search: None,
             write_journal: true,
             page: None,
+            union_arms_read: 0,
         },
     );
     // The entry takes the op it is executing.

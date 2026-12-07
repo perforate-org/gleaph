@@ -1427,7 +1427,8 @@ fn leading_form_of_barrier(
             ..
         }
         | PlanOp::IndexScan { variable, .. }
-        | PlanOp::IndexIntersection { variable, .. } => **variable == *barrier.variable,
+        | PlanOp::IndexIntersection { variable, .. }
+        | PlanOp::IndexUnion { variable, .. } => **variable == *barrier.variable,
         _ => false,
     };
     let only_filters = filters

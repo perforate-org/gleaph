@@ -10,7 +10,7 @@ use gleaph_gql_ic::GqlWireRows;
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_pocket_ic_tests::{
     FederationEnv, create_vertex_property_index, ensure_property, ensure_vertex_label,
-    gql_mutate_as_admin, gql_query_page_as_admin, install_federation,
+    gql_mutate_as_admin, gql_query_as_admin, gql_query_page_as_admin, install_federation,
     install_single_shard_federation,
 };
 use leaph_gql::Value;
@@ -173,7 +173,19 @@ fn an_index_anchored_query_pages_in_index_order() {
             .parse()
             .expect("doc number")
     };
-    let cases: [(&str, Keep, OrderKey); 5] = [
+    // An OR walks each arm in turn and skips what an earlier arm read: a vertex both arms match
+    // comes in the first arm's walk.
+    let rank_or_insertion: OrderKey = |(rank, title)| {
+        if *rank >= 10 {
+            *rank
+        } else {
+            100 + title
+                .trim_start_matches("doc ")
+                .parse::<i64>()
+                .expect("doc number")
+        }
+    };
+    let cases: [(&str, Keep, OrderKey); 8] = [
         (
             "MATCH (d:PagedIdxDoc) WHERE d.rank >= 4 RETURN d.rank AS rank, d.title AS title LIMIT 4",
             |(rank, _)| *rank >= 4,
@@ -200,6 +212,22 @@ fn an_index_anchored_query_pages_in_index_order() {
             // The planner walks the equality and filters the range.
             by_insertion,
         ),
+        (
+            "MATCH (d:PagedIdxDoc) WHERE d.rank >= 10 OR d.rank >= 8 RETURN d.rank AS rank, d.title AS title LIMIT 3",
+            |(rank, _)| *rank >= 8,
+            |(rank, _)| if *rank >= 10 { *rank } else { 100 + *rank },
+        ),
+        (
+            "MATCH (d:PagedIdxDoc) WHERE d.rank >= 10 OR d.kind = 'a' RETURN d.rank AS rank, d.title AS title LIMIT 2",
+            |(rank, kind_a)| *rank >= 10 || *kind_a,
+            rank_or_insertion,
+        ),
+        (
+            "MATCH (d:PagedIdxDoc) WHERE d.rank = 99 OR (d.kind = 'a' AND d.rank < 3) RETURN d.rank AS rank, d.title AS title LIMIT 2",
+            |(rank, kind_a)| *kind_a && *rank < 3,
+            // The first arm finds nothing; the second walks the kind index.
+            by_insertion,
+        ),
     ];
     for (query, keep, order_key) in cases {
         let expected = docs.iter().filter(|doc| keep(doc)).count();
@@ -224,5 +252,17 @@ fn an_index_anchored_query_pages_in_index_order() {
                 .all(|pair| order_key(&pair[0]) <= order_key(&pair[1])),
             "{query}: rows in walk order: {pages:?}"
         );
+        // Read whole, the query returns the same documents once each.
+        let whole = query
+            .trim_end_matches(char::is_numeric)
+            .trim_end_matches(" LIMIT ");
+        let result = gql_query_as_admin(&env, whole);
+        let whole_rows = result.rows_blob.map_or(0, |blob| {
+            GqlWireRows::decode_blob(&blob)
+                .expect("decode rows")
+                .rows
+                .len()
+        });
+        assert_eq!(whole_rows, expected, "{whole}");
     }
 }

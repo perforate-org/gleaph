@@ -733,7 +733,9 @@ fn decide_site(
         // applicable label. Rows bound under another label pass untouched; rows of `L`
         // must satisfy `L`'s condition. Without this arm the predicate is silently
         // dropped and the query returns rows the conditional grant does not cover.
-        PlanOp::IndexScan { variable, .. } | PlanOp::IndexIntersection { variable, .. } => {
+        PlanOp::IndexScan { variable, .. }
+        | PlanOp::IndexIntersection { variable, .. }
+        | PlanOp::IndexUnion { variable, .. } => {
             guarded_policy_decision(policies, variable.as_ref())
         }
         PlanOp::ConditionalIndexScan {
@@ -776,7 +778,7 @@ fn decide_site(
 /// Every applicable group becomes `NOT IsLabeled(v, L) OR label_filter(L)`, so a row is
 /// constrained exactly when it actually carries `L`. This is the module's documented
 /// treatment for index anchors; keeping it in one helper means the `IndexScan`,
-/// `IndexIntersection` and `ConditionalIndexScan` arms cannot drift.
+/// `IndexIntersection`, `IndexUnion` and `ConditionalIndexScan` arms cannot drift.
 #[deny(clippy::wildcard_enum_match_arm)]
 fn guarded_policy_decision(policies: &ResolvedPolicies, variable: &str) -> SiteDecision {
     if policies.groups.is_empty() {

@@ -28,11 +28,19 @@ const REFILL_BELOW: usize = 128;
 const MAX_BATCHES: usize = 8;
 
 /// The property index walks a paged read follows in turn, with the label it also asks for: one
-/// walk for an equality, a range, a prefix or an `AND` of them, one per value for an `IN` list.
+/// walk for an equality, a range, a prefix or an `AND` of them, one per value for an `IN` list,
+/// and those of each arm in turn for an `OR` (an index union).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct IndexPageWalk {
-    walks: Vec<PropertyWalk>,
+    walks: Vec<ArmWalk>,
     vertex_label_id: Option<u32>,
+}
+
+/// One walk, and the index union arm it answers (`0` without a union).
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ArmWalk {
+    arm: u32,
+    walk: PropertyWalk,
 }
 
 fn not_pageable(reason: &str) -> RouterError {
@@ -69,117 +77,41 @@ impl IndexPageWalk {
             ));
         };
         let mut vertex_label_id = None;
-        let mut equal_specs = Vec::new();
-        let mut range: Option<RangeBound> = None;
-        let mut union: Option<&[SeedProbe]> = None;
+        let mut conditions = Vec::new();
+        let mut union = None;
         for anchor in &variable.anchors {
             match anchor {
                 IndexAnchor::Label {
                     vertex_label_id: label,
                     ..
                 } if vertex_label_id.is_none() => vertex_label_id = Some(*label),
-                IndexAnchor::Equal(probe) => equal_specs.push(equal_spec(probe)),
-                IndexAnchor::Intersection { specs, .. } => {
-                    equal_specs.extend(specs.iter().cloned());
-                }
-                IndexAnchor::EqualUnion { probes, .. } if union.is_none() => union = Some(probes),
-                IndexAnchor::Range(probe) if range.is_none() => {
-                    let (low, high) = leaph_gql::value_index_key::range_bounds_for_encoded_key(
-                        &probe.bound_bytes,
-                        probe.bound.to_cmp(),
-                    )
-                    .map_err(|e| {
-                        RouterError::InvalidArgument(format!(
-                            "range seed probe bound is not supported: {e}"
-                        ))
-                    })?;
-                    if low >= high {
-                        return Ok(None);
-                    }
-                    range = Some(RangeBound {
-                        physical_index_id: probe.physical_index_id,
-                        property_id: probe.property_id,
-                        low,
-                        high,
-                    });
-                }
-                IndexAnchor::Prefix(probe) if range.is_none() => {
-                    let (low, high) =
-                        leaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(
-                            &probe.pattern_bytes,
-                        )
-                        .map_err(|e| {
-                            RouterError::InvalidArgument(format!(
-                                "prefix seed probe pattern is not supported: {e}"
-                            ))
-                        })?;
-                    range = Some(RangeBound {
-                        physical_index_id: probe.physical_index_id,
-                        property_id: probe.property_id,
-                        low,
-                        high,
-                    });
-                }
-                _ => {
-                    return Err(not_pageable(
-                        "a paged index read follows equalities, one range or prefix, or one IN list on vertex property indexes, and at most one label",
-                    ));
-                }
+                IndexAnchor::Union { arms, .. } if union.is_none() => union = Some(arms),
+                other => conditions.push(other),
             }
         }
-        let walks = match (union, range, equal_specs.len()) {
-            (Some(probes), None, 0) => {
-                // The values in key order, each once: one value's postings are a walk of their
-                // own, and a vertex has one value, so the walks do not overlap.
-                let mut values: Vec<&SeedProbe> = probes.iter().collect();
-                values.sort_by(|a, b| a.payload_bytes.cmp(&b.payload_bytes));
-                values.dedup_by(|a, b| a.payload_bytes == b.payload_bytes);
-                if values.is_empty() {
+        // A union is the leading scan; the other conditions stay residual filters, so its arms
+        // alone decide which vertices the walks read. Each arm's walks come after the previous
+        // arm's, and a later arm's page skips what an earlier arm covers.
+        let walks = match union {
+            Some(arms) => {
+                let mut walks = Vec::new();
+                for (arm, anchor) in (0_u32..).zip(arms) {
+                    if let Some(arm_walks) = walks_for(&[anchor])? {
+                        walks.extend(arm_walks.into_iter().map(|walk| ArmWalk { arm, walk }));
+                    }
+                }
+                if walks.is_empty() {
                     return Ok(None);
                 }
-                values
+                walks
+            }
+            None => match walks_for(&conditions)? {
+                Some(walks) => walks
                     .into_iter()
-                    .map(|probe| PropertyWalk::Equal {
-                        physical_index_id: probe.physical_index_id,
-                        property_id: probe.property_id,
-                        value: probe.payload_bytes.clone(),
-                    })
-                    .collect()
-            }
-            (Some(_), ..) => {
-                return Err(not_pageable(
-                    "a paged index read takes an IN list on its own, not with other indexed conditions",
-                ));
-            }
-            (None, Some(range), 0) => vec![PropertyWalk::Range {
-                physical_index_id: range.physical_index_id,
-                property_id: range.property_id,
-                range: PostingRangeRequest::Between {
-                    low: range.low,
-                    high: range.high,
-                },
-            }],
-            (None, Some(range), _) => vec![PropertyWalk::RangeIntersection {
-                physical_index_id: range.physical_index_id,
-                property_id: range.property_id,
-                low: range.low,
-                high: range.high,
-                equal_specs,
-            }],
-            (None, None, 0) => {
-                return Err(not_pageable(
-                    "a paged index read follows a vertex property index",
-                ));
-            }
-            (None, None, 1) => {
-                let spec = equal_specs.swap_remove(0);
-                vec![PropertyWalk::Equal {
-                    physical_index_id: spec.physical_index_id,
-                    property_id: spec.property_id,
-                    value: spec.value,
-                }]
-            }
-            (None, None, _) => vec![PropertyWalk::Intersection(equal_specs)],
+                    .map(|walk| ArmWalk { arm: 0, walk })
+                    .collect(),
+                None => return Ok(None),
+            },
         };
         Ok(Some(Self {
             walks,
@@ -201,6 +133,12 @@ impl IndexPageWalk {
             .await
     }
 
+    fn walk_at(&self, walk: u32) -> Option<&ArmWalk> {
+        usize::try_from(walk)
+            .ok()
+            .and_then(|walk| self.walks.get(walk))
+    }
+
     /// [`Self::read`] with each batch read by `fetch`.
     async fn read_with(
         &self,
@@ -213,12 +151,12 @@ impl IndexPageWalk {
             .map(posting_cursor);
         let mut resume = start.and_then(IndexPagePosition::resume);
         let mut page = IndexPage::default();
-        while let Some(property) = usize::try_from(walk)
-            .ok()
-            .and_then(|walk| self.walks.get(walk))
-        {
+        while let Some(current) = self.walk_at(walk) {
+            if page.hits.is_empty() {
+                page.union_arms_read = current.arm;
+            }
             let batch = fetch(PropertyPageRequest {
-                walk: property.clone(),
+                walk: current.walk.clone(),
                 vertex_label_id: self.vertex_label_id,
                 after: after.clone(),
                 limit: BATCH_HITS,
@@ -230,11 +168,13 @@ impl IndexPageWalk {
                 Read::WalkEnd => {
                     walk = walk.saturating_add(1);
                     after = None;
-                    let more = usize::try_from(walk).is_ok_and(|walk| walk < self.walks.len());
-                    if !more {
+                    let Some(next) = self.walk_at(walk) else {
                         return Ok(page);
-                    }
-                    if page.is_full() {
+                    };
+                    // A page's postings come from one union arm: the shard skips the vertices
+                    // the arms before it cover.
+                    let next_arm = next.arm != current.arm && !page.hits.is_empty();
+                    if page.is_full() || next_arm {
                         page.tail = Some(Tail { walk, after: None });
                         return Ok(page);
                     }
@@ -243,6 +183,120 @@ impl IndexPageWalk {
         }
         Ok(page)
     }
+}
+
+/// The walks that answer `anchors`, the conditions of one leading scan (or one union arm);
+/// `None` when no posting can match.
+fn walks_for(anchors: &[&IndexAnchor]) -> Result<Option<Vec<PropertyWalk>>, RouterError> {
+    let mut equal_specs = Vec::new();
+    let mut range: Option<RangeBound> = None;
+    let mut union: Option<&[SeedProbe]> = None;
+    for anchor in anchors {
+        match anchor {
+            IndexAnchor::Equal(probe) => equal_specs.push(equal_spec(probe)),
+            IndexAnchor::Intersection { specs, .. } => {
+                equal_specs.extend(specs.iter().cloned());
+            }
+            IndexAnchor::EqualUnion { probes, .. } if union.is_none() => union = Some(probes),
+            IndexAnchor::Range(probe) if range.is_none() => {
+                let (low, high) = leaph_gql::value_index_key::range_bounds_for_encoded_key(
+                    &probe.bound_bytes,
+                    probe.bound.to_cmp(),
+                )
+                .map_err(|e| {
+                    RouterError::InvalidArgument(format!(
+                        "range seed probe bound is not supported: {e}"
+                    ))
+                })?;
+                if low >= high {
+                    return Ok(None);
+                }
+                range = Some(RangeBound {
+                    physical_index_id: probe.physical_index_id,
+                    property_id: probe.property_id,
+                    low,
+                    high,
+                });
+            }
+            IndexAnchor::Prefix(probe) if range.is_none() => {
+                let (low, high) =
+                    leaph_gql::value_index_key::text_prefix_range_bounds_for_encoded_key(
+                        &probe.pattern_bytes,
+                    )
+                    .map_err(|e| {
+                        RouterError::InvalidArgument(format!(
+                            "prefix seed probe pattern is not supported: {e}"
+                        ))
+                    })?;
+                range = Some(RangeBound {
+                    physical_index_id: probe.physical_index_id,
+                    property_id: probe.property_id,
+                    low,
+                    high,
+                });
+            }
+            _ => {
+                return Err(not_pageable(
+                    "a paged index read follows equalities, one range or prefix, one IN list or an OR of them on vertex property indexes, and at most one label",
+                ));
+            }
+        }
+    }
+    let walks = match (union, range, equal_specs.len()) {
+        (Some(probes), None, 0) => {
+            // The values in key order, each once: one value's postings are a walk of their
+            // own, and a vertex has one value, so the walks do not overlap.
+            let mut values: Vec<&SeedProbe> = probes.iter().collect();
+            values.sort_by(|a, b| a.payload_bytes.cmp(&b.payload_bytes));
+            values.dedup_by(|a, b| a.payload_bytes == b.payload_bytes);
+            if values.is_empty() {
+                return Ok(None);
+            }
+            values
+                .into_iter()
+                .map(|probe| PropertyWalk::Equal {
+                    physical_index_id: probe.physical_index_id,
+                    property_id: probe.property_id,
+                    value: probe.payload_bytes.clone(),
+                })
+                .collect()
+        }
+        (Some(_), ..) => {
+            return Err(not_pageable(
+                "a paged index read takes an IN list on its own, not with other indexed conditions",
+            ));
+        }
+        (None, Some(range), 0) => vec![PropertyWalk::Range {
+            physical_index_id: range.physical_index_id,
+            property_id: range.property_id,
+            range: PostingRangeRequest::Between {
+                low: range.low,
+                high: range.high,
+            },
+        }],
+        (None, Some(range), _) => vec![PropertyWalk::RangeIntersection {
+            physical_index_id: range.physical_index_id,
+            property_id: range.property_id,
+            low: range.low,
+            high: range.high,
+            equal_specs,
+        }],
+        (None, None, 0) => {
+            return Err(not_pageable(
+                "a paged index read follows a vertex property index",
+            ));
+        }
+        (None, None, 1) => {
+            let spec = equal_specs.swap_remove(0);
+            vec![PropertyWalk::Equal {
+                physical_index_id: spec.physical_index_id,
+                property_id: spec.property_id,
+                value: spec.value,
+            }]
+        }
+        (None, None, _) => vec![PropertyWalk::Intersection(equal_specs)],
+    };
+    Ok(Some(walks))
 }
 
 /// What a page reads after a batch.
@@ -282,6 +336,8 @@ pub(crate) struct IndexPage {
     /// Where the walks go on after the last batch; `None` when they ended.
     tail: Option<Tail>,
     shard_resume: Option<PagePosition>,
+    /// The index union arms whose walks came before the page's postings (`0` without a union).
+    union_arms_read: u32,
 }
 
 impl IndexPage {
@@ -339,6 +395,12 @@ impl IndexPage {
     /// The page's postings, in walk and index key order.
     pub(crate) fn hits(&self) -> &[PostingHit] {
         &self.hits
+    }
+
+    /// The index union arms whose walks came before the page's postings: the shard skips the
+    /// vertices they cover.
+    pub(crate) const fn union_arms_read(&self) -> u32 {
+        self.union_arms_read
     }
 
     /// Where the shard resumes on the page's first posting: the rows of it an earlier page took.
@@ -453,14 +515,19 @@ mod tests {
         }
     }
 
-    /// One `Equal` walk per model walk, the walk's index as its value.
-    fn walk_of(walks: &Walks) -> IndexPageWalk {
+    /// One `Equal` walk per model walk, the walk's index as its value, walk `i` answering union
+    /// arm `arms[i]`.
+    fn walk_of_arms(walks: &Walks, arms: &[u32]) -> IndexPageWalk {
         IndexPageWalk {
             walks: (0..walks.len())
-                .map(|walk| PropertyWalk::Equal {
-                    physical_index_id: PhysicalIndexId::new(1).expect("index id"),
-                    property_id: 0,
-                    value: vec![u8::try_from(walk).expect("walk")],
+                .zip(arms)
+                .map(|(walk, &arm)| ArmWalk {
+                    arm,
+                    walk: PropertyWalk::Equal {
+                        physical_index_id: PhysicalIndexId::new(1).expect("index id"),
+                        property_id: 0,
+                        value: vec![u8::try_from(walk).expect("walk")],
+                    },
                 })
                 .collect(),
             vertex_label_id: None,
@@ -468,7 +535,11 @@ mod tests {
     }
 
     fn read(walks: &Walks, start: Option<&IndexPagePosition>) -> IndexPage {
-        pollster::block_on(walk_of(walks).read_with(
+        read_arms(walks, &vec![0; walks.len()], start)
+    }
+
+    fn read_arms(walks: &Walks, arms: &[u32], start: Option<&IndexPagePosition>) -> IndexPage {
+        pollster::block_on(walk_of_arms(walks, arms).read_with(
             async |req| {
                 let PropertyWalk::Equal { value, .. } = req.walk else {
                     panic!("model walks are equalities");
@@ -689,6 +760,10 @@ mod tests {
         })
     }
 
+    fn property_walks(walk: &IndexPageWalk) -> Vec<&PropertyWalk> {
+        walk.walks.iter().map(|walk| &walk.walk).collect()
+    }
+
     fn walks_for(anchors: Vec<IndexAnchor>) -> Result<Option<IndexPageWalk>, RouterError> {
         IndexPageWalk::from_seed_set(&SeedAnchorSet {
             variables: vec![crate::seed::VariableAnchor {
@@ -715,9 +790,8 @@ mod tests {
         .expect("some");
         assert_eq!(walk.vertex_label_id, Some(7));
         // One walk per IN value, in key order, each once.
-        let values: Vec<_> = walk
-            .walks
-            .iter()
+        let values: Vec<_> = property_walks(&walk)
+            .into_iter()
             .map(|walk| match walk {
                 PropertyWalk::Equal { value, .. } => value.clone(),
                 other => panic!("{other:?}"),
@@ -732,20 +806,20 @@ mod tests {
         .expect("walks")
         .expect("some");
         assert!(
-            matches!(walk.walks.as_slice(), [PropertyWalk::Intersection(specs)] if specs.len() == 2)
+            matches!(property_walks(&walk).as_slice(), [PropertyWalk::Intersection(specs)] if specs.len() == 2)
         );
 
         let walk = walks_for(vec![range(1, 4), IndexAnchor::Equal(probe(2, 4))])
             .expect("walks")
             .expect("some");
         assert!(matches!(
-            walk.walks.as_slice(),
+            property_walks(&walk).as_slice(),
             [PropertyWalk::RangeIntersection { property_id: 1, equal_specs, .. }] if equal_specs.len() == 1
         ));
 
         let walk = walks_for(vec![range(1, 4)]).expect("walks").expect("some");
         assert!(matches!(
-            walk.walks.as_slice(),
+            property_walks(&walk).as_slice(),
             [PropertyWalk::Range { property_id: 1, .. }]
         ));
     }
@@ -774,5 +848,100 @@ mod tests {
                 "{anchors:?}"
             );
         }
+    }
+
+    #[test]
+    fn union_pages_hold_one_arm_and_skip_what_earlier_arms_read() {
+        // Arm 0 walks two IN values, arm 1 one range walk; vertices 150..300 match both arms.
+        let arm0 = walk_per_value(300);
+        let mut walks: Walks = arm0.clone();
+        let mut arms = vec![0; walks.len()];
+        let arm1: Vec<(u8, u32)> = (150..450).map(|vertex| (0, vertex)).collect();
+        walks.push(arm1);
+        arms.push(1);
+        let covered_by_arm0: std::collections::BTreeSet<u32> =
+            arm0.concat().iter().map(|&(_, vertex)| vertex).collect();
+        let key = ElementIdEncodingKey::host_test_fixture();
+        for limit in [1, 7, 64, 1000] {
+            let mut out = Vec::new();
+            let mut cursor: Option<Vec<u8>> = None;
+            let mut pages = 0;
+            loop {
+                pages += 1;
+                assert!(pages < 10_000, "the walk did not end");
+                let start = cursor
+                    .as_deref()
+                    .map(|bytes| IndexPagePosition::decode(bytes, &key).expect("cursor"));
+                let page = read_arms(&walks, &arms, start.as_ref());
+                let arms_of_page: std::collections::BTreeSet<u32> = page
+                    .batches
+                    .iter()
+                    .filter_map(|batch| {
+                        usize::try_from(batch.walk)
+                            .ok()
+                            .and_then(|walk| arms.get(walk))
+                            .copied()
+                    })
+                    .collect();
+                assert!(
+                    arms_of_page.len() <= 1,
+                    "a page mixes arms: {arms_of_page:?}"
+                );
+                // The shard skips what the arms before the page's arm cover.
+                let mut kept = page.clone();
+                if page.union_arms_read() > 0 {
+                    kept.hits
+                        .retain(|hit| !covered_by_arm0.contains(&hit.vertex_id));
+                }
+                let ended = run_shard(&kept, 1, limit, &mut out);
+                let Some(next) = page.next(ended).expect("next") else {
+                    break;
+                };
+                cursor = Some(next.encode(&key));
+            }
+            let vertices: Vec<u32> = out.iter().map(|&(vertex, _)| vertex).collect();
+            let unique: std::collections::BTreeSet<u32> = vertices.iter().copied().collect();
+            assert_eq!(
+                vertices.len(),
+                unique.len(),
+                "LIMIT {limit}: a vertex repeats"
+            );
+            assert_eq!(unique, (0..450).collect(), "LIMIT {limit}");
+        }
+    }
+
+    #[test]
+    fn a_union_walks_each_arm_in_turn() {
+        let walk = walks_for(vec![
+            IndexAnchor::Union {
+                variable: "d".into(),
+                arms: vec![
+                    IndexAnchor::EqualUnion {
+                        variable: "d".into(),
+                        probes: vec![probe(1, 5), probe(1, 2)],
+                    },
+                    range(2, 4),
+                ],
+            },
+            IndexAnchor::Label {
+                variable: "d".into(),
+                vertex_label_id: 7,
+            },
+            // A conjunct beside the union stays a residual filter.
+            IndexAnchor::Equal(probe(3, 1)),
+        ])
+        .expect("walks")
+        .expect("some");
+        assert_eq!(walk.vertex_label_id, Some(7));
+        let arms: Vec<u32> = walk.walks.iter().map(|walk| walk.arm).collect();
+        assert_eq!(arms, vec![0, 0, 1]);
+        assert!(matches!(
+            property_walks(&walk).as_slice(),
+            [
+                PropertyWalk::Equal { property_id: 1, .. },
+                PropertyWalk::Equal { property_id: 1, .. },
+                PropertyWalk::Range { property_id: 2, .. }
+            ]
+        ));
     }
 }

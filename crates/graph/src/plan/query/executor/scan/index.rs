@@ -16,6 +16,7 @@ use crate::index::lookup::PropertyIndexLookup;
 use crate::plan::query::error::PlanQueryError;
 use crate::plan::query::executor::context::ExecuteCtx;
 use crate::plan::query::row::PlanRow;
+use gleaph_graph_kernel::index::PostingHit;
 
 fn property_id_for_scan(
     execution: &GqlExecutionContext,
@@ -97,6 +98,15 @@ pub(crate) fn resolve_edge_equality_probe_payloads(
     }
 }
 
+/// What one vertex property index probe found.
+enum ProbeHits {
+    /// The postings the index holds for the probe, each vertex once.
+    Hits(Vec<PostingHit>),
+    /// The comparison domain has no index interval: the residual filter must decide over a node
+    /// scan instead.
+    NotPushedDown,
+}
+
 pub(crate) async fn execute_index_scan(
     ctx: &ExecuteCtx<'_>,
     rows: Vec<PlanRow>,
@@ -108,6 +118,112 @@ pub(crate) async fn execute_index_scan(
     let Some(ix) = ctx.index else {
         return Err(PlanQueryError::UnsupportedOp("IndexScan(no index client)"));
     };
+    match vertex_index_probe(ctx, ix, property_name, scan_value, cmp).await? {
+        ProbeHits::Hits(hits) => Ok(ctx
+            .federation
+            .bind_index_hits(ctx.store, &rows, variable, &hits)),
+        ProbeHits::NotPushedDown => node_scan_for_residual(ctx, rows, variable),
+    }
+}
+
+/// `PlanOp::IndexUnion`: the vertices any arm finds, each bound once.
+///
+/// The union's `OR` stays in the residual filter, so an arm whose domain has no index interval
+/// turns the whole union into a node scan rather than dropping that arm's rows.
+pub(crate) async fn execute_index_union(
+    ctx: &ExecuteCtx<'_>,
+    rows: Vec<PlanRow>,
+    variable: &str,
+    arms: &[IndexScanSpec],
+) -> Result<Vec<PlanRow>, PlanQueryError> {
+    let Some(ix) = ctx.index else {
+        return Err(PlanQueryError::UnsupportedOp("IndexUnion(no index client)"));
+    };
+    let mut seen = std::collections::BTreeSet::<(u32, u32)>::new();
+    let mut merged = Vec::new();
+    for arm in arms {
+        match vertex_index_probe(ctx, ix, arm.property.as_ref(), &arm.value, arm.cmp).await? {
+            ProbeHits::Hits(hits) => merged.extend(
+                hits.into_iter()
+                    .filter(|hit| seen.insert((hit.shard_id.raw(), hit.vertex_id))),
+            ),
+            ProbeHits::NotPushedDown => return node_scan_for_residual(ctx, rows, variable),
+        }
+    }
+    Ok(ctx
+        .federation
+        .bind_index_hits(ctx.store, &rows, variable, &merged))
+}
+
+/// Whether one of `arms` finds `vertex` in its index, by the same key test the index answers the
+/// arm with: the vertex's encoded property value equals an equality bound or lies in a range or
+/// prefix interval. A page of a later arm's walk skips such a vertex, since that arm's walk read
+/// it.
+pub(crate) fn union_arms_cover(
+    store: &GraphStore,
+    execution: &GqlExecutionContext,
+    parameters: &BTreeMap<String, Value>,
+    vertex: gleaph_graph_kernel::entry::VertexId,
+    arms: &[IndexScanSpec],
+) -> Result<bool, PlanQueryError> {
+    for arm in arms {
+        let pid = property_id_for_scan(execution, arm.property.as_ref())?;
+        let Some(value) = store.vertex_property(
+            vertex,
+            gleaph_graph_kernel::entry::PropertyId::from_raw(pid),
+        ) else {
+            continue;
+        };
+        let Ok(Some(key)) = value_to_index_key_bytes(&value) else {
+            continue;
+        };
+        let covered = match (&arm.value, arm.cmp) {
+            (ScanValue::TextPrefix(pattern), CmpOp::Eq) => {
+                let pattern = resolve_scan_bound_value(pattern, parameters)?;
+                leaph_gql::value_index_key::text_prefix_range_bounds(&pattern)
+                    .is_ok_and(|(low, high)| low <= key && key < high)
+            }
+            (ScanValue::InList(elements), CmpOp::Eq) => {
+                let mut any = false;
+                for element in elements {
+                    any |= resolve_scan_payload_bytes(element, parameters)?.as_ref() == Some(&key);
+                }
+                any
+            }
+            (single, CmpOp::Eq) => {
+                resolve_scan_payload_bytes(single, parameters)?.as_ref() == Some(&key)
+            }
+            (bound, cmp) => {
+                let bound = resolve_scan_bound_value(bound, parameters)?;
+                leaph_gql::value_index_key::range_bounds(&bound, cmp)
+                    .is_ok_and(|(low, high)| low <= key && key < high)
+            }
+        };
+        if covered {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn node_scan_for_residual(
+    ctx: &ExecuteCtx<'_>,
+    rows: Vec<PlanRow>,
+    variable: &str,
+) -> Result<Vec<PlanRow>, PlanQueryError> {
+    let variable_str = Str::from(variable);
+    execute_node_scan(ctx.store, rows, (&variable_str, None), &ctx.execution, None)
+}
+
+/// Probe one vertex property index the way `PlanOp::IndexScan` describes: an equality, an IN-list
+/// union of equalities, a one-sided range or a text prefix.
+async fn vertex_index_probe(
+    ctx: &ExecuteCtx<'_>,
+    ix: &dyn PropertyIndexLookup,
+    property_name: &str,
+    scan_value: &ScanValue,
+    cmp: CmpOp,
+) -> Result<ProbeHits, PlanQueryError> {
     let pid = property_id_for_scan(&ctx.execution, property_name)?;
     // A text-prefix anchor lowers into one Between interval over the encoded
     // TEXT domain; it shares the one-sided range path's size validation, empty
@@ -119,7 +235,7 @@ pub(crate) async fn execute_index_scan(
             ));
         }
         let pattern_value = resolve_scan_bound_value(pattern, ctx.parameters)?;
-        return execute_text_prefix_index_scan(ctx, rows, ix, pid, variable, pattern_value).await;
+        return text_prefix_probe(ix, pid, pattern_value).await;
     }
     // An IN-list anchor unions one equality probe per element; every other scan
     // value probes exactly one bound. Elements resolve independently so a
@@ -177,13 +293,11 @@ pub(crate) async fn execute_index_scan(
         } else {
             let Some(bytes) = probe_keys.into_iter().flatten().next() else {
                 // A Null bound (or an empty IN list) can never satisfy equality.
-                return Ok(Vec::new());
+                return Ok(ProbeHits::Hits(Vec::new()));
             };
             ix.lookup_equal(physical_index_id, pid, bytes).await?
         };
-        return Ok(ctx
-            .federation
-            .bind_index_hits(ctx.store, &rows, variable, &hits));
+        return Ok(ProbeHits::Hits(hits));
     }
 
     // One-sided range bound. Only reachable with a single scan value.
@@ -200,39 +314,31 @@ pub(crate) async fn execute_index_scan(
                     });
                 }
             }
-            let hits = ix
-                .lookup_range(
+            Ok(ProbeHits::Hits(
+                ix.lookup_range(
                     physical_index_id,
                     pid,
                     &PostingRangeRequest::Between { low, high },
                 )
-                .await?;
-            Ok(ctx
-                .federation
-                .bind_index_hits(ctx.store, &rows, variable, &hits))
+                .await?,
+            ))
         }
         // The domain-clamped interval is empty: no posting can satisfy the comparison.
-        Ok(_) => Ok(Vec::new()),
+        Ok(_) => Ok(ProbeHits::Hits(Vec::new())),
         // Unsupported comparison domain (Bool/List/Record/Path/Extension/Duration): do not
         // push down; the plan's residual filter enforces the predicate over the node scan.
-        Err(ValueIndexKeyError::UnsupportedRangeDomain) => {
-            let variable_str = Str::from(variable);
-            execute_node_scan(ctx.store, rows, (&variable_str, None), &ctx.execution, None)
-        }
+        Err(ValueIndexKeyError::UnsupportedRangeDomain) => Ok(ProbeHits::NotPushedDown),
         Err(err) => Err(PlanQueryError::InvalidExpressionValue {
             expression: format!("index scan range bound: {err}"),
         }),
     }
 }
 
-pub(crate) async fn execute_text_prefix_index_scan(
-    ctx: &ExecuteCtx<'_>,
-    rows: Vec<PlanRow>,
+async fn text_prefix_probe(
     ix: &dyn PropertyIndexLookup,
     pid: u32,
-    variable: &str,
     pattern: Value,
-) -> Result<Vec<PlanRow>, PlanQueryError> {
+) -> Result<ProbeHits, PlanQueryError> {
     match leaph_gql::value_index_key::text_prefix_range_bounds(&pattern) {
         Ok((low, high)) => {
             for bound in [&low, &high] {
@@ -259,26 +365,22 @@ pub(crate) async fn execute_text_prefix_index_scan(
             // Deduplicate on (shard, vertex), mirroring the IN-list union: one
             // vertex must bind exactly one row regardless of posting layout.
             let mut seen = std::collections::BTreeSet::<(u32, u32)>::new();
-            let mut hits = Vec::with_capacity(raw_hits.len());
-            for hit in raw_hits {
-                if seen.insert((hit.shard_id.raw(), hit.vertex_id)) {
-                    hits.push(hit);
-                }
-            }
-            Ok(ctx
-                .federation
-                .bind_index_hits(ctx.store, &rows, variable, &hits))
+            Ok(ProbeHits::Hits(
+                raw_hits
+                    .into_iter()
+                    .filter(|hit| seen.insert((hit.shard_id.raw(), hit.vertex_id)))
+                    .collect(),
+            ))
         }
         // A Null pattern can never satisfy STARTS WITH under three-valued
         // logic, so the scan binds no rows.
-        Err(ValueIndexKeyError::UnsupportedValue) if pattern == Value::Null => Ok(Vec::new()),
+        Err(ValueIndexKeyError::UnsupportedValue) if pattern == Value::Null => {
+            Ok(ProbeHits::Hits(Vec::new()))
+        }
         // A non-TEXT resolved pattern cannot form a TEXT prefix interval: do not
         // push down; the plan's residual filter enforces the predicate over the
         // node scan.
-        Err(ValueIndexKeyError::UnsupportedRangeDomain) => {
-            let variable_str = Str::from(variable);
-            execute_node_scan(ctx.store, rows, (&variable_str, None), &ctx.execution, None)
-        }
+        Err(ValueIndexKeyError::UnsupportedRangeDomain) => Ok(ProbeHits::NotPushedDown),
         Err(err) => Err(PlanQueryError::InvalidExpressionValue {
             expression: format!("index scan prefix bound: {err}"),
         }),
