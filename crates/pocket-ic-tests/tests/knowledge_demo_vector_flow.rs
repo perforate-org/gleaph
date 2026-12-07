@@ -536,8 +536,9 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         "the private document must never surface despite ownership"
     );
 
-    // ADR 0156: EXPAND TO walks from the best hit over the graph's edges. One hop from d2 reaches
-    // its owner; two hops reach the owner's other documents, and d2 itself stays first.
+    // ADR 0156: EXPAND TO pushes page rank from the best hit over the graph's edges. One hop from
+    // d2 reaches its owner; without a hop limit the push reaches the owner's other documents, and
+    // d2 itself stays first.
     let expand = |query: &str| -> Vec<Vec<(String, gleaph_gql_ic::GqlWireValue)>> {
         let query_bytes: Vec<u8> = embedding_values(1)
             .iter()
@@ -567,7 +568,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
     let related = expand(
         "MATCH (d:Document) \
          SEARCH d IN (VECTOR INDEX document_embedding FOR $query LIMIT 1) \
-         EXPAND TO (p:Document) HOPS 2 LIMIT 5 WEIGHTS { adjacent: 0 } SCORE AS s \
+         EXPAND TO (p:Document) LIMIT 5 WEIGHTS { adjacent: 0 } SCORE AS s \
          RETURN ELEMENT_ID(p) AS document_id, s",
     );
     let related_ids: Vec<&gleaph_gql_ic::GqlWireValue> = related
