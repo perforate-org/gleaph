@@ -14,6 +14,8 @@
 
 use std::collections::BTreeMap;
 
+use gleaph_graph_kernel::search_weights::TextShare;
+
 /// The rank constant `k` of RRF. 60 is the value of the original paper and the default of
 /// `Elasticsearch`, `OpenSearch` and Azure AI Search; it damps the gap between the first ranks so
 /// that one list's top hit does not outweigh agreement between the lists.
@@ -26,12 +28,11 @@ pub(crate) struct FusionWeight(f64);
 impl FusionWeight {
     /// The weight of a list without a `WEIGHT` under rank fusion.
     pub(crate) const ONE: Self = Self(1.0);
-    /// The vector list's weight without a `WEIGHT` under score fusion. With a bekko-a8m dense
-    /// model, a dense share of 0.65 to 0.8 was best on MIRACL-ja, MIRACL-fr and MLDR-en, and 0.7
-    /// stayed within 0.01 nDCG@10 of the best on each (ADR 0153).
-    pub(crate) const SCORE_VECTOR: Self = Self(0.7);
-    /// The TEXT list's weight without a `WEIGHT` under score fusion: the rest of the vector's.
-    pub(crate) const SCORE_TEXT: Self = Self(0.3);
+
+    /// The vector and TEXT lists' weights of a score fusion that gives TEXT `share`.
+    pub(crate) fn score_shares(share: TextShare) -> [Self; 2] {
+        [Self(share.vector()), Self(share.text())]
+    }
 
     /// `value` as a weight, or `None` when it is not finite and positive.
     pub(crate) fn new(value: f64) -> Option<Self> {

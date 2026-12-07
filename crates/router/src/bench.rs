@@ -1482,14 +1482,17 @@ fn bench_score_fusion(window: u32, scope: &'static str) -> canbench_rs::BenchRes
         .collect();
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope(scope);
+        let [vector_weight, text_weight] = crate::rank_fusion::FusionWeight::score_shares(
+            gleaph_graph_kernel::search_weights::TextShare::default(),
+        );
         black_box(crate::rank_fusion::normalized_score_fusion(&[
             crate::rank_fusion::Scored {
                 hits: black_box(&vector),
-                weight: crate::rank_fusion::FusionWeight::SCORE_VECTOR,
+                weight: vector_weight,
             },
             crate::rank_fusion::Scored {
                 hits: black_box(&text),
-                weight: crate::rank_fusion::FusionWeight::SCORE_TEXT,
+                weight: text_weight,
             },
         ]));
     })

@@ -52,6 +52,6 @@ Offline, on held-out MIRACL-ja, MIRACL-fr and MLDR-en pages, with the hybrid fus
 
 ## Consequences
 - `ON d.body` must name the index's `source`; another property is an error, since the token vectors could only score the text they were encoded from. The source is declared, not observed: `gleaph embed text` reads whatever field it is given.
-- The weight default and the 2 passages are engine constants for now; a query's `WEIGHT` overrides the weight. Per-index defaults (like `expand_pagerank`) can follow once a graph needs another.
+- The weight and the passages per hit default to 0.5 and 2; a vector index's `rerank_weight` and `rerank_passages` replace them (ADR 0159), and a query's `WEIGHT` overrides the weight.
 - When the `RERANK FOR` text equals the `SEARCH FOR` text, one `embed_text_late` call returns both the search vector and the projected tokens, so the query is embedded once; a different `RERANK FOR` text costs a second pass (about 120M instructions).
 - Ingestion of a late-interaction index requires the tails (`late`), and an index without the option refuses them.

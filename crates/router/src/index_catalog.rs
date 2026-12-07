@@ -69,7 +69,31 @@ pub(crate) async fn execute_vector_index_ddl_for_graph(
             index_name,
             if_exists,
         } => drop_vector_index(graph_id, &index_name, if_exists).await,
+        VectorIndexDdlStatement::Alter {
+            index_name,
+            weights,
+        } => alter_vector_index(graph_id, &index_name, &weights),
     }
+}
+
+/// Execute `ALTER VECTOR INDEX <name> SET OPTIONS {...}` (ADR 0159): replace the search weights
+/// the statement names. The weights live only in the Router's definition, so nothing is sent to
+/// the vector canister and the next search reads them.
+fn alter_vector_index(
+    graph_id: GraphId,
+    index_name: &str,
+    weights: &gleaph_graph_kernel::search_weights::SearchWeightsPatch,
+) -> Result<(), RouterError> {
+    let def = lookup_index_name_id(graph_id, index_name)
+        .and_then(|name_id| vector_index_catalog::get_vector_index_by_name_id(graph_id, name_id))
+        .ok_or_else(|| RouterError::NotFound(format!("vector index {index_name}")))?;
+    if def.lifecycle != vector_index_catalog::VectorIndexLifecycle::Active {
+        return Err(RouterError::Conflict(format!(
+            "vector index {index_name} is being dropped"
+        )));
+    }
+    vector_index_catalog::patch_vector_index_search_weights(graph_id, def.index_id, weights)?;
+    Ok(())
 }
 
 async fn create_vector_index(
@@ -124,6 +148,8 @@ async fn create_vector_index(
         if let Some(existing) =
             vector_index_catalog::get_vector_index_by_name_id(graph_id, index_name_id)
         {
+            // The search weights are left out: `ALTER VECTOR INDEX` changes them after creation,
+            // and replaying the original statement must not conflict with (or undo) that.
             let exact = existing_embedding_name_id == Some(existing.embedding_name_id)
                 && existing.labels == [label_id]
                 && existing.kind == target.kind
@@ -131,7 +157,6 @@ async fn create_vector_index(
                 && existing.encoding == target.encoding
                 && existing.dims == target.dims
                 && existing.model == target.model
-                && existing.expand_weights == target.expand_weights
                 && existing.late == target.late
                 && existing.source == target.source;
             if !exact {
@@ -186,7 +211,7 @@ async fn create_vector_index(
             encoding: target.encoding,
             dims: target.dims,
             model: target.model,
-            expand_weights: target.expand_weights,
+            search_weights: target.search_weights,
             late: target.late,
             source: target.source.clone(),
             target: provisioned_target
@@ -1448,7 +1473,7 @@ mod tests {
                 encoding: VectorEncoding::F32,
                 kind: VectorIndexKind::IvfFlat,
                 model: None,
-                expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
+                search_weights: gleaph_graph_kernel::search_weights::SearchWeights::default(),
                 late: None,
                 source: None,
             },
@@ -1537,7 +1562,7 @@ mod tests {
             encoding: VectorEncoding::F32,
             kind: VectorIndexKind::IvfFlat,
             model: None,
-            expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
+            search_weights: gleaph_graph_kernel::search_weights::SearchWeights::default(),
             late: None,
             source: None,
         };
@@ -1676,7 +1701,7 @@ mod tests {
                 dims: 16,
                 model: None,
                 target: None,
-                expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
+                search_weights: gleaph_graph_kernel::search_weights::SearchWeights::default(),
                 late: None,
                 source: None,
             },
@@ -2446,6 +2471,61 @@ mod tests {
         let err = futures::executor::block_on(execute_text_index_ddl_for_graph(graph_id, drop()))
             .expect_err("the definition is gone");
         assert!(matches!(err, RouterError::NotFound(_)));
+    }
+
+    #[test]
+    fn alter_vector_index_changes_only_the_search_weights_and_survives_a_replay() {
+        use gleaph_graph_kernel::search_weights::{RerankWeight, SearchWeightsPatch, TextShare};
+        let store = RouterStore::new();
+        let graph_name = "tenant.vector.alter";
+        let graph_id = register_test_graph(&store, graph_name);
+        register_vector_label(&store, graph_name, "Document");
+        let create = vector_statement("doc_alter_vec_idx", "embedding", 768, false);
+        futures::executor::block_on(execute_vector_index_ddl_for_graph(graph_id, create.clone()))
+            .expect("create");
+        let name_id = lookup_index_name_id(graph_id, "doc_alter_vec_idx").expect("name");
+        let before =
+            vector_index_catalog::get_vector_index_by_name_id(graph_id, name_id).expect("def");
+
+        let patch = SearchWeightsPatch {
+            text_share: TextShare::new(0.2),
+            rerank_weight: RerankWeight::new(0.6),
+            ..SearchWeightsPatch::default()
+        };
+        futures::executor::block_on(execute_vector_index_ddl_for_graph(
+            graph_id,
+            VectorIndexDdlStatement::Alter {
+                index_name: "doc_alter_vec_idx".into(),
+                weights: patch,
+            },
+        ))
+        .expect("alter");
+        let after =
+            vector_index_catalog::get_vector_index_by_name_id(graph_id, name_id).expect("def");
+        assert_eq!(after.search_weights, before.search_weights.patched(&patch));
+        let mut unchanged = after.clone();
+        unchanged.search_weights = before.search_weights;
+        assert_eq!(unchanged, before, "ALTER touches nothing but the weights");
+
+        // Replaying the original CREATE neither conflicts nor resets the altered weights.
+        futures::executor::block_on(execute_vector_index_ddl_for_graph(graph_id, create))
+            .expect("exact replay");
+        assert_eq!(
+            vector_index_catalog::get_vector_index_by_name_id(graph_id, name_id)
+                .expect("def")
+                .search_weights,
+            after.search_weights
+        );
+
+        let missing = futures::executor::block_on(execute_vector_index_ddl_for_graph(
+            graph_id,
+            VectorIndexDdlStatement::Alter {
+                index_name: "no_such_idx".into(),
+                weights: patch,
+            },
+        ))
+        .expect_err("absent index");
+        assert!(matches!(missing, RouterError::NotFound(_)));
     }
 
     #[test]
