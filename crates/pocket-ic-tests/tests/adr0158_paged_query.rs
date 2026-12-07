@@ -230,39 +230,51 @@ fn an_index_anchored_query_pages_in_index_order() {
         ),
     ];
     for (query, keep, order_key) in cases {
-        let expected = docs.iter().filter(|doc| keep(doc)).count();
-        let pages = index_pages(&env, query);
-        let rows = pages.concat();
-        assert_eq!(
-            rows.len(),
-            expected,
-            "{query}: every document once: {pages:?}"
-        );
-        let mut titles: Vec<&String> = rows.iter().map(|(_, title)| title).collect();
-        titles.sort();
-        titles.dedup();
-        assert_eq!(
-            titles.len(),
-            expected,
-            "{query}: no document twice: {pages:?}"
-        );
-        // The index walk ordered the rows.
-        assert!(
-            rows.windows(2)
-                .all(|pair| order_key(&pair[0]) <= order_key(&pair[1])),
-            "{query}: rows in walk order: {pages:?}"
-        );
-        // Read whole, the query returns the same documents once each.
-        let whole = query
-            .trim_end_matches(char::is_numeric)
-            .trim_end_matches(" LIMIT ");
-        let result = gql_query_as_admin(&env, whole);
-        let whole_rows = result.rows_blob.map_or(0, |blob| {
-            GqlWireRows::decode_blob(&blob)
-                .expect("decode rows")
-                .rows
-                .len()
-        });
-        assert_eq!(whole_rows, expected, "{whole}");
+        assert_pages_every_document_once(&env, &docs, query, keep, order_key);
     }
+}
+
+/// `query` pages every document `keep` selects once, in the walk order `order_key` gives, and
+/// returns the same number of documents read whole.
+fn assert_pages_every_document_once(
+    env: &FederationEnv,
+    docs: &[(i64, bool)],
+    query: &str,
+    keep: Keep,
+    order_key: OrderKey,
+) {
+    let expected = docs.iter().filter(|doc| keep(doc)).count();
+    let pages = index_pages(env, query);
+    let rows = pages.concat();
+    assert_eq!(
+        rows.len(),
+        expected,
+        "{query}: every document once: {pages:?}"
+    );
+    let mut titles: Vec<&String> = rows.iter().map(|(_, title)| title).collect();
+    titles.sort();
+    titles.dedup();
+    assert_eq!(
+        titles.len(),
+        expected,
+        "{query}: no document twice: {pages:?}"
+    );
+    // The index walk ordered the rows.
+    assert!(
+        rows.windows(2)
+            .all(|pair| matches!(pair, [a, b] if order_key(a) <= order_key(b))),
+        "{query}: rows in walk order: {pages:?}"
+    );
+    // Read whole, the query returns the same documents once each.
+    let whole = query
+        .trim_end_matches(char::is_numeric)
+        .trim_end_matches(" LIMIT ");
+    let result = gql_query_as_admin(env, whole);
+    let whole_rows = result.rows_blob.map_or(0, |blob| {
+        GqlWireRows::decode_blob(&blob)
+            .expect("decode rows")
+            .rows
+            .len()
+    });
+    assert_eq!(whole_rows, expected, "{whole}");
 }
