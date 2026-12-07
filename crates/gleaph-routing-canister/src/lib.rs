@@ -24,8 +24,8 @@ mod domains;
 mod embedding;
 
 use gleaph_routing_wire::{
-    EmbedTextError, EmbedTextRequest, EmbeddingImages, EmbeddingUploadBegin, EmbeddingUploadChunk,
-    LoadedEmbeddingModel, WIRE_VERSION,
+    EmbedTextError, EmbedTextLate, EmbedTextRequest, EmbeddingImages, EmbeddingUploadBegin,
+    EmbeddingUploadChunk, LateScoreRequest, LoadedEmbeddingModel, WIRE_VERSION,
 };
 pub use gleaph_routing_wire::{
     GENERAL_ROUTE_VERSION, GeneralRouteBatchRequest, GeneralRouteDecision, GeneralRouteRequest,
@@ -275,6 +275,19 @@ fn post_upgrade() {
 #[ic_cdk::query]
 fn embed_text(request: EmbedTextRequest) -> Result<Vec<f32>, EmbedTextError> {
     embedding::embed(&request)
+}
+
+/// Embeds a search text and projects its tokens with the image's late-interaction head, in one
+/// forward pass: the vector to search with and the query side of `RERANK`'s `MaxSim`.
+#[ic_cdk::query]
+fn embed_text_late(request: EmbedTextRequest) -> Result<EmbedTextLate, EmbedTextError> {
+    embedding::embed_late(&request)
+}
+
+/// `RERANK`'s `MaxSim` of stored passages' token vectors against a query's.
+#[ic_cdk::query]
+fn late_scores(request: LateScoreRequest) -> Result<Vec<f32>, EmbedTextError> {
+    embedding::late_scores(&request)
 }
 
 /// The default embedding image (the newest), if one is loaded.

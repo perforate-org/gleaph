@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 /// and requires a fresh install; after launch it bumps. The vector canister serves it from
 /// `wire_version()`, and the Router refuses to attach a shard to a vector canister that serves a
 /// different one.
-pub const VECTOR_WIRE_VERSION: u32 = 1;
+pub const VECTOR_WIRE_VERSION: u32 = 2;
 
 /// Encoding of a stored vertex embedding.
 ///
@@ -538,6 +538,12 @@ pub struct VectorEmbeddingSyncOp {
     /// payload bytes are compared for idempotency versus conflict.
     pub bytes: Vec<u8>,
     pub remove: bool,
+    /// The index's token-vector format (its spec's `late`), on removes too, so the index a first
+    /// operation creates has its rows' shape.
+    pub late: Option<LateFormat>,
+    /// With `late` on an upsert: each passage's token vectors, [`LateFormat::tail_bytes`] each,
+    /// in passage order. Empty otherwise.
+    pub late_bytes: Vec<u8>,
 }
 
 /// Most passage vectors one vertex may hold in a vector index; the index ranks a vertex by its
@@ -643,6 +649,38 @@ pub struct IndexedEmbeddingSpec {
     pub dims: u16,
     /// Creation-fixed label set the index is scoped to (ADR 0064).
     pub labels: Vec<VertexLabelId>,
+    /// The token-vector format each passage row carries for `RERANK`, fixed at creation; `None`
+    /// for an index without late interaction.
+    pub late: Option<LateFormat>,
+}
+
+/// How an index stores each passage's token vectors for `RERANK` (late interaction), as a fixed
+/// number of words after the passage vector. The encoder that writes them and the scorer that
+/// reads them (`glev_infer::late`) must use the same format; an embedding model image names the
+/// format it produces.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, CandidType, Serialize, Deserialize,
+)]
+pub enum LateFormat {
+    /// 64 dimensions, at most 128 vectors per passage, each a `u16` centroid id (of 1024) and two
+    /// bits per dimension of the residual: `1 + 64 + 128 * 4` words.
+    Residual2Dims64Cap128,
+}
+
+impl LateFormat {
+    /// Words one passage's token vectors take.
+    #[must_use]
+    pub const fn tail_words(self) -> u32 {
+        match self {
+            Self::Residual2Dims64Cap128 => 1 + 64 + 128 * 4,
+        }
+    }
+
+    /// Bytes one passage's token vectors take on the wire (little-endian words).
+    #[must_use]
+    pub const fn tail_bytes(self) -> usize {
+        self.tail_words() as usize * 4
+    }
 }
 
 /// Router-sourced snapshot of which embedding names are indexed (mirrors `IndexedPropertyCatalog`).
@@ -781,6 +819,39 @@ pub struct VectorSearchHit {
     pub passage: u32,
 }
 
+/// Router → vector canister: the token vectors `RERANK` scores, for each of `subjects`, of its
+/// `passages` passages nearest to `query` (little-endian `f32` bytes, as in
+/// [`VectorSearchRequest`]).
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct VectorLateRequest {
+    pub index_id: u32,
+    pub query: Vec<u8>,
+    pub subjects: Vec<VectorSubject>,
+    /// How many of each subject's passages, nearest first; at most
+    /// [`MAX_LATE_PASSAGES_PER_SUBJECT`].
+    pub passages: u32,
+}
+
+/// Most passages per subject one [`VectorLateRequest`] may ask for.
+pub const MAX_LATE_PASSAGES_PER_SUBJECT: u32 = 8;
+
+/// One passage's token vectors in the index's [`LateFormat`].
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct VectorLatePassage {
+    pub subject: VectorSubject,
+    pub passage: u32,
+    /// [`LateFormat::tail_words`] words.
+    pub tail: Vec<u32>,
+}
+
+/// Answer to [`VectorLateRequest`]: the index's format and the passages found, grouped by subject
+/// in request order, nearest first within a subject. A subject without live passages has none.
+#[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
+pub struct VectorLateResult {
+    pub format: LateFormat,
+    pub passages: Vec<VectorLatePassage>,
+}
+
 /// Top-k search result, ordered by `(distance ascending, subject ascending)` as a deterministic
 /// tie-breaker.
 #[derive(Clone, Debug, PartialEq, CandidType, Serialize, Deserialize)]
@@ -889,6 +960,8 @@ pub enum VectorCanisterError {
     IndexRetired,
     /// A retirement resume cursor was supplied for an index that is not being retired.
     StaleRetireCursor,
+    /// `RERANK` asked for token vectors from an index that keeps none (no `late_interaction`).
+    LateInteractionMissing,
 }
 
 /// Resume point of one index's bounded retirement purge on its shared vector canister (ADR 0138).
@@ -943,6 +1016,9 @@ impl std::fmt::Display for VectorCanisterError {
             Self::StableGrowFailed => "stable memory is full",
             Self::IndexRetired => "the vector index is retired",
             Self::StaleRetireCursor => "vector index retirement cursor is stale",
+            Self::LateInteractionMissing => {
+                "vector index keeps no token vectors (create it with late_interaction for RERANK)"
+            }
         };
         f.write_str(text)
     }
@@ -1167,6 +1243,8 @@ mod tests {
             metric: VectorMetric::L2Squared,
             bytes: vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
             remove: false,
+            late: None,
+            late_bytes: Vec::new(),
         };
         let bytes = Encode!(&op).expect("encode");
         assert_eq!(Decode!(&bytes, VectorEmbeddingSyncOp).expect("decode"), op);
@@ -1187,6 +1265,8 @@ mod tests {
             metric: VectorMetric::Cosine,
             bytes: Vec::new(),
             remove: true,
+            late: None,
+            late_bytes: Vec::new(),
         };
         let bytes = Encode!(&op).expect("encode");
         let decoded = Decode!(&bytes, VectorEmbeddingSyncOp).expect("decode");
@@ -1206,6 +1286,7 @@ mod tests {
                 encoding: VectorEncoding::F32,
                 dims: 16,
                 labels: vec![VertexLabelId::from_raw(1)],
+                late: None,
             }],
         };
         assert!(!catalog.is_empty());
@@ -1233,6 +1314,7 @@ mod tests {
                     encoding: VectorEncoding::F32,
                     dims: 16,
                     labels: vec![l1],
+                    late: None,
                 },
                 IndexedEmbeddingSpec {
                     embedding_name_id: 6,
@@ -1242,6 +1324,7 @@ mod tests {
                     encoding: VectorEncoding::F32,
                     dims: 16,
                     labels: vec![l1, l2],
+                    late: None,
                 },
             ],
         };

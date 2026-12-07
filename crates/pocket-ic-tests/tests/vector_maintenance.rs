@@ -149,6 +149,8 @@ fn seed(env: &FederationEnv, vector: Principal) {
             metric: VectorMetric::L2Squared,
             bytes: vec_bytes(point(i)),
             remove: false,
+            late: None,
+            late_bytes: Vec::new(),
         })
         .collect();
     for chunk in ops.chunks(1000) {

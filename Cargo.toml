@@ -71,9 +71,9 @@ license = "MIT or Apache-2.0"
 [workspace.dependencies]
 # glev (perforate-org/glev): one pin for the inference canister and the SDK's document embedder,
 # so documents and queries are embedded by the same code.
-glev-general-router = { git = "https://github.com/perforate-org/glev", rev = "8ca174d6a0c81c921a476c97eeb4bd768240b8e0" }
-glev-student = { git = "https://github.com/perforate-org/glev", rev = "8ca174d6a0c81c921a476c97eeb4bd768240b8e0" }
-glev-infer = { git = "https://github.com/perforate-org/glev", rev = "8ca174d6a0c81c921a476c97eeb4bd768240b8e0", features = ["tokenizer"] }
+glev-general-router = { git = "https://github.com/perforate-org/glev", rev = "90f046e42a292bf4fc63d68eb7ae0d6f34cdce3f" }
+glev-student = { git = "https://github.com/perforate-org/glev", rev = "90f046e42a292bf4fc63d68eb7ae0d6f34cdce3f" }
+glev-infer = { git = "https://github.com/perforate-org/glev", rev = "90f046e42a292bf4fc63d68eb7ae0d6f34cdce3f", features = ["tokenizer"] }
 gleaph-routing-wire = { path = "crates/gleaph-routing-wire" }
 gleaph-account = { path = "crates/account" }
 gleaph-artifact-api = { path = "crates/artifact-api" }
@@ -92,15 +92,15 @@ rune = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f43
 rune-kit = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 rune-motion = { git = "https://github.com/anomalyco/rune", rev = "781e2b6d87cd5f32d6f4365956fad4baaf24ee50" }
 # The GQL front end shared with Oleaph (perforate-org/leaph).
-leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "428a486c5381e8416084748d5ef598a684a3a900" }
+leaph-gql = { git = "https://github.com/perforate-org/leaph", rev = "fcf8992f32a5ebb3870b775bc09f0048f0495a28" }
 gleaph-gql-integration = { path = "crates/gql-integration" }
 gleaph-gql-ic = { path = "crates/gql-ic" }
 gleaph-gql-ic-wire = { path = "crates/gql-ic-wire" }
 gleaph-gql-params = { path = "crates/gql-params", default-features = false }
-leaph-sql = { git = "https://github.com/perforate-org/leaph", rev = "428a486c5381e8416084748d5ef598a684a3a900" }
-leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "428a486c5381e8416084748d5ef598a684a3a900" }
-leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "428a486c5381e8416084748d5ef598a684a3a900", default-features = false }
-leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "428a486c5381e8416084748d5ef598a684a3a900" }
+leaph-sql = { git = "https://github.com/perforate-org/leaph", rev = "fcf8992f32a5ebb3870b775bc09f0048f0495a28" }
+leaph-gql-planner = { git = "https://github.com/perforate-org/leaph", rev = "fcf8992f32a5ebb3870b775bc09f0048f0495a28" }
+leaph-gql-value = { git = "https://github.com/perforate-org/leaph", rev = "fcf8992f32a5ebb3870b775bc09f0048f0495a28", default-features = false }
+leaph-gql-keywords = { git = "https://github.com/perforate-org/leaph", rev = "fcf8992f32a5ebb3870b775bc09f0048f0495a28" }
 gleaph-graph-catalog = { path = "crates/graph-catalog" }
 gleaph-graph-kernel = { path = "crates/graph-kernel" }
 gleaph-ingress-client = { path = "crates/ingress-client" }

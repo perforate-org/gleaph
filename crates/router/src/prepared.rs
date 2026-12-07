@@ -891,6 +891,7 @@ async fn prepared_run_unchecked(run: PreparedRun<'_>) -> Result<GqlQueryResult, 
             },
             crate::query_embedding::query_vector,
             crate::gql_text_scan::rank_text,
+            crate::query_embedding::late_rerank,
         )
         .await?
     {

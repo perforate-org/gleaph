@@ -607,6 +607,36 @@ fn validate_embedding_values(values: &[f32], dims: u16) -> Result<(), RouterErro
     Ok(())
 }
 
+/// The item's token vectors as little-endian bytes: one [`LateFormat::tail_words`] run per
+/// passage when the index keeps them, none otherwise.
+///
+/// [`LateFormat::tail_words`]: gleaph_graph_kernel::vector_index::LateFormat::tail_words
+fn late_embedding_bytes(
+    item: &types::AdminIngestVertexEmbeddingBatchItem,
+    spec: &gleaph_graph_kernel::vector_index::IndexedEmbeddingSpec,
+) -> Result<Vec<u8>, RouterError> {
+    match (spec.late, &item.late) {
+        (None, None) => Ok(Vec::new()),
+        (None, Some(_)) => Err(RouterError::InvalidArgument(
+            "this vector index keeps no token vectors (no late_interaction option)".to_string(),
+        )),
+        (Some(_), None) => Err(RouterError::InvalidArgument(
+            "this vector index keeps token vectors for RERANK: each item needs `late`".to_string(),
+        )),
+        (Some(format), Some(words)) => {
+            let passages = item.values.len() / usize::from(spec.dims);
+            let want = passages.saturating_mul(format.tail_words() as usize);
+            if words.len() != want {
+                return Err(RouterError::InvalidArgument(format!(
+                    "late has {} words; {passages} passages need {want}",
+                    words.len()
+                )));
+            }
+            Ok(words.iter().flat_map(|w| w.to_le_bytes()).collect())
+        }
+    }
+}
+
 type PreparedVertexEmbeddingItems = Vec<(
     crate::facade::stable::vector_ingest_outbox::NewVectorIngestIntent,
     usize,
@@ -702,6 +732,7 @@ fn prepare_vertex_embedding_items(
             )));
         }
         validate_embedding_values(&item.values, spec.dims)?;
+        let late_bytes = late_embedding_bytes(&item, spec)?;
 
         let encoded_bytes: [u8; gleaph_graph_kernel::federation::ENCODED_VERTEX_ID_BYTES] =
             item.encoded_vertex_id.as_slice().try_into().map_err(|_| {
@@ -726,6 +757,7 @@ fn prepare_vertex_embedding_items(
                 local_vertex_id: global_id.local_vertex_id,
                 spec: spec.clone(),
                 bytes,
+                late_bytes,
             },
             original_index,
         ));
@@ -795,7 +827,6 @@ async fn ingest_vertex_embeddings(
     let live_shards = store.list_live_shards_for_graph_id(graph_id)?;
 
     use crate::facade::stable::{embedding_name_catalog, vector_index_catalog};
-    use gleaph_graph_kernel::vector_index::IndexedEmbeddingSpec;
 
     let name_id = embedding_name_catalog::lookup_embedding_name_id(graph_id, &args.embedding_name)
         .ok_or_else(|| {
@@ -848,15 +879,7 @@ async fn ingest_vertex_embeddings(
         )));
     }
 
-    let spec = IndexedEmbeddingSpec {
-        embedding_name_id: name_id.raw(),
-        index_id: def.index_id,
-        kind: def.kind,
-        metric: def.metric,
-        encoding: def.encoding,
-        dims: def.dims,
-        labels: def.labels.clone(),
-    };
+    let spec = def.spec();
 
     let item_count = args.items.len();
 
@@ -1388,6 +1411,7 @@ mod model_image_tests {
             activation_state: VectorIndexActivationState::Registered,
             lifecycle: VectorIndexLifecycle::Active,
             expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
+            late: None,
         }
     }
 
@@ -1464,6 +1488,7 @@ mod vertex_embedding_validation_tests {
             encoding: VectorEncoding::F32,
             dims: 2,
             labels: vec![VertexLabelId::from_raw(1)],
+            late: None,
         }
     }
 
@@ -1488,6 +1513,7 @@ mod vertex_embedding_validation_tests {
         types::AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id: encoded.0.to_vec(),
             values,
+            late: None,
         }
     }
 
@@ -1523,6 +1549,7 @@ mod vertex_embedding_validation_tests {
                 local_vertex_id: LocalVertexId::from(local_vertex_id),
                 spec: spec(),
                 bytes: vec![local_vertex_id as u8, 0, 0, 0],
+                late_bytes: Vec::new(),
             },
             mutation_id,
             vector_ingest_outbox::VectorIngestIntentPhase::AwaitingVector,

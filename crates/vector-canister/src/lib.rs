@@ -48,8 +48,8 @@ use gleaph_graph_kernel::entry::GraphId;
 use gleaph_graph_kernel::federation::{ShardDetachCursor, ShardDetachStepResult, ShardId};
 use gleaph_graph_kernel::vector_index::{
     VectorEmbeddingSyncOp, VectorIndexRetireCursor, VectorIndexRetireStep, VectorIndexStatus,
-    VectorMaintenanceProgress, VectorSearchRequest, VectorSearchResult, VectorSubject,
-    VectorSyncBatchOutcome, VectorSyncBatchUnavailable,
+    VectorLateRequest, VectorLateResult, VectorMaintenanceProgress, VectorSearchRequest,
+    VectorSearchResult, VectorSubject, VectorSyncBatchOutcome, VectorSyncBatchUnavailable,
 };
 use ic_cdk::api::msg_caller;
 use ic_cdk_macros::{init, post_upgrade, query, update};
@@ -195,6 +195,12 @@ fn vector_search(req: VectorSearchRequest) -> Result<VectorSearchResult, VectorC
     store::search(&req)
 }
 
+/// The token vectors `RERANK` scores: each subject's passages nearest to the query.
+#[query(guard = "guard_router_canister")]
+fn vector_late_tails(req: VectorLateRequest) -> Result<VectorLateResult, VectorCanisterError> {
+    store::late_tails(&req)
+}
+
 /// One live subject's vector as little-endian `f32` bytes, for `SEARCH ... FOR $anchor.embedding`.
 #[query(guard = "guard_router_canister")]
 fn vector_embedding(
@@ -210,8 +216,9 @@ mod candid_export {
     use super::{
         GraphId, Principal, ShardDetachCursor, ShardDetachStepResult, ShardId, VectorCanisterError,
         VectorCanisterInitArgs, VectorEmbeddingSyncOp, VectorIndexRetireCursor,
-        VectorIndexRetireStep, VectorIndexStatus, VectorMaintenanceProgress, VectorSearchRequest,
-        VectorSearchResult, VectorSubject, VectorSyncBatchOutcome, VectorSyncBatchUnavailable,
+        VectorIndexRetireStep, VectorIndexStatus, VectorLateRequest, VectorLateResult,
+        VectorMaintenanceProgress, VectorSearchRequest, VectorSearchResult, VectorSubject,
+        VectorSyncBatchOutcome, VectorSyncBatchUnavailable,
     };
 
     ic_cdk::export_candid!();

@@ -179,6 +179,8 @@ fn seed_embedding(
         metric,
         bytes: vec_bytes(value),
         remove: false,
+        late: None,
+        late_bytes: Vec::new(),
     };
     let bytes = env
         .pic

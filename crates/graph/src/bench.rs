@@ -2016,6 +2016,7 @@ fn search_join_plan() -> PhysicalPlan {
                 limit: Expr::int(SEARCH_JOIN_HITS_M as i64),
                 filter: None,
                 expand: None,
+                rerank: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Distance,

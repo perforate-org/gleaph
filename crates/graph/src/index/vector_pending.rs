@@ -223,6 +223,8 @@ mod tests {
             metric: VectorMetric::L2Squared,
             bytes: vec![0xa0, vertex_id as u8, version as u8, 0x5a],
             remove: false,
+            late: None,
+            late_bytes: Vec::new(),
         }
     }
 

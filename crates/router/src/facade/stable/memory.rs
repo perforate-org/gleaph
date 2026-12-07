@@ -980,10 +980,12 @@ mod tests {
                 dims: 1,
                 metric: VectorMetric::L2Squared,
                 labels: vec![VertexLabelId::from_raw(1)],
+                late: None,
             },
             mutation_id,
             bytes: vec![42, 0, 0, 0],
             phase: super::super::vector_ingest_outbox::VectorIngestIntentPhase::AwaitingVector,
+            late_bytes: Vec::new(),
         };
         let key = super::super::vector_ingest_outbox::VectorIngestOutboxKey::from_state(&state);
         let value = super::super::vector_ingest_outbox::VectorIngestOutboxValue::from_state(&state);

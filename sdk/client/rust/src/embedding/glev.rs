@@ -362,6 +362,7 @@ impl GlevEmbedder {
             embedder: self,
             splitter,
             threads: std::thread::available_parallelism().unwrap_or(NonZeroUsize::MIN),
+            late: PassageTokens::Skip,
         })
     }
 }
@@ -371,7 +372,18 @@ pub struct GlevPassages<'a> {
     embedder: &'a GlevEmbedder,
     splitter: PassageSplitter,
     threads: NonZeroUsize,
+    late: PassageTokens,
 }
+
+/// Whether each passage also keeps its token vectors for `RERANK`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PassageTokens {
+    Skip,
+    Keep,
+}
+
+/// One forward pass: the passage vector and, when kept, its packed token vectors.
+type Forwarded = Result<(Vec<f32>, Option<Vec<u32>>), EmbeddingError>;
 
 impl GlevPassages<'_> {
     /// Uses at most `threads` threads for the forward passes (default: the machine's available
@@ -380,6 +392,22 @@ impl GlevPassages<'_> {
     pub fn with_threads(mut self, threads: NonZeroUsize) -> Self {
         self.threads = threads;
         self
+    }
+
+    /// Also keeps each passage's token vectors in the image's late-interaction format
+    /// ([`EmbeddedPassage::late`]), for an index created with `late_interaction` (ADR 0157).
+    ///
+    /// # Errors
+    ///
+    /// [`EmbeddingError::Provider`] when the image has no late-interaction head.
+    pub fn with_late_interaction(mut self) -> Result<Self, EmbeddingError> {
+        if self.embedder.embedder.model().late().is_none() {
+            return Err(EmbeddingError::Provider(
+                "this model image has no late-interaction head".into(),
+            ));
+        }
+        self.late = PassageTokens::Keep;
+        Ok(self)
     }
 
     /// The passages of `text`, in order, each with its vector. Empty text gives none.
@@ -414,7 +442,7 @@ impl GlevPassages<'_> {
                 passages?
                     .into_iter()
                     .map(|passage| {
-                        let values = vectors.next().unwrap_or_else(|| {
+                        let (values, late) = vectors.next().unwrap_or_else(|| {
                             Err(EmbeddingError::Provider(
                                 "a passage was not embedded".into(),
                             ))
@@ -423,6 +451,7 @@ impl GlevPassages<'_> {
                             values,
                             start: passage.start,
                             end: passage.end,
+                            late,
                         })
                     })
                     .collect()
@@ -432,48 +461,56 @@ impl GlevPassages<'_> {
 
     /// The forward pass of every job, in job order, on up to `self.threads` threads that each
     /// take the next unclaimed job.
-    fn forward_all(&self, jobs: &[&Passage]) -> Vec<Result<Vec<f32>, EmbeddingError>> {
+    fn forward_all(&self, jobs: &[&Passage]) -> Vec<Forwarded> {
         let model = self.embedder.embedder.model();
-        let forward = |passage: &Passage| {
-            model
-                .embed_ids(&passage.ids)
-                .map_err(EmbeddingError::Provider)
+        let forward = |passage: &Passage| -> Forwarded {
+            match (self.late, model.late()) {
+                (PassageTokens::Keep, Some(late)) => {
+                    let (values, tokens) = model
+                        .embed_ids_with_late(&passage.ids)
+                        .map_err(EmbeddingError::Provider)?;
+                    Ok((values, Some(late.pack(&tokens))))
+                }
+                _ => model
+                    .embed_ids(&passage.ids)
+                    .map(|values| (values, None))
+                    .map_err(EmbeddingError::Provider),
+            }
         };
         let threads = self.threads.get().min(jobs.len());
         if threads <= 1 {
             return jobs.iter().map(|passage| forward(passage)).collect();
         }
         let next = AtomicUsize::new(0);
-        let mut done: Vec<(usize, Result<Vec<f32>, EmbeddingError>)> =
-            std::thread::scope(|scope| {
-                let workers: Vec<_> = (0..threads)
-                    .map(|_| {
-                        scope.spawn(|| {
-                            let mut done = Vec::new();
-                            loop {
-                                let index = next.fetch_add(1, Ordering::Relaxed);
-                                let Some(passage) = jobs.get(index) else {
-                                    return done;
-                                };
-                                done.push((index, forward(passage)));
-                            }
-                        })
+        let mut done: Vec<(usize, Forwarded)> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
+                    scope.spawn(|| {
+                        let mut done = Vec::new();
+                        loop {
+                            let index = next.fetch_add(1, Ordering::Relaxed);
+                            let Some(passage) = jobs.get(index) else {
+                                return done;
+                            };
+                            done.push((index, forward(passage)));
+                        }
                     })
-                    .collect();
-                workers
-                    .into_iter()
-                    .flat_map(|worker| {
-                        worker.join().unwrap_or_else(|_| {
-                            vec![(
-                                usize::MAX,
-                                Err(EmbeddingError::Provider(
-                                    "an embedding thread panicked".into(),
-                                )),
-                            )]
-                        })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|worker| {
+                    worker.join().unwrap_or_else(|_| {
+                        vec![(
+                            usize::MAX,
+                            Err(EmbeddingError::Provider(
+                                "an embedding thread panicked".into(),
+                            )),
+                        )]
                     })
-                    .collect()
-            });
+                })
+                .collect()
+        });
         done.sort_by_key(|(index, _)| *index);
         if done.len() != jobs.len() || done.iter().any(|(index, _)| *index == usize::MAX) {
             let failure = || {
@@ -496,6 +533,9 @@ pub struct EmbeddedPassage {
     pub start: usize,
     /// Byte offset in the document where the passage's text ends.
     pub end: usize,
+    /// The passage's token vectors in the image's late-interaction format, when
+    /// [`GlevPassages::with_late_interaction`] asked for them.
+    pub late: Option<Vec<u32>>,
 }
 
 /// One document's vector.

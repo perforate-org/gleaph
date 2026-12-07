@@ -1106,6 +1106,8 @@ mod tests {
                 metric: VectorMetric::L2Squared,
                 bytes: vec![0xa0, vertex_id as u8, 0x5a, 0xff - vertex_id as u8],
                 remove: false,
+                late: None,
+                late_bytes: Vec::new(),
             },
         }
     }
@@ -1128,6 +1130,8 @@ mod tests {
                 metric: VectorMetric::Cosine,
                 bytes: vec![0xc0, vertex_id as u8, 0x3c, 0xff - vertex_id as u8],
                 remove: false,
+                late: None,
+                late_bytes: Vec::new(),
             },
         }
     }
@@ -1156,6 +1160,8 @@ mod tests {
                 metric: VectorMetric::L2Squared,
                 bytes,
                 remove: false,
+                late: None,
+                late_bytes: Vec::new(),
             },
         }
     }

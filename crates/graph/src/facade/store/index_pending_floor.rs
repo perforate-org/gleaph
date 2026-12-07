@@ -293,6 +293,8 @@ mod tests {
                 metric: VectorMetric::L2Squared,
                 bytes: vec![0; 4],
                 remove: false,
+                late: None,
+                late_bytes: Vec::new(),
             },
         }
     }

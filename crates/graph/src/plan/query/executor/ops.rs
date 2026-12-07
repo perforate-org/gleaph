@@ -1960,6 +1960,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Score,
@@ -2035,6 +2036,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Score,
@@ -2197,6 +2199,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Score,
@@ -2250,6 +2253,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Score,
@@ -2291,6 +2295,7 @@ mod tests {
                 limit: Expr::int(10),
                 filter: None,
                 expand: None,
+                rerank: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Score,
@@ -2328,6 +2333,7 @@ mod tests {
                 limit: Expr::int(10),
                 filter: None,
                 expand: None,
+                rerank: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Score,
@@ -2374,6 +2380,7 @@ mod tests {
                 limit: Expr::int(10),
                 filter: None,
                 expand: None,
+                rerank: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Score,
@@ -2414,6 +2421,7 @@ mod tests {
                 limit: Expr::int(10),
                 filter: None,
                 expand: None,
+                rerank: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Score,
@@ -2460,6 +2468,7 @@ mod tests {
                 limit: Expr::int(10),
                 filter: None,
                 expand: None,
+                rerank: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Distance,
@@ -2499,6 +2508,7 @@ mod tests {
                         limit: Expr::int(100),
                         filter: None,
                         expand: None,
+                        rerank: None,
                     },
                     output: SearchOutputPlan {
                         kind: SearchOutputKind::Score,

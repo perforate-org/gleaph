@@ -2801,6 +2801,7 @@ mod tests {
                 encoding: gleaph_graph_kernel::vector_index::VectorEncoding::F32,
                 dims: 2,
                 labels: vec![person],
+                late: None,
             },
         ]);
 

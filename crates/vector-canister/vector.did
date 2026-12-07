@@ -1,12 +1,22 @@
+// How an index stores each passage's token vectors for `RERANK` (late interaction), as a fixed
+// number of words after the passage vector. The encoder that writes them and the scorer that
+// reads them (`glev_infer::late`) must use the same format; an embedding model image names the
+// format it produces.
+type LateFormat = variant {
+  // 64 dimensions, at most 128 vectors per passage, each a `u16` centroid id (of 1024) and two
+  // bits per dimension of the residual: `1 + 64 + 128 * 4` words.
+  Residual2Dims64Cap128;
+};
 type Result = variant { Ok; Err : text };
 type Result_1 = variant { Ok : ShardDetachStepResult; Err : text };
 type Result_2 = variant { Ok : VectorIndexRetireStep; Err : text };
 type Result_3 = variant { Ok : VectorIndexStatus; Err : text };
 type Result_4 = variant { Ok : VectorMaintenanceProgress; Err : text };
 type Result_5 = variant { Ok : opt blob; Err : VectorCanisterError };
-type Result_6 = variant { Ok; Err : VectorCanisterError };
-type Result_7 = variant { Ok : VectorSearchResult; Err : VectorCanisterError };
-type Result_8 = variant {
+type Result_6 = variant { Ok : VectorLateResult; Err : VectorCanisterError };
+type Result_7 = variant { Ok; Err : VectorCanisterError };
+type Result_8 = variant { Ok : VectorSearchResult; Err : VectorCanisterError };
+type Result_9 = variant {
   Ok : VectorSyncBatchOutcome;
   Err : VectorSyncBatchUnavailable;
 };
@@ -86,6 +96,8 @@ type VectorCanisterError = variant {
   GraphOwnershipMismatch;
   // The global detach generation cannot advance without wrapping.
   DetachGenerationExhausted;
+  // `RERANK` asked for token vectors from an index that keeps none (no `late_interaction`).
+  LateInteractionMissing;
   // Caller is not the attached canister for `shard_id`.
   WrongShardCanister;
   // A sync op's metric disagrees with the stored lazy `VectorIndexDef.metric`.
@@ -119,9 +131,15 @@ type VectorEmbeddingSyncOp = record {
   mutation_id : nat64;
   // Metric of the target index definition.
   metric : VectorMetric;
+  // With `late` on an upsert: each passage's token vectors, [`LateFormat::tail_bytes`] each,
+  // in passage order. Empty otherwise.
+  late_bytes : blob;
   subject : VectorSubject;
   encoding : VectorEncoding;
   dims : nat16;
+  // The index's token-vector format (its spec's `late`), on removes too, so the index a first
+  // operation creates has its rows' shape.
+  late : opt LateFormat;
   // Routing filter; resolved against the Router catalog at activation (Slice 3+).
   embedding_name_id : nat16;
   // REQUIRED for upsert; EMPTY for remove: the vertex's passage vectors, `dims * 4` bytes
@@ -179,6 +197,30 @@ type VectorIndexStatus = record {
   // The index was retired; it holds nothing and accepts no upsert.
   retired : bool;
   live_rows : nat64;
+};
+// One passage's token vectors in the index's [`LateFormat`].
+type VectorLatePassage = record {
+  subject : VectorSubject;
+  // [`LateFormat::tail_words`] words.
+  tail : vec nat32;
+  passage : nat32;
+};
+// Router → vector canister: the token vectors `RERANK` scores, for each of `subjects`, of its
+// `passages` passages nearest to `query` (little-endian `f32` bytes, as in
+// [`VectorSearchRequest`]).
+type VectorLateRequest = record {
+  subjects : vec VectorSubject;
+  // How many of each subject's passages, nearest first; at most
+  // [`MAX_LATE_PASSAGES_PER_SUBJECT`].
+  passages : nat32;
+  "query" : blob;
+  index_id : nat32;
+};
+// Answer to [`VectorLateRequest`]: the index's format and the passages found, grouped by subject
+// in request order, nearest first within a subject. A subject without live passages has none.
+type VectorLateResult = record {
+  passages : vec VectorLatePassage;
+  format : LateFormat;
 };
 // What one maintenance step did: the partitions it split, and how many stay oversized.
 type VectorMaintenanceProgress = record {
@@ -280,12 +322,14 @@ service : (VectorCanisterInitArgs) -> {
   admin_vector_maintenance_step : () -> (Result_4);
   // One live subject's vector as little-endian `f32` bytes, for `SEARCH ... FOR $anchor.embedding`.
   vector_embedding : (nat32, VectorSubject) -> (Result_5) query;
-  vector_remove : (VectorEmbeddingSyncOp) -> (Result_6);
+  // The token vectors `RERANK` scores: each subject's passages nearest to the query.
+  vector_late_tails : (VectorLateRequest) -> (Result_6) query;
+  vector_remove : (VectorEmbeddingSyncOp) -> (Result_7);
   // Top-k search: the nearest partitions' rows scored exactly, or exactly the given candidates.
   // Router-guarded: the Router is the activation-gated public surface.
-  vector_search : (VectorSearchRequest) -> (Result_7) query;
-  vector_sync_batch_outcome : (vec VectorEmbeddingSyncOp) -> (Result_8);
-  vector_upsert : (VectorEmbeddingSyncOp) -> (Result_6);
+  vector_search : (VectorSearchRequest) -> (Result_8) query;
+  vector_sync_batch_outcome : (vec VectorEmbeddingSyncOp) -> (Result_9);
+  vector_upsert : (VectorEmbeddingSyncOp) -> (Result_7);
   // The contract version this canister speaks; the Router checks it before attaching a shard.
   wire_version : () -> (nat32) query;
 }

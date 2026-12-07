@@ -62,6 +62,10 @@ pub struct EmbedTextArgs {
     /// depend on it.
     #[arg(long, value_name = "N")]
     pub threads: Option<NonZeroUsize>,
+    /// Also write each passage's token vectors (`late`), for an index created with
+    /// `late_interaction` that `SEARCH … RERANK` reads (ADR 0157). About 2.3 KB per passage.
+    #[arg(long, action = clap::ArgAction::SetTrue)]
+    pub late_interaction: Option<bool>,
 }
 
 /// What one `gleaph embed text` run wrote.
@@ -133,6 +137,11 @@ pub fn execute(
         .map_err(|error| EmbedError::Usage(error.to_string()))?;
     if let Some(threads) = args.threads {
         passages = passages.with_threads(threads);
+    }
+    if args.late_interaction.unwrap_or(false) {
+        passages = passages
+            .with_late_interaction()
+            .map_err(|error| EmbedError::Usage(error.to_string()))?;
     }
 
     let input = fs::File::open(&args.vertices)
@@ -246,11 +255,21 @@ fn write_batch(
             continue;
         }
         summary.passages += passages.len();
+        let late: Option<Vec<u32>> = passages
+            .iter()
+            .map(|passage| passage.late.clone())
+            .collect::<Option<Vec<Vec<u32>>>>()
+            .map(|tails| tails.concat());
         let vectors = passages
             .into_iter()
             .map(|passage| passage.values.into_iter().map(f64::from).collect())
             .collect();
-        serde_json::to_writer(&mut *output, &EmbeddingLine::new(source_id, vectors))
+        let line = EmbeddingLine::new(source_id, vectors);
+        let line = match late {
+            Some(late) => line.with_late(late),
+            None => line,
+        };
+        serde_json::to_writer(&mut *output, &line)
             .map_err(|error| EmbedError::Artifact(format!("write row: {error}")))?;
         output
             .write_all(b"\n")
@@ -279,6 +298,7 @@ mod tests {
                     values: vec![f32::from(u8::try_from(end - start).unwrap())],
                     start,
                     end,
+                    late: None,
                 }
             })
             .collect())
@@ -318,6 +338,42 @@ mod tests {
         assert_eq!(
             rows[1],
             serde_json::json!({"source_id": "b", "values": [4.0]})
+        );
+    }
+
+    #[test]
+    fn token_vectors_ride_with_their_passages_in_order() {
+        let with_late = |texts: &[&str]| -> Vec<Result<Vec<EmbeddedPassage>, EmbeddingError>> {
+            fake(texts)
+                .into_iter()
+                .map(|passages| {
+                    passages.map(|passages| {
+                        passages
+                            .into_iter()
+                            .map(|passage| EmbeddedPassage {
+                                late: Some(vec![u32::try_from(passage.start).unwrap(), 7]),
+                                ..passage
+                            })
+                            .collect()
+                    })
+                })
+                .collect()
+        };
+        let input =
+            r#"{"source_id":"a","labels":["Doc"],"properties":{"title":{"Text":"Cats and"}}}"#;
+        let mut output = Vec::new();
+        embed_rows(
+            input.as_bytes(),
+            &mut output,
+            &["title".to_owned()],
+            with_late,
+        )
+        .unwrap();
+        let row: serde_json::Value =
+            serde_json::from_str(String::from_utf8(output).unwrap().trim()).unwrap();
+        assert_eq!(
+            row,
+            serde_json::json!({"source_id": "a", "passages": [[4.0], [4.0]], "late": [0, 7, 4, 7]})
         );
     }
 

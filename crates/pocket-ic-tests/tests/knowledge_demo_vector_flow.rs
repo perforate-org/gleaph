@@ -615,6 +615,7 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
             items: vec![gleaph_cli::embed::AdminIngestVertexEmbeddingBatchItem {
                 encoded_vertex_id: vertex_ids[0].clone(),
                 values: embedding_values(1),
+                late: None,
             }],
         })
         .expect("ingest transport");

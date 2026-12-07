@@ -778,6 +778,7 @@ fn mldr_passages_rank_through_the_production_path() {
         items.push(AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id: encoded[doc].clone(),
             values,
+            late: None,
         });
     }
     if !items.is_empty() {

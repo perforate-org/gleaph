@@ -5038,6 +5038,8 @@ fn seed_hybrid_embedding(env: &Env, vector: Principal, vertex_id: u32, offset: f
         metric: VectorMetric::L2Squared,
         bytes: hybrid_embedding(offset),
         remove: false,
+        late: None,
+        late_bytes: Vec::new(),
     };
     let bytes = env
         .fed

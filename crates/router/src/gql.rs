@@ -4059,6 +4059,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     },
                     crate::query_embedding::query_vector,
                     crate::gql_text_scan::rank_text,
+                    crate::query_embedding::late_rerank,
                 )
                 .await?
                 {
@@ -4100,6 +4101,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     },
                     crate::query_embedding::query_vector,
                     crate::gql_text_scan::rank_text,
+                    crate::query_embedding::late_rerank,
                 )
                 .await?
                 {

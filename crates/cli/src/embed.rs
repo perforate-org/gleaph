@@ -157,7 +157,9 @@ impl EmbedError {
 
 /// One line of the embeddings NDJSON, as `gleaph embed text` writes it and `ingest` reads it:
 /// one vector (`values`) or the vertex's passage vectors in order (`passages`), never both. The
-/// index ranks a vertex by its nearest passage (ADR 0152).
+/// index ranks a vertex by its nearest passage (ADR 0152). `late` carries each passage's token
+/// vectors for `RERANK`, in the index's `late_interaction` format, concatenated in passage order
+/// (ADR 0157).
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EmbeddingLine {
@@ -166,6 +168,8 @@ pub(crate) struct EmbeddingLine {
     pub(crate) values: Option<Vec<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) passages: Option<Vec<Vec<f64>>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) late: Option<Vec<u32>>,
 }
 
 impl EmbeddingLine {
@@ -176,21 +180,31 @@ impl EmbeddingLine {
                 source_id,
                 values: vectors.pop(),
                 passages: None,
+                late: None,
             }
         } else {
             Self {
                 source_id,
                 values: None,
                 passages: Some(vectors),
+                late: None,
             }
         }
     }
 
+    /// The same line carrying the passages' token vectors for `RERANK`.
+    pub(crate) fn with_late(self, late: Vec<u32>) -> Self {
+        Self {
+            late: Some(late),
+            ..self
+        }
+    }
+
     /// The line's vectors, or `None` when it has both fields or neither.
-    fn vectors(self) -> Option<Vec<Vec<f64>>> {
-        match (self.values, self.passages) {
-            (Some(values), None) => Some(vec![values]),
-            (None, Some(passages)) => Some(passages),
+    fn vectors(&self) -> Option<Vec<Vec<f64>>> {
+        match (&self.values, &self.passages) {
+            (Some(values), None) => Some(vec![values.clone()]),
+            (None, Some(passages)) => Some(passages.clone()),
             _ => None,
         }
     }
@@ -204,6 +218,9 @@ pub struct EmbeddingRow {
     /// The embedding vector components: one vector, or the vertex's passage vectors
     /// concatenated in order.
     pub values: Vec<f32>,
+    /// Each passage's token vectors for `RERANK`, concatenated in passage order; the Router checks
+    /// the width against the index's format.
+    pub late: Option<Vec<u32>>,
 }
 
 /// Most passage vectors one vertex may carry, as the vector index takes them.
@@ -234,6 +251,8 @@ pub struct AdminIngestVertexEmbeddingBatchItem {
     pub encoded_vertex_id: Vec<u8>,
     /// The embedding vector components.
     pub values: Vec<f32>,
+    /// Each passage's token vectors for `RERANK` (ADR 0157).
+    pub late: Option<Vec<u32>>,
 }
 
 // ──── transport ────
@@ -404,7 +423,22 @@ fn scan_embeddings(path: &Path) -> Result<(Vec<EmbeddingRow>, String), EmbedErro
                 values.push(converted);
             }
         }
-        rows.push(EmbeddingRow { source_id, values });
+        let late = row.late;
+        if late
+            .as_ref()
+            .is_some_and(|late| !late.len().is_multiple_of(vectors.len()))
+        {
+            return Err(EmbedError::Artifact(format!(
+                "embeddings line {line_index}: late must hold the same number of words for each \
+                 of its {} passages",
+                vectors.len()
+            )));
+        }
+        rows.push(EmbeddingRow {
+            source_id,
+            values,
+            late,
+        });
     }
     if rows.is_empty() {
         return Err(EmbedError::Artifact("no embedding rows found".to_owned()));
@@ -523,6 +557,7 @@ pub fn resolve_embedding_ids(
                 source_id: row.source_id.clone(),
                 encoded_vertex_id: encoded.clone(),
                 values: row.values.clone(),
+                late: row.late.clone(),
             })
         })
         .collect()
@@ -537,6 +572,8 @@ pub struct ResolvedEmbedding {
     pub encoded_vertex_id: Vec<u8>,
     /// The embedding vector components.
     pub values: Vec<f32>,
+    /// Each passage's token vectors for `RERANK`.
+    pub late: Option<Vec<u32>>,
 }
 
 // ──── batching ────
@@ -594,6 +631,7 @@ fn batch_args(
             .map(|item| AdminIngestVertexEmbeddingBatchItem {
                 encoded_vertex_id: item.encoded_vertex_id.clone(),
                 values: item.values.clone(),
+                late: item.late.clone(),
             })
             .collect(),
     }
@@ -901,6 +939,7 @@ mod tests {
         EmbeddingRow {
             source_id: source_id.to_owned(),
             values: values.to_vec(),
+            late: None,
         }
     }
 
