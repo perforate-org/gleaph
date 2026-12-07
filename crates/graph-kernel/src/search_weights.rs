@@ -167,8 +167,9 @@ impl SearchWeights {
     }
 }
 
-/// The search weights one statement sets; the rest keep their value.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The search weights one statement (or one `search_score_parts` call) sets; the rest keep their
+/// value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, CandidType, Serialize, Deserialize)]
 pub struct SearchWeightsPatch {
     /// `hybrid_text_weight`.
     pub text_share: Option<TextShare>,

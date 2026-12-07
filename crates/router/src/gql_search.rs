@@ -39,7 +39,7 @@ use gleaph_graph_kernel::plan_exec::{
 use gleaph_graph_kernel::search_expand::{
     self, ExpandCandidate, ExpandHit, ExpandHops, ExpandWeight, ExpandWeights, SearchExpandArgs,
 };
-use gleaph_graph_kernel::search_weights::TextShare;
+use gleaph_graph_kernel::search_weights::{RerankPassages, SearchWeightsPatch, TextShare};
 use gleaph_graph_kernel::vector_index::{
     MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorMetric, VectorOutputShape,
     VectorSearchHit, VectorSearchRequest, VectorSubject,
@@ -67,10 +67,12 @@ use crate::gql_text_scan::{
 };
 use crate::graph_client::execute_plan_on_graph;
 use crate::index_client::RouterIndexClient;
-use crate::rank_fusion::{
-    FusionWeight, Ranking, Scored, normalized_score_fusion, reciprocal_rank_fusion,
-};
 use crate::state::RouterError;
+use gleaph_graph_kernel::search_scoring::{
+    ExpandParts, FusionWeight, LatePart, LateParts, PartsFusion, PartsVertex, Ranking, ReachedPart,
+    Scored, SearchScoreParts, TextPart, TextParts, VectorPart, best_passage, mix_rerank,
+    normalized_score_fusion, reciprocal_rank_fusion, score_reached, seed_scores,
+};
 use gleaph_graph_kernel::text_wire::MAX_SEARCH_K;
 
 /// Execute a GQL plan whose leading ops are a supported `SEARCH` vector-search prefix.
@@ -125,6 +127,7 @@ where
                 "SEARCH ... RERANK requires the canister read path".into(),
             )))
         },
+        SearchOutput::Rows,
     )
     .await
 }
@@ -141,10 +144,11 @@ pub(crate) async fn try_execute_gql_search_with_query_vector<V, Vf, E, Ef, T, Tf
     mut query_vector: E,
     mut text_ranking: T,
     late_rerank: L,
+    output: SearchOutput<'_>,
 ) -> Result<Option<GqlQueryResult>, RouterError>
 where
     L: FnMut(LateRerankRequest) -> Lf,
-    Lf: Future<Output = Result<Vec<Option<f32>>, RouterError>>,
+    Lf: Future<Output = Result<Vec<Vec<f32>>, RouterError>>,
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
     E: FnMut(QueryVectorSource) -> Ef,
@@ -209,7 +213,29 @@ where
 
     let shape = search_shape_from_position(&position);
 
-    let (index_id, def) = resolve_vector_index(graph_id, &shape.index_name)?;
+    let (index_id, mut def) = resolve_vector_index(graph_id, &shape.index_name)?;
+    if let SearchOutput::ScoreParts(request) = output {
+        // The parts are ranked again under other weights, so the statement must not fix any.
+        let fixed = shape
+            .text
+            .as_ref()
+            .is_some_and(|text| text.vector_weight.is_some() || text.text_weight.is_some())
+            || shape
+                .rerank
+                .as_ref()
+                .is_some_and(|rerank| rerank.weight_expr.is_some())
+            || shape
+                .expand
+                .as_ref()
+                .is_some_and(|expand| expand.weights_expr.is_some());
+        if fixed {
+            return Err(RouterError::InvalidArgument(
+                "search_score_parts ranks with the index's weights: remove WEIGHT and WEIGHTS"
+                    .into(),
+            ));
+        }
+        def.search_weights = def.search_weights.patched(&request.weights);
+    }
     let top_k = resolve_limit_u32(&shape.limit_expr, &params)?;
 
     if top_k == 0 || top_k > MAX_VECTOR_SEARCH_TOP_K {
@@ -381,6 +407,30 @@ where
     } else {
         plan
     };
+
+    if let SearchOutput::ScoreParts(request) = output {
+        let parts = collect_score_parts(
+            graph_id,
+            store,
+            DeepeningTarget {
+                position,
+                def,
+                query,
+                top_k,
+                candidate_subjects,
+                target,
+                retrieval,
+                expand,
+                rerank,
+            },
+            vector_search,
+            text_ranking,
+            late_rerank,
+        )
+        .await?;
+        request.parts.replace(Some(parts));
+        return Ok(Some(GqlQueryResult::row_count_only(0)));
+    }
 
     dispatch_deepening_search(
         SearchDispatch {
@@ -715,10 +765,6 @@ fn hybrid_candidates(
 // ADR 0156: SEARCH … EXPAND TO, a bounded PageRank walk from the hits
 // ════════════════════════════════════════════════════════════════════════════════
 
-/// The floor a search's worst hit is scaled to, so that every hit seeds the walk: the graph
-/// seeds only hits with a positive score.
-const EXPAND_HIT_FLOOR: f64 = 0.05;
-
 /// An `EXPAND TO` with its limit and weights evaluated.
 #[derive(Debug, PartialEq)]
 struct ResolvedExpand {
@@ -808,72 +854,29 @@ fn expand_hits(
     top_k: u32,
     lower_is_better: bool,
 ) -> Vec<(VectorSubject, f64)> {
-    let taken: Vec<(VectorSubject, f64)> = candidates
-        .iter()
-        .take(top_k as usize)
-        .map(|candidate| {
-            let goodness = if lower_is_better {
-                -candidate.value
-            } else {
-                candidate.value
-            };
-            (candidate.subject, goodness)
-        })
-        .collect();
-    let (low, high) = taken.iter().fold(
-        (f64::INFINITY, f64::NEG_INFINITY),
-        |(low, high), &(_, v)| (low.min(v), high.max(v)),
-    );
-    let span = high - low;
-    taken
-        .into_iter()
-        .map(|(subject, v)| {
-            let unit = if span > 0.0 { (v - low) / span } else { 1.0 };
-            (subject, EXPAND_HIT_FLOOR + (1.0 - EXPAND_HIT_FLOOR) * unit)
-        })
-        .collect()
+    seed_scores(&window_goodness(candidates, top_k, lower_is_better))
 }
 
-/// Scores the reached vertices of every shard and keeps the best `limit`:
-/// `hit score + pagerank·minmax(page rank) + adjacent·[neighbours a seed]`, ties by shard and id.
+/// Scores the reached vertices of every shard and keeps the best `limit`, ties by shard and id.
 fn score_expanded(
     reached: &[(ShardId, ExpandCandidate)],
     weights: ExpandWeights,
     limit: u32,
 ) -> Vec<SearchCandidate> {
-    let (low, high) = reached
+    let keyed: Vec<((ShardId, u32), ExpandCandidate)> = reached
         .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (_, c)| {
-            (low.min(c.pagerank), high.max(c.pagerank))
-        });
-    let span = high - low;
-    let mut scored: Vec<SearchCandidate> = reached
-        .iter()
-        .map(|&(shard_id, candidate)| {
-            let pagerank = if span > 0.0 {
-                (candidate.pagerank - low) / span
-            } else {
-                0.0
-            };
-            let adjacent = if candidate.adjacent { 1.0 } else { 0.0 };
-            SearchCandidate {
-                subject: VectorSubject::Vertex {
-                    shard_id,
-                    vertex_id: candidate.local_vertex_id,
-                },
-                value: candidate.hit_score
-                    + weights.pagerank.get() * pagerank
-                    + weights.adjacent.get() * adjacent,
-            }
-        })
+        .map(|&(shard_id, candidate)| ((shard_id, candidate.local_vertex_id), candidate))
         .collect();
-    scored.sort_by(|a, b| {
-        b.value
-            .total_cmp(&a.value)
-            .then_with(|| subject_key(a.subject).cmp(&subject_key(b.subject)))
-    });
-    scored.truncate(limit as usize);
-    scored
+    score_reached(&keyed, weights, limit as usize)
+        .into_iter()
+        .map(|fused| SearchCandidate {
+            subject: VectorSubject::Vertex {
+                shard_id: fused.key.0,
+                vertex_id: fused.key.1,
+            },
+            value: fused.score,
+        })
+        .collect()
 }
 
 fn subject_key(subject: VectorSubject) -> (ShardId, u32) {
@@ -903,6 +906,42 @@ async fn dispatch_expanded_search(
         caller,
         ..
     } = dispatch;
+    let (reached, truncated) = walk_expand(graph_id, store, expand, hits).await?;
+    let candidates = score_expanded(&reached, expand.weights, expand.limit);
+
+    let stripped_plan = strip_search_prefix(plan, shape)?;
+    let stripped_plan_blob =
+        leaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&stripped_plan), false)
+            .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
+    let seeds_by_shard = build_search_seeds(
+        &expand.binding,
+        &shape.output_alias,
+        &[expand.label_id],
+        &candidates,
+    )?;
+    let mut result = dispatch_search_read_plan(SearchReadPlan {
+        graph_id,
+        stripped_plan_blob: &stripped_plan_blob,
+        stripped_plan: &stripped_plan,
+        seeds_by_shard,
+        params_blob,
+        mode,
+        store,
+        caller,
+    })
+    .await?;
+    cap_result_rows(&mut result, expand.limit)?;
+    Ok(result.with_truncated(truncated))
+}
+
+/// Sends each live shard the hits it owns and collects what the walks reached, and whether a
+/// shard's walk hit its edge budget or candidate cap.
+async fn walk_expand(
+    graph_id: GraphId,
+    store: &RouterStore,
+    expand: &ResolvedExpand,
+    hits: &[(VectorSubject, f64)],
+) -> Result<(Vec<(ShardId, ExpandCandidate)>, bool), RouterError> {
     let mut by_shard: BTreeMap<ShardId, Vec<ExpandHit>> = BTreeMap::new();
     for &(subject, score) in hits {
         let (shard_id, local_vertex_id) = subject_key(subject);
@@ -935,31 +974,7 @@ async fn dispatch_expanded_search(
                 .map(|candidate| (shard.shard_id, candidate)),
         );
     }
-    let candidates = score_expanded(&reached, expand.weights, expand.limit);
-
-    let stripped_plan = strip_search_prefix(plan, shape)?;
-    let stripped_plan_blob =
-        leaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&stripped_plan), false)
-            .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
-    let seeds_by_shard = build_search_seeds(
-        &expand.binding,
-        &shape.output_alias,
-        &[expand.label_id],
-        &candidates,
-    )?;
-    let mut result = dispatch_search_read_plan(SearchReadPlan {
-        graph_id,
-        stripped_plan_blob: &stripped_plan_blob,
-        stripped_plan: &stripped_plan,
-        seeds_by_shard,
-        params_blob,
-        mode,
-        store,
-        caller,
-    })
-    .await?;
-    cap_result_rows(&mut result, expand.limit)?;
-    Ok(result.with_truncated(truncated))
+    Ok((reached, truncated))
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
@@ -1059,46 +1074,342 @@ fn window_goodness(
         .collect()
 }
 
-/// Min-max scaled into `[0, 1]`; every value is 1 when they are all equal.
-fn min_max(values: impl Iterator<Item = f64> + Clone) -> impl Fn(f64) -> f64 {
-    let (low, high) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| {
-        (low.min(v), high.max(v))
-    });
-    let span = high - low;
-    move |v| if span > 0.0 { (v - low) / span } else { 1.0 }
+/// What one round of a search's first stage asks.
+struct FirstRoundSearch<'a> {
+    def: &'a vector_index_catalog::VectorIndexDefRecord,
+    query: &'a [u8],
+    top_k: u32,
+    candidate_subjects: Option<Vec<VectorSubject>>,
+    target: candid::Principal,
+    retrieval: &'a Retrieval,
 }
 
-/// `(1 - weight)·minmax(search score) + weight·minmax(MaxSim)`, best first, ties keeping the
-/// search's order. A hit without token vectors takes the lowest `MaxSim` of the window.
-fn mix_rerank(
-    window: &[(VectorSubject, f64)],
-    late: &[Option<f32>],
-    weight: f64,
-) -> Vec<SearchCandidate> {
-    let search = min_max(window.iter().map(|&(_, v)| v));
-    let late_values = late.iter().flatten().map(|&v| f64::from(v));
-    let floor = late_values.clone().fold(f64::INFINITY, f64::min);
-    let maxsim = min_max(late_values);
-    let mut mixed: Vec<SearchCandidate> = window
-        .iter()
-        .zip(late.iter().copied().chain(std::iter::repeat(None)))
-        .map(|(&(subject, value), late)| {
-            let late = late.map_or(
-                if floor.is_finite() {
-                    maxsim(floor)
-                } else {
-                    0.0
-                },
-                |v| maxsim(f64::from(v)),
-            );
-            SearchCandidate {
-                subject,
-                value: (1.0 - weight) * search(value) + weight * late,
+/// One round of a search's first stage: each index's window and the candidates ranked from them.
+struct FirstRound {
+    /// The vector index's window, nearest first.
+    hits: Vec<VectorSearchHit>,
+    /// The TEXT index's window of a hybrid search, best first.
+    text: Option<Vec<TextCandidate>>,
+    /// The candidates, best first: fused, or the vector hits in the metric's shape.
+    candidates: Vec<SearchCandidate>,
+    /// Neither index holds more.
+    exhausted: bool,
+}
+
+/// Asks each index for the first window of `search` (an empty allowlist asks nothing) and ranks
+/// the candidates.
+async fn first_round<V, Vf, T, Tf>(
+    search: FirstRoundSearch<'_>,
+    vector_search: &mut V,
+    text_ranking: &mut T,
+) -> Result<FirstRound, RouterError>
+where
+    V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
+    Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
+    T: FnMut(TextRankingRequest) -> Tf,
+    Tf: Future<Output = Result<Vec<TextHitWire>, RouterError>>,
+{
+    let FirstRoundSearch {
+        def,
+        query,
+        top_k,
+        candidate_subjects,
+        target,
+        retrieval,
+    } = search;
+    if matches!(&candidate_subjects, Some(subjects) if subjects.is_empty()) {
+        return Ok(FirstRound {
+            hits: Vec::new(),
+            text: None,
+            candidates: Vec::new(),
+            exhausted: true,
+        });
+    }
+    let (window, _) = retrieval.window(top_k);
+    let search_req = VectorSearchRequest {
+        index_id: def.index_id,
+        query: query.to_vec(),
+        encoding: def.encoding,
+        dims: def.dims,
+        metric: def.metric,
+        top_k: window,
+        candidate_subjects,
+    };
+    let hits = vector_search(target, search_req).await?.hits;
+    let vector_exhausted = hits.len() < window as usize;
+    Ok(match retrieval {
+        Retrieval::Vector => FirstRound {
+            candidates: vector_candidates(&hits, def.metric)?,
+            hits,
+            text: None,
+            exhausted: vector_exhausted,
+        },
+        Retrieval::Hybrid(text) => {
+            let (text_ranked, text_exhausted) =
+                hybrid_text_round(text, window, text_ranking).await?;
+            FirstRound {
+                candidates: hybrid_candidates(&hits, &text_ranked, text.fusion, text.weights),
+                hits,
+                text: Some(text_ranked),
+                exhausted: vector_exhausted && text_exhausted,
             }
+        }
+    })
+}
+
+/// A `search_score_parts` call (ADR 0159): the weights it searches with over the index's, and
+/// the parts once collected.
+pub(crate) struct ScorePartsRequest {
+    weights: SearchWeightsPatch,
+    parts: std::cell::RefCell<Option<SearchScoreParts>>,
+}
+
+impl ScorePartsRequest {
+    pub(crate) fn new(weights: SearchWeightsPatch) -> Self {
+        Self {
+            weights,
+            parts: std::cell::RefCell::new(None),
+        }
+    }
+
+    /// The parts the search collected; `None` when the query had no `SEARCH`.
+    pub(crate) fn into_parts(self) -> Option<SearchScoreParts> {
+        self.parts.into_inner()
+    }
+}
+
+/// What a search returns: its rows, or the parts `gleaph search tune` re-ranks.
+#[derive(Clone, Copy)]
+pub(crate) enum SearchOutput<'a> {
+    Rows,
+    ScoreParts(&'a ScorePartsRequest),
+}
+
+/// The most passages per vertex `search_score_parts` reports: the largest `rerank_passages`.
+const PARTS_MAX_PASSAGES: u32 = RerankPassages::MAX as u32;
+
+/// Collects what a leading `SEARCH` sees before it weighs anything: both windows with raw scores,
+/// every window vertex's passage `MaxSim`, and, for `EXPAND TO`, what the walk seeded by the
+/// search (ranked with `def`'s weights) reached. Nothing reads rows, so authorization is the
+/// caller's catalog capability, checked by the entry point.
+async fn collect_score_parts<V, Vf, T, Tf, L, Lf>(
+    graph_id: GraphId,
+    store: &RouterStore,
+    target_search: DeepeningTarget,
+    mut vector_search: V,
+    mut text_ranking: T,
+    mut late_rerank: L,
+) -> Result<SearchScoreParts, RouterError>
+where
+    L: FnMut(LateRerankRequest) -> Lf,
+    Lf: Future<Output = Result<Vec<Vec<f32>>, RouterError>>,
+    V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
+    Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
+    T: FnMut(TextRankingRequest) -> Tf,
+    Tf: Future<Output = Result<Vec<TextHitWire>, RouterError>>,
+{
+    let DeepeningTarget {
+        position,
+        def,
+        query,
+        top_k,
+        candidate_subjects,
+        target,
+        retrieval,
+        expand,
+        rerank,
+    } = target_search;
+    if !matches!(position, SearchPosition::Leading(_)) {
+        return Err(RouterError::InvalidArgument(
+            "search_score_parts needs the SEARCH to lead the query".into(),
+        ));
+    }
+    let FirstRound {
+        hits,
+        text,
+        candidates,
+        ..
+    } = first_round(
+        FirstRoundSearch {
+            def: &def,
+            query: &query,
+            top_k,
+            candidate_subjects,
+            target,
+            retrieval: &retrieval,
+        },
+        &mut vector_search,
+        &mut text_ranking,
+    )
+    .await?;
+    // Every vertex either window holds can reach RERANK's window under some fusion weight.
+    let mut union: Vec<VectorSubject> = hits.iter().map(|hit| hit.subject).collect();
+    for candidate in text.iter().flatten() {
+        if !union.contains(&candidate.subject) {
+            union.push(candidate.subject);
+        }
+    }
+    let late = match &rerank {
+        Some(rerank) if !union.is_empty() => {
+            let width = u32::try_from(union.len()).unwrap_or(u32::MAX);
+            let passages = (MAX_RERANK_PASSAGES / width).min(PARTS_MAX_PASSAGES);
+            if passages == 0 {
+                return Err(RouterError::InvalidArgument(format!(
+                    "search_score_parts reads at most {MAX_RERANK_PASSAGES} passages: lower LIMIT"
+                )));
+            }
+            let scores = late_rerank(LateRerankRequest {
+                target,
+                index_id: def.index_id,
+                model: def.model.ok_or_else(|| {
+                    RouterError::InvalidArgument(
+                        "SEARCH ... RERANK needs an index with a model".into(),
+                    )
+                })?,
+                image: def.model_image,
+                query_tokens: rerank.query.clone(),
+                query: query.clone(),
+                subjects: union.clone(),
+                passages,
+            })
+            .await?;
+            Some((union.clone(), scores, passages))
+        }
+        Some(_) => Some((Vec::new(), Vec::new(), 1)),
+        None => None,
+    };
+
+    let expand_parts = match &expand {
+        Some(expand) if !candidates.is_empty() => {
+            // The walk is seeded as a query with these weights seeds it.
+            let mut lower_is_better = matches!(&retrieval, Retrieval::Vector)
+                && def.metric.output_shape() == VectorOutputShape::Distance;
+            let seeded = match (&rerank, &late) {
+                (Some(rerank), Some((subjects, scores, _))) => {
+                    let window = window_goodness(&candidates, top_k, lower_is_better);
+                    let passages = usize::try_from(rerank.passages).unwrap_or(usize::MAX);
+                    let best: Vec<Option<f32>> = window
+                        .iter()
+                        .map(|(subject, _)| {
+                            subjects
+                                .iter()
+                                .position(|s| s == subject)
+                                .and_then(|i| scores.get(i))
+                                .and_then(|scores| best_passage(scores, passages))
+                        })
+                        .collect();
+                    lower_is_better = false;
+                    mix_rerank(&window, &best, rerank.weight)
+                        .into_iter()
+                        .map(|fused| SearchCandidate {
+                            subject: fused.key,
+                            value: fused.score,
+                        })
+                        .collect()
+                }
+                _ => candidates.clone(),
+            };
+            let seeds = expand_hits(&seeded, top_k, lower_is_better);
+            let (reached, truncated) = walk_expand(graph_id, store, expand, &seeds).await?;
+            Some((expand.limit, reached, truncated))
+        }
+        Some(expand) => Some((expand.limit, Vec::new(), false)),
+        None => None,
+    };
+
+    // The vertex table, in the order the Router breaks ties by.
+    let mut subjects: Vec<VectorSubject> = union.clone();
+    if let Some((_, reached, _)) = &expand_parts {
+        subjects.extend(
+            reached
+                .iter()
+                .map(|(shard_id, candidate)| VectorSubject::Vertex {
+                    shard_id: *shard_id,
+                    vertex_id: candidate.local_vertex_id,
+                }),
+        );
+    }
+    subjects.sort_unstable();
+    subjects.dedup();
+    // Every subject above is in the table, so the search always finds it.
+    let vertex = |subject: VectorSubject| -> PartsVertex {
+        let position = subjects.binary_search(&subject).unwrap_or_default();
+        PartsVertex::try_from(position).unwrap_or(PartsVertex::MAX)
+    };
+    let key = store.graph_element_id_encoding_key(graph_id)?;
+    let vertices = subjects
+        .iter()
+        .map(|&subject| {
+            let (shard_id, local_vertex_id) = subject_key(subject);
+            gleaph_graph_kernel::federation::encode_global_vertex_id(
+                &key,
+                gleaph_graph_kernel::federation::GlobalVertexId::new(
+                    shard_id,
+                    local_vertex_id.into(),
+                ),
+            )
+            .0
+            .to_vec()
         })
         .collect();
-    mixed.sort_by(|a, b| b.value.total_cmp(&a.value));
-    mixed
+
+    let index_name = index_name_catalog::index_name(graph_id, def.index_name_id)
+        .ok_or_else(|| RouterError::Internal("vector index has no name".into()))?;
+    Ok(SearchScoreParts {
+        index_name,
+        weights: def.search_weights,
+        limit: top_k,
+        metric: def.metric,
+        vector: hits
+            .iter()
+            .map(|hit| VectorPart {
+                vertex: vertex(hit.subject),
+                distance: hit.distance,
+            })
+            .collect(),
+        text: match (&retrieval, text) {
+            (Retrieval::Hybrid(hybrid), Some(text)) => Some(TextParts {
+                fusion: match hybrid.fusion {
+                    SearchFusion::Score => PartsFusion::Score,
+                    SearchFusion::Rank => PartsFusion::Rank,
+                },
+                hits: text
+                    .iter()
+                    .map(|hit| TextPart {
+                        vertex: vertex(hit.subject),
+                        score: hit.score,
+                    })
+                    .collect(),
+            }),
+            _ => None,
+        },
+        late: late.map(|(subjects, scores, passages)| LateParts {
+            passages,
+            hits: subjects
+                .into_iter()
+                .zip(scores)
+                .map(|(subject, passages)| LatePart {
+                    vertex: vertex(subject),
+                    passages,
+                })
+                .collect(),
+        }),
+        expand: expand_parts.map(|(limit, reached, truncated)| ExpandParts {
+            limit,
+            reached: reached
+                .into_iter()
+                .map(|(shard_id, candidate)| ReachedPart {
+                    vertex: vertex(VectorSubject::Vertex {
+                        shard_id,
+                        vertex_id: candidate.local_vertex_id,
+                    }),
+                    candidate,
+                })
+                .collect(),
+            truncated,
+        }),
+        vertices,
+    })
 }
 
 /// Runs the tail plan over the re-scored window, best first, and keeps `top_k` rows; the result is
@@ -1352,7 +1663,7 @@ async fn dispatch_deepening_search<V, Vf, T, Tf, L, Lf>(
 ) -> Result<GqlQueryResult, RouterError>
 where
     L: FnMut(LateRerankRequest) -> Lf,
-    Lf: Future<Output = Result<Vec<Option<f32>>, RouterError>>,
+    Lf: Future<Output = Result<Vec<Vec<f32>>, RouterError>>,
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
     T: FnMut(TextRankingRequest) -> Tf,
@@ -1389,34 +1700,23 @@ where
         // deepens past authorization loss (the rows may fall short of LIMIT; ADR 0156, 0157).
         let mut lower_is_better = matches!(&retrieval, Retrieval::Vector)
             && def.metric.output_shape() == VectorOutputShape::Distance;
-        let (candidates, exhausted) = if matches!(&candidate_subjects, Some(subjects) if subjects.is_empty())
-        {
-            (Vec::new(), true)
-        } else {
-            let (window, _) = retrieval.window(top_k);
-            let search_req = VectorSearchRequest {
-                index_id: def.index_id,
-                query: query.clone(),
-                encoding: def.encoding,
-                dims: def.dims,
-                metric: def.metric,
-                top_k: window,
+        let FirstRound {
+            candidates,
+            exhausted,
+            ..
+        } = first_round(
+            FirstRoundSearch {
+                def: &def,
+                query: &query,
+                top_k,
                 candidate_subjects,
-            };
-            let hits = vector_search(target, search_req).await?.hits;
-            let vector_exhausted = hits.len() < window as usize;
-            match &retrieval {
-                Retrieval::Vector => (vector_candidates(&hits, def.metric)?, vector_exhausted),
-                Retrieval::Hybrid(text) => {
-                    let (text_ranked, text_exhausted) =
-                        hybrid_text_round(text, window, &mut text_ranking).await?;
-                    (
-                        hybrid_candidates(&hits, &text_ranked, text.fusion, text.weights),
-                        vector_exhausted && text_exhausted,
-                    )
-                }
-            }
-        };
+                target,
+                retrieval: &retrieval,
+            },
+            &mut vector_search,
+            &mut text_ranking,
+        )
+        .await?;
         let candidates = match &rerank {
             Some(rerank) if !candidates.is_empty() => {
                 let window = window_goodness(&candidates, top_k, lower_is_better);
@@ -1434,9 +1734,20 @@ where
                     subjects: window.iter().map(|(subject, _)| *subject).collect(),
                     passages: rerank.passages,
                 };
-                let late = late_rerank(request).await?;
+                let passages = usize::try_from(rerank.passages).unwrap_or(usize::MAX);
+                let late: Vec<Option<f32>> = late_rerank(request)
+                    .await?
+                    .iter()
+                    .map(|scores| best_passage(scores, passages))
+                    .collect();
                 lower_is_better = false;
                 mix_rerank(&window, &late, rerank.weight)
+                    .into_iter()
+                    .map(|fused| SearchCandidate {
+                        subject: fused.key,
+                        value: fused.score,
+                    })
+                    .collect()
             }
             _ => candidates,
         };
@@ -4281,7 +4592,8 @@ mod tests {
     use gleaph_graph_kernel::entry::{GraphId, VertexLabelId};
     use gleaph_graph_kernel::federation::ShardId;
     use gleaph_graph_kernel::index::{PostingHit, PostingHitPage, PropertyPostingCursor};
-    use gleaph_graph_kernel::search_weights::{RerankPassages, RerankWeight, SearchWeightsPatch};
+    use gleaph_graph_kernel::search_scoring::EXPAND_HIT_FLOOR;
+    use gleaph_graph_kernel::search_weights::RerankWeight;
     use gleaph_graph_kernel::vector_index::MAX_VECTOR_SEARCH_FILTER_CANDIDATES;
     use gleaph_graph_kernel::vector_index::{
         VectorEncoding, VectorIndexKind, VectorMetric, VectorSearchHit, VectorSearchRequest,
@@ -6397,6 +6709,331 @@ mod tests {
             err.to_string().contains("non-finite value"),
             "unexpected error: {err}"
         );
+    }
+
+    #[test]
+    fn score_parts_report_the_window_and_every_passage_instead_of_rows() {
+        let (store, _admin, graph_id) = catalog_test_support::setup_with_shard(ShardId::new(0));
+        let name_id = embedding_name_catalog::intern_embedding_name(graph_id, "doc_vec").unwrap();
+        let index_name_id = index_name_catalog::intern_index_name(graph_id, "doc_vec").unwrap();
+        vector_index_catalog::register_vector_index(
+            graph_id,
+            crate::facade::stable::vector_index_catalog::VectorIndexDefinition {
+                index_id: 1,
+                index_name_id,
+                embedding_name_id: name_id,
+                labels: vec![gleaph_graph_kernel::entry::VertexLabelId::from_raw(1)],
+                kind: VectorIndexKind::IvfFlat,
+                metric: VectorMetric::L2Squared,
+                encoding: VectorEncoding::F32,
+                dims: 3,
+                model: Some(EmbeddingModelId::BekkoEmbeddingV1A8m),
+                target: Some(vector_index_catalog::VectorIndexTarget {
+                    canister: Principal::from_slice(&[9]),
+                }),
+                search_weights: gleaph_graph_kernel::search_weights::SearchWeights::default(),
+                late: Some(gleaph_graph_kernel::vector_index::LateFormat::Residual2Dims64Cap128),
+                source: Some("body".into()),
+            },
+            false,
+        )
+        .unwrap();
+        vector_index_catalog::set_vector_index_activation_state_for_test(
+            graph_id,
+            1,
+            vector_index_catalog::VectorIndexActivationState::Registered,
+        )
+        .unwrap();
+        let mut plan = search_plan_with_distance();
+        if let PlanOp::Search {
+            provider: SearchProviderPlan::VectorIndex { query, rerank, .. },
+            output,
+            ..
+        } = &mut plan.ops_mut()[1]
+        {
+            *query = bytes_expr(vec![0; 12]);
+            *rerank = Some(Box::new(leaph_gql_planner::plan::SearchRerankPlan {
+                query: Expr::new(ExprKind::Literal(Value::Text("kobe".into()))),
+                property: "body".into(),
+                weight: None,
+            }));
+            output.kind = SearchOutputKind::Score;
+            output.alias = "s".into();
+        }
+        let vertex = |vertex_id| VectorSubject::Vertex {
+            shard_id: ShardId::new(0),
+            vertex_id,
+        };
+        let hits: Vec<VectorSearchHit> = [(7, 0.5), (8, 1.5)]
+            .into_iter()
+            .map(|(id, distance)| VectorSearchHit {
+                subject: vertex(id),
+                distance,
+                passage: 0,
+            })
+            .collect();
+        let (_, vector_search) = vector_search_counter(hits);
+        let asked = std::cell::RefCell::new(None);
+        let request = ScorePartsRequest::new(SearchWeightsPatch::default());
+        let result = pollster::block_on(try_execute_gql_search_with_query_vector(
+            SearchEntry {
+                plan: &plan,
+                graph_id,
+                params_blob: &[],
+                mode: GqlExecutionMode::Query,
+                stats: &RouterGraphStats::from_catalog(
+                    graph_id,
+                    std::collections::BTreeSet::new(),
+                    std::collections::BTreeSet::new(),
+                    std::collections::BTreeSet::new(),
+                ),
+                store: &store,
+                caller: Principal::anonymous(),
+            },
+            vector_search,
+            |_| std::future::ready(Ok(None)),
+            |_| std::future::ready(Ok(Vec::new())),
+            |request: LateRerankRequest| {
+                let scores = request
+                    .subjects
+                    .iter()
+                    .map(|subject| match subject_key(*subject).1 {
+                        7 => vec![0.25, 0.75],
+                        _ => vec![],
+                    })
+                    .collect();
+                asked.replace(Some((request.subjects, request.passages)));
+                std::future::ready(Ok(scores))
+            },
+            SearchOutput::ScoreParts(&request),
+        ))
+        .expect("parts")
+        .expect("a search");
+        // No rows were read: the test catalog has no graph canister to read them from.
+        assert_eq!(result.row_count, 0);
+        assert_eq!(
+            asked.into_inner(),
+            Some((vec![vertex(7), vertex(8)], PARTS_MAX_PASSAGES)),
+            "every window vertex, at the most passages a tuning can choose"
+        );
+        let parts = request.into_parts().expect("parts collected");
+        let key = store.graph_element_id_encoding_key(graph_id).unwrap();
+        let element = |id: u32| {
+            gleaph_graph_kernel::federation::encode_global_vertex_id(
+                &key,
+                gleaph_graph_kernel::federation::GlobalVertexId::new(ShardId::new(0), id.into()),
+            )
+            .0
+            .to_vec()
+        };
+        assert_eq!(parts.index_name, "doc_vec");
+        assert_eq!(parts.limit, 10);
+        assert_eq!(parts.metric, VectorMetric::L2Squared);
+        assert_eq!(parts.vertices, vec![element(7), element(8)]);
+        assert_eq!(
+            parts.vector,
+            vec![
+                VectorPart {
+                    vertex: 0,
+                    distance: 0.5
+                },
+                VectorPart {
+                    vertex: 1,
+                    distance: 1.5
+                },
+            ]
+        );
+        assert_eq!(parts.text, None);
+        assert_eq!(parts.expand, None);
+        assert_eq!(
+            parts.late,
+            Some(LateParts {
+                passages: PARTS_MAX_PASSAGES,
+                hits: vec![
+                    LatePart {
+                        vertex: 0,
+                        passages: vec![0.25, 0.75],
+                    },
+                    LatePart {
+                        vertex: 1,
+                        passages: vec![],
+                    },
+                ],
+            })
+        );
+        assert_eq!(parts.ranking(parts.weights), vec![0, 1]);
+    }
+
+    /// The Router's order of a first round, as the rows path ranks it.
+    fn router_order(
+        hits: &[VectorSearchHit],
+        text: Option<(&[TextCandidate], SearchFusion)>,
+        metric: VectorMetric,
+        weights: gleaph_graph_kernel::search_weights::SearchWeights,
+        late: Option<&BTreeMap<VectorSubject, Vec<f32>>>,
+        top_k: u32,
+    ) -> Vec<VectorSubject> {
+        let (candidates, lower_is_better) = match text {
+            None => (
+                vector_candidates(hits, metric).unwrap(),
+                metric.output_shape() == VectorOutputShape::Distance,
+            ),
+            Some((text, fusion)) => (
+                hybrid_candidates(
+                    hits,
+                    text,
+                    fusion,
+                    HybridWeights::defaults(fusion, weights.text_share()),
+                ),
+                false,
+            ),
+        };
+        let window = window_goodness(&candidates, top_k, lower_is_better);
+        match late {
+            None => window.into_iter().map(|(subject, _)| subject).collect(),
+            Some(late) => {
+                let passages = usize::from(weights.rerank_passages().get());
+                let best: Vec<Option<f32>> = window
+                    .iter()
+                    .map(|(subject, _)| {
+                        late.get(subject)
+                            .and_then(|scores| best_passage(scores, passages))
+                    })
+                    .collect();
+                mix_rerank(&window, &best, weights.rerank_weight().get())
+                    .into_iter()
+                    .map(|fused| fused.key)
+                    .collect()
+            }
+        }
+    }
+
+    #[test]
+    fn score_parts_rank_every_weight_as_the_router_ranks_rows() {
+        use gleaph_graph_kernel::search_weights::{
+            RerankPassages, RerankWeight, SearchWeights, TextShare,
+        };
+        let vertex = |shard: u32, vertex_id| VectorSubject::Vertex {
+            shard_id: ShardId::new(shard),
+            vertex_id,
+        };
+        // Equal distances and equal BM25 scores so that ties fall to the vertex order.
+        let hits: Vec<VectorSearchHit> = [
+            (vertex(0, 5), 0.1),
+            (vertex(0, 3), 0.2),
+            (vertex(1, 2), 0.2),
+            (vertex(0, 9), 0.35),
+            (vertex(0, 1), 0.9),
+        ]
+        .into_iter()
+        .map(|(subject, distance)| VectorSearchHit {
+            subject,
+            distance,
+            passage: 0,
+        })
+        .collect();
+        let text: Vec<TextCandidate> = [(vertex(0, 9), 10), (vertex(0, 4), 10), (vertex(0, 3), 7)]
+            .into_iter()
+            .map(|(subject, score)| TextCandidate { subject, score })
+            .collect();
+        let late: BTreeMap<VectorSubject, Vec<f32>> = [
+            (vertex(0, 5), vec![0.2, 0.9]),
+            (vertex(0, 3), vec![0.6, 0.1, 0.3]),
+            (vertex(1, 2), vec![]),
+            (vertex(0, 9), vec![0.5]),
+            (vertex(0, 4), vec![0.4, 0.95]),
+            (vertex(0, 1), vec![0.7]),
+        ]
+        .into_iter()
+        .collect();
+
+        let mut subjects: Vec<VectorSubject> = late.keys().copied().collect();
+        subjects.sort_unstable();
+        let index = |subject: VectorSubject| {
+            PartsVertex::try_from(subjects.binary_search(&subject).unwrap()).unwrap()
+        };
+        let parts = |metric, fusion: Option<PartsFusion>, reranked: bool| SearchScoreParts {
+            index_name: "doc_vec".into(),
+            weights: SearchWeights::default(),
+            limit: 3,
+            metric,
+            vertices: subjects
+                .iter()
+                .map(|s| vec![subject_key(*s).1 as u8])
+                .collect(),
+            vector: hits
+                .iter()
+                .map(|hit| VectorPart {
+                    vertex: index(hit.subject),
+                    distance: hit.distance,
+                })
+                .collect(),
+            text: fusion.map(|fusion| TextParts {
+                fusion,
+                hits: text
+                    .iter()
+                    .map(|hit| TextPart {
+                        vertex: index(hit.subject),
+                        score: hit.score,
+                    })
+                    .collect(),
+            }),
+            late: reranked.then(|| LateParts {
+                passages: 4,
+                hits: late
+                    .iter()
+                    .map(|(subject, passages)| LatePart {
+                        vertex: index(*subject),
+                        passages: passages.clone(),
+                    })
+                    .collect(),
+            }),
+            expand: None,
+        };
+
+        for metric in [VectorMetric::L2Squared, VectorMetric::Cosine] {
+            for fusion in [None, Some(SearchFusion::Score), Some(SearchFusion::Rank)] {
+                for reranked in [false, true] {
+                    for share in [0.05, 0.3, 0.5, 0.95] {
+                        for (beta, passages) in [(0.0, 1), (0.5, 2), (0.8, 1), (1.0, 4)] {
+                            let patch = SearchWeightsPatch {
+                                text_share: TextShare::new(share),
+                                rerank_weight: RerankWeight::new(beta),
+                                rerank_passages: RerankPassages::new(passages),
+                                ..SearchWeightsPatch::default()
+                            };
+                            let weights = SearchWeights::default().patched(&patch);
+                            let parts = parts(
+                                metric,
+                                fusion.map(|fusion| match fusion {
+                                    SearchFusion::Score => PartsFusion::Score,
+                                    SearchFusion::Rank => PartsFusion::Rank,
+                                }),
+                                reranked,
+                            );
+                            let expected = router_order(
+                                &hits,
+                                fusion.map(|fusion| (text.as_slice(), fusion)),
+                                metric,
+                                weights,
+                                reranked.then_some(&late),
+                                parts.limit,
+                            );
+                            let ranked: Vec<VectorSubject> = parts
+                                .ranking(weights)
+                                .into_iter()
+                                .map(|vertex| subjects[vertex as usize])
+                                .collect();
+                            assert_eq!(
+                                ranked, expected,
+                                "{metric:?} {fusion:?} rerank {reranked} share {share} \
+                                 beta {beta} passages {passages}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -10651,22 +11288,22 @@ mod tests {
         // MaxSim prefers the last hit; at weight 0 the search order stays.
         let late = [Some(2.0), Some(4.0), Some(6.0)];
         let kept = mix_rerank(&window, &late, 0.0);
-        let order: Vec<_> = kept.iter().map(|c| c.subject).collect();
+        let order: Vec<_> = kept.iter().map(|c| c.key).collect();
         assert_eq!(
             order,
             vec![shard_vertex(0, 1), shard_vertex(0, 2), shard_vertex(0, 3)]
         );
         // At 0.75: hit 3 = 0.75, hit 2 = 0.125 + 0.375 = 0.5, hit 1 = 0.25.
         let mixed = mix_rerank(&window, &late, 0.75);
-        assert_eq!(mixed[0].subject, shard_vertex(0, 3));
-        assert!((mixed[0].value - 0.75).abs() < 1e-12);
-        assert_eq!(mixed[1].subject, shard_vertex(0, 2));
-        assert!((mixed[1].value - 0.5).abs() < 1e-12);
-        assert_eq!(mixed[2].subject, shard_vertex(0, 1));
+        assert_eq!(mixed[0].key, shard_vertex(0, 3));
+        assert!((mixed[0].score - 0.75).abs() < 1e-12);
+        assert_eq!(mixed[1].key, shard_vertex(0, 2));
+        assert!((mixed[1].score - 0.5).abs() < 1e-12);
+        assert_eq!(mixed[2].key, shard_vertex(0, 1));
         // Equal mixed scores keep the search's order.
         let tied = mix_rerank(&window[..2], &[Some(1.0), Some(3.0)], 0.5);
-        assert_eq!(tied[0].subject, shard_vertex(0, 1));
-        assert_eq!(tied[1].subject, shard_vertex(0, 2));
+        assert_eq!(tied[0].key, shard_vertex(0, 1));
+        assert_eq!(tied[1].key, shard_vertex(0, 2));
     }
 
     #[test]
@@ -10674,10 +11311,10 @@ mod tests {
         let window = [(shard_vertex(0, 1), 1.0), (shard_vertex(0, 2), 0.0)];
         let mixed = mix_rerank(&window, &[None, Some(5.0)], 0.5);
         // Every present MaxSim is equal, so all scale to 1, and the missing one takes it too.
-        assert_eq!(mixed[0].subject, shard_vertex(0, 1));
-        assert!((mixed[0].value - 1.0).abs() < 1e-12);
+        assert_eq!(mixed[0].key, shard_vertex(0, 1));
+        assert!((mixed[0].score - 1.0).abs() < 1e-12);
         let mixed = mix_rerank(&window, &[None, None], 1.0);
-        assert!(mixed.iter().all(|c| c.value == 0.0));
+        assert!(mixed.iter().all(|c| c.score == 0.0));
     }
 
     #[test]

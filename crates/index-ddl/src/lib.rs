@@ -1081,6 +1081,48 @@ fn parse_vector_option(
     Ok(())
 }
 
+/// The search weight option keys, in the order [`alter_vector_index_statement`] writes them.
+const HYBRID_TEXT_WEIGHT: &str = "hybrid_text_weight";
+const RERANK_WEIGHT: &str = "rerank_weight";
+const RERANK_PASSAGES: &str = "rerank_passages";
+const EXPAND_PAGERANK: &str = "expand_pagerank";
+const EXPAND_ADJACENT: &str = "expand_adjacent";
+
+/// The `ALTER VECTOR INDEX <index_name> SET OPTIONS {...}` statement that sets every weight
+/// `patch` sets (what `gleaph search tune --apply` runs); `None` for an empty patch.
+#[must_use]
+pub fn alter_vector_index_statement(
+    index_name: &str,
+    patch: &SearchWeightsPatch,
+) -> Option<String> {
+    let options: Vec<String> = [
+        patch
+            .text_share
+            .map(|share| format!("{HYBRID_TEXT_WEIGHT}: {}", share.text())),
+        patch
+            .rerank_weight
+            .map(|weight| format!("{RERANK_WEIGHT}: {}", weight.get())),
+        patch
+            .rerank_passages
+            .map(|passages| format!("{RERANK_PASSAGES}: {}", passages.get())),
+        patch
+            .expand_pagerank
+            .map(|weight| format!("{EXPAND_PAGERANK}: {}", weight.get())),
+        patch
+            .expand_adjacent
+            .map(|weight| format!("{EXPAND_ADJACENT}: {}", weight.get())),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!options.is_empty()).then(|| {
+        format!(
+            "ALTER VECTOR INDEX {index_name} SET OPTIONS {{ {} }}",
+            options.join(", ")
+        )
+    })
+}
+
 /// One of the search weight options, the only ones `ALTER VECTOR INDEX` takes (ADR 0159).
 fn parse_search_weight_option(
     cur: &mut Cursor<'_>,
@@ -1088,28 +1130,28 @@ fn parse_search_weight_option(
     option: String,
 ) -> Result<(), VectorIndexDdlParseError> {
     match option.as_str() {
-        "hybrid_text_weight" => {
+        HYBRID_TEXT_WEIGHT => {
             let value =
                 parse_option_number(cur, &option, |v| v.parse().ok().and_then(TextShare::new))?;
             set_once(&mut weights.text_share, value, option)?;
         }
-        "rerank_weight" => {
+        RERANK_WEIGHT => {
             let value =
                 parse_option_number(cur, &option, |v| v.parse().ok().and_then(RerankWeight::new))?;
             set_once(&mut weights.rerank_weight, value, option)?;
         }
-        "rerank_passages" => {
+        RERANK_PASSAGES => {
             let value = parse_option_number(cur, &option, |v| {
                 v.parse().ok().and_then(RerankPassages::new)
             })?;
             set_once(&mut weights.rerank_passages, value, option)?;
         }
-        "expand_pagerank" => {
+        EXPAND_PAGERANK => {
             let value =
                 parse_option_number(cur, &option, |v| v.parse().ok().and_then(ExpandWeight::new))?;
             set_once(&mut weights.expand_pagerank, value, option)?;
         }
-        "expand_adjacent" => {
+        EXPAND_ADJACENT => {
             let value =
                 parse_option_number(cur, &option, |v| v.parse().ok().and_then(ExpandWeight::new))?;
             set_once(&mut weights.expand_adjacent, value, option)?;
@@ -2146,6 +2188,29 @@ mod tests {
                 "{bad} is out of range"
             );
         }
+    }
+
+    #[test]
+    fn alter_statement_round_trips_through_the_parser() {
+        let patch = SearchWeightsPatch {
+            text_share: TextShare::new(0.15),
+            rerank_weight: RerankWeight::new(1.0),
+            rerank_passages: RerankPassages::new(3),
+            expand_pagerank: ExpandWeight::new(0.05),
+            expand_adjacent: ExpandWeight::new(0.0),
+        };
+        let statement = alter_vector_index_statement("doc", &patch).expect("a statement");
+        assert_eq!(
+            parse_vector_one(&statement),
+            VectorIndexDdlStatement::Alter {
+                index_name: "doc".into(),
+                weights: patch,
+            }
+        );
+        assert_eq!(
+            alter_vector_index_statement("doc", &SearchWeightsPatch::default()),
+            None
+        );
     }
 
     #[test]

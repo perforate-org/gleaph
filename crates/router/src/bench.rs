@@ -1440,14 +1440,13 @@ fn bench_rank_fusion(window: u32, scope: &'static str) -> canbench_rs::BenchResu
         .collect();
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope(scope);
-        let ranking = |keys| crate::rank_fusion::Ranking {
+        let ranking = |keys| gleaph_graph_kernel::search_scoring::Ranking {
             keys,
-            weight: crate::rank_fusion::FusionWeight::ONE,
+            weight: gleaph_graph_kernel::search_scoring::FusionWeight::ONE,
         };
-        black_box(crate::rank_fusion::reciprocal_rank_fusion(&[
-            ranking(black_box(&vector)),
-            ranking(black_box(&text)),
-        ]));
+        black_box(gleaph_graph_kernel::search_scoring::reciprocal_rank_fusion(
+            &[ranking(black_box(&vector)), ranking(black_box(&text))],
+        ));
     })
 }
 
@@ -1482,19 +1481,22 @@ fn bench_score_fusion(window: u32, scope: &'static str) -> canbench_rs::BenchRes
         .collect();
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope(scope);
-        let [vector_weight, text_weight] = crate::rank_fusion::FusionWeight::score_shares(
-            gleaph_graph_kernel::search_weights::TextShare::default(),
+        let [vector_weight, text_weight] =
+            gleaph_graph_kernel::search_scoring::FusionWeight::score_shares(
+                gleaph_graph_kernel::search_weights::TextShare::default(),
+            );
+        black_box(
+            gleaph_graph_kernel::search_scoring::normalized_score_fusion(&[
+                gleaph_graph_kernel::search_scoring::Scored {
+                    hits: black_box(&vector),
+                    weight: vector_weight,
+                },
+                gleaph_graph_kernel::search_scoring::Scored {
+                    hits: black_box(&text),
+                    weight: text_weight,
+                },
+            ]),
         );
-        black_box(crate::rank_fusion::normalized_score_fusion(&[
-            crate::rank_fusion::Scored {
-                hits: black_box(&vector),
-                weight: vector_weight,
-            },
-            crate::rank_fusion::Scored {
-                hits: black_box(&text),
-                weight: text_weight,
-            },
-        ]));
     })
 }
 

@@ -1693,8 +1693,40 @@ pub async fn gql_query(
         preflight: None,
         bound_vertex: None,
         page: None,
+        search_output: crate::gql_search::SearchOutput::Rows,
     })
     .await
+}
+
+/// The parts of a query's `SEARCH` before it weighs anything (ADR 0159), for `gleaph search
+/// tune`: the query runs as [`gql_query`] runs it, with `weights` over the vector index's own,
+/// but returns each index's window, the windows' passage `MaxSim` and what `EXPAND` reached
+/// instead of rows. The parts name vertices the caller's grants may hide, so the caller needs
+/// `MANAGE_CATALOG`, as `ALTER VECTOR INDEX` does.
+pub async fn search_score_parts(
+    query: String,
+    params: Vec<u8>,
+    weights: gleaph_graph_kernel::search_weights::SearchWeightsPatch,
+) -> Result<gleaph_graph_kernel::search_scoring::SearchScoreParts, RouterError> {
+    crate::rbac::authorize_catalog_ddl(&msg_caller())?;
+    let request = crate::gql_search::ScorePartsRequest::new(weights);
+    run_gql(GqlCall {
+        query: &query,
+        language: QueryLanguage::Gql,
+        params: &params,
+        mode: GqlExecutionMode::Query,
+        entrypoint: "search_score_parts",
+        client_mutation_key: None,
+        read_mode: ReadMode::Eventual,
+        preflight: None,
+        bound_vertex: None,
+        page: None,
+        search_output: crate::gql_search::SearchOutput::ScoreParts(&request),
+    })
+    .await?;
+    request.into_parts().ok_or_else(|| {
+        RouterError::InvalidArgument("search_score_parts needs a query with a SEARCH".into())
+    })
 }
 
 /// Paged GQL read (ADR 0158): the query's rows one page at a time, each page resuming its
@@ -1721,6 +1753,7 @@ pub async fn gql_query_page(
             after,
             union_arms_read: 0,
         }),
+        search_output: crate::gql_search::SearchOutput::Rows,
     })
     .await
 }
@@ -1743,6 +1776,7 @@ pub async fn sql_query(
         preflight: None,
         bound_vertex: None,
         page: None,
+        search_output: crate::gql_search::SearchOutput::Rows,
     })
     .await
 }
@@ -1765,6 +1799,7 @@ pub async fn sql_execute_idempotent(
         preflight: None,
         bound_vertex: None,
         page: None,
+        search_output: crate::gql_search::SearchOutput::Rows,
     })
     .await;
     crate::recovery::arm_if_needed();
@@ -1790,6 +1825,7 @@ pub async fn cypher_query(
         preflight: None,
         bound_vertex: None,
         page: None,
+        search_output: crate::gql_search::SearchOutput::Rows,
     })
     .await
 }
@@ -1813,6 +1849,7 @@ pub async fn cypher_execute_idempotent(
         preflight: None,
         bound_vertex: None,
         page: None,
+        search_output: crate::gql_search::SearchOutput::Rows,
     })
     .await;
     crate::recovery::arm_if_needed();
@@ -3321,6 +3358,7 @@ pub(crate) async fn gql_execute_idempotent_on_vertex(
         preflight: None,
         bound_vertex: Some((graph_id, vertex_id, bulk_load_chunk)),
         page: None,
+        search_output: crate::gql_search::SearchOutput::Rows,
     })
     .await;
     crate::recovery::arm_if_needed();
@@ -3354,6 +3392,7 @@ pub(crate) async fn gql_execute_idempotent_with_batch_outcome(
         preflight,
         bound_vertex: None,
         page: None,
+        search_output: crate::gql_search::SearchOutput::Rows,
     })
     .await;
     // ADR 0029: a federated mutation that committed canonically but could not
@@ -3479,6 +3518,8 @@ struct GqlCall<'a> {
     bound_vertex: Option<(GraphId, GlobalVertexId, BulkLoadChunkReceiptKey)>,
     /// `gql_query_page` (ADR 0158): the page to return; `None` for every other call.
     page: Option<PageRequest>,
+    /// `search_score_parts` (ADR 0159): collect the SEARCH's parts instead of its rows.
+    search_output: crate::gql_search::SearchOutput<'a>,
 }
 
 async fn run_gql(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterError> {
@@ -3764,6 +3805,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
         preflight,
         bound_vertex,
         page,
+        search_output,
     } = call;
     if language == QueryLanguage::Gql
         && let Some(result) = try_execute_index_ddl(
@@ -4131,6 +4173,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     crate::query_embedding::query_vector,
                     crate::gql_text_scan::rank_text,
                     crate::query_embedding::late_rerank,
+                    search_output,
                 )
                 .await?
                 {
@@ -4173,6 +4216,7 @@ async fn run_gql_unchecked(call: GqlCall<'_>) -> Result<GqlQueryResult, RouterEr
                     crate::query_embedding::query_vector,
                     crate::gql_text_scan::rank_text,
                     crate::query_embedding::late_rerank,
+                    search_output,
                 )
                 .await?
                 {

@@ -861,4 +861,103 @@ fn miracl_ja_subset_through_gql_query() {
             log(&format!("{} questions", n + 1), started);
         }
     }
+    drop(file);
+
+    if let (Some(labels), Some(tune_out)) = (
+        std::env::var_os("GLEAPH_TUNE_LABELS"),
+        std::env::var_os("GLEAPH_TUNE_OUT"),
+    ) {
+        tune_on_the_parts(&env, &queries, &names, &labels, &tune_out);
+    }
+}
+
+/// `gleaph search tune` on the real subset (ADR 0159): each question's parts through
+/// `search_score_parts`, checked to rank as `gql_query` does at the index's weights, then tuned
+/// against `GLEAPH_TUNE_LABELS` (search tune labels JSONL keyed by question text, with MIRACL doc
+/// ids); the report goes to `GLEAPH_TUNE_OUT`.
+fn tune_on_the_parts(
+    env: &FederationEnv,
+    queries: &[(String, String)],
+    names: &HashMap<Vec<u8>, String>,
+    labels: &std::ffi::OsStr,
+    out: &std::ffi::OsStr,
+) {
+    use gleaph_cli::search_tune::fit::{Question, tune};
+    use gleaph_cli::search_tune::labels::{LabelId, parse_labels};
+    use gleaph_cli::search_tune::metric::{Grades, Metric};
+    use gleaph_graph_kernel::search_scoring::{PartsVertex, SearchScoreParts};
+    use gleaph_graph_kernel::search_weights::SearchWeightsPatch;
+
+    let labels = parse_labels(&std::fs::read_to_string(labels).expect("read the labels"))
+        .expect("parse the labels");
+    let by_question: HashMap<&str, &gleaph_cli::search_tune::labels::Label> = labels
+        .iter()
+        .map(|label| (label.question.as_str(), label))
+        .collect();
+    let provider =
+        format!("VECTOR INDEX {VECTOR_INDEX} FOR $q, TEXT INDEX {TEXT_INDEX} FOR $q LIMIT 50");
+    let stage = format!("RERANK FOR $q ON d.{PROPERTY}");
+    let statement = format!(
+        "MATCH (d:{LABEL}) SEARCH d IN ({provider}) {stage} SCORE AS score \
+         RETURN ELEMENT_ID(d) AS d_id, score ORDER BY score DESC"
+    );
+    let started = Instant::now();
+    let mut questions = Vec::new();
+    let mut mismatches = 0;
+    for (qid, text) in queries {
+        let Some(label) = by_question.get(text.as_str()) else {
+            continue;
+        };
+        let params = encode_gql_params_blob(vec![("q".to_owned(), Value::Text(text.clone()))])
+            .expect("encode params");
+        let bytes = env
+            .pic
+            .query_call(
+                env.router,
+                env.admin,
+                "search_score_parts",
+                Encode!(&statement, &params, &SearchWeightsPatch::default())
+                    .expect("encode search_score_parts"),
+            )
+            .expect("search_score_parts call");
+        let parts = Decode!(&bytes, Result<SearchScoreParts, RouterError>)
+            .expect("decode search_score_parts")
+            .unwrap_or_else(|error| panic!("{qid}: search_score_parts: {error:?}"));
+        let doc = |vertex: PartsVertex| {
+            usize::try_from(vertex)
+                .ok()
+                .and_then(|vertex| parts.vertices.get(vertex))
+                .and_then(|id| names.get(id))
+                .expect("a known vertex")
+                .clone()
+        };
+        let ranked: Vec<String> = parts.ranking(parts.weights).into_iter().map(doc).collect();
+        let (rows, _) = run(env, &provider, &stage, text, names).expect("gql_query");
+        let rows: Vec<String> = rows.into_iter().map(|(doc, _)| doc).collect();
+        if ranked != rows {
+            mismatches += 1;
+            eprintln!("[tune] {qid}: parts rank {ranked:?}, gql_query {rows:?}");
+        }
+        let found = (0..parts.vertices.len())
+            .filter_map(|vertex| {
+                let vertex = PartsVertex::try_from(vertex).ok()?;
+                let grade = label.relevant.get(&LabelId::Text(doc(vertex)))?;
+                Some((vertex, *grade))
+            })
+            .collect();
+        questions.push(Question {
+            grades: Grades::new(found, label.relevant.values().copied()),
+            parts,
+        });
+    }
+    log(&format!("{} questions' parts", questions.len()), started);
+    let tuning = tune(&questions, Metric::Ndcg(10)).expect("tune");
+    let report = serde_json::json!({ "mismatches": mismatches, "tuning": tuning });
+    std::fs::write(
+        out,
+        serde_json::to_string_pretty(&report).expect("encode the report"),
+    )
+    .expect("write GLEAPH_TUNE_OUT");
+    eprintln!("[tune] {}", serde_json::to_string(&report).expect("encode"));
+    assert_eq!(mismatches, 0, "the parts must rank as gql_query does");
 }

@@ -123,7 +123,6 @@ mod prepared;
 mod prepared_documentation;
 mod provisioning;
 mod query_embedding;
-mod rank_fusion;
 mod rbac;
 mod reclaim;
 mod recovery;

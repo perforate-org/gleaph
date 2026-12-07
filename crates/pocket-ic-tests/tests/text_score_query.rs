@@ -5115,8 +5115,9 @@ fn rrf(ranks: [Option<u32>; 2]) -> f64 {
         .sum()
 }
 
-#[test]
-fn hybrid_search_fuses_text_and_vector_rankings() {
+/// Four documents in a TEXT index and a vector index. Vector ranks (nearest first): kangaroo,
+/// wombat-koala, koala, wombat-heavy; text ranks for "wombat": wombat-heavy, wombat-koala.
+fn hybrid_env() -> Env {
     let env = bootstrap_env();
     // Vector ranks (nearest first): kangaroo, wombat-koala, koala, wombat-heavy.
     // Text ranks for "wombat": wombat-heavy, wombat-koala.
@@ -5147,13 +5148,20 @@ fn hybrid_search_fuses_text_and_vector_rankings() {
     seed_hybrid_embedding(&env, vector, koala, 2.0);
     seed_hybrid_embedding(&env, vector, heavy, 3.0);
 
+    env
+}
+
+/// [`hybrid_query`] fused by rank (RRF).
+fn rank_query(output: &str, filter: &str, limit: u32) -> String {
+    hybrid_query(output, filter, limit).replace("FOR $query", "FOR $query FUSE BY RANK")
+}
+
+#[test]
+fn hybrid_search_fuses_text_and_vector_rankings() {
+    let env = hybrid_env();
     // Second in both lists beats first in one: RRF rewards agreement.
-    let fused = raw_gql_query(
-        &env,
-        &hybrid_query("SCORE", "", 10),
-        hybrid_params("wombat"),
-    )
-    .expect("hybrid search");
+    let fused = raw_gql_query(&env, &rank_query("SCORE", "", 10), hybrid_params("wombat"))
+        .expect("hybrid search");
     // Four documents for LIMIT 10: like a vector SEARCH, a short result says so (ADR 0078).
     assert_eq!(fused.truncated, Some(true));
     assert_eq!(
@@ -5167,7 +5175,7 @@ fn hybrid_search_fuses_text_and_vector_rankings() {
     );
 
     // LIMIT keeps the fused order's head.
-    let top = raw_gql_query(&env, &hybrid_query("SCORE", "", 2), hybrid_params("wombat"))
+    let top = raw_gql_query(&env, &rank_query("SCORE", "", 2), hybrid_params("wombat"))
         .expect("hybrid top 2");
     assert_eq!(
         hybrid_rows(&top)
@@ -5180,7 +5188,7 @@ fn hybrid_search_fuses_text_and_vector_rankings() {
     // A graph filter after SEARCH keeps the best fused rows that pass it.
     let filtered = raw_gql_query(
         &env,
-        &hybrid_query("SCORE", "FILTER d.bio <> 'wombat koala'", 2),
+        &rank_query("SCORE", "FILTER d.bio <> 'wombat koala'", 2),
         hybrid_params("wombat"),
     )
     .expect("filtered hybrid search");
@@ -5195,7 +5203,7 @@ fn hybrid_search_fuses_text_and_vector_rankings() {
     // A heavier TEXT ranking puts its top hit ahead of the agreement.
     let weighted = raw_gql_query(
         &env,
-        &hybrid_query("SCORE", "", 2).replace("FOR $query", "FOR $query WEIGHT 3"),
+        &rank_query("SCORE", "", 2).replace("FOR $query", "FOR $query WEIGHT 3"),
         hybrid_params("wombat"),
     )
     .expect("weighted hybrid search");
@@ -5208,7 +5216,7 @@ fn hybrid_search_fuses_text_and_vector_rankings() {
     );
     let zero = raw_gql_query(
         &env,
-        &hybrid_query("SCORE", "", 2).replace("FOR $query", "FOR $query WEIGHT 0"),
+        &rank_query("SCORE", "", 2).replace("FOR $query", "FOR $query WEIGHT 0"),
         hybrid_params("wombat"),
     )
     .expect_err("a zero weight fails");
@@ -5220,7 +5228,7 @@ fn hybrid_search_fuses_text_and_vector_rankings() {
     // The fused score has no distance shape, and an unknown TEXT index fails before any call.
     let distance = raw_gql_query(
         &env,
-        &hybrid_query("DISTANCE", "", 10),
+        &rank_query("DISTANCE", "", 10),
         hybrid_params("wombat"),
     )
     .expect_err("a hybrid search binds a score");
@@ -5230,12 +5238,129 @@ fn hybrid_search_fuses_text_and_vector_rankings() {
     );
     let unknown = raw_gql_query(
         &env,
-        &hybrid_query("SCORE", "", 10).replace(INDEX_NAME, "no_such_text_index"),
+        &rank_query("SCORE", "", 10).replace(INDEX_NAME, "no_such_text_index"),
         hybrid_params("wombat"),
     )
     .expect_err("an unknown TEXT index fails");
     assert!(
         unknown.to_string().contains("no_such_text_index"),
         "unexpected error: {unknown}"
+    );
+}
+
+/// `search_score_parts` (ADR 0159) as an operator calls it.
+fn score_parts(
+    env: &Env,
+    query: &str,
+    params_blob: Vec<u8>,
+) -> Result<gleaph_graph_kernel::search_scoring::SearchScoreParts, RouterError> {
+    let bytes = env
+        .fed
+        .pic
+        .query_call(
+            env.fed.router,
+            env.fed.admin,
+            "search_score_parts",
+            Encode!(
+                &query.to_string(),
+                &params_blob,
+                &gleaph_graph_kernel::search_weights::SearchWeightsPatch::default()
+            )
+            .expect("encode search_score_parts"),
+        )
+        .expect("search_score_parts call");
+    Decode!(
+        &bytes,
+        Result<gleaph_graph_kernel::search_scoring::SearchScoreParts, RouterError>
+    )
+    .expect("decode search_score_parts result")
+}
+
+/// `gleaph search tune` re-ranks the parts offline; whatever TEXT share it picks, the parts must
+/// rank as the Router ranks the rows once `ALTER VECTOR INDEX` writes that share.
+#[test]
+fn score_parts_rank_as_the_router_ranks_rows_after_alter() {
+    use gleaph_graph_kernel::search_scoring::PartsFusion;
+    use gleaph_graph_kernel::search_weights::{SearchWeightsPatch, TextShare};
+
+    let env = hybrid_env();
+    let bios: BTreeMap<Vec<u8>, String> = {
+        // Every document is in the vector window, so a wide search names them all.
+        let result = raw_gql_query(
+            &env,
+            &hybrid_query("SCORE", "", 10).replace(
+                &format!("RETURN d.{PROPERTY} AS bio, score"),
+                &format!("RETURN ELEMENT_ID(d) AS id, d.{PROPERTY} AS bio, score"),
+            ),
+            hybrid_params("wombat"),
+        )
+        .expect("element ids");
+        let wire =
+            GqlWireRows::decode_blob(result.rows_blob.as_ref().expect("rows")).expect("decode");
+        wire.rows
+            .iter()
+            .map(|row| {
+                let column = |name: &str| {
+                    row.columns
+                        .iter()
+                        .find(|(column, _)| column == name)
+                        .map(|(_, value)| value.clone())
+                };
+                match (column("id"), column("bio")) {
+                    (Some(GqlWireValue::Bytes(id)), Some(GqlWireValue::Text(bio))) => (id, bio),
+                    other => panic!("unexpected row {other:?}"),
+                }
+            })
+            .collect()
+    };
+    let query = hybrid_query("SCORE", "", 3);
+    let parts = score_parts(&env, &query, hybrid_params("wombat")).expect("parts");
+    assert_eq!(parts.index_name, HYBRID_VECTOR_INDEX);
+    assert_eq!(parts.limit, 3);
+    assert_eq!(parts.vector.len(), 4, "the window is max(LIMIT, 20)");
+    assert_eq!(
+        parts
+            .text
+            .as_ref()
+            .map(|text| (text.fusion, text.hits.len())),
+        Some((PartsFusion::Score, 2))
+    );
+    assert!(parts.late.is_none() && parts.expand.is_none());
+
+    for (step, share) in [0.1, 0.5, 0.9].into_iter().enumerate() {
+        gql_mutate_as_admin(
+            &env.fed,
+            &format!(
+                "ALTER VECTOR INDEX {HYBRID_VECTOR_INDEX} SET OPTIONS {{ hybrid_text_weight: {share} }}"
+            ),
+            &format!("tune-share-{step}"),
+        );
+        let rows: Vec<String> =
+            hybrid_rows(&raw_gql_query(&env, &query, hybrid_params("wombat")).expect("rows"))
+                .into_iter()
+                .map(|(bio, _)| bio)
+                .collect();
+        let weights = parts.weights.patched(&SearchWeightsPatch {
+            text_share: TextShare::new(share),
+            ..SearchWeightsPatch::default()
+        });
+        let ranked: Vec<String> = parts
+            .ranking(weights)
+            .into_iter()
+            .map(|vertex| bios[&parts.vertices[vertex as usize]].clone())
+            .collect();
+        assert_eq!(ranked, rows, "TEXT share {share}");
+    }
+
+    // A statement that fixes a weight leaves nothing to tune.
+    let fixed = score_parts(
+        &env,
+        &query.replace("FOR $query", "FOR $query WEIGHT 3"),
+        hybrid_params("wombat"),
+    )
+    .expect_err("WEIGHT is refused");
+    assert!(
+        fixed.to_string().contains("remove WEIGHT"),
+        "unexpected error: {fixed}"
     );
 }
