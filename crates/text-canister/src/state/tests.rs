@@ -1089,13 +1089,25 @@ fn quoted_runs_in_a_term_query_are_required_phrases() {
     );
     assert_eq!(candidates, [1]);
 
-    // Without positions, a quoted phrase is refused; quotes around nothing are not.
+    // Without positions, quotes are punctuation: a quoted run ranks by its words.
     let mut plain = TextStores::init(fresh_regions());
     seed_corpus(&mut plain);
-    let err = plain
-        .search("\"quick brown\"", 10)
-        .expect_err("no positions");
-    assert!(err.contains("WITH POSITIONS"), "{err}");
+    assert_eq!(
+        plain.search("\"quick brown\"", 10).expect("words"),
+        plain.search("quick brown", 10).expect("words")
+    );
+    assert_eq!(
+        keys_of(
+            &plain
+                .search_candidates("\"quick brown\" fox", &[1, 2, 4])
+                .expect("words")
+        ),
+        keys_of(
+            &plain
+                .search_candidates("quick brown fox", &[1, 2, 4])
+                .expect("words")
+        )
+    );
     assert!(plain.search("\"\" fox", 10).is_ok());
     assert!(plain.search("fox \"", 10).is_ok());
 }

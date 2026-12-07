@@ -621,6 +621,9 @@ fn text_score_ranks_through_gql_after_ready_and_fails_closed_before() {
     );
     assert_eq!(expanded("wombta~"), 2, "a typo finds wombat");
     assert_eq!(expanded("zebr* wombta~1"), 3);
+    // Without positions, quotes in free text are punctuation: a question quoting a name
+    // still ranks by its words.
+    assert_eq!(expanded("\"wombat\""), 2);
 
     // An index without positions refuses phrase queries before any TEXT call, rather than
     // answering them as term queries.

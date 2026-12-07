@@ -12,6 +12,7 @@ Each expansion is a BM25 term whose weight is the idf of the commonest expansion
 - An n-gram or edge-n-gram index (`WITH PREFIXES`): faster for one- and two-letter prefixes but a heavier index for every document; the dictionary walk serves both operators from the index as it is. It remains the option if short prefixes need to be cheaper.
 
 ## Consequences
+- Quotes mark phrases only on an index created `WITH POSITIONS`. On an index without positions, `text_score` and `SEARCH ... TEXT INDEX` read quotes as punctuation and rank the quoted words, so a free-text question that quotes a name (`ジェイソン・"ジェイ"・グールド`) still ranks instead of failing; `text_phrase_score` still refuses such an index.
 - Operators apply to words of scripts written with spaces. In a CJK, Hangul or Thai run, `*` asks for the units that start with the run's last character and `~` asks for nothing more, since bigrams and dictionary words do not hold typos the way spelled words do. A typo walk ends before U+2E80, where CJK begins (kana, ideographs and Hangul syllables sort after it): their thousands of first characters would each cost a dictionary seek.
 - With ten expansions, a filtered query (`search_candidates`) misses candidates that hold only rarer completions of a short prefix.
 - Expansions are per word and per query: every segment's dictionary is walked, and the terms found anywhere are ranked together, so segment layout does not change the result.
