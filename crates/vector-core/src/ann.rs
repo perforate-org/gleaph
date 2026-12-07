@@ -15,6 +15,9 @@
 //! - Search scans every centroid, then the `nprobe` nearest partitions' live rows exactly.
 //!   [`Ann::probes`] is the canister's `nprobe`: a share of the partitions in use, so recall does
 //!   not fall as the index grows.
+//! - A row may carry a fixed number of tail words after its vector ([`Ann::create_with_tail`]):
+//!   words the caller encodes (a passage's token vectors), stored, compared and removed with the
+//!   vector but never read by search or placement.
 
 use crate::blocks::BLOCK_WORDS;
 use crate::blocks::Blocks;
@@ -79,11 +82,24 @@ impl Ann {
         maxb: u64,
         split_at: u64,
     ) -> Option<Self> {
+        Self::create_with_tail(blocks, m, codec, 0, rows, maxb, split_at)
+    }
+
+    /// [`Ann::create`] for rows that carry `tail` words after the vector.
+    pub fn create_with_tail<M: Mem>(
+        blocks: &mut Blocks,
+        m: &mut M,
+        codec: Codec,
+        tail: u64,
+        rows: u64,
+        maxb: u64,
+        split_at: u64,
+    ) -> Option<Self> {
         let dims = u64::from(codec.dims);
         let pg = PGeom {
             seg: Geom {
                 rows,
-                pw: codec.payload_words(),
+                pw: codec.payload_words() + tail,
             },
             maxb,
         };
@@ -112,7 +128,13 @@ impl Ann {
     /// rows plus a segment, so maintenance can lag behind upserts. `None` when a row or a partition record does not fit a block.
     #[must_use]
     pub fn geometry(codec: Codec, split_at: u64) -> Option<(u64, u64)> {
-        let pw = codec.payload_words();
+        Self::geometry_with_tail(codec, 0, split_at)
+    }
+
+    /// [`Ann::geometry`] for rows that carry `tail` words after the vector.
+    #[must_use]
+    pub fn geometry_with_tail(codec: Codec, tail: u64, split_at: u64) -> Option<(u64, u64)> {
+        let pw = codec.payload_words() + tail;
         // The key words, a dead bit and the payload per row.
         let rows = (1..=4096u64)
             .rev()
@@ -143,6 +165,17 @@ impl Ann {
             split_at,
             cache: Vec::new(),
         }
+    }
+
+    /// Words each row carries after its vector.
+    #[must_use]
+    pub fn tail_words(&self) -> u64 {
+        self.ig.pg.seg.pw - self.codec.payload_words()
+    }
+
+    /// Words of a row's vector: what search and placement read.
+    fn vector_words(&self) -> usize {
+        self.codec.payload_words() as usize
     }
 
     fn rows_in<M: Mem>(&self, blocks: &Blocks, m: &M, p: u64) -> u64 {
@@ -243,6 +276,9 @@ impl Ann {
         stamp: u64,
         v: &[f32],
     ) -> Result<Outcome, CodecError> {
+        if self.tail_words() > 0 {
+            return Err(CodecError::Dims);
+        }
         // Place by what is stored, so centroids follow the stored rows.
         let (words, v) = self.codec.encode_placed(v)?;
         Ok(self.place(blocks, m, key, stamp, &words, v.into_owned()))
@@ -262,7 +298,8 @@ impl Ann {
     /// # Errors
     ///
     /// The errors of [`Ann::upsert`] for any vector, checked before anything is written; an empty
-    /// `vectors` or more than [`MAX_PASSAGES`] is [`CodecError::Dims`].
+    /// `vectors` or more than [`MAX_PASSAGES`] is [`CodecError::Dims`], and so is an index whose
+    /// rows carry a tail ([`Ann::upsert_passages_with_tails`]).
     pub fn upsert_passages<M: Mem>(
         &mut self,
         blocks: &mut Blocks,
@@ -271,15 +308,38 @@ impl Ann {
         stamp: u64,
         vectors: &[&[f32]],
     ) -> Result<Outcome, CodecError> {
-        if vectors.is_empty() || vectors.len() > MAX_PASSAGES as usize {
+        let passages: Vec<(&[f32], &[u32])> = vectors.iter().map(|v| (*v, &[][..])).collect();
+        self.upsert_passages_with_tails(blocks, m, vertex, stamp, &passages)
+    }
+
+    /// [`Ann::upsert_passages`] where passage `i` is `passages[i]`: its vector and the
+    /// [`Ann::tail_words`] words stored after it.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Ann::upsert_passages`]; a tail of the wrong length is [`CodecError::Dims`].
+    pub fn upsert_passages_with_tails<M: Mem>(
+        &mut self,
+        blocks: &mut Blocks,
+        m: &mut M,
+        vertex: Key,
+        stamp: u64,
+        passages: &[(&[f32], &[u32])],
+    ) -> Result<Outcome, CodecError> {
+        if passages.is_empty() || passages.len() > MAX_PASSAGES as usize {
             return Err(CodecError::Dims);
         }
-        let encoded = vectors
+        let tail = self.tail_words() as usize;
+        let encoded = passages
             .iter()
-            .map(|v| {
-                self.codec
-                    .encode_placed(v)
-                    .map(|(w, v)| (w, v.into_owned()))
+            .map(|(v, t)| {
+                if t.len() != tail {
+                    return Err(CodecError::Dims);
+                }
+                self.codec.encode_placed(v).map(|(mut w, v)| {
+                    w.extend_from_slice(t);
+                    (w, v.into_owned())
+                })
             })
             .collect::<Result<Vec<_>, _>>()?;
         if self.is_older(blocks, m, vertex, stamp) {
@@ -293,7 +353,7 @@ impl Ann {
             }
             outcomes.push(out);
         }
-        let from = vectors.len() as u32;
+        let from = passages.len() as u32;
         outcomes.extend(self.remove_from(blocks, m, vertex, from, stamp));
         Ok(combine(&outcomes))
     }
@@ -473,6 +533,28 @@ impl Ann {
         Some(buf)
     }
 
+    /// The tail words of `key`'s live row ([`Ann::tail_words`] of them).
+    pub fn tail_of<M: Mem>(&self, blocks: &Blocks, m: &M, key: Key) -> Option<Vec<u32>> {
+        let (_, _, _, v) = SubjectTable::get(blocks, m, self.ix.d, key)?;
+        if v.part == DELETED {
+            return None;
+        }
+        let pg = self.ig.pg;
+        let pr = Index::pref_of(blocks, m, self.ix, self.ig, u64::from(v.part));
+        let (b, i) = Partition::locate(blocks, m, pr, pg, u64::from(v.slot));
+        let mut buf = vec![0u32; self.tail_words() as usize];
+        Segment::payload_part_into(
+            blocks,
+            m,
+            b,
+            pg.seg,
+            i,
+            self.vector_words() as u64,
+            &mut buf,
+        );
+        Some(buf)
+    }
+
     /// The clock held for `key`: its stamp and whether it has a live row.
     pub fn clock_of<M: Mem>(&self, blocks: &Blocks, m: &M, key: Key) -> Option<Clock> {
         SubjectTable::clock_of(blocks, m, self.ix.d, key)
@@ -503,7 +585,7 @@ impl Ann {
                 let Some(w) = self.payload_of(blocks, m, key) else {
                     break;
                 };
-                top.offer(key, self.codec.distance(&w, &q));
+                top.offer(key, self.codec.distance(&w[..self.vector_words()], &q));
             }
         }
         Ok(top.hits)
@@ -548,10 +630,11 @@ impl Ann {
         let pg = self.ig.pg;
         let n = Partition::len(blocks, m, pr, pg);
         let mut live: Vec<(u64, Vec<f32>)> = Vec::new();
-        let mut buf = vec![0u32; pg.seg.pw as usize];
+        let mut buf = vec![0u32; self.vector_words()];
         for s in 0..n {
             if !Partition::is_dead(blocks, m, pr, pg, s) {
-                Partition::payload_into(blocks, m, pr, pg, s, &mut buf);
+                let (b, i) = Partition::locate(blocks, m, pr, pg, s);
+                Segment::payload_part_into(blocks, m, b, pg.seg, i, 0, &mut buf);
                 live.push((s, self.codec.decode(&buf)));
             }
         }
@@ -616,7 +699,7 @@ impl Ann {
         let q = self.codec.query(query)?;
         let parts = self.nearest_n(&q.v, nprobe);
         let pg = self.ig.pg;
-        let pw = pg.seg.pw as usize;
+        let pw = self.vector_words();
         let mut top = Top::new(top_k);
         let mut buf = vec![0u32; pw];
         for p in parts {
@@ -650,7 +733,8 @@ impl Ann {
                         }
                     }
                 } else {
-                    Partition::payload_into(blocks, m, pr, pg, s, &mut buf);
+                    let (b, i) = Partition::locate(blocks, m, pr, pg, s);
+                    Segment::payload_part_into(blocks, m, b, pg.seg, i, 0, &mut buf);
                     self.codec.distance(&buf, &q)
                 };
                 if d <= bound {
@@ -873,6 +957,82 @@ mod tests {
                 1.0
             )]
         );
+    }
+
+    /// Tails ride with their passage: stored and read back, kept through splits, compared on a
+    /// repeated stamp, removed with the passage, and never seen by search.
+    #[test]
+    fn a_passage_tail_is_stored_beside_its_vector_and_search_ignores_it() {
+        let mut m = VecMem::new();
+        let mut blocks = Blocks::format(&mut m).expect("format");
+        let codec = f32_l2(2);
+        let (rows, maxb) = Ann::geometry_with_tail(codec, 3, 8).expect("geometry");
+        let mut ann =
+            Ann::create_with_tail(&mut blocks, &mut m, codec, 3, rows, maxb, 8).expect("create");
+        assert_eq!(ann.tail_words(), 3);
+        let tail = |v: u32, p: u32| [v, p, v ^ p ^ 0xFFFF_FFFF];
+        for v in 1..=20u32 {
+            let x = [v as f32, 0.0];
+            let y = [0.0, v as f32];
+            let (tx, ty) = (tail(v, 0), tail(v, 1));
+            assert_eq!(
+                ann.upsert_passages_with_tails(
+                    &mut blocks,
+                    &mut m,
+                    vertex(v),
+                    1,
+                    &[(&x[..], &tx[..]), (&y[..], &ty[..])],
+                )
+                .expect("upsert"),
+                Outcome::Applied
+            );
+        }
+        settle(&mut ann, &mut blocks, &mut m);
+        for v in 1..=20u32 {
+            for p in 0..2 {
+                let key = Key {
+                    passage: p,
+                    ..vertex(v)
+                };
+                assert_eq!(ann.tail_of(&blocks, &m, key), Some(tail(v, p).to_vec()));
+            }
+        }
+        let hits = ann
+            .search(&blocks, &m, &[3.0, 0.0], 1, usize::MAX)
+            .expect("search");
+        assert_eq!(hits, vec![(vertex(3), 0.0)]);
+        let x = [3.0f32, 0.0];
+        let other = [9u32, 9, 9];
+        assert_eq!(
+            ann.upsert_passages_with_tails(
+                &mut blocks,
+                &mut m,
+                vertex(3),
+                1,
+                &[(&x[..], &other[..])],
+            )
+            .expect("upsert"),
+            Outcome::Conflict,
+            "the same stamp with another tail conflicts"
+        );
+        let short = [1u32];
+        assert!(
+            ann.upsert_passages_with_tails(
+                &mut blocks,
+                &mut m,
+                vertex(3),
+                2,
+                &[(&x[..], &short[..])],
+            )
+            .is_err()
+        );
+        assert!(
+            ann.upsert_passages(&mut blocks, &mut m, vertex(3), 2, &[&x[..]])
+                .is_err(),
+            "a row with a tail needs one"
+        );
+        ann.remove_passages(&mut blocks, &mut m, vertex(3), 3);
+        assert_eq!(ann.tail_of(&blocks, &m, vertex(3)), None);
     }
 
     /// Fewer passages remove the rest; an older delivery, even with more passages, changes
