@@ -33,7 +33,7 @@ use crate::types::{
     DeploymentOwnerUpdateError, DeploymentQueryError, DeploymentRecord, EmbeddingModelImage,
     EmbeddingModelRetireArgs, GrantCreditArgs, GrantCreditError, GrantCreditResult,
     InitializeDeploymentArgs, InitializeDeploymentError, InstallError, ProvisionRequest,
-    ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseInstallArgs,
+    ReleaseActivateArgs, ReleaseActivateResult, ReleaseError, ReleaseId, ReleaseInstallArgs,
     ReleaseInstallResult, ReleaseManifest, ReleasePublishArgs, ReverseCreditArgs,
     ReverseCreditError, ReverseCreditResult, RouterRegistrationAck, SelfCustodyTransferError,
     TakeOwnershipError, UpsertDeploymentGrantArgs, WithdrawArgs, WithdrawError, WithdrawResult,
@@ -566,6 +566,13 @@ pub fn release_activate_handler(
 #[must_use]
 pub fn release_get_active_handler() -> Option<ReleaseActivateResult> {
     release_get_active()
+}
+
+/// The manifest published as `release_id`, if any. Any caller: an operator builds the next release
+/// from it (`gleaph-operator release embedding-model`).
+#[must_use]
+pub fn release_get_manifest_handler(release_id: &ReleaseId) -> Option<ReleaseManifest> {
+    crate::stable::release::ProvisionReleaseStore::new().get_manifest(release_id)
 }
 
 /// The active release's embedding model image, for clients that embed documents with it.
