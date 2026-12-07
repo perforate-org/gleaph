@@ -52,6 +52,7 @@ ic-management-canister-types.workspace = true
 k256 = { version = "0.14", features = ["pem"] }
 rand = "0.10"
 flate2.workspace = true
+jiff.workspace = true
 libc.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
 serde.workspace = true

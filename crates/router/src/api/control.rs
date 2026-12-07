@@ -378,7 +378,7 @@ async fn search_score_parts(
     params: Vec<u8>,
     weights: gleaph_graph_kernel::search_weights::SearchWeightsPatch,
 ) -> Result<gleaph_graph_kernel::search_scoring::SearchScoreParts, RouterError> {
-    crate::gql::search_score_parts(query, params, weights).await
+    Box::pin(crate::gql::search_score_parts(query, params, weights)).await
 }
 
 /// Best-effort graph-level operational snapshot (ADR 0056): shard reachability, index-sync
@@ -1423,6 +1423,7 @@ mod model_image_tests {
             activation_state: VectorIndexActivationState::Registered,
             lifecycle: VectorIndexLifecycle::Active,
             search_weights: gleaph_graph_kernel::search_weights::SearchWeights::default(),
+            tuned: None,
             late: None,
             source: None,
         }

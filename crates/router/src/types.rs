@@ -1969,6 +1969,10 @@ pub struct VectorIndexInfo {
     pub activation_state: VectorIndexActivationStateView,
     /// SHA-256 of the model image the index's vectors were embedded with (ADR 0155).
     pub model_image: Option<[u8; 32]>,
+    /// The weights searches over the index use without a query `WEIGHT` (ADR 0159).
+    pub search_weights: gleaph_graph_kernel::search_weights::SearchWeights,
+    /// The `gleaph search tune` run that chose them; `None` when set by hand.
+    pub tuned: Option<gleaph_graph_kernel::search_weights::SearchTuning>,
 }
 
 /// Activation status + fail-closed explanation for one vector-index definition.

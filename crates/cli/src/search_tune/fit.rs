@@ -413,6 +413,8 @@ mod tests {
             parts: SearchScoreParts {
                 index_name: "doc".into(),
                 weights: SearchWeights::default(),
+                tuned: None,
+                model_image: None,
                 limit: 3,
                 metric: VectorMetric::L2Squared,
                 vertices: (0..4u8).map(|v| vec![v]).collect(),

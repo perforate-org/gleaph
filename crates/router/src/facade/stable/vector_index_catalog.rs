@@ -18,7 +18,7 @@
 //! target, else `DispatchBlocked`); the effective state and the catalog export are recomputed from
 //! `dispatch_ready` on every read so flipping the flag (or attaching shards) takes effect at once.
 
-use gleaph_graph_kernel::search_weights::{SearchWeights, SearchWeightsPatch};
+use gleaph_graph_kernel::search_weights::{SearchTuning, SearchWeights, SearchWeightsPatch};
 use std::borrow::Cow;
 use std::ops::Bound;
 
@@ -167,6 +167,9 @@ pub(crate) struct VectorIndexDefRecord {
     /// `RERANK` weight and passages, `EXPAND` weights (ADR 0159). Set at creation and changed by
     /// `ALTER VECTOR INDEX`, the only part of a definition that changes after it.
     pub search_weights: SearchWeights,
+    /// The `gleaph search tune` run that chose `search_weights`: questions, metric, time and the
+    /// model image then. `None` for weights set by hand, which a hand-written `ALTER` also clears.
+    pub tuned: Option<SearchTuning>,
     /// The token-vector format each passage row keeps for `RERANK`; `None` without late
     /// interaction. Fixed at creation.
     pub late: Option<LateFormat>,
@@ -443,6 +446,7 @@ pub(crate) fn register_vector_index(
         model,
         model_image: None,
         search_weights,
+        tuned: None,
         late,
         source,
         target,
@@ -527,12 +531,14 @@ pub(crate) fn record_vector_index_model_image(
     }
 }
 
-/// Replace the values `patch` sets in an index's search weights (`ALTER VECTOR INDEX`, ADR 0159)
-/// and return the weights now stored. Searches read them per query, so nothing else changes.
+/// Replace the values `patch` sets in an index's search weights (`ALTER VECTOR INDEX`, ADR 0159),
+/// record the tuning that chose them (`None` for a hand-written change), and return the weights
+/// now stored. Searches read them per query, so nothing else changes.
 pub(crate) fn patch_vector_index_search_weights(
     graph_id: GraphId,
     index_id: u32,
     patch: &SearchWeightsPatch,
+    tuned: Option<SearchTuning>,
 ) -> Result<SearchWeights, RouterError> {
     let key = VectorIndexKey::new(graph_id, index_id);
     ROUTER_VECTOR_INDEXES.with_borrow_mut(|map| {
@@ -540,6 +546,7 @@ pub(crate) fn patch_vector_index_search_weights(
             .get(&key)
             .ok_or_else(|| RouterError::NotFound(format!("vector index {index_id}")))?;
         def.search_weights = def.search_weights.patched(patch);
+        def.tuned = tuned;
         let weights = def.search_weights;
         map.insert(key, def);
         Ok(weights)
@@ -798,6 +805,8 @@ pub(crate) fn vector_index_info(
         target: def.target.map(|t| t.canister),
         activation_state: definition_state_view(def, dispatch_ready),
         model_image: def.model_image,
+        search_weights: def.search_weights,
+        tuned: def.tuned.clone(),
     }
 }
 
@@ -1008,6 +1017,12 @@ mod tests {
             activation_state: VectorIndexActivationState::DispatchBlocked,
             lifecycle: VectorIndexLifecycle::Dropping,
             search_weights: SearchWeights::default(),
+            tuned: Some(SearchTuning {
+                note: gleaph_graph_kernel::search_weights::TuningNote::new(100, "mrr@10")
+                    .expect("a note"),
+                at_ns: 5,
+                model_image: Some([7; 32]),
+            }),
             late: None,
             source: Some("body".into()),
         };

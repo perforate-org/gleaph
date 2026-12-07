@@ -191,9 +191,72 @@ impl SearchWeightsPatch {
     }
 }
 
+/// What `gleaph search tune --apply` records with the weights it writes (ADR 0159): how many
+/// labelled questions chose them and by which metric. `ALTER VECTOR INDEX … SET OPTIONS
+/// { tuned_questions: n, tuned_metric: 'ndcg@10', … }` carries it.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct TuningNote {
+    questions: u32,
+    metric: String,
+}
+
+impl TuningNote {
+    /// The longest metric name a note keeps.
+    pub const MAX_METRIC_BYTES: usize = 32;
+
+    /// A note for `questions` (at least one) and a metric name of 1 to
+    /// [`Self::MAX_METRIC_BYTES`] ASCII letters, digits and `@ _ - .`.
+    #[must_use]
+    pub fn new(questions: u32, metric: &str) -> Option<Self> {
+        let name = !metric.is_empty()
+            && metric.len() <= Self::MAX_METRIC_BYTES
+            && metric
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'@' | b'_' | b'-' | b'.'));
+        (questions > 0 && name).then(|| Self {
+            questions,
+            metric: metric.to_owned(),
+        })
+    }
+
+    /// The labelled questions the weights were tuned on.
+    #[must_use]
+    pub const fn questions(&self) -> u32 {
+        self.questions
+    }
+
+    /// The metric they were tuned for, such as `ndcg@10`.
+    #[must_use]
+    pub fn metric(&self) -> &str {
+        &self.metric
+    }
+}
+
+/// The record an index keeps of the tuning that chose its current weights: the note, when it
+/// was written, and the model image the index held then. A later model image means the weights
+/// were tuned for another model.
+#[derive(Clone, Debug, PartialEq, Eq, CandidType, Serialize, Deserialize)]
+pub struct SearchTuning {
+    /// What the tuning reported.
+    pub note: TuningNote,
+    /// When the `ALTER` ran, in nanoseconds since the Unix epoch.
+    pub at_ns: u64,
+    /// The index's model image then; `None` for an index without one.
+    pub model_image: Option<[u8; 32]>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tuning_note_names_a_plain_metric() {
+        let note = TuningNote::new(120, "ndcg@10").expect("a note");
+        assert_eq!((note.questions(), note.metric()), (120, "ndcg@10"));
+        for (questions, metric) in [(0, "ndcg@10"), (1, ""), (1, "it's"), (1, &"x".repeat(33))] {
+            assert!(TuningNote::new(questions, metric).is_none(), "{metric}");
+        }
+    }
 
     #[test]
     fn defaults_are_the_measured_engine_values() {

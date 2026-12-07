@@ -582,15 +582,16 @@ fn dispatch(
                 env,
                 loaded,
             )?;
-            let transport = remote::RemoteTransport::connect(
-                &remote.canister,
-                &remote.network,
-                remote.identity.as_deref(),
-                remote.fetch_root_key,
-                remote.project_root.as_deref(),
-            )
-            .map_err(CliError::Message)?;
-            let outcome = search_tune::execute(&args, &transport).map_err(CliError::Message)?;
+            let connect = || {
+                remote::RemoteTransport::connect(
+                    &remote.canister,
+                    &remote.network,
+                    remote.identity.as_deref(),
+                    remote.fetch_root_key,
+                    remote.project_root.as_deref(),
+                )
+            };
+            let outcome = search_tune::execute(&args, &connect).map_err(CliError::Message)?;
             if args.json {
                 let json = serde_json::to_string_pretty(&outcome)
                     .map_err(|error| CliError::Message(format!("encode report: {error}")))?;

@@ -21,7 +21,7 @@ use candid::CandidType;
 use serde::{Deserialize, Serialize};
 
 use crate::search_expand::{ExpandCandidate, ExpandWeights};
-use crate::search_weights::{SearchWeights, TextShare};
+use crate::search_weights::{SearchTuning, SearchWeights, TextShare};
 use crate::vector_index::{VectorMetric, VectorOutputShape};
 
 /// The rank constant `k` of RRF. 60 is the value of the original paper and the default of
@@ -322,6 +322,11 @@ pub struct SearchScoreParts {
     /// The weights the index holds now, with the request's overrides applied: the ones the parts
     /// below were collected with.
     pub weights: SearchWeights,
+    /// The tuning that chose the index's weights; `None` when they were set by hand.
+    pub tuned: Option<SearchTuning>,
+    /// The model image the index's vectors are embedded with now: weights tuned under another
+    /// image were tuned for another model.
+    pub model_image: Option<[u8; 32]>,
     /// The query's `LIMIT`: the hits `RERANK` reorders and `EXPAND` seeds from.
     pub limit: u32,
     /// The vector index's metric, which turns a distance into the score a vector-only search

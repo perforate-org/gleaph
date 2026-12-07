@@ -24,7 +24,7 @@ use gleaph_graph_kernel::provisioning::init_args::{
 };
 use gleaph_graph_kernel::search_expand::ExpandWeight;
 use gleaph_graph_kernel::search_weights::{
-    RerankPassages, RerankWeight, SearchWeights, SearchWeightsPatch, TextShare,
+    RerankPassages, RerankWeight, SearchWeights, SearchWeightsPatch, TextShare, TuningNote,
 };
 use gleaph_graph_kernel::vector_index::{
     LateFormat, VectorEncoding, VectorIndexKind, VectorMetric,
@@ -201,6 +201,9 @@ pub enum VectorIndexDdlStatement {
         index_name: String,
         /// The weights the statement sets; never empty.
         weights: SearchWeightsPatch,
+        /// `tuned_questions` and `tuned_metric`: the tuning that chose the weights; `None` for a
+        /// hand-written change.
+        tuned: Option<TuningNote>,
     },
 }
 
@@ -272,6 +275,9 @@ pub enum VectorIndexDdlParseError {
     /// The `dimensions` value is zero, not an integer, or exceeds `u16::MAX`.
     #[error("dimensions must be a positive u16 integer")]
     InvalidDimensions,
+    /// `CREATE VECTOR INDEX` names an option only `ALTER VECTOR INDEX` takes; carries the key.
+    #[error("OPTIONS key {0} is recorded by ALTER VECTOR INDEX, not CREATE")]
+    AlterOnlyOption(String),
     /// `ALTER VECTOR INDEX` names an option that fixes what the index stores; carries the key.
     #[error("OPTIONS key {0} is fixed at creation; drop and recreate the index to change it")]
     FixedOption(String),
@@ -827,9 +833,27 @@ fn parse_vector_alter(
             "a search weight option".into(),
         ));
     }
+    let tuned = match (options.tuned_questions, options.tuned_metric) {
+        (None, None) => None,
+        (Some(questions), Some(metric)) => Some(TuningNote::new(questions, &metric).ok_or(
+            VectorIndexDdlParseError::InvalidOptionValue {
+                option: TUNED_METRIC.into(),
+                value: metric,
+            },
+        )?),
+        (Some(_), None) => {
+            return Err(VectorIndexDdlParseError::MissingOption(TUNED_METRIC.into()));
+        }
+        (None, Some(_)) => {
+            return Err(VectorIndexDdlParseError::MissingOption(
+                TUNED_QUESTIONS.into(),
+            ));
+        }
+    };
     Ok(VectorIndexDdlStatement::Alter {
         index_name,
         weights,
+        tuned,
     })
 }
 
@@ -872,6 +896,16 @@ fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorInd
     cur.expect('{')?;
     let mut options = ParsedVectorOptions::default();
     parse_vector_option_map(cur, &mut options, true)?;
+    if options.tuned_questions.is_some() {
+        return Err(VectorIndexDdlParseError::AlterOnlyOption(
+            TUNED_QUESTIONS.into(),
+        ));
+    }
+    if options.tuned_metric.is_some() {
+        return Err(VectorIndexDdlParseError::AlterOnlyOption(
+            TUNED_METRIC.into(),
+        ));
+    }
 
     let dims = vector_dims(options.dims, options.model)?;
     if options.late.is_some() && options.model.is_none() {
@@ -932,6 +966,8 @@ struct ParsedVectorOptions {
     weights: SearchWeightsPatch,
     late: Option<LateFormat>,
     source: Option<String>,
+    tuned_questions: Option<u32>,
+    tuned_metric: Option<String>,
 }
 
 impl ParsedVectorOptions {
@@ -1076,6 +1112,18 @@ fn parse_vector_option(
             }
             options.source = Some(value);
         }
+        TUNED_QUESTIONS => {
+            let value = parse_option_number(cur, &option, |v| {
+                v.parse::<u32>().ok().filter(|questions| *questions > 0)
+            })?;
+            set_once(&mut options.tuned_questions, value, option)?;
+        }
+        TUNED_METRIC => {
+            if options.tuned_metric.is_some() {
+                return Err(VectorIndexDdlParseError::DuplicateOption(option));
+            }
+            options.tuned_metric = Some(parse_vector_option_string(cur)?);
+        }
         _ => parse_search_weight_option(cur, &mut options.weights, option)?,
     }
     Ok(())
@@ -1087,13 +1135,18 @@ const RERANK_WEIGHT: &str = "rerank_weight";
 const RERANK_PASSAGES: &str = "rerank_passages";
 const EXPAND_PAGERANK: &str = "expand_pagerank";
 const EXPAND_ADJACENT: &str = "expand_adjacent";
+/// The tuning note keys, which only `ALTER VECTOR INDEX` takes.
+const TUNED_QUESTIONS: &str = "tuned_questions";
+const TUNED_METRIC: &str = "tuned_metric";
 
 /// The `ALTER VECTOR INDEX <index_name> SET OPTIONS {...}` statement that sets every weight
-/// `patch` sets (what `gleaph search tune --apply` runs); `None` for an empty patch.
+/// `patch` sets, with the tuning that chose them (what `gleaph search tune --apply` runs); `None`
+/// for an empty patch.
 #[must_use]
 pub fn alter_vector_index_statement(
     index_name: &str,
     patch: &SearchWeightsPatch,
+    tuned: Option<&TuningNote>,
 ) -> Option<String> {
     let options: Vec<String> = [
         patch
@@ -1111,11 +1164,18 @@ pub fn alter_vector_index_statement(
         patch
             .expand_adjacent
             .map(|weight| format!("{EXPAND_ADJACENT}: {}", weight.get())),
+        tuned.map(|note| {
+            format!(
+                "{TUNED_QUESTIONS}: {}, {TUNED_METRIC}: '{}'",
+                note.questions(),
+                note.metric()
+            )
+        }),
     ]
     .into_iter()
     .flatten()
     .collect();
-    (!options.is_empty()).then(|| {
+    (!patch.is_empty()).then(|| {
         format!(
             "ALTER VECTOR INDEX {index_name} SET OPTIONS {{ {} }}",
             options.join(", ")
@@ -2199,17 +2259,57 @@ mod tests {
             expand_pagerank: ExpandWeight::new(0.05),
             expand_adjacent: ExpandWeight::new(0.0),
         };
-        let statement = alter_vector_index_statement("doc", &patch).expect("a statement");
+        let note = TuningNote::new(150, "ndcg@10");
+        let statement =
+            alter_vector_index_statement("doc", &patch, note.as_ref()).expect("a statement");
         assert_eq!(
             parse_vector_one(&statement),
             VectorIndexDdlStatement::Alter {
                 index_name: "doc".into(),
                 weights: patch,
+                tuned: note.clone(),
             }
         );
+        let hand = alter_vector_index_statement("doc", &patch, None).expect("a statement");
+        assert!(matches!(
+            parse_vector_one(&hand),
+            VectorIndexDdlStatement::Alter { tuned: None, .. }
+        ));
         assert_eq!(
-            alter_vector_index_statement("doc", &SearchWeightsPatch::default()),
+            alter_vector_index_statement("doc", &SearchWeightsPatch::default(), note.as_ref()),
             None
+        );
+    }
+
+    #[test]
+    fn a_tuning_note_needs_both_keys_and_only_alter_takes_it() {
+        let alter = |options: &str| {
+            try_parse_vector(&format!(
+                "ALTER VECTOR INDEX doc SET OPTIONS {{ {options} }}"
+            ))
+            .expect("recognized")
+        };
+        assert_eq!(
+            alter("rerank_weight: 0.6, tuned_questions: 120").expect_err("half a note"),
+            VectorIndexDdlParseError::MissingOption("tuned_metric".into())
+        );
+        assert_eq!(
+            alter("rerank_weight: 0.6, tuned_metric: 'mrr@10'").expect_err("half a note"),
+            VectorIndexDdlParseError::MissingOption("tuned_questions".into())
+        );
+        assert!(alter("rerank_weight: 0.6, tuned_questions: 0, tuned_metric: 'x'").is_err());
+        assert!(
+            alter("tuned_questions: 5, tuned_metric: 'x'").is_err(),
+            "no weight"
+        );
+        assert_eq!(
+            try_parse_vector(
+                "CREATE VECTOR INDEX v FOR (d:Doc) ON d.e OPTIONS { dimensions: 4, metric: 'cosine', \
+                 encoding: 'f32', algorithm: 'ivf_flat', tuned_questions: 3, tuned_metric: 'x' }"
+            )
+            .expect("recognized")
+            .expect_err("CREATE takes no note"),
+            VectorIndexDdlParseError::AlterOnlyOption("tuned_questions".into())
         );
     }
 
@@ -2226,6 +2326,7 @@ mod tests {
                     expand_pagerank: ExpandWeight::new(0.2),
                     ..SearchWeightsPatch::default()
                 },
+                tuned: None,
             }
         );
         assert_eq!(

@@ -72,7 +72,8 @@ pub(crate) async fn execute_vector_index_ddl_for_graph(
         VectorIndexDdlStatement::Alter {
             index_name,
             weights,
-        } => alter_vector_index(graph_id, &index_name, &weights),
+            tuned,
+        } => alter_vector_index(graph_id, &index_name, &weights, tuned),
     }
 }
 
@@ -83,6 +84,7 @@ fn alter_vector_index(
     graph_id: GraphId,
     index_name: &str,
     weights: &gleaph_graph_kernel::search_weights::SearchWeightsPatch,
+    tuned: Option<gleaph_graph_kernel::search_weights::TuningNote>,
 ) -> Result<(), RouterError> {
     let def = lookup_index_name_id(graph_id, index_name)
         .and_then(|name_id| vector_index_catalog::get_vector_index_by_name_id(graph_id, name_id))
@@ -92,7 +94,17 @@ fn alter_vector_index(
             "vector index {index_name} is being dropped"
         )));
     }
-    vector_index_catalog::patch_vector_index_search_weights(graph_id, def.index_id, weights)?;
+    let tuned = tuned.map(|note| gleaph_graph_kernel::search_weights::SearchTuning {
+        note,
+        at_ns: crate::facade::store::ic_time_ns(),
+        model_image: def.model_image,
+    });
+    vector_index_catalog::patch_vector_index_search_weights(
+        graph_id,
+        def.index_id,
+        weights,
+        tuned,
+    )?;
     Ok(())
 }
 
@@ -2492,19 +2504,30 @@ mod tests {
             rerank_weight: RerankWeight::new(0.6),
             ..SearchWeightsPatch::default()
         };
+        let note = gleaph_graph_kernel::search_weights::TuningNote::new(120, "ndcg@10");
         futures::executor::block_on(execute_vector_index_ddl_for_graph(
             graph_id,
             VectorIndexDdlStatement::Alter {
                 index_name: "doc_alter_vec_idx".into(),
                 weights: patch,
+                tuned: note.clone(),
             },
         ))
         .expect("alter");
         let after =
             vector_index_catalog::get_vector_index_by_name_id(graph_id, name_id).expect("def");
         assert_eq!(after.search_weights, before.search_weights.patched(&patch));
+        assert_eq!(
+            after
+                .tuned
+                .as_ref()
+                .map(|tuned| (&tuned.note, tuned.model_image)),
+            note.as_ref().map(|note| (note, before.model_image)),
+            "a tuned ALTER records the note and the model image then"
+        );
         let mut unchanged = after.clone();
         unchanged.search_weights = before.search_weights;
+        unchanged.tuned = None;
         assert_eq!(unchanged, before, "ALTER touches nothing but the weights");
 
         // Replaying the original CREATE neither conflicts nor resets the altered weights.
@@ -2517,11 +2540,29 @@ mod tests {
             after.search_weights
         );
 
+        // A hand-written ALTER clears the record: the weights are no longer the tuned ones.
+        futures::executor::block_on(execute_vector_index_ddl_for_graph(
+            graph_id,
+            VectorIndexDdlStatement::Alter {
+                index_name: "doc_alter_vec_idx".into(),
+                weights: patch,
+                tuned: None,
+            },
+        ))
+        .expect("hand alter");
+        assert_eq!(
+            vector_index_catalog::get_vector_index_by_name_id(graph_id, name_id)
+                .expect("def")
+                .tuned,
+            None
+        );
+
         let missing = futures::executor::block_on(execute_vector_index_ddl_for_graph(
             graph_id,
             VectorIndexDdlStatement::Alter {
                 index_name: "no_such_idx".into(),
                 weights: patch,
+                tuned: None,
             },
         ))
         .expect_err("absent index");
