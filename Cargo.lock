@@ -3630,6 +3630,7 @@ dependencies = [
  "gleaph-sdk",
  "ic-agent",
  "ic-management-canister-types 0.9.0",
+ "jiff",
  "k256 0.14.0",
  "leaph-gql",
  "leaph-gql-planner",

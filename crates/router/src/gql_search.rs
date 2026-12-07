@@ -1358,6 +1358,8 @@ where
     Ok(SearchScoreParts {
         index_name,
         weights: def.search_weights,
+        tuned: def.tuned.clone(),
+        model_image: def.model_image,
         limit: top_k,
         metric: def.metric,
         vector: hits
@@ -6955,6 +6957,8 @@ mod tests {
         let parts = |metric, fusion: Option<PartsFusion>, reranked: bool| SearchScoreParts {
             index_name: "doc_vec".into(),
             weights: SearchWeights::default(),
+            tuned: None,
+            model_image: None,
             limit: 3,
             metric,
             vertices: subjects
@@ -11333,6 +11337,7 @@ mod tests {
                 model: Some(EmbeddingModelId::BekkoEmbeddingV1A8m),
                 model_image: None,
                 search_weights: gleaph_graph_kernel::search_weights::SearchWeights::default(),
+                tuned: None,
                 late,
                 source: source.map(str::to_string),
                 target: None,

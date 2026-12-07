@@ -24,7 +24,9 @@ use gleaph_gql_ic_wire::GqlWireRows;
 use gleaph_gql_params::{GqlParams, GqlValue, gql_param_value};
 use gleaph_graph_kernel::federation::RouterError;
 use gleaph_graph_kernel::search_scoring::{PartsVertex, SearchScoreParts};
-use gleaph_graph_kernel::search_weights::{SearchWeights, SearchWeightsPatch};
+use gleaph_graph_kernel::search_weights::{
+    SearchTuning, SearchWeights, SearchWeightsPatch, TuningNote,
+};
 
 use crate::prepared;
 use crate::remote::RemoteTransport;
@@ -68,6 +70,9 @@ pub struct SearchTuneArgs {
     /// Print the report as JSON.
     #[arg(long)]
     pub json: bool,
+    /// Questions searched at once, each worker on its own connection.
+    #[arg(long, value_name = "N", default_value = "8")]
+    pub jobs: std::num::NonZeroUsize,
     /// Router canister principal.
     #[arg(long, value_name = "PRINCIPAL")]
     pub canister: Option<String>,
@@ -91,12 +96,36 @@ pub struct TuneOutcome {
     pub skipped_questions: usize,
     /// Labelled (question, document) pairs whose document the graph does not hold.
     pub missing_ids: usize,
+    /// The tuning that chose the index's current weights, if any.
+    pub previous: Previous,
     /// Each stage's outcome and the tuned weights.
     pub tuning: Tuning,
     /// The `ALTER VECTOR INDEX` statement for the adopted weights, if any.
     pub alter: Option<String>,
     /// Whether `alter` ran.
     pub applied: Applied,
+}
+
+/// The index's record of the tuning that chose its current weights.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Previous {
+    /// The weights were set by hand, or never changed.
+    Untuned,
+    /// Tuned under the model image the index holds now.
+    SameModel(SearchTuning),
+    /// Tuned under another model image: the weights were chosen for another model.
+    OtherModel(SearchTuning),
+}
+
+impl Previous {
+    fn of(parts: &SearchScoreParts) -> Self {
+        match &parts.tuned {
+            None => Self::Untuned,
+            Some(tuned) if tuned.model_image == parts.model_image => Self::SameModel(tuned.clone()),
+            Some(tuned) => Self::OtherModel(tuned.clone()),
+        }
+    }
 }
 
 /// Whether the adopted weights were written.
@@ -217,13 +246,67 @@ fn graded(parts: SearchScoreParts, label: &Label, ids: &BTreeMap<Vec<u8>, LabelI
     }
 }
 
-/// Runs `gleaph search tune` against a connected Router.
+/// Each labelled question's parts, in label order, read by `jobs` workers that each `connect`
+/// their own Router connection.
+fn collect_parts<'a>(
+    work: &[&'a Label],
+    jobs: usize,
+    connect: &(dyn Fn() -> Result<RemoteTransport, String> + Sync),
+    search: &(dyn Fn(&RemoteTransport, &Label) -> Result<SearchScoreParts, String> + Sync),
+) -> Result<Vec<(&'a Label, SearchScoreParts)>, String> {
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    let workers = jobs.clamp(1, work.len().max(1));
+    let results: Vec<Result<Vec<(usize, SearchScoreParts)>, String>> =
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..workers)
+                .map(|worker| {
+                    let done = &done;
+                    scope.spawn(move || {
+                        let transport = connect()?;
+                        let mut found = Vec::new();
+                        for (position, label) in
+                            work.iter().enumerate().skip(worker).step_by(workers)
+                        {
+                            found.push((position, search(&transport, label)?));
+                            let count = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                            eprint!("\rsearch tune: question {count}/{}", work.len());
+                        }
+                        Ok(found)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .map(|handle| {
+                    handle
+                        .join()
+                        .unwrap_or_else(|_| Err("a search worker panicked".into()))
+                })
+                .collect()
+        });
+    eprintln!();
+    let mut found = Vec::with_capacity(work.len());
+    for result in results {
+        found.extend(result?);
+    }
+    found.sort_by_key(|(position, _)| *position);
+    Ok(found
+        .into_iter()
+        .filter_map(|(position, parts)| work.get(position).map(|label| (*label, parts)))
+        .collect())
+}
+
+/// Runs `gleaph search tune` against the Router `connect` reaches: one connection for the id
+/// lookup and the `ALTER`, and one per worker for the questions.
 ///
 /// # Errors
 ///
 /// Returns a message when an input does not read or parse, a Router call fails, or the
 /// statement has nothing to tune.
-pub fn execute(args: &SearchTuneArgs, transport: &RemoteTransport) -> Result<TuneOutcome, String> {
+pub fn execute(
+    args: &SearchTuneArgs,
+    connect: &(dyn Fn() -> Result<RemoteTransport, String> + Sync),
+) -> Result<TuneOutcome, String> {
     let query = match (&args.query, &args.query_file) {
         (Some(text), None) => text.clone(),
         (None, Some(path)) => std::fs::read_to_string(path)
@@ -248,6 +331,8 @@ pub fn execute(args: &SearchTuneArgs, transport: &RemoteTransport) -> Result<Tun
         .collect();
     wanted.sort();
     wanted.dedup();
+    let transport = connect()?;
+    let transport = &transport;
     let ids = lookup_ids(transport, label, property, &wanted)?;
     let held: std::collections::BTreeSet<&LabelId> = ids.values().collect();
     let missing_ids = labels
@@ -256,28 +341,33 @@ pub fn execute(args: &SearchTuneArgs, transport: &RemoteTransport) -> Result<Tun
         .filter(|id| !held.contains(id))
         .count();
 
-    let mut questions = Vec::new();
-    let mut skipped_questions = 0;
-    for (number, label) in labels.iter().enumerate() {
-        if !label.relevant.keys().any(|id| held.contains(id)) {
-            skipped_questions += 1;
-            continue;
-        }
-        eprint!("\rsearch tune: question {}/{}", number + 1, labels.len());
-        let parts = score_parts(
+    let work: Vec<&Label> = labels
+        .iter()
+        .filter(|label| label.relevant.keys().any(|id| held.contains(id)))
+        .collect();
+    let skipped_questions = labels.len() - work.len();
+    let search = |transport: &RemoteTransport, label: &Label| {
+        score_parts(
             transport,
             &query,
             &params,
             (&args.question_param, &label.question),
-        )?;
-        questions.push(graded(parts, label, &ids));
-    }
-    eprintln!();
-    let index = questions
-        .first()
-        .map_or_else(String::new, |q| q.parts.index_name.clone());
+        )
+    };
+    let questions: Vec<Question> = collect_parts(&work, args.jobs.get(), connect, &search)?
+        .into_iter()
+        .map(|(label, parts)| graded(parts, label, &ids))
+        .collect();
+    let (index, previous) = questions.first().map_or_else(
+        || (String::new(), Previous::Untuned),
+        |q| (q.parts.index_name.clone(), Previous::of(&q.parts)),
+    );
     let tuning = fit::tune(&questions, args.metric)?;
-    let alter = gleaph_index_ddl::alter_vector_index_statement(&index, &tuning.patch());
+    let note = u32::try_from(tuning.questions)
+        .ok()
+        .and_then(|questions| TuningNote::new(questions, &tuning.metric));
+    let alter =
+        gleaph_index_ddl::alter_vector_index_statement(&index, &tuning.patch(), note.as_ref());
     let applied = match (&alter, args.apply) {
         (None, _) => Applied::NothingToWrite,
         (Some(_), false) => Applied::DryRun,
@@ -296,6 +386,7 @@ pub fn execute(args: &SearchTuneArgs, transport: &RemoteTransport) -> Result<Tun
         index,
         skipped_questions,
         missing_ids,
+        previous,
         tuning,
         alter,
         applied,
@@ -319,6 +410,17 @@ fn stage_values(stage: Stage, weights: SearchWeights) -> String {
     }
 }
 
+/// When a tuning was written, as an RFC 3339 UTC time.
+fn tuned_at(tuned: &SearchTuning) -> String {
+    jiff::Timestamp::from_nanosecond(i128::from(tuned.at_ns))
+        .map_or_else(|_| format!("{} ns", tuned.at_ns), |at| at.to_string())
+}
+
+/// The first bytes of an image hash, as hex.
+fn short_hex(image: &[u8; 32]) -> String {
+    image.iter().take(6).map(|b| format!("{b:02x}")).collect()
+}
+
 /// The report for a terminal.
 #[must_use]
 pub fn render(outcome: &TuneOutcome) -> String {
@@ -332,6 +434,23 @@ pub fn render(outcome: &TuneOutcome) -> String {
         outcome.skipped_questions,
         outcome.missing_ids
     )];
+    match &outcome.previous {
+        Previous::Untuned => lines.push("the index's weights were not set by search tune".into()),
+        Previous::SameModel(tuned) => lines.push(format!(
+            "last tuned {} on {} questions for {}, under the current model",
+            tuned_at(tuned),
+            tuned.note.questions(),
+            tuned.note.metric()
+        )),
+        Previous::OtherModel(tuned) => lines.push(format!(
+            "warning: the weights were tuned {} under another model image ({}); the index's \
+             model changed since, so re-tune and --apply",
+            tuned_at(tuned),
+            tuned
+                .model_image
+                .map_or_else(|| "none".to_owned(), |image| short_hex(&image)),
+        )),
+    }
     for stage in &tuning.stages {
         let decision = match stage.decision {
             Decision::Adopted => "adopted",
@@ -362,6 +481,40 @@ pub fn render(outcome: &TuneOutcome) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tuning_under_another_model_image_is_flagged() {
+        use gleaph_graph_kernel::search_scoring::SearchScoreParts;
+        use gleaph_graph_kernel::vector_index::VectorMetric;
+        let tuned = SearchTuning {
+            note: TuningNote::new(120, "ndcg@10").unwrap(),
+            at_ns: 1_796_000_000_000_000_000,
+            model_image: Some([1; 32]),
+        };
+        let parts = |tuned: Option<SearchTuning>, model_image| SearchScoreParts {
+            index_name: "doc".into(),
+            weights: SearchWeights::default(),
+            tuned,
+            model_image,
+            limit: 10,
+            metric: VectorMetric::Cosine,
+            vertices: Vec::new(),
+            vector: Vec::new(),
+            text: None,
+            late: None,
+            expand: None,
+        };
+        assert_eq!(Previous::of(&parts(None, Some([1; 32]))), Previous::Untuned);
+        assert_eq!(
+            Previous::of(&parts(Some(tuned.clone()), Some([1; 32]))),
+            Previous::SameModel(tuned.clone())
+        );
+        assert_eq!(
+            Previous::of(&parts(Some(tuned.clone()), Some([2; 32]))),
+            Previous::OtherModel(tuned.clone())
+        );
+        assert_eq!(tuned_at(&tuned), "2026-11-30T00:53:20Z");
+    }
 
     #[test]
     fn id_names_a_label_and_a_property() {

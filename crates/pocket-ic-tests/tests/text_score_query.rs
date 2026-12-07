@@ -5352,6 +5352,26 @@ fn score_parts_rank_as_the_router_ranks_rows_after_alter() {
         assert_eq!(ranked, rows, "TEXT share {share}");
     }
 
+    // The hand-written ALTERs left no tuning record; `--apply`'s ALTER carries one, stamped with
+    // the time and the index's model image.
+    assert_eq!(parts.tuned, None);
+    gql_mutate_as_admin(
+        &env.fed,
+        &format!(
+            "ALTER VECTOR INDEX {HYBRID_VECTOR_INDEX} SET OPTIONS \
+             {{ hybrid_text_weight: 0.4, tuned_questions: 120, tuned_metric: 'ndcg@10' }}"
+        ),
+        "tune-apply",
+    );
+    let tuned = score_parts(&env, &query, hybrid_params("wombat")).expect("parts");
+    let record = tuned.tuned.expect("a tuning record");
+    assert_eq!(
+        (record.note.questions(), record.note.metric()),
+        (120, "ndcg@10")
+    );
+    assert!(record.at_ns > 0);
+    assert_eq!(record.model_image, tuned.model_image);
+
     // A statement that fixes a weight leaves nothing to tune.
     let fixed = score_parts(
         &env,
