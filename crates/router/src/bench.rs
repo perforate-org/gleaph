@@ -122,6 +122,7 @@ fn setup_vector_frontier_rows_1024(one_marker_per_lane: bool) {
                 // `u16` dimension. The frontier derivation remains key-only and never decodes
                 // these embedding bytes.
                 bytes: vec![0; payload_bytes],
+                late_bytes: Vec::new(),
                 phase: if !one_marker_per_lane && mutation_id == 1024 {
                     VectorIngestIntentPhase::AwaitingVector
                 } else {
