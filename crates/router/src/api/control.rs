@@ -888,7 +888,7 @@ async fn ingest_vertex_embeddings(
         encoding: def.encoding,
         dims: def.dims,
         labels: def.labels.clone(),
-        late: None,
+        late: def.late,
     };
 
     let item_count = args.items.len();
