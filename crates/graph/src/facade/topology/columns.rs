@@ -5,7 +5,7 @@
 use core::ops::ControlFlow;
 
 use gleaph_graph_kernel::entry::VertexId;
-use lara_graph::{Column, Width};
+use lara_graph::{Column, NodeId, Width};
 
 use super::{TopologyError, node, vertex_of, with_graph, with_graph_mut};
 
@@ -49,6 +49,27 @@ pub(crate) fn read(
     with_graph(|graph| {
         graph
             .node_value(node(vertex), column.column(), out)
+            .map_err(|error| TopologyError::from_store(graph, error))
+    })
+}
+
+/// Calls `f` with each of `vertices` that has a value in `column`, in their order: [`read`] over
+/// many vertices, reading each block of the column's cells and bitmaps once for all of them.
+/// Nothing is visited when any vertex is unknown.
+pub(crate) fn read_each(
+    column: VertexColumn,
+    vertices: &[VertexId],
+    mut f: impl FnMut(VertexId, &[u8]),
+) -> Result<(), TopologyError> {
+    let nodes: Vec<NodeId> = vertices.iter().map(|&vertex| node(vertex)).collect();
+    with_graph(|graph| {
+        graph
+            .read_batch()
+            .node_values_each(column.column(), &nodes, |v, bytes| {
+                f(vertex_of(v), bytes);
+                ControlFlow::<()>::Continue(())
+            })
+            .map(|_| ())
             .map_err(|error| TopologyError::from_store(graph, error))
     })
 }

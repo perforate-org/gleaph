@@ -94,8 +94,7 @@ pub(super) fn get(vertex: VertexId, property: PropertyId) -> Option<Value> {
 fn add_column_values(vertex: VertexId, values: &mut Vec<(PropertyId, Value)>) {
     for (property, record) in all_columns() {
         if let Some(value) = read_column(vertex, &record) {
-            let at = values.partition_point(|(id, _)| *id < property);
-            values.insert(at, (property, value));
+            insert_in_order(values, property, value);
         }
     }
 }
@@ -230,9 +229,30 @@ pub(super) fn add_columns_of(vertex_ids: &[VertexId], values: &mut [Vec<(Propert
     if !any_columns() {
         return;
     }
-    for (vertex, values) in vertex_ids.iter().zip(values) {
-        add_column_values(*vertex, values);
+    for (property, record) in all_columns() {
+        let read = columns::read_each(record.column(), vertex_ids, |vertex, bytes| {
+            let Ok(at) = vertex_ids.binary_search(&vertex) else {
+                return;
+            };
+            if let Some(values) = values.get_mut(at) {
+                insert_in_order(values, property, record.decode(bytes));
+            }
+        });
+        if read.is_err() {
+            // An unknown vertex fails the batch before any visit; read the others one at a time.
+            for (vertex, values) in vertex_ids.iter().zip(values.iter_mut()) {
+                if let Some(value) = read_column(*vertex, &record) {
+                    insert_in_order(values, property, value);
+                }
+            }
+        }
     }
+}
+
+/// Inserts `(property, value)` into `values`, which is in property-id order and stays so.
+fn insert_in_order(values: &mut Vec<(PropertyId, Value)>, property: PropertyId, value: Value) {
+    let at = values.partition_point(|(id, _)| *id < property);
+    values.insert(at, (property, value));
 }
 
 /// Merges the column values into `rows`, a batch of up to `max` rows after `after` in key order:

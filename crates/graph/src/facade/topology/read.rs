@@ -90,10 +90,10 @@ pub(crate) fn edge_at(occurrence: CanonicalEdgeOccurrence) -> Result<Option<Edge
         let Some(target) = graph.other_end(half).map_err(map)? else {
             return Ok(None);
         };
-        let value = match graph.width(half.label()) {
-            Some(_) => graph.edge_value(half).map_err(map)?.unwrap_or_default(),
-            None => Vec::new(),
-        };
+        let mut value = Vec::new();
+        if graph.width(half.label()).is_some() {
+            graph.edge_value(half, &mut value).map_err(map)?;
+        }
         Ok(Some(edge_of(
             occurrence.label_id,
             target,
