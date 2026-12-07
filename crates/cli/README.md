@@ -119,9 +119,9 @@ The query's first column is the element id and the others are text, joined in
 order. The command reads it through `gql_query_page` in pages of `--page-rows`
 rows (default 64), each resuming where the last page ended, so every page
 costs the same however large the graph is. Leave out `LIMIT`; the query must
-start by matching vertices by label, or from one property index (an equality,
-range or prefix condition, not an `AND` of two indexed properties, `IN` or
-`OR`), and reach its rows in that order (no `ORDER BY`, aggregate or
+start by matching vertices by label, or from property indexes (equalities, at
+most one range or prefix, or one `IN` list; not an `OR` across properties), and
+reach its rows in that order (no `ORDER BY`, aggregate or
 `DISTINCT`), and the graph must be on one shard. `--param NAME=VALUE` binds
 query parameters: with an index on `updated_at`,
 `--query "MATCH (d:Doc) WHERE d.updated_at >= $since RETURN …" --param since=…`

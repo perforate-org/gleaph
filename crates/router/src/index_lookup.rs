@@ -12,11 +12,12 @@ use gleaph_graph_kernel::index::{
     IndexLabelIntersectionRequest, IndexSubject, LabelIntersectionPageRequest,
     LabelLookupPageRequest, LabelLookupPageResult, LookupEdgeEqualPageRequest,
     LookupEdgeRangePageRequest, LookupEqualBatchRequest, LookupEqualPageForLabelRequest,
-    LookupEqualPageRequest, LookupIntersectionPageRequest, LookupPropertyIntersectionPageRequest,
-    LookupRangePageForLabelRequest, LookupRangePageRequest, LookupValuePostingCountPageRequest,
-    MAX_EQUALITY_INTERSECTION_ARMS, MAX_POSTING_PAGE_HITS, MAX_VALUE_POSTING_COUNT_PAGE_GROUPS,
-    PhysicalIndexId, PostingHit, PostingHitPage, PostingRangeRequest, PropertyPostingCursor,
-    ValuePostingCount, ValuePostingCountPage,
+    LookupEqualPageRequest, LookupIntersectionPageForLabelRequest, LookupIntersectionPageRequest,
+    LookupPropertyIntersectionPageRequest, LookupRangeIntersectionPageForLabelRequest,
+    LookupRangeIntersectionPageRequest, LookupRangePageForLabelRequest, LookupRangePageRequest,
+    LookupValuePostingCountPageRequest, MAX_EQUALITY_INTERSECTION_ARMS, MAX_POSTING_PAGE_HITS,
+    MAX_VALUE_POSTING_COUNT_PAGE_GROUPS, PhysicalIndexId, PostingHit, PostingHitPage,
+    PostingRangeRequest, PropertyPostingCursor, ValuePostingCount, ValuePostingCountPage,
 };
 
 use crate::facade::store::RouterStore;
@@ -479,11 +480,9 @@ impl RouterIndexLookup {
     }
 }
 
-/// One walk over a vertex property index, read a page at a time (ADR 0158).
+/// One page of a vertex property index walk (ADR 0158).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PropertyPageRequest {
-    pub physical_index_id: PhysicalIndexId,
-    pub property_id: u32,
     pub walk: PropertyWalk,
     /// Postings of vertices without this label are left out, inside the index canister.
     pub vertex_label_id: Option<u32>,
@@ -492,13 +491,32 @@ pub(crate) struct PropertyPageRequest {
     pub limit: u32,
 }
 
-/// The postings a [`PropertyPageRequest`] walks, in index key order.
+/// The postings a [`PropertyPageRequest`] walks, in the index's key order for the walk.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum PropertyWalk {
-    /// Those of one encoded value.
-    Equal(Vec<u8>),
-    /// Those in an encoded range.
-    Range(PostingRangeRequest),
+    /// Those of one encoded value of one property.
+    Equal {
+        physical_index_id: PhysicalIndexId,
+        property_id: u32,
+        value: Vec<u8>,
+    },
+    /// Those in an encoded range of one property.
+    Range {
+        physical_index_id: PhysicalIndexId,
+        property_id: u32,
+        range: PostingRangeRequest,
+    },
+    /// The vertices with every one of these values (`AND` of equalities).
+    Intersection(Vec<IndexEqualSpec>),
+    /// The vertices in the encoded range `[low, high)` of one property with every one of these
+    /// values (`AND` of a range and equalities).
+    RangeIntersection {
+        physical_index_id: PhysicalIndexId,
+        property_id: u32,
+        low: Vec<u8>,
+        high: Vec<u8>,
+        equal_specs: Vec<IndexEqualSpec>,
+    },
 }
 
 impl RouterIndexClient {
@@ -507,15 +525,20 @@ impl RouterIndexClient {
         req: PropertyPageRequest,
     ) -> Result<PostingHitPage, String> {
         let PropertyPageRequest {
-            physical_index_id,
-            property_id,
             walk,
             vertex_label_id,
             after,
             limit,
         } = req;
         match (walk, vertex_label_id) {
-            (PropertyWalk::Equal(value), None) => {
+            (
+                PropertyWalk::Equal {
+                    physical_index_id,
+                    property_id,
+                    value,
+                },
+                None,
+            ) => {
                 self.lookup_equal_page(LookupEqualPageRequest {
                     physical_index_id,
                     property_id,
@@ -525,7 +548,14 @@ impl RouterIndexClient {
                 })
                 .await
             }
-            (PropertyWalk::Equal(value), Some(vertex_label_id)) => {
+            (
+                PropertyWalk::Equal {
+                    physical_index_id,
+                    property_id,
+                    value,
+                },
+                Some(vertex_label_id),
+            ) => {
                 self.lookup_equal_page_for_label(LookupEqualPageForLabelRequest {
                     physical_index_id,
                     property_id,
@@ -536,7 +566,14 @@ impl RouterIndexClient {
                 })
                 .await
             }
-            (PropertyWalk::Range(range), None) => {
+            (
+                PropertyWalk::Range {
+                    physical_index_id,
+                    property_id,
+                    range,
+                },
+                None,
+            ) => {
                 self.lookup_range_page(LookupRangePageRequest {
                     physical_index_id,
                     property_id,
@@ -546,7 +583,14 @@ impl RouterIndexClient {
                 })
                 .await
             }
-            (PropertyWalk::Range(range), Some(vertex_label_id)) => {
+            (
+                PropertyWalk::Range {
+                    physical_index_id,
+                    property_id,
+                    range,
+                },
+                Some(vertex_label_id),
+            ) => {
                 self.lookup_range_page_for_label(LookupRangePageForLabelRequest {
                     physical_index_id,
                     property_id,
@@ -555,6 +599,68 @@ impl RouterIndexClient {
                     after,
                     limit,
                 })
+                .await
+            }
+            (PropertyWalk::Intersection(specs), None) => {
+                self.lookup_intersection_page(LookupIntersectionPageRequest {
+                    specs,
+                    after,
+                    limit,
+                })
+                .await
+            }
+            (PropertyWalk::Intersection(specs), Some(vertex_label_id)) => {
+                self.lookup_intersection_page_for_label(LookupIntersectionPageForLabelRequest {
+                    specs,
+                    vertex_label_id,
+                    after,
+                    limit,
+                })
+                .await
+            }
+            (
+                PropertyWalk::RangeIntersection {
+                    physical_index_id,
+                    property_id,
+                    low,
+                    high,
+                    equal_specs,
+                },
+                None,
+            ) => {
+                self.lookup_range_intersection_page(LookupRangeIntersectionPageRequest {
+                    range_physical_index_id: physical_index_id,
+                    range_property_id: property_id,
+                    low,
+                    high,
+                    equal_specs,
+                    after,
+                    limit,
+                })
+                .await
+            }
+            (
+                PropertyWalk::RangeIntersection {
+                    physical_index_id,
+                    property_id,
+                    low,
+                    high,
+                    equal_specs,
+                },
+                Some(vertex_label_id),
+            ) => {
+                self.lookup_range_intersection_page_for_label(
+                    LookupRangeIntersectionPageForLabelRequest {
+                        range_physical_index_id: physical_index_id,
+                        range_property_id: property_id,
+                        low,
+                        high,
+                        equal_specs,
+                        vertex_label_id,
+                        after,
+                        limit,
+                    },
+                )
                 .await
             }
         }

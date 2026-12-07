@@ -329,6 +329,28 @@ impl RouterIndexClient {
         }
     }
 
+    pub async fn lookup_range_intersection_page(
+        &self,
+        req: gleaph_graph_kernel::index::LookupRangeIntersectionPageRequest,
+    ) -> Result<PostingHitPage, String> {
+        #[cfg(target_family = "wasm")]
+        {
+            use ic_cdk::call::Call;
+
+            Call::bounded_wait(self.index_canister, "lookup_range_intersection_page")
+                .with_args(&(req,))
+                .await
+                .map_err(|e| format!("lookup_range_intersection_page: {e}"))?
+                .candid()
+                .map_err(|e| format!("lookup_range_intersection_page decode: {e}"))
+        }
+        #[cfg(not(target_family = "wasm"))]
+        {
+            let _ = req;
+            Err("lookup_range_intersection_page unavailable in native builds".into())
+        }
+    }
+
     pub async fn lookup_range_intersection_page_for_label(
         &self,
         req: LookupRangeIntersectionPageForLabelRequest,
