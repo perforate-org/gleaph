@@ -84,10 +84,12 @@ impl PagePosition {
 }
 
 /// Where a page of an index-anchored read ended (ADR 0158): the Router reads the index's postings
-/// in batches and seeds the shard with them, so its cursor names the posting its batch started
-/// after and, when the page ended inside that batch, where in it.
+/// in batches and seeds the shard with them, so its cursor names the walk (of the query's walks
+/// in turn, one per `IN` value) and the posting its batch started after and, when the page ended
+/// inside that batch, where in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexPagePosition {
+    walk: u32,
     batch_after: Option<IndexPosting>,
     resume: Option<BatchResume>,
 }
@@ -153,14 +155,25 @@ const HAS_BATCH_AFTER: u8 = 1;
 const HAS_RESUME: u8 = 2;
 
 impl IndexPagePosition {
-    /// The page starts in the batch after `batch_after` (the walk's start when `None`), at
-    /// `resume` inside it (the batch's start when `None`).
+    /// The page starts in walk `walk`, in the batch after `batch_after` (the walk's start when
+    /// `None`), at `resume` inside it (the batch's start when `None`).
     #[must_use]
-    pub const fn new(batch_after: Option<IndexPosting>, resume: Option<BatchResume>) -> Self {
+    pub const fn new(
+        walk: u32,
+        batch_after: Option<IndexPosting>,
+        resume: Option<BatchResume>,
+    ) -> Self {
         Self {
+            walk,
             batch_after,
             resume,
         }
+    }
+
+    /// Which of the query's index walks the page starts in.
+    #[must_use]
+    pub const fn walk(&self) -> u32 {
+        self.walk
     }
 
     /// The posting the page's first batch starts after.
@@ -175,7 +188,8 @@ impl IndexPagePosition {
         self.resume
     }
 
-    /// The opaque cursor a caller passes back for the next page: a flag byte, then the batch's
+    /// The opaque cursor a caller passes back for the next page: a flag byte, the walk (little
+    /// endian), then the batch's
     /// posting (value length little endian, value, encoded vertex), then the position in it
     /// (postings before it little endian, then the shard's position).
     #[must_use]
@@ -188,6 +202,7 @@ impl IndexPagePosition {
             flags |= HAS_RESUME;
         }
         let mut out = vec![flags];
+        out.extend_from_slice(&self.walk.to_le_bytes());
         if let Some(posting) = &self.batch_after {
             // An index key is far below 4 GiB (`MAX_INDEX_VALUE_KEY_BYTES`).
             let len = u32::try_from(posting.value.len()).unwrap_or(u32::MAX);
@@ -208,10 +223,12 @@ impl IndexPagePosition {
     ///
     /// [`PageCursorError`] when `bytes` is not a cursor of this layout.
     pub fn decode(bytes: &[u8], key: &ElementIdEncodingKey) -> Result<Self, PageCursorError> {
-        let (&flags, mut rest) = bytes.split_first().ok_or(PageCursorError)?;
+        let (&flags, rest) = bytes.split_first().ok_or(PageCursorError)?;
         if flags & !(HAS_BATCH_AFTER | HAS_RESUME) != 0 {
             return Err(PageCursorError);
         }
+        let (walk, mut rest) = rest.split_first_chunk::<4>().ok_or(PageCursorError)?;
+        let walk = u32::from_le_bytes(*walk);
         let batch_after = if flags & HAS_BATCH_AFTER == 0 {
             None
         } else {
@@ -241,6 +258,7 @@ impl IndexPagePosition {
             })
         };
         Ok(Self {
+            walk,
             batch_after,
             resume,
         })
@@ -307,11 +325,13 @@ mod tests {
             Some(posting(b"\x06abc\0\0", 77)),
         ] {
             for resume in [None, Some(BatchResume::new(4, position(5, 2)))] {
-                let cursor = IndexPagePosition::new(batch_after.clone(), resume);
-                assert_eq!(
-                    IndexPagePosition::decode(&cursor.encode(&key), &key),
-                    Ok(cursor)
-                );
+                for walk in [0, 3, u32::MAX] {
+                    let cursor = IndexPagePosition::new(walk, batch_after.clone(), resume);
+                    assert_eq!(
+                        IndexPagePosition::decode(&cursor.encode(&key), &key),
+                        Ok(cursor)
+                    );
+                }
             }
         }
     }
@@ -320,6 +340,7 @@ mod tests {
     fn malformed_index_cursors_are_rejected() {
         let key = ElementIdEncodingKey::host_test_fixture();
         let cursor = IndexPagePosition::new(
+            2,
             Some(posting(b"v", 1)),
             Some(BatchResume::new(1, position(2, 3))),
         )
@@ -333,7 +354,7 @@ mod tests {
         }
         assert_eq!(IndexPagePosition::decode(&[4], &key), Err(PageCursorError));
         assert_eq!(
-            IndexPagePosition::decode(&[0, 0], &key),
+            IndexPagePosition::decode(&[0, 0, 0, 0, 0, 0], &key),
             Err(PageCursorError)
         );
     }

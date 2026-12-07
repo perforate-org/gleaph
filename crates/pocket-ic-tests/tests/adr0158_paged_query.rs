@@ -138,39 +138,73 @@ fn index_pages(env: &FederationEnv, query: &str) -> Vec<Vec<(i64, String)>> {
     }
 }
 
+/// Which documents a case returns, from each one's rank and whether its kind is 'a'.
+type Keep = fn(&(i64, bool)) -> bool;
+/// The key the rows of a case come in, from a `(rank, title)` row.
+type OrderKey = fn(&(i64, String)) -> i64;
+
 #[test]
 fn an_index_anchored_query_pages_in_index_order() {
     let env = install_single_shard_federation();
     create_vertex_property_index(&env, "adr0158_rank", "PagedIdxDoc", "rank", "adr0158-index");
-    let ranks: Vec<i64> = (0..30).map(|n| n * 7 % 13).collect();
-    for (n, rank) in ranks.iter().enumerate() {
+    create_vertex_property_index(&env, "adr0158_kind", "PagedIdxDoc", "kind", "adr0158-kind");
+    // Each document's rank, and whether its kind is 'a' (the others are 'b').
+    let docs: Vec<(i64, bool)> = (0..30).map(|n| (n * 7 % 13, n % 3 == 0)).collect();
+    for (n, (rank, kind_a)) in docs.iter().enumerate() {
+        let kind = if *kind_a { "a" } else { "b" };
         gql_mutate_as_admin(
             &env,
-            &format!("INSERT (:PagedIdxDoc {{title: 'doc {n}', rank: {rank}}})"),
+            &format!("INSERT (:PagedIdxDoc {{title: 'doc {n}', rank: {rank}, kind: '{kind}'}})"),
             &format!("adr0158-idx-{n}"),
         );
     }
     gql_mutate_as_admin(
         &env,
-        "INSERT (:PagedIdxOther {title: 'other', rank: 5})",
+        "INSERT (:PagedIdxOther {title: 'other', rank: 5, kind: 'a'})",
         "adr0158-idx-other",
     );
 
-    let at_least_4: fn(i64) -> bool = |rank| rank >= 4;
-    let is_5: fn(i64) -> bool = |rank| rank == 5;
-    for (query, keep) in [
+    // What the walk the Router follows orders the rows by: the rank index's key, or vertex order
+    // within one indexed value (`doc N` was inserted N-th).
+    let by_rank: OrderKey = |(rank, _)| *rank;
+    let by_insertion: OrderKey = |(_, title)| {
+        title
+            .trim_start_matches("doc ")
+            .parse()
+            .expect("doc number")
+    };
+    let cases: [(&str, Keep, OrderKey); 5] = [
         (
             "MATCH (d:PagedIdxDoc) WHERE d.rank >= 4 RETURN d.rank AS rank, d.title AS title LIMIT 4",
-            at_least_4,
+            |(rank, _)| *rank >= 4,
+            by_rank,
         ),
         (
             "MATCH (d:PagedIdxDoc) WHERE d.rank = 5 RETURN d.rank AS rank, d.title AS title LIMIT 2",
-            is_5,
+            |(rank, _)| *rank == 5,
+            by_insertion,
         ),
-    ] {
+        (
+            "MATCH (d:PagedIdxDoc) WHERE d.rank IN [9, 1, 5] RETURN d.rank AS rank, d.title AS title LIMIT 2",
+            |(rank, _)| [1, 5, 9].contains(rank),
+            by_rank,
+        ),
+        (
+            "MATCH (d:PagedIdxDoc) WHERE d.rank = 5 AND d.kind = 'a' RETURN d.rank AS rank, d.title AS title LIMIT 1",
+            |(rank, kind_a)| *rank == 5 && *kind_a,
+            by_insertion,
+        ),
+        (
+            "MATCH (d:PagedIdxDoc) WHERE d.rank >= 4 AND d.kind = 'a' RETURN d.rank AS rank, d.title AS title LIMIT 3",
+            |(rank, kind_a)| *rank >= 4 && *kind_a,
+            // The planner walks the equality and filters the range.
+            by_insertion,
+        ),
+    ];
+    for (query, keep, order_key) in cases {
+        let expected = docs.iter().filter(|doc| keep(doc)).count();
         let pages = index_pages(&env, query);
         let rows = pages.concat();
-        let expected = ranks.iter().filter(|rank| keep(**rank)).count();
         assert_eq!(
             rows.len(),
             expected,
@@ -184,10 +218,11 @@ fn an_index_anchored_query_pages_in_index_order() {
             expected,
             "{query}: no document twice: {pages:?}"
         );
-        // The index walk, not the vertex scan, ordered the rows.
+        // The index walk ordered the rows.
         assert!(
-            rows.windows(2).all(|pair| pair[0].0 <= pair[1].0),
-            "{query}: rows in rank order: {pages:?}"
+            rows.windows(2)
+                .all(|pair| order_key(&pair[0]) <= order_key(&pair[1])),
+            "{query}: rows in walk order: {pages:?}"
         );
     }
 }
