@@ -54,9 +54,10 @@ canister, so a provider is then needed only for documents, with the same model (
 For such an index, the Rust SDK's opt-in `glev` feature is that provider: `fetch_model_image`
 downloads the image the deployment's active release carries from Provision (cached by its
 SHA-256), and `GlevEmbedder` runs it with glev-infer, the code the inference canister runs. The
-CLI wraps it as `gleaph embed text --vertices v.jsonl --property body --out e.jsonl`, whose output
-`gleaph embed ingest --model <model>` loads; the Router refuses vectors whose model is not the
-index's.
+CLI wraps it as `gleaph embed text --vertices v.jsonl --property body --out e.jsonl` (or
+`--query "MATCH (d:Doc) RETURN ELEMENT_ID(d) AS id, d.body AS body"` for vertices already in the
+graph), whose output names its model and image for `gleaph embed ingest` (or `--ingest` at once);
+the Router refuses vectors whose model is not the index's.
 
 Text is embedded whole, as overlapping passages (`GlevEmbedder::passages`: 510 content tokens, 64
 overlap): a vertex whose text fits one passage gets `values`, a longer one `passages`, and the

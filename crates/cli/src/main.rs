@@ -1368,28 +1368,22 @@ fn execute_embed(
     loaded: Option<&LoadedConfig>,
 ) -> Result<(), CliError> {
     match command {
-        EmbedCommand::Ingest(args) => {
-            let args = resolve_embed(args, env, loaded)?;
-            let project_root = loaded.and_then(|l| l.path.parent()).map(Path::to_path_buf);
-            let summary = embed::execute(&args, project_root.as_deref())?;
-            println!(
-                "embed ingest: {} applied, {} pending, {} failed",
-                summary.applied,
-                summary.pending,
-                summary.failures.len()
-            );
-            for (source_id, reason) in &summary.failures {
-                println!("failed {source_id}: {reason}");
-            }
-            if !summary.failures.is_empty() {
-                return Err(CliError::Message(format!(
-                    "{} embedding item(s) failed",
-                    summary.failures.len()
-                )));
-            }
-            Ok(())
-        }
+        EmbedCommand::Ingest(args) => run_embed_ingest(args, env, loaded),
         EmbedCommand::Text(mut args) => {
+            if args.query.is_some() || args.ingest.is_some() {
+                let remote = required_remote(
+                    args.canister.as_deref(),
+                    args.network.as_deref(),
+                    args.identity.as_deref(),
+                    args.fetch_root_key,
+                    env,
+                    loaded,
+                )?;
+                args.canister = Some(remote.canister);
+                args.network = Some(remote.network);
+                args.identity = remote.identity;
+                args.fetch_root_key = Some(remote.fetch_root_key);
+            }
             let network = args
                 .network
                 .clone()
@@ -1412,13 +1406,60 @@ fn execute_embed(
                  without text",
                 with.model, summary.embedded, summary.passages, summary.skipped
             );
-            println!(
-                "next: gleaph embed ingest --embeddings {} --model {} --model-image {image} ...",
-                args.out.display(),
-                with.model
-            );
-            Ok(())
+            let Some(embedding_name) = args.ingest else {
+                println!(
+                    "next: gleaph embed ingest --embeddings {} --embedding-name <index> ...",
+                    args.out.display()
+                );
+                return Ok(());
+            };
+            run_embed_ingest(
+                embed::EmbedIngestArgs {
+                    vertices: args.vertices,
+                    embeddings: args.out,
+                    canister: args.canister,
+                    graph: args.graph,
+                    embedding_name,
+                    model: None,
+                    model_image: None,
+                    job: args.job,
+                    network: args.network,
+                    identity: args.identity,
+                    fetch_root_key: args.fetch_root_key,
+                    state_file: args.state_file,
+                },
+                env,
+                loaded,
+            )
         }
+    }
+}
+
+/// `gleaph embed ingest`, and the second step of `gleaph embed text --ingest`.
+fn run_embed_ingest(
+    args: embed::EmbedIngestArgs,
+    env: &ConfigEnv,
+    loaded: Option<&LoadedConfig>,
+) -> Result<(), CliError> {
+    let args = resolve_embed(args, env, loaded)?;
+    let project_root = loaded.and_then(|l| l.path.parent()).map(Path::to_path_buf);
+    let summary = embed::execute(&args, project_root.as_deref())?;
+    println!(
+        "embed ingest: {} applied, {} pending, {} failed",
+        summary.applied,
+        summary.pending,
+        summary.failures.len()
+    );
+    for (vertex, reason) in &summary.failures {
+        println!("failed {vertex}: {reason}");
+    }
+    if summary.failures.is_empty() {
+        Ok(())
+    } else {
+        Err(CliError::Message(format!(
+            "{} embedding item(s) failed",
+            summary.failures.len()
+        )))
     }
 }
 

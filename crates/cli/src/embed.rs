@@ -2,11 +2,16 @@
 //! through Router's existing admin batch API (the ingestion path; the B案 decision keeps
 //! the durable bulk-load wire free of embedding bytes).
 //!
-//! The command runs strictly after a Completed bulk-load job: it re-reads the load's vertices
-//! NDJSON for the `source_id` order, pages the job's chunk receipts, and reconstructs the
-//! `source_id -> encoded vertex id` mapping by consuming `len(allocated_vertex_ids)` rows per
-//! receipt in `chunk_index` order — receipts are the only ground truth because Router commits
-//! budget-fitting prefixes. Every input is validated and digested before any remote call.
+//! A line names its vertex one of two ways. `vertex` is the vertex's encoded element id
+//! (`ELEMENT_ID(v)`, as `gleaph embed text --query` writes it) and goes to the Router as it is.
+//! `source_id` is a row of a bulk load's vertices NDJSON: the command then runs strictly after
+//! that Completed job, re-reads the vertices NDJSON for the `source_id` order, pages the job's
+//! chunk receipts, and reconstructs the `source_id -> encoded vertex id` mapping by consuming
+//! `len(allocated_vertex_ids)` rows per receipt in `chunk_index` order — receipts are the only
+//! ground truth because Router commits budget-fitting prefixes. A file `embed text` wrote starts
+//! with an `embedded_with` line naming the model and image, so `--model` and `--model-image` are
+//! only needed for files from elsewhere. Every input is validated and digested before any remote
+//! call.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -40,10 +45,12 @@ const STATUS_PAGE_SIZE: u32 = 64;
 /// `gleaph embed ingest` command-line arguments (mirrors the `load` remote conventions).
 #[derive(Debug, Args)]
 pub struct EmbedIngestArgs {
-    /// NDJSON vertices file in the same row order used for the completed bulk load.
+    /// NDJSON vertices file in the same row order used for the completed bulk load; needed only
+    /// for lines that name their vertex by `source_id`.
     #[arg(long, value_name = "FILE")]
-    pub vertices: PathBuf,
-    /// NDJSON embeddings rows: `{"source_id": "...", "values": [<number>...]}`.
+    pub vertices: Option<PathBuf>,
+    /// NDJSON embeddings rows: `{"source_id": "...", "values": [<number>...]}`, or `vertex` (the
+    /// element id in hex) in place of `source_id`.
     #[arg(long, value_name = "FILE")]
     pub embeddings: PathBuf,
     /// Router canister principal (required unless supplied by `GLEAPH_CANISTER` or `gleaph.toml`).
@@ -55,8 +62,9 @@ pub struct EmbedIngestArgs {
     /// Registered embedding (property) name; defaults to `embedding` (the DDL-interned name).
     #[arg(long, value_name = "NAME", default_value = "embedding")]
     pub embedding_name: String,
-    /// The model the embeddings come from, when the index names one (`OPTIONS { model: ... }`);
-    /// the Router rejects vectors whose model is not the index's.
+    /// The model the embeddings come from, when the index names one (`OPTIONS { model: ... }`)
+    /// and the file has no `embedded_with` line; the Router rejects vectors whose model is not
+    /// the index's.
     #[arg(long, value_name = "MODEL", value_parser = parse_model, requires = "model_image")]
     pub model: Option<EmbeddingModelId>,
     /// SHA-256 (hex) of the model image the embeddings come from, as `embed text` prints it. The
@@ -64,7 +72,8 @@ pub struct EmbedIngestArgs {
     #[arg(long, value_name = "SHA256", value_parser = parse_sha256, requires = "model")]
     pub model_image: Option<[u8; 32]>,
     /// Completed durable bulk-load job, as `SESSION:SEQ` (printed by `gleaph load`), whose
-    /// receipts define the id mapping. Defaults to the job the `--state-file` records.
+    /// receipts define the id mapping of `source_id` lines. Defaults to the job the
+    /// `--state-file` records.
     #[arg(long, value_name = "SESSION:SEQ", value_parser = crate::load::parse_job)]
     pub job: Option<BulkLoadJobId>,
     /// Network name (ic/local) or an HTTP(S) endpoint URL.
@@ -155,15 +164,56 @@ impl EmbedError {
 
 // ──── input model ────
 
+/// Which vertex an embeddings line belongs to.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum EmbeddingSubject {
+    /// A row of the bulk load's vertices NDJSON, resolved through the job's receipts.
+    Source(String),
+    /// The vertex's encoded element id, as `ELEMENT_ID(v)` returns it.
+    Vertex(Vec<u8>),
+}
+
+impl EmbeddingSubject {
+    /// How the vertex is named in messages: its `source_id`, or its element id in hex.
+    #[must_use]
+    pub fn label(&self) -> String {
+        match self {
+            Self::Source(source_id) => source_id.clone(),
+            Self::Vertex(id) => hex_digest(id),
+        }
+    }
+}
+
+/// The first line of an embeddings file `gleaph embed text` wrote: what the vectors were
+/// embedded with, so `ingest` needs no `--model` and `--model-image`.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EmbeddedWithLine {
+    pub(crate) embedded_with: EmbeddedWithFields,
+}
+
+/// The fields of [`EmbeddedWithLine`].
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EmbeddedWithFields {
+    /// The model, as DDL names it.
+    pub(crate) model: String,
+    /// The image's SHA-256 in hex.
+    pub(crate) model_image: String,
+}
+
 /// One line of the embeddings NDJSON, as `gleaph embed text` writes it and `ingest` reads it:
-/// one vector (`values`) or the vertex's passage vectors in order (`passages`), never both. The
-/// index ranks a vertex by its nearest passage (ADR 0152). `late` carries each passage's token
-/// vectors for `RERANK`, in the index's `late_interaction` format, concatenated in passage order
-/// (ADR 0157).
+/// the vertex (`source_id` or `vertex`, exactly one) and one vector (`values`) or the vertex's
+/// passage vectors in order (`passages`), never both. The index ranks a vertex by its nearest
+/// passage (ADR 0152). `late` carries each passage's token vectors for `RERANK`, in the index's
+/// `late_interaction` format, concatenated in passage order (ADR 0157).
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EmbeddingLine {
-    pub(crate) source_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) vertex: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) values: Option<Vec<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -174,21 +224,37 @@ pub(crate) struct EmbeddingLine {
 
 impl EmbeddingLine {
     /// A line for one vertex's vectors: `values` for one, `passages` for several.
-    pub(crate) fn new(source_id: String, mut vectors: Vec<Vec<f64>>) -> Self {
-        if vectors.len() == 1 {
-            Self {
-                source_id,
-                values: vectors.pop(),
-                passages: None,
-                late: None,
-            }
+    pub(crate) fn new(subject: EmbeddingSubject, mut vectors: Vec<Vec<f64>>) -> Self {
+        let (source_id, vertex) = match subject {
+            EmbeddingSubject::Source(source_id) => (Some(source_id), None),
+            EmbeddingSubject::Vertex(id) => (None, Some(hex_digest(&id))),
+        };
+        let (values, passages) = if vectors.len() == 1 {
+            (vectors.pop(), None)
         } else {
-            Self {
-                source_id,
-                values: None,
-                passages: Some(vectors),
-                late: None,
+            (None, Some(vectors))
+        };
+        Self {
+            source_id,
+            vertex,
+            values,
+            passages,
+            late: None,
+        }
+    }
+
+    /// The line's vertex, or why it names none or two.
+    fn subject(&self) -> Result<EmbeddingSubject, String> {
+        match (&self.source_id, &self.vertex) {
+            (Some(source_id), None) if !source_id.is_empty() => {
+                Ok(EmbeddingSubject::Source(source_id.clone()))
             }
+            (Some(_), None) => Err("source_id must not be empty".into()),
+            (None, Some(vertex)) => parse_hex(vertex)
+                .filter(|id| !id.is_empty())
+                .map(EmbeddingSubject::Vertex)
+                .ok_or_else(|| format!("vertex {vertex:?} is not a hex element id")),
+            _ => Err("give exactly one of source_id and vertex".into()),
         }
     }
 
@@ -213,8 +279,8 @@ impl EmbeddingLine {
 /// One validated NDJSON embedding row.
 #[derive(Clone, Debug)]
 pub struct EmbeddingRow {
-    /// The vertex's `source_id` in the vertices NDJSON.
-    pub source_id: String,
+    /// The vertex the row belongs to.
+    pub subject: EmbeddingSubject,
     /// The embedding vector components: one vector, or the vertex's passage vectors
     /// concatenated in order.
     pub values: Vec<f32>,
@@ -331,6 +397,18 @@ impl EmbedIngestTransport for RouterEmbedTransport {
 
 // ──── input reading and validation ────
 
+/// Bytes written as pairs of hex digits; `None` for anything else.
+fn parse_hex(text: &str) -> Option<Vec<u8>> {
+    let (pairs, rest) = text.as_bytes().as_chunks::<2>();
+    if !rest.is_empty() {
+        return None;
+    }
+    pairs
+        .iter()
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect()
+}
+
 fn hex_digest(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -341,15 +419,35 @@ fn hex_digest(bytes: &[u8]) -> String {
     out
 }
 
+/// A validated embeddings file.
+#[derive(Debug)]
+struct ScannedEmbeddings {
+    rows: Vec<EmbeddingRow>,
+    /// What the file's `embedded_with` line says the vectors were embedded with.
+    embedded_with: Option<(EmbeddingModelId, [u8; 32])>,
+}
+
+/// The `embedded_with` line `line` holds, if it is one.
+fn embedded_with_line(line: &str) -> Option<Result<(EmbeddingModelId, [u8; 32]), EmbedError>> {
+    let header: EmbeddedWithLine = serde_json::from_str(line).ok()?;
+    let fields = header.embedded_with;
+    Some(
+        parse_model(&fields.model)
+            .and_then(|model| Ok((model, parse_sha256(&fields.model_image)?)))
+            .map_err(|error| EmbedError::Artifact(format!("embedded_with line: {error}"))),
+    )
+}
+
 /// Read every NDJSON embedding row, validate structural rules, and digest the raw bytes.
 /// No remote call may happen before this succeeds.
-fn scan_embeddings(path: &Path) -> Result<(Vec<EmbeddingRow>, String), EmbedError> {
+fn scan_embeddings(path: &Path) -> Result<(ScannedEmbeddings, String), EmbedError> {
     let file = fs::File::open(path)
         .map_err(|error| EmbedError::Artifact(format!("read {path:?}: {error}")))?;
     let mut hasher = Sha256::new();
     let mut reader = BufReader::new(file);
     let mut rows: Vec<EmbeddingRow> = Vec::new();
-    let mut source_ids: HashSet<String> = HashSet::new();
+    let mut embedded_with = None;
+    let mut subjects: HashSet<EmbeddingSubject> = HashSet::new();
     let mut dimension: Option<usize> = None;
     let mut raw = String::new();
     let mut line_index = 0usize;
@@ -368,21 +466,37 @@ fn scan_embeddings(path: &Path) -> Result<(Vec<EmbeddingRow>, String), EmbedErro
             continue;
         }
 
+        if rows.is_empty()
+            && embedded_with.is_none()
+            && let Some(header) = embedded_with_line(line)
+        {
+            embedded_with = Some(header?);
+            continue;
+        }
         let row: EmbeddingLine = serde_json::from_str(line).map_err(|error| {
             EmbedError::Artifact(format!("parse {path:?} line {line_index}: {error}"))
         })?;
-        if row.source_id.is_empty() {
+        let subject = row.subject().map_err(|error| {
+            EmbedError::Artifact(format!("embeddings line {line_index}: {error}"))
+        })?;
+        if rows.first().is_some_and(|first| {
+            std::mem::discriminant(&first.subject) != std::mem::discriminant(&subject)
+        }) {
             return Err(EmbedError::Artifact(format!(
-                "embeddings line {line_index}: source_id must not be empty"
+                "embeddings line {line_index}: every line must name its vertex the same way \
+                 (source_id or vertex)"
             )));
         }
-        if !source_ids.insert(row.source_id.clone()) {
+        if !subjects.insert(subject.clone()) {
+            let field = match subject {
+                EmbeddingSubject::Source(_) => "source_id",
+                EmbeddingSubject::Vertex(_) => "vertex",
+            };
             return Err(EmbedError::Artifact(format!(
-                "duplicate embedding source_id {:?}",
-                row.source_id
+                "duplicate embedding {field} {:?}",
+                subject.label()
             )));
         }
-        let source_id = row.source_id.clone();
         let vectors = row.vectors().ok_or_else(|| {
             EmbedError::Artifact(format!(
                 "embeddings line {line_index}: give exactly one of values and passages"
@@ -435,7 +549,7 @@ fn scan_embeddings(path: &Path) -> Result<(Vec<EmbeddingRow>, String), EmbedErro
             )));
         }
         rows.push(EmbeddingRow {
-            source_id,
+            subject,
             values,
             late,
         });
@@ -443,7 +557,13 @@ fn scan_embeddings(path: &Path) -> Result<(Vec<EmbeddingRow>, String), EmbedErro
     if rows.is_empty() {
         return Err(EmbedError::Artifact("no embedding rows found".to_owned()));
     }
-    Ok((rows, hex_digest(&hasher.finalize())))
+    Ok((
+        ScannedEmbeddings {
+            rows,
+            embedded_with,
+        },
+        hex_digest(&hasher.finalize()),
+    ))
 }
 
 /// Read the ordered `source_id` stream from the load's vertices NDJSON. Duplicates are
@@ -547,14 +667,18 @@ pub fn resolve_embedding_ids(
     embeddings
         .iter()
         .map(|row| {
-            let encoded = id_by_source.get(&row.source_id).ok_or_else(|| {
+            let label = row.subject.label();
+            let encoded = match &row.subject {
+                EmbeddingSubject::Source(source_id) => id_by_source.get(source_id),
+                EmbeddingSubject::Vertex(_) => None,
+            }
+            .ok_or_else(|| {
                 EmbedError::Operator(format!(
-                    "embedding source_id {:?} has no allocated vertex id in the completed load",
-                    row.source_id
+                    "embedding source_id {label:?} has no allocated vertex id in the completed load"
                 ))
             })?;
             Ok(ResolvedEmbedding {
-                source_id: row.source_id.clone(),
+                label,
                 encoded_vertex_id: encoded.clone(),
                 values: row.values.clone(),
                 late: row.late.clone(),
@@ -563,11 +687,27 @@ pub fn resolve_embedding_ids(
         .collect()
 }
 
-/// One embedding resolved to its loaded vertex's opaque 8-byte encoded id.
+/// The rows of a file that names vertices by element id, as they go to the Router.
+fn direct_embeddings(embeddings: &[EmbeddingRow]) -> Vec<ResolvedEmbedding> {
+    embeddings
+        .iter()
+        .filter_map(|row| match &row.subject {
+            EmbeddingSubject::Vertex(id) => Some(ResolvedEmbedding {
+                label: row.subject.label(),
+                encoded_vertex_id: id.clone(),
+                values: row.values.clone(),
+                late: row.late.clone(),
+            }),
+            EmbeddingSubject::Source(_) => None,
+        })
+        .collect()
+}
+
+/// One embedding resolved to its vertex's opaque 8-byte encoded id.
 #[derive(Clone, Debug)]
 pub struct ResolvedEmbedding {
-    /// The vertex's `source_id` in the vertices NDJSON.
-    pub source_id: String,
+    /// The vertex as messages name it: its `source_id`, or its element id in hex.
+    pub label: String,
     /// The vertex's encoded id, from the job's receipts.
     pub encoded_vertex_id: Vec<u8>,
     /// The embedding vector components.
@@ -655,7 +795,7 @@ pub struct IngestSummary {
     pub applied: usize,
     /// Embeddings accepted but whose projection is still pending.
     pub pending: usize,
-    /// Rejected embeddings as `(source_id, Router reason)`.
+    /// Rejected embeddings as `(vertex label, Router reason)`.
     pub failures: Vec<(String, String)>,
 }
 
@@ -722,7 +862,7 @@ fn ingest_resolved<T: EmbedIngestTransport>(
                     VertexEmbeddingProjectionOutcome::Applied => summary.applied += 1,
                     VertexEmbeddingProjectionOutcome::Pending => summary.pending += 1,
                 },
-                Err(reason) => summary.failures.push((item.source_id.clone(), reason)),
+                Err(reason) => summary.failures.push((item.label.clone(), reason)),
             }
         }
         let percent = (summary.attempted.saturating_mul(100) / resolved.len()) as u8;
@@ -788,16 +928,44 @@ pub struct IngestPlan<'a> {
     pub graph_name: &'a str,
     /// Registered embedding (property) name.
     pub embedding_name: &'a str,
-    /// The model the embeddings come from; must be the index's model.
+    /// The model the embeddings come from; must be the index's model. The file's
+    /// `embedded_with` line supplies it when this is `None`.
     pub model: Option<EmbeddingModelId>,
     /// SHA-256 of the model image the embeddings come from; must be the index's, once recorded.
     pub model_image: Option<[u8; 32]>,
+    /// Where `source_id` lines find their vertices: the Completed bulk-load job whose receipts
+    /// define the id mapping, and its vertices NDJSON. `None` when the lines name element ids.
+    pub load: Option<LoadedVertices<'a>>,
+    /// NDJSON embeddings file.
+    pub embeddings_path: &'a Path,
+}
+
+/// A completed bulk load whose vertices `source_id` lines name.
+#[derive(Clone, Copy)]
+pub struct LoadedVertices<'a> {
     /// The Completed bulk-load job whose receipts define the id mapping.
     pub job: BulkLoadJobId,
     /// NDJSON vertices file, in the row order of the completed load.
     pub vertices_path: &'a Path,
-    /// NDJSON embeddings file.
-    pub embeddings_path: &'a Path,
+}
+
+/// The model and image the vectors were embedded with: the flags, else the file's
+/// `embedded_with` line; both, when they disagree, is an error.
+fn embedded_with(
+    plan: &IngestPlan<'_>,
+    file: Option<(EmbeddingModelId, [u8; 32])>,
+) -> Result<(Option<EmbeddingModelId>, Option<[u8; 32]>), EmbedError> {
+    match (plan.model.zip(plan.model_image), file) {
+        (Some(flags), Some(file)) if flags != file => Err(EmbedError::Usage(format!(
+            "--model {} --model-image {} disagree with the file's embedded_with line ({} {})",
+            flags.0.name(),
+            hex_digest(&flags.1),
+            file.0.name(),
+            hex_digest(&file.1)
+        ))),
+        (Some(flags), _) | (None, Some(flags)) => Ok((Some(flags.0), Some(flags.1))),
+        (None, None) => Ok((plan.model, plan.model_image)),
+    }
 }
 
 /// Validate inputs, reconstruct the id mapping from the completed job's receipts, and dispatch
@@ -815,10 +983,28 @@ pub fn run_with_transport<T: EmbedIngestTransport>(
     transport: &mut T,
 ) -> Result<IngestSummary, EmbedError> {
     // Everything below happens only after full validation and digestion of both inputs.
-    let (embeddings, _digest) = scan_embeddings(plan.embeddings_path)?;
-    let vertex_source_ids = read_vertex_source_ids(plan.vertices_path)?;
-    let receipts = completed_receipts(transport, Some(plan.graph_name), plan.job)?;
-    let resolved = resolve_embedding_ids(&vertex_source_ids, &receipts, &embeddings)?;
+    let (scanned, _digest) = scan_embeddings(plan.embeddings_path)?;
+    let (model, model_image) = embedded_with(plan, scanned.embedded_with)?;
+    let plan = &IngestPlan {
+        model,
+        model_image,
+        ..*plan
+    };
+    let resolved = match (scanned.rows.first().map(|row| &row.subject), plan.load) {
+        (Some(EmbeddingSubject::Source(_)), Some(load)) => {
+            let vertex_source_ids = read_vertex_source_ids(load.vertices_path)?;
+            let receipts = completed_receipts(transport, Some(plan.graph_name), load.job)?;
+            resolve_embedding_ids(&vertex_source_ids, &receipts, &scanned.rows)?
+        }
+        (Some(EmbeddingSubject::Source(_)), None) => {
+            return Err(EmbedError::Usage(
+                "the embeddings name vertices by source_id: pass the load's --vertices and its \
+                 --job (or --state-file)"
+                    .into(),
+            ));
+        }
+        _ => direct_embeddings(&scanned.rows),
+    };
     let tty = std::io::stdout().is_terminal();
     let mut progress = ProgressLine::new(tty);
     let summary = ingest_resolved(&resolved, transport, plan, &mut progress)?;
@@ -831,7 +1017,7 @@ pub fn run_with_transport<T: EmbedIngestTransport>(
 ///
 /// # Errors
 ///
-/// Returns [`EmbedError::Usage`] for a missing canister, graph, embedding name or job (or an
+/// Returns [`EmbedError::Usage`] for a missing canister, graph or embedding name (or an
 /// unreadable state file), [`EmbedError::Remote`] when the connection fails, and otherwise fails
 /// as [`run_with_transport`] does.
 pub fn execute(
@@ -852,7 +1038,13 @@ pub fn execute(
             "--graph is required: the vector index resolves through the logical graph name".into(),
         )
     })?;
-    let job = requested_job(args)?;
+    let load = match &args.vertices {
+        Some(vertices_path) => Some(LoadedVertices {
+            job: requested_job(args)?,
+            vertices_path,
+        }),
+        None => None,
+    };
 
     let mut transport = RouterEmbedTransport::connect(
         canister,
@@ -869,8 +1061,7 @@ pub fn execute(
         embedding_name: &args.embedding_name,
         model: args.model,
         model_image: args.model_image,
-        job,
-        vertices_path: &args.vertices,
+        load,
         embeddings_path: &args.embeddings,
     };
     run_with_transport(&plan, &mut transport)
@@ -937,7 +1128,7 @@ mod tests {
 
     fn embedding_row(source_id: &str, values: &[f32]) -> EmbeddingRow {
         EmbeddingRow {
-            source_id: source_id.to_owned(),
+            subject: EmbeddingSubject::Source(source_id.to_owned()),
             values: values.to_vec(),
             late: None,
         }
@@ -999,9 +1190,9 @@ mod tests {
         let resolved =
             resolve_embedding_ids(&vertices(), &receipts, &sample_embeddings()).expect("resolve");
         assert_eq!(resolved.len(), 2);
-        assert_eq!(resolved[0].source_id, "a");
+        assert_eq!(resolved[0].label, "a");
         assert_eq!(resolved[0].encoded_vertex_id, id(1).to_vec());
-        assert_eq!(resolved[1].source_id, "d");
+        assert_eq!(resolved[1].label, "d");
         assert_eq!(resolved[1].encoded_vertex_id, id(4).to_vec());
         assert_eq!(resolved[0].values, vec![0.25, -0.5]);
     }
@@ -1110,8 +1301,8 @@ mod tests {
 {"source_id":"b","passages":[[3.0,4.0],[5.0,6.0]]}
 "#,
         );
-        let (rows, _) = scan_embeddings(&path).expect("passages");
-        assert_eq!(rows[1].values, vec![3.0, 4.0, 5.0, 6.0]);
+        let (scanned, _) = scan_embeddings(&path).expect("passages");
+        assert_eq!(scanned.rows[1].values, vec![3.0, 4.0, 5.0, 6.0]);
         let path = write_embeddings(
             &temp_path("ragged_passage"),
             r#"{"source_id":"b","passages":[[3.0,4.0],[5.0]]}"#,
@@ -1130,12 +1321,79 @@ mod tests {
     }
 
     #[test]
+    fn scan_reads_the_embedded_with_line_and_element_id_lines() {
+        let sha = "ab".repeat(32);
+        let path = write_embeddings(
+            &temp_path("vertex"),
+            &format!(
+                "{{\"embedded_with\":{{\"model\":\"bekko-embedding-v1-a8m\",\"model_image\":\"{sha}\"}}}}\n\
+                 {{\"vertex\":\"0102030405060708\",\"values\":[1.0]}}\n"
+            ),
+        );
+        let (scanned, _) = scan_embeddings(&path).expect("scan");
+        let (model, image) = scanned.embedded_with.expect("embedded_with");
+        assert_eq!(model.name(), "bekko-embedding-v1-a8m");
+        assert_eq!(image, [0xab; 32]);
+        let resolved = direct_embeddings(&scanned.rows);
+        assert_eq!(resolved[0].encoded_vertex_id, vec![1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(resolved[0].label, "0102030405060708");
+
+        // Lines naming vertices both ways, a line naming both, and a bad id are refused.
+        for (tag, body, expected) in [
+            (
+                "mixed",
+                "{\"vertex\":\"01\",\"values\":[1.0]}\n{\"source_id\":\"a\",\"values\":[1.0]}\n",
+                "the same way",
+            ),
+            (
+                "both",
+                "{\"vertex\":\"01\",\"source_id\":\"a\",\"values\":[1.0]}\n",
+                "exactly one of source_id and vertex",
+            ),
+            (
+                "bad",
+                "{\"vertex\":\"0g\",\"values\":[1.0]}\n",
+                "not a hex element id",
+            ),
+        ] {
+            let path = write_embeddings(&temp_path(tag), body);
+            let error = scan_embeddings(&path).expect_err(tag).to_string();
+            assert!(error.contains(expected), "{tag}: {error}");
+        }
+    }
+
+    #[test]
+    fn flags_and_the_embedded_with_line_must_agree() {
+        let model = EmbeddingModelId::ALL[0];
+        let plan = |image: Option<[u8; 32]>| IngestPlan {
+            graph_name: "g",
+            embedding_name: "e",
+            model: image.map(|_| model),
+            model_image: image,
+            load: None,
+            embeddings_path: Path::new("e.jsonl"),
+        };
+        let file = Some((model, [1; 32]));
+        assert_eq!(
+            embedded_with(&plan(None), file).unwrap(),
+            (Some(model), Some([1; 32]))
+        );
+        assert_eq!(
+            embedded_with(&plan(Some([1; 32])), file).unwrap(),
+            (Some(model), Some([1; 32]))
+        );
+        assert!(embedded_with(&plan(Some([2; 32])), file).is_err());
+        assert_eq!(embedded_with(&plan(None), None).unwrap(), (None, None));
+    }
+
+    #[test]
     fn scan_digests_the_raw_bytes_for_state_identity() {
         let path = write_embeddings(
             &temp_path("digest"),
             "{\"source_id\":\"a\",\"values\":[1.0]}\n",
         );
-        let (rows, digest) = scan_embeddings(&path).expect("scan");
+        let (scanned, digest) = scan_embeddings(&path).expect("scan");
+        let rows = scanned.rows;
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].values, vec![1.0f32]);
         assert_eq!(digest.len(), 64, "digest must be sha256 hex");

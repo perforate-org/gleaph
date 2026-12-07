@@ -44,7 +44,8 @@ use gleaph_bulk_load_api::{
     BulkLoadEndpointV1, BulkLoadPublicStateV1, BulkLoadResponse, BulkLoadStatusPage,
 };
 use gleaph_cli::embed::{
-    AdminIngestVertexEmbeddingBatchArgs, EmbedIngestTransport, IngestPlan, run_with_transport,
+    AdminIngestVertexEmbeddingBatchArgs, EmbedIngestTransport, IngestPlan, LoadedVertices,
+    run_with_transport,
 };
 use gleaph_gql_ic::{GqlWireRows, wire::encode_gql_params_blob};
 use gleaph_graph_kernel::federation::{RouterError, ShardId};
@@ -439,8 +440,10 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
         embedding_name: EMBEDDING_NAME,
         model: None,
         model_image: None,
-        job: gleaph_pocket_ic_tests::bulk_job(&env, BULK_KEY),
-        vertices_path: &temp.join("vertices.jsonl"),
+        load: Some(LoadedVertices {
+            job: gleaph_pocket_ic_tests::bulk_job(&env, BULK_KEY),
+            vertices_path: &temp.join("vertices.jsonl"),
+        }),
         embeddings_path: &temp.join("embeddings.jsonl"),
     };
     let summary = run_with_transport(&plan, &mut AdminDirectTransport(&env)).expect("cli ingest");
@@ -587,6 +590,77 @@ fn load_ingest_and_prepared_search_return_the_expected_documents() {
     );
     assert_eq!(related_ids[0], &expected_d2, "the hit itself ranks first");
     assert!(related_ids.contains(&&expected_d1) && related_ids.contains(&&excluded_d3));
+
+    // A Document inserted with GQL, after the load, is embedded the way `gleaph embed text
+    // --query` does it: the query's pages name vertices by element id, and the file ingests
+    // without a load job.
+    gql_mutate_as_admin(
+        &env,
+        "INSERT (:Document {title: 'Inserted later', body: 'late body', is_public: TRUE})",
+        "vector-flow-insert-late",
+    );
+    let page_query = "MATCH (d:Document) WHERE d.title = 'Inserted later' OR d.title = 'Secret notes' \
+                      RETURN ELEMENT_ID(d) AS id, d.title AS title";
+    let mut late_lines = Vec::new();
+    let summary = gleaph_cli::embed::text::embed_query_rows(
+        |offset, limit| {
+            let result = gql_query_with_params_as_admin(
+                &env,
+                &gleaph_cli::embed::text::paged_query(page_query, offset, limit),
+                encode_gql_params_blob(Vec::new()).expect("no params"),
+            );
+            Ok(result.rows_blob.map_or_else(GqlWireRows::default, |blob| {
+                GqlWireRows::decode_blob(&blob).expect("decode rows")
+            }))
+        },
+        std::num::NonZeroUsize::new(1).expect("one row per page"),
+        &mut late_lines,
+        |texts| {
+            texts
+                .iter()
+                .map(|text| {
+                    let seed = if *text == "Inserted later" { 5 } else { 2 };
+                    Ok(vec![gleaph_sdk::embedding::glev::EmbeddedPassage {
+                        values: embedding_values(seed),
+                        start: 0,
+                        end: text.len(),
+                        late: None,
+                    }])
+                })
+                .collect()
+        },
+    )
+    .expect("embed query rows");
+    assert_eq!(summary.embedded, 2, "both documents, one page each");
+    std::fs::write(temp.join("late.jsonl"), &late_lines).expect("write late embeddings");
+    let plan = IngestPlan {
+        graph_name: GRAPH_NAME,
+        embedding_name: EMBEDDING_NAME,
+        model: None,
+        model_image: None,
+        load: None,
+        embeddings_path: &temp.join("late.jsonl"),
+    };
+    let summary = run_with_transport(&plan, &mut AdminDirectTransport(&env)).expect("ingest by id");
+    assert_eq!((summary.applied, summary.failures.len()), (2, 0));
+    let inserted = element_id_of("Inserted later");
+    let query_bytes: Vec<u8> = embedding_values(5)
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    let result = gql_query_with_params_as_admin(
+        &env,
+        "MATCH (d:Document) SEARCH d IN (VECTOR INDEX document_embedding FOR $query LIMIT 1) \
+         SCORE AS s RETURN ELEMENT_ID(d) AS document_id",
+        encode_gql_params_blob(vec![("query".to_string(), Value::Bytes(query_bytes))])
+            .expect("encode params"),
+    );
+    let rows = GqlWireRows::decode_blob(&result.rows_blob.expect("rows blob")).expect("decode");
+    assert_eq!(
+        rows.rows.first().map(|row| &row.columns[0].1),
+        Some(&inserted),
+        "the GQL-inserted document is found by its own vector"
+    );
 
     // DROP VECTOR INDEX retires the index on the shared vector canister, then removes the row.
     let index_id = first_index_id(&env);

@@ -14,3 +14,4 @@ The model is bekko-embedding-v1-a8m (MIT, ModernBERT, 4 layers, 384 dimensions, 
 - Changing an index's model needs a new index and a full re-embedding.
 - A text search fails with a typed error until an inference canister is bound and holds the model; vector-literal and anchor searches do not need it.
 - A release without an `EmbeddingModel` artifact installs inference canisters without a model.
+- Documents are embedded off-chain with the same image (`gleaph embed text`). It reads a load's vertices NDJSON or a read query whose first column is `ELEMENT_ID(v)`, so vertices inserted with GQL are embedded too; lines then name the vertex by element id and ingest without a load job. The file's first line names the model and image the Router checks.
