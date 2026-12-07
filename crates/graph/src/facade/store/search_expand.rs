@@ -107,7 +107,9 @@ mod tests {
             target_label_id: paper.raw(),
             hops,
         };
-        let one = store.search_expand(&args(ExpandHops::One)).expect("walk");
+        let one = store
+            .search_expand(&args(Some(ExpandHops::One)))
+            .expect("walk");
         let mut reached: Vec<u32> = one.candidates.iter().map(|c| c.local_vertex_id).collect();
         reached.sort_unstable();
         // The unlabeled neighbour and the hit itself are not papers, and one hop expands only
@@ -120,7 +122,9 @@ mod tests {
         );
         assert!(!one.truncated);
 
-        let two = store.search_expand(&args(ExpandHops::Two)).expect("walk");
+        let two = store
+            .search_expand(&args(Some(ExpandHops::Two)))
+            .expect("walk");
         let far_hit = two
             .candidates
             .iter()

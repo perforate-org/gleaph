@@ -1,17 +1,17 @@
 //! `SEARCH … EXPAND TO` (ADR 0156): the walk a graph shard runs from a search's hits.
 //!
 //! The Router sends a shard the hits it owns, best first, with their fused scores. The shard
-//! seeds a personalized page rank with the first [`EXPAND_SEEDS`] of them, walks the graph around
-//! them within the asked number of hops under an edge budget, and returns the vertices of the
-//! target label the walk reached, each with its page rank mass and whether it neighbours a seed.
-//! The Router scores those features; nothing here knows the weights.
+//! seeds a personalized page rank with the first [`EXPAND_SEEDS`] of them, approximates it by
+//! forward push (Andersen, Chung and Lang 2006) under an edge budget, and returns the vertices of
+//! the target label the push reached, each with its page rank estimate and whether it neighbours
+//! a seed. The Router scores those features; nothing here knows the weights.
 //!
-//! The walk follows the offline measurement in glev `experiments/graph_rag/stark-bounded.md`:
-//! page rank restricted to the seeds' neighbourhood with [`ITERATIONS`] iterations matched the
-//! whole-graph walk, but two hops reached most of the graph through hubs, so the reads are
-//! bounded by a per-vertex cap ([`NEIGHBOR_CAP`]) and a budget for the whole walk
-//! ([`EDGE_BUDGET`]) rather than by the hop count alone.
-
+//! A vertex pushes while its residual mass exceeds [`PUSH_EPSILON`] times its degree, so the
+//! edges one walk reads are bounded by about `1 / (PUSH_EPSILON · RESTART)` whatever the graph's
+//! size. The offline measurement in glev `experiments/graph_rag/stark-bounded.md` found push with
+//! `1e-5` as good as whole-graph page rank on a biomedical and a citation graph, reading about
+//! 25,000 edges per query on both; `1e-4` read a tenth and lost up to 2.8 MRR on the citation
+//! graph.
 use std::collections::HashMap;
 
 use candid::CandidType;
@@ -23,10 +23,10 @@ pub const EXPAND_SEEDS: usize = 20;
 pub const MAX_HITS: usize = 4_096;
 /// The most neighbours read of one vertex. A hub's edges past it are not read.
 pub const NEIGHBOR_CAP: u32 = 256;
-/// The most edges read for one walk, over every vertex expanded.
-pub const EDGE_BUDGET: u32 = 32_768;
-/// page rank iterations over the walked neighbourhood.
-pub const ITERATIONS: u32 = 5;
+/// The most edges read for one walk, over every vertex pushed from.
+pub const EDGE_BUDGET: u32 = 65_536;
+/// A vertex pushes while its residual exceeds this times its degree.
+pub const PUSH_EPSILON: f64 = 1e-5;
 /// The share of mass that returns to the seeds at each iteration.
 pub const RESTART: f64 = 0.15;
 /// The most reached vertices one shard returns.
@@ -104,8 +104,9 @@ pub struct SearchExpandArgs {
     pub hits: Vec<ExpandHit>,
     /// The label every returned vertex carries.
     pub target_label_id: u16,
-    /// How far the walk goes.
-    pub hops: ExpandHops,
+    /// How far from a seed a vertex may push; `None` leaves the reach to the push threshold and
+    /// the edge budget.
+    pub hops: Option<ExpandHops>,
 }
 
 /// A reached vertex of the target label and what the walk found about it.
@@ -152,176 +153,221 @@ pub trait Neighborhood {
     fn has_target_label(&mut self, vertex: u32) -> bool;
 }
 
-/// One vertex of the walked neighbourhood.
+impl ExpandHops {
+    /// The number of hops.
+    #[must_use]
+    pub const fn count(self) -> u8 {
+        match self {
+            Self::One => 1,
+            Self::Two => 2,
+        }
+    }
+}
+
+/// One vertex the push touched.
 struct Node {
     vertex: u32,
     /// Its whole degree; `0` for a vertex that is gone, which then neither sends nor keeps mass.
     degree: u32,
-    /// Its neighbours were read, so its edges are in the edge list from its side.
-    expanded: bool,
+    /// The fewest hops from a seed.
+    hop: u8,
+    /// Its neighbours as node indexes once read.
+    neighbors: Option<Vec<usize>>,
+    /// The page rank mass settled on it by its pushes.
+    pagerank: f64,
+    /// The mass it holds that it has not pushed on.
+    residual: f64,
+    queued: bool,
 }
 
-/// The neighbourhood read so far: vertices, and the edges read from expanded vertices as
-/// `(from, to)` node indexes.
-#[derive(Default)]
-struct Walked {
+/// The push's state: the vertices touched and the edges left to read.
+struct Push<'g, N> {
+    graph: &'g mut N,
     nodes: Vec<Node>,
     index: HashMap<u32, usize>,
-    edges: Vec<(usize, usize)>,
+    budget: u32,
+    truncated: bool,
+    scratch: Vec<u32>,
 }
 
-impl Walked {
-    fn node(&mut self, vertex: u32) -> usize {
-        let next = self.nodes.len();
-        *self.index.entry(vertex).or_insert_with(|| {
-            self.nodes.push(Node {
-                vertex,
-                degree: 0,
-                expanded: false,
-            });
-            next
-        })
-    }
-
-    /// Reads `at`'s neighbours under `cap` and returns the indexes of the vertices first seen.
-    fn expand<N: Neighborhood>(
-        &mut self,
-        graph: &mut N,
-        at: usize,
-        cap: u32,
-        scratch: &mut Vec<u32>,
-    ) -> Result<(u32, Vec<usize>), N::Error> {
-        scratch.clear();
-        let vertex = self.nodes[at].vertex;
-        let Some(degree) = graph.neighbors(vertex, cap, scratch)? else {
-            self.nodes[at].expanded = true;
-            return Ok((0, Vec::new()));
-        };
-        self.nodes[at].degree = degree;
-        self.nodes[at].expanded = true;
-        let mut first_seen = Vec::new();
-        for &neighbor in scratch.iter() {
-            let before = self.nodes.len();
-            let to = self.node(neighbor);
-            if to == before {
-                first_seen.push(to);
-            }
-            self.edges.push((at, to));
+impl<N: Neighborhood> Push<'_, N> {
+    /// The node of `vertex`, reading its degree when first touched.
+    fn node(&mut self, vertex: u32, hop: u8) -> Result<usize, N::Error> {
+        if let Some(&at) = self.index.get(&vertex) {
+            let node = &mut self.nodes[at];
+            node.hop = node.hop.min(hop);
+            return Ok(at);
         }
-        Ok((u32::try_from(scratch.len()).unwrap_or(u32::MAX), first_seen))
-    }
-
-    /// Expands the first hop's vertices by the mass the seeds send them, until `budget` edges
-    /// are read; answers whether the budget left some unexpanded.
-    fn expand_second_hop<N: Neighborhood>(
-        &mut self,
-        graph: &mut N,
-        level_one: &mut [usize],
-        restart: &[f64],
-        mut budget: u32,
-        scratch: &mut Vec<u32>,
-    ) -> Result<bool, N::Error> {
-        let mut mass = vec![0.0; self.nodes.len()];
-        for &(from, to) in &self.edges {
-            let degree = self.nodes[from].degree;
-            if degree > 0 {
-                mass[to] += restart[from] / f64::from(degree);
-            }
-        }
-        level_one.sort_by(|&a, &b| {
-            mass[b]
-                .total_cmp(&mass[a])
-                .then(self.nodes[a].vertex.cmp(&self.nodes[b].vertex))
+        let degree = self.graph.degree(vertex)?.unwrap_or(0);
+        let at = self.nodes.len();
+        self.nodes.push(Node {
+            vertex,
+            degree,
+            hop,
+            neighbors: None,
+            pagerank: 0.0,
+            residual: 0.0,
+            queued: false,
         });
-        for &at in level_one.iter() {
-            if budget == 0 {
-                return Ok(true);
-            }
-            let cap = NEIGHBOR_CAP.min(budget);
-            let (read, _) = self.expand(graph, at, cap, scratch)?;
-            budget = budget.saturating_sub(read);
+        self.index.insert(vertex, at);
+        Ok(at)
+    }
+
+    /// Reads `at`'s neighbours once, at most [`NEIGHBOR_CAP`] and within the budget; `false` when
+    /// the budget is spent.
+    fn read_neighbors(&mut self, at: usize) -> Result<bool, N::Error> {
+        if self.nodes[at].neighbors.is_some() {
+            return Ok(true);
         }
-        Ok(false)
+        if self.budget == 0 {
+            self.truncated = true;
+            return Ok(false);
+        }
+        let cap = NEIGHBOR_CAP.min(self.budget);
+        self.scratch.clear();
+        let vertex = self.nodes[at].vertex;
+        let degree = self.graph.neighbors(vertex, cap, &mut self.scratch)?;
+        let read = u32::try_from(self.scratch.len()).unwrap_or(u32::MAX);
+        self.truncated |= read == cap && cap < NEIGHBOR_CAP && degree.is_some_and(|d| d > cap);
+        self.budget = self.budget.saturating_sub(read);
+        let hop = self.nodes[at].hop.saturating_add(1);
+        let scratch = std::mem::take(&mut self.scratch);
+        let mut neighbors = Vec::with_capacity(scratch.len());
+        for &neighbor in &scratch {
+            neighbors.push(self.node(neighbor, hop)?);
+        }
+        self.scratch = scratch;
+        self.nodes[at].degree = degree.unwrap_or(0);
+        self.nodes[at].neighbors = Some(neighbors);
+        Ok(true)
+    }
+
+    fn wants_push(&self, at: usize) -> bool {
+        let node = &self.nodes[at];
+        node.degree > 0 && node.residual > PUSH_EPSILON * f64::from(node.degree)
     }
 }
 
-/// Walks from `hits` and returns the reached vertices of the target label.
+/// Pushes from `hits` and returns the reached vertices of the target label.
 ///
 /// # Errors
 ///
 /// The first error `graph` returns.
 pub fn expand<N: Neighborhood>(
     hits: &[ExpandHit],
-    hops: ExpandHops,
+    hops: Option<ExpandHops>,
     graph: &mut N,
 ) -> Result<SearchExpandResult, N::Error> {
-    let mut walked = Walked::default();
-    let mut truncated = false;
-    let mut scratch = Vec::new();
+    let mut push = Push {
+        graph,
+        nodes: Vec::new(),
+        index: HashMap::new(),
+        budget: EDGE_BUDGET,
+        truncated: false,
+        scratch: Vec::new(),
+    };
 
     // Seeds: the best hits with a positive score, weighted by it.
-    let seeds: Vec<(usize, f64)> = hits
+    let seeds: Vec<&ExpandHit> = hits
         .iter()
         .filter(|hit| hit.score.is_finite() && hit.score > 0.0)
         .take(EXPAND_SEEDS)
-        .map(|hit| (walked.node(hit.local_vertex_id), hit.score))
         .collect();
-    let total: f64 = seeds.iter().map(|&(_, weight)| weight).sum();
-    let mut restart = vec![0.0; walked.nodes.len()];
-    for &(at, weight) in &seeds {
-        restart[at] += weight / total;
+    let total: f64 = seeds.iter().map(|hit| hit.score).sum();
+    let mut seed_nodes = Vec::with_capacity(seeds.len());
+    for hit in &seeds {
+        let at = push.node(hit.local_vertex_id, 0)?;
+        push.nodes[at].residual += hit.score / total;
+        seed_nodes.push(at);
+    }
+    // Every seed's neighbours are read, so adjacency is known whatever the push does.
+    let mut adjacent: Vec<bool> = Vec::new();
+    for &at in &seed_nodes {
+        if push.read_neighbors(at)? {
+            for &to in push.nodes[at].neighbors.as_deref().unwrap_or_default() {
+                if adjacent.len() <= to {
+                    adjacent.resize(to + 1, false);
+                }
+                adjacent[to] = true;
+            }
+        }
     }
 
-    let mut budget = EDGE_BUDGET;
-    let mut level_one = Vec::new();
-    for &(at, _) in &seeds {
-        if walked.nodes[at].expanded {
+    let max_hop = hops.map(ExpandHops::count);
+    let mut queue: std::collections::VecDeque<usize> = std::collections::VecDeque::new();
+    for &at in &seed_nodes {
+        if push.wants_push(at) && !push.nodes[at].queued {
+            push.nodes[at].queued = true;
+            queue.push_back(at);
+        }
+    }
+    while let Some(at) = queue.pop_front() {
+        push.nodes[at].queued = false;
+        if max_hop.is_some_and(|max| push.nodes[at].hop >= max) || !push.wants_push(at) {
             continue;
         }
-        let cap = NEIGHBOR_CAP.min(budget);
-        let (read, first_seen) = walked.expand(graph, at, cap, &mut scratch)?;
-        truncated |= read == cap && cap < NEIGHBOR_CAP;
-        budget = budget.saturating_sub(read);
-        level_one.extend(first_seen);
-    }
-    let adjacent: Vec<usize> = walked.edges.iter().map(|&(_, to)| to).collect();
-
-    if hops == ExpandHops::Two {
-        truncated |=
-            walked.expand_second_hop(graph, &mut level_one, &restart, budget, &mut scratch)?;
-    }
-
-    // Every vertex not expanded still needs its whole degree to pass mass on.
-    for at in 0..walked.nodes.len() {
-        if !walked.nodes[at].expanded {
-            walked.nodes[at].degree = graph.degree(walked.nodes[at].vertex)?.unwrap_or(0);
+        if !push.read_neighbors(at)? {
+            break;
         }
+        let node = &mut push.nodes[at];
+        let residual = std::mem::take(&mut node.residual);
+        node.pagerank += RESTART * residual;
+        let share = (1.0 - RESTART) * residual / f64::from(node.degree);
+        let neighbors = node.neighbors.take().unwrap_or_default();
+        for &to in &neighbors {
+            push.nodes[to].residual += share;
+            if !push.nodes[to].queued && push.wants_push(to) {
+                push.nodes[to].queued = true;
+                queue.push_back(to);
+            }
+        }
+        push.nodes[at].neighbors = Some(neighbors);
     }
 
-    let pagerank = personalized_pagerank(&walked, &restart);
+    let truncated = push.truncated;
+    Ok(collect_candidates(
+        hits,
+        &push.nodes,
+        &adjacent,
+        push.graph,
+        truncated,
+    ))
+}
 
-    let mut is_adjacent = vec![false; walked.nodes.len()];
-    for at in adjacent {
-        is_adjacent[at] = true;
-    }
+/// The touched vertices of the target label by descending page rank, then the hits the push did
+/// not reach, at most [`MAX_CANDIDATES`] in all.
+fn collect_candidates<N: Neighborhood>(
+    hits: &[ExpandHit],
+    nodes: &[Node],
+    adjacent: &[bool],
+    graph: &mut N,
+    mut truncated: bool,
+) -> SearchExpandResult {
     let hit_scores: HashMap<u32, f64> = hits
         .iter()
         .map(|hit| (hit.local_vertex_id, hit.score))
         .collect();
-
-    let mut order: Vec<usize> = (0..walked.nodes.len()).collect();
+    let is_adjacent = |at: usize| adjacent.get(at).copied().unwrap_or(false);
+    // The settled mass plus what one more push would settle: still a lower bound on the vertex's
+    // page rank, and it gives the vertices at the hop limit, which never push, their share.
+    let estimate: Vec<f64> = nodes
+        .iter()
+        .map(|node| node.pagerank + RESTART * node.residual)
+        .collect();
+    let mut order: Vec<usize> = (0..nodes.len())
+        .filter(|&at| {
+            estimate[at] > 0.0 || is_adjacent(at) || hit_scores.contains_key(&nodes[at].vertex)
+        })
+        .collect();
     order.sort_by(|&a, &b| {
-        pagerank[b]
-            .total_cmp(&pagerank[a])
-            .then(walked.nodes[a].vertex.cmp(&walked.nodes[b].vertex))
+        estimate[b]
+            .total_cmp(&estimate[a])
+            .then(nodes[a].vertex.cmp(&nodes[b].vertex))
     });
     let mut candidates = Vec::new();
     let mut returned = std::collections::HashSet::new();
     for at in order {
-        let node = &walked.nodes[at];
-        if node.degree == 0 && !hit_scores.contains_key(&node.vertex) {
-            continue;
-        }
+        let node = &nodes[at];
         if candidates.len() == MAX_CANDIDATES {
             truncated = true;
             break;
@@ -333,12 +379,16 @@ pub fn expand<N: Neighborhood>(
         candidates.push(ExpandCandidate {
             local_vertex_id: node.vertex,
             hit_score: hit_scores.get(&node.vertex).copied().unwrap_or(0.0),
-            pagerank: pagerank[at],
-            adjacent: is_adjacent[at],
+            pagerank: estimate[at],
+            adjacent: is_adjacent(at),
         });
     }
-    // Hits the walk did not reach still compete on their own score.
+    // Hits the push did not reach still compete on their own score.
     for hit in hits {
+        if candidates.len() == MAX_CANDIDATES {
+            truncated = true;
+            break;
+        }
         if !returned.contains(&hit.local_vertex_id) && graph.has_target_label(hit.local_vertex_id) {
             returned.insert(hit.local_vertex_id);
             candidates.push(ExpandCandidate {
@@ -349,42 +399,10 @@ pub fn expand<N: Neighborhood>(
             });
         }
     }
-    Ok(SearchExpandResult {
+    SearchExpandResult {
         candidates,
         truncated,
-    })
-}
-
-/// `r ← (1 − RESTART)·A·D⁻¹·r + RESTART·s` over the walked neighbourhood, [`ITERATIONS`] times.
-/// An edge read from an expanded vertex carries mass both ways unless its far end was expanded
-/// too, whose own read carries the way back; mass sent outside the neighbourhood is lost.
-fn personalized_pagerank(walked: &Walked, restart: &[f64]) -> Vec<f64> {
-    let n = walked.nodes.len();
-    let mut rank: Vec<f64> = (0..n)
-        .map(|at| restart.get(at).copied().unwrap_or(0.0))
-        .collect();
-    let mut next = vec![0.0; n];
-    let share = |rank: &[f64], at: usize| {
-        let degree = walked.nodes[at].degree;
-        if degree == 0 {
-            0.0
-        } else {
-            rank[at] / f64::from(degree)
-        }
-    };
-    for _ in 0..ITERATIONS {
-        for (at, value) in next.iter_mut().enumerate() {
-            *value = RESTART * restart.get(at).copied().unwrap_or(0.0);
-        }
-        for &(from, to) in &walked.edges {
-            next[to] += (1.0 - RESTART) * share(&rank, from);
-            if !walked.nodes[to].expanded {
-                next[from] += (1.0 - RESTART) * share(&rank, to);
-            }
-        }
-        std::mem::swap(&mut rank, &mut next);
     }
-    rank
 }
 
 #[cfg(test)]
@@ -472,7 +490,12 @@ mod tests {
     fn a_vertex_two_hops_away_through_two_seeds_outranks_one_reached_once() {
         // Seeds 1 and 2 are authors; papers 10 and 11. 10 is written by both, 11 by one.
         let mut graph = Graph::new(&[(1, 10), (2, 10), (2, 11), (3, 11)], &[10, 11]);
-        let result = expand(&[hit(1, 1.0), hit(2, 1.0)], ExpandHops::One, &mut graph).unwrap();
+        let result = expand(
+            &[hit(1, 1.0), hit(2, 1.0)],
+            Some(ExpandHops::One),
+            &mut graph,
+        )
+        .unwrap();
         let ranks: BTreeMap<u32, f64> = result
             .candidates
             .iter()
@@ -484,19 +507,21 @@ mod tests {
     }
 
     #[test]
-    fn the_walk_matches_whole_graph_pagerank_when_the_neighbourhood_is_the_graph() {
-        // A path 1-2-3: two hops from 1 cover it, so the bounded walk is the exact one.
-        let edges = [(1, 2), (2, 3), (1, 4)];
-        let mut graph = Graph::new(&edges, &[1, 2, 3, 4]);
-        let result = expand(&[hit(1, 1.0)], ExpandHops::Two, &mut graph).unwrap();
-        let exact = dense_ppr(&graph, &[(1, 1.0)], ITERATIONS);
+    fn the_push_approximates_whole_graph_pagerank_within_its_threshold() {
+        // A small graph with a cycle and a tail; the push leaves at most epsilon times the degree
+        // unpushed at each vertex, so its estimate is within a small multiple of that.
+        let edges = [(1, 2), (2, 3), (3, 1), (3, 4), (4, 5), (1, 6)];
+        let mut graph = Graph::new(&edges, &[1, 2, 3, 4, 5, 6]);
+        let result = expand(&[hit(1, 2.0), hit(4, 1.0)], None, &mut graph).unwrap();
+        let exact = dense_ppr(&graph, &[(1, 2.0), (4, 1.0)], 200);
+        assert_eq!(result.candidates.len(), 6);
         for candidate in &result.candidates {
             let want = exact
                 .get(&candidate.local_vertex_id)
                 .copied()
                 .unwrap_or(0.0);
             assert!(
-                (candidate.pagerank - want).abs() < 1e-12,
+                candidate.pagerank <= want + 1e-12 && want - candidate.pagerank < 1e-3,
                 "vertex {}: {} vs {want}",
                 candidate.local_vertex_id,
                 candidate.pagerank
@@ -508,7 +533,12 @@ mod tests {
     fn only_vertices_of_the_target_label_come_back_with_unreached_hits() {
         let mut graph = Graph::new(&[(1, 10), (1, 20)], &[10, 30]);
         // 30 is a hit of the target label the walk never reaches.
-        let result = expand(&[hit(1, 1.0), hit(30, 0.5)], ExpandHops::One, &mut graph).unwrap();
+        let result = expand(
+            &[hit(1, 1.0), hit(30, 0.5)],
+            Some(ExpandHops::One),
+            &mut graph,
+        )
+        .unwrap();
         let ids: BTreeSet<u32> = result
             .candidates
             .iter()
@@ -532,14 +562,15 @@ mod tests {
             edges.push((2, 1_000 + leaf));
         }
         let mut graph = Graph::new(&edges, &[]);
-        let result = expand(&[hit(1, 1.0)], ExpandHops::Two, &mut graph).unwrap();
-        assert!(graph.reads <= 1 + NEIGHBOR_CAP);
+        let result = expand(&[hit(1, 1.0)], None, &mut graph).unwrap();
+        // The seed's edge, the hub's first NEIGHBOR_CAP leaves, and each leaf's edge back.
+        assert!(graph.reads <= 1 + 2 * NEIGHBOR_CAP);
         assert!(result.candidates.is_empty());
         assert!(!result.truncated, "the cap alone does not truncate");
     }
 
     #[test]
-    fn the_budget_stops_the_second_hop_and_says_so() {
+    fn the_budget_stops_the_push_and_says_so() {
         // Seed 1 neighbours many vertices that each have many neighbours.
         let mut edges = Vec::new();
         for middle in 0..200u32 {
@@ -549,7 +580,7 @@ mod tests {
             }
         }
         let mut graph = Graph::new(&edges, &[]);
-        let result = expand(&[hit(1, 1.0)], ExpandHops::Two, &mut graph).unwrap();
+        let result = expand(&[hit(1, 1.0)], None, &mut graph).unwrap();
         assert!(graph.reads <= EDGE_BUDGET);
         assert!(result.truncated);
     }
@@ -557,11 +588,53 @@ mod tests {
     #[test]
     fn hits_without_a_positive_score_do_not_seed() {
         let mut graph = Graph::new(&[(1, 10), (2, 11)], &[10, 11]);
-        let result = expand(&[hit(1, 1.0), hit(2, 0.0)], ExpandHops::One, &mut graph).unwrap();
+        let result = expand(
+            &[hit(1, 1.0), hit(2, 0.0)],
+            Some(ExpandHops::One),
+            &mut graph,
+        )
+        .unwrap();
         let eleven = result.candidates.iter().find(|c| c.local_vertex_id == 11);
         assert!(
             eleven.is_none(),
             "vertex 2 did not seed, so 11 was not reached"
         );
+    }
+
+    #[test]
+    fn hops_stop_the_push_at_that_distance() {
+        // A path 1-2-3-4: with one hop only the seed pushes, so 3 gets no mass.
+        let pagerank = |hops| {
+            let mut graph = Graph::new(&[(1, 2), (2, 3), (3, 4)], &[2, 3, 4]);
+            expand(&[hit(1, 1.0)], hops, &mut graph)
+                .unwrap()
+                .candidates
+                .iter()
+                .map(|c| (c.local_vertex_id, c.pagerank))
+                .collect::<BTreeMap<u32, f64>>()
+        };
+        let one = pagerank(Some(ExpandHops::One));
+        assert!(one[&2] > 0.0);
+        assert!(!one.contains_key(&3));
+        let two = pagerank(Some(ExpandHops::Two));
+        assert!(two[&3] > 0.0);
+        assert!(!two.contains_key(&4));
+        assert!(pagerank(None)[&4] > 0.0);
+    }
+
+    #[test]
+    fn the_push_reads_a_bounded_number_of_edges_on_a_large_graph() {
+        // A ring lattice of 200,000 vertices, degree 8: the push stops long before the budget.
+        let n = 200_000u32;
+        let mut edges = Vec::new();
+        for v in 0..n {
+            for k in 1..=4u32 {
+                edges.push((v, (v + k * 97) % n));
+            }
+        }
+        let mut graph = Graph::new(&edges, &[]);
+        let result = expand(&[hit(0, 1.0)], None, &mut graph).unwrap();
+        assert!(!result.truncated);
+        assert!(graph.reads < EDGE_BUDGET, "read {}", graph.reads);
     }
 }

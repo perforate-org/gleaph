@@ -3946,7 +3946,7 @@ const SEARCH_EXPAND_OUT_DEGREE: u32 = 12;
 const SEARCH_EXPAND_HUBS: u32 = 8;
 const SEARCH_EXPAND_HUB_OUT: u32 = 1_000;
 
-/// A graph whose two-hop neighbourhood of 20 seeds exceeds the walk's edge budget: every vertex
+/// A graph whose neighbourhood of 20 seeds exceeds the walk's edge budget: every vertex
 /// has 12 outgoing edges (about 24 in total), every other vertex carries the target label, and
 /// eight hubs with 1,000 more outgoing edges each sit next to the seeds.
 fn setup_search_expand_graph(store: &GraphStore) -> Vec<VertexId> {
@@ -3986,7 +3986,7 @@ fn setup_search_expand_graph(store: &GraphStore) -> Vec<VertexId> {
 
 fn search_expand_args(
     vertices: &[VertexId],
-    hops: gleaph_graph_kernel::search_expand::ExpandHops,
+    hops: Option<gleaph_graph_kernel::search_expand::ExpandHops>,
 ) -> gleaph_graph_kernel::search_expand::SearchExpandArgs {
     use gleaph_graph_kernel::search_expand::{ExpandHit, SearchExpandArgs};
     let hits = (0..50u32)
@@ -4009,7 +4009,7 @@ fn bench_search_expand_one_hop() -> canbench_rs::BenchResult {
     let vertices = setup_search_expand_graph(&store);
     let args = search_expand_args(
         &vertices,
-        gleaph_graph_kernel::search_expand::ExpandHops::One,
+        Some(gleaph_graph_kernel::search_expand::ExpandHops::One),
     );
     canbench_rs::bench_fn(|| {
         let _scope = canbench_rs::bench_scope("search_expand_one_hop");
@@ -4020,21 +4020,17 @@ fn bench_search_expand_one_hop() -> canbench_rs::BenchResult {
     })
 }
 
-/// 50 hits, 20 seeds, two hops until the 32,768-edge budget ends.
+/// 50 hits, 20 seeds, no hop limit: the push runs until its threshold or the edge budget.
 #[bench(raw)]
-fn bench_search_expand_two_hops_budget() -> canbench_rs::BenchResult {
+fn bench_search_expand_push() -> canbench_rs::BenchResult {
     let store = GraphStore::new();
     let vertices = setup_search_expand_graph(&store);
-    let args = search_expand_args(
-        &vertices,
-        gleaph_graph_kernel::search_expand::ExpandHops::Two,
-    );
+    let args = search_expand_args(&vertices, None);
     canbench_rs::bench_fn(|| {
-        let _scope = canbench_rs::bench_scope("search_expand_two_hops");
+        let _scope = canbench_rs::bench_scope("search_expand_push");
         let result = black_box(&store)
             .search_expand(black_box(&args))
             .expect("walk");
-        assert!(result.truncated, "two hops must reach the edge budget");
         black_box(result.candidates.len())
     })
 }

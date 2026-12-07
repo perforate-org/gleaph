@@ -690,7 +690,7 @@ const EXPAND_HIT_FLOOR: f64 = 0.05;
 struct ResolvedExpand {
     binding: String,
     label_id: VertexLabelId,
-    hops: ExpandHops,
+    hops: Option<ExpandHops>,
     limit: u32,
     weights: ExpandWeights,
 }
@@ -1477,7 +1477,7 @@ struct SearchShape {
 struct ExpandShape {
     binding: String,
     label_id: VertexLabelId,
-    hops: ExpandHops,
+    hops: Option<ExpandHops>,
     limit_expr: leaph_gql::ast::Expr,
     weights_expr: Option<leaph_gql::ast::Expr>,
 }
@@ -1819,10 +1819,10 @@ fn extract_shape_from_search_op(
             Ok(ExpandShape {
                 binding: expand.binding.to_string(),
                 label_id,
-                hops: match expand.hops {
+                hops: expand.hops.map(|hops| match hops {
                     leaph_gql_planner::plan::SearchExpandHops::One => ExpandHops::One,
                     leaph_gql_planner::plan::SearchExpandHops::Two => ExpandHops::Two,
-                },
+                }),
                 limit_expr: expand.limit.clone(),
                 weights_expr: expand.weights.clone(),
             })
@@ -10228,7 +10228,7 @@ mod tests {
         let shape = |limit| ExpandShape {
             binding: "p".into(),
             label_id: VertexLabelId::from_raw(1),
-            hops: ExpandHops::Two,
+            hops: Some(ExpandHops::Two),
             limit_expr: Expr::int(limit),
             weights_expr: None,
         };

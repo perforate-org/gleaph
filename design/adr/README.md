@@ -107,4 +107,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0153](0153-hybrid-search-fuses-normalized-scores-by-default.md) | Hybrid SEARCH fuses normalized scores by default, 0.7 vector to 0.3 TEXT |
 | [0154](0154-the-router-names-whole-elements-for-the-shard.md) | The Router sends every name for a plan that hands over whole elements |
 | [0155](0155-an-inference-canister-holds-two-model-images.md) | An inference canister holds two model images, and each vector index embeds with the one it recorded |
-| [0156](0156-search-expands-to-neighbours-by-a-bounded-walk.md) | SEARCH expands its hits to their neighbours by a bounded page rank walk |
+| [0156](0156-search-expands-to-neighbours-by-a-bounded-walk.md) | SEARCH expands its hits to their neighbours by a page rank push with a budget |
