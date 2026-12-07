@@ -5845,3 +5845,93 @@ fn paged_read_refuses_plans_that_cannot_resume() {
         );
     }
 }
+
+#[test]
+fn paged_seeds_run_in_the_order_sent_and_resume_inside_a_seed_rows() {
+    use crate::gql_execution_context::PageStart;
+    let store = GraphStore::new();
+    let mut sources = Vec::new();
+    for i in 0..3 {
+        let src = store
+            .insert_vertex_named(["PagedSeedSrc"], [("name", Value::Text(format!("s{i}")))])
+            .expect("insert");
+        for j in 0..2 {
+            let dst = store
+                .insert_vertex_named(
+                    ["PagedSeedDst"],
+                    [("name", Value::Text(format!("s{i}t{j}")))],
+                )
+                .expect("insert");
+            store
+                .insert_directed_edge_named(
+                    src,
+                    dst,
+                    Some("PagedSeedRel"),
+                    Vec::<(&str, Value)>::new(),
+                )
+                .expect("edge");
+        }
+        sources.push(src);
+    }
+    // The Router sends the seeds in index order, not vertex order, from the vertex the previous
+    // page ended on (ADR 0158).
+    let order = [sources[2], sources[0], sources[1]];
+    let plan =
+        plan_gql("MATCH (a:PagedSeedSrc)-[:PagedSeedRel]->(b) RETURN b.name AS name LIMIT 3");
+    let mut start = PageStart::First;
+    let mut pages = Vec::new();
+    loop {
+        let from = match start {
+            PageStart::First => 0,
+            PageStart::After(position) => order
+                .iter()
+                .position(|vertex| *vertex == position.anchor)
+                .expect("anchor was sent"),
+        };
+        let seeds = order[from..]
+            .iter()
+            .map(|vertex| PlanRow::single("a", PlanBinding::Vertex(*vertex)))
+            .collect();
+        let outcome = pollster::block_on(
+            crate::plan::query::executor::execute_plan_query_bindings_with_outcome(
+                &store,
+                crate::plan::query::executor::SeededPlan::router_seed(plan.ops(), seeds),
+                &params(),
+                None,
+                GqlExecutionContext {
+                    page: Some(start),
+                    ..GqlExecutionContext::default()
+                },
+            ),
+        )
+        .expect("page");
+        let rows = crate::plan::materialize_plan_rows(
+            &store,
+            &gleaph_graph_kernel::federation::ElementIdEncodingKey::host_test_fixture(),
+            crate::plan::ElementNames::new(None, None),
+            &outcome.rows,
+        )
+        .expect("materialize");
+        pages.push(
+            rows.iter()
+                .map(|row| match row.get("name") {
+                    Some(Value::Text(text)) => text.clone(),
+                    other => panic!("expected text, got {other:?}"),
+                })
+                .collect::<Vec<_>>(),
+        );
+        match outcome.next_page {
+            Some(position) => start = PageStart::After(position),
+            None => break,
+        }
+        assert!(pages.len() < 10, "paging does not terminate");
+    }
+    assert_eq!(
+        pages,
+        vec![
+            vec!["s2t0", "s2t1", "s0t0"],
+            vec!["s0t1", "s1t0", "s1t1"],
+            vec![],
+        ]
+    );
+}

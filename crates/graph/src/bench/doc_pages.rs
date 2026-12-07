@@ -1,6 +1,7 @@
 //! Pages of a 100k-vertex document scan, read the way `gleaph embed text --query` reads them:
 //! with `LIMIT 64 OFFSET m`, which skips the earlier pages' rows again on every page, and as
-//! paged reads (ADR 0158), which resume the scan where the previous page ended.
+//! paged reads (ADR 0158), which resume the scan where the previous page ended, and over one batch
+//! of index postings the Router seeds (`index_batch`), as an index-anchored page does.
 
 use super::{
     Expr, ExprKind, GqlExecutionContext, GraphStore, PhysicalPlan, PlanOp, Value, VertexId,
@@ -11,6 +12,8 @@ use canbench_rs::bench;
 
 const DOCS: u32 = 100_000;
 const PAGE_ROWS: i64 = 64;
+/// Postings the Router reads per index batch and seeds a page with.
+const INDEX_BATCH: usize = 256;
 
 fn lit_i64(value: i64) -> Expr {
     Expr::new(ExprKind::Literal(Value::Int64(value)))
@@ -97,6 +100,21 @@ fn bench_graph_doc_pages_100k() -> canbench_rs::BenchResult {
         ("doc_page_cursor_99936", after(last)),
     ];
 
+    // An index page is seeded from the posting it ended on; the plan's anchor is the seeds.
+    let index_batch = |n: usize| -> Vec<crate::plan::query::PlanRow> {
+        docs[n.saturating_sub(1)..(n + INDEX_BATCH).min(docs.len())]
+            .iter()
+            .map(|doc| {
+                crate::plan::query::PlanRow::single("d", crate::plan::PlanBinding::Vertex(*doc))
+            })
+            .collect()
+    };
+    let index_pages = [
+        ("doc_page_index_batch_first", 1, PageStart::First),
+        ("doc_page_index_batch_50k", middle, after(middle)),
+        ("doc_page_index_batch_99936", last, after(last)),
+    ];
+
     canbench_rs::bench_fn(|| {
         for (scope, plan) in &offsets {
             let _scope = canbench_rs::bench_scope(scope);
@@ -105,6 +123,23 @@ fn bench_graph_doc_pages_100k() -> canbench_rs::BenchResult {
         for (scope, start) in cursors {
             let _scope = canbench_rs::bench_scope(scope);
             run(black_box(&store), black_box(&cursor_plan), Some(start));
+        }
+        for (scope, n, start) in &index_pages {
+            let seeds = index_batch(*n);
+            let _scope = canbench_rs::bench_scope(scope);
+            let outcome =
+                pollster::block_on(crate::plan::execute_plan_query_bindings_with_outcome(
+                    black_box(&store),
+                    crate::plan::seed_anchor::SeededPlan::router_seed(cursor_plan.ops(), seeds),
+                    &params(),
+                    None,
+                    GqlExecutionContext {
+                        page: Some(*start),
+                        ..GqlExecutionContext::default()
+                    },
+                ))
+                .expect("index page");
+            assert_eq!(outcome.rows.len(), PAGE_ROWS as usize);
         }
     })
 }

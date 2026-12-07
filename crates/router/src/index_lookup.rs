@@ -11,10 +11,11 @@ use gleaph_graph_kernel::index::{
     EdgePostingHit, IndexEqualSpec, IndexIntersectionRequest, IndexIntersectionResult,
     IndexLabelIntersectionRequest, IndexSubject, LabelIntersectionPageRequest,
     LabelLookupPageRequest, LabelLookupPageResult, LookupEdgeEqualPageRequest,
-    LookupEdgeRangePageRequest, LookupEqualBatchRequest, LookupEqualPageRequest,
-    LookupIntersectionPageRequest, LookupPropertyIntersectionPageRequest, LookupRangePageRequest,
-    LookupValuePostingCountPageRequest, MAX_EQUALITY_INTERSECTION_ARMS, MAX_POSTING_PAGE_HITS,
-    MAX_VALUE_POSTING_COUNT_PAGE_GROUPS, PhysicalIndexId, PostingHit, PostingRangeRequest,
+    LookupEdgeRangePageRequest, LookupEqualBatchRequest, LookupEqualPageForLabelRequest,
+    LookupEqualPageRequest, LookupIntersectionPageRequest, LookupPropertyIntersectionPageRequest,
+    LookupRangePageForLabelRequest, LookupRangePageRequest, LookupValuePostingCountPageRequest,
+    MAX_EQUALITY_INTERSECTION_ARMS, MAX_POSTING_PAGE_HITS, MAX_VALUE_POSTING_COUNT_PAGE_GROUPS,
+    PhysicalIndexId, PostingHit, PostingHitPage, PostingRangeRequest, PropertyPostingCursor,
     ValuePostingCount, ValuePostingCountPage,
 };
 
@@ -478,6 +479,88 @@ impl RouterIndexLookup {
     }
 }
 
+/// One walk over a vertex property index, read a page at a time (ADR 0158).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PropertyPageRequest {
+    pub physical_index_id: PhysicalIndexId,
+    pub property_id: u32,
+    pub walk: PropertyWalk,
+    /// Postings of vertices without this label are left out, inside the index canister.
+    pub vertex_label_id: Option<u32>,
+    /// The posting the page starts after; `None` for the walk's start.
+    pub after: Option<PropertyPostingCursor>,
+    pub limit: u32,
+}
+
+/// The postings a [`PropertyPageRequest`] walks, in index key order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PropertyWalk {
+    /// Those of one encoded value.
+    Equal(Vec<u8>),
+    /// Those in an encoded range.
+    Range(PostingRangeRequest),
+}
+
+impl RouterIndexClient {
+    async fn lookup_property_page(
+        &self,
+        req: PropertyPageRequest,
+    ) -> Result<PostingHitPage, String> {
+        let PropertyPageRequest {
+            physical_index_id,
+            property_id,
+            walk,
+            vertex_label_id,
+            after,
+            limit,
+        } = req;
+        match (walk, vertex_label_id) {
+            (PropertyWalk::Equal(value), None) => {
+                self.lookup_equal_page(LookupEqualPageRequest {
+                    physical_index_id,
+                    property_id,
+                    value,
+                    after,
+                    limit,
+                })
+                .await
+            }
+            (PropertyWalk::Equal(value), Some(vertex_label_id)) => {
+                self.lookup_equal_page_for_label(LookupEqualPageForLabelRequest {
+                    physical_index_id,
+                    property_id,
+                    value,
+                    vertex_label_id,
+                    after,
+                    limit,
+                })
+                .await
+            }
+            (PropertyWalk::Range(range), None) => {
+                self.lookup_range_page(LookupRangePageRequest {
+                    physical_index_id,
+                    property_id,
+                    range,
+                    after,
+                    limit,
+                })
+                .await
+            }
+            (PropertyWalk::Range(range), Some(vertex_label_id)) => {
+                self.lookup_range_page_for_label(LookupRangePageForLabelRequest {
+                    physical_index_id,
+                    property_id,
+                    range,
+                    vertex_label_id,
+                    after,
+                    limit,
+                })
+                .await
+            }
+        }
+    }
+}
+
 pub(crate) trait IndexLookup {
     fn lookup_equal(
         &self,
@@ -574,9 +657,22 @@ pub(crate) trait IndexLookup {
         vertex_label_id: u32,
         min_count: u64,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<ValuePostingCount>, String>> + '_>>;
+
+    /// One page of a vertex property index walk, in index key order (ADR 0158).
+    fn lookup_property_page(
+        &self,
+        req: PropertyPageRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<PostingHitPage, String>> + '_>>;
 }
 
 impl IndexLookup for RouterIndexClient {
+    fn lookup_property_page(
+        &self,
+        req: PropertyPageRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<PostingHitPage, String>> + '_>> {
+        Box::pin(Self::lookup_property_page(self, req))
+    }
+
     fn lookup_equal(
         &self,
         physical_index_id: PhysicalIndexId,
@@ -713,6 +809,20 @@ impl IndexLookup for RouterIndexClient {
 }
 
 impl IndexLookup for RouterIndexLookup {
+    fn lookup_property_page(
+        &self,
+        req: PropertyPageRequest,
+    ) -> Pin<Box<dyn Future<Output = Result<PostingHitPage, String>> + '_>> {
+        let principal = self.require_single_target("a paged index read");
+        Box::pin(async move {
+            let mut page = RouterIndexClient::new(principal?)
+                .lookup_property_page(req)
+                .await?;
+            page.hits = self.retain_live_vertex_hits(page.hits);
+            Ok(page)
+        })
+    }
+
     fn lookup_equal(
         &self,
         physical_index_id: PhysicalIndexId,

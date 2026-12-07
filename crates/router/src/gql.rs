@@ -4773,6 +4773,8 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
         ));
     }
     let mut _instr_logger = PrepareInstrLogger::new(client_mutation_key);
+    // ADR 0158: the index batch an index-anchored page runs over, which makes its cursor.
+    let mut index_page: Option<crate::index_page::IndexPage> = None;
     let has_dml = plans.iter().any(PhysicalPlan::has_dml);
     // ADR 0029: a completely-new INSERT-only write has no index anchor and
     // no existing-state reads, so it is placed on the graph's latest shard rather than rejected.
@@ -5058,8 +5060,8 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
     } else {
         let seed_anchors = match SeedAnchorSet::from_plans(plans, pmap, store, stats) {
             // ADR 0158: a page resumes the shard's own label postings (ADR 0123), so its label
-            // anchors are not read from the index; an index anchor stays a seed, which the shard
-            // refuses to page.
+            // anchors are not read from the index; a property index anchor seeds the page with
+            // one batch of its walk (`read_index_page`).
             Ok(Some(seed_anchors)) if page.is_some() && seed_anchors.is_label_only() => None,
             Ok(seed_anchors) => seed_anchors,
             Err(err) => {
@@ -5084,16 +5086,28 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                     )
                 )]
                 let mut _scalar_seed_metrics = SeedResolutionMetrics::default();
-                let hits = match resolve_seed_hits_from_anchors(
-                    index,
-                    set.anchors(),
-                    &shard_ids,
-                    preflight,
-                    &mut _scalar_seed_metrics,
-                )
-                .await
-                .map_err(RouterError::InvalidArgument)
-                {
+                // ADR 0158: an index page reads one batch of the index walk, not every posting.
+                let hits = match page {
+                    Some(request) => read_index_page(index, &set, request, store, graph_id)
+                        .await
+                        .map(|read| {
+                            let hits = read
+                                .as_ref()
+                                .map_or_else(Vec::new, |read| read.hits().to_vec());
+                            index_page = read;
+                            SeedHits::Vertices(hits)
+                        }),
+                    None => resolve_seed_hits_from_anchors(
+                        index,
+                        set.anchors(),
+                        &shard_ids,
+                        preflight,
+                        &mut _scalar_seed_metrics,
+                    )
+                    .await
+                    .map_err(RouterError::InvalidArgument),
+                };
+                let hits = match hits {
                     Ok(hits) => hits,
                     Err(err) => {
                         release_routing_if_owner(
@@ -5105,6 +5119,15 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                         return Err(err);
                     }
                 };
+                if let Some(read) = &index_page
+                    && hits.is_empty()
+                {
+                    // The walk had no postings for this page; the next one may.
+                    let key = store.graph_element_id_encoding_key(graph_id)?;
+                    let mut result = GqlQueryResult::row_count_only(0);
+                    result.next_page = read.next(None)?.map(|next| next.encode(&key));
+                    return Ok(PrepareOutcome::Early(result));
+                }
                 if hits.is_empty() {
                     if let (Some(key), Some(id)) = (mutation_key.as_ref(), mutation_id) {
                         store.record_router_mutation_completed_without_shards(
@@ -5431,9 +5454,47 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
             params: params.to_vec(),
             mode,
             plans: plans.to_vec(),
-            page: page.cloned(),
+            page: match &index_page {
+                Some(read) => Some(PageRequest {
+                    after: read.shard_resume().map(|at| {
+                        at.encode(&gleaph_graph_kernel::federation::ElementIdEncodingKey(
+                            element_id_encoding_key,
+                        ))
+                    }),
+                }),
+                None => page.cloned(),
+            },
+            index_page,
         },
     )))
+}
+
+/// The batch of the index walk that answers `set` which the page `request` runs over; `None` when
+/// no posting can match (ADR 0158).
+async fn read_index_page<I: IndexLookup + ?Sized>(
+    index: &I,
+    set: &SeedAnchorSet,
+    request: &PageRequest,
+    store: &RouterStore,
+    graph_id: GraphId,
+) -> Result<Option<crate::index_page::IndexPage>, RouterError> {
+    let Some(walk) = crate::index_page::IndexPageWalk::from_seed_set(set)? else {
+        return Ok(None);
+    };
+    let start = match &request.after {
+        Some(cursor) => Some(
+            gleaph_graph_kernel::page::IndexPagePosition::decode(
+                cursor,
+                &store.graph_element_id_encoding_key(graph_id)?,
+            )
+            .map_err(|error| RouterError::InvalidArgument(error.to_string()))?,
+        ),
+        None => None,
+    };
+    walk.read(index, start.as_ref())
+        .await
+        .map(Some)
+        .map_err(RouterError::InvalidArgument)
 }
 
 /// Dispatch one nonempty Graph group from a prepared mutation.
@@ -6031,8 +6092,10 @@ async fn dispatch_plan_blob_with_index_and_batch<I: IndexLookup + ?Sized>(
     .await?;
     match prepared {
         PrepareOutcome::Early(result) => Ok(result),
-        PrepareOutcome::Prepared(prepared) => {
-            execute_prepared_mutation(
+        PrepareOutcome::Prepared(mut prepared) => {
+            let index_page = prepared.index_page.take();
+            let key = prepared.element_id_encoding_key;
+            let result = execute_prepared_mutation(
                 *prepared,
                 store,
                 caller,
@@ -6040,9 +6103,30 @@ async fn dispatch_plan_blob_with_index_and_batch<I: IndexLookup + ?Sized>(
                 client_mutation_key,
                 preflight,
             )
-            .await
+            .await?;
+            match index_page {
+                Some(read) => index_page_result(result, &read, &key),
+                None => Ok(result),
+            }
         }
     }
+}
+
+/// An index-anchored page's result with its cursor: the shard said where in the batch it ended,
+/// and the batch makes that a place in the index walk (ADR 0158).
+fn index_page_result(
+    mut result: GqlQueryResult,
+    read: &crate::index_page::IndexPage,
+    key: &gleaph_graph_kernel::federation::ElementIdEncodingKey,
+) -> Result<GqlQueryResult, RouterError> {
+    let ended = result
+        .next_page
+        .as_deref()
+        .map(|cursor| gleaph_graph_kernel::page::PagePosition::decode(cursor, key))
+        .transpose()
+        .map_err(|error| RouterError::Internal(error.to_string()))?;
+    result.next_page = read.next(ended)?.map(|next| next.encode(key));
+    Ok(result)
 }
 
 /// Attach an ADR 0029 mutation token when one was issued for this dispatch.
@@ -9806,6 +9890,18 @@ mod tests {
     }
 
     impl IndexLookup for FakeIndex {
+        fn lookup_property_page(
+            &self,
+            _req: crate::index_lookup::PropertyPageRequest,
+        ) -> Pin<
+            Box<
+                dyn Future<Output = Result<gleaph_graph_kernel::index::PostingHitPage, String>>
+                    + '_,
+            >,
+        > {
+            Box::pin(async { Err("this fake does not walk property pages".into()) })
+        }
+
         fn lookup_equal(
             &self,
             _physical_index_id: PhysicalIndexId,
@@ -9961,6 +10057,18 @@ mod tests {
     }
 
     impl IndexLookup for LabelIntersectionFakeIndex {
+        fn lookup_property_page(
+            &self,
+            _req: crate::index_lookup::PropertyPageRequest,
+        ) -> Pin<
+            Box<
+                dyn Future<Output = Result<gleaph_graph_kernel::index::PostingHitPage, String>>
+                    + '_,
+            >,
+        > {
+            Box::pin(async { Err("this fake does not walk property pages".into()) })
+        }
+
         fn lookup_equal(
             &self,
             _physical_index_id: PhysicalIndexId,
@@ -10193,6 +10301,18 @@ mod tests {
     }
 
     impl IndexLookup for CompoundSeedFakeIndex {
+        fn lookup_property_page(
+            &self,
+            _req: crate::index_lookup::PropertyPageRequest,
+        ) -> Pin<
+            Box<
+                dyn Future<Output = Result<gleaph_graph_kernel::index::PostingHitPage, String>>
+                    + '_,
+            >,
+        > {
+            Box::pin(async { Err("this fake does not walk property pages".into()) })
+        }
+
         fn lookup_equal(
             &self,
             _physical_index_id: PhysicalIndexId,
@@ -12008,6 +12128,18 @@ mod tests {
     }
 
     impl IndexLookup for RangeRecordingIndex {
+        fn lookup_property_page(
+            &self,
+            _req: crate::index_lookup::PropertyPageRequest,
+        ) -> Pin<
+            Box<
+                dyn Future<Output = Result<gleaph_graph_kernel::index::PostingHitPage, String>>
+                    + '_,
+            >,
+        > {
+            Box::pin(async { Err("this fake does not walk property pages".into()) })
+        }
+
         fn lookup_equal(
             &self,
             _physical_index_id: PhysicalIndexId,

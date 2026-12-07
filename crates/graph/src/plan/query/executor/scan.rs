@@ -14,7 +14,8 @@ pub(crate) use index::{
     execute_node_scan, resolve_edge_equality_probe_payloads,
 };
 pub(crate) use streaming::{
-    execute_limited_streaming_prefix, execute_page_prefix, limited_streaming_prefix_limit_idx,
+    PageSource, execute_limited_streaming_prefix, execute_page_prefix,
+    limited_streaming_prefix_limit_idx,
 };
 
 /// The vertices a `NodeScan` of `variable` binds on `row`, in id order from `from` on: live
