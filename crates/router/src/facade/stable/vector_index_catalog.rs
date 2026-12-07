@@ -328,6 +328,23 @@ pub(crate) struct VectorIndexDefinition {
     pub(crate) target: Option<VectorIndexTarget>,
 }
 
+impl VectorIndexDefRecord {
+    /// What the Graph and Vector canisters need to sync this index's embeddings: the one mapping
+    /// from a definition to its sync spec, for the catalog pushed to shards and for ingestion.
+    pub(crate) fn spec(&self) -> IndexedEmbeddingSpec {
+        IndexedEmbeddingSpec {
+            embedding_name_id: self.embedding_name_id.raw(),
+            index_id: self.index_id,
+            kind: self.kind,
+            metric: self.metric,
+            encoding: self.encoding,
+            dims: self.dims,
+            labels: self.labels.clone(),
+            late: self.late,
+        }
+    }
+}
+
 /// Register a new vector-index definition. The embedding is identified by an already-interned
 /// [`EmbeddingNameId`] (resolved by name via [`super::embedding_name_catalog`]). Validation goes
 /// through [`preflight_register`] (anonymous target rejected, conflicts/no-ops handled); the
@@ -781,16 +798,7 @@ pub(crate) fn to_indexed_embedding_catalog(
         map.range((Bound::Included(start), graph_upper(graph_id)))
             .map(|entry| entry.value())
             .filter(|def| def.target.is_some() && def.lifecycle == VectorIndexLifecycle::Active)
-            .map(|def| IndexedEmbeddingSpec {
-                embedding_name_id: def.embedding_name_id.raw(),
-                index_id: def.index_id,
-                kind: def.kind,
-                metric: def.metric,
-                encoding: def.encoding,
-                dims: def.dims,
-                labels: def.labels.clone(),
-                late: def.late,
-            })
+            .map(|def| def.spec())
             .collect()
     });
     IndexedEmbeddingCatalog { embeddings }

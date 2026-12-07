@@ -827,7 +827,6 @@ async fn ingest_vertex_embeddings(
     let live_shards = store.list_live_shards_for_graph_id(graph_id)?;
 
     use crate::facade::stable::{embedding_name_catalog, vector_index_catalog};
-    use gleaph_graph_kernel::vector_index::IndexedEmbeddingSpec;
 
     let name_id = embedding_name_catalog::lookup_embedding_name_id(graph_id, &args.embedding_name)
         .ok_or_else(|| {
@@ -880,16 +879,7 @@ async fn ingest_vertex_embeddings(
         )));
     }
 
-    let spec = IndexedEmbeddingSpec {
-        embedding_name_id: name_id.raw(),
-        index_id: def.index_id,
-        kind: def.kind,
-        metric: def.metric,
-        encoding: def.encoding,
-        dims: def.dims,
-        labels: def.labels.clone(),
-        late: def.late,
-    };
+    let spec = def.spec();
 
     let item_count = args.items.len();
 
