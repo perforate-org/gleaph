@@ -4033,6 +4033,7 @@ pub fn ingest_social_embeddings(
             AdminIngestVertexEmbeddingBatchItem {
                 encoded_vertex_id: encoded,
                 values,
+                late: None,
             },
         ));
     }

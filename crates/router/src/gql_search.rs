@@ -5324,6 +5324,7 @@ mod tests {
                 model: None,
                 target: None,
                 expand_weights: ExpandWeights::default(),
+                late: None,
             },
             false,
         )
@@ -5367,6 +5368,7 @@ mod tests {
                 model: None,
                 target: None,
                 expand_weights: ExpandWeights::default(),
+                late: None,
             },
             false,
         )

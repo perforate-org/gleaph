@@ -2066,6 +2066,10 @@ pub struct AdminIngestVertexEmbeddingBatchItem {
     /// passage vectors concatenated in order (at most `MAX_EMBEDDING_PASSAGES`); the index ranks
     /// the vertex by its nearest passage (ADR 0152).
     pub values: Vec<f32>,
+    /// Each passage's token vectors for `RERANK`, in the index's `late_interaction` format
+    /// (`LateFormat::tail_words` words per passage, in passage order). Required by an index with
+    /// late interaction and refused by one without.
+    pub late: Option<Vec<u32>>,
 }
 
 /// Admin: ingest many finite F32 vertex embeddings through Router into the owning Graph shard(s)

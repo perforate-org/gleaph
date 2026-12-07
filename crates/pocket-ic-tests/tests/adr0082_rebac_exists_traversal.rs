@@ -586,6 +586,8 @@ fn vector_search_candidates_filter_through_the_lowered_chain() {
             metric: VectorMetric::L2Squared,
             bytes: vec_bytes(*value as f32),
             remove: false,
+            late: None,
+            late_bytes: Vec::new(),
         };
         let upsert_bytes = env
             .pic

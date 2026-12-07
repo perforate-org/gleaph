@@ -131,7 +131,8 @@ async fn create_vector_index(
                 && existing.encoding == target.encoding
                 && existing.dims == target.dims
                 && existing.model == target.model
-                && existing.expand_weights == target.expand_weights;
+                && existing.expand_weights == target.expand_weights
+                && existing.late == target.late;
             if !exact {
                 return Err(RouterError::Conflict(format!(
                     "vector index definition already exists with a different declaration: {index_name}"
@@ -185,6 +186,7 @@ async fn create_vector_index(
             dims: target.dims,
             model: target.model,
             expand_weights: target.expand_weights,
+            late: target.late,
             target: provisioned_target
                 .map(|canister| vector_index_catalog::VectorIndexTarget { canister }),
         },
@@ -1445,6 +1447,7 @@ mod tests {
                 kind: VectorIndexKind::IvfFlat,
                 model: None,
                 expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
+                late: None,
             },
         }
     }
@@ -1532,6 +1535,7 @@ mod tests {
             kind: VectorIndexKind::IvfFlat,
             model: None,
             expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
+            late: None,
         };
         let mut label_mismatch = base.clone();
         label_mismatch.label = "OtherDocument".into();
@@ -1666,6 +1670,7 @@ mod tests {
                 model: None,
                 target: None,
                 expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
+                late: None,
             },
             false,
         )
@@ -2581,8 +2586,10 @@ mod tests {
                     encoding: def.encoding,
                     dims: def.dims,
                     labels: def.labels.clone(),
+                    late: None,
                 },
                 bytes: vec![0; usize::from(def.dims) * 4],
+                late_bytes: Vec::new(),
             },
             71,
             crate::facade::stable::vector_ingest_outbox::VectorIngestIntentPhase::AwaitingVector,

@@ -591,6 +591,34 @@ impl Ann {
         Ok(top.hits)
     }
 
+    /// The `n` live passages of `vertex` (its `passage` is ignored) nearest to `query`, nearest
+    /// first, ties by passage.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Ann::search_among`].
+    pub fn nearest_passages<M: Mem>(
+        &self,
+        blocks: &Blocks,
+        m: &M,
+        vertex: Key,
+        query: &[f32],
+        n: usize,
+    ) -> Result<Vec<(Key, f32)>, CodecError> {
+        let q = self.codec.query(query)?;
+        let mut found = Vec::new();
+        for passage in 0..MAX_PASSAGES {
+            let key = passage_key(vertex, passage);
+            let Some(w) = self.payload_of(blocks, m, key) else {
+                break;
+            };
+            found.push((key, self.codec.distance(&w[..self.vector_words()], &q)));
+        }
+        found.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.passage.cmp(&b.0.passage)));
+        found.truncate(n);
+        Ok(found)
+    }
+
     /// One bounded step of tearing the index down, for an index no one uses any more: step
     /// `c < count` frees partition `c`'s segments; the last step frees the subject table, the
     /// record blocks and the root. Returns the next step, or `None` once everything is freed.

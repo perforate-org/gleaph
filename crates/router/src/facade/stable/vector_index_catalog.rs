@@ -25,7 +25,8 @@ use std::ops::Bound;
 use candid::{CandidType, Decode, Encode, Principal};
 use gleaph_graph_kernel::entry::{EmbeddingNameId, GraphId, IndexNameId, VertexLabelId};
 use gleaph_graph_kernel::vector_index::{
-    IndexedEmbeddingCatalog, IndexedEmbeddingSpec, VectorEncoding, VectorIndexKind, VectorMetric,
+    IndexedEmbeddingCatalog, IndexedEmbeddingSpec, LateFormat, VectorEncoding, VectorIndexKind,
+    VectorMetric,
 };
 use gleaph_routing_wire::EmbeddingModelId;
 use ic_stable_structures::storable::{Bound as StorableBound, Storable};
@@ -165,6 +166,9 @@ pub(crate) struct VectorIndexDefRecord {
     /// How `SEARCH … EXPAND TO` over this index scores what it reaches (ADR 0156). Fixed at
     /// creation; a query's `WEIGHTS` overrides it.
     pub expand_weights: ExpandWeights,
+    /// The token-vector format each passage row keeps for `RERANK`; `None` without late
+    /// interaction. Fixed at creation.
+    pub late: Option<LateFormat>,
     /// `None` while `Registered`; set via [`set_vector_index_target`]. Always non-anonymous when set.
     pub target: Option<VectorIndexTarget>,
     pub activation_state: VectorIndexActivationState,
@@ -320,6 +324,7 @@ pub(crate) struct VectorIndexDefinition {
     pub(crate) dims: u16,
     pub(crate) model: Option<EmbeddingModelId>,
     pub(crate) expand_weights: ExpandWeights,
+    pub(crate) late: Option<LateFormat>,
     pub(crate) target: Option<VectorIndexTarget>,
 }
 
@@ -343,6 +348,7 @@ pub(crate) fn register_vector_index(
         dims,
         model,
         expand_weights,
+        late,
         target,
     } = definition;
     let key = VectorIndexKey::new(graph_id, index_id);
@@ -414,6 +420,7 @@ pub(crate) fn register_vector_index(
         model,
         model_image: None,
         expand_weights,
+        late,
         target,
         activation_state,
         lifecycle: VectorIndexLifecycle::Active,
@@ -782,6 +789,7 @@ pub(crate) fn to_indexed_embedding_catalog(
                 encoding: def.encoding,
                 dims: def.dims,
                 labels: def.labels.clone(),
+                late: def.late,
             })
             .collect()
     });
@@ -856,6 +864,7 @@ mod tests {
                 model: None,
                 target,
                 expand_weights: ExpandWeights::default(),
+                late: None,
             },
             false,
         )
@@ -911,8 +920,10 @@ mod tests {
                     encoding: definition.encoding,
                     dims,
                     labels: definition.labels,
+                    late: None,
                 },
                 bytes: vec![0; usize::from(dims) * 4],
+                late_bytes: Vec::new(),
             },
             mutation_id,
             super::super::vector_ingest_outbox::VectorIngestIntentPhase::AwaitingVector,
@@ -962,6 +973,7 @@ mod tests {
             activation_state: VectorIndexActivationState::DispatchBlocked,
             lifecycle: VectorIndexLifecycle::Dropping,
             expand_weights: ExpandWeights::default(),
+            late: None,
         };
         assert_eq!(
             VectorIndexDefRecord::from_bytes(Cow::Owned(record.clone().into_bytes())),
@@ -986,6 +998,7 @@ mod tests {
                 model: None,
                 target: None,
                 expand_weights: ExpandWeights::default(),
+                late: None,
             },
             false,
         )
@@ -1022,6 +1035,7 @@ mod tests {
                 model: None,
                 target: None,
                 expand_weights: ExpandWeights::default(),
+                late: None,
             },
             false,
         )
@@ -1150,6 +1164,7 @@ mod tests {
                     model: None,
                     target: anon,
                     expand_weights: ExpandWeights::default(),
+                    late: None,
                 },
                 false
             ),
@@ -1225,6 +1240,7 @@ mod tests {
                     model: None,
                     target: None,
                     expand_weights: ExpandWeights::default(),
+                    late: None,
                 },
                 false
             ),
@@ -1246,6 +1262,7 @@ mod tests {
                     model: None,
                     target: None,
                     expand_weights: ExpandWeights::default(),
+                    late: None,
                 },
                 true
             )
@@ -1271,6 +1288,7 @@ mod tests {
                     model: None,
                     target: None,
                     expand_weights: ExpandWeights::default(),
+                    late: None,
                 },
                 false
             )
@@ -1292,6 +1310,7 @@ mod tests {
                     model: None,
                     target: None,
                     expand_weights: ExpandWeights::default(),
+                    late: None,
                 },
                 false
             ),
@@ -1314,6 +1333,7 @@ mod tests {
                     model: None,
                     target: None,
                     expand_weights: ExpandWeights::default(),
+                    late: None,
                 },
                 false
             )
@@ -1460,6 +1480,7 @@ mod tests {
                     model: None,
                     target: Some(target_b),
                     expand_weights: ExpandWeights::default(),
+                    late: None,
                 },
                 false
             ),

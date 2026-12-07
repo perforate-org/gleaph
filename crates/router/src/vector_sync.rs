@@ -511,6 +511,8 @@ mod tests {
             metric: VectorMetric::L2Squared,
             bytes: vec![0; bytes_len],
             remove: false,
+            late: None,
+            late_bytes: Vec::new(),
         }
     }
 
@@ -533,8 +535,10 @@ mod tests {
                     encoding: VectorEncoding::F32,
                     dims: 1,
                     labels: vec![VertexLabelId::from_raw(1)],
+                    late: None,
                 },
                 bytes: vec![mutation_id as u8, 0, 0, 0],
+                late_bytes: Vec::new(),
             },
             mutation_id,
             phase,

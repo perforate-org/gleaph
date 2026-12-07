@@ -192,6 +192,8 @@ pub(crate) struct NewVectorIngestIntent {
     pub(crate) local_vertex_id: LocalVertexId,
     pub(crate) spec: IndexedEmbeddingSpec,
     pub(crate) bytes: Vec<u8>,
+    /// Each passage's token vectors in the spec's `late` format; empty without one.
+    pub(crate) late_bytes: Vec<u8>,
 }
 
 /// One durable direct-ingestion intent and its exact Graph and Vector targets.
@@ -205,6 +207,7 @@ pub(crate) struct VectorIngestOutboxState {
     pub(crate) spec: IndexedEmbeddingSpec,
     pub(crate) mutation_id: u64,
     pub(crate) bytes: Vec<u8>,
+    pub(crate) late_bytes: Vec<u8>,
     pub(crate) phase: VectorIngestIntentPhase,
 }
 
@@ -219,6 +222,8 @@ struct VectorIngestOutboxPayload {
     local_vertex_id: LocalVertexId,
     spec: IndexedEmbeddingSpec,
     bytes: Vec<u8>,
+    /// Absent in rows written before token vectors existed.
+    late_bytes: Option<Vec<u8>>,
 }
 
 /// Opaque stable value for one outbox row.  `from_bytes` retains the encoded payload and does not
@@ -236,6 +241,7 @@ impl VectorIngestOutboxValue {
             local_vertex_id: state.local_vertex_id,
             spec: state.spec.clone(),
             bytes: state.bytes.clone(),
+            late_bytes: Some(state.late_bytes.clone()),
         };
         Self {
             encoded_payload: Encode!(&payload).expect("encode VectorIngestOutboxPayload"),
@@ -294,6 +300,7 @@ impl VectorIngestOutboxState {
             spec: input.spec,
             mutation_id,
             bytes: input.bytes,
+            late_bytes: input.late_bytes,
             phase: VectorIngestIntentPhase::AwaitingGraph,
         }
     }
@@ -320,6 +327,8 @@ impl VectorIngestOutboxState {
             metric: self.spec.metric,
             bytes: self.bytes.clone(),
             remove: false,
+            late: self.spec.late,
+            late_bytes: self.late_bytes.clone(),
         }
     }
 
@@ -379,6 +388,7 @@ pub(crate) fn state_from_entry(
         spec: payload.spec,
         mutation_id: key.mutation_id,
         bytes: payload.bytes,
+        late_bytes: payload.late_bytes.unwrap_or_default(),
         phase: key.phase,
     }
 }
@@ -1275,6 +1285,7 @@ mod tests {
             encoding: VectorEncoding::F32,
             dims: 1,
             labels: vec![VertexLabelId::from_raw(1)],
+            late: None,
         }
     }
 
@@ -1292,6 +1303,7 @@ mod tests {
                 local_vertex_id: LocalVertexId::from(u32::from(value)),
                 spec: spec(),
                 bytes: vec![value, 0, 0, 0],
+                late_bytes: Vec::new(),
             },
             mutation_id,
         );

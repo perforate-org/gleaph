@@ -293,6 +293,7 @@ fn ingest(env: &FederationEnv, target: &Target<'_>, encoded_vertex_id: Vec<u8>, 
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id,
             values,
+            late: None,
         }],
     };
     let results =

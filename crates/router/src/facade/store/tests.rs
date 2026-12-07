@@ -7696,6 +7696,7 @@ pub(crate) mod graph_type_catalog_vocabulary {
                     },
                 ),
                 expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
+                late: None,
             },
             false,
         )
@@ -8016,8 +8017,10 @@ pub(crate) mod graph_type_catalog_vocabulary {
                     encoding: definition.encoding,
                     dims: definition.dims,
                     labels: definition.labels.clone(),
+                    late: None,
                 },
                 bytes: vec![0; usize::from(definition.dims) * 4],
+                late_bytes: Vec::new(),
             },
             71,
             vector_ingest_outbox::VectorIngestIntentPhase::AwaitingVector,
@@ -8089,8 +8092,10 @@ pub(crate) mod graph_type_catalog_vocabulary {
                 encoding: definition.encoding,
                 dims: definition.dims,
                 labels: definition.labels.clone(),
+                late: None,
             },
             bytes: vec![0; usize::from(definition.dims) * 4],
+            late_bytes: Vec::new(),
         };
         let first = vector_ingest_outbox::admit_awaiting_graph(vec![input()])
             .expect("valid live target and definition are accepted")
@@ -8306,8 +8311,10 @@ pub(crate) mod graph_type_catalog_vocabulary {
                 encoding: definition.encoding,
                 dims: definition.dims,
                 labels: definition.labels.clone(),
+                late: None,
             },
             bytes: vec![0; usize::from(definition.dims) * 4],
+            late_bytes: Vec::new(),
         };
 
         let markers: Vec<_> = (1..=vector_ingest_outbox::MAX_VECTOR_INGEST_OUTBOX_ROWS as u64)

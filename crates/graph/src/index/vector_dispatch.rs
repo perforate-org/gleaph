@@ -41,6 +41,8 @@ pub(crate) fn dispatch_vertex_removes_for_all_indexed(vertex_id: VertexId, mutat
             metric: spec.metric,
             bytes: Vec::new(),
             remove: true,
+            late: spec.late,
+            late_bytes: Vec::new(),
         });
     }
 }
@@ -78,6 +80,8 @@ pub(crate) fn dispatch_vertex_removes_for_label_loss(
             metric: spec.metric,
             bytes: Vec::new(),
             remove: true,
+            late: spec.late,
+            late_bytes: Vec::new(),
         });
     }
 }
@@ -100,6 +104,7 @@ mod tests {
             encoding: gleaph_graph_kernel::vector_index::VectorEncoding::F32,
             dims: 2,
             labels: vec![VertexLabelId::from_raw(1)],
+            late: None,
         }
     }
 
@@ -116,6 +121,7 @@ mod tests {
             encoding: gleaph_graph_kernel::vector_index::VectorEncoding::F32,
             dims: 2,
             labels,
+            late: None,
         }
     }
 

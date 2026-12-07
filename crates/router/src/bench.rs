@@ -95,6 +95,7 @@ fn setup_vector_frontier_rows_1024(one_marker_per_lane: bool) {
         encoding: VectorEncoding::F32,
         dims: u16::MAX,
         labels: vec![VertexLabelId::from_raw(1)],
+        late: None,
     };
     let payload_bytes = spec.encoding.stride_bytes(spec.dims) as usize;
     assert!(payload_bytes <= MAX_VECTOR_INGEST_OUTBOX_ROW_BYTES);

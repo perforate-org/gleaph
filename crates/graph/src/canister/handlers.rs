@@ -5145,6 +5145,7 @@ mod vertex_embedding_ingestion_tests {
             encoding: VectorEncoding::F32,
             dims,
             labels: vec![gleaph_graph_kernel::entry::VertexLabelId::from_raw(1)],
+            late: None,
         }
     }
 

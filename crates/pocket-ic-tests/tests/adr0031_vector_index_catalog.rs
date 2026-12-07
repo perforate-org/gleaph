@@ -726,6 +726,8 @@ fn seed_embedding(
         metric: VectorMetric::L2Squared,
         bytes: vec_bytes(value),
         remove: false,
+        late: None,
+        late_bytes: Vec::new(),
     };
     let bytes = env
         .pic
@@ -760,6 +762,8 @@ fn seed_embedding_with_metric(
         metric,
         bytes: vec_bytes(value),
         remove: false,
+        late: None,
+        late_bytes: Vec::new(),
     };
     let bytes = env
         .pic

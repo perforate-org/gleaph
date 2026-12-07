@@ -19,12 +19,13 @@ use gleaph_graph_kernel::federation::{
     ShardDetachCursor, ShardDetachPhase, ShardDetachStepResult, ShardId,
 };
 use gleaph_graph_kernel::vector_index::{
-    MAX_EMBEDDING_PASSAGES, MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K,
-    VectorCanisterError, VectorEmbeddingSyncOp, VectorEncoding, VectorIndexRetireCursor,
-    VectorIndexRetireStep, VectorIndexStatus, VectorMaintenanceProgress, VectorMetric,
-    VectorSearchHit, VectorSearchRequest, VectorSearchResult, VectorSubject,
-    VectorSyncBatchOutcome, VectorSyncBatchUnavailable, VectorSyncTerminalError,
-    embedding_passage_count,
+    LateFormat, MAX_EMBEDDING_PASSAGES, MAX_LATE_PASSAGES_PER_SUBJECT,
+    MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorCanisterError,
+    VectorEmbeddingSyncOp, VectorEncoding, VectorIndexRetireCursor, VectorIndexRetireStep,
+    VectorIndexStatus, VectorLatePassage, VectorLateRequest, VectorLateResult,
+    VectorMaintenanceProgress, VectorMetric, VectorSearchHit, VectorSearchRequest,
+    VectorSearchResult, VectorSubject, VectorSyncBatchOutcome, VectorSyncBatchUnavailable,
+    VectorSyncTerminalError, embedding_passage_count,
 };
 use gleaph_vector_core::ann::{Ann, MAX_PASSAGES};
 use gleaph_vector_core::blocks::{BLOCK_WORDS, Blocks};
@@ -131,11 +132,19 @@ pub struct IndexMeta {
     pub state: IndexState,
     /// Directory slot the next collection step visits.
     pub gc_slot: u64,
+    /// The token vectors each passage row carries after its vector, fixed by the first
+    /// operation; `None` for rows without them.
+    pub late: Option<LateFormat>,
 }
 
 impl IndexMeta {
     fn codec(&self) -> Codec {
         codec_of(self.encoding, self.metric, self.dims)
+    }
+
+    /// Words each row carries after its vector.
+    fn tail_words(&self) -> u64 {
+        self.late.map_or(0, |late| u64::from(late.tail_words()))
     }
 
     fn ann(&self) -> Ann {
@@ -144,7 +153,7 @@ impl IndexMeta {
             pg: PGeom {
                 seg: Geom {
                     rows: self.rows,
-                    pw: codec.payload_words(),
+                    pw: codec.payload_words() + self.tail_words(),
                 },
                 maxb: self.maxb,
             },
@@ -615,6 +624,7 @@ pub fn retire_index_step(
                         split_at: 0,
                         state: IndexState::Retired,
                         gc_slot: 0,
+                        late: None,
                     });
                 })
             })
@@ -678,16 +688,18 @@ fn index_for(
         if i.metric != op.metric {
             return Err(OpError::Fatal(VectorCanisterError::MetricMismatch));
         }
-        if i.encoding != op.encoding || i.dims != op.dims {
+        if i.encoding != op.encoding || i.dims != op.dims || i.late != op.late {
             return Err(OpError::Fatal(VectorCanisterError::DimensionMismatch));
         }
         return Ok(true);
     }
     let codec = codec_of(op.encoding, op.metric, op.dims);
-    let Some((rows, maxb)) = Ann::geometry(codec, SPLIT_AT).filter(|_| op.dims > 0) else {
+    let tail = op.late.map_or(0, |late| u64::from(late.tail_words()));
+    let Some((rows, maxb)) = Ann::geometry_with_tail(codec, tail, SPLIT_AT).filter(|_| op.dims > 0)
+    else {
         return Err(OpError::Fatal(VectorCanisterError::DimensionMismatch));
     };
-    let Some(ann) = Ann::create(blocks, m, codec, rows, maxb, SPLIT_AT) else {
+    let Some(ann) = Ann::create_with_tail(blocks, m, codec, tail, rows, maxb, SPLIT_AT) else {
         return Err(OpError::Terminal(
             VectorSyncTerminalError::SubjectTablePressure,
         ));
@@ -705,6 +717,7 @@ fn index_for(
         split_at: SPLIT_AT,
         state: IndexState::Live,
         gc_slot: 0,
+        late: op.late,
     };
     if update_meta(blocks, m, |meta| meta.indexes.push(i)).is_err() {
         // The index's blocks stay allocated but unreferenced; the message traps or the batch
@@ -724,6 +737,33 @@ fn decode_f32(bytes: &[u8]) -> Vec<f32> {
         .iter()
         .map(|c| f32::from_le_bytes(*c))
         .collect()
+}
+
+/// Each passage's token-vector words from an upsert: one run per passage in the op's `late`
+/// format, or none without one.
+fn op_tails(op: &VectorEmbeddingSyncOp) -> Result<Vec<Vec<u32>>, OpError> {
+    let Some(late) = op.late else {
+        return if op.late_bytes.is_empty() {
+            Ok(Vec::new())
+        } else {
+            Err(OpError::Fatal(VectorCanisterError::ByteWidthMismatch))
+        };
+    };
+    let passages = op.bytes.len() / (usize::from(op.dims) * 4);
+    if op.late_bytes.len() != passages * late.tail_bytes() {
+        return Err(OpError::Fatal(VectorCanisterError::ByteWidthMismatch));
+    }
+    Ok(op
+        .late_bytes
+        .chunks_exact(late.tail_bytes())
+        .map(|tail| {
+            tail.as_chunks::<4>()
+                .0
+                .iter()
+                .map(|w| u32::from_le_bytes(*w))
+                .collect()
+        })
+        .collect())
 }
 
 /// Applies one operation. A same-stamp conflict is acknowledged: the subject keeps what it has.
@@ -763,9 +803,18 @@ fn apply(
         return Err(OpError::Fatal(VectorCanisterError::IndexRetired));
     }
     let v = decode_f32(&op.bytes);
-    let passages: Vec<&[f32]> = v.chunks_exact(usize::from(op.dims)).collect();
+    let tails = op_tails(op)?;
+    let passages: Vec<(&[f32], &[u32])> = v
+        .chunks_exact(usize::from(op.dims))
+        .zip(
+            tails
+                .iter()
+                .map(Vec::as_slice)
+                .chain(std::iter::repeat(&[][..])),
+        )
+        .collect();
     with_ann(op.index_id, |ann| {
-        ann.upsert_passages(blocks, m, key, op.mutation_id, &passages)
+        ann.upsert_passages_with_tails(blocks, m, key, op.mutation_id, &passages)
     })
     .expect("a live index has a cache entry")
     .map_err(|_| OpError::Fatal(VectorCanisterError::InvalidQueryVector))
@@ -1055,6 +1104,60 @@ pub fn search(req: &VectorSearchRequest) -> Result<VectorSearchResult, VectorCan
     })
 }
 
+/// The token vectors of each of `req.subjects`' `req.passages` passages nearest to `req.query`.
+///
+/// # Errors
+///
+/// Returns [`VectorCanisterError::UnknownIndex`] for an index that is not live,
+/// [`VectorCanisterError::LateInteractionMissing`] for one whose rows keep no token vectors,
+/// [`VectorCanisterError::InvalidSearchCandidates`] for too many subjects or passages,
+/// [`VectorCanisterError::ByteWidthMismatch`] when the query length is not `dims * 4`, and
+/// [`VectorCanisterError::InvalidQueryVector`] for a query the core rejects.
+pub fn late_tails(req: &VectorLateRequest) -> Result<VectorLateResult, VectorCanisterError> {
+    if req.subjects.len() > MAX_VECTOR_SEARCH_FILTER_CANDIDATES
+        || req.passages == 0
+        || req.passages > MAX_LATE_PASSAGES_PER_SUBJECT
+    {
+        return Err(VectorCanisterError::InvalidSearchCandidates);
+    }
+    let i = META
+        .with_borrow(|meta| {
+            meta.indexes
+                .iter()
+                .find(|i| i.index_id == req.index_id)
+                .copied()
+        })
+        .filter(|i| i.state == IndexState::Live)
+        .ok_or(VectorCanisterError::UnknownIndex)?;
+    let format = i.late.ok_or(VectorCanisterError::LateInteractionMissing)?;
+    if req.query.len() != usize::from(i.dims) * 4 {
+        return Err(VectorCanisterError::ByteWidthMismatch);
+    }
+    let query = decode_f32(&req.query);
+    let passages = with_ann(req.index_id, |ann| {
+        with_mem(|blocks, m| {
+            let mut out = Vec::new();
+            for subject in &req.subjects {
+                let nearest = ann
+                    .nearest_passages(blocks, m, key_of(*subject), &query, req.passages as usize)
+                    .map_err(|_| VectorCanisterError::InvalidQueryVector)?;
+                for (key, _) in nearest {
+                    if let Some(tail) = ann.tail_of(blocks, m, key) {
+                        out.push(VectorLatePassage {
+                            subject: *subject,
+                            passage: key.passage,
+                            tail,
+                        });
+                    }
+                }
+            }
+            Ok(out)
+        })
+    })
+    .expect("a live index has a cache entry")?;
+    Ok(VectorLateResult { format, passages })
+}
+
 /// Test-only: `(graph_watermark, router_watermark, Some((stamp, deleted)))` for one vertex
 /// subject of `shard`.
 #[cfg(feature = "pocket-ic-e2e")]
@@ -1149,6 +1252,8 @@ mod tests {
                 v.iter().flat_map(|x| x.to_le_bytes()).collect()
             }),
             remove: v.is_none(),
+            late: None,
+            late_bytes: Vec::new(),
         }
     }
 
@@ -1235,6 +1340,67 @@ mod tests {
         );
     }
 
+    /// An index created with token vectors keeps one tail per passage and answers `RERANK`'s
+    /// request with each subject's nearest passages' tails; a tail of the wrong width is refused,
+    /// and an index without token vectors says so. Runs inside
+    /// [`the_shell_follows_the_sync_contract`], on index 11.
+    fn late_tails_ride_with_their_passages(router: Principal, graph: Principal) {
+        let late = LateFormat::Residual2Dims64Cap128;
+        let words = late.tail_words() as usize;
+        let tail = |seed: u32| -> Vec<u8> {
+            (0..words as u32)
+                .flat_map(|w| (seed * 1000 + w).to_le_bytes())
+                .collect()
+        };
+        let passages = [[1.0f32, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0]].concat();
+        let mut upsert = op(11, 1, 20, Some(&passages));
+        upsert.late = Some(late);
+        upsert.late_bytes = [tail(1), tail(2)].concat();
+        assert_eq!(
+            batch(graph, &[upsert.clone()]),
+            VectorSyncBatchOutcome::Progress { applied: 1 }
+        );
+        let request = |passages: u32| VectorLateRequest {
+            index_id: 11,
+            query: [0.0f32, 1.0, 0.0, 0.0]
+                .iter()
+                .flat_map(|x| x.to_le_bytes())
+                .collect(),
+            subjects: vec![upsert.subject],
+            passages,
+        };
+        let one = late_tails(&request(1)).expect("late tails");
+        assert_eq!(one.format, late);
+        assert_eq!(one.passages.len(), 1);
+        assert_eq!(one.passages[0].passage, 1);
+        assert_eq!(one.passages[0].tail[0], 2000);
+        assert_eq!(one.passages[0].tail.len(), words);
+        let both = late_tails(&request(2)).expect("late tails");
+        let order: Vec<u32> = both.passages.iter().map(|p| p.passage).collect();
+        assert_eq!(order, vec![1, 0]);
+        let mut short = upsert.clone();
+        short.mutation_id = 21;
+        short.late_bytes.truncate(4);
+        assert_eq!(
+            sync_one(router, &short, false),
+            Err(VectorCanisterError::ByteWidthMismatch)
+        );
+        let mut plain = op(11, 2, 22, Some(&[1.0, 0.0, 0.0, 0.0]));
+        assert_eq!(
+            sync_one(router, &plain, false),
+            Err(VectorCanisterError::DimensionMismatch),
+            "an index with token vectors needs them"
+        );
+        plain.index_id = 9;
+        assert_eq!(
+            late_tails(&VectorLateRequest {
+                index_id: 9,
+                ..request(1)
+            }),
+            Err(VectorCanisterError::LateInteractionMissing)
+        );
+    }
+
     #[test]
     fn the_shell_follows_the_sync_contract() {
         verus_ic::bridge::reset_native_memory(0);
@@ -1250,6 +1416,7 @@ mod tests {
             Err(VectorCanisterError::Unauthorized)
         );
         a_vertex_with_passages_is_searched_by_its_nearest(router, graph);
+        late_tails_ride_with_their_passages(router, graph);
 
         // Upserts, a remove, a stale upsert and a same-stamp conflict in one batch.
         let ops = vec![

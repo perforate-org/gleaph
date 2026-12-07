@@ -195,6 +195,7 @@ fn ingest(
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id: encoded,
             values,
+            late: None,
         }],
     };
     let bytes = env
@@ -669,6 +670,8 @@ fn graph_delete_drains_vector_remove_through_typed_batch() {
         metric: VectorMetric::L2Squared,
         bytes: Vec::new(),
         remove: true,
+        late: None,
+        late_bytes: Vec::new(),
     };
     let bytes = env
         .pic
@@ -750,6 +753,8 @@ fn unavailable_vector_owner_rebinds_graph_and_router_direct_ingestion_outboxes()
         metric: VectorMetric::L2Squared,
         bytes: Vec::new(),
         remove: true,
+        late: None,
+        late_bytes: Vec::new(),
     };
     let bytes = env
         .pic
@@ -999,6 +1004,8 @@ fn graph_only_markerless_lane_advances_frontier_on_autonomous_timer() {
         metric: VectorMetric::L2Squared,
         bytes: vec_bytes(6.0),
         remove: false,
+        late: None,
+        late_bytes: Vec::new(),
     };
     let setup_bytes = env
         .pic
@@ -1504,6 +1511,7 @@ fn invalid_ingestion_fails_closed_before_graph_call() {
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id: encode_vertex(&env, inserted.local_vertex_id),
             values: vec![1.0, 2.0],
+            late: None,
         }],
     };
     let bytes = env
@@ -1538,6 +1546,7 @@ fn invalid_ingestion_fails_closed_before_graph_call() {
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id: encode_vertex(&env, inserted.local_vertex_id),
             values: vec![6.0; DIMS as usize],
+            late: None,
         }],
         ..args
     };

@@ -228,6 +228,8 @@ fn seed_embedding(env: &FederationEnv, vector: Principal, vertex_id: u32, value:
         metric: VectorMetric::L2Squared,
         bytes: vec_bytes(value),
         remove: false,
+        late: None,
+        late_bytes: Vec::new(),
     };
     let bytes = env
         .pic

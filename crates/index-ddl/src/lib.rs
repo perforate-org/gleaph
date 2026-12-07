@@ -23,7 +23,9 @@ use gleaph_graph_kernel::provisioning::init_args::{
     TextDocumentLimit, TextLanguage, TextPositions, TextStopWords,
 };
 use gleaph_graph_kernel::search_expand::{ExpandWeight, ExpandWeights};
-use gleaph_graph_kernel::vector_index::{VectorEncoding, VectorIndexKind, VectorMetric};
+use gleaph_graph_kernel::vector_index::{
+    LateFormat, VectorEncoding, VectorIndexKind, VectorMetric,
+};
 pub use gleaph_routing_wire::EmbeddingModelId;
 use leaph_gql::types::EdgeDirection;
 
@@ -213,6 +215,9 @@ pub struct VectorIndexTarget {
     /// The `expand_pagerank` and `expand_adjacent` options: how `SEARCH … EXPAND TO` over this
     /// index scores what it reaches; the defaults without them.
     pub expand_weights: ExpandWeights,
+    /// The `late_interaction` option: the token-vector format each passage keeps for `RERANK`.
+    /// Needs a `model`, whose image produces the token vectors.
+    pub late: Option<LateFormat>,
 }
 
 /// Why a query recognized as vector-index DDL failed to parse.
@@ -747,6 +752,7 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
         kind,
         model,
         expand_weights,
+        late,
     } = parse_vector_options(&mut cur)?;
     cur.try_consume(';');
     cur.skip_ws();
@@ -765,6 +771,7 @@ fn parse_vector(query: &str) -> Result<VectorIndexDdlStatement, VectorIndexDdlPa
             kind,
             model,
             expand_weights,
+            late,
         },
     })
 }
@@ -800,6 +807,7 @@ struct VectorOptions {
     kind: VectorIndexKind,
     model: Option<EmbeddingModelId>,
     expand_weights: ExpandWeights,
+    late: Option<LateFormat>,
 }
 
 fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorIndexDdlParseError> {
@@ -808,6 +816,11 @@ fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorInd
     parse_vector_option_map(cur, &mut options, true)?;
 
     let dims = vector_dims(options.dims, options.model)?;
+    if options.late.is_some() && options.model.is_none() {
+        return Err(VectorIndexDdlParseError::MissingOption(
+            "model (late_interaction needs the model that embeds the token vectors)".into(),
+        ));
+    }
     Ok(VectorOptions {
         dims,
         metric: options
@@ -828,6 +841,7 @@ fn parse_vector_options(cur: &mut Cursor<'_>) -> Result<VectorOptions, VectorInd
                 .expand_adjacent
                 .unwrap_or(ExpandWeights::default().adjacent),
         },
+        late: options.late,
     })
 }
 
@@ -855,6 +869,7 @@ struct ParsedVectorOptions {
     model: Option<EmbeddingModelId>,
     expand_pagerank: Option<ExpandWeight>,
     expand_adjacent: Option<ExpandWeight>,
+    late: Option<LateFormat>,
 }
 
 fn parse_vector_option_map(
@@ -971,6 +986,18 @@ fn parse_vector_option(
                 return Err(VectorIndexDdlParseError::DuplicateOption(option));
             }
             options.expand_adjacent = Some(parse_expand_weight(cur, option)?);
+        }
+        "late_interaction" => {
+            if options.late.is_some() {
+                return Err(VectorIndexDdlParseError::DuplicateOption(option));
+            }
+            let value = parse_vector_option_string(cur)?;
+            options.late = Some(match value.as_str() {
+                "residual2_d64_c128" => LateFormat::Residual2Dims64Cap128,
+                _ => {
+                    return Err(VectorIndexDdlParseError::InvalidOptionValue { option, value });
+                }
+            });
         }
         _ => return Err(VectorIndexDdlParseError::UnsupportedOption(option)),
     }
@@ -1657,6 +1684,7 @@ mod tests {
                     kind: VectorIndexKind::IvfFlat,
                     model: None,
                     expand_weights: ExpandWeights::default(),
+                    late: None,
                 },
             }
         );
@@ -1762,7 +1790,42 @@ mod tests {
                     kind: VectorIndexKind::IvfFlat,
                     model: None,
                     expand_weights: ExpandWeights::default(),
+                    late: None,
                 },
+            }
+        );
+    }
+
+    #[test]
+    fn vector_index_late_interaction_needs_a_model() {
+        let VectorIndexDdlStatement::Create { target, .. } = parse_vector_one(
+            r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
+               OPTIONS { model: "bekko-embedding-v1-a8m", late_interaction: "residual2_d64_c128", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#,
+        ) else {
+            panic!("expected CREATE");
+        };
+        assert_eq!(target.late, Some(LateFormat::Residual2Dims64Cap128));
+        assert_eq!(
+            try_parse_vector(
+                r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
+                   OPTIONS { dimensions: 384, late_interaction: "residual2_d64_c128", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#
+            )
+            .expect("recognized")
+            .expect_err("no model"),
+            VectorIndexDdlParseError::MissingOption(
+                "model (late_interaction needs the model that embeds the token vectors)".into()
+            )
+        );
+        assert_eq!(
+            try_parse_vector(
+                r#"CREATE VECTOR INDEX doc_text FOR (d:Document) ON d.embedding
+                   OPTIONS { model: "bekko-embedding-v1-a8m", late_interaction: "int8", metric: "cosine", encoding: "i8", algorithm: "ivf_flat" }"#
+            )
+            .expect("recognized")
+            .expect_err("unknown format"),
+            VectorIndexDdlParseError::InvalidOptionValue {
+                option: "late_interaction".into(),
+                value: "int8".into(),
             }
         );
     }

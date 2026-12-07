@@ -3234,6 +3234,7 @@ mod tests {
                     encoding: crate::vector_index::VectorEncoding::F32,
                     dims: 16,
                     labels: vec![VertexLabelId::from_raw(1)],
+                    late: None,
                 }],
             }),
             resolved_search_blob: None,
