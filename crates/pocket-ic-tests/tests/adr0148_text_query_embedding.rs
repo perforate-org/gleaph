@@ -9,6 +9,10 @@
 //! `INFERENCE_WASM`). It prints the wall time of each step, since the mainnet cost of a text search
 //! is the composite query's.
 //!
+//! The last test (`GLEAPH_LATE_EMBEDDING_IMAGE`, an image exported with `--late`) reranks the hits
+//! by late interaction (ADR 0157): documents carry their passages' token vectors, and `RERANK`
+//! scores them in the inference canister inside the same query.
+//!
 //! The second test swaps the model the ADR 0155 way: a later release carries another image, the
 //! inference canister is upgraded through Provision and holds both, the old index keeps querying
 //! with its own image, and the old image is retired once no index uses it.
@@ -27,10 +31,11 @@ use gleaph_graph_kernel::federation::{
 };
 use gleaph_graph_kernel::vector_index::VertexEmbeddingIngestionResult;
 use gleaph_pocket_ic_tests::{
-    FederationEnv, GRAPH_NAME, activate_vector_target, create_model_vector_index_as_admin,
-    e2e_insert_vertex_with_label, ensure_user_graph_type, gql_mutate_as_admin,
-    gql_query_with_params_as_admin, graph_element_id_encoding_key, install_provision_canister,
-    install_single_shard_federation, install_vector_canister, user_vertex_label_id,
+    FederationEnv, GRAPH_NAME, activate_vector_target, create_late_vector_index_as_admin,
+    create_model_vector_index_as_admin, e2e_insert_vertex_with_label, ensure_user_graph_type,
+    gql_mutate_as_admin, gql_query_with_params_as_admin, graph_element_id_encoding_key,
+    install_provision_canister, install_single_shard_federation, install_vector_canister,
+    user_vertex_label_id,
 };
 use gleaph_provision::types::{
     ArtifactId, ArtifactMetadata, ArtifactPublishMetadataArgs, ArtifactUpload,
@@ -285,6 +290,16 @@ struct Target<'a> {
 }
 
 fn ingest(env: &FederationEnv, target: &Target<'_>, encoded_vertex_id: Vec<u8>, values: Vec<f32>) {
+    ingest_with_late(env, target, encoded_vertex_id, values, None);
+}
+
+fn ingest_with_late(
+    env: &FederationEnv,
+    target: &Target<'_>,
+    encoded_vertex_id: Vec<u8>,
+    values: Vec<f32>,
+    late: Option<Vec<u32>>,
+) {
     let args = AdminIngestVertexEmbeddingBatchArgs {
         logical_graph_name: GRAPH_NAME.to_string(),
         embedding_name: target.embedding_name.to_string(),
@@ -293,7 +308,7 @@ fn ingest(env: &FederationEnv, target: &Target<'_>, encoded_vertex_id: Vec<u8>, 
         items: vec![AdminIngestVertexEmbeddingBatchItem {
             encoded_vertex_id,
             values,
-            late: None,
+            late,
         }],
     };
     let results =
@@ -315,9 +330,19 @@ fn search(
     embedding_name: &str,
     text: &str,
 ) -> Vec<gleaph_gql_ic::GqlWireValue> {
+    search_with(env, embedding_name, text, "")
+}
+
+/// [`search`] with a stage (`RERANK ...`) between the provider and `SCORE AS`.
+fn search_with(
+    env: &FederationEnv,
+    embedding_name: &str,
+    text: &str,
+    stage: &str,
+) -> Vec<gleaph_gql_ic::GqlWireValue> {
     let query = format!(
-        "MATCH (d) SEARCH d IN (VECTOR INDEX {embedding_name} FOR $q LIMIT 4) SCORE AS score \
-         RETURN ELEMENT_ID(d) AS d_id, score ORDER BY score DESC"
+        "MATCH (d) SEARCH d IN (VECTOR INDEX {embedding_name} FOR $q LIMIT 4) {stage} \
+         SCORE AS score RETURN ELEMENT_ID(d) AS d_id, score ORDER BY score DESC"
     );
     let params = gleaph_gql_ic::wire::encode_gql_params_blob(vec![(
         "q".to_owned(),
@@ -663,4 +688,94 @@ fn a_new_model_image_runs_beside_the_old_one_until_retired() {
         search(&env, NEW_EMBEDDING, query).first(),
         Some(&element_id(&env, new_locals[0]))
     );
+}
+
+#[test]
+#[ignore = "needs GLEAPH_LATE_EMBEDDING_IMAGE (a bekko-a8m image with the late head) and the inference wasm"]
+fn rerank_scores_the_hits_by_their_token_vectors() {
+    let Some(image_path) = std::env::var_os("GLEAPH_LATE_EMBEDDING_IMAGE") else {
+        eprintln!("GLEAPH_LATE_EMBEDDING_IMAGE is unset; skipping");
+        return;
+    };
+    let Some(wasm) = inference_wasm() else {
+        eprintln!("inference wasm is not built; skipping");
+        return;
+    };
+    let image = std::fs::read(image_path).expect("read embedding image");
+
+    let env = install_single_shard_federation();
+    env.pic
+        .set_controllers(env.router, None, vec![env.admin])
+        .expect("router controller");
+    let (provision, inference, _) = provision_inference(&env, &wasm, &image);
+    update::<Result<(), RouterError>>(
+        &env,
+        env.router,
+        "admin_set_inference_canister",
+        Encode!(&Some(inference)).expect("encode"),
+    )
+    .expect("bind inference canister");
+    let vector = install_vector_canister(&env.pic, env.router);
+    ensure_user_graph_type(&env);
+    create_late_vector_index_as_admin(&env, EMBEDDING_NAME, "User", MODEL.name(), Some(vector));
+    activate_vector_target(&env, vector);
+
+    let native = native_embedder(&env, provision);
+    let passages = native
+        .passages(
+            gleaph_sdk::embedding::glev::DEFAULT_PASSAGE_TOKENS,
+            gleaph_sdk::embedding::glev::DEFAULT_PASSAGE_OVERLAP,
+        )
+        .expect("passages")
+        .with_late_interaction()
+        .expect("the image has a late-interaction head");
+    let label = user_vertex_label_id(&env);
+    let target = Target {
+        embedding_name: EMBEDDING_NAME,
+        image: native.image_sha256(),
+    };
+    let mut locals = Vec::new();
+    let started = Instant::now();
+    for (doc, _) in DOCS {
+        let local = e2e_insert_vertex_with_label(&env, env.graph_source, label).local_vertex_id;
+        let embedded = passages.embed(doc).expect("embed with token vectors");
+        let values = embedded.iter().flat_map(|p| p.values.clone()).collect();
+        let late = embedded
+            .iter()
+            .map(|p| p.late.clone().expect("token vectors"))
+            .collect::<Vec<_>>()
+            .concat();
+        ingest_with_late(
+            &env,
+            &target,
+            encoded_vertex(&env, local),
+            values,
+            Some(late),
+        );
+        locals.push(local);
+    }
+    report("embed and ingest with token vectors", started.elapsed());
+
+    for (stage, what) in [
+        ("RERANK FOR $q ON d.body", "default weight"),
+        (
+            "RERANK FOR $q ON d.body WEIGHT 1.0",
+            "late interaction alone",
+        ),
+    ] {
+        for ((_, query), local) in DOCS.iter().zip(&locals) {
+            let started = Instant::now();
+            let hits = search_with(&env, EMBEDDING_NAME, query, stage);
+            report(
+                &format!("RERANK search, {what} (gql_query)"),
+                started.elapsed(),
+            );
+            assert_eq!(hits.len(), DOCS.len(), "every document is a hit");
+            assert_eq!(
+                hits.first(),
+                Some(&element_id(&env, *local)),
+                "{query} finds its document first ({what})"
+            );
+        }
+    }
 }

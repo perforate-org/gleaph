@@ -3210,6 +3210,27 @@ pub fn create_model_vector_index_as_admin(
     )
 }
 
+/// [`create_model_vector_index_as_admin`] with `late_interaction`: each passage also keeps its
+/// token vectors for `SEARCH ... RERANK` (ADR 0157).
+pub fn create_late_vector_index_as_admin(
+    env: &FederationEnv,
+    embedding_name: &str,
+    label: &str,
+    model: &str,
+    target: Option<Principal>,
+) -> u32 {
+    register_vector_index_as_admin(
+        env,
+        embedding_name,
+        &format!(
+            "CREATE VECTOR INDEX {embedding_name} FOR (n:{label}) ON n.{embedding_name} \
+             OPTIONS {{ model: '{model}', late_interaction: 'residual2_d64_c128', \
+             metric: 'cosine', encoding: 'i8', algorithm: 'ivf_flat' }}"
+        ),
+        target,
+    )
+}
+
 /// Runs one `CREATE VECTOR INDEX` statement, finds the definition it added and assigns `target`.
 fn register_vector_index_as_admin(
     env: &FederationEnv,
