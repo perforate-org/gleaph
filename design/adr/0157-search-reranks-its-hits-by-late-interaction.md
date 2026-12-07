@@ -25,6 +25,8 @@ A vector index opts in at creation: `OPTIONS { model: 'bekko-embedding-v1-a8m', 
 4. The inference canister scores each tail by MaxSim (`late_scores`); a hit takes its best passage, and a hit without tails the window's lowest score.
 5. The Router mixes and reorders, then seeds the rest of the plan with the hits, best first.
 
+Scoring is the inference canister's part of the cost: about 98M instructions for 100 passages (a `LIMIT 50` window) and 0.39B for the 400-passage cap, with 16 query tokens (glev canbench `bench_late_*`), plus the `RERANK FOR` text's forward pass (about 120M).
+
 `RERANK` must lead the query. It runs one round, so when authorization drops hits the rows can fall short of `LIMIT` (the result is then marked truncated). At most 400 passages are read per query (`LIMIT` ≤ 200 with 2 passages), which keeps each reply under 1 MB.
 
 ## Evidence
