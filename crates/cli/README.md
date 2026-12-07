@@ -99,7 +99,27 @@ from the job's chunk receipts (the ground truth after budget-fitted commits),
 and pages the ingestion through Router. `--vertices` and `--embeddings` are
 required; `--job SESSION:SEQ` (printed by `gleaph load`, or read from the
 load's `--state-file`) selects the completed bulk-load job and `--graph` names
-the logical graph holding the index.
+the logical graph holding the index. Lines that name their vertex by element id
+(`vertex`) need neither: they go to the Router as they are.
+
+`gleaph embed text` embeds vertex text with the deployment's model (downloaded
+from Provision, run on the local CPU) into the embeddings NDJSON `embed ingest`
+reads. Its first line records the model and image, so ingest needs no
+`--model`/`--model-image`. The vertices come from a load's NDJSON
+(`--vertices v.jsonl --property body`) or from the graph, which also covers
+vertices inserted with GQL:
+
+```sh
+gleaph embed text --out docs.jsonl --late-interaction \
+  --query "MATCH (d:Doc) RETURN ELEMENT_ID(d) AS id, d.title AS title, d.body AS body" \
+  --ingest doc_embedding --graph main
+```
+
+The query's first column is the element id and the others are text, joined in
+order; the command pages it with `LIMIT`/`OFFSET` (`--page-rows`, default 64),
+so leave those out and keep the graph still while it runs. `--param NAME=VALUE`
+binds query parameters (e.g. to pick documents changed since a time).
+`--ingest EMBEDDING_NAME` runs `embed ingest` on the file right away.
 
 `gleaph vector activate` / `deactivate` flips the Router's fleet-level vector
 dispatch flag (default enabled; gated on the `MANAGE_FEDERATION`
