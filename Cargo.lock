@@ -4211,12 +4211,12 @@ dependencies = [
 [[package]]
 name = "glev-decide"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=8ca174d6a0c81c921a476c97eeb4bd768240b8e0#8ca174d6a0c81c921a476c97eeb4bd768240b8e0"
+source = "git+https://github.com/perforate-org/glev?rev=fefed8e28c6e33df1417868a86bf6b1bdc10f88c#fefed8e28c6e33df1417868a86bf6b1bdc10f88c"
 
 [[package]]
 name = "glev-embed"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=8ca174d6a0c81c921a476c97eeb4bd768240b8e0#8ca174d6a0c81c921a476c97eeb4bd768240b8e0"
+source = "git+https://github.com/perforate-org/glev?rev=fefed8e28c6e33df1417868a86bf6b1bdc10f88c#fefed8e28c6e33df1417868a86bf6b1bdc10f88c"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -4227,7 +4227,7 @@ dependencies = [
 [[package]]
 name = "glev-general-router"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=8ca174d6a0c81c921a476c97eeb4bd768240b8e0#8ca174d6a0c81c921a476c97eeb4bd768240b8e0"
+source = "git+https://github.com/perforate-org/glev?rev=fefed8e28c6e33df1417868a86bf6b1bdc10f88c#fefed8e28c6e33df1417868a86bf6b1bdc10f88c"
 dependencies = [
  "glev-decide",
  "regex",
@@ -4239,7 +4239,7 @@ dependencies = [
 [[package]]
 name = "glev-infer"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=8ca174d6a0c81c921a476c97eeb4bd768240b8e0#8ca174d6a0c81c921a476c97eeb4bd768240b8e0"
+source = "git+https://github.com/perforate-org/glev?rev=fefed8e28c6e33df1417868a86bf6b1bdc10f88c#fefed8e28c6e33df1417868a86bf6b1bdc10f88c"
 dependencies = [
  "candid",
  "glev-kernels-pack",
@@ -4254,7 +4254,7 @@ dependencies = [
 [[package]]
 name = "glev-kernels-pack"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=8ca174d6a0c81c921a476c97eeb4bd768240b8e0#8ca174d6a0c81c921a476c97eeb4bd768240b8e0"
+source = "git+https://github.com/perforate-org/glev?rev=fefed8e28c6e33df1417868a86bf6b1bdc10f88c#fefed8e28c6e33df1417868a86bf6b1bdc10f88c"
 dependencies = [
  "serde",
  "serde_json",
@@ -4264,7 +4264,7 @@ dependencies = [
 [[package]]
 name = "glev-kernels-simd"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=8ca174d6a0c81c921a476c97eeb4bd768240b8e0#8ca174d6a0c81c921a476c97eeb4bd768240b8e0"
+source = "git+https://github.com/perforate-org/glev?rev=fefed8e28c6e33df1417868a86bf6b1bdc10f88c#fefed8e28c6e33df1417868a86bf6b1bdc10f88c"
 dependencies = [
  "glev-kernels-pack",
 ]
@@ -4272,7 +4272,7 @@ dependencies = [
 [[package]]
 name = "glev-student"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/glev?rev=8ca174d6a0c81c921a476c97eeb4bd768240b8e0#8ca174d6a0c81c921a476c97eeb4bd768240b8e0"
+source = "git+https://github.com/perforate-org/glev?rev=fefed8e28c6e33df1417868a86bf6b1bdc10f88c#fefed8e28c6e33df1417868a86bf6b1bdc10f88c"
 dependencies = [
  "glev-decide",
  "glev-embed",
@@ -6025,7 +6025,7 @@ dependencies = [
 [[package]]
 name = "leaph-gql"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=428a486c5381e8416084748d5ef598a684a3a900#428a486c5381e8416084748d5ef598a684a3a900"
+source = "git+https://github.com/perforate-org/leaph?rev=fcf8992f32a5ebb3870b775bc09f0048f0495a28#fcf8992f32a5ebb3870b775bc09f0048f0495a28"
 dependencies = [
  "ethnum",
  "f256",
@@ -6044,12 +6044,12 @@ dependencies = [
 [[package]]
 name = "leaph-gql-keywords"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=428a486c5381e8416084748d5ef598a684a3a900#428a486c5381e8416084748d5ef598a684a3a900"
+source = "git+https://github.com/perforate-org/leaph?rev=fcf8992f32a5ebb3870b775bc09f0048f0495a28#fcf8992f32a5ebb3870b775bc09f0048f0495a28"
 
 [[package]]
 name = "leaph-gql-macros"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=428a486c5381e8416084748d5ef598a684a3a900#428a486c5381e8416084748d5ef598a684a3a900"
+source = "git+https://github.com/perforate-org/leaph?rev=fcf8992f32a5ebb3870b775bc09f0048f0495a28#fcf8992f32a5ebb3870b775bc09f0048f0495a28"
 dependencies = [
  "leaph-gql-keywords",
  "proc-macro2",
@@ -6060,7 +6060,7 @@ dependencies = [
 [[package]]
 name = "leaph-gql-planner"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=428a486c5381e8416084748d5ef598a684a3a900#428a486c5381e8416084748d5ef598a684a3a900"
+source = "git+https://github.com/perforate-org/leaph?rev=fcf8992f32a5ebb3870b775bc09f0048f0495a28#fcf8992f32a5ebb3870b775bc09f0048f0495a28"
 dependencies = [
  "leaph-gql",
  "rapidhash",
@@ -6071,7 +6071,7 @@ dependencies = [
 [[package]]
 name = "leaph-gql-value"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=428a486c5381e8416084748d5ef598a684a3a900#428a486c5381e8416084748d5ef598a684a3a900"
+source = "git+https://github.com/perforate-org/leaph?rev=fcf8992f32a5ebb3870b775bc09f0048f0495a28#fcf8992f32a5ebb3870b775bc09f0048f0495a28"
 dependencies = [
  "base64 0.23.1",
  "ethnum",
@@ -6089,7 +6089,7 @@ dependencies = [
 [[package]]
 name = "leaph-sql"
 version = "0.0.1"
-source = "git+https://github.com/perforate-org/leaph?rev=428a486c5381e8416084748d5ef598a684a3a900#428a486c5381e8416084748d5ef598a684a3a900"
+source = "git+https://github.com/perforate-org/leaph?rev=fcf8992f32a5ebb3870b775bc09f0048f0495a28#fcf8992f32a5ebb3870b775bc09f0048f0495a28"
 dependencies = [
  "leaph-gql",
  "leaph-gql-planner",

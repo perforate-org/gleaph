@@ -19,9 +19,10 @@
 use std::cell::RefCell;
 
 use gleaph_routing_wire::{
-    EmbedTextError, EmbedTextRequest, EmbeddingImages, EmbeddingModelId, EmbeddingUploadBegin,
-    EmbeddingUploadChunk, LoadedEmbeddingModel, MAX_EMBED_TEXT_BYTES, MAX_EMBED_TEXT_TOKENS,
-    MAX_EMBEDDING_IMAGES, MAX_EMBEDDING_UPLOAD_CHUNK_BYTES,
+    EmbedTextError, EmbedTextLate, EmbedTextRequest, EmbeddingImages, EmbeddingModelId,
+    EmbeddingUploadBegin, EmbeddingUploadChunk, LateScoreRequest, LoadedEmbeddingModel,
+    MAX_EMBED_TEXT_BYTES, MAX_EMBED_TEXT_TOKENS, MAX_EMBEDDING_IMAGES,
+    MAX_EMBEDDING_UPLOAD_CHUNK_BYTES, MAX_LATE_SCORE_PASSAGES,
 };
 use glev_infer::assets::{HEADER_LEN, Layout};
 use glev_infer::text::TextEmbedder;
@@ -443,16 +444,14 @@ pub(crate) fn loaded_model() -> Option<LoadedEmbeddingModel> {
     images().images.first().copied()
 }
 
-/// Embeds `request.text` with the requested image (the default when none is named).
-///
-/// # Errors
-///
-/// See [`EmbedTextError`].
-pub(crate) fn embed(request: &EmbedTextRequest) -> Result<Vec<f32>, EmbedTextError> {
-    if request.text.len() > MAX_EMBED_TEXT_BYTES {
-        return Err(EmbedTextError::TextTooLong);
-    }
-    let image = match request.image {
+/// Runs `f` on the requested image's embedder (the default when none is named), after checking it
+/// holds `model`.
+fn with_image<T>(
+    model: EmbeddingModelId,
+    image: Option<[u8; 32]>,
+    f: impl FnOnce(&TextEmbedder) -> Result<T, EmbedTextError>,
+) -> Result<T, EmbedTextError> {
+    let image = match image {
         Some(image) => image,
         None => loaded_model().ok_or(EmbedTextError::ModelNotLoaded)?.sha256,
     };
@@ -462,23 +461,103 @@ pub(crate) fn embed(request: &EmbedTextRequest) -> Result<Vec<f32>, EmbedTextErr
             .get(slot)
             .and_then(Option::as_ref)
             .ok_or(EmbedTextError::ImageNotLoaded { image })?;
-        if loaded.identity.model != request.model {
+        if loaded.identity.model != model {
             return Err(EmbedTextError::ModelMismatch {
                 loaded: loaded.identity.model,
             });
         }
-        let ids = loaded
-            .embedder
-            .tokenize(&request.text)
-            .map_err(EmbedTextError::Inference)?;
-        if ids.len() > MAX_EMBED_TEXT_TOKENS {
-            return Err(EmbedTextError::TextTooLong);
-        }
-        loaded
-            .embedder
+        f(&loaded.embedder)
+    })
+}
+
+/// A search text's token ids, within the query limits.
+fn query_ids(embedder: &TextEmbedder, text: &str) -> Result<Vec<u32>, EmbedTextError> {
+    if text.len() > MAX_EMBED_TEXT_BYTES {
+        return Err(EmbedTextError::TextTooLong);
+    }
+    let ids = embedder.tokenize(text).map_err(EmbedTextError::Inference)?;
+    if ids.len() > MAX_EMBED_TEXT_TOKENS {
+        return Err(EmbedTextError::TextTooLong);
+    }
+    Ok(ids)
+}
+
+/// Embeds `request.text` with the requested image (the default when none is named).
+///
+/// # Errors
+///
+/// See [`EmbedTextError`].
+pub(crate) fn embed(request: &EmbedTextRequest) -> Result<Vec<f32>, EmbedTextError> {
+    if request.text.len() > MAX_EMBED_TEXT_BYTES {
+        return Err(EmbedTextError::TextTooLong);
+    }
+    with_image(request.model, request.image, |embedder| {
+        let ids = query_ids(embedder, &request.text)?;
+        embedder
             .model()
             .embed_ids(&ids)
             .map_err(EmbedTextError::Inference)
+    })
+}
+
+/// Embeds `request.text` and projects its tokens for `RERANK`, in one forward pass.
+///
+/// # Errors
+///
+/// See [`EmbedTextError`]; [`EmbedTextError::LateInteractionMissing`] for an image without a
+/// late-interaction head.
+pub(crate) fn embed_late(request: &EmbedTextRequest) -> Result<EmbedTextLate, EmbedTextError> {
+    if request.text.len() > MAX_EMBED_TEXT_BYTES {
+        return Err(EmbedTextError::TextTooLong);
+    }
+    with_image(request.model, request.image, |embedder| {
+        if embedder.model().late().is_none() {
+            return Err(EmbedTextError::LateInteractionMissing);
+        }
+        let ids = query_ids(embedder, &request.text)?;
+        let (vector, tokens) = embedder
+            .model()
+            .embed_ids_with_late(&ids)
+            .map_err(EmbedTextError::Inference)?;
+        Ok(EmbedTextLate { vector, tokens })
+    })
+}
+
+/// `MaxSim` of each stored tail against the query's projected tokens.
+///
+/// # Errors
+///
+/// See [`EmbedTextError`]; a tail or query of the wrong shape is
+/// [`EmbedTextError::Inference`].
+pub(crate) fn late_scores(request: &LateScoreRequest) -> Result<Vec<f32>, EmbedTextError> {
+    if request.tails.len() > MAX_LATE_SCORE_PASSAGES {
+        return Err(EmbedTextError::Inference(format!(
+            "{} passages exceed the limit of {MAX_LATE_SCORE_PASSAGES}",
+            request.tails.len()
+        )));
+    }
+    with_image(request.model, request.image, |embedder| {
+        let late = embedder
+            .model()
+            .late()
+            .ok_or(EmbedTextError::LateInteractionMissing)?;
+        let dims = late.config().dims;
+        if request.query.is_empty()
+            || !request.query.len().is_multiple_of(dims)
+            || request.query.len() / dims > MAX_EMBED_TEXT_TOKENS
+        {
+            return Err(EmbedTextError::Inference(
+                "query token vectors do not fit the head".into(),
+            ));
+        }
+        request
+            .tails
+            .iter()
+            .map(|tail| {
+                late.score(&request.query, tail)
+                    .map_err(EmbedTextError::Inference)
+            })
+            .collect()
     })
 }
 

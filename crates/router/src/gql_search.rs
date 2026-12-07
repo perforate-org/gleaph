@@ -40,14 +40,14 @@ use gleaph_graph_kernel::search_expand::{
     self, ExpandCandidate, ExpandHit, ExpandHops, ExpandWeight, ExpandWeights, SearchExpandArgs,
 };
 use gleaph_graph_kernel::vector_index::{
-    MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorMetric, VectorOutputShape,
-    VectorSearchHit, VectorSearchRequest, VectorSubject,
+    LateFormat, MAX_VECTOR_SEARCH_FILTER_CANDIDATES, MAX_VECTOR_SEARCH_TOP_K, VectorMetric,
+    VectorOutputShape, VectorSearchHit, VectorSearchRequest, VectorSubject,
 };
 use gleaph_routing_wire::EmbeddingModelId;
 use leaph_gql::ast::ExprKind;
 use leaph_gql::{Value, value_to_index_key_bytes};
 
-use crate::query_embedding::QueryVectorSource;
+use crate::query_embedding::{LateRerankRequest, QueryVectorSource};
 use leaph_gql_planner::plan::{
     NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, SearchFusion, SearchOutputKind,
     SearchOutputPlan, SearchProviderPlan, Str, TextRetrieverPlan,
@@ -117,6 +117,11 @@ where
                 "hybrid SEARCH requires the text-canister read path".into(),
             )))
         },
+        |_| {
+            std::future::ready(Err(RouterError::InvalidArgument(
+                "SEARCH ... RERANK requires the canister read path".into(),
+            )))
+        },
     )
     .await
 }
@@ -124,15 +129,19 @@ where
 /// Executes a plan with a `SEARCH`, or answers `Ok(None)` when it has none. The three sources are
 /// injected so tests can stand in for the canisters: `vector_search` ranks the vector index,
 /// `query_vector` reads a stored anchor embedding or embeds a text `FOR`
-/// ([`crate::query_embedding::query_vector`] in production), and `text_ranking` ranks the TEXT
-/// index of a hybrid search.
-pub(crate) async fn try_execute_gql_search_with_query_vector<V, Vf, E, Ef, T, Tf>(
+/// ([`crate::query_embedding::query_vector`] in production), `text_ranking` ranks the TEXT
+/// index of a hybrid search, and `late_rerank` scores `RERANK`'s window by late interaction
+/// ([`crate::query_embedding::late_rerank`] in production).
+pub(crate) async fn try_execute_gql_search_with_query_vector<V, Vf, E, Ef, T, Tf, L, Lf>(
     entry: SearchEntry<'_>,
     vector_search: V,
     mut query_vector: E,
     mut text_ranking: T,
+    late_rerank: L,
 ) -> Result<Option<GqlQueryResult>, RouterError>
 where
+    L: FnMut(LateRerankRequest) -> Lf,
+    Lf: Future<Output = Result<Vec<Option<f32>>, RouterError>>,
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
     E: FnMut(QueryVectorSource) -> Ef,
@@ -214,7 +223,19 @@ where
         .as_ref()
         .map(|expand| resolve_expand(expand, &params, def.expand_weights))
         .transpose()?;
-    if expand.is_some() {
+    let rerank = shape
+        .rerank
+        .as_ref()
+        .map(|rerank| resolve_rerank(rerank, &params, def.late, top_k))
+        .transpose()?;
+    if expand.is_none() && rerank.is_some() {
+        // The rows are the hits, ranked by the mixed score.
+        if output_kind != SearchOutputKind::Score {
+            return Err(RouterError::InvalidArgument(
+                "SEARCH ... RERANK binds its mixed score: use SCORE AS, not DISTANCE AS".into(),
+            ));
+        }
+    } else if expand.is_some() {
         // The rows are the reached vertices, ranked by the expansion score.
         if output_kind != SearchOutputKind::Score {
             return Err(RouterError::InvalidArgument(
@@ -370,9 +391,11 @@ where
             target,
             retrieval,
             expand,
+            rerank,
         },
         vector_search,
         text_ranking,
+        late_rerank,
     )
     .await
     .map(Some)
@@ -929,6 +952,181 @@ async fn dispatch_expanded_search(
 }
 
 // ════════════════════════════════════════════════════════════════════════════════
+// ADR 0157: SEARCH … RERANK, late interaction over the search's window
+// ════════════════════════════════════════════════════════════════════════════════
+
+/// `RERANK`'s share of the mixed score when the query gives no `WEIGHT`: on MIRACL-ja/fr and
+/// MLDR-en, 0.5 gained +0.074 / +0.049 / +0.033 nDCG@10 over the fused ranking (ADR 0157).
+const RERANK_DEFAULT_WEIGHT: f64 = 0.5;
+
+/// How many of each hit's passages nearest to the query are scored; the hit takes the best. On
+/// long MLDR pages, scoring every passage lost to the fused ranking and the nearest two won.
+const RERANK_PASSAGES: u32 = 2;
+
+/// Most passages one `RERANK` scores: each carries 2.3 KB of token vectors through the vector and
+/// inference canisters' 2 MB replies, and about 0.13M multiply-adds of `MaxSim` per query token.
+const MAX_RERANK_PASSAGES: u32 = 400;
+
+/// A `RERANK` with its query text and weight evaluated.
+#[derive(Debug, PartialEq)]
+struct ResolvedRerank {
+    text: String,
+    weight: f64,
+    passages: u32,
+}
+
+fn resolve_rerank(
+    shape: &RerankShape,
+    params: &BTreeMap<String, Value>,
+    late: Option<LateFormat>,
+    top_k: u32,
+) -> Result<ResolvedRerank, RouterError> {
+    if late.is_none() {
+        return Err(RouterError::InvalidArgument(
+            "SEARCH ... RERANK needs a vector index created with OPTIONS { late_interaction: \
+             'residual2_d64_c128' }, which keeps each passage's token vectors"
+                .into(),
+        ));
+    }
+    let text = match search_operand_value(&shape.query_expr, params, "RERANK FOR")? {
+        Value::Text(text) => text,
+        _ => {
+            return Err(RouterError::InvalidArgument(
+                "RERANK FOR must be a string: the text the hits are re-scored against".into(),
+            ));
+        }
+    };
+    let weight = match &shape.weight_expr {
+        None => RERANK_DEFAULT_WEIGHT,
+        Some(expr) => search_operand_value(expr, params, "RERANK WEIGHT")?
+            .as_f64()
+            .filter(|w| (0.0..=1.0).contains(w))
+            .ok_or_else(|| {
+                RouterError::InvalidArgument("RERANK WEIGHT must be a number in 0..=1".into())
+            })?,
+    };
+    let passages = RERANK_PASSAGES;
+    if top_k.saturating_mul(passages) > MAX_RERANK_PASSAGES {
+        return Err(RouterError::InvalidArgument(format!(
+            "SEARCH ... RERANK reads at most {} hits (LIMIT)",
+            MAX_RERANK_PASSAGES / passages
+        )));
+    }
+    Ok(ResolvedRerank {
+        text,
+        weight,
+        passages,
+    })
+}
+
+/// The first `top_k` candidates with higher-is-better values.
+fn window_goodness(
+    candidates: &[SearchCandidate],
+    top_k: u32,
+    lower_is_better: bool,
+) -> Vec<(VectorSubject, f64)> {
+    candidates
+        .iter()
+        .take(top_k as usize)
+        .map(|candidate| {
+            let goodness = if lower_is_better {
+                -candidate.value
+            } else {
+                candidate.value
+            };
+            (candidate.subject, goodness)
+        })
+        .collect()
+}
+
+/// Min-max scaled into `[0, 1]`; every value is 1 when they are all equal.
+fn min_max(values: impl Iterator<Item = f64> + Clone) -> impl Fn(f64) -> f64 {
+    let (low, high) = values.fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| {
+        (low.min(v), high.max(v))
+    });
+    let span = high - low;
+    move |v| if span > 0.0 { (v - low) / span } else { 1.0 }
+}
+
+/// `(1 - weight)·minmax(search score) + weight·minmax(MaxSim)`, best first, ties keeping the
+/// search's order. A hit without token vectors takes the lowest `MaxSim` of the window.
+fn mix_rerank(
+    window: &[(VectorSubject, f64)],
+    late: &[Option<f32>],
+    weight: f64,
+) -> Vec<SearchCandidate> {
+    let search = min_max(window.iter().map(|&(_, v)| v));
+    let late_values = late.iter().flatten().map(|&v| f64::from(v));
+    let floor = late_values.clone().fold(f64::INFINITY, f64::min);
+    let maxsim = min_max(late_values);
+    let mut mixed: Vec<SearchCandidate> = window
+        .iter()
+        .zip(late.iter().copied().chain(std::iter::repeat(None)))
+        .map(|(&(subject, value), late)| {
+            let late = late.map_or(
+                if floor.is_finite() {
+                    maxsim(floor)
+                } else {
+                    0.0
+                },
+                |v| maxsim(f64::from(v)),
+            );
+            SearchCandidate {
+                subject,
+                value: (1.0 - weight) * search(value) + weight * late,
+            }
+        })
+        .collect();
+    mixed.sort_by(|a, b| b.value.total_cmp(&a.value));
+    mixed
+}
+
+/// Runs the tail plan over the re-scored window, best first, and keeps `top_k` rows; the result is
+/// truncated when authorization dropped rows and the index held more candidates.
+async fn dispatch_reranked_search(
+    dispatch: SearchDispatch<'_>,
+    shape: &SearchShape,
+    candidates: &[SearchCandidate],
+    top_k: u32,
+    exhausted: bool,
+) -> Result<GqlQueryResult, RouterError> {
+    let SearchDispatch {
+        plan,
+        graph_id,
+        params_blob,
+        mode,
+        store,
+        caller,
+        ..
+    } = dispatch;
+    let stripped_plan = strip_search_prefix(plan, shape)?;
+    let stripped_plan_blob =
+        leaph_gql_planner::wire::encode_block_plans(std::slice::from_ref(&stripped_plan), false)
+            .map_err(|e| RouterError::InvalidArgument(e.to_string()))?;
+    let taken = &candidates[..candidates.len().min(top_k as usize)];
+    let seeds_by_shard = build_search_seeds(
+        &shape.binding,
+        &shape.output_alias,
+        &shape.required_label_ids,
+        taken,
+    )?;
+    let mut result = dispatch_search_read_plan(SearchReadPlan {
+        graph_id,
+        stripped_plan_blob: &stripped_plan_blob,
+        stripped_plan: &stripped_plan,
+        seeds_by_shard,
+        params_blob,
+        mode,
+        store,
+        caller,
+    })
+    .await?;
+    cap_result_rows(&mut result, top_k)?;
+    let truncated = result.row_count < u64::from(top_k) && !exhausted;
+    Ok(result.with_truncated(truncated))
+}
+
+// ════════════════════════════════════════════════════════════════════════════════
 // ADR 0078: authz-aware iterative deepening
 // ════════════════════════════════════════════════════════════════════════════════
 
@@ -1121,15 +1319,20 @@ struct DeepeningTarget {
     retrieval: Retrieval,
     /// `EXPAND TO`: one round of hits seeds a walk whose reached vertices are the rows.
     expand: Option<ResolvedExpand>,
+    /// `RERANK`: one round of hits, re-scored, before `EXPAND TO` or as the rows.
+    rerank: Option<ResolvedRerank>,
 }
 
-async fn dispatch_deepening_search<V, Vf, T, Tf>(
+async fn dispatch_deepening_search<V, Vf, T, Tf, L, Lf>(
     dispatch: SearchDispatch<'_>,
     target_search: DeepeningTarget,
     mut vector_search: V,
     mut text_ranking: T,
+    mut late_rerank: L,
 ) -> Result<GqlQueryResult, RouterError>
 where
+    L: FnMut(LateRerankRequest) -> Lf,
+    Lf: Future<Output = Result<Vec<Option<f32>>, RouterError>>,
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
     T: FnMut(TextRankingRequest) -> Tf,
@@ -1154,21 +1357,26 @@ where
         target,
         retrieval,
         expand,
+        rerank,
     } = target_search;
-    if let Some(expand) = expand {
+    if expand.is_some() || rerank.is_some() {
         let SearchPosition::Leading(shape) = &position else {
             return Err(RouterError::InvalidArgument(
-                "SEARCH ... EXPAND TO must lead the query: its rows are the reached vertices"
-                    .into(),
+                "SEARCH ... EXPAND TO and RERANK must lead the query".into(),
             ));
         };
-        let hits = if matches!(&candidate_subjects, Some(subjects) if subjects.is_empty()) {
-            Vec::new()
+        // One round of hits: `EXPAND TO` walks from them and `RERANK` reorders them, so neither
+        // deepens past authorization loss (the rows may fall short of LIMIT; ADR 0156, 0157).
+        let mut lower_is_better = matches!(&retrieval, Retrieval::Vector)
+            && def.metric.output_shape() == VectorOutputShape::Distance;
+        let (candidates, exhausted) = if matches!(&candidate_subjects, Some(subjects) if subjects.is_empty())
+        {
+            (Vec::new(), true)
         } else {
             let (window, _) = retrieval.window(top_k);
             let search_req = VectorSearchRequest {
                 index_id: def.index_id,
-                query,
+                query: query.clone(),
                 encoding: def.encoding,
                 dims: def.dims,
                 metric: def.metric,
@@ -1176,18 +1384,62 @@ where
                 candidate_subjects,
             };
             let hits = vector_search(target, search_req).await?.hits;
-            let candidates = match &retrieval {
-                Retrieval::Vector => vector_candidates(&hits, def.metric)?,
+            let vector_exhausted = hits.len() < window as usize;
+            match &retrieval {
+                Retrieval::Vector => (vector_candidates(&hits, def.metric)?, vector_exhausted),
                 Retrieval::Hybrid(text) => {
-                    let (text_ranked, _) =
+                    let (text_ranked, text_exhausted) =
                         hybrid_text_round(text, window, &mut text_ranking).await?;
-                    hybrid_candidates(&hits, &text_ranked, text.fusion, text.weights)
+                    (
+                        hybrid_candidates(&hits, &text_ranked, text.fusion, text.weights),
+                        vector_exhausted && text_exhausted,
+                    )
                 }
-            };
-            let lower_is_better = matches!(&retrieval, Retrieval::Vector)
-                && def.metric.output_shape() == VectorOutputShape::Distance;
-            expand_hits(&candidates, top_k, lower_is_better)
+            }
         };
+        let candidates = match &rerank {
+            Some(rerank) if !candidates.is_empty() => {
+                let window = window_goodness(&candidates, top_k, lower_is_better);
+                let request = LateRerankRequest {
+                    target,
+                    index_id: def.index_id,
+                    model: def.model.ok_or_else(|| {
+                        RouterError::InvalidArgument(
+                            "SEARCH ... RERANK needs an index with a model".into(),
+                        )
+                    })?,
+                    image: def.model_image,
+                    text: rerank.text.clone(),
+                    query,
+                    subjects: window.iter().map(|(subject, _)| *subject).collect(),
+                    passages: rerank.passages,
+                };
+                let late = late_rerank(request).await?;
+                lower_is_better = false;
+                mix_rerank(&window, &late, rerank.weight)
+            }
+            _ => candidates,
+        };
+        let Some(expand) = expand else {
+            return dispatch_reranked_search(
+                SearchDispatch {
+                    plan,
+                    graph_id,
+                    params_blob,
+                    params,
+                    mode,
+                    stats,
+                    store,
+                    caller,
+                },
+                shape,
+                &candidates,
+                top_k,
+                exhausted,
+            )
+            .await;
+        };
+        let hits = expand_hits(&candidates, top_k, lower_is_better);
         return dispatch_expanded_search(
             SearchDispatch {
                 plan,
@@ -1470,6 +1722,15 @@ struct SearchShape {
     filter: Option<SearchFilter>,
     /// `EXPAND TO`: the walk from the hits to the vertices the search returns (ADR 0156).
     expand: Option<ExpandShape>,
+    /// `RERANK FOR q ON b.p [WEIGHT w]`: the hits re-scored by late interaction (ADR 0157).
+    rerank: Option<RerankShape>,
+}
+
+/// `RERANK FOR query ON binding.property [WEIGHT w]`.
+#[derive(Debug)]
+struct RerankShape {
+    query_expr: leaph_gql::ast::Expr,
+    weight_expr: Option<leaph_gql::ast::Expr>,
 }
 
 /// `EXPAND TO (binding:label) HOPS n LIMIT k [WEIGHTS w]` with its label resolved.
@@ -1618,6 +1879,11 @@ fn analyze_search_shape(
     if shape.expand.is_some() {
         return Err(RouterError::InvalidArgument(
             "SEARCH ... EXPAND TO must lead the query: its rows are the reached vertices".into(),
+        ));
+    }
+    if shape.rerank.is_some() {
+        return Err(RouterError::InvalidArgument(
+            "SEARCH ... RERANK must lead the query: it reorders the search's own rows".into(),
         ));
     }
     Ok(SearchPosition::NonLeading(shape))
@@ -1795,6 +2061,7 @@ fn extract_shape_from_search_op(
         limit,
         filter,
         expand,
+        rerank,
     } = provider;
 
     let required_label_ids = node_scan_label
@@ -1829,6 +2096,13 @@ fn extract_shape_from_search_op(
         })
         .transpose()?;
 
+    // The index does not record which text property its token vectors were encoded from, so
+    // `ON b.p` names it for the reader and is not checked against the index.
+    let rerank = rerank.as_deref().map(|rerank| RerankShape {
+        query_expr: rerank.query.clone(),
+        weight_expr: rerank.weight.clone(),
+    });
+
     Ok(SearchShape {
         binding: binding.to_string(),
         index_name: index_name.clone(),
@@ -1841,6 +2115,7 @@ fn extract_shape_from_search_op(
         filter_label_id,
         filter,
         expand,
+        rerank,
     })
 }
 
@@ -4084,6 +4359,7 @@ mod tests {
                             limit: Expr::int(8),
                             filter: None,
                             expand: None,
+                            rerank: None,
                         },
                         output: SearchOutputPlan {
                             kind: SearchOutputKind::Score,
@@ -4225,6 +4501,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4254,6 +4531,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Score,
@@ -4291,6 +4569,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4900,6 +5179,7 @@ mod tests {
                     limit: Expr::int(1),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4958,6 +5238,7 @@ mod tests {
                     limit: Expr::int(1),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -5185,6 +5466,7 @@ mod tests {
             filter_label_id: None,
             filter: None,
             expand: None,
+            rerank: None,
         };
         let stripped = strip_search_prefix(&plan, &shape).unwrap();
         assert_eq!(stripped.ops().len(), 1);
@@ -5208,6 +5490,7 @@ mod tests {
                     limit: Expr::int(1),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -5227,6 +5510,7 @@ mod tests {
             filter_label_id: None,
             filter: None,
             expand: None,
+            rerank: None,
         };
         let err = strip_search_prefix(&plan, &shape).unwrap_err();
         assert!(err.to_string().contains("no tail"));
@@ -5243,6 +5527,7 @@ mod tests {
                 limit: Expr::int(1),
                 filter: None,
                 expand: None,
+                rerank: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Distance,
@@ -5281,6 +5566,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind,
@@ -5761,6 +6047,7 @@ mod tests {
                 limit: Expr::int(10),
                 filter: None,
                 expand: None,
+                rerank: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Distance,
@@ -5794,6 +6081,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -5809,6 +6097,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -5841,6 +6130,7 @@ mod tests {
                 limit: Expr::int(10),
                 filter: None,
                 expand: None,
+                rerank: None,
             },
             output: SearchOutputPlan {
                 kind: SearchOutputKind::Distance,
@@ -6158,6 +6448,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: Some(filter),
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -6518,6 +6809,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: Some(filter_eq_expr("category", Value::Text("doc".into()))),
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -6936,6 +7228,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: Some(filter),
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -6970,6 +7263,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: Some(filter),
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -10240,5 +10534,76 @@ mod tests {
         assert_eq!(resolved.weights, ExpandWeights::default());
         assert!(resolve_expand(&shape(1_001), &params, ExpandWeights::default()).is_err());
         assert!(resolve_expand(&shape(0), &params, ExpandWeights::default()).is_err());
+    }
+
+    #[test]
+    fn rerank_mixes_the_scaled_search_score_with_the_scaled_maxsim() {
+        let window = [
+            (shard_vertex(0, 1), 0.9),
+            (shard_vertex(0, 2), 0.5),
+            (shard_vertex(0, 3), 0.1),
+        ];
+        // MaxSim prefers the last hit; at weight 0 the search order stays.
+        let late = [Some(2.0), Some(4.0), Some(6.0)];
+        let kept = mix_rerank(&window, &late, 0.0);
+        let order: Vec<_> = kept.iter().map(|c| c.subject).collect();
+        assert_eq!(
+            order,
+            vec![shard_vertex(0, 1), shard_vertex(0, 2), shard_vertex(0, 3)]
+        );
+        // At 0.75: hit 3 = 0.75, hit 2 = 0.125 + 0.375 = 0.5, hit 1 = 0.25.
+        let mixed = mix_rerank(&window, &late, 0.75);
+        assert_eq!(mixed[0].subject, shard_vertex(0, 3));
+        assert!((mixed[0].value - 0.75).abs() < 1e-12);
+        assert_eq!(mixed[1].subject, shard_vertex(0, 2));
+        assert!((mixed[1].value - 0.5).abs() < 1e-12);
+        assert_eq!(mixed[2].subject, shard_vertex(0, 1));
+        // Equal mixed scores keep the search's order.
+        let tied = mix_rerank(&window[..2], &[Some(1.0), Some(3.0)], 0.5);
+        assert_eq!(tied[0].subject, shard_vertex(0, 1));
+        assert_eq!(tied[1].subject, shard_vertex(0, 2));
+    }
+
+    #[test]
+    fn a_hit_without_token_vectors_takes_the_lowest_maxsim() {
+        let window = [(shard_vertex(0, 1), 1.0), (shard_vertex(0, 2), 0.0)];
+        let mixed = mix_rerank(&window, &[None, Some(5.0)], 0.5);
+        // Every present MaxSim is equal, so all scale to 1, and the missing one takes it too.
+        assert_eq!(mixed[0].subject, shard_vertex(0, 1));
+        assert!((mixed[0].value - 1.0).abs() < 1e-12);
+        let mixed = mix_rerank(&window, &[None, None], 1.0);
+        assert!(mixed.iter().all(|c| c.value == 0.0));
+    }
+
+    #[test]
+    fn rerank_needs_token_vectors_a_text_and_a_weight_in_range() {
+        let late = Some(LateFormat::Residual2Dims64Cap128);
+        let shape = |weight: Option<Expr>| RerankShape {
+            query_expr: param_expr("q"),
+            weight_expr: weight,
+        };
+        let params = BTreeMap::from([("q".to_string(), Value::Text("kobe port".into()))]);
+        let resolved = resolve_rerank(&shape(None), &params, late, 50).unwrap();
+        assert_eq!(
+            resolved,
+            ResolvedRerank {
+                text: "kobe port".into(),
+                weight: RERANK_DEFAULT_WEIGHT,
+                passages: RERANK_PASSAGES,
+            }
+        );
+        let weighted = shape(Some(Expr::new(ExprKind::Literal(Value::Float64(0.3)))));
+        assert_eq!(
+            resolve_rerank(&weighted, &params, late, 50).unwrap().weight,
+            0.3
+        );
+        assert!(resolve_rerank(&shape(None), &params, None, 50).is_err());
+        let too_heavy = shape(Some(Expr::new(ExprKind::Literal(Value::Float64(1.5)))));
+        assert!(resolve_rerank(&too_heavy, &params, late, 50).is_err());
+        let vector = BTreeMap::from([("q".to_string(), Value::Int64(1))]);
+        assert!(resolve_rerank(&shape(None), &vector, late, 50).is_err());
+        let max_hits = MAX_RERANK_PASSAGES / RERANK_PASSAGES;
+        assert!(resolve_rerank(&shape(None), &params, late, max_hits).is_ok());
+        assert!(resolve_rerank(&shape(None), &params, late, max_hits + 1).is_err());
     }
 }

@@ -347,6 +347,37 @@ pub enum EmbedTextError {
     TextTooLong,
     /// Tokenization or the forward pass failed.
     Inference(String),
+    /// The image carries no late-interaction head, so it cannot serve `RERANK`.
+    LateInteractionMissing,
+}
+
+/// A text's embedding and its token vectors for `RERANK`, from one forward pass.
+#[derive(Debug, Clone, PartialEq, Serialize, CandidType, Deserialize)]
+pub struct EmbedTextLate {
+    /// The pooled, L2-normalized embedding, as `embed_text` returns it.
+    pub vector: Vec<f32>,
+    /// The text's tokens projected by the image's late-interaction head: row-major, the head's
+    /// dimensions per token, each row unit length.
+    pub tokens: Vec<f32>,
+}
+
+/// Most stored passages one [`LateScoreRequest`] scores: a `RERANK` window of `LIMIT` rows, at
+/// most 8 passages each, stays below it for the windows `SEARCH` accepts.
+pub const MAX_LATE_SCORE_PASSAGES: usize = 1024;
+
+/// `MaxSim` scores of stored passages against a query's token vectors, with the image that encoded
+/// both.
+#[derive(Debug, Clone, PartialEq, Serialize, CandidType, Deserialize)]
+pub struct LateScoreRequest {
+    /// The model the caller's index names.
+    pub model: EmbeddingModelId,
+    /// The image the index's token vectors were encoded with (`None`: the default image).
+    pub image: Option<[u8; 32]>,
+    /// [`EmbedTextLate::tokens`] of the query.
+    pub query: Vec<f32>,
+    /// Each passage's stored tail, in the image's late-interaction format; at most
+    /// [`MAX_LATE_SCORE_PASSAGES`].
+    pub tails: Vec<Vec<u32>>,
 }
 
 /// The embedding model a canister has loaded, and the image it came from.

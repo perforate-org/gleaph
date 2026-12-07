@@ -246,6 +246,34 @@ pub async fn vector_embedding(
         .map_err(|e| format!("vector vector_embedding rejected: {e}"))
 }
 
+/// Router → vector canister: the token vectors `RERANK` scores (ADR 0157).
+#[cfg(target_family = "wasm")]
+pub async fn vector_late_tails(
+    vector_canister: Principal,
+    request: gleaph_graph_kernel::vector_index::VectorLateRequest,
+) -> Result<gleaph_graph_kernel::vector_index::VectorLateResult, String> {
+    use ic_cdk::call::Call;
+
+    Call::bounded_wait(vector_canister, "vector_late_tails")
+        .with_arg(&request)
+        .await
+        .map_err(|e| format!("vector vector_late_tails call failed: {e}"))?
+        .candid::<Result<
+            gleaph_graph_kernel::vector_index::VectorLateResult,
+            gleaph_graph_kernel::vector_index::VectorCanisterError,
+        >>()
+        .map_err(|e| format!("vector vector_late_tails decode failed: {e}"))?
+        .map_err(|e| format!("vector vector_late_tails rejected: {e}"))
+}
+
+#[cfg(not(target_family = "wasm"))]
+pub async fn vector_late_tails(
+    _vector_canister: Principal,
+    _request: gleaph_graph_kernel::vector_index::VectorLateRequest,
+) -> Result<gleaph_graph_kernel::vector_index::VectorLateResult, String> {
+    Err("late interaction requires a wasm runtime".into())
+}
+
 #[cfg(not(target_family = "wasm"))]
 pub async fn vector_embedding(
     _vector_canister: Principal,

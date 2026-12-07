@@ -4115,6 +4115,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4221,6 +4222,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4325,6 +4327,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
@@ -4426,6 +4429,7 @@ mod tests {
                     limit: Expr::int(10),
                     filter: None,
                     expand: None,
+                    rerank: None,
                 },
                 output: SearchOutputPlan {
                     kind: SearchOutputKind::Distance,
