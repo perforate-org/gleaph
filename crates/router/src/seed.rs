@@ -21,7 +21,7 @@ use leaph_gql::types::{EdgeDirection, LabelExpr};
 use leaph_gql::value_to_index_key_bytes;
 use leaph_gql_planner::GraphStats;
 use leaph_gql_planner::PhysicalPlan;
-use leaph_gql_planner::plan::{PlanOp, ScanValue, Str};
+use leaph_gql_planner::plan::{IndexScanSpec, PlanOp, ScanValue, Str};
 
 use crate::edge_index_direction::wire_labels_for_query;
 use crate::facade::stable::indexed_catalog;
@@ -63,6 +63,12 @@ pub enum IndexAnchor {
         variable: String,
         specs: Vec<IndexEqualSpec>,
     },
+    /// `IndexUnion`: one vertex anchor per `OR` arm (each an `Equal`, `EqualUnion`, `Range` or
+    /// `Prefix` anchor of the same variable), merged with global deduplication.
+    Union {
+        variable: String,
+        arms: Vec<IndexAnchor>,
+    },
     /// Labeled `NodeScan` (paginated `lookup_label_page` per shard).
     Label {
         variable: String,
@@ -87,7 +93,7 @@ impl IndexAnchor {
             Self::Prefix(probe) => probe.variable.as_str(),
             Self::EdgeRange(probe) => probe.variable.as_str(),
             Self::EdgePrefix(probe) => probe.variable.as_str(),
-            Self::Intersection { variable, .. } => variable.as_str(),
+            Self::Intersection { variable, .. } | Self::Union { variable, .. } => variable.as_str(),
             Self::Label { variable, .. } => variable.as_str(),
             Self::LabelIntersection { variable, .. } => variable.as_str(),
         }
@@ -407,6 +413,7 @@ impl SeedProbe {
                     | IndexAnchor::Range(_)
                     | IndexAnchor::Prefix(_)
                     | IndexAnchor::Intersection { .. }
+                    | IndexAnchor::Union { .. }
                     | IndexAnchor::EdgeEqual(_)
                     | IndexAnchor::EdgeEqualUnion { .. }
                     | IndexAnchor::EdgeRange(_)
@@ -905,8 +912,13 @@ fn consumed_anchor_ops(ops: &[PlanOp], variable: &str) -> usize {
                 variable: v,
                 ..
             } if v.as_ref() == variable => i += 1,
-            PlanOp::IndexScan { variable: v, .. } if v.as_ref() == variable => i += 1,
-            PlanOp::IndexIntersection { variable: v, .. } if v.as_ref() == variable => i += 1,
+            PlanOp::IndexScan { variable: v, .. }
+            | PlanOp::IndexIntersection { variable: v, .. }
+            | PlanOp::IndexUnion { variable: v, .. }
+                if v.as_ref() == variable =>
+            {
+                i += 1;
+            }
             PlanOp::EdgeIndexScan { variable: v, .. } if v.as_ref() == variable => {
                 // EdgeIndexScan is always the last anchor op for its variable.
                 return i
@@ -1007,74 +1019,39 @@ pub(crate) fn parse_seed_anchor_prefix_single(
                 );
             }
             PlanOp::NodeScan { label: None, .. } => break,
-            // The prefix arm must precede the equality arm: a TextPrefix bound
-            // rides `cmp = Eq` and would otherwise reach `resolve_scan_value`
-            // unexpanded, which is a malformed-plan rejection.
-            PlanOp::IndexScan {
-                value: ScanValue::TextPrefix(pattern),
-                cmp: CmpOp::Eq,
-                variable,
-                property,
-                ..
-            } => {
-                if !record_bound_var(&mut bound_var, variable)? {
-                    break;
-                }
-                if let Some(anchor) =
-                    prefix_anchor(store, graph_id, params, variable, property, pattern)?
-                {
-                    push_unique_anchor(&mut anchors, anchor);
-                }
-            }
             PlanOp::IndexScan {
                 variable,
                 property,
                 value,
                 cmp,
                 ..
-            } if *cmp == CmpOp::Eq => {
-                if !record_bound_var(&mut bound_var, variable)? {
-                    break;
-                }
-                // An InList bound expands into its union anchor before
-                // `resolve_scan_value` can see it, mirroring the vertex
-                // single-op and edge extraction paths.
-                let anchor = match value {
-                    ScanValue::InList(elements) => {
-                        equal_union_anchor(store, graph_id, params, variable, property, elements)?
-                    }
-                    single => Some(equal_anchor(
-                        store,
-                        graph_id,
-                        params,
-                        variable,
-                        property.as_ref(),
-                        single,
-                    )?),
-                };
-                if let Some(anchor) = anchor {
-                    push_unique_anchor(&mut anchors, anchor);
-                }
-            }
-            PlanOp::IndexScan {
-                variable,
-                property,
-                value,
+            } if matches!(
                 cmp,
-                ..
-            } if matches!(cmp, CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge) => {
+                CmpOp::Eq | CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge
+            ) =>
+            {
                 if !record_bound_var(&mut bound_var, variable)? {
                     break;
                 }
-                if let Some(anchor) = range_anchor(
+                if let Some(anchor) = vertex_scan_anchor(
                     store,
                     graph_id,
                     params,
-                    variable.as_ref(),
-                    property.as_ref(),
-                    value,
-                    *cmp,
+                    VertexScan {
+                        variable,
+                        property,
+                        value,
+                        cmp: *cmp,
+                    },
                 )? {
+                    push_unique_anchor(&mut anchors, anchor);
+                }
+            }
+            PlanOp::IndexUnion { variable, arms, .. } => {
+                if !record_bound_var(&mut bound_var, variable)? {
+                    break;
+                }
+                if let Some(anchor) = union_anchor(store, graph_id, params, variable, arms)? {
                     push_unique_anchor(&mut anchors, anchor);
                 }
             }
@@ -1302,6 +1279,87 @@ fn label_anchor(
         variable: variable.as_ref().to_string(),
         vertex_label_id: resolve_vertex_label_id(store, graph_id, label)?,
     })
+}
+
+/// One vertex `IndexScan` probe as the planner wrote it.
+struct VertexScan<'a> {
+    variable: &'a str,
+    property: &'a str,
+    value: &'a ScanValue,
+    cmp: CmpOp,
+}
+
+/// The seed anchor for one vertex index probe: an equality, an IN-list union, a one-sided range or
+/// a text prefix. `None` when the probe cannot seed (a `<>` probe, a Null prefix, an unsupported
+/// range domain), so the Graph runs the scan itself.
+fn vertex_scan_anchor(
+    store: &RouterStore,
+    graph_id: GraphId,
+    params: &BTreeMap<String, Value>,
+    scan: VertexScan<'_>,
+) -> Result<Option<IndexAnchor>, RouterError> {
+    let VertexScan {
+        variable,
+        property,
+        value,
+        cmp,
+    } = scan;
+    match (cmp, value) {
+        // The prefix arm must precede the equality arm: a TextPrefix bound rides `cmp = Eq`
+        // and would otherwise reach `resolve_scan_value` unexpanded, which is a malformed-plan
+        // rejection.
+        (CmpOp::Eq, ScanValue::TextPrefix(pattern)) => {
+            prefix_anchor(store, graph_id, params, variable, property, pattern)
+        }
+        (CmpOp::Eq, ScanValue::InList(elements)) => equal_union_anchor(
+            store,
+            graph_id,
+            params,
+            &Str::from(variable),
+            &Str::from(property),
+            elements,
+        ),
+        (CmpOp::Eq, single) => {
+            equal_anchor(store, graph_id, params, variable, property, single).map(Some)
+        }
+        (CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge, bound) => {
+            range_anchor(store, graph_id, params, variable, property, bound, cmp)
+        }
+        _ => Ok(None),
+    }
+}
+
+/// The seed anchor for an `IndexUnion`: every arm's anchor, or `None` when any arm cannot seed
+/// (the Graph then runs the union itself; seeding fewer arms would drop their rows).
+fn union_anchor(
+    store: &RouterStore,
+    graph_id: GraphId,
+    params: &BTreeMap<String, Value>,
+    variable: &str,
+    arms: &[IndexScanSpec],
+) -> Result<Option<IndexAnchor>, RouterError> {
+    let mut anchors = Vec::with_capacity(arms.len());
+    for arm in arms {
+        let Some(anchor) = vertex_scan_anchor(
+            store,
+            graph_id,
+            params,
+            VertexScan {
+                variable,
+                property: arm.property.as_ref(),
+                value: &arm.value,
+                cmp: arm.cmp,
+            },
+        )?
+        else {
+            return Ok(None);
+        };
+        anchors.push(anchor);
+    }
+    Ok(Some(IndexAnchor::Union {
+        variable: variable.to_owned(),
+        arms: anchors,
+    }))
 }
 
 fn equal_anchor(
@@ -1619,58 +1677,23 @@ fn extract_from_op(
         PlanOp::IndexScan {
             variable,
             property,
-            value: ScanValue::TextPrefix(pattern),
-            cmp: CmpOp::Eq,
-            ..
-        } => prefix_anchor(store, graph_id, parameters, variable, property, pattern),
-        PlanOp::IndexScan {
-            variable,
-            property,
-            value: ScanValue::InList(elements),
-            cmp: CmpOp::Eq,
-            ..
-        } => equal_union_anchor(store, graph_id, parameters, variable, property, elements),
-        PlanOp::IndexScan {
-            variable,
-            property,
             value,
             cmp,
             ..
-        } if *cmp == CmpOp::Eq => {
-            let payload_bytes = resolve_scan_value(value, parameters)?
-                .ok_or_else(|| RouterError::InvalidArgument("missing seed parameter".into()))?;
-            let property_id = store
-                .lookup_property_id(graph_id, property.as_ref())
-                .map_err(|_| RouterError::NotFound(format!("property {}", property.as_ref())))?
-                .raw();
-            let physical_index_id = indexed_catalog::active_vertex_physical_index(
-                graph_id,
-                None,
-                PropertyId::from_raw(property_id),
-            )?;
-            Ok(Some(IndexAnchor::Equal(SeedProbe {
-                variable: variable.to_string(),
-                property: property.to_string(),
-                property_id,
-                physical_index_id,
-                payload_bytes,
-            })))
-        }
-        PlanOp::IndexScan {
-            variable,
-            property,
-            value,
-            cmp,
-            ..
-        } if matches!(cmp, CmpOp::Lt | CmpOp::Le | CmpOp::Gt | CmpOp::Ge) => range_anchor(
+        } => vertex_scan_anchor(
             store,
             graph_id,
             parameters,
-            variable.as_ref(),
-            property.as_ref(),
-            value,
-            *cmp,
+            VertexScan {
+                variable,
+                property,
+                value,
+                cmp: *cmp,
+            },
         ),
+        PlanOp::IndexUnion { variable, arms, .. } => {
+            union_anchor(store, graph_id, parameters, variable, arms)
+        }
         PlanOp::EdgeIndexScan {
             variable,
             property,

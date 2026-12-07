@@ -1189,6 +1189,32 @@ async fn lookup_anchor_hits<I: IndexLookup + ?Sized>(
             }
             Ok(SeedHits::Vertices(merged))
         }
+        IndexAnchor::Union { arms, .. } => {
+            // Each arm is a vertex anchor; a vertex several arms find seeds once.
+            let mut merged: Vec<PostingHit> = Vec::new();
+            let mut seen = std::collections::BTreeSet::<(ShardId, u32)>::new();
+            for arm in arms {
+                // The union's own measurement covers its arms, so they record nowhere.
+                #[cfg_attr(
+                    not(feature = "batch-instr-log"),
+                    expect(
+                        clippy::default_constructed_unit_structs,
+                        reason = "only the `batch-instr-log` build gives the metrics fields"
+                    )
+                )]
+                let mut arm_metrics = SeedResolutionMetrics::default();
+                let SeedHits::Vertices(hits) =
+                    Box::pin(lookup_anchor_hits(index, arm, shard_ids, &mut arm_metrics)).await?
+                else {
+                    return Err("index union arm resolved to edge hits".to_owned());
+                };
+                merged.extend(
+                    hits.into_iter()
+                        .filter(|hit| seen.insert((hit.shard_id, hit.vertex_id))),
+                );
+            }
+            Ok(SeedHits::Vertices(merged))
+        }
         IndexAnchor::EdgeEqual(crate::seed::EdgeSeedProbe {
             physical_index_id,
             property_id,
@@ -1691,7 +1717,10 @@ pub async fn gql_query_page(
         read_mode,
         preflight: None,
         bound_vertex: None,
-        page: Some(PageRequest { after }),
+        page: Some(PageRequest {
+            after,
+            union_arms_read: 0,
+        }),
     })
     .await
 }
@@ -5461,6 +5490,7 @@ async fn prepare_mutation_for_batch<I: IndexLookup + ?Sized>(
                             element_id_encoding_key,
                         ))
                     }),
+                    union_arms_read: read.union_arms_read(),
                 }),
                 None => page.cloned(),
             },

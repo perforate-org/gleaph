@@ -193,6 +193,7 @@ fn variables_read_by_op(op: &PlanOp, out: &mut BTreeSet<String>) {
         | PlanOp::EdgeIndexScan { .. }
         | PlanOp::ConditionalIndexScan { .. }
         | PlanOp::IndexIntersection { .. }
+        | PlanOp::IndexUnion { .. }
         | PlanOp::TextScan { .. }
         | PlanOp::InsertVertex { .. }
         | PlanOp::InsertEdge { .. }

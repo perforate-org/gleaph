@@ -120,7 +120,7 @@ order. The command reads it through `gql_query_page` in pages of `--page-rows`
 rows (default 64), each resuming where the last page ended, so every page
 costs the same however large the graph is. Leave out `LIMIT`; the query must
 start by matching vertices by label, or from property indexes (equalities, at
-most one range or prefix, or one `IN` list; not an `OR` across properties), and
+most one range or prefix, one `IN` list, or an `OR` of indexed conditions), and
 reach its rows in that order (no `ORDER BY`, aggregate or
 `DISTINCT`), and the graph must be on one shard. `--param NAME=VALUE` binds
 query parameters: with an index on `updated_at`,

@@ -24,7 +24,7 @@ use super::path::execute_shortest_path;
 use super::scan::{
     LIMITED_STREAMING_REMOTE_EXPAND_SOURCE, ScanFilter, execute_conditional_index_scan,
     execute_edge_bind_endpoints, execute_edge_index_scan, execute_index_intersection,
-    execute_index_scan, execute_limited_streaming_prefix, execute_node_scan,
+    execute_index_scan, execute_index_union, execute_limited_streaming_prefix, execute_node_scan,
     limited_streaming_prefix_limit_idx,
 };
 use super::search_chain;
@@ -123,6 +123,7 @@ fn extend_subplan_written_vars_from_op(op: &PlanOp, out: &mut BTreeSet<String>) 
         | PlanOp::IndexScan { variable, .. }
         | PlanOp::EdgeIndexScan { variable, .. }
         | PlanOp::IndexIntersection { variable, .. }
+        | PlanOp::IndexUnion { variable, .. }
         | PlanOp::TextScan { variable, .. } => {
             out.insert(variable.to_string());
         }
@@ -603,6 +604,11 @@ pub(crate) fn execute_ops_from<'a>(
                     scans,
                     property_projection: _,
                 } => execute_index_intersection(ctx, rows, variable.as_ref(), scans).await?,
+                PlanOp::IndexUnion {
+                    variable,
+                    arms,
+                    property_projection: _,
+                } => execute_index_union(ctx, rows, variable.as_ref(), arms).await?,
                 PlanOp::EdgeIndexScan {
                     variable,
                     property,

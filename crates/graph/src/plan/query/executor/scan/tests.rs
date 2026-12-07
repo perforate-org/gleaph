@@ -5969,3 +5969,135 @@ fn a_page_whose_filter_few_vertices_pass_ends_at_its_vertex_budget() {
         ]
     );
 }
+
+/// Vertices for the `uid = 'alice' OR rank >= 5` union: (alice, 1), (alice, 9), (bob, 9).
+fn union_fixture() -> (GraphStore, [VertexId; 3], MockPropertyIndex, PlanOp) {
+    let store = GraphStore::new();
+    configure_test_index(&store);
+    let vertex = |uid: &str, rank: i64| {
+        store
+            .insert_vertex_named(
+                ["UnionDoc"],
+                [
+                    ("uid", Value::Text(uid.into())),
+                    ("rank", Value::Int64(rank)),
+                ],
+            )
+            .expect("vertex")
+    };
+    let vertices = [vertex("alice", 1), vertex("alice", 9), vertex("bob", 9)];
+    let shard = store.federation_routing().expect("routing").shard_id;
+    let hit = |vertex: VertexId| PostingHit {
+        shard_id: shard,
+        vertex_id: u32::from(vertex),
+    };
+    let index = MockPropertyIndex::default();
+    index.set_equal_hits_for(
+        crate::test_labels::property_id_for_name("uid").raw(),
+        value_to_index_key_bytes(&Value::Text("alice".into()))
+            .expect("encode")
+            .expect("sortable"),
+        vec![hit(vertices[0]), hit(vertices[1])],
+    );
+    *index.range_hits.borrow_mut() = vec![hit(vertices[1]), hit(vertices[2])];
+    let union = PlanOp::IndexUnion {
+        variable: "n".into(),
+        arms: vec![
+            IndexScanSpec {
+                property: "uid".into(),
+                value: ScanValue::Literal(Value::Text("alice".into())),
+                cmp: CmpOp::Eq,
+            },
+            IndexScanSpec {
+                property: "rank".into(),
+                value: ScanValue::Literal(Value::Int64(5)),
+                cmp: CmpOp::Ge,
+            },
+        ],
+        property_projection: None,
+    };
+    (store, vertices, index, union)
+}
+
+fn bound_vertices(rows: &[PlanRow]) -> Vec<VertexId> {
+    rows.iter()
+        .map(|row| match row.get("n") {
+            Some(PlanBinding::Vertex(vertex)) => *vertex,
+            other => panic!("expected a vertex, got {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn an_index_union_binds_each_vertex_its_arms_find_once() {
+    let (store, vertices, index, union) = union_fixture();
+    let _catalog = crate::index::catalog_context::enter_vertex_indexed(&[
+        crate::test_labels::property_id_for_name("uid"),
+        crate::test_labels::property_id_for_name("rank"),
+    ]);
+    let rows = pollster::block_on(execute_plan_query_bindings(
+        &store,
+        &plan(vec![union]),
+        &params(),
+        Some(&index),
+        GqlExecutionContext::default(),
+    ))
+    .expect("index union");
+    // Arm order, the vertex both arms find bound once.
+    assert_eq!(bound_vertices(&rows), vertices.to_vec());
+    assert_eq!(index.equal_calls.borrow().len(), 1);
+    assert_eq!(index.range_calls.borrow().len(), 1);
+}
+
+#[test]
+fn union_arms_cover_a_vertex_by_the_key_its_index_holds() {
+    let (store, [alice_1, alice_9, bob_9], _index, union) = union_fixture();
+    let PlanOp::IndexUnion { arms, .. } = union else {
+        panic!("union");
+    };
+    let execution = GqlExecutionContext::default();
+    let covers = |vertex, arms: &[IndexScanSpec]| {
+        super::union_arms_cover(&store, &execution, &params(), vertex, arms).expect("cover")
+    };
+    let (uid, rank) = arms.split_at(1);
+    assert!(covers(alice_1, uid));
+    assert!(covers(alice_9, uid));
+    assert!(!covers(bob_9, uid));
+    assert!(!covers(alice_1, rank));
+    assert!(covers(bob_9, rank));
+    assert!(covers(bob_9, &arms));
+}
+
+#[test]
+fn a_page_of_a_later_union_arm_skips_what_earlier_arms_read() {
+    use crate::gql_execution_context::PageStart;
+    let (store, [_, alice_9, bob_9], _index, union) = union_fixture();
+    let ops = vec![
+        union,
+        PlanOp::Limit {
+            count: Some(Expr::new(ExprKind::Literal(Value::Int64(10)))),
+            offset: None,
+        },
+    ];
+    // The Router seeds the rank arm's walk: both rank-9 vertices; the uid arm read alice's.
+    let seeds = [alice_9, bob_9]
+        .iter()
+        .map(|vertex| PlanRow::single("n", PlanBinding::Vertex(*vertex)))
+        .collect();
+    let outcome = pollster::block_on(
+        crate::plan::query::executor::execute_plan_query_bindings_with_outcome(
+            &store,
+            crate::plan::query::executor::SeededPlan::router_seed(&ops, seeds),
+            &params(),
+            None,
+            GqlExecutionContext {
+                page: Some(PageStart::First),
+                union_arms_read: 1,
+                ..GqlExecutionContext::default()
+            },
+        ),
+    )
+    .expect("page");
+    assert_eq!(bound_vertices(&outcome.rows), vec![bob_9]);
+    assert_eq!(outcome.next_page, None);
+}

@@ -1715,6 +1715,7 @@ async fn execute_plan_impl(
     let bundle_requires_write = cached_bundle.requires_write_path;
     let plans: &[PhysicalPlan] = &cached_bundle.plans;
     let page_key = ElementIdEncodingKey(args.element_id_encoding_key);
+    let union_arms_read = args.page.as_ref().map_or(0, |page| page.union_arms_read);
     let page = page_start(
         args.page,
         PagedRun {
@@ -1782,6 +1783,7 @@ async fn execute_plan_impl(
                 resolved_search,
                 write_journal: journal.writes_incomplete(),
                 page,
+                union_arms_read,
             },
             seeds,
             mutation_id: args.mutation_id,

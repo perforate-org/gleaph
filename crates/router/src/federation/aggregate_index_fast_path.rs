@@ -373,7 +373,9 @@ fn parse_fast_path_prefix(
                     value,
                 )?);
             }
-            PlanOp::IndexScan { .. } | PlanOp::IndexIntersection { .. } => return Ok(None),
+            PlanOp::IndexScan { .. }
+            | PlanOp::IndexIntersection { .. }
+            | PlanOp::IndexUnion { .. } => return Ok(None),
             PlanOp::PropertyFilter { predicates, .. } => {
                 for predicate in predicates {
                     if let Some(anchor) = anchor_from_property_predicate(

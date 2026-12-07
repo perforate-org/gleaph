@@ -21,6 +21,10 @@ use crate::federation::{
 pub struct PageRequest {
     /// The cursor the previous page returned; `None` for the first page.
     pub after: Option<Vec<u8>>,
+    /// When the seeds come from the walks of one arm of the plan's leading `IndexUnion`: that
+    /// arm's position, the number of arms whose walks came before. A seed vertex an earlier arm
+    /// covers was read in its walk, so the page skips it. `0` otherwise.
+    pub union_arms_read: u32,
 }
 
 /// Prefix of the shard's error for a plan that cannot run as a page: the Router answers it with

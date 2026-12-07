@@ -17,6 +17,7 @@ pub(crate) fn is_seed_skippable_anchor(op: &PlanOp) -> bool {
         PlanOp::NodeScan { label: Some(_), .. }
             | PlanOp::IndexScan { .. }
             | PlanOp::IndexIntersection { .. }
+            | PlanOp::IndexUnion { .. }
             | PlanOp::EdgeIndexScan { .. }
     )
 }
@@ -27,6 +28,7 @@ pub(crate) fn seeded_anchor_variable(op: &PlanOp) -> Option<&str> {
         PlanOp::NodeScan { variable, .. }
         | PlanOp::IndexScan { variable, .. }
         | PlanOp::IndexIntersection { variable, .. }
+        | PlanOp::IndexUnion { variable, .. }
         | PlanOp::EdgeIndexScan { variable, .. } => Some(variable.as_ref()),
         _ => None,
     }

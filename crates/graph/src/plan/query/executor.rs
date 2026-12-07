@@ -225,7 +225,30 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
     let source = start
         .seeded_variable()
         .map_or(scan::PageSource::LeadingScan, scan::PageSource::Seeds);
-    let (ops, initial_rows) = start.into_parts();
+    let arms_read = match start.replaced_anchors().first() {
+        Some(PlanOp::IndexUnion { arms, .. }) => {
+            let read = usize::try_from(execution.union_arms_read).unwrap_or(usize::MAX);
+            arms.get(..read).unwrap_or(arms)
+        }
+        _ => &[],
+    };
+    let (ops, mut initial_rows) = start.into_parts();
+    if let (scan::PageSource::Seeds(variable), false) = (source, arms_read.is_empty()) {
+        // ADR 0158: an earlier arm's walk read the vertices that arm covers.
+        let mut kept = Vec::with_capacity(initial_rows.len());
+        for row in initial_rows {
+            let covered = match row.get(variable) {
+                Some(PlanBinding::Vertex(vertex)) => {
+                    scan::union_arms_cover(store, &execution, parameters, *vertex, arms_read)?
+                }
+                _ => false,
+            };
+            if !covered {
+                kept.push(row);
+            }
+        }
+        initial_rows = kept;
+    }
     let page = execution.page;
     let ctx = ExecuteCtx::new(store, parameters, index, execution);
     super::arena::QueryArena::with(super::arena::QueryArena::reset);
@@ -975,6 +998,7 @@ pub(crate) fn plan_op_name(op: &PlanOp) -> &'static str {
         PlanOp::OptionalMatch { .. } => "OptionalMatch",
         PlanOp::SemiApply { .. } => "SemiApply",
         PlanOp::IndexIntersection { .. } => "IndexIntersection",
+        PlanOp::IndexUnion { .. } => "IndexUnion",
         PlanOp::WorstCaseOptimalJoin { .. } => "WorstCaseOptimalJoin",
         PlanOp::TopK { .. } => "TopK",
         PlanOp::Materialize { .. } => "Materialize",

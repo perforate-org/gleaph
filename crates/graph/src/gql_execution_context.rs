@@ -58,6 +58,9 @@ pub struct GqlExecutionContext {
     pub write_journal: bool,
     /// Where a paged read (ADR 0158) starts its leading vertex scan; `None` runs the read whole.
     pub page: Option<PageStart>,
+    /// In a seeded page of a leading `IndexUnion`, how many of its arms earlier index walks
+    /// already read: a seed vertex one of them covers was read there, so the page skips it.
+    pub union_arms_read: u32,
 }
 
 /// Where a paged read (ADR 0158) starts its leading vertex scan.
@@ -94,6 +97,7 @@ impl Default for GqlExecutionContext {
             resolved_search: None,
             write_journal: true,
             page: None,
+            union_arms_read: 0,
         }
     }
 }
