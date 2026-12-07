@@ -8,7 +8,7 @@
 
 use candid::Principal;
 use gleaph_graph_kernel::vector_index::VectorSubject;
-use gleaph_routing_wire::{EmbedTextError, EmbeddingModelId};
+use gleaph_routing_wire::{EmbedTextError, EmbedTextLate, EmbeddingModelId};
 
 use crate::state::RouterError;
 
@@ -33,35 +33,88 @@ pub(crate) enum QueryVectorSource {
         image: Option<[u8; 32]>,
         /// The `FOR` string.
         text: String,
+        /// Whether the same forward pass also projects the text's tokens, for a `RERANK FOR` the
+        /// same text.
+        tokens: QueryTokens,
     },
 }
 
-/// Reads one query vector as canonical little-endian F32 bytes. `Ok(None)` means the anchor has
-/// no live embedding in the index.
+/// Whether embedding a search text also keeps its late-interaction token vectors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum QueryTokens {
+    Skip,
+    Keep,
+}
+
+/// A query vector as canonical little-endian F32 bytes, and the text's projected tokens when
+/// [`QueryTokens::Keep`] asked for them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct QueryVector {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) tokens: Option<Vec<f32>>,
+}
+
+/// What `RERANK` compares the hits with.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum RerankQuery {
+    /// A text to embed and project.
+    Text(String),
+    /// Tokens already projected by the search's own embedding of the same text.
+    Tokens(Vec<f32>),
+}
+
+/// Reads one query vector. `Ok(None)` means the anchor has no live embedding in the index.
 pub(crate) async fn query_vector(
     source: QueryVectorSource,
-) -> Result<Option<Vec<u8>>, RouterError> {
+) -> Result<Option<QueryVector>, RouterError> {
     match source {
         QueryVectorSource::Anchor {
             target,
             index_id,
             subject,
-        } => crate::vector_sync::vector_embedding(target, index_id, subject)
-            .await
-            .map_err(RouterError::Internal),
-        QueryVectorSource::Text { model, image, text } => {
-            let canister =
-                crate::facade::stable::router_config::inference_canister().ok_or_else(|| {
-                    RouterError::InvalidState(format!(
-                        "SEARCH FOR a string needs the inference canister holding {}; bind one \
-                         (enable_ask or admin_set_inference_canister) and upload the model",
-                        model.name()
-                    ))
-                })?;
-            let vector = embed_text(canister, model, image, text).await?;
-            Ok(Some(f32_le_bytes(&vector)))
+        } => Ok(
+            crate::vector_sync::vector_embedding(target, index_id, subject)
+                .await
+                .map_err(RouterError::Internal)?
+                .map(|bytes| QueryVector {
+                    bytes,
+                    tokens: None,
+                }),
+        ),
+        QueryVectorSource::Text {
+            model,
+            image,
+            text,
+            tokens,
+        } => {
+            let canister = inference_canister(model, "SEARCH FOR a string")?;
+            let vector = match tokens {
+                QueryTokens::Skip => QueryVector {
+                    bytes: f32_le_bytes(&embed_text(canister, model, image, text).await?),
+                    tokens: None,
+                },
+                QueryTokens::Keep => {
+                    let late = embed_text_late(canister, model, image, text).await?;
+                    QueryVector {
+                        bytes: f32_le_bytes(&late.vector),
+                        tokens: Some(late.tokens),
+                    }
+                }
+            };
+            Ok(Some(vector))
         }
     }
+}
+
+/// The bound inference canister, or why `what` cannot run without it.
+fn inference_canister(model: EmbeddingModelId, what: &str) -> Result<Principal, RouterError> {
+    crate::facade::stable::router_config::inference_canister().ok_or_else(|| {
+        RouterError::InvalidState(format!(
+            "{what} needs the inference canister holding {}; bind one (enable_ask or \
+             admin_set_inference_canister) and upload the model",
+            model.name()
+        ))
+    })
 }
 
 /// The wire form of a query vector (Model Y: always F32, whatever the stored encoding).
@@ -153,8 +206,8 @@ pub(crate) struct LateRerankRequest {
     pub(crate) model: EmbeddingModelId,
     /// The image the index's token vectors were encoded with.
     pub(crate) image: Option<[u8; 32]>,
-    /// The `RERANK FOR` string.
-    pub(crate) text: String,
+    /// The `RERANK FOR` text, or its tokens when the search already projected them.
+    pub(crate) query_tokens: RerankQuery,
     /// The search's query vector (little-endian `f32`), which picks each hit's passages.
     pub(crate) query: Vec<u8>,
     /// The hits to score, in window order.
@@ -168,14 +221,15 @@ pub(crate) struct LateRerankRequest {
 pub(crate) async fn late_rerank(
     request: LateRerankRequest,
 ) -> Result<Vec<Option<f32>>, RouterError> {
-    let canister = crate::facade::stable::router_config::inference_canister().ok_or_else(|| {
-        RouterError::InvalidState(format!(
-            "RERANK needs the inference canister holding {}; bind one (enable_ask or \
-             admin_set_inference_canister) and upload the model",
-            request.model.name()
-        ))
-    })?;
-    let tokens = embed_text_late(canister, request.model, request.image, request.text).await?;
+    let canister = inference_canister(request.model, "RERANK")?;
+    let tokens = match request.query_tokens {
+        RerankQuery::Tokens(tokens) => tokens,
+        RerankQuery::Text(text) => {
+            embed_text_late(canister, request.model, request.image, text)
+                .await?
+                .tokens
+        }
+    };
     let tails = crate::vector_sync::vector_late_tails(
         request.target,
         gleaph_graph_kernel::vector_index::VectorLateRequest {
@@ -229,8 +283,8 @@ async fn embed_text_late(
     model: EmbeddingModelId,
     image: Option<[u8; 32]>,
     text: String,
-) -> Result<Vec<f32>, RouterError> {
-    use gleaph_routing_wire::{EmbedTextLate, EmbedTextRequest};
+) -> Result<EmbedTextLate, RouterError> {
+    use gleaph_routing_wire::EmbedTextRequest;
     use ic_cdk::call::Call;
 
     if text.len() > gleaph_routing_wire::MAX_EMBED_TEXT_BYTES {
@@ -242,7 +296,6 @@ async fn embed_text_late(
         .map_err(|error| RouterError::Internal(format!("embed_text_late call failed: {error}")))?
         .candid::<Result<EmbedTextLate, EmbedTextError>>()
         .map_err(|error| RouterError::Internal(format!("embed_text_late decode: {error}")))?
-        .map(|late| late.tokens)
         .map_err(|error| embed_error(model, error))
 }
 
@@ -252,7 +305,7 @@ async fn embed_text_late(
     _: EmbeddingModelId,
     _: Option<[u8; 32]>,
     _: String,
-) -> Result<Vec<f32>, RouterError> {
+) -> Result<EmbedTextLate, RouterError> {
     Err(RouterError::NotImplemented(
         "late interaction requires a wasm runtime".to_owned(),
     ))
