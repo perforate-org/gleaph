@@ -26,6 +26,7 @@ fn batch_result(count: usize, hot_forward_per_result: usize) -> ExecutePlanBatch
                         gleaph_graph_kernel::federation::LocalVertexId::new((index + offset) as u32)
                     })
                     .collect(),
+                next_page: None,
             })
         })
         .collect();

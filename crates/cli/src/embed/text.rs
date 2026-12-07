@@ -53,7 +53,8 @@ pub struct EmbedTextArgs {
     /// Read query choosing the vertices instead of `--vertices`: its first column is
     /// `ELEMENT_ID(v)` and its other columns the text, joined in order with a blank line
     /// (`MATCH (d:Doc) RETURN ELEMENT_ID(d) AS id, d.title AS title, d.body AS body`). Leave out
-    /// `LIMIT` and `OFFSET`: the command pages with them.
+    /// `LIMIT`: the command reads pages of `--page-rows` rows, each resuming the query's vertex
+    /// scan where the last ended.
     #[arg(long, value_name = "GQL")]
     pub query: Option<String>,
     /// Parameter of `--query`, `NAME=VALUE` with VALUE a JSON scalar or array; repeatable.
@@ -246,22 +247,22 @@ pub fn execute(
             let params = crate::prepared::parse_run_params(&args.params)
                 .and_then(crate::prepared::encode_run_params)
                 .map_err(|error| EmbedError::Usage(error.to_string()))?;
+            let text = paged_query(query, args.page_rows);
             embed_query_rows(
-                |offset, limit| {
-                    let result = crate::gql::execute(
-                        &router,
-                        &paged_query(query, offset, limit),
-                        params.clone(),
-                    )
-                    .map_err(EmbedError::Remote)?;
-                    match result.rows_blob {
+                |after| {
+                    let result = crate::gql::execute_page(&router, &text, params.clone(), after)
+                        .map_err(EmbedError::Remote)?;
+                    let rows = match result.rows_blob {
                         Some(blob) => GqlWireRows::decode_blob(&blob).map_err(|error| {
                             EmbedError::Remote(format!("decode query rows: {error}"))
-                        }),
-                        None => Ok(GqlWireRows::default()),
-                    }
+                        })?,
+                        None => GqlWireRows::default(),
+                    };
+                    Ok(QueryPage {
+                        rows,
+                        next: result.next_page,
+                    })
                 },
-                args.page_rows,
                 &mut output,
                 embed,
             )?
@@ -323,34 +324,45 @@ fn query_row(
     Ok((id, (!parts.is_empty()).then(|| parts.join("\n\n"))))
 }
 
-/// The `--query` text that reads `limit` rows from `offset`.
+/// The `--query` text that reads pages of `page_rows` rows: the page size is the query's `LIMIT`,
+/// and `gql_query_page` resumes each page after the previous one (ADR 0158).
 #[must_use]
-pub fn paged_query(query: &str, offset: usize, limit: usize) -> String {
-    format!("{query} LIMIT {limit} OFFSET {offset}")
+pub fn paged_query(query: &str, page_rows: NonZeroUsize) -> String {
+    format!("{query} LIMIT {page_rows}")
+}
+
+/// One page of `--query` rows and the cursor of the next page (`None` after the last).
+#[derive(Debug, Default)]
+pub struct QueryPage {
+    /// The page's rows.
+    pub rows: GqlWireRows,
+    /// What `gql_query_page` returned as `next_page`.
+    pub next: Option<Vec<u8>>,
 }
 
 /// Embeds every vertex the pages of a `--query` return and writes one embeddings row each, in
-/// query order. `page(offset, limit)` reads the rows from `offset` ([`paged_query`]); a short
-/// page ends the query. `embed` takes a batch of texts and returns one result per text, in
-/// order.
+/// query order. `page(after)` reads the page after the cursor `after` (`None` for the first) with
+/// [`paged_query`]'s text; a page without a next cursor ends the query. `embed` takes a batch of
+/// texts and returns one result per text, in order.
 ///
 /// # Errors
 ///
 /// What `page` returns, and [`EmbedError::Artifact`] for a row whose first column is not an
 /// element id or whose other columns are not text, a failed embedding or a failed write.
 pub fn embed_query_rows(
-    mut page: impl FnMut(usize, usize) -> Result<GqlWireRows, EmbedError>,
-    page_rows: NonZeroUsize,
+    mut page: impl FnMut(Option<Vec<u8>>) -> Result<QueryPage, EmbedError>,
     output: &mut impl Write,
     embed: impl Fn(&[&str]) -> Vec<Result<Vec<EmbeddedPassage>, EmbeddingError>>,
 ) -> Result<EmbedTextSummary, EmbedError> {
     let mut summary = EmbedTextSummary::default();
     let mut batch: Vec<(EmbeddingSubject, String)> = Vec::with_capacity(BATCH_ROWS);
-    let mut offset = 0usize;
+    let mut read = 0usize;
+    let mut after = None;
     loop {
-        let rows = page(offset, page_rows.get())?.rows;
-        for (index, row) in rows.iter().enumerate() {
-            let (id, text) = query_row(row, offset.saturating_add(index).saturating_add(1))?;
+        let QueryPage { rows, next } = page(after)?;
+        for row in &rows.rows {
+            read = read.saturating_add(1);
+            let (id, text) = query_row(row, read)?;
             let Some(text) = text else {
                 summary.skipped += 1;
                 continue;
@@ -360,9 +372,9 @@ pub fn embed_query_rows(
                 write_batch(&mut batch, output, &embed, &mut summary)?;
             }
         }
-        offset = offset.saturating_add(rows.len());
-        if rows.len() < page_rows.get() {
-            break;
+        match next {
+            Some(cursor) => after = Some(cursor),
+            None => break,
         }
     }
     write_batch(&mut batch, output, &embed, &mut summary)?;
@@ -633,22 +645,24 @@ mod tests {
             (4, Some("Owls")),
             (5, Some("  ")),
         ];
-        let mut offsets = Vec::new();
+        let mut cursors = Vec::new();
         let mut output = Vec::new();
         let summary = embed_query_rows(
-            |offset, limit| {
-                offsets.push((offset, limit));
-                Ok(query_page(
-                    all.get(offset..(offset + limit).min(all.len()))
-                        .unwrap_or_default(),
-                ))
+            |after: Option<Vec<u8>>| {
+                cursors.push(after.clone());
+                // The fake cursor is the index of the page's first row.
+                let start = after.map_or(0, |cursor| usize::from(cursor[0]));
+                let end = (start + 2).min(all.len());
+                Ok(QueryPage {
+                    rows: query_page(all.get(start..end).unwrap_or_default()),
+                    next: (end < all.len()).then(|| vec![u8::try_from(end).unwrap()]),
+                })
             },
-            NonZeroUsize::new(2).unwrap(),
             &mut output,
             fake,
         )
         .unwrap();
-        assert_eq!(offsets, [(0, 2), (2, 2), (4, 2)]);
+        assert_eq!(cursors, [None, Some(vec![2]), Some(vec![4])]);
         assert_eq!(
             summary,
             EmbedTextSummary {

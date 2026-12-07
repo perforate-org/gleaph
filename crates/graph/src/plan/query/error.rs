@@ -29,6 +29,8 @@ pub enum PlanQueryError {
     },
     /// The plan carries an operator the query executor does not run; names the operator.
     UnsupportedOp(&'static str),
+    /// A paged read (ADR 0158) whose plan cannot resume from a position; names what is missing.
+    NotPageable(&'static str),
     /// An expand used an edge direction the executor does not support.
     UnsupportedDirection(EdgeDirection),
     /// An expression kind the query evaluator does not handle.
@@ -125,6 +127,11 @@ impl fmt::Display for PlanQueryError {
                 write!(f, "index flush deferred for repair ({op}): {detail}")
             }
             Self::UnsupportedOp(op) => write!(f, "unsupported plan query operator: {op}"),
+            Self::NotPageable(reason) => write!(
+                f,
+                "{}{reason}",
+                gleaph_graph_kernel::page::NOT_PAGEABLE_WIRE_PREFIX
+            ),
             Self::UnsupportedDirection(direction) => {
                 write!(f, "unsupported query edge direction: {direction:?}")
             }

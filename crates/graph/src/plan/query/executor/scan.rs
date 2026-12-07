@@ -13,10 +13,13 @@ pub(crate) use index::{
     ScanFilter, execute_conditional_index_scan, execute_index_intersection, execute_index_scan,
     execute_node_scan, resolve_edge_equality_probe_payloads,
 };
-pub(crate) use streaming::{execute_limited_streaming_prefix, limited_streaming_prefix_limit_idx};
+pub(crate) use streaming::{
+    execute_limited_streaming_prefix, execute_page_prefix, limited_streaming_prefix_limit_idx,
+};
 
-/// The vertices a `NodeScan` of `variable` binds on `row`, in id order: live vertices carrying
-/// `label_id` (any label when `None`).
+/// The vertices a `NodeScan` of `variable` binds on `row`, in id order from `from` on: live
+/// vertices carrying `label_id` (any label when `None`). A paged read (ADR 0158) resumes its scan
+/// from where the previous page ended; every other scan starts from the first vertex.
 ///
 /// A labeled scan of an unbound variable reads only the label's postings (ADR 0123), so its cost
 /// follows the label's cardinality rather than the vertex count; given `narrowed`, a superset of
@@ -29,6 +32,7 @@ pub(super) fn node_scan_vertices<'a>(
     variable: &str,
     label_id: Option<gleaph_graph_kernel::entry::VertexLabelId>,
     narrowed: Option<&'a [gleaph_graph_kernel::entry::VertexId]>,
+    from: gleaph_graph_kernel::entry::VertexId,
 ) -> impl Iterator<Item = gleaph_graph_kernel::entry::VertexId> + 'a {
     use gleaph_graph_kernel::entry::VertexId;
 
@@ -40,12 +44,13 @@ pub(super) fn node_scan_vertices<'a>(
         row.get(variable).map(super::PlanBinding::vertex_ref),
         label_id,
     ) {
-        (None, label) if let Some(narrowed) = narrowed => {
-            (Box::new(narrowed.iter().copied()), label)
-        }
-        (None, Some(label)) => (Box::new(store.vertices_with_label(label)), None),
+        (None, label) if let Some(narrowed) = narrowed => (
+            Box::new(narrowed.iter().copied().filter(move |&id| id >= from)),
+            label,
+        ),
+        (None, Some(label)) => (Box::new(store.vertices_with_label(label, from)), None),
         (None, None) => (
-            Box::new((0..store.vertex_count()).map(VertexId::from)),
+            Box::new((u32::from(from)..store.vertex_count()).map(VertexId::from)),
             None,
         ),
         (Some(Some(ExpandDst::Local(id))), label) => (Box::new(std::iter::once(id)), label),

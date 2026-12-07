@@ -205,6 +205,8 @@ pub async fn execute_plan_query_bindings_with_initial_rows(
 pub(crate) struct PlanBindingRunOutcome {
     pub rows: Vec<PlanRow>,
     pub search_chain_receipt: Option<SearchChainReceiptRecord>,
+    /// Where a paged read's page ended when it filled its `LIMIT` (ADR 0158).
+    pub next_page: Option<crate::gql_execution_context::ScanPosition>,
 }
 
 /// Like [`execute_plan_query_bindings_with_initial_rows`] but also drains the ADR 0092
@@ -221,14 +223,36 @@ pub(crate) async fn execute_plan_query_bindings_with_outcome(
     // `await`s in `execute_ops_from`. Materialization resolves the same key explicitly from
     // `execution` (see `execute_plan_query`).
     let (ops, initial_rows) = start.into_parts();
+    let page = execution.page;
     let ctx = ExecuteCtx::new(store, parameters, index, execution);
     super::arena::QueryArena::with(super::arena::QueryArena::reset);
     #[cfg(all(feature = "canbench", target_family = "wasm"))]
     let _scope = bench_scope("plan_query_execute_ops");
-    let rows = execute_ops_from(&ctx, &ops, initial_rows).await?;
+    let (rows, next_page) = match page {
+        None => (execute_ops_from(&ctx, &ops, initial_rows).await?, None),
+        Some(start) => {
+            // ADR 0158: the page's prefix runs from where the previous page ended; the ops after
+            // its `LIMIT` run over the page's rows as they would over any other.
+            let resume = match start {
+                crate::gql_execution_context::PageStart::First => None,
+                crate::gql_execution_context::PageStart::After(position) => Some(position),
+            };
+            let page = scan::execute_page_prefix(
+                store,
+                &ops,
+                initial_rows,
+                parameters,
+                &ctx.execution,
+                resume,
+            )?;
+            let rest = ops.get(page.rest..).unwrap_or_default();
+            (execute_ops_from(&ctx, rest, page.rows).await?, page.next)
+        }
+    };
     Ok(PlanBindingRunOutcome {
         rows,
         search_chain_receipt: ctx.take_search_chain_receipt(),
+        next_page,
     })
 }
 

@@ -84,7 +84,9 @@ fn bench_graph_node_scan_steps_10k() -> canbench_rs::BenchResult {
     canbench_rs::bench_fn(|| {
         let posted = {
             let _scope = canbench_rs::bench_scope("label_postings");
-            store.vertices_with_label(label).count()
+            store
+                .vertices_with_label(label, VertexId::default())
+                .count()
         };
         assert_eq!(posted, NODE_SCAN_RARE as usize);
         let rows = {

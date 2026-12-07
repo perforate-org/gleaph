@@ -116,9 +116,13 @@ gleaph embed text --out docs.jsonl --late-interaction \
 ```
 
 The query's first column is the element id and the others are text, joined in
-order; the command pages it with `LIMIT`/`OFFSET` (`--page-rows`, default 64),
-so leave those out and keep the graph still while it runs. `--param NAME=VALUE`
-binds query parameters (e.g. to pick documents changed since a time).
+order. The command reads it through `gql_query_page` in pages of `--page-rows`
+rows (default 64), each resuming the query's vertex scan where the last page
+ended, so every page costs the same however large the graph is. Leave out
+`LIMIT`; the query must start by matching vertices by label without an index
+and reach its rows in scan order (no `ORDER BY`, aggregate or `DISTINCT`), and
+the graph must be on one shard. `--param NAME=VALUE` binds query parameters
+(e.g. to pick documents changed since a time).
 `--ingest EMBEDDING_NAME` runs `embed ingest` on the file right away.
 
 `gleaph vector activate` / `deactivate` flips the Router's fleet-level vector

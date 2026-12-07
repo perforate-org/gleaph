@@ -654,6 +654,7 @@ mod tests {
             phase: None,
             token: None,
             truncated: None,
+            next_page: None,
         }
     }
 

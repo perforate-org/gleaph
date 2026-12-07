@@ -49,6 +49,7 @@ fn generated_rows_decode_from_router_envelope() {
         phase: None,
         token: None,
         truncated: None,
+        next_page: None,
     };
     let response = PreparedResponse {
         row_count: result.row_count,

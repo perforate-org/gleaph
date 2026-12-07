@@ -48,14 +48,15 @@ impl GraphStore {
         VertexLabelStore::has_label(vertex_id, label_id)
     }
 
-    /// Every vertex carrying `label_id`, in ascending id order, read lazily from the label
-    /// postings a page at a time so a caller that stops early reads no further.
+    /// Every vertex from `from` on carrying `label_id`, in ascending id order, read lazily from
+    /// the label postings a page at a time so a caller that stops early reads no further.
     pub(crate) fn vertices_with_label(
         &self,
         label_id: VertexLabelId,
+        from: VertexId,
     ) -> impl Iterator<Item = VertexId> + use<> {
         let mut page = Vec::with_capacity(LABEL_POSTING_PAGE);
-        let mut next = Some(0u32);
+        let mut next = Some(u32::from(from));
         let mut cursor = 0usize;
         std::iter::from_fn(move || {
             if cursor == page.len() {

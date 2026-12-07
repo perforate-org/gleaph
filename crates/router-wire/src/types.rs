@@ -114,6 +114,9 @@ pub struct GqlQueryResult {
     /// `Some(true)` when iterative deepening stopped before finding `k` authorized rows;
     /// `Some(false)` when the search converged; `None` for every non-search result.
     pub truncated: Option<bool>,
+    /// `gql_query_page` (ADR 0158): the cursor for the next page, `None` once the rows run out.
+    /// `None` for every other call.
+    pub next_page: Option<Vec<u8>>,
 }
 
 impl GqlQueryResult {

@@ -1038,6 +1038,7 @@ async fn execute_candidate_text_scan(
         client_mutation_key: None,
         stats,
         preflight: None,
+        page: None,
     })
     .await?;
     let Some(rows_blob) = prefix_result.rows_blob.as_ref() else {
@@ -1393,6 +1394,7 @@ async fn execute_candidate_text_scan(
         token: None,
         truncated: Some(false),
         search_chain_receipt: None,
+        next_page: None,
     })
 }
 

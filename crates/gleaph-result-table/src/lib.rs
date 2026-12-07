@@ -155,6 +155,7 @@ mod tests {
             phase: None,
             token: None,
             truncated: None,
+            next_page: None,
         };
         ResultTable::from_result(&result).expect("table builds")
     }
@@ -236,6 +237,7 @@ mod tests {
             phase: None,
             token: None,
             truncated: None,
+            next_page: None,
         };
         let table = ResultTable::from_result(&result).expect("no rows is not an error");
         assert!(table.is_empty());

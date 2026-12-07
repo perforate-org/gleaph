@@ -2662,6 +2662,39 @@ pub fn gql_query_with_params_as_admin(
     gql_query_with_params_on_router(&env.pic, env.admin, env.router, query, params_blob)
 }
 
+/// Router composite `gql_query_page` (ADR 0158) as admin: the page after the cursor `after`.
+///
+/// # Errors
+///
+/// What the Router rejects the page with.
+pub fn gql_query_page_as_admin(
+    env: &FederationEnv,
+    query: &str,
+    params_blob: Vec<u8>,
+    after: Option<Vec<u8>>,
+) -> Result<GqlQueryResult, RouterError> {
+    let bytes = env
+        .pic
+        .query_call(
+            env.router,
+            env.admin,
+            "gql_query_page",
+            Encode!(
+                &query.to_string(),
+                &params_blob,
+                &ReadMode::Eventual,
+                &after
+            )
+            .expect("encode gql_query_page"),
+        )
+        .unwrap_or_else(|e| panic!("gql_query_page on router: {e:?}"));
+    Decode!(
+        &bytes,
+        Result<GqlQueryResult, RouterError>
+    )
+    .unwrap_or_else(|err| panic!("decode gql_query_page: {err}"))
+}
+
 /// Router composite `gql_query` with explicit caller, router, and parameter blob.
 pub fn gql_query_with_params_on_router(
     pic: &PocketIc,

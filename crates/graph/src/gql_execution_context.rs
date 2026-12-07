@@ -56,6 +56,27 @@ pub struct GqlExecutionContext {
     /// When false, the canonical segment must not write the durable mutation journal entry.
     /// Used by `execute_plan_update_batch` when it manages one journal entry for a bulk group.
     pub write_journal: bool,
+    /// Where a paged read (ADR 0158) starts its leading vertex scan; `None` runs the read whole.
+    pub page: Option<PageStart>,
+}
+
+/// Where a paged read (ADR 0158) starts its leading vertex scan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PageStart {
+    /// The first page: from the scan's first vertex.
+    First,
+    /// Where the previous page ended.
+    After(ScanPosition),
+}
+
+/// A position in a paged read's leading vertex scan: the vertex, and how many rows it had
+/// produced (an expansion can produce several rows per vertex).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScanPosition {
+    /// The scan's vertex.
+    pub anchor: gleaph_graph_kernel::entry::VertexId,
+    /// Rows that vertex had produced.
+    pub rows: u32,
 }
 
 impl Default for GqlExecutionContext {
@@ -72,6 +93,7 @@ impl Default for GqlExecutionContext {
             local_constrained_properties: Vec::new(),
             resolved_search: None,
             write_journal: true,
+            page: None,
         }
     }
 }

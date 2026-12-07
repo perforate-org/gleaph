@@ -6,11 +6,12 @@ use std::collections::BTreeMap;
 #[cfg(test)]
 use std::cell::Cell;
 
-use gleaph_graph_kernel::federation::LocalVertexId;
+use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId, LocalVertexId};
+use gleaph_graph_kernel::page::{NOT_PAGEABLE_WIRE_PREFIX, PagePosition, PageRequest};
 
 use crate::facade::mutation_executor::{insert_vertices_with, validate_vertex_insert_items};
 use crate::facade::{BatchEdgeInput, FederationRouting, GraphMetadata, GraphStore};
-use crate::gql_execution_context::GqlExecutionContext;
+use crate::gql_execution_context::{GqlExecutionContext, PageStart, ScanPosition};
 use crate::gql_run::{
     extend_delta_seq_range, kernel_execution_mode, run_wire_plans_last_read_row_count,
 };
@@ -1326,6 +1327,7 @@ async fn execute_plan_batch_internal(
                     rows_blob: None,
                     hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
                     search_chain_receipt: None,
+                    next_page: None,
                 }));
                 continue;
             }
@@ -1540,6 +1542,7 @@ fn replay_plan_batch(
                     rows_blob: None,
                     hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
                     search_chain_receipt: None,
+                    next_page: None,
                 })
             })
             .collect(),
@@ -1570,6 +1573,52 @@ struct BulkState {
     emitted_delta_last_seq: Option<ShardEventSeq>,
     hot_forward_vertices: Vec<LocalVertexId>,
     operation_row_counts: Vec<u64>,
+}
+
+/// What decides whether an execution can run as a page (ADR 0158).
+struct PagedRun {
+    mode: GqlExecutionMode,
+    shard: gleaph_graph_kernel::federation::ShardId,
+    /// The Router answered the leading pattern from an index and sent its rows.
+    seeded: bool,
+    statements: usize,
+}
+
+/// Where a paged read starts its leading vertex scan: the request's cursor, read with the graph's
+/// element-id key. `None` when the read is not paged.
+fn page_start(
+    request: Option<PageRequest>,
+    run: PagedRun,
+    key: &ElementIdEncodingKey,
+) -> Result<Option<PageStart>, String> {
+    let Some(request) = request else {
+        return Ok(None);
+    };
+    let refusal = match run {
+        PagedRun {
+            mode: GqlExecutionMode::Update,
+            ..
+        } => Some("a paged read is a query, not a mutation"),
+        PagedRun { seeded: true, .. } => Some(
+            "the query's leading pattern is answered from an index; page a query that matches vertices by label",
+        ),
+        PagedRun { statements, .. } if statements != 1 => Some("a paged read is one statement"),
+        PagedRun { .. } => None,
+    };
+    if let Some(reason) = refusal {
+        return Err(format!("{NOT_PAGEABLE_WIRE_PREFIX}{reason}"));
+    }
+    let Some(cursor) = request.after else {
+        return Ok(Some(PageStart::First));
+    };
+    let position = PagePosition::decode(&cursor, key).map_err(|error| error.to_string())?;
+    if position.anchor().shard_id != run.shard {
+        return Err("page cursor names another shard".into());
+    }
+    Ok(Some(PageStart::After(ScanPosition {
+        anchor: position.anchor().local_vertex_id.raw().into(),
+        rows: position.rows(),
+    })))
 }
 
 fn ensure_target_shard(
@@ -1637,6 +1686,17 @@ async fn execute_plan_impl(
         .map_err(|e| e.to_string())?;
     let bundle_requires_write = cached_bundle.requires_write_path;
     let plans: &[PhysicalPlan] = &cached_bundle.plans;
+    let page_key = ElementIdEncodingKey(args.element_id_encoding_key);
+    let page = page_start(
+        args.page,
+        PagedRun {
+            mode: args.mode,
+            shard: args.target_shard_id,
+            seeded: seeds.is_some(),
+            statements: plans.len(),
+        },
+        &page_key,
+    )?;
     let _phase_t1 = current_instruction_counter();
     let (hits, misses) = crate::index::plan_cache::take_hit_miss_counts();
     log_batch_phase(
@@ -1644,12 +1704,16 @@ async fn execute_plan_impl(
         &format!("decode hits={hits} misses={misses}"),
         _phase_t1.saturating_sub(_phase_t0),
     );
-    ensure_federated_seeds_for_index_anchors(
-        seeds.as_ref(),
-        store.federation_routing().is_some(),
-        plans,
-    )
-    .map_err(|e| e.0)?;
+    // A page scans this shard's own label postings (ADR 0123) instead of Router seeds, and its
+    // leading op must be that scan, so it needs none (ADR 0158).
+    if page.is_none() {
+        ensure_federated_seeds_for_index_anchors(
+            seeds.as_ref(),
+            store.federation_routing().is_some(),
+            plans,
+        )
+        .map_err(|e| e.0)?;
+    }
     // Router-owned index anchors: federated graph shards must not call index on read path.
     // Update plans still need the index client to flush mutation postings after local writes.
     #[cfg(target_family = "wasm")]
@@ -1689,6 +1753,7 @@ async fn execute_plan_impl(
                 local_constrained_properties: args.local_constrained_properties.unwrap_or_default(),
                 resolved_search,
                 write_journal: journal.writes_incomplete(),
+                page,
             },
             seeds,
             mutation_id: args.mutation_id,
@@ -1733,6 +1798,13 @@ async fn execute_plan_impl(
             .map(Into::into)
             .collect(),
         search_chain_receipt: run.search_chain_receipt.map(|record| vec![record]),
+        next_page: run.next_page.map(|end| {
+            PagePosition::new(
+                GlobalVertexId::new(args.target_shard_id, LocalVertexId::new(end.anchor.into())),
+                end.rows,
+            )
+            .encode(&page_key)
+        }),
     };
     let emitted_delta_first_seq = run.emitted_delta_first_seq;
     let emitted_delta_last_seq = run.emitted_delta_last_seq;
@@ -3220,6 +3292,7 @@ mod tests {
             rows_blob: Some(vec![0; payload_len]),
             hot_forward_vertices: gleaph_graph_kernel::federation::LocalVertexIds::new(),
             search_chain_receipt: None,
+            next_page: None,
         };
         let mut low = 0usize;
         let mut high = limit;
@@ -4145,6 +4218,7 @@ mod tests {
             indexed_embeddings: None,
             resolved_search_blob: None,
             vertex_columns_blob: None,
+            page: None,
         };
 
         let first = pollster::block_on(execute_plan_update(args.clone())).expect("first update");
@@ -4260,6 +4334,7 @@ mod tests {
                 indexed_embeddings: None,
                 resolved_search_blob: None,
                 vertex_columns_blob: None,
+                page: None,
             };
             let first = pollster::block_on(execute_plan_update(args.clone())).expect(case);
             assert_eq!(first.row_count, expected, "{case}");
@@ -4326,6 +4401,7 @@ mod tests {
             indexed_embeddings: None,
             resolved_search_blob: None,
             vertex_columns_blob: None,
+            page: None,
         };
         let request = ExecutePlanBatchArgs {
             operations: vec![args.clone(), args],
@@ -4420,6 +4496,7 @@ mod tests {
             indexed_embeddings: None,
             resolved_search_blob: None,
             vertex_columns_blob: None,
+            page: None,
         };
 
         let result = pollster::block_on(execute_plan_query(args)).expect("execute_plan_query");
@@ -4481,6 +4558,7 @@ mod tests {
                 indexed_embeddings: None,
                 resolved_search_blob: None,
                 vertex_columns_blob: None,
+                page: None,
             };
 
             let result =
@@ -4552,6 +4630,7 @@ mod tests {
             indexed_embeddings: None,
             resolved_search_blob: None,
             vertex_columns_blob: None,
+            page: None,
         };
 
         let result = pollster::block_on(execute_plan_query(args)).expect("execute_plan_query");
@@ -4604,6 +4683,7 @@ mod tests {
             indexed_embeddings: None,
             resolved_search_blob: None,
             vertex_columns_blob: None,
+            page: None,
         };
 
         let err = pollster::block_on(execute_plan_query(args)).expect_err("missing seeds");
@@ -4642,6 +4722,7 @@ mod tests {
             indexed_embeddings: None,
             resolved_search_blob: None,
             vertex_columns_blob: None,
+            page: None,
         };
 
         let err = pollster::block_on(execute_plan_query(args)).expect_err("shard mismatch");
