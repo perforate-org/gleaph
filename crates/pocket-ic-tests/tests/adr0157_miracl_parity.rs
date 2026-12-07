@@ -666,7 +666,8 @@ fn miracl_ja_subset_through_gql_query() {
     Decode!(&bytes, Result<(), RouterError>)
         .expect("decode")
         .expect("bind the inference canister");
-    let index_id = create_late_vector_index_as_admin(&env, VECTOR_INDEX, LABEL, MODEL.name(), None);
+    let index_id =
+        create_late_vector_index_as_admin(&env, VECTOR_INDEX, LABEL, MODEL.name(), PROPERTY, None);
     let vector = list_vector_indexes_as_admin(&env)
         .into_iter()
         .find(|info| info.index_id == index_id)

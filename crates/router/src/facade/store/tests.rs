@@ -7697,6 +7697,7 @@ pub(crate) mod graph_type_catalog_vocabulary {
                 ),
                 expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
                 late: None,
+                source: None,
             },
             false,
         )

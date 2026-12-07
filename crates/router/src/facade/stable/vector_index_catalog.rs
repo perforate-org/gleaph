@@ -169,6 +169,9 @@ pub(crate) struct VectorIndexDefRecord {
     /// The token-vector format each passage row keeps for `RERANK`; `None` without late
     /// interaction. Fixed at creation.
     pub late: Option<LateFormat>,
+    /// The text property the vectors are embedded from (the `source` option), which
+    /// `RERANK … ON` must name; always set with `late`. Fixed at creation.
+    pub source: Option<String>,
     /// `None` while `Registered`; set via [`set_vector_index_target`]. Always non-anonymous when set.
     pub target: Option<VectorIndexTarget>,
     pub activation_state: VectorIndexActivationState,
@@ -325,6 +328,7 @@ pub(crate) struct VectorIndexDefinition {
     pub(crate) model: Option<EmbeddingModelId>,
     pub(crate) expand_weights: ExpandWeights,
     pub(crate) late: Option<LateFormat>,
+    pub(crate) source: Option<String>,
     pub(crate) target: Option<VectorIndexTarget>,
 }
 
@@ -366,6 +370,7 @@ pub(crate) fn register_vector_index(
         model,
         expand_weights,
         late,
+        source,
         target,
     } = definition;
     let key = VectorIndexKey::new(graph_id, index_id);
@@ -438,6 +443,7 @@ pub(crate) fn register_vector_index(
         model_image: None,
         expand_weights,
         late,
+        source,
         target,
         activation_state,
         lifecycle: VectorIndexLifecycle::Active,
@@ -873,6 +879,7 @@ mod tests {
                 target,
                 expand_weights: ExpandWeights::default(),
                 late: None,
+                source: None,
             },
             false,
         )
@@ -982,6 +989,7 @@ mod tests {
             lifecycle: VectorIndexLifecycle::Dropping,
             expand_weights: ExpandWeights::default(),
             late: None,
+            source: Some("body".into()),
         };
         assert_eq!(
             VectorIndexDefRecord::from_bytes(Cow::Owned(record.clone().into_bytes())),
@@ -1007,6 +1015,7 @@ mod tests {
                 target: None,
                 expand_weights: ExpandWeights::default(),
                 late: None,
+                source: None,
             },
             false,
         )
@@ -1044,6 +1053,7 @@ mod tests {
                 target: None,
                 expand_weights: ExpandWeights::default(),
                 late: None,
+                source: None,
             },
             false,
         )
@@ -1173,6 +1183,7 @@ mod tests {
                     target: anon,
                     expand_weights: ExpandWeights::default(),
                     late: None,
+                    source: None,
                 },
                 false
             ),
@@ -1249,6 +1260,7 @@ mod tests {
                     target: None,
                     expand_weights: ExpandWeights::default(),
                     late: None,
+                    source: None,
                 },
                 false
             ),
@@ -1271,6 +1283,7 @@ mod tests {
                     target: None,
                     expand_weights: ExpandWeights::default(),
                     late: None,
+                    source: None,
                 },
                 true
             )
@@ -1297,6 +1310,7 @@ mod tests {
                     target: None,
                     expand_weights: ExpandWeights::default(),
                     late: None,
+                    source: None,
                 },
                 false
             )
@@ -1319,6 +1333,7 @@ mod tests {
                     target: None,
                     expand_weights: ExpandWeights::default(),
                     late: None,
+                    source: None,
                 },
                 false
             ),
@@ -1342,6 +1357,7 @@ mod tests {
                     target: None,
                     expand_weights: ExpandWeights::default(),
                     late: None,
+                    source: None,
                 },
                 false
             )
@@ -1489,6 +1505,7 @@ mod tests {
                     target: Some(target_b),
                     expand_weights: ExpandWeights::default(),
                     late: None,
+                    source: None,
                 },
                 false
             ),

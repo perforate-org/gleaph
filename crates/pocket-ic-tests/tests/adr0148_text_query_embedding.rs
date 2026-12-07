@@ -717,7 +717,14 @@ fn rerank_scores_the_hits_by_their_token_vectors() {
     .expect("bind inference canister");
     let vector = install_vector_canister(&env.pic, env.router);
     ensure_user_graph_type(&env);
-    create_late_vector_index_as_admin(&env, EMBEDDING_NAME, "User", MODEL.name(), Some(vector));
+    create_late_vector_index_as_admin(
+        &env,
+        EMBEDDING_NAME,
+        "User",
+        MODEL.name(),
+        "body",
+        Some(vector),
+    );
     activate_vector_target(&env, vector);
 
     let native = native_embedder(&env, provision);

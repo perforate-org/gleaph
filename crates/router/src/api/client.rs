@@ -609,6 +609,7 @@ mod tests {
                 target: None,
                 expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
                 late: None,
+                source: None,
             },
             false,
         )
@@ -651,6 +652,7 @@ mod tests {
                 target: None,
                 expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
                 late: None,
+                source: None,
             },
             false,
         )
@@ -735,6 +737,7 @@ mod tests {
                 ),
                 expand_weights: gleaph_graph_kernel::search_expand::ExpandWeights::default(),
                 late: None,
+                source: None,
             },
             false,
         )
