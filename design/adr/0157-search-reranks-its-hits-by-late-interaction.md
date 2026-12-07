@@ -53,5 +53,5 @@ Offline, on held-out MIRACL-ja, MIRACL-fr and MLDR-en pages, with the hybrid fus
 ## Consequences
 - `ON d.body` names the text the token vectors were encoded from. The index does not record that property, so it is not checked.
 - The weight default and the 2 passages are engine constants for now; a query's `WEIGHT` overrides the weight. Per-index defaults (like `expand_pagerank`) can follow once a graph needs another.
-- When the `RERANK FOR` text equals the `SEARCH FOR` text, the query is embedded twice (about 120M instructions more); one call could return both.
+- When the `RERANK FOR` text equals the `SEARCH FOR` text, one `embed_text_late` call returns both the search vector and the projected tokens, so the query is embedded once; a different `RERANK FOR` text costs a second pass (about 120M instructions).
 - Ingestion of a late-interaction index requires the tails (`late`), and an index without the option refuses them.

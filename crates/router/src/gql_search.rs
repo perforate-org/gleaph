@@ -47,7 +47,9 @@ use gleaph_routing_wire::EmbeddingModelId;
 use leaph_gql::ast::ExprKind;
 use leaph_gql::{Value, value_to_index_key_bytes};
 
-use crate::query_embedding::{LateRerankRequest, QueryVectorSource};
+use crate::query_embedding::{
+    LateRerankRequest, QueryTokens, QueryVector, QueryVectorSource, RerankQuery,
+};
 use leaph_gql_planner::plan::{
     NodeLabelRef, PhysicalPlan, PlanOp, ProjectColumn, SearchFusion, SearchOutputKind,
     SearchOutputPlan, SearchProviderPlan, Str, TextRetrieverPlan,
@@ -145,7 +147,7 @@ where
     V: FnMut(candid::Principal, VectorSearchRequest) -> Vf,
     Vf: Future<Output = Result<gleaph_graph_kernel::vector_index::VectorSearchResult, RouterError>>,
     E: FnMut(QueryVectorSource) -> Ef,
-    Ef: Future<Output = Result<Option<Vec<u8>>, RouterError>>,
+    Ef: Future<Output = Result<Option<QueryVector>, RouterError>>,
     T: FnMut(TextRankingRequest) -> Tf,
     Tf: Future<Output = Result<Vec<TextHitWire>, RouterError>>,
 {
@@ -223,7 +225,7 @@ where
         .as_ref()
         .map(|expand| resolve_expand(expand, &params, def.expand_weights))
         .transpose()?;
-    let rerank = shape
+    let mut rerank = shape
         .rerank
         .as_ref()
         .map(|rerank| resolve_rerank(rerank, &params, def.late, top_k))
@@ -291,7 +293,10 @@ where
         ),
         None => None,
     };
-    let query = resolve_search_query(
+    let QueryVector {
+        bytes: query,
+        tokens,
+    } = resolve_search_query(
         SearchQueryContext {
             expr: &shape.query_expr,
             params: &params,
@@ -301,11 +306,16 @@ where
             target,
             model: def.model,
             model_image: def.model_image,
+            rerank: rerank.as_ref().map(|rerank| &rerank.query),
         },
         bound_anchor,
         &mut query_vector,
     )
     .await?;
+    // The search embedded the `RERANK FOR` text itself: keep its tokens instead of a second pass.
+    if let (Some(rerank), Some(tokens)) = (rerank.as_mut(), tokens) {
+        rerank.query = RerankQuery::Tokens(tokens);
+    }
     // Model Y: the wire query bytes are always canonical F32 (`dims * 4`), independent of the stored
     // encoding (`I8` stores `dims` bytes, so `def.encoding.stride_bytes(def.dims)` would wrongly
     // reject an I8 search).
@@ -970,7 +980,7 @@ const MAX_RERANK_PASSAGES: u32 = 400;
 /// A `RERANK` with its query text and weight evaluated.
 #[derive(Debug, PartialEq)]
 struct ResolvedRerank {
-    text: String,
+    query: RerankQuery,
     weight: f64,
     passages: u32,
 }
@@ -1013,7 +1023,7 @@ fn resolve_rerank(
         )));
     }
     Ok(ResolvedRerank {
-        text,
+        query: RerankQuery::Text(text),
         weight,
         passages,
     })
@@ -1409,7 +1419,7 @@ where
                         )
                     })?,
                     image: def.model_image,
-                    text: rerank.text.clone(),
+                    query_tokens: rerank.query.clone(),
                     query,
                     subjects: window.iter().map(|(subject, _)| *subject).collect(),
                     passages: rerank.passages,
@@ -2500,16 +2510,18 @@ struct SearchQueryContext<'a> {
     model: Option<EmbeddingModelId>,
     /// The image the index's vectors were embedded with; a text is embedded with the same one.
     model_image: Option<[u8; 32]>,
+    /// What `RERANK` compares the hits with; a `FOR` text equal to it also keeps its tokens.
+    rerank: Option<&'a RerankQuery>,
 }
 
 async fn resolve_search_query<E, Ef>(
     ctx: SearchQueryContext<'_>,
     bound_anchor: Option<VectorSubject>,
     query_vector: &mut E,
-) -> Result<Vec<u8>, RouterError>
+) -> Result<QueryVector, RouterError>
 where
     E: FnMut(QueryVectorSource) -> Ef,
-    Ef: Future<Output = Result<Option<Vec<u8>>, RouterError>>,
+    Ef: Future<Output = Result<Option<QueryVector>, RouterError>>,
 {
     let subject = match bound_anchor {
         Some(subject) => Some(subject),
@@ -2517,16 +2529,26 @@ where
     };
     let Some(subject) = subject else {
         return match search_query_value(ctx.expr, ctx.params, ctx.model)? {
-            SearchQueryValue::Vector(bytes) => Ok(bytes),
-            SearchQueryValue::Text { model, text } => query_vector(QueryVectorSource::Text {
-                model,
-                image: ctx.model_image,
-                text,
-            })
-            .await?
-            .ok_or_else(|| {
-                RouterError::Internal("the inference canister returned no vector".into())
+            SearchQueryValue::Vector(bytes) => Ok(QueryVector {
+                bytes,
+                tokens: None,
             }),
+            SearchQueryValue::Text { model, text } => {
+                let tokens = match ctx.rerank {
+                    Some(RerankQuery::Text(rerank)) if *rerank == text => QueryTokens::Keep,
+                    _ => QueryTokens::Skip,
+                };
+                query_vector(QueryVectorSource::Text {
+                    model,
+                    image: ctx.model_image,
+                    text,
+                    tokens,
+                })
+                .await?
+                .ok_or_else(|| {
+                    RouterError::Internal("the inference canister returned no vector".into())
+                })
+            }
         };
     };
     query_vector(QueryVectorSource::Anchor {
@@ -5299,14 +5321,15 @@ mod tests {
         );
     }
 
-    #[test]
-    fn resolve_search_query_embeds_text_with_the_index_model() {
-        let params = BTreeMap::from([("q".to_string(), Value::Text("猫".into()))]);
+    fn resolve_text(
+        text: &str,
+        rerank: Option<&RerankQuery>,
+        seen: &mut Vec<QueryVectorSource>,
+    ) -> QueryVector {
+        let params = BTreeMap::from([("q".to_string(), Value::Text(text.into()))]);
         let store = RouterStore::new();
         let expr = param_expr("q");
-        let model = EmbeddingModelId::BekkoEmbeddingV1A8m;
-        let mut seen = Vec::new();
-        let query = futures::executor::block_on(resolve_search_query(
+        futures::executor::block_on(resolve_search_query(
             SearchQueryContext {
                 expr: &expr,
                 params: &params,
@@ -5314,25 +5337,76 @@ mod tests {
                 store: &store,
                 index_id: 1,
                 target: Principal::from_slice(&[9]),
-                model: Some(model),
+                model: Some(EmbeddingModelId::BekkoEmbeddingV1A8m),
                 model_image: Some([3; 32]),
+                rerank,
             },
             None,
-            &mut |source| {
+            &mut |source: QueryVectorSource| {
+                let tokens = match &source {
+                    QueryVectorSource::Text {
+                        tokens: QueryTokens::Keep,
+                        ..
+                    } => Some(vec![0.5; 4]),
+                    _ => None,
+                };
                 seen.push(source);
-                std::future::ready(Ok(Some(vec![7u8; 8])))
+                std::future::ready(Ok(Some(QueryVector {
+                    bytes: vec![7u8; 8],
+                    tokens,
+                })))
             },
         ))
-        .unwrap();
-        assert_eq!(query, vec![7u8; 8]);
+        .unwrap()
+    }
+
+    #[test]
+    fn resolve_search_query_embeds_text_with_the_index_model() {
+        let mut seen = Vec::new();
+        let query = resolve_text("猫", None, &mut seen);
+        assert_eq!(
+            query,
+            QueryVector {
+                bytes: vec![7u8; 8],
+                tokens: None,
+            }
+        );
         assert_eq!(
             seen,
             [QueryVectorSource::Text {
-                model,
+                model: EmbeddingModelId::BekkoEmbeddingV1A8m,
                 image: Some([3; 32]),
                 text: "猫".into(),
+                tokens: QueryTokens::Skip,
             }]
         );
+    }
+
+    #[test]
+    fn a_rerank_text_equal_to_the_search_text_is_embedded_once() {
+        let mut seen = Vec::new();
+        let same = RerankQuery::Text("神戸の港".into());
+        let query = resolve_text("神戸の港", Some(&same), &mut seen);
+        assert_eq!(query.tokens, Some(vec![0.5; 4]));
+        assert!(matches!(
+            seen.as_slice(),
+            [QueryVectorSource::Text {
+                tokens: QueryTokens::Keep,
+                ..
+            }]
+        ));
+
+        let mut seen = Vec::new();
+        let other = RerankQuery::Text("港の歴史".into());
+        let query = resolve_text("神戸の港", Some(&other), &mut seen);
+        assert_eq!(query.tokens, None);
+        assert!(matches!(
+            seen.as_slice(),
+            [QueryVectorSource::Text {
+                tokens: QueryTokens::Skip,
+                ..
+            }]
+        ));
     }
 
     #[test]
@@ -10587,7 +10661,7 @@ mod tests {
         assert_eq!(
             resolved,
             ResolvedRerank {
-                text: "kobe port".into(),
+                query: RerankQuery::Text("kobe port".into()),
                 weight: RERANK_DEFAULT_WEIGHT,
                 passages: RERANK_PASSAGES,
             }
