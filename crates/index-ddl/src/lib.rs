@@ -145,6 +145,9 @@ pub enum TextIndexDdlParseError {
     /// The `LANGUAGE` name is not one Snowball stems; carries the name as written.
     #[error("unknown LANGUAGE `{0}` (admitted set: Snowball's languages, e.g. english, german)")]
     UnknownLanguage(String),
+    /// `WITHOUT STOP WORDS` for a language without a stop list; carries the language's name.
+    #[error("LANGUAGE `{0}` has no stop list, so WITHOUT STOP WORDS has nothing to drop")]
+    NoStopWords(String),
     /// `MAX DOCUMENT BYTES` is 0 or over the highest limit; carries the value as written.
     #[error(
         "MAX DOCUMENT BYTES `{0}` is out of range (1 to {max})",
@@ -434,11 +437,15 @@ fn parse_text_language(
     }
     cur.skip_ws();
     let raw = cur.parse_ident()?;
-    let language =
-        TextLanguage::from_name(&raw).ok_or(TextIndexDdlParseError::UnknownLanguage(raw))?;
+    let Some(language) = TextLanguage::from_name(&raw) else {
+        return Err(TextIndexDdlParseError::UnknownLanguage(raw));
+    };
     let stop_words = if cur.try_consume_ascii_ci("WITHOUT") {
         cur.expect_ascii_ci("STOP")?;
         cur.expect_ascii_ci("WORDS")?;
+        if !language.has_stop_words() {
+            return Err(TextIndexDdlParseError::NoStopWords(raw));
+        }
         TextStopWords::Dropped
     } else {
         TextStopWords::Kept
@@ -2974,6 +2981,14 @@ mod tests {
             Ok((TextLanguage::Indonesian, TextPositions::Omitted))
         );
         assert_eq!(
+            language("CREATE TEXT INDEX docs FOR (v:Page) ON (v.body) LANGUAGE Polish"),
+            Ok((TextLanguage::Polish, TextPositions::Omitted))
+        );
+        assert_eq!(
+            language("CREATE TEXT INDEX docs FOR (v:Page) ON (v.body) LANGUAGE croatian"),
+            Ok((TextLanguage::Croatian, TextPositions::Omitted))
+        );
+        assert_eq!(
             language("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) LANGUAGE klingon"),
             Err(TextIndexDdlParseError::UnknownLanguage("klingon".into()))
         );
@@ -3080,6 +3095,13 @@ mod tests {
                 "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) LANGUAGE english WITHOUT POSITIONS"
             ),
             Err(TextIndexDdlParseError::Expected("STOP".into()))
+        );
+        // A language without a stop list has nothing to drop.
+        assert_eq!(
+            options(
+                "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) LANGUAGE polish WITHOUT STOP WORDS"
+            ),
+            Err(TextIndexDdlParseError::NoStopWords("polish".into()))
         );
     }
 }

@@ -436,34 +436,27 @@ impl Words {
 
     /// `word`'s stem in the language's Snowball stemmer; `None` without a language.
     fn stem(self, word: &str) -> Option<std::borrow::Cow<'_, str>> {
-        use rust_stemmers::Stemmer;
+        use snowball_stemmers_rs::Stemmer;
         use std::sync::OnceLock;
         static STEMMERS: [OnceLock<Stemmer>; TextLanguage::NAMED.len()] =
             [const { OnceLock::new() }; TextLanguage::NAMED.len()];
-        let (stemmer, _) = snowball(self.language)?;
-        Some(match stemmer {
-            Snowball::Ported(algorithm) => STEMMERS
+        let (algorithm, _) = snowball(self.language)?;
+        Some(
+            STEMMERS
                 .get(self.slot()?)?
                 .get_or_init(|| Stemmer::create(algorithm))
                 .stem(word),
-            Snowball::Indonesian => concorde_stem::indonesian(word),
-        })
+        )
     }
 }
 
-/// A Snowball stemmer: one `rust-stemmers` ports, or one from `concorde-stem` (which `rust-stemmers`
-/// lacks).
-#[derive(Clone, Copy)]
-enum Snowball {
-    Ported(rust_stemmers::Algorithm),
-    Indonesian,
-}
-
-/// What Snowball has for `language`: its stemmer, and the ISO 639-1 code its stop list goes by.
-/// `None` without a language.
-const fn snowball(language: TextLanguage) -> Option<(Snowball, &'static str)> {
-    use rust_stemmers::Algorithm;
-    let (algorithm, code) = match language {
+/// What Snowball (3.2, `snowball_stemmers_rs`) has for `language`: its stemmer, and the ISO
+/// 639-1 code its stop list goes by. `None` without a language.
+const fn snowball(
+    language: TextLanguage,
+) -> Option<(snowball_stemmers_rs::Algorithm, &'static str)> {
+    use snowball_stemmers_rs::Algorithm;
+    Some(match language {
         TextLanguage::Unspecified => return None,
         TextLanguage::Arabic => (Algorithm::Arabic, "ar"),
         TextLanguage::Danish => (Algorithm::Danish, "da"),
@@ -483,9 +476,18 @@ const fn snowball(language: TextLanguage) -> Option<(Snowball, &'static str)> {
         TextLanguage::Swedish => (Algorithm::Swedish, "sv"),
         TextLanguage::Tamil => (Algorithm::Tamil, "ta"),
         TextLanguage::Turkish => (Algorithm::Turkish, "tr"),
-        TextLanguage::Indonesian => return Some((Snowball::Indonesian, "id")),
-    };
-    Some((Snowball::Ported(algorithm), code))
+        TextLanguage::Indonesian => (Algorithm::Indonesian, "id"),
+        TextLanguage::Polish => (Algorithm::Polish, "pl"),
+        TextLanguage::Czech => (Algorithm::Czech, "cs"),
+        TextLanguage::Ukrainian => (Algorithm::Ukrainian, "uk"),
+        TextLanguage::Serbian => (Algorithm::Serbian, "sr"),
+        TextLanguage::Croatian => (Algorithm::Serbian, "hr"),
+        TextLanguage::Lithuanian => (Algorithm::Lithuanian, "lt"),
+        TextLanguage::Estonian => (Algorithm::Estonian, "et"),
+        TextLanguage::Catalan => (Algorithm::Catalan, "ca"),
+        TextLanguage::Hindi => (Algorithm::Hindi, "hi"),
+        TextLanguage::Persian => (Algorithm::Persian, "fa"),
+    })
 }
 
 /// The articles and other short words `language` elides before a vowel, as Lucene's French and
@@ -875,7 +877,7 @@ pub(crate) mod tests {
 
     /// Without a language nothing is stemmed; with one, the stem follows each word as a term
     /// of its own, even when it spells the word.
-    /// Indonesian stems with Snowball's stemmer from `concorde-stem`, affixes on both sides.
+    /// Indonesian stems with Snowball's stemmer, affixes on both sides.
     #[test]
     fn indonesian_stems_affixes() {
         assert_eq!(
@@ -1224,14 +1226,38 @@ pub(crate) mod tests {
         assert!(omitted.stored().positioned().is_none());
     }
 
-    /// Every named language has a stop list.
+    /// A named language has a stop list exactly when it says so (the DDL refuses
+    /// `WITHOUT STOP WORDS` for one without).
     #[test]
-    fn every_language_has_a_stop_list() {
+    fn stop_lists_match_what_the_languages_say() {
         for language in TextLanguage::NAMED {
             let words = Words::new(language, TextStopWords::Dropped).expect("a language");
-            assert!(
+            assert_eq!(
                 words.stop_list().is_some_and(|list| !list.is_empty()),
-                "{language:?} has no stop list"
+                language.has_stop_words(),
+                "{language:?}"
+            );
+        }
+    }
+
+    /// The languages Snowball 3 added conflate a word's inflections: the instrumental plural
+    /// shares the nominative's stem.
+    #[test]
+    fn snowball3_languages_conflate_inflections() {
+        for (language, plural, singular) in [
+            (TextLanguage::Polish, "książkami", "książka"),
+            (TextLanguage::Czech, "knihami", "kniha"),
+            (TextLanguage::Ukrainian, "книгами", "книга"),
+            (TextLanguage::Serbian, "knjigama", "knjiga"),
+            (TextLanguage::Croatian, "knjigama", "knjiga"),
+            (TextLanguage::Lithuanian, "knygomis", "knyga"),
+            (TextLanguage::Estonian, "raamatutega", "raamat"),
+        ] {
+            let words = Words::stemmed(language);
+            assert_eq!(
+                words.stem(plural),
+                words.stem(singular),
+                "{language:?}: {plural} / {singular}"
             );
         }
     }

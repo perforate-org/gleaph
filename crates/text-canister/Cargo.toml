@@ -38,10 +38,10 @@ gleaph-graph-kernel.workspace = true
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 unicode-normalization = "0.1"
 unicode-segmentation = "1"
-# Snowball stemmers for an index LANGUAGE (pure Rust, wasm-safe).
-rust-stemmers = "1.2"
-# Snowball stemmers rust-stemmers lacks (Indonesian).
-concorde-stem.workspace = true
+# Snowball 3.2 stemmers for an index LANGUAGE (pure Rust, wasm-safe): rust-stemmers' successor,
+# with Polish, Czech, Ukrainian, Serbian, Lithuanian, Estonian, Catalan, Hindi, Persian and
+# Indonesian, and newer versions of the others.
+snowball_stemmers_rs = "1.1"
 # The Snowball stop lists (as NLTK and PostgreSQL ship them) for `WITHOUT STOP WORDS`; the
 # ISO lists are left out: about 1,300 English words, `computer` and `research` among them.
 stop-words = { version = "0.10", default-features = false, features = ["nltk"] }

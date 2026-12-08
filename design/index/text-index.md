@@ -102,11 +102,18 @@ to 1.4 times the index. One index loads one dictionary, so `chinese` and `japane
 
 `LANGUAGE <name>` (only with `multilingual`) adds that language's Snowball stem of each word
 as a separate term beside the surface word, so `running` matches `run` while the exact form still
-scores. The names are `arabic`, `danish`, `dutch`, `english`, `finnish`, `french`, `german`,
-`greek`, `hungarian`, `indonesian`, `italian`, `norwegian`, `portuguese`, `romanian`, `russian`,
-`spanish`, `swedish`, `tamil` and `turkish` (Indonesian is Snowball's stemmer written out in
-`concorde-stem`, since `rust-stemmers` lacks it; on MIRACL-id stem plus surface took nDCG@10 from
-0.575 to 0.603). Phrases match surface words only. Measured on BEIR, MLDR and
+scores. The names are `arabic`, `catalan`, `croatian`, `czech`, `danish`, `dutch`, `english`,
+`estonian`, `finnish`, `french`, `german`, `greek`, `hindi`, `hungarian`, `indonesian`, `italian`,
+`lithuanian`, `norwegian`, `persian`, `polish`, `portuguese`, `romanian`, `russian`, `serbian`,
+`spanish`, `swedish`, `tamil`, `turkish` and `ukrainian`, each with Snowball 3.2's stemmer
+(`snowball_stemmers_rs`; `croatian` uses the Serbian one, which reads Latin and Cyrillic). On
+MIRACL-id stem plus surface took nDCG@10 from 0.575 to 0.603; on WebFAQ (FAQ questions over
+answers, the same shape in every language) Polish +0.071, Czech +0.064, Ukrainian +0.071, Serbian
++0.068, Croatian +0.067, Lithuanian +0.103, Estonian +0.051, Catalan +0.018, Hindi +0.024 and
+Persian +0.012. Against `rust-stemmers`' older versions, Snowball 3.2 scored the same or higher
+in every language both have (French +0.011, Dutch +0.009, MLDR-ru +0.009). `WITHOUT STOP WORDS`
+needs a stop list, which Catalan has and the other languages Snowball 3 added do not; the DDL
+refuses it for those. Phrases match surface words only. Measured on BEIR, MLDR and
 MIRACL, stem plus surface gained 0.01 to 0.06 nDCG@10 (worst case French, -0.005) at about twice
 the index size, while the stem alone lost on French, Italian and Arabic, so stemming is an opt-in
 rather than the default. Diacritic folding gave nothing and is not offered.
