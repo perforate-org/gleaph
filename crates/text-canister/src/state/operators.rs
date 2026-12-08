@@ -18,7 +18,7 @@
 
 use std::collections::BTreeSet;
 
-use concorde_segment::{Edits, Fuzzy, Word, WordQuery};
+use concorde_segment::{Edits, Fuzzy, Share, Word, WordQuery};
 
 use crate::analyzer::{Pipeline, Positioned};
 use crate::analyzer_multilingual::{BIGRAM_FIELD, is_spaced_word};
@@ -120,9 +120,21 @@ impl<'q> Operated<'q> {
         &self.plain
     }
 
-    /// The words with operators, without them, each with what `analyze` makes of it.
-    fn into_wanted(self, plain_units: Vec<String>, analyze: impl Fn(&str) -> Positioned) -> Wanted {
-        let mut wanted: BTreeSet<Want> = plain_units.into_iter().map(Want::Exact).collect();
+    /// The words with operators, without them, each with what `analyze` makes of it, beside
+    /// `plain_units`, those `weakness` gives a share asked for as weak.
+    fn into_wanted(
+        self,
+        plain_units: Vec<String>,
+        weakness: impl Fn(&str) -> Option<Share>,
+        analyze: impl Fn(&str) -> Positioned,
+    ) -> Wanted {
+        let mut wanted: BTreeSet<Want> = plain_units
+            .into_iter()
+            .map(|unit| match weakness(&unit) {
+                Some(share) => Want::Weak(unit, share),
+                None => Want::Exact(unit),
+            })
+            .collect();
         for (word, operator) in self.operated {
             wanted.extend(wants_of(&analyze(word), operator));
         }
@@ -134,9 +146,11 @@ impl<'q> Operated<'q> {
 pub(crate) fn wanted(pipeline: Pipeline, text: &str) -> Wanted {
     let operated = Operated::parse(text);
     let plain = pipeline.analyze(operated.plain());
-    operated.into_wanted(plain, |word| {
-        pipeline.analyze_positioned(word, TextPositions::Kept)
-    })
+    operated.into_wanted(
+        plain,
+        |unit| pipeline.weakness(unit),
+        |word| pipeline.analyze_positioned(word, TextPositions::Kept),
+    )
 }
 
 /// `piece` split into its word and its trailing operator, when it has one.
@@ -192,6 +206,9 @@ fn run_prefix(unit: &str) -> Option<String> {
 enum Want {
     /// The term itself.
     Exact(String),
+    /// The term itself while at most the share of the documents hold it
+    /// ([`Pipeline::weakness`]).
+    Weak(String, Share),
     /// The terms that start with it.
     Prefix(String),
     /// The nearest terms within the typos of it.
@@ -212,13 +229,16 @@ impl Want {
     /// The word as the query wrote it, without its operator.
     fn term(&self) -> &str {
         match self {
-            Self::Exact(term) | Self::Prefix(term) | Self::Fuzzy(term, _) => term,
+            Self::Exact(term) | Self::Weak(term, _) | Self::Prefix(term) | Self::Fuzzy(term, _) => {
+                term
+            }
         }
     }
 
     fn word(&self) -> Word<'_> {
         match self {
             Self::Exact(term) => Word::Exact(term.as_bytes()),
+            Self::Weak(term, share) => Word::Weak(term.as_bytes(), *share),
             Self::Prefix(prefix) => Word::Prefix(prefix.as_bytes()),
             Self::Fuzzy(word, forgiven) => Word::Fuzzy(
                 Fuzzy::new(word, forgiven.edits())
@@ -267,6 +287,37 @@ mod tests {
 
     fn fuzzy(term: &str, forgiven: Forgiven) -> Want {
         Want::Fuzzy(term.to_owned(), forgiven)
+    }
+
+    /// With the Chinese dictionary resident, the composite asks for a Chinese run's units as
+    /// weak; another pipeline over the same text does not.
+    #[test]
+    fn chinese_units_are_asked_for_as_weak() {
+        use gleaph_graph_kernel::provisioning::dictionary::DictKind;
+        if crate::analyzer_multilingual::tests::with_dictionary_if_present(
+            DictKind::Chinese,
+            "chinese",
+        )
+        .is_none()
+        {
+            eprintln!("Chinese images absent under pocket-ic-tests/resources/chinese: skipped");
+            return;
+        }
+        let weak = |term: &str, percent: u8| Want::Weak(term.to_owned(), Share::percent(percent));
+        let bigram = |text: &str| format!("{BIGRAM_FIELD}{text}");
+        assert_eq!(
+            wanted("研究的 ok"),
+            vec![
+                exact("ok"),
+                weak(&bigram("研究"), 30),
+                weak(&bigram("究的"), 30),
+                weak("的", 10),
+                weak("研究", 30),
+            ]
+        );
+        let lone = super::wanted(Pipeline::of(crate::analyzer::ANALYZER_UNICODE_BIGRAM), "的");
+        assert_eq!(lone.0.into_iter().collect::<Vec<_>>(), vec![exact("的")]);
+        crate::analyzer_mecab::reset();
     }
 
     #[test]

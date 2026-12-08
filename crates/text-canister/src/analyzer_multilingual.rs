@@ -26,7 +26,9 @@
 //!      with the Chinese dictionary resident it ALSO goes whole to the mecab layer, which
 //!      emits its words, the bigrams following as for Japanese. On MLDR-zh, words plus
 //!      bigrams beat the bigrams (nDCG@10 0.722 → 0.737) while the words alone lose
-//!      (0.681), at twice the query latency.
+//!      (0.681). A query leaves out the units of such runs that are common ([`weakness`]):
+//!      the words and bigrams cover the characters twice, and without that the queries ran
+//!      at half the speed of the bigrams'.
 //!    - A Hangul run goes to the mecab layer when the Korean dictionary is resident and
 //!      emits its lemmas alone (the stem of an inflected word, particles and endings
 //!      dropped); otherwise it emits its syllable bigrams behind [`BIGRAM_FIELD`], as
@@ -73,6 +75,7 @@
 
 use crate::analyzer::{Located, Placing, Positioned, Spans};
 use crate::analyzer_mecab::Input;
+use concorde_segment::Share;
 use gleaph_graph_kernel::provisioning::dictionary::DictKind;
 use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
 use std::ops::Range;
@@ -97,6 +100,12 @@ fn is_cjk_char(c: char) -> bool {
         c,
         '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FF}' | '\u{4E00}'..='\u{9FFF}'
     )
+}
+
+/// Whether `c` is a CJK Unified Ideograph (U+4E00..=U+9FFF), what the Chinese dictionary's
+/// words are written in.
+const fn is_ideograph(c: char) -> bool {
+    matches!(c, '\u{4E00}'..='\u{9FFF}')
 }
 
 /// True for Hangul ranges (Syllables + Jamo + Compatibility Jamo).
@@ -133,6 +142,40 @@ pub(crate) fn is_spaced_word(unit: &str) -> bool {
     !unit.starts_with([BIGRAM_FIELD, STEM_FIELD])
         && unit.chars().all(|c| classify(c) == ScriptClass::Word)
 }
+
+/// How common `unit`, of a query, may be before the search leaves it out
+/// (`concorde_segment::Word::Weak`): with the Chinese dictionary resident, a run of
+/// ideographs is its words and then its bigrams, which cover its characters twice, so each
+/// unit written in ideographs alone is weak. A one-ideograph word (的, 是, 在: the longest
+/// lists of a query, which keep the top-k floor from rising) counts while at most
+/// [`ONE_IDEOGRAPH_WORDS`] of the documents hold it, any other unit [`IDEOGRAPH_UNITS`]. A
+/// lone ideograph's own unit carries the bigram marker, so only the dictionary emits an
+/// unmarked one.
+pub(crate) fn weakness(unit: &str) -> Option<Share> {
+    let marked = unit.strip_prefix(BIGRAM_FIELD);
+    let body = marked.unwrap_or(unit);
+    if body.is_empty()
+        || !body.chars().all(is_ideograph)
+        || crate::analyzer_mecab::loaded_kind() != Some(DictKind::Chinese)
+    {
+        return None;
+    }
+    let mut chars = body.chars();
+    Some(match (marked, chars.next(), chars.next()) {
+        (None, Some(_), None) => ONE_IDEOGRAPH_WORDS,
+        _ => IDEOGRAPH_UNITS,
+    })
+}
+
+/// How common a one-ideograph Chinese word may be and still count. On MIRACL-zh and MLDR-zh
+/// (concorde-eval), leaving these out past a tenth of the documents cost 0.001 and 0.002
+/// nDCG@10 and made queries 1.6 and 1.3 times faster; leaving every one out cost up to 0.011.
+const ONE_IDEOGRAPH_WORDS: Share = Share::percent(10);
+
+/// How common any other unit of a Chinese run, a longer word or a bigram, may be and still
+/// count. Past three tenths, beside [`ONE_IDEOGRAPH_WORDS`], MLDR-zh's queries were 1.2 times
+/// faster again for 0.0005 nDCG@10; past a fifth they lost 0.007.
+const IDEOGRAPH_UNITS: Share = Share::percent(30);
 
 /// The dispatch unit of the composite: a maximal run of characters of one class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -610,7 +653,7 @@ impl Run {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const NONE: Words = Words::plain();
@@ -713,7 +756,7 @@ mod tests {
     /// `pocket-ic-tests/resources/<dir>/` (gitignored; ipadic is fetched by the plan 0334
     /// E2E into `mecrab`, the Thai dictionary built by morph-dict's `just thai` into `thai`);
     /// `None` when they are absent, so the suite stays runnable without them.
-    fn with_dictionary_if_present(kind: DictKind, dir: &str) -> Option<()> {
+    pub(crate) fn with_dictionary_if_present(kind: DictKind, dir: &str) -> Option<()> {
         let dir = std::path::Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../pocket-ic-tests/resources"
@@ -950,6 +993,28 @@ mod tests {
             .concat()
         );
         assert_eq!(analyze("走った", NONE), bigrams(["走っ", "った"]));
+        crate::analyzer_mecab::reset();
+    }
+
+    /// With the Chinese dictionary resident, every unit of a run of ideographs is weak: a
+    /// one-ideograph word past a tenth of the documents, the rest past three tenths. Without
+    /// it, or outside such runs, none is.
+    #[test]
+    fn chinese_units_are_weak() {
+        crate::analyzer_mecab::reset();
+        assert_eq!(weakness("的"), None, "no dictionary resident");
+        if with_dictionary_if_present(DictKind::Chinese, "chinese").is_none() {
+            eprintln!("Chinese images absent under pocket-ic-tests/resources/chinese: skipped");
+            return;
+        }
+        let bigram = |text: &str| format!("{BIGRAM_FIELD}{text}");
+        assert_eq!(weakness("的"), Some(Share::percent(10)));
+        assert_eq!(weakness("研究"), Some(Share::percent(30)));
+        assert_eq!(weakness(&bigram("研究")), Some(Share::percent(30)));
+        assert_eq!(weakness(&bigram("的")), Some(Share::percent(30)));
+        for unit in ["ok", "研a", "", &bigram("走っ"), &bigram("")] {
+            assert_eq!(weakness(unit), None, "{unit:?}");
+        }
         crate::analyzer_mecab::reset();
     }
 
