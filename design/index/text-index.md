@@ -118,7 +118,12 @@ stem: `albanian`, `azerbaijani`, `bengali`, `bulgarian`, `georgian`, `icelandic`
 `latvian`, `marathi`, `slovak`, `slovenian`, `telugu` and `uzbek`. On WebFAQ (MIRACL for Telugu
 and Bengali) that gained 0.04 to 0.11 nDCG@10 (Slovak +0.083, Slovenian +0.099, Bulgarian
 +0.076, Latvian +0.072, Telugu +0.114), and lemma tables (simplemma) or Lucene's Bulgarian
-rules did no better; Hebrew gained under 0.02 with any of them and is left out. Phrases match
+rules did no better. Hebrew gained under 0.02 with any of those, since its words vary at the
+front (proclitic letters for and, the, in, to, from, that, as); `hebrew` instead takes up to three
+of those letters and a plural ending (ים, ות) off while three letters remain (`concorde-stem`),
+which gained on all six Hebrew sets tried, 0.421 to 0.468 nDCG@10 on average (WebFAQ +0.054,
+Belebele +0.092, BEIR translated: SciFact +0.052, NFCorpus +0.032, FiQA +0.024, ArguAna
++0.028), with the stop words left out of queries as for the other languages. Phrases match
 surface words only. Measured on BEIR, MLDR and
 MIRACL, stem plus surface gained 0.01 to 0.06 nDCG@10 (worst case French, -0.005) at about twice
 the index size, while the stem alone lost on French, Italian and Arabic, so stemming is an opt-in

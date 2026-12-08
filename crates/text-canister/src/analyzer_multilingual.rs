@@ -498,6 +498,7 @@ impl Words {
                 .get_or_init(|| Stemmer::create(algorithm))
                 .stem(word),
             Stem::Prefix => std::borrow::Cow::Borrowed(prefix(word)),
+            Stem::Hebrew => concorde_stem::hebrew(word),
         })
     }
 }
@@ -511,6 +512,10 @@ enum Stem {
     /// MIRACL this beat lemma tables (simplemma) and Lucene's Bulgarian rules, and four beat
     /// five and six in all but Telugu (where five won by 0.001).
     Prefix,
+    /// `concorde-stem`'s light Hebrew stemmer: up to three proclitic letters (ו ה ב ל מ ש כ)
+    /// and a plural ending off while three letters remain. Snowball has none, and a prefix
+    /// keeps the very letters that vary (+0.010 on `WebFAQ`, against +0.054 for this).
+    Hebrew,
 }
 
 /// The characters a [`Stem::Prefix`] keeps.
@@ -572,6 +577,7 @@ const fn stemming(language: TextLanguage) -> Option<(Stem, &'static str)> {
         TextLanguage::Kazakh => return Some((Stem::Prefix, "kk")),
         TextLanguage::Azerbaijani => return Some((Stem::Prefix, "az")),
         TextLanguage::Uzbek => return Some((Stem::Prefix, "uz")),
+        TextLanguage::Hebrew => return Some((Stem::Hebrew, "he")),
     };
     Some((Stem::Snowball(algorithm), code))
 }
@@ -1335,6 +1341,18 @@ pub(crate) mod tests {
         let bulgarian = Words::stemmed(TextLanguage::Bulgarian);
         assert_eq!(bulgarian.stem("книгата").as_deref(), Some("книг"));
         assert_eq!(analyze("knihami", slovak), words(["knihami", "\u{1E}knih"]));
+    }
+
+    /// Hebrew sheds the proclitic letters in front of a word and its plural ending, and has a
+    /// stop list.
+    #[test]
+    fn hebrew_sheds_proclitics_and_plurals() {
+        let hebrew = Words::stemmed(TextLanguage::Hebrew);
+        assert_eq!(hebrew.stem("והספרים").as_deref(), Some("ספר"));
+        assert_eq!(hebrew.stem("בבית").as_deref(), Some("בית"));
+        assert_eq!(hebrew.stem("בית").as_deref(), Some("בית"));
+        assert_eq!(analyze("בבית", hebrew), words(["בבית", "\u{1E}בית"]));
+        assert!(TextLanguage::Hebrew.has_stop_words());
     }
 
     /// The languages Snowball 3 added conflate a word's inflections: the instrumental plural

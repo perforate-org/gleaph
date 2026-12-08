@@ -42,6 +42,8 @@ unicode-segmentation = "1"
 # with Polish, Czech, Ukrainian, Serbian, Lithuanian, Estonian, Catalan, Hindi, Persian and
 # Indonesian, and newer versions of the others.
 snowball_stemmers_rs = "1.1"
+# Hebrew, which Snowball lacks: a light stemmer of proclitic letters and plural endings.
+concorde-stem.workspace = true
 # The Snowball stop lists (as NLTK and PostgreSQL ship them) for `WITHOUT STOP WORDS`; the
 # ISO lists are left out: about 1,300 English words, `computer` and `research` among them.
 stop-words = { version = "0.10", default-features = false, features = ["nltk"] }
