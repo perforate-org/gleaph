@@ -141,6 +141,18 @@ impl Pipeline {
         }
     }
 
+    /// How common `unit`, of a query, may be before a search leaves it out, when it says
+    /// little beside the other units this analysis emits over the same text: the composite's
+    /// Chinese units (`analyzer_multilingual::weakness`). `None` always counts.
+    #[must_use]
+    pub fn weakness(self, unit: &str) -> Option<concorde_segment::Share> {
+        if self.id == ANALYZER_MULTILINGUAL {
+            crate::analyzer_multilingual::weakness(unit)
+        } else {
+            None
+        }
+    }
+
     /// [`Self::analyze`] with each unit's position and role: what a positional index stores
     /// and what a phrase query matches.
     #[must_use]
