@@ -21,7 +21,7 @@ use std::collections::BTreeSet;
 use concorde_segment::{Edits, Fuzzy, Share, Word, WordQuery};
 
 use crate::analyzer::{Pipeline, Positioned};
-use crate::analyzer_multilingual::{BIGRAM_FIELD, is_spaced_word};
+use crate::analyzer_multilingual::{BIGRAM_FIELD, STOP_WORDS, is_spaced_word};
 use gleaph_graph_kernel::provisioning::init_args::TextPositions;
 
 /// What a word with an operator asks for.
@@ -146,9 +146,15 @@ impl<'q> Operated<'q> {
 pub(crate) fn wanted(pipeline: Pipeline, text: &str) -> Wanted {
     let operated = Operated::parse(text);
     let plain = pipeline.analyze(operated.plain());
+    let stops = pipeline.stop_units(operated.plain());
     operated.into_wanted(
         plain,
-        |unit| pipeline.weakness(unit),
+        |unit| {
+            stops
+                .contains(unit)
+                .then_some(STOP_WORDS)
+                .or_else(|| pipeline.weakness(unit))
+        },
         |word| pipeline.analyze_positioned(word, TextPositions::Kept),
     )
 }
@@ -318,6 +324,51 @@ mod tests {
         let lone = super::wanted(Pipeline::of(crate::analyzer::ANALYZER_UNICODE_BIGRAM), "的");
         assert_eq!(lone.0.into_iter().collect::<Vec<_>>(), vec![exact("的")]);
         crate::analyzer_mecab::reset();
+    }
+
+    /// Under a language whose stop words the index keeps, a query asks for them as weak (left
+    /// out beside other words), but not a unit a meant word shares; an index that drops
+    /// them, or one without a language, asks for every unit as it is.
+    #[test]
+    fn stop_words_are_asked_for_as_weak_when_the_index_keeps_them() {
+        use crate::analyzer::ANALYZER_MULTILINGUAL;
+        use crate::analyzer_multilingual::{STEM_FIELD, Words};
+        use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextStopWords};
+        let stem = |text: &str| format!("{STEM_FIELD}{text}");
+        let weak = |term: &str| Want::Weak(term.to_owned(), STOP_WORDS);
+        let english = |stop_words| {
+            Pipeline::new(
+                ANALYZER_MULTILINGUAL,
+                Words::new(TextLanguage::English, stop_words).unwrap(),
+            )
+        };
+        let asked = |pipeline, query| {
+            super::wanted(pipeline, query)
+                .0
+                .into_iter()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            asked(english(TextStopWords::Kept), "The having graphs"),
+            vec![
+                exact(&stem("graph")),
+                exact("graphs"),
+                weak(&stem("have")),
+                weak(&stem("the")),
+                weak("having"),
+                weak("the"),
+            ]
+        );
+        // `haves` shares the stem of `having`.
+        assert_eq!(
+            asked(english(TextStopWords::Kept), "having haves"),
+            vec![exact(&stem("have")), exact("haves"), weak("having")]
+        );
+        assert_eq!(
+            asked(english(TextStopWords::Dropped), "the graph"),
+            vec![exact(&stem("graph")), exact("graph")]
+        );
+        assert_eq!(wanted("the graph"), vec![exact("graph"), exact("the")]);
     }
 
     #[test]
