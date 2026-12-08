@@ -21,8 +21,12 @@
 //!      Japanese `DictionaryProfile` (the 0334 module), which emits its lemmas. The
 //!      bigrams find what the dictionary segments differently in a query and in a
 //!      document (an unknown compound, a name split another way); measured on
-//!      MIRACL-ja and MLDR-ja, lemmas plus bigrams beat either alone. A pure-Han run
-//!      gets bigrams only (the fundamental zh/ja ambiguity: bigram is correct for both).
+//!      MIRACL-ja and MLDR-ja, lemmas plus bigrams beat either alone.
+//!    - A run of ideographs alone is Chinese (or kanji, which the bigrams serve as well):
+//!      with the Chinese dictionary resident it ALSO goes whole to the mecab layer, which
+//!      emits its words, the bigrams following as for Japanese. On MLDR-zh, words plus
+//!      bigrams beat the bigrams (nDCG@10 0.722 → 0.737) while the words alone lose
+//!      (0.681), at twice the query latency.
 //!    - A Hangul run goes to the mecab layer when the Korean dictionary is resident and
 //!      emits its lemmas alone (the stem of an inflected word, particles and endings
 //!      dropped); otherwise it emits its syllable bigrams behind [`BIGRAM_FIELD`], as
@@ -137,7 +141,7 @@ enum ScriptClass {
     /// layer's lemmas (the Japanese layer). CJK is one class, so a Japanese word that mixes
     /// kanji and kana (走った, 東京都に) reaches the mecab layer whole.
     Japanese,
-    /// A run of CJK Unified Ideographs only → bigrams alone.
+    /// A run of CJK Unified Ideographs only → bigrams, plus the Chinese dictionary's words.
     HanOnly,
     /// Hangul → the Korean dictionary, or syllable bigrams.
     Hangul,
@@ -178,18 +182,21 @@ fn classify_cjk_run(run: &str) -> ScriptClass {
 
 // -- Layers ---------------------------------------------------------------------------------
 
-/// Analyzes a maximal CJK run: when it is `Japanese` (it holds kana) and the Japanese
-/// dictionary is resident, the mecab layer's lemmas over the whole run (one Viterbi
-/// call; the dictionary decides word boundaries); then, for every run, its bigrams.
-/// Returns how many lemmas it emitted.
+/// Analyzes a maximal CJK run: when its dictionary is resident (Japanese for a run that
+/// holds kana, Chinese for one of ideographs alone), the mecab layer's lemmas over the whole
+/// run (one Viterbi call; the dictionary decides word boundaries); then, for every run, its
+/// bigrams. Returns how many lemmas it emitted.
 fn layer_cjk<S: Spans>(run: &str, base: usize, input: Input, out: &mut Positioned<S>) -> usize {
     let before = out.units().len();
     // Plan 0343: dict-less koine is a supported configuration, so without the Japanese
     // dictionary a Japanese run gets its bigrams alone (deterministic per the bigram
     // contract) instead of failing closed.
-    if classify_cjk_run(run) == ScriptClass::Japanese
-        && crate::analyzer_mecab::loaded_kind() == Some(DictKind::Japanese)
-    {
+    let dictionary = if classify_cjk_run(run) == ScriptClass::Japanese {
+        DictKind::Japanese
+    } else {
+        DictKind::Chinese
+    };
+    if crate::analyzer_mecab::loaded_kind() == Some(dictionary) {
         layer_dictionary(run, base, input, out);
     }
     let lemmas = out.units().len() - before;
@@ -922,6 +929,27 @@ mod tests {
         let positioned = analyze_positioned("ไปโรงเรียน ok", NONE, TextPositions::Kept);
         let surface: Vec<_> = positioned.surface().collect();
         assert_eq!(surface, [(0, "ไป"), (1, "โรงเรียน"), (2, "ok")]);
+        crate::analyzer_mecab::reset();
+    }
+
+    /// With the Chinese dictionary resident, a run of ideographs is its words, then its
+    /// bigrams; a run with kana stays bigrams (one dictionary per index).
+    #[test]
+    fn chinese_runs_emit_words_and_bigrams() {
+        if with_dictionary_if_present(DictKind::Chinese, "chinese").is_none() {
+            eprintln!("Chinese images absent under pocket-ic-tests/resources/chinese: skipped");
+            return;
+        }
+        assert_eq!(
+            analyze("研究生命起源 ok", NONE),
+            [
+                words(["研究", "生命", "起源"]),
+                bigrams(["研究", "究生", "生命", "命起", "起源"]),
+                words(["ok"]),
+            ]
+            .concat()
+        );
+        assert_eq!(analyze("走った", NONE), bigrams(["走っ", "った"]));
         crate::analyzer_mecab::reset();
     }
 

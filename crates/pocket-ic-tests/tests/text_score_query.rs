@@ -1537,28 +1537,38 @@ fn fetch_ko_container() -> Vec<u8> {
     morph_dict::container::build(&images).expect("the four MeCab images fit a container")
 }
 
-/// Returns the Thai dictionary container from the gitignored
-/// `crates/pocket-ic-tests/resources/thai/` images, which morph-dict's `just thai` builds
-/// (copy its `crates/morph-dict/tests/dict-thai/{sys.dic,unk.dic,matrix.bin,char.bin}`).
-/// FAIL-CLOSED like the ko-dic leg: absent images abort with the build instructions.
-fn fetch_thai_container() -> Vec<u8> {
+/// Returns the container of a dictionary morph-dict builds, from the gitignored
+/// `crates/pocket-ic-tests/resources/<dir>/` images: `just <recipe>` in morph-dict, then copy
+/// its `crates/morph-dict/tests/<built>/{sys.dic,unk.dic,matrix.bin,char.bin}`. FAIL-CLOSED
+/// like the ko-dic leg: absent images abort with the build instructions.
+fn fetch_built_container(dir: &str, recipe: &str, built: &str) -> Vec<u8> {
     const IMAGES: [&str; 4] = ["sys.dic", "unk.dic", "matrix.bin", "char.bin"];
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("resources")
-        .join("thai");
+        .join(dir);
     let images: Vec<(String, Vec<u8>)> = IMAGES
         .iter()
         .map(|n| {
-            let bytes = std::fs::read(dir.join(n)).unwrap_or_else(|e| {
+            let bytes = std::fs::read(path.join(n)).unwrap_or_else(|e| {
                 panic!(
-                    "missing Thai image {n} under crates/pocket-ic-tests/resources/thai/ ({e}) — \
-                     build it with `just thai` in morph-dict and copy tests/dict-thai/*.{{dic,bin}}"
+                    "missing image {n} under crates/pocket-ic-tests/resources/{dir}/ ({e}) — \
+                     build it with `just {recipe}` in morph-dict and copy tests/{built}/*.{{dic,bin}}"
                 )
             });
             (n.to_string(), bytes)
         })
         .collect();
     morph_dict::container::build(&images).expect("the four MeCab images fit a container")
+}
+
+/// The Thai dictionary container (`resources/thai/`, morph-dict's `just thai`).
+fn fetch_thai_container() -> Vec<u8> {
+    fetch_built_container("thai", "thai", "dict-thai")
+}
+
+/// The Chinese dictionary container (`resources/chinese/`, morph-dict's `just chinese`).
+fn fetch_chinese_container() -> Vec<u8> {
+    fetch_built_container("chinese", "chinese", "dict-zh")
 }
 
 const MECAB_INDEX_NAME: &str = "text_score_mecab_idx";
@@ -2475,6 +2485,61 @@ fn thai_dictionary_recalls_words_through_gql_via_relay() {
     let language =
         gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("ภาษาไทย", 10));
     assert_eq!(language.row_count, 1, "a two-word query recalls its doc");
+}
+
+// -- Chinese dictionary: the composite with `WITH DICTIONARY chinese` -----------------------
+
+const CHINESE_INDEX_NAME: &str = "text_score_chinese_idx";
+const CHINESE_MIGRATION_ID: &str = "000108_text_score_chinese";
+
+/// The composite with the Chinese dictionary: the catalog relay supplies the dictionary, a
+/// run of ideographs indexes its words beside its bigrams, and a query recalls by either.
+#[test]
+#[ignore = "dictionary E2E: run with scripts/text-dictionary-e2e.sh"]
+fn chinese_dictionary_recalls_words_through_gql_via_relay() {
+    // Framed container FIRST (see the mecab leg): framing outlasts the server idle TTL.
+    let raw = fetch_chinese_container();
+    let frames = gleaph_pocket_ic_tests::framed_container_cached(&raw, "chinese");
+    let wired = bootstrap_with_active_release();
+    let provision = wired.provision;
+    let env = Env {
+        provision,
+        fed: finish_provision_wired_single_shard_federation(wired),
+    };
+    gleaph_pocket_ic_tests::ensure_vertex_label(&env.fed, LABEL);
+    gleaph_pocket_ic_tests::ensure_property(&env.fed, PROPERTY);
+    seed_text_vertex(&env, "我来到北京清华大学");
+    seed_text_vertex(&env, "研究生命起源");
+    seed_text_vertex(&env, "unrelated zebra");
+    seed_dictionary_catalog_for(&env, "chinese", "jieba-0.42.1", &raw, &frames);
+
+    let statement = format!(
+        "CREATE TEXT INDEX {CHINESE_INDEX_NAME} FOR (v:{LABEL}) ON (v.{PROPERTY}) ANALYZER multilingual WITH DICTIONARY chinese"
+    );
+    gql_mutate_as_admin(&env.fed, &statement, "chinese-ddl");
+    let info = get_text_index_named(&env, CHINESE_INDEX_NAME);
+    assert_eq!(info.analyzer_id, 0, "Chinese rides the composite");
+    let canister = info.canister.expect("provisioned canister attached");
+    env.fed.pic.add_cycles(canister, 50_000_000_000_000);
+    env.fed
+        .pic
+        .add_cycles(env.fed.graph_source, 20_000_000_000_000);
+    let status = get_dict_status(&env, canister);
+    assert_eq!(status.state, text_canister::DictState::Finalized);
+    assert_eq!(status.digest, Some(xxhash_rust::xxh3::xxh3_128(&raw)));
+
+    let args = migration_args(CHINESE_MIGRATION_ID, &statement);
+    drive_to_ready_for(&env, &args, CHINESE_INDEX_NAME);
+    flush_until_done_for(&env, CHINESE_INDEX_NAME);
+
+    let university =
+        gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("清华大学", 10));
+    assert_eq!(
+        university.row_count, 1,
+        "清华大学 is one word of the first doc"
+    );
+    let life = gql_query_with_params_as_admin(&env.fed, QUERY, scored_query_params("生命", 10));
+    assert_eq!(life.row_count, 1, "生命 recalls the doc that says it");
 }
 
 // -- Plan 0339: Japanese text folding (IVS strip + kana counter-variant unification) --------

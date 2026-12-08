@@ -77,6 +77,7 @@ pub fn profile_for_kind(kind: DictKind) -> DictionaryProfile {
         DictKind::Japanese => DictionaryProfile::japanese_ipadic(),
         DictKind::Korean => DictionaryProfile::korean_mecab_ko_dic(),
         DictKind::Thai => DictionaryProfile::thai(),
+        DictKind::Chinese => DictionaryProfile::chinese(),
     }
 }
 
