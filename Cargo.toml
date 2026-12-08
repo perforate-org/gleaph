@@ -125,7 +125,6 @@ concorde-index = { git = "https://github.com/perforate-org/concorde", rev = "f4d
 concorde-rank = { git = "https://github.com/perforate-org/concorde", rev = "f4db510" }
 concorde-segment = { git = "https://github.com/perforate-org/concorde", rev = "f4db510" }
 concorde-highlight = { git = "https://github.com/perforate-org/concorde", rev = "f4db510" }
-concorde-stem = { git = "https://github.com/perforate-org/concorde", rev = "f4db510" }
 verus-ic = { git = "https://github.com/perforate-org/verus-ic", tag = "v0.1.0" }
 ic-stable-memory-backend = { path = "crates/ic-stable-memory-backend" }
 ic-stable-variable-memory-manager = { path = "crates/ic-stable-variable-memory-manager" }

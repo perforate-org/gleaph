@@ -83,7 +83,9 @@ pub enum TextPositions {
 /// MIRACL, MLDR and BEIR, that gains up to +0.06 nDCG@10 in the named language and never loses
 /// more than 0.005, at about twice the index and query cost; stemming without knowing the
 /// language, or the stem alone, loses in some (Indonesian: +0.028 on MIRACL-id). The closed set
-/// is Snowball's.
+/// is Snowball's (3.2): on `WebFAQ`, Polish +0.071, Czech +0.064, Ukrainian +0.071, Serbian
+/// +0.068, Croatian +0.067, Lithuanian +0.103, Estonian +0.051, Catalan +0.018, Hindi +0.024,
+/// Persian +0.012.
 #[derive(CandidType, Deserialize, serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextLanguage {
     /// No stemming.
@@ -107,14 +109,25 @@ pub enum TextLanguage {
     Swedish,
     Tamil,
     Turkish,
-    /// Snowball's Indonesian stemmer, from `concorde-stem` (`rust-stemmers` lacks it).
     Indonesian,
+    Polish,
+    Czech,
+    Ukrainian,
+    /// Snowball's Serbian stemmer, which reads Latin and Cyrillic.
+    Serbian,
+    /// Snowball's Serbian stemmer, under the language's own name.
+    Croatian,
+    Lithuanian,
+    Estonian,
+    Catalan,
+    Hindi,
+    Persian,
 }
 
 impl TextLanguage {
     /// Every named language, in the order they were added: segments record a language by its
     /// slot here, so a new one goes last.
-    pub const NAMED: [Self; 19] = [
+    pub const NAMED: [Self; 29] = [
         Self::Arabic,
         Self::Danish,
         Self::Dutch,
@@ -134,6 +147,16 @@ impl TextLanguage {
         Self::Tamil,
         Self::Turkish,
         Self::Indonesian,
+        Self::Polish,
+        Self::Czech,
+        Self::Ukrainian,
+        Self::Serbian,
+        Self::Croatian,
+        Self::Lithuanian,
+        Self::Estonian,
+        Self::Catalan,
+        Self::Hindi,
+        Self::Persian,
     ];
 
     /// The DDL name (`english`); `None` for [`Self::Unspecified`], which has no clause.
@@ -160,7 +183,55 @@ impl TextLanguage {
             Self::Tamil => "tamil",
             Self::Turkish => "turkish",
             Self::Indonesian => "indonesian",
+            Self::Polish => "polish",
+            Self::Czech => "czech",
+            Self::Ukrainian => "ukrainian",
+            Self::Serbian => "serbian",
+            Self::Croatian => "croatian",
+            Self::Lithuanian => "lithuanian",
+            Self::Estonian => "estonian",
+            Self::Catalan => "catalan",
+            Self::Hindi => "hindi",
+            Self::Persian => "persian",
         })
+    }
+
+    /// Whether the language has a Snowball stop list (as NLTK ships it), so that
+    /// `WITHOUT STOP WORDS` has words to drop. The languages Snowball 3 added mostly have none.
+    #[must_use]
+    pub const fn has_stop_words(self) -> bool {
+        match self {
+            Self::Unspecified
+            | Self::Polish
+            | Self::Czech
+            | Self::Ukrainian
+            | Self::Serbian
+            | Self::Croatian
+            | Self::Lithuanian
+            | Self::Estonian
+            | Self::Hindi
+            | Self::Persian => false,
+            Self::Arabic
+            | Self::Danish
+            | Self::Dutch
+            | Self::English
+            | Self::Finnish
+            | Self::French
+            | Self::German
+            | Self::Greek
+            | Self::Hungarian
+            | Self::Italian
+            | Self::Norwegian
+            | Self::Portuguese
+            | Self::Romanian
+            | Self::Russian
+            | Self::Spanish
+            | Self::Swedish
+            | Self::Tamil
+            | Self::Turkish
+            | Self::Indonesian
+            | Self::Catalan => true,
+        }
     }
 
     /// The named language a DDL name spells, ASCII case-insensitively.
