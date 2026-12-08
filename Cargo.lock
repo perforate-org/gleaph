@@ -1769,17 +1769,17 @@ checksum = "7439becb5fafc780b6f4de382b1a7a3e70234afe783854a4702ee8adbb838609"
 [[package]]
 name = "concorde-highlight"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
+source = "git+https://github.com/perforate-org/concorde?rev=d6807b6#d6807b66822cee69c0fe9544ff452183ae5a7443"
 
 [[package]]
 name = "concorde-index"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
+source = "git+https://github.com/perforate-org/concorde?rev=d6807b6#d6807b66822cee69c0fe9544ff452183ae5a7443"
 
 [[package]]
 name = "concorde-rank"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
+source = "git+https://github.com/perforate-org/concorde?rev=d6807b6#d6807b66822cee69c0fe9544ff452183ae5a7443"
 dependencies = [
  "concorde-index",
 ]
@@ -1787,12 +1787,17 @@ dependencies = [
 [[package]]
 name = "concorde-segment"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
+source = "git+https://github.com/perforate-org/concorde?rev=d6807b6#d6807b66822cee69c0fe9544ff452183ae5a7443"
 dependencies = [
  "concorde-index",
  "concorde-rank",
  "xxhash-rust",
 ]
+
+[[package]]
+name = "concorde-stem"
+version = "0.1.0"
+source = "git+https://github.com/perforate-org/concorde?rev=d6807b6#d6807b66822cee69c0fe9544ff452183ae5a7443"
 
 [[package]]
 name = "concurrent-queue"
@@ -6606,7 +6611,7 @@ dependencies = [
 [[package]]
 name = "morph-dict"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/morph-dict?rev=4fca61ea6aba8610ea1855482e2945e3890f1fbd#4fca61ea6aba8610ea1855482e2945e3890f1fbd"
+source = "git+https://github.com/perforate-org/morph-dict?rev=5b640fd3704ae6c14479d3f6d371184c20ede5b8#5b640fd3704ae6c14479d3f6d371184c20ede5b8"
 dependencies = [
  "sha2 0.11.1",
  "unicode-normalization",
@@ -10690,6 +10695,7 @@ dependencies = [
  "concorde-index",
  "concorde-rank",
  "concorde-segment",
+ "concorde-stem",
  "gleaph-graph-kernel",
  "ic-cdk",
  "ic-cdk-macros",

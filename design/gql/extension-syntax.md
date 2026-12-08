@@ -329,7 +329,7 @@ LIMIT 10
 `ANALYZER` fixes tokenization when the index is created, and changing it needs a new index:
 `multilingual` (the default; script-dispatched), `unicode_bigram`, `japanese`, `korean`. An unknown
 name fails before anything is written. `WITH DICTIONARY` names the dictionary an analyzer loads:
-`japanese`, `korean` or `thai` (`thai` with `multilingual` only). The dictionary-backed analyzers hold their backfill until the
+`japanese`, `korean`, `thai` or `chinese` (`thai` and `chinese` with `multilingual` only). The dictionary-backed analyzers hold their backfill until the
 dictionary is uploaded, reporting retryable progress rather than skipping.
 
 Property equality and range lookups stay ordinary `MATCH` and `WHERE`, not `SEARCH`.

@@ -40,6 +40,8 @@ unicode-normalization = "0.1"
 unicode-segmentation = "1"
 # Snowball stemmers for an index LANGUAGE (pure Rust, wasm-safe).
 rust-stemmers = "1.2"
+# Snowball stemmers rust-stemmers lacks (Indonesian).
+concorde-stem.workspace = true
 # The Snowball stop lists (as NLTK and PostgreSQL ship them) for `WITHOUT STOP WORDS`; the
 # ISO lists are left out: about 1,300 English words, `computer` and `research` among them.
 stop-words = { version = "0.10", default-features = false, features = ["nltk"] }

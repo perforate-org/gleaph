@@ -88,7 +88,7 @@ pub enum TextIndexDdlStatement {
         /// parser-owned: the parser only accepts a bare identifier.
         analyzer: Option<String>,
         /// Selected dictionary kinds pinned at creation (plan 0343): lowercase-normalized
-        /// `japanese` / `korean` / `thai` tokens in order of appearance; empty = no dictionary
+        /// `japanese` / `korean` / `thai` / `chinese` tokens in order of appearance; empty = no dictionary
         /// (the default — koine falls back to bigram on CJK paths). The parser validates
         /// the closed kind set, rejects duplicates, and requires the ANALYZER clause:
         /// a bare `WITH DICTIONARY` without `ANALYZER` is a parse error (STRICT —
@@ -132,8 +132,9 @@ pub enum TextIndexDdlParseError {
     /// The `FOR` pattern is an edge pattern; text indexes cover vertices only.
     #[error("edge patterns are not supported in CREATE TEXT INDEX")]
     EdgePatternUnsupported,
-    /// A `WITH DICTIONARY` entry outside `japanese` / `korean` / `thai`; carries the entry.
-    #[error("unknown DICTIONARY kind `{0}` (admitted set: japanese, korean, thai)")]
+    /// A `WITH DICTIONARY` entry outside `japanese` / `korean` / `thai` / `chinese`; carries
+    /// the entry.
+    #[error("unknown DICTIONARY kind `{0}` (admitted set: japanese, korean, thai, chinese)")]
     UnknownDictionaryKind(String),
     /// A `WITH DICTIONARY` entry listed twice; carries the entry.
     #[error("duplicate DICTIONARY kind `{0}`")]
@@ -498,7 +499,7 @@ fn parse_text(query: &str) -> Result<TextIndexDdlStatement, TextIndexDdlParseErr
                 cur.skip_ws();
                 let raw = cur.parse_ident()?;
                 let kind = raw.to_ascii_lowercase();
-                if !matches!(kind.as_str(), "japanese" | "korean" | "thai") {
+                if !matches!(kind.as_str(), "japanese" | "korean" | "thai" | "chinese") {
                     return Err(TextIndexDdlParseError::UnknownDictionaryKind(raw));
                 }
                 if kinds.contains(&kind) {
@@ -2789,6 +2790,20 @@ mod tests {
 
     // -- WITH DICTIONARY clause (plan 0343) --------------------------------------------------
 
+    /// Chinese is a kind of the composite, like Thai.
+    #[test]
+    fn text_ddl_parses_a_chinese_dictionary() {
+        let chinese = try_parse_text(
+            "CREATE TEXT INDEX docs FOR (v:Page) ON (v.body) ANALYZER multilingual WITH DICTIONARY chinese",
+        )
+        .expect("text DDL")
+        .expect("parse");
+        assert!(matches!(
+            chinese,
+            TextIndexDdlStatement::Create { ref dictionaries, .. } if dictionaries == &["chinese"]
+        ));
+    }
+
     #[test]
     fn text_ddl_parses_with_dictionary_matrix() {
         // Absent clause = empty (the default: no dictionary).
@@ -2866,13 +2881,13 @@ mod tests {
         ));
         // Unknown kind => parse error (closed set).
         let unknown = try_parse_text(
-            "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) ANALYZER multilingual WITH DICTIONARY chinese",
+            "CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) ANALYZER multilingual WITH DICTIONARY lao",
         )
         .expect("text DDL")
         .expect_err("unknown kind");
         assert_eq!(
             unknown,
-            TextIndexDdlParseError::UnknownDictionaryKind("chinese".into())
+            TextIndexDdlParseError::UnknownDictionaryKind("lao".into())
         );
         // Duplicates rejected (case-insensitively: normalization precedes the check).
         let dup = try_parse_text(
@@ -2953,6 +2968,10 @@ mod tests {
                 "create text index docs for (v:Person) on (v.bio) analyzer multilingual with dictionary japanese language german with positions"
             ),
             Ok((TextLanguage::German, TextPositions::Kept))
+        );
+        assert_eq!(
+            language("CREATE TEXT INDEX docs FOR (v:Page) ON (v.body) LANGUAGE indonesian"),
+            Ok((TextLanguage::Indonesian, TextPositions::Omitted))
         );
         assert_eq!(
             language("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) LANGUAGE klingon"),

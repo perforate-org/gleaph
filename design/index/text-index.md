@@ -80,7 +80,7 @@ through the same pipeline, so normalization always matches on both sides.
 
 | Analyzer | Dictionary | Use for |
 | --- | --- | --- |
-| `multilingual` (default) | none, or one of `japanese`, `korean` and `thai` | Mixed-script content. Each script run gets its own layer: Japanese through the dictionary when loaded (otherwise bigrams), Han through bigrams, Hangul through the Korean dictionary when loaded (otherwise syllable bigrams), Thai through the Thai dictionary when loaded (otherwise grapheme bigrams), Lao, Khmer and Myanmar through grapheme bigrams, and every other script (Latin, Cyrillic, Arabic, Devanagari and so on) as whole UAX #29 words, numbers included, with no stemming. CJK runs also add bigrams in a separate term space; measured, lemmas plus bigrams beat either alone on Japanese retrieval. |
+| `multilingual` (default) | none, or one of `japanese`, `korean`, `thai` and `chinese` | Mixed-script content. Each script run gets its own layer: Japanese through the dictionary when loaded (otherwise bigrams), Han through the Chinese dictionary when loaded, plus bigrams, Hangul through the Korean dictionary when loaded (otherwise syllable bigrams), Thai through the Thai dictionary when loaded (otherwise grapheme bigrams), Lao, Khmer and Myanmar through grapheme bigrams, and every other script (Latin, Cyrillic, Arabic, Devanagari and so on) as whole UAX #29 words, numbers included, with no stemming. CJK runs also add bigrams in a separate term space; measured, lemmas plus bigrams beat either alone on Japanese retrieval. |
 | `unicode_bigram` | none | Bigrams for CJK runs, whole words for the rest, with no stemming. `running` does not match `run`. |
 | `japanese` | `japanese` (required) | Japanese only. Its lexicon splits Chinese words wrongly and drops Hangul entirely. |
 | `korean` | `korean` (required) | Korean (`학교에서` matches `학교`). |
@@ -92,11 +92,21 @@ the grapheme bigrams, it gained 0.005 nDCG@10 on MIRACL-th and 0.063 on MLDR-th 
 (0.45x and 0.81x) and faster queries (p50 0.15x and 0.53x). Bigrams beside the words gained 0.02 on
 MIRACL-th but lost the whole gain on MLDR-th, so the Thai layer emits the words alone.
 
+The `chinese` dictionary likewise rides `multilingual` only: `WITH DICTIONARY chinese` segments
+runs of ideographs without kana into words with morph-dict's Chinese dictionary (built by its
+`just chinese` from jieba 0.42.1's word list with counts, MIT, Simplified and Traditional, about
+583,000 words, 34 MB), and the bigrams stay beside the words as for Japanese. A run with kana
+keeps its bigrams. Measured with BM25 (nDCG@10, bigrams / words / words plus bigrams): MLDR-zh
+0.722 / 0.681 / 0.737, MIRACL-zh 0.370 / 0.364 / 0.389, at about twice the query latency and 1.3
+to 1.4 times the index. One index loads one dictionary, so `chinese` and `japanese` do not mix.
+
 `LANGUAGE <name>` (only with `multilingual`) adds that language's Snowball stem of each word
 as a separate term beside the surface word, so `running` matches `run` while the exact form still
 scores. The names are `arabic`, `danish`, `dutch`, `english`, `finnish`, `french`, `german`,
-`greek`, `hungarian`, `italian`, `norwegian`, `portuguese`, `romanian`, `russian`, `spanish`,
-`swedish`, `tamil` and `turkish`. Phrases match surface words only. Measured on BEIR, MLDR and
+`greek`, `hungarian`, `indonesian`, `italian`, `norwegian`, `portuguese`, `romanian`, `russian`,
+`spanish`, `swedish`, `tamil` and `turkish` (Indonesian is Snowball's stemmer written out in
+`concorde-stem`, since `rust-stemmers` lacks it; on MIRACL-id stem plus surface took nDCG@10 from
+0.575 to 0.603). Phrases match surface words only. Measured on BEIR, MLDR and
 MIRACL, stem plus surface gained 0.01 to 0.06 nDCG@10 (worst case French, -0.005) at about twice
 the index size, while the stem alone lost on French, Italian and Arabic, so stemming is an opt-in
 rather than the default. Diacritic folding gave nothing and is not offered.

@@ -436,7 +436,7 @@ pub(crate) fn resolve_analyzer_name(name: &str) -> Result<u32, RouterError> {
 /// Resolves one `WITH DICTIONARY <lang>` element to its kernel `DictKind` (plan 0343).
 /// The index-ddl parser already restricts the surface to the closed lowercase set;
 /// this re-normalizes defensively (trim + lowercase) and fails closed on anything
-/// outside {japanese, korean, thai} HERE before any durable or remote effect.
+/// outside {japanese, korean, thai, chinese} HERE before any durable or remote effect.
 pub(crate) fn resolve_dict_kind(
     name: &str,
 ) -> Result<gleaph_graph_kernel::provisioning::dictionary::DictKind, RouterError> {
@@ -445,8 +445,9 @@ pub(crate) fn resolve_dict_kind(
         "japanese" => Ok(DictKind::Japanese),
         "korean" => Ok(DictKind::Korean),
         "thai" => Ok(DictKind::Thai),
+        "chinese" => Ok(DictKind::Chinese),
         other => Err(RouterError::InvalidArgument(format!(
-            "unknown DICTIONARY kind `{other}` (admitted set: japanese, korean, thai)"
+            "unknown DICTIONARY kind `{other}` (admitted set: japanese, korean, thai, chinese)"
         ))),
     }
 }
@@ -1758,6 +1759,10 @@ mod tests {
             DictKind::Korean
         );
         assert_eq!(resolve_dict_kind(" Thai ").expect("thai"), DictKind::Thai);
+        assert_eq!(
+            resolve_dict_kind("Chinese").expect("chinese"),
+            DictKind::Chinese
+        );
         assert!(resolve_dict_kind("lao").is_err());
     }
 
