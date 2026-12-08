@@ -153,6 +153,19 @@ impl Pipeline {
         }
     }
 
+    /// The units of `text`, a query, that stand for its stop words alone: the composite's,
+    /// when the index keeps the stop words of its language
+    /// (`analyzer_multilingual::stop_units`). A search leaves them out unless nothing else
+    /// remains.
+    #[must_use]
+    pub fn stop_units(self, text: &str) -> std::collections::BTreeSet<String> {
+        if self.id == ANALYZER_MULTILINGUAL {
+            crate::analyzer_multilingual::stop_units(text, self.words)
+        } else {
+            std::collections::BTreeSet::new()
+        }
+    }
+
     /// [`Self::analyze`] with each unit's position and role: what a positional index stores
     /// and what a phrase query matches.
     #[must_use]
