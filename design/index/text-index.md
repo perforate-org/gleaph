@@ -138,9 +138,17 @@ in its place (`"theory of everything"` also finds "theory for everything"), and 
 of stop words finds nothing. Measured over the stem-plus-surface pipeline on 6 BEIR sets, 5 MLDR
 languages and 2 MIRACL languages, nDCG@10 moved by -0.011 to +0.019 (mean +0.0004), query p50 fell
 to about 0.3x and the index to about 0.88x. The much larger Stopwords ISO list (1,298 English words,
-`computer` and `research` among them) lost 0.06 on short questions and is not used. Stop words stay
-kept by default: the measurements do not cover queries such as "The Who" whose meaning lies in
-them.
+`computer` and `research` among them) lost 0.06 on short questions and is not used.
+
+Without `WITHOUT STOP WORDS`, an index with a language keeps its stop words, and a query leaves
+them out by default (`concorde_segment::Word::Weak` with a share of 0): they count only when the
+query is stop words alone, so "The Who" still finds its documents. A unit a meant word of the
+query shares (a stem, or a four-character prefix) still counts. The index is unchanged; only the
+query is. Over 44 sets (6 BEIR, 8 MLDR, 5 MIRACL, 25 WebFAQ; segment scoring, the Gleaph engine)
+nDCG@10 averaged 0.6472 kept, 0.6504 left out of queries and 0.6528 dropped from the index, with
+query p50 (geometric mean) at 0.39x and 0.33x of keeping them and the index at 1.0x and 0.86x.
+Leaving them out of queries rose over keeping them on WebFAQ (+0.007) and BEIR (+0.001) and fell
+on MIRACL (-0.006, worst MIRACL-id -0.015).
 
 Script classification is a pure function of code-point ranges, with no statistical language
 detection, so every replica analyzes the same text the same way. Choosing two dictionary kinds is

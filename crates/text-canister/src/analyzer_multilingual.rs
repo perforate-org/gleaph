@@ -59,7 +59,8 @@
 //!      nDCG@10 over the stem and surface alone (French had lost 0.005 to stemming without
 //!      it) and shrank the index by 4 to 6%.
 //!      An index that drops stop words ([`TextStopWords::Dropped`]) leaves out the words of
-//!      its language's Snowball stop list, surface and stem alike.
+//!      its language's Snowball stop list, surface and stem alike. One that keeps them still
+//!      leaves them out of a query unless nothing else remains ([`stop_units`]).
 //!
 //! ## Positions
 //!
@@ -78,6 +79,7 @@ use crate::analyzer_mecab::Input;
 use concorde_segment::Share;
 use gleaph_graph_kernel::provisioning::dictionary::DictKind;
 use gleaph_graph_kernel::provisioning::init_args::{TextLanguage, TextPositions, TextStopWords};
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -166,6 +168,45 @@ pub(crate) fn weakness(unit: &str) -> Option<Share> {
         _ => IDEOGRAPH_UNITS,
     })
 }
+
+/// The units of `text`, a query, that stand for its stop words alone, when the index keeps
+/// them ([`TextStopWords::Kept`]) and its language has a stop list: a search leaves them out
+/// unless nothing else remains ([`STOP_WORDS`]). A unit another word of the query shares (a
+/// stem, or under [`Stem::Prefix`] a stop word's four characters starting a meant word)
+/// still counts.
+pub(crate) fn stop_units(text: &str, words: Words) -> BTreeSet<String> {
+    let Some(list) = words.weak_stop_list() else {
+        return BTreeSet::new();
+    };
+    let analyzed = analyze_positioned(text, words, TextPositions::Kept).stored();
+    let mut slots: BTreeMap<u32, Vec<&String>> = BTreeMap::new();
+    for (slot, unit) in analyzed.positioned().into_iter().flatten() {
+        slots.entry(slot).or_default().push(unit);
+    }
+    let (mut stopped, mut meant) = (BTreeSet::new(), BTreeSet::new());
+    for units in slots.into_values() {
+        // A word's slot holds the word and its stem; only the word can be on the list.
+        let side = if units
+            .iter()
+            .any(|unit| list.binary_search(&unit.as_str()).is_ok())
+        {
+            &mut stopped
+        } else {
+            &mut meant
+        };
+        side.extend(units);
+    }
+    stopped
+        .difference(&meant)
+        .map(|unit| (*unit).clone())
+        .collect()
+}
+
+/// How common a query's stop word ([`stop_units`]) may be and still count: not at all, so it
+/// counts only when the query is stop words alone (`The Who`). The index keeps them, so such a
+/// query still finds its documents, while any other query runs as fast as with the stop words
+/// dropped.
+pub(crate) const STOP_WORDS: Share = Share::percent(0);
 
 /// How common a one-ideograph Chinese word may be and still count. On MIRACL-zh and MLDR-zh
 /// (concorde-eval), leaving these out past a tenth of the documents cost 0.001 and 0.002
@@ -417,6 +458,15 @@ impl Words {
             && self
                 .stop_list()
                 .is_some_and(|list| list.binary_search(&word).is_ok())
+    }
+
+    /// The stop list a query leaves out ([`stop_units`]): the language's, when the index keeps
+    /// its words.
+    fn weak_stop_list(self) -> Option<&'static [&'static str]> {
+        match self.stop_words {
+            TextStopWords::Kept => self.stop_list().filter(|list| !list.is_empty()),
+            TextStopWords::Dropped => None,
+        }
     }
 
     /// The language's Snowball stop list (as NLTK and PostgreSQL ship it), sorted once per
