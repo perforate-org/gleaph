@@ -345,8 +345,8 @@ impl Words {
             return Emitted::Nothing;
         }
         out.push(word.to_owned());
-        if let Some(stemmer) = self.stemmer() {
-            out.push(format!("{STEM_FIELD}{}", stemmer.stem(word)));
+        if let Some(stem) = self.stem(word) {
+            out.push(format!("{STEM_FIELD}{stem}"));
         }
         Emitted::Units
     }
@@ -384,26 +384,36 @@ impl Words {
         Some(list)
     }
 
-    /// The Snowball stemmer of the language, built once per language.
-    fn stemmer(self) -> Option<&'static rust_stemmers::Stemmer> {
+    /// `word`'s stem in the language's Snowball stemmer; `None` without a language.
+    fn stem(self, word: &str) -> Option<std::borrow::Cow<'_, str>> {
         use rust_stemmers::Stemmer;
         use std::sync::OnceLock;
         static STEMMERS: [OnceLock<Stemmer>; TextLanguage::NAMED.len()] =
             [const { OnceLock::new() }; TextLanguage::NAMED.len()];
-        let (algorithm, _) = snowball(self.language)?;
-        Some(
-            STEMMERS
+        let (stemmer, _) = snowball(self.language)?;
+        Some(match stemmer {
+            Snowball::Ported(algorithm) => STEMMERS
                 .get(self.slot()?)?
-                .get_or_init(|| Stemmer::create(algorithm)),
-        )
+                .get_or_init(|| Stemmer::create(algorithm))
+                .stem(word),
+            Snowball::Indonesian => concorde_stem::indonesian(word),
+        })
     }
+}
+
+/// A Snowball stemmer: one `rust-stemmers` ports, or one from `concorde-stem` (which `rust-stemmers`
+/// lacks).
+#[derive(Clone, Copy)]
+enum Snowball {
+    Ported(rust_stemmers::Algorithm),
+    Indonesian,
 }
 
 /// What Snowball has for `language`: its stemmer, and the ISO 639-1 code its stop list goes by.
 /// `None` without a language.
-const fn snowball(language: TextLanguage) -> Option<(rust_stemmers::Algorithm, &'static str)> {
+const fn snowball(language: TextLanguage) -> Option<(Snowball, &'static str)> {
     use rust_stemmers::Algorithm;
-    Some(match language {
+    let (algorithm, code) = match language {
         TextLanguage::Unspecified => return None,
         TextLanguage::Arabic => (Algorithm::Arabic, "ar"),
         TextLanguage::Danish => (Algorithm::Danish, "da"),
@@ -423,7 +433,9 @@ const fn snowball(language: TextLanguage) -> Option<(rust_stemmers::Algorithm, &
         TextLanguage::Swedish => (Algorithm::Swedish, "sv"),
         TextLanguage::Tamil => (Algorithm::Tamil, "ta"),
         TextLanguage::Turkish => (Algorithm::Turkish, "tr"),
-    })
+        TextLanguage::Indonesian => return Some((Snowball::Indonesian, "id")),
+    };
+    Some((Snowball::Ported(algorithm), code))
 }
 
 /// The articles and other short words `language` elides before a vowel, as Lucene's French and
@@ -813,6 +825,18 @@ mod tests {
 
     /// Without a language nothing is stemmed; with one, the stem follows each word as a term
     /// of its own, even when it spells the word.
+    /// Indonesian stems with Snowball's stemmer from `concorde-stem`, affixes on both sides.
+    #[test]
+    fn indonesian_stems_affixes() {
+        assert_eq!(
+            analyze(
+                "pembangunan bukunya",
+                Words::stemmed(TextLanguage::Indonesian)
+            ),
+            words(["pembangunan", "\u{1E}bangun", "bukunya", "\u{1E}buku"])
+        );
+    }
+
     #[test]
     fn a_language_adds_stems_behind_their_prefix() {
         assert_eq!(analyze("running runs", NONE), words(["running", "runs"]));

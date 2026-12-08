@@ -95,8 +95,10 @@ MIRACL-th but lost the whole gain on MLDR-th, so the Thai layer emits the words 
 `LANGUAGE <name>` (only with `multilingual`) adds that language's Snowball stem of each word
 as a separate term beside the surface word, so `running` matches `run` while the exact form still
 scores. The names are `arabic`, `danish`, `dutch`, `english`, `finnish`, `french`, `german`,
-`greek`, `hungarian`, `italian`, `norwegian`, `portuguese`, `romanian`, `russian`, `spanish`,
-`swedish`, `tamil` and `turkish`. Phrases match surface words only. Measured on BEIR, MLDR and
+`greek`, `hungarian`, `indonesian`, `italian`, `norwegian`, `portuguese`, `romanian`, `russian`,
+`spanish`, `swedish`, `tamil` and `turkish` (Indonesian is Snowball's stemmer written out in
+`concorde-stem`, since `rust-stemmers` lacks it; on MIRACL-id stem plus surface took nDCG@10 from
+0.575 to 0.603). Phrases match surface words only. Measured on BEIR, MLDR and
 MIRACL, stem plus surface gained 0.01 to 0.06 nDCG@10 (worst case French, -0.005) at about twice
 the index size, while the stem alone lost on French, Italian and Arabic, so stemming is an opt-in
 rather than the default. Diacritic folding gave nothing and is not offered.

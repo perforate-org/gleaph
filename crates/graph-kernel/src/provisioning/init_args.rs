@@ -82,7 +82,8 @@ pub enum TextPositions {
 /// language adds each word's Snowball stem as a term of its own beside the word: measured on
 /// MIRACL, MLDR and BEIR, that gains up to +0.06 nDCG@10 in the named language and never loses
 /// more than 0.005, at about twice the index and query cost; stemming without knowing the
-/// language, or the stem alone, loses in some. The closed set is Snowball's.
+/// language, or the stem alone, loses in some (Indonesian: +0.028 on MIRACL-id). The closed set
+/// is Snowball's.
 #[derive(CandidType, Deserialize, serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextLanguage {
     /// No stemming.
@@ -106,11 +107,14 @@ pub enum TextLanguage {
     Swedish,
     Tamil,
     Turkish,
+    /// Snowball's Indonesian stemmer, from `concorde-stem` (`rust-stemmers` lacks it).
+    Indonesian,
 }
 
 impl TextLanguage {
-    /// Every named language, in DDL-name order.
-    pub const NAMED: [Self; 18] = [
+    /// Every named language, in the order they were added: segments record a language by its
+    /// slot here, so a new one goes last.
+    pub const NAMED: [Self; 19] = [
         Self::Arabic,
         Self::Danish,
         Self::Dutch,
@@ -129,6 +133,7 @@ impl TextLanguage {
         Self::Swedish,
         Self::Tamil,
         Self::Turkish,
+        Self::Indonesian,
     ];
 
     /// The DDL name (`english`); `None` for [`Self::Unspecified`], which has no clause.
@@ -154,6 +159,7 @@ impl TextLanguage {
             Self::Swedish => "swedish",
             Self::Tamil => "tamil",
             Self::Turkish => "turkish",
+            Self::Indonesian => "indonesian",
         })
     }
 

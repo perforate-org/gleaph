@@ -1769,17 +1769,17 @@ checksum = "7439becb5fafc780b6f4de382b1a7a3e70234afe783854a4702ee8adbb838609"
 [[package]]
 name = "concorde-highlight"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
+source = "git+https://github.com/perforate-org/concorde?rev=e90b9f5#e90b9f5fb30dd9230e7fc0f6568afe139d12a65a"
 
 [[package]]
 name = "concorde-index"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
+source = "git+https://github.com/perforate-org/concorde?rev=e90b9f5#e90b9f5fb30dd9230e7fc0f6568afe139d12a65a"
 
 [[package]]
 name = "concorde-rank"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
+source = "git+https://github.com/perforate-org/concorde?rev=e90b9f5#e90b9f5fb30dd9230e7fc0f6568afe139d12a65a"
 dependencies = [
  "concorde-index",
 ]
@@ -1787,12 +1787,17 @@ dependencies = [
 [[package]]
 name = "concorde-segment"
 version = "0.1.0"
-source = "git+https://github.com/perforate-org/concorde?rev=a6c828c#a6c828ccc0f464308039b98f53257d0067d3d21c"
+source = "git+https://github.com/perforate-org/concorde?rev=e90b9f5#e90b9f5fb30dd9230e7fc0f6568afe139d12a65a"
 dependencies = [
  "concorde-index",
  "concorde-rank",
  "xxhash-rust",
 ]
+
+[[package]]
+name = "concorde-stem"
+version = "0.1.0"
+source = "git+https://github.com/perforate-org/concorde?rev=e90b9f5#e90b9f5fb30dd9230e7fc0f6568afe139d12a65a"
 
 [[package]]
 name = "concurrent-queue"
@@ -10690,6 +10695,7 @@ dependencies = [
  "concorde-index",
  "concorde-rank",
  "concorde-segment",
+ "concorde-stem",
  "gleaph-graph-kernel",
  "ic-cdk",
  "ic-cdk-macros",
