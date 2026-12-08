@@ -88,7 +88,8 @@ pub enum TextPositions {
 /// Persian +0.012. A language Snowball lacks takes each word's first four characters as its
 /// stem, which beat a lemma dictionary and Lucene's rules where tried (`WebFAQ`: Slovak +0.083,
 /// Slovenian +0.099, Bulgarian +0.076, Latvian +0.072; Bengali +0.040, Telugu +0.114 on
-/// MIRACL).
+/// MIRACL). Hebrew, written with proclitic letters in front of a word (and, the, in, ...), takes
+/// them and plural endings off instead (`concorde-stem`): +0.02 to +0.09 on six Hebrew sets.
 #[derive(CandidType, Deserialize, serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextLanguage {
     /// No stemming.
@@ -139,12 +140,14 @@ pub enum TextLanguage {
     Kazakh,
     Azerbaijani,
     Uzbek,
+    /// No Snowball stemmer: proclitic letters and plural endings come off.
+    Hebrew,
 }
 
 impl TextLanguage {
     /// Every named language, in the order they were added: segments record a language by its
     /// slot here, so a new one goes last.
-    pub const NAMED: [Self; 42] = [
+    pub const NAMED: [Self; 43] = [
         Self::Arabic,
         Self::Danish,
         Self::Dutch,
@@ -187,6 +190,7 @@ impl TextLanguage {
         Self::Kazakh,
         Self::Azerbaijani,
         Self::Uzbek,
+        Self::Hebrew,
     ];
 
     /// The DDL name (`english`); `None` for [`Self::Unspecified`], which has no clause.
@@ -236,6 +240,7 @@ impl TextLanguage {
             Self::Kazakh => "kazakh",
             Self::Azerbaijani => "azerbaijani",
             Self::Uzbek => "uzbek",
+            Self::Hebrew => "hebrew",
         })
     }
 
@@ -286,7 +291,8 @@ impl TextLanguage {
             | Self::Albanian
             | Self::Kazakh
             | Self::Azerbaijani
-            | Self::Uzbek => true,
+            | Self::Uzbek
+            | Self::Hebrew => true,
         }
     }
 
