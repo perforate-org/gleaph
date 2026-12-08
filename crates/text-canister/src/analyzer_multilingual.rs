@@ -425,7 +425,7 @@ impl Words {
         use std::sync::OnceLock;
         static LISTS: [OnceLock<Vec<&'static str>>; TextLanguage::NAMED.len()] =
             [const { OnceLock::new() }; TextLanguage::NAMED.len()];
-        let (_, code) = snowball(self.language)?;
+        let (_, code) = stemming(self.language)?;
         let list = LISTS.get(self.slot()?)?.get_or_init(|| {
             let mut list = stop_words::lookup(code).unwrap_or_default().to_vec();
             list.sort_unstable();
@@ -434,29 +434,51 @@ impl Words {
         Some(list)
     }
 
-    /// `word`'s stem in the language's Snowball stemmer; `None` without a language.
+    /// `word`'s stem: the language's Snowball stem, or its first characters for a language
+    /// Snowball lacks; `None` without a language.
     fn stem(self, word: &str) -> Option<std::borrow::Cow<'_, str>> {
         use snowball_stemmers_rs::Stemmer;
         use std::sync::OnceLock;
         static STEMMERS: [OnceLock<Stemmer>; TextLanguage::NAMED.len()] =
             [const { OnceLock::new() }; TextLanguage::NAMED.len()];
-        let (algorithm, _) = snowball(self.language)?;
-        Some(
-            STEMMERS
+        let (stem, _) = stemming(self.language)?;
+        Some(match stem {
+            Stem::Snowball(algorithm) => STEMMERS
                 .get(self.slot()?)?
                 .get_or_init(|| Stemmer::create(algorithm))
                 .stem(word),
-        )
+            Stem::Prefix => std::borrow::Cow::Borrowed(prefix(word)),
+        })
     }
 }
 
-/// What Snowball (3.2, `snowball_stemmers_rs`) has for `language`: its stemmer, and the ISO
-/// 639-1 code its stop list goes by. `None` without a language.
-const fn snowball(
-    language: TextLanguage,
-) -> Option<(snowball_stemmers_rs::Algorithm, &'static str)> {
+/// How a language stems a word.
+#[derive(Clone, Copy)]
+enum Stem {
+    /// Snowball 3.2's stemmer (`snowball_stemmers_rs`).
+    Snowball(snowball_stemmers_rs::Algorithm),
+    /// The first [`PREFIX_CHARS`] characters, for a language Snowball lacks: on `WebFAQ` and
+    /// MIRACL this beat lemma tables (simplemma) and Lucene's Bulgarian rules, and four beat
+    /// five and six in all but Telugu (where five won by 0.001).
+    Prefix,
+}
+
+/// The characters a [`Stem::Prefix`] keeps.
+const PREFIX_CHARS: usize = 4;
+
+/// `word`'s first [`PREFIX_CHARS`] characters, or all of a shorter word.
+fn prefix(word: &str) -> &str {
+    word.char_indices()
+        .nth(PREFIX_CHARS)
+        .and_then(|(end, _)| word.get(..end))
+        .unwrap_or(word)
+}
+
+/// How `language` stems, and the ISO 639-1 code its stop list goes by. `None` without a
+/// language.
+const fn stemming(language: TextLanguage) -> Option<(Stem, &'static str)> {
     use snowball_stemmers_rs::Algorithm;
-    Some(match language {
+    let (algorithm, code) = match language {
         TextLanguage::Unspecified => return None,
         TextLanguage::Arabic => (Algorithm::Arabic, "ar"),
         TextLanguage::Danish => (Algorithm::Danish, "da"),
@@ -487,7 +509,21 @@ const fn snowball(
         TextLanguage::Catalan => (Algorithm::Catalan, "ca"),
         TextLanguage::Hindi => (Algorithm::Hindi, "hi"),
         TextLanguage::Persian => (Algorithm::Persian, "fa"),
-    })
+        TextLanguage::Slovak => return Some((Stem::Prefix, "sk")),
+        TextLanguage::Slovenian => return Some((Stem::Prefix, "sl")),
+        TextLanguage::Bulgarian => return Some((Stem::Prefix, "bg")),
+        TextLanguage::Latvian => return Some((Stem::Prefix, "lv")),
+        TextLanguage::Bengali => return Some((Stem::Prefix, "bn")),
+        TextLanguage::Telugu => return Some((Stem::Prefix, "te")),
+        TextLanguage::Marathi => return Some((Stem::Prefix, "mr")),
+        TextLanguage::Georgian => return Some((Stem::Prefix, "ka")),
+        TextLanguage::Albanian => return Some((Stem::Prefix, "sq")),
+        TextLanguage::Icelandic => return Some((Stem::Prefix, "is")),
+        TextLanguage::Kazakh => return Some((Stem::Prefix, "kk")),
+        TextLanguage::Azerbaijani => return Some((Stem::Prefix, "az")),
+        TextLanguage::Uzbek => return Some((Stem::Prefix, "uz")),
+    };
+    Some((Stem::Snowball(algorithm), code))
 }
 
 /// The articles and other short words `language` elides before a vowel, as Lucene's French and
@@ -1238,6 +1274,17 @@ pub(crate) mod tests {
                 "{language:?}"
             );
         }
+    }
+
+    /// A language Snowball lacks keeps a word's first four characters as its stem.
+    #[test]
+    fn prefix_languages_keep_four_characters() {
+        let slovak = Words::stemmed(TextLanguage::Slovak);
+        assert_eq!(slovak.stem("knihami").as_deref(), Some("knih"));
+        assert_eq!(slovak.stem("dom").as_deref(), Some("dom"));
+        let bulgarian = Words::stemmed(TextLanguage::Bulgarian);
+        assert_eq!(bulgarian.stem("книгата").as_deref(), Some("книг"));
+        assert_eq!(analyze("knihami", slovak), words(["knihami", "\u{1E}knih"]));
     }
 
     /// The languages Snowball 3 added conflate a word's inflections: the instrumental plural

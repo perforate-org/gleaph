@@ -85,7 +85,10 @@ pub enum TextPositions {
 /// language, or the stem alone, loses in some (Indonesian: +0.028 on MIRACL-id). The closed set
 /// is Snowball's (3.2): on `WebFAQ`, Polish +0.071, Czech +0.064, Ukrainian +0.071, Serbian
 /// +0.068, Croatian +0.067, Lithuanian +0.103, Estonian +0.051, Catalan +0.018, Hindi +0.024,
-/// Persian +0.012.
+/// Persian +0.012. A language Snowball lacks takes each word's first four characters as its
+/// stem, which beat a lemma dictionary and Lucene's rules where tried (`WebFAQ`: Slovak +0.083,
+/// Slovenian +0.099, Bulgarian +0.076, Latvian +0.072; Bengali +0.040, Telugu +0.114 on
+/// MIRACL).
 #[derive(CandidType, Deserialize, serde::Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextLanguage {
     /// No stemming.
@@ -122,12 +125,26 @@ pub enum TextLanguage {
     Catalan,
     Hindi,
     Persian,
+    /// No Snowball stemmer: the word's first four characters stand for its stem.
+    Slovak,
+    Slovenian,
+    Bulgarian,
+    Latvian,
+    Bengali,
+    Telugu,
+    Marathi,
+    Georgian,
+    Albanian,
+    Icelandic,
+    Kazakh,
+    Azerbaijani,
+    Uzbek,
 }
 
 impl TextLanguage {
     /// Every named language, in the order they were added: segments record a language by its
     /// slot here, so a new one goes last.
-    pub const NAMED: [Self; 29] = [
+    pub const NAMED: [Self; 42] = [
         Self::Arabic,
         Self::Danish,
         Self::Dutch,
@@ -157,6 +174,19 @@ impl TextLanguage {
         Self::Catalan,
         Self::Hindi,
         Self::Persian,
+        Self::Slovak,
+        Self::Slovenian,
+        Self::Bulgarian,
+        Self::Latvian,
+        Self::Bengali,
+        Self::Telugu,
+        Self::Marathi,
+        Self::Georgian,
+        Self::Albanian,
+        Self::Icelandic,
+        Self::Kazakh,
+        Self::Azerbaijani,
+        Self::Uzbek,
     ];
 
     /// The DDL name (`english`); `None` for [`Self::Unspecified`], which has no clause.
@@ -193,6 +223,19 @@ impl TextLanguage {
             Self::Catalan => "catalan",
             Self::Hindi => "hindi",
             Self::Persian => "persian",
+            Self::Slovak => "slovak",
+            Self::Slovenian => "slovenian",
+            Self::Bulgarian => "bulgarian",
+            Self::Latvian => "latvian",
+            Self::Bengali => "bengali",
+            Self::Telugu => "telugu",
+            Self::Marathi => "marathi",
+            Self::Georgian => "georgian",
+            Self::Albanian => "albanian",
+            Self::Icelandic => "icelandic",
+            Self::Kazakh => "kazakh",
+            Self::Azerbaijani => "azerbaijani",
+            Self::Uzbek => "uzbek",
         })
     }
 
@@ -210,7 +253,14 @@ impl TextLanguage {
             | Self::Lithuanian
             | Self::Estonian
             | Self::Hindi
-            | Self::Persian => false,
+            | Self::Persian
+            | Self::Slovak
+            | Self::Bulgarian
+            | Self::Latvian
+            | Self::Telugu
+            | Self::Marathi
+            | Self::Georgian
+            | Self::Icelandic => false,
             Self::Arabic
             | Self::Danish
             | Self::Dutch
@@ -230,7 +280,13 @@ impl TextLanguage {
             | Self::Tamil
             | Self::Turkish
             | Self::Indonesian
-            | Self::Catalan => true,
+            | Self::Catalan
+            | Self::Slovenian
+            | Self::Bengali
+            | Self::Albanian
+            | Self::Kazakh
+            | Self::Azerbaijani
+            | Self::Uzbek => true,
         }
     }
 

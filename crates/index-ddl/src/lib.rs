@@ -2989,6 +2989,10 @@ mod tests {
             Ok((TextLanguage::Croatian, TextPositions::Omitted))
         );
         assert_eq!(
+            language("CREATE TEXT INDEX docs FOR (v:Page) ON (v.body) LANGUAGE slovak"),
+            Ok((TextLanguage::Slovak, TextPositions::Omitted))
+        );
+        assert_eq!(
             language("CREATE TEXT INDEX docs FOR (v:Person) ON (v.bio) LANGUAGE klingon"),
             Err(TextIndexDdlParseError::UnknownLanguage("klingon".into()))
         );

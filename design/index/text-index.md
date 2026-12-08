@@ -113,7 +113,13 @@ answers, the same shape in every language) Polish +0.071, Czech +0.064, Ukrainia
 Persian +0.012. Against `rust-stemmers`' older versions, Snowball 3.2 scored the same or higher
 in every language both have (French +0.011, Dutch +0.009, MLDR-ru +0.009). `WITHOUT STOP WORDS`
 needs a stop list, which Catalan has and the other languages Snowball 3 added do not; the DDL
-refuses it for those. Phrases match surface words only. Measured on BEIR, MLDR and
+refuses it for those. Languages Snowball lacks take each word's first four characters as its
+stem: `albanian`, `azerbaijani`, `bengali`, `bulgarian`, `georgian`, `icelandic`, `kazakh`,
+`latvian`, `marathi`, `slovak`, `slovenian`, `telugu` and `uzbek`. On WebFAQ (MIRACL for Telugu
+and Bengali) that gained 0.04 to 0.11 nDCG@10 (Slovak +0.083, Slovenian +0.099, Bulgarian
++0.076, Latvian +0.072, Telugu +0.114), and lemma tables (simplemma) or Lucene's Bulgarian
+rules did no better; Hebrew gained under 0.02 with any of them and is left out. Phrases match
+surface words only. Measured on BEIR, MLDR and
 MIRACL, stem plus surface gained 0.01 to 0.06 nDCG@10 (worst case French, -0.005) at about twice
 the index size, while the stem alone lost on French, Italian and Arabic, so stemming is an opt-in
 rather than the default. Diacritic folding gave nothing and is not offered.
