@@ -68,20 +68,32 @@ impl BucketedKey for VertexPropertyKey {
 
     const BUCKET_LEN: usize = 4;
 
-    fn offset(self) -> u8 {
-        (self.vertex_id & ((1 << BUCKET_BITS) - 1)) as u8
+    /// The vertex's offset in its bucket: the low [`BUCKET_BITS`] of its id.
+    fn scope(self) -> u64 {
+        u64::from(self.vertex_id & ((1 << BUCKET_BITS) - 1))
     }
 
     fn property_id(self) -> PropertyId {
         self.property_id
     }
 
-    fn from_bucket(bucket: &[u8], offset: u8, property_id: PropertyId) -> Self {
+    fn from_bucket(bucket: &[u8], scope: u64, property_id: PropertyId) -> Self {
         let bucket = u32::from_be_bytes(bucket.try_into().expect("vertex property bucket id"));
         Self {
-            vertex_id: (bucket << BUCKET_BITS) | u32::from(offset),
+            vertex_id: (bucket << BUCKET_BITS) | scope as u32,
             property_id,
         }
+    }
+
+    /// One byte: the offset.
+    fn write_scope(_previous: u64, scope: u64, out: &mut Vec<u8>) {
+        out.push(scope as u8);
+    }
+
+    fn read_scope(_previous: u64, bytes: &[u8], at: &mut usize) -> u64 {
+        let scope = bytes[*at];
+        *at += 1;
+        u64::from(scope)
     }
 
     fn encode(self, out: &mut [u8]) -> usize {

@@ -1,6 +1,4 @@
-use super::property_buckets::{
-    BUCKET_BITS, BucketedKey, PropertyBuckets, Visit, read_varint, write_varint,
-};
+use super::property_buckets::{BucketedKey, PropertyBuckets, Visit, read_varint, write_varint};
 use super::vertex_properties::{PreparedPropertyChange, VertexPropertyStoreError};
 use gleaph_graph_kernel::entry::PropertyId;
 use gleaph_graph_kernel::entry::{VertexId, VertexRef};
@@ -121,64 +119,90 @@ impl Storable for EdgePropertyKey {
 }
 
 impl BucketedKey for EdgePropertyKey {
-    /// The owner, the label, the target and the slot's high bits.
+    /// The owner, the label and the target: the bucket the edge's properties would start.
     fn bucket(self, out: &mut [u8]) -> usize {
         let edge = self.edge;
         out[..4].copy_from_slice(&edge.owner_vertex_id.to_be_bytes());
         out[4..6].copy_from_slice(&edge.label_id.to_be_bytes());
         out[6..10].copy_from_slice(&edge.target.to_be_bytes());
-        out[10..14].copy_from_slice(&(edge.slot_index >> BUCKET_BITS).to_be_bytes());
-        14
+        10
     }
 
-    const BUCKET_LEN: usize = 14;
+    const BUCKET_LEN: usize = 10;
 
-    fn offset(self) -> u8 {
-        (self.edge.slot_index & ((1 << BUCKET_BITS) - 1)) as u8
+    /// The target, then the rank.
+    fn scope(self) -> u64 {
+        (u64::from(self.edge.target) << 32) | u64::from(self.edge.slot_index)
     }
 
     fn property_id(self) -> PropertyId {
         self.property_id
     }
 
-    fn from_bucket(bucket: &[u8], offset: u8, property_id: PropertyId) -> Self {
-        let field = |range: std::ops::Range<usize>| -> [u8; 4] {
-            bucket[range].try_into().expect("edge property bucket id")
-        };
+    fn from_bucket(bucket: &[u8], scope: u64, property_id: PropertyId) -> Self {
         Self {
             edge: PropertyEdge {
-                owner_vertex_id: u32::from_be_bytes(field(0..4)),
-                label_id: u16::from_be_bytes(
-                    bucket[4..6].try_into().expect("edge property bucket id"),
+                owner_vertex_id: u32::from_be_bytes(
+                    bucket[..4].try_into().expect("edge property bucket owner"),
                 ),
-                target: u32::from_be_bytes(field(6..10)),
-                slot_index: (u32::from_be_bytes(field(10..14)) << BUCKET_BITS) | u32::from(offset),
+                label_id: u16::from_be_bytes(
+                    bucket[4..6].try_into().expect("edge property bucket label"),
+                ),
+                target: (scope >> 32) as u32,
+                slot_index: scope as u32,
             },
             property_id,
         }
     }
 
-    const OWNED: bool = true;
+    /// The target's distance from the previous entry's, then the rank, as varints: the edges of
+    /// one owner and label to nearby targets take a byte or two each.
+    fn write_scope(previous: u64, scope: u64, out: &mut Vec<u8>) {
+        write_varint(out, (scope >> 32) - (previous >> 32));
+        write_varint(out, scope & u64::from(u32::MAX));
+    }
 
-    /// The label plus one, so its first byte is never zero, then the target and the slot's high
-    /// bits, as varints.
+    fn read_scope(previous: u64, bytes: &[u8], at: &mut usize) -> u64 {
+        let target = (previous >> 32) + read_varint(bytes, at);
+        let rank = read_varint(bytes, at);
+        (target << 32) | rank
+    }
+
+    /// The bucket's first target, rank zero.
+    fn base(bucket: &[u8]) -> u64 {
+        u64::from(u32::from_be_bytes(
+            bucket[6..10]
+                .try_into()
+                .expect("edge property bucket target"),
+        )) << 32
+    }
+
+    const OWNED: bool = true;
+    const RUN_PREFIX: usize = 2;
+
+    fn unit(scope: u64) -> u64 {
+        scope >> 32
+    }
+
+    fn rest_at_unit(rest: &[u8], unit: u64, out: &mut [u8]) {
+        out[..2].copy_from_slice(&rest[..2]);
+        out[2..6].copy_from_slice(&(unit as u32).to_be_bytes());
+    }
+
+    /// The label plus one, so its first byte is never zero, then the first target, as varints.
     fn pack_rest(rest: &[u8], out: &mut Vec<u8>) {
         let label = u16::from_be_bytes(rest[..2].try_into().expect("edge bucket label"));
         let target = u32::from_be_bytes(rest[2..6].try_into().expect("edge bucket target"));
-        let slots = u32::from_be_bytes(rest[6..10].try_into().expect("edge bucket slots"));
         write_varint(out, u64::from(label) + 1);
         write_varint(out, target.into());
-        write_varint(out, slots.into());
     }
 
     fn unpack_rest(bytes: &[u8], out: &mut [u8]) -> usize {
         let mut at = 0;
         let label = (read_varint(bytes, &mut at) - 1) as u16;
         let target = read_varint(bytes, &mut at) as u32;
-        let slots = read_varint(bytes, &mut at) as u32;
         out[..2].copy_from_slice(&label.to_be_bytes());
         out[2..6].copy_from_slice(&target.to_be_bytes());
-        out[6..10].copy_from_slice(&slots.to_be_bytes());
         at
     }
 
