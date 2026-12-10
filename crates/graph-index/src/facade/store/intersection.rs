@@ -1,6 +1,6 @@
 //! Multi-property equality intersection across vertex and edge posting stores (ADR 0009).
 
-use super::{IndexStore, ensure_intersection_specs, pack_edge_identity, pack_posting_vertex};
+use super::{IndexStore, ensure_intersection_specs, pack_posting_vertex};
 use crate::edge_key::EdgePostingKey;
 use crate::facade::stable::{INDEX_EDGE_POSTINGS, INDEX_VERTEX_POSTINGS};
 use crate::key::PostingKey;
@@ -91,15 +91,7 @@ impl IndexStore {
         let hits = page
             .hits
             .into_iter()
-            .filter(|hit| {
-                let identity = pack_edge_identity(
-                    hit.shard_id,
-                    hit.owner_vertex_id,
-                    hit.label_id,
-                    hit.slot_index,
-                );
-                sieves.iter().all(|set| set.contains(&identity))
-            })
+            .filter(|hit| sieves.iter().all(|set| set.contains(hit)))
             .collect();
         Ok(PropertyIntersectionPage {
             hits: IndexIntersectionResult::Edges(hits),
@@ -193,9 +185,8 @@ fn mixed_vertex_intersection(specs: &[IndexEqualSpec]) -> Vec<PostingHit> {
 }
 
 fn edge_intersection(specs: &[IndexEqualSpec]) -> Vec<EdgePostingHit> {
-    intersect_u128_sets(specs.iter().map(collect_edge_arm).collect())
+    intersect_edge_sets(specs.iter().map(collect_edge_arm).collect())
         .into_iter()
-        .map(unpack_edge_identity)
         .collect()
 }
 
@@ -235,7 +226,7 @@ fn collect_edge_owner_projection(spec: &IndexEqualSpec, label_id: Option<u16>) -
     set
 }
 
-fn collect_edge_arm(spec: &IndexEqualSpec) -> RapidHashSet<u128> {
+fn collect_edge_arm(spec: &IndexEqualSpec) -> RapidHashSet<EdgePostingHit> {
     let IndexSubject::EdgeProperty { label_id } = spec.subject else {
         return RapidHashSet::default();
     };
@@ -248,12 +239,13 @@ fn collect_edge_arm(spec: &IndexEqualSpec) -> RapidHashSet<u128> {
     let mut set = RapidHashSet::default();
     INDEX_EDGE_POSTINGS.with_borrow(|postings| {
         for key in postings.range(lo..=hi) {
-            set.insert(pack_edge_identity(
-                key.shard_id,
-                key.owner_vertex_id,
-                key.label_id,
-                key.slot_index,
-            ));
+            set.insert(EdgePostingHit {
+                shard_id: key.shard_id,
+                owner_vertex_id: key.owner_vertex_id,
+                label_id: key.label_id,
+                target: key.target,
+                slot_index: key.slot_index,
+            });
         }
     });
     set
@@ -298,7 +290,9 @@ fn intersect_u64_sets(mut sets: Vec<IntSet<u64>>) -> Vec<PostingHit> {
         .collect()
 }
 
-fn intersect_u128_sets(mut sets: Vec<RapidHashSet<u128>>) -> RapidHashSet<u128> {
+fn intersect_edge_sets(
+    mut sets: Vec<RapidHashSet<EdgePostingHit>>,
+) -> RapidHashSet<EdgePostingHit> {
     if sets.is_empty() {
         return RapidHashSet::default();
     }
@@ -311,13 +305,4 @@ fn intersect_u128_sets(mut sets: Vec<RapidHashSet<u128>>) -> RapidHashSet<u128> 
         }
     }
     intersection
-}
-
-fn unpack_edge_identity(packed: u128) -> EdgePostingHit {
-    EdgePostingHit {
-        shard_id: ShardId::new((packed >> 96) as u32),
-        owner_vertex_id: ((packed >> 64) & 0xFFFF_FFFF) as u32,
-        label_id: ((packed >> 32) & 0xFFFF) as u16,
-        slot_index: (packed & 0xFFFF_FFFF) as u32,
-    }
 }

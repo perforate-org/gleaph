@@ -696,7 +696,7 @@ fn inline_property_update_fails_closed_on_missing_occurrence() {
     let label_id = crate::test_labels::edge_label_id_for_name("UpdateMissingInline");
     install_w2_inline_property_profile(label_id);
     let wire_label = lara_label(label_id.pack(EdgeDirectedness::Directed));
-    let bogus = EdgeHandle::at_slot(vertex, wire_label, 99);
+    let bogus = EdgeHandle::at_slot(vertex, wire_label, VertexRef::local(vertex), 99);
 
     let err = store
         .update_edge_inline_property_at_occurrence(
@@ -1442,7 +1442,13 @@ fn edge_property_counterpart_scan_reads_undirected_max_owner_edge() -> Result<()
 
     store
         .set_edge_property(
-            EdgeHandle::at_slot(owner, wire_label, 0).occurrence(EdgeOrientation::Forward),
+            EdgeHandle::at_slot(
+                owner,
+                wire_label,
+                VertexRef::local(std::cmp::min(small, large)),
+                0,
+            )
+            .occurrence(EdgeOrientation::Forward),
             property,
             Value::Int64(42),
         )
@@ -1450,7 +1456,13 @@ fn edge_property_counterpart_scan_reads_undirected_max_owner_edge() -> Result<()
 
     assert_eq!(
         store.edge_property(
-            EdgeHandle::at_slot(owner, wire_label, 0).occurrence(EdgeOrientation::Forward),
+            EdgeHandle::at_slot(
+                owner,
+                wire_label,
+                VertexRef::local(std::cmp::min(small, large)),
+                0
+            )
+            .occurrence(EdgeOrientation::Forward),
             property,
         )?,
         Some(Value::Int64(42))
@@ -1479,7 +1491,8 @@ fn edge_property_counterpart_scan_reads_undirected_self_loop() -> Result<(), Gra
 
     assert_eq!(
         store.edge_property(
-            EdgeHandle::at_slot(vertex, wire_label, 0).occurrence(EdgeOrientation::Forward),
+            EdgeHandle::at_slot(vertex, wire_label, VertexRef::local(vertex), 0)
+                .occurrence(EdgeOrientation::Forward),
             property,
         )?,
         Some(Value::Int64(3))
@@ -1568,7 +1581,7 @@ fn edge_property_write_fails_before_mutation_on_missing_source() -> Result<(), G
     let label = crate::test_labels::edge_label_id_for_name("CounterpartMissingWrite");
     let wire_label = lara_label(label.pack(EdgeDirectedness::Directed));
     let property = store.get_or_insert_property_id("weight").expect("property");
-    let bogus = EdgeHandle::at_slot(vertex, wire_label, 99);
+    let bogus = EdgeHandle::at_slot(vertex, wire_label, VertexRef::local(vertex), 99);
 
     let err = store
         .set_edge_property(
@@ -2206,11 +2219,11 @@ mod compaction {
             "survivors keep their order and values at the packed positions"
         );
         let wire_label = handles[0].label_id;
-        for (slot, expected) in [(0u32, 101i64), (1, 103)] {
+        for (slot, target, expected) in [(0u32, targets[1], 101i64), (1, targets[3], 103)] {
             assert_eq!(
                 store
                     .edge_property(
-                        EdgeHandle::at_slot(source, wire_label, slot)
+                        EdgeHandle::at_slot(source, wire_label, VertexRef::local(target), slot)
                             .occurrence(EdgeOrientation::Forward),
                         property,
                     )

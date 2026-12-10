@@ -30,7 +30,7 @@ pub const MAX_PAYLOAD_VERTEX_ID: u32 = PAYLOAD_MASK;
 ///
 /// Local targets store a [`VertexId`]. Remote targets store a shard-local [`RemoteVertexId`].
 #[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct VertexRef(u32);
 
 impl VertexRef {

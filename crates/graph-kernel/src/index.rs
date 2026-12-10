@@ -291,6 +291,8 @@ pub enum IndexPostingMutation {
         value: Vec<u8>,
         label_id: IndexEdgeLabelId,
         owner_vertex_id: IndexVertexId,
+        /// The edge's other end as a raw `VertexRef`.
+        target: u32,
         slot_index: u32,
     },
     /// An edge's posting moving with its edge from `from_slot` to `to_slot` (compaction): the
@@ -302,6 +304,8 @@ pub enum IndexPostingMutation {
         value: Vec<u8>,
         label_id: IndexEdgeLabelId,
         owner_vertex_id: IndexVertexId,
+        /// The edge's other end as a raw `VertexRef`.
+        target: u32,
         from_slot: u32,
         to_slot: u32,
     },
@@ -492,7 +496,7 @@ pub struct RegisterIndexBuildRequest {
 /// online physical-index build.
 ///
 /// A vertex id is shard-local. An edge occurrence is the Graph-owned canonical
-/// `(owner_vertex_id, label_id, slot_index)` occurrence within one shard. Neither identity carries
+/// `(owner_vertex_id, label_id, target, slot_index)` occurrence within one shard. Neither identity carries
 /// a property value, logical name, or a second build-generation field.
 #[derive(
     Clone,
@@ -516,6 +520,8 @@ pub enum IndexBuildSubject {
         shard_id: ShardId,
         owner_vertex_id: u32,
         label_id: u16,
+        /// The edge's other end as a raw `VertexRef`.
+        target: u32,
         slot_index: u32,
     },
 }
@@ -916,6 +922,8 @@ pub struct EdgePostingCursor {
     pub label_id: u16,
     pub shard_id: ShardId,
     pub owner_vertex_id: u32,
+    /// The edge's other end as a raw `VertexRef`.
+    pub target: u32,
     pub slot_index: u32,
 }
 
@@ -1302,12 +1310,22 @@ impl IndexedPropertyCatalog {
 
 /// One edge equality posting hit from graph-index (ADR 0009).
 #[derive(
-    Clone, Copy, Debug, PartialEq, Eq, candid::CandidType, serde::Deserialize, serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    PartialEq,
+    Eq,
+    Hash,
+    candid::CandidType,
+    serde::Deserialize,
+    serde::Serialize,
 )]
 pub struct EdgePostingHit {
     pub shard_id: ShardId,
     pub owner_vertex_id: u32,
     pub label_id: u16,
+    /// The edge's other end as a raw `VertexRef`.
+    pub target: u32,
     pub slot_index: u32,
 }
 
@@ -1462,6 +1480,7 @@ mod tests {
                 shard_id: 7.into(),
                 owner_vertex_id: 17,
                 label_id: 11,
+                target: 8,
                 slot_index: 19,
             },
             removals: vec![vec![1]],
@@ -1482,6 +1501,7 @@ mod tests {
             facts: vec![crate::canonical_export::CanonicalIndexableFact::Edge {
                 owner_vertex_id: 17,
                 label_id: 11,
+                target: 8,
                 slot_index: 19,
                 property_id: crate::entry::PropertyId::from_raw(13),
                 encoded_value: vec![4],
@@ -1699,6 +1719,7 @@ mod tests {
             label_id: 5,
             shard_id: ShardId::new(0),
             owner_vertex_id: 4,
+            target: 8,
             slot_index: 1,
         };
         let req = LookupEdgeEqualPageRequest {
@@ -1720,6 +1741,7 @@ mod tests {
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 4,
                 label_id: 5,
+                target: 8,
                 slot_index: 1,
             }],
             next: Some(cursor),
@@ -1747,6 +1769,7 @@ mod tests {
             shard_id: ShardId::new(0),
             owner_vertex_id: 4,
             label_id: 2,
+            target: 8,
             slot_index: 1,
         }]);
         let bytes = Encode!(&edges).expect("encode edges");
@@ -1772,6 +1795,7 @@ mod tests {
                 value: vec![4],
                 label_id: 5.into(),
                 owner_vertex_id: 6.into(),
+                target: 8,
                 slot_index: 7,
             },
             IndexPostingMutation::Label {

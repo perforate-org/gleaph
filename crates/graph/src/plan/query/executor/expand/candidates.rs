@@ -967,17 +967,13 @@ fn expand_candidates_via_equality_index(
         return Ok(false);
     }
 
-    let mut out_slots: BTreeSet<(u16, EdgeSlotIndex)> = BTreeSet::new();
-    let mut in_slots: BTreeSet<(u32, u16, EdgeSlotIndex)> = BTreeSet::new();
+    let mut out_slots: BTreeSet<(u16, u32, u32)> = BTreeSet::new();
+    let mut in_slots: BTreeSet<(u32, u16, u32, u32)> = BTreeSet::new();
     for posting in &postings {
         if posting.owner_vertex_id == src_id {
-            out_slots.insert((posting.label_id, EdgeSlotIndex::new(posting.slot_index)));
+            out_slots.insert((posting.label_id, posting.target.raw(), posting.slot_index));
         }
-        in_slots.insert((
-            u32::from(posting.owner_vertex_id),
-            posting.label_id,
-            EdgeSlotIndex::new(posting.slot_index),
-        ));
+        in_slots.insert(super::equality_index_multi_key(posting.handle()));
     }
 
     let mut error = None;
@@ -987,14 +983,13 @@ fn expand_candidates_via_equality_index(
             // reader restores topology only — inline property bytes come from the batch
             // adjacency walk. Scan this vertex's labeled adjacency once and keep the posted
             // slots so projected inline reads see their bytes (mirrors PointingLeft).
-            let posted: BTreeSet<(u16, u32)> = out_slots
-                .iter()
-                .filter(|(label_id, _)| {
+            let posted: BTreeSet<(u16, u32, u32)> = out_slots
+                .into_iter()
+                .filter(|(label_id, _, _)| {
                     edge_label_id.is_none_or(|label| {
                         label.pack(EdgeDirectedness::Directed).raw() == *label_id
                     })
                 })
-                .map(|(label_id, position)| (*label_id, position.raw()))
                 .collect();
             for_each_csr_expand_edge(
                 store,
@@ -1006,7 +1001,11 @@ fn expand_candidates_via_equality_index(
                     if error.is_some() {
                         return;
                     }
-                    if !posted.contains(&(edge.label_id, edge.edge_slot_index.raw())) {
+                    if !posted.contains(&(
+                        edge.label_id,
+                        edge.target.raw(),
+                        edge.edge_slot_index.raw(),
+                    )) {
                         return;
                     }
                     if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
@@ -1031,16 +1030,12 @@ fn expand_candidates_via_equality_index(
                     if error.is_some() {
                         return;
                     }
-                    let canonical = store.canonical_edge_handle(EdgeHandle {
-                        owner_vertex_id: src_id,
-                        label_id: TaggedEdgeLabelId::from_raw(edge.label_id),
-                        slot_index: edge.edge_slot_index.raw().into(),
-                    });
-                    if !in_slots.contains(&(
-                        u32::from(canonical.owner_vertex_id),
-                        canonical.label_id.raw(),
-                        canonical.slot_index,
-                    )) {
+                    let canonical = store.canonical_edge_handle(EdgeHandle::of_row(
+                        src_id,
+                        TaggedEdgeLabelId::from_raw(edge.label_id),
+                        &edge,
+                    ));
+                    if !in_slots.contains(&super::equality_index_multi_key(canonical)) {
                         return;
                     }
                     if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)
@@ -1063,16 +1058,12 @@ fn expand_candidates_via_equality_index(
                     if error.is_some() {
                         return;
                     }
-                    let canonical = store.canonical_edge_handle(EdgeHandle {
-                        owner_vertex_id: src_id,
-                        label_id: TaggedEdgeLabelId::from_raw(edge.label_id),
-                        slot_index: edge.edge_slot_index.raw().into(),
-                    });
-                    if !in_slots.contains(&(
-                        u32::from(canonical.owner_vertex_id),
-                        canonical.label_id.raw(),
-                        canonical.slot_index,
-                    )) {
+                    let canonical = store.canonical_edge_handle(EdgeHandle::of_row(
+                        src_id,
+                        TaggedEdgeLabelId::from_raw(edge.label_id),
+                        &edge,
+                    ));
+                    if !in_slots.contains(&super::equality_index_multi_key(canonical)) {
                         return;
                     }
                     if let Ok(Some(edge_dst)) = ExpandDst::from_edge(&edge)

@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 
 use async_trait::async_trait;
 use candid::Principal;
-use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{PropertyId, VertexLabelId};
+use gleaph_graph_kernel::entry::{VertexId, VertexRef};
 use gleaph_graph_kernel::federation::ShardId;
 use gleaph_graph_kernel::index::{
     IndexIntersectionRequest, IndexIntersectionResult, PhysicalIndexId, PostingHit,
@@ -32,7 +32,7 @@ use crate::plan::PlanQueryError;
 use crate::property::PropertyIndexOp;
 
 type VertexPosting = (u32, Vec<u8>, u32);
-type EdgePosting = (u32, Vec<u8>, u16, u32, u32);
+type EdgePosting = (u32, Vec<u8>, u16, u32, u32, u32);
 type LabelPosting = (u32, u32);
 
 #[derive(Default, Clone, PartialEq, Eq, Debug)]
@@ -173,6 +173,7 @@ impl PropertyIndexLookup for RecordingIndex {
         value: Vec<u8>,
         label_id: u16,
         owner_vertex_id: u32,
+        target: u32,
         slot_index: u32,
     ) -> Result<(), PlanQueryError> {
         self.tick()?;
@@ -181,6 +182,7 @@ impl PropertyIndexLookup for RecordingIndex {
             value,
             label_id,
             owner_vertex_id,
+            target,
             slot_index,
         ));
         Ok(())
@@ -194,6 +196,7 @@ impl PropertyIndexLookup for RecordingIndex {
         value: Vec<u8>,
         label_id: u16,
         owner_vertex_id: u32,
+        target: u32,
         slot_index: u32,
     ) -> Result<(), PlanQueryError> {
         self.tick()?;
@@ -202,6 +205,7 @@ impl PropertyIndexLookup for RecordingIndex {
             value,
             label_id,
             owner_vertex_id,
+            target,
             slot_index,
         ));
         Ok(())
@@ -212,6 +216,8 @@ const AGE_PID: u32 = 1;
 const WEIGHT_PID: u32 = 2;
 const KNOWS_LABEL: u16 = 5;
 const OWNER: u32 = 1;
+/// The other end of every edge the batches touch.
+const TARGET: VertexRef = VertexRef::from_raw(2);
 
 fn vertex_insert(property_id: u32, payload: &[u8]) -> PropertyIndexOp {
     PropertyIndexOp::Insert {
@@ -318,6 +324,7 @@ fn postings_converge_to_store_projection_after_failure_and_compaction() {
         edge_pending::push_edge_index_op(
             VertexId::from(OWNER),
             KNOWS_LABEL,
+            TARGET,
             0,
             membership,
             edge_insert(&[100]),
@@ -325,6 +332,7 @@ fn postings_converge_to_store_projection_after_failure_and_compaction() {
         edge_pending::push_edge_index_op(
             VertexId::from(OWNER),
             KNOWS_LABEL,
+            TARGET,
             1,
             membership,
             edge_insert(&[200]),
@@ -338,6 +346,7 @@ fn postings_converge_to_store_projection_after_failure_and_compaction() {
         edge_pending::push_edge_index_op(
             VertexId::from(OWNER),
             KNOWS_LABEL,
+            TARGET,
             0,
             membership,
             edge_remove(&[100]),
@@ -345,6 +354,7 @@ fn postings_converge_to_store_projection_after_failure_and_compaction() {
         edge_pending::push_edge_index_op(
             VertexId::from(OWNER),
             KNOWS_LABEL,
+            TARGET,
             1,
             membership,
             edge_remove(&[200]),
@@ -352,6 +362,7 @@ fn postings_converge_to_store_projection_after_failure_and_compaction() {
         edge_pending::push_edge_index_op(
             VertexId::from(OWNER),
             KNOWS_LABEL,
+            TARGET,
             0,
             membership,
             edge_insert(&[200]),
@@ -384,7 +395,7 @@ fn postings_converge_to_store_projection_after_failure_and_compaction() {
                 (AGE_PID, vec![10], 3),
             ]),
             // Only the compacted slot 0 survives; the deleted/old-slot postings are gone.
-            edge: BTreeSet::from([(WEIGHT_PID, vec![200], KNOWS_LABEL, OWNER, 0)]),
+            edge: BTreeSet::from([(WEIGHT_PID, vec![200], KNOWS_LABEL, OWNER, TARGET.raw(), 0)]),
             label: BTreeSet::from([(u32::from(KNOWS_LABEL), 1), (u32::from(KNOWS_LABEL), 2)]),
         };
         assert_eq!(

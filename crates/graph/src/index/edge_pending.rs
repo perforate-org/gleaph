@@ -1,10 +1,11 @@
 //! Pending federated edge property index postings (ADR 0009).
 
+use crate::facade::stable::edge_properties::PropertyEdge;
 use crate::facade::{GraphStore, RepairPostingOp};
 use crate::index::lookup::PropertyIndexLookup;
 use crate::plan::PlanQueryError;
 use crate::property::PropertyIndexOp;
-use gleaph_graph_kernel::entry::VertexId;
+use gleaph_graph_kernel::entry::{VertexId, VertexRef};
 use gleaph_graph_kernel::index::{IndexMaintenancePhase, IndexPostingMutation, PhysicalIndexId};
 use std::cell::RefCell;
 use std::ops::Range;
@@ -19,6 +20,7 @@ pub(crate) enum PendingEdgePostingOp {
         payload_bytes: Vec<u8>,
         label_id: u16,
         owner_vertex_id: u32,
+        target: u32,
         slot_index: u32,
     },
     Remove {
@@ -29,6 +31,7 @@ pub(crate) enum PendingEdgePostingOp {
         payload_bytes: Vec<u8>,
         label_id: u16,
         owner_vertex_id: u32,
+        target: u32,
         slot_index: u32,
     },
 }
@@ -62,6 +65,7 @@ pub(crate) fn to_repair_op(op: &PendingEdgePostingOp) -> RepairPostingOp {
         payload_bytes,
         label_id,
         owner_vertex_id,
+        target,
         slot_index,
     ) = match op {
         PendingEdgePostingOp::Insert {
@@ -72,6 +76,7 @@ pub(crate) fn to_repair_op(op: &PendingEdgePostingOp) -> RepairPostingOp {
             payload_bytes,
             label_id,
             owner_vertex_id,
+            target,
             slot_index,
         } => (
             false,
@@ -82,6 +87,7 @@ pub(crate) fn to_repair_op(op: &PendingEdgePostingOp) -> RepairPostingOp {
             payload_bytes.clone(),
             *label_id,
             *owner_vertex_id,
+            *target,
             *slot_index,
         ),
         PendingEdgePostingOp::Remove {
@@ -92,6 +98,7 @@ pub(crate) fn to_repair_op(op: &PendingEdgePostingOp) -> RepairPostingOp {
             payload_bytes,
             label_id,
             owner_vertex_id,
+            target,
             slot_index,
         } => (
             true,
@@ -102,6 +109,7 @@ pub(crate) fn to_repair_op(op: &PendingEdgePostingOp) -> RepairPostingOp {
             payload_bytes.clone(),
             *label_id,
             *owner_vertex_id,
+            *target,
             *slot_index,
         ),
     };
@@ -114,6 +122,7 @@ pub(crate) fn to_repair_op(op: &PendingEdgePostingOp) -> RepairPostingOp {
         payload_bytes,
         label_id,
         owner_vertex_id,
+        target,
         slot_index,
     }
 }
@@ -129,6 +138,7 @@ pub(crate) fn to_index_mutation(
             payload_bytes,
             label_id,
             owner_vertex_id,
+            target,
             slot_index,
             ..
         } if phase.is_active() => Ok(IndexPostingMutation::EdgeProperty {
@@ -138,6 +148,7 @@ pub(crate) fn to_index_mutation(
             value: payload_bytes.clone(),
             label_id: (*label_id).into(),
             owner_vertex_id: (*owner_vertex_id).into(),
+            target: *target,
             slot_index: *slot_index,
         }),
         PendingEdgePostingOp::Remove {
@@ -147,6 +158,7 @@ pub(crate) fn to_index_mutation(
             payload_bytes,
             label_id,
             owner_vertex_id,
+            target,
             slot_index,
             ..
         } if phase.is_active() => Ok(IndexPostingMutation::EdgeProperty {
@@ -156,6 +168,7 @@ pub(crate) fn to_index_mutation(
             value: payload_bytes.clone(),
             label_id: (*label_id).into(),
             owner_vertex_id: (*owner_vertex_id).into(),
+            target: *target,
             slot_index: *slot_index,
         }),
         PendingEdgePostingOp::Insert { .. } | PendingEdgePostingOp::Remove { .. } => {
@@ -201,6 +214,7 @@ fn as_move(
             payload_bytes,
             label_id,
             owner_vertex_id,
+            target,
             slot_index: from_slot,
         },
         PendingEdgePostingOp::Insert {
@@ -211,6 +225,7 @@ fn as_move(
             payload_bytes: to_bytes,
             label_id: to_label,
             owner_vertex_id: to_owner,
+            target: to_target,
             slot_index: to_slot,
         },
     ) = (removed, inserted)
@@ -225,6 +240,7 @@ fn as_move(
         payload_bytes,
         label_id,
         owner_vertex_id,
+        target,
     ) == (
         to_index,
         to_epoch,
@@ -233,6 +249,7 @@ fn as_move(
         to_bytes,
         to_label,
         to_owner,
+        to_target,
     );
     (same && phase.is_active() && from_slot != to_slot).then(|| {
         IndexPostingMutation::EdgePropertyMove {
@@ -241,6 +258,7 @@ fn as_move(
             value: payload_bytes.clone(),
             label_id: (*label_id).into(),
             owner_vertex_id: (*owner_vertex_id).into(),
+            target: *target,
             from_slot: *from_slot,
             to_slot: *to_slot,
         }
@@ -252,6 +270,7 @@ fn as_move(
 pub(crate) struct PostingMove {
     pub(crate) owner_vertex_id: VertexId,
     pub(crate) label_id: u16,
+    pub(crate) target: VertexRef,
     pub(crate) from_slot: u32,
     pub(crate) to_slot: u32,
     pub(crate) membership: crate::index::catalog_context::IndexMembershipRef,
@@ -279,6 +298,7 @@ pub(crate) fn push_moves(moves: Vec<PostingMove>) {
                 payload_bytes: moved.payload_bytes.clone(),
                 label_id: moved.label_id,
                 owner_vertex_id,
+                target: moved.target.raw(),
                 slot_index: moved.from_slot,
             });
             pending.push(PendingEdgePostingOp::Insert {
@@ -289,6 +309,7 @@ pub(crate) fn push_moves(moves: Vec<PostingMove>) {
                 payload_bytes: moved.payload_bytes,
                 label_id: moved.label_id,
                 owner_vertex_id,
+                target: moved.target.raw(),
                 slot_index: moved.to_slot,
             });
         }
@@ -300,33 +321,30 @@ pub(crate) fn push_moves(moves: Vec<PostingMove>) {
 /// Building/Sealing memberships are intentionally excluded: their removals are admitted through
 /// the index-build fence (Memory46 outbox) before the canonical delete, never through the
 /// ordinary Active-only queue.
-pub(crate) fn enqueue_removals_for_edge(owner_vertex_id: VertexId, label_id: u16, slot_index: u32) {
-    let owner_raw = u32::try_from(u64::from(owner_vertex_id)).unwrap_or(0);
-    GraphStore::for_each_indexed_edge_property_on_edge(
-        owner_vertex_id,
-        label_id,
-        slot_index,
-        |membership, pid, payload_bytes| {
-            if !membership.phase.is_active() {
-                return;
-            }
-            push(PendingEdgePostingOp::Remove {
-                physical_index_id: membership.physical_index_id,
-                catalog_epoch: membership.catalog_epoch,
-                phase: membership.phase,
-                property_id: pid.raw(),
-                payload_bytes,
-                label_id,
-                owner_vertex_id: owner_raw,
-                slot_index,
-            });
-        },
-    );
+pub(crate) fn enqueue_removals_for_edge(edge: PropertyEdge) {
+    let owner_raw = u32::from(edge.owner_vertex_id());
+    GraphStore::for_each_indexed_edge_property_on_edge(edge, |membership, pid, payload_bytes| {
+        if !membership.phase.is_active() {
+            return;
+        }
+        push(PendingEdgePostingOp::Remove {
+            physical_index_id: membership.physical_index_id,
+            catalog_epoch: membership.catalog_epoch,
+            phase: membership.phase,
+            property_id: pid.raw(),
+            payload_bytes,
+            label_id: edge.label_id(),
+            owner_vertex_id: owner_raw,
+            target: edge.target().raw(),
+            slot_index: edge.slot_index(),
+        });
+    });
 }
 
 pub(crate) fn push_edge_index_op(
     owner_vertex_id: VertexId,
     label_id: u16,
+    target: VertexRef,
     slot_index: u32,
     membership: crate::index::catalog_context::IndexMembershipRef,
     op: PropertyIndexOp,
@@ -344,6 +362,7 @@ pub(crate) fn push_edge_index_op(
             payload_bytes,
             label_id,
             owner_vertex_id: owner_raw,
+            target: target.raw(),
             slot_index,
         },
         PropertyIndexOp::Remove {
@@ -357,6 +376,7 @@ pub(crate) fn push_edge_index_op(
             payload_bytes,
             label_id,
             owner_vertex_id: owner_raw,
+            target: target.raw(),
             slot_index,
         },
     };
@@ -376,6 +396,7 @@ async fn compensate_index_ops(
                 payload_bytes,
                 label_id,
                 owner_vertex_id,
+                target,
                 slot_index,
                 ..
             } => {
@@ -386,6 +407,7 @@ async fn compensate_index_ops(
                     payload_bytes.clone(),
                     *label_id,
                     *owner_vertex_id,
+                    *target,
                     *slot_index,
                 )
                 .await?;
@@ -396,6 +418,7 @@ async fn compensate_index_ops(
                 payload_bytes,
                 label_id,
                 owner_vertex_id,
+                target,
                 slot_index,
                 ..
             } => {
@@ -406,6 +429,7 @@ async fn compensate_index_ops(
                     payload_bytes.clone(),
                     *label_id,
                     *owner_vertex_id,
+                    *target,
                     *slot_index,
                 )
                 .await?;
@@ -521,6 +545,7 @@ pub(crate) async fn flush_pending(
                 payload_bytes,
                 label_id,
                 owner_vertex_id,
+                target,
                 slot_index,
                 ..
             } => {
@@ -531,6 +556,7 @@ pub(crate) async fn flush_pending(
                     payload_bytes.clone(),
                     *label_id,
                     *owner_vertex_id,
+                    *target,
                     *slot_index,
                 )
                 .await
@@ -541,6 +567,7 @@ pub(crate) async fn flush_pending(
                 payload_bytes,
                 label_id,
                 owner_vertex_id,
+                target,
                 slot_index,
                 ..
             } => {
@@ -551,6 +578,7 @@ pub(crate) async fn flush_pending(
                     payload_bytes.clone(),
                     *label_id,
                     *owner_vertex_id,
+                    *target,
                     *slot_index,
                 )
                 .await
@@ -607,6 +635,7 @@ mod tests {
             payload_bytes: payload.to_vec(),
             label_id: 3,
             owner_vertex_id: 10,
+            target: 11,
             slot_index,
         }
     }
@@ -620,6 +649,7 @@ mod tests {
             payload_bytes: payload.to_vec(),
             label_id: 3,
             owner_vertex_id: 10,
+            target: 11,
             slot_index,
         }
     }

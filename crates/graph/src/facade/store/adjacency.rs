@@ -72,9 +72,7 @@ impl GraphStore {
                 leaph_gql::Value,
             )> = Vec::new();
             GraphStore::for_each_indexed_edge_property_value_on_edge(
-                canonical.owner_vertex_id,
-                canonical.label_id.raw(),
-                canonical.slot_index.raw(),
+                canonical.property_edge(),
                 |membership, pid, value| sidecar_values.push((membership, pid, value)),
             );
             let mut transitions = Vec::with_capacity(inline_values.len() + sidecar_values.len());
@@ -112,9 +110,7 @@ impl GraphStore {
         // above and nothing changes between that resolution and the removal), so a trap rolls
         // the whole message back instead of exposing canonical state without its build-DML.
         dispatch_inline_index_removals(
-            canonical.owner_vertex_id,
-            canonical.label_id.raw(),
-            canonical.slot_index.raw(),
+            canonical.property_edge(),
             edge.edge_inline_property_bytes(),
         )
         .map_err(|detail| GraphStoreError::FederatedExpandPayload { detail })
@@ -160,9 +156,7 @@ impl GraphStore {
         {
             dispatch_property_index_ops_for_physical(
                 PropertyValueChange::edge(
-                    spec.canonical.owner_vertex_id,
-                    spec.canonical.label_id.raw(),
-                    spec.canonical.slot_index.raw(),
+                    spec.canonical.property_edge(),
                     property_id,
                     None,
                     Some(&value),

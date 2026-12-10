@@ -20,18 +20,9 @@ use crate::property::dispatch_inline_index_removals;
 /// already removed both halves, so a failure here cannot be returned; dispatch errors are
 /// dropped as they were for the deferred purge.
 pub(super) fn clear_removed_edge(store: GraphStore, removed: &RemovedEdge) {
-    let canonical = removed.canonical;
-    let _ = dispatch_inline_index_removals(
-        canonical.owner_vertex_id,
-        canonical.label_id.raw(),
-        canonical.slot_index.raw(),
-        &removed.value,
-    );
-    store.commit_clear_edge_sidecars_at_canonical(EdgeHandle {
-        owner_vertex_id: canonical.owner_vertex_id,
-        label_id: canonical.label_id,
-        slot_index: canonical.slot_index,
-    });
+    let canonical = EdgeHandle::of_canonical(removed.canonical);
+    let _ = dispatch_inline_index_removals(canonical.property_edge(), &removed.value);
+    store.commit_clear_edge_sidecars_at_canonical(canonical);
 }
 
 pub(crate) fn edge_storage_label(

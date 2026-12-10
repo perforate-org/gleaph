@@ -71,6 +71,7 @@ impl GraphStore {
             step.postings.push(PostingMove {
                 owner_vertex_id,
                 label_id,
+                target: moved.target,
                 from_slot: moved.old_slot_index,
                 to_slot: moved.new_slot_index,
                 membership,
@@ -90,8 +91,18 @@ impl GraphStore {
         indexed_values: &[IndexedInlineValue],
         mutation_id: MutationId,
     ) {
-        let old_handle = EdgeHandle::at_slot(owner_vertex_id, moved.label_id, moved.old_slot_index);
-        let new_handle = EdgeHandle::at_slot(owner_vertex_id, moved.label_id, moved.new_slot_index);
+        let old_handle = EdgeHandle::at_slot(
+            owner_vertex_id,
+            moved.label_id,
+            moved.target,
+            moved.old_slot_index,
+        );
+        let new_handle = EdgeHandle::at_slot(
+            owner_vertex_id,
+            moved.label_id,
+            moved.target,
+            moved.new_slot_index,
+        );
         let mut old_planned = Vec::new();
         let mut new_planned = Vec::new();
         for (membership, property_id, value) in indexed_values {
@@ -353,11 +364,13 @@ mod tests {
             &[
                 EdgeSlotMove {
                     label_id: handles[0].label_id,
+                    target: handles[1].target,
                     old_slot_index: 1,
                     new_slot_index: 0,
                 },
                 EdgeSlotMove {
                     label_id: handles[0].label_id,
+                    target: handles[2].target,
                     old_slot_index: 2,
                     new_slot_index: 1,
                 },
@@ -369,7 +382,7 @@ mod tests {
         assert_eq!(
             store
                 .edge_property(
-                    EdgeHandle::at_slot(owner, handles[0].label_id, 0)
+                    EdgeHandle::at_slot(owner, handles[0].label_id, handles[1].target, 0)
                         .occurrence(EdgeOrientation::Forward),
                     property
                 )
@@ -379,7 +392,7 @@ mod tests {
         assert_eq!(
             store
                 .edge_property(
-                    EdgeHandle::at_slot(owner, handles[0].label_id, 1)
+                    EdgeHandle::at_slot(owner, handles[0].label_id, handles[2].target, 1)
                         .occurrence(EdgeOrientation::Forward),
                     property
                 )
@@ -389,7 +402,7 @@ mod tests {
         assert_eq!(
             store
                 .edge_property(
-                    EdgeHandle::at_slot(owner, handles[0].label_id, 2)
+                    EdgeHandle::at_slot(owner, handles[0].label_id, handles[2].target, 2)
                         .occurrence(EdgeOrientation::Forward),
                     property
                 )

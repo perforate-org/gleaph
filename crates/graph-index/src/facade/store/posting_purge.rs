@@ -305,6 +305,7 @@ mod tests {
                         label_id,
                         shard_id: ShardId::new(0),
                         owner_vertex_id: owner,
+                        target: 0,
                         slot_index: 0,
                     },
                 )
@@ -592,6 +593,7 @@ mod tests {
                         label_id: label,
                         shard_id: ShardId::new(0),
                         owner_vertex_id: owner,
+                        target: 0,
                         slot_index: 0,
                     },
                 )

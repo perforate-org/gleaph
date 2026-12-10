@@ -8,7 +8,7 @@ use ic_stable_structures::Storable;
 use ic_stable_structures::storable::Bound;
 
 const TOUCHED_KEY_MAGIC: u8 = 1;
-const TOUCHED_KEY_BYTES: usize = 24;
+const TOUCHED_KEY_BYTES: usize = 28;
 const VERTEX_SUBJECT_TAG: u8 = 0;
 const EDGE_SUBJECT_TAG: u8 = 1;
 
@@ -57,6 +57,7 @@ impl IndexBuildTouchedKey {
                 shard_id,
                 owner_vertex_id,
                 label_id,
+                target,
                 slot_index,
             } => {
                 out[9] = EDGE_SUBJECT_TAG;
@@ -64,6 +65,7 @@ impl IndexBuildTouchedKey {
                 out[14..18].copy_from_slice(&owner_vertex_id.to_le_bytes());
                 out[18..20].copy_from_slice(&label_id.to_le_bytes());
                 out[20..24].copy_from_slice(&slot_index.to_le_bytes());
+                out[24..28].copy_from_slice(&target.to_le_bytes());
             }
         }
         out
@@ -92,8 +94,8 @@ impl IndexBuildTouchedKey {
         let subject = match bytes[9] {
             VERTEX_SUBJECT_TAG => {
                 assert_eq!(
-                    &bytes[18..24],
-                    &[0; 6],
+                    &bytes[18..28],
+                    &[0; 10],
                     "vertex touched key reserved bytes must be zero"
                 );
                 IndexBuildSubject::Vertex {
@@ -113,6 +115,11 @@ impl IndexBuildTouchedKey {
                     bytes[20..24]
                         .try_into()
                         .expect("slot index slice has fixed width"),
+                ),
+                target: u32::from_le_bytes(
+                    bytes[24..28]
+                        .try_into()
+                        .expect("target slice has fixed width"),
                 ),
             },
             _ => panic!("invalid touched subject tag"),
@@ -156,6 +163,7 @@ mod tests {
                 shard_id: ShardId::new(3),
                 owner_vertex_id: 92,
                 label_id: 7,
+                target: 12,
                 slot_index: 11,
             },
         ] {

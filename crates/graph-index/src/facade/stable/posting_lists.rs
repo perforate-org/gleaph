@@ -239,7 +239,7 @@ impl Member for u64 {
     }
 }
 
-/// An edge member's low 32 bits are its slot, which restarts as the owner above it steps: the
+/// An edge member's low 32 bits are its slot, which restarts as the target above it steps: the
 /// gap to the next owner's slot 0 is `2^32 - slot`, five varint bytes. So a gap packs as its part
 /// above the low 32 bits, rounded to nearest, and the signed rest, zigzagged: two bytes for the
 /// usual step to the next owner or slot.
@@ -336,14 +336,16 @@ impl ListKey for EdgePostingKey {
     }
 
     fn member(&self) -> u128 {
-        (u128::from(self.shard_id.raw()) << 64)
-            | (u128::from(self.owner_vertex_id) << 32)
+        (u128::from(self.shard_id.raw()) << 96)
+            | (u128::from(self.owner_vertex_id) << 64)
+            | (u128::from(self.target) << 32)
             | u128::from(self.slot_index)
     }
 
     fn set_member(&mut self, member: u128) {
-        self.shard_id = ShardId::new((member >> 64) as u32);
-        self.owner_vertex_id = (member >> 32) as u32;
+        self.shard_id = ShardId::new((member >> 96) as u32);
+        self.owner_vertex_id = (member >> 64) as u32;
+        self.target = (member >> 32) as u32;
         self.slot_index = member as u32;
     }
 
@@ -356,37 +358,39 @@ impl ListKey for EdgePostingKey {
 
     #[inline(always)]
     fn tail_len(bytes: &[u8]) -> usize {
-        valued::value_end(bytes) + 14
+        valued::value_end(bytes) + 18
     }
 
     #[inline(always)]
     fn cmp_encoded(a: &[u8], b: &[u8]) -> Ordering {
-        valued::cmp(a, b, &[2, 4, 4, 4])
+        valued::cmp(a, b, &[2, 4, 4, 4, 4])
     }
 
     /// Through the label, which names the list as the value does.
     #[inline(always)]
     fn list_len(key: &[u8]) -> usize {
-        key.len() - 12
+        key.len() - 16
     }
 
     #[inline(always)]
     fn member_encoded(key: &[u8]) -> u128 {
-        let fields = &key[key.len() - 12..];
-        (u128::from(le(&fields[..4])) << 64)
-            | (u128::from(le(&fields[4..8])) << 32)
-            | u128::from(le(&fields[8..12]))
+        let fields = &key[key.len() - 16..];
+        (u128::from(le(&fields[..4])) << 96)
+            | (u128::from(le(&fields[4..8])) << 64)
+            | (u128::from(le(&fields[8..12])) << 32)
+            | u128::from(le(&fields[12..16]))
     }
 
     fn set_member_encoded(key: &mut [u8], member: u128) {
-        let at = key.len() - 12;
-        key[at..at + 4].copy_from_slice(&((member >> 64) as u32).to_le_bytes());
-        key[at + 4..at + 8].copy_from_slice(&((member >> 32) as u32).to_le_bytes());
-        key[at + 8..].copy_from_slice(&(member as u32).to_le_bytes());
+        let at = key.len() - 16;
+        key[at..at + 4].copy_from_slice(&((member >> 96) as u32).to_le_bytes());
+        key[at + 4..at + 8].copy_from_slice(&((member >> 64) as u32).to_le_bytes());
+        key[at + 8..at + 12].copy_from_slice(&((member >> 32) as u32).to_le_bytes());
+        key[at + 12..].copy_from_slice(&(member as u32).to_le_bytes());
     }
 
     fn decode_owned(bytes: Vec<u8>) -> Self {
-        let (head, value, fields) = valued::take_value::<14>(bytes);
+        let (head, value, fields) = valued::take_value::<18>(bytes);
         Self {
             physical_index_id: PhysicalIndexId::new(le(&head[1..9]))
                 .expect("edge posting key: physical index id"),
@@ -395,7 +399,8 @@ impl ListKey for EdgePostingKey {
             label_id: le(&fields[..2]) as u16,
             shard_id: ShardId::new(le(&fields[2..6]) as u32),
             owner_vertex_id: le(&fields[6..10]) as u32,
-            slot_index: le(&fields[10..14]) as u32,
+            target: le(&fields[10..14]) as u32,
+            slot_index: le(&fields[14..18]) as u32,
         }
     }
 }
@@ -1428,6 +1433,7 @@ mod tests {
             shard_id: ShardId::new((next() % 3) as u32),
             owner_vertex_id: (next() % 200) as u32,
             // Mostly slot 0, with the occasional far slot so gaps span every member field.
+            target: 0,
             slot_index: if next() % 8 == 0 {
                 u32::MAX - (next() % 3) as u32
             } else {
@@ -1707,6 +1713,7 @@ mod tests {
             label_id: 4,
             shard_id: ShardId::new(u32::MAX),
             owner_vertex_id: u32::MAX,
+            target: 0,
             slot_index: u32::MAX,
         };
         let members = [0, 1, 1 << 32, (5 << 64) | (9 << 32) | 2, tail.member()];

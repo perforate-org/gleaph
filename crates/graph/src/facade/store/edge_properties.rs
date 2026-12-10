@@ -1,7 +1,7 @@
 //! `GraphStore` `edge_properties` implementation.
 
 use super::super::stable::EDGE_PROPERTIES;
-use super::super::stable::edge_properties::EdgePropertyKey;
+use super::super::stable::edge_properties::{EdgePropertyKey, PropertyEdge};
 use crate::facade::topology::CanonicalEdgeOccurrence;
 use gleaph_graph_kernel::entry::PropertyId;
 use ic_stable_structures::Storable;
@@ -17,14 +17,8 @@ impl GraphStore {
         handle: super::handle::EdgeHandle,
         property_id: PropertyId,
     ) -> Option<Value> {
-        EDGE_PROPERTIES.with_borrow(|properties| {
-            properties.get(
-                handle.owner_vertex_id,
-                handle.label_id.raw(),
-                handle.slot_index.raw(),
-                property_id,
-            )
-        })
+        EDGE_PROPERTIES
+            .with_borrow(|properties| properties.get(handle.property_edge(), property_id))
     }
 
     /// Read one sidecar property of the edge at `occurrence` (either orientation); `None` when
@@ -40,14 +34,8 @@ impl GraphStore {
         property_id: PropertyId,
     ) -> Result<Option<Value>, super::error::GraphStoreError> {
         let handle = self.canonical_edge_handle_from_occurrence(occurrence)?;
-        Ok(EDGE_PROPERTIES.with_borrow(|properties| {
-            properties.get(
-                handle.owner_vertex_id,
-                handle.label_id.raw(),
-                handle.slot_index.raw(),
-                property_id,
-            )
-        }))
+        Ok(EDGE_PROPERTIES
+            .with_borrow(|properties| properties.get(handle.property_edge(), property_id)))
     }
 
     /// Write one sidecar property of the edge at `occurrence`, returning the previous value.
@@ -117,13 +105,8 @@ impl GraphStore {
         occurrence: CanonicalEdgeOccurrence,
     ) -> Result<Vec<(PropertyId, Value)>, super::error::GraphStoreError> {
         let handle = self.canonical_edge_handle_from_occurrence(occurrence)?;
-        Ok(EDGE_PROPERTIES.with_borrow(|properties| {
-            properties.properties_for_edge(
-                handle.owner_vertex_id,
-                handle.label_id.raw(),
-                handle.slot_index.raw(),
-            )
-        }))
+        Ok(EDGE_PROPERTIES
+            .with_borrow(|properties| properties.properties_for_edge(handle.property_edge())))
     }
 
     pub(crate) fn edge_property_cursor(key: EdgePropertyKey) -> Vec<u8> {
@@ -138,7 +121,7 @@ impl GraphStore {
         let after = match after_key {
             None => None,
             Some(bytes) => {
-                if bytes.len() != 14 {
+                if bytes.len() != EdgePropertyKey::BYTES {
                     return Err("invalid edge property cursor key length".into());
                 }
                 Some(EdgePropertyKey::from_bytes(std::borrow::Cow::Borrowed(
@@ -155,7 +138,7 @@ impl GraphStore {
         property_id: PropertyId,
         expected: &[u8],
         label_id: Option<u16>,
-    ) -> Vec<(gleaph_graph_kernel::entry::VertexId, u16, u32)> {
+    ) -> Vec<PropertyEdge> {
         Self::collect_edges_matching_indexed_property_where(property_id, label_id, |bytes| {
             bytes == expected
         })
@@ -168,7 +151,7 @@ impl GraphStore {
         property_id: PropertyId,
         label_id: Option<u16>,
         keep: impl Fn(&[u8]) -> bool,
-    ) -> Vec<(gleaph_graph_kernel::entry::VertexId, u16, u32)> {
+    ) -> Vec<PropertyEdge> {
         use crate::index::catalog_context;
         use crate::property::sortable_index_key;
 
@@ -181,7 +164,7 @@ impl GraphStore {
                 if key.property_id() != property_id {
                     return;
                 }
-                if label_id.is_some_and(|label| key.label_id() != label) {
+                if label_id.is_some_and(|label| key.edge().label_id() != label) {
                     return;
                 }
                 let Some(bytes) = sortable_index_key(value) else {
@@ -190,7 +173,7 @@ impl GraphStore {
                 if !keep(&bytes) {
                     return;
                 }
-                out.push((key.owner_vertex_id(), key.label_id(), key.slot_index()));
+                out.push(key.edge());
             });
         });
         out
@@ -198,56 +181,42 @@ impl GraphStore {
 
     /// Invoke `f` for each indexed property on an edge (for federated index removal enqueue).
     pub(crate) fn for_each_indexed_edge_property_on_edge(
-        owner_vertex_id: gleaph_graph_kernel::entry::VertexId,
-        label_id: u16,
-        slot_index: u32,
+        edge: PropertyEdge,
         mut f: impl FnMut(crate::index::catalog_context::IndexMembershipRef, PropertyId, Vec<u8>),
     ) {
         use crate::index::catalog_context;
         use crate::property::sortable_index_key;
 
         EDGE_PROPERTIES.with_borrow(|properties| {
-            properties.for_each_property_for_edge(
-                owner_vertex_id,
-                label_id,
-                slot_index,
-                |pid, value| {
-                    let Some(inline_property_bytes) = sortable_index_key(&value) else {
-                        return;
-                    };
-                    for membership in catalog_context::edge_index_memberships(label_id, pid) {
-                        f(membership, pid, inline_property_bytes.clone());
-                    }
-                },
-            );
+            properties.for_each_property_for_edge(edge, |pid, value| {
+                let Some(inline_property_bytes) = sortable_index_key(&value) else {
+                    return;
+                };
+                for membership in catalog_context::edge_index_memberships(edge.label_id(), pid) {
+                    f(membership, pid, inline_property_bytes.clone());
+                }
+            });
         });
     }
 
     /// Invoke `f` with each indexed property value on an edge (for index-build admission
     /// planning, which needs the canonical `Value`, not the encoded posting key).
     pub(crate) fn for_each_indexed_edge_property_value_on_edge(
-        owner_vertex_id: gleaph_graph_kernel::entry::VertexId,
-        label_id: u16,
-        slot_index: u32,
+        edge: PropertyEdge,
         mut f: impl FnMut(crate::index::catalog_context::IndexMembershipRef, PropertyId, Value),
     ) {
         use crate::index::catalog_context;
         use crate::property::sortable_index_key;
 
         EDGE_PROPERTIES.with_borrow(|properties| {
-            properties.for_each_property_for_edge(
-                owner_vertex_id,
-                label_id,
-                slot_index,
-                |pid, value| {
-                    if sortable_index_key(&value).is_none() {
-                        return;
-                    }
-                    for membership in catalog_context::edge_index_memberships(label_id, pid) {
-                        f(membership, pid, value.clone());
-                    }
-                },
-            );
+            properties.for_each_property_for_edge(edge, |pid, value| {
+                if sortable_index_key(&value).is_none() {
+                    return;
+                }
+                for membership in catalog_context::edge_index_memberships(edge.label_id(), pid) {
+                    f(membership, pid, value.clone());
+                }
+            });
         });
     }
 
@@ -258,17 +227,12 @@ impl GraphStore {
         let handle = self.canonical_edge_handle_from_occurrence(occurrence)?;
         Ok(EDGE_PROPERTIES.with_borrow(|properties| {
             let mut fields: Vec<(String, Value)> = Vec::new();
-            properties.for_each_property_for_edge(
-                handle.owner_vertex_id,
-                handle.label_id.raw(),
-                handle.slot_index.raw(),
-                |property_id, value| {
-                    let name = self
-                        .property_name(property_id)
-                        .unwrap_or_else(|| property_id.raw().to_string());
-                    fields.push((name, value));
-                },
-            );
+            properties.for_each_property_for_edge(handle.property_edge(), |property_id, value| {
+                let name = self
+                    .property_name(property_id)
+                    .unwrap_or_else(|| property_id.raw().to_string());
+                fields.push((name, value));
+            });
             if fields.is_empty() {
                 Value::Record(Vec::new())
             } else {
@@ -284,12 +248,9 @@ impl GraphStore {
     ) -> Vec<(PropertyId, Value)> {
         EDGE_PROPERTIES.with_borrow(|properties| {
             let mut fields = Vec::new();
-            properties.for_each_property_for_edge(
-                handle.owner_vertex_id,
-                handle.label_id.raw(),
-                handle.slot_index.raw(),
-                |property_id, value| fields.push((property_id, value)),
-            );
+            properties.for_each_property_for_edge(handle.property_edge(), |property_id, value| {
+                fields.push((property_id, value));
+            });
             fields
         })
     }

@@ -61,11 +61,7 @@ impl GraphStore {
             occurrence,
             counterpart,
         );
-        let canonical = EdgeHandle::at_slot(
-            canonical.owner_vertex_id,
-            canonical.label_id,
-            canonical.slot_index,
-        );
+        let canonical = EdgeHandle::of_canonical(canonical);
         let canonical_occurrence = canonical.occurrence(EdgeOrientation::Forward);
 
         let (edge, _) =
@@ -131,9 +127,7 @@ impl GraphStore {
                 .map(|(_, _, value)| value);
             dispatch_property_index_ops_for_physical(
                 PropertyValueChange::edge(
-                    canonical.owner_vertex_id,
-                    canonical.label_id.raw(),
-                    canonical.slot_index.raw(),
+                    canonical.property_edge(),
                     property_id,
                     Some(&previous),
                     next,

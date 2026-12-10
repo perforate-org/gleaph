@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use crate::facade::topology::CanonicalEdgeOccurrence;
-use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{Edge, EdgeInlinePropertyBytes};
+use gleaph_graph_kernel::entry::{VertexId, VertexRef};
 use gleaph_graph_kernel::federation::{FederatedExpandNeighbor, ShardId};
 use leaph_gql::Value;
 
@@ -99,14 +99,21 @@ impl EdgeBinding {
 
 fn edge_handle_from_federated_hit_wire(hit: &FederatedExpandNeighbor) -> EdgeHandle {
     let label_id = gleaph_graph_kernel::entry::TaggedEdgeLabelId::from_raw(hit.label_id_raw);
-    let owner_vertex_id = if hit.anchor_local_vertex_id == 0 {
-        VertexId::from(hit.neighbor_local_vertex_id)
+    let neighbor = VertexId::from(hit.neighbor_local_vertex_id);
+    // An anchor on another shard has no local id: a stored edge would name it by a proxy,
+    // which nothing adds yet, so the handle names no stored edge and its reads fail closed.
+    let (owner_vertex_id, target) = if hit.anchor_local_vertex_id == 0 {
+        (neighbor, VertexRef::tombstone())
     } else {
-        VertexId::from(hit.anchor_local_vertex_id)
+        (
+            VertexId::from(hit.anchor_local_vertex_id),
+            VertexRef::local(neighbor),
+        )
     };
     EdgeHandle {
         owner_vertex_id,
         label_id,
+        target,
         slot_index: hit.slot_index.into(),
     }
 }
@@ -125,7 +132,8 @@ fn edge_handle_for_federated_hit(
         let at_anchor = EdgeHandle {
             owner_vertex_id: anchor,
             label_id: wire.label_id,
-            slot_index: wire.slot_index.raw().into(),
+            target: VertexRef::local(neighbor),
+            slot_index: wire.slot_index,
         };
         if store
             .find_outgoing_edge_record(at_anchor)?
@@ -137,7 +145,8 @@ fn edge_handle_for_federated_hit(
             let at_neighbor = EdgeHandle {
                 owner_vertex_id: neighbor,
                 label_id: wire.label_id,
-                slot_index: wire.slot_index.raw().into(),
+                target: VertexRef::local(anchor),
+                slot_index: wire.slot_index,
             };
             if store.find_outgoing_edge_record(at_neighbor)?.is_some() {
                 return Ok(at_neighbor);

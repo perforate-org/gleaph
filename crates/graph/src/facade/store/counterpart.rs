@@ -52,13 +52,7 @@ impl GraphStore {
         &self,
         occurrence: CanonicalEdgeOccurrence,
     ) -> Result<EdgeHandle, CounterpartLookupError> {
-        crate::facade::topology::counterpart::canonical_of(occurrence).map(|canonical| {
-            EdgeHandle::at_slot(
-                canonical.owner_vertex_id,
-                canonical.label_id,
-                canonical.slot_index.raw(),
-            )
-        })
+        crate::facade::topology::counterpart::canonical_of(occurrence).map(EdgeHandle::of_canonical)
     }
 
     /// Resolves the canonical sidecar handle for a [`CanonicalEdgeOccurrence`] and maps

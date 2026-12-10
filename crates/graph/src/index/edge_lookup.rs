@@ -6,10 +6,11 @@
 //! `gleaph_graph_kernel::entry`.
 
 use crate::facade::GraphStore;
+use crate::facade::stable::edge_properties::PropertyEdge;
 use crate::index::lookup::PropertyIndexLookup;
 use crate::plan::PlanQueryError;
-use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeLabelId, PropertyId};
+use gleaph_graph_kernel::entry::{VertexId, VertexRef};
 use gleaph_graph_kernel::index::{EdgePostingHit, PostingRangeRequest};
 
 /// Both LARA bucket packings of one catalog label (kernel-owned identity rule): the
@@ -38,7 +39,21 @@ pub(crate) struct LocalEdgePosting {
     pub owner_vertex_id: VertexId,
     /// LARA wire tag of the stored posting; doubles as the CSR bucket key for handle binding.
     pub label_id: u16,
+    /// The edge's other end.
+    pub target: VertexRef,
     pub slot_index: u32,
+}
+
+impl LocalEdgePosting {
+    /// The handle of the edge this posting names.
+    pub(crate) fn handle(self) -> crate::facade::EdgeHandle {
+        crate::facade::EdgeHandle {
+            owner_vertex_id: self.owner_vertex_id,
+            label_id: gleaph_graph_kernel::entry::TaggedEdgeLabelId::from_raw(self.label_id),
+            target: self.target,
+            slot_index: self.slot_index.into(),
+        }
+    }
 }
 
 pub(crate) async fn lookup_edge_equal_local(
@@ -88,6 +103,7 @@ pub(crate) async fn lookup_edge_equal_local(
                 owner_vertex_id: VertexId::from(hit.owner_vertex_id),
                 // Stored postings carry the wire tag; it binds directly to the CSR bucket.
                 label_id: hit.label_id,
+                target: VertexRef::from_raw(hit.target),
                 slot_index: hit.slot_index,
             })
             .collect());
@@ -203,6 +219,7 @@ pub(crate) async fn lookup_edge_range_local(
                 owner_vertex_id: VertexId::from(hit.owner_vertex_id),
                 // Stored postings carry the wire tag; it binds directly to the CSR bucket.
                 label_id: hit.label_id,
+                target: VertexRef::from_raw(hit.target),
                 slot_index: hit.slot_index,
             })
             .collect());
@@ -241,19 +258,16 @@ fn scan_store_edge_equal(
 /// the packings are disjoint, so no deduplication is needed.
 fn store_scan_matching_edges(
     catalog_label_id: Option<u16>,
-    scan: impl Fn(Option<u16>) -> Vec<(VertexId, u16, u32)>,
+    scan: impl Fn(Option<u16>) -> Vec<PropertyEdge>,
 ) -> Vec<LocalEdgePosting> {
     let mut out = Vec::new();
     for label in store_scan_labels(catalog_label_id) {
-        out.extend(
-            scan(label)
-                .into_iter()
-                .map(|(owner_vertex_id, label_id, slot_index)| LocalEdgePosting {
-                    owner_vertex_id,
-                    label_id,
-                    slot_index,
-                }),
-        );
+        out.extend(scan(label).into_iter().map(|edge| LocalEdgePosting {
+            owner_vertex_id: edge.owner_vertex_id(),
+            label_id: edge.label_id(),
+            target: edge.target(),
+            slot_index: edge.slot_index(),
+        }));
     }
     out
 }

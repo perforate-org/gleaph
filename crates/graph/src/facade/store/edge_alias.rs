@@ -39,11 +39,7 @@ impl GraphStore {
             ),
             |edge| {
                 if found.is_none() && pred(&edge) {
-                    found = Some(EdgeHandle::at_slot(
-                        owner_vertex_id,
-                        expected_label,
-                        edge.edge_slot_index.raw(),
-                    ));
+                    found = Some(EdgeHandle::of_row(owner_vertex_id, expected_label, &edge));
                 }
             },
         )
@@ -70,11 +66,7 @@ impl GraphStore {
             ),
             |edge| {
                 if found.is_none() && pred(&edge) {
-                    found = Some(EdgeHandle::at_slot(
-                        row_vertex_id,
-                        expected_label,
-                        edge.edge_slot_index.raw(),
-                    ));
+                    found = Some(EdgeHandle::of_row(row_vertex_id, expected_label, &edge));
                 }
             },
         )

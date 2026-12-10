@@ -82,6 +82,7 @@ pub trait PropertyIndexLookup {
                     value,
                     label_id,
                     owner_vertex_id,
+                    target,
                     slot_index,
                 } => {
                     if remove {
@@ -92,6 +93,7 @@ pub trait PropertyIndexLookup {
                             value,
                             label_id.raw(),
                             owner_vertex_id.raw(),
+                            target,
                             slot_index,
                         )
                         .await?;
@@ -103,6 +105,7 @@ pub trait PropertyIndexLookup {
                             value,
                             label_id.raw(),
                             owner_vertex_id.raw(),
+                            target,
                             slot_index,
                         )
                         .await?;
@@ -114,6 +117,7 @@ pub trait PropertyIndexLookup {
                     value,
                     label_id,
                     owner_vertex_id,
+                    target,
                     from_slot,
                     to_slot,
                 } => {
@@ -124,6 +128,7 @@ pub trait PropertyIndexLookup {
                         value.clone(),
                         label_id.raw(),
                         owner_vertex_id.raw(),
+                        target,
                         from_slot,
                     )
                     .await?;
@@ -134,6 +139,7 @@ pub trait PropertyIndexLookup {
                         value,
                         label_id.raw(),
                         owner_vertex_id.raw(),
+                        target,
                         to_slot,
                     )
                     .await?;
@@ -301,6 +307,7 @@ pub trait PropertyIndexLookup {
         _value: Vec<u8>,
         _label_id: u16,
         _owner_vertex_id: u32,
+        _target: u32,
         _slot_index: u32,
     ) -> Result<(), PlanQueryError> {
         Ok(())
@@ -314,6 +321,7 @@ pub trait PropertyIndexLookup {
         _value: Vec<u8>,
         _label_id: u16,
         _owner_vertex_id: u32,
+        _target: u32,
         _slot_index: u32,
     ) -> Result<(), PlanQueryError> {
         Ok(())

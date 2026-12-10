@@ -45,7 +45,7 @@ fn decode_cursor(after_key: Option<Vec<u8>>) -> Result<BackfillCursor, String> {
     };
     match bytes.split_first() {
         Some((&CURSOR_SIDE_DOMAIN, key)) => {
-            if key.len() != 14 {
+            if key.len() != crate::facade::stable::edge_properties::EdgePropertyKey::BYTES {
                 return Err(format!(
                     "invalid sidecar backfill cursor payload length {}",
                     key.len()
@@ -77,14 +77,16 @@ fn decode_cursor(after_key: Option<Vec<u8>>) -> Result<BackfillCursor, String> {
 
 /// One edge posting the backfill emits, as the batch mutation carries it.
 ///
-/// Six values - a physical index id, a property id, a payload, a label id, an owner vertex and a slot - of which the last four are
-/// `Vec<u8>`/`u16`/`u32`/`u32`, so a call site could pair the label id with the wrong owner.
+/// Seven values - a physical index id, a property id, a payload, a label id, an owner vertex, a
+/// target and a slot - of which the last five are `Vec<u8>`/`u16`/`u32`/`u32`/`u32`, so a call
+/// site could pair the label id with the wrong owner.
 struct EdgePostingBackfill {
     physical_index_id: gleaph_graph_kernel::index::PhysicalIndexId,
     property_id: u32,
     payload_bytes: Vec<u8>,
     label_id: u16,
     owner_vertex_raw: u32,
+    target: u32,
     slot_index: u32,
 }
 
@@ -100,6 +102,7 @@ async fn emit_edge_posting_inserts(
         payload_bytes,
         label_id,
         owner_vertex_raw,
+        target,
         slot_index,
     } = posting;
     if index.supports_posting_batch() {
@@ -110,6 +113,7 @@ async fn emit_edge_posting_inserts(
             value: payload_bytes.clone(),
             label_id: label_id.into(),
             owner_vertex_id: owner_vertex_raw.into(),
+            target,
             slot_index,
         });
     } else {
@@ -121,6 +125,7 @@ async fn emit_edge_posting_inserts(
                 payload_bytes,
                 label_id,
                 owner_vertex_raw,
+                target,
                 slot_index,
             )
             .await
@@ -176,7 +181,7 @@ pub async fn backfill_edge_property_postings(
                     raw_key = GraphStore::edge_property_cursor(key);
                     let physical_index_ids =
                         crate::index::catalog_context::active_edge_physical_index_ids(
-                            key.label_id(),
+                            key.edge().label_id(),
                             key.property_id(),
                         );
                     if physical_index_ids.is_empty() {
@@ -185,7 +190,7 @@ pub async fn backfill_edge_property_postings(
                     let Some(payload_bytes) = sortable_index_key(&value) else {
                         continue;
                     };
-                    let owner_raw = u32::from_le_bytes(key.owner_vertex_id().to_le_bytes());
+                    let owner_raw = u32::from_le_bytes(key.edge().owner_vertex_id().to_le_bytes());
                     for physical_index_id in physical_index_ids {
                         emit_edge_posting_inserts(
                             index,
@@ -195,9 +200,10 @@ pub async fn backfill_edge_property_postings(
                                 physical_index_id,
                                 property_id: key.property_id().raw(),
                                 payload_bytes: payload_bytes.clone(),
-                                label_id: key.label_id(),
+                                label_id: key.edge().label_id(),
                                 owner_vertex_raw: owner_raw,
-                                slot_index: key.slot_index(),
+                                target: key.edge().target().raw(),
+                                slot_index: key.edge().slot_index(),
                             },
                         )
                         .await?;
@@ -305,6 +311,7 @@ async fn inline_phase(
                         payload_bytes,
                         label_id: entry.wire_label_id,
                         owner_vertex_raw: entry.owner_vertex_raw,
+                        target: entry.target,
                         slot_index: entry.slot_index,
                     },
                 )
@@ -338,7 +345,7 @@ mod tests {
     use std::sync::Mutex;
 
     struct RecordingEdgeIndex {
-        inserts: Mutex<Vec<(u32, u32, Vec<u8>, u16, u32, u32)>>,
+        inserts: Mutex<Vec<(u32, u32, Vec<u8>, u16, u32, u32, u32)>>,
         batches: Mutex<Vec<Vec<IndexPostingMutation>>>,
         batch_mode: bool,
     }
@@ -459,6 +466,7 @@ mod tests {
             value: Vec<u8>,
             label_id: u16,
             owner_vertex_id: u32,
+            target: u32,
             slot_index: u32,
         ) -> Result<(), crate::plan::PlanQueryError> {
             self.inserts.lock().unwrap().push((
@@ -467,6 +475,7 @@ mod tests {
                 value,
                 label_id,
                 owner_vertex_id,
+                target,
                 slot_index,
             ));
             Ok(())
@@ -655,6 +664,7 @@ mod tests {
                 sortable_f32(1.5),
                 wire_label.raw(),
                 u32::from(source),
+                gleaph_graph_kernel::entry::VertexRef::local(target).raw(),
                 0u32,
             )],
             "the insert must carry the exact canonical mutation identity"
@@ -790,8 +800,8 @@ mod tests {
         }
         let mut identities = all_inserts
             .iter()
-            .map(|(_, property, value, wire, owner, slot)| {
-                (*property, value.clone(), *wire, *owner, *slot)
+            .map(|(_, property, value, wire, owner, target, slot)| {
+                (*property, value.clone(), *wire, *owner, *target, *slot)
             })
             .collect::<Vec<_>>();
         identities.sort();

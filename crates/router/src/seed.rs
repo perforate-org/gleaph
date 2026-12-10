@@ -1925,6 +1925,7 @@ pub fn seeds_for_local_shard_edges(
         .map(|h| LocalEdgePosting {
             owner_vertex_id: h.owner_vertex_id,
             label_id: h.label_id,
+            target: h.target,
             slot_index: h.slot_index,
         })
         .collect();
@@ -2759,12 +2760,14 @@ mod tests {
                 shard_id: ShardId::new(0),
                 owner_vertex_id: 3,
                 label_id: 0x8001,
+                target: 0,
                 slot_index: 2,
             },
             EdgePostingHit {
                 shard_id: ShardId::new(1),
                 owner_vertex_id: 9,
                 label_id: 0x8001,
+                target: 0,
                 slot_index: 0,
             },
         ];

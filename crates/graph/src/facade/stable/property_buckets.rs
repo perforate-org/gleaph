@@ -87,7 +87,7 @@ pub(crate) trait BucketedKey: Copy + Ord + Debug {
 type RestBytes = [u8; TREE_KEY_MAX];
 
 /// Longest tree key: a tag and an edge property key.
-const TREE_KEY_MAX: usize = 15;
+const TREE_KEY_MAX: usize = 19;
 
 /// A tree key: a tag, then a bucket id or a full property key. Kept inline rather than in a `Vec`,
 /// since a node load decodes every key it holds.
@@ -1117,9 +1117,9 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::facade::stable::edge_properties::EdgePropertyKey;
+    use crate::facade::stable::edge_properties::{EdgePropertyKey, PropertyEdge};
     use crate::facade::stable::vertex_properties::VertexPropertyKey;
-    use gleaph_graph_kernel::entry::VertexId;
+    use gleaph_graph_kernel::entry::{VertexId, VertexRef};
     use ic_stable_structures::VectorMemory;
     use std::collections::BTreeMap;
 
@@ -1249,11 +1249,11 @@ mod tests {
             VectorMemory::default(),
         );
         for round in 0..600u64 {
-            let scope = EdgePropertyKey::new(
+            let scope = PropertyEdge::new(
                 VertexId::from((next() % 5) as u32),
                 (next() % 2) as u16,
+                VertexRef::local(VertexId::from((next() % 3) as u32)),
                 (next() % 40) as u32,
-                PropertyId::from_raw(1),
             );
             let count = (next() % 6) as usize;
             // Edges of one owner and label: neighbouring slots share a bucket, far ones do not.
@@ -1262,9 +1262,7 @@ mod tests {
                     let slot = scope.slot_index() + [0, 1, 2, 20][(next() % 4) as usize];
                     (
                         EdgePropertyKey::new(
-                            scope.owner_vertex_id(),
-                            scope.label_id(),
-                            slot,
+                            scope.at_slot(slot),
                             PropertyId::from_raw(1 + (next() % 6) as u32),
                         ),
                         value(next()),
@@ -1277,12 +1275,8 @@ mod tests {
                 .collect();
             assert_eq!(at_once.insert_all(&keyed), expected, "round {round}");
             if round % 7 == 0 {
-                let key = EdgePropertyKey::new(
-                    scope.owner_vertex_id(),
-                    scope.label_id(),
-                    scope.slot_index(),
-                    PropertyId::from_raw(1 + (next() % 6) as u32),
-                );
+                let key =
+                    EdgePropertyKey::new(scope, PropertyId::from_raw(1 + (next() % 6) as u32));
                 assert_eq!(at_once.remove(key), one_by_one.remove(key));
             }
         }
@@ -1345,16 +1339,17 @@ mod tests {
     #[test]
     fn edge_buckets_answer_like_a_map() {
         buckets_answer_like_a_map(|next| {
-            EdgePropertyKey::new(
+            let edge = PropertyEdge::new(
                 VertexId::from((next() % 20) as u32),
                 (next() % 3) as u16,
+                VertexRef::from_raw((next() % 4) as u32 * 0x1000_0000),
                 if next() % 16 == 0 {
                     u32::MAX - (next() % 3) as u32
                 } else {
                     (next() % 40) as u32
                 },
-                PropertyId::from_raw(1 + (next() % 4) as u32),
-            )
+            );
+            EdgePropertyKey::new(edge, PropertyId::from_raw(1 + (next() % 4) as u32))
         });
     }
 }

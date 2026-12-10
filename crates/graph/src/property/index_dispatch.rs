@@ -80,12 +80,14 @@ fn dispatch_property_postings_for_physical(
         PropertyEntity::Edge {
             owner_vertex_id,
             label_id,
+            target,
             slot_index,
         } => {
             for op in ops {
                 crate::index::edge_pending::push_edge_index_op(
                     owner_vertex_id,
                     label_id,
+                    target,
                     slot_index,
                     membership,
                     op,
@@ -231,6 +233,7 @@ pub(crate) fn index_build_subject_for_change(
         PropertyEntity::Edge {
             owner_vertex_id,
             label_id,
+            target,
             slot_index,
         } => Ok(IndexBuildSubject::Edge {
             shard_id: routing.shard_id.raw().into(),
@@ -238,6 +241,7 @@ pub(crate) fn index_build_subject_for_change(
                 GraphStoreError::IndexBuildAdmission(CanonicalExportError::InvalidRequest)
             })?,
             label_id,
+            target: target.raw(),
             slot_index,
         }),
     }

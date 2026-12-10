@@ -5,6 +5,7 @@ use gleaph_graph_kernel::entry::{PropertyEntity, PropertyId};
 use leaph_gql::Value;
 
 use super::index_key::sortable_index_key;
+use crate::facade::stable::edge_properties::PropertyEdge;
 
 /// One index posting insert or remove implied by a property value transition.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,15 +45,18 @@ impl<'a> PropertyValueChange<'a> {
     }
 
     pub(crate) fn edge(
-        owner_vertex_id: VertexId,
-        label_id: u16,
-        slot_index: u32,
+        edge: PropertyEdge,
         property_id: PropertyId,
         prev: Option<&'a Value>,
         new: Option<&'a Value>,
     ) -> Self {
         Self {
-            entity: PropertyEntity::edge(owner_vertex_id, label_id, slot_index),
+            entity: PropertyEntity::edge(
+                edge.owner_vertex_id(),
+                edge.label_id(),
+                edge.target(),
+                edge.slot_index(),
+            ),
             property_id,
             prev,
             new,

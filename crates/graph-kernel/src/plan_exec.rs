@@ -2402,6 +2402,8 @@ pub struct ResolvedProperty {
 pub struct LocalEdgePosting {
     pub owner_vertex_id: u32,
     pub label_id: u16,
+    /// The edge's other end as a raw `VertexRef`.
+    pub target: u32,
     pub slot_index: u32,
 }
 
@@ -3380,11 +3382,13 @@ mod tests {
                     LocalEdgePosting {
                         owner_vertex_id: 3,
                         label_id: 7,
+                        target: 8,
                         slot_index: 1,
                     },
                     LocalEdgePosting {
                         owner_vertex_id: 4,
                         label_id: 7,
+                        target: 8,
                         slot_index: 0,
                     },
                 ],

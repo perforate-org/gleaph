@@ -14,7 +14,7 @@ use core::cell::{Cell, RefCell};
 use core::num::NonZeroU32;
 use std::borrow::Cow;
 
-use gleaph_graph_kernel::entry::VertexId;
+use gleaph_graph_kernel::entry::{VertexId, VertexRef};
 use ic_stable_structures::StableBTreeMap;
 use ic_stable_structures::storable::{Bound, Storable};
 use lara_graph::{
@@ -274,6 +274,7 @@ pub(crate) fn step() -> Result<Option<WorkStep>, TopologyError> {
                 })
                 .map(|moved| EdgeSlotMove {
                     label_id,
+                    target: VertexRef::local(vertex_of(moved.node())),
                     old_slot_index: moved.from().index(),
                     new_slot_index: moved.to().index(),
                 })

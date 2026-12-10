@@ -13,7 +13,7 @@ use crate::plan::cypher_function::eval_cypher_function;
 #[cfg(feature = "cypher")]
 use crate::plan::expr_evaluator::truthy;
 use gleaph_graph_kernel::entry::VertexId;
-use gleaph_graph_kernel::entry::{EdgeLabelId, EdgeSlotIndex, PropertyId};
+use gleaph_graph_kernel::entry::{EdgeLabelId, PropertyId};
 use gleaph_graph_kernel::federation::ElementIdEncodingKey;
 use gleaph_graph_kernel::path::GraphPathVertexId;
 use gleaph_graph_kernel::plan_exec::{ResolvedInlineSchema, ResolvedInlineStructField};
@@ -36,8 +36,7 @@ use super::bindings::{
 };
 use super::context::QueryExprEvaluator;
 use super::path::{
-    catalog_label_from_lara, edge_element_id_bytes, local_shard_id, path_binding_to_value,
-    vertex_element_id_bytes,
+    edge_element_id_bytes, local_shard_id, path_binding_to_value, vertex_element_id_bytes,
 };
 use crate::facade::{GraphStore, PropertyNames};
 use crate::gql_execution_context::try_eval_runtime_function_call;
@@ -1159,9 +1158,7 @@ impl QueryExprEvaluator<'_> {
                 Some(PlanBinding::Edge(edge)) => Ok(Value::Bytes(edge_element_id_bytes(
                     &self.element_id_key,
                     local_shard_id(self.store),
-                    edge.handle.owner_vertex_id,
-                    catalog_label_from_lara(edge.handle.label_id),
-                    EdgeSlotIndex::from_raw(edge.handle.slot_index.raw()),
+                    edge.handle,
                 )?)),
                 // A quantified-path variable binds the whole hop trail; its element ids form
                 // a list in traversal order (empty group → empty list at min=0). Each entry
@@ -1171,14 +1168,8 @@ impl QueryExprEvaluator<'_> {
                     let hops = edges
                         .iter()
                         .map(|edge| {
-                            edge_element_id_bytes(
-                                &self.element_id_key,
-                                shard_id,
-                                edge.handle.owner_vertex_id,
-                                catalog_label_from_lara(edge.handle.label_id),
-                                EdgeSlotIndex::from_raw(edge.handle.slot_index.raw()),
-                            )
-                            .map(Value::Bytes)
+                            edge_element_id_bytes(&self.element_id_key, shard_id, edge.handle)
+                                .map(Value::Bytes)
                         })
                         .collect::<Result<Vec<_>, _>>()?;
                     Ok(Value::List(hops))
@@ -2590,14 +2581,8 @@ mod tests {
             .expect("element id over edge group");
 
         let hop_id = |handle: EdgeHandle| {
-            super::edge_element_id_bytes(
-                &key,
-                super::local_shard_id(&store),
-                handle.owner_vertex_id,
-                super::catalog_label_from_lara(handle.label_id),
-                EdgeSlotIndex::from_raw(handle.slot_index.raw()),
-            )
-            .expect("hop element id")
+            super::edge_element_id_bytes(&key, super::local_shard_id(&store), handle)
+                .expect("hop element id")
         };
         assert_eq!(
             value,
@@ -4573,6 +4558,7 @@ mod tests {
         let handle = EdgeHandle {
             owner_vertex_id: VertexId::from(1u32),
             label_id: gleaph_graph_kernel::entry::TaggedEdgeLabelId::from_raw(7),
+            target: gleaph_graph_kernel::entry::VertexRef::local(VertexId::from(2u32)),
             slot_index: 0.into(),
         };
         let edge = Edge {

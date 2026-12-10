@@ -183,6 +183,7 @@ fn prepare_subject_posting(
                 shard_id,
                 owner_vertex_id,
                 label_id,
+                target,
                 slot_index,
             },
         ) => Ok(PreparedBuildPosting::Edge(EdgePostingKey {
@@ -192,6 +193,7 @@ fn prepare_subject_posting(
             label_id,
             shard_id,
             owner_vertex_id,
+            target,
             slot_index,
         })),
         _ => Err(IndexError::InvalidIndexBuildTarget),
@@ -223,6 +225,7 @@ fn prepare_fact_posting(
         CanonicalIndexableFact::Edge {
             owner_vertex_id,
             label_id,
+            target: other_end,
             slot_index,
             property_id,
             encoded_value,
@@ -234,6 +237,7 @@ fn prepare_fact_posting(
                 shard_id: shard_id.into(),
                 owner_vertex_id,
                 label_id,
+                target: other_end,
                 slot_index,
             };
             let posting =
@@ -989,6 +993,7 @@ mod tests {
         CanonicalIndexableFact::Edge {
             owner_vertex_id,
             label_id,
+            target: 0,
             slot_index,
             property_id: PROPERTY_ID,
             encoded_value: value.to_vec(),
@@ -1098,6 +1103,7 @@ mod tests {
             shard_id: 0.into(),
             owner_vertex_id: 6,
             label_id: directed_wire,
+            target: 0,
             slot_index: 3,
         };
         store
@@ -1334,6 +1340,7 @@ mod tests {
                         shard_id: 0.into(),
                         owner_vertex_id: 6,
                         label_id: directed_wire,
+                        target: 0,
                         slot_index: 3,
                     },
                     removals: vec![b"old".to_vec()],
@@ -1507,6 +1514,7 @@ mod tests {
             shard_id: 0.into(),
             owner_vertex_id: 9,
             label_id: EDGE_LABEL_ID,
+            target: 0,
             slot_index: 0,
         };
         let wrong_scope_dml = IndexBuildDmlRequest {
@@ -1579,6 +1587,7 @@ mod tests {
             shard_id: 0.into(),
             owner_vertex_id: 40,
             label_id: EDGE_LABEL_ID,
+            target: 0,
             slot_index: 0,
         };
         let wrong_kind = IndexBuildDmlRequest {
@@ -1611,6 +1620,7 @@ mod tests {
             shard_id: 0.into(),
             owner_vertex_id: 41,
             label_id: VERTEX_LABEL_ID,
+            target: 0,
             slot_index: 0,
         };
         let wrong_label = IndexBuildDmlRequest {
@@ -1787,6 +1797,7 @@ mod tests {
                     shard_id: 0.into(),
                     owner_vertex_id: 1,
                     label_id: VERTEX_LABEL_ID,
+                    target: 0,
                     slot_index: 0,
                 }
             ),
@@ -2169,6 +2180,7 @@ mod tests {
                             shard_id: 0.into(),
                             owner_vertex_id: 30,
                             label_id: directed_wire,
+                            target: 0,
                             slot_index: 0,
                         },
                         removals: Vec::new(),
