@@ -20,18 +20,30 @@ pub(super) struct Group {
 impl Group {
     /// Ranks `count` edges whose values of `width` bytes are `values`, in any order.
     fn ranked(width: usize, count: u32, values: Vec<u8>) -> Self {
-        let values = if width == 0 {
-            values
-        } else {
-            let mut chunks: Vec<&[u8]> = values.chunks_exact(width).collect();
-            chunks.sort_unstable();
-            chunks.concat()
-        };
-        Self {
+        let mut group = Self {
             width,
             count,
             values,
+        };
+        group.rank();
+        group
+    }
+
+    /// Sorts the values ascending. A group of one edge, or of edges without values, is already
+    /// in order, so only parallel edges carrying values pay for the sort.
+    fn rank(&mut self) {
+        if self.width == 0 || self.count < 2 {
+            return;
         }
+        let mut chunks: Vec<&[u8]> = self.values.chunks_exact(self.width).collect();
+        chunks.sort_unstable();
+        self.values = chunks.concat();
+    }
+
+    /// Empties the group for the next other end, keeping its buffer.
+    fn clear(&mut self) {
+        self.count = 0;
+        self.values.clear();
     }
 
     /// The edges of `owner`'s `bucket` to `other`.
@@ -90,34 +102,34 @@ pub(super) fn visit_groups<B>(
     from: NodeId,
     mut f: impl FnMut(NodeId, &Group) -> ControlFlow<B>,
 ) -> Option<B> {
-    let width = width(graph, bucket);
-    let mut current: Option<(NodeId, u32, Vec<u8>)> = None;
-    let flush = |run: (NodeId, u32, Vec<u8>),
-                 f: &mut dyn FnMut(NodeId, &Group) -> ControlFlow<B>| {
-        let (other, count, values) = run;
-        f(other, &Group::ranked(width, count, values))
+    let mut group = Group {
+        width: width(graph, bucket),
+        ..Group::default()
     };
+    let mut current: Option<NodeId> = None;
     let stopped = graph.visit_ascending(
         owner,
         bucket.label,
         bucket.direction,
         from,
         |other, value| {
-            let same = current.as_ref().is_some_and(|(at, _, _)| *at == other);
-            if !same && let Some(run) = current.take() {
-                flush(run, &mut f)?;
+            if let Some(at) = current
+                && at != other
+            {
+                group.rank();
+                f(at, &group)?;
+                group.clear();
             }
-            let (_, count, values) = current.get_or_insert_with(|| (other, 0, Vec::new()));
-            *count += 1;
-            values.extend_from_slice(value);
+            current = Some(other);
+            group.count += 1;
+            group.values.extend_from_slice(value);
             ControlFlow::Continue(())
         },
     );
     if stopped.is_some() {
         return stopped;
     }
-    match current.take() {
-        Some(run) => flush(run, &mut f).break_value(),
-        None => None,
-    }
+    let at = current?;
+    group.rank();
+    f(at, &group).break_value()
 }

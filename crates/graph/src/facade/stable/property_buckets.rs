@@ -121,6 +121,19 @@ pub(crate) trait BucketedKey: Copy + Ord + Debug {
 /// Bucket bytes past which an owned bucket splits in two at a unit boundary.
 const SPLIT_BYTES: usize = 256;
 
+/// Whether a rewritten bucket stays within [`SPLIT_BYTES`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Fill {
+    Within,
+    Over,
+}
+
+impl Fill {
+    const fn of(len: usize) -> Self {
+        if len > SPLIT_BYTES { Self::Over } else { Self::Within }
+    }
+}
+
 /// An unpacked bucket id rest, in its first `BUCKET_LEN - 4` bytes.
 type RestBytes = [u8; TREE_KEY_MAX];
 
@@ -1016,13 +1029,16 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
     /// Writes `value` (already validated) under `key` and returns the value it replaced.
     pub(crate) fn insert(&mut self, key: K, value: Value) -> Option<Value> {
         let bucket = self.locate_for_write(key);
-        let replaced = self.insert_in(bucket, key, value);
-        self.split_if_full(bucket);
+        let (replaced, fill) = self.insert_in(bucket, key, value);
+        if fill == Fill::Over {
+            self.split_if_full(bucket);
+        }
         replaced
     }
 
-    /// [`Self::insert`] in `bucket`, the bucket `key`'s scope is written in.
-    fn insert_in(&mut self, bucket: TreeKey, key: K, value: Value) -> Option<Value> {
+    /// [`Self::insert`] in `bucket`, the bucket `key`'s scope is written in: the value it
+    /// replaced, and whether the bucket outgrew [`SPLIT_BYTES`].
+    fn insert_in(&mut self, bucket: TreeKey, key: K, value: Value) -> (Option<Value>, Fill) {
         let (header, encoded) = encoded(&value);
         let large = encoded.len() > INLINE_MAX;
         let wanted = (key.scope(), key.property_id().raw());
@@ -1080,8 +1096,10 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
         } else {
             None
         };
-        self.store(bucket, old_place, out.into_bytes());
-        previous.or(replaced_large)
+        let bytes = out.into_bytes();
+        let fill = Fill::of(bytes.len());
+        self.store(bucket, old_place, bytes);
+        (previous.or(replaced_large), fill)
     }
 
     /// Writes `values` (already validated), one rewrite for each run of them sharing a bucket,
@@ -1115,7 +1133,7 @@ impl<K: BucketedKey, M: Memory> PropertyBuckets<K, M> {
             // One property, or one written twice whose later value must win: one at a time.
             return values
                 .iter()
-                .map(|(key, value)| self.insert_in(bucket, *key, value.clone()))
+                .map(|(key, value)| self.insert_in(bucket, *key, value.clone()).0)
                 .collect();
         }
         // The new properties in bucket order, each with its place in `values`.
