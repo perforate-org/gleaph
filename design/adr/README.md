@@ -38,7 +38,6 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0036](0036-versioned-wasm-artifact-catalog.md) | Release manifests pin one compatible artifact set |
 | [0041](0041-router-graph-batch-mutation-dispatch.md) | Router-to-Graph mutation batches are transport aggregation, not atomic units |
 | [0049](0049-input-order-preserving-batch-graph-mutations.md) | Atomic insert is one ordered, single-shard, all-or-nothing request |
-| [0052](0052-per-label-adjacency-order-and-tombstone-reuse.md) | Edge labels are unordered unless the Graph Type asks for insertion order |
 | [0053](0053-prepared-query-codegen-and-client-runtime-boundary.md) | Prepared-query codegen emits typed wrappers over the SDK runtimes |
 | [0054](0054-provisioned-logical-graph-topology-and-resource-activation.md) | Graphs bootstrap indexless; derived indexes are added on demand |
 | [0055](0055-exact-scalar-types-at-router-api-boundary.md) | Router API values keep the exact GQL scalar type |
@@ -89,7 +88,6 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0133](0133-fiat-order-service-and-refund-policy.md) | Fiat orders live off-chain, and only an unused grant is reversed on-chain |
 | [0134](0134-deployment-suspension-and-termination.md) | Deployment shutdown is a reversible suspension, then a guarded deletion |
 | [0135](0135-pre-launch-format-version-policy.md) | Before launch, every format and contract has one version: 1 |
-| [0136](0136-lara-graph-replaces-ic-stable-lara.md) | lara-graph is the Graph shard's topology store |
 | [0137](0137-graph-journals-bounded-by-router-retired-watermark.md) | Graph mutation journals are bounded by the Router's retired watermark |
 | [0138](0138-provision-deletes-add-on-canisters.md) | Provision deletes add-on canisters; the Router drives the retry |
 | [0139](0139-virtual-memories-grow-in-doubling-extents.md) | Virtual memories grow in doubling extents from a per-region first extent |
@@ -110,3 +108,4 @@ Numbers are never reused, so gaps in the list are deleted ADRs.
 | [0156](0156-search-expands-to-neighbours-by-a-bounded-walk.md) | SEARCH expands its hits to their neighbours by a page rank push with a budget |
 | [0157](0157-search-reranks-its-hits-by-late-interaction.md) | SEARCH reranks its hits by late interaction over stored token vectors |
 | [0158](0158-a-paged-read-resumes-its-vertex-scan-from-a-cursor.md) | A paged read resumes its vertex scan from a cursor instead of skipping with OFFSET |
+| [0160](0160-lara-next-is-the-topology-store-and-names-edges-by-rank.md) | lara-next is the Graph shard's topology store, and an edge is named by its other end and rank |

@@ -1,6 +1,6 @@
 //! `GraphStore` `edge_insert` implementation.
 
-use crate::facade::topology::insert::{EdgeEnds, Placement};
+use crate::facade::topology::insert::EdgeEnds;
 use gleaph_graph_kernel::entry::{EdgeDirectedness, EdgeLabelId, PropertyId};
 use gleaph_graph_kernel::entry::{TaggedEdgeLabelId, VertexId};
 use gleaph_graph_kernel::index::IndexBuildSubject;
@@ -12,10 +12,8 @@ use super::adjacency::{EdgeInsertSpec, journal_edge_insert};
 use super::error::GraphStoreError;
 use super::handle::EdgeHandle;
 use super::helpers::{
-    edge_storage_label, lara_edge_placement, lara_label,
-    validate_edge_inline_property_bytes_for_label,
+    edge_storage_label, lara_label, validate_edge_inline_property_bytes_for_label,
 };
-use crate::edge_inline_property_schema::resolved_edge_label_with;
 use crate::facade::store::index_build_admission::{
     FencedTransition, PlannedBuildEnvelope, trap_post_fence_commit,
 };
@@ -25,7 +23,6 @@ use crate::property::inline_index_values;
 struct PreflightEdgeInsert {
     properties: Vec<(PropertyId, Value)>,
     label: TaggedEdgeLabelId,
-    placement: Placement,
     planned: Vec<PlannedBuildEnvelope>,
     needs_commit: bool,
     shard_id: u32,
@@ -66,10 +63,6 @@ impl GraphStore {
             })?;
         }
         let label = lara_label(edge_storage_label(catalog_label, directedness));
-        let placement = lara_edge_placement(
-            catalog_label
-                .and_then(|label| resolved_edge_label_with(None, label).map(|l| l.ordering)),
-        );
         // Fence plan BEFORE the LARA insert: decode the INLINE transitions and combine them with
         // the sidecar transitions (all prev=None for a fresh edge). Any Sealing membership
         // rejects before any canonical write; Building scopes are validated without reserving.
@@ -78,7 +71,6 @@ impl GraphStore {
         Ok(PreflightEdgeInsert {
             properties,
             label,
-            placement,
             planned,
             needs_commit,
             shard_id,
@@ -150,7 +142,6 @@ impl GraphStore {
         let PreflightEdgeInsert {
             properties,
             label,
-            placement,
             planned,
             needs_commit,
             shard_id,
@@ -177,7 +168,6 @@ impl GraphStore {
                 },
                 label,
                 inline_property_bytes,
-                placement,
             )?
         };
         let (canonical, moves) = canonical;
@@ -267,7 +257,6 @@ impl GraphStore {
         let PreflightEdgeInsert {
             properties,
             label,
-            placement,
             planned,
             needs_commit,
             shard_id,
@@ -286,7 +275,6 @@ impl GraphStore {
             },
             label,
             inline_property_bytes,
-            placement,
         )?;
         Self::apply_slot_moves(moves, mutation_id).unwrap_or_else(trap_post_fence_commit);
         let canonical = EdgeHandle::of_canonical(canonical);

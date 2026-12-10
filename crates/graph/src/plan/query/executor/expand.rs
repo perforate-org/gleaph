@@ -1,32 +1,26 @@
 //! Expand and `ExpandFilter` execution (CSR traversal, federation, equality index).
 
 use gleaph_graph_kernel::entry::TaggedEdgeLabelId;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::facade::topology::CanonicalEdgeOccurrence;
 use gleaph_graph_kernel::entry::EdgeOrientation;
 use gleaph_graph_kernel::entry::VertexId;
-use gleaph_graph_kernel::entry::{
-    Edge, EdgeDirectedness, EdgeLabelId, EdgeSlotIndex, EdgeTarget, VertexRef,
-};
+use gleaph_graph_kernel::entry::{Edge, EdgeSlotIndex, EdgeTarget, VertexRef};
 use gleaph_graph_kernel::federation::GlobalVertexId;
 use leaph_gql::types::{EdgeDirection, LabelExpr};
 use leaph_gql::{Value, value_to_index_key_bytes};
 use leaph_gql_planner::plan::{EdgeInlinePropertyPredicate, EdgeInlineVectorPredicate, PlanOp};
 use leaph_gql_planner::plan::{ScanValue, Str};
-use nohash_hasher::IntSet;
-use rapidhash::RapidHashSet;
 
 use super::super::error::PlanQueryError;
 use super::super::row::{Bound, PlanRow};
 use super::bindings::EdgeBinding;
 use super::{
-    EdgeSequenceOrder, PlanBinding, edge_to_projected_record, resolve_edge_equality_probe_payloads,
-    row_matches_all, vertex_binding_for_projection,
+    PlanBinding, edge_to_projected_record, resolve_edge_equality_probe_payloads, row_matches_all,
+    vertex_binding_for_projection,
 };
-use crate::facade::{EdgeHandle, GraphStore, GraphStoreError, canonical_undirected_owner};
-use crate::index::edge_lookup::{self, LocalEdgePosting};
-use crate::index::lookup::PropertyIndexLookup;
+use crate::facade::{EdgeHandle, GraphStore, canonical_undirected_owner};
 
 /// The fields `PlanOp::Expand` and `PlanOp::ExpandFilter` spell identically, in the shapes the bodies read.
 ///
@@ -157,49 +151,6 @@ pub(crate) fn expand_common(op: &PlanOp) -> ExpandCommon<'_> {
         far_group_var: far_group_var.as_ref(),
         path_var: path_var.as_ref(),
         emit_path_binding: *emit_path_binding,
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum CsrOffsetFastPath {
-    ForwardLabel(TaggedEdgeLabelId),
-    ForwardDirected,
-    ForwardUndirected,
-    ReverseLabel(TaggedEdgeLabelId),
-    ReverseDirected,
-}
-
-pub(crate) fn csr_offset_fast_path_for_expand(
-    direction: EdgeDirection,
-    label_id: Option<EdgeLabelId>,
-    sequence_order: EdgeSequenceOrder,
-) -> Option<CsrOffsetFastPath> {
-    if sequence_order != EdgeSequenceOrder::Descending {
-        return None;
-    }
-    match direction {
-        EdgeDirection::PointingRight => Some(match label_id {
-            Some(lid) => {
-                let storage = lid.pack(EdgeDirectedness::Directed);
-                CsrOffsetFastPath::ForwardLabel(TaggedEdgeLabelId::from_raw(storage.raw()))
-            }
-            None => CsrOffsetFastPath::ForwardDirected,
-        }),
-        EdgeDirection::PointingLeft => Some(match label_id {
-            Some(lid) => {
-                let storage = lid.pack(EdgeDirectedness::Directed);
-                CsrOffsetFastPath::ReverseLabel(TaggedEdgeLabelId::from_raw(storage.raw()))
-            }
-            None => CsrOffsetFastPath::ReverseDirected,
-        }),
-        EdgeDirection::Undirected => Some(match label_id {
-            Some(lid) => {
-                let storage = lid.pack(EdgeDirectedness::Undirected);
-                CsrOffsetFastPath::ForwardLabel(TaggedEdgeLabelId::from_raw(storage.raw()))
-            }
-            None => CsrOffsetFastPath::ForwardUndirected,
-        }),
-        _ => None,
     }
 }
 
@@ -338,35 +289,6 @@ pub(crate) fn expand_accepts_remote_dst(
     dst_property_projection: Option<&[Str]>,
 ) -> bool {
     !dst_only_prefilter && dst_property_projection.is_none_or(<[std::rc::Rc<str>]>::is_empty)
-}
-
-pub(crate) fn visit_csr_expand_fast_path<Visit>(
-    store: &GraphStore,
-    src_id: VertexId,
-    fast_path: CsrOffsetFastPath,
-    offset_remaining: &mut usize,
-    visit: Visit,
-) -> Result<Result<bool, PlanQueryError>, GraphStoreError>
-where
-    Visit: FnMut(Edge) -> Result<bool, PlanQueryError>,
-{
-    match fast_path {
-        CsrOffsetFastPath::ForwardLabel(label) => {
-            store.skip_then_visit_each_out_edge_for_label(src_id, label, offset_remaining, visit)
-        }
-        CsrOffsetFastPath::ForwardDirected => {
-            store.skip_then_visit_each_directed_out_edge(src_id, offset_remaining, visit)
-        }
-        CsrOffsetFastPath::ForwardUndirected => {
-            store.skip_then_visit_each_undirected_edge(src_id, offset_remaining, visit)
-        }
-        CsrOffsetFastPath::ReverseLabel(label) => {
-            store.skip_then_visit_each_in_edge_for_label(src_id, label, offset_remaining, visit)
-        }
-        CsrOffsetFastPath::ReverseDirected => {
-            store.skip_then_visit_each_directed_in_edge(src_id, offset_remaining, visit)
-        }
-    }
 }
 
 /// One vertex as a pattern variable denotes it: local to this shard, or a remote vertex reached
@@ -563,32 +485,7 @@ fn edge_matches_indexed_equality(
         .any(|expected| actual_bytes.as_deref() == Some(expected.as_slice())))
 }
 
-pub(crate) enum EdgeEqualityStreamFilter {
-    None,
-    NoMatches,
-    /// Fast path when all postings share one label: [`equality_index_edge_key`]s.
-    IndexedSingleLabel {
-        label_id: u16,
-        edges: RapidHashSet<u128>,
-    },
-    /// Fallback when postings span multiple labels: `(owner, label, target, slot)`.
-    IndexedMultiLabel(BTreeSet<(u32, u16, u32, u32)>),
-    StoreLookup {
-        property_id: gleaph_graph_kernel::entry::PropertyId,
-        /// Encoded equality payloads; a stream edge matches when its stored bytes
-        /// equal any payload (one element for plain equality bounds, one per
-        /// element for IN-list bounds).
-        expected_any: Vec<Vec<u8>>,
-    },
-}
-
-/// An edge's owner, target and slot in one key, for a set of postings that share a label.
-#[inline]
-fn equality_index_edge_key(owner: VertexId, target: VertexRef, slot_index: u32) -> u128 {
-    u128::from(u32::from(owner)) << 64 | u128::from(target.raw()) << 32 | u128::from(slot_index)
-}
-
-/// The key [`EdgeEqualityStreamFilter::IndexedMultiLabel`] holds for `handle`.
+/// An edge's owner, label, target and slot: the key a set of index postings is matched by.
 fn equality_index_multi_key(handle: EdgeHandle) -> (u32, u16, u32, u32) {
     (
         u32::from(handle.owner_vertex_id),
@@ -596,154 +493,6 @@ fn equality_index_multi_key(handle: EdgeHandle) -> (u32, u16, u32, u32) {
         handle.target.raw(),
         handle.slot_index.raw(),
     )
-}
-
-pub(crate) fn edge_equality_stream_filter(
-    index: Option<&dyn PropertyIndexLookup>,
-    execution: &crate::gql_execution_context::GqlExecutionContext,
-    indexed_edge_equality: Option<&(Str, ScanValue)>,
-    parameters: &BTreeMap<String, Value>,
-    edge_label_id: Option<u16>,
-) -> Result<EdgeEqualityStreamFilter, PlanQueryError> {
-    let Some((property, scan_value)) = indexed_edge_equality else {
-        return Ok(EdgeEqualityStreamFilter::None);
-    };
-    let Some(property_id) = execution.resolved_property_id(property.as_ref()) else {
-        return Ok(EdgeEqualityStreamFilter::NoMatches);
-    };
-    // An IN-list bound unions one equality probe per element; every other scan
-    // value probes exactly one bound. Elements resolve independently so a
-    // missing parameter fails closed instead of narrowing the filter silently.
-    let probes = resolve_edge_equality_probe_payloads(scan_value, parameters)?;
-    let expected_any: Vec<Vec<u8>> = probes.into_iter().flatten().collect();
-    if expected_any.is_empty() {
-        return Ok(EdgeEqualityStreamFilter::NoMatches);
-    }
-    let postings = if expected_any.len() == 1 {
-        edge_lookup::lookup_edge_equal_local_sync(
-            index,
-            property_id,
-            &expected_any[0],
-            edge_label_id,
-        )?
-    } else {
-        edge_lookup::lookup_edge_equal_union_local(
-            index,
-            property_id,
-            &expected_any,
-            edge_label_id,
-        )?
-    };
-    if postings.is_empty() {
-        if index.is_some() {
-            return Ok(EdgeEqualityStreamFilter::NoMatches);
-        }
-        return Ok(EdgeEqualityStreamFilter::StoreLookup {
-            property_id,
-            expected_any,
-        });
-    }
-    stream_filter_from_postings(&postings)
-}
-
-fn stream_filter_from_postings(
-    postings: &[LocalEdgePosting],
-) -> Result<EdgeEqualityStreamFilter, PlanQueryError> {
-    let mut labels = IntSet::default();
-    let mut edges = RapidHashSet::default();
-    for posting in postings {
-        labels.insert(posting.label_id);
-        edges.insert(equality_index_edge_key(
-            posting.owner_vertex_id,
-            posting.target,
-            posting.slot_index,
-        ));
-    }
-    if labels.len() == 1 {
-        let label_id = *labels.iter().next().expect("non-empty labels");
-        Ok(EdgeEqualityStreamFilter::IndexedSingleLabel { label_id, edges })
-    } else {
-        let heterogeneous = postings
-            .iter()
-            .map(|posting| equality_index_multi_key(posting.handle()))
-            .collect();
-        Ok(EdgeEqualityStreamFilter::IndexedMultiLabel(heterogeneous))
-    }
-}
-
-/// Whether the edge `handle` names, read from `probe_vertex_id` along `direction`, passes
-/// `filter`.
-pub(crate) fn edge_matches_stream_filter(
-    store: &GraphStore,
-    filter: &EdgeEqualityStreamFilter,
-    direction: EdgeDirection,
-    probe_vertex_id: VertexId,
-    handle: EdgeHandle,
-) -> Result<bool, PlanQueryError> {
-    let reverse_side = matches!(
-        direction,
-        EdgeDirection::PointingLeft | EdgeDirection::Undirected
-    );
-    match filter {
-        EdgeEqualityStreamFilter::None => Ok(true),
-        EdgeEqualityStreamFilter::NoMatches => Ok(false),
-        EdgeEqualityStreamFilter::IndexedSingleLabel {
-            label_id: expected,
-            edges,
-        } => {
-            if handle.label_id.raw() != *expected {
-                return Ok(false);
-            }
-            let key = |handle: EdgeHandle| {
-                equality_index_edge_key(
-                    handle.owner_vertex_id,
-                    handle.target,
-                    handle.slot_index.raw(),
-                )
-            };
-            if edges.contains(&key(handle)) {
-                return Ok(true);
-            }
-            Ok(reverse_side && edges.contains(&key(store.canonical_edge_handle(handle))))
-        }
-        EdgeEqualityStreamFilter::IndexedMultiLabel(edges) => {
-            if edges.contains(&equality_index_multi_key(handle)) {
-                return Ok(true);
-            }
-            Ok(reverse_side
-                && edges.contains(&equality_index_multi_key(
-                    store.canonical_edge_handle(handle),
-                )))
-        }
-        EdgeEqualityStreamFilter::StoreLookup {
-            property_id,
-            expected_any,
-        } => {
-            let actual = if direction == EdgeDirection::PointingRight {
-                store.edge_property_at_canonical_handle(handle, *property_id)
-            } else {
-                let occurrence = canonical_edge_occurrence_for_slot(
-                    probe_vertex_id,
-                    direction,
-                    handle.label_id,
-                    handle.row_target(probe_vertex_id),
-                    handle.slot_index,
-                )?;
-                store.edge_property(occurrence, *property_id)?
-            };
-            let Some(actual) = actual else {
-                return Ok(false);
-            };
-            let actual_bytes = value_to_index_key_bytes(&actual).map_err(|_| {
-                PlanQueryError::InvalidExpressionValue {
-                    expression: "indexed edge equality value encoding".to_owned(),
-                }
-            })?;
-            Ok(expected_any
-                .iter()
-                .any(|expected| actual_bytes.as_deref() == Some(expected.as_slice())))
-        }
-    }
 }
 
 mod candidates;
@@ -761,5 +510,5 @@ mod execute;
 mod label_expr;
 mod var_len;
 pub(crate) use execute::execute_expand;
-pub(crate) use label_expr::{edge_binding_matches_label_expr, edge_matches_label_expr};
+pub(crate) use label_expr::edge_binding_matches_label_expr;
 pub(crate) use var_len::{VarLenEnv, collect_var_len_expand_rows, execute_var_len_expand};

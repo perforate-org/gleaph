@@ -18,11 +18,11 @@ tie them together.
 4. Index postings and Router label stats are projections of shard state. A vertex delete removes
    its postings before the vertex goes, and a stale posting is a sync bug, not something readers
    filter at query time.
-5. An edge's global id names a slot in its owner's label bucket and is not stable across
-   compaction, so an encoded edge id is not a durable key.
+5. An edge's global id names its rank among its parallel edges, which inserting or deleting one
+   of them changes, so an encoded edge id is not a durable key.
 6. Property and label names resolve to ids only on the Router, per graph
    ([ADR 0018](../adr/0018-graph-scoped-label-property-catalogs.md)); shards store ids, never
    names.
-7. The topology store (`lara-graph`) knows nothing of global ids or routing; federation semantics
+7. The topology store (`lara-next`) knows nothing of global ids or routing; federation semantics
    live in `gleaph-graph` and `gleaph-router`
-   ([ADR 0136](../adr/0136-lara-graph-replaces-ic-stable-lara.md)).
+   ([ADR 0160](../adr/0160-lara-next-is-the-topology-store-and-names-edges-by-rank.md)).

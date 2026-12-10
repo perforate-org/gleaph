@@ -44,13 +44,11 @@ use crate::index::lookup::PropertyIndexLookup;
 use crate::plan::expr_evaluator::truthy;
 use candid::Principal;
 use context::{ExecuteCtx, QueryExprEvaluator};
-use gleaph_graph_kernel::entry::EdgeOrder;
 use gleaph_graph_kernel::entry::VertexId;
 use gleaph_graph_kernel::federation::{ElementIdEncodingKey, GlobalVertexId};
-use gleaph_graph_kernel::gql_dialect::INSERTION;
-use gleaph_graph_kernel::plan_exec::{EdgeOrderingPolicy, SearchChainReceiptRecord};
+use gleaph_graph_kernel::plan_exec::SearchChainReceiptRecord;
 use leaph_gql::Value;
-use leaph_gql::ast::{Expr, ExprKind, ObjectName, OrderByClause, SortDirection};
+use leaph_gql::ast::{Expr, OrderByClause};
 use leaph_gql::types::EdgeDirection;
 use leaph_gql_planner::OutputSchema;
 use leaph_gql_planner::collect_expr_variables;
@@ -348,22 +346,6 @@ pub async fn execute_plan_query(
         &super::materialize::PlanQueryBindings { rows: bindings },
         plan.output(),
     )
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum EdgeSequenceOrder {
-    #[default]
-    Ascending,
-    Descending,
-}
-
-impl From<EdgeSequenceOrder> for EdgeOrder {
-    fn from(value: EdgeSequenceOrder) -> Self {
-        match value {
-            EdgeSequenceOrder::Ascending => Self::Ascending,
-            EdgeSequenceOrder::Descending => Self::Descending,
-        }
-    }
 }
 
 pub(crate) fn vertex_binding_for_projection(
@@ -708,174 +690,6 @@ pub(crate) fn topk_ordered_input(
             .skip(offset)
             .take(k)
             .collect())
-    }
-}
-
-pub(crate) fn insertion_order_after_expand(
-    ops: &[PlanOp],
-    expand_idx: usize,
-    edge_var: &str,
-    execution: &GqlExecutionContext,
-    fixed_label: Option<&str>,
-) -> Result<EdgeSequenceOrder, PlanQueryError> {
-    for op in &ops[expand_idx + 1..] {
-        match op {
-            PlanOp::Sort { order_by } | PlanOp::TopK { order_by, .. } => {
-                let Some((sort_edge_var, order)) = insertion_order_sort(order_by) else {
-                    continue;
-                };
-                if sort_edge_var != edge_var {
-                    continue;
-                }
-                let Some(label) = fixed_label else {
-                    return Err(PlanQueryError::InsertionOrder {
-                        message: format!(
-                            "ORDER BY INSERTION({sort_edge_var}) requires a single fixed edge label"
-                        ),
-                    });
-                };
-                // ADR 0052: the capability must be declared in the Graph Type. A label whose
-                // resolved policy is not `Insertion` (including a label absent from the wire
-                // table) fails closed instead of silently using physical slot order.
-                if !matches!(
-                    execution.resolved_edge_label_ordering(label),
-                    Some(EdgeOrderingPolicy::Insertion)
-                ) {
-                    return Err(PlanQueryError::InsertionOrder {
-                        message: format!(
-                            "ORDER BY INSERTION({sort_edge_var}) requires edge label '{label}' to be declared ORDER BY INSERTION in its Graph Type"
-                        ),
-                    });
-                }
-                return Ok(order);
-            }
-            PlanOp::Expand { edge, .. } | PlanOp::ExpandFilter { edge, .. }
-                if edge.as_ref() == edge_var =>
-            {
-                break;
-            }
-            PlanOp::OptionalMatch { sub_plan } if ops_bind_edge_variable(sub_plan, edge_var) => {
-                break;
-            }
-            PlanOp::Aggregate { .. }
-            | PlanOp::ShortestPath { .. }
-            | PlanOp::HashJoin { .. }
-            | PlanOp::CartesianProduct { .. }
-            | PlanOp::Materialize { .. } => break,
-            _ => {}
-        }
-    }
-    Ok(EdgeSequenceOrder::Ascending)
-}
-
-fn previous_op_binds_edge(ops: &[PlanOp], op_idx: usize, edge_var: &str) -> bool {
-    for op in ops[..op_idx].iter().rev() {
-        match op {
-            PlanOp::Expand { edge, .. } | PlanOp::ExpandFilter { edge, .. } => {
-                if edge.as_ref() == edge_var {
-                    return true;
-                }
-                // A different edge variable (or an unnamed edge) does not invalidate
-                // earlier bindings; keep scanning backwards for the target variable.
-            }
-            PlanOp::OptionalMatch { sub_plan } if ops_bind_edge_variable(sub_plan, edge_var) => {
-                return false;
-            }
-            PlanOp::Aggregate { .. }
-            | PlanOp::ShortestPath { .. }
-            | PlanOp::HashJoin { .. }
-            | PlanOp::CartesianProduct { .. }
-            | PlanOp::Materialize { .. } => return false,
-            _ => {}
-        }
-    }
-    false
-}
-
-/// Whether an operation sequence can overwrite a named edge binding from an outer row.
-///
-/// `OptionalMatch` executes its sub-plan against each input row and preserves that input row on a
-/// miss. It therefore does not invalidate an outer edge binding unless its sub-plan itself binds
-/// the same name. Insertion-order lowering uses this distinction so `ORDER BY INSERTION(e)` remains
-/// Graph-owned ordering rather than falling through to generic expression evaluation.
-fn ops_bind_edge_variable(ops: &[PlanOp], edge_var: &str) -> bool {
-    ops.iter().any(|op| op_binds_edge_variable(op, edge_var))
-}
-
-fn op_binds_edge_variable(op: &PlanOp, edge_var: &str) -> bool {
-    match op {
-        PlanOp::Expand {
-            edge,
-            emit_edge_binding,
-            ..
-        }
-        | PlanOp::ExpandFilter {
-            edge,
-            emit_edge_binding,
-            ..
-        }
-        | PlanOp::ShortestPath {
-            edge,
-            emit_edge_binding,
-            ..
-        } => *emit_edge_binding && edge.as_ref() == edge_var,
-        PlanOp::EdgeIndexScan { variable, .. } => variable.as_ref() == edge_var,
-        PlanOp::WorstCaseOptimalJoin { edges, .. } => {
-            edges.iter().any(|edge| edge.variable.as_ref() == edge_var)
-        }
-        PlanOp::OptionalMatch { sub_plan }
-        | PlanOp::UseGraph {
-            sub_plan: Some(sub_plan),
-            ..
-        } => ops_bind_edge_variable(sub_plan, edge_var),
-        PlanOp::HashJoin { left, right, .. } | PlanOp::CartesianProduct { left, right } => {
-            ops_bind_edge_variable(left, edge_var) || ops_bind_edge_variable(right, edge_var)
-        }
-        PlanOp::InlineProcedureCall { sub_plan, .. } => {
-            ops_bind_edge_variable(sub_plan.ops(), edge_var)
-        }
-        PlanOp::SetOperation { right, .. } => ops_bind_edge_variable(right.ops(), edge_var),
-        _ => false,
-    }
-}
-
-pub(crate) fn insertion_order_sort(
-    order_by: &OrderByClause,
-) -> Option<(String, EdgeSequenceOrder)> {
-    let [item] = order_by.items.as_slice() else {
-        return None;
-    };
-    if item.null_order.is_some() {
-        return None;
-    }
-    let order = match item.direction {
-        Some(SortDirection::Asc | SortDirection::Ascending) => EdgeSequenceOrder::Ascending,
-        Some(SortDirection::Desc | SortDirection::Descending) => EdgeSequenceOrder::Descending,
-        None => EdgeSequenceOrder::Ascending,
-    };
-    let ExprKind::FunctionCall {
-        name,
-        args,
-        distinct,
-    } = &item.expr.kind
-    else {
-        return None;
-    };
-    if !is_insertion_call(name, *distinct) || args.len() != 1 {
-        return None;
-    }
-    sequence_arg_edge_var(&args[0]).map(|edge_var| (edge_var, order))
-}
-
-fn is_insertion_call(name: &ObjectName, distinct: bool) -> bool {
-    !distinct && INSERTION.matches_ascii_case_insensitive(&name.parts)
-}
-
-fn sequence_arg_edge_var(expr: &Expr) -> Option<String> {
-    match &expr.kind {
-        ExprKind::Paren(inner) => sequence_arg_edge_var(inner),
-        ExprKind::Variable(v) => Some(v.clone()),
-        _ => None,
     }
 }
 

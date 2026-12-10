@@ -73,25 +73,12 @@ RETURN b, e.distance
 `GLEAPH.VECTOR.DOT(e, $q) >= t` score an edge's inline bytes as a vector. They are accepted only where
 the planner can fuse them into a fixed-label expansion; they are not vertex embedding search.
 
-## Edge insertion order
+## Edge order
 
-```gql
-CREATE GRAPH TYPE Social {
-  DIRECTED EDGE FeedMembership LABEL IN_PUBLIC_FEED ORDER BY INSERTION
-    CONNECTING (User) -> (Post)
-}
-
-MATCH (u)-[e:IN_PUBLIC_FEED]->(p)
-RETURN p
-ORDER BY INSERTION(e) DESC
-```
-
-`ORDER BY INSERTION` in a graph type lets one edge label keep insertion order
-([ADR 0052](../adr/0052-per-label-adjacency-order-and-tombstone-reuse.md)). `ORDER BY INSERTION(e)`
-asks for that order; it is not a stored property. It requires one fixed label declared that way, and
-is rejected for unordered labels, ambiguous label expressions, or an edge binding a subplan
-overwrote, rather than returning physical slot order. Ordering by time stays ordinary property
-ordering (`ORDER BY e.created_at DESC`).
+Edges keep no insertion order
+([ADR 0160](../adr/0160-lara-next-is-the-topology-store-and-names-edges-by-rank.md)): a graph type
+that declares `ORDER BY` on an edge is refused. Order edges by a property instead
+(`ORDER BY e.created_at DESC`).
 
 ## Changing a graph type
 

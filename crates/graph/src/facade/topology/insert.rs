@@ -11,16 +11,6 @@ use super::counterpart::CanonicalHalf;
 use super::parallel::{self, Group};
 use super::{Bucket, Half, Store, TopologyError, node, vertex_of, with_graph_mut};
 
-/// Where a label's inserts go.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Placement {
-    /// `ORDER BY INSERTION` labels, whose edges read in insertion order.
-    Append,
-    /// Labels whose order means nothing.
-    #[default]
-    ReuseHoles,
-}
-
 /// The two ends of a new edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EdgeEnds {
@@ -94,7 +84,6 @@ pub(crate) fn insert_edge(
     ends: EdgeEnds,
     label: TaggedEdgeLabelId,
     value: &[u8],
-    _placement: Placement,
 ) -> Result<(CanonicalHalf, SlotMoves), TopologyError> {
     let store_label = Label::new(label.label_index());
     let width = u16::try_from(value.len()).map_err(|_| TopologyError::WrongValueLength {

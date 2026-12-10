@@ -56,7 +56,7 @@ impl GraphStore {
         Ok(())
     }
 
-    /// Detach-delete: resumable vertex purge (ADR 0021, ADR 0136).
+    /// Detach-delete: resumable vertex purge (ADR 0021, ADR 0160).
     ///
     /// Clears the vertex's own sidecars, marks it pending-purge so the read gate hides its
     /// surviving edges, marks it detaching in the store in O(1) (it takes no new edges and reads

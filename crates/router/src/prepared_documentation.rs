@@ -708,7 +708,7 @@ mod tests {
              RETURN p.demo_id AS post_id, parent.demo_id AS parent_post_id, \
              parent_author.name AS parent_author_name, parent.body AS parent_body, \
              parent.created_at AS parent_created_at, author.name AS author_name, \
-             p.body AS body, p.created_at AS created_at ORDER BY INSERTION(e) DESC \
+             p.body AS body, p.created_at AS created_at ORDER BY p.created_at DESC \
              LIMIT 20 OFFSET $offset",
         )
         .expect("query should parse");
@@ -767,7 +767,7 @@ mod tests {
         let program = leaph_gql::parser::parse(
             "MATCH (p:Post)<-[:POSTED]-(author:User) \
              RETURN p.demo_id AS post_id, author.name AS author_name, p.body AS body, \
-             p.created_at AS created_at ORDER BY INSERTION(e) DESC LIMIT 20 OFFSET $offset",
+             p.created_at AS created_at ORDER BY p.created_at DESC LIMIT 20 OFFSET $offset",
         )
         .expect("timeline query should parse");
         let mut operation = operation();
@@ -817,7 +817,7 @@ mod tests {
              RETURN p.demo_id AS post_id, parent.demo_id AS parent_post_id, \
              parent_author.name AS parent_author_name, parent.body AS parent_body, \
              parent.created_at AS parent_created_at, author.name AS author_name, \
-             p.body AS body, p.created_at AS created_at ORDER BY INSERTION(e) DESC \
+             p.body AS body, p.created_at AS created_at ORDER BY p.created_at DESC \
              LIMIT 20 OFFSET $offset",
         )
         .expect("home feed query should parse");
@@ -925,7 +925,7 @@ mod tests {
                  RETURN p.demo_id AS post_id, parent.demo_id AS parent_post_id, \
                  parent_author.name AS parent_author_name, parent.body AS parent_body, \
                  parent.created_at AS parent_created_at, author.name AS author_name, \
-                 p.body AS body, p.created_at AS created_at ORDER BY INSERTION(e) DESC \
+                 p.body AS body, p.created_at AS created_at ORDER BY p.created_at DESC \
                  LIMIT 20 OFFSET $offset",
                 &[
                     ("post_id", false),
@@ -959,7 +959,7 @@ mod tests {
                  RETURN p.demo_id AS post_id, parent.demo_id AS parent_post_id, \
                  parent_author.name AS parent_author_name, parent.body AS parent_body, \
                  parent.created_at AS parent_created_at, author.name AS author_name, \
-                 p.body AS body, p.created_at AS created_at ORDER BY INSERTION(e) DESC \
+                 p.body AS body, p.created_at AS created_at ORDER BY p.created_at DESC \
                  LIMIT 20 OFFSET $offset",
                 &[
                     ("post_id", false),
@@ -1014,7 +1014,7 @@ mod tests {
                  RETURN p.demo_id AS post_id, parent.demo_id AS parent_post_id, \
                  parent_author.name AS parent_author_name, parent.body AS parent_body, \
                  parent.created_at AS parent_created_at, author.name AS author_name, \
-                 p.body AS body, p.created_at AS created_at ORDER BY INSERTION(e) DESC \
+                 p.body AS body, p.created_at AS created_at ORDER BY p.created_at DESC \
                  LIMIT 20 OFFSET $offset",
                 &[
                     ("post_id", false),

@@ -28,13 +28,13 @@ use super::{
 use crate::facade::GraphStore;
 use crate::gql_execution_context::GqlExecutionContext;
 use crate::plan::query::error::PlanQueryError;
+use crate::plan::query::executor::PlanBinding;
 use crate::plan::query::executor::bindings::EdgeBinding;
 use crate::plan::query::executor::context::QueryExprEvaluator;
 use crate::plan::query::executor::eval::try_read_inline_edge_property;
 use crate::plan::query::executor::expand::{
     ExpandDst, edge_binding_matches_label_expr, expand_candidates_into,
 };
-use crate::plan::query::executor::{EdgeSequenceOrder, PlanBinding};
 use crate::plan::query::row::PlanRow;
 
 /// Pre-validates `COST BY e.property` for a concrete edge label.
@@ -595,7 +595,6 @@ pub(crate) fn weighted_shortest_paths_between(
                         execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
-                        sequence_order: EdgeSequenceOrder::Ascending,
                     },
                     crate::plan::query::executor::expand::CandidateFilters {
                         indexed_edge_equality: None,
@@ -778,7 +777,6 @@ fn weighted_shortest_k_paths_between(
                         execution: &GqlExecutionContext::default(),
                         src_id: current,
                         direction,
-                        sequence_order: EdgeSequenceOrder::Ascending,
                     },
                     crate::plan::query::executor::expand::CandidateFilters {
                         indexed_edge_equality: None,

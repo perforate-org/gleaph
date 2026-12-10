@@ -35,10 +35,9 @@ domain) fails closed or falls back to a scan; it never narrows or widens the res
   relation, so the rest of the plan (including a global aggregate) still runs; a `SEARCH` that reaches
   the Graph without one fails closed. Filtered search collects a bounded candidate set from the
   Property Index and errors rather than truncating when the bound is exceeded.
-- **Resolved edge labels.** Ordering policy and inline property schema are Router-owned
-  ([ADR 0008](../adr/0008-edge-inline-property-profile-router-ssot.md),
-  [ADR 0052](../adr/0052-per-label-adjacency-order-and-tombstone-reuse.md)) and reach the Graph with
-  each plan. The Graph validates them but never persists or infers them. An inline property is read
+- **Resolved edge labels.** Inline property schema is Router-owned
+  ([ADR 0008](../adr/0008-edge-inline-property-profile-router-ssot.md)) and reaches the Graph with
+  each plan. The Graph validates it but never persists or infers it. An inline property is read
   only from the edge's inline bytes, and malformed bytes fail closed rather than falling back to the
   sidecar property store.
 

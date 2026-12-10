@@ -59,10 +59,6 @@ The **Graph** a caller's query targets when its program names no graph.
 The **Graph** a query runs against, after session settings, `USE GRAPH` and the **Home graph**
 are applied.
 
-**Insertion-ordered label**:
-An edge label whose **Graph Type** declares `ORDER BY INSERTION`, so its edges keep the order in
-which they were inserted; other labels have no defined order.
-
 **Inline property**:
 The one property of an edge label stored next to the edge itself rather than with the edge's other
 properties, required on every edge of that label.

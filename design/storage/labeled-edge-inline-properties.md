@@ -15,7 +15,7 @@ Router owns the inline schema and sends it with every operation
   cost) goes through one inline-aware read, so the precedence and fail-closed rules hold everywhere.
   A `COST BY` property that is not the label's inline property fails before any adjacency is read.
 - A label's byte width is fixed on first use; every edge of the label stores the same width
-  ([ADR 0136](../adr/0136-lara-graph-replaces-ic-stable-lara.md)).
+  ([ADR 0160](../adr/0160-lara-next-is-the-topology-store-and-names-edges-by-rank.md)).
 - Struct fields are decoded in declaration order into a GQL record; an unknown nested field reads
   as `NULL`. Indexed struct leaves share the dotted-path property domain
   ([ADR 0073](../adr/0073-vertex-nested-property-indexes-share-dotted-path-domain.md)) and their

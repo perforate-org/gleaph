@@ -1,4 +1,4 @@
-//! The store's vertices: lara-next nodes, one to one (ADR 0136). Ids are dense in
+//! The store's vertices: lara-next nodes, one to one (ADR 0160). Ids are dense in
 //! creation order and never reused; a vertex keeps no row of its own, only a state.
 
 use gleaph_graph_kernel::entry::VertexId;

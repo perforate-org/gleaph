@@ -36,9 +36,6 @@ pub(crate) fn check_graph_allows(
     }
     crate::facade::store::vertex_column_types(&current)?;
     RouterStore::preflight_graph_type_vocabulary(graph_id, &current)?;
-    super::graph_type_catalog::reject_changed_policies_with_live_edges(
-        store, graph_id, before, &current,
-    )?;
     Ok(current)
 }
 

@@ -6,9 +6,7 @@
 
 use core::ops::{ControlFlow, Range};
 
-use gleaph_graph_kernel::entry::{
-    Edge, EdgeDirectedness, EdgeOrder, EdgeOrientation, TaggedEdgeLabelId, VertexId,
-};
+use gleaph_graph_kernel::entry::{Edge, EdgeOrder, EdgeOrientation, TaggedEdgeLabelId, VertexId};
 use lara_next::{Direction, NodeId};
 
 use super::parallel::{self, Group};
@@ -198,73 +196,6 @@ fn buckets(graph: &Store, vertex: NodeId, direction: Direction) -> Vec<Bucket> {
         .into_iter()
         .map(|label| Bucket { label, direction })
         .collect()
-}
-
-/// Which buckets [`skip_then_visit`] walks: one label's, or every label's of one directedness.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SkipScope {
-    Label(TaggedEdgeLabelId),
-    Directedness(EdgeDirectedness),
-}
-
-/// Skips `offset_remaining` edges of `vertex_id` on `side` within `scope`, walking labels and
-/// edges descending, then calls `visit` with each later one, with its inline values, until it
-/// returns `Ok(true)` (stop) or an error. `offset_remaining` counts down across calls, so one
-/// OFFSET spans several vertices; a whole bucket is skipped by its degree, without reading its
-/// edges. Returns `Ok(true)` when `visit` stopped the walk and `Ok(false)` when the edges ran out.
-pub(crate) fn skip_then_visit<Visit, Err>(
-    vertex_id: VertexId,
-    side: EdgeOrientation,
-    scope: SkipScope,
-    offset_remaining: &mut usize,
-    mut visit: Visit,
-) -> Result<Result<bool, Err>, TopologyError>
-where
-    Visit: FnMut(Edge) -> Result<bool, Err>,
-{
-    let vertex = node(vertex_id);
-    Ok(with_graph(|graph| {
-        let mut walk = match scope {
-            SkipScope::Label(label) => vec![Bucket::of(side, label)],
-            SkipScope::Directedness(directedness) => {
-                let direction = match directedness {
-                    EdgeDirectedness::Undirected => Direction::Undirected,
-                    EdgeDirectedness::Directed => directed(side),
-                };
-                buckets(graph, vertex, direction)
-            }
-        };
-        walk.reverse();
-        for bucket in walk {
-            let degree = graph.degree(vertex, bucket.label, bucket.direction) as usize;
-            if *offset_remaining >= degree {
-                *offset_remaining -= degree;
-                continue;
-            }
-            let (label, _) = bucket.tagged();
-            let stopped = each_edge(
-                graph,
-                vertex,
-                bucket,
-                EdgeOrder::Descending,
-                |other, rank, value| {
-                    if *offset_remaining > 0 {
-                        *offset_remaining -= 1;
-                        return ControlFlow::Continue(());
-                    }
-                    match visit(edge_of(label, other, rank, value)) {
-                        Ok(false) => ControlFlow::Continue(()),
-                        Ok(true) => ControlFlow::Break(Ok(true)),
-                        Err(error) => ControlFlow::Break(Err(error)),
-                    }
-                },
-            );
-            if let Some(outcome) = stopped {
-                return outcome;
-            }
-        }
-        Ok(false)
-    }))
 }
 
 /// Which of a vertex's edges [`visit_all`] walks, under every label.

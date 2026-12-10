@@ -572,7 +572,7 @@ mod tests {
     use super::super::super::stable::vertex_properties::VertexPropertyStoreError;
     use super::super::helpers::{edge_storage_label, lara_label};
     use super::*;
-    use crate::facade::topology::insert::{EdgeEnds, Placement};
+    use crate::facade::topology::insert::EdgeEnds;
     use gleaph_graph_kernel::entry::EdgeDirectedness;
 
     #[derive(Clone, Debug)]
@@ -620,7 +620,6 @@ mod tests {
             },
             label,
             &[],
-            Placement::ReuseHoles,
         )
         .unwrap()
         .0;

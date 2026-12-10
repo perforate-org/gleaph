@@ -1,11 +1,9 @@
 //! GQL graph type catalog on router stable memory (ADR 0013).
 
 use std::collections::BTreeMap;
-use std::collections::BTreeSet;
 
 use gleaph_graph_catalog::{CatalogError, GraphNameLookup, object_name_key};
 use gleaph_graph_kernel::entry::GraphId;
-use gleaph_graph_kernel::plan_exec::EdgeOrderingPolicy;
 use leaph_gql::ast::{
     AlteredType, GraphTypeDefinition, GraphTypeElement, GraphTypeSpec, Statement, StatementBlock,
 };
@@ -69,14 +67,14 @@ pub(crate) fn apply_catalog_statement_block(
             Statement::CreateGraph(create) => {
                 if let Some(GraphTypeSpec::Inline(definition)) = &create.graph_type {
                     validate_inline_graph_type_schemas(definition)?;
-                    validate_edge_ordering_policies(definition)?;
+                    refuse_edge_storage_order(definition)?;
                 }
             }
             Statement::CreateGraphType(create) => {
                 // A `LIKE` / `COPY OF` source has no definition to validate; the catalog rejects it.
                 if let Some(definition) = create.nested_definition() {
                     validate_inline_graph_type_schemas(definition)?;
-                    validate_edge_ordering_policies(definition)?;
+                    refuse_edge_storage_order(definition)?;
                 }
             }
             _ => {}
@@ -149,7 +147,7 @@ pub(crate) fn preflight_alter_graph_types(
         let after = leaph_gql::validate::alter_graph_type(&before, &alter.alterations)
             .map_err(|error| RouterError::InvalidArgument(error.to_string()))?;
         validate_inline_graph_type_schemas(&after)?;
-        validate_edge_ordering_policies(&after)?;
+        refuse_edge_storage_order(&after)?;
         for graph_id in &bound {
             RouterStore::preflight_graph_type_vocabulary(*graph_id, &after)?;
             super::graph_type_change::check_graph_allows(
@@ -212,112 +210,34 @@ fn current_definition(
     }
 }
 
-/// Validates the per-label ordering policy declarations of a Graph Type definition
-/// (ADR 0052): every `ORDER BY` key must be `INSERTION`, and a runtime label
-/// declared by multiple edge elements must not carry conflicting policies. Runs
-/// before any catalog mutation so an invalid definition fails closed without
-/// partial state.
-pub(crate) fn validate_edge_ordering_policies(
+/// Refuses an edge declaration's `ORDER BY` clause: a graph keeps an owner's edges by target and
+/// value, with no insertion order to keep, so no storage order can be declared. A query orders
+/// edges by a property instead, such as a timestamp. Runs before any catalog mutation so the
+/// definition fails closed without partial state.
+pub(crate) fn refuse_edge_storage_order(
     definition: &GraphTypeDefinition,
 ) -> Result<(), RouterError> {
-    let mut declared: BTreeMap<&str, Option<&str>> = BTreeMap::new();
     for element in &definition.elements {
         let GraphTypeElement::Edge(edge) = element else {
             continue;
         };
-        let Some(label_set) = edge.label_set.as_ref() else {
-            if edge.storage_order.is_some() {
-                return Err(RouterError::InvalidArgument(
-                    "edge ORDER BY clause requires LABEL(S) in the same declaration".into(),
-                ));
-            }
-            continue;
-        };
-        let key = edge
-            .storage_order
-            .as_ref()
-            .map(|clause| clause.key.as_str());
-        for label in &label_set.labels {
-            if let Some(prev) = declared.insert(label.as_str(), key)
-                && prev != key
-            {
-                return Err(RouterError::InvalidArgument(format!(
-                    "edge label '{label}' is declared with conflicting ORDER BY policies"
-                )));
-            }
-            if let Some(k) = key
-                && k != "INSERTION"
-            {
-                return Err(RouterError::InvalidArgument(format!(
-                    "edge label '{label}' declares unsupported ORDER BY key '{k}'"
-                )));
-            }
+        if let Some(clause) = &edge.storage_order {
+            return Err(RouterError::InvalidArgument(format!(
+                "edge ORDER BY {} is not supported: edges keep no insertion order; order them by \
+                 a property such as a timestamp instead",
+                clause.key
+            )));
         }
     }
     Ok(())
 }
 
-/// Resolves the ordering policy declared for `edge_label_name` inside
-/// `definition` (ADR 0052). Returns `None` for undeclared labels;
-/// unsupported `ORDER BY` keys and conflicting per-label declarations fail
-/// closed. Shared by [`crate::facade::store::RouterStore::lookup_edge_ordering_policy`]
-/// and the DDL-time policy-change check.
-pub(crate) fn edge_ordering_policy_in_definition(
-    definition: &GraphTypeDefinition,
-    edge_label_name: &str,
-) -> Result<Option<EdgeOrderingPolicy>, RouterError> {
-    let mut found: Option<EdgeOrderingPolicy> = None;
-    for element in &definition.elements {
-        let GraphTypeElement::Edge(edge) = element else {
-            continue;
-        };
-        let Some(label_set) = edge.label_set.as_ref() else {
-            continue;
-        };
-        if !label_set
-            .labels
-            .iter()
-            .any(|label| label == edge_label_name)
-        {
-            continue;
-        }
-        let policy = match edge
-            .storage_order
-            .as_ref()
-            .map(|clause| clause.key.as_str())
-        {
-            Some("INSERTION") => EdgeOrderingPolicy::Insertion,
-            Some(other) => {
-                return Err(RouterError::InvalidArgument(format!(
-                    "edge label '{edge_label_name}' declares unsupported ORDER BY key '{other}'"
-                )));
-            }
-            None => EdgeOrderingPolicy::Unordered,
-        };
-        if let Some(prev) = found
-            && prev != policy
-        {
-            return Err(RouterError::InvalidArgument(format!(
-                "edge label '{edge_label_name}' is declared with conflicting ORDER BY policies"
-            )));
-        }
-        found = Some(policy);
-    }
-    Ok(found)
-}
-
-/// ADR 0052: rejects a per-label ordering-policy change when the label has
-/// live edges (aggregated `ROUTER_EDGE_LABEL_STATS` `live_count` > 0).
 /// ADR 0034: rejects a conflicting inline-schema re-declaration — a
 /// `CREATE GRAPH TYPE IF NOT EXISTS` / `OR REPLACE` (or a graph-level re-binding)
 /// whose named inline schema differs from the stored record returns `Conflict`
 /// instead of being silently skipped by the catalog's idempotent no-op. Runs
 /// before any catalog mutation so the DDL fails closed without partial state.
-///
-/// The label-stats projection is Telemetry-class event-sourced state, so a
-/// projection-lag window fails open in the initial implementation.
 fn enforce_policy_change_restrictions(block: &StatementBlock) -> Result<(), RouterError> {
-    let store = RouterStore::new();
     for stmt in block.iter_statements() {
         match stmt {
             Statement::CreateGraph(create) => {
@@ -334,17 +254,10 @@ fn enforce_policy_change_restrictions(block: &StatementBlock) -> Result<(), Rout
                 let Some(graph_id) = lookup_graph_id(&graph_name) else {
                     continue;
                 };
-                let Some(old_definition) = parsed_graph_type_definition_for_graph_id(graph_id)?
-                else {
+                if parsed_graph_type_definition_for_graph_id(graph_id)?.is_none() {
                     continue;
-                };
+                }
                 RouterStore::preflight_graph_type_vocabulary(graph_id, new_definition)?;
-                reject_changed_policies_with_live_edges(
-                    &store,
-                    graph_id,
-                    &old_definition,
-                    new_definition,
-                )?;
             }
             Statement::CreateGraphType(create) => {
                 if !(create.if_not_exists || create.or_replace) {
@@ -362,69 +275,16 @@ fn enforce_policy_change_restrictions(block: &StatementBlock) -> Result<(), Rout
                     continue;
                 };
                 for graph_id in graph_ids {
-                    let Some(old_definition) = parsed_graph_type_definition_for_graph_id(graph_id)?
-                    else {
+                    if parsed_graph_type_definition_for_graph_id(graph_id)?.is_none() {
                         continue;
-                    };
-                    RouterStore::preflight_graph_type_vocabulary(graph_id, definition)?;
-                    if create.or_replace {
-                        reject_changed_policies_with_live_edges(
-                            &store,
-                            graph_id,
-                            &old_definition,
-                            definition,
-                        )?;
                     }
+                    RouterStore::preflight_graph_type_vocabulary(graph_id, definition)?;
                 }
             }
             _ => {}
         }
     }
     Ok(())
-}
-
-pub(super) fn reject_changed_policies_with_live_edges(
-    store: &RouterStore,
-    graph_id: GraphId,
-    old_definition: &GraphTypeDefinition,
-    new_definition: &GraphTypeDefinition,
-) -> Result<(), RouterError> {
-    let mut labels: BTreeSet<&str> = BTreeSet::new();
-    collect_edge_labels(old_definition, &mut labels);
-    collect_edge_labels(new_definition, &mut labels);
-    for label in labels {
-        let old = edge_ordering_policy_in_definition(old_definition, label)?
-            .unwrap_or(EdgeOrderingPolicy::Unordered);
-        let new = edge_ordering_policy_in_definition(new_definition, label)?
-            .unwrap_or(EdgeOrderingPolicy::Unordered);
-        if old == new {
-            continue;
-        }
-        // A label that was never interned for the graph cannot have live edges;
-        // only interned labels reach the live-count check.
-        let Ok(label_id) = store.lookup_edge_label_id(graph_id, label) else {
-            continue;
-        };
-        let live_count = store.edge_label_stats(graph_id, label_id).live_count;
-        if live_count > 0 {
-            return Err(RouterError::InvalidArgument(format!(
-                "edge label '{label}' changes its ORDER BY policy while it has {live_count} live edge(s); drop the edges first or keep the declared policy (ADR 0052)"
-            )));
-        }
-    }
-    Ok(())
-}
-
-fn collect_edge_labels<'a>(definition: &'a GraphTypeDefinition, out: &mut BTreeSet<&'a str>) {
-    for element in &definition.elements {
-        let GraphTypeElement::Edge(edge) = element else {
-            continue;
-        };
-        let Some(label_set) = edge.label_set.as_ref() else {
-            continue;
-        };
-        out.extend(label_set.labels.iter().map(String::as_str));
-    }
 }
 
 /// Returns the parsed Graph Type definition bound to the graph, if any.

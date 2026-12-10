@@ -1,4 +1,4 @@
-//! Gleaph's maintenance work list (ADR 0136): the vertices to detach, kept in their own memory
+//! Gleaph's maintenance work list (ADR 0160): the vertices to detach, kept in their own memory
 //! because lara-next keeps no queue.
 //!
 //! A key is 8 bytes, `[kind][node u32][0 u16][0]` big-endian, so the map's order is the order work

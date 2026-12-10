@@ -58,7 +58,7 @@ pub enum StableMemoryClass {
     ///
     /// **Gleaph examples:**
     /// - The topology store (`TOPOLOGY`): vertices, both halves of every edge, their inline
-    ///   property bytes, and vertex label sets with their postings (ADR 0136)
+    ///   property bytes, and vertex label sets with their postings (ADR 0160)
     /// - Vertex/edge property values on the graph shard
     /// - Router shard registry, placement map, resolution catalogs (names ↔ ids)
     /// - Graph/router mutation idempotency records (`GRAPH_MUTATION_JOURNAL`,
@@ -91,7 +91,7 @@ pub enum StableMemoryClass {
     /// cursors. Query hot paths must not depend on these stores.
     ///
     /// **Gleaph examples:**
-    /// - `TOPOLOGY_WORK_LIST` — vertices to detach and buckets to compact (ADR 0136)
+    /// - `TOPOLOGY_WORK_LIST` — vertices to detach (ADR 0160)
     /// - Router `ROUTER_*_BACKFILL_STATE` cursors — progress markers, not membership truth
     ///
     /// **Distinction from `Derived`:** Maintenance regions are not rebuilt to answer user queries;
@@ -286,7 +286,7 @@ const fn region(
 }
 
 /// Graph canister — facade (0–11) + topology store (12–13) + property bodies (14–15) + the Router's
-/// retired watermark (16), default fills (17), vertex columns (18–19): 20 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0136.
+/// retired watermark (16), default fills (17), vertex columns (18–19): 20 regions. Baseline: ADR 0007 / ADR 0008 / ADR 0160.
 pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
     canister: "graph",
     regions: &[
@@ -408,7 +408,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             RebuildPath::SyncCoUpdate,
             ProductionCompat::Rebuildable,
         ),
-        // Topology store: lara-next's one memory (ADR 0136)
+        // Topology store: lara-next's one memory (ADR 0160)
         region(
             "TOPOLOGY",
             12,
@@ -423,7 +423,7 @@ pub static GRAPH_STABLE_LAYOUT: StableCanisterLayout = StableCanisterLayout {
             13,
             StableMemoryClass::Maintenance,
             "topology/maintenance",
-            "Work list: vertices to detach (ADR 0136)",
+            "Work list: vertices to detach (ADR 0160)",
             RebuildPath::None,
             ProductionCompat::Rebuildable,
         ),

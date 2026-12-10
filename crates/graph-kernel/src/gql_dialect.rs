@@ -10,7 +10,6 @@
 //! - `gleaph-gql-ic-wire` owns `IC.PRINCIPAL` value encoding/decoding (re-exported by `gleaph-gql-ic`).
 //! - Graph execution owns `MSG_CALLER()` and runtime-function context.
 //! - Graph planner integration owns `GLEAPH.COST` and `GLEAPH.VECTOR.*` fusion helpers.
-//! - Graph execution owns `INSERTION(e)` edge ordering.
 //! - Graph mutation executor owns operational `GLEAPH.FINALIZE_*` / `GLEAPH.DRAIN_*` procedures.
 //! - Router owns planned `SEARCH`, `INLINE`, and `CREATE VECTOR INDEX` syntax.
 //!
@@ -33,8 +32,6 @@ pub enum GqlDialectExtensionKind {
     PathExtension,
     /// Function that reads a fixed-width edge-inline-property-bytes value.
     EdgeInlinePropertyFunction,
-    /// Function that reads Graph-owned edge insertion-order metadata.
-    EdgeOrderingFunction,
     /// Search subclause such as `SEARCH ... IN (VECTOR INDEX ...)`.
     SearchClause,
     /// Schema modifier such as `INLINE`.
@@ -104,9 +101,6 @@ pub const GLEAPH_COST: QualifiedName = QualifiedName::new(&["GLEAPH", "COST"]);
 /// `COST BY`
 pub const COST: QualifiedName = QualifiedName::new(&["COST"]);
 
-/// `INSERTION` — the query-time edge insertion-order key (`ORDER BY INSERTION(e)`, ADR 0052).
-pub const INSERTION: QualifiedName = QualifiedName::new(&["INSERTION"]);
-
 /// `GLEAPH.FINALIZE_BULK_INGEST`
 pub const GLEAPH_FINALIZE_BULK_INGEST: QualifiedName =
     QualifiedName::new(&["GLEAPH", "FINALIZE_BULK_INGEST"]);
@@ -167,13 +161,6 @@ pub const GLEAPH_DIALECT_EXTENSIONS: &[GqlDialectExtensionSpec] = &[
         status: GqlDialectExtensionStatus::Compatibility,
         owner: GqlDialectExtensionOwner::GraphPlannerIntegration,
         doc_anchor: "design/gql/extension-syntax.md#edge-inline-properties",
-    },
-    GqlDialectExtensionSpec {
-        canonical_name: INSERTION,
-        kind: GqlDialectExtensionKind::EdgeOrderingFunction,
-        status: GqlDialectExtensionStatus::Implemented,
-        owner: GqlDialectExtensionOwner::GraphExecution,
-        doc_anchor: "design/gql/extension-syntax.md#edge-insertion-order-capability",
     },
     GqlDialectExtensionSpec {
         canonical_name: GLEAPH_VECTOR_L2_SQUARED,
@@ -268,13 +255,6 @@ pub fn edge_inline_property_functions() -> impl Iterator<Item = &'static GqlDial
         .filter(|spec| spec.kind == GqlDialectExtensionKind::EdgeInlinePropertyFunction)
 }
 
-/// Edge-ordering functions declared in the manifest.
-pub fn edge_ordering_functions() -> impl Iterator<Item = &'static GqlDialectExtensionSpec> {
-    GLEAPH_DIALECT_EXTENSIONS
-        .iter()
-        .filter(|spec| spec.kind == GqlDialectExtensionKind::EdgeOrderingFunction)
-}
-
 /// Planned extensions declared in the manifest.
 pub fn planned_extensions() -> impl Iterator<Item = &'static GqlDialectExtensionSpec> {
     GLEAPH_DIALECT_EXTENSIONS
@@ -329,20 +309,6 @@ mod tests {
                 .map(|spec| spec.doc_anchor),
             Some("design/gql/extension-syntax.md#msg_caller")
         );
-    }
-
-    #[test]
-    fn insertion_is_edge_ordering_not_inline_property() {
-        let spec = GLEAPH_DIALECT_EXTENSIONS
-            .iter()
-            .find(|spec| spec.canonical_name == INSERTION)
-            .expect("INSERTION in manifest");
-        assert_eq!(spec.kind, GqlDialectExtensionKind::EdgeOrderingFunction);
-        assert_ne!(
-            spec.kind,
-            GqlDialectExtensionKind::EdgeInlinePropertyFunction
-        );
-        assert_eq!(spec.status, GqlDialectExtensionStatus::Implemented);
     }
 
     #[test]
@@ -438,7 +404,6 @@ mod tests {
     fn helper_groups_are_consistent_with_manifest() {
         assert_eq!(operational_procedures().count(), 3);
         assert_eq!(edge_inline_property_functions().count(), 3);
-        assert_eq!(edge_ordering_functions().count(), 1);
         assert_eq!(planned_extensions().count(), 1);
     }
 }

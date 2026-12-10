@@ -31,7 +31,7 @@ export const QUERY_ANNOTATIONS: Record<ScenarioId, QueryAnnotation[]> = {
       queryText: "<-[e:IN_PUBLIC_FEED]-",
       label: "Feed edge",
       description:
-        "Follow IN_PUBLIC_FEED edges backwards from posts to the feed. The variable e captures each edge so we can sort by its insertion order later.",
+        "Follow IN_PUBLIC_FEED edges backwards from posts to the feed. The variable e captures each edge.",
     },
     {
       queryText: "(p:Post)",
@@ -106,10 +106,9 @@ export const QUERY_ANNOTATIONS: Record<ScenarioId, QueryAnnotation[]> = {
       description: "Return the post creation timestamp.",
     },
     {
-      queryText: "ORDER BY INSERTION(e) DESC",
+      queryText: "ORDER BY p.created_at DESC",
       label: "Newest-first ordering",
-      description:
-        "Sort by the insertion order of the feed edges in descending order, so the most recently inserted posts appear first.",
+      description: "Sort by the post creation timestamp in descending order, so the newest posts appear first.",
     },
     {
       queryText: "LIMIT 20",
@@ -214,10 +213,9 @@ export const QUERY_ANNOTATIONS: Record<ScenarioId, QueryAnnotation[]> = {
       description: "Return the post creation timestamp.",
     },
     {
-      queryText: "ORDER BY INSERTION(e) DESC",
+      queryText: "ORDER BY p.created_at DESC",
       label: "Newest-first ordering",
-      description:
-        "Sort by the insertion order of the home feed edges in descending order, so newest posts appear first.",
+      description: "Sort by the post creation timestamp in descending order, so newest posts appear first.",
     },
     {
       queryText: "LIMIT 20",
@@ -270,9 +268,9 @@ export const QUERY_ANNOTATIONS: Record<ScenarioId, QueryAnnotation[]> = {
       description: "Declare the post, author, and optional parent columns returned to the frontend.",
     },
     {
-      queryText: "ORDER BY INSERTION(e) DESC",
+      queryText: "ORDER BY p.created_at DESC",
       label: "Newest-first ordering",
-      description: "Use the materialized feed-edge insertion order to return newer posts first.",
+      description: "Sort by the post creation timestamp to return newer posts first.",
     },
     {
       queryText: "LIMIT 20",
